@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Header from './components/Header';
 import FlashcardViewer from './components/FlashcardViewer';
 import TermsList from './components/TermsList';
+import ImportModal from './components/ImportModal';
+import SettingsModal from './components/SettingsModal';
 import {
   getSets,
   saveSets,
@@ -59,6 +61,21 @@ export default function App() {
     updateSets(updatedSets);
   };
 
+  const handleImportSet = (newSet) => {
+    const updatedSets = [newSet, ...sets];
+    updateSets(updatedSets);
+    setActiveId(newSet.id);
+    setActiveSetId(newSet.id);
+  };
+
+  const handleRestoreSets = (restoredSets) => {
+    updateSets(restoredSets);
+    if (restoredSets.length > 0) {
+      setActiveId(restoredSets[0].id);
+      setActiveSetId(restoredSets[0].id);
+    }
+  };
+
   return (
     <div className="app-layout">
       <Header
@@ -70,7 +87,7 @@ export default function App() {
       />
 
       <main className="main-content">
-        {/* Set Overview Title */}
+        {/* Set Overview Title & Description */}
         <div style={{ marginBottom: 24 }}>
           <h1
             style={{
@@ -105,6 +122,20 @@ export default function App() {
           onAddCard={handleAddCard}
         />
       </main>
+
+      {/* Modals */}
+      <ImportModal
+        isOpen={isImportOpen}
+        onClose={() => setIsImportOpen(false)}
+        onImportSet={handleImportSet}
+      />
+
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        sets={sets}
+        onRestoreSets={handleRestoreSets}
+      />
     </div>
   );
 }
