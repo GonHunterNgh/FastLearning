@@ -1,0 +1,92 @@
+import pytest
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from services.quizlet_scraper import parse_quizlet_html, QuizletScrapeResult
+from services.ai_service import AIService, parse_ai_json_response
+
+def test_parse_quizlet_json_ld():
+    mock_html = """
+    <html>
+      <head>
+        <title>TOEIC 500 Words Flashcards | Quizlet</title>
+        <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@type": "QuizletStudySet",
+          "name": "TOEIC 500 Words",
+          "hasPart": [
+            {
+              "@type": "Flashcard",
+              "text": "abundant",
+              "definition": "dồi dào, nhiều"
+            },
+            {
+              "@type": "Flashcard",
+              "text": "commute",
+              "definition": "đi lại (đi làm)"
+            }
+          ]
+        }
+        </script>
+      </head>
+      <body></body>
+    </html>
+    """
+    result = parse_quizlet_html(mock_html)
+    assert isinstance(result, QuizletScrapeResult)
+    assert result.title == "TOEIC 500 Words"
+    assert len(result.terms) == 2
+    assert result.terms[0]["term"] == "abundant"
+    assert result.terms[0]["definition"] == "dồi dào, nhiều"
+
+def test_parse_quizlet_next_data():
+    mock_data = {
+        "props": {
+            "pageProps": {
+                "set": {
+                    "title": "Academic Vocabulary",
+                    "terms": [
+                        {"word": "crucial", "definition": "cực kỳ quan trọng"},
+                        {"word": "elaborate", "definition": "tỉ mỉ, chi tiết"}
+                    ]
+                }
+            }
+        }
+    }
+    mock_html = f"""
+    <html>
+      <body>
+        <script id="__NEXT_DATA__" type="application/json">
+          {json.dumps(mock_data)}
+        </script>
+      </body>
+    </html>
+    """
+    result = parse_quizlet_html(mock_html)
+    assert result.title == "Academic Vocabulary"
+    assert len(result.terms) == 2
+    assert result.terms[0]["term"] == "crucial"
+
+def test_parse_ai_json_response():
+    raw_llm_output = """
+    ```json
+    [
+      {
+        "term": "perseverance",
+        "ipa": "/ˌpɜː.sɪˈvɪə.rəns/",
+        "definition": "sự kiên trì, bền bỉ",
+        "example": "Through hard work and perseverance, she succeeded.",
+        "example_vi": "Bằng sự chăm chỉ và kiên trì, cô ấy đã thành công."
+      }
+    ]
+    ```
+    """
+    cards = parse_ai_json_response(raw_llm_output)
+    assert len(cards) == 1
+    assert cards[0]["term"] == "perseverance"
+    assert cards[0]["ipa"] == "/ˌpɜː.sɪˈvɪə.rəns/"
+    assert "kiên trì" in cards[0]["definition"]
