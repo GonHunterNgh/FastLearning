@@ -106,18 +106,17 @@ export default function SettingsModal({
                 <label className="form-label">Giọng đọc (Voice)</label>
                 <select
                   className="form-input"
-                  value={settings.speechVoice || 'en-US-JennyNeural'}
+                  value={settings.speechVoice || 'en-US-Nova:DragonHDLatestNeural'}
                   onChange={(e) => handleChange('speechVoice', e.target.value)}
                 >
-                  <option value="en-US-Nova:DragonHDLatestNeural">🌟 en-US-Nova (Dragon HD - Siêu tự nhiên, ấm áp như người thật)</option>
-                  <option value="en-US-Ava:DragonHDLatestNeural">✨ en-US-Ava (Dragon HD - Chuẩn phòng thu, cực nét từng âm)</option>
-                  <option value="en-US-ChristopherNeural">🎙️ en-US-Christopher (Chuẩn sách nói Audiobook - Đĩnh đạc, rõ từng chữ)</option>
-                  <option value="en-US-AriaNeural">👩 en-US-AriaNeural (Chuẩn giáo dục - Tròn vành rõ âm cuối)</option>
-                  <option value="en-US-JennyNeural">👩 en-US-JennyNeural (Trợ lý tự nhiên - Thân thiện)</option>
-                  <option value="en-US-GuyNeural">👨 en-US-GuyNeural (Nam Mỹ - Trầm ấm, chuẩn mực)</option>
-                  <option value="en-GB-RyanNeural">🇬🇧 en-GB-RyanNeural (Anh-Anh BBC - Cực chuẩn luyện thi IELTS)</option>
-                  <option value="vi-VN-HoaiMyNeural">🇻🇳 vi-VN-HoaiMyNeural (Nữ Việt Nam)</option>
-                  <option value="vi-VN-NamMinhNeural">🇻🇳 vi-VN-NamMinhNeural (Nam Việt Nam)</option>
+                  <optgroup label="🇺🇸 Giọng Mỹ (US Accent)">
+                    <option value="en-US-Nova:DragonHDLatestNeural">🌟 en-US-Nova (Nữ Mỹ - Dragon HD, siêu tự nhiên & ấm áp)</option>
+                    <option value="en-US-ChristopherNeural">🎙️ en-US-Christopher (Nam Mỹ - Chuẩn sách nói, rõ từng từ)</option>
+                  </optgroup>
+                  <optgroup label="🇬🇧 Giọng Anh (UK Accent)">
+                    <option value="en-GB-SoniaNeural">👩 en-GB-Sonia (Nữ Anh - Chuẩn BBC thanh lịch, rõ âm)</option>
+                    <option value="en-GB-RyanNeural">👨 en-GB-Ryan (Nam Anh - Chuẩn Oxford/IELTS quốc dân)</option>
+                  </optgroup>
                 </select>
               </div>
 

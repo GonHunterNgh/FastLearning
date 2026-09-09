@@ -105,7 +105,7 @@ export function getAppSettings() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_SETTINGS);
     const defaults = {
-      speechVoice: 'en-US-JennyNeural',
+      speechVoice: 'en-US-Nova:DragonHDLatestNeural',
       speechRate: '0%',
       speechKey: '',
       speechRegion: 'southeastasia',

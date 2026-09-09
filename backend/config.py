@@ -12,7 +12,7 @@ SPEECH_KEY = os.getenv(
     "REDACTED_AZURE_KEY"
 )
 SPEECH_REGION = os.getenv("SPEECH_REGION", "southeastasia")
-SPEECH_VOICE = os.getenv("SPEECH_VOICE", "en-US-JennyNeural")
+SPEECH_VOICE = os.getenv("SPEECH_VOICE", "en-US-Nova:DragonHDLatestNeural")
 
 OPENCODE_ZEN_BASE_URL = os.getenv("OPENCODE_ZEN_BASE_URL", "https://opencode.ai/zen/v1")
 OPENCODE_API_KEY = os.getenv("OPENCODE_API_KEY", "")

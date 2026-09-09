@@ -19,7 +19,7 @@ export default function Header({
               <Zap size={20} fill="#ffffff" />
             </div>
             <span>Quizlet</span>
-            <span className="badge-jenny">Jenny TTS</span>
+            <span className="badge-jenny">Azure TTS</span>
           </div>
 
           <div className="set-selector-wrap">
