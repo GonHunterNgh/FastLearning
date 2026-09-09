@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Volume2, Star, Trash2, Plus, Search, Filter } from 'lucide-react';
 import { playAudio } from '../services/api';
+import { parseCardTerm } from '../services/termParser';
 
 export default function TermsList({
   cards = [],
@@ -207,23 +208,41 @@ export default function TermsList({
             : 'Không tìm thấy từ vựng phù hợp.'}
         </div>
       ) : (
-        filteredCards.map((card) => (
-          <div key={card.id} className="term-card-row">
-            {/* Left: Term + IPA + Jenny Audio */}
-            <div className="term-col-left">
-              <div className="term-word-header">
-                <button
-                  className={`btn btn-icon btn-audio ${playingId === card.id ? 'playing' : ''}`}
-                  style={{ width: 34, height: 34 }}
-                  onClick={() => handlePlayWord(card.id, card.term)}
-                  title="Phát âm giọng Jenny"
-                >
-                  <Volume2 size={16} />
-                </button>
-                <span className="term-word-title">{card.term}</span>
+        filteredCards.map((card) => {
+          const parsed = parseCardTerm(card.term);
+          return (
+            <div key={card.id} className="term-card-row">
+              {/* Left: Term + POS + IPA + Audio */}
+              <div className="term-col-left">
+                <div className="term-word-header">
+                  <button
+                    className={`btn btn-icon btn-audio ${playingId === card.id ? 'playing' : ''}`}
+                    style={{ width: 34, height: 34, flexShrink: 0 }}
+                    onClick={() => handlePlayWord(card.id, parsed.cleanWord || card.term)}
+                    title="Phát âm từ vựng"
+                  >
+                    <Volume2 size={16} />
+                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span className="term-word-title">{parsed.cleanWord || card.term}</span>
+                    {parsed.pos && (
+                      <span className="pos-pill-badge" style={{ padding: '2px 8px', fontSize: 11 }}>
+                        <span className="pos-tag">({parsed.pos.tag})</span>
+                        <span className="pos-label-vi">{parsed.pos.label}</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {card.ipa && <span className="term-ipa-badge">{card.ipa}</span>}
+
+                {/* Example context if present on front */}
+                {parsed.exampleText && (
+                  <div className="term-example-small" style={{ marginTop: 4 }}>
+                    <span>"{parsed.exampleText}"</span>
+                  </div>
+                )}
               </div>
-              {card.ipa && <span className="term-ipa-badge">{card.ipa}</span>}
-            </div>
 
             {/* Mid: Definition + Example */}
             <div className="term-col-mid">
@@ -259,7 +278,8 @@ export default function TermsList({
               </button>
             </div>
           </div>
-        ))
+        );
+      })
       )}
     </div>
   );

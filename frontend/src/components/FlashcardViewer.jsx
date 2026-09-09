@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { playAudio } from '../services/api';
+import { parseCardTerm } from '../services/termParser';
 
 export default function FlashcardViewer({
   cards = [],
@@ -32,6 +33,7 @@ export default function FlashcardViewer({
   }, [cards]);
 
   const currentCard = displayCards[currentIndex] || null;
+  const parsedFront = currentCard ? parseCardTerm(currentCard.term) : null;
 
   // Speak handler
   const handleSpeak = useCallback(
@@ -53,10 +55,10 @@ export default function FlashcardViewer({
     [isPlayingAudio]
   );
 
-  // Auto-play when moving to next card
+  // Auto-play when moving to next card (reads clean word without POS)
   useEffect(() => {
-    if (autoPlay && currentCard && !isFlipped) {
-      handleSpeak(currentCard.term);
+    if (autoPlay && currentCard && !isFlipped && parsedFront) {
+      handleSpeak(parsedFront.cleanWord || currentCard.term);
     }
   }, [currentIndex, autoPlay, currentCard]);
 
@@ -115,8 +117,8 @@ export default function FlashcardViewer({
         handlePrev();
       } else if (e.key === 's' || e.key === 'a' || e.key === 'S' || e.key === 'A') {
         e.preventDefault();
-        if (currentCard) {
-          handleSpeak(isFlipped ? currentCard.example || currentCard.term : currentCard.term);
+        if (currentCard && parsedFront) {
+          handleSpeak(isFlipped ? currentCard.example || parsedFront.cleanWord : parsedFront.cleanWord);
         }
       } else if (e.key === 'x' || e.key === 'X') {
         e.preventDefault();
@@ -128,7 +130,7 @@ export default function FlashcardViewer({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleFlip, handleNext, handlePrev, handleSpeak, currentCard, isFlipped, onToggleStar]);
+  }, [handleFlip, handleNext, handlePrev, handleSpeak, currentCard, isFlipped, parsedFront, onToggleStar]);
 
   if (!currentCard) {
     return (
@@ -174,8 +176,8 @@ export default function FlashcardViewer({
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                 <button
                   className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
-                  onClick={(e) => handleSpeak(currentCard.term, e)}
-                  title="Phát âm giọng Jenny (Phím S)"
+                  onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
+                  title="Phát âm từ vựng (Phím S)"
                 >
                   <Volume2 size={22} />
                 </button>
@@ -194,10 +196,36 @@ export default function FlashcardViewer({
             </div>
 
             <div className="card-center-content">
-              <div className="card-term-text">{currentCard.term}</div>
-              {currentCard.ipa && (
-                <div className="card-ipa-text">{currentCard.ipa}</div>
-              )}
+              <div className="card-term-container">
+                <div className="card-main-word-row">
+                  <span className="card-main-word">{parsedFront?.cleanWord || currentCard.term}</span>
+                  {parsedFront?.pos && (
+                    <span className="pos-pill-badge" title={parsedFront.pos.full}>
+                      <span className="pos-tag">({parsedFront.pos.tag})</span>
+                      <span className="pos-label-vi">{parsedFront.pos.label}</span>
+                    </span>
+                  )}
+                </div>
+
+                {currentCard.ipa && (
+                  <div className="card-ipa-text">{currentCard.ipa}</div>
+                )}
+
+                {/* Example sentence on second line */}
+                {parsedFront?.exampleText && (
+                  <div className="card-front-sentence">
+                    <span>"{parsedFront.exampleText}"</span>
+                    <button
+                      className="btn btn-icon btn-ghost"
+                      style={{ padding: 4, flexShrink: 0 }}
+                      onClick={(e) => handleSpeak(parsedFront.exampleText, e)}
+                      title="Nghe đọc cả câu ví dụ"
+                    >
+                      <Volume2 size={16} />
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="card-footer-hint">
@@ -266,55 +294,69 @@ export default function FlashcardViewer({
 
       {/* Navigation Controls Bar */}
       <div className="card-nav-controls">
-        <div className="nav-buttons-group">
-          <button
-            className="btn btn-secondary"
-            onClick={handleShuffle}
-            title="Xáo trộn thứ tự từ"
-          >
-            <Shuffle size={18} />
-            <span>Xáo trộn</span>
-          </button>
+        <div className="card-nav-main-bar">
+          <div className="nav-buttons-group">
+            <button
+              className="btn btn-secondary"
+              onClick={handleShuffle}
+              title="Xáo trộn thứ tự từ"
+            >
+              <Shuffle size={18} />
+              <span>Xáo trộn</span>
+            </button>
 
-          <button
-            className={`btn ${autoPlay ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setAutoPlay(!autoPlay)}
-            title="Tự động đọc từ khi chuyển sang thẻ mới"
-          >
-            {autoPlay ? <Volume2 size={18} /> : <VolumeX size={18} />}
-            <span>Tự động đọc</span>
-          </button>
+            <button
+              className={`btn ${autoPlay ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setAutoPlay(!autoPlay)}
+              title="Tự động đọc từ khi chuyển sang thẻ mới"
+            >
+              {autoPlay ? <Volume2 size={18} /> : <VolumeX size={18} />}
+              <span>Tự động đọc</span>
+            </button>
+          </div>
+
+          <div className="nav-center-pager">
+            <button
+              className="btn btn-secondary btn-icon"
+              onClick={handlePrev}
+              disabled={currentIndex === 0}
+              style={{ opacity: currentIndex === 0 ? 0.4 : 1 }}
+              title="Thẻ trước (←)"
+            >
+              <ChevronLeft size={24} />
+            </button>
+
+            <span className="counter-badge">
+              {currentIndex + 1} / {displayCards.length}
+            </span>
+
+            <button
+              className="btn btn-secondary btn-icon"
+              onClick={handleNext}
+              title="Thẻ tiếp theo (→)"
+            >
+              <ChevronRight size={24} />
+            </button>
+          </div>
+
+          <div>
+            <button
+              className="btn btn-secondary"
+              onClick={handleFlip}
+              title="Lật thẻ (Phím Space)"
+            >
+              <RotateCw size={16} />
+              <span>Lật thẻ</span>
+            </button>
+          </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <button
-            className="btn btn-secondary btn-icon"
-            onClick={handlePrev}
-            disabled={currentIndex === 0}
-            style={{ opacity: currentIndex === 0 ? 0.4 : 1 }}
-            title="Thẻ trước (←)"
-          >
-            <ChevronLeft size={24} />
-          </button>
-
-          <span className="counter-badge">
-            {currentIndex + 1} / {displayCards.length}
-          </span>
-
-          <button
-            className="btn btn-secondary btn-icon"
-            onClick={handleNext}
-            title="Thẻ tiếp theo (→)"
-          >
-            <ChevronRight size={24} />
-          </button>
-        </div>
-
-        <div className="keyboard-hints">
-          <span>Phím tắt:</span>
-          <span><span className="kbd">Space</span> Lật</span>
-          <span><span className="kbd">←</span> <span className="kbd">→</span> Chuyển thẻ</span>
-          <span><span className="kbd">S</span> Phát âm</span>
+        {/* Clean Keyboard Shortcuts Bar */}
+        <div className="keyboard-hints-bar">
+          <span className="hint-item"><span className="kbd">Space</span> Lật mặt thẻ</span>
+          <span className="hint-item"><span className="kbd">←</span> <span className="kbd">→</span> Chuyển thẻ</span>
+          <span className="hint-item"><span className="kbd">S</span> Phát âm từ</span>
+          <span className="hint-item"><span className="kbd">X</span> Gắn sao</span>
         </div>
       </div>
     </div>

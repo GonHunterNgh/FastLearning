@@ -1,10 +1,12 @@
 import { getAppSettings } from './storage';
+import { cleanTextForTTS } from './termParser';
 
 // In-memory audio URL cache for instantaneous 0ms playback
 const audioBlobCache = new Map();
 let currentAudioElement = null;
 
-export async function playAudio(text, customOptions = {}) {
+export async function playAudio(rawText, customOptions = {}) {
+  const text = cleanTextForTTS(rawText);
   if (!text || !text.trim()) return;
 
   const settings = getAppSettings();
