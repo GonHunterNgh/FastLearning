@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+backend/venv/
+backend/.env
+.pytest_cache/
+backend/cache/
+cache/
+
+# Node
+frontend/node_modules/
+frontend/dist/
+frontend/.env.local
+.DS_Store
