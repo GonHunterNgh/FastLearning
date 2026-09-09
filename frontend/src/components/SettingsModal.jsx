@@ -109,12 +109,15 @@ export default function SettingsModal({
                   value={settings.speechVoice || 'en-US-JennyNeural'}
                   onChange={(e) => handleChange('speechVoice', e.target.value)}
                 >
-                  <option value="en-US-JennyNeural">en-US-JennyNeural (Chuẩn Mỹ - Tự nhiên nhất)</option>
-                  <option value="en-US-GuyNeural">en-US-GuyNeural (Nam Mỹ)</option>
-                  <option value="en-US-AriaNeural">en-US-AriaNeural (Nữ Mỹ)</option>
-                  <option value="en-GB-SoniaNeural">en-GB-SoniaNeural (Nữ Anh - British)</option>
-                  <option value="vi-VN-HoaiMyNeural">vi-VN-HoaiMyNeural (Nữ Việt Nam)</option>
-                  <option value="vi-VN-NamMinhNeural">vi-VN-NamMinhNeural (Nam Việt Nam)</option>
+                  <option value="en-US-Nova:DragonHDLatestNeural">🌟 en-US-Nova (Dragon HD - Siêu tự nhiên, ấm áp như người thật)</option>
+                  <option value="en-US-Ava:DragonHDLatestNeural">✨ en-US-Ava (Dragon HD - Chuẩn phòng thu, cực nét từng âm)</option>
+                  <option value="en-US-ChristopherNeural">🎙️ en-US-Christopher (Chuẩn sách nói Audiobook - Đĩnh đạc, rõ từng chữ)</option>
+                  <option value="en-US-AriaNeural">👩 en-US-AriaNeural (Chuẩn giáo dục - Tròn vành rõ âm cuối)</option>
+                  <option value="en-US-JennyNeural">👩 en-US-JennyNeural (Trợ lý tự nhiên - Thân thiện)</option>
+                  <option value="en-US-GuyNeural">👨 en-US-GuyNeural (Nam Mỹ - Trầm ấm, chuẩn mực)</option>
+                  <option value="en-GB-RyanNeural">🇬🇧 en-GB-RyanNeural (Anh-Anh BBC - Cực chuẩn luyện thi IELTS)</option>
+                  <option value="vi-VN-HoaiMyNeural">🇻🇳 vi-VN-HoaiMyNeural (Nữ Việt Nam)</option>
+                  <option value="vi-VN-NamMinhNeural">🇻🇳 vi-VN-NamMinhNeural (Nam Việt Nam)</option>
                 </select>
               </div>
 
