@@ -141,8 +141,8 @@ export function saveAppSettings(settings) {
 export function getActiveStudyMode() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY_STUDY_MODE);
-    if (saved && ['learn', 'test', 'flashcards'].includes(saved)) {
-      return saved;
+    if (saved === 'test') {
+      return 'test';
     }
     return 'learn';
   } catch (e) {
@@ -152,13 +152,14 @@ export function getActiveStudyMode() {
 
 export function setActiveStudyMode(mode) {
   try {
-    if (['learn', 'test', 'flashcards'].includes(mode)) {
+    if (['learn', 'test'].includes(mode)) {
       localStorage.setItem(STORAGE_KEY_STUDY_MODE, mode);
     }
   } catch (e) {
     console.error('Error saving study mode', e);
   }
 }
+
 
 export function getSetTestProgress(set) {
   if (!set || !Array.isArray(set.cards) || set.cards.length === 0) {

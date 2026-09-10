@@ -3,7 +3,6 @@ import Header from './components/Header';
 import FlashcardViewer from './components/FlashcardViewer';
 import TermsList from './components/TermsList';
 import ModeNavigation from './components/ModeNavigation';
-import LearnMode from './components/LearnMode';
 import TestMode from './components/TestMode';
 import ImportModal from './components/ImportModal';
 import SettingsModal from './components/SettingsModal';
@@ -147,7 +146,7 @@ export default function App() {
           )}
         </div>
 
-        {/* Mode Navigation Tabs (Learn / Test / Flashcards) */}
+        {/* Mode Navigation Tabs (Học / Kiểm tra) */}
         <ModeNavigation
           activeMode={activeMode}
           onSelectMode={handleSelectMode}
@@ -155,29 +154,18 @@ export default function App() {
         />
 
         {/* Conditional Study Mode Views */}
-        {activeMode === 'learn' && (
-          <LearnMode
-            cards={activeSet?.cards || []}
-            onToggleStar={handleToggleStar}
-            onSwitchToTest={() => handleSelectMode('test')}
-            autoPlayDefault={appSettings.autoPlayAudio}
-          />
-        )}
-
-        {activeMode === 'test' && (
+        {activeMode === 'test' ? (
           <TestMode
             set={activeSet}
             sets={sets}
             onUpdateSets={updateSets}
             onBackToLearn={() => handleSelectMode('learn')}
-            onBackToFlashcards={() => handleSelectMode('flashcards')}
+            onBackToFlashcards={() => handleSelectMode('learn')}
             autoPlayDefault={appSettings.autoPlayAudio}
           />
-        )}
-
-        {activeMode === 'flashcards' && (
+        ) : (
           <>
-            {/* 3D Interactive Flashcard Viewer */}
+            {/* 3D Interactive Flashcard Viewer (Học bằng Thẻ ghi nhớ) */}
             <FlashcardViewer
               cards={activeSet?.cards || []}
               onToggleStar={handleToggleStar}

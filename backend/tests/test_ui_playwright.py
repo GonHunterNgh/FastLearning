@@ -25,7 +25,7 @@ def run():
         active_tab = page.locator(".mode-tab-btn.active")
         active_tab.wait_for()
         print("Default active tab:", active_tab.text_content())
-        assert "Học (Learn)" in active_tab.text_content()
+        assert "Học (Thẻ ghi nhớ)" in active_tab.text_content()
 
         # Check Learn mode card
         word_el = page.locator(".card-main-word")
@@ -135,14 +135,14 @@ def run():
         page.screenshot(path=str(screenshot_retry))
         print("Saved Retry screenshot to", screenshot_retry)
 
-        # 9. Switch to Flashcards mode
-        print("9. Switching to Flashcards mode...")
-        flashcard_tab = page.locator('.mode-tab-btn:has-text("Thẻ ghi nhớ")')
+        # 9. Switch back to Học (Thẻ ghi nhớ) mode
+        print("9. Switching back to Học (Thẻ ghi nhớ) mode...")
+        flashcard_tab = page.locator('.mode-tab-btn:has-text("Học (Thẻ ghi nhớ)")')
         flashcard_tab.click()
         time.sleep(0.5)
         terms_section = page.locator(".terms-section")
         assert terms_section.is_visible()
-        print("Flashcards mode & TermsList verified.")
+        print("Học (Thẻ ghi nhớ) mode & TermsList verified.")
         page.screenshot(path=str(screenshot_flashcards))
         print("Saved Flashcards screenshot to", screenshot_flashcards)
 

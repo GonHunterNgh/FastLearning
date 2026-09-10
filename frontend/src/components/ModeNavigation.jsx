@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, CheckSquare, Layers } from 'lucide-react';
+import { Layers, CheckSquare } from 'lucide-react';
 
 export default function ModeNavigation({
   activeMode = 'learn',
@@ -13,10 +13,10 @@ export default function ModeNavigation({
           type="button"
           className={`mode-tab-btn ${activeMode === 'learn' ? 'active' : ''}`}
           onClick={() => onSelectMode('learn')}
-          title="Chế độ Học (Duyệt từ, nghe phát âm và lật thẻ không lưu trạng thái)"
+          title="Chế độ Học bằng Thẻ ghi nhớ (Lật thẻ 3D, nghe phát âm và duyệt danh sách từ)"
         >
-          <BookOpen size={18} className="mode-icon" />
-          <span className="mode-label">Học (Learn)</span>
+          <Layers size={18} className="mode-icon" />
+          <span className="mode-label">Học (Thẻ ghi nhớ)</span>
         </button>
 
         <button
@@ -38,16 +38,6 @@ export default function ModeNavigation({
                 : `${testProgress.testedCount}/${testProgress.totalCount}`}
             </span>
           )}
-        </button>
-
-        <button
-          type="button"
-          className={`mode-tab-btn ${activeMode === 'flashcards' ? 'active' : ''}`}
-          onClick={() => onSelectMode('flashcards')}
-          title="Thẻ ghi nhớ 3D Flashcard & Danh sách toàn bộ từ vựng"
-        >
-          <Layers size={18} className="mode-icon" />
-          <span className="mode-label">Thẻ ghi nhớ</span>
         </button>
       </div>
     </nav>
