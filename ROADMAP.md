@@ -4,8 +4,15 @@
 
 ---
 
-## 🚀 Milestones Đã Hoàn Thành (v1.0 — Shipped)
+## 🚀 Milestones Đã Hoàn Thành (v1.0 & v1.1 — Shipped)
 
+- [x] **Chế độ Học (Learn Mode) & Kiểm tra (Test Mode)**:
+  - Thanh chọn chế độ: Học (Learn) / Kiểm tra (Test) / Thẻ ghi nhớ (Flashcards).
+  - Tự động ghi nhớ chế độ truy cập gần nhất (mặc định Learn, đã chuyển Test thì lần sau tự mở Test).
+  - Chế độ Học (Learn): Lướt qua toàn bộ từ trong set, nghe phát âm tự động, lật thẻ, không lưu trạng thái.
+  - Chế độ Kiểm tra (Test): Tự đánh giá "Chưa thuộc" (phím 1) & "Đã thuộc" (phím 2), thanh tiến trình % trực quan.
+  - Xử lý 3 trường hợp chuyển bộ từ (TH1: Chưa học, TH2: Đang học dở có nút Tiếp tục, TH3: Đã học hết thì tự động refresh như mới).
+  - Màn hình Tổng kết kết quả (Scoreboard) phân loại rõ từ Đã thuộc vs Chưa thuộc kèm nút "Tiếp tục học các từ chưa thuộc" và "Học lại toàn bộ".
 - [x] **Core UI/UX Quizlet Dark Mode**:
   - Giao diện 3D Flip Flashcard mượt mà chuẩn Quizlet.
   - Phím tắt đầy đủ: `Space` lật thẻ, `← / →` đổi thẻ, `S` phát âm thanh, `X` gắn dấu sao.
