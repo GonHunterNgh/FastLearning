@@ -1,7 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Header from './components/Header';
 import FlashcardViewer from './components/FlashcardViewer';
 import TermsList from './components/TermsList';
+import ModeNavigation from './components/ModeNavigation';
+import LearnMode from './components/LearnMode';
+import TestMode from './components/TestMode';
 import ImportModal from './components/ImportModal';
 import SettingsModal from './components/SettingsModal';
 import {
@@ -9,12 +12,17 @@ import {
   saveSets,
   getActiveSetId,
   setActiveSetId,
+  getActiveStudyMode,
+  setActiveStudyMode,
+  getSetTestProgress,
+  resetSetTestStatus,
   getAppSettings,
 } from './services/storage';
 
 export default function App() {
   const [sets, setSets] = useState(() => getSets());
   const [activeSetId, setActiveId] = useState(() => getActiveSetId());
+  const [activeMode, setActiveMode] = useState(() => getActiveStudyMode());
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
@@ -27,9 +35,26 @@ export default function App() {
     saveSets(newSets);
   };
 
+  // Switch study mode and persist to localStorage
+  const handleSelectMode = (mode) => {
+    setActiveMode(mode);
+    setActiveStudyMode(mode);
+  };
+
+  // Switch set with TH3 auto-refresh handling
   const handleSelectSet = (id) => {
     setActiveId(id);
     setActiveSetId(id);
+
+    // TH3: If switching from another set to this set and it was already 100% completed, auto-refresh to untested
+    const targetSet = sets.find((s) => s.id === id);
+    if (targetSet) {
+      const progress = getSetTestProgress(targetSet);
+      if (progress.state === 'completed') {
+        const refreshedSets = resetSetTestStatus(sets, id);
+        updateSets(refreshedSets);
+      }
+    }
   };
 
   const handleToggleStar = (cardId) => {
@@ -76,6 +101,9 @@ export default function App() {
     }
   };
 
+  const currentSetProgress = getSetTestProgress(activeSet);
+  const appSettings = getAppSettings();
+
   return (
     <div className="app-layout">
       <Header
@@ -88,7 +116,7 @@ export default function App() {
 
       <main className="main-content">
         {/* Set Overview Title & Description */}
-        <div style={{ marginBottom: 24 }}>
+        <div style={{ marginBottom: 18 }}>
           <h1
             style={{
               fontSize: 28,
@@ -107,20 +135,52 @@ export default function App() {
           )}
         </div>
 
-        {/* 3D Interactive Flashcard Viewer */}
-        <FlashcardViewer
-          cards={activeSet?.cards || []}
-          onToggleStar={handleToggleStar}
-          autoPlayDefault={getAppSettings().autoPlayAudio}
+        {/* Mode Navigation Tabs (Learn / Test / Flashcards) */}
+        <ModeNavigation
+          activeMode={activeMode}
+          onSelectMode={handleSelectMode}
+          testProgress={currentSetProgress}
         />
 
-        {/* Terms List below Flashcard */}
-        <TermsList
-          cards={activeSet?.cards || []}
-          onToggleStar={handleToggleStar}
-          onDeleteCard={handleDeleteCard}
-          onAddCard={handleAddCard}
-        />
+        {/* Conditional Study Mode Views */}
+        {activeMode === 'learn' && (
+          <LearnMode
+            cards={activeSet?.cards || []}
+            onToggleStar={handleToggleStar}
+            onSwitchToTest={() => handleSelectMode('test')}
+            autoPlayDefault={appSettings.autoPlayAudio}
+          />
+        )}
+
+        {activeMode === 'test' && (
+          <TestMode
+            set={activeSet}
+            sets={sets}
+            onUpdateSets={updateSets}
+            onBackToLearn={() => handleSelectMode('learn')}
+            onBackToFlashcards={() => handleSelectMode('flashcards')}
+            autoPlayDefault={appSettings.autoPlayAudio}
+          />
+        )}
+
+        {activeMode === 'flashcards' && (
+          <>
+            {/* 3D Interactive Flashcard Viewer */}
+            <FlashcardViewer
+              cards={activeSet?.cards || []}
+              onToggleStar={handleToggleStar}
+              autoPlayDefault={appSettings.autoPlayAudio}
+            />
+
+            {/* Terms List below Flashcard */}
+            <TermsList
+              cards={activeSet?.cards || []}
+              onToggleStar={handleToggleStar}
+              onDeleteCard={handleDeleteCard}
+              onAddCard={handleAddCard}
+            />
+          </>
+        )}
       </main>
 
       {/* Modals */}
@@ -139,3 +199,4 @@ export default function App() {
     </div>
   );
 }
+
