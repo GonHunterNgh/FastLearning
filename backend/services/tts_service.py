@@ -25,6 +25,9 @@ class TTSService:
         self.speech_region = speech_region or config.SPEECH_REGION
         self.cache_dir = Path(cache_dir or config.AUDIO_CACHE_DIR)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+        # Tracking dictionary to prevent duplicate concurrent requests to Azure
+        self._active_tasks: Dict[str, asyncio.Task] = {}
+
 
     def clean_expired_cache(self, days: int = 15) -> int:
         """
@@ -69,37 +72,52 @@ class TTSService:
                 pass
             return cache_file.read_bytes(), True
 
+        # In-flight deduplication: if another coroutine is already fetching this exact audio, wait for it
+        if cache_key in self._active_tasks:
+            audio_bytes = await self._active_tasks[cache_key]
+            return audio_bytes, True
+
         if not self.speech_key:
             raise ValueError("Azure Speech Key is not configured.")
 
-        escaped_text = html.escape(text.strip())
-        ssml = (
-            f"<speak version='1.0' xml:lang='en-US'>"
-            f"<voice xml:lang='en-US' xml:gender='Female' name='{voice}'>"
-            f"<prosody rate='{rate}' pitch='{pitch}'>{escaped_text}</prosody>"
-            f"</voice>"
-            f"</speak>"
-        )
+        async def _fetch_from_azure() -> bytes:
+            escaped_text = html.escape(text.strip())
+            ssml = (
+                f"<speak version='1.0' xml:lang='en-US'>"
+                f"<voice xml:lang='en-US' xml:gender='Female' name='{voice}'>"
+                f"<prosody rate='{rate}' pitch='{pitch}'>{escaped_text}</prosody>"
+                f"</voice>"
+                f"</speak>"
+            )
 
-        url = f"https://{self.speech_region}.tts.speech.microsoft.com/cognitiveservices/v1"
-        headers = {
-            "Ocp-Apim-Subscription-Key": self.speech_key,
-            "Content-Type": "application/ssml+xml",
-            "X-Microsoft-OutputFormat": "audio-16khz-128kbitrate-mono-mp3",
-            "User-Agent": "QuizletJennyApp",
-        }
+            url = f"https://{self.speech_region}.tts.speech.microsoft.com/cognitiveservices/v1"
+            headers = {
+                "Ocp-Apim-Subscription-Key": self.speech_key,
+                "Content-Type": "application/ssml+xml",
+                "X-Microsoft-OutputFormat": "audio-16khz-128kbitrate-mono-mp3",
+                "User-Agent": "QuizletJennyApp",
+            }
 
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            response = await client.post(url, headers=headers, content=ssml.encode("utf-8"))
-            if response.status_code != 200:
-                raise RuntimeError(
-                    f"Azure Speech Error ({response.status_code}): {response.text}"
-                )
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                response = await client.post(url, headers=headers, content=ssml.encode("utf-8"))
+                if response.status_code != 200:
+                    raise RuntimeError(
+                        f"Azure Speech Error ({response.status_code}): {response.text}"
+                    )
 
-            audio_bytes = response.content
-            # Save to disk cache
-            cache_file.write_bytes(audio_bytes)
+                data = response.content
+                # Save to disk cache
+                cache_file.write_bytes(data)
+                return data
+
+        task = asyncio.create_task(_fetch_from_azure())
+        self._active_tasks[cache_key] = task
+        try:
+            audio_bytes = await task
             return audio_bytes, False
+        finally:
+            self._active_tasks.pop(cache_key, None)
+
 
     async def prefetch_words(
         self,

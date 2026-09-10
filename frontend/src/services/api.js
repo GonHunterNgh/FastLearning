@@ -3,6 +3,10 @@ import { cleanTextForTTS } from './termParser';
 
 // In-memory audio URL cache for instantaneous 0ms playback
 const audioBlobCache = new Map();
+// In-flight network requests tracking to prevent duplicate concurrent calls
+const inFlightAudioPromises = new Map();
+// Flag registry tracking which audio keys have already been prefetched/cached
+const prefetchedCacheKeys = new Set();
 let currentAudioElement = null;
 
 export async function playAudio(rawText, customOptions = {}) {
@@ -10,7 +14,7 @@ export async function playAudio(rawText, customOptions = {}) {
   if (!text || !text.trim()) return;
 
   const settings = getAppSettings();
-  const voice = customOptions.voice || settings.speechVoice || 'en-US-JennyNeural';
+  const voice = customOptions.voice || settings.speechVoice || 'en-US-Nova:DragonHDLatestNeural';
   const rate = customOptions.rate || settings.speechRate || '0%';
   const cacheKey = `${text.trim().toLowerCase()}__${voice}__${rate}`;
 
@@ -24,37 +28,61 @@ export async function playAudio(rawText, customOptions = {}) {
 
   let audioUrl = audioBlobCache.get(cacheKey);
 
-  if (!audioUrl) {
-    const payload = {
-      text: text.trim(),
-      voice,
-      rate,
-    };
-
-    if (settings.speechKey) {
-      payload.speech_key = settings.speechKey;
+  // 1. If not in blob cache, check if already being fetched in-flight
+  if (!audioUrl && inFlightAudioPromises.has(cacheKey)) {
+    try {
+      audioUrl = await inFlightAudioPromises.get(cacheKey);
+    } catch (e) {
+      console.warn('In-flight audio wait failed:', e);
     }
-    if (settings.speechRegion) {
-      payload.speech_region = settings.speechRegion;
-    }
-
-    const response = await fetch('/api/tts', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
-    });
-
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({ detail: 'Lỗi phát âm' }));
-      throw new Error(err.detail || `Lỗi âm thanh (${response.status})`);
-    }
-
-    const blob = await response.blob();
-    audioUrl = URL.createObjectURL(blob);
-    audioBlobCache.set(cacheKey, audioUrl);
   }
+
+  // 2. If still not available, initiate single request and track in inFlightAudioPromises
+  if (!audioUrl) {
+    const fetchPromise = (async () => {
+      const payload = {
+        text: text.trim(),
+        voice,
+        rate,
+      };
+
+      if (settings.speechKey) {
+        payload.speech_key = settings.speechKey;
+      }
+      if (settings.speechRegion) {
+        payload.speech_region = settings.speechRegion;
+      }
+
+      const response = await fetch('/api/tts', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({ detail: 'Lỗi phát âm' }));
+        throw new Error(err.detail || `Lỗi âm thanh (${response.status})`);
+      }
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      audioBlobCache.set(cacheKey, url);
+      prefetchedCacheKeys.add(cacheKey);
+      return url;
+    })();
+
+    inFlightAudioPromises.set(cacheKey, fetchPromise);
+
+    try {
+      audioUrl = await fetchPromise;
+    } finally {
+      inFlightAudioPromises.delete(cacheKey);
+    }
+  }
+
+  if (!audioUrl) return;
 
   return new Promise((resolve, reject) => {
     const audio = new Audio(audioUrl);
@@ -78,16 +106,28 @@ export async function playAudio(rawText, customOptions = {}) {
 export async function prefetchAudioBatch(rawWords, customOptions = {}) {
   if (!Array.isArray(rawWords) || rawWords.length === 0) return;
 
-  // Clean words before prefetching
-  const words = rawWords
-    .map((w) => cleanTextForTTS(w))
-    .filter((w) => w && w.trim().length > 0);
-
-  if (words.length === 0) return;
-
   const settings = getAppSettings();
   const voice = customOptions.voice || settings.speechVoice || 'en-US-Nova:DragonHDLatestNeural';
   const rate = customOptions.rate || settings.speechRate || '0%';
+
+  // Clean words and filter out words that are ALREADY cached or prefetched in this session
+  const wordsToFetch = rawWords
+    .map((w) => cleanTextForTTS(w))
+    .filter((w) => {
+      if (!w || !w.trim()) return false;
+      const key = `${w.trim().toLowerCase()}__${voice}__${rate}`;
+      return !prefetchedCacheKeys.has(key) && !audioBlobCache.has(key);
+    });
+
+  // If all words are already prefetched/cached, DO NOT make any redundant network call!
+  if (wordsToFetch.length === 0) {
+    return;
+  }
+
+  // Mark all candidate words in flag registry immediately to prevent concurrent duplicate calls
+  wordsToFetch.forEach((w) => {
+    prefetchedCacheKeys.add(`${w.trim().toLowerCase()}__${voice}__${rate}`);
+  });
 
   try {
     // 1. Trigger background prefetch into backend disk cache
@@ -95,18 +135,18 @@ export async function prefetchAudioBatch(rawWords, customOptions = {}) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        words,
+        words: wordsToFetch,
         voice,
         rate,
       }),
     });
 
     // 2. Also prefetch first 3 words directly into frontend RAM blob cache
-    const headWords = words.slice(0, 3);
+    const headWords = wordsToFetch.slice(0, 3);
     for (const w of headWords) {
       const cacheKey = `${w.trim().toLowerCase()}__${voice}__${rate}`;
-      if (!audioBlobCache.has(cacheKey)) {
-        fetch('/api/tts', {
+      if (!audioBlobCache.has(cacheKey) && !inFlightAudioPromises.has(cacheKey)) {
+        const fetchPromise = fetch('/api/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: w, voice, rate }),
@@ -116,15 +156,23 @@ export async function prefetchAudioBatch(rawWords, customOptions = {}) {
             if (blob) {
               const url = URL.createObjectURL(blob);
               audioBlobCache.set(cacheKey, url);
+              return url;
             }
+            return null;
           })
-          .catch(() => {});
+          .catch(() => null)
+          .finally(() => {
+            inFlightAudioPromises.delete(cacheKey);
+          });
+
+        inFlightAudioPromises.set(cacheKey, fetchPromise);
       }
     }
   } catch (err) {
     console.warn('Prefetch audio batch warning:', err);
   }
 }
+
 
 
 export async function enrichWords(words, customApiKey = null, customModel = null) {
