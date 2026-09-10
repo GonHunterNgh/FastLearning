@@ -1,4 +1,6 @@
-from fastapi import FastAPI, HTTPException, Response
+import asyncio
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, HTTPException, Response, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from typing import Optional, List
@@ -8,7 +10,37 @@ from services.tts_service import TTSService
 from services.ai_service import AIService
 from services.quizlet_scraper import scrape_quizlet_url, QuizletBlockedException
 
-app = FastAPI(title="Quizlet Azure TTS & OpenCode Zen API")
+tts_service = TTSService()
+ai_service = AIService()
+
+async def periodic_cache_cleanup():
+    """Background loop that cleans up cache files older than 15 days once every 24 hours."""
+    while True:
+        try:
+            await asyncio.sleep(86400)  # 24 hours
+            deleted = tts_service.clean_expired_cache(days=15)
+            if deleted > 0:
+                print(f"🧹 [Auto-Cleanup] Đã dọn dẹp {deleted} file âm thanh quá hạn 15 ngày.")
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            print(f"Lỗi trong quá trình dọn dẹp định kỳ cache: {e}")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # 1. Clean up audio files older than 15 days on startup
+    deleted = tts_service.clean_expired_cache(days=15)
+    if deleted > 0:
+        print(f"🧹 [Startup Cleanup] Đã dọn dẹp {deleted} file âm thanh quá hạn 15 ngày.")
+    # 2. Start daily background task
+    cleanup_task = asyncio.create_task(periodic_cache_cleanup())
+    yield
+    cleanup_task.cancel()
+
+app = FastAPI(
+    title="Quizlet Azure TTS & OpenCode Zen API",
+    lifespan=lifespan,
+)
 
 # Enable CORS for frontend
 app.add_middleware(
@@ -19,8 +51,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-tts_service = TTSService()
-ai_service = AIService()
 
 class TTSRequest(BaseModel):
     text: str = Field(..., min_length=1, description="Text to pronounce")
@@ -83,6 +113,42 @@ async def text_to_speech(req: TTSRequest):
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+class PrefetchRequest(BaseModel):
+    words: List[str] = Field(..., min_length=1, description="List of terms to prefetch audio for")
+    voice: Optional[str] = Field("en-US-JennyNeural", description="Azure Voice name")
+    rate: Optional[str] = Field("0%", description="Speech rate adjust")
+    pitch: Optional[str] = Field("0%", description="Pitch adjustment")
+
+@app.post("/api/tts/prefetch")
+async def prefetch_audio(req: PrefetchRequest, background_tasks: BackgroundTasks):
+    """
+    Kích hoạt tải âm thầm toàn bộ file audio vào cache ổ cứng dưới nền.
+    """
+    background_tasks.add_task(
+        tts_service.prefetch_words,
+        words=req.words,
+        voice=req.voice or "en-US-JennyNeural",
+        rate=req.rate or "0%",
+        pitch=req.pitch or "0%",
+    )
+    return {
+        "status": "prefetching_started",
+        "word_count": len(req.words),
+        "message": "Đang tải âm thầm file âm thanh vào cache ổ cứng",
+    }
+
+@app.post("/api/tts/clean-cache")
+async def clean_audio_cache(days: int = 15):
+    """
+    Dọn dẹp thủ công hoặc định kỳ các file cache âm thanh quá hạn N ngày (mặc định 15 ngày).
+    """
+    deleted = tts_service.clean_expired_cache(days=days)
+    return {
+        "deleted_count": deleted,
+        "days_threshold": days,
+        "message": f"Đã dọn dẹp {deleted} file âm thanh quá hạn {days} ngày.",
+    }
 
 @app.post("/api/ai/enrich")
 async def enrich_vocabulary(req: EnrichRequest):

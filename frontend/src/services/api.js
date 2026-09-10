@@ -75,6 +75,58 @@ export async function playAudio(rawText, customOptions = {}) {
   });
 }
 
+export async function prefetchAudioBatch(rawWords, customOptions = {}) {
+  if (!Array.isArray(rawWords) || rawWords.length === 0) return;
+
+  // Clean words before prefetching
+  const words = rawWords
+    .map((w) => cleanTextForTTS(w))
+    .filter((w) => w && w.trim().length > 0);
+
+  if (words.length === 0) return;
+
+  const settings = getAppSettings();
+  const voice = customOptions.voice || settings.speechVoice || 'en-US-Nova:DragonHDLatestNeural';
+  const rate = customOptions.rate || settings.speechRate || '0%';
+
+  try {
+    // 1. Trigger background prefetch into backend disk cache
+    await fetch('/api/tts/prefetch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        words,
+        voice,
+        rate,
+      }),
+    });
+
+    // 2. Also prefetch first 3 words directly into frontend RAM blob cache
+    const headWords = words.slice(0, 3);
+    for (const w of headWords) {
+      const cacheKey = `${w.trim().toLowerCase()}__${voice}__${rate}`;
+      if (!audioBlobCache.has(cacheKey)) {
+        fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: w, voice, rate }),
+        })
+          .then((res) => (res.ok ? res.blob() : null))
+          .then((blob) => {
+            if (blob) {
+              const url = URL.createObjectURL(blob);
+              audioBlobCache.set(cacheKey, url);
+            }
+          })
+          .catch(() => {});
+      }
+    }
+  } catch (err) {
+    console.warn('Prefetch audio batch warning:', err);
+  }
+}
+
+
 export async function enrichWords(words, customApiKey = null, customModel = null) {
   const settings = getAppSettings();
   const apiKey = customApiKey || settings.opencodeApiKey || null;

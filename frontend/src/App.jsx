@@ -18,6 +18,8 @@ import {
   resetSetTestStatus,
   getAppSettings,
 } from './services/storage';
+import { prefetchAudioBatch } from './services/api';
+
 
 export default function App() {
   const [sets, setSets] = useState(() => getSets());
@@ -56,6 +58,16 @@ export default function App() {
       }
     }
   };
+
+  // Background audio prefetch for all words in the active set
+  useEffect(() => {
+    if (!activeSet || !Array.isArray(activeSet.cards) || activeSet.cards.length === 0) return;
+
+    const rawWords = activeSet.cards.map((c) => c.term).filter(Boolean);
+    if (rawWords.length > 0) {
+      prefetchAudioBatch(rawWords);
+    }
+  }, [activeSet?.id]);
 
   const handleToggleStar = (cardId) => {
     if (!activeSet) return;
