@@ -359,6 +359,20 @@ export default function TestMode({
                           {card.ipa && <span className="term-ipa">{card.ipa}</span>}
                         </div>
                         <div className="term-def-row">{card.definition}</div>
+                        {card.example && (
+                          <div className="term-example-preview" style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary)' }}>
+                            <span>"{card.example}"</span>
+                            <button
+                              type="button"
+                              className="btn btn-icon btn-ghost"
+                              style={{ padding: 2, flexShrink: 0 }}
+                              onClick={() => handleSpeak(card.example)}
+                              title="Nghe đọc câu ví dụ"
+                            >
+                              <Volume2 size={14} />
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       <div className="term-right-action">
@@ -486,6 +500,15 @@ export default function TestMode({
                 {parsedFront?.exampleText && (
                   <div className="card-front-sentence">
                     <span>"{parsedFront.exampleText}"</span>
+                    <button
+                      type="button"
+                      className="btn btn-icon btn-ghost"
+                      style={{ padding: 4, flexShrink: 0 }}
+                      onClick={(e) => handleSpeak(parsedFront.exampleText, e)}
+                      title="Nghe đọc cả câu ví dụ"
+                    >
+                      <Volume2 size={16} />
+                    </button>
                   </div>
                 )}
               </div>
@@ -521,6 +544,15 @@ export default function TestMode({
                 <div className="card-example-box">
                   <div className="example-en">
                     <span>"{currentCard.example}"</span>
+                    <button
+                      type="button"
+                      className="btn btn-icon btn-ghost"
+                      style={{ padding: 4 }}
+                      onClick={(e) => handleSpeak(currentCard.example, e)}
+                      title="Nghe đọc câu ví dụ"
+                    >
+                      <Volume2 size={16} />
+                    </button>
                   </div>
                   {currentCard.example_vi && (
                     <div className="example-vi">{currentCard.example_vi}</div>
@@ -528,6 +560,7 @@ export default function TestMode({
                 </div>
               )}
             </div>
+
 
             <div className="card-footer-hint">
               <RotateCw size={14} />
