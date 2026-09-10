@@ -818,3 +818,74 @@ body {
     display: none;
   }
 }
+
+/* ==========================================================================
+   Mode Navigation Tabs (Learn / Test / Flashcards)
+   ========================================================================== */
+.mode-navigation-bar {
+  margin-bottom: 24px;
+}
+
+.mode-tabs-container {
+  display: inline-flex;
+  gap: 6px;
+  background: var(--bg-secondary);
+  padding: 5px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+}
+
+.mode-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  user-select: none;
+  font-family: inherit;
+}
+
+.mode-tab-btn:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.mode-tab-btn.active {
+  color: #ffffff;
+  background: var(--accent-blue);
+  box-shadow: 0 2px 10px rgba(66, 85, 255, 0.35);
+}
+
+.mode-tab-btn.active .mode-icon {
+  color: #ffffff;
+}
+
+.mode-progress-badge {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-weight: 700;
+  margin-left: 2px;
+}
+
+.mode-tab-btn.active .mode-progress-badge {
+  background: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+}
+
+.badge-in-progress {
+  background: rgba(255, 205, 31, 0.2);
+  color: var(--accent-star);
+}
+
+.badge-completed {
+  background: rgba(35, 178, 109, 0.2);
+  color: var(--accent-green);
+}
