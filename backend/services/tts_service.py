@@ -3,11 +3,32 @@ import html
 import os
 import time
 import asyncio
+import re
 from pathlib import Path
 from typing import Tuple, Optional, List, Dict
 import httpx
 
 import config
+
+VOICE_REGEX = re.compile(r"^[a-zA-Z0-9\-_:]+$")
+RATE_REGEX = re.compile(r"^[+-]?\d{1,3}%$")
+PITCH_REGEX = re.compile(r"^[+-]?\d{1,3}%$")
+
+def validate_ssml_params(voice: str, rate: str = "0%", pitch: str = "0%") -> Tuple[str, str, str]:
+    clean_voice = (voice or "").strip()
+    clean_rate = (rate or "0%").strip()
+    clean_pitch = (pitch or "0%").strip()
+
+    if not clean_voice or not VOICE_REGEX.match(clean_voice):
+        raise ValueError("Giọng đọc không hợp lệ. Chỉ chấp nhận ký tự chữ, số, dấu gạch nối và hai chấm.")
+
+    if not RATE_REGEX.match(clean_rate):
+        raise ValueError("Tốc độ đọc không hợp lệ. Ví dụ hợp lệ: -10%, 0%, +15%.")
+
+    if not PITCH_REGEX.match(clean_pitch):
+        raise ValueError("Cao độ giọng không hợp lệ. Ví dụ hợp lệ: -5%, 0%, +10%.")
+
+    return clean_voice, clean_rate, clean_pitch
 
 def get_audio_cache_key(text: str, voice: str) -> str:
     normalized = text.strip().lower()
@@ -34,6 +55,9 @@ class TTSService:
         Deletes audio cache files that have not been accessed/modified in the last `days` days.
         Returns the count of deleted files.
         """
+        if days < 1:
+            raise ValueError("Số ngày dọn dẹp cache (days) phải lớn hơn hoặc bằng 1.")
+
         now = time.time()
         max_age_seconds = days * 86400
         deleted_count = 0
@@ -49,6 +73,24 @@ class TTSService:
 
         return deleted_count
 
+    def get_cached_file(
+        self,
+        text: str,
+        voice: str = "en-GB-SoniaNeural",
+        rate: str = "0%",
+        pitch: str = "0%",
+    ) -> Optional[Path]:
+        clean_voice, clean_rate, clean_pitch = validate_ssml_params(voice, rate, pitch)
+        cache_key = get_audio_cache_key(f"{text}_{clean_rate}_{clean_pitch}", clean_voice)
+        cache_file = self.cache_dir / f"{cache_key}.mp3"
+        if cache_file.exists():
+            try:
+                os.utime(cache_file, None)
+            except Exception:
+                pass
+            return cache_file
+        return None
+
     async def synthesize_speech(
         self,
         text: str,
@@ -61,6 +103,7 @@ class TTSService:
         Returns a tuple of (audio_bytes, is_from_cache).
         Refreshes cache file timestamp (mtime) on every access to enforce 15-day sliding TTL.
         """
+        voice, rate, pitch = validate_ssml_params(voice, rate, pitch)
         cache_key = get_audio_cache_key(f"{text}_{rate}_{pitch}", voice)
         cache_file = self.cache_dir / f"{cache_key}.mp3"
 

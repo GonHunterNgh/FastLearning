@@ -2,10 +2,42 @@ import re
 import json
 import html
 import urllib.request
+import urllib.parse
+import ipaddress
 import asyncio
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional
 from services.phonetics_service import get_word_ipa
+
+def validate_quizlet_url(url: str) -> str:
+    cleaned = (url or "").strip()
+    if not cleaned:
+        raise ValueError("Đường dẫn Quizlet không được để trống.")
+    
+    parsed = urllib.parse.urlsplit(cleaned)
+    if parsed.scheme.lower() not in ("http", "https"):
+        raise ValueError("Chỉ chấp nhận giao thức an toàn http hoặc https.")
+    
+    hostname = (parsed.hostname or "").lower()
+    if not hostname:
+        raise ValueError("Đường dẫn không có tên miền hợp lệ.")
+    
+    # Block raw IP addresses (SSRF protection for localhost, private clouds, metadata 169.254.x)
+    try:
+        ip = ipaddress.ip_address(hostname)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+            raise ValueError("Chỉ chấp nhận đường dẫn từ tên miền Quizlet hợp lệ (quizlet.com).")
+    except ValueError:
+        pass
+    
+    if hostname in ("localhost", "127.0.0.1") or hostname.startswith("127."):
+        raise ValueError("Chỉ chấp nhận đường dẫn từ tên miền Quizlet hợp lệ (quizlet.com).")
+
+    # Strict domain check: quizlet.com or subdomain.quizlet.com
+    if hostname != "quizlet.com" and not hostname.endswith(".quizlet.com"):
+        raise ValueError("Chỉ chấp nhận đường dẫn từ tên miền Quizlet hợp lệ (quizlet.com).")
+    
+    return cleaned
 
 @dataclass
 class QuizletScrapeResult:
@@ -132,12 +164,13 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
     return QuizletScrapeResult(title=title, terms=_enrich_terms_with_ipa(terms))
 
 def _fetch_html_sync(url: str) -> str:
+    safe_url = validate_quizlet_url(url)
     headers = {
         "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Quizlet/8.28",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
     }
-    req = urllib.request.Request(url, headers=headers)
+    req = urllib.request.Request(safe_url, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             return resp.read().decode("utf-8")

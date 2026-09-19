@@ -1,6 +1,7 @@
 import asyncio
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, Response, BackgroundTasks
+from fastapi import FastAPI, HTTPException, Response, BackgroundTasks, Query
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from typing import Optional, List
@@ -43,10 +44,16 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Enable CORS for frontend
+# Enable CORS for frontend with secure origin whitelist
+origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -54,7 +61,7 @@ app.add_middleware(
 
 
 class TTSRequest(BaseModel):
-    text: str = Field(..., min_length=1, description="Text to pronounce")
+    text: str = Field(..., min_length=1, max_length=500, description="Text to pronounce (max 500 chars)")
     voice: Optional[str] = Field("en-GB-SoniaNeural", description="Azure Voice name")
     rate: Optional[str] = Field("0%", description="Speech rate adjust, e.g. -10% or 0%")
     pitch: Optional[str] = Field("0%", description="Pitch adjustment")
@@ -62,7 +69,7 @@ class TTSRequest(BaseModel):
     speech_region: Optional[str] = Field(None, description="Optional override speech region")
 
 class EnrichRequest(BaseModel):
-    words: List[str] = Field(..., min_length=1, description="List of English words to enrich")
+    words: List[str] = Field(..., min_length=1, max_length=50, description="List of English words to enrich (max 50 words)")
     api_key: Optional[str] = Field(None, description="Optional override OpenCode Zen API key")
     model: Optional[str] = Field("zen-default", description="Model name, e.g. zen-default or zen-fast")
 
@@ -97,11 +104,27 @@ async def text_to_speech(req: TTSRequest):
                 speech_region=req.speech_region or config.SPEECH_REGION,
             )
 
+        voice = req.voice or "en-GB-SoniaNeural"
+        rate = req.rate or "0%"
+        pitch = req.pitch or "0%"
+
+        # Check if file exists in cache first to serve FileResponse (zero Python RAM overhead via kernel sendfile)
+        cached_file = service.get_cached_file(text=req.text, voice=voice, rate=rate, pitch=pitch)
+        if cached_file:
+            return FileResponse(
+                path=cached_file,
+                media_type="audio/mpeg",
+                headers={
+                    "X-Audio-Cached": "true",
+                    "Cache-Control": "public, max-age=31536000",
+                },
+            )
+
         audio_bytes, is_cached = await service.synthesize_speech(
             text=req.text,
-            voice=req.voice or "en-GB-SoniaNeural",
-            rate=req.rate or "0%",
-            pitch=req.pitch or "0%",
+            voice=voice,
+            rate=rate,
+            pitch=pitch,
         )
 
         return Response(
@@ -112,11 +135,13 @@ async def text_to_speech(req: TTSRequest):
                 "Cache-Control": "public, max-age=31536000",
             },
         )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 class PrefetchRequest(BaseModel):
-    words: List[str] = Field(..., min_length=1, description="List of terms to prefetch audio for")
+    words: List[str] = Field(..., min_length=1, max_length=100, description="List of terms to prefetch audio for (max 100)")
     voice: Optional[str] = Field("en-GB-SoniaNeural", description="Azure Voice name")
     rate: Optional[str] = Field("0%", description="Speech rate adjust")
     pitch: Optional[str] = Field("0%", description="Pitch adjustment")
@@ -140,9 +165,9 @@ async def prefetch_audio(req: PrefetchRequest, background_tasks: BackgroundTasks
     }
 
 @app.post("/api/tts/clean-cache")
-async def clean_audio_cache(days: int = 15):
+async def clean_audio_cache(days: int = Query(15, ge=1, le=365, description="Số ngày tối thiểu để dọn dẹp cache (1-365)")):
     """
-    Dọn dẹp thủ công hoặc định kỳ các file cache âm thanh quá hạn N ngày (mặc định 15 ngày).
+    Dọn dẹp thủ công hoặc định kỳ các file cache âm thanh quá hạn N ngày (mặc định 15 ngày, tối thiểu 1 ngày).
     """
     deleted = tts_service.clean_expired_cache(days=days)
     return {
@@ -176,7 +201,7 @@ async def scrape_quizlet(req: ScrapeQuizletRequest):
     except QuizletBlockedException as e:
         raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

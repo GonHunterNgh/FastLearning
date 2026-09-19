@@ -1,0 +1,108 @@
+import pytest
+from pathlib import Path
+import sys
+
+# Add backend directory to sys.path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from fastapi.testclient import TestClient
+from main import app
+from services.quizlet_scraper import validate_quizlet_url
+from services.tts_service import validate_ssml_params, get_audio_cache_key
+
+client = TestClient(app)
+
+# 1. SSRF & LFI URL Validation Tests (Blind Test)
+def test_quizlet_url_validation_blocks_ssrf_and_lfi():
+    # Dangerous schemes
+    with pytest.raises(ValueError, match="giao thức an toàn"):
+        validate_quizlet_url("file:///etc/passwd")
+    
+    with pytest.raises(ValueError, match="giao thức an toàn"):
+        validate_quizlet_url("ftp://quizlet.com/set")
+
+    # Dangerous hosts / SSRF
+    with pytest.raises(ValueError, match="tên miền Quizlet hợp lệ"):
+        validate_quizlet_url("http://169.254.169.254/latest/meta-data/")
+
+    with pytest.raises(ValueError, match="tên miền Quizlet hợp lệ"):
+        validate_quizlet_url("http://localhost:8000/api/config")
+
+    with pytest.raises(ValueError, match="tên miền Quizlet hợp lệ"):
+        validate_quizlet_url("http://127.0.0.1:8000/")
+
+    # Domain spoofing
+    with pytest.raises(ValueError, match="tên miền Quizlet hợp lệ"):
+        validate_quizlet_url("https://evil-quizlet.com/12345/set")
+
+    with pytest.raises(ValueError, match="tên miền Quizlet hợp lệ"):
+        validate_quizlet_url("https://quizlet.com.attacker.com/set")
+
+    # Valid Quizlet URLs
+    assert validate_quizlet_url("https://quizlet.com/vn/879123456/unit-1-flash-cards/") == "https://quizlet.com/vn/879123456/unit-1-flash-cards/"
+    assert validate_quizlet_url("https://www.quizlet.com/123456/terms/") == "https://www.quizlet.com/123456/terms/"
+
+
+# 2. SSML XML Injection Tests (Blind Test)
+def test_tts_ssml_param_validation():
+    # Valid params
+    voice, rate, pitch = validate_ssml_params("en-GB-SoniaNeural", "0%", "0%")
+    assert voice == "en-GB-SoniaNeural"
+    assert rate == "0%"
+    assert pitch == "0%"
+
+    voice, rate, pitch = validate_ssml_params("en-US-Nova:DragonHDLatestNeural", "-10%", "+5%")
+    assert voice == "en-US-Nova:DragonHDLatestNeural"
+    assert rate == "-10%"
+    assert pitch == "+5%"
+
+    # Invalid voice (injection attempt)
+    with pytest.raises(ValueError, match="Giọng đọc không hợp lệ"):
+        validate_ssml_params("en-GB-SoniaNeural'><script>", "0%", "0%")
+
+    with pytest.raises(ValueError, match="Giọng đọc không hợp lệ"):
+        validate_ssml_params("voice\" or 1=1", "0%", "0%")
+
+    # Invalid rate
+    with pytest.raises(ValueError, match="Tốc độ đọc không hợp lệ"):
+        validate_ssml_params("en-GB-SoniaNeural", "0%'>inject", "0%")
+
+    # Invalid pitch
+    with pytest.raises(ValueError, match="Cao độ giọng không hợp lệ"):
+        validate_ssml_params("en-GB-SoniaNeural", "0%", "+1000%")
+
+
+# 3. Clean Cache DoS Protection (Blind Test)
+def test_clean_cache_prevents_wipe():
+    # days <= 0 must be rejected with 422
+    response = client.post("/api/tts/clean-cache?days=0")
+    assert response.status_code == 422
+
+    response = client.post("/api/tts/clean-cache?days=-5")
+    assert response.status_code == 422
+
+    # days >= 1 is valid
+    response = client.post("/api/tts/clean-cache?days=15")
+    assert response.status_code == 200
+
+
+# 4. Request Payload Size Limits (Blind Test)
+def test_payload_size_limits():
+    # Text > 500 chars in /api/tts must return 422
+    huge_text = "word " * 150  # > 700 chars
+    response = client.post("/api/tts", json={"text": huge_text})
+    assert response.status_code == 422
+
+    # Prefetch > 100 words must return 422
+    too_many_words = [f"word{i}" for i in range(150)]
+    response = client.post("/api/tts/prefetch", json={"words": too_many_words})
+    assert response.status_code == 422
+
+
+# 5. Scrape Endpoint Rejects Malicious URLs
+def test_scrape_endpoint_rejects_ssrf():
+    response = client.post("/api/scrape-quizlet", json={"url": "file:///etc/passwd"})
+    assert response.status_code in (400, 422)
+
+    response = client.post("/api/scrape-quizlet", json={"url": "http://169.254.169.254/meta-data"})
+    assert response.status_code in (400, 422)
