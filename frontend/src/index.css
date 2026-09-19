@@ -1521,5 +1521,251 @@ body {
   flex-shrink: 0;
 }
 
+/* ==========================================================================
+   SRS (Spaced Repetition System SM-2) Mode Styles
+   ========================================================================== */
+.badge-srs-due {
+  background: linear-gradient(135deg, #7928ca, #ff0080);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 0 10px rgba(121, 40, 202, 0.4);
+}
+
+.badge-srs-done {
+  background: rgba(35, 194, 137, 0.2);
+  color: #23c289;
+  border: 1px solid rgba(35, 194, 137, 0.4);
+}
+
+.srs-header-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+  padding: 0 4px;
+}
+
+.srs-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.srs-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #a78bfa;
+  margin-bottom: 2px;
+}
+
+.srs-card-counter {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.srs-card-counter strong {
+  color: #ffffff;
+}
+
+.srs-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+/* 4 SRS Action Buttons Grid */
+.srs-action-bar-wrapper {
+  margin-top: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.srs-rating-buttons-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  width: 100%;
+  max-width: 680px;
+}
+
+.srs-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 14px 8px;
+  border-radius: 12px;
+  cursor: pointer;
+  position: relative;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  background: var(--bg-card);
+  border: 2px solid transparent;
+  user-select: none;
+}
+
+.srs-btn:hover:not(:disabled) {
+  transform: translateY(-3px);
+}
+
+.srs-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(0.5);
+}
+
+.srs-interval-preview {
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 4px;
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+.srs-btn-title {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+}
+
+.srs-hotkey-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 10px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+
+/* Button Variants */
+.srs-btn-again {
+  border-color: rgba(255, 77, 79, 0.4);
+  color: #ff4d4f;
+}
+.srs-btn-again .srs-interval-preview {
+  background: rgba(255, 77, 79, 0.15);
+  color: #ff4d4f;
+}
+.srs-btn-again:hover:not(:disabled) {
+  background: rgba(255, 77, 79, 0.12);
+  box-shadow: 0 6px 16px rgba(255, 77, 79, 0.25);
+  border-color: #ff4d4f;
+}
+
+.srs-btn-hard {
+  border-color: rgba(250, 140, 22, 0.4);
+  color: #fa8c16;
+}
+.srs-btn-hard .srs-interval-preview {
+  background: rgba(250, 140, 22, 0.15);
+  color: #fa8c16;
+}
+.srs-btn-hard:hover:not(:disabled) {
+  background: rgba(250, 140, 22, 0.12);
+  box-shadow: 0 6px 16px rgba(250, 140, 22, 0.25);
+  border-color: #fa8c16;
+}
+
+.srs-btn-good {
+  border-color: rgba(35, 194, 137, 0.4);
+  color: #23c289;
+}
+.srs-btn-good .srs-interval-preview {
+  background: rgba(35, 194, 137, 0.15);
+  color: #23c289;
+}
+.srs-btn-good:hover:not(:disabled) {
+  background: rgba(35, 194, 137, 0.12);
+  box-shadow: 0 6px 16px rgba(35, 194, 137, 0.25);
+  border-color: #23c289;
+}
+
+.srs-btn-easy {
+  border-color: rgba(66, 85, 255, 0.4);
+  color: #4255ff;
+}
+.srs-btn-easy .srs-interval-preview {
+  background: rgba(66, 85, 255, 0.15);
+  color: #4255ff;
+}
+.srs-btn-easy:hover:not(:disabled) {
+  background: rgba(66, 85, 255, 0.12);
+  box-shadow: 0 6px 16px rgba(66, 85, 255, 0.25);
+  border-color: #4255ff;
+}
+
+.srs-flip-reminder {
+  font-size: 13px;
+  color: var(--text-secondary);
+  animation: pulseHint 2s infinite ease-in-out;
+}
+
+@keyframes pulseHint {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+
+/* Completion Screen */
+.srs-complete-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  padding: 48px 32px;
+  text-align: center;
+  max-width: 680px;
+  margin: 32px auto;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+}
+
+.srs-stats-pills-row {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 24px 0 12px 0;
+}
+
+.srs-stat-pill {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 120px;
+}
+
+.srs-stat-pill .pill-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.srs-stat-pill .pill-val {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+
 
 

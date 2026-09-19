@@ -11,8 +11,8 @@
 |---|---|---|---|
 | **Phase 0** | **Check Var Bảo Mật & Tối Ưu RAM/Cache** | ✅ **HOÀN THÀNH** | Vá SSRF, SSML injection, DoS wipe, Payload limits, CORS, LRU Audio Cache (60 blobs), FileResponse |
 | **Phase 1** | **AI Real-time Suggestion & Contextual Images** | ✅ **HOÀN THÀNH** | Gõ từ -> Groq 140ms sinh IPA, loại từ, nghĩa, ví dụ + Tự pick 4 ảnh ngữ cảnh từ Bing/Unsplash |
-| **Phase 2** | **Spaced Repetition System (SRS SM-2)** | 🟡 **TIẾP THEO** | Thuật toán lặp lại ngắt quãng SuperMemo SM-2, quản lý ngày đến hạn, Tab "Ôn tập hôm nay" |
-| **Phase 3** | **Match Game (Nối từ tính giờ)** | ⚪ *Chờ thực hiện* | Trò chơi ghép cặp 12 thẻ (từ vựng - định nghĩa), đồng hồ đếm giây, bảng xếp hạng kỷ lục |
+| **Phase 2** | **Spaced Repetition System (SRS SM-2)** | ✅ **HOÀN THÀNH** | Thuật toán lặp lại ngắt quãng SuperMemo SM-2, quản lý ngày đến hạn, Tab "Ôn tập hôm nay" |
+| **Phase 3** | **Match Game (Nối từ tính giờ)** | 🟡 **TIẾP THEO** | Trò chơi ghép cặp 12 thẻ (từ vựng - định nghĩa), đồng hồ đếm giây, bảng xếp hạng kỷ lục |
 | **Phase 4** | **Dictation / Spelling Mode (Nghe viết chính tả)** | ⚪ *Chờ thực hiện* | Che mặt chữ, phát âm Azure TTS, gõ từ vào input, diff highlight ký tự đúng/sai và gợi ý Hint |
 | **Phase 5** | **Quản lý Thư mục (Folders) & Export/Backup** | ⚪ *Chờ thực hiện* | Phân loại bộ từ theo Thư mục (IELTS, IT, Daily), xuất file Anki .apkg, CSV, JSON |
 
@@ -48,15 +48,24 @@
   - Nút "Áp dụng (Apply)" tự động điền Term, IPA, Nghĩa, Ví dụ, Ảnh.
 - [x] **Frontend Card Image Display (`FlashcardViewer.jsx` & `TestMode.jsx`)**:
   - Hiển thị ảnh minh họa tinh tế, bo góc mềm mại, tự co giãn responsive trên thẻ (cả chế độ Thuật ngữ trước & Định nghĩa trước).
-- [x] **Kiểm thử & Push Git**: 21/21 backend tests passed, frontend build 454ms passed, sẵn sàng commit & push git.
+- [x] **Kiểm thử & Push Git**: 21/21 backend tests passed, frontend build 454ms passed, commit `f3de8d8` đã push GitHub.
 
 ---
 
-### ⚪ Phase 2: Spaced Repetition System (SRS SM-2)
-- [ ] TDD: Viết test cho logic toán học SM-2 (`frontend/src/tests/srsEngine.test.js`).
-- [ ] Triển khai `srsEngine.js`: Tính toán `interval`, `repetition`, `easeFactor`, `dueDate` qua 4 mức đánh giá (Again, Hard, Good, Easy).
-- [ ] Hàm `getDueCards(set)`: Lọc thẻ đến hạn hôm nay.
-- [ ] Giao diện: Thêm tab / bộ lọc **"Ôn tập hôm nay"** kèm badge đếm số lượng từ.
+### ✅ Phase 2: Spaced Repetition System (SRS SM-2) (Đã hoàn thành & Đã kiểm thử)
+- [x] **TDD Test Suite (`frontend/tests/test_srs_engine.test.js`)**:
+  - 7/7 test cases bao quát toàn bộ toán học SuperMemo SM-2 (Again, Hard, Good, Easy), lọc ngày đến hạn, thống kê deck.
+- [x] **Pure Engine (`frontend/src/services/srsEngine.js`)**:
+  - Thuật toán SM-2 chuẩn xác với giới hạn EF tối thiểu 1.30, nhãn dự báo chu kỳ cho từng nút bấm.
+- [x] **Storage & State Integration (`frontend/src/services/storage.js`)**:
+  - Bổ sung `updateCardSRS()`, `resetSetSRS()`, hỗ trợ study mode `'srs'`.
+- [x] **Giao diện Người Dùng (`SRSMode.jsx` & `ModeNavigation.jsx`)**:
+  - Tab "Ôn tập (SRS)" với badge `X cần ôn` nổi bật.
+  - Thẻ lật 3D, âm thanh Azure TTS, ảnh minh họa, phiên âm IPA.
+  - 4 nút đánh giá chuẩn khoa học kèm phím tắt `1, 2, 3, 4` và phím `Space` lật thẻ.
+  - Tự động xoay vòng từ "Quên (Again)" về cuối hàng đợi trong ngày để ôn lại.
+  - Màn hình chúc mừng kết thúc buổi học kèm hiệu ứng pháo hoa Confetti.
+- [x] **Kiểm thử & Push Git**: 7/7 unit tests passed, 21/21 backend tests passed, frontend build 466ms passed.
 
 ---
 

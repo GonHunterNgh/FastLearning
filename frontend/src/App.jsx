@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Header from './components/Header';
 import FlashcardViewer from './components/FlashcardViewer';
 import TermsList from './components/TermsList';
 import ModeNavigation from './components/ModeNavigation';
 import TestMode from './components/TestMode';
+import SRSMode from './components/SRSMode';
 import ImportModal from './components/ImportModal';
 import SettingsModal from './components/SettingsModal';
 import {
@@ -19,6 +20,7 @@ import {
   saveAppSettings,
 } from './services/storage';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
+import { getSRSStats, getTodayDateString } from './services/srsEngine';
 
 export default function App() {
   const [sets, setSets] = useState(() => getSets());
@@ -157,6 +159,11 @@ export default function App() {
   };
 
   const currentSetProgress = getSetTestProgress(activeSet);
+  const todayStr = useMemo(() => getTodayDateString(), []);
+  const currentSetSRSStats = useMemo(() => {
+    if (!activeSet || !Array.isArray(activeSet.cards)) return { totalCards: 0, dueCount: 0 };
+    return getSRSStats(activeSet.cards, todayStr);
+  }, [activeSet, todayStr]);
 
   return (
     <div className="app-layout">
@@ -189,11 +196,12 @@ export default function App() {
           )}
         </div>
 
-        {/* Mode Navigation Tabs (Học / Kiểm tra) */}
+        {/* Mode Navigation Tabs (Học / Kiểm tra / Ôn tập SRS) */}
         <ModeNavigation
           activeMode={activeMode}
           onSelectMode={handleSelectMode}
           testProgress={currentSetProgress}
+          srsStats={currentSetSRSStats}
         />
 
         {/* Conditional Study Mode Views */}
@@ -206,6 +214,16 @@ export default function App() {
             onBackToFlashcards={() => handleSelectMode('learn')}
             autoPlayDefault={appSettings.autoPlayAudio}
             onCardChange={handleCardChange}
+            cardFrontSide={appSettings.cardFrontSide || 'term'}
+            onUpdateCardIpa={handleUpdateCardIpa}
+          />
+        ) : activeMode === 'srs' ? (
+          <SRSMode
+            set={activeSet}
+            sets={sets}
+            onUpdateSets={updateSets}
+            onBackToLearn={() => handleSelectMode('learn')}
+            autoPlayDefault={appSettings.autoPlayAudio}
             cardFrontSide={appSettings.cardFrontSide || 'term'}
             onUpdateCardIpa={handleUpdateCardIpa}
           />

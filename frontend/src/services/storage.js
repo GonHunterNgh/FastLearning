@@ -489,8 +489,8 @@ export function saveAppSettings(settings) {
 export function getActiveStudyMode() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY_STUDY_MODE);
-    if (saved === 'test') {
-      return 'test';
+    if (['test', 'srs'].includes(saved)) {
+      return saved;
     }
     return 'learn';
   } catch (e) {
@@ -500,7 +500,7 @@ export function getActiveStudyMode() {
 
 export function setActiveStudyMode(mode) {
   try {
-    if (['learn', 'test'].includes(mode)) {
+    if (['learn', 'test', 'srs'].includes(mode)) {
       localStorage.setItem(STORAGE_KEY_STUDY_MODE, mode);
     }
   } catch (e) {
@@ -561,6 +561,38 @@ export function resetSetTestStatus(sets, setId) {
     const updatedCards = s.cards.map((c) => ({
       ...c,
       testStatus: 'untested',
+    }));
+    return { ...s, cards: updatedCards };
+  });
+  saveSets(updatedSets);
+  return updatedSets;
+}
+
+export function updateCardSRS(sets, setId, cardId, srsData) {
+  const updatedSets = sets.map((s) => {
+    if (s.id !== setId) return s;
+    const updatedCards = s.cards.map((c) =>
+      c.id === cardId ? { ...c, srs: srsData } : c
+    );
+    return { ...s, cards: updatedCards };
+  });
+  saveSets(updatedSets);
+  return updatedSets;
+}
+
+export function resetSetSRS(sets, setId, defaultTodayStr) {
+  const updatedSets = sets.map((s) => {
+    if (s.id !== setId) return s;
+    const today = defaultTodayStr || new Date().toISOString().split('T')[0];
+    const updatedCards = s.cards.map((c) => ({
+      ...c,
+      srs: {
+        interval: 0,
+        repetition: 0,
+        easeFactor: 2.5,
+        dueDate: today,
+        state: 'new',
+      },
     }));
     return { ...s, cards: updatedCards };
   });

@@ -1,10 +1,11 @@
 import React from 'react';
-import { Layers, CheckSquare } from 'lucide-react';
+import { Layers, CheckSquare, Brain } from 'lucide-react';
 
 export default function ModeNavigation({
   activeMode = 'learn',
   onSelectMode,
   testProgress,
+  srsStats,
 }) {
   return (
     <nav className="mode-navigation-bar" aria-label="Chế độ học tập">
@@ -36,6 +37,25 @@ export default function ModeNavigation({
               {testProgress.state === 'completed'
                 ? `${testProgress.masteredCount}/${testProgress.totalCount}`
                 : `${testProgress.testedCount}/${testProgress.totalCount}`}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className={`mode-tab-btn ${activeMode === 'srs' ? 'active' : ''}`}
+          onClick={() => onSelectMode('srs')}
+          title="Chế độ Ôn tập ngắt quãng (SuperMemo SM-2 Spaced Repetition) dựa theo chu kỳ quên"
+        >
+          <Brain size={18} className="mode-icon" />
+          <span className="mode-label">Ôn tập (SRS)</span>
+          {srsStats && srsStats.dueCount > 0 ? (
+            <span className="mode-progress-badge badge-srs-due">
+              {srsStats.dueCount} cần ôn
+            </span>
+          ) : (
+            <span className="mode-progress-badge badge-srs-done">
+              Xong
             </span>
           )}
         </button>
