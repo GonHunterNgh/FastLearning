@@ -175,7 +175,7 @@ export default function TermsList({
     <div className="terms-section">
       <div className="terms-header">
         <div className="terms-title">
-          <span>Thuật ngữ trong học phần này</span>
+          <span>Danh sách từ vựng</span>
           <span className="terms-count-badge">{cards.length}</span>
         </div>
 
@@ -439,20 +439,14 @@ export default function TermsList({
                   </button>
                 )}
 
-                {/* Example context if present on front */}
-                {parsed.exampleText && (
-                  <div className="term-example-small" style={{ marginTop: 4 }}>
-                    <span>"{parsed.exampleText}"</span>
-                  </div>
-                )}
               </div>
 
-            {/* Mid: Definition + Example */}
+            {/* Mid: Definition + Example (Exact 1 instance) */}
             <div className="term-col-mid">
               <div className="term-definition">{card.definition}</div>
-              {card.example && (
+              {(card.example || parsed.exampleText) && (
                 <div className="term-example-small">
-                  <span>"{card.example}"</span>
+                  <span>"{card.example || parsed.exampleText}"</span>
                   {card.example_vi && <span> — {card.example_vi}</span>}
                 </div>
               )}

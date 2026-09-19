@@ -78,18 +78,18 @@
 }
 
 [data-theme="light"] .pos-pill-badge {
-  background: rgba(66, 85, 255, 0.08);
-  border-color: rgba(66, 85, 255, 0.25);
-  color: #3b82f6;
+  background: rgba(100, 116, 139, 0.08);
+  border-color: rgba(100, 116, 139, 0.22);
+  color: #475569;
 }
 
 [data-theme="light"] .pos-tag {
-  color: #2563eb;
+  color: #334155;
 }
 
 [data-theme="light"] .pos-label-vi {
-  color: #4b5563;
-  border-left-color: rgba(0, 0, 0, 0.15);
+  color: #64748b;
+  border-left-color: rgba(0, 0, 0, 0.12);
 }
 
 [data-theme="light"] .srs-btn {
@@ -535,9 +535,9 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: rgba(66, 85, 255, 0.16);
-  border: 1px solid rgba(66, 85, 255, 0.4);
-  color: #9da8ff;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
   padding: 3px 10px;
   border-radius: 20px;
   font-size: 13px;
@@ -547,13 +547,13 @@ body {
 
 .pos-tag {
   font-weight: 700;
-  color: #c4ceff;
+  color: #e2e8f0;
 }
 
 .pos-label-vi {
-  color: #8fa0ff;
+  color: #94a3b8;
   font-size: 11px;
-  border-left: 1px solid rgba(255, 255, 255, 0.2);
+  border-left: 1px solid rgba(255, 255, 255, 0.15);
   padding-left: 6px;
 }
 

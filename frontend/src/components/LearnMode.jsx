@@ -238,12 +238,20 @@ export default function LearnMode({
       lastSpokenRef.current = { cardId: null, face: null };
 
       // Queue management:
-      // If UNKNOWN (false): non-punitive, re-insert at the end of queue to review again today
+      // If UNKNOWN (false): non-punitive, re-insert randomly 2 to 10 positions behind
       if (!isKnown) {
         const recycledCard = { ...currentCard, srs: nextSRS };
         setReviewQueue((prevQueue) => {
           const nextQ = prevQueue.slice(1);
-          nextQ.push(recycledCard);
+          if (nextQ.length === 0) {
+            return [recycledCard];
+          }
+          // Random offset between 2 and 10 (bounded by queue length)
+          const minOffset = Math.min(2, nextQ.length);
+          const maxOffset = Math.min(10, nextQ.length);
+          const randomOffset = Math.floor(Math.random() * (maxOffset - minOffset + 1)) + minOffset;
+
+          nextQ.splice(randomOffset, 0, recycledCard);
           return nextQ;
         });
       } else {
@@ -359,11 +367,7 @@ export default function LearnMode({
       {/* Top Learning Session Header */}
       <div className="srs-header-bar">
         <div className="srs-header-left">
-          <div className="srs-mode-badge" style={{ background: 'rgba(66, 85, 255, 0.15)', color: '#4255ff' }}>
-            <Brain size={15} />
-            <span>Học & Ôn tập (Spaced Repetition)</span>
-          </div>
-          <div className="srs-card-counter">
+          <div className="srs-card-counter" style={{ fontSize: 14 }}>
             {reviewQueue.length > 0 ? (
               <>Còn <strong>{reviewQueue.length}</strong> từ trong phiên học</>
             ) : (
@@ -586,11 +590,6 @@ export default function LearnMode({
                     </div>
                   )}
                 </div>
-
-                <div className="card-footer-hint">
-                  <RotateCw size={14} />
-                  <span>Bấm vào thẻ hoặc nhấn phím Space để lật mặt sau</span>
-                </div>
               </div>
 
               {/* FACE 2: BACK */}
@@ -694,11 +693,6 @@ export default function LearnMode({
                     </>
                   )}
                 </div>
-
-                <div className="card-footer-hint">
-                  <RotateCw size={14} />
-                  <span>Bấm vào thẻ hoặc phím Space để lật lại</span>
-                </div>
               </div>
             </div>
           </div>
@@ -751,21 +745,19 @@ export default function LearnMode({
                 display: 'flex',
                 justifyContent: 'center',
                 alignItems: 'center',
-                gap: 16,
-                marginTop: 12,
+                gap: 14,
+                marginTop: 14,
                 fontSize: 12,
                 color: 'var(--text-secondary)',
               }}
             >
-              <span>Phím <kbd className="kbd">Space</kbd> để lật thẻ</span>
+              <span><kbd className="kbd">Space</kbd> Lật thẻ</span>
               <span>•</span>
-              <span>Phím <kbd className="kbd">1</kbd> Chưa thuộc</span>
+              <span><kbd className="kbd">S</kbd> Nghe từ</span>
               <span>•</span>
-              <span>Phím <kbd className="kbd">2</kbd> Thuộc</span>
+              <span><kbd className="kbd">E</kbd> Nghe ví dụ</span>
               <span>•</span>
-              <span>Phím <kbd className="kbd">S</kbd> Nghe từ</span>
-              <span>•</span>
-              <span>Phím <kbd className="kbd">E</kbd> Nghe ví dụ</span>
+              <span><kbd className="kbd">X</kbd> Gắn sao</span>
             </div>
           </div>
 
@@ -803,14 +795,7 @@ export default function LearnMode({
       )}
 
       {/* Terms List Below Flashcard */}
-      <div style={{ marginTop: 40 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-          <h2 style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Layers size={20} color="#4255ff" />
-            <span>Danh sách từ vựng</span>
-          </h2>
-        </div>
-
+      <div style={{ marginTop: 32 }}>
         <TermsList
           cards={set?.cards || []}
           onToggleStar={onToggleStar}
