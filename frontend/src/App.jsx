@@ -6,6 +6,7 @@ import ModeNavigation from './components/ModeNavigation';
 import TestMode from './components/TestMode';
 import SRSMode from './components/SRSMode';
 import MatchMode from './components/MatchMode';
+import SpellingMode from './components/SpellingMode';
 import ImportModal from './components/ImportModal';
 import SettingsModal from './components/SettingsModal';
 import {
@@ -230,6 +231,11 @@ export default function App() {
           />
         ) : activeMode === 'match' ? (
           <MatchMode
+            set={activeSet}
+            onBackToLearn={() => handleSelectMode('learn')}
+          />
+        ) : activeMode === 'spelling' ? (
+          <SpellingMode
             set={activeSet}
             onBackToLearn={() => handleSelectMode('learn')}
           />

@@ -13,8 +13,8 @@
 | **Phase 1** | **AI Real-time Suggestion & Contextual Images** | ✅ **HOÀN THÀNH** | Gõ từ -> Groq 140ms sinh IPA, loại từ, nghĩa, ví dụ + Tự pick 4 ảnh ngữ cảnh từ Bing/Unsplash |
 | **Phase 2** | **Spaced Repetition System (SRS SM-2)** | ✅ **HOÀN THÀNH** | Thuật toán lặp lại ngắt quãng SuperMemo SM-2, quản lý ngày đến hạn, Tab "Ôn tập hôm nay" |
 | **Phase 3** | **Match Game (Nối từ tính giờ)** | ✅ **HOÀN THÀNH** | Trò chơi ghép cặp 12 thẻ (từ vựng - định nghĩa), đồng hồ đếm giây, bảng xếp hạng kỷ lục |
-| **Phase 4** | **Dictation / Spelling Mode (Nghe viết chính tả)** | 🟡 **TIẾP THEO** | Che mặt chữ, phát âm Azure TTS, gõ từ vào input, diff highlight ký tự đúng/sai và gợi ý Hint |
-| **Phase 5** | **Quản lý Thư mục (Folders) & Export/Backup** | ⚪ *Chờ thực hiện* | Phân loại bộ từ theo Thư mục (IELTS, IT, Daily), xuất file Anki .apkg, CSV, JSON |
+| **Phase 4** | **Dictation / Spelling Mode (Nghe viết chính tả)** | ✅ **HOÀN THÀNH** | Che mặt chữ, phát âm Azure TTS, gõ từ vào input, diff highlight ký tự đúng/sai và gợi ý Hint |
+| **Phase 5** | **Quản lý Thư mục (Folders) & Export/Backup** | 🟡 **TIẾP THEO** | Phân loại bộ từ theo Thư mục (IELTS, IT, Daily), xuất file Anki .apkg, CSV, JSON |
 
 ---
 
@@ -82,14 +82,26 @@
   - Đồng hồ đếm giờ live tính mili-giây với phím dừng và chuyển trạng thái linh hoạt.
   - Hiệu ứng: Chọn thẻ viền phát sáng xanh, Ghép đúng thu nhỏ tan biến, Ghép sai rung lắc đỏ (shake animation) kèm phạt thời gian (+1.0s).
   - Màn hình chiến thắng rực rỡ với hiệu ứng Confetti và vinh danh kỷ lục mới 🏆.
-- [x] **Kiểm thử & Push Git**: 11/11 frontend unit tests passed, 21/21 backend tests passed, frontend build 468ms passed.
+- [x] **Kiểm thử & Push Git**: 11/11 frontend unit tests passed, 21/21 backend tests passed, frontend build 468ms passed, commit `537e211` đã push GitHub.
 
 ---
 
-### ⚪ Phase 4: Dictation / Spelling Mode (Nghe gõ chính tả)
-- [ ] TDD: Test thuật toán so sánh chuỗi ký tự và sinh mảng diff highlight.
-- [ ] Chế độ nghe audio Azure TTS che mặt chữ.
-- [ ] Ô nhập gõ từ vựng, kiểm tra chính tả từng ký tự, nút Hint mở từng chữ cái.
+### ✅ Phase 4: Dictation / Spelling Mode (Nghe gõ chính tả) (Đã hoàn thành & Đã kiểm thử)
+- [x] **TDD Test Suite (`frontend/tests/test_spelling_engine.test.js`)**:
+  - 5/5 test cases kiểm chứng trích xuất từ gốc không POS/ví dụ, so khớp không phân biệt hoa thường, thuật toán diff token ký tự, mặt nạ gợi ý hint, và che từ trong câu ví dụ.
+- [x] **Pure Engine (`frontend/src/services/spellingEngine.js`)**:
+  - `getTargetSpellingWord()`: Loại bỏ nhãn POS tag `(v)/(n)` và câu ví dụ để lấy từ cần gõ.
+  - `diffSpelling()`: Phân tích từng ký tự: đúng (xanh lá), sai (đỏ), thiếu (vàng), thừa (đỏ).
+  - `getHintMask()`: Cơ chế hint mở dần từng chữ cái đầu tiên.
+  - `maskTargetWordInSentence()`: Tự động che từ mục tiêu trong câu ngữ cảnh bằng `[ _____ ]`.
+- [x] **Giao diện Dictation Chuẩn Quizlet (`SpellingMode.jsx` & `ModeNavigation.jsx`)**:
+  - Tab thứ 5: **"Chính tả (Spelling)"** với biểu tượng Headphones.
+  - Nút loa phát âm Azure TTS lớn ở trung tâm kèm hiệu ứng sóng âm khi đọc.
+  - Ô gõ từ vựng tự động focus, phím tắt `Enter` kiểm tra, `Space`/`S` nghe lại, `H` lấy gợi ý.
+  - Khung phản hồi trực quan: Diff highlight ký tự gõ sai, hiện IPA và câu ví dụ.
+  - Tự động đưa từ gõ sai về cuối hàng đợi để luyện lại.
+  - Màn hình hoàn thành báo cáo tỷ lệ gõ đúng lần đầu, số từ đã củng cố, bắn pháo hoa Confetti.
+- [x] **Kiểm thử & Push Git**: 16/16 frontend unit tests passed, 21/21 backend tests passed, frontend build 479ms passed.
 
 ---
 

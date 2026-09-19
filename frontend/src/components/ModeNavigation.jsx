@@ -1,5 +1,5 @@
 import React from 'react';
-import { Layers, CheckSquare, Brain, Gamepad2 } from 'lucide-react';
+import { Layers, CheckSquare, Brain, Gamepad2, Headphones } from 'lucide-react';
 
 export default function ModeNavigation({
   activeMode = 'learn',
@@ -68,6 +68,16 @@ export default function ModeNavigation({
         >
           <Gamepad2 size={18} className="mode-icon" />
           <span className="mode-label">Ghép thẻ (Match)</span>
+        </button>
+
+        <button
+          type="button"
+          className={`mode-tab-btn ${activeMode === 'spelling' ? 'active' : ''}`}
+          onClick={() => onSelectMode('spelling')}
+          title="Chế độ Luyện viết chính tả (Dictation & Spelling) qua âm thanh Azure TTS"
+        >
+          <Headphones size={18} className="mode-icon" />
+          <span className="mode-label">Chính tả (Spelling)</span>
         </button>
       </div>
     </nav>

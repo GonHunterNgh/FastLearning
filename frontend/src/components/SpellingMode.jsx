@@ -1,0 +1,483 @@
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import confetti from 'canvas-confetti';
+import {
+  Volume2,
+  Headphones,
+  Sparkles,
+  ArrowLeft,
+  CheckCircle2,
+  AlertCircle,
+  RotateCw,
+  Lightbulb,
+  CornerDownLeft,
+  HelpCircle,
+} from 'lucide-react';
+import { parseCardTerm } from '../services/termParser';
+import { playAudio } from '../services/api';
+import {
+  getTargetSpellingWord,
+  checkSpelling,
+  diffSpelling,
+  getHintMask,
+  maskTargetWordInSentence,
+} from '../services/spellingEngine';
+
+export default function SpellingMode({
+  set,
+  onBackToLearn,
+}) {
+  // Session cards queue
+  const [queue, setQueue] = useState(() => {
+    if (!set || !Array.isArray(set.cards)) return [];
+    return [...set.cards];
+  });
+
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [userInput, setUserInput] = useState('');
+  const [hintLevel, setHintLevel] = useState(0);
+
+  // Evaluation states: 'answering' | 'correct' | 'wrong' | 'retry_wrong'
+  const [evalState, setEvalState] = useState('answering');
+  const [diffTokens, setDiffTokens] = useState([]);
+
+  // Audio playing indicator
+  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+
+  // Statistics
+  const [initialTotal] = useState(() => (set?.cards?.length || 0));
+  const [firstTryCorrectCount, setFirstTryCorrectCount] = useState(0);
+  const [attemptedFirstTimeSet, setAttemptedFirstTimeSet] = useState(new Set());
+  const [isFinished, setIsFinished] = useState(false);
+
+  const inputRef = useRef(null);
+
+  const currentCard = queue[currentIndex] || null;
+  const parsed = currentCard ? parseCardTerm(currentCard.term) : null;
+  const targetWord = useMemo(() => {
+    if (!currentCard) return '';
+    return getTargetSpellingWord(currentCard.term);
+  }, [currentCard]);
+
+  // Audio pronunciation handler
+  const handleSpeak = useCallback(
+    async (text) => {
+      const wordToSpeak = text || targetWord;
+      if (!wordToSpeak || isPlayingAudio) return;
+
+      setIsPlayingAudio(true);
+      try {
+        await playAudio(wordToSpeak);
+      } catch (err) {
+        console.error('Audio playback error', err);
+      } finally {
+        setIsPlayingAudio(false);
+      }
+    },
+    [targetWord, isPlayingAudio]
+  );
+
+  // Auto-play audio and focus input on new card
+  useEffect(() => {
+    if (currentCard && targetWord && !isFinished) {
+      setUserInput('');
+      setHintLevel(0);
+      setEvalState('answering');
+      setDiffTokens([]);
+
+      handleSpeak(targetWord);
+
+      setTimeout(() => {
+        if (inputRef.current) inputRef.current.focus();
+      }, 100);
+    }
+  }, [currentIndex, currentCard?.id, isFinished]);
+
+  // Advance to next card
+  const handleAdvance = useCallback(() => {
+    if (currentIndex < queue.length - 1) {
+      setCurrentIndex((prev) => prev + 1);
+    } else {
+      // Completed all words in queue
+      try {
+        confetti({
+          particleCount: 140,
+          spread: 90,
+          origin: { y: 0.6 },
+        });
+      } catch (e) {}
+      setIsFinished(true);
+    }
+  }, [currentIndex, queue.length]);
+
+  // Submit answer
+  const handleSubmit = useCallback(
+    (e) => {
+      if (e) e.preventDefault();
+      if (!currentCard || !targetWord) return;
+
+      // In 'wrong' state, pressing Enter allows advancing after acknowledging
+      if (evalState === 'wrong') {
+        handleAdvance();
+        return;
+      }
+
+      if (evalState === 'correct') {
+        handleAdvance();
+        return;
+      }
+
+      const isCorrect = checkSpelling(userInput, targetWord);
+
+      // Track first-try stats
+      const cardId = currentCard.id;
+      if (!attemptedFirstTimeSet.has(cardId)) {
+        setAttemptedFirstTimeSet((prev) => new Set(prev).add(cardId));
+        if (isCorrect && hintLevel === 0) {
+          setFirstTryCorrectCount((prev) => prev + 1);
+        }
+      }
+
+      if (isCorrect) {
+        setEvalState('correct');
+        // Auto-advance after 1 second
+        setTimeout(() => {
+          handleAdvance();
+        }, 1000);
+      } else {
+        const diff = diffSpelling(userInput, targetWord);
+        setDiffTokens(diff);
+        setEvalState('wrong');
+
+        // Re-queue this card at the end of queue for reinforcement
+        setQueue((prevQueue) => [...prevQueue, currentCard]);
+      }
+    },
+    [currentCard, targetWord, evalState, userInput, hintLevel, attemptedFirstTimeSet, handleAdvance]
+  );
+
+  // Hint button: reveals next character
+  const handleUseHint = useCallback(() => {
+    if (!targetWord) return;
+    setHintLevel((prev) => Math.min(targetWord.length - 1, prev + 1));
+    if (inputRef.current) inputRef.current.focus();
+  }, [targetWord]);
+
+  // Keyboard navigation
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      // Space or S outside input triggers audio
+      if (e.target.tagName !== 'INPUT') {
+        if (e.key === ' ' || e.key === 's' || e.key === 'S') {
+          e.preventDefault();
+          handleSpeak(targetWord);
+        }
+      } else {
+        // Inside input: Ctrl+Space plays audio
+        if ((e.ctrlKey || e.metaKey) && e.code === 'Space') {
+          e.preventDefault();
+          handleSpeak(targetWord);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleSpeak, targetWord]);
+
+  // Restart session
+  const handleRestart = () => {
+    if (!set || !Array.isArray(set.cards)) return;
+    setQueue([...set.cards]);
+    setCurrentIndex(0);
+    setUserInput('');
+    setHintLevel(0);
+    setEvalState('answering');
+    setDiffTokens([]);
+    setFirstTryCorrectCount(0);
+    setAttemptedFirstTimeSet(new Set());
+    setIsFinished(false);
+  };
+
+  if (!set || !Array.isArray(set.cards) || set.cards.length === 0) {
+    return (
+      <div className="study-mode-container">
+        <div className="srs-complete-card">
+          <AlertCircle size={48} color="#fa8c16" style={{ margin: '0 auto 16px' }} />
+          <h2 className="resume-title">Chưa có từ vựng nào trong học phần này</h2>
+          <div className="resume-actions" style={{ marginTop: 20 }}>
+            <button type="button" className="btn btn-primary" onClick={onBackToLearn}>
+              <ArrowLeft size={16} />
+              <span>Về Thẻ ghi nhớ</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // VICTORY / COMPLETION SCREEN
+  if (isFinished) {
+    const accuracyPercent = Math.round((firstTryCorrectCount / Math.max(1, initialTotal)) * 100);
+
+    return (
+      <div className="study-mode-container">
+        <div className="spelling-finish-card">
+          <div className="resume-icon-badge" style={{ background: 'rgba(35, 194, 137, 0.15)', color: '#23c289' }}>
+            <CheckCircle2 size={48} />
+          </div>
+
+          <h2 className="resume-title">Chúc mừng! Bạn đã hoàn thành bài chính tả</h2>
+          <p className="resume-desc">
+            Toàn bộ từ vựng trong học phần <strong>{set?.title}</strong> đã được kiểm tra và củng cố cách viết chính xác!
+          </p>
+
+          <div className="srs-stats-pills-row" style={{ margin: '24px 0' }}>
+            <div className="srs-stat-pill">
+              <span className="pill-label">Độ chính xác lần 1</span>
+              <span className="pill-val text-success">{accuracyPercent}%</span>
+            </div>
+            <div className="srs-stat-pill">
+              <span className="pill-label">Đúng ngay lần đầu</span>
+              <span className="pill-val text-primary">{firstTryCorrectCount} / {initialTotal} từ</span>
+            </div>
+            <div className="srs-stat-pill">
+              <span className="pill-label">Số từ đã luyện lại</span>
+              <span className="pill-val text-warning">{queue.length - initialTotal} từ</span>
+            </div>
+          </div>
+
+          <div className="resume-actions" style={{ marginTop: 24 }}>
+            <button type="button" className="btn btn-secondary" onClick={onBackToLearn}>
+              <ArrowLeft size={16} />
+              <span>Về Thẻ ghi nhớ</span>
+            </button>
+            <button type="button" className="btn btn-primary btn-lg" onClick={handleRestart}>
+              <RotateCw size={18} />
+              <span>Luyện lại chính tả</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const maskedSentence = maskTargetWordInSentence(
+    parsed?.exampleText || currentCard?.example || '',
+    targetWord
+  );
+
+  const hintMaskText = hintLevel > 0 ? getHintMask(targetWord, hintLevel) : '';
+
+  return (
+    <div className="study-mode-container">
+      {/* Top Header Bar */}
+      <div className="spelling-header-bar">
+        <div className="srs-header-left">
+          <button
+            type="button"
+            className="btn btn-icon btn-ghost"
+            onClick={onBackToLearn}
+            title="Quay lại Thẻ ghi nhớ"
+          >
+            <ArrowLeft size={18} />
+          </button>
+          <div>
+            <div className="srs-mode-badge" style={{ color: '#23c289' }}>
+              <Headphones size={14} />
+              <span>Luyện Viết Chính Tả (Dictation)</span>
+            </div>
+            <div className="srs-card-counter">
+              Từ <strong>{currentIndex + 1}</strong> / {queue.length}
+            </div>
+          </div>
+        </div>
+
+        <div className="spelling-first-try-badge" title="Tỷ lệ gõ đúng ngay lần nghe đầu tiên">
+          <Sparkles size={14} color="#ffcd1f" />
+          <span>Đúng lần 1: <strong>{firstTryCorrectCount} / {initialTotal}</strong></span>
+        </div>
+      </div>
+
+      {/* Progress Bar */}
+      <div className="test-progress-bar-container" style={{ margin: '8px 0 20px 0' }}>
+        <div
+          className="test-progress-fill"
+          style={{
+            width: `${Math.min(100, Math.round(((currentIndex + 1) / queue.length) * 100))}%`,
+            background: 'linear-gradient(90deg, #23c289, #4255ff)',
+          }}
+        />
+      </div>
+
+      {/* Main Dictation Card Box */}
+      <div className={`spelling-main-card ${evalState}`}>
+        {/* Audio Speaker Center Hero */}
+        <div className="spelling-audio-hero">
+          <button
+            type="button"
+            className={`spelling-speaker-btn ${isPlayingAudio ? 'playing' : ''}`}
+            onClick={() => handleSpeak(targetWord)}
+            title="Bấm để nghe phát âm từ vựng (Phím Space hoặc S)"
+          >
+            <Volume2 size={36} />
+          </button>
+          <span className="spelling-audio-hint">Bấm vào loa hoặc phím Space để nghe lại</span>
+        </div>
+
+        {/* Vietnamese Definition & Context */}
+        <div className="spelling-context-box">
+          {currentCard?.imageUrl && (
+            <div className="card-image-box" style={{ marginBottom: 12 }}>
+              <img
+                src={currentCard.imageUrl}
+                alt=""
+                className="card-image-media"
+                onError={(e) => { e.target.style.display = 'none'; }}
+              />
+            </div>
+          )}
+
+          <div className="spelling-def-text">
+            {currentCard?.definition}
+          </div>
+
+          {parsed?.pos && (
+            <div style={{ marginTop: 6 }}>
+              <span className="pos-pill-badge" title={parsed.pos.full}>
+                <span className="pos-tag">({parsed.pos.tag})</span>
+                <span className="pos-label-vi">{parsed.pos.label}</span>
+              </span>
+            </div>
+          )}
+
+          {maskedSentence && (
+            <div className="spelling-example-masked">
+              <span>"{maskedSentence}"</span>
+            </div>
+          )}
+
+          {/* Hint preview if activated */}
+          {hintLevel > 0 && (
+            <div className="spelling-hint-display">
+              <Lightbulb size={16} color="#ffcd1f" />
+              <span>Gợi ý chữ cái: <strong className="hint-letters">{hintMaskText}</strong></span>
+            </div>
+          )}
+        </div>
+
+        {/* Typing Input Form */}
+        <form onSubmit={handleSubmit} className="spelling-form">
+          <div className="spelling-input-wrapper">
+            <input
+              ref={inputRef}
+              type="text"
+              className={`spelling-input ${evalState}`}
+              placeholder="Gõ từ tiếng Anh bạn nghe được..."
+              value={userInput}
+              onChange={(e) => setUserInput(e.target.value)}
+              disabled={evalState === 'correct'}
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck="false"
+            />
+            <button
+              type="submit"
+              className="spelling-submit-btn"
+              title="Kiểm tra kết quả (Enter)"
+            >
+              <CornerDownLeft size={18} />
+            </button>
+          </div>
+
+          <div className="spelling-controls-row">
+            <button
+              type="button"
+              className="btn-spelling-hint"
+              onClick={handleUseHint}
+              disabled={evalState !== 'answering'}
+              title="Mở thêm 1 chữ cái gợi ý"
+            >
+              <Lightbulb size={14} />
+              <span>Gợi ý chữ cái</span>
+            </button>
+
+            <span className="spelling-enter-hint">Nhấn <strong>Enter</strong> để kiểm tra</span>
+          </div>
+        </form>
+
+        {/* FEEDBACK STATE: CORRECT */}
+        {evalState === 'correct' && (
+          <div className="spelling-feedback-banner correct">
+            <CheckCircle2 size={22} color="#23c289" />
+            <div>
+              <div className="feedback-title">Chính xác xuất sắc! 🎉</div>
+              <div className="feedback-details">
+                <strong>{targetWord}</strong>
+                {currentCard?.ipa && <span className="feedback-ipa">{currentCard.ipa}</span>}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* FEEDBACK STATE: WRONG (Diff Highlight) */}
+        {evalState === 'wrong' && (
+          <div className="spelling-feedback-banner wrong">
+            <div className="feedback-header-row">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <AlertCircle size={22} color="#ff4d4f" />
+                <span className="feedback-title">Chưa chính xác — Xem chi tiết lỗi:</span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={handleAdvance}
+                title="Tiếp tục sang câu tiếp theo"
+              >
+                <span>Tiếp tục (Enter)</span>
+              </button>
+            </div>
+
+            {/* Visual Character Diff Highlight */}
+            <div className="spelling-diff-tokens-row">
+              <span className="diff-label">Bạn đã gõ:</span>
+              <div className="diff-tokens-container">
+                {diffTokens.map((token, idx) => (
+                  <span
+                    key={idx}
+                    className={`diff-char-badge ${token.status}`}
+                    title={
+                      token.status === 'correct'
+                        ? 'Ký tự đúng'
+                        : token.status === 'wrong'
+                        ? `Sai ký tự! Đúng phải là '${token.expected}'`
+                        : token.status === 'missing'
+                        ? `Thiếu ký tự '${token.expected}'`
+                        : 'Thừa ký tự'
+                    }
+                  >
+                    {token.status === 'missing' ? `[${token.expected}]` : token.char}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* Expected Answer */}
+            <div className="spelling-expected-box">
+              <span>Đáp án đúng:</span>
+              <strong className="expected-word">{targetWord}</strong>
+              {currentCard?.ipa && <span className="feedback-ipa">{currentCard.ipa}</span>}
+              <button
+                type="button"
+                className="btn btn-icon btn-ghost"
+                onClick={() => handleSpeak(targetWord)}
+                style={{ padding: 4 }}
+                title="Nghe lại đáp án chuẩn"
+              >
+                <Volume2 size={16} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
