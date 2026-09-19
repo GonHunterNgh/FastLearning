@@ -9,6 +9,7 @@ import MatchMode from './components/MatchMode';
 import SpellingMode from './components/SpellingMode';
 import ImportModal from './components/ImportModal';
 import SettingsModal from './components/SettingsModal';
+import FolderModal from './components/FolderModal';
 import {
   getSets,
   saveSets,
@@ -20,6 +21,8 @@ import {
   resetSetTestStatus,
   getAppSettings,
   saveAppSettings,
+  getFolders,
+  saveFolders,
 } from './services/storage';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { getSRSStats, getTodayDateString } from './services/srsEngine';
@@ -29,11 +32,29 @@ export default function App() {
   const [activeSetId, setActiveId] = useState(() => getActiveSetId());
   const [activeMode, setActiveMode] = useState(() => getActiveStudyMode());
   const [appSettings, setAppSettings] = useState(() => getAppSettings());
+  const [folders, setFolders] = useState(() => getFolders());
+  const [activeFolderId, setActiveFolderId] = useState(null);
+  const [isFolderModalOpen, setIsFolderModalOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
+  // Save folders when changed
+  const updateFolders = (newFolders) => {
+    setFolders(newFolders);
+    saveFolders(newFolders);
+  };
+
+  // Filter sets by active folder (if one is selected)
+  const filteredSets = useMemo(() => {
+    if (!activeFolderId) return sets;
+    const folder = folders.find((f) => f.id === activeFolderId);
+    if (!folder || !Array.isArray(folder.setIds)) return sets;
+    const matched = sets.filter((s) => folder.setIds.includes(s.id));
+    return matched.length > 0 ? matched : sets;
+  }, [sets, folders, activeFolderId]);
+
   // Active study set
-  const activeSet = sets.find((s) => s.id === activeSetId) || sets[0];
+  const activeSet = filteredSets.find((s) => s.id === activeSetId) || filteredSets[0] || sets[0];
 
   // Save sets when changed
   const updateSets = (newSets) => {
@@ -160,6 +181,21 @@ export default function App() {
     }
   };
 
+  const handleRestoreBackup = (backupData) => {
+    if (backupData.sets && Array.isArray(backupData.sets) && backupData.sets.length > 0) {
+      updateSets(backupData.sets);
+      setActiveId(backupData.sets[0].id);
+      setActiveSetId(backupData.sets[0].id);
+    }
+    if (backupData.folders && Array.isArray(backupData.folders)) {
+      updateFolders(backupData.folders);
+    }
+    if (backupData.settings && typeof backupData.settings === 'object' && Object.keys(backupData.settings).length > 0) {
+      handleSaveSettings(backupData.settings);
+      saveAppSettings(backupData.settings);
+    }
+  };
+
   const currentSetProgress = getSetTestProgress(activeSet);
   const todayStr = useMemo(() => getTodayDateString(), []);
   const currentSetSRSStats = useMemo(() => {
@@ -170,11 +206,14 @@ export default function App() {
   return (
     <div className="app-layout">
       <Header
-        sets={sets}
+        sets={filteredSets}
         activeSetId={activeSet?.id}
         onSelectSet={handleSelectSet}
         onOpenImport={() => setIsImportOpen(true)}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        folders={folders}
+        activeFolderId={activeFolderId}
+        onOpenFolders={() => setIsFolderModalOpen(true)}
       />
 
       <main className="main-content">
@@ -275,8 +314,21 @@ export default function App() {
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         sets={sets}
+        activeSetId={activeSet?.id}
+        folders={folders}
+        onRestoreBackup={handleRestoreBackup}
         onRestoreSets={handleRestoreSets}
         onSaveSettings={handleSaveSettings}
+      />
+
+      <FolderModal
+        isOpen={isFolderModalOpen}
+        onClose={() => setIsFolderModalOpen(false)}
+        folders={folders}
+        sets={sets}
+        activeFolderId={activeFolderId}
+        onSelectFolder={setActiveFolderId}
+        onUpdateFolders={updateFolders}
       />
     </div>
   );

@@ -2,6 +2,7 @@ const STORAGE_KEY_SETS = 'quizlet_jenny_sets_v1';
 const STORAGE_KEY_ACTIVE = 'quizlet_jenny_active_set_id_v1';
 const STORAGE_KEY_SETTINGS = 'quizlet_jenny_settings_v1';
 const STORAGE_KEY_STUDY_MODE = 'quizlet_study_mode_v1';
+const STORAGE_KEY_FOLDERS = 'quizlet_folders_v1';
 
 export const BT18_IPA_MAP = {
   "adapt (v)\nThis movie was adapted from a famous novel.": "/əˈdæpt/",
@@ -598,4 +599,24 @@ export function resetSetSRS(sets, setId, defaultTodayStr) {
   });
   saveSets(updatedSets);
   return updatedSets;
+}
+
+export function getFolders() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_FOLDERS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    console.error('Error loading folders from localStorage', e);
+    return [];
+  }
+}
+
+export function saveFolders(folders) {
+  try {
+    localStorage.setItem(STORAGE_KEY_FOLDERS, JSON.stringify(folders));
+  } catch (e) {
+    console.error('Error saving folders to localStorage', e);
+  }
 }

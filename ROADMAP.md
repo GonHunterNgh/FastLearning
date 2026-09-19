@@ -14,7 +14,7 @@
 | **Phase 2** | **Spaced Repetition System (SRS SM-2)** | ✅ **HOÀN THÀNH** | Thuật toán lặp lại ngắt quãng SuperMemo SM-2, quản lý ngày đến hạn, Tab "Ôn tập hôm nay" |
 | **Phase 3** | **Match Game (Nối từ tính giờ)** | ✅ **HOÀN THÀNH** | Trò chơi ghép cặp 12 thẻ (từ vựng - định nghĩa), đồng hồ đếm giây, bảng xếp hạng kỷ lục |
 | **Phase 4** | **Dictation / Spelling Mode (Nghe viết chính tả)** | ✅ **HOÀN THÀNH** | Che mặt chữ, phát âm Azure TTS, gõ từ vào input, diff highlight ký tự đúng/sai và gợi ý Hint |
-| **Phase 5** | **Quản lý Thư mục (Folders) & Export/Backup** | 🟡 **TIẾP THEO** | Phân loại bộ từ theo Thư mục (IELTS, IT, Daily), xuất file Anki .apkg, CSV, JSON |
+| **Phase 5** | **Quản lý Thư mục (Folders) & Export/Backup** | ✅ **HOÀN THÀNH** | Phân loại học phần theo Thư mục, lọc theo thư mục, xuất file Anki TSV (.txt), CSV RFC 4180, Full JSON backup & khôi phục |
 
 ---
 
@@ -105,6 +105,21 @@
 
 ---
 
-### ⚪ Phase 5: Quản lý Thư mục (Folders) & Export/Backup
-- [ ] Quản lý thư mục gom nhóm học phần (IELTS, IT, Daily Conversation).
-- [ ] Xuất file bộ thẻ sang định dạng Anki .apkg, CSV, JSON và nhập lại dữ liệu.
+### ✅ Phase 5: Quản lý Thư mục (Folders) & Export/Backup (Đã hoàn thành & Đã kiểm thử)
+- [x] **TDD Test Suite (`frontend/tests/test_export_folder_engine.test.js`)**:
+  - 4/4 test cases kiểm chứng tạo/sửa/xóa thư mục, gán/bỏ học phần, xuất Anki TSV với rich HTML, xuất CSV RFC 4180 escape dấu ngoặc kép & ngắt dòng, xuất/nhập an toàn Full JSON backup.
+- [x] **Pure Engine (`frontend/src/services/exportFolderEngine.js`)**:
+  - `createFolder()`, `updateFolder()`, `deleteFolder()`, `assignSetToFolder()`, `removeSetFromFolder()`.
+  - `exportToAnkiTSV()`: Tạo file TSV chuẩn Anki Desktop & AnkiMobile có nhãn IPA màu vàng và hình ảnh thẻ `<img src="...">`.
+  - `exportToCSV()`: Tạo bảng tính Excel / Google Sheets chuẩn RFC 4180.
+  - `exportToJSON()` & `importFromJSON()`: Khôi phục và đóng gói toàn bộ học phần, thư mục và cài đặt.
+  - `triggerBrowserDownload()`: Tải file tự động trực tiếp trên trình duyệt.
+- [x] **Giao diện Quản lý Thư mục (`FolderModal.jsx` & `Header.jsx`)**:
+  - Nút "Thư mục" trên thanh điều hướng với nhãn thư mục đang lọc và số học phần.
+  - Modal quản lý thư mục 2 cột: Danh sách thư mục bên trái kèm màu sắc nhận diện; Chi tiết và checklist gán học phần bên phải.
+  - Bộ lọc tức thì: Chọn thư mục để chỉ xem các học phần trong thư mục đó, hoặc bấm "Hủy lọc" để xem toàn bộ.
+- [x] **Giao diện Xuất & Sao lưu Đa Nền Tảng (`SettingsModal.jsx`)**:
+  - Chọn học phần muốn xuất sang Anki TSV hoặc Excel CSV.
+  - Nút tải file Anki (.txt) và CSV (.csv) tiện lợi.
+  - Nút sao lưu Full JSON và khôi phục (tương thích cả backup v1.0 và mảng JSON cũ).
+- [x] **Kiểm thử & Push Git**: 20/20 frontend unit tests passed, 21/21 backend tests passed, frontend build 483ms passed.

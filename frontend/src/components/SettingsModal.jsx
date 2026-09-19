@@ -1,16 +1,27 @@
 import React, { useState, useEffect } from 'react';
-import { X, Key, Mic, Volume2, Save, Download, Upload, Check, Eye, EyeOff, Languages } from 'lucide-react';
+import { X, Key, Mic, Volume2, Save, Download, Upload, Check, Eye, EyeOff, Languages, FileText, FileSpreadsheet, Database } from 'lucide-react';
 import { getAppSettings, saveAppSettings } from '../services/storage';
 import { playAudio } from '../services/api';
+import {
+  exportToAnkiTSV,
+  exportToCSV,
+  exportToJSON,
+  importFromJSON,
+  triggerBrowserDownload,
+} from '../services/exportFolderEngine';
 
 export default function SettingsModal({
   isOpen,
   onClose,
   sets = [],
+  activeSetId,
+  folders = [],
+  onRestoreBackup,
   onRestoreSets,
   onSaveSettings,
 }) {
   const [settings, setSettings] = useState(getAppSettings());
+  const [exportTargetSetId, setExportTargetSetId] = useState(activeSetId || sets[0]?.id || '');
   const [showAzureKey, setShowAzureKey] = useState(false);
   const [showAiKey, setShowAiKey] = useState(false);
   const [isTestingAudio, setIsTestingAudio] = useState(false);
@@ -54,32 +65,65 @@ export default function SettingsModal({
     }
   };
 
-  // Export JSON
-  const handleExportData = () => {
-    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(sets, null, 2));
-    const downloadAnchor = document.createElement('a');
-    downloadAnchor.setAttribute('href', dataStr);
-    downloadAnchor.setAttribute('download', `quizlet_jenny_backup_${new Date().toISOString().slice(0, 10)}.json`);
-    document.body.appendChild(downloadAnchor);
-    downloadAnchor.click();
-    downloadAnchor.remove();
+  // Selected set for Anki / CSV export
+  const selectedExportSet = sets.find((s) => s.id === exportTargetSetId) || sets[0];
+
+  // Export Anki TSV
+  const handleExportAnki = () => {
+    if (!selectedExportSet) {
+      alert('Chưa chọn học phần để xuất!');
+      return;
+    }
+    const tsv = exportToAnkiTSV(selectedExportSet);
+    const safeName = (selectedExportSet.title || 'deck').replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF]/g, '_');
+    triggerBrowserDownload(`${safeName}_anki.txt`, tsv, 'text/tab-separated-values;charset=utf-8');
   };
 
-  // Import JSON
+  // Export CSV (Excel / Sheets)
+  const handleExportCSV = () => {
+    if (!selectedExportSet) {
+      alert('Chưa chọn học phần để xuất!');
+      return;
+    }
+    const csv = exportToCSV(selectedExportSet);
+    const safeName = (selectedExportSet.title || 'deck').replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF]/g, '_');
+    triggerBrowserDownload(`${safeName}_spreadsheet.csv`, csv, 'text/csv;charset=utf-8');
+  };
+
+  // Export Full JSON Backup
+  const handleExportFullJSON = () => {
+    const jsonStr = exportToJSON(sets, folders, settings);
+    const dateStr = new Date().toISOString().slice(0, 10);
+    triggerBrowserDownload(`fastlearning_full_backup_${dateStr}.json`, jsonStr, 'application/json;charset=utf-8');
+  };
+
+  // Import JSON Backup (supports both legacy sets array & rich v1.0 backup)
   const handleImportJson = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
-        const imported = JSON.parse(event.target.result);
-        if (Array.isArray(imported) && imported.length > 0) {
-          if (onRestoreSets) onRestoreSets(imported);
-          alert(`Đã khôi phục thành công ${imported.length} học phần!`);
-          onClose();
-        } else {
-          alert('File JSON không hợp lệ.');
+        const rawContent = event.target.result;
+        let backupData;
+        try {
+          backupData = importFromJSON(rawContent);
+        } catch {
+          const legacy = JSON.parse(rawContent);
+          if (Array.isArray(legacy) && legacy.length > 0) {
+            backupData = { sets: legacy, folders: [], settings: {} };
+          } else {
+            throw new Error('Định dạng JSON không hợp lệ');
+          }
         }
+
+        if (onRestoreBackup) {
+          onRestoreBackup(backupData);
+        } else if (onRestoreSets) {
+          onRestoreSets(backupData.sets);
+        }
+        alert(`Đã khôi phục thành công ${backupData.sets.length} học phần và ${backupData.folders?.length || 0} thư mục!`);
+        onClose();
       } catch (err) {
         alert('Không thể đọc file JSON: ' + err.message);
       }
@@ -254,35 +298,99 @@ export default function SettingsModal({
             </div>
           </div>
 
-          {/* Backup & Restore */}
+          {/* Multi-Format Export & System Backup */}
           <div style={{ background: 'var(--bg-primary)', padding: 16, borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-            <h3 style={{ fontSize: 15, fontWeight: 700, color: '#ffffff', marginBottom: 12 }}>
-              4. Sao lưu & Khôi phục học phần
-            </h3>
-            <div style={{ display: 'flex', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+              <Database size={18} color="#3ccfcf" />
+              <h3 style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>
+                4. Xuất dữ liệu đa nền tảng & Sao lưu toàn diện
+              </h3>
+            </div>
+
+            {/* Set selection for export */}
+            <div className="form-group" style={{ marginBottom: 14 }}>
+              <label className="form-label" style={{ fontSize: 12 }}>
+                Chọn học phần cần xuất sang Anki hoặc Excel:
+              </label>
+              <select
+                className="form-input"
+                value={exportTargetSetId}
+                onChange={(e) => setExportTargetSetId(e.target.value)}
+                style={{ fontSize: 13 }}
+              >
+                {sets.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title} ({s.cards?.length || 0} thẻ)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Set-specific Export Options */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 16 }}>
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ flex: 1 }}
-                onClick={handleExportData}
+                style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', padding: '10px 12px', gap: 4, height: 'auto' }}
+                onClick={handleExportAnki}
+                title="Xuất sang định dạng Anki TSV kèm hình ảnh và HTML"
               >
-                <Download size={16} />
-                <span>Xuất file JSON sao lưu</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#ffcd1f', fontWeight: 700, fontSize: 13 }}>
+                  <FileText size={15} />
+                  <span>Xuất file Anki (.txt)</span>
+                </div>
+                <span style={{ fontSize: 11, color: 'var(--text-secondary)', textAlign: 'left' }}>
+                  Chuẩn TSV import trực tiếp vào Anki Desktop / Mobile
+                </span>
               </button>
 
-              <label
+              <button
+                type="button"
                 className="btn btn-secondary"
-                style={{ flex: 1, cursor: 'pointer', textAlign: 'center' }}
+                style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', padding: '10px 12px', gap: 4, height: 'auto' }}
+                onClick={handleExportCSV}
+                title="Xuất bảng tính CSV chuẩn RFC 4180"
               >
-                <Upload size={16} />
-                <span>Nhập file JSON đã lưu</span>
-                <input
-                  type="file"
-                  accept=".json"
-                  style={{ display: 'none' }}
-                  onChange={handleImportJson}
-                />
-              </label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#23b26d', fontWeight: 700, fontSize: 13 }}>
+                  <FileSpreadsheet size={15} />
+                  <span>Xuất file CSV (.csv)</span>
+                </div>
+                <span style={{ fontSize: 11, color: 'var(--text-secondary)', textAlign: 'left' }}>
+                  Mở trực tiếp trên Excel hoặc Google Sheets
+                </span>
+              </button>
+            </div>
+
+            {/* Full System Backup & Restore */}
+            <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 12 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
+                Sao lưu & Khôi phục toàn bộ kho dữ liệu (kèm Thư mục & Cấu hình):
+              </div>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ flex: 1, fontSize: 13 }}
+                  onClick={handleExportFullJSON}
+                >
+                  <Download size={15} />
+                  <span>Tải file Sao lưu JSON</span>
+                </button>
+
+                <label
+                  className="btn btn-secondary"
+                  style={{ flex: 1, cursor: 'pointer', textAlign: 'center', fontSize: 13 }}
+                >
+                  <Upload size={15} />
+                  <span>Khôi phục từ JSON</span>
+                  <input
+                    type="file"
+                    accept=".json"
+                    style={{ display: 'none' }}
+                    onChange={handleImportJson}
+                  />
+                </label>
+              </div>
             </div>
           </div>
         </div>

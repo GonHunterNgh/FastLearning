@@ -1,5 +1,5 @@
 import React from 'react';
-import { Zap, Plus, Settings } from 'lucide-react';
+import { Zap, Plus, Settings, Folder } from 'lucide-react';
 
 export default function Header({
   sets = [],
@@ -7,7 +7,11 @@ export default function Header({
   onSelectSet,
   onOpenImport,
   onOpenSettings,
+  folders = [],
+  activeFolderId = null,
+  onOpenFolders,
 }) {
+  const activeFolder = folders.find((f) => f.id === activeFolderId);
   const activeSet = sets.find((s) => s.id === activeSetId) || sets[0];
 
   return (
@@ -38,6 +42,22 @@ export default function Header({
         </div>
 
         <div className="header-right">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={onOpenFolders}
+            title="Quản lý thư mục học phần"
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+          >
+            <Folder size={17} color={activeFolder ? (activeFolder.color || '#4255ff') : '#939bb4'} />
+            <span>{activeFolder ? activeFolder.name : 'Thư mục'}</span>
+            {activeFolder && (
+              <span style={{ fontSize: 10, background: 'rgba(66, 85, 255, 0.25)', color: '#7282ff', padding: '1px 6px', borderRadius: 8, fontWeight: 700 }}>
+                {sets.length}
+              </span>
+            )}
+          </button>
+
           <button
             className="btn btn-primary"
             onClick={onOpenImport}
