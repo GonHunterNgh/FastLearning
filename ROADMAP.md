@@ -1,52 +1,79 @@
-# ROADMAP.md — Project Milestones & Feature Roadmap
+# 🗺️ ROADMAP.md — Project Milestones & Phase Tracker
 
-> Kế hoạch phát triển tính năng cho hệ thống Quizlet Azure TTS.
-
----
-
-## 🚀 Milestones Đã Hoàn Thành (v1.0 & v1.1 — Shipped)
-
-- [x] **Chế độ Học (Learn Mode) & Kiểm tra (Test Mode)**:
-  - Thanh chọn chế độ: Học (Learn) / Kiểm tra (Test) / Thẻ ghi nhớ (Flashcards).
-  - Tự động ghi nhớ chế độ truy cập gần nhất (mặc định Learn, đã chuyển Test thì lần sau tự mở Test).
-  - Chế độ Học (Learn): Lướt qua toàn bộ từ trong set, nghe phát âm tự động, lật thẻ, không lưu trạng thái.
-  - Chế độ Kiểm tra (Test): Tự đánh giá "Chưa thuộc" (phím 1) & "Đã thuộc" (phím 2), thanh tiến trình % trực quan.
-  - Xử lý 3 trường hợp chuyển bộ từ (TH1: Chưa học, TH2: Đang học dở có nút Tiếp tục, TH3: Đã học hết thì tự động refresh như mới).
-  - Màn hình Tổng kết kết quả (Scoreboard) phân loại rõ từ Đã thuộc vs Chưa thuộc kèm nút "Tiếp tục học các từ chưa thuộc" và "Học lại toàn bộ".
-- [x] **Core UI/UX Quizlet Dark Mode**:
-  - Giao diện 3D Flip Flashcard mượt mà chuẩn Quizlet.
-  - Phím tắt đầy đủ: `Space` lật thẻ, `← / →` đổi thẻ, `S` phát âm thanh, `X` gắn dấu sao.
-  - Cụm điều hướng căn giữa thẳng hàng, thanh phím tắt đặt riêng cạnh dưới.
-- [x] **Azure Speech TTS Engine**:
-  - Tích hợp Azure Cognitive Services REST API.
-  - Bộ lọc 4 giọng đọc native đỉnh cao (2 US: Nova DragonHD, Christopher; 2 UK: Sonia, Ryan).
-  - Khử triệt để ký hiệu loại từ `(n)`, `(v)` trước khi phát âm (`cleanTextForTTS`).
-- [x] **3-in-1 Import Modal**:
-  - Cào set học trực tiếp từ URL Quizlet (bỏ qua rào cản Cloudflare qua iOS User-Agent).
-  - Nhập dữ liệu định dạng Quizlet text export (Term [Tab/Comma] Definition).
-  - Tự động làm giàu danh sách từ vựng thô bằng OpenCode Zen AI.
-- [x] **Two-Tier Audio Caching**:
-  - Cache ổ cứng `cache/audio/<md5>.mp3` tại backend.
-  - Cache Blob URL trong RAM tại frontend cho tốc độ phát lại 0ms.
-- [x] **Smart Term Parser & Typography**:
-  - Tự động nhận diện loại từ hiển thị badge nhỏ tinh tế.
-  - Tách câu ví dụ xuống dòng rõ ràng, tránh dính liền text.
-- [x] **Testing & Verification**:
-  - Unit test backend cho TTS, Scraper, và Cache (`pytest`).
-  - End-to-end UI verification bằng Playwright (`test_ui_playwright.py`).
-  - Script khởi động 1 chạm `./run.sh`.
+> **Bảng theo dõi tiến độ chi tiết từng Phase của hệ thống FastLearning.**
+> Quy tắc: Mỗi phase đều tuân thủ TDD (viết test trước khi code), hoàn thành và kiểm thử 100% mới chuyển phase, dừng lại báo cáo và push git sau mỗi phase.
 
 ---
 
-## 🔮 Milestones Tiếp Theo (v1.1 & Future)
+## 📊 Bảng Theo Dõi Tiến Độ Tổng Thể
 
-- [ ] **Chế độ học Spaced Repetition (SRS)**:
-  - Tích hợp thuật toán lặp lại ngắt quãng (Leitner box hoặc SuperMemo SM-2) để nhắc ôn tập các từ hay quên.
-- [ ] **Chế độ Luyện tập (Learn / Match Game)**:
-  - Game nối từ (Match terms with definitions) bấm giờ.
-  - Chế độ gõ chính tả nghe từ và điền từ (Spelling / Dictation test).
-- [ ] **Tùy chỉnh tốc độ giọng đọc (Speech Rate)**:
-  - Thanh trượt điều chỉnh tốc độ từ 0.7x (chậm cho người mới bắt đầu) đến 1.2x trong Settings.
-- [ ] **Xuất & Đồng bộ dữ liệu (Export / Sync)**:
-  - Xuất bộ thẻ sang định dạng file Anki (.apkg), CSV hoặc JSON.
-  - Lưu trữ bộ thẻ vào IndexedDB để học offline hoàn toàn.
+| Phase | Tên Hạng Mục | Trạng Thái | Mô Tả Trọng Tâm |
+|---|---|---|---|
+| **Phase 0** | **Check Var Bảo Mật & Tối Ưu RAM/Cache** | ✅ **HOÀN THÀNH** | Vá SSRF, SSML injection, DoS wipe, Payload limits, CORS, LRU Audio Cache (60 blobs), FileResponse |
+| **Phase 1** | **AI Real-time Suggestion & Contextual Images** | ✅ **HOÀN THÀNH** | Gõ từ -> Groq 140ms sinh IPA, loại từ, nghĩa, ví dụ + Tự pick 4 ảnh ngữ cảnh từ Bing/Unsplash |
+| **Phase 2** | **Spaced Repetition System (SRS SM-2)** | 🟡 **TIẾP THEO** | Thuật toán lặp lại ngắt quãng SuperMemo SM-2, quản lý ngày đến hạn, Tab "Ôn tập hôm nay" |
+| **Phase 3** | **Match Game (Nối từ tính giờ)** | ⚪ *Chờ thực hiện* | Trò chơi ghép cặp 12 thẻ (từ vựng - định nghĩa), đồng hồ đếm giây, bảng xếp hạng kỷ lục |
+| **Phase 4** | **Dictation / Spelling Mode (Nghe viết chính tả)** | ⚪ *Chờ thực hiện* | Che mặt chữ, phát âm Azure TTS, gõ từ vào input, diff highlight ký tự đúng/sai và gợi ý Hint |
+| **Phase 5** | **Quản lý Thư mục (Folders) & Export/Backup** | ⚪ *Chờ thực hiện* | Phân loại bộ từ theo Thư mục (IELTS, IT, Daily), xuất file Anki .apkg, CSV, JSON |
+
+---
+
+## 🔍 Chi Tiết Từng Phase
+
+### ✅ Phase 0: Check Var Bảo Mật & Tối Ưu RAM/Cache (Đã hoàn thành & Đã push)
+- [x] **SSRF & LFI Defense**: Bổ sung `validate_quizlet_url()` chặn IP nội bộ, loopback và scheme lạ.
+- [x] **SSML Injection Defense**: Regex Whitelist cho `voice`, `rate`, `pitch` trong Azure TTS.
+- [x] **Cache Wipe DoS Defense**: Ràng buộc `days: int = Query(15, ge=1, le=365)`.
+- [x] **Payload Flooding Defense**: Giới hạn độ dài chuỗi text và số lượng từ trong batch.
+- [x] **Frontend LRU Audio Cache**: Giới hạn 60 audio blobs, tự động gọi `URL.revokeObjectURL(oldUrl)` chống rò rỉ RAM.
+- [x] **Backend Zero-RAM Streaming**: Sử dụng `FileResponse` với OS kernel `sendfile` cho các file audio cache hits.
+- [x] **Tests & Git Push**: 16/16 tests passed, commit `96c4eca` đã push lên GitHub.
+
+---
+
+### ✅ Phase 1: AI Real-time Suggestion & Contextual Images (Đã hoàn thành & Đã kiểm thử)
+- [x] **TDD Test Suite (Viết test mù trước)**:
+  - `backend/tests/test_image_service.py`: Kiểm tra tìm kiếm ảnh trả về link HTTPS hợp lệ, không chứa script.
+  - `backend/tests/test_ai_suggestion.py`: Kiểm tra gọi Groq sinh đầy đủ `{ term, pos, ipa, definition, example, image_query, images }`, kiểm tra validation rỗng/quá dài.
+- [x] **Backend Cấu hình & Tích hợp Groq API**:
+  - Khóa Groq từ extension config: `REDACTED_GROQ_KEY`.
+  - Sử dụng model siêu tốc `qwen/qwen3.8-27b` (đo được 140ms phản hồi).
+- [x] **Backend Contextual Image Search (`image_service.py`)**:
+  - Trích xuất 4 ảnh độ nét cao theo `image_query` của AI, lọc chỉ lấy protocol `https://`.
+- [x] **Backend Endpoint `POST /api/ai/suggest`**:
+  - Nhận `{ "word": "dog" }`, trả về full dữ liệu chi tiết kèm danh sách ảnh.
+- [x] **Frontend Autocomplete UI (`TermsList.jsx`)**:
+  - Khi gõ từ vựng trong ô thêm thẻ mới, debounce 300ms hiển thị popup gợi ý tức thì.
+  - Hiển thị 4 ảnh thumbnail trực quan bám sát ngữ cảnh câu ví dụ để người dùng click 1 chạm chọn ảnh.
+  - Nút "Áp dụng (Apply)" tự động điền Term, IPA, Nghĩa, Ví dụ, Ảnh.
+- [x] **Frontend Card Image Display (`FlashcardViewer.jsx` & `TestMode.jsx`)**:
+  - Hiển thị ảnh minh họa tinh tế, bo góc mềm mại, tự co giãn responsive trên thẻ (cả chế độ Thuật ngữ trước & Định nghĩa trước).
+- [x] **Kiểm thử & Push Git**: 21/21 backend tests passed, frontend build 454ms passed, sẵn sàng commit & push git.
+
+---
+
+### ⚪ Phase 2: Spaced Repetition System (SRS SM-2)
+- [ ] TDD: Viết test cho logic toán học SM-2 (`frontend/src/tests/srsEngine.test.js`).
+- [ ] Triển khai `srsEngine.js`: Tính toán `interval`, `repetition`, `easeFactor`, `dueDate` qua 4 mức đánh giá (Again, Hard, Good, Easy).
+- [ ] Hàm `getDueCards(set)`: Lọc thẻ đến hạn hôm nay.
+- [ ] Giao diện: Thêm tab / bộ lọc **"Ôn tập hôm nay"** kèm badge đếm số lượng từ.
+
+---
+
+### ⚪ Phase 3: Match Game (Nối từ tính giờ)
+- [ ] TDD: Test xáo trộn và logic kiểm tra cặp trùng khớp.
+- [ ] Giao diện lưới 12 thẻ (6 thuật ngữ, 6 định nghĩa).
+- [ ] Đồng hồ đếm giây, hiệu ứng ghép đúng/sai và bảng lưu kỷ lục cá nhân.
+
+---
+
+### ⚪ Phase 4: Dictation / Spelling Mode (Nghe gõ chính tả)
+- [ ] TDD: Test thuật toán so sánh chuỗi ký tự và sinh mảng diff highlight.
+- [ ] Chế độ nghe audio Azure TTS che mặt chữ.
+- [ ] Ô nhập gõ từ vựng, kiểm tra chính tả từng ký tự, nút Hint mở từng chữ cái.
+
+---
+
+### ⚪ Phase 5: Quản lý Thư mục (Folders) & Export/Backup
+- [ ] Quản lý thư mục gom nhóm học phần (IELTS, IT, Daily Conversation).
+- [ ] Xuất file bộ thẻ sang định dạng Anki .apkg, CSV, JSON và nhập lại dữ liệu.

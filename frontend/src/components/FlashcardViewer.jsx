@@ -255,6 +255,16 @@ export default function FlashcardViewer({
               {isDefinitionFirst ? (
                 /* Vietnamese Definition as Front Face */
                 <div className="card-term-container" style={{ textAlign: 'center' }}>
+                  {currentCard.imageUrl && (
+                    <div className="card-image-box">
+                      <img
+                        src={currentCard.imageUrl}
+                        alt=""
+                        className="card-image-media"
+                        onError={(e) => { e.target.style.display = 'none'; }}
+                      />
+                    </div>
+                  )}
                   <div className="card-def-text" style={{ fontSize: 26, fontWeight: 700, color: '#ffffff', lineHeight: 1.4 }}>
                     {currentCard.definition}
                   </div>
@@ -395,6 +405,16 @@ export default function FlashcardViewer({
               ) : (
                 /* Vietnamese Definition as Back Face */
                 <>
+                  {currentCard.imageUrl && (
+                    <div className="card-image-box">
+                      <img
+                        src={currentCard.imageUrl}
+                        alt=""
+                        className="card-image-media"
+                        onError={(e) => { e.target.style.display = 'none'; }}
+                      />
+                    </div>
+                  )}
                   <div className="card-def-text">{currentCard.definition}</div>
 
                   {currentCard.example && (

@@ -271,3 +271,23 @@ export async function fetchBatchPhonetics(terms) {
   }
 }
 
+export async function suggestWord(word) {
+  if (!word || !word.trim()) return null;
+  const res = await fetch('/api/ai/suggest', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ word: word.trim() }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Lỗi gợi ý từ (${res.status})`);
+  }
+
+  const data = await res.json();
+  return data.suggestion || null;
+}
+
+

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Volume2, Star, Trash2, Plus, Search, Sparkles } from 'lucide-react';
-import { playAudio, fetchBatchPhonetics } from '../services/api';
+import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2 } from 'lucide-react';
+import { playAudio, fetchBatchPhonetics, suggestWord } from '../services/api';
 import { parseCardTerm } from '../services/termParser';
 
 export default function TermsList({
@@ -21,6 +21,57 @@ export default function TermsList({
   const [newDef, setNewDef] = useState('');
   const [newIpa, setNewIpa] = useState('');
   const [newExample, setNewExample] = useState('');
+  const [newImageUrl, setNewImageUrl] = useState('');
+
+  // AI suggestion state
+  const [suggestion, setSuggestion] = useState(null);
+  const [loadingSuggestion, setLoadingSuggestion] = useState(false);
+  const [selectedImage, setSelectedImage] = useState('');
+
+  // Real-time AI suggestion debounce (450ms)
+  useEffect(() => {
+    if (!isAddingNew || !newTerm.trim() || newTerm.trim().length < 2) {
+      setSuggestion(null);
+      setLoadingSuggestion(false);
+      return;
+    }
+    // Don't auto-suggest if user is pasting multi-line or already has POS in parentheses
+    if (newTerm.includes('\n') || newTerm.includes('(')) {
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setLoadingSuggestion(true);
+      try {
+        const res = await suggestWord(newTerm.trim());
+        if (res) {
+          setSuggestion(res);
+          if (res.images && res.images.length > 0 && !selectedImage) {
+            setSelectedImage(res.images[0]);
+          }
+        }
+      } catch (err) {
+        console.warn('AI suggestion warning:', err);
+      } finally {
+        setLoadingSuggestion(false);
+      }
+    }, 450);
+
+    return () => clearTimeout(timer);
+  }, [newTerm, isAddingNew]);
+
+  const handleApplySuggestion = () => {
+    if (!suggestion) return;
+    const formattedTerm = suggestion.pos
+      ? `${suggestion.term} (${suggestion.pos})\n${suggestion.example}`
+      : `${suggestion.term}\n${suggestion.example}`;
+    setNewTerm(formattedTerm);
+    setNewDef(suggestion.definition);
+    setNewIpa(suggestion.ipa);
+    setNewExample(suggestion.example);
+    setNewImageUrl(selectedImage);
+    setSuggestion(null);
+  };
 
   const handlePlayWord = async (id, text) => {
     if (!text || playingId) return;
@@ -64,6 +115,7 @@ export default function TermsList({
         ipa: newIpa.trim(),
         definition: newDef.trim(),
         example: newExample.trim(),
+        imageUrl: newImageUrl || selectedImage || '',
         isStarred: false,
       });
     }
@@ -72,6 +124,9 @@ export default function TermsList({
     setNewDef('');
     setNewIpa('');
     setNewExample('');
+    setSelectedImage('');
+    setNewImageUrl('');
+    setSuggestion(null);
     setIsAddingNew(false);
   };
 
@@ -184,11 +239,18 @@ export default function TermsList({
         >
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div className="form-group">
-              <label className="form-label">Thuật ngữ tiếng Anh (*)</label>
+              <label className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span>Thuật ngữ tiếng Anh (*)</span>
+                {loadingSuggestion && (
+                  <span style={{ fontSize: 11, color: '#93c5fd', display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <Loader2 size={12} className="spin" /> AI Groq đang phân tích...
+                  </span>
+                )}
+              </label>
               <input
                 type="text"
                 className="form-input"
-                placeholder="Ví dụ: extraordinary"
+                placeholder="Ví dụ: extraordinary (gõ chữ để AI gợi ý tức thì)"
                 value={newTerm}
                 onChange={(e) => setNewTerm(e.target.value)}
                 autoFocus
@@ -207,6 +269,71 @@ export default function TermsList({
               />
             </div>
           </div>
+
+          {/* AI Real-time Suggestion Card */}
+          {suggestion && (
+            <div className="ai-suggestion-panel">
+              <div className="ai-suggestion-header">
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Sparkles size={16} /> Gợi ý AI cho từ "{suggestion.term}":
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ padding: '4px 12px', fontSize: 12, height: 28 }}
+                  onClick={handleApplySuggestion}
+                  title="Áp dụng toàn bộ định nghĩa, phiên âm và câu ví dụ vào thẻ"
+                >
+                  <Sparkles size={13} /> Áp dụng gợi ý (1-Chạm)
+                </button>
+              </div>
+
+              <div className="ai-suggestion-content">
+                <div className="ai-suggestion-tags">
+                  {suggestion.pos && (
+                    <span className="pos-pill-badge">
+                      <span className="pos-tag">({suggestion.pos})</span>
+                    </span>
+                  )}
+                  {suggestion.ipa && (
+                    <span className="term-ipa-badge">{suggestion.ipa}</span>
+                  )}
+                  <span className="ai-suggestion-def">{suggestion.definition}</span>
+                </div>
+
+                {suggestion.example && (
+                  <div className="ai-suggestion-example">"{suggestion.example}"</div>
+                )}
+
+                {/* 4 Contextual Image Thumbnails */}
+                {suggestion.images && suggestion.images.length > 0 && (
+                  <div className="ai-suggestion-images-section">
+                    <span className="ai-suggestion-images-label">
+                      📷 Chọn ảnh phù hợp với ngữ cảnh (click để chọn):
+                    </span>
+                    <div className="suggestion-thumbs-grid">
+                      {suggestion.images.map((imgUrl, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          className={`suggestion-thumb-btn ${selectedImage === imgUrl ? 'active' : ''}`}
+                          onClick={() => setSelectedImage(imgUrl)}
+                          title="Chọn ảnh này"
+                        >
+                          <img src={imgUrl} alt="" className="suggestion-thumb-img" />
+                          {selectedImage === imgUrl && (
+                            <div className="suggestion-thumb-check">
+                              <Check size={10} strokeWidth={3} />
+                            </div>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="form-group">
             <label className="form-label">Định nghĩa tiếng Việt (*)</label>
@@ -268,6 +395,14 @@ export default function TermsList({
             <div key={card.id} className="term-card-row">
               {/* Left: Term + POS + IPA + Audio */}
               <div className="term-col-left">
+                {card.imageUrl && (
+                  <img
+                    src={card.imageUrl}
+                    alt=""
+                    className="term-row-thumb"
+                    onError={(e) => { e.target.style.display = 'none'; }}
+                  />
+                )}
                 <div className="term-word-header">
                   <button
                     className={`btn btn-icon btn-audio ${playingId === card.id ? 'playing' : ''}`}

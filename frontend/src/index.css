@@ -1382,4 +1382,144 @@ body {
   color: var(--text-secondary);
 }
 
+/* AI Smart Suggestion Panel (Phase 1) */
+.ai-suggestion-panel {
+  background: linear-gradient(135deg, rgba(66, 85, 255, 0.08), rgba(26, 29, 54, 0.95));
+  border: 1px solid rgba(66, 85, 255, 0.4);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  margin-top: -4px;
+  margin-bottom: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  animation: fadeIn 0.2s ease-out;
+}
+
+.ai-suggestion-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: #93c5fd;
+  font-weight: 600;
+}
+
+.ai-suggestion-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.ai-suggestion-tags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-suggestion-def {
+  color: #f6f7fb;
+  font-weight: 500;
+}
+
+.ai-suggestion-example {
+  color: var(--text-secondary);
+  font-style: italic;
+  font-size: 12px;
+}
+
+.ai-suggestion-images-section {
+  margin-top: 6px;
+}
+
+.ai-suggestion-images-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+  display: block;
+}
+
+.suggestion-thumbs-grid {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.suggestion-thumb-btn {
+  border: 2px solid transparent;
+  border-radius: 8px;
+  overflow: hidden;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+  position: relative;
+  transition: all 0.2s ease;
+}
+
+.suggestion-thumb-btn:hover {
+  transform: translateY(-2px);
+  border-color: rgba(66, 85, 255, 0.6);
+}
+
+.suggestion-thumb-btn.active {
+  border-color: #4255ff;
+  box-shadow: 0 0 0 2px rgba(66, 85, 255, 0.3);
+}
+
+.suggestion-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.suggestion-thumb-check {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  background: #4255ff;
+  color: #ffffff;
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Card Image Display inside Flashcards & Test */
+.card-image-box {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+.card-image-media {
+  max-height: 150px;
+  max-width: 240px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  transition: transform 0.2s ease;
+}
+
+.card-image-media:hover {
+  transform: scale(1.02);
+}
+
+.term-row-thumb {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+
 

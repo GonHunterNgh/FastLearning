@@ -4,6 +4,8 @@ from typing import List, Dict, Any, Optional
 import httpx
 
 import config
+from services.image_service import search_contextual_images
+from services.phonetics_service import get_word_ipa
 
 def parse_ai_json_response(raw_text: str) -> List[Dict[str, str]]:
     cleaned = raw_text.strip()
@@ -118,3 +120,100 @@ class AIService:
                 raise RuntimeError(f"Định dạng phản hồi không hợp lệ từ OpenCode Zen: {data}")
 
             return parse_ai_json_response(content)
+
+    async def suggest_word_details(self, word: str) -> Dict[str, Any]:
+        clean_word = (word or "").strip()
+        if not clean_word:
+            raise ValueError("Từ vựng không được để trống.")
+
+        groq_key = config.GROQ_API_KEY
+        groq_url = f"{config.GROQ_BASE_URL}/chat/completions"
+        groq_model = config.GROQ_MODEL
+
+        prompt = (
+            f"You are an expert English-Vietnamese dictionary. For the English word '{clean_word}', "
+            "provide concise, accurate vocabulary details in JSON format. "
+            "Keys required: 'term' (the English word), 'pos' (part of speech, e.g. n, v, adj, adv), "
+            "'ipa' (IPA phonetic transcription like /.../), 'definition' (natural Vietnamese definition), "
+            "'example' (natural English example sentence demonstrating usage in everyday context), "
+            "'image_query' (a specific 2-4 word visual search phrase describing the example scene, e.g. 'dog barking mailman'). "
+            "Output ONLY the JSON object."
+        )
+
+        messages = [
+            {"role": "user", "content": prompt}
+        ]
+
+        content = ""
+        # 1. Try Groq API for ultra-fast latency (~140ms)
+        if groq_key:
+            try:
+                headers = {
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {groq_key}",
+                }
+                payload = {
+                    "model": groq_model,
+                    "messages": messages,
+                    "temperature": 0.1,
+                    "max_tokens": 200,
+                }
+                async with httpx.AsyncClient(timeout=8.0) as client:
+                    resp = await client.post(groq_url, headers=headers, json=payload)
+                    if resp.status_code == 200:
+                        content = resp.json()["choices"][0]["message"]["content"]
+            except Exception as e:
+                print(f"Groq API call warning: {e}")
+
+        # 2. Fallback to OpenCode Zen if Groq failed
+        if not content and self.api_key:
+            try:
+                headers = {
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {self.api_key}",
+                }
+                payload = {
+                    "model": self.default_model,
+                    "messages": messages,
+                    "temperature": 0.2,
+                }
+                async with httpx.AsyncClient(timeout=12.0) as client:
+                    resp = await client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload)
+                    if resp.status_code == 200:
+                        content = resp.json()["choices"][0]["message"]["content"]
+            except Exception as e:
+                print(f"OpenCode Zen fallback warning: {e}")
+
+        # Parse JSON from content
+        parsed_data = {}
+        if content:
+            cleaned_text = re.sub(r"^```(?:json)?\s*", "", content.strip(), flags=re.MULTILINE)
+            cleaned_text = re.sub(r"\s*```$", "", cleaned_text, flags=re.MULTILINE).strip()
+            obj_match = re.search(r"\{.*\}", cleaned_text, re.DOTALL)
+            if obj_match:
+                try:
+                    parsed_data = json.loads(obj_match.group(0))
+                except Exception:
+                    pass
+
+        term = str(parsed_data.get("term") or clean_word).strip()
+        ipa = str(parsed_data.get("ipa") or get_word_ipa(clean_word) or f"/{clean_word}/").strip()
+        pos = str(parsed_data.get("pos") or "n").strip()
+        definition = str(parsed_data.get("definition") or f"nghĩa của {clean_word}").strip()
+        example = str(parsed_data.get("example") or f"This is an example for {clean_word}.").strip()
+        image_query = str(parsed_data.get("image_query") or f"{clean_word} photo").strip()
+
+        # Concurrently search images using image_query
+        images = await search_contextual_images(image_query, max_results=4)
+        if not images:
+            images = await search_contextual_images(clean_word, max_results=4)
+
+        return {
+            "term": term,
+            "pos": pos,
+            "ipa": ipa,
+            "definition": definition,
+            "example": example,
+            "image_query": image_query,
+            "images": images,
+        }
