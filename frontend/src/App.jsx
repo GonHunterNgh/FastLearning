@@ -5,6 +5,7 @@ import TermsList from './components/TermsList';
 import ModeNavigation from './components/ModeNavigation';
 import TestMode from './components/TestMode';
 import SRSMode from './components/SRSMode';
+import MatchMode from './components/MatchMode';
 import ImportModal from './components/ImportModal';
 import SettingsModal from './components/SettingsModal';
 import {
@@ -226,6 +227,11 @@ export default function App() {
             autoPlayDefault={appSettings.autoPlayAudio}
             cardFrontSide={appSettings.cardFrontSide || 'term'}
             onUpdateCardIpa={handleUpdateCardIpa}
+          />
+        ) : activeMode === 'match' ? (
+          <MatchMode
+            set={activeSet}
+            onBackToLearn={() => handleSelectMode('learn')}
           />
         ) : (
           <>

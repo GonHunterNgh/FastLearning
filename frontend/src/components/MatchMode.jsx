@@ -1,0 +1,367 @@
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import confetti from 'canvas-confetti';
+import {
+  Gamepad2,
+  Trophy,
+  RotateCw,
+  ArrowLeft,
+  Timer,
+  CheckCircle2,
+  Volume2,
+  AlertCircle,
+  Sparkles,
+} from 'lucide-react';
+import { parseCardTerm } from '../services/termParser';
+import { playAudio } from '../services/api';
+import {
+  generateMatchTiles,
+  checkMatch,
+  formatTime,
+  getSetHighScore,
+  saveSetHighScore,
+} from '../services/matchEngine';
+
+export default function MatchMode({
+  set,
+  onBackToLearn,
+}) {
+  const [gameState, setGameState] = useState('lobby'); // 'lobby' | 'playing' | 'victory'
+  const [tiles, setTiles] = useState([]);
+  const [selectedTile, setSelectedTile] = useState(null);
+  const [matchedIds, setMatchedIds] = useState(new Set());
+  const [wrongIds, setWrongIds] = useState(new Set());
+
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [timerActive, setTimerActive] = useState(false);
+  const [penaltyFlash, setPenaltyFlash] = useState(false);
+
+  const [highScore, setHighScore] = useState(() => (set ? getSetHighScore(set.id) : null));
+  const [isNewRecord, setIsNewRecord] = useState(false);
+
+  const timerRef = useRef(null);
+  const startTimeRef = useRef(0);
+  const penaltyOffsetRef = useRef(0);
+
+  // Total pairs in this round
+  const totalPairs = useMemo(() => {
+    if (!set || !Array.isArray(set.cards)) return 0;
+    return Math.min(6, set.cards.length);
+  }, [set]);
+
+  // Start new game round
+  const handleStartGame = useCallback(() => {
+    if (!set || !Array.isArray(set.cards) || set.cards.length === 0) return;
+
+    const newTiles = generateMatchTiles(set.cards, 6);
+    setTiles(newTiles);
+    setSelectedTile(null);
+    setMatchedIds(new Set());
+    setWrongIds(new Set());
+    setIsNewRecord(false);
+    setPenaltyFlash(false);
+
+    penaltyOffsetRef.current = 0;
+    startTimeRef.current = Date.now();
+    setElapsedMs(0);
+    setTimerActive(true);
+    setGameState('playing');
+  }, [set]);
+
+  // Stopwatch timer loop
+  useEffect(() => {
+    if (timerActive) {
+      timerRef.current = setInterval(() => {
+        const now = Date.now();
+        const baseElapsed = now - startTimeRef.current;
+        setElapsedMs(baseElapsed + penaltyOffsetRef.current);
+      }, 50);
+    } else {
+      if (timerRef.current) clearInterval(timerRef.current);
+    }
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [timerActive]);
+
+  // Tile click handler
+  const handleTileClick = useCallback(
+    (tile) => {
+      if (gameState !== 'playing' || matchedIds.has(tile.id) || wrongIds.size > 0) {
+        return;
+      }
+
+      // If clicked the currently selected tile, deselect it
+      if (selectedTile && selectedTile.id === tile.id) {
+        setSelectedTile(null);
+        return;
+      }
+
+      // If tile is a term, optionally play pronunciation
+      if (tile.type === 'term') {
+        const cleanWord = parseCardTerm(tile.text)?.cleanWord || tile.text;
+        playAudio(cleanWord).catch(() => {});
+      }
+
+      // First tile of the pair
+      if (!selectedTile) {
+        setSelectedTile(tile);
+        return;
+      }
+
+      // Second tile of the pair -> Check match!
+      const isMatch = checkMatch(selectedTile, tile);
+
+      if (isMatch) {
+        // MATCHED!
+        const nextMatched = new Set(matchedIds);
+        nextMatched.add(selectedTile.id);
+        nextMatched.add(tile.id);
+        setMatchedIds(nextMatched);
+        setSelectedTile(null);
+
+        // Check if all pairs are solved
+        if (nextMatched.size === tiles.length) {
+          setTimerActive(false);
+          const finalTimeMs = elapsedMs;
+
+          // Check & save high score
+          if (set) {
+            const scoreResult = saveSetHighScore(set.id, finalTimeMs);
+            setIsNewRecord(scoreResult.isNewRecord);
+            setHighScore(scoreResult.bestTime);
+          }
+
+          try {
+            confetti({
+              particleCount: 150,
+              spread: 100,
+              origin: { y: 0.55 },
+            });
+          } catch (e) {}
+
+          setGameState('victory');
+        }
+      } else {
+        // WRONG!
+        const nextWrong = new Set([selectedTile.id, tile.id]);
+        setWrongIds(nextWrong);
+        setSelectedTile(null);
+
+        // Apply +1.0s penalty
+        penaltyOffsetRef.current += 1000;
+        setElapsedMs((prev) => prev + 1000);
+        setPenaltyFlash(true);
+
+        setTimeout(() => {
+          setPenaltyFlash(false);
+        }, 800);
+
+        setTimeout(() => {
+          setWrongIds(new Set());
+        }, 500);
+      }
+    },
+    [gameState, matchedIds, wrongIds, selectedTile, tiles.length, elapsedMs, set]
+  );
+
+  // If set has too few cards
+  if (!set || !Array.isArray(set.cards) || set.cards.length < 2) {
+    return (
+      <div className="study-mode-container">
+        <div className="srs-complete-card">
+          <AlertCircle size={48} color="#fa8c16" style={{ margin: '0 auto 16px' }} />
+          <h2 className="resume-title">Học phần cần ít nhất 2 từ để chơi Ghép thẻ</h2>
+          <p className="resume-desc">
+            Vui lòng thêm thêm từ vựng vào học phần <strong>{set?.title}</strong> để bắt đầu trò chơi ghép thẻ nối từ!
+          </p>
+          <div className="resume-actions" style={{ marginTop: 20 }}>
+            <button type="button" className="btn btn-primary" onClick={onBackToLearn}>
+              <ArrowLeft size={16} />
+              <span>Về Thẻ ghi nhớ</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // LOBBY STATE
+  if (gameState === 'lobby') {
+    return (
+      <div className="study-mode-container">
+        <div className="match-lobby-card">
+          <div className="match-game-icon-badge">
+            <Gamepad2 size={44} />
+          </div>
+
+          <h2 className="match-lobby-title">Trò Chơi Ghép Thẻ (Match Game)</h2>
+          <p className="match-lobby-desc">
+            Nhiệm vụ của bạn là ghép nối các cặp <strong>Thuật ngữ tiếng Anh</strong> và <strong>Định nghĩa tiếng Việt</strong> tương ứng càng nhanh càng tốt.
+          </p>
+
+          <div className="match-rules-box">
+            <div className="rule-item">
+              <span className="rule-bullet">⚡</span>
+              <span>Ghép đúng: 2 thẻ sẽ tự động biến mất.</span>
+            </div>
+            <div className="rule-item">
+              <span className="rule-bullet">⚠️</span>
+              <span>Ghép sai: Thẻ sẽ rung đỏ và bạn bị <strong>phạt +1.0 giây</strong> vào tổng thời gian!</span>
+            </div>
+          </div>
+
+          {highScore !== null && (
+            <div className="match-highscore-banner">
+              <Trophy size={20} color="#ffcd1f" />
+              <span>
+                Kỷ lục nhanh nhất của bạn: <strong>{formatTime(highScore)}</strong>
+              </span>
+            </div>
+          )}
+
+          <div className="resume-actions" style={{ marginTop: 28 }}>
+            <button type="button" className="btn btn-secondary" onClick={onBackToLearn}>
+              <ArrowLeft size={16} />
+              <span>Quay lại</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-lg match-start-btn"
+              onClick={handleStartGame}
+            >
+              <Sparkles size={18} />
+              <span>Bắt đầu ghép thẻ</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // VICTORY STATE
+  if (gameState === 'victory') {
+    return (
+      <div className="study-mode-container">
+        <div className="match-victory-card">
+          <div className="resume-icon-badge" style={{ background: 'rgba(255, 205, 31, 0.15)', color: '#ffcd1f' }}>
+            <Trophy size={48} />
+          </div>
+
+          {isNewRecord && (
+            <div className="match-new-record-tag">
+              🏆 KỶ LỤC MỚI ĐÃ ĐƯỢC THIẾT LẬP!
+            </div>
+          )}
+
+          <h2 className="resume-title" style={{ marginTop: 8 }}>
+            Tuyệt đỉnh! Bạn đã hoàn thành xuất sắc!
+          </h2>
+
+          <div className="match-final-time-box">
+            <span className="time-label">Thời gian hoàn thành:</span>
+            <span className="time-val">{formatTime(elapsedMs)}</span>
+          </div>
+
+          <p className="resume-desc" style={{ marginTop: 12 }}>
+            Kỷ lục tốt nhất hiện tại: <strong>{formatTime(highScore || elapsedMs)}</strong>
+          </p>
+
+          <div className="resume-actions" style={{ marginTop: 28 }}>
+            <button type="button" className="btn btn-secondary" onClick={onBackToLearn}>
+              <ArrowLeft size={16} />
+              <span>Về Thẻ ghi nhớ</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-lg"
+              onClick={handleStartGame}
+            >
+              <RotateCw size={18} />
+              <span>Chơi ván mới</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // PLAYING STATE
+  const matchedPairsCount = Math.floor(matchedIds.size / 2);
+
+  return (
+    <div className="study-mode-container">
+      {/* Top Controls Bar */}
+      <div className="match-play-header">
+        <button
+          type="button"
+          className="btn btn-icon btn-ghost"
+          onClick={() => {
+            setTimerActive(false);
+            setGameState('lobby');
+          }}
+          title="Dừng trận đấu"
+        >
+          <ArrowLeft size={20} />
+        </button>
+
+        {/* Live Timer Badge */}
+        <div className={`match-timer-badge ${penaltyFlash ? 'penalty' : ''}`}>
+          <Timer size={18} />
+          <span className="match-timer-digits">{formatTime(elapsedMs)}</span>
+          {penaltyFlash && <span className="match-penalty-popup">+1.0s</span>}
+        </div>
+
+        {/* Pairs progress */}
+        <div className="match-pairs-counter">
+          Đã ghép: <strong>{matchedPairsCount} / {totalPairs}</strong>
+        </div>
+      </div>
+
+      {/* 12 Tiles Board Grid (4x3) */}
+      <div className="match-grid">
+        {tiles.map((tile) => {
+          const isSelected = selectedTile?.id === tile.id;
+          const isMatched = matchedIds.has(tile.id);
+          const isWrong = wrongIds.has(tile.id);
+
+          const parsed = tile.type === 'term' ? parseCardTerm(tile.text) : null;
+
+          return (
+            <div
+              key={tile.id}
+              className={`match-tile ${isSelected ? 'selected' : ''} ${isMatched ? 'matched' : ''} ${
+                isWrong ? 'wrong' : ''
+              } ${tile.type === 'term' ? 'tile-term' : 'tile-def'}`}
+              onClick={() => handleTileClick(tile)}
+            >
+              {tile.type === 'term' ? (
+                <div className="match-tile-content">
+                  <span className="match-tile-word">{parsed?.cleanWord || tile.text}</span>
+                  {parsed?.pos && (
+                    <span className="pos-pill-badge" style={{ fontSize: 10, padding: '2px 6px', marginTop: 4 }}>
+                      <span className="pos-tag">({parsed.pos.tag})</span>
+                      <span className="pos-label-vi">{parsed.pos.label}</span>
+                    </span>
+                  )}
+                  {tile.ipa && <span className="match-tile-ipa">{tile.ipa}</span>}
+                </div>
+              ) : (
+                <div className="match-tile-content">
+                  {tile.imageUrl && (
+                    <img
+                      src={tile.imageUrl}
+                      alt=""
+                      className="match-tile-thumb"
+                      onError={(e) => { e.target.style.display = 'none'; }}
+                    />
+                  )}
+                  <span className="match-tile-def">{tile.text}</span>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

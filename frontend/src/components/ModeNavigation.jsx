@@ -1,5 +1,5 @@
 import React from 'react';
-import { Layers, CheckSquare, Brain } from 'lucide-react';
+import { Layers, CheckSquare, Brain, Gamepad2 } from 'lucide-react';
 
 export default function ModeNavigation({
   activeMode = 'learn',
@@ -58,6 +58,16 @@ export default function ModeNavigation({
               Xong
             </span>
           )}
+        </button>
+
+        <button
+          type="button"
+          className={`mode-tab-btn ${activeMode === 'match' ? 'active' : ''}`}
+          onClick={() => onSelectMode('match')}
+          title="Trò chơi Ghép thẻ (Match Game) nối từ tính giờ"
+        >
+          <Gamepad2 size={18} className="mode-icon" />
+          <span className="mode-label">Ghép thẻ (Match)</span>
         </button>
       </div>
     </nav>

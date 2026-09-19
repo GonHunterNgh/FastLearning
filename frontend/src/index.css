@@ -1766,6 +1766,301 @@ body {
   font-weight: 700;
 }
 
+/* ==========================================================================
+   Match Game (Ghép Thẻ Nối Từ) Styles
+   ========================================================================== */
+.match-lobby-card,
+.match-victory-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  padding: 44px 32px;
+  text-align: center;
+  max-width: 640px;
+  margin: 32px auto;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+}
+
+.match-game-icon-badge {
+  width: 76px;
+  height: 76px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #4255ff, #7928ca);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 18px;
+  box-shadow: 0 6px 20px rgba(66, 85, 255, 0.35);
+}
+
+.match-lobby-title {
+  font-size: 26px;
+  font-weight: 800;
+  color: #ffffff;
+  margin-bottom: 10px;
+}
+
+.match-lobby-desc {
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1.5;
+  margin-bottom: 24px;
+}
+
+.match-rules-box {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 16px 20px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.rule-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.rule-bullet {
+  font-size: 16px;
+}
+
+.match-highscore-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: rgba(255, 205, 31, 0.1);
+  border: 1px solid rgba(255, 205, 31, 0.3);
+  border-radius: 20px;
+  font-size: 14px;
+  color: #ffffff;
+}
+
+.match-highscore-banner strong {
+  color: #ffcd1f;
+}
+
+/* Play Header Bar */
+.match-play-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+  padding: 0 4px;
+}
+
+.match-timer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px;
+  background: rgba(66, 85, 255, 0.15);
+  border: 1.5px solid rgba(66, 85, 255, 0.4);
+  border-radius: 24px;
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 800;
+  position: relative;
+  transition: all 0.2s ease;
+}
+
+.match-timer-badge.penalty {
+  background: rgba(255, 77, 79, 0.25);
+  border-color: #ff4d4f;
+  animation: timerShake 0.3s ease;
+}
+
+@keyframes timerShake {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+
+.match-timer-digits {
+  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  letter-spacing: 0.5px;
+}
+
+.match-penalty-popup {
+  position: absolute;
+  top: -14px;
+  right: -8px;
+  background: #ff4d4f;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 6px;
+  animation: floatPenalty 0.6s ease-out forwards;
+}
+
+@keyframes floatPenalty {
+  0% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(-10px); opacity: 0; }
+}
+
+.match-pairs-counter {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.match-pairs-counter strong {
+  color: #ffffff;
+}
+
+/* Game Grid (4x3) */
+.match-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 10px 0 24px 0;
+}
+
+@media (max-width: 900px) {
+  .match-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .match-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.match-tile {
+  background: var(--bg-card);
+  border: 2px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 18px 12px;
+  min-height: 115px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  user-select: none;
+  position: relative;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.match-tile:hover:not(.matched) {
+  transform: translateY(-3px);
+  border-color: rgba(66, 85, 255, 0.5);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+
+.match-tile.selected {
+  border-color: #4255ff;
+  background: rgba(66, 85, 255, 0.12);
+  box-shadow: 0 0 0 2px rgba(66, 85, 255, 0.4), 0 6px 20px rgba(66, 85, 255, 0.3);
+  transform: scale(1.02);
+}
+
+.match-tile.wrong {
+  border-color: #ff4d4f;
+  background: rgba(255, 77, 79, 0.15);
+  animation: shakeWrong 0.45s ease-in-out;
+}
+
+@keyframes shakeWrong {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-7px); }
+  40%, 80% { transform: translateX(7px); }
+}
+
+.match-tile.matched {
+  animation: matchDisappear 0.4s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  pointer-events: none;
+}
+
+@keyframes matchDisappear {
+  0% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.08); opacity: 0.8; }
+  100% { transform: scale(0.85); opacity: 0; visibility: hidden; }
+}
+
+.match-tile-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.match-tile-word {
+  font-size: 16px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.3;
+}
+
+.match-tile-ipa {
+  font-size: 12px;
+  color: #ffcd1f;
+  font-family: inherit;
+}
+
+.match-tile-def {
+  font-size: 14px;
+  color: #e5e7eb;
+  line-height: 1.4;
+  font-weight: 500;
+}
+
+.match-tile-thumb {
+  max-width: 60px;
+  max-height: 45px;
+  object-fit: cover;
+  border-radius: 6px;
+  margin-bottom: 4px;
+}
+
+/* Victory Screen Details */
+.match-new-record-tag {
+  display: inline-block;
+  background: linear-gradient(90deg, #ffcd1f, #fa8c16);
+  color: #0a092d;
+  font-weight: 800;
+  font-size: 13px;
+  padding: 6px 14px;
+  border-radius: 20px;
+  letter-spacing: 0.5px;
+  animation: pulseHint 1.5s infinite;
+}
+
+.match-final-time-box {
+  margin: 20px auto;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 16px 36px;
+  border-radius: 16px;
+}
+
+.match-final-time-box .time-label {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.match-final-time-box .time-val {
+  font-size: 36px;
+  font-weight: 900;
+  color: #23c289;
+  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+
 
 
 

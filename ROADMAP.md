@@ -12,8 +12,8 @@
 | **Phase 0** | **Check Var Bảo Mật & Tối Ưu RAM/Cache** | ✅ **HOÀN THÀNH** | Vá SSRF, SSML injection, DoS wipe, Payload limits, CORS, LRU Audio Cache (60 blobs), FileResponse |
 | **Phase 1** | **AI Real-time Suggestion & Contextual Images** | ✅ **HOÀN THÀNH** | Gõ từ -> Groq 140ms sinh IPA, loại từ, nghĩa, ví dụ + Tự pick 4 ảnh ngữ cảnh từ Bing/Unsplash |
 | **Phase 2** | **Spaced Repetition System (SRS SM-2)** | ✅ **HOÀN THÀNH** | Thuật toán lặp lại ngắt quãng SuperMemo SM-2, quản lý ngày đến hạn, Tab "Ôn tập hôm nay" |
-| **Phase 3** | **Match Game (Nối từ tính giờ)** | 🟡 **TIẾP THEO** | Trò chơi ghép cặp 12 thẻ (từ vựng - định nghĩa), đồng hồ đếm giây, bảng xếp hạng kỷ lục |
-| **Phase 4** | **Dictation / Spelling Mode (Nghe viết chính tả)** | ⚪ *Chờ thực hiện* | Che mặt chữ, phát âm Azure TTS, gõ từ vào input, diff highlight ký tự đúng/sai và gợi ý Hint |
+| **Phase 3** | **Match Game (Nối từ tính giờ)** | ✅ **HOÀN THÀNH** | Trò chơi ghép cặp 12 thẻ (từ vựng - định nghĩa), đồng hồ đếm giây, bảng xếp hạng kỷ lục |
+| **Phase 4** | **Dictation / Spelling Mode (Nghe viết chính tả)** | 🟡 **TIẾP THEO** | Che mặt chữ, phát âm Azure TTS, gõ từ vào input, diff highlight ký tự đúng/sai và gợi ý Hint |
 | **Phase 5** | **Quản lý Thư mục (Folders) & Export/Backup** | ⚪ *Chờ thực hiện* | Phân loại bộ từ theo Thư mục (IELTS, IT, Daily), xuất file Anki .apkg, CSV, JSON |
 
 ---
@@ -65,14 +65,24 @@
   - 4 nút đánh giá chuẩn khoa học kèm phím tắt `1, 2, 3, 4` và phím `Space` lật thẻ.
   - Tự động xoay vòng từ "Quên (Again)" về cuối hàng đợi trong ngày để ôn lại.
   - Màn hình chúc mừng kết thúc buổi học kèm hiệu ứng pháo hoa Confetti.
-- [x] **Kiểm thử & Push Git**: 7/7 unit tests passed, 21/21 backend tests passed, frontend build 466ms passed.
+- [x] **Kiểm thử & Push Git**: 7/7 unit tests passed, 21/21 backend tests passed, frontend build 466ms passed, commit `5e42afd` đã push GitHub.
 
 ---
 
-### ⚪ Phase 3: Match Game (Nối từ tính giờ)
-- [ ] TDD: Test xáo trộn và logic kiểm tra cặp trùng khớp.
-- [ ] Giao diện lưới 12 thẻ (6 thuật ngữ, 6 định nghĩa).
-- [ ] Đồng hồ đếm giây, hiệu ứng ghép đúng/sai và bảng lưu kỷ lục cá nhân.
+### ✅ Phase 3: Match Game (Nối từ tính giờ) (Đã hoàn thành & Đã kiểm thử)
+- [x] **TDD Test Suite (`frontend/tests/test_match_engine.test.js`)**:
+  - 4/4 test cases kiểm chứng sinh 12 ô ngẫu nhiên, thuật toán kiểm tra cặp trùng khớp, định dạng mili-giây, quản lý kỷ lục cao nhất.
+- [x] **Pure Engine (`frontend/src/services/matchEngine.js`)**:
+  - `generateMatchTiles()`: Xáo trộn Fisher-Yates, ghép cặp ngẫu nhiên 6 từ vựng.
+  - `checkMatch()`: Xác thực chuẩn xác cùng `cardId`, khác `type`, chống double-click.
+  - `evaluateHighScore()` & `saveSetHighScore()`: Tự động lưu và phát hiện kỷ lục thời gian ngắn nhất cá nhân.
+- [x] **Giao diện Match Game Chuẩn Quizlet (`MatchMode.jsx` & `ModeNavigation.jsx`)**:
+  - Tab thứ 4: **"Ghép thẻ (Match)"** với biểu tượng Gamepad.
+  - Bàn cờ lưới 4x3 responsive 12 ô thẻ bo góc mượt mà, phát âm chuẩn Azure TTS khi bấm thẻ tiếng Anh.
+  - Đồng hồ đếm giờ live tính mili-giây với phím dừng và chuyển trạng thái linh hoạt.
+  - Hiệu ứng: Chọn thẻ viền phát sáng xanh, Ghép đúng thu nhỏ tan biến, Ghép sai rung lắc đỏ (shake animation) kèm phạt thời gian (+1.0s).
+  - Màn hình chiến thắng rực rỡ với hiệu ứng Confetti và vinh danh kỷ lục mới 🏆.
+- [x] **Kiểm thử & Push Git**: 11/11 frontend unit tests passed, 21/21 backend tests passed, frontend build 468ms passed.
 
 ---
 
