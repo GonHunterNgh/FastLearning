@@ -10,9 +10,7 @@ import {
   Flame,
   Shuffle,
   VolumeX,
-  ArrowRight,
   Layers,
-  Award,
 } from 'lucide-react';
 import { parseCardTerm } from '../services/termParser';
 import { playAudio, fetchBatchPhonetics } from '../services/api';
@@ -23,7 +21,6 @@ import {
   getSRSStats,
   getTodayDateString,
   initCardSRS,
-  IPU_STAGES,
 } from '../services/srsEngine';
 import TermsList from './TermsList';
 
@@ -42,7 +39,7 @@ export default function LearnMode({
   const isDefinitionFirst = cardFrontSide === 'definition';
   const todayStr = useMemo(() => getTodayDateString(), []);
 
-  // Filter mode: 'due' (only due/new cards) or 'all' (all cards in deck)
+  // Filter mode: 'due' (only due/new cards), 'all' (all cards in deck), or 'starred' (only starred cards)
   const [studyScope, setStudyScope] = useState('due');
 
   // Initialize all cards with IPU SRS metadata if missing
@@ -55,9 +52,15 @@ export default function LearnMode({
     return getDueCards(initializedCards, todayStr);
   }, [initializedCards, todayStr]);
 
+  const starredCardsList = useMemo(() => {
+    return initializedCards.filter((c) => {
+      const live = set?.cards?.find((sc) => sc.id === c.id);
+      return live ? live.isStarred : c.isStarred;
+    });
+  }, [initializedCards, set?.cards]);
+
   // Session queue of cards to study
   const [reviewQueue, setReviewQueue] = useState(() => {
-    // If there are due cards, prioritize them; otherwise start with all cards
     return dueCardsList.length > 0 ? [...dueCardsList] : [...initializedCards];
   });
 
@@ -70,6 +73,7 @@ export default function LearnMode({
   const [autoPlay, setAutoPlay] = useState(autoPlayDefault);
 
   const prevSetIdRef = useRef(set?.id);
+  const lastSpokenRef = useRef({ cardId: null, face: null });
 
   // Sync when set changes
   useEffect(() => {
@@ -80,12 +84,17 @@ export default function LearnMode({
       setInitialQueueCount(initial.length);
       setReviewedCount(0);
       setIsFlipped(false);
+      lastSpokenRef.current = { cardId: null, face: null };
     }
   }, [set?.id, dueCardsList, initializedCards]);
 
   // Current active card in queue
   const currentCard = reviewQueue[0] || null;
   const parsedFront = currentCard ? parseCardTerm(currentCard.term) : null;
+
+  // Real-time starred status from set.cards
+  const liveCardData = set?.cards?.find((c) => c.id === currentCard?.id);
+  const isCurrentStarred = liveCardData ? liveCardData.isStarred : Boolean(currentCard?.isStarred);
 
   // Deck statistics
   const srsStats = useMemo(() => {
@@ -134,15 +143,25 @@ export default function LearnMode({
     [isPlayingAudio]
   );
 
-  // Auto-play audio when showing card
+  // Auto-play audio: ONLY ONCE when card changes to English face, OR when flipping back to English face
+  // Vietnamese face NEVER plays audio
   useEffect(() => {
     if (!autoPlay || !currentCard) return;
-    if (!isDefinitionFirst && !isFlipped && parsedFront?.cleanWord) {
-      handleSpeak(parsedFront.cleanWord || currentCard.term);
-    } else if (isDefinitionFirst && isFlipped && parsedFront?.cleanWord) {
-      handleSpeak(parsedFront.cleanWord || currentCard.term);
+
+    const isShowingEnglish = !isDefinitionFirst ? !isFlipped : isFlipped;
+    const currentFace = isFlipped ? 'back' : 'front';
+
+    if (isShowingEnglish) {
+      if (
+        lastSpokenRef.current.cardId !== currentCard.id ||
+        lastSpokenRef.current.face !== currentFace
+      ) {
+        lastSpokenRef.current = { cardId: currentCard.id, face: currentFace };
+        const word = parsedFront?.cleanWord || currentCard.term;
+        handleSpeak(word);
+      }
     }
-  }, [currentCard, isFlipped, autoPlay, isDefinitionFirst, parsedFront, handleSpeak]);
+  }, [currentCard?.id, isFlipped, autoPlay, isDefinitionFirst, parsedFront?.cleanWord, currentCard?.term, handleSpeak]);
 
   // Generate IPA on-demand
   const handleCreateIpa = async (card, e) => {
@@ -178,6 +197,23 @@ export default function LearnMode({
     setIsFlipped(false);
   }, []);
 
+  // Toggle star handler with instant local queue sync
+  const handleToggleCardStar = useCallback(
+    (cardId, e) => {
+      if (e) e.stopPropagation();
+      if (!cardId) return;
+
+      if (onToggleStar) {
+        onToggleStar(cardId);
+      }
+
+      setReviewQueue((prev) =>
+        prev.map((c) => (c.id === cardId ? { ...c, isStarred: !c.isStarred } : c))
+      );
+    },
+    [onToggleStar]
+  );
+
   // Rate card: isKnown = true (Thuộc) or false (Chưa thuộc)
   const handleRate = useCallback(
     (isKnown) => {
@@ -197,6 +233,9 @@ export default function LearnMode({
 
       setIsFlipped(false);
       setReviewedCount((prev) => prev + 1);
+
+      // Reset last spoken ref when advancing
+      lastSpokenRef.current = { cardId: null, face: null };
 
       // Queue management:
       // If UNKNOWN (false): non-punitive, re-insert at the end of queue to review again today
@@ -247,7 +286,9 @@ export default function LearnMode({
         handleRate(true); // Thuộc
       } else if (e.key === 's' || e.key === 'S') {
         e.preventDefault();
-        if (parsedFront?.cleanWord || currentCard?.term) {
+        // Speak English word
+        const isShowingEnglish = !isDefinitionFirst ? !isFlipped : isFlipped;
+        if (isShowingEnglish && (parsedFront?.cleanWord || currentCard?.term)) {
           handleSpeak(parsedFront?.cleanWord || currentCard?.term);
         }
       } else if (e.key === 'e' || e.key === 'E') {
@@ -258,26 +299,26 @@ export default function LearnMode({
         }
       } else if (e.key === 'x' || e.key === 'X') {
         e.preventDefault();
-        if (currentCard && onToggleStar) {
-          onToggleStar(currentCard.id);
+        if (currentCard) {
+          handleToggleCardStar(currentCard.id);
         }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleFlip, handleRate, handleSpeak, parsedFront, currentCard, onToggleStar]);
+  }, [handleFlip, handleRate, handleSpeak, parsedFront, currentCard, isDefinitionFirst, isFlipped, handleToggleCardStar]);
 
-  // Start review of all cards
+  // Scope handlers
   const handleStudyAllCards = () => {
     setStudyScope('all');
     setReviewQueue([...initializedCards]);
     setInitialQueueCount(initializedCards.length);
     setReviewedCount(0);
     setIsFlipped(false);
+    lastSpokenRef.current = { cardId: null, face: null };
   };
 
-  // Start review of only due cards
   const handleStudyDueCards = () => {
     setStudyScope('due');
     const queue = dueCardsList.length > 0 ? [...dueCardsList] : [...initializedCards];
@@ -285,6 +326,17 @@ export default function LearnMode({
     setInitialQueueCount(queue.length);
     setReviewedCount(0);
     setIsFlipped(false);
+    lastSpokenRef.current = { cardId: null, face: null };
+  };
+
+  const handleStudyStarredCards = () => {
+    setStudyScope('starred');
+    const queue = starredCardsList.length > 0 ? [...starredCardsList] : [...initializedCards];
+    setReviewQueue(queue);
+    setInitialQueueCount(queue.length);
+    setReviewedCount(0);
+    setIsFlipped(false);
+    lastSpokenRef.current = { cardId: null, face: null };
   };
 
   // Progress percentage
@@ -293,13 +345,13 @@ export default function LearnMode({
     Math.round((reviewedCount / Math.max(1, initialQueueCount)) * 100)
   );
 
-  // Stage display info
+  // Stage display info (simplified)
   const stageNumber = currentCard?.srs?.stage ?? 0;
   const stageName =
     stageNumber === 0
-      ? 'Chưa học (Ngày 0)'
+      ? 'Từ mới'
       : stageNumber >= 5
-      ? 'Thành thạo (Lần 5+)'
+      ? 'Thành thạo'
       : `Lần ${stageNumber}`;
 
   return (
@@ -313,7 +365,7 @@ export default function LearnMode({
           </div>
           <div className="srs-card-counter">
             {reviewQueue.length > 0 ? (
-              <>Còn <strong>{reviewQueue.length}</strong> từ trong phiên học này</>
+              <>Còn <strong>{reviewQueue.length}</strong> từ trong phiên học</>
             ) : (
               <span>Phiên học đã hoàn thành</span>
             )}
@@ -321,7 +373,7 @@ export default function LearnMode({
         </div>
 
         <div className="srs-header-right" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          {/* Due vs All switcher */}
+          {/* Due vs All vs Starred switcher */}
           <div style={{ display: 'flex', gap: 4, background: 'rgba(255, 255, 255, 0.05)', padding: 3, borderRadius: 8 }}>
             <button
               type="button"
@@ -340,6 +392,15 @@ export default function LearnMode({
               style={{ fontSize: 12, padding: '4px 10px' }}
             >
               Tất cả ({initializedCards.length})
+            </button>
+            <button
+              type="button"
+              className={`btn btn-xs ${studyScope === 'starred' ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={handleStudyStarredCards}
+              title="Chỉ học các từ khó đã gắn sao"
+              style={{ fontSize: 12, padding: '4px 10px' }}
+            >
+              ⭐ Gắn sao ({starredCardsList.length})
             </button>
           </div>
 
@@ -428,38 +489,31 @@ export default function LearnMode({
             <div className={`flashcard-inner ${isFlipped ? 'is-flipped' : ''}`}>
               {/* FACE 1: FRONT */}
               <div className="card-face card-front">
-                <div className="card-header-bar">
-                  <span
-                    className="card-badge"
-                    style={
-                      isDefinitionFirst
-                        ? { background: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24', borderColor: 'rgba(245, 158, 11, 0.3)' }
-                        : {}
-                    }
-                  >
-                    {isDefinitionFirst ? 'Định nghĩa tiếng Việt (Hãy nhớ từ tiếng Anh)' : 'Mặt trước • Thuật ngữ'}
-                  </span>
-
+                <div className="card-header-bar" style={{ justifyContent: 'flex-end' }}>
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <button
-                      type="button"
-                      className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
-                      onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
-                      title="Phát âm từ vựng tiếng Anh (Phím S)"
-                    >
-                      <Volume2 size={22} />
-                    </button>
+                    {/* Only show audio button on English face */}
+                    {!isDefinitionFirst && (
+                      <button
+                        type="button"
+                        className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
+                        onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
+                        title="Phát âm từ vựng tiếng Anh (Phím S)"
+                      >
+                        <Volume2 size={22} />
+                      </button>
+                    )}
 
                     <button
                       type="button"
-                      className={`btn btn-icon btn-star ${currentCard.isStarred ? 'starred' : ''}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (onToggleStar) onToggleStar(currentCard.id);
-                      }}
-                      title="Đánh dấu sao từ khó (Phím X)"
+                      className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
+                      onClick={(e) => handleToggleCardStar(currentCard.id, e)}
+                      title={isCurrentStarred ? 'Bỏ sao (Phím X)' : 'Đánh dấu sao từ khó (Phím X)'}
                     >
-                      <Star size={22} fill={currentCard.isStarred ? 'currentColor' : 'none'} />
+                      <Star
+                        size={22}
+                        fill={isCurrentStarred ? '#ffcd1f' : 'none'}
+                        color={isCurrentStarred ? '#ffcd1f' : 'currentColor'}
+                      />
                     </button>
                   </div>
                 </div>
@@ -479,7 +533,7 @@ export default function LearnMode({
                           />
                         </div>
                       )}
-                      <div className="card-def-text" style={{ fontSize: 26, fontWeight: 700, color: '#ffffff', lineHeight: 1.4 }}>
+                      <div className="card-def-text" style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.4 }}>
                         {currentCard.definition}
                       </div>
                       {currentCard.example_vi && (
@@ -487,9 +541,6 @@ export default function LearnMode({
                           <span>"{currentCard.example_vi}"</span>
                         </div>
                       )}
-                      <div style={{ marginTop: 16, fontSize: 13, color: 'var(--text-secondary)' }}>
-                        💡 Nhớ lại từ tiếng Anh trước khi lật thẻ
-                      </div>
                     </div>
                   ) : (
                     <div className="card-term-container">
@@ -544,31 +595,31 @@ export default function LearnMode({
 
               {/* FACE 2: BACK */}
               <div className="card-face card-back">
-                <div className="card-header-bar">
-                  <span className="card-badge">
-                    {isDefinitionFirst ? 'Mặt sau • Thuật ngữ tiếng Anh' : 'Mặt sau • Định nghĩa & Đáp án'}
-                  </span>
-
+                <div className="card-header-bar" style={{ justifyContent: 'flex-end' }}>
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <button
-                      type="button"
-                      className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
-                      onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
-                      title="Nghe phát âm từ tiếng Anh (Phím S)"
-                    >
-                      <Volume2 size={22} />
-                    </button>
+                    {/* Only show audio button on English face */}
+                    {isDefinitionFirst && (
+                      <button
+                        type="button"
+                        className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
+                        onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
+                        title="Nghe phát âm từ tiếng Anh (Phím S)"
+                      >
+                        <Volume2 size={22} />
+                      </button>
+                    )}
 
                     <button
                       type="button"
-                      className={`btn btn-icon btn-star ${currentCard.isStarred ? 'starred' : ''}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (onToggleStar) onToggleStar(currentCard.id);
-                      }}
-                      title="Đánh dấu sao"
+                      className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
+                      onClick={(e) => handleToggleCardStar(currentCard.id, e)}
+                      title={isCurrentStarred ? 'Bỏ sao (Phím X)' : 'Đánh dấu sao'}
                     >
-                      <Star size={22} fill={currentCard.isStarred ? 'currentColor' : 'none'} />
+                      <Star
+                        size={22}
+                        fill={isCurrentStarred ? '#ffcd1f' : 'none'}
+                        color={isCurrentStarred ? '#ffcd1f' : 'currentColor'}
+                      />
                     </button>
                   </div>
                 </div>
@@ -645,7 +696,8 @@ export default function LearnMode({
                 </div>
 
                 <div className="card-footer-hint">
-                  <span>Đánh giá mức độ thuộc bên dưới (Phím 1 hoặc 2)</span>
+                  <RotateCw size={14} />
+                  <span>Bấm vào thẻ hoặc phím Space để lật lại</span>
                 </div>
               </div>
             </div>
@@ -753,9 +805,9 @@ export default function LearnMode({
       {/* Terms List Below Flashcard */}
       <div style={{ marginTop: 40 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-          <h2 style={{ fontSize: 20, fontWeight: 700, color: '#ffffff', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <h2 style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
             <Layers size={20} color="#4255ff" />
-            <span>Danh sách từ vựng trong học phần ({initializedCards.length})</span>
+            <span>Danh sách từ vựng</span>
           </h2>
         </div>
 

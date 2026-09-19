@@ -32,6 +32,19 @@ export default function App() {
   const [isFolderModalOpen, setIsFolderModalOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [theme, setTheme] = useState(() => {
+    return localStorage.getItem('fastlearning_theme') || 'dark';
+  });
+
+  // Sync theme to document element
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('fastlearning_theme', theme);
+  }, [theme]);
+
+  const handleToggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
 
   // Save folders when changed
   const updateFolders = (newFolders) => {
@@ -198,6 +211,8 @@ export default function App() {
         folders={folders}
         activeFolderId={activeFolderId}
         onOpenFolders={() => setIsFolderModalOpen(true)}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
       />
 
       <main className="main-content">
@@ -207,7 +222,7 @@ export default function App() {
             style={{
               fontSize: 28,
               fontWeight: 800,
-              color: '#ffffff',
+              color: 'var(--text-primary)',
               letterSpacing: '-0.5px',
               marginBottom: 6,
             }}

@@ -24,6 +24,158 @@
   --font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
+[data-theme="light"] {
+  --bg-primary: #f6f7fb;
+  --bg-secondary: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f1f3f9;
+  --bg-card-back: #f8f9fd;
+  --accent-blue: #4255ff;
+  --accent-blue-hover: #3142e6;
+  --accent-blue-light: rgba(66, 85, 255, 0.1);
+  --accent-star: #f59e0b;
+  --accent-star-hover: #d97706;
+  --accent-green: #10b981;
+  --accent-red: #ef4444;
+  --text-primary: #1a1d28;
+  --text-secondary: #586380;
+  --text-muted: #8c96ac;
+  --border-color: #e2e5ec;
+  --border-active: #c5cbd8;
+  --shadow-card: 0 4px 20px rgba(0, 0, 0, 0.06);
+  --shadow-pop: 0 10px 28px rgba(66, 85, 255, 0.18);
+}
+
+[data-theme="light"] .card-face {
+  background: var(--bg-card);
+  border-color: var(--border-color);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.06);
+}
+
+[data-theme="light"] .card-face:hover {
+  border-color: var(--border-active);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.1);
+}
+
+[data-theme="light"] .card-face.card-back {
+  background: var(--bg-card-back);
+}
+
+[data-theme="light"] .card-front-sentence {
+  background: rgba(66, 85, 255, 0.06);
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .card-example-box {
+  background: rgba(66, 85, 255, 0.05);
+}
+
+[data-theme="light"] .card-ipa-text {
+  background: rgba(66, 85, 255, 0.08);
+  border-color: rgba(66, 85, 255, 0.25);
+  color: #3b82f6;
+  box-shadow: none;
+}
+
+[data-theme="light"] .pos-pill-badge {
+  background: rgba(66, 85, 255, 0.08);
+  border-color: rgba(66, 85, 255, 0.25);
+  color: #3b82f6;
+}
+
+[data-theme="light"] .pos-tag {
+  color: #2563eb;
+}
+
+[data-theme="light"] .pos-label-vi {
+  color: #4b5563;
+  border-left-color: rgba(0, 0, 0, 0.15);
+}
+
+[data-theme="light"] .srs-btn {
+  background: #ffffff;
+  border-color: var(--border-color);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+[data-theme="light"] .srs-hotkey-badge {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--text-secondary);
+}
+
+[data-theme="light"] .btn-secondary {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .btn-secondary:hover {
+  background: #f1f3f9;
+  border-color: var(--border-active);
+}
+
+[data-theme="light"] .set-select-btn {
+  background: #ffffff;
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .mode-tab-btn {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+}
+
+[data-theme="light"] .mode-tab-btn:hover {
+  background: #f1f3f9;
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .mode-tab-btn.active {
+  background: var(--accent-blue);
+  color: #ffffff;
+  border-color: var(--accent-blue);
+}
+
+[data-theme="light"] .term-card-row {
+  background: #ffffff;
+  border-color: var(--border-color);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+}
+
+[data-theme="light"] .term-card-row:hover {
+  border-color: var(--border-active);
+  background: #fafbff;
+}
+
+[data-theme="light"] .term-word-title,
+[data-theme="light"] .term-definition {
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .kbd {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--text-primary);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+[data-theme="light"] .srs-meta-pill {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .srs-complete-card {
+  background: #ffffff;
+  border-color: var(--border-color);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
+}
+
+[data-theme="light"] .srs-stat-pill {
+  background: #f8f9fd;
+  border: 1px solid var(--border-color);
+}
+
 * {
   margin: 0;
   padding: 0;
@@ -372,7 +524,7 @@ body {
 .card-main-word {
   font-size: 36px;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--text-primary);
   letter-spacing: -0.5px;
   line-height: 1.25;
   text-align: center;
@@ -508,7 +660,7 @@ body {
 .card-def-text {
   font-size: 26px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--text-primary);
   line-height: 1.45;
   max-width: 90%;
   white-space: pre-line;
@@ -529,7 +681,7 @@ body {
 
 .example-en {
   font-size: 16px;
-  color: #e2e8f0;
+  color: var(--text-primary);
   font-style: italic;
   display: flex;
   align-items: center;
@@ -693,7 +845,7 @@ body {
 .term-word-title {
   font-size: 18px;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--text-primary);
 }
 
 .term-ipa-badge {
@@ -713,7 +865,7 @@ body {
 
 .term-definition {
   font-size: 16px;
-  color: #e2e8f0;
+  color: var(--text-primary);
   font-weight: 500;
 }
 
