@@ -4,44 +4,45 @@ import {
   initCardSRS,
   isCardDue,
   getDueCards,
-  calculateNextReview,
+  calculateNextReviewIPU,
+  getIPUIntervalPreview,
   getSRSStats,
   addDays,
   formatDate,
+  IPU_STAGES,
 } from '../src/services/srsEngine.js';
 
-test('TDD: initCardSRS initializes default SRS metadata if missing', () => {
+test('TDD: initCardSRS initializes default IPU SRS metadata', () => {
   const cardWithoutSRS = { id: 'c1', term: 'apple', definition: 'quả táo' };
   const today = '2026-09-19';
 
   const initialized = initCardSRS(cardWithoutSRS, today);
 
   assert.ok(initialized.srs, 'Card must have an srs object');
-  assert.equal(initialized.srs.interval, 0);
-  assert.equal(initialized.srs.repetition, 0);
-  assert.equal(initialized.srs.easeFactor, 2.5);
+  assert.equal(initialized.srs.stage, 0, 'Initial stage must be 0 (new)');
   assert.equal(initialized.srs.dueDate, today);
+  assert.equal(initialized.srs.lastAdvancedDate, null);
   assert.equal(initialized.srs.state, 'new');
 
-  // Should preserve existing srs if already present
+  // Preserves existing stage if already present
   const cardWithSRS = {
     id: 'c2',
     term: 'banana',
-    srs: { interval: 5, repetition: 2, easeFactor: 2.3, dueDate: '2026-09-25', state: 'review' },
+    srs: { stage: 3, dueDate: '2026-09-25', lastAdvancedDate: '2026-09-18', state: 'learning' },
   };
   const preserved = initCardSRS(cardWithSRS, today);
-  assert.equal(preserved.srs.interval, 5);
-  assert.equal(preserved.srs.repetition, 2);
+  assert.equal(preserved.srs.stage, 3);
   assert.equal(preserved.srs.dueDate, '2026-09-25');
+  assert.equal(preserved.srs.lastAdvancedDate, '2026-09-18');
 });
 
-test('TDD: isCardDue and getDueCards correctly identify due cards', () => {
+test('TDD: isCardDue and getDueCards correctly identify due cards for IPU schedule', () => {
   const today = '2026-09-19';
 
-  const dueCardOverdue = { id: 'c1', srs: { dueDate: '2026-09-15' } };
-  const dueCardToday = { id: 'c2', srs: { dueDate: '2026-09-19' } };
-  const futureCard = { id: 'c3', srs: { dueDate: '2026-09-20' } };
-  const uninitializedCard = { id: 'c4' }; // No SRS yet, should be treated as due
+  const dueCardOverdue = { id: 'c1', srs: { dueDate: '2026-09-15', stage: 2 } };
+  const dueCardToday = { id: 'c2', srs: { dueDate: '2026-09-19', stage: 1 } };
+  const futureCard = { id: 'c3', srs: { dueDate: '2026-09-20', stage: 1 } };
+  const uninitializedCard = { id: 'c4' }; // New card without SRS
 
   assert.equal(isCardDue(dueCardOverdue, today), true, 'Overdue card must be due');
   assert.equal(isCardDue(dueCardToday, today), true, 'Card due today must be due');
@@ -53,104 +54,116 @@ test('TDD: isCardDue and getDueCards correctly identify due cards', () => {
   assert.deepEqual(dueList.map((c) => c.id), ['c1', 'c2', 'c4']);
 });
 
-test('TDD: calculateNextReview - AGAIN (rating 0) resets repetition and lowers easeFactor', () => {
-  const today = '2026-09-19';
-  const currentSRS = {
-    interval: 10,
-    repetition: 4,
-    easeFactor: 2.5,
-    dueDate: '2026-09-19',
-    state: 'review',
-  };
+test('TDD: IPU Schedule Progression - 1d -> 2d -> 4d -> 7d -> 14d -> 28d', () => {
+  const day0 = '2026-09-19';
 
-  const next = calculateNextReview(currentSRS, 0, today);
+  // Lần 1: Ngày đầu (Ngày 0) -> Bấm Thuộc -> lên Stage 1, dueDate = Ngày 0 + 1 ngày = 2026-09-20
+  const card0 = { stage: 0, dueDate: day0, lastAdvancedDate: null, state: 'new' };
+  const res1 = calculateNextReviewIPU(card0, true, day0);
+  assert.equal(res1.stage, 1, 'Stage advances to 1');
+  assert.equal(res1.dueDate, addDays(day0, 1), 'Due date is +1 day (2026-09-20)');
+  assert.equal(res1.lastAdvancedDate, day0);
+  assert.equal(res1.state, 'learning');
 
-  assert.equal(next.repetition, 0, 'Repetition must reset to 0');
-  assert.equal(next.interval, 1, 'Interval must drop to 1 day');
-  assert.equal(next.easeFactor, 2.3, 'EaseFactor must decrease by 0.2');
-  assert.equal(next.state, 'learning');
-  assert.equal(next.dueDate, '2026-09-20', 'Due date must be tomorrow');
+  // Lần 2: Ngày 1 (2026-09-20) -> Bấm Thuộc -> lên Stage 2, dueDate = Ngày 1 + 2 ngày = Ngày 3 (2026-09-22)
+  const day1 = '2026-09-20';
+  const res2 = calculateNextReviewIPU(res1, true, day1);
+  assert.equal(res2.stage, 2, 'Stage advances to 2');
+  assert.equal(res2.dueDate, addDays(day1, 2), 'Due date is +2 days (Ngày 3)');
+  assert.equal(res2.lastAdvancedDate, day1);
 
-  // Test easeFactor lower bound (1.3)
-  const lowEF = { ...currentSRS, easeFactor: 1.35 };
-  const nextLow = calculateNextReview(lowEF, 0, today);
-  assert.equal(nextLow.easeFactor, 1.3, 'EaseFactor must not drop below 1.3');
+  // Lần 3: Ngày 3 (2026-09-22) -> Bấm Thuộc -> lên Stage 3, dueDate = Ngày 3 + 4 ngày = Ngày 7 (2026-09-26)
+  const day3 = '2026-09-22';
+  const res3 = calculateNextReviewIPU(res2, true, day3);
+  assert.equal(res3.stage, 3, 'Stage advances to 3');
+  assert.equal(res3.dueDate, addDays(day3, 4), 'Due date is +4 days (Ngày 7)');
+
+  // Lần 4: Ngày 7 (2026-09-26) -> Bấm Thuộc -> lên Stage 4, dueDate = Ngày 7 + 7 ngày = Ngày 14 (2026-10-03)
+  const day7 = '2026-09-26';
+  const res4 = calculateNextReviewIPU(res3, true, day7);
+  assert.equal(res4.stage, 4, 'Stage advances to 4');
+  assert.equal(res4.dueDate, addDays(day7, 7), 'Due date is +7 days (Ngày 14)');
+
+  // Lần 5: Ngày 14 (2026-10-03) -> Bấm Thuộc -> lên Stage 5, dueDate = Ngày 14 + 14 ngày = Ngày 28 (2026-10-17)
+  const day14 = '2026-10-03';
+  const res5 = calculateNextReviewIPU(res4, true, day14);
+  assert.equal(res5.stage, 5, 'Stage advances to 5');
+  assert.equal(res5.dueDate, addDays(day14, 14), 'Due date is +14 days (Ngày 28)');
+  assert.equal(res5.state, 'mastered', 'Stage 5+ is mastered');
 });
 
-test('TDD: calculateNextReview - HARD (rating 1) increments repetition with slight interval bump', () => {
+test('TDD: Non-punitive policy - "Chưa thuộc" NEVER demotes stage', () => {
   const today = '2026-09-19';
-  const currentSRS = {
-    interval: 5,
-    repetition: 2,
-    easeFactor: 2.5,
-    dueDate: '2026-09-19',
-    state: 'review',
-  };
-
-  const next = calculateNextReview(currentSRS, 1, today);
-
-  assert.equal(next.repetition, 3);
-  assert.equal(next.interval, 6, '5 * 1.2 = 6 days');
-  assert.equal(next.easeFactor, 2.35, 'EaseFactor should decrease by 0.15');
-  assert.equal(next.dueDate, addDays(today, 6));
-});
-
-test('TDD: calculateNextReview - GOOD (rating 2) follows SuperMemo SM-2 progression', () => {
-  const today = '2026-09-19';
-
-  // Step 1: from repetition 0 -> 1 day
-  const step0 = { interval: 0, repetition: 0, easeFactor: 2.5, dueDate: today, state: 'new' };
-  const next1 = calculateNextReview(step0, 2, today);
-  assert.equal(next1.repetition, 1);
-  assert.equal(next1.interval, 1, 'First GOOD review interval is 1 day');
-  assert.equal(next1.dueDate, addDays(today, 1));
-
-  // Step 2: from repetition 1 -> 6 days
-  const next2 = calculateNextReview(next1, 2, today);
-  assert.equal(next2.repetition, 2);
-  assert.equal(next2.interval, 6, 'Second GOOD review interval is 6 days');
-  assert.equal(next2.dueDate, addDays(today, 6));
-
-  // Step 3: from repetition 2 -> 6 * 2.5 = 15 days
-  const next3 = calculateNextReview(next2, 2, today);
-  assert.equal(next3.repetition, 3);
-  assert.equal(next3.interval, 15, 'Third GOOD review interval is 6 * 2.5 = 15 days');
-  assert.equal(next3.dueDate, addDays(today, 15));
-
-  // Step 4: from repetition 3 -> 15 * 2.5 = 38 days -> state becomes 'mastered' (>= 21 days)
-  const next4 = calculateNextReview(next3, 2, today);
-  assert.equal(next4.interval, 38);
-  assert.equal(next4.state, 'mastered');
-});
-
-test('TDD: calculateNextReview - EASY (rating 3) applies bonus multiplier and increases easeFactor', () => {
-  const today = '2026-09-19';
-  const currentSRS = {
-    interval: 6,
-    repetition: 2,
-    easeFactor: 2.5,
+  const cardAtStage3 = {
+    stage: 3,
     dueDate: today,
-    state: 'review',
+    lastAdvancedDate: '2026-09-15',
+    state: 'learning',
   };
 
-  const next = calculateNextReview(currentSRS, 3, today);
+  // Người dùng bấm "Chưa thuộc"
+  const res = calculateNextReviewIPU(cardAtStage3, false, today);
 
-  assert.equal(next.repetition, 3);
-  // interval: Math.round(6 * 2.5 * 1.3) = Math.round(19.5) = 20
-  assert.equal(next.interval, 20);
-  assert.equal(next.easeFactor, 2.65, 'EaseFactor increases by +0.15');
-  assert.equal(next.dueDate, addDays(today, 20));
+  assert.equal(res.stage, 3, 'Stage must NOT decrease');
+  assert.equal(res.dueDate, today, 'DueDate remains due today for session practice');
+  assert.equal(res.lastAdvancedDate, '2026-09-15', 'lastAdvancedDate is unchanged');
+  assert.equal(res.state, 'learning');
 });
 
-test('TDD: getSRSStats computes breakdown of deck learning states', () => {
+test('TDD: Rate-Guarding Lock - Prevents consecutive advancements on the same day', () => {
+  const day0 = '2026-09-19';
+  const card = { stage: 0, dueDate: day0, lastAdvancedDate: null, state: 'new' };
+
+  // Lần đầu bấm Thuộc trong ngày -> thăng lên Stage 1
+  const afterFirstReview = calculateNextReviewIPU(card, true, day0);
+  assert.equal(afterFirstReview.stage, 1);
+  assert.equal(afterFirstReview.dueDate, '2026-09-20');
+  assert.equal(afterFirstReview.lastAdvancedDate, day0);
+
+  // Người dùng học lại từ đó LẦN 2 ngay trong ngày day0 (chưa tới dueDate 2026-09-20 và đã advance hôm nay)
+  const afterSecondReview = calculateNextReviewIPU(afterFirstReview, true, day0);
+  assert.equal(afterSecondReview.stage, 1, 'Stage must NOT advance again on the same day');
+  assert.equal(afterSecondReview.dueDate, '2026-09-20', 'DueDate must NOT change');
+  assert.equal(afterSecondReview.lastAdvancedDate, day0);
+  assert.equal(afterSecondReview.alreadyAdvancedToday, true, 'Flag indicates already advanced today');
+
+  // Ngày hôm sau (day1: 2026-09-20) -> đã tới dueDate -> được phép thăng lên Stage 2
+  const day1 = '2026-09-20';
+  const afterNextDayReview = calculateNextReviewIPU(afterSecondReview, true, day1);
+  assert.equal(afterNextDayReview.stage, 2, 'Stage now advances to 2');
+  assert.equal(afterNextDayReview.dueDate, addDays(day1, 2));
+  assert.equal(afterNextDayReview.lastAdvancedDate, day1);
+});
+
+test('TDD: getIPUIntervalPreview shows accurate next intervals on buttons', () => {
+  const today = '2026-09-19';
+
+  // Thẻ mới (Stage 0): bấm Thuộc -> +1 ngày (Lần 1)
+  const card0 = { stage: 0, dueDate: today, lastAdvancedDate: null };
+  assert.equal(getIPUIntervalPreview(card0, today), '+1 ngày');
+
+  // Thẻ Stage 1: bấm Thuộc -> +2 ngày (Lần 2)
+  const card1 = { stage: 1, dueDate: today, lastAdvancedDate: '2026-09-18' };
+  assert.equal(getIPUIntervalPreview(card1, today), '+2 ngày');
+
+  // Thẻ Stage 2: bấm Thuộc -> +4 ngày (Lần 3)
+  const card2 = { stage: 2, dueDate: today, lastAdvancedDate: '2026-09-16' };
+  assert.equal(getIPUIntervalPreview(card2, today), '+4 ngày');
+
+  // Thẻ đã thăng cấp hôm nay:
+  const cardAdvancedToday = { stage: 2, dueDate: '2026-09-23', lastAdvancedDate: today };
+  assert.equal(getIPUIntervalPreview(cardAdvancedToday, today), 'Đã ôn hôm nay');
+});
+
+test('TDD: getSRSStats computes breakdown of IPU deck states', () => {
   const today = '2026-09-19';
   const cards = [
-    { id: '1', srs: { state: 'new', dueDate: '2026-09-19' } },
-    { id: '2', srs: { state: 'learning', dueDate: '2026-09-19' } },
-    { id: '3', srs: { state: 'review', dueDate: '2026-09-18' } }, // overdue -> due
-    { id: '4', srs: { state: 'review', dueDate: '2026-09-25' } }, // not due
-    { id: '5', srs: { state: 'mastered', dueDate: '2026-09-19' } }, // due review of mastered
-    { id: '6' }, // no SRS -> considered new & due
+    { id: '1', srs: { stage: 0, dueDate: '2026-09-19', state: 'new' } },
+    { id: '2', srs: { stage: 2, dueDate: '2026-09-19', state: 'learning' } },
+    { id: '3', srs: { stage: 3, dueDate: '2026-09-18', state: 'learning' } }, // overdue -> due
+    { id: '4', srs: { stage: 3, dueDate: '2026-09-25', state: 'learning' } }, // future -> not due
+    { id: '5', srs: { stage: 5, dueDate: '2026-09-19', state: 'mastered' } }, // due review of mastered
+    { id: '6' }, // no SRS -> new & due
   ];
 
   const stats = getSRSStats(cards, today);
@@ -158,7 +171,6 @@ test('TDD: getSRSStats computes breakdown of deck learning states', () => {
   assert.equal(stats.totalCards, 6);
   assert.equal(stats.dueCount, 5, 'Cards 1, 2, 3, 5, 6 are due');
   assert.equal(stats.newCount, 2, 'Cards 1, 6');
-  assert.equal(stats.learningCount, 1, 'Card 2');
-  assert.equal(stats.reviewCount, 2, 'Cards 3, 4');
+  assert.equal(stats.learningCount, 3, 'Cards 2, 3, 4');
   assert.equal(stats.masteredCount, 1, 'Card 5');
 });

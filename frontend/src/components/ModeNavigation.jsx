@@ -1,10 +1,9 @@
 import React from 'react';
-import { Layers, CheckSquare, Brain, Gamepad2, Headphones } from 'lucide-react';
+import { Brain, Gamepad2, Headphones } from 'lucide-react';
 
 export default function ModeNavigation({
   activeMode = 'learn',
   onSelectMode,
-  testProgress,
   srsStats,
 }) {
   return (
@@ -14,48 +13,17 @@ export default function ModeNavigation({
           type="button"
           className={`mode-tab-btn ${activeMode === 'learn' ? 'active' : ''}`}
           onClick={() => onSelectMode('learn')}
-          title="Chế độ Học bằng Thẻ ghi nhớ (Lật thẻ 3D, nghe phát âm và duyệt danh sách từ)"
-        >
-          <Layers size={18} className="mode-icon" />
-          <span className="mode-label">Học (Thẻ ghi nhớ)</span>
-        </button>
-
-        <button
-          type="button"
-          className={`mode-tab-btn ${activeMode === 'test' ? 'active' : ''}`}
-          onClick={() => onSelectMode('test')}
-          title="Chế độ Kiểm tra (Tự đánh giá 'Đã thuộc' / 'Chưa thuộc' và lưu kết quả)"
-        >
-          <CheckSquare size={18} className="mode-icon" />
-          <span className="mode-label">Kiểm tra (Test)</span>
-          {testProgress && testProgress.totalCount > 0 && testProgress.testedCount > 0 && (
-            <span
-              className={`mode-progress-badge ${
-                testProgress.state === 'completed' ? 'badge-completed' : 'badge-in-progress'
-              }`}
-            >
-              {testProgress.state === 'completed'
-                ? `${testProgress.masteredCount}/${testProgress.totalCount}`
-                : `${testProgress.testedCount}/${testProgress.totalCount}`}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          className={`mode-tab-btn ${activeMode === 'srs' ? 'active' : ''}`}
-          onClick={() => onSelectMode('srs')}
-          title="Chế độ Ôn tập ngắt quãng (SuperMemo SM-2 Spaced Repetition) dựa theo chu kỳ quên"
+          title="Chế độ Học & Ôn tập (Lật thẻ 3D, nghe phát âm Azure TTS, ôn tập ngắt quãng IPU với 2 mức: Thuộc & Chưa thuộc)"
         >
           <Brain size={18} className="mode-icon" />
-          <span className="mode-label">Ôn tập (SRS)</span>
+          <span className="mode-label">Học & Ôn tập (Learn)</span>
           {srsStats && srsStats.dueCount > 0 ? (
             <span className="mode-progress-badge badge-srs-due">
-              {srsStats.dueCount} cần ôn
+              {srsStats.dueCount} cần học/ôn
             </span>
           ) : (
             <span className="mode-progress-badge badge-srs-done">
-              Xong
+              Xong hôm nay
             </span>
           )}
         </button>

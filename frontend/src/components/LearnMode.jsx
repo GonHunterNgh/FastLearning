@@ -1,0 +1,772 @@
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import confetti from 'canvas-confetti';
+import {
+  Volume2,
+  RotateCw,
+  Sparkles,
+  CheckCircle2,
+  Brain,
+  Star,
+  Flame,
+  Shuffle,
+  VolumeX,
+  ArrowRight,
+  Layers,
+  Award,
+} from 'lucide-react';
+import { parseCardTerm } from '../services/termParser';
+import { playAudio, fetchBatchPhonetics } from '../services/api';
+import {
+  getDueCards,
+  calculateNextReviewIPU,
+  getIPUIntervalPreview,
+  getSRSStats,
+  getTodayDateString,
+  initCardSRS,
+  IPU_STAGES,
+} from '../services/srsEngine';
+import TermsList from './TermsList';
+
+export default function LearnMode({
+  set,
+  sets,
+  onUpdateSets,
+  onToggleStar,
+  autoPlayDefault = false,
+  onCardChange,
+  cardFrontSide = 'term',
+  onUpdateCardIpa,
+  onDeleteCard,
+  onAddCard,
+}) {
+  const isDefinitionFirst = cardFrontSide === 'definition';
+  const todayStr = useMemo(() => getTodayDateString(), []);
+
+  // Filter mode: 'due' (only due/new cards) or 'all' (all cards in deck)
+  const [studyScope, setStudyScope] = useState('due');
+
+  // Initialize all cards with IPU SRS metadata if missing
+  const initializedCards = useMemo(() => {
+    if (!set || !Array.isArray(set.cards)) return [];
+    return set.cards.map((c) => initCardSRS(c, todayStr));
+  }, [set, todayStr]);
+
+  const dueCardsList = useMemo(() => {
+    return getDueCards(initializedCards, todayStr);
+  }, [initializedCards, todayStr]);
+
+  // Session queue of cards to study
+  const [reviewQueue, setReviewQueue] = useState(() => {
+    // If there are due cards, prioritize them; otherwise start with all cards
+    return dueCardsList.length > 0 ? [...dueCardsList] : [...initializedCards];
+  });
+
+  const [initialQueueCount, setInitialQueueCount] = useState(() => reviewQueue.length);
+  const [reviewedCount, setReviewedCount] = useState(0);
+  const [isFlipped, setIsFlipped] = useState(false);
+  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [audioError, setAudioError] = useState(null);
+  const [loadingIpaId, setLoadingIpaId] = useState(null);
+  const [autoPlay, setAutoPlay] = useState(autoPlayDefault);
+
+  const prevSetIdRef = useRef(set?.id);
+
+  // Sync when set changes
+  useEffect(() => {
+    if (set?.id !== prevSetIdRef.current) {
+      prevSetIdRef.current = set?.id;
+      const initial = dueCardsList.length > 0 ? [...dueCardsList] : [...initializedCards];
+      setReviewQueue(initial);
+      setInitialQueueCount(initial.length);
+      setReviewedCount(0);
+      setIsFlipped(false);
+    }
+  }, [set?.id, dueCardsList, initializedCards]);
+
+  // Current active card in queue
+  const currentCard = reviewQueue[0] || null;
+  const parsedFront = currentCard ? parseCardTerm(currentCard.term) : null;
+
+  // Deck statistics
+  const srsStats = useMemo(() => {
+    if (!set || !Array.isArray(set.cards)) {
+      return { totalCards: 0, dueCount: 0, stage0Count: 0, stage1Count: 0, stage2Count: 0, stage3Count: 0, stage4Count: 0, stage5Count: 0, masteredCount: 0 };
+    }
+    return getSRSStats(set.cards, todayStr);
+  }, [set, todayStr]);
+
+  // Interval preview for current card
+  const intervalPreview = useMemo(() => {
+    if (!currentCard) return { notLearned: 'Học lại hôm nay', learned: '+1 ngày' };
+    return {
+      notLearned: 'Học lại hôm nay',
+      learned: getIPUIntervalPreview(currentCard.srs, todayStr),
+    };
+  }, [currentCard, todayStr]);
+
+  // Notify parent of card change
+  useEffect(() => {
+    if (onCardChange && currentCard && set?.cards) {
+      const idx = set.cards.findIndex((c) => c.id === currentCard.id);
+      if (idx !== -1) {
+        onCardChange(idx);
+      }
+    }
+  }, [currentCard, onCardChange, set?.cards]);
+
+  // Speak handler
+  const handleSpeak = useCallback(
+    async (text, e) => {
+      if (e) e.stopPropagation();
+      if (!text || isPlayingAudio) return;
+
+      setIsPlayingAudio(true);
+      setAudioError(null);
+      try {
+        await playAudio(text);
+      } catch (err) {
+        console.error('Audio error:', err);
+        setAudioError(err.message || 'Lỗi kết nối Azure TTS');
+      } finally {
+        setIsPlayingAudio(false);
+      }
+    },
+    [isPlayingAudio]
+  );
+
+  // Auto-play audio when showing card
+  useEffect(() => {
+    if (!autoPlay || !currentCard) return;
+    if (!isDefinitionFirst && !isFlipped && parsedFront?.cleanWord) {
+      handleSpeak(parsedFront.cleanWord || currentCard.term);
+    } else if (isDefinitionFirst && isFlipped && parsedFront?.cleanWord) {
+      handleSpeak(parsedFront.cleanWord || currentCard.term);
+    }
+  }, [currentCard, isFlipped, autoPlay, isDefinitionFirst, parsedFront, handleSpeak]);
+
+  // Generate IPA on-demand
+  const handleCreateIpa = async (card, e) => {
+    if (e) e.stopPropagation();
+    if (!card || loadingIpaId === card.id) return;
+
+    setLoadingIpaId(card.id);
+    try {
+      const cleanWord = parseCardTerm(card.term)?.cleanWord || card.term;
+      const phoneticsMap = await fetchBatchPhonetics([card.term, cleanWord]);
+      const ipa = phoneticsMap[card.term] || phoneticsMap[cleanWord] || '';
+      if (ipa && onUpdateCardIpa) {
+        onUpdateCardIpa(card.id, ipa);
+      }
+    } catch (err) {
+      console.error('Failed to create IPA in LearnMode:', err);
+    } finally {
+      setLoadingIpaId(null);
+    }
+  };
+
+  // Flip card
+  const handleFlip = useCallback(() => {
+    setIsFlipped((prev) => !prev);
+  }, []);
+
+  // Shuffle current queue
+  const handleShuffle = useCallback(() => {
+    setReviewQueue((prev) => {
+      const shuffled = [...prev].sort(() => Math.random() - 0.5);
+      return shuffled;
+    });
+    setIsFlipped(false);
+  }, []);
+
+  // Rate card: isKnown = true (Thuộc) or false (Chưa thuộc)
+  const handleRate = useCallback(
+    (isKnown) => {
+      if (!currentCard || !set) return;
+
+      const nextSRS = calculateNextReviewIPU(currentCard.srs, isKnown, todayStr);
+
+      // Persist updated SRS state to sets
+      const updatedSets = sets.map((s) => {
+        if (s.id !== set.id) return s;
+        const updatedCards = s.cards.map((c) =>
+          c.id === currentCard.id ? { ...c, srs: nextSRS } : c
+        );
+        return { ...s, cards: updatedCards };
+      });
+      onUpdateSets(updatedSets);
+
+      setIsFlipped(false);
+      setReviewedCount((prev) => prev + 1);
+
+      // Queue management:
+      // If UNKNOWN (false): non-punitive, re-insert at the end of queue to review again today
+      if (!isKnown) {
+        const recycledCard = { ...currentCard, srs: nextSRS };
+        setReviewQueue((prevQueue) => {
+          const nextQ = prevQueue.slice(1);
+          nextQ.push(recycledCard);
+          return nextQ;
+        });
+      } else {
+        // KNOWN (true): remove from queue
+        setReviewQueue((prevQueue) => prevQueue.slice(1));
+      }
+
+      // Check if finished
+      if (reviewQueue.length <= 1 && isKnown) {
+        try {
+          confetti({
+            particleCount: 120,
+            spread: 90,
+            origin: { y: 0.6 },
+          });
+        } catch (e) {}
+      }
+    },
+    [currentCard, set, sets, todayStr, reviewQueue.length, onUpdateSets]
+  );
+
+  // Keyboard navigation
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) ||
+        e.target.isContentEditable
+      ) {
+        return;
+      }
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        handleFlip();
+      } else if (e.key === '1') {
+        e.preventDefault();
+        handleRate(false); // Chưa thuộc
+      } else if (e.key === '2') {
+        e.preventDefault();
+        handleRate(true); // Thuộc
+      } else if (e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        if (parsedFront?.cleanWord || currentCard?.term) {
+          handleSpeak(parsedFront?.cleanWord || currentCard?.term);
+        }
+      } else if (e.key === 'e' || e.key === 'E') {
+        e.preventDefault();
+        const ex = currentCard?.example || parsedFront?.exampleText;
+        if (ex) {
+          handleSpeak(ex);
+        }
+      } else if (e.key === 'x' || e.key === 'X') {
+        e.preventDefault();
+        if (currentCard && onToggleStar) {
+          onToggleStar(currentCard.id);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleFlip, handleRate, handleSpeak, parsedFront, currentCard, onToggleStar]);
+
+  // Start review of all cards
+  const handleStudyAllCards = () => {
+    setStudyScope('all');
+    setReviewQueue([...initializedCards]);
+    setInitialQueueCount(initializedCards.length);
+    setReviewedCount(0);
+    setIsFlipped(false);
+  };
+
+  // Start review of only due cards
+  const handleStudyDueCards = () => {
+    setStudyScope('due');
+    const queue = dueCardsList.length > 0 ? [...dueCardsList] : [...initializedCards];
+    setReviewQueue(queue);
+    setInitialQueueCount(queue.length);
+    setReviewedCount(0);
+    setIsFlipped(false);
+  };
+
+  // Progress percentage
+  const progressPercent = Math.min(
+    100,
+    Math.round((reviewedCount / Math.max(1, initialQueueCount)) * 100)
+  );
+
+  // Stage display info
+  const stageNumber = currentCard?.srs?.stage ?? 0;
+  const stageName =
+    stageNumber === 0
+      ? 'Chưa học (Ngày 0)'
+      : stageNumber >= 5
+      ? 'Thành thạo (Lần 5+)'
+      : `Lần ${stageNumber}`;
+
+  return (
+    <div className="study-mode-container">
+      {/* Top Learning Session Header */}
+      <div className="srs-header-bar">
+        <div className="srs-header-left">
+          <div className="srs-mode-badge" style={{ background: 'rgba(66, 85, 255, 0.15)', color: '#4255ff' }}>
+            <Brain size={15} />
+            <span>Học & Ôn tập (Spaced Repetition)</span>
+          </div>
+          <div className="srs-card-counter">
+            {reviewQueue.length > 0 ? (
+              <>Còn <strong>{reviewQueue.length}</strong> từ trong phiên học này</>
+            ) : (
+              <span>Phiên học đã hoàn thành</span>
+            )}
+          </div>
+        </div>
+
+        <div className="srs-header-right" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          {/* Due vs All switcher */}
+          <div style={{ display: 'flex', gap: 4, background: 'rgba(255, 255, 255, 0.05)', padding: 3, borderRadius: 8 }}>
+            <button
+              type="button"
+              className={`btn btn-xs ${studyScope === 'due' ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={handleStudyDueCards}
+              title="Chỉ học các thẻ đến hạn hôm nay"
+              style={{ fontSize: 12, padding: '4px 10px' }}
+            >
+              Cần ôn ({dueCardsList.length})
+            </button>
+            <button
+              type="button"
+              className={`btn btn-xs ${studyScope === 'all' ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={handleStudyAllCards}
+              title="Học toàn bộ thẻ trong học phần"
+              style={{ fontSize: 12, padding: '4px 10px' }}
+            >
+              Tất cả ({initializedCards.length})
+            </button>
+          </div>
+
+          {currentCard && (
+            <div className="srs-meta-pill" title="Cấp độ IPU hiện tại của từ">
+              <Flame size={14} color="#ffcd1f" />
+              <span>{stageName}</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Session Progress Bar */}
+      <div className="test-progress-bar-container" style={{ margin: '8px 0 16px 0' }}>
+        <div
+          className="test-progress-fill"
+          style={{ width: `${progressPercent}%`, background: 'linear-gradient(90deg, #4255ff, #23c289)' }}
+        />
+      </div>
+
+      {audioError && (
+        <div
+          style={{
+            background: 'rgba(255, 82, 99, 0.15)',
+            border: '1px solid var(--accent-red)',
+            color: '#ff8591',
+            padding: '8px 16px',
+            borderRadius: '8px',
+            fontSize: '13px',
+            marginBottom: '14px',
+            textAlign: 'center',
+          }}
+        >
+          {audioError} (Kiểm tra lại SPEECH_KEY hoặc kết nối mạng)
+        </div>
+      )}
+
+      {/* Main Study Area: Flashcard or Completion Screen */}
+      {reviewQueue.length === 0 ? (
+        /* Completed Session Screen */
+        <div className="srs-complete-card">
+          <div className="resume-icon-badge" style={{ background: 'rgba(35, 194, 137, 0.15)', color: '#23c289' }}>
+            <CheckCircle2 size={48} />
+          </div>
+          <h2 className="resume-title">Tuyệt vời! Bạn đã hoàn thành phiên học</h2>
+          <p className="resume-desc">
+            Không còn thẻ nào cần ôn trong phiên hiện tại của học phần <strong>{set?.title}</strong>.
+            Hệ thống IPU Spaced Repetition sẽ tự động hẹn lịch khi đến chu kỳ ôn tập tiếp theo!
+          </p>
+
+          <div className="srs-stats-pills-row">
+            <div className="srs-stat-pill">
+              <span className="pill-label">Đã học phiên này</span>
+              <span className="pill-val text-primary">{reviewedCount} lượt</span>
+            </div>
+            <div className="srs-stat-pill">
+              <span className="pill-label">Lần 1 - 2 (Đang nhớ)</span>
+              <span className="pill-val text-warning">{(srsStats.stage1Count || 0) + (srsStats.stage2Count || 0)} từ</span>
+            </div>
+            <div className="srs-stat-pill">
+              <span className="pill-label">Lần 3 - 4 (Nhớ sâu)</span>
+              <span className="pill-val text-info">{(srsStats.stage3Count || 0) + (srsStats.stage4Count || 0)} từ</span>
+            </div>
+            <div className="srs-stat-pill">
+              <span className="pill-label">Lần 5+ (Thành thạo)</span>
+              <span className="pill-val text-success">{(srsStats.stage5Count || 0) + (srsStats.masteredCount || 0)} từ</span>
+            </div>
+          </div>
+
+          <div className="resume-actions" style={{ marginTop: 24, display: 'flex', gap: 12, justifyContent: 'center' }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleStudyAllCards}
+              title="Luyện tập lại toàn bộ thẻ trong học phần"
+            >
+              <RotateCw size={16} />
+              <span>Học lại toàn bộ ({initializedCards.length} từ)</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        /* Active 3D Flashcard & 2 Rating Buttons */
+        <>
+          <div className="card-perspective-box" onClick={handleFlip}>
+            <div className={`flashcard-inner ${isFlipped ? 'is-flipped' : ''}`}>
+              {/* FACE 1: FRONT */}
+              <div className="card-face card-front">
+                <div className="card-header-bar">
+                  <span
+                    className="card-badge"
+                    style={
+                      isDefinitionFirst
+                        ? { background: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24', borderColor: 'rgba(245, 158, 11, 0.3)' }
+                        : {}
+                    }
+                  >
+                    {isDefinitionFirst ? 'Định nghĩa tiếng Việt (Hãy nhớ từ tiếng Anh)' : 'Mặt trước • Thuật ngữ'}
+                  </span>
+
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
+                      onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
+                      title="Phát âm từ vựng tiếng Anh (Phím S)"
+                    >
+                      <Volume2 size={22} />
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`btn btn-icon btn-star ${currentCard.isStarred ? 'starred' : ''}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onToggleStar) onToggleStar(currentCard.id);
+                      }}
+                      title="Đánh dấu sao từ khó (Phím X)"
+                    >
+                      <Star size={22} fill={currentCard.isStarred ? 'currentColor' : 'none'} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="card-center-content">
+                  {isDefinitionFirst ? (
+                    <div className="card-term-container" style={{ textAlign: 'center' }}>
+                      {currentCard.imageUrl && (
+                        <div className="card-image-box">
+                          <img
+                            src={currentCard.imageUrl}
+                            alt=""
+                            className="card-image-media"
+                            onError={(e) => {
+                              e.target.style.display = 'none';
+                            }}
+                          />
+                        </div>
+                      )}
+                      <div className="card-def-text" style={{ fontSize: 26, fontWeight: 700, color: '#ffffff', lineHeight: 1.4 }}>
+                        {currentCard.definition}
+                      </div>
+                      {currentCard.example_vi && (
+                        <div className="card-front-sentence" style={{ marginTop: 14 }}>
+                          <span>"{currentCard.example_vi}"</span>
+                        </div>
+                      )}
+                      <div style={{ marginTop: 16, fontSize: 13, color: 'var(--text-secondary)' }}>
+                        💡 Nhớ lại từ tiếng Anh trước khi lật thẻ
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="card-term-container">
+                      <div className="card-main-word-row">
+                        <span className="card-main-word">{parsedFront?.cleanWord || currentCard.term}</span>
+                        {parsedFront?.pos && (
+                          <span className="pos-pill-badge" title={parsedFront.pos.full}>
+                            <span className="pos-tag">({parsedFront.pos.tag})</span>
+                            <span className="pos-label-vi">{parsedFront.pos.label}</span>
+                          </span>
+                        )}
+                      </div>
+
+                      {currentCard.ipa ? (
+                        <div className="card-ipa-text">{currentCard.ipa}</div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn-create-ipa"
+                          onClick={(e) => handleCreateIpa(currentCard, e)}
+                          disabled={loadingIpaId === currentCard.id}
+                          title="Tạo phiên âm IPA cho từ này"
+                        >
+                          <Sparkles size={14} />
+                          <span>{loadingIpaId === currentCard.id ? 'Đang tạo...' : '✨ Tạo phiên âm IPA'}</span>
+                        </button>
+                      )}
+
+                      {parsedFront?.exampleText && (
+                        <div className="card-front-sentence">
+                          <span>"{parsedFront.exampleText}"</span>
+                          <button
+                            type="button"
+                            className="btn btn-icon btn-ghost"
+                            style={{ padding: 4, flexShrink: 0 }}
+                            onClick={(e) => handleSpeak(parsedFront.exampleText, e)}
+                            title="Nghe đọc cả câu ví dụ (Phím E)"
+                          >
+                            <Volume2 size={16} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="card-footer-hint">
+                  <RotateCw size={14} />
+                  <span>Bấm vào thẻ hoặc nhấn phím Space để lật mặt sau</span>
+                </div>
+              </div>
+
+              {/* FACE 2: BACK */}
+              <div className="card-face card-back">
+                <div className="card-header-bar">
+                  <span className="card-badge">
+                    {isDefinitionFirst ? 'Mặt sau • Thuật ngữ tiếng Anh' : 'Mặt sau • Định nghĩa & Đáp án'}
+                  </span>
+
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
+                      onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
+                      title="Nghe phát âm từ tiếng Anh (Phím S)"
+                    >
+                      <Volume2 size={22} />
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`btn btn-icon btn-star ${currentCard.isStarred ? 'starred' : ''}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onToggleStar) onToggleStar(currentCard.id);
+                      }}
+                      title="Đánh dấu sao"
+                    >
+                      <Star size={22} fill={currentCard.isStarred ? 'currentColor' : 'none'} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="card-center-content">
+                  {isDefinitionFirst ? (
+                    <div className="card-term-container">
+                      <div className="card-main-word-row">
+                        <span className="card-main-word">{parsedFront?.cleanWord || currentCard.term}</span>
+                        {parsedFront?.pos && (
+                          <span className="pos-pill-badge" title={parsedFront.pos.full}>
+                            <span className="pos-tag">({parsedFront.pos.tag})</span>
+                            <span className="pos-label-vi">{parsedFront.pos.label}</span>
+                          </span>
+                        )}
+                      </div>
+
+                      {currentCard.ipa && <div className="card-ipa-text">{currentCard.ipa}</div>}
+
+                      {(parsedFront?.exampleText || currentCard.example) && (
+                        <div className="card-example-box" style={{ marginTop: 12 }}>
+                          <div className="example-en">
+                            <span>"{parsedFront?.exampleText || currentCard.example}"</span>
+                            <button
+                              type="button"
+                              className="btn btn-icon btn-ghost"
+                              style={{ padding: 4 }}
+                              onClick={(e) => handleSpeak(parsedFront?.exampleText || currentCard.example, e)}
+                              title="Nghe đọc câu ví dụ (Phím E)"
+                            >
+                              <Volume2 size={16} />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      {currentCard.imageUrl && (
+                        <div className="card-image-box">
+                          <img
+                            src={currentCard.imageUrl}
+                            alt=""
+                            className="card-image-media"
+                            onError={(e) => {
+                              e.target.style.display = 'none';
+                            }}
+                          />
+                        </div>
+                      )}
+                      <div className="card-def-text">{currentCard.definition}</div>
+
+                      {currentCard.example && (
+                        <div className="card-example-box">
+                          <div className="example-en">
+                            <span>"{currentCard.example}"</span>
+                            <button
+                              type="button"
+                              className="btn btn-icon btn-ghost"
+                              style={{ padding: 4 }}
+                              onClick={(e) => handleSpeak(currentCard.example, e)}
+                              title="Nghe đọc câu ví dụ (Phím E)"
+                            >
+                              <Volume2 size={16} />
+                            </button>
+                          </div>
+                          {currentCard.example_vi && (
+                            <div className="example-vi">{currentCard.example_vi}</div>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                <div className="card-footer-hint">
+                  <span>Đánh giá mức độ thuộc bên dưới (Phím 1 hoặc 2)</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 2 IPU Spaced Repetition Evaluation Buttons */}
+          <div className="srs-action-bar-wrapper" style={{ marginTop: 18 }}>
+            <div
+              className="srs-rating-buttons-grid"
+              style={{
+                gridTemplateColumns: '1fr 1fr',
+                maxWidth: 540,
+                margin: '0 auto',
+                gap: 16,
+              }}
+            >
+              {/* Button 1: CHƯA THUỘC (Phím 1) */}
+              <button
+                type="button"
+                className="srs-btn srs-btn-again"
+                onClick={() => handleRate(false)}
+                title="Chưa thuộc từ này, giữ nguyên cấp độ và ôn lại cuối phiên (Phím 1)"
+                style={{ padding: '16px 12px' }}
+              >
+                <span className="srs-interval-preview">{intervalPreview.notLearned}</span>
+                <span className="srs-btn-title" style={{ color: '#ff4d4f' }}>
+                  ❌ Chưa thuộc
+                </span>
+                <span className="srs-hotkey-badge">1</span>
+              </button>
+
+              {/* Button 2: THUỘC (Phím 2) */}
+              <button
+                type="button"
+                className="srs-btn srs-btn-good"
+                onClick={() => handleRate(true)}
+                title="Đã thuộc từ này, nâng cấp độ theo chu kỳ IPU (Phím 2)"
+                style={{ padding: '16px 12px' }}
+              >
+                <span className="srs-interval-preview">{intervalPreview.learned}</span>
+                <span className="srs-btn-title" style={{ color: '#23c289' }}>
+                  ✅ Thuộc
+                </span>
+                <span className="srs-hotkey-badge">2</span>
+              </button>
+            </div>
+
+            {/* Hint bar below buttons */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'center',
+                alignItems: 'center',
+                gap: 16,
+                marginTop: 12,
+                fontSize: 12,
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <span>Phím <kbd className="kbd">Space</kbd> để lật thẻ</span>
+              <span>•</span>
+              <span>Phím <kbd className="kbd">1</kbd> Chưa thuộc</span>
+              <span>•</span>
+              <span>Phím <kbd className="kbd">2</kbd> Thuộc</span>
+              <span>•</span>
+              <span>Phím <kbd className="kbd">S</kbd> Nghe từ</span>
+              <span>•</span>
+              <span>Phím <kbd className="kbd">E</kbd> Nghe ví dụ</span>
+            </div>
+          </div>
+
+          {/* Secondary Controls Bar */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'center',
+              gap: 12,
+              marginTop: 16,
+              flexWrap: 'wrap',
+            }}
+          >
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleShuffle}
+              title="Xáo trộn thứ tự các thẻ trong phiên học"
+            >
+              <Shuffle size={14} />
+              <span>Xáo trộn</span>
+            </button>
+
+            <button
+              type="button"
+              className={`btn btn-sm ${autoPlay ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setAutoPlay(!autoPlay)}
+              title="Tự động phát âm từ vựng khi chuyển sang thẻ mới"
+            >
+              {autoPlay ? <Volume2 size={14} /> : <VolumeX size={14} />}
+              <span>Tự động đọc ({autoPlay ? 'Bật' : 'Tắt'})</span>
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* Terms List Below Flashcard */}
+      <div style={{ marginTop: 40 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+          <h2 style={{ fontSize: 20, fontWeight: 700, color: '#ffffff', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Layers size={20} color="#4255ff" />
+            <span>Danh sách từ vựng trong học phần ({initializedCards.length})</span>
+          </h2>
+        </div>
+
+        <TermsList
+          cards={set?.cards || []}
+          onToggleStar={onToggleStar}
+          onDeleteCard={onDeleteCard}
+          onAddCard={onAddCard}
+          onUpdateCardIpa={onUpdateCardIpa}
+        />
+      </div>
+    </div>
+  );
+}

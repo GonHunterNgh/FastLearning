@@ -1,10 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Header from './components/Header';
-import FlashcardViewer from './components/FlashcardViewer';
-import TermsList from './components/TermsList';
+import LearnMode from './components/LearnMode';
 import ModeNavigation from './components/ModeNavigation';
-import TestMode from './components/TestMode';
-import SRSMode from './components/SRSMode';
 import MatchMode from './components/MatchMode';
 import SpellingMode from './components/SpellingMode';
 import ImportModal from './components/ImportModal';
@@ -17,8 +14,6 @@ import {
   setActiveSetId,
   getActiveStudyMode,
   setActiveStudyMode,
-  getSetTestProgress,
-  resetSetTestStatus,
   getAppSettings,
   saveAppSettings,
   getFolders,
@@ -68,20 +63,10 @@ export default function App() {
     setActiveStudyMode(mode);
   };
 
-  // Switch set with TH3 auto-refresh handling
+  // Switch set
   const handleSelectSet = (id) => {
     setActiveId(id);
     setActiveSetId(id);
-
-    // TH3: If switching from another set to this set and it was already 100% completed, auto-refresh to untested
-    const targetSet = sets.find((s) => s.id === id);
-    if (targetSet) {
-      const progress = getSetTestProgress(targetSet);
-      if (progress.state === 'completed') {
-        const refreshedSets = resetSetTestStatus(sets, id);
-        updateSets(refreshedSets);
-      }
-    }
   };
 
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
@@ -196,7 +181,6 @@ export default function App() {
     }
   };
 
-  const currentSetProgress = getSetTestProgress(activeSet);
   const todayStr = useMemo(() => getTodayDateString(), []);
   const currentSetSRSStats = useMemo(() => {
     if (!activeSet || !Array.isArray(activeSet.cards)) return { totalCards: 0, dueCount: 0 };
@@ -237,38 +221,15 @@ export default function App() {
           )}
         </div>
 
-        {/* Mode Navigation Tabs (Học / Kiểm tra / Ôn tập SRS) */}
+        {/* Mode Navigation Tabs (Học & Ôn tập / Ghép thẻ / Chính tả) */}
         <ModeNavigation
           activeMode={activeMode}
           onSelectMode={handleSelectMode}
-          testProgress={currentSetProgress}
           srsStats={currentSetSRSStats}
         />
 
         {/* Conditional Study Mode Views */}
-        {activeMode === 'test' ? (
-          <TestMode
-            set={activeSet}
-            sets={sets}
-            onUpdateSets={updateSets}
-            onBackToLearn={() => handleSelectMode('learn')}
-            onBackToFlashcards={() => handleSelectMode('learn')}
-            autoPlayDefault={appSettings.autoPlayAudio}
-            onCardChange={handleCardChange}
-            cardFrontSide={appSettings.cardFrontSide || 'term'}
-            onUpdateCardIpa={handleUpdateCardIpa}
-          />
-        ) : activeMode === 'srs' ? (
-          <SRSMode
-            set={activeSet}
-            sets={sets}
-            onUpdateSets={updateSets}
-            onBackToLearn={() => handleSelectMode('learn')}
-            autoPlayDefault={appSettings.autoPlayAudio}
-            cardFrontSide={appSettings.cardFrontSide || 'term'}
-            onUpdateCardIpa={handleUpdateCardIpa}
-          />
-        ) : activeMode === 'match' ? (
+        {activeMode === 'match' ? (
           <MatchMode
             set={activeSet}
             onBackToLearn={() => handleSelectMode('learn')}
@@ -279,27 +240,18 @@ export default function App() {
             onBackToLearn={() => handleSelectMode('learn')}
           />
         ) : (
-          <>
-            {/* 3D Interactive Flashcard Viewer (Học bằng Thẻ ghi nhớ) */}
-            <FlashcardViewer
-              cards={activeSet?.cards || []}
-              setId={activeSet?.id}
-              onToggleStar={handleToggleStar}
-              autoPlayDefault={appSettings.autoPlayAudio}
-              onCardChange={handleCardChange}
-              cardFrontSide={appSettings.cardFrontSide || 'term'}
-              onUpdateCardIpa={handleUpdateCardIpa}
-            />
-
-            {/* Terms List below Flashcard */}
-            <TermsList
-              cards={activeSet?.cards || []}
-              onToggleStar={handleToggleStar}
-              onDeleteCard={handleDeleteCard}
-              onAddCard={handleAddCard}
-              onUpdateCardIpa={handleUpdateCardIpa}
-            />
-          </>
+          <LearnMode
+            set={activeSet}
+            sets={sets}
+            onUpdateSets={updateSets}
+            onToggleStar={handleToggleStar}
+            autoPlayDefault={appSettings.autoPlayAudio}
+            onCardChange={handleCardChange}
+            cardFrontSide={appSettings.cardFrontSide || 'term'}
+            onUpdateCardIpa={handleUpdateCardIpa}
+            onDeleteCard={handleDeleteCard}
+            onAddCard={handleAddCard}
+          />
         )}
       </main>
 

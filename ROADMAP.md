@@ -15,6 +15,7 @@
 | **Phase 3** | **Match Game (Nối từ tính giờ)** | ✅ **HOÀN THÀNH** | Trò chơi ghép cặp 12 thẻ (từ vựng - định nghĩa), đồng hồ đếm giây, bảng xếp hạng kỷ lục |
 | **Phase 4** | **Dictation / Spelling Mode (Nghe viết chính tả)** | ✅ **HOÀN THÀNH** | Che mặt chữ, phát âm Azure TTS, gõ từ vào input, diff highlight ký tự đúng/sai và gợi ý Hint |
 | **Phase 5** | **Quản lý Thư mục (Folders) & Export/Backup** | ✅ **HOÀN THÀNH** | Phân loại học phần theo Thư mục, lọc theo thư mục, xuất file Anki TSV (.txt), CSV RFC 4180, Full JSON backup & khôi phục |
+| **Phase 6** | **Unified Learn Mode & IPU Spaced Repetition** | ✅ **HOÀN THÀNH** | Gộp 3 chế độ thành 1 (Learn), đánh giá 2 nút (Thuộc / Chưa thuộc), chu kỳ IPU (+1d, +2d, +4d, +7d, +14d), chống tăng cấp liên tục trong ngày, không giảm cấp khi quên |
 
 ---
 
@@ -123,3 +124,30 @@
   - Nút tải file Anki (.txt) và CSV (.csv) tiện lợi.
   - Nút sao lưu Full JSON và khôi phục (tương thích cả backup v1.0 và mảng JSON cũ).
 - [x] **Kiểm thử & Push Git**: 20/20 frontend unit tests passed, 21/21 backend tests passed, frontend build 483ms passed.
+
+---
+
+### ✅ Phase 6: Unified Learn Mode & IPU Spaced Repetition (Đã hoàn thành & Đã kiểm thử)
+- [x] **TDD Test Suite (`frontend/tests/test_srs_engine.test.js`)**:
+  - 7/7 test cases bao quát chu kỳ Spaced Repetition chuẩn IPU (+1d, +2d, +4d, +7d, +14d, +28d).
+  - Kiểm chứng chính sách không phạt: "Chưa thuộc" không bao giờ hạ stage / interval.
+  - Kiểm chứng Anti-farming & Rate-guarding Lock: Chặn tuyệt đối việc học lặp lại nhiều lần trong cùng 1 ngày để tăng cấp ảo.
+  - Kiểm chứng hiển thị nhãn dự báo chu kỳ cho từng nút bấm.
+- [x] **Pure Engine (`frontend/src/services/srsEngine.js`)**:
+  - `calculateNextReviewIPU(currentSRS, isKnown, todayStr)`:
+    - Nếu `isKnown === true` và thỏa điều kiện đến hạn (`todayStr >= dueDate`) + chưa tăng cấp hôm nay: stage = stage + 1, interval theo mảng `[1, 2, 4, 7, 14, 28]`.
+    - Nếu `isKnown === false`: giữ nguyên `stage`, giữ nguyên `interval`, chỉ cập nhật `lastReviewedDate`.
+    - Cờ `lastAdvancedDate` bảo vệ chống farm điểm liên tục.
+  - `getIPUIntervalPreview()`: Trả về nhãn trực quan `+1 ngày`, `+2 ngày`, `+4 ngày`, `+7 ngày`, `+14 ngày` hoặc `Đã ôn hôm nay`.
+- [x] **Giao diện Hợp Nhất Chế Độ Học (`LearnMode.jsx`)**:
+  - Tích hợp toàn diện Thẻ lật 3D (phím `Space`), phát âm chuẩn Azure TTS (phím `S`), phát âm câu ví dụ (phím `E`), gắn sao từ khó (phím `X`), sinh phiên âm IPA bằng AI.
+  - Chỉ có đúng 2 nút đánh giá tối giản:
+    - ❌ **Chưa thuộc** (Phím `1`): Gửi thẻ về cuối hàng đợi của phiên hôm nay để học lại.
+    - ✅ **Thuộc** (Phím `2`): Nâng cấp độ theo chu kỳ IPU và hoàn thành thẻ trong phiên.
+  - Bộ chuyển đổi phạm vi học linh hoạt: "Cần ôn ({dueCount})" vs "Tất cả ({totalCount})".
+  - Thanh tiến độ phiên học trực quan, màn hình chúc mừng kết thúc buổi học kèm hiệu ứng pháo hoa Confetti.
+  - Danh sách từ vựng đầy đủ (`TermsList`) nằm ngay bên dưới thẻ học để tiện tra cứu, thêm, sửa, xóa.
+- [x] **Tinh Gọn Thanh Điều Hướng (`ModeNavigation.jsx`)**:
+  - Rút gọn còn 3 tab trọng tâm: `Học & Ôn tập (Learn)`, `Ghép thẻ (Match)`, `Chính tả (Spelling)`.
+- [x] **Kiểm thử & Verification**: 24/24 frontend unit tests passed, 28/28 backend tests passed, frontend build 489ms passed.
+

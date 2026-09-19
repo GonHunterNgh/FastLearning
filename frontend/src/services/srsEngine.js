@@ -1,7 +1,27 @@
 /**
- * SuperMemo SM-2 Spaced Repetition System (SRS) Engine
- * Tối ưu hóa chu kỳ lặp lại ngắt quãng cho việc ghi nhớ từ vựng dài hạn.
+ * IPU Spaced Repetition System (SRS) Engine
+ * Lộ trình lặp lại ngắt quãng tối ưu hóa theo phương pháp IPU:
+ * - Lần 1: Ngày đầu (Ngày 0) -> +1 ngày
+ * - Lần 2: Cách 1 ngày (Ngày 1) -> +2 ngày
+ * - Lần 3: Cách 2 ngày (Ngày 3) -> +4 ngày
+ * - Lần 4: Cách 4 ngày (Ngày 7) -> +7 ngày
+ * - Lần 5: Cách 7 ngày (Ngày 14) -> +14 ngày
+ * - Lần 6: Cách 14 ngày (Ngày 28) -> Thành thạo (Mastered)
+ *
+ * Nguyên tắc:
+ * 1. Đánh giá 2 mức: Thuộc / Chưa thuộc.
+ * 2. Không phạt khi Chưa thuộc (giữ nguyên cấp độ, không giảm).
+ * 3. Chống tăng cấp liên tục trong cùng một ngày (Rate-Guarding Lock).
  */
+
+export const IPU_STAGES = [
+  { stage: 1, name: 'Lần 1 (Ngày đầu)', intervalDays: 1 },
+  { stage: 2, name: 'Lần 2 (Cách 1 ngày)', intervalDays: 2 },
+  { stage: 3, name: 'Lần 3 (Cách 2 ngày)', intervalDays: 4 },
+  { stage: 4, name: 'Lần 4 (Cách 4 ngày)', intervalDays: 7 },
+  { stage: 5, name: 'Lần 5 (Cách 7 ngày)', intervalDays: 14 },
+  { stage: 6, name: 'Lần 6 (Thành thạo)', intervalDays: 28 },
+];
 
 export function formatDate(date) {
   const d = date instanceof Date ? date : new Date(date);
@@ -26,31 +46,27 @@ export function addDays(dateStr, days) {
   return formatDate(d);
 }
 
-function round2(num) {
-  return Math.round(num * 100) / 100;
-}
-
 /**
- * Khởi tạo metadata SRS cho thẻ nếu chưa có.
+ * Khởi tạo metadata IPU SRS cho thẻ nếu chưa có.
  */
 export function initCardSRS(card, todayStr = getTodayDateString()) {
-  if (card && card.srs && card.srs.dueDate) {
+  if (card && card.srs && typeof card.srs.stage === 'number') {
     return card;
   }
   return {
     ...card,
     srs: {
-      interval: 0,
-      repetition: 0,
-      easeFactor: 2.5,
+      stage: 0,
       dueDate: todayStr,
+      lastAdvancedDate: null,
+      lastReviewedDate: null,
       state: 'new',
     },
   };
 }
 
 /**
- * Kiểm tra xem thẻ có đến hạn ôn tập hôm nay hoặc quá hạn không.
+ * Kiểm tra xem thẻ có đến hạn học/ôn hôm nay hoặc quá hạn không.
  */
 export function isCardDue(card, todayStr = getTodayDateString()) {
   if (!card || !card.srs || !card.srs.dueDate) {
@@ -60,107 +76,95 @@ export function isCardDue(card, todayStr = getTodayDateString()) {
 }
 
 /**
- * Lọc danh sách các thẻ đến hạn cần ôn tập.
+ * Lọc danh sách các thẻ đến hạn cần học/ôn tập hôm nay.
  */
 export function getDueCards(cards = [], todayStr = getTodayDateString()) {
   return cards.filter((card) => isCardDue(card, todayStr));
 }
 
 /**
- * Tính toán trạng thái SRS kế tiếp theo thuật toán SuperMemo SM-2.
- * @param {Object} currentSRS - { interval, repetition, easeFactor, dueDate, state }
- * @param {number} rating - 0: AGAIN (Quên), 1: HARD (Khó), 2: GOOD (Tốt), 3: EASY (Dễ)
+ * Tính toán trạng thái SRS kế tiếp theo lộ trình IPU Spaced Repetition.
+ * @param {Object} currentSRS - { stage, dueDate, lastAdvancedDate, lastReviewedDate, state }
+ * @param {boolean} isKnown - true: Thuộc, false: Chưa thuộc
  * @param {string} todayStr - Ngày hiện tại 'YYYY-MM-DD'
  */
-export function calculateNextReview(currentSRS, rating, todayStr = getTodayDateString()) {
-  const prevInterval = currentSRS?.interval ?? 0;
-  const prevRepetition = currentSRS?.repetition ?? 0;
-  const prevEF = currentSRS?.easeFactor ?? 2.5;
+export function calculateNextReviewIPU(currentSRS, isKnown, todayStr = getTodayDateString()) {
+  const currentStage = currentSRS?.stage ?? 0;
+  const currentDueDate = currentSRS?.dueDate || todayStr;
+  const lastAdvancedDate = currentSRS?.lastAdvancedDate || null;
 
-  let nextInterval = 1;
-  let nextRepetition = 0;
-  let nextEF = prevEF;
-  let nextState = 'learning';
-
-  switch (rating) {
-    case 0: {
-      // AGAIN: Quên từ -> reset chuỗi ghi nhớ, interval 1 ngày
-      nextRepetition = 0;
-      nextInterval = 1;
-      nextEF = round2(Math.max(1.3, prevEF - 0.2));
-      nextState = 'learning';
-      break;
-    }
-
-    case 1: {
-      // HARD: Nhớ vất vả -> tăng nhẹ interval 1.2x, giảm nhẹ EF
-      nextRepetition = prevRepetition + 1;
-      nextInterval = Math.max(1, Math.round((prevInterval || 1) * 1.2));
-      nextEF = round2(Math.max(1.3, prevEF - 0.15));
-      nextState = 'review';
-      break;
-    }
-
-    case 2: {
-      // GOOD: Nhớ tốt -> tiến trình SM-2 chuẩn (1 -> 6 -> interval * EF)
-      nextRepetition = prevRepetition + 1;
-      if (nextRepetition === 1) {
-        nextInterval = 1;
-      } else if (nextRepetition === 2) {
-        nextInterval = 6;
-      } else {
-        nextInterval = Math.round(prevInterval * prevEF);
-      }
-      nextEF = prevEF;
-      nextState = nextInterval >= 21 ? 'mastered' : 'review';
-      break;
-    }
-
-    case 3: {
-      // EASY: Rất dễ -> thưởng bonus x1.3 và tăng EF +0.15
-      nextRepetition = prevRepetition + 1;
-      nextEF = round2(prevEF + 0.15);
-      nextInterval = Math.max(2, Math.round(Math.max(1, prevInterval) * prevEF * 1.3));
-      nextState = nextInterval >= 21 ? 'mastered' : 'review';
-      break;
-    }
-
-    default:
-      break;
+  if (!isKnown) {
+    // ❌ CHƯA THUỘC: KHÔNG GIẢM CẤP ĐỘ!
+    // Giữ nguyên stage, dueDate vẫn là hôm nay để luyện trong phiên, ghi nhận lastReviewedDate
+    return {
+      ...currentSRS,
+      stage: currentStage,
+      dueDate: currentDueDate,
+      lastAdvancedDate,
+      lastReviewedDate: todayStr,
+      state: currentStage >= 5 ? 'mastered' : 'learning',
+      alreadyAdvancedToday: false,
+    };
   }
 
-  const nextDueDate = addDays(todayStr, nextInterval);
+  // ✅ THUỘC: Kiểm tra điều kiện thăng cấp (Anti-farming lock)
+  // Chỉ thăng cấp khi:
+  // 1. Chưa từng thăng cấp trong ngày hôm nay (lastAdvancedDate !== todayStr)
+  // 2. Hôm nay đã đến hoặc quá ngày dueDate (todayStr >= currentDueDate)
+  const canAdvance = (!lastAdvancedDate || lastAdvancedDate !== todayStr) && (todayStr >= currentDueDate);
 
+  if (canAdvance) {
+    const nextStage = Math.min(currentStage + 1, 6);
+    const stageConfig = IPU_STAGES[nextStage - 1] || IPU_STAGES[IPU_STAGES.length - 1];
+    const nextInterval = stageConfig.intervalDays;
+    const nextDueDate = addDays(todayStr, nextInterval);
+
+    return {
+      stage: nextStage,
+      interval: nextInterval,
+      dueDate: nextDueDate,
+      lastAdvancedDate: todayStr,
+      lastReviewedDate: todayStr,
+      state: nextStage >= 5 ? 'mastered' : 'learning',
+      alreadyAdvancedToday: false,
+    };
+  }
+
+  // Đã thăng cấp hôm nay hoặc chưa tới hạn: KHÔNG TĂNG TRÙNG LẶP!
   return {
-    interval: nextInterval,
-    repetition: nextRepetition,
-    easeFactor: nextEF,
-    dueDate: nextDueDate,
-    lastReviewed: todayStr,
-    state: nextState,
+    ...currentSRS,
+    stage: currentStage,
+    dueDate: currentDueDate,
+    lastAdvancedDate,
+    lastReviewedDate: todayStr,
+    alreadyAdvancedToday: true,
   };
 }
 
 /**
- * Tạo nhãn thời gian dự báo cho 4 nút đánh giá (Again, Hard, Good, Easy)
+ * Tạo nhãn hiển thị khoảng cách ngày trên nút "Thuộc"
  */
-export function getRatingIntervalPreviews(currentSRS, todayStr = getTodayDateString()) {
-  return {
-    again: '< 1 ngày',
-    hard: `${calculateNextReview(currentSRS, 1, todayStr).interval} ngày`,
-    good: `${calculateNextReview(currentSRS, 2, todayStr).interval} ngày`,
-    easy: `${calculateNextReview(currentSRS, 3, todayStr).interval} ngày`,
-  };
+export function getIPUIntervalPreview(currentSRS, todayStr = getTodayDateString()) {
+  const currentStage = currentSRS?.stage ?? 0;
+  const lastAdvancedDate = currentSRS?.lastAdvancedDate || null;
+  const currentDueDate = currentSRS?.dueDate || todayStr;
+
+  if (lastAdvancedDate === todayStr && todayStr < currentDueDate) {
+    return 'Đã ôn hôm nay';
+  }
+
+  const nextStage = Math.min(currentStage + 1, 6);
+  const stageConfig = IPU_STAGES[nextStage - 1] || IPU_STAGES[IPU_STAGES.length - 1];
+  return `+${stageConfig.intervalDays} ngày`;
 }
 
 /**
- * Tính toán thống kê tình trạng học tập của toàn bộ bộ thẻ.
+ * Tính toán thống kê tình trạng học tập của toàn bộ bộ thẻ theo chuẩn IPU.
  */
 export function getSRSStats(cards = [], todayStr = getTodayDateString()) {
   let dueCount = 0;
   let newCount = 0;
   let learningCount = 0;
-  let reviewCount = 0;
   let masteredCount = 0;
 
   for (const card of cards) {
@@ -168,15 +172,15 @@ export function getSRSStats(cards = [], todayStr = getTodayDateString()) {
       dueCount++;
     }
 
+    const stage = card?.srs?.stage;
     const state = card?.srs?.state;
-    if (!state || state === 'new') {
+
+    if (stage === undefined || stage === 0 || state === 'new') {
       newCount++;
-    } else if (state === 'learning') {
-      learningCount++;
-    } else if (state === 'review') {
-      reviewCount++;
-    } else if (state === 'mastered') {
+    } else if (stage >= 5 || state === 'mastered') {
       masteredCount++;
+    } else {
+      learningCount++;
     }
   }
 
@@ -185,7 +189,20 @@ export function getSRSStats(cards = [], todayStr = getTodayDateString()) {
     dueCount,
     newCount,
     learningCount,
-    reviewCount,
     masteredCount,
+  };
+}
+
+/**
+ * Backward compatibility alias for legacy tests/calls
+ */
+export function calculateNextReview(currentSRS, rating, todayStr = getTodayDateString()) {
+  const isKnown = rating >= 2;
+  const res = calculateNextReviewIPU(currentSRS, isKnown, todayStr);
+  return {
+    ...res,
+    interval: res.interval || 1,
+    repetition: res.stage,
+    easeFactor: 2.5,
   };
 }
