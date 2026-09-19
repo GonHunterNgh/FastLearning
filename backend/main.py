@@ -9,6 +9,7 @@ import config
 from services.tts_service import TTSService
 from services.ai_service import AIService
 from services.quizlet_scraper import scrape_quizlet_url, QuizletBlockedException
+from services.phonetics_service import get_word_ipa, get_batch_ipa
 
 tts_service = TTSService()
 ai_service = AIService()
@@ -54,7 +55,7 @@ app.add_middleware(
 
 class TTSRequest(BaseModel):
     text: str = Field(..., min_length=1, description="Text to pronounce")
-    voice: Optional[str] = Field("en-US-JennyNeural", description="Azure Voice name")
+    voice: Optional[str] = Field("en-GB-SoniaNeural", description="Azure Voice name")
     rate: Optional[str] = Field("0%", description="Speech rate adjust, e.g. -10% or 0%")
     pitch: Optional[str] = Field("0%", description="Pitch adjustment")
     speech_key: Optional[str] = Field(None, description="Optional override speech key")
@@ -98,7 +99,7 @@ async def text_to_speech(req: TTSRequest):
 
         audio_bytes, is_cached = await service.synthesize_speech(
             text=req.text,
-            voice=req.voice or "en-US-JennyNeural",
+            voice=req.voice or "en-GB-SoniaNeural",
             rate=req.rate or "0%",
             pitch=req.pitch or "0%",
         )
@@ -116,7 +117,7 @@ async def text_to_speech(req: TTSRequest):
 
 class PrefetchRequest(BaseModel):
     words: List[str] = Field(..., min_length=1, description="List of terms to prefetch audio for")
-    voice: Optional[str] = Field("en-US-JennyNeural", description="Azure Voice name")
+    voice: Optional[str] = Field("en-GB-SoniaNeural", description="Azure Voice name")
     rate: Optional[str] = Field("0%", description="Speech rate adjust")
     pitch: Optional[str] = Field("0%", description="Pitch adjustment")
 
@@ -128,7 +129,7 @@ async def prefetch_audio(req: PrefetchRequest, background_tasks: BackgroundTasks
     background_tasks.add_task(
         tts_service.prefetch_words,
         words=req.words,
-        voice=req.voice or "en-US-JennyNeural",
+        voice=req.voice or "en-GB-SoniaNeural",
         rate=req.rate or "0%",
         pitch=req.pitch or "0%",
     )
@@ -178,3 +179,15 @@ async def scrape_quizlet(req: ScrapeQuizletRequest):
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+class PhoneticsBatchRequest(BaseModel):
+    terms: List[str] = Field(..., description="List of terms to get IPA transcription for")
+
+@app.post("/api/phonetics/batch")
+async def get_phonetics_batch(req: PhoneticsBatchRequest):
+    return {"success": True, "phonetics": get_batch_ipa(req.terms)}
+
+@app.get("/api/phonetics")
+async def get_single_phonetic(word: str):
+    return {"word": word, "ipa": get_word_ipa(word)}
+

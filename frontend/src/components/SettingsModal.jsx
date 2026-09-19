@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { X, Key, Mic, Volume2, Save, Download, Upload, Check, Eye, EyeOff } from 'lucide-react';
+import { X, Key, Mic, Volume2, Save, Download, Upload, Check, Eye, EyeOff, Languages } from 'lucide-react';
 import { getAppSettings, saveAppSettings } from '../services/storage';
-import { playAudio, fetchServerConfig } from '../services/api';
+import { playAudio } from '../services/api';
 
 export default function SettingsModal({
   isOpen,
   onClose,
   sets = [],
   onRestoreSets,
+  onSaveSettings,
 }) {
   const [settings, setSettings] = useState(getAppSettings());
   const [showAzureKey, setShowAzureKey] = useState(false);
@@ -30,6 +31,9 @@ export default function SettingsModal({
 
   const handleSave = () => {
     saveAppSettings(settings);
+    if (onSaveSettings) {
+      onSaveSettings(settings);
+    }
     setSavedSuccess(true);
     setTimeout(() => {
       onClose();
@@ -39,7 +43,7 @@ export default function SettingsModal({
   const handleTestVoice = async () => {
     setIsTestingAudio(true);
     try {
-      await playAudio('Hello! This is Jenny from Azure Speech.', {
+      await playAudio('Hello! This is Sonia from Azure Speech.', {
         voice: settings.speechVoice,
         rate: settings.speechRate,
       });
@@ -98,7 +102,7 @@ export default function SettingsModal({
           <div style={{ background: 'var(--bg-primary)', padding: 16, borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
               <Mic size={18} color="#7282ff" />
-              <h3 style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>1. Cấu hình Azure Speech (Giọng Jenny)</h3>
+              <h3 style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>1. Cấu hình Azure Speech TTS (Mặc định: Sonia UK)</h3>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
@@ -106,16 +110,16 @@ export default function SettingsModal({
                 <label className="form-label">Giọng đọc (Voice)</label>
                 <select
                   className="form-input"
-                  value={settings.speechVoice || 'en-US-Nova:DragonHDLatestNeural'}
+                  value={settings.speechVoice || 'en-GB-SoniaNeural'}
                   onChange={(e) => handleChange('speechVoice', e.target.value)}
                 >
+                  <optgroup label="🇬🇧 Giọng Anh (UK Accent) - Khuyên dùng">
+                    <option value="en-GB-SoniaNeural">👩 en-GB-Sonia (Mặc định - Nữ Anh chuẩn BBC, thanh lịch & rõ âm)</option>
+                    <option value="en-GB-RyanNeural">👨 en-GB-Ryan (Nam Anh - Chuẩn Oxford/IELTS quốc dân)</option>
+                  </optgroup>
                   <optgroup label="🇺🇸 Giọng Mỹ (US Accent)">
                     <option value="en-US-Nova:DragonHDLatestNeural">🌟 en-US-Nova (Nữ Mỹ - Dragon HD, siêu tự nhiên & ấm áp)</option>
                     <option value="en-US-ChristopherNeural">🎙️ en-US-Christopher (Nam Mỹ - Chuẩn sách nói, rõ từng từ)</option>
-                  </optgroup>
-                  <optgroup label="🇬🇧 Giọng Anh (UK Accent)">
-                    <option value="en-GB-SoniaNeural">👩 en-GB-Sonia (Nữ Anh - Chuẩn BBC thanh lịch, rõ âm)</option>
-                    <option value="en-GB-RyanNeural">👨 en-GB-Ryan (Nam Anh - Chuẩn Oxford/IELTS quốc dân)</option>
                   </optgroup>
                 </select>
               </div>
@@ -167,8 +171,31 @@ export default function SettingsModal({
                 disabled={isTestingAudio}
               >
                 <Volume2 size={15} />
-                <span>{isTestingAudio ? 'Đang đọc thử...' : 'Nghe thử giọng Jenny'}</span>
+                <span>{isTestingAudio ? 'Đang đọc thử...' : 'Nghe thử giọng Sonia'}</span>
               </button>
+            </div>
+          </div>
+
+          {/* Card Display Preferences (Main Face) */}
+          <div style={{ background: 'var(--bg-primary)', padding: 16, borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+              <Languages size={18} color="#f59e0b" />
+              <h3 style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>2. Mặt thẻ hiển thị đầu tiên (Mặt chính)</h3>
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Chọn nội dung hiển thị ở mặt trước của thẻ</label>
+              <select
+                className="form-input"
+                value={settings.cardFrontSide || 'term'}
+                onChange={(e) => handleChange('cardFrontSide', e.target.value)}
+              >
+                <option value="term">🇬🇧 Thuật ngữ Tiếng Anh trước (Mặc định: Tiếng Anh → Lật xem nghĩa Tiếng Việt)</option>
+                <option value="definition">🇻🇳 Định nghĩa Tiếng Việt trước (Thử thách: Tiếng Việt → Suy ra Tiếng Anh)</option>
+              </select>
+              <span style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 6, display: 'block', lineHeight: 1.4 }}>
+                💡 Khi chọn tiếng Việt trước: Thẻ hiển thị nghĩa tiếng Việt đầu tiên để bạn rèn luyện phản xạ nhớ lại từ vựng tiếng Anh trước khi lật thẻ.
+              </span>
             </div>
           </div>
 
@@ -176,7 +203,7 @@ export default function SettingsModal({
           <div style={{ background: 'var(--bg-primary)', padding: 16, borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
               <Key size={18} color="#23b26d" />
-              <h3 style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>2. Cấu hình OpenCode Zen (AI Sinh Từ)</h3>
+              <h3 style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>3. Cấu hình OpenCode Zen (AI Sinh Từ)</h3>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: 12, marginBottom: 12 }}>
@@ -230,7 +257,7 @@ export default function SettingsModal({
           {/* Backup & Restore */}
           <div style={{ background: 'var(--bg-primary)', padding: 16, borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
             <h3 style={{ fontSize: 15, fontWeight: 700, color: '#ffffff', marginBottom: 12 }}>
-              3. Sao lưu & Khôi phục học phần
+              4. Sao lưu & Khôi phục học phần
             </h3>
             <div style={{ display: 'flex', gap: 12 }}>
               <button

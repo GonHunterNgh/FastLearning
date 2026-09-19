@@ -1,5 +1,5 @@
-import { getAppSettings } from './storage';
-import { cleanTextForTTS } from './termParser';
+import { getAppSettings } from './storage.js';
+import { cleanTextForTTS } from './termParser.js';
 
 // In-memory audio URL cache for instantaneous 0ms playback
 const audioBlobCache = new Map();
@@ -14,7 +14,7 @@ export async function playAudio(rawText, customOptions = {}) {
   if (!text || !text.trim()) return;
 
   const settings = getAppSettings();
-  const voice = customOptions.voice || settings.speechVoice || 'en-US-Nova:DragonHDLatestNeural';
+  const voice = customOptions.voice || settings.speechVoice || 'en-GB-SoniaNeural';
   const rate = customOptions.rate || settings.speechRate || '0%';
   const cacheKey = `${text.trim().toLowerCase()}__${voice}__${rate}`;
 
@@ -107,7 +107,7 @@ export async function prefetchAudioBatch(rawWords, customOptions = {}) {
   if (!Array.isArray(rawWords) || rawWords.length === 0) return;
 
   const settings = getAppSettings();
-  const voice = customOptions.voice || settings.speechVoice || 'en-US-Nova:DragonHDLatestNeural';
+  const voice = customOptions.voice || settings.speechVoice || 'en-GB-SoniaNeural';
   const rate = customOptions.rate || settings.speechRate || '0%';
 
   // Clean words and filter out words that are ALREADY cached or prefetched in this session
@@ -218,12 +218,22 @@ export async function scrapeQuizlet(url) {
   return await response.json();
 }
 
-export async function fetchServerConfig() {
+export async function fetchBatchPhonetics(terms) {
+  if (!Array.isArray(terms) || terms.length === 0) return {};
   try {
-    const res = await fetch('/api/config');
-    if (res.ok) return await res.json();
+    const res = await fetch('/api/phonetics/batch', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ terms }),
+    });
+    if (!res.ok) return {};
+    const data = await res.json();
+    return data.phonetics || {};
   } catch (e) {
-    console.error('Could not fetch server config', e);
+    console.error('Error fetching batch phonetics:', e);
+    return {};
   }
-  return null;
 }
+

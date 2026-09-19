@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Header from './components/Header';
 import FlashcardViewer from './components/FlashcardViewer';
 import TermsList from './components/TermsList';
@@ -16,14 +16,15 @@ import {
   getSetTestProgress,
   resetSetTestStatus,
   getAppSettings,
+  saveAppSettings,
 } from './services/storage';
-import { prefetchAudioBatch } from './services/api';
-
+import { audioPrefetchManager } from './services/audioPrefetchManager';
 
 export default function App() {
   const [sets, setSets] = useState(() => getSets());
   const [activeSetId, setActiveId] = useState(() => getActiveSetId());
   const [activeMode, setActiveMode] = useState(() => getActiveStudyMode());
+  const [appSettings, setAppSettings] = useState(() => getAppSettings());
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
@@ -58,15 +59,58 @@ export default function App() {
     }
   };
 
-  // Background audio prefetch for all words in the active set
+  const [currentCardIndex, setCurrentCardIndex] = useState(0);
+
+  // Track active card position across modes and notify prefetch manager
+  const handleCardChange = useCallback((index) => {
+    setCurrentCardIndex(index);
+    audioPrefetchManager.onCardChange(index);
+  }, []);
+
+  // When user saves settings, update state and notify prefetch manager if voice changed
+  const handleSaveSettings = (newSettings) => {
+    setAppSettings(newSettings);
+    if (newSettings?.speechVoice) {
+      audioPrefetchManager.onVoiceChange(newSettings.speechVoice, currentCardIndex);
+    }
+  };
+
+  // Smart audio prefetch: initialize 10-word sliding window for the active set
   useEffect(() => {
     if (!activeSet || !Array.isArray(activeSet.cards) || activeSet.cards.length === 0) return;
-
-    const rawWords = activeSet.cards.map((c) => c.term).filter(Boolean);
-    if (rawWords.length > 0) {
-      prefetchAudioBatch(rawWords);
-    }
+    setCurrentCardIndex(0);
+    audioPrefetchManager.setCards(activeSet.cards);
   }, [activeSet?.id]);
+
+  // Update a single card's IPA on-demand
+  const handleUpdateCardIpa = (cardId, ipa) => {
+    if (!activeSet) return;
+    const updatedCards = activeSet.cards.map((c) =>
+      c.id === cardId ? { ...c, ipa } : c
+    );
+    const updatedSets = sets.map((s) =>
+      s.id === activeSet.id ? { ...s, cards: updatedCards } : s
+    );
+    updateSets(updatedSets);
+  };
+
+  // Global shortcut: Key 'I' opens Import Modal (Thêm học phần)
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) ||
+        e.target.isContentEditable
+      ) {
+        return;
+      }
+      if (e.key === 'i' || e.key === 'I') {
+        e.preventDefault();
+        setIsImportOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const handleToggleStar = (cardId) => {
     if (!activeSet) return;
@@ -113,7 +157,6 @@ export default function App() {
   };
 
   const currentSetProgress = getSetTestProgress(activeSet);
-  const appSettings = getAppSettings();
 
   return (
     <div className="app-layout">
@@ -162,14 +205,21 @@ export default function App() {
             onBackToLearn={() => handleSelectMode('learn')}
             onBackToFlashcards={() => handleSelectMode('learn')}
             autoPlayDefault={appSettings.autoPlayAudio}
+            onCardChange={handleCardChange}
+            cardFrontSide={appSettings.cardFrontSide || 'term'}
+            onUpdateCardIpa={handleUpdateCardIpa}
           />
         ) : (
           <>
             {/* 3D Interactive Flashcard Viewer (Học bằng Thẻ ghi nhớ) */}
             <FlashcardViewer
               cards={activeSet?.cards || []}
+              setId={activeSet?.id}
               onToggleStar={handleToggleStar}
               autoPlayDefault={appSettings.autoPlayAudio}
+              onCardChange={handleCardChange}
+              cardFrontSide={appSettings.cardFrontSide || 'term'}
+              onUpdateCardIpa={handleUpdateCardIpa}
             />
 
             {/* Terms List below Flashcard */}
@@ -178,6 +228,7 @@ export default function App() {
               onToggleStar={handleToggleStar}
               onDeleteCard={handleDeleteCard}
               onAddCard={handleAddCard}
+              onUpdateCardIpa={handleUpdateCardIpa}
             />
           </>
         )}
@@ -195,6 +246,7 @@ export default function App() {
         onClose={() => setIsSettingsOpen(false)}
         sets={sets}
         onRestoreSets={handleRestoreSets}
+        onSaveSettings={handleSaveSettings}
       />
     </div>
   );

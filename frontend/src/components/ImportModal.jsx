@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X, Link2, FileText, Sparkles, AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
-import { scrapeQuizlet, enrichWords } from '../services/api';
+import { scrapeQuizlet, enrichWords, fetchBatchPhonetics } from '../services/api';
 
 export default function ImportModal({ isOpen, onClose, onImportSet }) {
   const [activeTab, setActiveTab] = useState('text'); // 'scrape' | 'text' | 'ai'
@@ -9,6 +9,7 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [autoGenerateIpa, setAutoGenerateIpa] = useState(true);
 
   // Tab 1: Scrape Quizlet
   const [quizletUrl, setQuizletUrl] = useState('');
@@ -84,15 +85,27 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
         throw new Error('Không tìm thấy từ vựng nào.');
       }
 
-      const cards = data.terms.map((t, idx) => ({
+      let cards = data.terms.map((t, idx) => ({
         id: 'c-' + Date.now() + '-' + idx,
         term: t.term,
         definition: t.definition,
-        ipa: '',
+        ipa: autoGenerateIpa ? (t.ipa || '') : '',
         example: '',
         example_vi: '',
         isStarred: false,
       }));
+
+      // If autoGenerateIpa is enabled and some terms lack IPA, fetch batch phonetics
+      if (autoGenerateIpa) {
+        const missingTerms = cards.filter((c) => !c.ipa).map((c) => c.term);
+        if (missingTerms.length > 0) {
+          const phoneticsMap = await fetchBatchPhonetics(missingTerms);
+          cards = cards.map((c) => ({
+            ...c,
+            ipa: c.ipa || phoneticsMap[c.term] || '',
+          }));
+        }
+      }
 
       const finalTitle = setTitle.trim() || data.title || 'Bộ từ Quizlet mới';
       onImportSet({
@@ -113,7 +126,7 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
   };
 
   // Tab 2 Text Export Action
-  const handleImportText = () => {
+  const handleImportText = async () => {
     setErrorMsg('');
     const parsed = parseQuizletExportText(rawText, termSeparator, cardSeparator);
     if (parsed.length === 0) {
@@ -121,16 +134,39 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
       return;
     }
 
-    const finalTitle = setTitle.trim() || `Học phần mới (${parsed.length} từ)`;
-    onImportSet({
-      id: 'set-' + Date.now(),
-      title: finalTitle,
-      description: setDescription.trim() || `Nhập từ văn bản Quizlet (${parsed.length} từ)`,
-      createdAt: new Date().toISOString(),
-      cards: parsed,
-    });
+    setIsLoading(true);
+    try {
+      let cards = parsed;
+      if (autoGenerateIpa) {
+        const terms = parsed.map((c) => c.term);
+        const phoneticsMap = await fetchBatchPhonetics(terms);
+        cards = parsed.map((c) => ({
+          ...c,
+          ipa: phoneticsMap[c.term] || '',
+        }));
+      } else {
+        cards = parsed.map((c) => ({
+          ...c,
+          ipa: '',
+        }));
+      }
 
-    onClose();
+      const finalTitle = setTitle.trim() || `Học phần mới (${cards.length} từ)`;
+      onImportSet({
+        id: 'set-' + Date.now(),
+        title: finalTitle,
+        description: setDescription.trim() || `Nhập từ văn bản Quizlet (${cards.length} từ)`,
+        createdAt: new Date().toISOString(),
+        cards,
+      });
+
+      onClose();
+    } catch (err) {
+      console.error('Import error:', err);
+      setErrorMsg('Lỗi khi xử lý từ vựng.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Tab 3 AI Enrich Action
@@ -308,6 +344,30 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
                   Mẹo: Trên Quizlet, bấm nút "..." bên cạnh học phần → Chọn "Xuất/Export" → Chọn "Sao chép văn bản" → Dán vào đây!
                 </span>
               </div>
+
+              <div className="form-group" style={{ marginTop: 14 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', userSelect: 'none' }}>
+                  <input
+                    type="checkbox"
+                    id="chk-auto-ipa-text"
+                    checked={autoGenerateIpa}
+                    onChange={(e) => setAutoGenerateIpa(e.target.checked)}
+                    style={{
+                      width: 18,
+                      height: 18,
+                      accentColor: 'var(--accent-blue)',
+                      cursor: 'pointer',
+                      borderRadius: 4,
+                    }}
+                  />
+                  <span style={{ fontSize: 14, color: '#ffffff', fontWeight: 500 }}>
+                    Tự động tạo phiên âm IPA cho từ vựng (Khuyên dùng)
+                  </span>
+                </label>
+                <span className="form-hint" style={{ marginTop: 4, marginLeft: 28, display: 'block' }}>
+                  Nếu bỏ tick, học phần sẽ không tạo sẵn IPA. Bạn có thể bấm nút tạo IPA cho từng từ bất cứ lúc nào khi học.
+                </span>
+              </div>
             </>
           )}
 
@@ -332,19 +392,45 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
 
           {/* TAB 3: Scrape Quizlet URL */}
           {activeTab === 'scrape' && (
-            <div className="form-group">
-              <label className="form-label">Đường dẫn (URL) bộ từ trên Quizlet</label>
-              <input
-                type="url"
-                className="form-input"
-                placeholder="https://quizlet.com/vn/123456789/ten-hoc-phan-flash-cards/"
-                value={quizletUrl}
-                onChange={(e) => setQuizletUrl(e.target.value)}
-              />
-              <span className="form-hint">
-                Lưu ý: Học phần phải ở chế độ công khai (Public). Nếu Quizlet yêu cầu Captcha Cloudflare, vui lòng sử dụng tab "Dán text Quizlet".
-              </span>
-            </div>
+            <>
+              <div className="form-group">
+                <label className="form-label">Đường dẫn (URL) bộ từ trên Quizlet</label>
+                <input
+                  type="url"
+                  className="form-input"
+                  placeholder="https://quizlet.com/vn/123456789/ten-hoc-phan-flash-cards/"
+                  value={quizletUrl}
+                  onChange={(e) => setQuizletUrl(e.target.value)}
+                />
+                <span className="form-hint">
+                  Lưu ý: Học phần phải ở chế độ công khai (Public). Nếu Quizlet yêu cầu Captcha Cloudflare, vui lòng sử dụng tab "Dán text Quizlet".
+                </span>
+              </div>
+
+              <div className="form-group" style={{ marginTop: 14 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', userSelect: 'none' }}>
+                  <input
+                    type="checkbox"
+                    id="chk-auto-ipa-scrape"
+                    checked={autoGenerateIpa}
+                    onChange={(e) => setAutoGenerateIpa(e.target.checked)}
+                    style={{
+                      width: 18,
+                      height: 18,
+                      accentColor: 'var(--accent-blue)',
+                      cursor: 'pointer',
+                      borderRadius: 4,
+                    }}
+                  />
+                  <span style={{ fontSize: 14, color: '#ffffff', fontWeight: 500 }}>
+                    Tự động tạo phiên âm IPA cho từ vựng (Khuyên dùng)
+                  </span>
+                </label>
+                <span className="form-hint" style={{ marginTop: 4, marginLeft: 28, display: 'block' }}>
+                  Nếu bỏ tick, học phần sẽ không tạo sẵn IPA. Bạn có thể bấm nút tạo IPA cho từng từ bất cứ lúc nào khi học.
+                </span>
+              </div>
+            </>
           )}
         </div>
 
@@ -357,10 +443,19 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
             <button
               className="btn btn-primary"
               onClick={handleImportText}
-              disabled={previewCards.length === 0}
+              disabled={isLoading || previewCards.length === 0}
             >
-              <CheckCircle2 size={18} />
-              <span>Tạo học phần ({previewCards.length} từ)</span>
+              {isLoading ? (
+                <>
+                  <Loader2 size={18} className="animate-spin" />
+                  <span>Đang tạo học phần...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 size={18} />
+                  <span>Tạo học phần ({previewCards.length} từ)</span>
+                </>
+              )}
             </button>
           )}
 

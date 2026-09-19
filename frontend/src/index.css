@@ -429,12 +429,80 @@ body {
 }
 
 .card-ipa-text {
-  font-size: 18px;
-  color: #9da8ff;
+  font-size: 20px;
+  color: #a5b4fc;
+  font-family: 'Lucida Sans Unicode', 'Arial Unicode MS', 'Segoe UI', system-ui, sans-serif;
   font-weight: 500;
+  letter-spacing: 0.6px;
+  background: rgba(66, 85, 255, 0.12);
+  border: 1px solid rgba(66, 85, 255, 0.28);
+  padding: 4px 18px;
+  border-radius: 20px;
+  display: inline-block;
+  text-align: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.btn-create-ipa {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 6px 16px;
   background: rgba(66, 85, 255, 0.1);
-  padding: 3px 14px;
-  border-radius: 8px;
+  border: 1px dashed rgba(66, 85, 255, 0.5);
+  border-radius: 20px;
+  color: #93c5fd;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  outline: none;
+  backdrop-filter: blur(8px);
+}
+
+.btn-create-ipa:hover:not(:disabled) {
+  background: rgba(66, 85, 255, 0.25);
+  border-color: #60a5fa;
+  color: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(66, 85, 255, 0.25);
+}
+
+.btn-create-ipa:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.btn-create-ipa:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.btn-create-ipa-small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  background: rgba(66, 85, 255, 0.1);
+  border: 1px dashed rgba(66, 85, 255, 0.4);
+  border-radius: 12px;
+  color: #93c5fd;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  outline: none;
+}
+
+.btn-create-ipa-small:hover:not(:disabled) {
+  background: rgba(66, 85, 255, 0.25);
+  color: #ffffff;
+  border-color: #60a5fa;
+}
+
+.btn-create-ipa-small:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 .card-def-text {

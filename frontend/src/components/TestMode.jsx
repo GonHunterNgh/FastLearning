@@ -1,22 +1,16 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Volume2,
-  Star,
   RotateCw,
-  CheckCircle2,
-  XCircle,
   Sparkles,
-  ArrowRight,
-  BookOpen,
   Layers,
-  Award,
   Play,
   Check,
   X,
   AlertCircle,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { playAudio } from '../services/api';
+import { playAudio, fetchBatchPhonetics } from '../services/api';
 import { parseCardTerm } from '../services/termParser';
 import {
   getSetTestProgress,
@@ -31,13 +25,25 @@ export default function TestMode({
   onBackToLearn,
   onBackToFlashcards,
   autoPlayDefault = false,
+  onCardChange,
+  cardFrontSide = 'term',
+  onUpdateCardIpa,
 }) {
+  const isDefinitionFirst = cardFrontSide === 'definition';
   const [isFlipped, setIsFlipped] = useState(false);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [isRetryOnly, setIsRetryOnly] = useState(false);
   const [retryCardIds, setRetryCardIds] = useState([]);
   const [hasStarted, setHasStarted] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [loadingIpaId, setLoadingIpaId] = useState(null);
+
+  // Notify parent of card index change for audio prefetch
+  useEffect(() => {
+    if (onCardChange) {
+      onCardChange(currentIndex);
+    }
+  }, [currentIndex, onCardChange]);
 
   // Compute test progress of current set
   const progress = useMemo(() => getSetTestProgress(set), [set]);
@@ -91,6 +97,26 @@ export default function TestMode({
     [isPlayingAudio]
   );
 
+  // Generate IPA on-demand for a card in test mode
+  const handleCreateIpa = async (card, e) => {
+    if (e) e.stopPropagation();
+    if (!card || loadingIpaId === card.id) return;
+
+    setLoadingIpaId(card.id);
+    try {
+      const cleanWord = parseCardTerm(card.term)?.cleanWord || card.term;
+      const phoneticsMap = await fetchBatchPhonetics([card.term, cleanWord]);
+      const ipa = phoneticsMap[card.term] || phoneticsMap[cleanWord] || '';
+      if (ipa && onUpdateCardIpa) {
+        onUpdateCardIpa(card.id, ipa);
+      }
+    } catch (err) {
+      console.error('Failed to create IPA in TestMode:', err);
+    } finally {
+      setLoadingIpaId(null);
+    }
+  };
+
   // Auto-play audio when showing new question card
   useEffect(() => {
     if (autoPlayDefault && currentCard && !isFlipped && parsedFront && hasStarted) {
@@ -102,6 +128,8 @@ export default function TestMode({
   const handleMarkCard = useCallback(
     (status) => {
       if (!currentCard || !set) return;
+
+      setHasStarted(true);
 
       // Update card status in storage & state
       const updatedSets = updateCardTestStatus(sets, set.id, currentCard.id, status);
@@ -188,13 +216,21 @@ export default function TestMode({
         e.preventDefault();
         handleMarkCard('mastered');
       }
-      // 's' speaks audio
-      else if (e.key === 's' || e.key === 'S' || e.key === 'a' || e.key === 'A') {
+      // 's' speaks audio of word
+      else if (e.key === 's' || e.key === 'S') {
         e.preventDefault();
         if (currentCard && parsedFront) {
-          handleSpeak(
-            isFlipped ? currentCard.example || parsedFront.cleanWord : parsedFront.cleanWord
-          );
+          handleSpeak(parsedFront.cleanWord || currentCard.term);
+        }
+      }
+      // 'e' speaks audio of example sentence
+      else if (e.key === 'e' || e.key === 'E') {
+        e.preventDefault();
+        if (currentCard) {
+          const ex = currentCard.example || parsedFront?.exampleText;
+          if (ex) {
+            handleSpeak(ex);
+          }
         }
       }
     };
@@ -356,7 +392,20 @@ export default function TestMode({
                               <span className="pos-label-vi">{p.pos.label}</span>
                             </span>
                           )}
-                          {card.ipa && <span className="term-ipa">{card.ipa}</span>}
+                          {card.ipa ? (
+                            <span className="term-ipa">{card.ipa}</span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn-create-ipa-small"
+                              onClick={(e) => handleCreateIpa(card, e)}
+                              disabled={loadingIpaId === card.id}
+                              title="Tạo phiên âm IPA cho từ này"
+                            >
+                              <Sparkles size={12} />
+                              <span>{loadingIpaId === card.id ? 'Đang tạo...' : 'Tạo IPA'}</span>
+                            </button>
+                          )}
                         </div>
                         <div className="term-def-row">{card.definition}</div>
                         {card.example && (
@@ -464,17 +513,22 @@ export default function TestMode({
       {/* 3D Perspective Card Box */}
       <div className="card-perspective-box" onClick={() => setIsFlipped((prev) => !prev)}>
         <div className={`flashcard-inner ${isFlipped ? 'is-flipped' : ''}`}>
-          {/* Front Face */}
+          {/* FACE 1: FRONT */}
           <div className="card-face card-front">
             <div className="card-header-bar">
-              <span className="card-badge">Thuật ngữ cần kiểm tra</span>
+              <span
+                className="card-badge"
+                style={isDefinitionFirst ? { background: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24', borderColor: 'rgba(245, 158, 11, 0.3)' } : {}}
+              >
+                {isDefinitionFirst ? 'Định nghĩa cần kiểm tra' : 'Thuật ngữ cần kiểm tra'}
+              </span>
 
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                 <button
                   type="button"
                   className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
                   onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
-                  title="Phát âm từ vựng (Phím S)"
+                  title="Phát âm từ vựng tiếng Anh (Phím S)"
                 >
                   <Volume2 size={22} />
                 </button>
@@ -482,89 +536,169 @@ export default function TestMode({
             </div>
 
             <div className="card-center-content">
-              <div className="card-term-container">
-                <div className="card-main-word-row">
-                  <span className="card-main-word">{parsedFront?.cleanWord || currentCard.term}</span>
-                  {parsedFront?.pos && (
-                    <span className="pos-pill-badge" title={parsedFront.pos.full}>
-                      <span className="pos-tag">({parsedFront.pos.tag})</span>
-                      <span className="pos-label-vi">{parsedFront.pos.label}</span>
-                    </span>
-                  )}
-                </div>
-
-                {currentCard.ipa && (
-                  <div className="card-ipa-text">{currentCard.ipa}</div>
-                )}
-
-                {parsedFront?.exampleText && (
-                  <div className="card-front-sentence">
-                    <span>"{parsedFront.exampleText}"</span>
-                    <button
-                      type="button"
-                      className="btn btn-icon btn-ghost"
-                      style={{ padding: 4, flexShrink: 0 }}
-                      onClick={(e) => handleSpeak(parsedFront.exampleText, e)}
-                      title="Nghe đọc cả câu ví dụ"
-                    >
-                      <Volume2 size={16} />
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="card-footer-hint">
-              <RotateCw size={14} />
-              <span>Bấm vào thẻ hoặc Space để xem nghĩa trước khi đánh giá</span>
-            </div>
-          </div>
-
-          {/* Back Face */}
-          <div className="card-face card-back">
-            <div className="card-header-bar">
-              <span className="card-badge">Định nghĩa & Đáp án</span>
-
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                <button
-                  type="button"
-                  className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
-                  onClick={(e) => handleSpeak(currentCard.term, e)}
-                  title="Nghe lại phát âm từ (Phím S)"
-                >
-                  <Volume2 size={22} />
-                </button>
-              </div>
-            </div>
-
-            <div className="card-center-content">
-              <div className="card-def-text">{currentCard.definition}</div>
-
-              {currentCard.example && (
-                <div className="card-example-box">
-                  <div className="example-en">
-                    <span>"{currentCard.example}"</span>
-                    <button
-                      type="button"
-                      className="btn btn-icon btn-ghost"
-                      style={{ padding: 4 }}
-                      onClick={(e) => handleSpeak(currentCard.example, e)}
-                      title="Nghe đọc câu ví dụ"
-                    >
-                      <Volume2 size={16} />
-                    </button>
+              {isDefinitionFirst ? (
+                /* Vietnamese Definition Front */
+                <div className="card-term-container" style={{ textAlign: 'center' }}>
+                  <div className="card-def-text" style={{ fontSize: 26, fontWeight: 700, color: '#ffffff', lineHeight: 1.4 }}>
+                    {currentCard.definition}
                   </div>
                   {currentCard.example_vi && (
-                    <div className="example-vi">{currentCard.example_vi}</div>
+                    <div className="card-front-sentence" style={{ marginTop: 14 }}>
+                      <span>"{currentCard.example_vi}"</span>
+                    </div>
+                  )}
+                  <div style={{ marginTop: 16, fontSize: 13, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'center' }}>
+                    <span>💡 Hãy nhớ lại từ vựng tiếng Anh tương ứng trước khi lật xem đáp án!</span>
+                  </div>
+                </div>
+              ) : (
+                /* English Term Front */
+                <div className="card-term-container">
+                  <div className="card-main-word-row">
+                    <span className="card-main-word">{parsedFront?.cleanWord || currentCard.term}</span>
+                    {parsedFront?.pos && (
+                      <span className="pos-pill-badge" title={parsedFront.pos.full}>
+                        <span className="pos-tag">({parsedFront.pos.tag})</span>
+                        <span className="pos-label-vi">{parsedFront.pos.label}</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {currentCard.ipa ? (
+                    <div className="card-ipa-text">{currentCard.ipa}</div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-create-ipa"
+                      onClick={(e) => handleCreateIpa(currentCard, e)}
+                      disabled={loadingIpaId === currentCard.id}
+                      title="Tạo phiên âm IPA cho từ này"
+                    >
+                      <Sparkles size={14} />
+                      <span>{loadingIpaId === currentCard.id ? 'Đang tạo IPA...' : '✨ Tạo phiên âm IPA'}</span>
+                    </button>
+                  )}
+
+                  {parsedFront?.exampleText && (
+                    <div className="card-front-sentence">
+                      <span>"{parsedFront.exampleText}"</span>
+                      <button
+                        type="button"
+                        className="btn btn-icon btn-ghost"
+                        style={{ padding: 4, flexShrink: 0 }}
+                        onClick={(e) => handleSpeak(parsedFront.exampleText, e)}
+                        title="Nghe đọc cả câu ví dụ (Phím E)"
+                      >
+                        <Volume2 size={16} />
+                      </button>
+                    </div>
                   )}
                 </div>
               )}
             </div>
 
+            <div className="card-footer-hint">
+              <RotateCw size={14} />
+              <span>{isDefinitionFirst ? 'Bấm vào thẻ hoặc Space để xem đáp án tiếng Anh' : 'Bấm vào thẻ hoặc Space để xem nghĩa trước khi đánh giá'}</span>
+            </div>
+          </div>
+
+          {/* FACE 2: BACK */}
+          <div className="card-face card-back">
+            <div className="card-header-bar">
+              <span className="card-badge">
+                {isDefinitionFirst ? 'Thuật ngữ & Đáp án tiếng Anh' : 'Định nghĩa & Đáp án'}
+              </span>
+
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
+                  onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
+                  title="Nghe phát âm từ tiếng Anh (Phím S)"
+                >
+                  <Volume2 size={22} />
+                </button>
+              </div>
+            </div>
+
+            <div className="card-center-content">
+              {isDefinitionFirst ? (
+                /* English Term Back */
+                <div className="card-term-container">
+                  <div className="card-main-word-row">
+                    <span className="card-main-word">{parsedFront?.cleanWord || currentCard.term}</span>
+                    {parsedFront?.pos && (
+                      <span className="pos-pill-badge" title={parsedFront.pos.full}>
+                        <span className="pos-tag">({parsedFront.pos.tag})</span>
+                        <span className="pos-label-vi">{parsedFront.pos.label}</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {currentCard.ipa ? (
+                    <div className="card-ipa-text">{currentCard.ipa}</div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-create-ipa"
+                      onClick={(e) => handleCreateIpa(currentCard, e)}
+                      disabled={loadingIpaId === currentCard.id}
+                      title="Tạo phiên âm IPA cho từ này"
+                    >
+                      <Sparkles size={14} />
+                      <span>{loadingIpaId === currentCard.id ? 'Đang tạo IPA...' : '✨ Tạo phiên âm IPA'}</span>
+                    </button>
+                  )}
+
+                  {(parsedFront?.exampleText || currentCard.example) && (
+                    <div className="card-example-box" style={{ marginTop: 12 }}>
+                      <div className="example-en">
+                        <span>"{parsedFront?.exampleText || currentCard.example}"</span>
+                        <button
+                          type="button"
+                          className="btn btn-icon btn-ghost"
+                          style={{ padding: 4 }}
+                          onClick={(e) => handleSpeak(parsedFront?.exampleText || currentCard.example, e)}
+                          title="Nghe đọc câu ví dụ (Phím E)"
+                        >
+                          <Volume2 size={16} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                /* Vietnamese Definition Back */
+                <>
+                  <div className="card-def-text">{currentCard.definition}</div>
+
+                  {currentCard.example && (
+                    <div className="card-example-box">
+                      <div className="example-en">
+                        <span>"{currentCard.example}"</span>
+                        <button
+                          type="button"
+                          className="btn btn-icon btn-ghost"
+                          style={{ padding: 4 }}
+                          onClick={(e) => handleSpeak(currentCard.example, e)}
+                          title="Nghe đọc câu ví dụ (Phím E)"
+                        >
+                          <Volume2 size={16} />
+                        </button>
+                      </div>
+                      {currentCard.example_vi && (
+                        <div className="example-vi">{currentCard.example_vi}</div>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
 
             <div className="card-footer-hint">
               <RotateCw size={14} />
-              <span>Bấm Space để lật lại mặt trước</span>
+              <span>{isDefinitionFirst ? 'Bấm Space để lật lại mặt định nghĩa' : 'Bấm Space để lật lại mặt trước'}</span>
             </div>
           </div>
         </div>
@@ -609,6 +743,7 @@ export default function TestMode({
         <span className="hint-item"><span className="kbd">1</span> / <span className="kbd">←</span> Chưa thuộc</span>
         <span className="hint-item"><span className="kbd">2</span> / <span className="kbd">→</span> Đã thuộc</span>
         <span className="hint-item"><span className="kbd">S</span> Phát âm từ</span>
+        <span className="hint-item"><span className="kbd">E</span> Phát âm câu ví dụ</span>
       </div>
     </div>
   );

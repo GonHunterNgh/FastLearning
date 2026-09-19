@@ -7,12 +7,9 @@ base_dir = Path(__file__).resolve().parent
 env_path = base_dir / ".env"
 load_dotenv(dotenv_path=env_path)
 
-SPEECH_KEY = os.getenv(
-    "SPEECH_KEY",
-    "REDACTED_AZURE_KEY"
-)
+SPEECH_KEY = os.getenv("SPEECH_KEY", "")
 SPEECH_REGION = os.getenv("SPEECH_REGION", "southeastasia")
-SPEECH_VOICE = os.getenv("SPEECH_VOICE", "en-US-Nova:DragonHDLatestNeural")
+SPEECH_VOICE = os.getenv("SPEECH_VOICE", "en-GB-SoniaNeural")
 
 OPENCODE_ZEN_BASE_URL = os.getenv("OPENCODE_ZEN_BASE_URL", "https://opencode.ai/zen/v1")
 OPENCODE_API_KEY = os.getenv("OPENCODE_API_KEY", "")

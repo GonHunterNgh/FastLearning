@@ -5,6 +5,7 @@ import urllib.request
 import asyncio
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional
+from services.phonetics_service import get_word_ipa
 
 @dataclass
 class QuizletScrapeResult:
@@ -18,6 +19,12 @@ class QuizletScrapeResult:
 class QuizletBlockedException(Exception):
     """Raised when Quizlet blocks automated requests with Cloudflare or 403"""
     pass
+
+def _enrich_terms_with_ipa(terms: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    for t in terms:
+        if not t.get("ipa"):
+            t["ipa"] = get_word_ipa(t.get("term", ""))
+    return terms
 
 def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
     terms: List[Dict[str, str]] = []
@@ -83,7 +90,7 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
             pass
 
     if terms:
-        return QuizletScrapeResult(title=title, terms=terms)
+        return QuizletScrapeResult(title=title, terms=_enrich_terms_with_ipa(terms))
 
     # 2. Try application/ld+json
     ld_json_matches = re.findall(
@@ -108,7 +115,7 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
             continue
 
     if terms:
-        return QuizletScrapeResult(title=title, terms=terms)
+        return QuizletScrapeResult(title=title, terms=_enrich_terms_with_ipa(terms))
 
     # 3. Regex Fallback for DOM classes
     regex_terms = re.findall(
@@ -122,7 +129,7 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
         if clean_word and clean_def:
             terms.append({"term": clean_word, "definition": clean_def})
 
-    return QuizletScrapeResult(title=title, terms=terms)
+    return QuizletScrapeResult(title=title, terms=_enrich_terms_with_ipa(terms))
 
 def _fetch_html_sync(url: str) -> str:
     headers = {

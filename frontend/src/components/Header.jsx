@@ -1,5 +1,5 @@
 import React from 'react';
-import { Zap, Plus, Settings, ChevronDown } from 'lucide-react';
+import { Zap, Plus, Settings } from 'lucide-react';
 
 export default function Header({
   sets = [],
@@ -41,10 +41,11 @@ export default function Header({
           <button
             className="btn btn-primary"
             onClick={onOpenImport}
-            title="Nhập bộ từ mới từ Quizlet hoặc AI"
+            title="Nhập bộ từ mới từ Quizlet hoặc AI (Phím I)"
           >
             <Plus size={18} />
             <span>Thêm học phần</span>
+            <span className="kbd" style={{ marginLeft: 6, fontSize: 11, background: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 'none', padding: '1px 5px' }}>I</span>
           </button>
 
           <button

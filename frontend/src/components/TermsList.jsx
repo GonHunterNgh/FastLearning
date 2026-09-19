@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { Volume2, Star, Trash2, Plus, Search, Filter } from 'lucide-react';
-import { playAudio } from '../services/api';
+import React, { useState, useEffect } from 'react';
+import { Volume2, Star, Trash2, Plus, Search, Sparkles } from 'lucide-react';
+import { playAudio, fetchBatchPhonetics } from '../services/api';
 import { parseCardTerm } from '../services/termParser';
 
 export default function TermsList({
@@ -8,10 +8,12 @@ export default function TermsList({
   onToggleStar,
   onDeleteCard,
   onAddCard,
+  onUpdateCardIpa,
 }) {
   const [filterStarred, setFilterStarred] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [playingId, setPlayingId] = useState(null);
+  const [loadingIpaId, setLoadingIpaId] = useState(null);
 
   // New card inline form state
   const [isAddingNew, setIsAddingNew] = useState(false);
@@ -29,6 +31,25 @@ export default function TermsList({
       console.error(e);
     } finally {
       setPlayingId(null);
+    }
+  };
+
+  const handleCreateIpa = async (card, e) => {
+    if (e) e.stopPropagation();
+    if (!card || loadingIpaId === card.id) return;
+
+    setLoadingIpaId(card.id);
+    try {
+      const cleanWord = parseCardTerm(card.term)?.cleanWord || card.term;
+      const phoneticsMap = await fetchBatchPhonetics([card.term, cleanWord]);
+      const ipa = phoneticsMap[card.term] || phoneticsMap[cleanWord] || '';
+      if (ipa && onUpdateCardIpa) {
+        onUpdateCardIpa(card.id, ipa);
+      }
+    } catch (err) {
+      console.error('Failed to create IPA in TermsList:', err);
+    } finally {
+      setLoadingIpaId(null);
     }
   };
 
@@ -53,6 +74,36 @@ export default function TermsList({
     setNewExample('');
     setIsAddingNew(false);
   };
+
+  // Keyboard shortcut to open Add Card form (Key 'A' or 'N')
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) ||
+        e.target.isContentEditable
+      ) {
+        if (e.key === 'Escape' && isAddingNew) {
+          setIsAddingNew(false);
+        }
+        return;
+      }
+
+      if (e.key === 'a' || e.key === 'A' || e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        setIsAddingNew(true);
+        setTimeout(() => {
+          const formEl = document.getElementById('add-term-form');
+          if (formEl) {
+            formEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            formEl.querySelector('input')?.focus();
+          }
+        }, 50);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isAddingNew]);
 
   const filteredCards = cards.filter((card) => {
     if (filterStarred && !card.isStarred) return false;
@@ -106,9 +157,11 @@ export default function TermsList({
             className="btn btn-secondary"
             style={{ height: 38 }}
             onClick={() => setIsAddingNew(!isAddingNew)}
+            title="Thêm từ mới vào học phần (Phím A hoặc N)"
           >
             <Plus size={16} />
             <span>Thêm từ</span>
+            <span className="kbd" style={{ marginLeft: 6, fontSize: 11, padding: '1px 5px' }}>A</span>
           </button>
         </div>
       </div>
@@ -116,6 +169,7 @@ export default function TermsList({
       {/* Inline Add Card Form */}
       {isAddingNew && (
         <form
+          id="add-term-form"
           onSubmit={handleSaveNewCard}
           style={{
             background: 'var(--bg-secondary)',
@@ -234,7 +288,21 @@ export default function TermsList({
                   </div>
                 </div>
 
-                {card.ipa && <span className="term-ipa-badge">{card.ipa}</span>}
+                {card.ipa ? (
+                  <span className="term-ipa-badge">{card.ipa}</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-create-ipa-small"
+                    style={{ marginTop: 4 }}
+                    onClick={(e) => handleCreateIpa(card, e)}
+                    disabled={loadingIpaId === card.id}
+                    title="Tạo phiên âm IPA cho từ này"
+                  >
+                    <Sparkles size={11} />
+                    <span>{loadingIpaId === card.id ? 'Đang tạo...' : '+ Tạo IPA'}</span>
+                  </button>
+                )}
 
                 {/* Example context if present on front */}
                 {parsed.exampleText && (

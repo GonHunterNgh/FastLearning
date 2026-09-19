@@ -52,7 +52,7 @@ class TTSService:
     async def synthesize_speech(
         self,
         text: str,
-        voice: str = "en-US-JennyNeural",
+        voice: str = "en-GB-SoniaNeural",
         rate: str = "0%",
         pitch: str = "0%",
     ) -> Tuple[bytes, bool]:
@@ -122,7 +122,7 @@ class TTSService:
     async def prefetch_words(
         self,
         words: List[str],
-        voice: str = "en-US-JennyNeural",
+        voice: str = "en-GB-SoniaNeural",
         rate: str = "0%",
         pitch: str = "0%",
     ) -> Dict:
