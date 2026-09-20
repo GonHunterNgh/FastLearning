@@ -132,12 +132,18 @@ class AIService:
 
         prompt = (
             f"You are an expert English-Vietnamese dictionary. For the English word '{clean_word}', "
-            "provide concise, accurate vocabulary details in JSON format. "
-            "Keys required: 'term' (the English word), 'pos' (part of speech, e.g. n, v, adj, adv), "
-            "'ipa' (IPA phonetic transcription like /.../), 'definition' (natural Vietnamese definition), "
-            "'example' (natural English example sentence demonstrating usage in everyday context), "
-            "'image_query' (a specific 2-4 word visual search phrase describing the example scene, e.g. 'dog barking mailman'). "
-            "Output ONLY the JSON object."
+            "provide concise, accurate vocabulary details in JSON format.\n"
+            "Keys required:\n"
+            "- 'term': the English word\n"
+            "- 'pos': part of speech (e.g. n, v, adj, adv)\n"
+            "- 'ipa': IPA phonetic transcription like /.../\n"
+            "- 'definition': the primary natural Vietnamese definition\n"
+            "- 'definitions': array of 2-4 distinct, concise Vietnamese definitions/meanings for this word\n"
+            "- 'example': primary natural English example sentence demonstrating everyday usage\n"
+            "- 'example_vi': natural Vietnamese translation of the primary example sentence\n"
+            "- 'examples': array of 2-3 objects, each with 'en' (English sentence) and 'vi' (Vietnamese translation)\n"
+            "- 'image_query': a specific 2-4 word visual search phrase describing the example scene (e.g. 'dog barking mailman')\n"
+            "Output ONLY the valid JSON object."
         )
 
         messages = [
@@ -155,8 +161,8 @@ class AIService:
                 payload = {
                     "model": groq_model,
                     "messages": messages,
-                    "temperature": 0.1,
-                    "max_tokens": 200,
+                    "temperature": 0.2,
+                    "max_tokens": 450,
                 }
                 async with httpx.AsyncClient(timeout=8.0) as client:
                     resp = await client.post(groq_url, headers=headers, json=payload)
@@ -176,6 +182,7 @@ class AIService:
                     "model": self.default_model,
                     "messages": messages,
                     "temperature": 0.2,
+                    "max_tokens": 450,
                 }
                 async with httpx.AsyncClient(timeout=12.0) as client:
                     resp = await client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload)
@@ -200,7 +207,30 @@ class AIService:
         ipa = str(parsed_data.get("ipa") or get_word_ipa(clean_word) or f"/{clean_word}/").strip()
         pos = str(parsed_data.get("pos") or "n").strip()
         definition = str(parsed_data.get("definition") or f"nghĩa của {clean_word}").strip()
+        
+        raw_defs = parsed_data.get("definitions")
+        if isinstance(raw_defs, list) and len(raw_defs) > 0:
+            definitions = [str(d).strip() for d in raw_defs if str(d).strip()]
+        else:
+            definitions = [definition]
+        if definition not in definitions:
+            definitions.insert(0, definition)
+
         example = str(parsed_data.get("example") or f"This is an example for {clean_word}.").strip()
+        example_vi = str(parsed_data.get("example_vi") or "").strip()
+
+        raw_examples = parsed_data.get("examples")
+        examples = []
+        if isinstance(raw_examples, list) and len(raw_examples) > 0:
+            for ex in raw_examples:
+                if isinstance(ex, dict) and ex.get("en"):
+                    examples.append({
+                        "en": str(ex.get("en")).strip(),
+                        "vi": str(ex.get("vi") or "").strip(),
+                    })
+        if not examples:
+            examples = [{"en": example, "vi": example_vi}]
+
         image_query = str(parsed_data.get("image_query") or f"{clean_word} photo").strip()
 
         # Concurrently search images using image_query
@@ -213,7 +243,10 @@ class AIService:
             "pos": pos,
             "ipa": ipa,
             "definition": definition,
+            "definitions": definitions,
             "example": example,
+            "example_vi": example_vi,
+            "examples": examples,
             "image_query": image_query,
             "images": images,
         }

@@ -22,8 +22,14 @@ async def test_ai_service_suggest_word_details():
     assert len(result.get("ipa", "")) > 0
     assert "definition" in result
     assert len(result.get("definition", "")) > 0
+    assert "definitions" in result
+    assert isinstance(result.get("definitions"), list)
+    assert len(result.get("definitions")) > 0
     assert "example" in result
     assert len(result.get("example", "")) > 0
+    assert "examples" in result
+    assert isinstance(result.get("examples"), list)
+    assert len(result.get("examples")) > 0
     assert "image_query" in result
     assert "images" in result
     assert isinstance(result.get("images"), list)
@@ -38,7 +44,11 @@ def test_api_ai_suggest_endpoint():
     assert suggestion.get("term", "").lower() == "cat"
     assert "ipa" in suggestion
     assert "definition" in suggestion
+    assert "definitions" in suggestion
+    assert isinstance(suggestion.get("definitions"), list)
     assert "example" in suggestion
+    assert "examples" in suggestion
+    assert isinstance(suggestion.get("examples"), list)
     assert "images" in suggestion
 
 def test_api_ai_suggest_validation():

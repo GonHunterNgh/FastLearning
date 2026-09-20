@@ -5,6 +5,7 @@ import ModeNavigation from './components/ModeNavigation';
 import MatchMode from './components/MatchMode';
 import SpellingMode from './components/SpellingMode';
 import ImportModal from './components/ImportModal';
+import CreateSetModal from './components/CreateSetModal';
 import SettingsModal from './components/SettingsModal';
 import FolderModal from './components/FolderModal';
 import AuthModal from './components/AuthModal';
@@ -39,6 +40,7 @@ export default function App() {
   const [folders, setFolders] = useState(() => getFolders());
   const [activeFolderId, setActiveFolderId] = useState(null);
   const [isFolderModalOpen, setIsFolderModalOpen] = useState(false);
+  const [isCreateSetOpen, setIsCreateSetOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
@@ -178,7 +180,7 @@ export default function App() {
     updateSets(updatedSets);
   };
 
-  // Global shortcut: Key 'I' opens Import Modal (Thêm học phần)
+  // Global shortcut: Key 'I' opens Import Modal, Key 'N' opens Create Set Modal
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (
@@ -190,6 +192,10 @@ export default function App() {
       if (e.key === 'i' || e.key === 'I') {
         e.preventDefault();
         setIsImportOpen(true);
+      }
+      if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        setIsCreateSetOpen(true);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -270,6 +276,7 @@ export default function App() {
         sets={filteredSets}
         activeSetId={activeSet?.id}
         onSelectSet={handleSelectSet}
+        onOpenCreateSet={() => setIsCreateSetOpen(true)}
         onOpenImport={() => setIsImportOpen(true)}
         onOpenSettings={() => setIsSettingsOpen(true)}
         folders={folders}
@@ -335,6 +342,12 @@ export default function App() {
       </main>
 
       {/* Modals */}
+      <CreateSetModal
+        isOpen={isCreateSetOpen}
+        onClose={() => setIsCreateSetOpen(false)}
+        onSaveSet={handleImportSet}
+      />
+
       <ImportModal
         isOpen={isImportOpen}
         onClose={() => setIsImportOpen(false)}

@@ -1,10 +1,11 @@
 import React from 'react';
-import { Zap, Plus, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, User } from 'lucide-react';
+import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, User } from 'lucide-react';
 
 export default function Header({
   sets = [],
   activeSetId,
   onSelectSet,
+  onOpenCreateSet,
   onOpenImport,
   onOpenSettings,
   folders = [],
@@ -65,13 +66,27 @@ export default function Header({
           </button>
 
           <button
+            type="button"
             className="btn btn-primary"
-            onClick={onOpenImport}
-            title="Nhập bộ từ mới từ Quizlet hoặc AI (Phím I)"
+            onClick={onOpenCreateSet}
+            title="Tạo học phần mới với hỗ trợ từ AI (Phím N)"
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
           >
-            <Plus size={18} />
-            <span>Thêm học phần</span>
-            <span className="kbd" style={{ marginLeft: 6, fontSize: 11, background: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 'none', padding: '1px 5px' }}>I</span>
+            <PlusCircle size={17} />
+            <span>Tạo học phần</span>
+            <span className="kbd" style={{ marginLeft: 6, fontSize: 11, background: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 'none', padding: '1px 5px' }}>N</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={onOpenImport}
+            title="Nhập bộ từ mới từ Quizlet, Google Sheets hoặc văn bản (Phím I)"
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+          >
+            <Plus size={17} />
+            <span>Nhập / Import</span>
+            <span className="kbd" style={{ marginLeft: 6, fontSize: 11, background: 'rgba(255,255,255,0.1)', color: 'var(--text-secondary)', border: 'none', padding: '1px 5px' }}>I</span>
           </button>
 
           {/* Admin Management Button */}
