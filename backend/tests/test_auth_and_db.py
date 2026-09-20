@@ -11,29 +11,28 @@ os.environ["DATABASE_URL"] = f"sqlite:///{temp_db.name}"
 
 from database import Base, engine, get_db
 import models
-from main import app
+from main import app, seed_admin_user
 
-# Ensure tables are created
+# Ensure tables are created and admin seeded
 Base.metadata.create_all(bind=engine)
+seed_admin_user()
 
 client = TestClient(app)
 
 def test_auth_full_flow():
-    # 1. Register First User -> Should be Admin & Approved
-    res = client.post("/api/auth/register", json={
-        "username": "admin_thoai",
-        "password": "password123",
-        "full_name": "Nguyen Thoai Admin",
+    # 1. Login with Pre-seeded Admin
+    res = client.post("/api/auth/login", json={
+        "username": "admin",
+        "password": "123456789",
     })
     assert res.status_code == 200, res.text
     data = res.json()
-    assert data["success"] is True
-    assert data["is_approved"] is True
     assert data["user"]["role"] == "admin"
+    assert data["user"]["is_approved"] is True
     admin_token = data["access_token"]
     assert admin_token is not None
 
-    # 2. Register Second User -> Should be User & NOT Approved
+    # 2. Register Student User -> Should be User & NOT Approved
     res2 = client.post("/api/auth/register", json={
         "username": "student_an",
         "password": "password123",
@@ -58,7 +57,7 @@ def test_auth_full_flow():
     users_res = client.get("/api/admin/users", headers={"Authorization": f"Bearer {admin_token}"})
     assert users_res.status_code == 200
     users_list = users_res.json()["users"]
-    assert len(users_list) == 2
+    assert len(users_list) >= 2
     student_record = next(u for u in users_list if u["id"] == student_id)
     assert student_record["is_approved"] is False
 

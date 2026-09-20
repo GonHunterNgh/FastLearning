@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field
 from typing import Optional, List
 
 import config
-from database import engine, Base
+from database import engine, Base, SessionLocal
+from models import User
+from auth import hash_password, verify_password
 import models
 from routes import auth_routes, sync_routes
 from services.tts_service import TTSService
@@ -19,6 +21,42 @@ from services.phonetics_service import get_word_ipa, get_batch_ipa
 
 tts_service = TTSService()
 ai_service = AIService()
+
+def seed_admin_user():
+    """Tự động tạo tài khoản Admin mặc định (mã hóa bcrypt một chiều không thể giải mã) nếu chưa tồn tại."""
+    db = SessionLocal()
+    try:
+        admin_user = db.query(User).filter(User.username == "admin").first()
+        if not admin_user:
+            admin_user = User(
+                username="admin",
+                full_name="Quản trị viên",
+                hashed_password=hash_password("123456789"),
+                role="admin",
+                is_approved=True,
+            )
+            db.add(admin_user)
+            db.commit()
+            print("👑 [Seed] Tài khoản Quản trị viên 'admin' (mật khẩu mã hóa Bcrypt một chiều) đã được khởi tạo thành công.")
+        else:
+            updated = False
+            if admin_user.role != "admin":
+                admin_user.role = "admin"
+                updated = True
+            if not admin_user.is_approved:
+                admin_user.is_approved = True
+                updated = True
+            if not verify_password("123456789", admin_user.hashed_password):
+                admin_user.hashed_password = hash_password("123456789")
+                updated = True
+            if updated:
+                db.commit()
+                print("👑 [Seed] Tài khoản 'admin' đã được đồng bộ mật khẩu mã hóa Bcrypt và quyền admin.")
+    except Exception as e:
+        db.rollback()
+        print(f"Lỗi khi seed tài khoản admin: {e}")
+    finally:
+        db.close()
 
 async def periodic_cache_cleanup():
     """Background loop that cleans up cache files older than 15 days once every 24 hours."""
@@ -37,11 +75,13 @@ async def periodic_cache_cleanup():
 async def lifespan(app: FastAPI):
     # 1. Initialize database tables
     Base.metadata.create_all(bind=engine)
-    # 2. Clean up audio files older than 15 days on startup
+    # 2. Seed default admin user (bcrypt hashed)
+    seed_admin_user()
+    # 3. Clean up audio files older than 15 days on startup
     deleted = tts_service.clean_expired_cache(days=15)
     if deleted > 0:
         print(f"🧹 [Startup Cleanup] Đã dọn dẹp {deleted} file âm thanh quá hạn 15 ngày.")
-    # 3. Start daily background task
+    # 4. Start daily background task
     cleanup_task = asyncio.create_task(periodic_cache_cleanup())
     yield
     cleanup_task.cancel()
