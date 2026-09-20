@@ -13,39 +13,30 @@ export default function ModeNavigation({
           type="button"
           className={`mode-tab-btn ${activeMode === 'learn' ? 'active' : ''}`}
           onClick={() => onSelectMode('learn')}
-          title="Chế độ Học & Ôn tập (Lật thẻ 3D, nghe phát âm Azure TTS, ôn tập ngắt quãng IPU với 2 mức: Thuộc & Chưa thuộc)"
+          title="Chế độ học tập thẻ ghi nhớ và ôn tập ngắt quãng"
         >
           <Brain size={18} className="mode-icon" />
-          <span className="mode-label">Học & Ôn tập (Learn)</span>
-          {srsStats && srsStats.dueCount > 0 ? (
-            <span className="mode-progress-badge badge-srs-due">
-              {srsStats.dueCount} cần học/ôn
-            </span>
-          ) : (
-            <span className="mode-progress-badge badge-srs-done">
-              Xong hôm nay
-            </span>
-          )}
+          <span className="mode-label">Học tập</span>
         </button>
 
         <button
           type="button"
           className={`mode-tab-btn ${activeMode === 'match' ? 'active' : ''}`}
           onClick={() => onSelectMode('match')}
-          title="Trò chơi Ghép thẻ (Match Game) nối từ tính giờ"
+          title="Trò chơi ghép thẻ nối từ tính giờ"
         >
           <Gamepad2 size={18} className="mode-icon" />
-          <span className="mode-label">Ghép thẻ (Match)</span>
+          <span className="mode-label">Ghép thẻ</span>
         </button>
 
         <button
           type="button"
           className={`mode-tab-btn ${activeMode === 'spelling' ? 'active' : ''}`}
           onClick={() => onSelectMode('spelling')}
-          title="Chế độ Luyện viết chính tả (Dictation & Spelling) qua âm thanh Azure TTS"
+          title="Chế độ luyện viết chính tả qua âm thanh"
         >
           <Headphones size={18} className="mode-icon" />
-          <span className="mode-label">Chính tả (Spelling)</span>
+          <span className="mode-label">Chính tả</span>
         </button>
       </div>
     </nav>

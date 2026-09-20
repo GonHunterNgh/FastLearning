@@ -15,3 +15,6 @@ frontend/.env.local
 .DS_Store
 scratch/
 .vscode/
+*.db
+backend/data/
+

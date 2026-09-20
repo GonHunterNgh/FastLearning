@@ -1,6 +1,15 @@
-# 🚀 FastLearning — Quizlet Clone with Azure Speech TTS & AI
+---
+title: QuizFast Spaced Repetition
+emoji: ⚡
+colorFrom: indigo
+colorTo: blue
+sdk: docker
+app_port: 7860
+---
 
-> **Ứng dụng học từ vựng tiếng Anh hiện đại với trải nghiệm chuẩn Quizlet Dark Mode, phát âm chuẩn bản xứ cùng Microsoft Azure Speech TTS và làm giàu dữ liệu từ vựng bằng OpenCode Zen AI.**
+# 🚀 QuizFast — Flashcards with Azure Speech TTS, AI & Spaced Repetition
+
+> **Ứng dụng học từ vựng tiếng Anh hiện đại với trải nghiệm chuẩn Quizlet Dark/Light Mode, phát âm chuẩn bản xứ cùng Microsoft Azure Speech TTS, thuật toán IPU Spaced Repetition và hệ thống xác thực nội bộ.**
 
 ![FastLearning Preview](https://img.shields.io/badge/Status-Production%20Ready-success?style=for-the-badge)
 ![React 18](https://img.shields.io/badge/React-18-blue?style=for-the-badge&logo=react)

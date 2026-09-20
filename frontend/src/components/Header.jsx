@@ -1,5 +1,5 @@
 import React from 'react';
-import { Zap, Plus, Settings, Folder, Sun, Moon } from 'lucide-react';
+import { Zap, Plus, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, User } from 'lucide-react';
 
 export default function Header({
   sets = [],
@@ -12,6 +12,11 @@ export default function Header({
   onOpenFolders,
   theme = 'dark',
   onToggleTheme,
+  user = null,
+  pendingUsersCount = 0,
+  onOpenAuth,
+  onOpenAdmin,
+  onLogout,
 }) {
   const activeFolder = folders.find((f) => f.id === activeFolderId);
   const activeSet = sets.find((s) => s.id === activeSetId) || sets[0];
@@ -24,8 +29,7 @@ export default function Header({
             <div className="logo-icon">
               <Zap size={20} fill="#ffffff" />
             </div>
-            <span>Quizlet</span>
-            <span className="badge-jenny">Azure TTS</span>
+            <span>QuizFast</span>
           </div>
 
           <div className="set-selector-wrap">
@@ -36,7 +40,7 @@ export default function Header({
             >
               {sets.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.title} ({s.cards?.length || 0} từ)
+                  {s.title}
                 </option>
               ))}
             </select>
@@ -70,6 +74,76 @@ export default function Header({
             <span className="kbd" style={{ marginLeft: 6, fontSize: 11, background: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 'none', padding: '1px 5px' }}>I</span>
           </button>
 
+          {/* Admin Management Button */}
+          {user && user.role === 'admin' && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={onOpenAdmin}
+              title="Quản lý và phê duyệt thành viên"
+              style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}
+            >
+              <Shield size={17} color="var(--accent-blue)" />
+              <span>Quản trị</span>
+              {pendingUsersCount > 0 && (
+                <span
+                  style={{
+                    background: '#eab308',
+                    color: '#000000',
+                    fontSize: 10,
+                    fontWeight: 800,
+                    padding: '1px 5px',
+                    borderRadius: 8,
+                  }}
+                >
+                  {pendingUsersCount}
+                </span>
+              )}
+            </button>
+          )}
+
+          {/* User Profile or Login Button */}
+          {user ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '5px 10px',
+                  background: 'rgba(255, 255, 255, 0.06)',
+                  borderRadius: 8,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  color: 'var(--text-primary)',
+                }}
+                title={`Đang đăng nhập: ${user.full_name || user.username} (${user.role === 'admin' ? 'Quản trị viên' : 'Học viên'})`}
+              >
+                <User size={15} color="var(--accent-blue)" />
+                <span>{user.full_name || user.username}</span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-icon btn-ghost"
+                onClick={onLogout}
+                title="Đăng xuất"
+                style={{ padding: 6 }}
+              >
+                <LogOut size={17} />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={onOpenAuth}
+              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+            >
+              <LogIn size={16} />
+              <span>Đăng nhập</span>
+            </button>
+          )}
+
           {/* Theme Toggle Button */}
           <button
             type="button"
@@ -93,3 +167,4 @@ export default function Header({
     </header>
   );
 }
+

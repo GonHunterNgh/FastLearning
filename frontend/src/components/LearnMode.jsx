@@ -3,6 +3,8 @@ import confetti from 'canvas-confetti';
 import {
   Volume2,
   RotateCw,
+  RotateCcw,
+  Check,
   Sparkles,
   CheckCircle2,
   Brain,
@@ -73,7 +75,8 @@ export default function LearnMode({
   const [autoPlay, setAutoPlay] = useState(autoPlayDefault);
 
   const prevSetIdRef = useRef(set?.id);
-  const lastSpokenRef = useRef({ cardId: null, face: null });
+  const prevCardIdRef = useRef(null);
+  const prevShowingEnglishRef = useRef(false);
 
   // Sync when set changes
   useEffect(() => {
@@ -84,7 +87,8 @@ export default function LearnMode({
       setInitialQueueCount(initial.length);
       setReviewedCount(0);
       setIsFlipped(false);
-      lastSpokenRef.current = { cardId: null, face: null };
+      prevCardIdRef.current = null;
+      prevShowingEnglishRef.current = false;
     }
   }, [set?.id, dueCardsList, initializedCards]);
 
@@ -127,7 +131,7 @@ export default function LearnMode({
   const handleSpeak = useCallback(
     async (text, e) => {
       if (e) e.stopPropagation();
-      if (!text || isPlayingAudio) return;
+      if (!text) return;
 
       setIsPlayingAudio(true);
       setAudioError(null);
@@ -140,26 +144,28 @@ export default function LearnMode({
         setIsPlayingAudio(false);
       }
     },
-    [isPlayingAudio]
+    []
   );
 
-  // Auto-play audio: ONLY ONCE when card changes to English face, OR when flipping back to English face
-  // Vietnamese face NEVER plays audio
+  // Auto-play audio: Triggers EXACTLY ONCE whenever the English face appears
+  // (either when moving to a new card, or when flipping from Vietnamese back to English)
+  // Vietnamese face NEVER triggers audio
   useEffect(() => {
     if (!autoPlay || !currentCard) return;
 
     const isShowingEnglish = !isDefinitionFirst ? !isFlipped : isFlipped;
-    const currentFace = isFlipped ? 'back' : 'front';
+    const isNewCard = prevCardIdRef.current !== currentCard.id;
+    const justAppearedEnglish =
+      (!prevShowingEnglishRef.current && isShowingEnglish) ||
+      (isNewCard && isShowingEnglish);
 
-    if (isShowingEnglish) {
-      if (
-        lastSpokenRef.current.cardId !== currentCard.id ||
-        lastSpokenRef.current.face !== currentFace
-      ) {
-        lastSpokenRef.current = { cardId: currentCard.id, face: currentFace };
-        const word = parsedFront?.cleanWord || currentCard.term;
-        handleSpeak(word);
-      }
+    // Update state tracking refs
+    prevCardIdRef.current = currentCard.id;
+    prevShowingEnglishRef.current = isShowingEnglish;
+
+    if (justAppearedEnglish) {
+      const word = parsedFront?.cleanWord || currentCard.term;
+      handleSpeak(word);
     }
   }, [currentCard?.id, isFlipped, autoPlay, isDefinitionFirst, parsedFront?.cleanWord, currentCard?.term, handleSpeak]);
 
@@ -234,8 +240,9 @@ export default function LearnMode({
       setIsFlipped(false);
       setReviewedCount((prev) => prev + 1);
 
-      // Reset last spoken ref when advancing
-      lastSpokenRef.current = { cardId: null, face: null };
+      // Reset state tracking refs when advancing
+      prevCardIdRef.current = null;
+      prevShowingEnglishRef.current = false;
 
       // Queue management:
       // If UNKNOWN (false): non-punitive, re-insert randomly 2 to 10 positions behind
@@ -286,10 +293,10 @@ export default function LearnMode({
       if (e.code === 'Space') {
         e.preventDefault();
         handleFlip();
-      } else if (e.key === '1') {
+      } else if (e.key === '1' || e.key === 'ArrowLeft') {
         e.preventDefault();
         handleRate(false); // Chưa thuộc
-      } else if (e.key === '2') {
+      } else if (e.key === '2' || e.key === 'ArrowRight') {
         e.preventDefault();
         handleRate(true); // Thuộc
       } else if (e.key === 's' || e.key === 'S') {
@@ -324,7 +331,8 @@ export default function LearnMode({
     setInitialQueueCount(initializedCards.length);
     setReviewedCount(0);
     setIsFlipped(false);
-    lastSpokenRef.current = { cardId: null, face: null };
+    prevCardIdRef.current = null;
+    prevShowingEnglishRef.current = false;
   };
 
   const handleStudyDueCards = () => {
@@ -334,17 +342,19 @@ export default function LearnMode({
     setInitialQueueCount(queue.length);
     setReviewedCount(0);
     setIsFlipped(false);
-    lastSpokenRef.current = { cardId: null, face: null };
+    prevCardIdRef.current = null;
+    prevShowingEnglishRef.current = false;
   };
 
   const handleStudyStarredCards = () => {
     setStudyScope('starred');
-    const queue = starredCardsList.length > 0 ? [...starredCardsList] : [...initializedCards];
+    const queue = [...starredCardsList];
     setReviewQueue(queue);
     setInitialQueueCount(queue.length);
     setReviewedCount(0);
     setIsFlipped(false);
-    lastSpokenRef.current = { cardId: null, face: null };
+    prevCardIdRef.current = null;
+    prevShowingEnglishRef.current = false;
   };
 
   // Progress percentage
@@ -365,16 +375,7 @@ export default function LearnMode({
   return (
     <div className="study-mode-container">
       {/* Top Learning Session Header */}
-      <div className="srs-header-bar">
-        <div className="srs-header-left">
-          <div className="srs-card-counter" style={{ fontSize: 14 }}>
-            {reviewQueue.length > 0 ? (
-              <>Còn <strong>{reviewQueue.length}</strong> từ trong phiên học</>
-            ) : (
-              <span>Phiên học đã hoàn thành</span>
-            )}
-          </div>
-        </div>
+      <div className="srs-header-bar" style={{ justifyContent: 'flex-end' }}>
 
         <div className="srs-header-right" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           {/* Due vs All vs Starred switcher */}
@@ -402,15 +403,16 @@ export default function LearnMode({
               className={`btn btn-xs ${studyScope === 'starred' ? 'btn-primary' : 'btn-ghost'}`}
               onClick={handleStudyStarredCards}
               title="Chỉ học các từ khó đã gắn sao"
-              style={{ fontSize: 12, padding: '4px 10px' }}
+              style={{ fontSize: 12, padding: '4px 10px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
             >
-              ⭐ Gắn sao ({starredCardsList.length})
+              <Star size={12} fill={studyScope === 'starred' ? '#ffffff' : 'none'} />
+              <span>Gắn sao ({starredCardsList.length})</span>
             </button>
           </div>
 
           {currentCard && (
             <div className="srs-meta-pill" title="Cấp độ IPU hiện tại của từ">
-              <Flame size={14} color="#ffcd1f" />
+              <Flame size={14} color="#f97316" />
               <span>{stageName}</span>
             </div>
           )}
@@ -444,12 +446,35 @@ export default function LearnMode({
 
       {/* Main Study Area: Flashcard or Completion Screen */}
       {reviewQueue.length === 0 ? (
-        /* Completed Session Screen */
-        <div className="srs-complete-card">
-          <div className="resume-icon-badge" style={{ background: 'rgba(35, 194, 137, 0.15)', color: '#23c289' }}>
-            <CheckCircle2 size={48} />
+        studyScope === 'starred' && starredCardsList.length === 0 ? (
+          /* Empty Starred Cards Screen */
+          <div className="srs-complete-card">
+            <div className="resume-icon-badge" style={{ background: 'rgba(255, 205, 31, 0.15)', color: '#ffcd1f' }}>
+              <Star size={44} fill="#ffcd1f" />
+            </div>
+            <h2 className="resume-title">Chưa có từ nào được gắn sao</h2>
+            <p className="resume-desc">
+              Bạn có thể gắn sao cho các từ khó (bấm biểu tượng ⭐ hoặc phím <kbd className="kbd">X</kbd>) để tập trung ôn tập riêng.
+            </p>
+            <div className="resume-actions" style={{ marginTop: 20, display: 'flex', gap: 12, justifyContent: 'center' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleStudyAllCards}
+                title="Học toàn bộ thẻ trong học phần"
+              >
+                <RotateCw size={16} />
+                <span>Học toàn bộ ({initializedCards.length} từ)</span>
+              </button>
+            </div>
           </div>
-          <h2 className="resume-title">Tuyệt vời! Bạn đã hoàn thành phiên học</h2>
+        ) : (
+          /* Completed Session Screen */
+          <div className="srs-complete-card">
+            <div className="resume-icon-badge" style={{ background: 'rgba(35, 194, 137, 0.15)', color: '#23c289' }}>
+              <CheckCircle2 size={48} />
+            </div>
+            <h2 className="resume-title">Tuyệt vời! Bạn đã hoàn thành phiên học</h2>
           <p className="resume-desc">
             Không còn thẻ nào cần ôn trong phiên hiện tại của học phần <strong>{set?.title}</strong>.
             Hệ thống IPU Spaced Repetition sẽ tự động hẹn lịch khi đến chu kỳ ôn tập tiếp theo!
@@ -474,18 +499,19 @@ export default function LearnMode({
             </div>
           </div>
 
-          <div className="resume-actions" style={{ marginTop: 24, display: 'flex', gap: 12, justifyContent: 'center' }}>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={handleStudyAllCards}
-              title="Luyện tập lại toàn bộ thẻ trong học phần"
-            >
-              <RotateCw size={16} />
-              <span>Học lại toàn bộ ({initializedCards.length} từ)</span>
-            </button>
+            <div className="resume-actions" style={{ marginTop: 24, display: 'flex', gap: 12, justifyContent: 'center' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleStudyAllCards}
+                title="Luyện tập lại toàn bộ thẻ trong học phần"
+              >
+                <RotateCw size={16} />
+                <span>Học lại toàn bộ ({initializedCards.length} từ)</span>
+              </button>
+            </div>
           </div>
-        </div>
+        )
       ) : (
         /* Active 3D Flashcard & 2 Rating Buttons */
         <>
@@ -716,9 +742,8 @@ export default function LearnMode({
                 title="Chưa thuộc từ này, giữ nguyên cấp độ và ôn lại cuối phiên (Phím 1)"
                 style={{ padding: '16px 12px' }}
               >
-                <span className="srs-interval-preview">{intervalPreview.notLearned}</span>
                 <span className="srs-btn-title" style={{ color: '#ff4d4f' }}>
-                  ❌ Chưa thuộc
+                  Chưa thuộc
                 </span>
                 <span className="srs-hotkey-badge">1</span>
               </button>
@@ -731,9 +756,8 @@ export default function LearnMode({
                 title="Đã thuộc từ này, nâng cấp độ theo chu kỳ IPU (Phím 2)"
                 style={{ padding: '16px 12px' }}
               >
-                <span className="srs-interval-preview">{intervalPreview.learned}</span>
                 <span className="srs-btn-title" style={{ color: '#23c289' }}>
-                  ✅ Thuộc
+                  Thuộc
                 </span>
                 <span className="srs-hotkey-badge">2</span>
               </button>
@@ -751,11 +775,13 @@ export default function LearnMode({
                 color: 'var(--text-secondary)',
               }}
             >
+              <span><kbd className="kbd">←</kbd> / <kbd className="kbd">1</kbd> Chưa thuộc</span>
+              <span>•</span>
+              <span><kbd className="kbd">→</kbd> / <kbd className="kbd">2</kbd> Thuộc</span>
+              <span>•</span>
               <span><kbd className="kbd">Space</kbd> Lật thẻ</span>
               <span>•</span>
-              <span><kbd className="kbd">S</kbd> Nghe từ</span>
-              <span>•</span>
-              <span><kbd className="kbd">E</kbd> Nghe ví dụ</span>
+              <span><kbd className="kbd">S</kbd> Nghe</span>
               <span>•</span>
               <span><kbd className="kbd">X</kbd> Gắn sao</span>
             </div>
@@ -785,10 +811,10 @@ export default function LearnMode({
               type="button"
               className={`btn btn-sm ${autoPlay ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => setAutoPlay(!autoPlay)}
-              title="Tự động phát âm từ vựng khi chuyển sang thẻ mới"
+              title="Tự động phát âm từ vựng khi chuyển sang thẻ mới hoặc lật về tiếng Anh"
             >
               {autoPlay ? <Volume2 size={14} /> : <VolumeX size={14} />}
-              <span>Tự động đọc ({autoPlay ? 'Bật' : 'Tắt'})</span>
+              <span>Tự động phát âm</span>
             </button>
           </div>
         </>

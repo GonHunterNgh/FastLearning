@@ -7,6 +7,8 @@ import SpellingMode from './components/SpellingMode';
 import ImportModal from './components/ImportModal';
 import SettingsModal from './components/SettingsModal';
 import FolderModal from './components/FolderModal';
+import AuthModal from './components/AuthModal';
+import AdminModal from './components/AdminModal';
 import {
   getSets,
   saveSets,
@@ -19,6 +21,13 @@ import {
   getFolders,
   saveFolders,
 } from './services/storage';
+import {
+  getCurrentUser,
+  clearAuthSession,
+  syncUserData,
+  fetchUserData,
+  fetchAllUsers,
+} from './services/auth';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { getSRSStats, getTodayDateString } from './services/srsEngine';
 
@@ -32,6 +41,10 @@ export default function App() {
   const [isFolderModalOpen, setIsFolderModalOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
+  const [pendingUsersCount, setPendingUsersCount] = useState(0);
   const [theme, setTheme] = useState(() => {
     return localStorage.getItem('fastlearning_theme') || 'dark';
   });
@@ -42,15 +55,68 @@ export default function App() {
     localStorage.setItem('fastlearning_theme', theme);
   }, [theme]);
 
+  // Load user data and pending users count on mount or when user changes
+  useEffect(() => {
+    if (!currentUser) return;
+
+    // 1. Fetch user data from database
+    fetchUserData().then((cloudData) => {
+      if (cloudData && Array.isArray(cloudData.sets) && cloudData.sets.length > 0) {
+        setSets(cloudData.sets);
+        saveSets(cloudData.sets);
+        if (Array.isArray(cloudData.folders)) {
+          setFolders(cloudData.folders);
+          saveFolders(cloudData.folders);
+        }
+      } else {
+        // First time cloud sync for this user: upload local sets to server
+        syncUserData(sets, folders);
+      }
+    });
+
+    // 2. If Admin, check pending users count
+    if (currentUser.role === 'admin') {
+      fetchAllUsers()
+        .then((users) => {
+          const pending = users.filter((u) => !u.is_approved).length;
+          setPendingUsersCount(pending);
+        })
+        .catch(() => {});
+    }
+  }, [currentUser?.id]);
+
   const handleToggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
-  // Save folders when changed
+  // Save folders when changed & sync to server
   const updateFolders = (newFolders) => {
     setFolders(newFolders);
     saveFolders(newFolders);
+    if (currentUser) {
+      syncUserData(sets, newFolders);
+    }
   };
+
+  // Save sets when changed & sync to server
+  const updateSets = (newSets) => {
+    setSets(newSets);
+    saveSets(newSets);
+    if (currentUser) {
+      syncUserData(newSets, folders);
+    }
+  };
+
+  const handleLoginSuccess = (user) => {
+    setCurrentUser(user);
+  };
+
+  const handleLogout = () => {
+    clearAuthSession();
+    setCurrentUser(null);
+    setPendingUsersCount(0);
+  };
+
 
   // Filter sets by active folder (if one is selected)
   const filteredSets = useMemo(() => {
@@ -64,11 +130,6 @@ export default function App() {
   // Active study set
   const activeSet = filteredSets.find((s) => s.id === activeSetId) || filteredSets[0] || sets[0];
 
-  // Save sets when changed
-  const updateSets = (newSets) => {
-    setSets(newSets);
-    saveSets(newSets);
-  };
 
   // Switch study mode and persist to localStorage
   const handleSelectMode = (mode) => {
@@ -164,12 +225,15 @@ export default function App() {
     updateSets(updatedSets);
   };
 
-  const handleImportSet = (newSet) => {
-    const updatedSets = [newSet, ...sets];
+  const handleImportSet = (newSetOrSets) => {
+    const toAdd = Array.isArray(newSetOrSets) ? newSetOrSets : [newSetOrSets];
+    if (toAdd.length === 0) return;
+    const updatedSets = [...toAdd, ...sets];
     updateSets(updatedSets);
-    setActiveId(newSet.id);
-    setActiveSetId(newSet.id);
+    setActiveId(toAdd[0].id);
+    setActiveSetId(toAdd[0].id);
   };
+
 
   const handleRestoreSets = (restoredSets) => {
     updateSets(restoredSets);
@@ -213,27 +277,27 @@ export default function App() {
         onOpenFolders={() => setIsFolderModalOpen(true)}
         theme={theme}
         onToggleTheme={handleToggleTheme}
+        user={currentUser}
+        pendingUsersCount={pendingUsersCount}
+        onOpenAuth={() => setIsAuthOpen(true)}
+        onOpenAdmin={() => setIsAdminOpen(true)}
+        onLogout={handleLogout}
       />
 
       <main className="main-content">
-        {/* Set Overview Title & Description */}
-        <div style={{ marginBottom: 18 }}>
+        {/* Set Overview Title */}
+        <div style={{ marginBottom: 12 }}>
           <h1
             style={{
-              fontSize: 28,
+              fontSize: 26,
               fontWeight: 800,
               color: 'var(--text-primary)',
               letterSpacing: '-0.5px',
-              marginBottom: 6,
+              margin: 0,
             }}
           >
             {activeSet?.title}
           </h1>
-          {activeSet?.description && (
-            <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-              {activeSet.description}
-            </p>
-          )}
         </div>
 
         {/* Mode Navigation Tabs (Học & Ôn tập / Ghép thẻ / Chính tả) */}
@@ -297,7 +361,20 @@ export default function App() {
         onSelectFolder={setActiveFolderId}
         onUpdateFolders={updateFolders}
       />
+
+      <AuthModal
+        isOpen={isAuthOpen}
+        onClose={() => setIsAuthOpen(false)}
+        onLoginSuccess={handleLoginSuccess}
+      />
+
+      <AdminModal
+        isOpen={isAdminOpen}
+        onClose={() => setIsAdminOpen(false)}
+        onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
+      />
     </div>
   );
 }
+
 

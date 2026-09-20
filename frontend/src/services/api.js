@@ -290,4 +290,25 @@ export async function suggestWord(word) {
   return data.suggestion || null;
 }
 
+export async function parseGoogleSheet(url) {
+  if (!url || !url.trim()) {
+    throw new Error('Vui lòng nhập link Google Sheet.');
+  }
+
+  const res = await fetch('/api/parse-google-sheet', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ url: url.trim() }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Lỗi đọc Google Sheet (${res.status})`);
+  }
+
+  return await res.json();
+}
+
 

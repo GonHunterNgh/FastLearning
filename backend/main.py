@@ -1,12 +1,17 @@
+import os
 import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Response, BackgroundTasks, Query
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from typing import Optional, List
 
 import config
+from database import engine, Base
+import models
+from routes import auth_routes, sync_routes
 from services.tts_service import TTSService
 from services.ai_service import AIService
 from services.quizlet_scraper import scrape_quizlet_url, QuizletBlockedException
@@ -30,34 +35,35 @@ async def periodic_cache_cleanup():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # 1. Clean up audio files older than 15 days on startup
+    # 1. Initialize database tables
+    Base.metadata.create_all(bind=engine)
+    # 2. Clean up audio files older than 15 days on startup
     deleted = tts_service.clean_expired_cache(days=15)
     if deleted > 0:
         print(f"🧹 [Startup Cleanup] Đã dọn dẹp {deleted} file âm thanh quá hạn 15 ngày.")
-    # 2. Start daily background task
+    # 3. Start daily background task
     cleanup_task = asyncio.create_task(periodic_cache_cleanup())
     yield
     cleanup_task.cancel()
 
 app = FastAPI(
-    title="Quizlet Azure TTS & OpenCode Zen API",
+    title="QuizFast Spaced Repetition API",
     lifespan=lifespan,
 )
 
-# Enable CORS for frontend with secure origin whitelist
-origins = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-]
+# Include Auth & Sync Routers
+app.include_router(auth_routes.router)
+app.include_router(sync_routes.router)
+
+# Enable CORS for frontend with secure origin whitelist + development/production
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 
 class TTSRequest(BaseModel):
@@ -228,4 +234,25 @@ async def get_phonetics_batch(req: PhoneticsBatchRequest):
 @app.get("/api/phonetics")
 async def get_single_phonetic(word: str):
     return {"word": word, "ipa": get_word_ipa(word)}
+
+from services.sheet_service import parse_google_sheet_url
+
+class ParseGoogleSheetRequest(BaseModel):
+    url: str = Field(..., min_length=10, description="Google Sheet public URL")
+
+@app.post("/api/parse-google-sheet")
+async def parse_google_sheet(req: ParseGoogleSheetRequest):
+    try:
+        data = await parse_google_sheet_url(req.url)
+        return data
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# Mount frontend/dist for production serving (e.g. Hugging Face Spaces / Docker)
+frontend_dist = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend", "dist")
+if os.path.isdir(frontend_dist):
+    app.mount("/", StaticFiles(directory=frontend_dist, html=True), name="static")
+
 

@@ -1,9 +1,24 @@
 import React, { useState } from 'react';
-import { X, Link2, FileText, Sparkles, AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
-import { scrapeQuizlet, enrichWords, fetchBatchPhonetics } from '../services/api';
+import {
+  X,
+  Link2,
+  FileText,
+  Sparkles,
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
+  FileSpreadsheet,
+  ExternalLink,
+} from 'lucide-react';
+import {
+  scrapeQuizlet,
+  enrichWords,
+  fetchBatchPhonetics,
+  parseGoogleSheet,
+} from '../services/api';
 
 export default function ImportModal({ isOpen, onClose, onImportSet }) {
-  const [activeTab, setActiveTab] = useState('text'); // 'scrape' | 'text' | 'ai'
+  const [activeTab, setActiveTab] = useState('text'); // 'scrape' | 'text' | 'ai' | 'sheet'
   const [setTitle, setSetTitle] = useState('');
   const [setDescription, setSetDescription] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -21,6 +36,19 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
 
   // Tab 3: AI Enrich
   const [aiWordsText, setAiWordsText] = useState('');
+
+  // Tab 4: Google Sheets
+  const [sheetUrl, setSheetUrl] = useState('');
+  const [isScanningSheet, setIsScanningSheet] = useState(false);
+  const [sheetData, setSheetData] = useState(null);
+  const [selectedSheetItemIds, setSelectedSheetItemIds] = useState(new Set());
+  const [sheetImportProgress, setSheetImportProgress] = useState({
+    isImporting: false,
+    current: 0,
+    total: 0,
+    activeTitle: '',
+  });
+
 
   if (!isOpen) return null;
 
@@ -111,7 +139,7 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
       onImportSet({
         id: 'set-' + Date.now(),
         title: finalTitle,
-        description: `Nhập từ link Quizlet (${cards.length} từ)`,
+        description: setDescription.trim() || '',
         createdAt: new Date().toISOString(),
         cards,
       });
@@ -155,7 +183,7 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
       onImportSet({
         id: 'set-' + Date.now(),
         title: finalTitle,
-        description: setDescription.trim() || `Nhập từ văn bản Quizlet (${cards.length} từ)`,
+        description: setDescription.trim() || '',
         createdAt: new Date().toISOString(),
         cards,
       });
@@ -218,7 +246,157 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
     }
   };
 
+  // Tab 4 Google Sheets Scan Action
+  const handleScanSheet = async () => {
+    if (!sheetUrl.trim()) {
+      setErrorMsg('Vui lòng nhập link Google Sheet.');
+      return;
+    }
+
+    setIsScanningSheet(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    setSheetData(null);
+
+    try {
+      const data = await parseGoogleSheet(sheetUrl.trim());
+      if (!data || !data.items || data.items.length === 0) {
+        throw new Error('Không tìm thấy link học phần Quizlet nào trong Google Sheet này.');
+      }
+      setSheetData(data);
+      setSelectedSheetItemIds(new Set(data.items.map((it) => it.id)));
+    } catch (err) {
+      console.error('Scan sheet error:', err);
+      setErrorMsg(err.message || 'Lỗi khi quét Google Sheet.');
+    } finally {
+      setIsScanningSheet(false);
+    }
+  };
+
+  const handleToggleSelectSheetItem = (id) => {
+    setSelectedSheetItemIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleSelectAllSheetItems = () => {
+    if (!sheetData || !sheetData.items) return;
+    if (selectedSheetItemIds.size === sheetData.items.length) {
+      setSelectedSheetItemIds(new Set());
+    } else {
+      setSelectedSheetItemIds(new Set(sheetData.items.map((it) => it.id)));
+    }
+  };
+
+  // Tab 4 Batch Import Action
+  const handleBatchImportSheet = async () => {
+    if (!sheetData || !sheetData.items) return;
+    const itemsToImport = sheetData.items.filter((it) => selectedSheetItemIds.has(it.id));
+    if (itemsToImport.length === 0) {
+      setErrorMsg('Vui lòng chọn ít nhất 1 học phần để nhập.');
+      return;
+    }
+
+    setIsLoading(true);
+    setErrorMsg('');
+    setSheetImportProgress({
+      isImporting: true,
+      current: 0,
+      total: itemsToImport.length,
+      activeTitle: itemsToImport[0].title,
+    });
+
+    const importedSets = [];
+    const errors = [];
+
+    try {
+      for (let i = 0; i < itemsToImport.length; i++) {
+        const item = itemsToImport[i];
+        setSheetImportProgress({
+          isImporting: true,
+          current: i + 1,
+          total: itemsToImport.length,
+          activeTitle: item.title,
+        });
+
+        try {
+          const scraped = await scrapeQuizlet(item.quizletUrl);
+          if (scraped && scraped.terms && scraped.terms.length > 0) {
+            let cards = scraped.terms.map((t, cIdx) => ({
+              id: 'c-' + Date.now() + '-' + i + '-' + cIdx,
+              term: t.term,
+              definition: t.definition,
+              ipa: autoGenerateIpa ? (t.ipa || '') : '',
+              example: '',
+              example_vi: '',
+              isStarred: false,
+            }));
+
+            if (autoGenerateIpa) {
+              const missingTerms = cards.filter((c) => !c.ipa).map((c) => c.term);
+              if (missingTerms.length > 0) {
+                try {
+                  const phoneticsMap = await fetchBatchPhonetics(missingTerms);
+                  cards = cards.map((c) => ({
+                    ...c,
+                    ipa: c.ipa || phoneticsMap[c.term] || '',
+                  }));
+                } catch {
+                  // Ignore phonetics fetch error
+                }
+              }
+            }
+
+            const finalTitle = item.title || scraped.title || `Học phần ${i + 1}`;
+            importedSets.push({
+              id: 'set-' + Date.now() + '-' + i,
+              title: finalTitle,
+              description: item.date
+                ? `Ngày: ${item.date} • ${item.tabName || ''} • Từ Google Sheet: ${sheetData.sheetTitle}`
+                : `${item.tabName || ''} • Từ Google Sheet: ${sheetData.sheetTitle}`.trim(),
+              createdAt: new Date().toISOString(),
+              cards,
+            });
+          }
+        } catch (itemErr) {
+          console.error(`Error importing ${item.title}:`, itemErr);
+          errors.push(`${item.title}: ${itemErr.message}`);
+        }
+
+        // Polite delay (1.5s) between scrapes
+        if (i < itemsToImport.length - 1) {
+          await new Promise((r) => setTimeout(r, 1500));
+        }
+      }
+
+      if (importedSets.length > 0) {
+        onImportSet(importedSets);
+        onClose();
+      } else {
+        throw new Error('Không thể nhập học phần nào. ' + errors.join('; '));
+      }
+    } catch (err) {
+      console.error('Batch import error:', err);
+      setErrorMsg(err.message || 'Lỗi khi nhập học phần từ Google Sheet.');
+    } finally {
+      setIsLoading(false);
+      setSheetImportProgress({
+        isImporting: false,
+        current: 0,
+        total: 0,
+        activeTitle: '',
+      });
+    }
+  };
+
   const previewCards = parseQuizletExportText(rawText, termSeparator, cardSeparator);
+
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -264,7 +442,19 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
             <Link2 size={16} />
             <span>Cào link Quizlet</span>
           </button>
+
+          <button
+            className={`modal-tab-btn ${activeTab === 'sheet' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('sheet');
+              setErrorMsg('');
+            }}
+          >
+            <FileSpreadsheet size={16} />
+            <span>Google Sheets</span>
+          </button>
         </div>
+
 
         <div className="modal-body">
           {errorMsg && (
@@ -287,16 +477,19 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
           )}
 
           {/* Common Set Metadata */}
-          <div className="form-group">
-            <label className="form-label">Tên học phần (*)</label>
-            <input
-              type="text"
-              className="form-input"
-              placeholder="Ví dụ: 3000 Từ vựng Oxford thông dụng"
-              value={setTitle}
-              onChange={(e) => setSetTitle(e.target.value)}
-            />
-          </div>
+          {activeTab !== 'sheet' && (
+            <div className="form-group">
+              <label className="form-label">Tên học phần (*)</label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="Ví dụ: 3000 Từ vựng Oxford thông dụng"
+                value={setTitle}
+                onChange={(e) => setSetTitle(e.target.value)}
+              />
+            </div>
+          )}
+
 
           {/* TAB 1: Quizlet Text Export */}
           {activeTab === 'text' && (
@@ -360,9 +553,10 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
                       borderRadius: 4,
                     }}
                   />
-                  <span style={{ fontSize: 14, color: '#ffffff', fontWeight: 500 }}>
+                  <span style={{ fontSize: 14, color: 'var(--text-primary)', fontWeight: 500 }}>
                     Tự động tạo phiên âm IPA cho từ vựng (Khuyên dùng)
                   </span>
+
                 </label>
                 <span className="form-hint" style={{ marginTop: 4, marginLeft: 28, display: 'block' }}>
                   Nếu bỏ tick, học phần sẽ không tạo sẵn IPA. Bạn có thể bấm nút tạo IPA cho từng từ bất cứ lúc nào khi học.
@@ -422,9 +616,10 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
                       borderRadius: 4,
                     }}
                   />
-                  <span style={{ fontSize: 14, color: '#ffffff', fontWeight: 500 }}>
+                  <span style={{ fontSize: 14, color: 'var(--text-primary)', fontWeight: 500 }}>
                     Tự động tạo phiên âm IPA cho từ vựng (Khuyên dùng)
                   </span>
+
                 </label>
                 <span className="form-hint" style={{ marginTop: 4, marginLeft: 28, display: 'block' }}>
                   Nếu bỏ tick, học phần sẽ không tạo sẵn IPA. Bạn có thể bấm nút tạo IPA cho từng từ bất cứ lúc nào khi học.
@@ -432,10 +627,161 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
               </div>
             </>
           )}
+
+          {/* TAB 4: Google Sheets Tracker */}
+          {activeTab === 'sheet' && (
+            <>
+              <div className="form-group">
+                <label className="form-label">Đường dẫn (URL) Google Spreadsheet</label>
+                <div className="sheet-scan-box">
+                  <input
+                    type="url"
+                    className="form-input"
+                    placeholder="https://docs.google.com/spreadsheets/d/12FclRpt7-Rrs0Ctvj3FxT0GQexwcwpy_ryUbuqciYTw/..."
+                    value={sheetUrl}
+                    onChange={(e) => setSheetUrl(e.target.value)}
+                    disabled={isScanningSheet || sheetImportProgress.isImporting}
+                    style={{ flex: 1 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={handleScanSheet}
+                    disabled={isScanningSheet || !sheetUrl.trim() || sheetImportProgress.isImporting}
+                    style={{ whiteSpace: 'nowrap' }}
+                  >
+                    {isScanningSheet ? (
+                      <>
+                        <Loader2 size={16} className="animate-spin" />
+                        <span>Đang quét...</span>
+                      </>
+                    ) : (
+                      <span>Quét Sheet</span>
+                    )}
+                  </button>
+                </div>
+                <span className="form-hint">
+                  Google Sheet cần bật chia sẻ "Bất kỳ ai có liên kết đều có thể xem". Hệ thống sẽ quét toàn bộ các tab và tìm các link học phần Quizlet.
+                </span>
+              </div>
+
+              {sheetImportProgress.isImporting && (
+                <div className="sheet-progress-container">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
+                    <span>Đang nhập ({sheetImportProgress.current}/{sheetImportProgress.total}): {sheetImportProgress.activeTitle}</span>
+                    <span>{Math.round((sheetImportProgress.current / sheetImportProgress.total) * 100)}%</span>
+                  </div>
+                  <div className="sheet-progress-bar-bg">
+                    <div
+                      className="sheet-progress-bar-fill"
+                      style={{ width: `${(sheetImportProgress.current / sheetImportProgress.total) * 100}%` }}
+                    />
+                  </div>
+                  <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    Đang xử lý dữ liệu và tạo phiên âm IPA... Vui lòng không đóng cửa sổ.
+                  </span>
+                </div>
+              )}
+
+              {sheetData && (
+                <div className="sheet-results-container">
+                  <div className="sheet-results-header">
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', userSelect: 'none' }}>
+                      <input
+                        type="checkbox"
+                        checked={sheetData.items.length > 0 && selectedSheetItemIds.size === sheetData.items.length}
+                        onChange={handleToggleSelectAllSheetItems}
+                        disabled={sheetImportProgress.isImporting}
+                        style={{ width: 16, height: 16, accentColor: 'var(--accent-blue)', cursor: 'pointer' }}
+                      />
+                      <span>Chọn tất cả ({selectedSheetItemIds.size}/{sheetData.items.length} bài)</span>
+                    </label>
+                    <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      {sheetData.sheetTitle} • {sheetData.tabsCount} tab đã quét
+                    </span>
+                  </div>
+
+                  <div className="sheet-items-list">
+                    {sheetData.items.map((item) => {
+                      const isSelected = selectedSheetItemIds.has(item.id);
+                      return (
+                        <div
+                          key={item.id}
+                          className="sheet-item-row"
+                          onClick={() => {
+                            if (!sheetImportProgress.isImporting) {
+                              handleToggleSelectSheetItem(item.id);
+                            }
+                          }}
+                        >
+                          <div className="sheet-item-left">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => handleToggleSelectSheetItem(item.id)}
+                              disabled={sheetImportProgress.isImporting}
+                              onClick={(e) => e.stopPropagation()}
+                              style={{ width: 16, height: 16, accentColor: 'var(--accent-blue)', cursor: 'pointer' }}
+                            />
+                            <div className="sheet-item-info">
+                              <span className="sheet-item-title">{item.title}</span>
+                              <div className="sheet-item-badges">
+                                {item.date && (
+                                  <span className="sheet-item-badge date">{item.date}</span>
+                                )}
+                                {item.tabName && (
+                                  <span className="sheet-item-badge">{item.tabName}</span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <a
+                            href={item.quizletUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            title="Mở trên Quizlet"
+                            style={{ color: 'var(--text-secondary)', padding: 4, display: 'flex' }}
+                          >
+                            <ExternalLink size={15} />
+                          </a>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="form-group" style={{ marginTop: 14 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', userSelect: 'none' }}>
+                  <input
+                    type="checkbox"
+                    id="chk-auto-ipa-sheet"
+                    checked={autoGenerateIpa}
+                    onChange={(e) => setAutoGenerateIpa(e.target.checked)}
+                    disabled={sheetImportProgress.isImporting}
+                    style={{
+                      width: 18,
+                      height: 18,
+                      accentColor: 'var(--accent-blue)',
+                      cursor: 'pointer',
+                      borderRadius: 4,
+                    }}
+                  />
+                  <span style={{ fontSize: 14, color: 'var(--text-primary)', fontWeight: 500 }}>
+                    Tự động tạo phiên âm IPA cho từ vựng (Khuyên dùng)
+                  </span>
+                </label>
+                <span className="form-hint" style={{ marginTop: 4, marginLeft: 28, display: 'block' }}>
+                  Hệ thống sẽ tự động bổ sung IPA chuẩn cho các từ trong các bài học được nhập.
+                </span>
+              </div>
+            </>
+          )}
         </div>
 
         <div className="modal-footer">
-          <button className="btn btn-ghost" onClick={onClose} disabled={isLoading}>
+          <button className="btn btn-ghost" onClick={onClose} disabled={isLoading || sheetImportProgress.isImporting}>
             Hủy
           </button>
 
@@ -498,8 +844,29 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
               )}
             </button>
           )}
+
+          {activeTab === 'sheet' && (
+            <button
+              className="btn btn-primary"
+              onClick={handleBatchImportSheet}
+              disabled={isLoading || !sheetData || selectedSheetItemIds.size === 0 || sheetImportProgress.isImporting}
+            >
+              {sheetImportProgress.isImporting ? (
+                <>
+                  <Loader2 size={18} className="animate-spin" />
+                  <span>Đang nhập ({sheetImportProgress.current}/{sheetImportProgress.total})...</span>
+                </>
+              ) : (
+                <>
+                  <FileSpreadsheet size={18} />
+                  <span>Nhập {selectedSheetItemIds.size} học phần đã chọn</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
     </div>
   );
 }
+
