@@ -429,7 +429,7 @@ export default function TestMode({
                           type="button"
                           className="btn btn-icon btn-audio"
                           onClick={() => handleSpeak(p.cleanWord || card.term)}
-                          title="Nghe phát âm chuẩn Jenny"
+                          title="Nghe phát âm chuẩn Azure TTS"
                         >
                           <Volume2 size={18} />
                         </button>
