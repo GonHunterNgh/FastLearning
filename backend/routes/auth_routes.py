@@ -1,11 +1,12 @@
 import re
 import json
 from typing import Optional, List
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from database import get_db
 from models import User, StudySet, Folder
+from services.email_service import send_new_user_notification_sync
 from auth import (
     hash_password,
     verify_password,
@@ -27,7 +28,7 @@ class LoginRequest(BaseModel):
     password: str = Field(..., min_length=1)
 
 @router.post("/auth/register")
-def register_user(req: RegisterRequest, db: Session = Depends(get_db)):
+def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     clean_username = req.username.strip().lower()
     if not re.match(r"^[a-zA-Z0-9_.-]+$", clean_username):
         raise HTTPException(
@@ -77,6 +78,12 @@ def register_user(req: RegisterRequest, db: Session = Depends(get_db)):
             },
         }
     else:
+        background_tasks.add_task(
+            send_new_user_notification_sync,
+            new_user.username,
+            new_user.full_name,
+            new_user.created_at,
+        )
         return {
             "success": True,
             "is_approved": False,
