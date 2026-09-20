@@ -13,6 +13,7 @@ import AdminModal from './components/AdminModal';
 import {
   getSets,
   saveSets,
+  DEFAULT_GUEST_SETS,
   getActiveSetId,
   setActiveSetId,
   getActiveStudyMode,
@@ -44,6 +45,8 @@ export default function App() {
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [authNotice, setAuthNotice] = useState('');
+  const [authInitialMode, setAuthInitialMode] = useState('login');
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
   const [pendingUsersCount, setPendingUsersCount] = useState(0);
@@ -111,12 +114,49 @@ export default function App() {
 
   const handleLoginSuccess = (user) => {
     setCurrentUser(user);
+    setAuthNotice('');
   };
 
   const handleLogout = () => {
     clearAuthSession();
     setCurrentUser(null);
     setPendingUsersCount(0);
+    // Reset guest view to 6 trial demo words
+    setSets(DEFAULT_GUEST_SETS);
+    setActiveId(DEFAULT_GUEST_SETS[0].id);
+    setActiveSetId(DEFAULT_GUEST_SETS[0].id);
+    saveSets(DEFAULT_GUEST_SETS);
+  };
+
+  // Require login/register for member-only actions
+  const requireAuth = (actionName, targetMode = 'register') => {
+    setAuthNotice(`Vui lòng đăng nhập hoặc tạo tài khoản để ${actionName}.`);
+    setAuthInitialMode(targetMode);
+    setIsAuthOpen(true);
+  };
+
+  const handleOpenCreateSet = () => {
+    if (!currentUser) {
+      requireAuth('tự tạo và lưu trữ học phần riêng của bạn', 'register');
+      return;
+    }
+    setIsCreateSetOpen(true);
+  };
+
+  const handleOpenImport = () => {
+    if (!currentUser) {
+      requireAuth('nhập học phần từ Quizlet và Google Sheets', 'register');
+      return;
+    }
+    setIsImportOpen(true);
+  };
+
+  const handleOpenFolders = () => {
+    if (!currentUser) {
+      requireAuth('quản lý thư mục học tập', 'login');
+      return;
+    }
+    setIsFolderModalOpen(true);
   };
 
 
@@ -191,11 +231,11 @@ export default function App() {
       }
       if (e.key === 'i' || e.key === 'I') {
         e.preventDefault();
-        setIsImportOpen(true);
+        handleOpenImport();
       }
       if (e.key === 'n' || e.key === 'N') {
         e.preventDefault();
-        setIsCreateSetOpen(true);
+        handleOpenCreateSet();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -276,17 +316,21 @@ export default function App() {
         sets={filteredSets}
         activeSetId={activeSet?.id}
         onSelectSet={handleSelectSet}
-        onOpenCreateSet={() => setIsCreateSetOpen(true)}
-        onOpenImport={() => setIsImportOpen(true)}
+        onOpenCreateSet={handleOpenCreateSet}
+        onOpenImport={handleOpenImport}
         onOpenSettings={() => setIsSettingsOpen(true)}
         folders={folders}
         activeFolderId={activeFolderId}
-        onOpenFolders={() => setIsFolderModalOpen(true)}
+        onOpenFolders={handleOpenFolders}
         theme={theme}
         onToggleTheme={handleToggleTheme}
         user={currentUser}
         pendingUsersCount={pendingUsersCount}
-        onOpenAuth={() => setIsAuthOpen(true)}
+        onOpenAuth={() => {
+          setAuthNotice('');
+          setAuthInitialMode('login');
+          setIsAuthOpen(true);
+        }}
         onOpenAdmin={() => setIsAdminOpen(true)}
         onLogout={handleLogout}
       />
@@ -377,7 +421,12 @@ export default function App() {
 
       <AuthModal
         isOpen={isAuthOpen}
-        onClose={() => setIsAuthOpen(false)}
+        onClose={() => {
+          setIsAuthOpen(false);
+          setAuthNotice('');
+        }}
+        initialMode={authInitialMode}
+        notice={authNotice}
         onLoginSuccess={handleLoginSuccess}
       />
 

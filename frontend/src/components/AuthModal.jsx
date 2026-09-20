@@ -2,14 +2,29 @@ import React, { useState } from 'react';
 import { X, LogIn, UserPlus, AlertCircle, CheckCircle2, Loader2, ShieldAlert } from 'lucide-react';
 import { login, register } from '../services/auth';
 
-export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
-  const [mode, setMode] = useState('login'); // 'login' | 'register'
+export default function AuthModal({
+  isOpen,
+  onClose,
+  onLoginSuccess,
+  initialMode = 'login',
+  notice = '',
+}) {
+  const [mode, setMode] = useState(initialMode); // 'login' | 'register'
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [pendingNotice, setPendingNotice] = useState('');
+
+  // Sync mode with initialMode whenever modal opens
+  React.useEffect(() => {
+    if (isOpen) {
+      setMode(initialMode);
+      setErrorMsg('');
+      setPendingNotice('');
+    }
+  }, [isOpen, initialMode]);
 
   if (!isOpen) return null;
 
@@ -96,6 +111,26 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
 
         <form onSubmit={handleSubmit}>
           <div className="modal-body" style={{ gap: 14 }}>
+            {notice && (
+              <div
+                style={{
+                  background: 'rgba(66, 85, 255, 0.12)',
+                  border: '1px solid rgba(66, 85, 255, 0.35)',
+                  color: '#a5b4fc',
+                  padding: '12px 14px',
+                  borderRadius: '8px',
+                  fontSize: '13px',
+                  lineHeight: '1.4',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                }}
+              >
+                <ShieldAlert size={18} color="#818cf8" style={{ flexShrink: 0 }} />
+                <span>{notice}</span>
+              </div>
+            )}
+
             {errorMsg && (
               <div
                 style={{
