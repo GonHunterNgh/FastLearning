@@ -1,13 +1,14 @@
 #!/bin/bash
-# Quizlet Azure Jenny TTS Launcher Script
+# QuizFast Launcher Script
+# Full-stack runner: FastAPI + React/Vite
 
-set -e
+# Clean up background jobs on exit
+trap 'kill $(jobs -p) 2>/dev/null' EXIT
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR"
+PROJECT_ROOT="$(cd "$(dirname "$0")" && pwd)"
+cd "$PROJECT_ROOT"
 
-echo "=========================================================="
-echo "⚡ Khởi động Quizlet Jenny TTS & OpenCode Zen..."
+echo "⚡ Khởi động QuizFast & OpenCode Zen..."
 echo "=========================================================="
 
 # Check Python virtualenv
