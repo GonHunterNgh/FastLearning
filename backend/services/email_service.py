@@ -16,6 +16,28 @@ MAIL_FROM = os.getenv("MAIL_FROM", "")
 MAIL_FROM_NAME = os.getenv("MAIL_FROM_NAME", "QuizFast Admin Notification")
 ADMIN_NOTIFICATION_EMAIL = os.getenv("ADMIN_NOTIFICATION_EMAIL", MAIL_FROM)
 BREVO_API_KEY = os.getenv("BREVO_API_KEY", "")
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+
+def send_via_resend_api(api_key: str, admin_email: str, subject: str, html_content: str):
+    """Gửi email qua Resend REST API (HTTPS Cổng 443) - Chuẩn developer, không cần verify sender domain."""
+    url = "https://api.resend.com/emails"
+    payload = {
+        "from": "QuizFast Admin <onboarding@resend.dev>",
+        "to": [admin_email],
+        "subject": subject,
+        "html": html_content,
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST"
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return resp.status in (200, 201)
 
 def send_via_brevo_api(api_key: str, mail_from: str, mail_from_name: str, admin_email: str, subject: str, html_content: str, text_content: str):
     """Gửi email qua Brevo REST API (HTTPS Cổng 443) - Không bao giờ bị Render Free Tier chặn."""
@@ -43,13 +65,19 @@ def send_via_brevo_api(api_key: str, mail_from: str, mail_from_name: str, admin_
 def send_new_user_notification_sync(username: str, full_name: str, created_at: datetime = None):
     """
     Gửi email thông báo tới Admin khi có thành viên mới đăng ký tài khoản.
-    Tự động ưu tiên Brevo REST API (Port 443) nếu có API Key, fallback sang SMTP Relay.
+    Tự động ưu tiên Resend API hoặc Brevo REST API (Port 443), fallback sang SMTP Relay.
     """
+    resend_api_key = (os.getenv("RESEND_API_KEY") or RESEND_API_KEY or "").strip()
     brevo_api_key = (os.getenv("BREVO_API_KEY") or BREVO_API_KEY or "").strip()
     password_smtp = (os.getenv("MAIL_PASSWORD") or MAIL_PASSWORD or "").strip()
     
-    # Nếu password bắt đầu bằng xkeysib- thì đó chính là API Key
-    effective_api_key = brevo_api_key or (password_smtp if password_smtp.startswith("xkeysib-") else "")
+    # Nếu password bắt đầu bằng re_ thì là Resend API Key, xkeysib- là Brevo API Key
+    if password_smtp.startswith("re_"):
+        resend_api_key = password_smtp
+    elif password_smtp.startswith("xkeysib-"):
+        brevo_api_key = password_smtp
+
+    effective_api_key = brevo_api_key
 
     host = (os.getenv("MAIL_HOST") or MAIL_HOST or "").strip()
     port = int(str(os.getenv("MAIL_PORT") or MAIL_PORT).strip())
@@ -136,7 +164,22 @@ Vui lòng đăng nhập tài khoản admin để phê duyệt."""
     msg.attach(MIMEText(plain_text, "plain", "utf-8"))
     msg.attach(MIMEText(html_content, "html", "utf-8"))
 
-    # 1. Ưu tiên gửi qua Brevo REST API (HTTPS Port 443) - Chống chặn trên Render Free Tier
+    # 0. Ưu tiên gửi qua Resend API nếu có RESEND_API_KEY (hoặc key bắt đầu bằng re_)
+    if resend_api_key:
+        try:
+            success = send_via_resend_api(
+                resend_api_key,
+                admin_email,
+                subject,
+                html_content,
+            )
+            if success:
+                print(f"📧 [Email] Đã gửi thông báo thành viên @{username} tới {admin_email} qua Resend API (Port 443) thành công.")
+                return True
+        except Exception as e:
+            print(f"❌ [Email] Lỗi khi gửi qua Resend API: {e}")
+
+    # 1. Gửi qua Brevo REST API (HTTPS Port 443) nếu có BREVO_API_KEY (hoặc key bắt đầu bằng xkeysib-)
     if effective_api_key:
         try:
             success = send_via_brevo_api(
