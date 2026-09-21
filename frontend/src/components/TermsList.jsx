@@ -489,9 +489,18 @@ export default function TermsList({
             <div className="term-col-mid">
               <div className="term-definition">{card.definition}</div>
               {(card.example || parsed.exampleText) && (
-                <div className="term-example-small">
+                <div className="term-example-small" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <span>"{card.example || parsed.exampleText}"</span>
-                  {card.example_vi && <span> — {card.example_vi}</span>}
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-ghost"
+                    style={{ padding: 2, width: 22, height: 22, minWidth: 22, borderRadius: '50%', color: '#7282ff' }}
+                    onClick={() => handlePlayWord(card.id, card.example || parsed.exampleText)}
+                    title="Nghe đọc câu ví dụ"
+                  >
+                    <Volume2 size={13} />
+                  </button>
+                  {card.example_vi && <span style={{ color: 'var(--text-secondary)' }}> — {card.example_vi}</span>}
                 </div>
               )}
             </div>

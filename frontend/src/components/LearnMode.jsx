@@ -671,8 +671,25 @@ export default function LearnMode({
                       <div className="card-def-text" style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.4 }}>
                         {currentCard.definition}
                       </div>
+                      {/* English example on front if present */}
+                      {currentCard.example && (
+                        <div className="card-example-box" style={{ marginTop: 14 }}>
+                          <div className="example-en">
+                            <span>"{currentCard.example}"</span>
+                            <button
+                              type="button"
+                              className="btn btn-icon btn-ghost"
+                              style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
+                              onClick={(e) => handleSpeak(currentCard.example, e)}
+                              title="Nghe đọc câu ví dụ (Phím E)"
+                            >
+                              <Volume2 size={16} />
+                            </button>
+                          </div>
+                        </div>
+                      )}
                       {currentCard.example_vi && (
-                        <div className="card-front-sentence" style={{ marginTop: 14 }}>
+                        <div className="card-front-sentence" style={{ marginTop: 8 }}>
                           <span>"{currentCard.example_vi}"</span>
                         </div>
                       )}
@@ -702,6 +719,24 @@ export default function LearnMode({
                           <Sparkles size={14} />
                           <span>{loadingIpaId === currentCard.id ? 'Đang tạo...' : 'Tạo phiên âm IPA'}</span>
                         </button>
+                      )}
+
+                      {/* English example on front if present */}
+                      {(parsedFront?.exampleText || currentCard.example) && (
+                        <div className="card-example-box" style={{ marginTop: 14 }}>
+                          <div className="example-en">
+                            <span>"{parsedFront?.exampleText || currentCard.example}"</span>
+                            <button
+                              type="button"
+                              className="btn btn-icon btn-ghost"
+                              style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
+                              onClick={(e) => handleSpeak(parsedFront?.exampleText || currentCard.example, e)}
+                              title="Nghe đọc câu ví dụ (Phím E)"
+                            >
+                              <Volume2 size={16} />
+                            </button>
+                          </div>
+                        </div>
                       )}
                     </div>
                   )}
@@ -772,6 +807,15 @@ export default function LearnMode({
                         <div className="card-example-box" style={{ marginTop: 12 }}>
                           <div className="example-en">
                             <span>"{parsedFront?.exampleText || currentCard.example}"</span>
+                            <button
+                              type="button"
+                              className="btn btn-icon btn-ghost"
+                              style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
+                              onClick={(e) => handleSpeak(parsedFront?.exampleText || currentCard.example, e)}
+                              title="Nghe đọc câu ví dụ (Phím E)"
+                            >
+                              <Volume2 size={16} />
+                            </button>
                           </div>
                         </div>
                       )}
@@ -796,6 +840,15 @@ export default function LearnMode({
                         <div className="card-example-box">
                           <div className="example-en">
                             <span>"{currentCard.example || parsedFront?.exampleText}"</span>
+                            <button
+                              type="button"
+                              className="btn btn-icon btn-ghost"
+                              style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
+                              onClick={(e) => handleSpeak(currentCard.example || parsedFront?.exampleText, e)}
+                              title="Nghe đọc câu ví dụ (Phím E)"
+                            >
+                              <Volume2 size={16} />
+                            </button>
                           </div>
                           {currentCard.example_vi && (
                             <div className="example-vi">{currentCard.example_vi}</div>
