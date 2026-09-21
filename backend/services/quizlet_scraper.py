@@ -226,8 +226,61 @@ def _fetch_via_scraperapi(url: str, api_key: str) -> str:
     with urllib.request.urlopen(req, timeout=30) as resp:
         return resp.read().decode("utf-8")
 
+def extract_quizlet_id(url: str) -> Optional[str]:
+    match = re.search(r"quizlet\.com/(?:[a-zA-Z]{2}/)?(\d+)", url)
+    return match.group(1) if match else None
+
+def get_cached_quizlet_set(quizlet_id: str) -> Optional[QuizletScrapeResult]:
+    try:
+        from database import SessionLocal
+        from models import QuizletCache
+        db = SessionLocal()
+        try:
+            cached = db.query(QuizletCache).filter(QuizletCache.quizlet_id == quizlet_id).first()
+            if cached:
+                terms = json.loads(cached.terms)
+                return QuizletScrapeResult(title=cached.title, terms=terms)
+        finally:
+            db.close()
+    except Exception as e:
+        print(f"Lỗi khi đọc cache Quizlet: {e}")
+    return None
+
+def save_cached_quizlet_set(quizlet_id: str, result: QuizletScrapeResult):
+    try:
+        from database import SessionLocal
+        from models import QuizletCache
+        db = SessionLocal()
+        try:
+            cached = db.query(QuizletCache).filter(QuizletCache.quizlet_id == quizlet_id).first()
+            if cached:
+                cached.title = result.title
+                cached.terms = json.dumps(result.terms, ensure_ascii=False)
+            else:
+                cached = QuizletCache(
+                    quizlet_id=quizlet_id,
+                    title=result.title,
+                    terms=json.dumps(result.terms, ensure_ascii=False)
+                )
+                db.add(cached)
+            db.commit()
+            print(f"⚡ [Global Cache] Đã lưu học phần Quizlet ID {quizlet_id} ({len(result.terms)} từ) vào bộ nhớ dùng chung.")
+        finally:
+            db.close()
+    except Exception as e:
+        print(f"Lỗi khi ghi cache Quizlet: {e}")
+
 async def scrape_quizlet_url(url: str) -> QuizletScrapeResult:
     safe_url = validate_quizlet_url(url)
+    quizlet_id = extract_quizlet_id(safe_url)
+
+    # 0. Check Global Cache: Clone immediately if anyone already imported this set (0ms, 0 credits)
+    if quizlet_id:
+        cached_result = await asyncio.to_thread(get_cached_quizlet_set, quizlet_id)
+        if cached_result and cached_result.terms:
+            print(f"⚡ [Global Cache] Trả về ngay lập tức học phần ID {quizlet_id} ({len(cached_result.terms)} từ) không cần cào mạng!")
+            return cached_result
+
     scraper_key = os.getenv("SCRAPER_API_KEY", "").strip()
 
     # 1. Primary for Cloud / Production: Use ScraperAPI if configured (100% bypass Cloudflare & PerimeterX)
@@ -236,6 +289,8 @@ async def scrape_quizlet_url(url: str) -> QuizletScrapeResult:
             html_content = await asyncio.to_thread(_fetch_via_scraperapi, safe_url, scraper_key)
             result = parse_quizlet_html(html_content)
             if result.terms:
+                if quizlet_id:
+                    await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)
                 return result
         except Exception as e:
             print(f"ScraperAPI fetch failed: {e}")
@@ -245,6 +300,8 @@ async def scrape_quizlet_url(url: str) -> QuizletScrapeResult:
         html_content = await asyncio.to_thread(_fetch_html_sync, safe_url)
         result = parse_quizlet_html(html_content)
         if result.terms:
+            if quizlet_id:
+                await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)
             return result
     except Exception:
         pass
@@ -254,6 +311,8 @@ async def scrape_quizlet_url(url: str) -> QuizletScrapeResult:
         html_content = await _fetch_html_playwright(safe_url)
         result = parse_quizlet_html(html_content)
         if result.terms:
+            if quizlet_id:
+                await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)
             return result
     except Exception as e:
         err_msg = str(e)

@@ -41,3 +41,12 @@ class Folder(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     owner = relationship("User", back_populates="folders")
+
+class QuizletCache(Base):
+    __tablename__ = "quizlet_cache"
+
+    quizlet_id = Column(String(50), primary_key=True, index=True)
+    title = Column(String(255), nullable=False)
+    terms = Column(Text, nullable=False) # JSON string of terms
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
