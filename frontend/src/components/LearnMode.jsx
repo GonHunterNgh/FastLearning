@@ -73,6 +73,9 @@ export default function LearnMode({
   const [audioError, setAudioError] = useState(null);
   const [loadingIpaId, setLoadingIpaId] = useState(null);
   const [autoPlay, setAutoPlay] = useState(autoPlayDefault);
+  const [dragOffset, setDragOffset] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [swipeDirection, setSwipeDirection] = useState(null);
 
   const prevSetIdRef = useRef(set?.id);
   const prevCardIdRef = useRef(null);
@@ -280,37 +283,73 @@ export default function LearnMode({
     [currentCard, set, sets, todayStr, reviewQueue.length, onUpdateSets]
   );
 
-  // Mobile Touch Gestures for Flashcard (Swipe Left -> Thuộc, Swipe Right -> Chưa thuộc)
+  // Mobile Real-time Touch Drag & Swipe (Swipe Right -> Thuộc, Swipe Left -> Chưa thuộc)
   const touchStartXRef = useRef(null);
   const touchStartYRef = useRef(null);
+  const touchMovedRef = useRef(false);
 
   const handleTouchStart = (e) => {
     if (e.touches && e.touches.length === 1) {
       touchStartXRef.current = e.touches[0].clientX;
       touchStartYRef.current = e.touches[0].clientY;
+      touchMovedRef.current = false;
+      setIsDragging(true);
     }
   };
 
-  const handleTouchEnd = (e) => {
-    if (touchStartXRef.current === null || touchStartYRef.current === null) return;
-    if (!e.changedTouches || e.changedTouches.length === 0) return;
+  const handleTouchMove = (e) => {
+    if (touchStartXRef.current === null || !e.touches || e.touches.length !== 1) return;
+    const currentX = e.touches[0].clientX;
+    const currentY = e.touches[0].clientY;
+    const diffX = currentX - touchStartXRef.current;
+    const diffY = currentY - touchStartYRef.current;
 
-    const diffX = e.changedTouches[0].clientX - touchStartXRef.current;
-    const diffY = e.changedTouches[0].clientY - touchStartYRef.current;
-
-    // Only trigger swipe if horizontal movement is dominant and > 50px
-    if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 50) {
-      if (diffX < 0) {
-        // Swiped Left -> "Thuộc"
-        handleRate(true);
-      } else {
-        // Swiped Right -> "Chưa thuộc"
-        handleRate(false);
+    // Track if user actually dragged
+    if (Math.abs(diffX) > 8 || touchMovedRef.current) {
+      touchMovedRef.current = true;
+      // Prevent browser page scrolling when swiping horizontally
+      if (Math.abs(diffX) > Math.abs(diffY) && e.cancelable) {
+        e.preventDefault();
       }
+      setDragOffset(diffX);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    if (touchStartXRef.current === null) return;
+    setIsDragging(false);
+
+    const threshold = 65; // px threshold for swipe
+    if (dragOffset > threshold) {
+      // Swiped Right -> THUỘC (Know)
+      setSwipeDirection('right');
+      setTimeout(() => {
+        handleRate(true);
+        setDragOffset(0);
+        setSwipeDirection(null);
+      }, 220);
+    } else if (dragOffset < -threshold) {
+      // Swiped Left -> CHƯA THUỘC (Still Learning)
+      setSwipeDirection('left');
+      setTimeout(() => {
+        handleRate(false);
+        setDragOffset(0);
+        setSwipeDirection(null);
+      }, 220);
+    } else {
+      // Released without reaching threshold -> Spring back to center
+      setDragOffset(0);
     }
 
     touchStartXRef.current = null;
     touchStartYRef.current = null;
+  };
+
+  const handleCardClick = () => {
+    // Only flip if not dragging/swiping
+    if (!touchMovedRef.current) {
+      handleFlip();
+    }
   };
 
   // Keyboard navigation
@@ -546,15 +585,42 @@ export default function LearnMode({
           </div>
         )
       ) : (
-        /* Active 3D Flashcard & 2 Rating Buttons */
         <>
           <div
             className="card-perspective-box"
-            onClick={handleFlip}
+            onClick={handleCardClick}
             onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
           >
-            <div className={`flashcard-inner ${isFlipped ? 'is-flipped' : ''}`}>
+            <div
+              className={`flashcard-inner ${isFlipped ? 'is-flipped' : ''} ${swipeDirection ? `swipe-fly-${swipeDirection}` : ''}`}
+              style={{
+                transform: swipeDirection
+                  ? undefined
+                  : dragOffset !== 0
+                  ? `${isFlipped ? 'rotateY(180deg) ' : ''}translateX(${dragOffset}px) rotate(${dragOffset * 0.05}deg)`
+                  : undefined,
+                transition: isDragging ? 'none' : 'transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1)',
+              }}
+            >
+              {/* Real-time Stamp Badges */}
+              {dragOffset > 20 && (
+                <div
+                  className="swipe-stamp-badge stamp-know"
+                  style={{ opacity: Math.min(1, (dragOffset - 20) / 45) }}
+                >
+                  THUỘC
+                </div>
+              )}
+              {dragOffset < -20 && (
+                <div
+                  className="swipe-stamp-badge stamp-again"
+                  style={{ opacity: Math.min(1, (Math.abs(dragOffset) - 20) / 45) }}
+                >
+                  CHƯA THUỘC
+                </div>
+              )}
               {/* FACE 1: FRONT */}
               <div className="card-face card-front">
                 <div className="card-header-bar" style={{ justifyContent: 'flex-end' }}>
@@ -633,23 +699,8 @@ export default function LearnMode({
                           title="Tạo phiên âm IPA cho từ này"
                         >
                           <Sparkles size={14} />
-                          <span>{loadingIpaId === currentCard.id ? 'Đang tạo...' : '✨ Tạo phiên âm IPA'}</span>
+                          <span>{loadingIpaId === currentCard.id ? 'Đang tạo...' : 'Tạo phiên âm IPA'}</span>
                         </button>
-                      )}
-
-                      {parsedFront?.exampleText && (
-                        <div className="card-front-sentence">
-                          <span>"{parsedFront.exampleText}"</span>
-                          <button
-                            type="button"
-                            className="btn btn-icon btn-ghost"
-                            style={{ padding: 4, flexShrink: 0 }}
-                            onClick={(e) => handleSpeak(parsedFront.exampleText, e)}
-                            title="Nghe đọc cả câu ví dụ (Phím E)"
-                          >
-                            <Volume2 size={16} />
-                          </button>
-                        </div>
                       )}
                     </div>
                   )}
@@ -706,15 +757,6 @@ export default function LearnMode({
                         <div className="card-example-box" style={{ marginTop: 12 }}>
                           <div className="example-en">
                             <span>"{parsedFront?.exampleText || currentCard.example}"</span>
-                            <button
-                              type="button"
-                              className="btn btn-icon btn-ghost"
-                              style={{ padding: 4 }}
-                              onClick={(e) => handleSpeak(parsedFront?.exampleText || currentCard.example, e)}
-                              title="Nghe đọc câu ví dụ (Phím E)"
-                            >
-                              <Volume2 size={16} />
-                            </button>
                           </div>
                         </div>
                       )}
@@ -735,19 +777,10 @@ export default function LearnMode({
                       )}
                       <div className="card-def-text">{currentCard.definition}</div>
 
-                      {currentCard.example && (
+                      {(currentCard.example || parsedFront?.exampleText) && (
                         <div className="card-example-box">
                           <div className="example-en">
-                            <span>"{currentCard.example}"</span>
-                            <button
-                              type="button"
-                              className="btn btn-icon btn-ghost"
-                              style={{ padding: 4 }}
-                              onClick={(e) => handleSpeak(currentCard.example, e)}
-                              title="Nghe đọc câu ví dụ (Phím E)"
-                            >
-                              <Volume2 size={16} />
-                            </button>
+                            <span>"{currentCard.example || parsedFront?.exampleText}"</span>
                           </div>
                           {currentCard.example_vi && (
                             <div className="example-vi">{currentCard.example_vi}</div>
@@ -824,15 +857,6 @@ export default function LearnMode({
               <span>•</span>
               <span><kbd className="kbd">X</kbd> Gắn sao</span>
             </div>
-
-            {/* Mobile Touch Gesture Hint (Visible only on <= 768px) */}
-            <div className="mobile-gesture-hint">
-              <span>👈 Vuốt trái: <strong>Thuộc</strong></span>
-              <span>•</span>
-              <span>Chạm: <strong>Lật</strong></span>
-              <span>•</span>
-              <span>Vuốt phải: <strong>Chưa thuộc</strong> 👉</span>
-            </div>
           </div>
 
           {/* Secondary Controls Bar */}
@@ -869,8 +893,8 @@ export default function LearnMode({
         </>
       )}
 
-      {/* Terms List Below Flashcard */}
-      <div style={{ marginTop: 32 }}>
+      {/* Terms List Below Flashcard (Hidden on mobile for 100% Zen Focus) */}
+      <div className="learn-mode-terms-section" style={{ marginTop: 32 }}>
         <TermsList
           cards={set?.cards || []}
           onToggleStar={onToggleStar}

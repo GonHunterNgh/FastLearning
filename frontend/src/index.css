@@ -489,6 +489,59 @@ body {
   transform: rotateY(180deg);
 }
 
+/* Swipe Stamp Badges (Thuộc / Chưa thuộc) */
+.swipe-stamp-badge {
+  position: absolute;
+  top: 18px;
+  padding: 6px 16px;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 1.5px;
+  border-radius: 8px;
+  pointer-events: none;
+  z-index: 100;
+  text-transform: uppercase;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  transition: opacity 0.1s ease;
+}
+
+.stamp-know {
+  right: 36px;
+  top: 24px;
+  color: #23c289;
+  border: 3px solid #23c289;
+  background: rgba(35, 194, 137, 0.25);
+  transform: rotate(10deg);
+}
+
+.stamp-again {
+  left: 36px;
+  top: 24px;
+  color: #ff4d4f;
+  border: 3px solid #ff4d4f;
+  background: rgba(255, 77, 79, 0.25);
+  transform: rotate(-10deg);
+}
+
+/* Swipe Flyout Animations */
+@keyframes swipeFlyRight {
+  0% { transform: translateX(0) rotate(0deg); opacity: 1; }
+  100% { transform: translateX(120vw) rotate(22deg); opacity: 0; }
+}
+
+@keyframes swipeFlyLeft {
+  0% { transform: translateX(0) rotate(0deg); opacity: 1; }
+  100% { transform: translateX(-120vw) rotate(-22deg); opacity: 0; }
+}
+
+.swipe-fly-right {
+  animation: swipeFlyRight 0.28s cubic-bezier(0.2, 0.9, 0.3, 1) forwards !important;
+}
+
+.swipe-fly-left {
+  animation: swipeFlyLeft 0.28s cubic-bezier(0.2, 0.9, 0.3, 1) forwards !important;
+}
+
 .card-face {
   position: absolute;
   width: 100%;
@@ -504,6 +557,7 @@ body {
   border: 2px solid var(--border-color);
   transition: border-color 0.2s, box-shadow 0.2s;
   user-select: none;
+  overflow: hidden;
 }
 
 .card-face:hover {
@@ -545,7 +599,11 @@ body {
   justify-content: center;
   align-items: center;
   gap: 16px;
-  padding: 20px 0;
+  padding: 16px 0;
+  overflow-y: auto;
+  max-height: 100%;
+  width: 100%;
+  scrollbar-width: none;
 }
 
 .card-term-container {
@@ -3151,14 +3209,12 @@ body {
   }
 
   .mobile-gesture-hint {
-    display: flex !important;
-    justify-content: center;
-    align-items: center;
-    gap: 6px;
-    font-size: 11px;
-    color: var(--text-secondary);
-    margin-top: 8px;
-    user-select: none;
+    display: none !important;
+  }
+
+  /* 100% Zen Focus: Hide terms list during LearnMode on mobile */
+  .learn-mode-terms-section {
+    display: none !important;
   }
 
   .secondary-controls-bar {
