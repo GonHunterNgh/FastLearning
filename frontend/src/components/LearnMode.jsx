@@ -13,6 +13,8 @@ import {
   Shuffle,
   VolumeX,
   Layers,
+  ArrowLeft,
+  Maximize2,
 } from 'lucide-react';
 import { parseCardTerm } from '../services/termParser';
 import { playAudio, fetchBatchPhonetics } from '../services/api';
@@ -41,18 +43,13 @@ export default function LearnMode({
   const isDefinitionFirst = cardFrontSide === 'definition';
   const todayStr = useMemo(() => getTodayDateString(), []);
 
-  // Filter mode: 'due' (only due/new cards), 'all' (all cards in deck), or 'starred' (only starred cards)
-  const [studyScope, setStudyScope] = useState('due');
+  const [isFocusMode, setIsFocusMode] = useState(false);
 
   // Initialize all cards with IPU SRS metadata if missing
   const initializedCards = useMemo(() => {
     if (!set || !Array.isArray(set.cards)) return [];
     return set.cards.map((c) => initCardSRS(c, todayStr));
   }, [set, todayStr]);
-
-  const dueCardsList = useMemo(() => {
-    return getDueCards(initializedCards, todayStr);
-  }, [initializedCards, todayStr]);
 
   const starredCardsList = useMemo(() => {
     return initializedCards.filter((c) => {
@@ -61,9 +58,9 @@ export default function LearnMode({
     });
   }, [initializedCards, set?.cards]);
 
-  // Session queue of cards to study
+  // Session queue of cards to study: default to ALL cards in set
   const [reviewQueue, setReviewQueue] = useState(() => {
-    return dueCardsList.length > 0 ? [...dueCardsList] : [...initializedCards];
+    return [...initializedCards];
   });
 
   const [initialQueueCount, setInitialQueueCount] = useState(() => reviewQueue.length);
@@ -85,7 +82,7 @@ export default function LearnMode({
   useEffect(() => {
     if (set?.id !== prevSetIdRef.current) {
       prevSetIdRef.current = set?.id;
-      const initial = dueCardsList.length > 0 ? [...dueCardsList] : [...initializedCards];
+      const initial = [...initializedCards];
       setReviewQueue(initial);
       setInitialQueueCount(initial.length);
       setReviewedCount(0);
@@ -93,7 +90,19 @@ export default function LearnMode({
       prevCardIdRef.current = null;
       prevShowingEnglishRef.current = false;
     }
-  }, [set?.id, dueCardsList, initializedCards]);
+  }, [set?.id, initializedCards]);
+
+  // Handle Escape key to exit Focus Mode
+  useEffect(() => {
+    if (!isFocusMode) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setIsFocusMode(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isFocusMode]);
 
   // Current active card in queue
   const currentCard = reviewQueue[0] || null;
@@ -445,59 +454,36 @@ export default function LearnMode({
       : `Lần ${stageNumber}`;
 
   return (
-    <div className="study-mode-container">
-      {/* Top Learning Session Header */}
-      <div className="srs-header-bar learn-srs-filter-bar">
+    <div className={`study-mode-container ${isFocusMode ? 'zen-focus-active' : ''}`}>
+      {/* Zen Focus Header: ONLY back arrow button and counter */}
+      {isFocusMode && (
+        <div className="zen-focus-top-bar">
+          <button
+            type="button"
+            className="zen-back-btn"
+            onClick={() => setIsFocusMode(false)}
+            title="Thoát chế độ tập trung"
+          >
+            <ArrowLeft size={24} />
+          </button>
 
-        <div className="srs-header-right" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          {/* Due vs All vs Starred switcher */}
-          <div style={{ display: 'flex', gap: 4, background: 'rgba(255, 255, 255, 0.05)', padding: 3, borderRadius: 8 }}>
-            <button
-              type="button"
-              className={`btn btn-xs ${studyScope === 'due' ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={handleStudyDueCards}
-              title="Chỉ học các thẻ đến hạn hôm nay"
-              style={{ fontSize: 12, padding: '4px 10px' }}
-            >
-              Cần ôn ({dueCardsList.length})
-            </button>
-            <button
-              type="button"
-              className={`btn btn-xs ${studyScope === 'all' ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={handleStudyAllCards}
-              title="Học toàn bộ thẻ trong học phần"
-              style={{ fontSize: 12, padding: '4px 10px' }}
-            >
-              Tất cả ({initializedCards.length})
-            </button>
-            <button
-              type="button"
-              className={`btn btn-xs ${studyScope === 'starred' ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={handleStudyStarredCards}
-              title="Chỉ học các từ khó đã gắn sao"
-              style={{ fontSize: 12, padding: '4px 10px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-            >
-              <Star size={12} fill={studyScope === 'starred' ? '#ffffff' : 'none'} />
-              <span>Gắn sao ({starredCardsList.length})</span>
-            </button>
+          <div className="zen-focus-counter">
+            <span>{Math.min(reviewedCount + 1, set?.cards?.length || 1)} / {set?.cards?.length || 1}</span>
           </div>
 
-          {currentCard && (
-            <div className="srs-meta-pill" title="Cấp độ IPU hiện tại của từ">
-              <Flame size={14} color="#f97316" />
-              <span>{stageName}</span>
-            </div>
-          )}
+          <div style={{ width: 44 }} />
         </div>
-      </div>
+      )}
 
-      {/* Session Progress Bar */}
-      <div className="test-progress-bar-container" style={{ margin: '8px 0 16px 0' }}>
-        <div
-          className="test-progress-fill"
-          style={{ width: `${progressPercent}%`, background: 'linear-gradient(90deg, #4255ff, #23c289)' }}
-        />
-      </div>
+      {/* Normal Header: Session Progress Bar */}
+      {!isFocusMode && (
+        <div className="test-progress-bar-container" style={{ margin: '8px 0 16px 0' }}>
+          <div
+            className="test-progress-fill"
+            style={{ width: `${progressPercent}%`, background: 'linear-gradient(90deg, #4255ff, #23c289)' }}
+          />
+        </div>
+      )}
 
       {audioError && (
         <div
@@ -649,6 +635,20 @@ export default function LearnMode({
                         color={isCurrentStarred ? '#ffcd1f' : 'currentColor'}
                       />
                     </button>
+
+                    {!isFocusMode && (
+                      <button
+                        type="button"
+                        className="btn btn-icon btn-focus-trigger"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setIsFocusMode(true);
+                        }}
+                        title="Mở chế độ học tập trung (Toàn màn hình)"
+                      >
+                        <Maximize2 size={20} />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -735,6 +735,20 @@ export default function LearnMode({
                         color={isCurrentStarred ? '#ffcd1f' : 'currentColor'}
                       />
                     </button>
+
+                    {!isFocusMode && (
+                      <button
+                        type="button"
+                        className="btn btn-icon btn-focus-trigger"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setIsFocusMode(true);
+                        }}
+                        title="Mở chế độ học tập trung (Toàn màn hình)"
+                      >
+                        <Maximize2 size={20} />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -859,50 +873,64 @@ export default function LearnMode({
             </div>
           </div>
 
-          {/* Secondary Controls Bar */}
-          <div
-            className="secondary-controls-bar"
-            style={{
-              display: 'flex',
-              justifyContent: 'center',
-              gap: 12,
-              marginTop: 16,
-              flexWrap: 'wrap',
-            }}
-          >
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={handleShuffle}
-              title="Xáo trộn thứ tự các thẻ trong phiên học"
+          {/* Secondary Controls Bar (Hidden in Focus Mode) */}
+          {!isFocusMode && (
+            <div
+              className="secondary-controls-bar"
+              style={{
+                display: 'flex',
+                justifyContent: 'center',
+                gap: 12,
+                marginTop: 16,
+                flexWrap: 'wrap',
+              }}
             >
-              <Shuffle size={14} />
-              <span>Xáo trộn</span>
-            </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setIsFocusMode(true)}
+                title="Mở chế độ học tập trung không phân tâm"
+              >
+                <Maximize2 size={14} />
+                <span>Chế độ tập trung</span>
+              </button>
 
-            <button
-              type="button"
-              className={`btn btn-sm ${autoPlay ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setAutoPlay(!autoPlay)}
-              title="Tự động phát âm từ vựng khi chuyển sang thẻ mới hoặc lật về tiếng Anh"
-            >
-              {autoPlay ? <Volume2 size={14} /> : <VolumeX size={14} />}
-              <span>Tự động phát âm</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleShuffle}
+                title="Xáo trộn thứ tự các thẻ trong phiên học"
+              >
+                <Shuffle size={14} />
+                <span>Xáo trộn</span>
+              </button>
+
+              <button
+                type="button"
+                className={`btn btn-sm ${autoPlay ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setAutoPlay(!autoPlay)}
+                title="Tự động phát âm từ vựng khi chuyển sang thẻ mới hoặc lật về tiếng Anh"
+              >
+                {autoPlay ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                <span>Tự động phát âm</span>
+              </button>
+            </div>
+          )}
         </>
       )}
 
-      {/* Terms List Below Flashcard (Hidden on mobile for 100% Zen Focus) */}
-      <div className="learn-mode-terms-section" style={{ marginTop: 32 }}>
-        <TermsList
-          cards={set?.cards || []}
-          onToggleStar={onToggleStar}
-          onDeleteCard={onDeleteCard}
-          onAddCard={onAddCard}
-          onUpdateCardIpa={onUpdateCardIpa}
-        />
-      </div>
+      {/* Terms List Below Flashcard (Shown in normal mode, hidden in focus mode) */}
+      {!isFocusMode && (
+        <div className="learn-mode-terms-section" style={{ marginTop: 32 }}>
+          <TermsList
+            cards={set?.cards || []}
+            onToggleStar={onToggleStar}
+            onDeleteCard={onDeleteCard}
+            onAddCard={onAddCard}
+            onUpdateCardIpa={onUpdateCardIpa}
+          />
+        </div>
+      )}
     </div>
   );
 }
