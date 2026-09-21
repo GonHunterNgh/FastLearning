@@ -183,11 +183,51 @@ def _fetch_html_sync(url: str) -> str:
     except Exception as e:
         raise RuntimeError(f"Không thể kết nối đến URL Quizlet: {str(e)}")
 
-async def scrape_quizlet_url(url: str) -> QuizletScrapeResult:
-    html_content = await asyncio.to_thread(_fetch_html_sync, url)
-    result = parse_quizlet_html(html_content)
-    if not result.terms:
-        raise ValueError(
-            "Không tìm thấy thẻ từ vựng nào trong link này (có thể do học phần để chế độ riêng tư). Hãy dùng tab 'Dán text Quizlet' nhé!"
+async def _fetch_html_playwright(url: str) -> str:
+    safe_url = validate_quizlet_url(url)
+    from playwright.async_api import async_playwright
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(
+            headless=True,
+            args=[
+                '--disable-blink-features=AutomationControlled',
+                '--no-sandbox',
+                '--disable-setuid-sandbox',
+            ]
         )
-    return result
+        context = await browser.new_context(
+            user_agent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            viewport={'width': 1280, 'height': 800},
+        )
+        page = await context.new_page()
+        try:
+            await page.goto(safe_url, wait_until='domcontentloaded', timeout=20000)
+            await asyncio.sleep(2)
+            return await page.content()
+        finally:
+            await browser.close()
+
+async def scrape_quizlet_url(url: str) -> QuizletScrapeResult:
+    # 1. Try fast urllib request first (low latency if not blocked)
+    try:
+        html_content = await asyncio.to_thread(_fetch_html_sync, url)
+        result = parse_quizlet_html(html_content)
+        if result.terms:
+            return result
+    except Exception:
+        pass
+
+    # 2. Seamless fallback: Use Playwright Chromium with anti-detection args to bypass Cloudflare / PerimeterX
+    try:
+        html_content = await _fetch_html_playwright(url)
+        result = parse_quizlet_html(html_content)
+        if result.terms:
+            return result
+    except Exception as e:
+        raise QuizletBlockedException(
+            f"Không thể cào dữ liệu từ link Quizlet này ({str(e)}). Vui lòng thử lại hoặc dùng tab 'Dán text Quizlet'."
+        )
+
+    raise ValueError(
+        "Không tìm thấy thẻ từ vựng nào trong link này (có thể do học phần để chế độ riêng tư). Hãy dùng tab 'Dán text Quizlet' nhé!"
+    )

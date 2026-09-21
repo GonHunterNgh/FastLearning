@@ -18,7 +18,7 @@ import {
 } from '../services/api';
 
 export default function ImportModal({ isOpen, onClose, onImportSet, onOpenSettings }) {
-  const [activeTab, setActiveTab] = useState('text'); // 'scrape' | 'text' | 'ai' | 'sheet'
+  const [activeTab, setActiveTab] = useState('scrape'); // 'scrape' | 'text' | 'ai' | 'sheet'
   const [setTitle, setSetTitle] = useState('');
   const [setDescription, setSetDescription] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -408,8 +408,19 @@ export default function ImportModal({ isOpen, onClose, onImportSet, onOpenSettin
           </button>
         </div>
 
-        {/* 3 Tabs */}
+        {/* 4 Tabs */}
         <div className="modal-tabs">
+          <button
+            className={`modal-tab-btn ${activeTab === 'scrape' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('scrape');
+              setErrorMsg('');
+            }}
+          >
+            <Link2 size={16} />
+            <span>Cào link Quizlet</span>
+          </button>
+
           <button
             className={`modal-tab-btn ${activeTab === 'text' ? 'active' : ''}`}
             onClick={() => {
@@ -430,17 +441,6 @@ export default function ImportModal({ isOpen, onClose, onImportSet, onOpenSettin
           >
             <Sparkles size={16} />
             <span>AI Groq Cloud</span>
-          </button>
-
-          <button
-            className={`modal-tab-btn ${activeTab === 'scrape' ? 'active' : ''}`}
-            onClick={() => {
-              setActiveTab('scrape');
-              setErrorMsg('');
-            }}
-          >
-            <Link2 size={16} />
-            <span>Cào link Quizlet</span>
           </button>
 
           <button
@@ -632,7 +632,7 @@ export default function ImportModal({ isOpen, onClose, onImportSet, onOpenSettin
                   onChange={(e) => setQuizletUrl(e.target.value)}
                 />
                 <span className="form-hint">
-                  Lưu ý: Học phần phải ở chế độ công khai (Public). Nếu Quizlet yêu cầu Captcha Cloudflare, vui lòng sử dụng tab "Dán text Quizlet".
+                  Hệ thống tự động vượt kiểm tra bot/captcha để lấy toàn bộ từ vựng và tự động sinh phiên âm IPA chuẩn.
                 </span>
               </div>
 

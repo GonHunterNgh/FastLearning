@@ -15,17 +15,17 @@
 
 ## 2. Tránh Vết Xe Đổ (Architectural Anti-Patterns)
 
-### 2.1. Cào dữ liệu Quizlet & Vượt Cloudflare Bot Protection
-- **Bối cảnh & Triệu chứng**: Quizlet dùng Cloudflare TLS JA3/JA4 fingerprinting. Dùng `httpx`, `requests`, `axios`, hoặc Playwright headless Chromium đều bị chặn lỗi `403 Forbidden` hoặc màn hình Turnstile Challenge.
+### 2.1. Cào dữ liệu Quizlet & Vượt Cloudflare / PerimeterX Bot Protection
+- **Bối cảnh & Triệu chứng**: Quizlet sử dụng Cloudflare TLS JA3/JA4 fingerprinting kết hợp PerimeterX (`px-captcha`). Các thư viện `urllib`, `httpx`, `requests`, `axios` đều bị Cloudflare chặn lỗi `403 Forbidden`.
 - **CẤM**: 
-  - KHÔNG dùng `httpx.get()` hoặc Playwright để scrape Quizlet URL.
   - KHÔNG query DOM selector `.SetPageTerms-terms` vì trang dùng Next.js hydration rỗng trong HTML tĩnh.
+  - KHÔNG chỉ dựa vào `urllib` vì Cloudflare hiện đã block triệt để các thư viện HTTP thuần.
 - **ĐÚNG**: 
-  - Dùng standard library `urllib.request.Request` với Header User-Agent của Quizlet Mobile iOS App:
-    `Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Quizlet/8.28`
-  - Thực thi trong async context qua `asyncio.to_thread(urllib.request.urlopen, req)`.
-  - Parse thẻ `<script id="__NEXT_DATA__">` và trích xuất `pageProps.dehydratedReduxStateKey.studyModesCommon.studiableData.studiableItems`.
-- **Lệnh kiểm chứng**: `pytest backend/tests/test_scraper.py`
+  - Thử nhanh qua `urllib.request.Request` trước (độ trễ thấp nếu không bị chặn).
+  - Tự động fallback sang Playwright Chromium headless với cờ anti-detection:
+    `--disable-blink-features=AutomationControlled`, `--no-sandbox`, User-Agent máy tính thật và viewport chuẩn.
+  - Parse thẻ `<script id="__NEXT_DATA__">` trích xuất `pageProps.dehydratedReduxStateKey.studyModesCommon.studiableData.studiableItems`.
+- **Lệnh kiểm chứng**: `pytest backend/tests/test_ai_and_scraper.py -v`
 
 ---
 
