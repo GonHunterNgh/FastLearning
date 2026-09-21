@@ -54,7 +54,7 @@ export default function SettingsModal({
   const handleTestVoice = async () => {
     setIsTestingAudio(true);
     try {
-      await playAudio('Hello! This is Sonia from Azure Speech.', {
+      await playAudio('Hello, welcome to FastLearning!', {
         voice: settings.speechVoice,
         rate: settings.speechRate,
       });
@@ -122,10 +122,10 @@ export default function SettingsModal({
         } else if (onRestoreSets) {
           onRestoreSets(backupData.sets);
         }
-        alert(`Đã khôi phục thành công ${backupData.sets.length} học phần và ${backupData.folders?.length || 0} thư mục!`);
+        alert(`Đã khôi phục thành công ${backupData.sets.length} học phần!`);
         onClose();
       } catch (err) {
-        alert('Không thể đọc file JSON: ' + err.message);
+        alert('Không thể đọc file: ' + err.message);
       }
     };
     reader.readAsText(file);
@@ -133,67 +133,67 @@ export default function SettingsModal({
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-dialog" style={{ maxWidth: 680 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <h2 className="modal-title">Cài đặt API Key & Tùy chọn học tập</h2>
-          <button className="btn btn-icon btn-ghost" onClick={onClose}>
-            <X size={20} />
+      <div className="modal-dialog" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header" style={{ padding: '14px 20px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Key size={18} color="#7282ff" />
+            <h2 className="modal-title" style={{ fontSize: 16 }}>Cài đặt</h2>
+          </div>
+          <button className="btn btn-icon btn-ghost" onClick={onClose} title="Đóng (Esc)">
+            <X size={18} />
           </button>
         </div>
 
-        <div className="modal-body">
+        <div className="modal-body" style={{ padding: '14px 20px', display: 'flex', flexDirection: 'column', gap: 10 }}>
           {/* Azure TTS Configuration */}
-          <div style={{ background: 'var(--bg-primary)', padding: 16, borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <Mic size={18} color="#7282ff" />
-              <h3 style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>1. Cấu hình Azure Speech TTS (Mặc định: Sonia UK)</h3>
+          <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <Mic size={15} color="#7282ff" />
+              <h3 style={{ fontSize: 13, fontWeight: 700, color: '#ffffff' }}>1. Âm thanh</h3>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-              <div className="form-group">
-                <label className="form-label">Giọng đọc (Voice)</label>
+            <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.7fr', gap: 10, marginBottom: 8 }}>
+              <div className="form-group" style={{ gap: 4 }}>
+                <label className="form-label" style={{ fontSize: 12 }}>Giọng đọc</label>
                 <select
                   className="form-input"
                   value={settings.speechVoice || 'en-GB-SoniaNeural'}
                   onChange={(e) => handleChange('speechVoice', e.target.value)}
+                  style={{ fontSize: 13, padding: '6px 10px' }}
                 >
-                  <optgroup label="🇬🇧 Giọng Anh (UK Accent) - Khuyên dùng">
-                    <option value="en-GB-SoniaNeural">👩 en-GB-Sonia (Mặc định - Nữ Anh chuẩn BBC, thanh lịch & rõ âm)</option>
-                    <option value="en-GB-RyanNeural">👨 en-GB-Ryan (Nam Anh - Chuẩn Oxford/IELTS quốc dân)</option>
-                  </optgroup>
-                  <optgroup label="🇺🇸 Giọng Mỹ (US Accent)">
-                    <option value="en-US-Nova:DragonHDLatestNeural">🌟 en-US-Nova (Nữ Mỹ - Dragon HD, siêu tự nhiên & ấm áp)</option>
-                    <option value="en-US-ChristopherNeural">🎙️ en-US-Christopher (Nam Mỹ - Chuẩn sách nói, rõ từng từ)</option>
-                  </optgroup>
+                  <option value="en-GB-SoniaNeural">Giọng 1 (Nữ Anh)</option>
+                  <option value="en-GB-RyanNeural">Giọng 2 (Nam Anh)</option>
+                  <option value="en-US-Nova:DragonHDLatestNeural">Giọng 3 (Nữ Mỹ)</option>
+                  <option value="en-US-ChristopherNeural">Giọng 4 (Nam Mỹ)</option>
                 </select>
               </div>
 
               <div className="form-group">
-                <label className="form-label">Tốc độ đọc (Speech Rate)</label>
+                <label className="form-label">Tốc độ</label>
                 <select
                   className="form-input"
                   value={settings.speechRate || '0%'}
                   onChange={(e) => handleChange('speechRate', e.target.value)}
                 >
-                  <option value="-20%">Chậm (-20%)</option>
-                  <option value="-10%">Hơi chậm (-10%)</option>
-                  <option value="0%">Bình thường (Chuẩn 100%)</option>
-                  <option value="+10%">Nhanh (+10%)</option>
-                  <option value="+20%">Rất nhanh (+20%)</option>
+                  <option value="-20%">0.8x (Chậm)</option>
+                  <option value="-10%">0.9x</option>
+                  <option value="0%">1.0x (Chuẩn)</option>
+                  <option value="+10%">1.1x</option>
+                  <option value="+20%">1.2x (Nhanh)</option>
                 </select>
               </div>
             </div>
 
-            <div className="form-group" style={{ marginBottom: 12 }}>
-              <label className="form-label">Azure Speech API Key (Tùy chọn ghi đè key server)</label>
+            <div className="form-group" style={{ marginBottom: 10 }}>
+              <label className="form-label">Azure Speech Key (Tuỳ chọn)</label>
               <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                 <input
                   type={showAzureKey ? 'text' : 'password'}
                   className="form-input"
-                  placeholder="Mặc định sử dụng key trong file backend/.env"
+                  placeholder="Mặc định hệ thống"
                   value={settings.speechKey || ''}
                   onChange={(e) => handleChange('speechKey', e.target.value)}
-                  style={{ paddingRight: 40 }}
+                  style={{ paddingRight: 36 }}
                 />
                 <button
                   type="button"
@@ -201,7 +201,7 @@ export default function SettingsModal({
                   style={{ position: 'absolute', right: 4 }}
                   onClick={() => setShowAzureKey(!showAzureKey)}
                 >
-                  {showAzureKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                  {showAzureKey ? <EyeOff size={15} /> : <Eye size={15} />}
                 </button>
               </div>
             </div>
@@ -210,51 +210,48 @@ export default function SettingsModal({
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ fontSize: 13, padding: '6px 12px' }}
+                style={{ fontSize: 12, padding: '5px 10px' }}
                 onClick={handleTestVoice}
                 disabled={isTestingAudio}
               >
-                <Volume2 size={15} />
-                <span>{isTestingAudio ? 'Đang đọc thử...' : 'Nghe thử giọng Sonia'}</span>
+                <Volume2 size={14} />
+                <span>{isTestingAudio ? 'Đang đọc...' : 'Nghe thử'}</span>
               </button>
             </div>
           </div>
 
           {/* Card Display Preferences (Main Face) */}
-          <div style={{ background: 'var(--bg-primary)', padding: 16, borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <Languages size={18} color="#f59e0b" />
-              <h3 style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>2. Mặt thẻ hiển thị đầu tiên (Mặt chính)</h3>
+          <div style={{ background: 'var(--bg-primary)', padding: '10px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <Languages size={15} color="#f59e0b" />
+              <h3 style={{ fontSize: 13, fontWeight: 700, color: '#ffffff' }}>2. Mặt thẻ hiển thị</h3>
             </div>
 
-            <div className="form-group">
-              <label className="form-label">Chọn nội dung hiển thị ở mặt trước của thẻ</label>
+            <div className="form-group" style={{ gap: 4 }}>
               <select
                 className="form-input"
                 value={settings.cardFrontSide || 'term'}
                 onChange={(e) => handleChange('cardFrontSide', e.target.value)}
+                style={{ fontSize: 13, padding: '6px 10px' }}
               >
-                <option value="term">🇬🇧 Thuật ngữ Tiếng Anh trước (Mặc định: Tiếng Anh → Lật xem nghĩa Tiếng Việt)</option>
-                <option value="definition">🇻🇳 Định nghĩa Tiếng Việt trước (Thử thách: Tiếng Việt → Suy ra Tiếng Anh)</option>
+                <option value="term">🇬🇧 Tiếng Anh trước (Mặc định)</option>
+                <option value="definition">🇻🇳 Tiếng Việt trước</option>
               </select>
-              <span style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 6, display: 'block', lineHeight: 1.4 }}>
-                💡 Khi chọn tiếng Việt trước: Thẻ hiển thị nghĩa tiếng Việt đầu tiên để bạn rèn luyện phản xạ nhớ lại từ vựng tiếng Anh trước khi lật thẻ.
-              </span>
             </div>
           </div>
 
           {/* Groq Cloud AI Configuration */}
-          <div style={{ background: 'var(--bg-primary)', padding: 16, borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+          <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Key size={18} color="#f59e0b" />
-                <h3 style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>
-                  3. Cấu hình Groq Cloud AI (Sinh Từ & Phiên Âm IPA)
+                <Key size={15} color="#f59e0b" />
+                <h3 style={{ fontSize: 13, fontWeight: 700, color: '#ffffff' }}>
+                  3. AI Groq (Phiên âm & Định nghĩa)
                 </h3>
               </div>
               <span
                 style={{
-                  fontSize: 11,
+                  fontSize: 10,
                   background: 'rgba(35, 194, 137, 0.15)',
                   color: '#23c289',
                   padding: '2px 8px',
@@ -262,125 +259,96 @@ export default function SettingsModal({
                   fontWeight: 700,
                 }}
               >
-                Miễn phí 100%
+                Miễn phí
               </span>
             </div>
 
-            {/* Step-by-step Guide Box */}
+            {/* Concise Tip Box */}
             <div
               style={{
                 background: 'rgba(66, 85, 255, 0.08)',
                 border: '1px solid rgba(66, 85, 255, 0.25)',
                 borderRadius: 'var(--radius-md)',
-                padding: '12px 14px',
-                marginBottom: 14,
-                fontSize: 13,
-                lineHeight: 1.5,
+                padding: '7px 10px',
+                marginBottom: 8,
+                fontSize: 11.5,
+                color: 'var(--text-secondary)',
+                lineHeight: 1.4,
               }}
             >
-              <div style={{ fontWeight: 700, color: '#7282ff', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <span>📖 Hướng dẫn lấy Groq API Key miễn phí:</span>
-                <a
-                  href="https://console.groq.com/keys"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    color: '#ffcd1f',
-                    textDecoration: 'underline',
-                    fontWeight: 700,
-                    marginLeft: 'auto',
-                  }}
-                >
-                  <span>Mở console.groq.com/keys</span>
-                  <ExternalLink size={13} />
-                </a>
-              </div>
-              <ol style={{ margin: 0, paddingLeft: 18, color: 'var(--text-secondary)' }}>
-                <li>
-                  Truy cập <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" style={{ color: '#7282ff', fontWeight: 600 }}>console.groq.com/keys</a> và đăng nhập bằng <strong>Google</strong> hoặc <strong>GitHub</strong>.
-                </li>
-                <li>
-                  Nhấp nút <strong>"Create API Key"</strong>, đặt tên bất kỳ (ví dụ: <code>QuizFast</code>) rồi bấm <strong>Submit</strong>.
-                </li>
-                <li>
-                  Nhấp <strong>Copy</strong> mã khóa có tiền tố <code>gsk_...</code> và dán vào ô bên dưới.
-                </li>
-              </ol>
+              💡 Lấy key tại{' '}
+              <a
+                href="https://console.groq.com/keys"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: '#ffcd1f', fontWeight: 700, textDecoration: 'underline' }}
+              >
+                console.groq.com/keys
+              </a>{' '}
+              (đăng nhập → tạo key rồi dán vào ô bên dưới).
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: 12, marginBottom: 12 }}>
-              <div className="form-group">
-                <label className="form-label">Endpoint Groq</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value="https://api.groq.com/openai/v1"
-                  disabled
-                />
+            <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.7fr', gap: 10 }}>
+              <div className="form-group" style={{ gap: 4 }}>
+                <label className="form-label" style={{ fontSize: 12 }}>Groq API Key</label>
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <input
+                    type={showAiKey ? 'text' : 'password'}
+                    className="form-input"
+                    placeholder="Dán mã gsk_..."
+                    value={settings.groqApiKey || settings.opencodeApiKey || ''}
+                    onChange={(e) => {
+                      handleChange('groqApiKey', e.target.value);
+                      handleChange('opencodeApiKey', e.target.value);
+                    }}
+                    style={{ paddingRight: 36, fontSize: 13, padding: '6px 36px 6px 10px' }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-ghost"
+                    style={{ position: 'absolute', right: 4 }}
+                    onClick={() => setShowAiKey(!showAiKey)}
+                  >
+                    {showAiKey ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
               </div>
 
-              <div className="form-group">
-                <label className="form-label">Model AI</label>
+              <div className="form-group" style={{ gap: 4 }}>
+                <label className="form-label" style={{ fontSize: 12 }}>Model AI</label>
                 <select
                   className="form-input"
                   value={settings.groqModel || 'llama-3.3-70b-versatile'}
                   onChange={(e) => handleChange('groqModel', e.target.value)}
+                  style={{ fontSize: 13, padding: '6px 10px' }}
                 >
-                  <option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile (Khuyên dùng - Chuẩn nhất)</option>
-                  <option value="llama-3.1-8b-instant">llama-3.1-8b-instant (Siêu nhanh ~100ms)</option>
-                  <option value="mixtral-8x7b-32768">mixtral-8x7b-32768</option>
+                  <option value="llama-3.3-70b-versatile">Llama 3.3 70B</option>
+                  <option value="llama-3.1-8b-instant">Llama 3.1 8B</option>
+                  <option value="mixtral-8x7b-32768">Mixtral 8x7B</option>
                 </select>
-              </div>
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">Groq API Key (bắt đầu bằng gsk_...)</label>
-              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                <input
-                  type={showAiKey ? 'text' : 'password'}
-                  className="form-input"
-                  placeholder="Dán mã khóa gsk_... vào đây"
-                  value={settings.groqApiKey || settings.opencodeApiKey || ''}
-                  onChange={(e) => {
-                    handleChange('groqApiKey', e.target.value);
-                    handleChange('opencodeApiKey', e.target.value);
-                  }}
-                  style={{ paddingRight: 40 }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-icon btn-ghost"
-                  style={{ position: 'absolute', right: 4 }}
-                  onClick={() => setShowAiKey(!showAiKey)}
-                >
-                  {showAiKey ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
               </div>
             </div>
           </div>
 
           {/* Multi-Format Export & System Backup */}
-          <div style={{ background: 'var(--bg-primary)', padding: 16, borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <Database size={18} color="#3ccfcf" />
-              <h3 style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>
-                4. Xuất dữ liệu đa nền tảng & Sao lưu toàn diện
+          <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <Database size={15} color="#3ccfcf" />
+              <h3 style={{ fontSize: 13, fontWeight: 700, color: '#ffffff' }}>
+                4. Xuất & Sao lưu
               </h3>
             </div>
 
             {/* Set selection for export */}
-            <div className="form-group" style={{ marginBottom: 14 }}>
-              <label className="form-label" style={{ fontSize: 12 }}>
-                Chọn học phần cần xuất sang Anki hoặc Excel:
+            <div className="form-group" style={{ marginBottom: 8, gap: 4 }}>
+              <label className="form-label" style={{ fontSize: 11 }}>
+                Học phần:
               </label>
               <select
                 className="form-input"
                 value={exportTargetSetId}
                 onChange={(e) => setExportTargetSetId(e.target.value)}
-                style={{ fontSize: 13 }}
+                style={{ fontSize: 12, padding: '5px 8px' }}
               >
                 {sets.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -391,62 +359,49 @@ export default function SettingsModal({
             </div>
 
             {/* Set-specific Export Options */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', padding: '10px 12px', gap: 4, height: 'auto' }}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '6px 10px' }}
                 onClick={handleExportAnki}
-                title="Xuất sang định dạng Anki TSV kèm hình ảnh và HTML"
+                title="Xuất file Anki (.txt)"
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#ffcd1f', fontWeight: 700, fontSize: 13 }}>
-                  <FileText size={15} />
-                  <span>Xuất file Anki (.txt)</span>
-                </div>
-                <span style={{ fontSize: 11, color: 'var(--text-secondary)', textAlign: 'left' }}>
-                  Chuẩn TSV import trực tiếp vào Anki Desktop / Mobile
-                </span>
+                <FileText size={13} color="#ffcd1f" />
+                <span style={{ fontWeight: 600, fontSize: 12 }}>Xuất Anki</span>
               </button>
 
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', padding: '10px 12px', gap: 4, height: 'auto' }}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '6px 10px' }}
                 onClick={handleExportCSV}
-                title="Xuất bảng tính CSV chuẩn RFC 4180"
+                title="Xuất file CSV (.csv)"
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#23b26d', fontWeight: 700, fontSize: 13 }}>
-                  <FileSpreadsheet size={15} />
-                  <span>Xuất file CSV (.csv)</span>
-                </div>
-                <span style={{ fontSize: 11, color: 'var(--text-secondary)', textAlign: 'left' }}>
-                  Mở trực tiếp trên Excel hoặc Google Sheets
-                </span>
+                <FileSpreadsheet size={13} color="#23c289" />
+                <span style={{ fontWeight: 600, fontSize: 12 }}>Xuất Excel</span>
               </button>
             </div>
 
             {/* Full System Backup & Restore */}
-            <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 12 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
-                Sao lưu & Khôi phục toàn bộ kho dữ liệu (kèm Thư mục & Cấu hình):
-              </div>
-              <div style={{ display: 'flex', gap: 10 }}>
+            <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 8 }}>
+              <div style={{ display: 'flex', gap: 8 }}>
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  style={{ flex: 1, fontSize: 13 }}
+                  style={{ flex: 1, fontSize: 12, padding: '6px 10px' }}
                   onClick={handleExportFullJSON}
                 >
-                  <Download size={15} />
-                  <span>Tải file Sao lưu JSON</span>
+                  <Download size={13} />
+                  <span>Sao lưu (JSON)</span>
                 </button>
 
                 <label
                   className="btn btn-secondary"
-                  style={{ flex: 1, cursor: 'pointer', textAlign: 'center', fontSize: 13 }}
+                  style={{ flex: 1, cursor: 'pointer', textAlign: 'center', fontSize: 12, padding: '6px 10px' }}
                 >
-                  <Upload size={15} />
-                  <span>Khôi phục từ JSON</span>
+                  <Upload size={13} />
+                  <span>Khôi phục (JSON)</span>
                   <input
                     type="file"
                     accept=".json"
@@ -459,13 +414,13 @@ export default function SettingsModal({
           </div>
         </div>
 
-        <div className="modal-footer">
+        <div className="modal-footer" style={{ padding: '12px 20px' }}>
           <button className="btn btn-ghost" onClick={onClose}>
             Đóng
           </button>
           <button className="btn btn-primary" onClick={handleSave}>
-            {savedSuccess ? <Check size={18} /> : <Save size={18} />}
-            <span>{savedSuccess ? 'Đã lưu cấu hình!' : 'Lưu cài đặt'}</span>
+            {savedSuccess ? <Check size={16} /> : <Save size={16} />}
+            <span>{savedSuccess ? 'Đã lưu!' : 'Lưu'}</span>
           </button>
         </div>
       </div>
