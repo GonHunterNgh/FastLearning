@@ -175,3 +175,66 @@ export async function fetchUserData() {
   if (!res.ok) return null;
   return await res.json().catch(() => null);
 }
+
+export async function changeAdminPassword(currentPassword, newPassword) {
+  const token = getAuthToken();
+  if (!token) throw new Error('Chưa đăng nhập');
+
+  const res = await fetch('/api/admin/change-password', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || 'Lỗi khi đổi mật khẩu Quản trị viên');
+  }
+
+  return data;
+}
+
+export async function requestForgotPassword(username) {
+  const res = await fetch('/api/auth/forgot-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || 'Lỗi khi gửi yêu cầu cấp lại mật khẩu');
+  }
+
+  return data;
+}
+
+export async function resetUserPassword(userId, newPassword = '123456') {
+  const token = getAuthToken();
+  if (!token) throw new Error('Chưa đăng nhập');
+
+  const res = await fetch(`/api/admin/users/${userId}/reset-password`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      new_password: newPassword,
+    }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || 'Lỗi khi cấp lại mật khẩu người dùng');
+  }
+
+  return data;
+}
+

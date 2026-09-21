@@ -63,10 +63,13 @@ def send_via_brevo_api(api_key: str, mail_from: str, mail_from_name: str, admin_
     with urllib.request.urlopen(req, timeout=10) as resp:
         return resp.status in (200, 201)
 
-def send_new_user_notification_sync(username: str, full_name: str, created_at: datetime = None):
+from auth import create_approval_token
+
+def send_new_user_notification_sync(username: str, full_name: str, created_at: datetime = None, user_id: int = None):
     """
     Gửi email thông báo tới Admin khi có thành viên mới đăng ký tài khoản.
     Tự động ưu tiên Resend API hoặc Brevo REST API (Port 443), fallback sang SMTP Relay.
+    Nếu có user_id, đính kèm nút phê duyệt nhanh 1-click bảo mật (hạn 48h).
     """
     resend_api_key = (os.getenv("RESEND_API_KEY") or RESEND_API_KEY or "").strip()
     brevo_api_key = (os.getenv("BREVO_API_KEY") or BREVO_API_KEY or "").strip()
@@ -93,6 +96,24 @@ def send_new_user_notification_sync(username: str, full_name: str, created_at: d
 
     created_time_str = (created_at or datetime.now()).strftime("%H:%M:%S ngày %d/%m/%Y")
     subject = f"🔔 [QuizFast] Có thành viên mới đăng ký: @{username}"
+
+    app_base_url = (os.getenv("APP_URL") or os.getenv("RENDER_EXTERNAL_URL") or "https://fastlearning.onrender.com").rstrip("/")
+    approval_btn_html = ""
+    approval_plain_text = ""
+    if user_id:
+        token = create_approval_token(user_id, username)
+        approval_url = f"{app_base_url}/api/admin/approve-by-token?token={token}"
+        approval_btn_html = f"""
+        <div style="text-align: center; margin: 24px 0 16px 0;">
+          <a href="{approval_url}" target="_blank" style="background: #22c55e; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 700; font-size: 15px; display: inline-block; box-shadow: 0 4px 12px rgba(34, 197, 94, 0.4);">
+            ✅ Phê duyệt thành viên này ngay
+          </a>
+          <p style="color: #939bb4; font-size: 12px; margin-top: 8px;">
+            (Bấm nút trên để duyệt ngay trên điện thoại không cần đăng nhập • Hạn 48 giờ)
+          </p>
+        </div>
+        """
+        approval_plain_text = f"\n👉 Bấm liên kết sau để phê duyệt nhanh (hạn 48h):\n{approval_url}\n"
 
     html_content = f"""<!DOCTYPE html>
 <html>
@@ -138,12 +159,14 @@ def send_new_user_notification_sync(username: str, full_name: str, created_at: d
       </div>
     </div>
 
+    {approval_btn_html}
+
     <p style="color: #c9d1d9; font-size: 13px;">
-      👉 Bạn có thể đăng nhập vào tài khoản <strong>admin</strong> trên web và bấm vào nút <strong>"Quản trị"</strong> trên thanh menu để duyệt hoặc từ chối thành viên này.
+      👉 Bạn cũng có thể đăng nhập vào tài khoản <strong>admin</strong> trên web và bấm vào nút <strong>"Quản trị"</strong> trên thanh menu để duyệt hoặc từ chối thành viên này.
     </p>
 
     <div class="footer">
-      Email này được gửi tự động từ hệ thống QuizFast qua Brevo SMTP Relay.
+      Email này được gửi tự động từ hệ thống QuizFast.
     </div>
   </div>
 </body>
@@ -159,7 +182,7 @@ Tên đăng nhập: @{username}
 Họ và tên: {full_name or username}
 Thời gian: {created_time_str}
 Trạng thái: Đang chờ Quản trị viên phê duyệt.
-
+{approval_plain_text}
 Vui lòng đăng nhập tài khoản admin để phê duyệt."""
 
     msg.attach(MIMEText(plain_text, "plain", "utf-8"))
@@ -214,6 +237,143 @@ Vui lòng đăng nhập tài khoản admin để phê duyệt."""
         print(f"❌ [Email] Lỗi khi gửi email qua Brevo SMTP: {e}. Lưu ý: Render Free Tier chặn cổng SMTP (587). Khuyên dùng BREVO_API_KEY (xkeysib-...) gửi qua HTTPS cổng 443.")
         return False
 
-async def send_new_user_notification(username: str, full_name: str, created_at: datetime = None):
+def send_password_reset_request_notification_sync(username: str, full_name: str, created_at: datetime = None):
+    """
+    Gửi email thông báo tới Admin khi học viên gửi yêu cầu cấp lại mật khẩu.
+    """
+    resend_api_key = (os.getenv("RESEND_API_KEY") or RESEND_API_KEY or "").strip()
+    brevo_api_key = (os.getenv("BREVO_API_KEY") or BREVO_API_KEY or "").strip()
+    password_smtp = (os.getenv("MAIL_PASSWORD") or MAIL_PASSWORD or "").strip()
+    
+    if password_smtp.startswith("re_"):
+        resend_api_key = password_smtp
+    elif password_smtp.startswith("xkeysib-"):
+        brevo_api_key = password_smtp
+
+    effective_api_key = brevo_api_key
+
+    host = (os.getenv("MAIL_HOST") or MAIL_HOST or "").strip()
+    port = int(str(os.getenv("MAIL_PORT") or MAIL_PORT).strip())
+    username_smtp = (os.getenv("MAIL_USERNAME") or MAIL_USERNAME or "").strip()
+    mail_from = (os.getenv("MAIL_FROM") or MAIL_FROM or "").strip()
+    mail_from_name = (os.getenv("MAIL_FROM_NAME") or MAIL_FROM_NAME or "").strip()
+    admin_email = (os.getenv("ADMIN_NOTIFICATION_EMAIL") or mail_from or "").strip()
+
+    if not admin_email or not mail_from:
+        print("⚠️ [Email] Chưa cấu hình ADMIN_NOTIFICATION_EMAIL hoặc MAIL_FROM. Bỏ qua gửi email.")
+        return False
+
+    time_str = (created_at or datetime.now()).strftime("%H:%M:%S ngày %d/%m/%Y")
+    subject = f"🔑 [QuizFast] Yêu cầu cấp lại mật khẩu: @{username}"
+
+    html_content = f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0a092d; color: #ffffff; padding: 24px; margin: 0; }}
+    .container {{ max-width: 560px; margin: 0 auto; background: #1a1d36; border: 1px solid #2e3856; border-radius: 12px; padding: 28px; box-shadow: 0 8px 24px rgba(0,0,0,0.3); }}
+    .badge {{ display: inline-block; background: #ef4444; color: #ffffff; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 16px; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px; }}
+    h2 {{ margin: 0 0 16px 0; color: #ffffff; font-size: 20px; }}
+    .info-card {{ background: #0a092d; border: 1px solid #2e3856; border-radius: 8px; padding: 16px; margin: 16px 0; }}
+    .info-row {{ display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 14px; }}
+    .info-label {{ color: #939bb4; font-weight: 600; }}
+    .info-value {{ color: #ffffff; font-weight: 700; }}
+    .status-badge {{ background: rgba(239, 68, 68, 0.2); color: #f87171; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; }}
+    .instruction-card {{ background: #2e3856; border-radius: 8px; padding: 14px; margin-top: 16px; font-size: 13px; line-height: 1.5; color: #f1f5f9; }}
+    .footer {{ margin-top: 24px; font-size: 12px; color: #939bb4; text-align: center; border-top: 1px solid #2e3856; padding-top: 16px; }}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="badge">QuizFast Security Alert</div>
+    <h2>Yêu cầu cấp lại mật khẩu</h2>
+    <p style="color: #c9d1d9; font-size: 14px; line-height: 1.5;">
+      Xin chào Quản trị viên, học viên sau đây vừa yêu cầu cấp lại mật khẩu tài khoản do quên mật khẩu:
+    </p>
+
+    <div class="info-card">
+      <div class="info-row">
+        <span class="info-label">Tên đăng nhập:</span>
+        <span class="info-value">@{username}</span>
+      </div>
+      <div class="info-row">
+        <span class="info-label">Họ và tên:</span>
+        <span class="info-value">{full_name or username}</span>
+      </div>
+      <div class="info-row">
+        <span class="info-label">Thời gian yêu cầu:</span>
+        <span class="info-value">{time_str}</span>
+      </div>
+      <div class="info-row" style="margin-bottom: 0;">
+        <span class="info-label">Trạng thái:</span>
+        <span class="status-badge">🔑 Cần cấp lại mật khẩu</span>
+      </div>
+    </div>
+
+    <div class="instruction-card">
+      <strong>👉 Hướng dẫn Quản trị viên xử lý:</strong><br>
+      1. Đăng nhập vào tài khoản <strong>admin</strong> trên web QuizFast.<br>
+      2. Mở mục <strong>"Quản trị"</strong> trên thanh menu.<br>
+      3. Tại danh sách thành viên, bấm vào biểu tượng chìa khóa <strong>🔑 (Cấp lại mật khẩu)</strong> cạnh tên học viên <strong>@{username}</strong>.<br>
+      4. Hệ thống sẽ cấp lại mật khẩu mặc định (ví dụ: <code>123456</code>) hoặc bạn có thể nhập mật khẩu mới tùy ý để gửi lại cho học viên.
+    </div>
+
+    <div class="footer">
+      Email này được gửi tự động từ hệ thống QuizFast.
+    </div>
+  </div>
+</body>
+</html>"""
+
+    plain_text = f"""[QuizFast] Yêu cầu cấp lại mật khẩu!
+Tên đăng nhập: @{username}
+Họ và tên: {full_name or username}
+Thời gian: {time_str}
+
+Hướng dẫn xử lý: Đăng nhập tài khoản admin trên web, vào mục Quản trị và bấm biểu tượng chìa khóa cạnh học viên để đặt lại mật khẩu."""
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = f"{mail_from_name} <{mail_from}>"
+    msg["To"] = admin_email
+    msg.attach(MIMEText(plain_text, "plain", "utf-8"))
+    msg.attach(MIMEText(html_content, "html", "utf-8"))
+
+    if resend_api_key:
+        try:
+            if send_via_resend_api(resend_api_key, admin_email, subject, html_content):
+                print(f"📧 [Email] Đã gửi thông báo quên mật khẩu của @{username} tới {admin_email} qua Resend API.")
+                return True
+        except Exception as e:
+            print(f"❌ [Email] Lỗi khi gửi thông báo quên mật khẩu qua Resend API: {e}")
+
+    if effective_api_key:
+        try:
+            if send_via_brevo_api(effective_api_key, mail_from, mail_from_name, admin_email, subject, html_content, plain_text):
+                print(f"📧 [Email] Đã gửi thông báo quên mật khẩu của @{username} tới {admin_email} qua Brevo REST API.")
+                return True
+        except Exception as e:
+            print(f"❌ [Email] Lỗi khi gửi thông báo quên mật khẩu qua Brevo REST API: {e}")
+
+    if not (username_smtp and password_smtp):
+        return False
+
+    try:
+        with smtplib.SMTP(host, port, timeout=10) as server:
+            server.starttls()
+            server.login(username_smtp, password_smtp)
+            server.sendmail(mail_from, [admin_email], msg.as_string())
+        print(f"📧 [Email] Đã gửi thông báo quên mật khẩu của @{username} tới {admin_email} qua SMTP.")
+        return True
+    except Exception as e:
+        print(f"❌ [Email] Lỗi khi gửi thông báo quên mật khẩu qua SMTP: {e}")
+        return False
+
+async def send_new_user_notification(username: str, full_name: str, created_at: datetime = None, user_id: int = None):
     """Bọc bất đồng bộ để chạy trong background task không làm nghẽn request đăng ký."""
-    return await asyncio.to_thread(send_new_user_notification_sync, username, full_name, created_at)
+    return await asyncio.to_thread(send_new_user_notification_sync, username, full_name, created_at, user_id)
+
+async def send_password_reset_request_notification(username: str, full_name: str, created_at: datetime = None):
+    """Bọc bất đồng bộ để chạy trong background task không làm nghẽn request quên mật khẩu."""
+    return await asyncio.to_thread(send_password_reset_request_notification_sync, username, full_name, created_at)

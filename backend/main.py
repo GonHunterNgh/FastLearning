@@ -46,12 +46,9 @@ def seed_admin_user():
             if not admin_user.is_approved:
                 admin_user.is_approved = True
                 updated = True
-            if not verify_password("123456789", admin_user.hashed_password):
-                admin_user.hashed_password = hash_password("123456789")
-                updated = True
             if updated:
                 db.commit()
-                print("👑 [Seed] Tài khoản 'admin' đã được đồng bộ mật khẩu mã hóa Bcrypt và quyền admin.")
+                print("👑 [Seed] Tài khoản 'admin' đã được đồng bộ quyền quản trị viên.")
     except Exception as e:
         db.rollback()
         print(f"Lỗi khi seed tài khoản admin: {e}")

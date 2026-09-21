@@ -1,16 +1,22 @@
 import re
 import json
 from typing import Optional, List
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Query
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from database import get_db
 from models import User, StudySet, Folder
-from services.email_service import send_new_user_notification_sync
+from services.email_service import (
+    send_new_user_notification_sync,
+    send_password_reset_request_notification_sync,
+)
 from auth import (
     hash_password,
     verify_password,
     create_access_token,
+    create_approval_token,
+    decode_approval_token,
     get_current_user,
     get_current_approved_user,
     get_admin_user,
@@ -26,6 +32,16 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     username: str = Field(..., min_length=1)
     password: str = Field(..., min_length=1)
+
+class AdminChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=6, max_length=100)
+
+class ForgotPasswordRequest(BaseModel):
+    username: str = Field(..., min_length=1)
+
+class AdminResetPasswordRequest(BaseModel):
+    new_password: Optional[str] = Field("123456", min_length=6, max_length=100)
 
 @router.post("/auth/register")
 def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
@@ -83,6 +99,7 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, db: S
             new_user.username,
             new_user.full_name,
             new_user.created_at,
+            new_user.id,
         )
         return {
             "success": True,
@@ -205,3 +222,161 @@ def delete_user(user_id: int, admin: User = Depends(get_admin_user), db: Session
     db.delete(user)
     db.commit()
     return {"success": True, "message": f"Đã xóa tài khoản {user.username}."}
+
+@router.post("/auth/forgot-password")
+def forgot_password(req: ForgotPasswordRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    clean_username = req.username.strip().lower()
+    user = db.query(User).filter(User.username == clean_username).first()
+    
+    # Nếu user tồn tại, gửi email thông báo tới Admin
+    if user:
+        background_tasks.add_task(
+            send_password_reset_request_notification_sync,
+            user.username,
+            user.full_name,
+        )
+    
+    return {
+        "success": True,
+        "message": f"Yêu cầu cấp lại mật khẩu cho @{clean_username} đã được gửi tới Quản trị viên! Vui lòng liên hệ Admin để nhận mật khẩu mới.",
+    }
+
+@router.post("/admin/change-password")
+def admin_change_password(
+    req: AdminChangePasswordRequest,
+    admin: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(req.current_password, admin.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mật khẩu hiện tại không chính xác.",
+        )
+    
+    if req.current_password == req.new_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mật khẩu mới không được trùng với mật khẩu hiện tại.",
+        )
+    
+    admin.hashed_password = hash_password(req.new_password)
+    db.commit()
+    return {"success": True, "message": "Đã đổi mật khẩu Quản trị viên thành công. Mật khẩu mới có hiệu lực ngay lập tức."}
+
+@router.post("/admin/users/{user_id}/reset-password")
+def admin_reset_user_password(
+    user_id: int,
+    req: AdminResetPasswordRequest,
+    admin: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
+    
+    reset_pw = (req.new_password or "123456").strip()
+    if len(reset_pw) < 6:
+        raise HTTPException(status_code=400, detail="Mật khẩu mới phải có ít nhất 6 ký tự.")
+    
+    user.hashed_password = hash_password(reset_pw)
+    db.commit()
+    return {
+        "success": True,
+        "message": f"Đã đặt lại mật khẩu cho @{user.username} thành '{reset_pw}'.",
+        "new_password": reset_pw,
+    }
+
+@router.get("/admin/approve-by-token", response_class=HTMLResponse)
+def approve_user_by_token(
+    token: str = Query(..., description="JWT token phê duyệt được gửi qua email"),
+    db: Session = Depends(get_db),
+):
+    payload = decode_approval_token(token)
+    if not payload or "sub" not in payload:
+        return HTMLResponse(
+            content="""<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Liên kết không hợp lệ - QuizFast</title>
+  <style>
+    body { margin: 0; padding: 0; min-height: 100vh; background: #0a092d; color: #ffffff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; }
+    .card { max-width: 480px; width: 90%; background: #1a1d36; border: 1px solid #2e3856; border-radius: 16px; padding: 36px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,0.5); }
+    .icon { width: 68px; height: 68px; background: rgba(239, 68, 68, 0.15); color: #ef4444; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 32px; margin: 0 auto 20px; }
+    h1 { font-size: 22px; margin-bottom: 12px; color: #ffffff; }
+    p { color: #939bb4; font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
+    .btn { display: inline-block; background: #4255ff; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 15px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">✕</div>
+    <h1>Liên kết không hợp lệ hoặc đã hết hạn</h1>
+    <p>Liên kết phê duyệt này không hợp lệ hoặc đã hết hạn 48 giờ. Bạn có thể đăng nhập tài khoản Quản trị viên trên web để phê duyệt thủ công.</p>
+    <a href="/" class="btn">Mở ứng dụng QuizFast</a>
+  </div>
+</body>
+</html>""",
+            status_code=400,
+        )
+
+    user_id = int(payload["sub"])
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        return HTMLResponse(
+            content="""<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Người dùng không tồn tại - QuizFast</title>
+  <style>
+    body { margin: 0; padding: 0; min-height: 100vh; background: #0a092d; color: #ffffff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; }
+    .card { max-width: 480px; width: 90%; background: #1a1d36; border: 1px solid #2e3856; border-radius: 16px; padding: 36px; text-align: center; }
+    h1 { font-size: 22px; color: #ffffff; }
+    p { color: #939bb4; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Người dùng không tồn tại</h1>
+    <p>Tài khoản này có thể đã bị xóa khỏi hệ thống.</p>
+  </div>
+</body>
+</html>""",
+            status_code=404,
+        )
+
+    user.is_approved = True
+    db.commit()
+
+    return HTMLResponse(
+        content=f"""<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phê duyệt thành công - QuizFast</title>
+  <style>
+    body {{ margin: 0; padding: 0; min-height: 100vh; background: #0a092d; color: #ffffff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; }}
+    .card {{ max-width: 480px; width: 90%; background: #1a1d36; border: 1px solid #2e3856; border-radius: 16px; padding: 36px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,0.5); }}
+    .icon {{ width: 68px; height: 68px; background: rgba(34, 197, 94, 0.15); color: #22c55e; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 34px; margin: 0 auto 20px; }}
+    h1 {{ font-size: 22px; margin-bottom: 12px; color: #ffffff; }}
+    .user-pill {{ background: #0a092d; border: 1px solid #2e3856; border-radius: 8px; padding: 12px 16px; margin: 20px 0; font-weight: 700; color: #4255ff; font-size: 16px; }}
+    p {{ color: #939bb4; font-size: 15px; line-height: 1.6; margin-bottom: 28px; }}
+    .btn {{ display: inline-block; background: #4255ff; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 15px; transition: background 0.2s; }}
+    .btn:hover {{ background: #3342cc; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">✓</div>
+    <h1>Phê duyệt thành công!</h1>
+    <div class="user-pill">@{user.username} • {user.full_name or user.username}</div>
+    <p>Tài khoản học viên đã được kích hoạt thành công. Người dùng hiện có thể đăng nhập vào QuizFast và học từ vựng ngay bây giờ.</p>
+    <a href="/" class="btn">Mở ứng dụng QuizFast</a>
+  </div>
+</body>
+</html>""",
+        status_code=200,
+    )

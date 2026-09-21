@@ -1,6 +1,29 @@
 import React, { useState, useEffect } from 'react';
-import { X, Shield, Check, Trash2, UserCheck, AlertCircle, Loader2, RefreshCw, UserCog, UserMinus } from 'lucide-react';
-import { fetchAllUsers, approveUser, revokeUser, toggleUserRole, deleteUser } from '../services/auth';
+import {
+  X,
+  Shield,
+  Check,
+  Trash2,
+  UserCheck,
+  AlertCircle,
+  Loader2,
+  RefreshCw,
+  UserCog,
+  UserMinus,
+  KeyRound,
+  Lock,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
+import {
+  fetchAllUsers,
+  approveUser,
+  revokeUser,
+  toggleUserRole,
+  deleteUser,
+  changeAdminPassword,
+  resetUserPassword,
+} from '../services/auth';
 
 export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
   const [users, setUsers] = useState([]);
@@ -8,6 +31,15 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
   const [errorMsg, setErrorMsg] = useState('');
   const [actionSuccessMsg, setActionSuccessMsg] = useState('');
   const [actionLoadingId, setActionLoadingId] = useState(null);
+
+  // Admin Change Password states
+  const [showChangePassword, setShowChangePassword] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [passwordSuccessMsg, setPasswordSuccessMsg] = useState('');
+  const [passwordErrorMsg, setPasswordErrorMsg] = useState('');
 
   const loadUsers = async () => {
     setIsLoading(true);
@@ -101,6 +133,64 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
     }
   };
 
+  const handleResetPassword = async (userId, username) => {
+    const input = window.prompt(
+      `Nhập mật khẩu mới cho học viên @${username}\n(Để trống sẽ tự động đặt mặc định là 123456):`,
+      '123456'
+    );
+    if (input === null) return; // Cancelled
+
+    const newPw = input.trim() || '123456';
+    if (newPw.length < 6) {
+      setErrorMsg('Mật khẩu mới phải có ít nhất 6 ký tự.');
+      return;
+    }
+
+    setActionLoadingId(userId);
+    setErrorMsg('');
+    setActionSuccessMsg('');
+    try {
+      const res = await resetUserPassword(userId, newPw);
+      setActionSuccessMsg(`Đã cấp lại mật khẩu cho @${username} thành: ${res.new_password || newPw}`);
+    } catch (err) {
+      setErrorMsg(err.message || 'Lỗi khi cấp lại mật khẩu.');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setPasswordErrorMsg('');
+    setPasswordSuccessMsg('');
+
+    if (!currentPassword.trim()) {
+      setPasswordErrorMsg('Vui lòng nhập mật khẩu hiện tại.');
+      return;
+    }
+    if (newPassword.length < 6) {
+      setPasswordErrorMsg('Mật khẩu mới phải có ít nhất 6 ký tự.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordErrorMsg('Xác nhận mật khẩu mới không khớp.');
+      return;
+    }
+
+    setIsChangingPassword(true);
+    try {
+      const res = await changeAdminPassword(currentPassword, newPassword);
+      setPasswordSuccessMsg(res.message || 'Đã đổi mật khẩu Quản trị viên thành công!');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err) {
+      setPasswordErrorMsg(err.message || 'Lỗi khi đổi mật khẩu.');
+    } finally {
+      setIsChangingPassword(false);
+    }
+  };
+
   const pendingUsers = users.filter((u) => !u.is_approved);
   const approvedUsers = users.filter((u) => u.is_approved);
 
@@ -170,6 +260,96 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
               <div>{actionSuccessMsg}</div>
             </div>
           )}
+
+          {/* Admin Change Password Accordion */}
+          <div
+            style={{
+              background: 'rgba(66, 85, 255, 0.08)',
+              border: '1px solid rgba(66, 85, 255, 0.25)',
+              borderRadius: 10,
+              overflow: 'hidden',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setShowChangePassword(!showChangePassword);
+                setPasswordErrorMsg('');
+                setPasswordSuccessMsg('');
+              }}
+              style={{
+                width: '100%',
+                padding: '12px 16px',
+                background: 'none',
+                border: 'none',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                cursor: 'pointer',
+                color: '#ffffff',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, color: '#a5b4fc' }}>
+                <Lock size={16} />
+                <span>ĐỔI MẬT KHẨU QUẢN TRỊ VIÊN</span>
+              </div>
+              {showChangePassword ? <ChevronUp size={16} color="#a5b4fc" /> : <ChevronDown size={16} color="#a5b4fc" />}
+            </button>
+
+            {showChangePassword && (
+              <form onSubmit={handleChangePassword} style={{ padding: '0 16px 16px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {passwordErrorMsg && (
+                  <div style={{ background: 'rgba(255, 82, 99, 0.15)', border: '1px solid var(--accent-red)', color: '#ff8591', padding: '8px 12px', borderRadius: 6, fontSize: 12 }}>
+                    {passwordErrorMsg}
+                  </div>
+                )}
+                {passwordSuccessMsg && (
+                  <div style={{ background: 'rgba(35, 194, 137, 0.15)', border: '1px solid var(--accent-green)', color: '#23c289', padding: '8px 12px', borderRadius: 6, fontSize: 12 }}>
+                    {passwordSuccessMsg}
+                  </div>
+                )}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+                  <input
+                    type="password"
+                    className="form-input"
+                    placeholder="Mật khẩu hiện tại"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    disabled={isChangingPassword}
+                    style={{ fontSize: 12, padding: '8px 10px' }}
+                  />
+                  <input
+                    type="password"
+                    className="form-input"
+                    placeholder="Mật khẩu mới (≥6 ký tự)"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    disabled={isChangingPassword}
+                    style={{ fontSize: 12, padding: '8px 10px' }}
+                  />
+                  <input
+                    type="password"
+                    className="form-input"
+                    placeholder="Xác nhận mật khẩu mới"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    disabled={isChangingPassword}
+                    style={{ fontSize: 12, padding: '8px 10px' }}
+                  />
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={isChangingPassword}
+                    style={{ padding: '6px 14px', fontSize: 12 }}
+                  >
+                    {isChangingPassword ? <Loader2 size={14} className="animate-spin" /> : 'Lưu mật khẩu mới'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
 
           {/* Pending Approval Section */}
           {pendingUsers.length > 0 && (
@@ -310,6 +490,16 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-icon btn-ghost"
+                        onClick={() => handleResetPassword(u.id, u.username)}
+                        disabled={actionLoadingId === u.id}
+                        title={`Cấp lại mật khẩu cho @${u.username}`}
+                        style={{ padding: 6, color: '#38bdf8' }}
+                      >
+                        <KeyRound size={16} />
+                      </button>
                       {u.role !== 'admin' && (
                         <button
                           type="button"
@@ -363,3 +553,4 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
     </div>
   );
 }
+

@@ -40,6 +40,24 @@ def decode_access_token(token: str) -> Optional[dict]:
     except Exception:
         return None
 
+def create_approval_token(user_id: int, username: str, expires_hours: int = 48) -> str:
+    payload = {
+        "sub": str(user_id),
+        "username": username,
+        "purpose": "approve_user",
+        "exp": datetime.utcnow() + timedelta(hours=expires_hours),
+    }
+    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+def decode_approval_token(token: str) -> Optional[dict]:
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        if payload.get("purpose") != "approve_user":
+            return None
+        return payload
+    except Exception:
+        return None
+
 async def get_current_user(
     auth: Optional[HTTPAuthorizationCredentials] = Depends(security),
     db: Session = Depends(get_db),
