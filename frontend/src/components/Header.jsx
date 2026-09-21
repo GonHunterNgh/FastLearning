@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, User, Menu, X } from 'lucide-react';
 
 export default function Header({
@@ -198,8 +199,8 @@ export default function Header({
         </div>
       </div>
 
-      {/* Mobile Slide-Out Drawer */}
-      {isDrawerOpen && (
+      {/* Mobile Slide-Out Drawer Portaled to document.body */}
+      {isDrawerOpen && typeof document !== 'undefined' && createPortal(
         <div className="mobile-drawer-overlay" onClick={() => setIsDrawerOpen(false)}>
           <div className="mobile-drawer-content" onClick={(e) => e.stopPropagation()}>
             <div className="mobile-drawer-header">
@@ -209,7 +210,7 @@ export default function Header({
                 </div>
                 <span>QuizFast</span>
               </div>
-              <button className="btn btn-icon btn-ghost" onClick={() => setIsDrawerOpen(false)}>
+              <button className="btn btn-icon btn-ghost" onClick={() => setIsDrawerOpen(false)} aria-label="Đóng menu">
                 <X size={20} />
               </button>
             </div>
@@ -340,7 +341,8 @@ export default function Header({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </header>
   );

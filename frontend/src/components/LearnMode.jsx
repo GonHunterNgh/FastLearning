@@ -408,7 +408,7 @@ export default function LearnMode({
   return (
     <div className="study-mode-container">
       {/* Top Learning Session Header */}
-      <div className="srs-header-bar" style={{ justifyContent: 'flex-end' }}>
+      <div className="srs-header-bar learn-srs-filter-bar">
 
         <div className="srs-header-right" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           {/* Due vs All vs Starred switcher */}
@@ -801,8 +801,9 @@ export default function LearnMode({
               </button>
             </div>
 
-            {/* Hint bar below buttons */}
+            {/* Desktop Keyboard shortcuts hint bar */}
             <div
+              className="keyboard-shortcuts-hint"
               style={{
                 display: 'flex',
                 justifyContent: 'center',
@@ -823,10 +824,20 @@ export default function LearnMode({
               <span>•</span>
               <span><kbd className="kbd">X</kbd> Gắn sao</span>
             </div>
+
+            {/* Mobile Touch Gesture Hint (Visible only on <= 768px) */}
+            <div className="mobile-gesture-hint">
+              <span>👈 Vuốt trái: <strong>Thuộc</strong></span>
+              <span>•</span>
+              <span>Chạm: <strong>Lật</strong></span>
+              <span>•</span>
+              <span>Vuốt phải: <strong>Chưa thuộc</strong> 👉</span>
+            </div>
           </div>
 
           {/* Secondary Controls Bar */}
           <div
+            className="secondary-controls-bar"
             style={{
               display: 'flex',
               justifyContent: 'center',

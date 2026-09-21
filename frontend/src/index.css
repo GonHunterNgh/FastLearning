@@ -2783,6 +2783,10 @@ body {
   display: none;
 }
 
+.mobile-gesture-hint {
+  display: none;
+}
+
 @keyframes slideInRight {
   from {
     transform: translateX(100%);
@@ -2810,13 +2814,22 @@ body {
   }
 
   .logo-brand span {
-    font-size: 17px;
+    font-size: 16px;
+  }
+
+  .set-selector-wrap {
+    flex: 1;
+    min-width: 0;
   }
 
   .set-select-btn {
-    max-width: 140px;
+    width: 100%;
+    max-width: 170px;
     font-size: 13px;
-    padding: 6px 24px 6px 10px;
+    padding: 6px 20px 6px 8px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
   }
 
   .header-desktop-actions {
@@ -2827,9 +2840,10 @@ body {
     display: flex !important;
     align-items: center;
     justify-content: center;
-    width: 40px;
-    height: 40px;
+    width: 38px;
+    height: 38px;
     padding: 0;
+    flex-shrink: 0;
   }
 
   .mobile-menu-badge {
@@ -3026,27 +3040,89 @@ body {
 
   /* Main content padding for bottom nav */
   .main-content {
-    padding: 14px 14px calc(76px + env(safe-area-inset-bottom, 0)) 14px !important;
+    padding: 12px 14px calc(76px + env(safe-area-inset-bottom, 0px)) 14px !important;
+  }
+
+  .main-content h1 {
+    font-size: 19px !important;
+    line-height: 1.3 !important;
+    margin-bottom: 8px !important;
+    letter-spacing: -0.3px !important;
+  }
+
+  /* SRS Filter Bar horizontal scroll on mobile */
+  .srs-header-bar {
+    justify-content: flex-start !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+    margin-bottom: 8px;
+    width: 100%;
+  }
+
+  .srs-header-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .srs-header-right {
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+    min-width: max-content;
+  }
+
+  .srs-meta-pill {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    padding: 4px 10px !important;
+    font-size: 12px !important;
   }
 
   /* Flashcard responsiveness */
   .card-perspective-box {
-    height: 50vh !important;
-    min-height: 310px !important;
-    max-height: 410px !important;
+    height: 38vh !important;
+    min-height: 240px !important;
+    max-height: 320px !important;
     width: 100% !important;
     margin: 0 auto;
     touch-action: pan-y;
   }
 
   .card-main-word {
-    font-size: 26px !important;
+    font-size: 24px !important;
     line-height: 1.25;
   }
 
   .card-def-text {
     font-size: 18px !important;
     line-height: 1.4;
+  }
+
+  .card-header-bar {
+    padding: 8px 12px 2px !important;
+  }
+
+  .card-center-content {
+    padding: 8px 14px !important;
+  }
+
+  .card-example-box {
+    padding: 8px 12px !important;
+    margin-top: 8px !important;
+  }
+
+  .example-en {
+    font-size: 13px !important;
+    line-height: 1.4 !important;
+  }
+
+  .example-vi {
+    font-size: 12px !important;
+  }
+
+  /* SRS Action Buttons */
+  .srs-action-bar-wrapper {
+    margin-top: 12px !important;
   }
 
   .srs-rating-buttons-grid {
@@ -3056,8 +3132,43 @@ body {
   }
 
   .srs-btn {
-    padding: 14px 10px !important;
-    min-height: 52px !important;
+    padding: 12px 8px !important;
+    min-height: 48px !important;
+    border-radius: 10px !important;
+  }
+
+  .srs-btn-title {
+    font-size: 15px !important;
+    font-weight: 700 !important;
+  }
+
+  .srs-hotkey-badge {
+    display: none !important;
+  }
+
+  .keyboard-shortcuts-hint {
+    display: none !important;
+  }
+
+  .mobile-gesture-hint {
+    display: flex !important;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-top: 8px;
+    user-select: none;
+  }
+
+  .secondary-controls-bar {
+    margin-top: 10px !important;
+    gap: 8px !important;
+  }
+
+  .secondary-controls-bar .btn {
+    font-size: 12px !important;
+    padding: 6px 12px !important;
   }
 
   /* Modals responsiveness */
@@ -3090,6 +3201,48 @@ body {
   }
 
   /* Term List mobile */
+  .terms-header {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+
+  .terms-title {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    width: 100% !important;
+  }
+
+  .terms-filter-actions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+
+  .terms-search-wrap {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+  }
+
+  .terms-search-input {
+    width: 100% !important;
+  }
+
+  .terms-btn-filter,
+  .terms-btn-add {
+    flex: 1 !important;
+    justify-content: center !important;
+    white-space: nowrap !important;
+    font-size: 13px !important;
+    height: 38px !important;
+  }
+
+  .terms-btn-add .kbd {
+    display: none !important;
+  }
+
   .term-card-row {
     grid-template-columns: 1fr !important;
     gap: 8px !important;

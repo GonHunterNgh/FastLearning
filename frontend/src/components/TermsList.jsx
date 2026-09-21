@@ -181,7 +181,7 @@ export default function TermsList({
 
         <div className="terms-filter-actions">
           {/* Search Box */}
-          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+          <div className="terms-search-wrap" style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
             <Search
               size={16}
               style={{ position: 'absolute', left: 12, color: 'var(--text-secondary)' }}
@@ -191,14 +191,15 @@ export default function TermsList({
               placeholder="Tìm kiếm từ..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="form-input"
-              style={{ paddingLeft: 36, paddingRight: 12, width: 180, height: 38 }}
+              className="form-input terms-search-input"
+              style={{ paddingLeft: 36, paddingRight: 12, height: 38 }}
             />
           </div>
 
           {/* Filter Starred */}
           <button
-            className={`btn ${filterStarred ? 'btn-primary' : 'btn-secondary'}`}
+            type="button"
+            className={`btn terms-btn-filter ${filterStarred ? 'btn-primary' : 'btn-secondary'}`}
             style={{ height: 38 }}
             onClick={() => setFilterStarred(!filterStarred)}
             title="Lọc các từ có gắn sao"
@@ -209,7 +210,8 @@ export default function TermsList({
 
           {/* Add card */}
           <button
-            className="btn btn-secondary"
+            type="button"
+            className="btn btn-secondary terms-btn-add"
             style={{ height: 38 }}
             onClick={() => setIsAddingNew(!isAddingNew)}
             title="Thêm từ mới vào học phần (Phím A hoặc N)"
