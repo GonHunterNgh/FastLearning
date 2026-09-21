@@ -35,6 +35,8 @@ def test_send_new_user_notification_missing_credentials():
     with patch.dict("os.environ", {
         "MAIL_USERNAME": "",
         "MAIL_PASSWORD": "",
+        "RESEND_API_KEY": "",
+        "BREVO_API_KEY": "",
     }):
         res = send_new_user_notification_sync("johndoe", "John Doe")
         assert res is False

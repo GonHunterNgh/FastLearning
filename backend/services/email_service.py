@@ -33,6 +33,7 @@ def send_via_resend_api(api_key: str, admin_email: str, subject: str, html_conte
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0 (QuizFast-App/1.0)",
         },
         method="POST"
     )
