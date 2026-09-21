@@ -4,6 +4,7 @@ import LearnMode from './components/LearnMode';
 import ModeNavigation from './components/ModeNavigation';
 import MatchMode from './components/MatchMode';
 import SpellingMode from './components/SpellingMode';
+import MobileBottomNav from './components/MobileBottomNav';
 import ImportModal from './components/ImportModal';
 import CreateSetModal from './components/CreateSetModal';
 import SettingsModal from './components/SettingsModal';
@@ -434,6 +435,13 @@ export default function App() {
         isOpen={isAdminOpen}
         onClose={() => setIsAdminOpen(false)}
         onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
+      />
+
+      {/* Mobile Bottom Navigation Bar (Visible only on screens <= 768px via CSS) */}
+      <MobileBottomNav
+        activeMode={activeMode}
+        onSelectMode={handleSelectMode}
+        srsStats={currentSetSRSStats}
       />
     </div>
   );

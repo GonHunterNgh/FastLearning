@@ -1,5 +1,5 @@
-import React from 'react';
-import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, User } from 'lucide-react';
+import React, { useState } from 'react';
+import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, User, Menu, X } from 'lucide-react';
 
 export default function Header({
   sets = [],
@@ -19,6 +19,7 @@ export default function Header({
   onOpenAdmin,
   onLogout,
 }) {
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const activeFolder = folders.find((f) => f.id === activeFolderId);
   const activeSet = sets.find((s) => s.id === activeSetId) || sets[0];
 
@@ -49,137 +50,300 @@ export default function Header({
         </div>
 
         <div className="header-right">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={onOpenFolders}
-            title="Quản lý thư mục học phần"
-            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-          >
-            <Folder size={17} color={activeFolder ? (activeFolder.color || '#4255ff') : '#939bb4'} />
-            <span>{activeFolder ? activeFolder.name : 'Thư mục'}</span>
-            {activeFolder && (
-              <span style={{ fontSize: 10, background: 'rgba(66, 85, 255, 0.25)', color: '#7282ff', padding: '1px 6px', borderRadius: 8, fontWeight: 700 }}>
-                {sets.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={onOpenCreateSet}
-            title="Tạo học phần mới với hỗ trợ từ AI (Phím N)"
-            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-          >
-            <PlusCircle size={17} />
-            <span>Tạo học phần</span>
-            <span className="kbd" style={{ marginLeft: 6, fontSize: 11, background: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 'none', padding: '1px 5px' }}>N</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={onOpenImport}
-            title="Nhập bộ từ mới từ Quizlet, Google Sheets hoặc văn bản (Phím I)"
-            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-          >
-            <Plus size={17} />
-            <span>Nhập / Import</span>
-            <span className="kbd" style={{ marginLeft: 6, fontSize: 11, background: 'rgba(255,255,255,0.1)', color: 'var(--text-secondary)', border: 'none', padding: '1px 5px' }}>I</span>
-          </button>
-
-          {/* Admin Management Button */}
-          {user && user.role === 'admin' && (
+          {/* Desktop Actions (Hidden on screens <= 768px via CSS) */}
+          <div className="header-desktop-actions">
             <button
               type="button"
               className="btn btn-secondary"
-              onClick={onOpenAdmin}
-              title="Quản lý và phê duyệt thành viên"
-              style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}
+              onClick={onOpenFolders}
+              title="Quản lý thư mục học phần"
+              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
             >
-              <Shield size={17} color="var(--accent-blue)" />
-              <span>Quản trị</span>
-              {pendingUsersCount > 0 && (
-                <span
-                  style={{
-                    background: '#eab308',
-                    color: '#000000',
-                    fontSize: 10,
-                    fontWeight: 800,
-                    padding: '1px 5px',
-                    borderRadius: 8,
-                  }}
-                >
-                  {pendingUsersCount}
+              <Folder size={17} color={activeFolder ? (activeFolder.color || '#4255ff') : '#939bb4'} />
+              <span>{activeFolder ? activeFolder.name : 'Thư mục'}</span>
+              {activeFolder && (
+                <span style={{ fontSize: 10, background: 'rgba(66, 85, 255, 0.25)', color: '#7282ff', padding: '1px 6px', borderRadius: 8, fontWeight: 700 }}>
+                  {sets.length}
                 </span>
               )}
             </button>
-          )}
 
-          {/* User Profile or Login Button */}
-          {user ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '5px 10px',
-                  background: 'rgba(255, 255, 255, 0.06)',
-                  borderRadius: 8,
-                  fontSize: 13,
-                  fontWeight: 600,
-                  color: 'var(--text-primary)',
-                }}
-                title={`Đang đăng nhập: ${user.full_name || user.username} (${user.role === 'admin' ? 'Quản trị viên' : 'Học viên'})`}
-              >
-                <User size={15} color="var(--accent-blue)" />
-                <span>{user.full_name || user.username}</span>
-              </div>
-              <button
-                type="button"
-                className="btn btn-icon btn-ghost"
-                onClick={onLogout}
-                title="Đăng xuất"
-                style={{ padding: 6 }}
-              >
-                <LogOut size={17} />
-              </button>
-            </div>
-          ) : (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={onOpenCreateSet}
+              title="Tạo học phần mới với hỗ trợ từ AI (Phím N)"
+              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+            >
+              <PlusCircle size={17} />
+              <span>Tạo học phần</span>
+              <span className="kbd" style={{ marginLeft: 6, fontSize: 11, background: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 'none', padding: '1px 5px' }}>N</span>
+            </button>
+
             <button
               type="button"
               className="btn btn-secondary"
-              onClick={onOpenAuth}
+              onClick={onOpenImport}
+              title="Nhập bộ từ mới từ Quizlet, Google Sheets hoặc văn bản (Phím I)"
               style={{ display: 'flex', alignItems: 'center', gap: 6 }}
             >
-              <LogIn size={16} />
-              <span>Đăng nhập</span>
+              <Plus size={17} />
+              <span>Nhập / Import</span>
+              <span className="kbd" style={{ marginLeft: 6, fontSize: 11, background: 'rgba(255,255,255,0.1)', color: 'var(--text-secondary)', border: 'none', padding: '1px 5px' }}>I</span>
             </button>
-          )}
 
-          {/* Theme Toggle Button */}
+            {/* Admin Management Button */}
+            {user && user.role === 'admin' && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={onOpenAdmin}
+                title="Quản lý và phê duyệt thành viên"
+                style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}
+              >
+                <Shield size={17} color="var(--accent-blue)" />
+                <span>Quản trị</span>
+                {pendingUsersCount > 0 && (
+                  <span
+                    style={{
+                      background: '#eab308',
+                      color: '#000000',
+                      fontSize: 10,
+                      fontWeight: 800,
+                      padding: '1px 5px',
+                      borderRadius: 8,
+                    }}
+                  >
+                    {pendingUsersCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {/* User Profile or Login Button */}
+            {user ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '5px 10px',
+                    background: 'rgba(255, 255, 255, 0.06)',
+                    borderRadius: 8,
+                    fontSize: 13,
+                    fontWeight: 600,
+                    color: 'var(--text-primary)',
+                  }}
+                  title={`Đang đăng nhập: ${user.full_name || user.username} (${user.role === 'admin' ? 'Quản trị viên' : 'Học viên'})`}
+                >
+                  <User size={15} color="var(--accent-blue)" />
+                  <span>{user.full_name || user.username}</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-icon btn-ghost"
+                  onClick={onLogout}
+                  title="Đăng xuất"
+                  style={{ padding: 6 }}
+                >
+                  <LogOut size={17} />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={onOpenAuth}
+                style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+              >
+                <LogIn size={16} />
+                <span>Đăng nhập</span>
+              </button>
+            )}
+
+            {/* Theme Toggle Button */}
+            <button
+              type="button"
+              className="btn btn-icon btn-theme-toggle"
+              onClick={onToggleTheme}
+              title={theme === 'dark' ? 'Chuyển sang giao diện Sáng (Light Mode)' : 'Chuyển sang giao diện Tối (Dark Mode)'}
+              aria-label="Chuyển đổi giao diện Sáng / Tối"
+            >
+              {theme === 'dark' ? <Sun size={19} color="#ffcd1f" /> : <Moon size={19} color="#4255ff" />}
+            </button>
+
+            <button
+              className="btn btn-icon"
+              onClick={onOpenSettings}
+              title="Cài đặt API Key & Tùy chọn"
+            >
+              <Settings size={20} />
+            </button>
+          </div>
+
+          {/* Mobile Menu Toggle Button (Visible only on screens <= 768px via CSS) */}
           <button
             type="button"
-            className="btn btn-icon btn-theme-toggle"
-            onClick={onToggleTheme}
-            title={theme === 'dark' ? 'Chuyển sang giao diện Sáng (Light Mode)' : 'Chuyển sang giao diện Tối (Dark Mode)'}
-            aria-label="Chuyển đổi giao diện Sáng / Tối"
+            className="btn btn-icon mobile-menu-toggle"
+            onClick={() => setIsDrawerOpen(true)}
+            aria-label="Mở menu điều hướng"
+            style={{ position: 'relative' }}
           >
-            {theme === 'dark' ? <Sun size={19} color="#ffcd1f" /> : <Moon size={19} color="#4255ff" />}
-          </button>
-
-          <button
-            className="btn btn-icon"
-            onClick={onOpenSettings}
-            title="Cài đặt API Key & Tùy chọn"
-          >
-            <Settings size={20} />
+            <Menu size={22} />
+            {pendingUsersCount > 0 && user?.role === 'admin' && (
+              <span className="mobile-menu-badge">{pendingUsersCount}</span>
+            )}
           </button>
         </div>
       </div>
+
+      {/* Mobile Slide-Out Drawer */}
+      {isDrawerOpen && (
+        <div className="mobile-drawer-overlay" onClick={() => setIsDrawerOpen(false)}>
+          <div className="mobile-drawer-content" onClick={(e) => e.stopPropagation()}>
+            <div className="mobile-drawer-header">
+              <div className="logo-brand">
+                <div className="logo-icon">
+                  <Zap size={18} fill="#ffffff" />
+                </div>
+                <span>QuizFast</span>
+              </div>
+              <button className="btn btn-icon btn-ghost" onClick={() => setIsDrawerOpen(false)}>
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* User Profile Card in Drawer */}
+            <div className="mobile-drawer-user-section">
+              {user ? (
+                <div className="mobile-drawer-user-card">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <div className="mobile-drawer-avatar">
+                      <User size={18} color="#ffffff" />
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+                      <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
+                        {user.full_name || user.username}
+                      </span>
+                      <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                        @{user.username} • {user.role === 'admin' ? '👑 Admin' : 'Học viên'}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => {
+                      setIsDrawerOpen(false);
+                      onLogout();
+                    }}
+                    style={{ color: 'var(--accent-red)', padding: '6px 10px', fontSize: 13, gap: 4, marginTop: 8 }}
+                  >
+                    <LogOut size={15} />
+                    <span>Đăng xuất</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ width: '100%', justifyContent: 'center', padding: '12px', fontSize: 14 }}
+                  onClick={() => {
+                    setIsDrawerOpen(false);
+                    onOpenAuth();
+                  }}
+                >
+                  <LogIn size={16} />
+                  <span>Đăng nhập / Đăng ký</span>
+                </button>
+              )}
+            </div>
+
+            {/* Mobile Navigation List */}
+            <div className="mobile-drawer-nav-list">
+              <button
+                type="button"
+                className="mobile-drawer-nav-item"
+                onClick={() => {
+                  setIsDrawerOpen(false);
+                  onOpenFolders();
+                }}
+              >
+                <Folder size={18} color="#4255ff" />
+                <span>Thư mục học phần</span>
+                {activeFolder && <span className="drawer-badge">{activeFolder.name}</span>}
+              </button>
+
+              <button
+                type="button"
+                className="mobile-drawer-nav-item"
+                onClick={() => {
+                  setIsDrawerOpen(false);
+                  onOpenCreateSet();
+                }}
+              >
+                <PlusCircle size={18} color="#22c55e" />
+                <span>Tạo học phần mới</span>
+              </button>
+
+              <button
+                type="button"
+                className="mobile-drawer-nav-item"
+                onClick={() => {
+                  setIsDrawerOpen(false);
+                  onOpenImport();
+                }}
+              >
+                <Plus size={18} color="#06b6d4" />
+                <span>Nhập / Import từ Quizlet</span>
+              </button>
+
+              {user && user.role === 'admin' && (
+                <button
+                  type="button"
+                  className="mobile-drawer-nav-item"
+                  onClick={() => {
+                    setIsDrawerOpen(false);
+                    onOpenAdmin();
+                  }}
+                >
+                  <Shield size={18} color="var(--accent-blue)" />
+                  <span>Quản trị viên</span>
+                  {pendingUsersCount > 0 && (
+                    <span className="drawer-badge badge-warning">{pendingUsersCount} chờ duyệt</span>
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="mobile-drawer-nav-item"
+                onClick={() => {
+                  onToggleTheme();
+                }}
+              >
+                {theme === 'dark' ? <Sun size={18} color="#ffcd1f" /> : <Moon size={18} color="#4255ff" />}
+                <span>Giao diện: {theme === 'dark' ? 'Tối (Dark Mode)' : 'Sáng (Light Mode)'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="mobile-drawer-nav-item"
+                onClick={() => {
+                  setIsDrawerOpen(false);
+                  onOpenSettings();
+                }}
+              >
+                <Settings size={18} color="#939bb4" />
+                <span>Cài đặt & API Key</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 }
+
 

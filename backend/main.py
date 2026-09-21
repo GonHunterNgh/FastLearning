@@ -1,8 +1,8 @@
 import os
 import asyncio
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, Response, BackgroundTasks, Query
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, BackgroundTasks, Query, Response, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -18,6 +18,7 @@ from services.tts_service import TTSService
 from services.ai_service import AIService
 from services.quizlet_scraper import scrape_quizlet_url, QuizletBlockedException
 from services.phonetics_service import get_word_ipa, get_batch_ipa
+from middleware.rate_limiter import rate_limit
 
 tts_service = TTSService()
 ai_service = AIService()
@@ -101,6 +102,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def limit_payload_size(request: Request, call_next):
+    # Reject requests with Content-Length > 2MB (2 * 1024 * 1024 bytes)
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > 2 * 1024 * 1024:
+                return JSONResponse(
+                    status_code=413,
+                    content={"detail": "Kích thước gói tin quá lớn (vượt quá 2MB)."},
+                )
+        except ValueError:
+            pass
+    return await call_next(request)
+
 
 
 class TTSRequest(BaseModel):
@@ -141,7 +157,13 @@ async def get_config():
     }
 
 @app.post("/api/tts")
-async def text_to_speech(req: TTSRequest):
+@rate_limit(max_requests=10, window_seconds=60, endpoint_name="tts", bypass_authenticated=True)
+async def text_to_speech(req: TTSRequest, request: Request):
+    if len(req.text.strip()) > 300:
+        raise HTTPException(
+            status_code=400,
+            detail="Văn bản phát âm không được vượt quá 300 ký tự.",
+        )
     try:
         service = tts_service
         if req.speech_key or req.speech_region:
@@ -245,7 +267,8 @@ async def suggest_word(req: SuggestWordRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/scrape-quizlet")
-async def scrape_quizlet(req: ScrapeQuizletRequest):
+@rate_limit(max_requests=15, window_seconds=60, endpoint_name="scrape_quizlet", bypass_authenticated=True)
+async def scrape_quizlet(req: ScrapeQuizletRequest, request: Request):
     try:
         result = await scrape_quizlet_url(req.url)
         return {

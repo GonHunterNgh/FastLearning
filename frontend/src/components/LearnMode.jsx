@@ -280,6 +280,39 @@ export default function LearnMode({
     [currentCard, set, sets, todayStr, reviewQueue.length, onUpdateSets]
   );
 
+  // Mobile Touch Gestures for Flashcard (Swipe Left -> Thuộc, Swipe Right -> Chưa thuộc)
+  const touchStartXRef = useRef(null);
+  const touchStartYRef = useRef(null);
+
+  const handleTouchStart = (e) => {
+    if (e.touches && e.touches.length === 1) {
+      touchStartXRef.current = e.touches[0].clientX;
+      touchStartYRef.current = e.touches[0].clientY;
+    }
+  };
+
+  const handleTouchEnd = (e) => {
+    if (touchStartXRef.current === null || touchStartYRef.current === null) return;
+    if (!e.changedTouches || e.changedTouches.length === 0) return;
+
+    const diffX = e.changedTouches[0].clientX - touchStartXRef.current;
+    const diffY = e.changedTouches[0].clientY - touchStartYRef.current;
+
+    // Only trigger swipe if horizontal movement is dominant and > 50px
+    if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 50) {
+      if (diffX < 0) {
+        // Swiped Left -> "Thuộc"
+        handleRate(true);
+      } else {
+        // Swiped Right -> "Chưa thuộc"
+        handleRate(false);
+      }
+    }
+
+    touchStartXRef.current = null;
+    touchStartYRef.current = null;
+  };
+
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -515,7 +548,12 @@ export default function LearnMode({
       ) : (
         /* Active 3D Flashcard & 2 Rating Buttons */
         <>
-          <div className="card-perspective-box" onClick={handleFlip}>
+          <div
+            className="card-perspective-box"
+            onClick={handleFlip}
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
+          >
             <div className={`flashcard-inner ${isFlipped ? 'is-flipped' : ''}`}>
               {/* FACE 1: FRONT */}
               <div className="card-face card-front">

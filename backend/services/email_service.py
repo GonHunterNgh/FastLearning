@@ -71,9 +71,9 @@ def send_new_user_notification_sync(username: str, full_name: str, created_at: d
     Tự động ưu tiên Resend API hoặc Brevo REST API (Port 443), fallback sang SMTP Relay.
     Nếu có user_id, đính kèm nút phê duyệt nhanh 1-click bảo mật (hạn 48h).
     """
-    resend_api_key = (os.getenv("RESEND_API_KEY") or RESEND_API_KEY or "").strip()
-    brevo_api_key = (os.getenv("BREVO_API_KEY") or BREVO_API_KEY or "").strip()
-    password_smtp = (os.getenv("MAIL_PASSWORD") or MAIL_PASSWORD or "").strip()
+    resend_api_key = (os.getenv("RESEND_API_KEY") or "").strip()
+    brevo_api_key = (os.getenv("BREVO_API_KEY") or "").strip()
+    password_smtp = (os.getenv("MAIL_PASSWORD") or "").strip()
     
     # Nếu password bắt đầu bằng re_ thì là Resend API Key, xkeysib- là Brevo API Key
     if password_smtp.startswith("re_"):
@@ -83,15 +83,19 @@ def send_new_user_notification_sync(username: str, full_name: str, created_at: d
 
     effective_api_key = brevo_api_key
 
-    host = (os.getenv("MAIL_HOST") or MAIL_HOST or "").strip()
-    port = int(str(os.getenv("MAIL_PORT") or MAIL_PORT).strip())
-    username_smtp = (os.getenv("MAIL_USERNAME") or MAIL_USERNAME or "").strip()
-    mail_from = (os.getenv("MAIL_FROM") or MAIL_FROM or "").strip()
-    mail_from_name = (os.getenv("MAIL_FROM_NAME") or MAIL_FROM_NAME or "").strip()
+    host = (os.getenv("MAIL_HOST") or "smtp-relay.brevo.com").strip()
+    port = int(str(os.getenv("MAIL_PORT") or "587").strip())
+    username_smtp = (os.getenv("MAIL_USERNAME") or "").strip()
+    mail_from = (os.getenv("MAIL_FROM") or "").strip()
+    mail_from_name = (os.getenv("MAIL_FROM_NAME") or "QuizFast Admin Notification").strip()
     admin_email = (os.getenv("ADMIN_NOTIFICATION_EMAIL") or mail_from or "").strip()
 
     if not admin_email or not mail_from:
         print("⚠️ [Email] Chưa cấu hình ADMIN_NOTIFICATION_EMAIL hoặc MAIL_FROM. Bỏ qua gửi email.")
+        return False
+
+    if not resend_api_key and not effective_api_key and not (username_smtp and password_smtp):
+        print("⚠️ [Email] Chưa cấu hình bất kỳ phương thức gửi email nào (Resend, Brevo hoặc SMTP). Bỏ qua gửi email.")
         return False
 
     created_time_str = (created_at or datetime.now()).strftime("%H:%M:%S ngày %d/%m/%Y")
@@ -241,9 +245,9 @@ def send_password_reset_request_notification_sync(username: str, full_name: str,
     """
     Gửi email thông báo tới Admin khi học viên gửi yêu cầu cấp lại mật khẩu.
     """
-    resend_api_key = (os.getenv("RESEND_API_KEY") or RESEND_API_KEY or "").strip()
-    brevo_api_key = (os.getenv("BREVO_API_KEY") or BREVO_API_KEY or "").strip()
-    password_smtp = (os.getenv("MAIL_PASSWORD") or MAIL_PASSWORD or "").strip()
+    resend_api_key = (os.getenv("RESEND_API_KEY") or "").strip()
+    brevo_api_key = (os.getenv("BREVO_API_KEY") or "").strip()
+    password_smtp = (os.getenv("MAIL_PASSWORD") or "").strip()
     
     if password_smtp.startswith("re_"):
         resend_api_key = password_smtp
@@ -252,15 +256,18 @@ def send_password_reset_request_notification_sync(username: str, full_name: str,
 
     effective_api_key = brevo_api_key
 
-    host = (os.getenv("MAIL_HOST") or MAIL_HOST or "").strip()
-    port = int(str(os.getenv("MAIL_PORT") or MAIL_PORT).strip())
-    username_smtp = (os.getenv("MAIL_USERNAME") or MAIL_USERNAME or "").strip()
-    mail_from = (os.getenv("MAIL_FROM") or MAIL_FROM or "").strip()
-    mail_from_name = (os.getenv("MAIL_FROM_NAME") or MAIL_FROM_NAME or "").strip()
+    host = (os.getenv("MAIL_HOST") or "smtp-relay.brevo.com").strip()
+    port = int(str(os.getenv("MAIL_PORT") or "587").strip())
+    username_smtp = (os.getenv("MAIL_USERNAME") or "").strip()
+    mail_from = (os.getenv("MAIL_FROM") or "").strip()
+    mail_from_name = (os.getenv("MAIL_FROM_NAME") or "QuizFast Admin Notification").strip()
     admin_email = (os.getenv("ADMIN_NOTIFICATION_EMAIL") or mail_from or "").strip()
 
     if not admin_email or not mail_from:
         print("⚠️ [Email] Chưa cấu hình ADMIN_NOTIFICATION_EMAIL hoặc MAIL_FROM. Bỏ qua gửi email.")
+        return False
+
+    if not resend_api_key and not effective_api_key and not (username_smtp and password_smtp):
         return False
 
     time_str = (created_at or datetime.now()).strftime("%H:%M:%S ngày %d/%m/%Y")

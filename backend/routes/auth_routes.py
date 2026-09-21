@@ -1,12 +1,13 @@
 import re
 import json
 from typing import Optional, List
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Query
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Query, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from database import get_db
 from models import User, StudySet, Folder
+from middleware.rate_limiter import rate_limit, limiter
 from services.email_service import (
     send_new_user_notification_sync,
     send_password_reset_request_notification_sync,
@@ -44,7 +45,8 @@ class AdminResetPasswordRequest(BaseModel):
     new_password: Optional[str] = Field("123456", min_length=6, max_length=100)
 
 @router.post("/auth/register")
-def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+@rate_limit(max_requests=5, window_seconds=60, endpoint_name="auth_register", bypass_authenticated=False)
+def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, request: Request, db: Session = Depends(get_db)):
     clean_username = req.username.strip().lower()
     if not re.match(r"^[a-zA-Z0-9_.-]+$", clean_username):
         raise HTTPException(
@@ -115,7 +117,8 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, db: S
         }
 
 @router.post("/auth/login")
-def login_user(req: LoginRequest, db: Session = Depends(get_db)):
+@rate_limit(max_requests=10, window_seconds=60, endpoint_name="auth_login", bypass_authenticated=False)
+def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     clean_username = req.username.strip().lower()
     user = db.query(User).filter(User.username == clean_username).first()
 
@@ -224,12 +227,13 @@ def delete_user(user_id: int, admin: User = Depends(get_admin_user), db: Session
     return {"success": True, "message": f"Đã xóa tài khoản {user.username}."}
 
 @router.post("/auth/forgot-password")
-def forgot_password(req: ForgotPasswordRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+@rate_limit(max_requests=3, window_seconds=60, endpoint_name="auth_forgot_password", bypass_authenticated=False)
+def forgot_password(req: ForgotPasswordRequest, background_tasks: BackgroundTasks, request: Request, db: Session = Depends(get_db)):
     clean_username = req.username.strip().lower()
     user = db.query(User).filter(User.username == clean_username).first()
     
-    # Nếu user tồn tại, gửi email thông báo tới Admin
-    if user:
+    # Nếu user tồn tại và không trong cooldown 5 phút (300s) -> Gửi email cho Admin
+    if user and not limiter.check_email_cooldown(clean_username, cooldown_seconds=300):
         background_tasks.add_task(
             send_password_reset_request_notification_sync,
             user.username,
