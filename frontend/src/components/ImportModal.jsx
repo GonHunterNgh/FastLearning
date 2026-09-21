@@ -232,7 +232,7 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
       onImportSet({
         id: 'set-' + Date.now(),
         title: finalTitle,
-        description: setDescription.trim() || `Phân tích và dịch nghĩa bởi OpenCode Zen`,
+        description: setDescription.trim() || `Phân tích và dịch nghĩa bởi Groq Cloud AI`,
         createdAt: new Date().toISOString(),
         cards,
       });
@@ -240,7 +240,7 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
       onClose();
     } catch (err) {
       console.error('AI enrich error:', err);
-      setErrorMsg(err.message || 'Lỗi khi gọi AI OpenCode Zen.');
+      setErrorMsg(err.message || 'Lỗi khi gọi AI Groq Cloud.');
     } finally {
       setIsLoading(false);
     }
@@ -429,7 +429,7 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
             }}
           >
             <Sparkles size={16} />
-            <span>AI OpenCode Zen</span>
+            <span>AI Groq Cloud</span>
           </button>
 
           <button
@@ -578,8 +578,20 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
                 onChange={(e) => setAiWordsText(e.target.value)}
                 style={{ minHeight: 180 }}
               />
-              <span className="form-hint">
-                AI OpenCode Zen sẽ tự động phân tích và tạo: Phiên âm quốc tế IPA chuẩn, định nghĩa tiếng Việt dễ hiểu, và câu ví dụ song ngữ.
+              <span className="form-hint" style={{ display: 'block', marginTop: 8 }}>
+                AI Groq Cloud sẽ tự động phân tích và tạo: Phiên âm quốc tế IPA chuẩn, định nghĩa tiếng Việt dễ hiểu, và câu ví dụ song ngữ.
+                <span style={{ display: 'block', marginTop: 4, color: '#7282ff' }}>
+                  💡 Chưa có API Key? Lấy miễn phí tại{' '}
+                  <a
+                    href="https://console.groq.com/keys"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: '#ffcd1f', textDecoration: 'underline', fontWeight: 600 }}
+                  >
+                    console.groq.com/keys
+                  </a>{' '}
+                  hoặc mở Cài đặt (biểu tượng bánh răng) để dán khóa.
+                </span>
               </span>
             </div>
           )}
@@ -819,7 +831,7 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
               ) : (
                 <>
                   <Sparkles size={18} />
-                  <span>Sinh thẻ bằng OpenCode Zen</span>
+                  <span>Sinh thẻ bằng Groq AI</span>
                 </>
               )}
             </button>

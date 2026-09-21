@@ -211,8 +211,8 @@ export async function prefetchAudioBatch(rawWords, customOptions = {}) {
 
 export async function enrichWords(words, customApiKey = null, customModel = null) {
   const settings = getAppSettings();
-  const apiKey = customApiKey || settings.opencodeApiKey || null;
-  const model = customModel || settings.opencodeModel || 'zen-default';
+  const apiKey = customApiKey || settings.groqApiKey || settings.opencodeApiKey || null;
+  const model = customModel || settings.groqModel || settings.opencodeModel || 'llama-3.3-70b-versatile';
 
   const response = await fetch('/api/ai/enrich', {
     method: 'POST',
@@ -222,12 +222,13 @@ export async function enrichWords(words, customApiKey = null, customModel = null
     body: JSON.stringify({
       words,
       api_key: apiKey,
+      groq_api_key: apiKey,
       model,
     }),
   });
 
   if (!response.ok) {
-    const err = await response.json().catch(() => ({ detail: 'Lỗi gọi AI OpenCode Zen' }));
+    const err = await response.json().catch(() => ({ detail: 'Lỗi gọi AI Groq Cloud' }));
     throw new Error(err.detail || `Lỗi AI (${response.status})`);
   }
 
@@ -273,12 +274,19 @@ export async function fetchBatchPhonetics(terms) {
 
 export async function suggestWord(word) {
   if (!word || !word.trim()) return null;
+  const settings = getAppSettings();
+  const apiKey = settings.groqApiKey || settings.opencodeApiKey || null;
+
   const res = await fetch('/api/ai/suggest', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ word: word.trim() }),
+    body: JSON.stringify({
+      word: word.trim(),
+      groq_api_key: apiKey,
+      api_key: apiKey,
+    }),
   });
 
   if (!res.ok) {

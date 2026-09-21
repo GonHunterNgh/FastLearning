@@ -59,9 +59,10 @@ class AIService:
         words: List[str],
         api_key: Optional[str] = None,
         model: Optional[str] = None,
+        groq_api_key: Optional[str] = None,
     ) -> List[Dict[str, str]]:
-        active_key = api_key or self.api_key
-        target_model = model or self.default_model
+        active_groq_key = groq_api_key or (api_key if api_key and api_key.startswith("gsk_") else None) or config.GROQ_API_KEY
+        active_zen_key = api_key or self.api_key
 
         clean_words = [w.strip() for w in words if w.strip()]
         if not clean_words:
@@ -89,11 +90,33 @@ class AIService:
             },
         ]
 
-        headers = {
-            "Content-Type": "application/json",
-        }
-        if active_key:
-            headers["Authorization"] = f"Bearer {active_key}"
+        # 1. Try Groq first if key available
+        if active_groq_key:
+            try:
+                groq_model = model if (model and ("llama" in model.lower() or "mixtral" in model.lower())) else config.GROQ_MODEL
+                headers = {
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {active_groq_key}",
+                }
+                payload = {
+                    "model": groq_model,
+                    "messages": messages,
+                    "temperature": 0.2,
+                }
+                url = f"{config.GROQ_BASE_URL}/chat/completions"
+                async with httpx.AsyncClient(timeout=30.0) as client:
+                    response = await client.post(url, headers=headers, json=payload)
+                    if response.status_code == 200:
+                        content = response.json()["choices"][0]["message"]["content"]
+                        return parse_ai_json_response(content)
+            except Exception as e:
+                print(f"Groq enrich_words error: {e}")
+
+        # 2. Fallback to OpenCode Zen
+        target_model = model or self.default_model
+        headers = {"Content-Type": "application/json"}
+        if active_zen_key:
+            headers["Authorization"] = f"Bearer {active_zen_key}"
 
         payload = {
             "model": target_model,
@@ -106,27 +129,32 @@ class AIService:
             try:
                 response = await client.post(url, headers=headers, json=payload)
             except Exception as e:
-                raise RuntimeError(f"Lỗi kết nối tới OpenCode Zen ({self.base_url}): {str(e)}")
+                raise RuntimeError(f"Lỗi kết nối tới AI ({self.base_url}): {str(e)}")
 
             if response.status_code != 200:
                 raise RuntimeError(
-                    f"OpenCode Zen API lỗi ({response.status_code}): {response.text}"
+                    f"AI API lỗi ({response.status_code}): {response.text}"
                 )
 
             data = response.json()
             try:
                 content = data["choices"][0]["message"]["content"]
             except (KeyError, IndexError):
-                raise RuntimeError(f"Định dạng phản hồi không hợp lệ từ OpenCode Zen: {data}")
+                raise RuntimeError(f"Định dạng phản hồi không hợp lệ từ AI: {data}")
 
             return parse_ai_json_response(content)
 
-    async def suggest_word_details(self, word: str) -> Dict[str, Any]:
+    async def suggest_word_details(
+        self,
+        word: str,
+        groq_api_key: Optional[str] = None,
+        api_key: Optional[str] = None,
+    ) -> Dict[str, Any]:
         clean_word = (word or "").strip()
         if not clean_word:
             raise ValueError("Từ vựng không được để trống.")
 
-        groq_key = config.GROQ_API_KEY
+        groq_key = groq_api_key or (api_key if api_key and api_key.startswith("gsk_") else None) or config.GROQ_API_KEY
         groq_url = f"{config.GROQ_BASE_URL}/chat/completions"
         groq_model = config.GROQ_MODEL
 
@@ -172,11 +200,12 @@ class AIService:
                 print(f"Groq API call warning: {e}")
 
         # 2. Fallback to OpenCode Zen if Groq failed
-        if not content and self.api_key:
+        active_zen_key = api_key or self.api_key
+        if not content and active_zen_key:
             try:
                 headers = {
                     "Content-Type": "application/json",
-                    "Authorization": f"Bearer {self.api_key}",
+                    "Authorization": f"Bearer {active_zen_key}",
                 }
                 payload = {
                     "model": self.default_model,

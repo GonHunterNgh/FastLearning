@@ -175,18 +175,26 @@ export function getAppSettings() {
       speechRate: '0%',
       speechKey: '',
       speechRegion: 'southeastasia',
+      groqApiKey: '',
+      groqModel: 'llama-3.3-70b-versatile',
       opencodeApiKey: '',
       opencodeModel: 'zen-default',
       autoPlayAudio: false,
       cardFrontSide: 'term', // 'term': Tiếng Anh trước, 'definition': Tiếng Việt trước
     };
-    return raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
+    const parsed = raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
+    if (!parsed.groqApiKey && parsed.opencodeApiKey) {
+      parsed.groqApiKey = parsed.opencodeApiKey;
+    }
+    return parsed;
   } catch (e) {
     return {
       speechVoice: 'en-GB-SoniaNeural',
       speechRate: '0%',
       speechKey: '',
       speechRegion: 'southeastasia',
+      groqApiKey: '',
+      groqModel: 'llama-3.3-70b-versatile',
       opencodeApiKey: '',
       opencodeModel: 'zen-default',
       autoPlayAudio: false,

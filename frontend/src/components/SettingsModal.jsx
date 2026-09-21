@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Key, Mic, Volume2, Save, Download, Upload, Check, Eye, EyeOff, Languages, FileText, FileSpreadsheet, Database } from 'lucide-react';
+import { X, Key, Mic, Volume2, Save, Download, Upload, Check, Eye, EyeOff, Languages, FileText, FileSpreadsheet, Database, ExternalLink } from 'lucide-react';
 import { getAppSettings, saveAppSettings } from '../services/storage';
 import { playAudio } from '../services/api';
 import {
@@ -243,20 +243,81 @@ export default function SettingsModal({
             </div>
           </div>
 
-          {/* OpenCode Zen Configuration */}
+          {/* Groq Cloud AI Configuration */}
           <div style={{ background: 'var(--bg-primary)', padding: 16, borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <Key size={18} color="#23b26d" />
-              <h3 style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>3. Cấu hình OpenCode Zen (AI Sinh Từ)</h3>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Key size={18} color="#f59e0b" />
+                <h3 style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>
+                  3. Cấu hình Groq Cloud AI (Sinh Từ & Phiên Âm IPA)
+                </h3>
+              </div>
+              <span
+                style={{
+                  fontSize: 11,
+                  background: 'rgba(35, 194, 137, 0.15)',
+                  color: '#23c289',
+                  padding: '2px 8px',
+                  borderRadius: 12,
+                  fontWeight: 700,
+                }}
+              >
+                Miễn phí 100%
+              </span>
+            </div>
+
+            {/* Step-by-step Guide Box */}
+            <div
+              style={{
+                background: 'rgba(66, 85, 255, 0.08)',
+                border: '1px solid rgba(66, 85, 255, 0.25)',
+                borderRadius: 'var(--radius-md)',
+                padding: '12px 14px',
+                marginBottom: 14,
+                fontSize: 13,
+                lineHeight: 1.5,
+              }}
+            >
+              <div style={{ fontWeight: 700, color: '#7282ff', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span>📖 Hướng dẫn lấy Groq API Key miễn phí:</span>
+                <a
+                  href="https://console.groq.com/keys"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    color: '#ffcd1f',
+                    textDecoration: 'underline',
+                    fontWeight: 700,
+                    marginLeft: 'auto',
+                  }}
+                >
+                  <span>Mở console.groq.com/keys</span>
+                  <ExternalLink size={13} />
+                </a>
+              </div>
+              <ol style={{ margin: 0, paddingLeft: 18, color: 'var(--text-secondary)' }}>
+                <li>
+                  Truy cập <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" style={{ color: '#7282ff', fontWeight: 600 }}>console.groq.com/keys</a> và đăng nhập bằng <strong>Google</strong> hoặc <strong>GitHub</strong>.
+                </li>
+                <li>
+                  Nhấp nút <strong>"Create API Key"</strong>, đặt tên bất kỳ (ví dụ: <code>QuizFast</code>) rồi bấm <strong>Submit</strong>.
+                </li>
+                <li>
+                  Nhấp <strong>Copy</strong> mã khóa có tiền tố <code>gsk_...</code> và dán vào ô bên dưới.
+                </li>
+              </ol>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: 12, marginBottom: 12 }}>
               <div className="form-group">
-                <label className="form-label">Endpoint OpenCode Zen</label>
+                <label className="form-label">Endpoint Groq</label>
                 <input
                   type="text"
                   className="form-input"
-                  value={settings.opencodeZenBaseUrl || 'https://opencode.ai/zen/v1'}
+                  value="https://api.groq.com/openai/v1"
                   disabled
                 />
               </div>
@@ -265,25 +326,28 @@ export default function SettingsModal({
                 <label className="form-label">Model AI</label>
                 <select
                   className="form-input"
-                  value={settings.opencodeModel || 'zen-default'}
-                  onChange={(e) => handleChange('opencodeModel', e.target.value)}
+                  value={settings.groqModel || 'llama-3.3-70b-versatile'}
+                  onChange={(e) => handleChange('groqModel', e.target.value)}
                 >
-                  <option value="zen-default">zen-default (Khuyên dùng)</option>
-                  <option value="zen-fast">zen-fast (Tốc độ cao)</option>
-                  <option value="zen-advanced">zen-advanced</option>
+                  <option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile (Khuyên dùng - Chuẩn nhất)</option>
+                  <option value="llama-3.1-8b-instant">llama-3.1-8b-instant (Siêu nhanh ~100ms)</option>
+                  <option value="mixtral-8x7b-32768">mixtral-8x7b-32768</option>
                 </select>
               </div>
             </div>
 
             <div className="form-group">
-              <label className="form-label">OpenCode Zen API Key (hoặc nhập vào file backend/.env)</label>
+              <label className="form-label">Groq API Key (bắt đầu bằng gsk_...)</label>
               <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                 <input
                   type={showAiKey ? 'text' : 'password'}
                   className="form-input"
-                  placeholder="Nhập OpenCode API key của bạn vào đây..."
-                  value={settings.opencodeApiKey || ''}
-                  onChange={(e) => handleChange('opencodeApiKey', e.target.value)}
+                  placeholder="Dán mã khóa gsk_... vào đây"
+                  value={settings.groqApiKey || settings.opencodeApiKey || ''}
+                  onChange={(e) => {
+                    handleChange('groqApiKey', e.target.value);
+                    handleChange('opencodeApiKey', e.target.value);
+                  }}
                   style={{ paddingRight: 40 }}
                 />
                 <button

@@ -129,11 +129,14 @@ class TTSRequest(BaseModel):
 
 class EnrichRequest(BaseModel):
     words: List[str] = Field(..., min_length=1, max_length=50, description="List of English words to enrich (max 50 words)")
-    api_key: Optional[str] = Field(None, description="Optional override OpenCode Zen API key")
-    model: Optional[str] = Field("zen-default", description="Model name, e.g. zen-default or zen-fast")
+    api_key: Optional[str] = Field(None, description="Optional override API key")
+    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
+    model: Optional[str] = Field(None, description="Model name, e.g. llama-3.3-70b-versatile or zen-default")
 
 class SuggestWordRequest(BaseModel):
     word: str = Field(..., min_length=1, max_length=100, description="Word to suggest details for (1-100 chars)")
+    api_key: Optional[str] = Field(None, description="Optional override API key")
+    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
 
 class ScrapeQuizletRequest(BaseModel):
     url: str = Field(..., min_length=5, description="Quizlet study set URL")
@@ -251,6 +254,7 @@ async def enrich_vocabulary(req: EnrichRequest):
             words=req.words,
             api_key=req.api_key,
             model=req.model,
+            groq_api_key=req.groq_api_key,
         )
         return {"success": True, "cards": results}
     except Exception as e:
@@ -259,7 +263,11 @@ async def enrich_vocabulary(req: EnrichRequest):
 @app.post("/api/ai/suggest")
 async def suggest_word(req: SuggestWordRequest):
     try:
-        suggestion = await ai_service.suggest_word_details(req.word)
+        suggestion = await ai_service.suggest_word_details(
+            word=req.word,
+            groq_api_key=req.groq_api_key,
+            api_key=req.api_key,
+        )
         return {"success": True, "suggestion": suggestion}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
