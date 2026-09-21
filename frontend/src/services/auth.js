@@ -97,6 +97,23 @@ export async function approveUser(userId) {
   return data;
 }
 
+export async function revokeUser(userId) {
+  const token = getAuthToken();
+  if (!token) throw new Error('Chưa đăng nhập');
+
+  const res = await fetch(`/api/admin/users/${userId}/revoke`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || 'Lỗi khi thu hồi quyền người dùng');
+  }
+
+  return data;
+}
+
 export async function toggleUserRole(userId) {
   const token = getAuthToken();
   if (!token) throw new Error('Chưa đăng nhập');

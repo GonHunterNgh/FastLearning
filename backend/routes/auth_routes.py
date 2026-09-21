@@ -167,6 +167,19 @@ def approve_user(user_id: int, admin: User = Depends(get_admin_user), db: Sessio
     db.commit()
     return {"success": True, "message": f"Đã phê duyệt người dùng {user.username}."}
 
+@router.post("/admin/users/{user_id}/revoke")
+def revoke_user(user_id: int, admin: User = Depends(get_admin_user), db: Session = Depends(get_db)):
+    if user_id == admin.id:
+        raise HTTPException(status_code=400, detail="Không thể tự thu hồi quyền của chính mình.")
+    
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
+    
+    user.is_approved = False
+    db.commit()
+    return {"success": True, "message": f"Đã thu hồi quyền truy cập của {user.username}."}
+
 @router.post("/admin/users/{user_id}/toggle-role")
 def toggle_user_role(user_id: int, admin: User = Depends(get_admin_user), db: Session = Depends(get_db)):
     if user_id == admin.id:

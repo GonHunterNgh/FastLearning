@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { X, Shield, Check, Trash2, UserCheck, AlertCircle, Loader2, RefreshCw, UserCog } from 'lucide-react';
-import { fetchAllUsers, approveUser, toggleUserRole, deleteUser } from '../services/auth';
+import { X, Shield, Check, Trash2, UserCheck, AlertCircle, Loader2, RefreshCw, UserCog, UserMinus } from 'lucide-react';
+import { fetchAllUsers, approveUser, revokeUser, toggleUserRole, deleteUser } from '../services/auth';
 
 export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
   const [users, setUsers] = useState([]);
@@ -45,6 +45,24 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
       await loadUsers();
     } catch (err) {
       setErrorMsg(err.message || 'Lỗi khi phê duyệt.');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleRevoke = async (userId, username) => {
+    if (!window.confirm(`Bạn có chắc chắn muốn Kick / Thu hồi quyền của @${username}? Người này sẽ bị chặn truy cập và chuyển về danh sách chờ phê duyệt.`)) {
+      return;
+    }
+    setActionLoadingId(userId);
+    setErrorMsg('');
+    setActionSuccessMsg('');
+    try {
+      await revokeUser(userId);
+      setActionSuccessMsg(`Đã thu hồi quyền truy cập của @${username}.`);
+      await loadUsers();
+    } catch (err) {
+      setErrorMsg(err.message || 'Lỗi khi thu hồi quyền.');
     } finally {
       setActionLoadingId(null);
     }
@@ -186,28 +204,49 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
                       </span>
                     </div>
 
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => handleApprove(u.id, u.username)}
-                      disabled={actionLoadingId === u.id}
-                      style={{
-                        background: 'linear-gradient(135deg, #10b981, #059669)',
-                        border: 'none',
-                        padding: '6px 14px',
-                        fontSize: 13,
-                        fontWeight: 600,
-                      }}
-                    >
-                      {actionLoadingId === u.id ? (
-                        <Loader2 size={14} className="animate-spin" />
-                      ) : (
-                        <>
-                          <UserCheck size={15} />
-                          <span>Phê duyệt</span>
-                        </>
-                      )}
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => handleApprove(u.id, u.username)}
+                        disabled={actionLoadingId === u.id}
+                        style={{
+                          background: 'linear-gradient(135deg, #10b981, #059669)',
+                          border: 'none',
+                          padding: '6px 14px',
+                          fontSize: 13,
+                          fontWeight: 600,
+                        }}
+                      >
+                        {actionLoadingId === u.id ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : (
+                          <>
+                            <UserCheck size={15} />
+                            <span>Phê duyệt</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => handleDelete(u.id, u.username)}
+                        disabled={actionLoadingId === u.id}
+                        title="Từ chối và xóa yêu cầu"
+                        style={{
+                          padding: '6px 10px',
+                          fontSize: 13,
+                          color: 'var(--accent-red)',
+                          border: '1px solid rgba(255, 82, 99, 0.3)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                      >
+                        <Trash2 size={14} />
+                        <span>Từ chối</span>
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -271,6 +310,18 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      {u.role !== 'admin' && (
+                        <button
+                          type="button"
+                          className="btn btn-icon btn-ghost"
+                          onClick={() => handleRevoke(u.id, u.username)}
+                          disabled={actionLoadingId === u.id}
+                          title="Kick / Thu hồi quyền phê duyệt (chuyển về danh sách chờ)"
+                          style={{ padding: 6, color: '#f59e0b' }}
+                        >
+                          <UserMinus size={16} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn btn-icon btn-ghost"
@@ -286,7 +337,7 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
                         className="btn btn-icon btn-ghost"
                         onClick={() => handleDelete(u.id, u.username)}
                         disabled={actionLoadingId === u.id}
-                        title="Xóa tài khoản"
+                        title="Xóa vĩnh viễn tài khoản"
                         style={{ padding: 6, color: 'var(--accent-red)' }}
                       >
                         <Trash2 size={16} />

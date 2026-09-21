@@ -39,11 +39,14 @@ def test_send_new_user_notification_missing_credentials():
         res = send_new_user_notification_sync("johndoe", "John Doe")
         assert res is False
 
+import uuid
+
 def test_registration_triggers_email_background_task():
+    unique_user = f"email_test_{uuid.uuid4().hex[:6]}"
     with patch("routes.auth_routes.send_new_user_notification_sync") as mock_email_send:
         # Register a unique user
         res = client.post("/api/auth/register", json={
-            "username": "email_test_user_unique",
+            "username": unique_user,
             "password": "password123",
             "full_name": "Email Test Fullname",
         })
@@ -54,5 +57,5 @@ def test_registration_triggers_email_background_task():
         if not data["is_approved"]:
             assert mock_email_send.called
             args, _ = mock_email_send.call_args
-            assert args[0] == "email_test_user_unique"
+            assert args[0] == unique_user
             assert args[1] == "Email Test Fullname"
