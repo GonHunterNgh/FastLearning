@@ -9,6 +9,7 @@ import {
   Loader2,
   FileSpreadsheet,
   ExternalLink,
+  Folder,
 } from 'lucide-react';
 import {
   scrapeQuizlet,
@@ -17,9 +18,23 @@ import {
   parseGoogleSheet,
 } from '../services/api';
 
-export default function ImportModal({ isOpen, onClose, onImportSet, onOpenSettings }) {
+export default function ImportModal({
+  isOpen,
+  onClose,
+  onImportSet,
+  onOpenSettings,
+  folders = [],
+  activeFolderId = null,
+}) {
   const [activeTab, setActiveTab] = useState('scrape'); // 'scrape' | 'text' | 'ai' | 'sheet'
   const [setTitle, setSetTitle] = useState('');
+  const [selectedFolderId, setSelectedFolderId] = useState(activeFolderId || '');
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setSelectedFolderId(activeFolderId || '');
+    }
+  }, [isOpen, activeFolderId]);
   const [setDescription, setSetDescription] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -136,13 +151,16 @@ export default function ImportModal({ isOpen, onClose, onImportSet, onOpenSettin
       }
 
       const finalTitle = setTitle.trim() || data.title || 'Bộ từ Quizlet mới';
-      onImportSet({
-        id: 'set-' + Date.now(),
-        title: finalTitle,
-        description: setDescription.trim() || '',
-        createdAt: new Date().toISOString(),
-        cards,
-      });
+      onImportSet(
+        {
+          id: 'set-' + Date.now(),
+          title: finalTitle,
+          description: setDescription.trim() || '',
+          createdAt: new Date().toISOString(),
+          cards,
+        },
+        selectedFolderId || null
+      );
 
       onClose();
     } catch (err) {
@@ -180,13 +198,16 @@ export default function ImportModal({ isOpen, onClose, onImportSet, onOpenSettin
       }
 
       const finalTitle = setTitle.trim() || `Học phần mới (${cards.length} từ)`;
-      onImportSet({
-        id: 'set-' + Date.now(),
-        title: finalTitle,
-        description: setDescription.trim() || '',
-        createdAt: new Date().toISOString(),
-        cards,
-      });
+      onImportSet(
+        {
+          id: 'set-' + Date.now(),
+          title: finalTitle,
+          description: setDescription.trim() || '',
+          createdAt: new Date().toISOString(),
+          cards,
+        },
+        selectedFolderId || null
+      );
 
       onClose();
     } catch (err) {
@@ -229,13 +250,16 @@ export default function ImportModal({ isOpen, onClose, onImportSet, onOpenSettin
       }));
 
       const finalTitle = setTitle.trim() || `Từ vựng sinh bởi AI (${cards.length} từ)`;
-      onImportSet({
-        id: 'set-' + Date.now(),
-        title: finalTitle,
-        description: setDescription.trim() || `Phân tích và dịch nghĩa bởi Groq Cloud AI`,
-        createdAt: new Date().toISOString(),
-        cards,
-      });
+      onImportSet(
+        {
+          id: 'set-' + Date.now(),
+          title: finalTitle,
+          description: setDescription.trim() || `Phân tích và dịch nghĩa bởi Groq Cloud AI`,
+          createdAt: new Date().toISOString(),
+          cards,
+        },
+        selectedFolderId || null
+      );
 
       onClose();
     } catch (err) {
@@ -376,7 +400,7 @@ export default function ImportModal({ isOpen, onClose, onImportSet, onOpenSettin
       }
 
       if (importedSets.length > 0) {
-        onImportSet(importedSets);
+        onImportSet(importedSets, selectedFolderId || null);
         onClose();
       } else {
         throw new Error('Không thể nhập học phần nào. ' + errors.join('; '));
@@ -476,19 +500,48 @@ export default function ImportModal({ isOpen, onClose, onImportSet, onOpenSettin
             </div>
           )}
 
-          {/* Common Set Metadata */}
-          {activeTab !== 'sheet' && (
-            <div className="form-group">
-              <label className="form-label">Tên học phần (*)</label>
-              <input
-                type="text"
+          {/* Common Set Metadata & Folder Selection */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: activeTab !== 'sheet' ? '3fr 2fr' : '1fr',
+              gap: 12,
+              marginBottom: 16,
+            }}
+          >
+            {activeTab !== 'sheet' && (
+              <div className="form-group" style={{ margin: 0 }}>
+                <label className="form-label">Tên học phần (*)</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Ví dụ: 3000 Từ vựng Oxford thông dụng"
+                  value={setTitle}
+                  onChange={(e) => setSetTitle(e.target.value)}
+                />
+              </div>
+            )}
+
+            <div className="form-group" style={{ margin: 0 }}>
+              <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Folder size={15} style={{ color: '#4255ff' }} />
+                <span>Thư mục lưu trữ</span>
+              </label>
+              <select
                 className="form-input"
-                placeholder="Ví dụ: 3000 Từ vựng Oxford thông dụng"
-                value={setTitle}
-                onChange={(e) => setSetTitle(e.target.value)}
-              />
+                value={selectedFolderId}
+                onChange={(e) => setSelectedFolderId(e.target.value)}
+                style={{ cursor: 'pointer' }}
+              >
+                <option value="">Không chọn thư mục (Tất cả)</option>
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    📁 {f.name} ({f.setIds ? f.setIds.length : 0} học phần)
+                  </option>
+                ))}
+              </select>
             </div>
-          )}
+          </div>
 
 
           {/* TAB 1: Quizlet Text Export */}

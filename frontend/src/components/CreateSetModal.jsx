@@ -9,6 +9,7 @@ import {
   BookOpen,
   Check,
   ChevronDown,
+  Folder,
 } from 'lucide-react';
 import { suggestWord } from '../services/api';
 import { getAppSettings } from '../services/storage';
@@ -42,9 +43,23 @@ function createEmptyCard(idx) {
   };
 }
 
-export default function CreateSetModal({ isOpen, onClose, onSaveSet, onOpenSettings }) {
+export default function CreateSetModal({
+  isOpen,
+  onClose,
+  onSaveSet,
+  onOpenSettings,
+  folders = [],
+  activeFolderId = null,
+}) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [selectedFolderId, setSelectedFolderId] = useState(activeFolderId || '');
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setSelectedFolderId(activeFolderId || '');
+    }
+  }, [isOpen, activeFolderId]);
   const [cards, setCards] = useState([
     createEmptyCard(1),
     createEmptyCard(2),
@@ -177,7 +192,7 @@ export default function CreateSetModal({ isOpen, onClose, onSaveSet, onOpenSetti
         })),
       };
 
-      onSaveSet(newSet);
+      onSaveSet(newSet, selectedFolderId || null);
       onClose();
     } catch (err) {
       console.error('Save set error:', err);
@@ -261,12 +276,12 @@ export default function CreateSetModal({ isOpen, onClose, onSaveSet, onOpenSetti
             </div>
           )}
 
-          {/* Set Title & Description */}
+          {/* Set Title, Description & Folder */}
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: '2fr 3fr',
-              gap: 16,
+              gridTemplateColumns: '2fr 2fr 1.5fr',
+              gap: 14,
               background: 'var(--bg-primary)',
               padding: 16,
               borderRadius: 'var(--radius-md)',
@@ -323,7 +338,7 @@ export default function CreateSetModal({ isOpen, onClose, onSaveSet, onOpenSetti
               <input
                 type="text"
                 className="input-field"
-                placeholder="Ví dụ: Bộ từ vựng chủ đề Kinh tế & Môi trường..."
+                placeholder="Ví dụ: Bộ từ vựng chủ đề Kinh tế..."
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 style={{
@@ -336,6 +351,46 @@ export default function CreateSetModal({ isOpen, onClose, onSaveSet, onOpenSetti
                   fontSize: 14,
                 }}
               />
+            </div>
+            <div>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.5px',
+                  color: 'var(--text-secondary)',
+                  marginBottom: 6,
+                }}
+              >
+                <Folder size={14} style={{ color: '#4255ff' }} />
+                <span>Thư mục (Tùy chọn)</span>
+              </label>
+              <select
+                className="input-field"
+                value={selectedFolderId}
+                onChange={(e) => setSelectedFolderId(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '10px 12px',
+                  background: 'var(--bg-secondary)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 6,
+                  color: 'var(--text-primary)',
+                  fontSize: 14,
+                  cursor: 'pointer',
+                }}
+              >
+                <option value="">Không chọn thư mục (Tất cả)</option>
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    📁 {f.name} ({f.setIds ? f.setIds.length : 0} học phần)
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 

@@ -33,6 +33,7 @@ import {
 } from './services/auth';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { getSRSStats, getTodayDateString } from './services/srsEngine';
+import { assignSetToFolder } from './services/exportFolderEngine';
 
 export default function App() {
   const [sets, setSets] = useState(() => getSets());
@@ -272,13 +273,22 @@ export default function App() {
     updateSets(updatedSets);
   };
 
-  const handleImportSet = (newSetOrSets) => {
+  const handleImportSet = (newSetOrSets, targetFolderId = null) => {
     const toAdd = Array.isArray(newSetOrSets) ? newSetOrSets : [newSetOrSets];
     if (toAdd.length === 0) return;
     const updatedSets = [...toAdd, ...sets];
     updateSets(updatedSets);
     setActiveId(toAdd[0].id);
     setActiveSetId(toAdd[0].id);
+
+    if (targetFolderId) {
+      let updatedFolders = folders;
+      toAdd.forEach((s) => {
+        updatedFolders = assignSetToFolder(updatedFolders, targetFolderId, s.id);
+      });
+      updateFolders(updatedFolders);
+      setActiveFolderId(targetFolderId);
+    }
   };
 
 
@@ -393,6 +403,8 @@ export default function App() {
         onClose={() => setIsCreateSetOpen(false)}
         onSaveSet={handleImportSet}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        folders={folders}
+        activeFolderId={activeFolderId}
       />
 
       <ImportModal
@@ -400,6 +412,8 @@ export default function App() {
         onClose={() => setIsImportOpen(false)}
         onImportSet={handleImportSet}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        folders={folders}
+        activeFolderId={activeFolderId}
       />
 
       <SettingsModal

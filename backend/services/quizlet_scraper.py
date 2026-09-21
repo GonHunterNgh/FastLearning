@@ -224,8 +224,15 @@ async def scrape_quizlet_url(url: str) -> QuizletScrapeResult:
         if result.terms:
             return result
     except Exception as e:
+        err_msg = str(e)
+        if "Executable doesn't exist" in err_msg or "playwright install" in err_msg:
+            reason = "Máy chủ chưa cài trình duyệt (cần chạy 'playwright install')"
+        elif "Timeout" in err_msg or "timed out" in err_msg.lower():
+            reason = "Quá thời gian kết nối tới Quizlet"
+        else:
+            reason = "Quizlet yêu cầu xác thực bot"
         raise QuizletBlockedException(
-            f"Không thể cào dữ liệu từ link Quizlet này ({str(e)}). Vui lòng thử lại hoặc dùng tab 'Dán text Quizlet'."
+            f"Không thể cào tự động ({reason}). Vui lòng dùng tab 'Dán text Quizlet' để nhập ngay!"
         )
 
     raise ValueError(
