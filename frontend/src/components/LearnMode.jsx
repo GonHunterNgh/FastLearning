@@ -39,6 +39,7 @@ export default function LearnMode({
   onUpdateCardIpa,
   onDeleteCard,
   onAddCard,
+  onOpenSettings,
 }) {
   const isDefinitionFirst = cardFrontSide === 'definition';
   const todayStr = useMemo(() => getTodayDateString(), []);
@@ -928,6 +929,7 @@ export default function LearnMode({
             onDeleteCard={onDeleteCard}
             onAddCard={onAddCard}
             onUpdateCardIpa={onUpdateCardIpa}
+            onOpenSettings={onOpenSettings}
           />
         </div>
       )}

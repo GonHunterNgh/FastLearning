@@ -17,7 +17,7 @@ import {
   parseGoogleSheet,
 } from '../services/api';
 
-export default function ImportModal({ isOpen, onClose, onImportSet }) {
+export default function ImportModal({ isOpen, onClose, onImportSet, onOpenSettings }) {
   const [activeTab, setActiveTab] = useState('text'); // 'scrape' | 'text' | 'ai' | 'sheet'
   const [setTitle, setSetTitle] = useState('');
   const [setDescription, setSetDescription] = useState('');
@@ -590,7 +590,30 @@ export default function ImportModal({ isOpen, onClose, onImportSet }) {
                   >
                     console.groq.com/keys
                   </a>{' '}
-                  hoặc mở Cài đặt (biểu tượng bánh răng) để dán khóa.
+                  {onOpenSettings ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenSettings();
+                      }}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: '#ffcd1f',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        fontSize: 12,
+                        textDecoration: 'underline',
+                        padding: 0,
+                        marginLeft: 4,
+                      }}
+                    >
+                      hoặc mở Cài đặt
+                    </button>
+                  ) : (
+                    'hoặc mở Cài đặt để dán khóa.'
+                  )}
                 </span>
               </span>
             </div>

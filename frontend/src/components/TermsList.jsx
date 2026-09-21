@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { playAudio, fetchBatchPhonetics, suggestWord } from '../services/api';
 import { parseCardTerm } from '../services/termParser';
+import { getAppSettings } from '../services/storage';
 
 export default function TermsList({
   cards = [],
@@ -9,6 +10,7 @@ export default function TermsList({
   onDeleteCard,
   onAddCard,
   onUpdateCardIpa,
+  onOpenSettings,
 }) {
   const [filterStarred, setFilterStarred] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -96,6 +98,8 @@ export default function TermsList({
       const ipa = phoneticsMap[card.term] || phoneticsMap[cleanWord] || '';
       if (ipa && onUpdateCardIpa) {
         onUpdateCardIpa(card.id, ipa);
+      } else if (!ipa) {
+        alert('Không tìm thấy phiên âm offline cho từ này. Hãy thêm Groq Key trong Cài đặt để AI tạo phiên âm.');
       }
     } catch (err) {
       console.error('Failed to create IPA in TermsList:', err);
@@ -239,6 +243,44 @@ export default function TermsList({
             gap: 12,
           }}
         >
+          {!getAppSettings().groqApiKey && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                background: 'rgba(66, 85, 255, 0.08)',
+                border: '1px solid rgba(66, 85, 255, 0.2)',
+                borderRadius: 'var(--radius-sm)',
+                padding: '6px 10px',
+                fontSize: 12,
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <span>💡 Chưa có Groq Key. Thêm key miễn phí để AI tự gợi ý nghĩa & ví dụ.</span>
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: '#ffcd1f',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    fontSize: 12,
+                    textDecoration: 'underline',
+                    padding: 0,
+                    whiteSpace: 'nowrap',
+                    marginLeft: 8,
+                  }}
+                >
+                  Thêm key
+                </button>
+              )}
+            </div>
+          )}
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div className="form-group">
               <label className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>

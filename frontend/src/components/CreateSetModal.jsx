@@ -11,6 +11,7 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { suggestWord } from '../services/api';
+import { getAppSettings } from '../services/storage';
 
 const POS_OPTIONS = [
   { value: 'n', label: 'Danh từ (n)' },
@@ -41,7 +42,7 @@ function createEmptyCard(idx) {
   };
 }
 
-export default function CreateSetModal({ isOpen, onClose, onSaveSet }) {
+export default function CreateSetModal({ isOpen, onClose, onSaveSet, onOpenSettings }) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [cards, setCards] = useState([
@@ -339,7 +340,7 @@ export default function CreateSetModal({ isOpen, onClose, onSaveSet }) {
           </div>
 
           {/* Cards List */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div
               style={{
                 display: 'flex',
@@ -359,9 +360,50 @@ export default function CreateSetModal({ isOpen, onClose, onSaveSet }) {
                 Danh sách thẻ ({cards.length})
               </span>
               <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Mẹo: Nhập từ tiếng Anh rồi bấm <kbd style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: 4 }}>Tab</kbd> để AI tự động điền
+                Mẹo: Nhập từ rồi bấm <kbd style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: 4 }}>Tab</kbd> để AI tự điền
               </span>
             </div>
+
+            {!getAppSettings().groqApiKey && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  background: 'rgba(66, 85, 255, 0.08)',
+                  border: '1px solid rgba(66, 85, 255, 0.2)',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: '6px 12px',
+                  fontSize: 12,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <span>💡 Chưa có Groq Key. Thêm key để AI tự động điền thẻ.</span>
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenSettings();
+                    }}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: '#ffcd1f',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      fontSize: 12,
+                      textDecoration: 'underline',
+                      padding: 0,
+                      whiteSpace: 'nowrap',
+                      marginLeft: 8,
+                    }}
+                  >
+                    Thêm key
+                  </button>
+                )}
+              </div>
+            )}
 
             {cards.map((card, index) => {
               const hasDefOptions = card.aiOptions?.definitions?.length > 1;

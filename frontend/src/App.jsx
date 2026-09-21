@@ -382,6 +382,7 @@ export default function App() {
             onUpdateCardIpa={handleUpdateCardIpa}
             onDeleteCard={handleDeleteCard}
             onAddCard={handleAddCard}
+            onOpenSettings={() => setIsSettingsOpen(true)}
           />
         )}
       </main>
@@ -391,12 +392,14 @@ export default function App() {
         isOpen={isCreateSetOpen}
         onClose={() => setIsCreateSetOpen(false)}
         onSaveSet={handleImportSet}
+        onOpenSettings={() => setIsSettingsOpen(true)}
       />
 
       <ImportModal
         isOpen={isImportOpen}
         onClose={() => setIsImportOpen(false)}
         onImportSet={handleImportSet}
+        onOpenSettings={() => setIsSettingsOpen(true)}
       />
 
       <SettingsModal
