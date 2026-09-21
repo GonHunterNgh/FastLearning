@@ -1,3 +1,4 @@
+import os
 import re
 import json
 import html
@@ -59,6 +60,12 @@ def _enrich_terms_with_ipa(terms: List[Dict[str, str]]) -> List[Dict[str, str]]:
     return terms
 
 def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
+    # Check if page is a Cloudflare / PerimeterX challenge page
+    if any(marker in html_str for marker in ("px-captcha", "Just a moment...", "cf-mitigated", "Attention Required! | Cloudflare")):
+        raise QuizletBlockedException(
+            "Quizlet đang bật bảo vệ bot đối với máy chủ này. Vui lòng dùng tab 'Dán text Quizlet' để nhập ngay!"
+        )
+
     terms: List[Dict[str, str]] = []
     title = "Quizlet Study Set"
 
@@ -196,10 +203,13 @@ async def _fetch_html_playwright(url: str) -> str:
             ]
         )
         context = await browser.new_context(
-            user_agent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
             viewport={'width': 1280, 'height': 800},
+            locale='vi-VN',
         )
         page = await context.new_page()
+        await page.add_init_script('''
+            Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+        ''')
         try:
             await page.goto(safe_url, wait_until='domcontentloaded', timeout=20000)
             await asyncio.sleep(2)
@@ -207,26 +217,48 @@ async def _fetch_html_playwright(url: str) -> str:
         finally:
             await browser.close()
 
+def _fetch_via_scraperapi(url: str, api_key: str) -> str:
+    scraper_url = f"http://api.scraperapi.com?api_key={api_key.strip()}&url={urllib.parse.quote(url)}"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    }
+    req = urllib.request.Request(scraper_url, headers=headers)
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return resp.read().decode("utf-8")
+
 async def scrape_quizlet_url(url: str) -> QuizletScrapeResult:
-    # 1. Try fast urllib request first (low latency if not blocked)
+    safe_url = validate_quizlet_url(url)
+    scraper_key = os.getenv("SCRAPER_API_KEY", "").strip()
+
+    # 1. Primary for Cloud / Production: Use ScraperAPI if configured (100% bypass Cloudflare & PerimeterX)
+    if scraper_key:
+        try:
+            html_content = await asyncio.to_thread(_fetch_via_scraperapi, safe_url, scraper_key)
+            result = parse_quizlet_html(html_content)
+            if result.terms:
+                return result
+        except Exception as e:
+            print(f"ScraperAPI fetch failed: {e}")
+
+    # 2. Try fast direct request (works on residential IPs if not blocked)
     try:
-        html_content = await asyncio.to_thread(_fetch_html_sync, url)
+        html_content = await asyncio.to_thread(_fetch_html_sync, safe_url)
         result = parse_quizlet_html(html_content)
         if result.terms:
             return result
     except Exception:
         pass
 
-    # 2. Seamless fallback: Use Playwright Chromium with anti-detection args to bypass Cloudflare / PerimeterX
+    # 3. Fallback: Use Playwright Chromium with anti-detection args
     try:
-        html_content = await _fetch_html_playwright(url)
+        html_content = await _fetch_html_playwright(safe_url)
         result = parse_quizlet_html(html_content)
         if result.terms:
             return result
     except Exception as e:
         err_msg = str(e)
         if "Executable doesn't exist" in err_msg or "playwright install" in err_msg:
-            reason = "Máy chủ chưa cài trình duyệt (cần chạy 'playwright install')"
+            reason = "Máy chủ chưa cài trình duyệt (cần cấu hình SCRAPER_API_KEY)"
         elif "Timeout" in err_msg or "timed out" in err_msg.lower():
             reason = "Quá thời gian kết nối tới Quizlet"
         else:

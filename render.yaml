@@ -27,3 +27,5 @@ services:
         value: QuizFast Admin Notification
       - key: ADMIN_NOTIFICATION_EMAIL
         sync: false
+      - key: SCRAPER_API_KEY
+        sync: false
