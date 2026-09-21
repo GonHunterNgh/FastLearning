@@ -458,6 +458,12 @@ body {
   gap: 12px;
 }
 
+.header-desktop-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 /* 3D Flip Card Container */
 .flashcard-section {
   display: flex;
