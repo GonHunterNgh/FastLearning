@@ -81,6 +81,62 @@
 
 ---
 
+### 2.7. Ngăn Chặn Nhảy Trang & Tràn Canvas Mobile Khi Vuốt Thẻ (Mobile Swipe & Viewport Containment)
+- **Bối cảnh & Triệu chứng**: Khi vuốt thẻ flashcard sang trái/phải trên mobile, animation `@keyframes` dùng `120vw` làm tràn chiều rộng canvas toàn trang, khiến trình duyệt kéo giãn layout và nhảy trang giật cục xuống danh sách từ bên dưới. Cử chỉ vuốt tay cũng vô tình cuộn trang lên xuống.
+- **CẤM**: KHÔNG dùng đơn vị `vw` vượt quá `100vw` trong CSS animation thẻ trên mobile; KHÔNG bỏ lơ sự kiện `touchmove` mặc định của trình duyệt.
+- **ĐÚNG**:
+  - Dùng `%` tương đối (`105%`) để thẻ bay ra ngoài nhưng bị giới hạn hoàn toàn trong container.
+  - Đặt `overflow-x: clip; touch-action: none !important;` trên `.card-perspective-box` và `.card-face`.
+  - Gắn listener `touchmove` non-passive trên DOM element với `e.preventDefault()` để khóa hoàn toàn cuộn trang trong lúc vuốt thẻ.
+
+---
+
+### 2.8. Chặn Lan Truyền Sự Kiện Trên Các Nút Con Trong Thẻ (In-card Event Propagation)
+- **Bối cảnh & Triệu chứng**: Thẻ Flashcard có sự kiện lật bài (`handleFlip`) khi click vào mặt thẻ. Bên trong thẻ chứa các nút tương tác: Nghe loa, Đánh dấu sao, Quick Edit, Tạo IPA. Nếu không chặn lan truyền sự kiện, khi chạm/click vào các nút này, sự kiện nảy lên thẻ cha khiến thẻ vừa kích hoạt nút vừa bị lật úp/mở hoặc kích hoạt swipe ngoài ý muốn.
+- **CẤM**: KHÔNG viết `onClick={handler}` đơn thuần trên các nút bấm con nằm trong thẻ Flashcard.
+- **ĐÚNG**: BẮT BUỘC chặn cả click chuột lẫn touch trên màn hình cảm ứng:
+  ```jsx
+  onClick={(e) => { e.stopPropagation(); handleAction(); }}
+  onTouchStart={(e) => e.stopPropagation()}
+  ```
+
+---
+
+### 2.9. Tối Giản Form Nhập Liệu Theo Ponytail (Auto-Expanding Card Pattern)
+- **Bối cảnh & Triệu chứng**: Khi tạo học phần mới, hiển thị sẵn 3-5 thẻ trống gây choán toàn bộ màn hình điện thoại, người dùng phải cuộn mỏi tay hoặc phải liên tục với tay tìm bấm nút "Thêm thẻ mới".
+- **CẤM**: KHÔNG khởi tạo danh sách nhiều thẻ rỗng ban đầu (`[createEmptyCard(1), 2, 3]`). KHÔNG bắt người dùng phải bấm nút Add thủ công cho từng từ.
+- **ĐÚNG**:
+  - Khởi tạo mảng chỉ **1 thẻ duy nhất** (`[createEmptyCard(1)]`).
+  - Dùng helper `ensureTrailingEmptyCard`: Tự động append thêm thẻ mới ngay khi thẻ cuối cùng có nhập liệu (`term.trim() || definition.trim()`).
+  - Hàm submit tự động lọc sạch các thẻ rỗng dự phòng: `cards.filter(c => c.term.trim() && c.definition.trim())`.
+  - Reset form về 1 thẻ khi đóng/mở lại modal qua `useEffect([isOpen])`.
+
+---
+
+### 2.10. Ưu Tiên 1 Dòng CSS Toàn Cục Thay Vì Sửa Hàng Loạt JSX (Ponytail Global Styling)
+- **Bối cảnh & Triệu chứng**: Khi cần ẩn/hiện hoặc đổi style của một phần tử xuất hiện ở nhiều nơi (như nhãn loại từ tiếng Việt "động từ", "danh từ" bên cạnh `(v)`, `(n)`), nếu sửa ở JSX sẽ phải can thiệp hàng chục file/component, tốn hàng trăm dòng diff và dễ bỏ sót.
+- **CẤM**: KHÔNG sửa hàng loạt component JSX khi vấn đề có thể giải quyết dứt điểm ở tầng stylesheet.
+- **ĐÚNG**: Dùng đúng 1 dòng CSS utility toàn cục trong `index.css`:
+  ```css
+  .pos-label-vi { display: none !important; }
+  ```
+
+---
+
+### 2.11. Xử Lý Auth Session Trong Kiểm Thử Tự Động Playwright
+- **Bối cảnh & Triệu chứng**: Các tính năng quản trị, tạo học phần, import đều yêu cầu đăng nhập (`currentUser`). Nếu Playwright mở trang unauthenticated sẽ bị chặn bởi modal đăng nhập `requireAuth`, gây timeout `Locator.wait_for`.
+- **CẤM**: KHÔNG viết test Playwright dựa vào click form login thủ công mỗi lần chạy gây chậm và flaky.
+- **ĐÚNG**: Inject session trực tiếp vào `localStorage` qua `page.evaluate()` rồi reload trước khi test tính năng:
+  ```python
+  page.evaluate("""() => {
+      localStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 'u1', username: 'learner', full_name: 'Học viên' }));
+      localStorage.setItem('quizfast_token_v1', 'mock_token');
+  }""")
+  page.reload(wait_until="networkidle")
+  ```
+
+---
+
 ## 3. Lệnh vận hành & Kiểm thử (Verification Commands)
 
 | Tác vụ | Lệnh thực thi |
