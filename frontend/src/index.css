@@ -479,6 +479,12 @@ body {
   height: 440px;
   cursor: pointer;
   margin: 16px 0;
+  touch-action: none !important;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  overscroll-behavior: contain;
+  overflow-x: clip;
 }
 
 .flashcard-inner {
@@ -529,15 +535,15 @@ body {
   transform: rotate(-10deg);
 }
 
-/* Swipe Flyout Animations */
+/* Swipe Flyout Animations - Using 105% to prevent document width expansion and page jump */
 @keyframes swipeFlyRight {
   0% { transform: translateX(0) rotate(0deg); opacity: 1; }
-  100% { transform: translateX(120vw) rotate(22deg); opacity: 0; }
+  100% { transform: translateX(105%) rotate(16deg); opacity: 0; }
 }
 
 @keyframes swipeFlyLeft {
   0% { transform: translateX(0) rotate(0deg); opacity: 1; }
-  100% { transform: translateX(-120vw) rotate(-22deg); opacity: 0; }
+  100% { transform: translateX(-105%) rotate(-16deg); opacity: 0; }
 }
 
 .swipe-fly-right {
@@ -3670,11 +3676,19 @@ body {
     max-height: 390px !important;
     width: 100% !important;
     margin: 4px auto 10px !important;
-    touch-action: pan-y;
+    touch-action: none !important;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    -webkit-touch-callout: none !important;
+    overscroll-behavior: contain !important;
+    overflow-x: clip !important;
   }
 
   .card-face {
     padding: 12px 14px !important;
+    touch-action: none !important;
+    user-select: none !important;
+    -webkit-user-select: none !important;
   }
 
   .card-main-word {

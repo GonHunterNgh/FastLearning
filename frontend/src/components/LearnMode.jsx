@@ -362,6 +362,7 @@ export default function LearnMode({
   const touchStartXRef = useRef(null);
   const touchStartYRef = useRef(null);
   const touchMovedRef = useRef(false);
+  const cardPerspectiveBoxRef = useRef(null);
 
   const handleTouchStart = (e) => {
     if (e.touches && e.touches.length === 1) {
@@ -380,15 +381,40 @@ export default function LearnMode({
     const diffY = currentY - touchStartYRef.current;
 
     // Track if user actually dragged
-    if (Math.abs(diffX) > 8 || touchMovedRef.current) {
+    if (Math.abs(diffX) > 6 || touchMovedRef.current) {
       touchMovedRef.current = true;
-      // Prevent browser page scrolling when swiping horizontally
-      if (Math.abs(diffX) > Math.abs(diffY) && e.cancelable) {
+      // Prevent browser page scrolling when swiping inside card
+      if (e.cancelable) {
         e.preventDefault();
       }
       setDragOffset(diffX);
     }
   };
+
+  // Bind non-passive touchmove directly to DOM element to ensure e.preventDefault() works in Safari/Chrome
+  useEffect(() => {
+    const el = cardPerspectiveBoxRef.current;
+    if (!el) return;
+
+    const onNativeTouchMove = (e) => {
+      if (touchStartXRef.current === null || !e.touches || e.touches.length !== 1) return;
+      const currentX = e.touches[0].clientX;
+      const currentY = e.touches[0].clientY;
+      const diffX = currentX - touchStartXRef.current;
+      const diffY = currentY - touchStartYRef.current;
+
+      if (Math.abs(diffX) > 6 || touchMovedRef.current) {
+        touchMovedRef.current = true;
+        if (e.cancelable) {
+          e.preventDefault();
+        }
+        setDragOffset(diffX);
+      }
+    };
+
+    el.addEventListener('touchmove', onNativeTouchMove, { passive: false });
+    return () => el.removeEventListener('touchmove', onNativeTouchMove);
+  }, []);
 
   const handleTouchEnd = () => {
     if (touchStartXRef.current === null) return;
@@ -693,6 +719,7 @@ export default function LearnMode({
       ) : (
         <>
           <div
+            ref={cardPerspectiveBoxRef}
             className="card-perspective-box"
             onClick={handleCardClick}
             onTouchStart={handleTouchStart}

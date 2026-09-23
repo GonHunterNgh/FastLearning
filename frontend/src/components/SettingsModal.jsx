@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Key, Mic, Volume2, Save, Download, Upload, Check, Eye, EyeOff, Languages, FileText, FileSpreadsheet, Database, ExternalLink } from 'lucide-react';
+import { X } from 'lucide-react';
 import { getAppSettings, saveAppSettings } from '../services/storage';
 import { playAudio } from '../services/api';
 import {
@@ -22,8 +22,6 @@ export default function SettingsModal({
 }) {
   const [settings, setSettings] = useState(getAppSettings());
   const [exportTargetSetId, setExportTargetSetId] = useState(activeSetId || sets[0]?.id || '');
-  const [showAzureKey, setShowAzureKey] = useState(false);
-  const [showAiKey, setShowAiKey] = useState(false);
   const [isTestingAudio, setIsTestingAudio] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
@@ -135,24 +133,20 @@ export default function SettingsModal({
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-dialog settings-modal-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header settings-modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Key size={18} color="#7282ff" />
-            <h2 className="modal-title">Cài đặt</h2>
-          </div>
+          <h2 className="modal-title">Cài đặt</h2>
           <button className="btn btn-icon btn-ghost" onClick={onClose} title="Đóng (Esc)">
             <X size={18} />
           </button>
         </div>
 
         <div className="modal-body settings-modal-body">
-          {/* Azure TTS Configuration */}
+          {/* 1. Âm thanh */}
           <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <Mic size={15} color="#7282ff" />
-              <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>1. Âm thanh</h3>
-            </div>
+            <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>
+              1. Âm thanh
+            </h3>
 
-            <div className="settings-dual-grid" style={{ marginBottom: 8 }}>
+            <div className="settings-dual-grid" style={{ marginBottom: 10 }}>
               <div className="form-group" style={{ gap: 4 }}>
                 <label className="form-label" style={{ fontSize: 12 }}>Giọng đọc</label>
                 <select
@@ -168,12 +162,13 @@ export default function SettingsModal({
                 </select>
               </div>
 
-              <div className="form-group">
-                <label className="form-label">Tốc độ</label>
+              <div className="form-group" style={{ gap: 4 }}>
+                <label className="form-label" style={{ fontSize: 12 }}>Tốc độ</label>
                 <select
                   className="form-input"
                   value={settings.speechRate || '0%'}
                   onChange={(e) => handleChange('speechRate', e.target.value)}
+                  style={{ fontSize: 13, padding: '6px 10px' }}
                 >
                   <option value="-20%">0.8x (Chậm)</option>
                   <option value="-10%">0.9x</option>
@@ -184,160 +179,65 @@ export default function SettingsModal({
               </div>
             </div>
 
-            <div className="form-group" style={{ marginBottom: 10 }}>
-              <label className="form-label">Azure Speech Key (Tuỳ chọn)</label>
-              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                <input
-                  type={showAzureKey ? 'text' : 'password'}
-                  className="form-input"
-                  placeholder="Mặc định hệ thống"
-                  value={settings.speechKey || ''}
-                  onChange={(e) => handleChange('speechKey', e.target.value)}
-                  style={{ paddingRight: 36 }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-icon btn-ghost"
-                  style={{ position: 'absolute', right: 4 }}
-                  onClick={() => setShowAzureKey(!showAzureKey)}
-                >
-                  {showAzureKey ? <EyeOff size={15} /> : <Eye size={15} />}
-                </button>
-              </div>
-            </div>
-
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ fontSize: 12, padding: '5px 10px' }}
+                style={{ fontSize: 12, padding: '6px 14px' }}
                 onClick={handleTestVoice}
                 disabled={isTestingAudio}
               >
-                <Volume2 size={14} />
                 <span>{isTestingAudio ? 'Đang đọc...' : 'Nghe thử'}</span>
               </button>
             </div>
           </div>
 
-          {/* Card Display Preferences (Main Face) */}
-          <div style={{ background: 'var(--bg-primary)', padding: '10px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <Languages size={15} color="#f59e0b" />
-              <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>2. Mặt thẻ hiển thị</h3>
-            </div>
+          {/* 2. Mặt thẻ hiển thị */}
+          <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+            <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>
+              2. Mặt thẻ hiển thị
+            </h3>
 
             <div className="form-group" style={{ gap: 4 }}>
               <select
                 className="form-input"
                 value={settings.cardFrontSide || 'term'}
                 onChange={(e) => handleChange('cardFrontSide', e.target.value)}
-                style={{ fontSize: 13, padding: '6px 10px' }}
+                style={{ fontSize: 13, padding: '7px 10px' }}
               >
-                <option value="term">🇬🇧 Tiếng Anh trước (Mặc định)</option>
-                <option value="definition">🇻🇳 Tiếng Việt trước</option>
+                <option value="term">Tiếng Anh</option>
+                <option value="definition">Tiếng Việt</option>
               </select>
             </div>
           </div>
 
-          {/* Groq Cloud AI Configuration */}
+          {/* 3. Trợ lý AI */}
           <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Key size={15} color="#f59e0b" />
-                <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
-                  3. Trợ lý AI Thông minh (Tự động điền thẻ)
-                </h3>
-              </div>
-              <span
-                style={{
-                  fontSize: 10,
-                  background: 'rgba(35, 194, 137, 0.15)',
-                  color: '#23c289',
-                  padding: '2px 8px',
-                  borderRadius: 12,
-                  fontWeight: 700,
+            <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>
+              3. Trợ lý AI Thông minh
+            </h3>
+
+            <div className="form-group" style={{ gap: 4 }}>
+              <label className="form-label" style={{ fontSize: 12 }}>Mã kết nối AI (API Key)</label>
+              <input
+                type="password"
+                className="form-input"
+                placeholder="Dán mã gsk_... (console.groq.com)"
+                value={settings.groqApiKey || settings.opencodeApiKey || ''}
+                onChange={(e) => {
+                  handleChange('groqApiKey', e.target.value);
+                  handleChange('opencodeApiKey', e.target.value);
                 }}
-              >
-                Miễn phí
-              </span>
-            </div>
-
-            {/* Concise Tip Box */}
-            <div
-              style={{
-                background: 'rgba(66, 85, 255, 0.08)',
-                border: '1px solid rgba(66, 85, 255, 0.25)',
-                borderRadius: 'var(--radius-md)',
-                padding: '7px 10px',
-                marginBottom: 8,
-                fontSize: 11.5,
-                color: 'var(--text-secondary)',
-                lineHeight: 1.4,
-              }}
-            >
-              💡 Kết nối AI tốc độ cao (Miễn phí 100%): Lấy mã tại{' '}
-              <a
-                href="https://console.groq.com/keys"
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{ color: '#ffcd1f', fontWeight: 700, textDecoration: 'underline' }}
-              >
-                console.groq.com/keys
-              </a>{' '}
-              (đăng nhập → tạo key rồi dán vào ô bên dưới để AI tự sinh nghĩa & ví dụ).
-            </div>
-
-            <div className="settings-dual-grid">
-              <div className="form-group" style={{ gap: 4 }}>
-                <label className="form-label" style={{ fontSize: 12 }}>Mã kết nối AI (API Key)</label>
-                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                  <input
-                    type={showAiKey ? 'text' : 'password'}
-                    className="form-input"
-                    placeholder="Dán mã gsk_..."
-                    value={settings.groqApiKey || settings.opencodeApiKey || ''}
-                    onChange={(e) => {
-                      handleChange('groqApiKey', e.target.value);
-                      handleChange('opencodeApiKey', e.target.value);
-                    }}
-                    style={{ paddingRight: 36, fontSize: 13, padding: '6px 36px 6px 10px' }}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-icon btn-ghost"
-                    style={{ position: 'absolute', right: 4 }}
-                    onClick={() => setShowAiKey(!showAiKey)}
-                  >
-                    {showAiKey ? <EyeOff size={15} /> : <Eye size={15} />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="form-group" style={{ gap: 4 }}>
-                <label className="form-label" style={{ fontSize: 12 }}>Mô hình AI</label>
-                <select
-                  className="form-input"
-                  value={settings.groqModel || 'llama-3.3-70b-versatile'}
-                  onChange={(e) => handleChange('groqModel', e.target.value)}
-                  style={{ fontSize: 13, padding: '6px 10px' }}
-                >
-                  <option value="llama-3.3-70b-versatile">Llama 3.3 (Khuyên dùng)</option>
-                  <option value="llama-3.1-8b-instant">Llama 3.1 (Tốc độ cao)</option>
-                  <option value="mixtral-8x7b-32768">Mixtral 8x7B</option>
-                </select>
-              </div>
+                style={{ fontSize: 13, padding: '7px 10px' }}
+              />
             </div>
           </div>
 
-          {/* Multi-Format Export & System Backup */}
+          {/* 4. Xuất & Sao lưu */}
           <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <Database size={15} color="#3ccfcf" />
-              <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
-                4. Xuất & Sao lưu
-              </h3>
-            </div>
+            <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>
+              4. Xuất & Sao lưu
+            </h3>
 
             {/* Set selection for export */}
             <div className="form-group" style={{ marginBottom: 8, gap: 4 }}>
@@ -348,7 +248,7 @@ export default function SettingsModal({
                 className="form-input"
                 value={exportTargetSetId}
                 onChange={(e) => setExportTargetSetId(e.target.value)}
-                style={{ fontSize: 12, padding: '5px 8px' }}
+                style={{ fontSize: 12, padding: '6px 8px' }}
               >
                 {sets.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -363,22 +263,20 @@ export default function SettingsModal({
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '6px 10px' }}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '7px 10px' }}
                 onClick={handleExportAnki}
                 title="Xuất file Anki (.txt)"
               >
-                <FileText size={13} color="#ffcd1f" />
                 <span style={{ fontWeight: 600, fontSize: 12 }}>Xuất Anki</span>
               </button>
 
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '6px 10px' }}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '7px 10px' }}
                 onClick={handleExportCSV}
                 title="Xuất file CSV (.csv)"
               >
-                <FileSpreadsheet size={13} color="#23c289" />
                 <span style={{ fontWeight: 600, fontSize: 12 }}>Xuất Excel</span>
               </button>
             </div>
@@ -389,18 +287,16 @@ export default function SettingsModal({
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  style={{ flex: 1, fontSize: 12, padding: '6px 10px' }}
+                  style={{ flex: 1, fontSize: 12, padding: '7px 10px' }}
                   onClick={handleExportFullJSON}
                 >
-                  <Download size={13} />
                   <span>Sao lưu (JSON)</span>
                 </button>
 
                 <label
                   className="btn btn-secondary"
-                  style={{ flex: 1, cursor: 'pointer', textAlign: 'center', fontSize: 12, padding: '6px 10px' }}
+                  style={{ flex: 1, cursor: 'pointer', textAlign: 'center', fontSize: 12, padding: '7px 10px' }}
                 >
-                  <Upload size={13} />
                   <span>Khôi phục (JSON)</span>
                   <input
                     type="file"
@@ -419,7 +315,6 @@ export default function SettingsModal({
             Đóng
           </button>
           <button className="btn btn-primary" onClick={handleSave}>
-            {savedSuccess ? <Check size={16} /> : <Save size={16} />}
             <span>{savedSuccess ? 'Đã lưu!' : 'Lưu'}</span>
           </button>
         </div>
