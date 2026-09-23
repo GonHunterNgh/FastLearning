@@ -18,6 +18,7 @@ def clean_term_for_phonetics(raw_term: str) -> str:
     Cleans raw card term into a headword suitable for phonetic conversion:
     - Extracts first line before newline
     - Strips POS tags like (n), (v), (adj - ...)
+    - Expands common dictionary abbreviations (sb, sth, s.o., s.t.)
     - Cleans punctuation and replaces slashes/hyphens with spaces
     """
     if not raw_term:
@@ -29,13 +30,19 @@ def clean_term_for_phonetics(raw_term: str) -> str:
     # 2. Remove parenthetical notes e.g. (v), (adj - đứng trước n), (phrasal v)
     primary = re.sub(r"\([^)]*\)", "", primary).strip()
     
-    # 3. Replace slashes and hyphens with spaces for compound terms
+    # 3. Expand common dictionary abbreviations
+    primary = re.sub(r"(?i)\b(sb|s\.b\.)\b", "somebody", primary)
+    primary = re.sub(r"(?i)\b(sth|s\.t\.h\.)\b", "something", primary)
+    primary = re.sub(r"(?i)(?:^|\s)s\.o\.?(?=\s|$)", " someone", primary)
+    primary = re.sub(r"(?i)(?:^|\s)s\.t\.?(?=\s|$)", " something", primary)
+
+    # 4. Replace slashes and hyphens with spaces for compound terms
     cleaned = primary.replace("/", " ").replace("-", " ")
     
-    # 4. Remove extra non-word symbols except apostrophes
+    # 5. Remove extra non-word symbols except apostrophes
     cleaned = re.sub(r"[^\w\s']", " ", cleaned)
     
-    # 5. Normalize British spellings
+    # 6. Normalize British spellings
     for pattern, replacement in BRITISH_TO_AMERICAN:
         cleaned = re.sub(pattern, replacement, cleaned, flags=re.IGNORECASE)
         
@@ -44,17 +51,33 @@ def clean_term_for_phonetics(raw_term: str) -> str:
 def get_word_ipa(raw_term: str) -> str:
     """
     Converts a word or phrase to international phonetic alphabet (IPA) /.../
+    Supports single words and multi-word phrases (phrasal verbs, idioms, compounds).
     """
     cleaned = clean_term_for_phonetics(raw_term)
     if not cleaned:
         return ""
     
     try:
-        converted = ipa.convert(cleaned)
-        # Remove any stray asterisks left by eng_to_ipa for unknown words
-        converted = converted.replace("*", "").strip()
-        if converted:
-            return f"/{converted}/"
+        words = cleaned.split()
+        if len(words) == 1:
+            converted = ipa.convert(words[0]).replace("*", "").strip()
+            if converted:
+                return f"/{converted}/"
+            return ""
+
+        # Multi-word phrase: convert word by word to avoid whole-phrase failure
+        converted_words = []
+        for w in words:
+            res = ipa.convert(w)
+            if res.endswith("*"):
+                res = ipa.convert(w.lower())
+            res = res.replace("*", "").strip()
+            if res:
+                converted_words.append(res)
+        
+        joined = " ".join(converted_words)
+        if joined:
+            return f"/{joined}/"
         return ""
     except Exception:
         return ""

@@ -51,7 +51,11 @@ export default function SRSMode({
   const [audioError, setAudioError] = useState(null);
   const [loadingIpaId, setLoadingIpaId] = useState(null);
 
-  const currentCard = reviewQueue[currentIndex] || null;
+  const rawCurrentCard = reviewQueue[currentIndex] || null;
+  const liveCardData = set?.cards?.find((c) => c.id === rawCurrentCard?.id);
+  const currentCard = rawCurrentCard
+    ? { ...rawCurrentCard, ...(liveCardData || {}) }
+    : null;
   const parsedFront = currentCard ? parseCardTerm(currentCard.term) : null;
 
   // Deck statistics
@@ -105,8 +109,13 @@ export default function SRSMode({
       const cleanWord = parseCardTerm(card.term)?.cleanWord || card.term;
       const phoneticsMap = await fetchBatchPhonetics([card.term, cleanWord]);
       const ipa = phoneticsMap[card.term] || phoneticsMap[cleanWord] || '';
-      if (ipa && onUpdateCardIpa) {
-        onUpdateCardIpa(card.id, ipa);
+      if (ipa) {
+        if (onUpdateCardIpa) {
+          onUpdateCardIpa(card.id, ipa);
+        }
+        setReviewQueue((prev) =>
+          prev.map((c) => (c.id === card.id ? { ...c, ipa } : c))
+        );
       }
     } catch (err) {
       console.error('Failed to create IPA in SRSMode:', err);

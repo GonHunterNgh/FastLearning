@@ -12,6 +12,7 @@ export default function Header({
   folders = [],
   activeFolderId = null,
   onOpenFolders,
+  onClearFolderFilter,
   theme = 'dark',
   onToggleTheme,
   user = null,
@@ -35,17 +36,46 @@ export default function Header({
             <span>QuizFast</span>
           </div>
 
-          <div className="set-selector-wrap">
+          <div className="set-selector-wrap" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {activeFolder && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: activeFolder.color || '#7282ff',
+                  background: 'rgba(66, 85, 255, 0.12)',
+                  padding: '4px 8px',
+                  borderRadius: 6,
+                  border: `1px solid ${activeFolder.color || 'rgba(66, 85, 255, 0.3)'}`,
+                  whiteSpace: 'nowrap',
+                }}
+                title={`Đang lọc theo thư mục: ${activeFolder.name}`}
+              >
+                <Folder size={12} color={activeFolder.color || '#7282ff'} />
+                <span style={{ maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {activeFolder.name}
+                </span>
+              </div>
+            )}
             <select
               className="set-select-btn"
               value={activeSetId || ''}
               onChange={(e) => onSelectSet(e.target.value)}
             >
-              {sets.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.title}
+              {sets.length === 0 ? (
+                <option value="" disabled>
+                  (Thư mục trống)
                 </option>
-              ))}
+              ) : (
+                sets.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title}
+                  </option>
+                ))
+              )}
             </select>
           </div>
         </div>
@@ -53,21 +83,53 @@ export default function Header({
         <div className="header-right">
           {/* Desktop Actions (Hidden on screens <= 768px via CSS) */}
           <div className="header-desktop-actions">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={onOpenFolders}
-              title="Quản lý thư mục học phần"
-              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-            >
-              <Folder size={17} color={activeFolder ? (activeFolder.color || '#4255ff') : '#939bb4'} />
-              <span>{activeFolder ? activeFolder.name : 'Thư mục'}</span>
+            <div style={{ display: 'flex', alignItems: 'center' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={onOpenFolders}
+                title="Quản lý thư mục học phần"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  borderTopRightRadius: activeFolder ? 0 : undefined,
+                  borderBottomRightRadius: activeFolder ? 0 : undefined,
+                }}
+              >
+                <Folder size={17} color={activeFolder ? (activeFolder.color || '#4255ff') : '#939bb4'} />
+                <span>{activeFolder ? activeFolder.name : 'Thư mục'}</span>
+                {activeFolder && (
+                  <span style={{ fontSize: 10, background: 'rgba(66, 85, 255, 0.25)', color: '#7282ff', padding: '1px 6px', borderRadius: 8, fontWeight: 700 }}>
+                    {sets.length}
+                  </span>
+                )}
+              </button>
               {activeFolder && (
-                <span style={{ fontSize: 10, background: 'rgba(66, 85, 255, 0.25)', color: '#7282ff', padding: '1px 6px', borderRadius: 8, fontWeight: 700 }}>
-                  {sets.length}
-                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (onClearFolderFilter) onClearFolderFilter();
+                  }}
+                  title="Thoát thư mục (Xem tất cả học phần)"
+                  style={{
+                    padding: '0 8px',
+                    borderLeft: 'none',
+                    borderTopLeftRadius: 0,
+                    borderBottomLeftRadius: 0,
+                    color: '#ff725b',
+                    height: 38,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <X size={14} />
+                </button>
               )}
-            </button>
+            </div>
 
             <button
               type="button"

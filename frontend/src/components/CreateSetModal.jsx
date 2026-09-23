@@ -205,9 +205,8 @@ export default function CreateSetModal({
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div
-        className="modal-dialog"
+        className="modal-dialog create-set-modal-dialog"
         onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: 960, width: '95%', maxHeight: '92vh' }}
       >
         {/* Header */}
         <div className="modal-header">
@@ -247,15 +246,7 @@ export default function CreateSetModal({
 
         {/* Modal Body */}
         <div
-          className="modal-body"
-          style={{
-            padding: '20px 24px',
-            overflowY: 'auto',
-            flex: 1,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 20,
-          }}
+          className="modal-body create-set-modal-body"
         >
           {errorMsg && (
             <div
@@ -277,17 +268,7 @@ export default function CreateSetModal({
           )}
 
           {/* Set Title, Description & Folder */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '2fr 2fr 1.5fr',
-              gap: 14,
-              background: 'var(--bg-primary)',
-              padding: 16,
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border-color)',
-            }}
-          >
+          <div className="create-set-header-grid">
             <div>
               <label
                 style={{
@@ -421,19 +402,9 @@ export default function CreateSetModal({
 
             {!getAppSettings().groqApiKey && (
               <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  background: 'rgba(66, 85, 255, 0.08)',
-                  border: '1px solid rgba(66, 85, 255, 0.2)',
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '6px 12px',
-                  fontSize: 12,
-                  color: 'var(--text-secondary)',
-                }}
+                className="create-set-ai-notice"
               >
-                <span>💡 Chưa có Groq Key. Thêm key để AI tự động điền thẻ.</span>
+                <span>💡 Bật tính năng AI tự động: Thêm mã kết nối AI để tự động điền thẻ.</span>
                 {onOpenSettings && (
                   <button
                     type="button"
@@ -454,7 +425,7 @@ export default function CreateSetModal({
                       marginLeft: 8,
                     }}
                   >
-                    Thêm key
+                    Mở Cài đặt
                   </button>
                 )}
               </div>
@@ -540,13 +511,7 @@ export default function CreateSetModal({
                   </div>
 
                   {/* Top Grid: Term + POS + IPA */}
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: '3fr 2fr 2fr',
-                      gap: 12,
-                    }}
-                  >
+                  <div className="create-set-card-top-grid">
                     {/* Term */}
                     <div>
                       <label
@@ -728,13 +693,7 @@ export default function CreateSetModal({
                   </div>
 
                   {/* Example & Translation Grid */}
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: '1fr 1fr',
-                      gap: 12,
-                    }}
-                  >
+                  <div className="create-set-card-bottom-grid">
                     {/* Example EN */}
                     <div>
                       <label

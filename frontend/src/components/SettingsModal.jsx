@@ -133,26 +133,26 @@ export default function SettingsModal({
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-dialog" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header" style={{ padding: '14px 20px' }}>
+      <div className="modal-dialog settings-modal-dialog" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header settings-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Key size={18} color="#7282ff" />
-            <h2 className="modal-title" style={{ fontSize: 16 }}>Cài đặt</h2>
+            <h2 className="modal-title">Cài đặt</h2>
           </div>
           <button className="btn btn-icon btn-ghost" onClick={onClose} title="Đóng (Esc)">
             <X size={18} />
           </button>
         </div>
 
-        <div className="modal-body" style={{ padding: '14px 20px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="modal-body settings-modal-body">
           {/* Azure TTS Configuration */}
           <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
               <Mic size={15} color="#7282ff" />
-              <h3 style={{ fontSize: 13, fontWeight: 700, color: '#ffffff' }}>1. Âm thanh</h3>
+              <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>1. Âm thanh</h3>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.7fr', gap: 10, marginBottom: 8 }}>
+            <div className="settings-dual-grid" style={{ marginBottom: 8 }}>
               <div className="form-group" style={{ gap: 4 }}>
                 <label className="form-label" style={{ fontSize: 12 }}>Giọng đọc</label>
                 <select
@@ -224,7 +224,7 @@ export default function SettingsModal({
           <div style={{ background: 'var(--bg-primary)', padding: '10px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
               <Languages size={15} color="#f59e0b" />
-              <h3 style={{ fontSize: 13, fontWeight: 700, color: '#ffffff' }}>2. Mặt thẻ hiển thị</h3>
+              <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>2. Mặt thẻ hiển thị</h3>
             </div>
 
             <div className="form-group" style={{ gap: 4 }}>
@@ -245,8 +245,8 @@ export default function SettingsModal({
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Key size={15} color="#f59e0b" />
-                <h3 style={{ fontSize: 13, fontWeight: 700, color: '#ffffff' }}>
-                  3. AI Groq (Phiên âm & Định nghĩa)
+                <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
+                  3. Trợ lý AI Thông minh (Tự động điền thẻ)
                 </h3>
               </div>
               <span
@@ -276,7 +276,7 @@ export default function SettingsModal({
                 lineHeight: 1.4,
               }}
             >
-              💡 Lấy key tại{' '}
+              💡 Kết nối AI tốc độ cao (Miễn phí 100%): Lấy mã tại{' '}
               <a
                 href="https://console.groq.com/keys"
                 target="_blank"
@@ -285,12 +285,12 @@ export default function SettingsModal({
               >
                 console.groq.com/keys
               </a>{' '}
-              (đăng nhập → tạo key rồi dán vào ô bên dưới).
+              (đăng nhập → tạo key rồi dán vào ô bên dưới để AI tự sinh nghĩa & ví dụ).
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.7fr', gap: 10 }}>
+            <div className="settings-dual-grid">
               <div className="form-group" style={{ gap: 4 }}>
-                <label className="form-label" style={{ fontSize: 12 }}>Groq API Key</label>
+                <label className="form-label" style={{ fontSize: 12 }}>Mã kết nối AI (API Key)</label>
                 <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                   <input
                     type={showAiKey ? 'text' : 'password'}
@@ -315,15 +315,15 @@ export default function SettingsModal({
               </div>
 
               <div className="form-group" style={{ gap: 4 }}>
-                <label className="form-label" style={{ fontSize: 12 }}>Model AI</label>
+                <label className="form-label" style={{ fontSize: 12 }}>Mô hình AI</label>
                 <select
                   className="form-input"
                   value={settings.groqModel || 'llama-3.3-70b-versatile'}
                   onChange={(e) => handleChange('groqModel', e.target.value)}
                   style={{ fontSize: 13, padding: '6px 10px' }}
                 >
-                  <option value="llama-3.3-70b-versatile">Llama 3.3 70B</option>
-                  <option value="llama-3.1-8b-instant">Llama 3.1 8B</option>
+                  <option value="llama-3.3-70b-versatile">Llama 3.3 (Khuyên dùng)</option>
+                  <option value="llama-3.1-8b-instant">Llama 3.1 (Tốc độ cao)</option>
                   <option value="mixtral-8x7b-32768">Mixtral 8x7B</option>
                 </select>
               </div>
@@ -334,7 +334,7 @@ export default function SettingsModal({
           <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
               <Database size={15} color="#3ccfcf" />
-              <h3 style={{ fontSize: 13, fontWeight: 700, color: '#ffffff' }}>
+              <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
                 4. Xuất & Sao lưu
               </h3>
             </div>

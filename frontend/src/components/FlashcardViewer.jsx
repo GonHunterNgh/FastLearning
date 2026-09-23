@@ -52,7 +52,11 @@ export default function FlashcardViewer({
     }
   }, [currentIndex, onCardChange]);
 
-  const currentCard = displayCards[currentIndex] || null;
+  const rawCurrentCard = displayCards[currentIndex] || null;
+  const liveCardData = cards?.find((c) => c.id === rawCurrentCard?.id);
+  const currentCard = rawCurrentCard
+    ? { ...rawCurrentCard, ...(liveCardData || {}) }
+    : null;
   const parsedFront = currentCard ? parseCardTerm(currentCard.term) : null;
 
   // Speak handler
@@ -85,8 +89,13 @@ export default function FlashcardViewer({
       const cleanWord = parseCardTerm(card.term)?.cleanWord || card.term;
       const phoneticsMap = await fetchBatchPhonetics([card.term, cleanWord]);
       const ipa = phoneticsMap[card.term] || phoneticsMap[cleanWord] || '';
-      if (ipa && onUpdateCardIpa) {
-        onUpdateCardIpa(card.id, ipa);
+      if (ipa) {
+        if (onUpdateCardIpa) {
+          onUpdateCardIpa(card.id, ipa);
+        }
+        setDisplayCards((prev) =>
+          prev.map((c) => (c.id === card.id ? { ...c, ipa } : c))
+        );
       }
     } catch (err) {
       console.error('Failed to generate IPA:', err);

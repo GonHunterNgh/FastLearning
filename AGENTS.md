@@ -67,6 +67,18 @@
   - Tier 1 (Client): `Map<cacheKey, blobUrl>` trong `frontend/src/services/storage.js` cho phép replay tức thì (0ms).
   - Tier 2 (Server): `cache/audio/<md5(voice:rate:text)>.mp3` trên server. Nếu file đã tồn tại, trả về ngay `FileResponse` với MIME `audio/mpeg` không gọi Azure Speech API.
 
+### 2.6. Quy tắc Responsive Dual-Platform (Mobile & Desktop/Windows)
+- **Bối cảnh**: Học viên sử dụng xen kẽ giữa điện thoại di động (lướt học nhanh trên xe bus, công viên) và máy tính / Windows (học tập trung, làm bài kiểm tra). Bất kỳ thay đổi giao diện nào chỉ làm cho một bên mà quên bên kia sẽ làm vỡ trải nghiệm của người dùng.
+- **CẤM**: 
+  - KHÔNG sử dụng các kích thước chiều rộng cố định bằng pixel lớn (ví dụ: `width: 260px`, `grid-template-columns: 260px 1fr`) mà không có media query responsive.
+  - KHÔNG hardcode màu chữ `#ffffff` trên các thành phần nội dung (sẽ bị vô hình khi người dùng ở Light mode hoặc nền trắng). Luôn dùng `var(--text-primary)`.
+  - KHÔNG ép nhiều cột input (`3fr 2fr`) trên màn hình điện thoại khiến chữ bị co rúm, cắt cụt.
+- **ĐÚNG**:
+  - Khi chỉnh sửa UI, BẮT BUỘC kiểm tra cả 2 chế độ:
+    1. **Mobile (<= 768px)**: Layout 1 cột (`1fr`), tối ưu không gian chạm, chữ tự co giãn, padding hợp lý, không tràn ngang.
+    2. **Desktop / Windows (> 768px)**: Tận dụng không gian đa cột, hiển thị danh mục và chi tiết song song, giữ phím tắt bàn phím.
+  - Mọi modal và form đều phải có CSS responsive riêng biệt.
+
 ---
 
 ## 3. Lệnh vận hành & Kiểm thử (Verification Commands)

@@ -31,6 +31,7 @@ import TermsList from './TermsList';
 export default function LearnMode({
   set,
   sets,
+  onSelectSet,
   onUpdateSets,
   onToggleStar,
   autoPlayDefault = false,
@@ -39,6 +40,7 @@ export default function LearnMode({
   onUpdateCardIpa,
   onDeleteCard,
   onAddCard,
+  onUpdateCard,
   onOpenSettings,
 }) {
   const isDefinitionFirst = cardFrontSide === 'definition';
@@ -93,6 +95,35 @@ export default function LearnMode({
     }
   }, [set?.id, initializedCards]);
 
+  // Sync reviewQueue cards with set.cards updates (IPA generation, card edits, deletions)
+  useEffect(() => {
+    if (!set?.cards) return;
+    setReviewQueue((prevQueue) => {
+      if (prevQueue.length === 0) return prevQueue;
+      const cardMap = new Map(set.cards.map((c) => [c.id, c]));
+      const filtered = prevQueue.filter((c) => cardMap.has(c.id));
+      let hasChanges = filtered.length !== prevQueue.length;
+      const updatedQueue = filtered.map((c) => {
+        const live = cardMap.get(c.id);
+        if (!live) return c;
+        if (
+          c.ipa !== live.ipa ||
+          c.term !== live.term ||
+          c.definition !== live.definition ||
+          c.example !== live.example ||
+          c.example_vi !== live.example_vi ||
+          c.imageUrl !== live.imageUrl ||
+          c.isStarred !== live.isStarred
+        ) {
+          hasChanges = true;
+          return { ...c, ...live };
+        }
+        return c;
+      });
+      return hasChanges ? updatedQueue : prevQueue;
+    });
+  }, [set?.cards]);
+
   // Handle Escape key to exit Focus Mode
   useEffect(() => {
     if (!isFocusMode) return;
@@ -105,13 +136,14 @@ export default function LearnMode({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFocusMode]);
 
-  // Current active card in queue
-  const currentCard = reviewQueue[0] || null;
+  // Current active card in queue, merged with liveCardData from set.cards for instant reactivity (IPA, stars, edits)
+  const rawCurrentCard = reviewQueue[0] || null;
+  const liveCardData = set?.cards?.find((c) => c.id === rawCurrentCard?.id);
+  const currentCard = rawCurrentCard
+    ? { ...rawCurrentCard, ...(liveCardData || {}) }
+    : null;
   const parsedFront = currentCard ? parseCardTerm(currentCard.term) : null;
-
-  // Real-time starred status from set.cards
-  const liveCardData = set?.cards?.find((c) => c.id === currentCard?.id);
-  const isCurrentStarred = liveCardData ? liveCardData.isStarred : Boolean(currentCard?.isStarred);
+  const isCurrentStarred = Boolean(currentCard?.isStarred);
 
   // Deck statistics
   const srsStats = useMemo(() => {
@@ -120,6 +152,21 @@ export default function LearnMode({
     }
     return getSRSStats(set.cards, todayStr);
   }, [set, todayStr]);
+
+  // Other sets with cards due today according to Spaced Repetition schedule
+  const otherDueSets = useMemo(() => {
+    if (!Array.isArray(sets)) return [];
+    return sets
+      .filter((s) => s.id !== set?.id && Array.isArray(s.cards) && s.cards.length > 0)
+      .map((s) => {
+        const stats = getSRSStats(s.cards, todayStr);
+        return {
+          ...s,
+          dueCount: stats.dueCount,
+        };
+      })
+      .filter((s) => s.dueCount > 0);
+  }, [sets, set?.id, todayStr]);
 
   // Interval preview for current card
   const intervalPreview = useMemo(() => {
@@ -192,8 +239,13 @@ export default function LearnMode({
       const cleanWord = parseCardTerm(card.term)?.cleanWord || card.term;
       const phoneticsMap = await fetchBatchPhonetics([card.term, cleanWord]);
       const ipa = phoneticsMap[card.term] || phoneticsMap[cleanWord] || '';
-      if (ipa && onUpdateCardIpa) {
-        onUpdateCardIpa(card.id, ipa);
+      if (ipa) {
+        if (onUpdateCardIpa) {
+          onUpdateCardIpa(card.id, ipa);
+        }
+        setReviewQueue((prev) =>
+          prev.map((c) => (c.id === card.id ? { ...c, ipa } : c))
+        );
       }
     } catch (err) {
       console.error('Failed to create IPA in LearnMode:', err);
@@ -201,6 +253,19 @@ export default function LearnMode({
       setLoadingIpaId(null);
     }
   };
+
+  // Wrapped onUpdateCardIpa handler to immediately update local reviewQueue when triggered from TermsList
+  const handleUpdateCardIpaLocal = useCallback(
+    (cardId, ipa) => {
+      if (onUpdateCardIpa) {
+        onUpdateCardIpa(cardId, ipa);
+      }
+      setReviewQueue((prev) =>
+        prev.map((c) => (c.id === cardId ? { ...c, ipa } : c))
+      );
+    },
+    [onUpdateCardIpa]
+  );
 
   // Flip card
   const handleFlip = useCallback(() => {
@@ -533,40 +598,94 @@ export default function LearnMode({
             <div className="resume-icon-badge" style={{ background: 'rgba(35, 194, 137, 0.15)', color: '#23c289' }}>
               <CheckCircle2 size={48} />
             </div>
-            <h2 className="resume-title">Tuyệt vời! Bạn đã hoàn thành phiên học</h2>
-          <p className="resume-desc">
-            Không còn thẻ nào cần ôn trong phiên hiện tại của học phần <strong>{set?.title}</strong>.
-            Hệ thống IPU Spaced Repetition sẽ tự động hẹn lịch khi đến chu kỳ ôn tập tiếp theo!
-          </p>
+            <h2 className="resume-title">
+              🎉 Chúc mừng bạn vừa học xong {initialQueueCount || initializedCards.length} từ vựng!
+            </h2>
+            <p className="resume-desc">
+              Bạn đã hoàn thành phiên học cho học phần <strong>{set?.title}</strong>.
+              Hệ thống Spaced Repetition sẽ tự động hẹn lịch khi đến chu kỳ ôn tập tiếp theo!
+            </p>
 
-          <div className="srs-stats-pills-row">
-            <div className="srs-stat-pill">
-              <span className="pill-label">Đã học phiên này</span>
-              <span className="pill-val text-primary">{reviewedCount} lượt</span>
+            <div className="srs-stats-pills-row">
+              <div className="srs-stat-pill">
+                <span className="pill-label">Từ đã hoàn thành</span>
+                <span className="pill-val text-primary">{initialQueueCount || initializedCards.length} từ</span>
+              </div>
+              <div className="srs-stat-pill">
+                <span className="pill-label">Tổng lượt luyện tập</span>
+                <span className="pill-val text-info">{reviewedCount} lượt</span>
+              </div>
+              <div className="srs-stat-pill">
+                <span className="pill-label">Lần 1 - 2 (Đang nhớ)</span>
+                <span className="pill-val text-warning">{(srsStats.stage1Count || 0) + (srsStats.stage2Count || 0)} từ</span>
+              </div>
+              <div className="srs-stat-pill">
+                <span className="pill-label">Lần 3+ (Thành thạo)</span>
+                <span className="pill-val text-success">{(srsStats.stage3Count || 0) + (srsStats.stage4Count || 0) + (srsStats.stage5Count || 0) + (srsStats.masteredCount || 0)} từ</span>
+              </div>
             </div>
-            <div className="srs-stat-pill">
-              <span className="pill-label">Lần 1 - 2 (Đang nhớ)</span>
-              <span className="pill-val text-warning">{(srsStats.stage1Count || 0) + (srsStats.stage2Count || 0)} từ</span>
-            </div>
-            <div className="srs-stat-pill">
-              <span className="pill-label">Lần 3 - 4 (Nhớ sâu)</span>
-              <span className="pill-val text-info">{(srsStats.stage3Count || 0) + (srsStats.stage4Count || 0)} từ</span>
-            </div>
-            <div className="srs-stat-pill">
-              <span className="pill-label">Lần 5+ (Thành thạo)</span>
-              <span className="pill-val text-success">{(srsStats.stage5Count || 0) + (srsStats.masteredCount || 0)} từ</span>
-            </div>
-          </div>
 
-            <div className="resume-actions" style={{ marginTop: 24, display: 'flex', gap: 12, justifyContent: 'center' }}>
+            {/* Suggestions for other sets due today based on Spaced Repetition */}
+            {otherDueSets.length > 0 ? (
+              <div style={{ marginTop: 24, textAlign: 'left', width: '100%', maxWidth: 520, margin: '24px auto 0 auto' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                  <Brain size={18} color="var(--accent-blue)" />
+                  <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
+                    Bộ từ đến ngày cần ôn hôm nay ({otherDueSets.length}):
+                  </h3>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {otherDueSets.map((dueSet) => (
+                    <div
+                      key={dueSet.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '10px 14px',
+                        borderRadius: 'var(--radius-md)',
+                        background: 'var(--bg-primary)',
+                        border: '1px solid var(--border-color)',
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1, marginRight: 12 }}>
+                        <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {dueSet.title}
+                        </div>
+                        <div style={{ fontSize: 12, color: '#f59e0b', fontWeight: 500 }}>
+                          ⏰ Cần ôn: {dueSet.dueCount} từ (theo công thức trung tâm)
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ fontSize: 12, padding: '6px 14px', whiteSpace: 'nowrap' }}
+                        onClick={() => {
+                          if (onSelectSet) onSelectSet(dueSet.id);
+                        }}
+                      >
+                        Ôn ngay
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div style={{ marginTop: 20, padding: '12px 16px', background: 'rgba(35, 194, 137, 0.1)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(35, 194, 137, 0.25)', color: '#23c289', fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                <CheckCircle2 size={16} />
+                <span>Tuyệt vời! Tất cả các bộ từ của bạn đều đã hoàn thành ôn tập hôm nay.</span>
+              </div>
+            )}
+
+            <div className="resume-actions" style={{ marginTop: 24, display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-secondary"
                 onClick={handleStudyAllCards}
                 title="Luyện tập lại toàn bộ thẻ trong học phần"
               >
                 <RotateCw size={16} />
-                <span>Học lại toàn bộ ({initializedCards.length} từ)</span>
+                <span>Học lại bộ này ({initializedCards.length} từ)</span>
               </button>
             </div>
           </div>
@@ -981,7 +1100,8 @@ export default function LearnMode({
             onToggleStar={onToggleStar}
             onDeleteCard={onDeleteCard}
             onAddCard={onAddCard}
-            onUpdateCardIpa={onUpdateCardIpa}
+            onUpdateCard={onUpdateCard}
+            onUpdateCardIpa={handleUpdateCardIpaLocal}
             onOpenSettings={onOpenSettings}
           />
         </div>

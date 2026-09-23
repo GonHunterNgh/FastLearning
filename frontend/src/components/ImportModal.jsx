@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
   Link2,
@@ -10,6 +10,10 @@ import {
   FileSpreadsheet,
   ExternalLink,
   Folder,
+  Brain,
+  BookOpen,
+  Lightbulb,
+  Ban,
 } from 'lucide-react';
 import {
   scrapeQuizlet,
@@ -17,6 +21,39 @@ import {
   fetchBatchPhonetics,
   parseGoogleSheet,
 } from '../services/api';
+
+const ENGLISH_LEARNER_TIPS = [
+  {
+    icon: '💡',
+    title: 'Từ vựng kỳ thú',
+    text: 'Từ "rhythm" là từ tiếng Anh dài nhất không chứa bất kỳ nguyên âm nào (a, e, i, o, u)!',
+  },
+  {
+    icon: '🧠',
+    title: 'Mẹo ghi nhớ siêu tốc',
+    text: 'Não bộ nhớ từ vựng lâu hơn 80% khi bạn vừa nhìn mặt chữ vừa nghe phát âm và đọc câu ví dụ.',
+  },
+  {
+    icon: '⚡',
+    title: 'Sức mạnh 15 phút mỗi ngày',
+    text: 'Chỉ cần 15 phút lướt flashcard ngắt quãng mỗi ngày là đủ để bạn làm chủ 3.000 từ vựng sau 1 năm.',
+  },
+  {
+    icon: '🎯',
+    title: 'Kỷ lục từ điển',
+    text: 'Từ "set" trong từ điển Oxford có tới hơn 430 nghĩa khác nhau – đây là từ đa nghĩa nhất tiếng Anh!',
+  },
+  {
+    icon: '🎧',
+    title: 'Bí quyết luyện nghe',
+    text: 'Tập đoán nghĩa và nghe phát âm trước khi lật mặt thẻ sẽ giúp tai bạn bắt âm tiếng Anh nhạy hơn rất nhiều.',
+  },
+  {
+    icon: '⭐️',
+    title: 'Ôn tập thông minh',
+    text: 'Khi gặp từ lạ hoặc khó nhớ, hãy bấm dấu ⭐️ sao để hệ thống xếp vào danh sách ưu tiên ôn tập nhé!',
+  },
+];
 
 export default function ImportModal({
   isOpen,
@@ -63,6 +100,78 @@ export default function ImportModal({
     total: 0,
     activeTitle: '',
   });
+
+  // Fun & Smooth Import Theater States
+  const [importPercent, setImportPercent] = useState(15);
+  const [importStatusText, setImportStatusText] = useState('Đang mở sách và tìm kiếm từ vựng...');
+  const [activeTipIdx, setActiveTipIdx] = useState(0);
+  const abortControllerRef = useRef(null);
+  const progressTimerRef = useRef(null);
+  const tipTimerRef = useRef(null);
+
+  // Clean up timers on unmount or modal close
+  useEffect(() => {
+    return () => {
+      if (progressTimerRef.current) clearInterval(progressTimerRef.current);
+      if (tipTimerRef.current) clearInterval(tipTimerRef.current);
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+    };
+  }, []);
+
+  const startImportProgressAnimation = (initialMsg = 'Đang mở sách và tìm kiếm từ vựng...') => {
+    setIsLoading(true);
+    setImportPercent(15);
+    setImportStatusText(initialMsg);
+    setActiveTipIdx(Math.floor(Math.random() * ENGLISH_LEARNER_TIPS.length));
+
+    abortControllerRef.current = new AbortController();
+
+    const startTime = Date.now();
+    if (progressTimerRef.current) clearInterval(progressTimerRef.current);
+    if (tipTimerRef.current) clearInterval(tipTimerRef.current);
+
+    // Rotate tips every 3 seconds
+    tipTimerRef.current = setInterval(() => {
+      setActiveTipIdx((prev) => (prev + 1) % ENGLISH_LEARNER_TIPS.length);
+    }, 3000);
+
+    // Smoothly tick progress percentage & friendly messages
+    progressTimerRef.current = setInterval(() => {
+      const elapsed = (Date.now() - startTime) / 1000;
+      if (elapsed < 2.5) {
+        setImportPercent(Math.min(38, Math.round(15 + elapsed * 9)));
+        setImportStatusText('📚 Đang đọc từ vựng từ Quizlet...');
+      } else if (elapsed < 6) {
+        setImportPercent(Math.min(68, Math.round(38 + (elapsed - 2.5) * 8.5)));
+        setImportStatusText('🧠 Đang nạp từ vựng và câu ví dụ vào phòng học...');
+      } else if (elapsed < 10) {
+        setImportPercent(Math.min(88, Math.round(68 + (elapsed - 6) * 5)));
+        setImportStatusText('🎙️ Đang gắn phiên âm IPA chuẩn giọng bản xứ...');
+      } else {
+        setImportPercent(Math.min(96, Math.round(88 + (elapsed - 10) * 1.5)));
+        setImportStatusText('✨ Sắp xong rồi! Đang chuẩn bị bộ thẻ xịn sò cho bạn...');
+      }
+    }, 400);
+  };
+
+  const finishImportProgressAnimation = () => {
+    if (progressTimerRef.current) clearInterval(progressTimerRef.current);
+    if (tipTimerRef.current) clearInterval(tipTimerRef.current);
+    setImportPercent(100);
+    setImportStatusText('🎉 Hoàn tất 100%! Đang mở học phần...');
+  };
+
+  const stopImportProgress = () => {
+    if (progressTimerRef.current) clearInterval(progressTimerRef.current);
+    if (tipTimerRef.current) clearInterval(tipTimerRef.current);
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setIsLoading(false);
+    setImportPercent(0);
+    setErrorMsg('Đã dừng thao tác.');
+  };
 
 
   if (!isOpen) return null;
@@ -118,12 +227,12 @@ export default function ImportModal({
       return;
     }
 
-    setIsLoading(true);
+    startImportProgressAnimation('📚 Đang kết nối và lấy từ vựng từ Quizlet...');
     setErrorMsg('');
     setSuccessMsg('');
 
     try {
-      const data = await scrapeQuizlet(quizletUrl.trim());
+      const data = await scrapeQuizlet(quizletUrl.trim(), abortControllerRef.current?.signal);
       if (!data.terms || data.terms.length === 0) {
         throw new Error('Không tìm thấy từ vựng nào.');
       }
@@ -142,7 +251,8 @@ export default function ImportModal({
       if (autoGenerateIpa) {
         const missingTerms = cards.filter((c) => !c.ipa).map((c) => c.term);
         if (missingTerms.length > 0) {
-          const phoneticsMap = await fetchBatchPhonetics(missingTerms);
+          setImportStatusText('🎙️ Đang gắn phiên âm IPA chuẩn giọng bản xứ...');
+          const phoneticsMap = await fetchBatchPhonetics(missingTerms, abortControllerRef.current?.signal);
           cards = cards.map((c) => ({
             ...c,
             ipa: c.ipa || phoneticsMap[c.term] || '',
@@ -150,23 +260,32 @@ export default function ImportModal({
         }
       }
 
-      const finalTitle = setTitle.trim() || data.title || 'Bộ từ Quizlet mới';
-      onImportSet(
-        {
-          id: 'set-' + Date.now(),
-          title: finalTitle,
-          description: setDescription.trim() || '',
-          createdAt: new Date().toISOString(),
-          cards,
-        },
-        selectedFolderId || null
-      );
+      finishImportProgressAnimation();
 
-      onClose();
+      const finalTitle = setTitle.trim() || data.title || 'Bộ từ Quizlet mới';
+      setTimeout(() => {
+        onImportSet(
+          {
+            id: 'set-' + Date.now(),
+            title: finalTitle,
+            description: setDescription.trim() || '',
+            createdAt: new Date().toISOString(),
+            cards,
+          },
+          selectedFolderId || null
+        );
+        onClose();
+      }, 500);
     } catch (err) {
-      console.error('Scrape error:', err);
-      setErrorMsg(err.message || 'Lỗi khi cào dữ liệu từ Quizlet.');
+      if (err.name === 'AbortError') {
+        setErrorMsg('Đã dừng cào dữ liệu Quizlet.');
+      } else {
+        console.error('Scrape error:', err);
+        setErrorMsg(err.message || 'Lỗi khi tải dữ liệu từ Quizlet.');
+      }
     } finally {
+      if (progressTimerRef.current) clearInterval(progressTimerRef.current);
+      if (tipTimerRef.current) clearInterval(tipTimerRef.current);
       setIsLoading(false);
     }
   };
@@ -230,7 +349,7 @@ export default function ImportModal({
       return;
     }
 
-    setIsLoading(true);
+    startImportProgressAnimation('🤖 Trợ lý AI đang phân tích từ vựng và tự động tạo câu ví dụ...');
     setErrorMsg('');
 
     try {
@@ -249,23 +368,28 @@ export default function ImportModal({
         isStarred: false,
       }));
 
-      const finalTitle = setTitle.trim() || `Từ vựng sinh bởi AI (${cards.length} từ)`;
-      onImportSet(
-        {
-          id: 'set-' + Date.now(),
-          title: finalTitle,
-          description: setDescription.trim() || `Phân tích và dịch nghĩa bởi Groq Cloud AI`,
-          createdAt: new Date().toISOString(),
-          cards,
-        },
-        selectedFolderId || null
-      );
+      finishImportProgressAnimation();
 
-      onClose();
+      const finalTitle = setTitle.trim() || `Từ vựng sinh bởi AI (${cards.length} từ)`;
+      setTimeout(() => {
+        onImportSet(
+          {
+            id: 'set-' + Date.now(),
+            title: finalTitle,
+            description: setDescription.trim() || `Phân tích và dịch nghĩa tự động bởi Trợ lý AI`,
+            createdAt: new Date().toISOString(),
+            cards,
+          },
+          selectedFolderId || null
+        );
+        onClose();
+      }, 500);
     } catch (err) {
       console.error('AI enrich error:', err);
-      setErrorMsg(err.message || 'Lỗi khi gọi AI Groq Cloud.');
+      setErrorMsg(err.message || 'Lỗi khi kết nối Trợ lý AI.');
     } finally {
+      if (progressTimerRef.current) clearInterval(progressTimerRef.current);
+      if (tipTimerRef.current) clearInterval(tipTimerRef.current);
       setIsLoading(false);
     }
   };
@@ -427,7 +551,7 @@ export default function ImportModal({
       <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2 className="modal-title">Thêm học phần từ vựng mới</h2>
-          <button className="btn btn-icon btn-ghost" onClick={onClose}>
+          <button className="btn btn-icon btn-ghost" onClick={onClose} title="Đóng (Esc)" aria-label="Đóng">
             <X size={20} />
           </button>
         </div>
@@ -442,7 +566,7 @@ export default function ImportModal({
             }}
           >
             <Link2 size={16} />
-            <span>Cào link Quizlet</span>
+            <span>Gắn link Quizlet</span>
           </button>
 
           <button
@@ -464,7 +588,7 @@ export default function ImportModal({
             }}
           >
             <Sparkles size={16} />
-            <span>AI Groq Cloud</span>
+            <span>✨ Tự sinh bằng AI</span>
           </button>
 
           <button
@@ -481,37 +605,91 @@ export default function ImportModal({
 
 
         <div className="modal-body">
-          {errorMsg && (
-            <div
-              style={{
-                background: 'rgba(255, 82, 99, 0.15)',
-                border: '1px solid var(--accent-red)',
-                color: '#ff8591',
-                padding: '12px 16px',
-                borderRadius: '8px',
-                fontSize: '13px',
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: '10px',
-              }}
-            >
-              <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
-              <div>{errorMsg}</div>
-            </div>
-          )}
+          {isLoading ? (
+            <div className="import-theater-container">
+              {/* Mascot / Avatar with Glowing Pulse Rings */}
+              <div className="import-theater-mascot-box">
+                <div className="import-theater-pulse-ring"></div>
+                <div className="import-theater-pulse-ring delay-1"></div>
+                <div className="import-theater-avatar">
+                  <Sparkles size={36} className="import-theater-icon animate-bounce-subtle" />
+                </div>
+              </div>
 
-          {/* Common Set Metadata & Folder Selection */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: activeTab !== 'sheet' ? '3fr 2fr' : '1fr',
-              gap: 12,
-              marginBottom: 16,
-            }}
-          >
+              {/* Header Title & Learner-Friendly Status */}
+              <h3 className="import-theater-title">Đang chuẩn bị bộ thẻ học cho bạn</h3>
+              <div className="import-theater-status-box">
+                <span className="import-theater-status-dot"></span>
+                <p className="import-theater-status-text">{importStatusText}</p>
+              </div>
+
+              {/* Progress Card with Percentage & Animated Bar */}
+              <div className="import-theater-progress-card">
+                <div className="import-theater-progress-header">
+                  <span className="import-theater-progress-label">Tiến trình nạp bài</span>
+                  <span className="import-theater-percent-badge">{importPercent}%</span>
+                </div>
+                <div className="import-theater-bar-bg">
+                  <div
+                    className="import-theater-bar-fill"
+                    style={{ width: `${importPercent}%` }}
+                  >
+                    <div className="import-theater-bar-shimmer"></div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Fun Facts / English Tips Carousel */}
+              <div className="import-fun-tip-box" key={activeTipIdx}>
+                <div className="import-fun-tip-header">
+                  <span className="import-fun-tip-icon">{ENGLISH_LEARNER_TIPS[activeTipIdx].icon}</span>
+                  <span className="import-fun-tip-tag">{ENGLISH_LEARNER_TIPS[activeTipIdx].title}</span>
+                  <span className="import-fun-tip-sub">Mẹo học nhanh trong lúc chờ</span>
+                </div>
+                <p className="import-fun-tip-content">{ENGLISH_LEARNER_TIPS[activeTipIdx].text}</p>
+              </div>
+
+              {/* Cancel Button */}
+              <div className="import-theater-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary import-theater-cancel-btn"
+                  onClick={stopImportProgress}
+                  title="Dừng thao tác nếu không muốn tiếp tục chờ"
+                >
+                  <Ban size={15} />
+                  <span>Hủy thao tác</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {errorMsg && (
+                <div
+                  style={{
+                    background: 'rgba(255, 82, 99, 0.15)',
+                    border: '1px solid var(--accent-red)',
+                    color: '#ff8591',
+                    padding: '12px 16px',
+                    borderRadius: '8px',
+                    fontSize: '13px',
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '10px',
+                  }}
+                >
+                  <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+                  <div>{errorMsg}</div>
+                </div>
+              )}
+
+          {/* Common Set Metadata & Folder Selection - Dual Platform Responsive */}
+          <div className={`import-meta-grid ${activeTab === 'sheet' ? 'single-col' : ''}`}>
             {activeTab !== 'sheet' && (
               <div className="form-group" style={{ margin: 0 }}>
-                <label className="form-label">Tên học phần (*)</label>
+                <label className="form-label import-meta-label">
+                  <span>Tên học phần (*)</span>
+                </label>
                 <input
                   type="text"
                   className="form-input"
@@ -523,8 +701,8 @@ export default function ImportModal({
             )}
 
             <div className="form-group" style={{ margin: 0 }}>
-              <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Folder size={15} style={{ color: '#4255ff' }} />
+              <label className="form-label import-meta-label">
+                <Folder size={15} style={{ color: '#4255ff', flexShrink: 0 }} />
                 <span>Thư mục lưu trữ</span>
               </label>
               <select
@@ -632,9 +810,9 @@ export default function ImportModal({
                 style={{ minHeight: 180 }}
               />
               <span className="form-hint" style={{ display: 'block', marginTop: 8 }}>
-                AI Groq Cloud sẽ tự động phân tích và tạo: Phiên âm quốc tế IPA chuẩn, định nghĩa tiếng Việt dễ hiểu, và câu ví dụ song ngữ.
+                Trợ lý AI sẽ tự động phân tích và tạo: Phiên âm quốc tế IPA chuẩn, định nghĩa tiếng Việt dễ hiểu, và câu ví dụ song ngữ.
                 <span style={{ display: 'block', marginTop: 4, color: '#7282ff' }}>
-                  💡 Chưa có API Key? Lấy miễn phí tại{' '}
+                  💡 Mã kết nối AI miễn phí 100%: Lấy tại{' '}
                   <a
                     href="https://console.groq.com/keys"
                     target="_blank"
@@ -866,12 +1044,15 @@ export default function ImportModal({
               </div>
             </>
           )}
+            </>
+          )}
         </div>
 
-        <div className="modal-footer">
-          <button className="btn btn-ghost" onClick={onClose} disabled={isLoading || sheetImportProgress.isImporting}>
-            Hủy
-          </button>
+        {!isLoading && (
+          <div className="modal-footer">
+            <button className="btn btn-ghost" onClick={onClose} disabled={isLoading || sheetImportProgress.isImporting}>
+              Hủy
+            </button>
 
           {activeTab === 'text' && (
             <button
@@ -907,7 +1088,7 @@ export default function ImportModal({
               ) : (
                 <>
                   <Sparkles size={18} />
-                  <span>Sinh thẻ bằng Groq AI</span>
+                  <span>✨ Tự động tạo thẻ bằng AI</span>
                 </>
               )}
             </button>
@@ -953,6 +1134,7 @@ export default function ImportModal({
             </button>
           )}
         </div>
+      )}
       </div>
     </div>
   );

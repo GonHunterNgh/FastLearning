@@ -41,28 +41,96 @@ function getAudioBlobCache(key) {
 const inFlightAudioPromises = new Map();
 // Flag registry tracking which audio keys have already been prefetched/cached
 const prefetchedCacheKeys = new Set();
+// Cached decoded AudioBuffers for Web Audio API instant playback
+const audioBufferCache = new Map();
+
+let globalAudioContext = null;
+let currentSourceNode = null;
 let currentAudioElement = null;
+
+export function getOrCreateAudioContext() {
+  if (typeof window === 'undefined') return null;
+  if (!globalAudioContext) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      globalAudioContext = new AudioCtx();
+    }
+  }
+  if (globalAudioContext && globalAudioContext.state === 'suspended') {
+    globalAudioContext.resume().catch(() => {});
+  }
+  return globalAudioContext;
+}
+
+// User-gesture auto-unlocker for iOS Safari & macOS Safari
+if (typeof window !== 'undefined') {
+  const unlockAudio = () => {
+    try {
+      const ctx = getOrCreateAudioContext();
+      if (ctx && ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+    } catch (e) {}
+    window.removeEventListener('click', unlockAudio, true);
+    window.removeEventListener('touchstart', unlockAudio, true);
+    window.removeEventListener('keydown', unlockAudio, true);
+  };
+  window.addEventListener('click', unlockAudio, true);
+  window.addEventListener('touchstart', unlockAudio, true);
+  window.addEventListener('keydown', unlockAudio, true);
+}
 
 export async function playAudio(rawText, customOptions = {}) {
   const text = cleanTextForTTS(rawText);
   if (!text || !text.trim()) return;
+
+  // Immediately wake up or unlock AudioContext during the user's click gesture
+  const audioCtx = getOrCreateAudioContext();
 
   const settings = getAppSettings();
   const voice = customOptions.voice || settings.speechVoice || 'en-GB-SoniaNeural';
   const rate = customOptions.rate || settings.speechRate || '0%';
   const cacheKey = `${text.trim().toLowerCase()}__${voice}__${rate}`;
 
-  // Stop any currently playing audio
+  // Stop any currently playing audio (both Web Audio and HTML5 Audio)
+  if (currentSourceNode) {
+    try {
+      currentSourceNode.stop();
+      currentSourceNode.disconnect();
+    } catch (e) {}
+    currentSourceNode = null;
+  }
   if (currentAudioElement) {
     try {
       currentAudioElement.pause();
       currentAudioElement.currentTime = 0;
     } catch (e) {}
+    currentAudioElement = null;
+  }
+
+  // 1. Check if we already have decoded AudioBuffer in memory for 0ms Web Audio playback
+  if (audioCtx && audioCtx.state === 'running' && audioBufferCache.has(cacheKey)) {
+    return new Promise((resolve) => {
+      try {
+        const source = audioCtx.createBufferSource();
+        source.buffer = audioBufferCache.get(cacheKey);
+        source.connect(audioCtx.destination);
+        currentSourceNode = source;
+        source.onended = () => {
+          if (currentSourceNode === source) currentSourceNode = null;
+          resolve();
+        };
+        source.start(0);
+      } catch (err) {
+        console.warn('Web Audio buffer playback failed, will fallback:', err);
+        resolve();
+      }
+    });
   }
 
   let audioUrl = getAudioBlobCache(cacheKey);
 
-  // 1. If not in blob cache, check if already being fetched in-flight
+  // 2. If not in blob cache, check if already being fetched in-flight
   if (!audioUrl && inFlightAudioPromises.has(cacheKey)) {
     try {
       audioUrl = await inFlightAudioPromises.get(cacheKey);
@@ -71,7 +139,7 @@ export async function playAudio(rawText, customOptions = {}) {
     }
   }
 
-  // 2. If still not available, initiate single request and track in inFlightAudioPromises
+  // 3. If still not available, initiate single request and track in inFlightAudioPromises
   if (!audioUrl) {
     const fetchPromise = (async () => {
       const payload = {
@@ -100,7 +168,19 @@ export async function playAudio(rawText, customOptions = {}) {
         throw new Error(err.detail || `Lỗi âm thanh (${response.status})`);
       }
 
-      const blob = await response.blob();
+      const arrayBuffer = await response.arrayBuffer();
+
+      // If AudioContext is available, decode and store buffer for 100% reliable Safari playback
+      if (audioCtx) {
+        try {
+          const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+          audioBufferCache.set(cacheKey, decoded);
+        } catch (decodeErr) {
+          console.warn('AudioContext decodeAudioData error:', decodeErr);
+        }
+      }
+
+      const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
       const url = URL.createObjectURL(blob);
       setAudioBlobCache(cacheKey, url);
       prefetchedCacheKeys.add(cacheKey);
@@ -118,20 +198,47 @@ export async function playAudio(rawText, customOptions = {}) {
 
   if (!audioUrl) return;
 
+  // 4. Try Web Audio first if buffer is ready (immune to Safari autoplay blocks)
+  if (audioCtx && audioCtx.state === 'running' && audioBufferCache.has(cacheKey)) {
+    return new Promise((resolve) => {
+      try {
+        const source = audioCtx.createBufferSource();
+        source.buffer = audioBufferCache.get(cacheKey);
+        source.connect(audioCtx.destination);
+        currentSourceNode = source;
+        source.onended = () => {
+          if (currentSourceNode === source) currentSourceNode = null;
+          resolve();
+        };
+        source.start(0);
+      } catch (err) {
+        console.warn('Web Audio playback failed, falling back to HTML5 audio:', err);
+        fallbackHTML5Play(audioUrl).then(resolve);
+      }
+    });
+  }
+
+  // 5. Fallback to standard HTML5 Audio
+  return fallbackHTML5Play(audioUrl);
+}
+
+function fallbackHTML5Play(audioUrl) {
   return new Promise((resolve, reject) => {
     const audio = new Audio(audioUrl);
     currentAudioElement = audio;
 
     audio.onended = () => {
+      if (currentAudioElement === audio) currentAudioElement = null;
       resolve();
     };
     audio.onerror = (e) => {
+      if (currentAudioElement === audio) currentAudioElement = null;
       reject(e);
     };
 
     audio.play().catch((err) => {
-      // Browser autoplay policy might reject if no user interaction yet
-      console.warn('Audio play was interrupted or disallowed:', err);
+      console.warn('Audio play was interrupted or disallowed by browser:', err);
+      if (currentAudioElement === audio) currentAudioElement = null;
       resolve();
     });
   });
@@ -228,7 +335,7 @@ export async function enrichWords(words, customApiKey = null, customModel = null
   });
 
   if (!response.ok) {
-    const err = await response.json().catch(() => ({ detail: 'Lỗi gọi AI Groq Cloud' }));
+    const err = await response.json().catch(() => ({ detail: 'Lỗi khi kết nối Trợ lý AI' }));
     throw new Error(err.detail || `Lỗi AI (${response.status})`);
   }
 
@@ -236,13 +343,14 @@ export async function enrichWords(words, customApiKey = null, customModel = null
   return data.cards || [];
 }
 
-export async function scrapeQuizlet(url) {
+export async function scrapeQuizlet(url, signal) {
   const response = await fetch('/api/scrape-quizlet', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ url }),
+    signal,
   });
 
   if (!response.ok) {
@@ -253,7 +361,7 @@ export async function scrapeQuizlet(url) {
   return await response.json();
 }
 
-export async function fetchBatchPhonetics(terms) {
+export async function fetchBatchPhonetics(terms, signal) {
   if (!Array.isArray(terms) || terms.length === 0) return {};
   try {
     const res = await fetch('/api/phonetics/batch', {
@@ -262,11 +370,13 @@ export async function fetchBatchPhonetics(terms) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ terms }),
+      signal,
     });
     if (!res.ok) return {};
     const data = await res.json();
     return data.phonetics || {};
   } catch (e) {
+    if (e.name === 'AbortError') return {};
     console.error('Error fetching batch phonetics:', e);
     return {};
   }

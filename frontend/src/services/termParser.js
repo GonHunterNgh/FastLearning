@@ -1,14 +1,14 @@
 const POS_MAP = [
-  { pattern: /\((?:n|n\.)\)/i, tag: 'n', label: 'danh từ', full: 'noun' },
-  { pattern: /\((?:v|v\.)\)/i, tag: 'v', label: 'động từ', full: 'verb' },
-  { pattern: /\((?:adj|adj\.|a)\)/i, tag: 'adj', label: 'tính từ', full: 'adjective' },
-  { pattern: /\((?:adv|adv\.)\)/i, tag: 'adv', label: 'trạng từ', full: 'adverb' },
-  { pattern: /\((?:prep|prep\.)\)/i, tag: 'prep', label: 'giới từ', full: 'preposition' },
-  { pattern: /\((?:conj|conj\.)\)/i, tag: 'conj', label: 'liên từ', full: 'conjunction' },
-  { pattern: /\((?:pron|pron\.)\)/i, tag: 'pron', label: 'đại từ', full: 'pronoun' },
+  { pattern: /\((?:n|n\.|noun)\)/i, tag: 'n', label: 'danh từ', full: 'noun' },
+  { pattern: /\((?:v|v\.|verb)\)/i, tag: 'v', label: 'động từ', full: 'verb' },
+  { pattern: /\((?:adj|adj\.|a|adjective)\)/i, tag: 'adj', label: 'tính từ', full: 'adjective' },
+  { pattern: /\((?:adv|adv\.|adverb)\)/i, tag: 'adv', label: 'trạng từ', full: 'adverb' },
+  { pattern: /\((?:prep|prep\.|preposition)\)/i, tag: 'prep', label: 'giới từ', full: 'preposition' },
+  { pattern: /\((?:conj|conj\.|conjunction)\)/i, tag: 'conj', label: 'liên từ', full: 'conjunction' },
+  { pattern: /\((?:pron|pron\.|pronoun)\)/i, tag: 'pron', label: 'đại từ', full: 'pronoun' },
   { pattern: /\((?:phr\s*v|phrasal\s*verb)\)/i, tag: 'phr v', label: 'cụm động từ', full: 'phrasal verb' },
   { pattern: /\((?:idiom)\)/i, tag: 'idiom', label: 'thành ngữ', full: 'idiom' },
-  { pattern: /\((?:n,\s*v|v,\s*n)\)/i, tag: 'n, v', label: 'danh / động từ', full: 'noun & verb' },
+  { pattern: /\((?:n[,\/]\s*v|v[,\/]\s*n|noun[,\/]\s*verb|verb[,\/]\s*noun)\)/i, tag: 'n, v', label: 'danh / động từ', full: 'noun & verb' },
 ];
 
 /**
@@ -70,12 +70,15 @@ export function cleanTextForTTS(text) {
   if (!text) return '';
   let cleaned = text.trim();
 
-  // Strip POS like (n), (v), (adj)
+  // Strip POS like (n), (v), (adj), (noun), (verb)...
   for (const item of POS_MAP) {
     cleaned = cleaned.replace(item.pattern, '');
   }
 
-  // Clean extra spaces
+  // Also strip any remaining parenthetical or bracketed notes/annotations e.g. (noun), (sb/sth), [adj]
+  cleaned = cleaned.replace(/\([^)]*\)/g, '').replace(/\[[^\]]*\]/g, '');
+
+  // Clean extra spaces and punctuation left over
   cleaned = cleaned.replace(/\s+/g, ' ').trim();
   return cleaned;
 }

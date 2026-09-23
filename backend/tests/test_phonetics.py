@@ -21,3 +21,18 @@ def test_phonetics_service_batch():
     assert "company (n)" in res
     assert res["company (n)"] == "/ˈkəmpəˌni/"
     assert res["fortune"] == "/ˈfɔrʧən/"
+
+def test_phonetics_service_multi_word():
+    assert get_word_ipa("take off") == "/teɪk ɔf/"
+    assert get_word_ipa("break down (phrasal verb)") == "/breɪk daʊn/"
+    assert get_word_ipa("in spite of") == "/ɪn spaɪt əv/"
+
+def test_phonetics_service_abbreviations():
+    ipa_sb = get_word_ipa("look after sb")
+    assert "lʊk ˈæftər" in ipa_sb
+    assert "səm" in ipa_sb or "sʌm" in ipa_sb
+
+def test_phonetics_service_full_pos_tags():
+    assert get_word_ipa("abandon (noun)") == "/əˈbændən/"
+    assert get_word_ipa("concentrate (verb)") == "/ˈkɑnsənˌtreɪt/"
+    assert get_word_ipa("extraordinary (adjective)") == "/ˌɛkstrəˈɔrdəˌnɛri/"

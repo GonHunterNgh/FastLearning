@@ -105,6 +105,74 @@ export const DEFAULT_GUEST_SETS = [
         testStatus: "untested"
       }
     ]
+  },
+  {
+    id: "set-no-example-demo",
+    title: "IELTS Core (Chưa có ví dụ - Thực hành Edit)",
+    description: "Bộ từ vựng IELTS chọn lọc chưa có câu ví dụ, dùng để thực hành chỉnh sửa thẻ, thay đổi loại từ, bổ sung ví dụ và xoá từ.",
+    createdAt: "2026-09-23T00:00:00.000Z",
+    cards: [
+      {
+        id: "c-noex-1",
+        term: "elaborate (v)",
+        ipa: "/ɪˈlæb.ə.reɪt/",
+        definition: "giải thích chi tiết, nói thêm",
+        example: "",
+        example_vi: "",
+        isStarred: false,
+        testStatus: "untested"
+      },
+      {
+        id: "c-noex-2",
+        term: "ambiguous (adj)",
+        ipa: "/æmˈbɪɡ.ju.əs/",
+        definition: "mơ hồ, nước đôi, có thể hiểu theo nhiều cách",
+        example: "",
+        example_vi: "",
+        isStarred: false,
+        testStatus: "untested"
+      },
+      {
+        id: "c-noex-3",
+        term: "advocate (n)",
+        ipa: "/ˈæd.və.kət/",
+        definition: "người ủng hộ, người chủ trương",
+        example: "",
+        example_vi: "",
+        isStarred: true,
+        testStatus: "untested"
+      },
+      {
+        id: "c-noex-4",
+        term: "scrutinize (v)",
+        ipa: "/ˈskruː.tɪ.naɪz/",
+        definition: "xem xét kỹ lưỡng, soi xét cẩn thận",
+        example: "",
+        example_vi: "",
+        isStarred: false,
+        testStatus: "untested"
+      },
+      {
+        id: "c-noex-5",
+        term: "subtle (adj)",
+        ipa: "/ˈsʌt.əl/",
+        definition: "tinh tế, khó nhận biết, tế nhị",
+        example: "",
+        example_vi: "",
+        isStarred: false,
+        testStatus: "untested"
+      },
+      {
+        id: "c-noex-6",
+        term: "deteriorate (v)",
+        ipa: "/dɪˈtɪr.i.ə.reɪt/",
+        definition: "xấu đi, suy giảm chất lượng",
+        example: "",
+        example_vi: "",
+        isStarred: false,
+        testStatus: "untested"
+      }
+    ]
   }
 ];
 
@@ -131,6 +199,16 @@ export function getSets() {
     if (hasLegacyAdminSets && !token) {
       saveSets(DEFAULT_GUEST_SETS);
       return DEFAULT_GUEST_SETS;
+    }
+
+    // Ensure the new practice set without examples is present
+    const hasNoEx = parsed.some((s) => s.id === 'set-no-example-demo');
+    if (!hasNoEx) {
+      const demoSet = DEFAULT_GUEST_SETS.find((s) => s.id === 'set-no-example-demo');
+      if (demoSet) {
+        parsed.push(demoSet);
+        saveSets(parsed);
+      }
     }
 
     return parsed;

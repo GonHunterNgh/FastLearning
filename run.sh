@@ -42,7 +42,7 @@ sleep 1.5
 
 echo "✨ [2/2] Đang khởi động Frontend Vite (Cổng 5173)..."
 cd frontend
-npm run dev -- --host 127.0.0.1 --port 5173 &
+npm run dev -- --host 0.0.0.0 --port 5173 &
 FRONTEND_PID=$!
 cd ..
 

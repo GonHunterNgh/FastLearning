@@ -1,14 +1,24 @@
 import React, { useState, useEffect } from 'react';
-import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2 } from 'lucide-react';
+import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2 } from 'lucide-react';
 import { playAudio, fetchBatchPhonetics, suggestWord } from '../services/api';
 import { parseCardTerm } from '../services/termParser';
 import { getAppSettings } from '../services/storage';
+
+const POS_OPTIONS = [
+  { tag: 'n', label: 'danh từ' },
+  { tag: 'v', label: 'động từ' },
+  { tag: 'adj', label: 'tính từ' },
+  { tag: 'adv', label: 'trạng từ' },
+  { tag: 'phr v', label: 'cụm ĐT' },
+  { tag: 'idiom', label: 'thành ngữ' },
+];
 
 export default function TermsList({
   cards = [],
   onToggleStar,
   onDeleteCard,
   onAddCard,
+  onUpdateCard,
   onUpdateCardIpa,
   onOpenSettings,
 }) {
@@ -16,6 +26,16 @@ export default function TermsList({
   const [searchQuery, setSearchQuery] = useState('');
   const [playingId, setPlayingId] = useState(null);
   const [loadingIpaId, setLoadingIpaId] = useState(null);
+
+  // Edit card state
+  const [editingCardId, setEditingCardId] = useState(null);
+  const [editWord, setEditWord] = useState('');
+  const [editPos, setEditPos] = useState('');
+  const [editDef, setEditDef] = useState('');
+  const [editIpa, setEditIpa] = useState('');
+  const [editExample, setEditExample] = useState('');
+  const [editExampleVi, setEditExampleVi] = useState('');
+  const [loadingEditIpa, setLoadingEditIpa] = useState(false);
 
   // New card inline form state
   const [isAddingNew, setIsAddingNew] = useState(false);
@@ -99,7 +119,7 @@ export default function TermsList({
       if (ipa && onUpdateCardIpa) {
         onUpdateCardIpa(card.id, ipa);
       } else if (!ipa) {
-        alert('Không tìm thấy phiên âm offline cho từ này. Hãy thêm Groq Key trong Cài đặt để AI tạo phiên âm.');
+        alert('Không tìm thấy phiên âm offline cho từ này. Hãy thêm mã kết nối AI trong Cài đặt để AI tự động tạo phiên âm.');
       }
     } catch (err) {
       console.error('Failed to create IPA in TermsList:', err);
@@ -132,6 +152,38 @@ export default function TermsList({
     setNewImageUrl('');
     setSuggestion(null);
     setIsAddingNew(false);
+  };
+
+  const handleStartEdit = (card) => {
+    setEditingCardId(card.id);
+    const parsed = parseCardTerm(card.term);
+    setEditWord(parsed.cleanWord || card.term);
+    setEditPos(parsed.pos?.tag || '');
+    setEditDef(card.definition || '');
+    setEditIpa(card.ipa || '');
+    setEditExample(card.example || parsed.exampleText || '');
+    setEditExampleVi(card.example_vi || '');
+  };
+
+  const handleCancelEdit = () => {
+    setEditingCardId(null);
+  };
+
+  const handleSaveEdit = (e) => {
+    e.preventDefault();
+    if (!editWord.trim() || !editDef.trim()) return;
+    const finalTerm = editPos ? `${editWord.trim()} (${editPos})` : editWord.trim();
+    if (onUpdateCard) {
+      onUpdateCard({
+        id: editingCardId,
+        term: finalTerm,
+        definition: editDef.trim(),
+        ipa: editIpa.trim(),
+        example: editExample.trim(),
+        example_vi: editExampleVi.trim(),
+      });
+    }
+    setEditingCardId(null);
   };
 
   // Keyboard shortcut to open Add Card form (Key 'A' or 'N')
@@ -245,19 +297,9 @@ export default function TermsList({
         >
           {!getAppSettings().groqApiKey && (
             <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                background: 'rgba(66, 85, 255, 0.08)',
-                border: '1px solid rgba(66, 85, 255, 0.2)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '6px 10px',
-                fontSize: 12,
-                color: 'var(--text-secondary)',
-              }}
+              className="create-set-ai-notice"
             >
-              <span>💡 Chưa có Groq Key. Thêm key miễn phí để AI tự gợi ý nghĩa & ví dụ.</span>
+              <span>💡 Bật Trợ lý AI: Thêm mã kết nối AI miễn phí trong Cài đặt để tự gợi ý nghĩa & ví dụ.</span>
               {onOpenSettings && (
                 <button
                   type="button"
@@ -275,19 +317,19 @@ export default function TermsList({
                     marginLeft: 8,
                   }}
                 >
-                  Thêm key
+                  Mở Cài đặt
                 </button>
               )}
             </div>
           )}
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="terms-add-form-grid">
             <div className="form-group">
               <label className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span>Thuật ngữ tiếng Anh (*)</span>
                 {loadingSuggestion && (
                   <span style={{ fontSize: 11, color: '#93c5fd', display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <Loader2 size={12} className="spin" /> AI Groq đang phân tích...
+                    <Loader2 size={12} className="spin" /> Trợ lý AI đang phân tích...
                   </span>
                 )}
               </label>
@@ -434,6 +476,201 @@ export default function TermsList({
         </div>
       ) : (
         filteredCards.map((card) => {
+          if (editingCardId === card.id) {
+            return (
+              <div
+                key={card.id}
+                className="term-card-row"
+                style={{
+                  flexDirection: 'column',
+                  gap: 12,
+                  padding: 16,
+                  border: '1px solid var(--accent-blue)',
+                  background: 'var(--bg-secondary)',
+                  borderRadius: 'var(--radius-md)',
+                }}
+              >
+                <form onSubmit={handleSaveEdit} style={{ display: 'flex', flexDirection: 'column', gap: 12, width: '100%' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
+                      Chỉnh sửa thẻ từ vựng
+                    </span>
+                    <button type="button" className="btn btn-ghost" style={{ fontSize: 12, padding: '2px 8px' }} onClick={handleCancelEdit}>
+                      Hủy
+                    </button>
+                  </div>
+
+                  <div className="import-meta-grid" style={{ marginBottom: 0 }}>
+                    <div className="form-group" style={{ margin: 0 }}>
+                      <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span>Thuật ngữ tiếng Anh (*)</span>
+                        {editPos && (
+                          <span className="pos-pill-badge" style={{ fontSize: 11, padding: '1px 6px' }}>
+                            <span className="pos-tag">({editPos})</span>
+                          </span>
+                        )}
+                      </label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={editWord}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const parsed = parseCardTerm(val);
+                          if (parsed.pos) {
+                            setEditWord(parsed.cleanWord);
+                            setEditPos(parsed.pos.tag);
+                          } else {
+                            setEditWord(val);
+                          }
+                        }}
+                        placeholder="VD: elaborate, abandon, resilient..."
+                        required
+                        autoFocus
+                      />
+                    </div>
+
+                    <div className="form-group" style={{ margin: 0 }}>
+                      <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span>Phiên âm IPA</span>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          style={{ fontSize: 11, padding: '0 4px', color: '#7282ff', height: 'auto' }}
+                          disabled={loadingEditIpa || !editWord.trim()}
+                          onClick={async () => {
+                            if (!editWord.trim()) return;
+                            setLoadingEditIpa(true);
+                            try {
+                              const phoneticsMap = await fetchBatchPhonetics([editWord.trim()]);
+                              const fetchedIpa = phoneticsMap[editWord.trim()] || '';
+                              if (fetchedIpa) setEditIpa(fetchedIpa);
+                            } catch (e) {
+                              console.error('Lỗi tra IPA:', e);
+                            } finally {
+                              setLoadingEditIpa(false);
+                            }
+                          }}
+                          title="Tra phiên âm tự động từ từ điển"
+                        >
+                          <Sparkles size={11} /> {loadingEditIpa ? 'Đang tra...' : 'Tra tự động'}
+                        </button>
+                      </label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={editIpa}
+                        onChange={(e) => setEditIpa(e.target.value)}
+                        placeholder="VD: /ɪˈlæb.ə.reɪt/"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Quick POS Selector Pills */}
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ marginBottom: 4 }}>
+                      Chọn nhanh Loại từ (Part of Speech)
+                    </label>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      {POS_OPTIONS.map((p) => {
+                        const isSelected = editPos === p.tag;
+                        return (
+                          <button
+                            key={p.tag}
+                            type="button"
+                            onClick={() => setEditPos(isSelected ? '' : p.tag)}
+                            style={{
+                              background: isSelected ? 'var(--accent-blue)' : 'var(--bg-card)',
+                              color: isSelected ? '#ffffff' : 'var(--text-secondary)',
+                              border: `1px solid ${isSelected ? 'var(--accent-blue)' : 'var(--border-subtle)'}`,
+                              borderRadius: 6,
+                              padding: '3px 8px',
+                              fontSize: 11,
+                              fontWeight: isSelected ? 700 : 500,
+                              cursor: 'pointer',
+                              transition: 'all 0.15s ease',
+                            }}
+                            title={`Chọn loại từ (${p.tag}) - ${p.label}`}
+                          >
+                            <strong>({p.tag})</strong> {p.label}
+                          </button>
+                        );
+                      })}
+                      {editPos && (
+                        <button
+                          type="button"
+                          onClick={() => setEditPos('')}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            color: '#ff725b',
+                            fontSize: 11,
+                            cursor: 'pointer',
+                            padding: '2px 4px',
+                            fontWeight: 600,
+                          }}
+                        >
+                          ✕ Bỏ loại từ
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label">Định nghĩa tiếng Việt (*)</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      value={editDef}
+                      onChange={(e) => setEditDef(e.target.value)}
+                      placeholder="VD: giải thích chi tiết, nói thêm"
+                      required
+                    />
+                  </div>
+
+                  <div className="import-meta-grid" style={{ marginBottom: 0 }}>
+                    <div className="form-group" style={{ margin: 0 }}>
+                      <label className="form-label">Câu ví dụ tiếng Anh</label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={editExample}
+                        onChange={(e) => setEditExample(e.target.value)}
+                        placeholder="VD: He refused to elaborate on his statement."
+                      />
+                    </div>
+                    <div className="form-group" style={{ margin: 0 }}>
+                      <label className="form-label">Dịch câu ví dụ tiếng Việt</label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={editExampleVi}
+                        onChange={(e) => setEditExampleVi(e.target.value)}
+                        placeholder="VD: Anh ấy từ chối giải thích thêm về phát biểu của mình."
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                      Xem trước: <strong>{editWord || '...'}</strong>{' '}
+                      {editPos && <span className="pos-tag" style={{ color: '#7282ff' }}>({editPos})</span>}{' '}
+                      {editIpa && <span style={{ color: '#a78bfa' }}>{editIpa}</span>}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button type="button" className="btn btn-ghost" onClick={handleCancelEdit}>
+                        Hủy
+                      </button>
+                      <button type="submit" className="btn btn-primary" style={{ padding: '6px 16px' }}>
+                        Lưu thay đổi
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              </div>
+            );
+          }
+
           const parsed = parseCardTerm(card.term);
           return (
             <div key={card.id} className="term-card-row">
@@ -488,7 +725,7 @@ export default function TermsList({
             {/* Mid: Definition + Example (Exact 1 instance) */}
             <div className="term-col-mid">
               <div className="term-definition">{card.definition}</div>
-              {(card.example || parsed.exampleText) && (
+              {(card.example || parsed.exampleText) ? (
                 <div className="term-example-small" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <span>"{card.example || parsed.exampleText}"</span>
                   <button
@@ -502,11 +739,41 @@ export default function TermsList({
                   </button>
                   {card.example_vi && <span style={{ color: 'var(--text-secondary)' }}> — {card.example_vi}</span>}
                 </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleStartEdit(card)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    fontSize: 11,
+                    color: '#7282ff',
+                    background: 'rgba(66, 85, 255, 0.08)',
+                    border: '1px dashed rgba(66, 85, 255, 0.3)',
+                    borderRadius: 6,
+                    padding: '2px 8px',
+                    marginTop: 4,
+                    cursor: 'pointer',
+                  }}
+                  title="Thêm câu ví dụ tiếng Anh cho từ này"
+                >
+                  <Plus size={11} /> + Thêm câu ví dụ
+                </button>
               )}
             </div>
 
             {/* Right: Actions */}
             <div className="term-col-actions">
+              <button
+                type="button"
+                className="btn btn-icon btn-ghost"
+                onClick={() => handleStartEdit(card)}
+                title="Chỉnh sửa từ vựng và câu ví dụ"
+              >
+                <Edit2 size={16} />
+              </button>
+
               <button
                 className={`btn btn-icon btn-star ${card.isStarred ? 'starred' : ''}`}
                 onClick={() => onToggleStar(card.id)}

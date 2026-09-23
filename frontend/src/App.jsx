@@ -34,6 +34,7 @@ import {
 import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { getSRSStats, getTodayDateString } from './services/srsEngine';
 import { assignSetToFolder } from './services/exportFolderEngine';
+import { Folder, Plus, PlusCircle } from 'lucide-react';
 
 export default function App() {
   const [sets, setSets] = useState(() => getSets());
@@ -166,14 +167,27 @@ export default function App() {
   const filteredSets = useMemo(() => {
     if (!activeFolderId) return sets;
     const folder = folders.find((f) => f.id === activeFolderId);
-    if (!folder || !Array.isArray(folder.setIds)) return sets;
-    const matched = sets.filter((s) => folder.setIds.includes(s.id));
-    return matched.length > 0 ? matched : sets;
+    if (!folder || !Array.isArray(folder.setIds)) return [];
+    return sets.filter((s) => folder.setIds.includes(s.id));
   }, [sets, folders, activeFolderId]);
 
-  // Active study set
-  const activeSet = filteredSets.find((s) => s.id === activeSetId) || filteredSets[0] || sets[0];
+  const activeFolder = useMemo(() => {
+    return folders.find((f) => f.id === activeFolderId) || null;
+  }, [folders, activeFolderId]);
 
+  // Active study set
+  const activeSet = filteredSets.find((s) => s.id === activeSetId) || filteredSets[0] || null;
+
+  // Auto-sync activeSetId when filteredSets changes so selection is never orphaned
+  useEffect(() => {
+    if (filteredSets.length > 0) {
+      const isCurrentInFiltered = filteredSets.some((s) => s.id === activeSetId);
+      if (!isCurrentInFiltered) {
+        setActiveId(filteredSets[0].id);
+        setActiveSetId(filteredSets[0].id);
+      }
+    }
+  }, [filteredSets, activeSetId]);
 
   // Switch study mode and persist to localStorage
   const handleSelectMode = (mode) => {
@@ -273,6 +287,17 @@ export default function App() {
     updateSets(updatedSets);
   };
 
+  const handleUpdateCard = (updatedCard) => {
+    if (!activeSet || !updatedCard) return;
+    const updatedCards = activeSet.cards.map((c) =>
+      c.id === updatedCard.id ? { ...c, ...updatedCard } : c
+    );
+    const updatedSets = sets.map((s) =>
+      s.id === activeSet.id ? { ...s, cards: updatedCards } : s
+    );
+    updateSets(updatedSets);
+  };
+
   const handleImportSet = (newSetOrSets, targetFolderId = null) => {
     const toAdd = Array.isArray(newSetOrSets) ? newSetOrSets : [newSetOrSets];
     if (toAdd.length === 0) return;
@@ -333,6 +358,7 @@ export default function App() {
         folders={folders}
         activeFolderId={activeFolderId}
         onOpenFolders={handleOpenFolders}
+        onClearFolderFilter={() => setActiveFolderId(null)}
         theme={theme}
         onToggleTheme={handleToggleTheme}
         user={currentUser}
@@ -347,53 +373,122 @@ export default function App() {
       />
 
       <main className="main-content">
-        {/* Set Overview Title */}
-        <div style={{ marginBottom: 12 }}>
-          <h1
+        {filteredSets.length === 0 ? (
+          <div
             style={{
-              fontSize: 26,
-              fontWeight: 800,
-              color: 'var(--text-primary)',
-              letterSpacing: '-0.5px',
-              margin: 0,
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border-color)',
+              borderRadius: 'var(--radius-lg)',
+              padding: '48px 24px',
+              textAlign: 'center',
+              maxWidth: 560,
+              margin: '40px auto',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 16,
             }}
           >
-            {activeSet?.title}
-          </h1>
-        </div>
-
-        {/* Mode Navigation Tabs (Học & Ôn tập / Ghép thẻ / Chính tả) */}
-        <ModeNavigation
-          activeMode={activeMode}
-          onSelectMode={handleSelectMode}
-          srsStats={currentSetSRSStats}
-        />
-
-        {/* Conditional Study Mode Views */}
-        {activeMode === 'match' ? (
-          <MatchMode
-            set={activeSet}
-            onBackToLearn={() => handleSelectMode('learn')}
-          />
-        ) : activeMode === 'spelling' ? (
-          <SpellingMode
-            set={activeSet}
-            onBackToLearn={() => handleSelectMode('learn')}
-          />
+            <div
+              style={{
+                width: 64,
+                height: 64,
+                borderRadius: '50%',
+                background: 'rgba(66, 85, 255, 0.12)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Folder size={32} color="var(--accent-blue)" />
+            </div>
+            <div>
+              <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 8px 0', color: 'var(--text-primary)' }}>
+                Thư mục &ldquo;{activeFolder?.name || 'này'}&rdquo; chưa có học phần nào
+              </h2>
+              <p style={{ fontSize: 14, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
+                Thêm học phần từ các bộ từ đã có trong tài khoản của bạn, hoặc tạo bộ từ mới để bắt đầu học.
+              </p>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center', marginTop: 8 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setIsFolderModalOpen(true)}
+              >
+                <Plus size={16} />
+                <span>Thêm học phần từ bộ đã có</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleOpenCreateSet}
+              >
+                <PlusCircle size={16} />
+                <span>Tạo học phần mới</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setActiveFolderId(null)}
+              >
+                <span>Xem tất cả học phần</span>
+              </button>
+            </div>
+          </div>
         ) : (
-          <LearnMode
-            set={activeSet}
-            sets={sets}
-            onUpdateSets={updateSets}
-            onToggleStar={handleToggleStar}
-            autoPlayDefault={appSettings.autoPlayAudio}
-            onCardChange={handleCardChange}
-            cardFrontSide={appSettings.cardFrontSide || 'term'}
-            onUpdateCardIpa={handleUpdateCardIpa}
-            onDeleteCard={handleDeleteCard}
-            onAddCard={handleAddCard}
-            onOpenSettings={() => setIsSettingsOpen(true)}
-          />
+          <>
+            {/* Set Overview Title */}
+            <div style={{ marginBottom: 12 }}>
+              <h1
+                style={{
+                  fontSize: 26,
+                  fontWeight: 800,
+                  color: 'var(--text-primary)',
+                  letterSpacing: '-0.5px',
+                  margin: 0,
+                }}
+              >
+                {activeSet?.title}
+              </h1>
+            </div>
+
+            {/* Mode Navigation Tabs (Học & Ôn tập / Ghép thẻ / Chính tả) */}
+            <ModeNavigation
+              activeMode={activeMode}
+              onSelectMode={handleSelectMode}
+              srsStats={currentSetSRSStats}
+            />
+
+            {/* Conditional Study Mode Views */}
+            {activeMode === 'match' ? (
+              <MatchMode
+                set={activeSet}
+                onBackToLearn={() => handleSelectMode('learn')}
+              />
+            ) : activeMode === 'spelling' ? (
+              <SpellingMode
+                set={activeSet}
+                onBackToLearn={() => handleSelectMode('learn')}
+              />
+            ) : (
+              <LearnMode
+                set={activeSet}
+                sets={sets}
+                onSelectSet={handleSelectSet}
+                onUpdateSets={updateSets}
+                onToggleStar={handleToggleStar}
+                autoPlayDefault={appSettings.autoPlayAudio}
+                onCardChange={handleCardChange}
+                cardFrontSide={appSettings.cardFrontSide || 'term'}
+                onUpdateCardIpa={handleUpdateCardIpa}
+                onDeleteCard={handleDeleteCard}
+                onAddCard={handleAddCard}
+                onUpdateCard={handleUpdateCard}
+                onOpenSettings={() => setIsSettingsOpen(true)}
+              />
+            )}
+          </>
         )}
       </main>
 
@@ -435,6 +530,12 @@ export default function App() {
         activeFolderId={activeFolderId}
         onSelectFolder={setActiveFolderId}
         onUpdateFolders={updateFolders}
+        onSelectSet={(setId) => {
+          setActiveId(setId);
+          setActiveSetId(setId);
+        }}
+        onOpenCreateSet={handleOpenCreateSet}
+        onOpenImport={handleOpenImport}
       />
 
       <AuthModal
