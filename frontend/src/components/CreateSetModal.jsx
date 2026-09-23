@@ -58,17 +58,29 @@ export default function CreateSetModal({
   React.useEffect(() => {
     if (isOpen) {
       setSelectedFolderId(activeFolderId || '');
+      setTitle('');
+      setDescription('');
+      setCards([createEmptyCard(1)]);
+      setErrorMsg('');
     }
   }, [isOpen, activeFolderId]);
+
   const [cards, setCards] = useState([
     createEmptyCard(1),
-    createEmptyCard(2),
-    createEmptyCard(3),
   ]);
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!isOpen) return null;
+
+  // Ponytail: Auto-expand next empty card slot when current last card has input
+  const ensureTrailingEmptyCard = (cardList) => {
+    const lastCard = cardList[cardList.length - 1];
+    if (lastCard && (lastCard.term.trim() || lastCard.definition.trim())) {
+      return [...cardList, createEmptyCard(cardList.length + 1)];
+    }
+    return cardList;
+  };
 
   // Add new card
   const handleAddCard = () => {
@@ -78,18 +90,22 @@ export default function CreateSetModal({
   // Remove card
   const handleRemoveCard = (id) => {
     if (cards.length <= 1) {
-      setErrorMsg('Học phần cần có ít nhất 1 thẻ từ vựng.');
+      setCards([createEmptyCard(1)]);
       return;
     }
     setErrorMsg('');
-    setCards((prev) => prev.filter((c) => c.id !== id));
+    setCards((prev) => {
+      const filtered = prev.filter((c) => c.id !== id);
+      return filtered.length === 0 ? [createEmptyCard(1)] : filtered;
+    });
   };
 
   // Update specific card field
   const handleUpdateCard = (id, field, value) => {
-    setCards((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, [field]: value } : c))
-    );
+    setCards((prev) => {
+      const updated = prev.map((c) => (c.id === id ? { ...c, [field]: value } : c));
+      return ensureTrailingEmptyCard(updated);
+    });
   };
 
   // AI Suggestion Handler
@@ -118,8 +134,8 @@ export default function CreateSetModal({
         throw new Error('Không nhận được phản hồi từ AI.');
       }
 
-      setCards((prev) =>
-        prev.map((c) => {
+      setCards((prev) => {
+        const updated = prev.map((c) => {
           if (c.id !== id) return c;
 
           const newPos = suggestion.pos || c.pos || 'n';
@@ -143,8 +159,9 @@ export default function CreateSetModal({
               examples: suggestion.examples || (suggestion.example ? [{ en: suggestion.example, vi: suggestion.example_vi || '' }] : []),
             },
           };
-        })
-      );
+        });
+        return ensureTrailingEmptyCard(updated);
+      });
     } catch (err) {
       console.warn('AI Suggestion error:', err);
       setCards((prev) =>
@@ -438,6 +455,7 @@ export default function CreateSetModal({
               return (
                 <div
                   key={card.id}
+                  className="create-card-item"
                   style={{
                     background: 'var(--bg-primary)',
                     border: '1px solid var(--border-color)',
