@@ -15,6 +15,8 @@ import {
   Layers,
   ArrowLeft,
   Maximize2,
+  Pencil,
+  X,
 } from 'lucide-react';
 import { parseCardTerm } from '../services/termParser';
 import { playAudio, fetchBatchPhonetics } from '../services/api';
@@ -267,6 +269,63 @@ export default function LearnMode({
     [onUpdateCardIpa]
   );
 
+  // Wrapped onUpdateCard handler to sync both parent state and local reviewQueue
+  const handleUpdateCardLocal = useCallback(
+    (updatedCard) => {
+      if (onUpdateCard) {
+        onUpdateCard(updatedCard);
+      }
+      setReviewQueue((prev) =>
+        prev.map((c) => (c.id === updatedCard.id ? { ...c, ...updatedCard } : c))
+      );
+    },
+    [onUpdateCard]
+  );
+
+  // Quick Edit Card Modal State
+  const [editingCard, setEditingCard] = useState(null);
+  const [editWord, setEditWord] = useState('');
+  const [editPos, setEditPos] = useState('');
+  const [editDef, setEditDef] = useState('');
+  const [editIpa, setEditIpa] = useState('');
+  const [editExample, setEditExample] = useState('');
+  const [editExampleVi, setEditExampleVi] = useState('');
+  const [loadingEditIpa, setLoadingEditIpa] = useState(false);
+
+  const handleStartEditCard = () => {
+    if (!currentCard) return;
+    const parsed = parseCardTerm(currentCard.term);
+    setEditWord(parsed.cleanWord || currentCard.term);
+    setEditPos(parsed.pos?.tag || '');
+    setEditDef(currentCard.definition || '');
+    setEditIpa(currentCard.ipa || '');
+    setEditExample(currentCard.example || parsed.exampleText || '');
+    setEditExampleVi(currentCard.example_vi || '');
+    setEditingCard(currentCard);
+  };
+
+  const handleSaveEditCard = (e) => {
+    e.preventDefault();
+    if (!editingCard || !editWord.trim() || !editDef.trim()) return;
+
+    const parsed = parseCardTerm(editWord);
+    const clean = parsed.pos ? parsed.cleanWord : editWord.trim();
+    const pos = editPos.trim() || (parsed.pos ? parsed.pos.tag : '');
+    const finalTerm = pos ? `${clean} (${pos})` : clean;
+
+    const updatedCard = {
+      ...editingCard,
+      term: finalTerm,
+      definition: editDef.trim(),
+      ipa: editIpa.trim(),
+      example: editExample.trim(),
+      example_vi: editExampleVi.trim(),
+    };
+
+    handleUpdateCardLocal(updatedCard);
+    setEditingCard(null);
+  };
+
   // Flip card
   const handleFlip = useCallback(() => {
     setIsFlipped((prev) => !prev);
@@ -458,7 +517,8 @@ export default function LearnMode({
     const handleKeyDown = (e) => {
       if (
         ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) ||
-        e.target.isContentEditable
+        e.target.isContentEditable ||
+        editingCard
       ) {
         return;
       }
@@ -755,6 +815,19 @@ export default function LearnMode({
 
                     <button
                       type="button"
+                      className="btn btn-icon btn-ghost btn-card-edit-top"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleStartEditCard();
+                      }}
+                      onTouchStart={(e) => e.stopPropagation()}
+                      title="Sửa nhanh thẻ này"
+                    >
+                      <Pencil size={18} />
+                    </button>
+
+                    <button
+                      type="button"
                       className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
                       onClick={(e) => handleToggleCardStar(currentCard.id, e)}
                       title={isCurrentStarred ? 'Bỏ sao (Phím X)' : 'Đánh dấu sao từ khó (Phím X)'}
@@ -833,6 +906,18 @@ export default function LearnMode({
                             <span className="pos-label-vi">{parsedFront.pos.label}</span>
                           </span>
                         )}
+                        <button
+                          type="button"
+                          className="btn-card-edit-word"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleStartEditCard();
+                          }}
+                          onTouchStart={(e) => e.stopPropagation()}
+                          title="Sửa nhanh từ này"
+                        >
+                          <Pencil size={15} />
+                        </button>
                       </div>
 
                       {currentCard.ipa ? (
@@ -890,6 +975,19 @@ export default function LearnMode({
 
                     <button
                       type="button"
+                      className="btn btn-icon btn-ghost btn-card-edit-top"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleStartEditCard();
+                      }}
+                      onTouchStart={(e) => e.stopPropagation()}
+                      title="Sửa nhanh thẻ này"
+                    >
+                      <Pencil size={18} />
+                    </button>
+
+                    <button
+                      type="button"
                       className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
                       onClick={(e) => handleToggleCardStar(currentCard.id, e)}
                       title={isCurrentStarred ? 'Bỏ sao (Phím X)' : 'Đánh dấu sao'}
@@ -928,6 +1026,18 @@ export default function LearnMode({
                             <span className="pos-label-vi">{parsedFront.pos.label}</span>
                           </span>
                         )}
+                        <button
+                          type="button"
+                          className="btn-card-edit-word"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleStartEditCard();
+                          }}
+                          onTouchStart={(e) => e.stopPropagation()}
+                          title="Sửa nhanh từ này"
+                        >
+                          <Pencil size={15} />
+                        </button>
                       </div>
 
                       {currentCard.ipa && <div className="card-ipa-text">{currentCard.ipa}</div>}
@@ -1110,10 +1220,168 @@ export default function LearnMode({
             onToggleStar={onToggleStar}
             onDeleteCard={onDeleteCard}
             onAddCard={onAddCard}
-            onUpdateCard={onUpdateCard}
+            onUpdateCard={handleUpdateCardLocal}
             onUpdateCardIpa={handleUpdateCardIpaLocal}
             onOpenSettings={onOpenSettings}
           />
+        </div>
+      )}
+
+      {/* Quick Edit Card Modal */}
+      {editingCard && (
+        <div className="modal-overlay" onClick={() => setEditingCard(null)}>
+          <div
+            className="modal-dialog"
+            style={{ maxWidth: 540 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Pencil size={18} />
+                <span>Chỉnh sửa thẻ từ vựng</span>
+              </h3>
+              <button
+                type="button"
+                className="btn btn-icon btn-ghost"
+                onClick={() => setEditingCard(null)}
+                title="Đóng"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditCard}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="import-meta-grid" style={{ marginBottom: 0 }}>
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label">Thuật ngữ tiếng Anh (*)</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      value={editWord}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const parsed = parseCardTerm(val);
+                        if (parsed.pos) {
+                          setEditWord(parsed.cleanWord);
+                          setEditPos(parsed.pos.tag);
+                        } else {
+                          setEditWord(val);
+                        }
+                      }}
+                      placeholder="VD: abandon, elaborate..."
+                      required
+                      autoFocus
+                    />
+                  </div>
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label">Loại từ</label>
+                    <select
+                      className="form-select"
+                      value={editPos}
+                      onChange={(e) => setEditPos(e.target.value)}
+                    >
+                      <option value="">-- Không --</option>
+                      <option value="n">(n) Danh từ</option>
+                      <option value="v">(v) Động từ</option>
+                      <option value="adj">(adj) Tính từ</option>
+                      <option value="adv">(adv) Trạng từ</option>
+                      <option value="phrase">(phrase) Cụm từ</option>
+                      <option value="idiom">(idiom) Thành ngữ</option>
+                      <option value="prep">(prep) Giới từ</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <label className="form-label" style={{ margin: 0 }}>Phiên âm IPA</label>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ fontSize: 12, padding: '2px 8px', height: 'auto', color: 'var(--accent-blue)' }}
+                      disabled={loadingEditIpa || !editWord.trim()}
+                      onClick={async () => {
+                        if (!editWord.trim()) return;
+                        setLoadingEditIpa(true);
+                        try {
+                          const map = await fetchBatchPhonetics([editWord.trim()]);
+                          if (map[editWord.trim()]) {
+                            setEditIpa(map[editWord.trim()]);
+                          }
+                        } catch (err) {
+                          console.error('Fetch IPA error:', err);
+                        } finally {
+                          setLoadingEditIpa(false);
+                        }
+                      }}
+                    >
+                      {loadingEditIpa ? 'Đang tra...' : '⚡ Tra IPA tự động'}
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={editIpa}
+                    onChange={(e) => setEditIpa(e.target.value)}
+                    placeholder="VD: /əˈbæn.dən/"
+                  />
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Định nghĩa tiếng Việt (*)</label>
+                  <textarea
+                    className="form-input"
+                    rows={2}
+                    style={{ height: 'auto', padding: '8px 12px' }}
+                    value={editDef}
+                    onChange={(e) => setEditDef(e.target.value)}
+                    placeholder="VD: từ bỏ, ruồng bỏ..."
+                    required
+                  />
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Câu ví dụ tiếng Anh</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={editExample}
+                    onChange={(e) => setEditExample(e.target.value)}
+                    placeholder="VD: They had to abandon their car in the snow."
+                  />
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Dịch câu ví dụ</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={editExampleVi}
+                    onChange={(e) => setEditExampleVi(e.target.value)}
+                    placeholder="VD: Họ đã phải bỏ xe lại trong tuyết."
+                  />
+                </div>
+              </div>
+
+              <div className="modal-footer" style={{ padding: '16px 24px', display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => setEditingCard(null)}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ padding: '8px 20px' }}
+                >
+                  Lưu thay đổi
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>
