@@ -135,6 +135,14 @@
   page.reload(wait_until="networkidle")
   ```
 
+### 2.12. Tối Ưu Nút Thao Tác & Điều Hướng Di Động (Mobile Button Wrapping & Mode Navigation)
+- **Bối cảnh & Triệu chứng**: Thanh điều hướng di động cố định đáy màn hình (`MobileBottomNav`) chiếm diện tích lớn và có `z-index: 1000` đè lên chân các modal (che nút Xong). Các nút trong modal (như *Thêm học phần từ bộ đã có*, *Tạo mới*) bị ép co hẹp dẫn đến ngắt dòng làm gãy từ (*"bộ đã \n có"*, *"Tạo \n mới"*).
+- **CẤM**: KHÔNG dùng thanh điều hướng đáy cố định che phủ modal; KHÔNG để các nút hành động tự động ngắt dòng chữ cụt lủn trên di động.
+- **ĐÚNG**:
+  - Chuyển 3 nút chế độ học (Học tập, Ghép thẻ, Chính tả) thành thanh segmented pill đặt trực tiếp phía trên khung thẻ từ (`ModeNavigation.jsx`).
+  - Đặt `white-space: nowrap !important;` và trên mobile (<= 768px) cho các nút xếp chồng dọc 100% độ rộng với padding hợp lý.
+  - Modal overlay luôn có `z-index: 1200` và chân modal có padding chứa `env(safe-area-inset-bottom)` để nút "Xong" luôn nổi 100% không bị che khuất.
+
 ---
 
 ## 3. Lệnh vận hành & Kiểm thử (Verification Commands)

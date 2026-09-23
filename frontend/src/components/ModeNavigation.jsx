@@ -6,6 +6,8 @@ export default function ModeNavigation({
   onSelectMode,
   srsStats,
 }) {
+  const dueCount = srsStats?.dueCount || 0;
+
   return (
     <nav className="mode-navigation-bar" aria-label="Chế độ học tập">
       <div className="mode-tabs-container">
@@ -17,6 +19,9 @@ export default function ModeNavigation({
         >
           <Brain size={18} className="mode-icon" />
           <span className="mode-label">Học tập</span>
+          {dueCount > 0 && (
+            <span className="mode-badge">{dueCount > 99 ? '99+' : dueCount}</span>
+          )}
         </button>
 
         <button

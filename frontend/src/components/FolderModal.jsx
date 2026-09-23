@@ -495,11 +495,10 @@ export default function FolderModal({
                 </div>
 
                 {/* Prominent Action Bar */}
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <div className="folder-action-bar">
                   <button
                     type="button"
-                    className={`btn ${isAddingExisting ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{ fontSize: 13, padding: '7px 14px', display: 'flex', alignItems: 'center', gap: 6 }}
+                    className={`btn ${isAddingExisting ? 'btn-primary' : 'btn-secondary'} folder-action-btn`}
                     onClick={() => setIsAddingExisting((prev) => !prev)}
                   >
                     <Plus size={16} />
@@ -508,8 +507,7 @@ export default function FolderModal({
 
                   <button
                     type="button"
-                    className="btn btn-secondary"
-                    style={{ fontSize: 13, padding: '7px 14px', display: 'flex', alignItems: 'center', gap: 6 }}
+                    className="btn btn-secondary folder-action-btn"
                     onClick={() => {
                       if (onSelectFolder) onSelectFolder(currentFolder.id);
                       onClose();
@@ -522,8 +520,7 @@ export default function FolderModal({
 
                   <button
                     type="button"
-                    className="btn btn-secondary"
-                    style={{ fontSize: 13, padding: '7px 14px', display: 'flex', alignItems: 'center', gap: 6 }}
+                    className="btn btn-secondary folder-action-btn"
                     onClick={() => {
                       if (onSelectFolder) onSelectFolder(currentFolder.id);
                       onClose();
@@ -672,33 +669,20 @@ export default function FolderModal({
                     </div>
 
                     {folderSets.length === 0 ? (
-                      <div
-                        style={{
-                          textAlign: 'center',
-                          padding: '36px 16px',
-                          background: 'rgba(255, 255, 255, 0.02)',
-                          borderRadius: 'var(--radius-md)',
-                          border: '1px dashed var(--border-color)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          gap: 12,
-                        }}
-                      >
-                        <Folder size={32} color="#939bb4" />
+                      <div className="folder-empty-state-box">
+                        <Folder size={28} color="#939bb4" />
                         <div>
-                          <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 4 }}>
+                          <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 2 }}>
                             Thư mục này chưa có học phần nào
                           </div>
-                          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
                             Bạn có thể chọn từ các bộ từ đã có trong tài khoản hoặc tạo bộ từ mới.
                           </div>
                         </div>
-                        <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                        <div className="folder-empty-action-btns">
                           <button
                             type="button"
-                            className="btn btn-primary"
-                            style={{ fontSize: 12, padding: '6px 14px' }}
+                            className="btn btn-primary folder-empty-btn"
                             onClick={() => setIsAddingExisting(true)}
                           >
                             <Plus size={14} />
@@ -706,8 +690,7 @@ export default function FolderModal({
                           </button>
                           <button
                             type="button"
-                            className="btn btn-secondary"
-                            style={{ fontSize: 12, padding: '6px 14px' }}
+                            className="btn btn-secondary folder-empty-btn"
                             onClick={() => {
                               if (onSelectFolder) onSelectFolder(currentFolder.id);
                               onClose();
@@ -808,16 +791,7 @@ export default function FolderModal({
         </div>
 
         {/* Modal Footer */}
-        <div
-          className="modal-footer"
-          style={{
-            borderTop: '1px solid var(--border-color)',
-            padding: 14,
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}
-        >
+        <div className="modal-footer folder-modal-footer">
           <div>
             {activeFolderId && (
               <button
