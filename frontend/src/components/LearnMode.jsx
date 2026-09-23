@@ -727,7 +727,7 @@ export default function LearnMode({
             onTouchEnd={handleTouchEnd}
           >
             <div
-              className={`flashcard-inner ${isFlipped ? 'is-flipped' : ''} ${swipeDirection ? `swipe-fly-${swipeDirection}` : ''}`}
+              className={`flashcard-inner ${isFlipped ? 'is-flipped' : ''} ${swipeDirection ? `swipe-fly-${swipeDirection}` : ''} ${dragOffset > 15 ? 'swipe-tint-right' : dragOffset < -15 ? 'swipe-tint-left' : ''}`}
               style={{
                 transform: swipeDirection
                   ? undefined
@@ -737,23 +737,6 @@ export default function LearnMode({
                 transition: isDragging ? 'none' : 'transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1)',
               }}
             >
-              {/* Real-time Stamp Badges */}
-              {dragOffset > 20 && (
-                <div
-                  className="swipe-stamp-badge stamp-know"
-                  style={{ opacity: Math.min(1, (dragOffset - 20) / 45) }}
-                >
-                  THUỘC
-                </div>
-              )}
-              {dragOffset < -20 && (
-                <div
-                  className="swipe-stamp-badge stamp-again"
-                  style={{ opacity: Math.min(1, (Math.abs(dragOffset) - 20) / 45) }}
-                >
-                  CHƯA THUỘC
-                </div>
-              )}
               {/* FACE 1: FRONT */}
               <div className="card-face card-front">
                 <div className="card-header-bar" style={{ justifyContent: 'flex-end' }}>

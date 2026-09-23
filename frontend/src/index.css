@@ -749,11 +749,20 @@ body {
   color: #e2e8f0;
 }
 
+/* Ponytail: Hide Vietnamese POS label across the app in 1 line */
 .pos-label-vi {
-  color: #94a3b8;
-  font-size: 11px;
-  border-left: 1px solid rgba(255, 255, 255, 0.15);
-  padding-left: 6px;
+  display: none !important;
+}
+
+/* Subtle swipe tints on card face */
+.swipe-tint-right .card-face {
+  border-color: rgba(35, 194, 137, 0.65) !important;
+  box-shadow: 0 0 20px rgba(35, 194, 137, 0.2) !important;
+}
+
+.swipe-tint-left .card-face {
+  border-color: rgba(255, 77, 79, 0.65) !important;
+  box-shadow: 0 0 20px rgba(255, 77, 79, 0.2) !important;
 }
 
 /* Example sentence on front card */
