@@ -22,12 +22,17 @@ import {
   saveAppSettings,
   getFolders,
   saveFolders,
+  getRecentLearnedCards,
+  saveRecentLearnedCards,
 } from './services/storage';
 import {
   getCurrentUser,
+  getAuthToken,
+  login,
   clearAuthSession,
   syncUserData,
   fetchUserData,
+  fetchAllSystemSets,
   fetchAllUsers,
 } from './services/auth';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
@@ -52,9 +57,45 @@ export default function App() {
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
   const [pendingUsersCount, setPendingUsersCount] = useState(0);
+  const [recentLearnedCards, setRecentLearnedCards] = useState(() => getRecentLearnedCards());
   const [theme, setTheme] = useState(() => {
     return localStorage.getItem('fastlearning_theme') || 'dark';
   });
+
+  // Fetch all sets from all users across the entire system on mount
+  useEffect(() => {
+    fetchAllSystemSets().then((systemSets) => {
+      if (Array.isArray(systemSets) && systemSets.length > 0) {
+        setSets((prev) => {
+          const prevList = prev || [];
+          const existingIds = new Set(prevList.map((s) => s.id));
+          const newSets = systemSets.filter((s) => !existingIds.has(s.id));
+          if (newSets.length > 0) {
+            const merged = [...prevList, ...newSets];
+            saveSets(merged);
+            return merged;
+          }
+          return prevList;
+        });
+      }
+    });
+  }, []);
+
+  // Auto-login test admin account so user can test the full interface immediately
+  useEffect(() => {
+    const isExplicitLoggedOut = sessionStorage.getItem('explicit_logged_out') === 'true';
+    if (!isExplicitLoggedOut && (!currentUser || !getAuthToken())) {
+      login('admin', '123456789')
+        .then((data) => {
+          if (data?.user) {
+            setCurrentUser(data.user);
+          }
+        })
+        .catch((err) => {
+          console.warn('Auto-login test admin account failed:', err);
+        });
+    }
+  }, []);
 
   // Sync theme to document element
   useEffect(() => {
@@ -69,8 +110,16 @@ export default function App() {
     // 1. Fetch user data from database
     fetchUserData().then((cloudData) => {
       if (cloudData && Array.isArray(cloudData.sets) && cloudData.sets.length > 0) {
-        setSets(cloudData.sets);
-        saveSets(cloudData.sets);
+        setSets((prev) => {
+          const cloudIds = new Set(cloudData.sets.map((s) => s.id));
+          const missingDefaults = DEFAULT_GUEST_SETS.filter((s) => !cloudIds.has(s.id));
+          const prevCustom = (prev || []).filter(
+            (p) => !cloudIds.has(p.id) && !missingDefaults.some((m) => m.id === p.id)
+          );
+          const merged = [...cloudData.sets, ...missingDefaults, ...prevCustom];
+          saveSets(merged);
+          return merged;
+        });
         if (Array.isArray(cloudData.folders)) {
           setFolders(cloudData.folders);
           saveFolders(cloudData.folders);
@@ -115,11 +164,13 @@ export default function App() {
   };
 
   const handleLoginSuccess = (user) => {
+    sessionStorage.removeItem('explicit_logged_out');
     setCurrentUser(user);
     setAuthNotice('');
   };
 
   const handleLogout = () => {
+    sessionStorage.setItem('explicit_logged_out', 'true');
     clearAuthSession();
     setCurrentUser(null);
     setPendingUsersCount(0);
@@ -463,17 +514,25 @@ export default function App() {
             {activeMode === 'match' ? (
               <MatchMode
                 set={activeSet}
+                sets={sets}
+                recentLearnedCards={recentLearnedCards}
+                onSelectSet={handleSelectSet}
                 onBackToLearn={() => handleSelectMode('learn')}
               />
             ) : activeMode === 'spelling' ? (
               <SpellingMode
                 set={activeSet}
+                sets={sets}
+                recentLearnedCards={recentLearnedCards}
+                onSelectSet={handleSelectSet}
                 onBackToLearn={() => handleSelectMode('learn')}
               />
             ) : (
               <LearnMode
+                key={`${activeSet?.id || 'set'}-${activeMode}`}
                 set={activeSet}
                 sets={sets}
+                initialScope={activeMode === 'due' ? 'due' : 'all'}
                 onSelectSet={handleSelectSet}
                 onUpdateSets={updateSets}
                 onToggleStar={handleToggleStar}
@@ -485,6 +544,11 @@ export default function App() {
                 onAddCard={handleAddCard}
                 onUpdateCard={handleUpdateCard}
                 onOpenSettings={() => setIsSettingsOpen(true)}
+                recentLearnedCards={recentLearnedCards}
+                onSaveRecentLearned={(cards) => {
+                  saveRecentLearnedCards(cards);
+                  setRecentLearnedCards(cards);
+                }}
               />
             )}
           </>

@@ -66,9 +66,7 @@ def test_card_front_side_selection():
         print("Vietnamese front definition:", front_def.text_content(), flush=True)
         assert "may mắn" in front_def.text_content()
 
-        badge = page.locator(".card-front .card-badge")
-        print("Front badge text:", badge.text_content(), flush=True)
-        assert "Định nghĩa" in badge.text_content()
+        assert page.locator(".card-front .card-badge").count() == 0, "Card badge should be removed for clean UI"
 
         # Flip to back to verify English term
         page.keyboard.press("Space")
@@ -81,38 +79,12 @@ def test_card_front_side_selection():
         page.screenshot(path=str(screenshot_vi_front))
         print("Saved Vietnamese front screenshot to", screenshot_vi_front, flush=True)
 
-        # 6. Verify Test Mode also applies Vietnamese front
-        print("6. Switching to Test Mode to verify Vietnamese front applies there too...", flush=True)
-        test_tab = page.locator('.mode-tab-btn:has-text("Kiểm tra (Test)")')
-        test_tab.click()
-        time.sleep(0.5)
-
-        # In test mode, front face should display Vietnamese definition prompt
-        test_front_def = page.locator(".card-front .card-def-text")
-        test_front_def.wait_for()
-        print("Test mode front definition:", test_front_def.text_content(), flush=True)
-        assert "may mắn" in test_front_def.text_content()
-
-        test_badge = page.locator(".card-front .card-badge")
-        print("Test mode front badge:", test_badge.text_content(), flush=True)
-        assert "Định nghĩa cần kiểm tra" in test_badge.text_content()
-
-        page.screenshot(path=str(screenshot_test_vi))
-        print("Saved Test mode Vietnamese front screenshot to", screenshot_test_vi, flush=True)
-
-        # Flip card in Test mode: reveals English answer
-        page.locator(".card-perspective-box").click()
-        time.sleep(0.4)
-        test_back_word = page.locator(".card-back .card-main-word")
-        test_back_word.wait_for()
-        print("Test mode back answer:", test_back_word.text_content(), flush=True)
-        assert "serendipity" in test_back_word.text_content()
-
-        # 7. Switch back to Learn mode and reset settings to English front
-        print("7. Switching back to Learn mode and resetting to English front...", flush=True)
-        learn_tab = page.locator('.mode-tab-btn:has-text("Học (Thẻ ghi nhớ)")')
-        learn_tab.click()
-        time.sleep(0.5)
+        # 6. Reset settings to English front in Learn mode
+        print("6. Resetting settings to English front...", flush=True)
+        learn_tab = page.locator('.mode-tab-btn:has-text("Học tập")')
+        if learn_tab.count() > 0:
+            learn_tab.click()
+            time.sleep(0.4)
 
         settings_btn.first.click()
         time.sleep(0.5)

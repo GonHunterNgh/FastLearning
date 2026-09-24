@@ -24,14 +24,35 @@ import {
 
 export default function SpellingMode({
   set,
+  sets = [],
+  recentLearnedCards = [],
+  onSelectSet,
   onBackToLearn,
 }) {
-  // Session cards queue
-  const [queue, setQueue] = useState(() => {
-    if (!set || !Array.isArray(set.cards)) return [];
-    return [...set.cards];
-  });
+  const [selectedDeckSource, setSelectedDeckSource] = useState('current');
 
+  // Compute effective deck based on user choice
+  const effectiveDeck = useMemo(() => {
+    if (selectedDeckSource === 'recent' && recentLearnedCards.length >= 1) {
+      return {
+        id: 'recent',
+        title: 'Các từ vừa học gần nhất',
+        cards: recentLearnedCards,
+      };
+    }
+    if (selectedDeckSource !== 'current' && selectedDeckSource !== 'recent') {
+      const target = sets.find((s) => s.id === selectedDeckSource);
+      if (target && Array.isArray(target.cards)) {
+        return target;
+      }
+    }
+    return set || { id: 'default', title: 'Học phần', cards: [] };
+  }, [selectedDeckSource, recentLearnedCards, sets, set]);
+
+  const effectiveCards = effectiveDeck?.cards || [];
+
+  // Session cards queue
+  const [queue, setQueue] = useState(() => [...effectiveCards]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [userInput, setUserInput] = useState('');
   const [hintLevel, setHintLevel] = useState(0);
@@ -44,10 +65,24 @@ export default function SpellingMode({
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
 
   // Statistics
-  const [initialTotal] = useState(() => (set?.cards?.length || 0));
+  const [initialTotal, setInitialTotal] = useState(() => effectiveCards.length);
   const [firstTryCorrectCount, setFirstTryCorrectCount] = useState(0);
   const [attemptedFirstTimeSet, setAttemptedFirstTimeSet] = useState(new Set());
   const [isFinished, setIsFinished] = useState(false);
+
+  // Sync queue when effectiveDeck changes
+  useEffect(() => {
+    setQueue([...effectiveCards]);
+    setInitialTotal(effectiveCards.length);
+    setCurrentIndex(0);
+    setUserInput('');
+    setHintLevel(0);
+    setEvalState('answering');
+    setDiffTokens([]);
+    setFirstTryCorrectCount(0);
+    setAttemptedFirstTimeSet(new Set());
+    setIsFinished(false);
+  }, [effectiveDeck]);
 
   const inputRef = useRef(null);
 
@@ -100,8 +135,9 @@ export default function SpellingMode({
       // Completed all words in queue
       try {
         confetti({
-          particleCount: 140,
-          spread: 90,
+          particleCount: 80,
+          spread: 80,
+          ticks: 60,
           origin: { y: 0.6 },
         });
       } catch (e) {}
@@ -197,14 +233,50 @@ export default function SpellingMode({
     setIsFinished(false);
   };
 
-  if (!set || !Array.isArray(set.cards) || set.cards.length === 0) {
+  if (!effectiveCards || effectiveCards.length === 0) {
     return (
       <div className="study-mode-container">
         <div className="srs-complete-card">
           <AlertCircle size={48} color="#fa8c16" style={{ margin: '0 auto 16px' }} />
-          <h2 className="resume-title">Chưa có từ vựng nào trong học phần này</h2>
+          <h2 className="resume-title">Chưa có từ vựng nào trong danh sách này</h2>
+
+          <div className="lobby-deck-selector-box" style={{ maxWidth: 420, margin: '16px auto' }}>
+            <label className="lobby-deck-label" htmlFor="spelling-empty-deck-select">
+              <Sparkles size={15} color="#23c289" />
+              <span>Chọn bộ từ khác để luyện chính tả:</span>
+            </label>
+            <select
+              id="spelling-empty-deck-select"
+              className="lobby-deck-select"
+              value={selectedDeckSource}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSelectedDeckSource(val);
+                if (val !== 'current' && val !== 'recent' && onSelectSet) {
+                  onSelectSet(val);
+                }
+              }}
+            >
+              <option value="current">
+                📁 Bộ hiện tại: {set?.title || 'Chưa chọn'} ({set?.cards?.length || 0} từ)
+              </option>
+              {recentLearnedCards.length >= 1 && (
+                <option value="recent">
+                  ⭐ Các từ vừa học gần nhất ({recentLearnedCards.length} từ)
+                </option>
+              )}
+              {sets
+                .filter((s) => s.id !== set?.id && Array.isArray(s.cards) && s.cards.length >= 1)
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    📚 {s.title} ({s.cards.length} từ)
+                  </option>
+                ))}
+            </select>
+          </div>
+
           <div className="resume-actions" style={{ marginTop: 20 }}>
-            <button type="button" className="btn btn-primary" onClick={onBackToLearn}>
+            <button type="button" className="btn btn-secondary" onClick={onBackToLearn}>
               <ArrowLeft size={16} />
               <span>Về Thẻ ghi nhớ</span>
             </button>
@@ -227,8 +299,43 @@ export default function SpellingMode({
 
           <h2 className="resume-title">Chúc mừng! Bạn đã hoàn thành bài chính tả</h2>
           <p className="resume-desc">
-            Toàn bộ từ vựng trong học phần <strong>{set?.title}</strong> đã được kiểm tra và củng cố cách viết chính xác!
+            Toàn bộ từ vựng trong <strong>{effectiveDeck?.title || set?.title}</strong> đã được kiểm tra và củng cố cách viết chính xác!
           </p>
+
+          <div className="lobby-deck-selector-box" style={{ maxWidth: 460, margin: '16px auto' }}>
+            <label className="lobby-deck-label" htmlFor="spelling-finish-deck-select">
+              <Sparkles size={15} color="#23c289" />
+              <span>Luyện tiếp với bộ từ khác:</span>
+            </label>
+            <select
+              id="spelling-finish-deck-select"
+              className="lobby-deck-select"
+              value={selectedDeckSource}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSelectedDeckSource(val);
+                if (val !== 'current' && val !== 'recent' && onSelectSet) {
+                  onSelectSet(val);
+                }
+              }}
+            >
+              <option value="current">
+                📁 Bộ hiện tại: {set?.title || 'Chưa chọn'} ({set?.cards?.length || 0} từ)
+              </option>
+              {recentLearnedCards.length >= 1 && (
+                <option value="recent">
+                  ⭐ Các từ vừa học gần nhất ({recentLearnedCards.length} từ)
+                </option>
+              )}
+              {sets
+                .filter((s) => s.id !== set?.id && Array.isArray(s.cards) && s.cards.length >= 1)
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    📚 {s.title} ({s.cards.length} từ)
+                  </option>
+                ))}
+            </select>
+          </div>
 
           <div className="srs-stats-pills-row" style={{ margin: '24px 0' }}>
             <div className="srs-stat-pill">
@@ -295,6 +402,42 @@ export default function SpellingMode({
           <Sparkles size={14} color="#ffcd1f" />
           <span>Đúng lần 1: <strong>{firstTryCorrectCount} / {initialTotal}</strong></span>
         </div>
+      </div>
+
+      {/* Deck Selector in active session */}
+      <div className="spelling-deck-pill-row">
+        <label className="spelling-deck-pill-label" htmlFor="spelling-active-deck-select">
+          <Sparkles size={13} color="#23c289" />
+          <span>Bộ từ:</span>
+        </label>
+        <select
+          id="spelling-active-deck-select"
+          className="spelling-deck-mini-select"
+          value={selectedDeckSource}
+          onChange={(e) => {
+            const val = e.target.value;
+            setSelectedDeckSource(val);
+            if (val !== 'current' && val !== 'recent' && onSelectSet) {
+              onSelectSet(val);
+            }
+          }}
+        >
+          <option value="current">
+            📁 {set?.title || 'Bộ hiện tại'} ({set?.cards?.length || 0})
+          </option>
+          {recentLearnedCards.length >= 1 && (
+            <option value="recent">
+              ⭐ Các từ vừa học ({recentLearnedCards.length})
+            </option>
+          )}
+          {sets
+            .filter((s) => s.id !== set?.id && Array.isArray(s.cards) && s.cards.length >= 1)
+            .map((s) => (
+              <option key={s.id} value={s.id}>
+                📚 {s.title} ({s.cards.length})
+              </option>
+            ))}
+        </select>
       </div>
 
       {/* Progress Bar */}

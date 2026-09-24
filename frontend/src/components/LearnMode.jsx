@@ -33,6 +33,7 @@ import TermsList from './TermsList';
 export default function LearnMode({
   set,
   sets,
+  initialScope = 'all',
   onSelectSet,
   onUpdateSets,
   onToggleStar,
@@ -44,17 +45,25 @@ export default function LearnMode({
   onAddCard,
   onUpdateCard,
   onOpenSettings,
+  recentLearnedCards = [],
+  onSaveRecentLearned,
 }) {
   const isDefinitionFirst = cardFrontSide === 'definition';
   const todayStr = useMemo(() => getTodayDateString(), []);
 
   const [isFocusMode, setIsFocusMode] = useState(false);
+  const [studyScope, setStudyScope] = useState(initialScope);
+  const [sessionLearnedCards, setSessionLearnedCards] = useState([]);
 
   // Initialize all cards with IPU SRS metadata if missing
   const initializedCards = useMemo(() => {
     if (!set || !Array.isArray(set.cards)) return [];
     return set.cards.map((c) => initCardSRS(c, todayStr));
   }, [set, todayStr]);
+
+  const dueCardsList = useMemo(() => {
+    return getDueCards(initializedCards, todayStr);
+  }, [initializedCards, todayStr]);
 
   const starredCardsList = useMemo(() => {
     return initializedCards.filter((c) => {
@@ -63,8 +72,11 @@ export default function LearnMode({
     });
   }, [initializedCards, set?.cards]);
 
-  // Session queue of cards to study: default to ALL cards in set
+  // Session queue of cards to study: based on initialScope
   const [reviewQueue, setReviewQueue] = useState(() => {
+    if (initialScope === 'due') {
+      return [...dueCardsList];
+    }
     return [...initializedCards];
   });
 
@@ -83,11 +95,13 @@ export default function LearnMode({
   const prevCardIdRef = useRef(null);
   const prevShowingEnglishRef = useRef(false);
 
-  // Sync when set changes
+  // Sync when set or initialScope changes
   useEffect(() => {
     if (set?.id !== prevSetIdRef.current) {
       prevSetIdRef.current = set?.id;
-      const initial = [...initializedCards];
+      const initial = initialScope === 'due' ? [...dueCardsList] : [...initializedCards];
+      setStudyScope(initialScope);
+      setSessionLearnedCards([]);
       setReviewQueue(initial);
       setInitialQueueCount(initial.length);
       setReviewedCount(0);
@@ -95,7 +109,7 @@ export default function LearnMode({
       prevCardIdRef.current = null;
       prevShowingEnglishRef.current = false;
     }
-  }, [set?.id, initializedCards]);
+  }, [set?.id, initializedCards, initialScope, dueCardsList]);
 
   // Sync reviewQueue cards with set.cards updates (IPA generation, card edits, deletions)
   useEffect(() => {
@@ -399,7 +413,15 @@ export default function LearnMode({
           return nextQ;
         });
       } else {
-        // KNOWN (true): remove from queue
+        // KNOWN (true): remove from queue and record to sessionLearnedCards
+        setSessionLearnedCards((prev) => {
+          if (prev.some((c) => c.id === currentCard.id)) return prev;
+          const updated = [...prev, currentCard];
+          if (onSaveRecentLearned) {
+            onSaveRecentLearned(updated);
+          }
+          return updated;
+        });
         setReviewQueue((prevQueue) => prevQueue.slice(1));
       }
 
@@ -407,14 +429,15 @@ export default function LearnMode({
       if (reviewQueue.length <= 1 && isKnown) {
         try {
           confetti({
-            particleCount: 120,
-            spread: 90,
+            particleCount: 80,
+            spread: 80,
+            ticks: 60,
             origin: { y: 0.6 },
           });
         } catch (e) {}
       }
     },
-    [currentCard, set, sets, todayStr, reviewQueue.length, onUpdateSets]
+    [currentCard, set, sets, todayStr, reviewQueue.length, onUpdateSets, onSaveRecentLearned]
   );
 
   // Mobile Real-time Touch Drag & Swipe (Swipe Right -> Thuộc, Swipe Left -> Chưa thuộc)
@@ -570,7 +593,7 @@ export default function LearnMode({
 
   const handleStudyDueCards = () => {
     setStudyScope('due');
-    const queue = dueCardsList.length > 0 ? [...dueCardsList] : [...initializedCards];
+    const queue = [...dueCardsList];
     setReviewQueue(queue);
     setInitialQueueCount(queue.length);
     setReviewedCount(0);
@@ -584,6 +607,18 @@ export default function LearnMode({
     const queue = [...starredCardsList];
     setReviewQueue(queue);
     setInitialQueueCount(queue.length);
+    setReviewedCount(0);
+    setIsFlipped(false);
+    prevCardIdRef.current = null;
+    prevShowingEnglishRef.current = false;
+  };
+
+  const handleStudySessionLearnedCards = () => {
+    const cardsToStudy = sessionLearnedCards.length > 0 ? sessionLearnedCards : recentLearnedCards;
+    if (cardsToStudy.length === 0) return;
+    setStudyScope('recent');
+    setReviewQueue([...cardsToStudy]);
+    setInitialQueueCount(cardsToStudy.length);
     setReviewedCount(0);
     setIsFlipped(false);
     prevCardIdRef.current = null;
@@ -678,6 +713,73 @@ export default function LearnMode({
               </button>
             </div>
           </div>
+        ) : studyScope === 'due' && dueCardsList.length === 0 && sessionLearnedCards.length === 0 ? (
+          /* Empty Due Cards Screen */
+          <div className="srs-complete-card">
+            <div className="resume-icon-badge" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b' }}>
+              <Flame size={44} />
+            </div>
+            <h2 className="resume-title">Không có từ nào đến hạn cần ôn hôm nay</h2>
+            <p className="resume-desc">
+              Tất cả từ vựng trong học phần <strong>{set?.title}</strong> đều đang đúng tiến độ Spaced Repetition. Bạn có thể luyện tập toàn bộ từ bất cứ lúc nào!
+            </p>
+            <div className="resume-actions" style={{ marginTop: 20, display: 'flex', gap: 12, justifyContent: 'center' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleStudyAllCards}
+                title="Học toàn bộ thẻ trong học phần"
+              >
+                <RotateCw size={16} />
+                <span>Học toàn bộ ({initializedCards.length} từ)</span>
+              </button>
+            </div>
+            {otherDueSets.length > 0 && (
+              <div style={{ marginTop: 24, textAlign: 'left', width: '100%', maxWidth: 520, margin: '24px auto 0 auto' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                  <Brain size={18} color="var(--accent-blue)" />
+                  <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
+                    Bộ từ khác đang có từ cần ôn hôm nay ({otherDueSets.length}):
+                  </h3>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {otherDueSets.map((dueSet) => (
+                    <div
+                      key={dueSet.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '10px 14px',
+                        borderRadius: 'var(--radius-md)',
+                        background: 'var(--bg-primary)',
+                        border: '1px solid var(--border-color)',
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1, marginRight: 12 }}>
+                        <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {dueSet.title}
+                        </div>
+                        <div style={{ fontSize: 12, color: '#f59e0b', fontWeight: 500 }}>
+                          ⏰ Cần ôn: {dueSet.dueCount} từ (theo công thức trung tâm)
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ fontSize: 12, padding: '6px 14px', whiteSpace: 'nowrap' }}
+                        onClick={() => {
+                          if (onSelectSet) onSelectSet(dueSet.id);
+                        }}
+                      >
+                        Ôn ngay
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         ) : (
           /* Completed Session Screen */
           <div className="srs-complete-card">
@@ -685,17 +787,43 @@ export default function LearnMode({
               <CheckCircle2 size={48} />
             </div>
             <h2 className="resume-title">
-              🎉 Chúc mừng bạn vừa học xong {initialQueueCount || initializedCards.length} từ vựng!
+              🎉 Chúc mừng bạn vừa học xong {sessionLearnedCards.length || initialQueueCount || initializedCards.length} từ vựng!
             </h2>
             <p className="resume-desc">
               Bạn đã hoàn thành phiên học cho học phần <strong>{set?.title}</strong>.
               Hệ thống Spaced Repetition sẽ tự động hẹn lịch khi đến chu kỳ ôn tập tiếp theo!
             </p>
 
+            {/* Recent Learned Words Summary Box */}
+            {(sessionLearnedCards.length > 0 || recentLearnedCards.length > 0) && (
+              <div className="session-learned-words-box">
+                <div className="session-learned-header">
+                  <Sparkles size={16} color="#ffcd1f" />
+                  <span>Các từ vừa hoàn thành trong phiên:</span>
+                </div>
+                <div className="session-learned-tags">
+                  {(sessionLearnedCards.length > 0 ? sessionLearnedCards : recentLearnedCards).slice(0, 15).map((c) => {
+                    const parsed = parseCardTerm(c.term);
+                    return (
+                      <span key={c.id} className="session-learned-pill">
+                        <strong>{parsed.cleanWord || c.term}</strong>
+                        {parsed.pos && <span className="pos-tiny">({parsed.pos.tag})</span>}
+                      </span>
+                    );
+                  })}
+                  {(sessionLearnedCards.length > 0 ? sessionLearnedCards : recentLearnedCards).length > 15 && (
+                    <span className="session-learned-pill-more">
+                      +{(sessionLearnedCards.length > 0 ? sessionLearnedCards : recentLearnedCards).length - 15} từ nữa
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="srs-stats-pills-row">
               <div className="srs-stat-pill">
                 <span className="pill-label">Từ đã hoàn thành</span>
-                <span className="pill-val text-primary">{initialQueueCount || initializedCards.length} từ</span>
+                <span className="pill-val text-primary">{sessionLearnedCards.length || initialQueueCount || initializedCards.length} từ</span>
               </div>
               <div className="srs-stat-pill">
                 <span className="pill-label">Tổng lượt luyện tập</span>
@@ -764,6 +892,17 @@ export default function LearnMode({
             )}
 
             <div className="resume-actions" style={{ marginTop: 24, display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+              {(sessionLearnedCards.length > 0 || recentLearnedCards.length > 0) && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleStudySessionLearnedCards}
+                  title="Ôn tập lại ngay các từ vừa hoàn thành trong phiên này"
+                >
+                  <RotateCcw size={16} />
+                  <span>Ôn lại các từ vừa học ({(sessionLearnedCards.length > 0 ? sessionLearnedCards : recentLearnedCards).length} từ)</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-secondary"

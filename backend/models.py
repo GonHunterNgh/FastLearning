@@ -21,7 +21,7 @@ class StudySet(Base):
     __tablename__ = "study_sets"
 
     id = Column(String(100), primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), primary_key=True, nullable=False, index=True)
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=True, default="")
     cards = Column(Text, nullable=False, default="[]") # JSON string of cards
@@ -34,7 +34,7 @@ class Folder(Base):
     __tablename__ = "folders"
 
     id = Column(String(100), primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), primary_key=True, nullable=False, index=True)
     name = Column(String(100), nullable=False)
     color = Column(String(30), nullable=True, default="#4255ff")
     set_ids = Column(Text, nullable=False, default="[]") # JSON string of set ids

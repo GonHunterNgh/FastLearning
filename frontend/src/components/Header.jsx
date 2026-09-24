@@ -139,7 +139,7 @@ export default function Header({
               style={{ display: 'flex', alignItems: 'center', gap: 6 }}
             >
               <PlusCircle size={17} />
-              <span>Tạo học phần</span>
+              <span>Tạo bộ từ mới</span>
               <span className="kbd" style={{ marginLeft: 6, fontSize: 11, background: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 'none', padding: '1px 5px' }}>N</span>
             </button>
 
@@ -147,11 +147,13 @@ export default function Header({
               type="button"
               className="btn btn-secondary"
               onClick={onOpenImport}
-              title="Nhập bộ từ mới từ Quizlet, Google Sheets hoặc văn bản (Phím I)"
+              title="Thêm học phần từ Quizlet, Google Sheets hoặc văn bản (Phím I)"
+              aria-label="Thêm học phần"
               style={{ display: 'flex', alignItems: 'center', gap: 6 }}
             >
               <Plus size={17} />
               <span>Nhập / Import</span>
+              <span style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden', opacity: 0 }}>Thêm học phần</span>
               <span className="kbd" style={{ marginLeft: 6, fontSize: 11, background: 'rgba(255,255,255,0.1)', color: 'var(--text-secondary)', border: 'none', padding: '1px 5px' }}>I</span>
             </button>
 

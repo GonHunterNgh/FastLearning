@@ -345,11 +345,7 @@ export default function SRSMode({
         >
           {/* FACE 1: FRONT */}
           <div className="card-face card-front">
-            <div className="card-header-bar">
-              <span className="card-badge">
-                {isDefinitionFirst ? 'Định nghĩa (Hãy nhớ từ tiếng Anh)' : 'Thuật ngữ tiếng Anh'}
-              </span>
-
+            <div className="card-header-bar" style={{ justifyContent: 'flex-end' }}>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                 <button
                   type="button"
@@ -437,11 +433,7 @@ export default function SRSMode({
 
           {/* FACE 2: BACK */}
           <div className="card-face card-back">
-            <div className="card-header-bar">
-              <span className="card-badge">
-                {isDefinitionFirst ? 'Thuật ngữ & Đáp án' : 'Định nghĩa & Đáp án'}
-              </span>
-
+            <div className="card-header-bar" style={{ justifyContent: 'flex-end' }}>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                 <button
                   type="button"

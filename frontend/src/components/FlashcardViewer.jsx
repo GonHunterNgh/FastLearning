@@ -230,14 +230,7 @@ export default function FlashcardViewer({
         <div className={`flashcard-inner ${isFlipped ? 'is-flipped' : ''}`}>
           {/* FACE 1: FRONT (Primary display) */}
           <div className="card-face card-front">
-            <div className="card-header-bar">
-              <span
-                className="card-badge"
-                style={isDefinitionFirst ? { background: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24', borderColor: 'rgba(245, 158, 11, 0.3)' } : {}}
-              >
-                {isDefinitionFirst ? 'Mặt chính • Định nghĩa tiếng Việt' : 'Mặt trước • Thuật ngữ'}
-              </span>
-
+            <div className="card-header-bar" style={{ justifyContent: 'flex-end' }}>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                 <button
                   className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
@@ -339,11 +332,7 @@ export default function FlashcardViewer({
 
           {/* FACE 2: BACK (Flipped display) */}
           <div className="card-face card-back">
-            <div className="card-header-bar">
-              <span className="card-badge">
-                {isDefinitionFirst ? 'Mặt sau • Thuật ngữ tiếng Anh' : 'Mặt sau • Định nghĩa'}
-              </span>
-
+            <div className="card-header-bar" style={{ justifyContent: 'flex-end' }}>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                 <button
                   className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}

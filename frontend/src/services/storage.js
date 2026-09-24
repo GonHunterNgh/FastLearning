@@ -37,144 +37,8 @@ export const BT18_IPA_MAP = {
   "touring (adj - đứng trước n)\nThe touring musicians will perform in five cities.": "/ˈtʊrɪŋ/"
 };
 
-export const DEFAULT_GUEST_SETS = [
-  {
-    id: "set-guest-trial",
-    title: "Trải nghiệm nhanh (Demo 6 từ)",
-    description: "Bộ từ mẫu cơ bản dành cho khách trải nghiệm tính năng phát âm và thẻ lật.",
-    createdAt: "2026-09-20T10:00:00.000Z",
-    cards: [
-      {
-        id: "c-guest-1",
-        term: "explore (v)",
-        ipa: "/ɪkˈsplɔːr/",
-        definition: "khám phá, thám hiểm",
-        example: "They set out to explore the unknown regions of the world.",
-        example_vi: "Họ lên đường khám phá những vùng đất chưa từng được biết đến.",
-        isStarred: false,
-        testStatus: "untested"
-      },
-      {
-        id: "c-guest-2",
-        term: "knowledge (n)",
-        ipa: "/ˈnɑː.lɪdʒ/",
-        definition: "tri thức, kiến thức sâu rộng",
-        example: "Knowledge is the key to unlocking true potential.",
-        example_vi: "Tri thức là chìa khóa mở ra tiềm năng thực sự.",
-        isStarred: true,
-        testStatus: "untested"
-      },
-      {
-        id: "c-guest-3",
-        term: "passion (n)",
-        ipa: "/ˈpæʃ.ən/",
-        definition: "niềm đam mê, lòng nhiệt huyết",
-        example: "She pursued her lifelong passion for photography.",
-        example_vi: "Cô ấy theo đuổi niềm đam mê nhiếp ảnh cả đời của mình.",
-        isStarred: false,
-        testStatus: "untested"
-      },
-      {
-        id: "c-guest-4",
-        term: "resilient (adj)",
-        ipa: "/rɪˈzɪl.jənt/",
-        definition: "kiên cường, phục hồi nhanh",
-        example: "A resilient attitude helps overcome any challenge.",
-        example_vi: "Thái độ kiên cường giúp vượt qua mọi thử thách.",
-        isStarred: false,
-        testStatus: "untested"
-      },
-      {
-        id: "c-guest-5",
-        term: "success (n)",
-        ipa: "/səkˈses/",
-        definition: "sự thành công, thành quả",
-        example: "Hard work is the most dependable path to success.",
-        example_vi: "Chăm chỉ là con đường đáng tin cậy nhất dẫn tới thành công.",
-        isStarred: false,
-        testStatus: "untested"
-      },
-      {
-        id: "c-guest-6",
-        term: "future (n)",
-        ipa: "/ˈfjuː.tʃər/",
-        definition: "tương lai tươi sáng",
-        example: "The future belongs to those who believe in the beauty of their dreams.",
-        example_vi: "Tương lai thuộc về những người tin vào vẻ đẹp của ước mơ.",
-        isStarred: false,
-        testStatus: "untested"
-      }
-    ]
-  },
-  {
-    id: "set-no-example-demo",
-    title: "IELTS Core (Chưa có ví dụ - Thực hành Edit)",
-    description: "Bộ từ vựng IELTS chọn lọc chưa có câu ví dụ, dùng để thực hành chỉnh sửa thẻ, thay đổi loại từ, bổ sung ví dụ và xoá từ.",
-    createdAt: "2026-09-23T00:00:00.000Z",
-    cards: [
-      {
-        id: "c-noex-1",
-        term: "elaborate (v)",
-        ipa: "/ɪˈlæb.ə.reɪt/",
-        definition: "giải thích chi tiết, nói thêm",
-        example: "",
-        example_vi: "",
-        isStarred: false,
-        testStatus: "untested"
-      },
-      {
-        id: "c-noex-2",
-        term: "ambiguous (adj)",
-        ipa: "/æmˈbɪɡ.ju.əs/",
-        definition: "mơ hồ, nước đôi, có thể hiểu theo nhiều cách",
-        example: "",
-        example_vi: "",
-        isStarred: false,
-        testStatus: "untested"
-      },
-      {
-        id: "c-noex-3",
-        term: "advocate (n)",
-        ipa: "/ˈæd.və.kət/",
-        definition: "người ủng hộ, người chủ trương",
-        example: "",
-        example_vi: "",
-        isStarred: true,
-        testStatus: "untested"
-      },
-      {
-        id: "c-noex-4",
-        term: "scrutinize (v)",
-        ipa: "/ˈskruː.tɪ.naɪz/",
-        definition: "xem xét kỹ lưỡng, soi xét cẩn thận",
-        example: "",
-        example_vi: "",
-        isStarred: false,
-        testStatus: "untested"
-      },
-      {
-        id: "c-noex-5",
-        term: "subtle (adj)",
-        ipa: "/ˈsʌt.əl/",
-        definition: "tinh tế, khó nhận biết, tế nhị",
-        example: "",
-        example_vi: "",
-        isStarred: false,
-        testStatus: "untested"
-      },
-      {
-        id: "c-noex-6",
-        term: "deteriorate (v)",
-        ipa: "/dɪˈtɪr.i.ə.reɪt/",
-        definition: "xấu đi, suy giảm chất lượng",
-        example: "",
-        example_vi: "",
-        isStarred: false,
-        testStatus: "untested"
-      }
-    ]
-  }
-];
+import { DEFAULT_GUEST_SETS, ALL_TEST_SETS } from './defaultSetsData';
+export { DEFAULT_GUEST_SETS, ALL_TEST_SETS };
 
 export const DEFAULT_INITIAL_SETS = DEFAULT_GUEST_SETS;
 
@@ -182,39 +46,27 @@ export function getSets() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_SETS);
     if (!raw) {
-      saveSets(DEFAULT_GUEST_SETS);
-      return DEFAULT_GUEST_SETS;
+      saveSets(ALL_TEST_SETS);
+      return ALL_TEST_SETS;
     }
-    const parsed = json_safe_parse(raw);
+    let parsed = json_safe_parse(raw);
     if (!Array.isArray(parsed) || parsed.length === 0) {
-      saveSets(DEFAULT_GUEST_SETS);
-      return DEFAULT_GUEST_SETS;
+      saveSets(ALL_TEST_SETS);
+      return ALL_TEST_SETS;
     }
 
-    // Clean up legacy admin/IELTS sets if user is guest (not logged in)
-    const token = localStorage.getItem('fastlearning_token');
-    const hasLegacyAdminSets = parsed.some(
-      (s) => s.id === 'set-1789037365856' || s.id === 'set-sample-advanced'
-    );
-    if (hasLegacyAdminSets && !token) {
-      saveSets(DEFAULT_GUEST_SETS);
-      return DEFAULT_GUEST_SETS;
-    }
-
-    // Ensure the new practice set without examples is present
-    const hasNoEx = parsed.some((s) => s.id === 'set-no-example-demo');
-    if (!hasNoEx) {
-      const demoSet = DEFAULT_GUEST_SETS.find((s) => s.id === 'set-no-example-demo');
-      if (demoSet) {
-        parsed.push(demoSet);
-        saveSets(parsed);
-      }
+    // Ensure all test sets from the system are present in local storage
+    const existingIds = new Set(parsed.map((s) => s.id));
+    const missingSets = ALL_TEST_SETS.filter((s) => !existingIds.has(s.id));
+    if (missingSets.length > 0) {
+      parsed = [...parsed, ...missingSets];
+      saveSets(parsed);
     }
 
     return parsed;
   } catch (e) {
     console.error('Error loading sets from localStorage', e);
-    return DEFAULT_GUEST_SETS;
+    return ALL_TEST_SETS;
   }
 }
 
@@ -416,5 +268,29 @@ export function saveFolders(folders) {
     localStorage.setItem(STORAGE_KEY_FOLDERS, JSON.stringify(folders));
   } catch (e) {
     console.error('Error saving folders to localStorage', e);
+  }
+}
+
+const STORAGE_KEY_RECENT_LEARNED = 'quizlet_recent_learned_cards_v1';
+
+export function getRecentLearnedCards() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_RECENT_LEARNED);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    console.error('Error loading recent learned cards from localStorage', e);
+    return [];
+  }
+}
+
+export function saveRecentLearnedCards(cards) {
+  try {
+    if (!Array.isArray(cards)) return;
+    const capped = cards.slice(0, 60);
+    localStorage.setItem(STORAGE_KEY_RECENT_LEARNED, JSON.stringify(capped));
+  } catch (e) {
+    console.error('Error saving recent learned cards to localStorage', e);
   }
 }

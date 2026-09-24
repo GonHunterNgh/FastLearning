@@ -1,10 +1,11 @@
 import json
+import re
 from typing import List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from database import get_db
-from models import User, StudySet, Folder
+from models import User, StudySet, Folder, QuizletCache
 from auth import get_current_approved_user
 
 router = APIRouter(prefix="/api/sync", tags=["Sync"])
@@ -112,8 +113,120 @@ def save_user_data(
 
     db.commit()
 
+    # Auto-register any set originating from Quizlet into QuizletCache
+    for s_data in payload.sets:
+        qid = s_data.get("quizlet_id")
+        desc = s_data.get("description", "")
+        if not qid and desc:
+            m = re.search(r"\[quizlet:(\d+)\]", desc)
+            if m:
+                qid = m.group(1)
+        if qid:
+            try:
+                cached_entry = db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first()
+                cards_list = s_data.get("cards", [])
+                terms_clean = [
+                    {"term": c.get("term", ""), "definition": c.get("definition", ""), "ipa": c.get("ipa", "")}
+                    for c in cards_list if c.get("term") and c.get("definition")
+                ]
+                if terms_clean:
+                    if cached_entry:
+                        cached_entry.title = s_data.get("title", cached_entry.title)
+                        cached_entry.terms = json.dumps(terms_clean, ensure_ascii=False)
+                    else:
+                        new_cache = QuizletCache(
+                            quizlet_id=qid,
+                            title=s_data.get("title", "Bộ từ Quizlet"),
+                            terms=json.dumps(terms_clean, ensure_ascii=False),
+                        )
+                        db.add(new_cache)
+                    db.commit()
+            except Exception as e:
+                print(f"Error registering QuizletCache: {e}")
+
     return {
         "success": True,
         "sets_count": len(payload.sets),
         "folders_count": len(payload.folders),
     }
+
+@router.get("/all-system-sets")
+def get_all_system_sets(db: Session = Depends(get_db)):
+    """
+    Trả về toàn bộ các bộ từ vựng hiện có trong hệ thống từ tất cả người dùng
+    và toàn bộ các bộ đã lưu trong quizlet_cache, không cần yêu cầu đăng nhập.
+    """
+    # 1. Quét tất cả study_sets từ tất cả người dùng trong database
+    all_db_sets = db.query(StudySet).order_by(StudySet.created_at.desc()).all()
+    seen_ids = set()
+    seen_titles = set()
+    results = []
+
+    for s in all_db_sets:
+        if s.id in seen_ids:
+            continue
+        try:
+            cards = json.loads(s.cards) if s.cards else []
+        except Exception:
+            cards = []
+        if not cards:
+            continue
+
+        seen_ids.add(s.id)
+        seen_titles.add(s.title.strip().lower())
+        author_name = s.owner.full_name if s.owner and s.owner.full_name else (s.owner.username if s.owner else "Thành viên hệ thống")
+        results.append({
+            "id": s.id,
+            "title": s.title,
+            "description": s.description or "",
+            "createdAt": s.created_at.isoformat() if s.created_at else "",
+            "cards": cards,
+            "author": author_name,
+        })
+
+    # 2. Quét tiếp các bộ đã lưu trong quizlet_cache nếu chưa có trong results
+    try:
+        all_cached = db.query(QuizletCache).order_by(QuizletCache.created_at.desc()).all()
+        for c in all_cached:
+            if c.title.strip().lower() in seen_titles:
+                continue
+            cache_set_id = f"set-quizlet-{c.quizlet_id}"
+            if cache_set_id in seen_ids:
+                continue
+
+            terms = json.loads(c.terms) if c.terms else []
+            if not terms:
+                continue
+
+            seen_ids.add(cache_set_id)
+            seen_titles.add(c.title.strip().lower())
+            cards = [
+                {
+                    "id": f"c-qcache-{c.quizlet_id}-{idx}",
+                    "term": t.get("term", ""),
+                    "definition": t.get("definition", ""),
+                    "ipa": t.get("ipa", ""),
+                    "example": "",
+                    "example_vi": "",
+                    "isStarred": False,
+                    "testStatus": "untested",
+                }
+                for idx, t in enumerate(terms)
+            ]
+            results.append({
+                "id": cache_set_id,
+                "title": c.title,
+                "description": f"Đồng bộ từ Quizlet ID {c.quizlet_id}",
+                "createdAt": c.created_at.isoformat() if c.created_at else "",
+                "cards": cards,
+                "author": "Cộng đồng Quizlet",
+            })
+    except Exception as e:
+        print(f"Error querying QuizletCache for all-system-sets: {e}")
+
+    return {
+        "success": True,
+        "count": len(results),
+        "sets": results,
+    }
+

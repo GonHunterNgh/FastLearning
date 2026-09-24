@@ -17,12 +17,7 @@ def test_ui_playwright_e2e():
         # 1. Verify Mode navigation tab exists
         active_tab = page.locator(".mode-tab-btn.active")
         active_tab.wait_for()
-        assert "Học" in active_tab.text_content() or "Kiểm tra" in active_tab.text_content()
-
-        # Switch to Learn mode if in test mode
-        if "Kiểm tra" in active_tab.text_content():
-            page.locator('.mode-tab-btn:has-text("Học")').click()
-            time.sleep(0.3)
+        assert "Học tập" in active_tab.text_content()
 
         # Check Learn mode card
         word_el = page.locator(".card-main-word")
@@ -37,25 +32,22 @@ def test_ui_playwright_e2e():
         def_el.wait_for()
         assert len(def_el.text_content().strip()) > 0
 
-        # 3. Switch to Test Mode
-        test_tab = page.locator('.mode-tab-btn:has-text("Kiểm tra")')
-        test_tab.click()
-        time.sleep(0.4)
-        assert "active" in test_tab.get_attribute("class")
-
-        # If resume prompt is visible, click continue
-        if page.locator("button:has-text('Tiếp tục bài kiểm tra')").is_visible():
-            page.locator("button:has-text('Tiếp tục bài kiểm tra')").click()
-            time.sleep(0.3)
-
-        # Check evaluation buttons
-        btn_unmastered = page.locator(".btn-eval-unmastered")
-        btn_mastered = page.locator(".btn-eval-mastered")
+        # 3. Check evaluation buttons in Learn Mode
+        btn_unmastered = page.locator(".srs-btn-again")
+        btn_mastered = page.locator(".srs-btn-good")
         btn_unmastered.wait_for()
         btn_mastered.wait_for()
         assert btn_unmastered.is_visible()
         assert btn_mastered.is_visible()
         page.screenshot(path=str(screenshot_test))
+
+        # 4. Switch to Match Mode via Game Dropdown
+        page.locator('.mode-tab-dropdown-btn').click()
+        time.sleep(0.3)
+        page.locator('.mode-dropdown-item:has-text("Ghép thẻ")').click()
+        time.sleep(0.4)
+        active_game_tab = page.locator('.mode-tab-dropdown-btn.active')
+        assert "Ghép thẻ" in active_game_tab.text_content()
 
         browser.close()
 

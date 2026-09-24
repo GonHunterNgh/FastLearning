@@ -61,7 +61,7 @@ def test_prefetch_and_voice_change():
         time.sleep(0.3)
 
         # Click Save
-        save_btn = page.locator('button:has-text("Lưu cài đặt")')
+        save_btn = page.locator('.modal-footer button:has-text("Lưu")')
         save_btn.click()
         time.sleep(1.0)
 
@@ -77,9 +77,7 @@ def test_prefetch_and_voice_change():
         # 5. Move 1 step forward (still in trial mode)
         print("5. Moving 1 step forward...")
         prefetch_requests.clear()
-        # Find next button in FlashcardViewer
-        next_btn = page.locator('.nav-btn, button[title*="Tiếp"], button:has(.lucide-chevron-right)').last
-        next_btn.click()
+        page.keyboard.press("ArrowRight")
         time.sleep(0.5)
         # Should not trigger extra prefetch
         print(f"Requests on step 1: {len(prefetch_requests)}")
@@ -89,7 +87,7 @@ def test_prefetch_and_voice_change():
         # 6. Move 2nd step forward (reaching 3rd word -> exits trial mode!)
         print("6. Moving 2nd step forward (to 3rd word of trial)...")
         prefetch_requests.clear()
-        next_btn.click()
+        page.keyboard.press("ArrowRight")
         time.sleep(0.5)
         # Trial succeeded! Normal sliding window 10 words resumes
         print(f"Requests on step 2 (exit trial): {len(prefetch_requests)}")

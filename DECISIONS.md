@@ -53,3 +53,39 @@
   - Tách câu ví dụ thành dòng riêng có màu phụ.
   - Hàm `cleanTextForTTS` xóa sạch các tag trong ngoặc trước khi gửi payload âm thanh.
 - **Hệ quả**: Âm thanh phát ra chỉ thuần túy là từ vựng tiếng Anh cần nghe, giao diện hiển thị gọn gàng, khoa học.
+
+---
+
+## ADR-006: Phân tách Học tự do & Ôn hạn Spaced Repetition (SRS Daily Due) và Mini-Game Decks linh hoạt
+- **Ngày quyết định**: 2026-09-23
+- **Bối cảnh**: Người học muốn tự do học bất kỳ bộ từ nào mà không bị ngăn cản, đồng thời cần một nút chuyên biệt để ôn đúng các từ đến hạn hôm nay theo Spaced Repetition. Các mini-game (Ghép thẻ, Chính tả) cần hỗ trợ chọn nhanh các từ vừa học trong phiên gần nhất để củng cố trí nhớ.
+- **Quyết định**:
+  - `[ 🧠 Học tập ]`: Luôn cho phép học tự do toàn bộ thẻ.
+  - `[ 🔥 Ôn hôm nay ({dueCount}) ]`: Chỉ khi bấm vào mới kích hoạt bộ lọc các từ đến hạn SRS hôm nay.
+  - Sảnh chờ Lobby mini-game bổ sung Deck Selector (Bộ hiện tại, Các từ vừa học gần nhất, hoặc Bộ khác).
+  - Tự động lưu `recentLearnedCards` vào localStorage và hiển thị nút `[ 🔄 Ôn lại các từ vừa học ]` trên màn hình hoàn tất.
+  - Khống chế thời gian pháo hoa confetti tối đa 1.0 giây (`ticks: 60`, `particleCount: 80`) để loại bỏ hoàn toàn màn hình trắng.
+- **Hệ quả**: Trải nghiệm học liền mạch, không gò bó, củng cố trí nhớ tức thì.
+
+---
+
+## ADR-007: Dọn dẹp rác script kiểm thử ad-hoc sau xác thực (Ponytail Ephemeral Test Hygiene)
+- **Ngày quyết định**: 2026-09-23
+- **Bối cảnh**: Quá trình kiểm thử tự động Playwright sinh ra nhiều script kiểm thử ad-hoc (`verify_*.py`) và thư mục ảnh test (`artifacts/`). Nếu không dọn dẹp, repository sẽ bị phình to và rác codebase.
+- **Quyết định**:
+  - Script kiểm thử ad-hoc (`verify_*.py`) và thư mục ảnh test `artifacts/` trong repo chỉ có tính chất tạm thời (ephemeral).
+  - Sau khi kiểm thử thành công và lưu bằng chứng vào brain artifact (`<appDataDir>/brain/<conversation-id>/`), bắt buộc dọn dẹp sạch sẽ:
+    `rm -rf backend/tests/verify_*.py artifacts`
+  - Chỉ giữ lại bộ test chính quy (`test_*.py`) trong repository.
+- **Hệ quả**: Codebase luôn gọn gàng, chuẩn phong cách Ponytail Senior Engineer.
+
+---
+
+## ADR-008: Tích hợp đầy đủ 4 Bộ từ Local vào Bản Test và Khóa chính Phức hợp (id, user_id)
+- **Ngày quyết định**: 2026-09-24
+- **Bối cảnh**: Bản local có 4 bộ từ vựng khác nhau nằm phân tán (`set-guest-trial`, `set-no-example-demo`, `set-default-1`, `set-1789037365856` BT18). Trong SQLite, bảng `study_sets` dùng `id` làm khóa chính đơn khiến nhiều user không thể cùng lưu các bộ từ mẫu; đồng thời khi fetch từ cloud bị ghi đè mất các bộ mặc định còn thiếu.
+- **Quyết định**:
+  - Chuyển `study_sets` và `folders` sang khóa chính phức hợp `PRIMARY KEY (id, user_id)`.
+  - Khởi tạo `defaultSetsData.js` chứa đủ 4 bộ từ (48 từ vựng với đầy đủ IPA, nghĩa và câu ví dụ) nạp vào `DEFAULT_GUEST_SETS`.
+  - Cập nhật `App.jsx` tự động gộp (merge) dữ liệu cloud với các bộ mặc định và bộ từ tự tạo trên local.
+- **Hệ quả**: Tất cả 4 bộ từ vựng đều sẵn sàng 100% trên cả Desktop lẫn Mobile mà không lo bị ghi đè hay mất dữ liệu.

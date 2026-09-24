@@ -233,13 +233,38 @@ def extract_quizlet_id(url: str) -> Optional[str]:
 def get_cached_quizlet_set(quizlet_id: str) -> Optional[QuizletScrapeResult]:
     try:
         from database import SessionLocal
-        from models import QuizletCache
+        from models import QuizletCache, StudySet
         db = SessionLocal()
         try:
+            # 1. Check Global QuizletCache table
             cached = db.query(QuizletCache).filter(QuizletCache.quizlet_id == quizlet_id).first()
-            if cached:
+            if cached and cached.terms:
                 terms = json.loads(cached.terms)
-                return QuizletScrapeResult(title=cached.title, terms=terms)
+                if terms:
+                    return QuizletScrapeResult(title=cached.title, terms=terms)
+
+            # 2. Check StudySet across ALL users in the system (Cross-User Share)
+            candidate = (
+                db.query(StudySet)
+                .filter(
+                    (StudySet.id.like(f"%{quizlet_id}%"))
+                    | (StudySet.description.like(f"%[quizlet:{quizlet_id}]%"))
+                    | (StudySet.description.like(f"%{quizlet_id}%"))
+                )
+                .first()
+            )
+            if candidate and candidate.cards:
+                cards = json.loads(candidate.cards)
+                terms = [
+                    {"term": c.get("term", ""), "definition": c.get("definition", ""), "ipa": c.get("ipa", "")}
+                    for c in cards if c.get("term") and c.get("definition")
+                ]
+                if terms:
+                    result = QuizletScrapeResult(title=candidate.title, terms=terms)
+                    # Automatically index into QuizletCache for future instant lookups
+                    save_cached_quizlet_set(quizlet_id, result)
+                    print(f"⚡ [Cross-User Share] Đã tìm thấy học phần Quizlet ID {quizlet_id} ({len(terms)} từ) từ kho người dùng khác trong hệ thống!")
+                    return result
         finally:
             db.close()
     except Exception as e:

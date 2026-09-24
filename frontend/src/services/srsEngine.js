@@ -206,3 +206,25 @@ export function calculateNextReview(currentSRS, rating, todayStr = getTodayDateS
     easeFactor: 2.5,
   };
 }
+
+/**
+ * Lấy tất cả các từ đến hạn hôm nay trên toàn bộ các học phần của người dùng
+ */
+export function getGlobalDueCards(sets = [], todayStr = getTodayDateString()) {
+  const dueCards = [];
+  if (!Array.isArray(sets)) return dueCards;
+  for (const s of sets) {
+    if (!Array.isArray(s.cards)) continue;
+    for (const card of s.cards) {
+      const initialized = initCardSRS(card, todayStr);
+      if (isCardDue(initialized, todayStr)) {
+        dueCards.push({
+          ...initialized,
+          setId: s.id,
+          setTitle: s.title,
+        });
+      }
+    }
+  }
+  return dueCards;
+}

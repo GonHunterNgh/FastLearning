@@ -205,8 +205,8 @@ export default function SettingsModal({
                 onChange={(e) => handleChange('cardFrontSide', e.target.value)}
                 style={{ fontSize: 13, padding: '7px 10px' }}
               >
-                <option value="term">Tiếng Anh</option>
-                <option value="definition">Tiếng Việt</option>
+                <option value="term">Thuật ngữ Tiếng Anh trước</option>
+                <option value="definition">Định nghĩa Tiếng Việt trước</option>
               </select>
             </div>
           </div>
@@ -315,7 +315,7 @@ export default function SettingsModal({
             Đóng
           </button>
           <button className="btn btn-primary" onClick={handleSave}>
-            <span>{savedSuccess ? 'Đã lưu!' : 'Lưu'}</span>
+            <span>{savedSuccess ? 'Đã lưu!' : 'Lưu cài đặt'}</span>
           </button>
         </div>
       </div>

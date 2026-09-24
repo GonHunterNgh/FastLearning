@@ -1,5 +1,5 @@
-import React from 'react';
-import { Brain, Gamepad2, Headphones } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { ChevronDown, Gamepad2, Headphones, Check } from 'lucide-react';
 
 export default function ModeNavigation({
   activeMode = 'learn',
@@ -7,42 +7,128 @@ export default function ModeNavigation({
   srsStats,
 }) {
   const dueCount = srsStats?.dueCount || 0;
+  const [isGameMenuOpen, setIsGameMenuOpen] = useState(false);
+  const dropdownRef = useRef(null);
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    function handleClickOutside(event) {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setIsGameMenuOpen(false);
+      }
+    }
+    if (isGameMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      document.addEventListener('touchstart', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+    };
+  }, [isGameMenuOpen]);
+
+  const isGameActive = activeMode === 'match' || activeMode === 'spelling';
+
+  const getGameLabel = () => {
+    if (activeMode === 'match') return 'Ghép thẻ';
+    if (activeMode === 'spelling') return 'Chính tả';
+    return 'Trò chơi';
+  };
+
+  const handleSelectGame = (mode) => {
+    onSelectMode(mode);
+    setIsGameMenuOpen(false);
+  };
 
   return (
     <nav className="mode-navigation-bar" aria-label="Chế độ học tập">
       <div className="mode-tabs-container">
+        {/* Tab 1: Học tập */}
         <button
           type="button"
           className={`mode-tab-btn ${activeMode === 'learn' ? 'active' : ''}`}
-          onClick={() => onSelectMode('learn')}
-          title="Chế độ học tập thẻ ghi nhớ và ôn tập ngắt quãng"
+          onClick={() => {
+            setIsGameMenuOpen(false);
+            onSelectMode('learn');
+          }}
+          title="Học tự do toàn bộ từ vựng trong học phần"
         >
-          <Brain size={18} className="mode-icon" />
           <span className="mode-label">Học tập</span>
+        </button>
+
+        <div className="mode-tab-divider" aria-hidden="true" />
+
+        {/* Tab 2: Ôn hôm nay */}
+        <button
+          type="button"
+          className={`mode-tab-btn ${activeMode === 'due' ? 'active' : ''} ${dueCount > 0 ? 'has-due' : ''}`}
+          onClick={() => {
+            setIsGameMenuOpen(false);
+            onSelectMode('due');
+          }}
+          title="Tập trung ôn luyện các từ đến hạn Spaced Repetition hôm nay"
+        >
+          <span className="mode-label">Ôn hôm nay</span>
           {dueCount > 0 && (
             <span className="mode-badge">{dueCount > 99 ? '99+' : dueCount}</span>
           )}
         </button>
 
-        <button
-          type="button"
-          className={`mode-tab-btn ${activeMode === 'match' ? 'active' : ''}`}
-          onClick={() => onSelectMode('match')}
-          title="Trò chơi ghép thẻ nối từ tính giờ"
-        >
-          <Gamepad2 size={18} className="mode-icon" />
-          <span className="mode-label">Ghép thẻ</span>
-        </button>
+        <div className="mode-tab-divider" aria-hidden="true" />
 
-        <button
-          type="button"
-          className={`mode-tab-btn ${activeMode === 'spelling' ? 'active' : ''}`}
-          onClick={() => onSelectMode('spelling')}
-          title="Chế độ luyện viết chính tả qua âm thanh"
-        >
-          <Headphones size={18} className="mode-icon" />
-          <span className="mode-label">Chính tả</span>
-        </button>
+        {/* Tab 3: Trò chơi Dropdown (Ghép thẻ & Chính tả) */}
+        <div className="mode-dropdown-wrapper" ref={dropdownRef}>
+          <button
+            type="button"
+            className={`mode-tab-btn mode-tab-dropdown-btn ${isGameActive ? 'active' : ''}`}
+            onClick={() => setIsGameMenuOpen((prev) => !prev)}
+            aria-expanded={isGameMenuOpen}
+            aria-haspopup="true"
+            title="Các trò chơi luyện tập (Ghép thẻ, Chính tả)"
+          >
+            <span className="mode-label">{getGameLabel()}</span>
+            <ChevronDown
+              size={14}
+              className={`mode-dropdown-chevron ${isGameMenuOpen ? 'open' : ''}`}
+            />
+          </button>
+
+          {isGameMenuOpen && (
+            <div className="mode-dropdown-menu" role="menu">
+              <button
+                type="button"
+                className={`mode-dropdown-item ${activeMode === 'match' ? 'selected' : ''}`}
+                onClick={() => handleSelectGame('match')}
+                role="menuitem"
+              >
+                <div className="mode-dropdown-item-icon">
+                  <Gamepad2 size={16} />
+                </div>
+                <div className="mode-dropdown-item-text">
+                  <span className="mode-dropdown-item-title">Ghép thẻ</span>
+                  <span className="mode-dropdown-item-desc">Nối từ tính giờ</span>
+                </div>
+                {activeMode === 'match' && <Check size={14} className="mode-dropdown-check" />}
+              </button>
+
+              <button
+                type="button"
+                className={`mode-dropdown-item ${activeMode === 'spelling' ? 'selected' : ''}`}
+                onClick={() => handleSelectGame('spelling')}
+                role="menuitem"
+              >
+                <div className="mode-dropdown-item-icon">
+                  <Headphones size={16} />
+                </div>
+                <div className="mode-dropdown-item-text">
+                  <span className="mode-dropdown-item-title">Chính tả</span>
+                  <span className="mode-dropdown-item-desc">Nghe & gõ từ vựng</span>
+                </div>
+                {activeMode === 'spelling' && <Check size={14} className="mode-dropdown-check" />}
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </nav>
   );

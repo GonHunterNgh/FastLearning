@@ -36,10 +36,10 @@ def test_iphone_safari():
 
         # 2. Kiểm tra Chế độ Học tập (Learn Mode)
         print("📖 [1/4] Kiểm tra Chế độ Học tập...")
-        # Mobile bottom nav should be visible
-        mobile_nav = page.locator(".mobile-bottom-nav")
-        mobile_nav.wait_for(timeout=5000)
-        assert mobile_nav.is_visible(), "Thanh điều hướng bottom nav di động không hiển thị!"
+        # Mode navigation bar should be visible above card per Rule 2.12
+        mode_nav = page.locator(".mode-navigation-bar")
+        mode_nav.wait_for(timeout=5000)
+        assert mode_nav.is_visible(), "Thanh điều hướng chế độ học không hiển thị!"
 
         # Chụp màn hình chế độ học tập
         page.screenshot(path=str(shot_learn))
@@ -56,20 +56,26 @@ def test_iphone_safari():
         else:
             print("⚠️ Không tìm thấy .card-perspective-box, thử selector khác")
 
-        # 4. Kiểm tra Chế độ Ghép thẻ (Match Mode) qua Mobile Bottom Nav
+        # 4. Kiểm tra Chế độ Ghép thẻ (Match Mode) qua Menu Trò chơi
         print("🎮 [3/4] Chuyển sang Chế độ Ghép thẻ...")
-        match_nav_btn = page.locator('.mobile-nav-item:has-text("Ghép thẻ")')
-        match_nav_btn.wait_for(timeout=3000)
-        match_nav_btn.click()
+        game_dropdown_btn = page.locator('.mode-tab-dropdown-btn')
+        game_dropdown_btn.wait_for(timeout=3000)
+        game_dropdown_btn.click()
+        time.sleep(0.3)
+        match_item = page.locator('.mode-dropdown-item:has-text("Ghép thẻ")')
+        match_item.wait_for(timeout=3000)
+        match_item.click()
         time.sleep(1)
         page.screenshot(path=str(shot_match))
         print(f"📸 Đã chụp: {shot_match.name}")
 
-        # 5. Kiểm tra Chế độ Chính tả (Spelling Mode) qua Mobile Bottom Nav
+        # 5. Kiểm tra Chế độ Chính tả (Spelling Mode) qua Menu Trò chơi
         print("🎧 [4/4] Chuyển sang Chế độ Chính tả...")
-        spelling_nav_btn = page.locator('.mobile-nav-item:has-text("Chính tả")')
-        spelling_nav_btn.wait_for(timeout=3000)
-        spelling_nav_btn.click()
+        game_dropdown_btn.click()
+        time.sleep(0.3)
+        spelling_item = page.locator('.mode-dropdown-item:has-text("Chính tả")')
+        spelling_item.wait_for(timeout=3000)
+        spelling_item.click()
         time.sleep(1)
         page.screenshot(path=str(shot_spelling))
         print(f"📸 Đã chụp: {shot_spelling.name}")

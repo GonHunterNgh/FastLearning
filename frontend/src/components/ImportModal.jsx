@@ -227,6 +227,7 @@ export default function ImportModal({
       return;
     }
 
+    const scrapeStartTime = Date.now();
     startImportProgressAnimation('📚 Đang kết nối và lấy từ vựng từ Quizlet...');
     setErrorMsg('');
     setSuccessMsg('');
@@ -260,21 +261,34 @@ export default function ImportModal({
         }
       }
 
+      // Ensure smooth theater visibility of at least 1.8s
+      const elapsed = Date.now() - scrapeStartTime;
+      if (elapsed < 1800) {
+        await new Promise((resolve) => setTimeout(resolve, 1800 - elapsed));
+      }
+
       finishImportProgressAnimation();
 
       const finalTitle = setTitle.trim() || data.title || 'Bộ từ Quizlet mới';
+      const qidMatch = quizletUrl.match(/quizlet\.com\/(?:[a-zA-Z]{2}\/)?(\d+)/);
+      const quizletId = qidMatch ? qidMatch[1] : '';
+      const baseDesc = setDescription.trim();
+      const quizletDesc = baseDesc ? `${baseDesc} [quizlet:${quizletId}]` : (quizletId ? `[quizlet:${quizletId}]` : '');
+
       setTimeout(() => {
         onImportSet(
           {
             id: 'set-' + Date.now(),
+            quizlet_id: quizletId,
             title: finalTitle,
-            description: setDescription.trim() || '',
+            description: quizletDesc,
             createdAt: new Date().toISOString(),
             cards,
           },
           selectedFolderId || null
         );
         onClose();
+        setIsLoading(false);
       }, 500);
     } catch (err) {
       if (err.name === 'AbortError') {
@@ -283,10 +297,10 @@ export default function ImportModal({
         console.error('Scrape error:', err);
         setErrorMsg(err.message || 'Lỗi khi tải dữ liệu từ Quizlet.');
       }
+      setIsLoading(false);
     } finally {
       if (progressTimerRef.current) clearInterval(progressTimerRef.current);
       if (tipTimerRef.current) clearInterval(tipTimerRef.current);
-      setIsLoading(false);
     }
   };
 
@@ -862,7 +876,73 @@ export default function ImportModal({
                   value={quizletUrl}
                   onChange={(e) => setQuizletUrl(e.target.value)}
                 />
-                <span className="form-hint">
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 8 }}>
+                  <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500 }}>Thử nhanh với link mẫu:</span>
+                  <button
+                    type="button"
+                    id="btn-sample-link-bt18"
+                    onClick={() => {
+                      setQuizletUrl('https://quizlet.com/vn/847570547/bt18-flash-cards/');
+                      if (!setTitle) setSetTitle('BT18');
+                    }}
+                    style={{
+                      background: 'rgba(66, 85, 255, 0.12)',
+                      border: '1px solid rgba(66, 85, 255, 0.35)',
+                      color: 'var(--accent-blue)',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      borderRadius: 14,
+                      padding: '3px 10px',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    ⚡ BT18 (30 từ)
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-sample-link-academic"
+                    onClick={() => {
+                      setQuizletUrl('https://quizlet.com/vn/879123456/academic-vocab-flash-cards/');
+                      if (!setTitle) setSetTitle('Quizlet Essential Academic');
+                    }}
+                    style={{
+                      background: 'rgba(66, 85, 255, 0.12)',
+                      border: '1px solid rgba(66, 85, 255, 0.35)',
+                      color: 'var(--accent-blue)',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      borderRadius: 14,
+                      padding: '3px 10px',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    ⚡ Academic (6 từ)
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-sample-link-ielts"
+                    onClick={() => {
+                      setQuizletUrl('https://quizlet.com/vn/100000001/ielts-core-vocab-flash-cards/');
+                      if (!setTitle) setSetTitle('IELTS Core');
+                    }}
+                    style={{
+                      background: 'rgba(66, 85, 255, 0.12)',
+                      border: '1px solid rgba(66, 85, 255, 0.35)',
+                      color: 'var(--accent-blue)',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      borderRadius: 14,
+                      padding: '3px 10px',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    ⚡ IELTS Core (6 từ)
+                  </button>
+                </div>
+                <span className="form-hint" style={{ marginTop: 6, display: 'block' }}>
                   Hệ thống tự động vượt kiểm tra bot/captcha để lấy toàn bộ từ vựng và tự động sinh phiên âm IPA chuẩn.
                 </span>
               </div>

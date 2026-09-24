@@ -23,8 +23,12 @@ import {
 
 export default function MatchMode({
   set,
+  sets = [],
+  recentLearnedCards = [],
+  onSelectSet,
   onBackToLearn,
 }) {
+  const [selectedDeckSource, setSelectedDeckSource] = useState('current');
   const [gameState, setGameState] = useState('lobby'); // 'lobby' | 'playing' | 'victory'
   const [tiles, setTiles] = useState([]);
   const [selectedTile, setSelectedTile] = useState(null);
@@ -35,24 +39,51 @@ export default function MatchMode({
   const [timerActive, setTimerActive] = useState(false);
   const [penaltyFlash, setPenaltyFlash] = useState(false);
 
-  const [highScore, setHighScore] = useState(() => (set ? getSetHighScore(set.id) : null));
+  // Compute effective deck based on user choice
+  const effectiveDeck = useMemo(() => {
+    if (selectedDeckSource === 'recent' && recentLearnedCards.length >= 2) {
+      return {
+        id: 'recent',
+        title: 'Các từ vừa học gần nhất',
+        cards: recentLearnedCards,
+      };
+    }
+    if (selectedDeckSource !== 'current' && selectedDeckSource !== 'recent') {
+      const target = sets.find((s) => s.id === selectedDeckSource);
+      if (target && Array.isArray(target.cards)) {
+        return target;
+      }
+    }
+    return set || { id: 'default', title: 'Học phần', cards: [] };
+  }, [selectedDeckSource, recentLearnedCards, sets, set]);
+
+  const effectiveCards = effectiveDeck?.cards || [];
+
+  const [highScore, setHighScore] = useState(() => (effectiveDeck?.id ? getSetHighScore(effectiveDeck.id) : null));
   const [isNewRecord, setIsNewRecord] = useState(false);
 
   const timerRef = useRef(null);
   const startTimeRef = useRef(0);
   const penaltyOffsetRef = useRef(0);
 
+  // Update high score when effective deck changes
+  useEffect(() => {
+    if (effectiveDeck?.id) {
+      setHighScore(getSetHighScore(effectiveDeck.id));
+    }
+  }, [effectiveDeck?.id]);
+
   // Total pairs in this round
   const totalPairs = useMemo(() => {
-    if (!set || !Array.isArray(set.cards)) return 0;
-    return Math.min(6, set.cards.length);
-  }, [set]);
+    if (!effectiveCards || effectiveCards.length === 0) return 0;
+    return Math.min(6, effectiveCards.length);
+  }, [effectiveCards]);
 
   // Start new game round
   const handleStartGame = useCallback(() => {
-    if (!set || !Array.isArray(set.cards) || set.cards.length === 0) return;
+    if (!effectiveCards || effectiveCards.length === 0) return;
 
-    const newTiles = generateMatchTiles(set.cards, 6);
+    const newTiles = generateMatchTiles(effectiveCards, 6);
     setTiles(newTiles);
     setSelectedTile(null);
     setMatchedIds(new Set());
@@ -65,7 +96,7 @@ export default function MatchMode({
     setElapsedMs(0);
     setTimerActive(true);
     setGameState('playing');
-  }, [set]);
+  }, [effectiveCards]);
 
   // Stopwatch timer loop
   useEffect(() => {
@@ -125,16 +156,17 @@ export default function MatchMode({
           const finalTimeMs = elapsedMs;
 
           // Check & save high score
-          if (set) {
-            const scoreResult = saveSetHighScore(set.id, finalTimeMs);
+          if (effectiveDeck?.id) {
+            const scoreResult = saveSetHighScore(effectiveDeck.id, finalTimeMs);
             setIsNewRecord(scoreResult.isNewRecord);
             setHighScore(scoreResult.bestTime);
           }
 
           try {
             confetti({
-              particleCount: 150,
-              spread: 100,
+              particleCount: 80,
+              spread: 80,
+              ticks: 60,
               origin: { y: 0.55 },
             });
           } catch (e) {}
@@ -198,6 +230,42 @@ export default function MatchMode({
           <p className="match-lobby-desc">
             Nhiệm vụ của bạn là ghép nối các cặp <strong>Thuật ngữ tiếng Anh</strong> và <strong>Định nghĩa tiếng Việt</strong> tương ứng càng nhanh càng tốt.
           </p>
+
+          {/* Flexible Deck Selector */}
+          <div className="lobby-deck-selector-box">
+            <label className="lobby-deck-label" htmlFor="match-deck-select">
+              <Sparkles size={15} color="#4255ff" />
+              <span>Bộ từ dùng để ghép thẻ:</span>
+            </label>
+            <select
+              id="match-deck-select"
+              className="lobby-deck-select"
+              value={selectedDeckSource}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSelectedDeckSource(val);
+                if (val !== 'current' && val !== 'recent' && onSelectSet) {
+                  onSelectSet(val);
+                }
+              }}
+            >
+              <option value="current">
+                📁 Bộ hiện tại: {set?.title || 'Chưa chọn'} ({set?.cards?.length || 0} từ)
+              </option>
+              {recentLearnedCards.length >= 2 && (
+                <option value="recent">
+                  ⭐ Các từ vừa học gần nhất ({recentLearnedCards.length} từ)
+                </option>
+              )}
+              {sets
+                .filter((s) => s.id !== set?.id && Array.isArray(s.cards) && s.cards.length >= 2)
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    📚 {s.title} ({s.cards.length} từ)
+                  </option>
+                ))}
+            </select>
+          </div>
 
           <div className="match-rules-box">
             <div className="rule-item">

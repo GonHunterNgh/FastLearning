@@ -248,7 +248,7 @@ export default function TermsList({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="form-input terms-search-input"
-              style={{ paddingLeft: 36, paddingRight: 12, height: 38 }}
+              style={{ paddingLeft: 42, paddingRight: 12, height: 38 }}
             />
           </div>
 

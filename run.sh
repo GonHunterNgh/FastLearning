@@ -48,8 +48,12 @@ cd ..
 
 echo "=========================================================="
 echo "🎉 Ứng dụng đã sẵn sàng!"
-echo "👉 Truy cập ngay: http://localhost:5173"
-echo "👉 Backend Docs: http://localhost:8000/docs"
+echo "👉 Truy cập trên Máy tính:   http://localhost:5173"
+LOCAL_IP=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || ip -4 addr show scope global | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | head -n1 || echo "")
+if [ -n "$LOCAL_IP" ]; then
+    echo "📱 Truy cập trên Điện thoại: http://${LOCAL_IP}:5173"
+fi
+echo "👉 Backend Docs:            http://localhost:8000/docs"
 echo "👉 Nhấn Ctrl+C để dừng ứng dụng."
 echo "=========================================================="
 

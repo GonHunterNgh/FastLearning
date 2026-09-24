@@ -176,6 +176,18 @@ export async function fetchUserData() {
   return await res.json().catch(() => null);
 }
 
+export async function fetchAllSystemSets() {
+  try {
+    const res = await fetch('/api/sync/all-system-sets');
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    return data?.sets || [];
+  } catch (e) {
+    console.warn('Error fetching all system sets:', e);
+    return null;
+  }
+}
+
 export async function changeAdminPassword(currentPassword, newPassword) {
   const token = getAuthToken();
   if (!token) throw new Error('Chưa đăng nhập');

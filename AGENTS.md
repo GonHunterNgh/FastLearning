@@ -145,6 +145,32 @@
 
 ---
 
+### 2.13. Quy Tắc Dọn Rác Script Test Sau Khi Kiểm Thử (Ephemeral Test Script Cleanup - Ponytail Hygiene)
+- **Bối cảnh & Triệu chứng**: Khi kiểm thử Playwright, nếu tạo các script ad-hoc/one-off (`verify_*.py`) và thư mục ảnh test `artifacts/` trong repo rồi bỏ quên lại, repository sẽ bị phình to, lộn xộn mã nguồn và gây xao nhãng với bộ test chính quy (`test_*.py`).
+- **CẤM**: KHÔNG commit hoặc để lại các file script ad-hoc (`verify_*.py`, `tmp_*.py`) và thư mục rác `artifacts/` trong thư mục dự án sau khi đã hoàn thành xác thực.
+- **ĐÚNG**:
+  - Lưu ảnh bằng chứng vào thư mục brain artifact (`<appDataDir>/brain/<conversation-id>/`) để báo cáo trong `walkthrough.md`.
+  - BẮT BUỘC xoá sạch mọi file script kiểm thử tạm trước khi báo cáo kết thúc:
+    ```bash
+    rm -rf backend/tests/verify_*.py artifacts
+    ```
+  - Bộ kiểm thử chính thức của repository luôn chỉ nằm trong các file chuẩn `test_*.py`.
+
+---
+
+### 2.14. Phân Tách Học Tự Do & Ôn Hạn Spaced Repetition (SRS Daily Due & Flexible Mini-Game Decks)
+- **Bối cảnh & Triệu chứng**: Người học cần phân tách rõ giữa nhu cầu học tự do và nhu cầu ôn luyện theo lịch trình Spaced Repetition (SRS). Nếu gộp chung hoặc ngăn cản học sinh học bộ từ khi không có từ đến hạn sẽ làm gãy trải nghiệm người dùng. Tương tự, nếu mini-game Ghép thẻ / Chính tả bị khóa cứng vào 1 bộ từ thì học sinh không thể củng cố các từ vừa học.
+- **CẤM**:
+  - KHÔNG chặn hoặc ép buộc người học khi họ bấm `[ 🧠 Học tập ]` (luôn cho phép học tự do toàn bộ thẻ của học phần đang mở).
+  - KHÔNG để animation pháo hoa confetti chạy quá 1.0 giây gây lag hoặc che lấp màn hình kết quả (BẮT BUỘC đặt `ticks: 60, particleCount: 80`).
+  - KHÔNG phạt hạ cấp độ SRS khi người học chọn "Chưa thuộc" (nhưng phải chèn lại thẻ vào sau 2-10 vị trí trong hàng đợi phiên học để học sinh bắt buộc phải gặp lại và bấm Thuộc mới được kết thúc).
+- **ĐÚNG**:
+  - Tách riêng nút `[ 🔥 Ôn hôm nay ({dueCount}) ]`: Chỉ khi ấn vào nút này thì mới lọc đúng các từ đến hạn hôm nay theo Spaced Repetition.
+  - Tích hợp **Deck Selector** trong sảnh chờ Lobby của Ghép thẻ & Chính tả (cho phép chọn: Bộ hiện tại, Các từ vừa học gần nhất, hoặc Bộ khác).
+  - Luôn lưu `recentLearnedCards` vào local storage và cung cấp nút `[ 🔄 Ôn lại các từ vừa học ]` ngay trên màn hình hoàn tất phiên học.
+
+---
+
 ## 3. Lệnh vận hành & Kiểm thử (Verification Commands)
 
 | Tác vụ | Lệnh thực thi |
