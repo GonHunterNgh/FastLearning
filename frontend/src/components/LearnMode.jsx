@@ -17,6 +17,7 @@ import {
   Maximize2,
   Pencil,
   X,
+  Flag,
 } from 'lucide-react';
 import { parseCardTerm } from '../services/termParser';
 import { playAudio, fetchBatchPhonetics } from '../services/api';
@@ -49,6 +50,7 @@ export default function LearnMode({
   recentLearnedCards = [],
   onSaveRecentLearned,
   onStartSetDue,
+  onOpenFeedback,
 }) {
   const isDefinitionFirst = cardFrontSide === 'definition';
   const todayStr = useMemo(() => getTodayDateString(), []);
@@ -1077,7 +1079,11 @@ export default function LearnMode({
                       </span>
                     )}
                   </div>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <div
+                    style={{ display: 'flex', gap: '8px', alignItems: 'center' }}
+                    onClick={(e) => e.stopPropagation()}
+                    onTouchStart={(e) => e.stopPropagation()}
+                  >
                     {/* Only show audio button on English face */}
                     {!isDefinitionFirst && (
                       <button
@@ -1101,6 +1107,25 @@ export default function LearnMode({
                       title="Sửa nhanh thẻ này"
                     >
                       <Pencil size={18} />
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn btn-icon btn-ghost btn-card-flag"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onOpenFeedback && currentCard) {
+                          onOpenFeedback({
+                            cardId: currentCard.id,
+                            cardTerm: currentCard.term,
+                            setTitle: set?.title,
+                          });
+                        }
+                      }}
+                      onTouchStart={(e) => e.stopPropagation()}
+                      title="Báo lỗi thẻ này (phát âm, nghĩa, chính tả)"
+                    >
+                      <Flag size={18} />
                     </button>
 
                     <button
@@ -1203,7 +1228,11 @@ export default function LearnMode({
                         <button
                           type="button"
                           className="btn-create-ipa"
-                          onClick={(e) => handleCreateIpa(currentCard, e)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleCreateIpa(currentCard, e);
+                          }}
+                          onTouchStart={(e) => e.stopPropagation()}
                           disabled={loadingIpaId === currentCard.id}
                           title="Tạo phiên âm IPA cho từ này"
                         >
@@ -1276,7 +1305,11 @@ export default function LearnMode({
                       </span>
                     )}
                   </div>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <div
+                    style={{ display: 'flex', gap: '8px', alignItems: 'center' }}
+                    onClick={(e) => e.stopPropagation()}
+                    onTouchStart={(e) => e.stopPropagation()}
+                  >
                     {/* Only show audio button on English face */}
                     {isDefinitionFirst && (
                       <button
@@ -1300,6 +1333,25 @@ export default function LearnMode({
                       title="Sửa nhanh thẻ này"
                     >
                       <Pencil size={18} />
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn btn-icon btn-ghost btn-card-flag"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onOpenFeedback && currentCard) {
+                          onOpenFeedback({
+                            cardId: currentCard.id,
+                            cardTerm: currentCard.term,
+                            setTitle: set?.title,
+                          });
+                        }
+                      }}
+                      onTouchStart={(e) => e.stopPropagation()}
+                      title="Báo lỗi thẻ này (phát âm, nghĩa, chính tả)"
+                    >
+                      <Flag size={18} />
                     </button>
 
                     <button

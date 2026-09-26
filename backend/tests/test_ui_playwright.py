@@ -12,7 +12,7 @@ def test_ui_playwright_e2e():
         context = browser.new_context(viewport={"width": 1280, "height": 920})
         page = context.new_page()
 
-        page.goto("http://127.0.0.1:5173", wait_until="networkidle")
+        page.goto("http://127.0.0.1:5173/?test_admin=1", wait_until="networkidle")
 
         # 1. Check Daily Due Greeting modal on initial visit
         greeting_dialog = page.locator(".daily-greeting-dialog")

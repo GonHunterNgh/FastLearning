@@ -4917,4 +4917,593 @@ body {
   border-radius: 4px;
 }
 
+/* ==========================================================================
+   QUIZLET IMPORT QUEUE & BACKGROUND WIDGET STYLES
+   ========================================================================== */
+
+/* Queue Status Banner inside ImportModal */
+.queue-status-banner {
+  margin-bottom: 16px;
+  display: flex;
+  justify-content: center;
+}
+
+.queue-badge-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(10, 9, 45, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 6px 14px;
+  border-radius: 9999px;
+  backdrop-filter: blur(8px);
+}
+
+.queue-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 6px;
+}
+
+.queue-badge-processing {
+  color: #a78bfa;
+}
+
+.queue-badge-waiting {
+  color: #fbbf24;
+}
+
+.queue-badge-eta {
+  color: #38bdf8;
+  font-size: 12px;
+  font-weight: 600;
+  border-left: 1px solid rgba(255, 255, 255, 0.15);
+  padding-left: 10px;
+}
+
+.queue-waiting-bar {
+  background: linear-gradient(
+    90deg,
+    #f59e0b 0%,
+    #fbbf24 50%,
+    #f59e0b 100%
+  ) !important;
+  background-size: 200% 100%;
+  animation: waiting-shimmer 2s infinite linear;
+}
+
+@keyframes waiting-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Actions in Theater Modal */
+.queue-action-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
+.import-theater-home-btn {
+  background: linear-gradient(135deg, #4255ff 0%, #3544cc 100%);
+  color: #ffffff !important;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(66, 85, 255, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.import-theater-home-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(66, 85, 255, 0.5);
+  background: linear-gradient(135deg, #4d60ff 0%, #3e4ed9 100%);
+}
+
+/* Floating Background Import Container (Desktop & Mobile) */
+.bg-import-container {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 1050;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.bg-import-container > * {
+  pointer-events: auto;
+}
+
+/* 1. Floating Mini Pill */
+.bg-import-pill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(18, 20, 36, 0.95);
+  border: 1px solid rgba(66, 85, 255, 0.45);
+  border-radius: 9999px;
+  padding: 8px 14px 8px 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), 0 0 12px rgba(66, 85, 255, 0.25);
+  backdrop-filter: blur(12px);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  user-select: none;
+  animation: pillSlideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.bg-import-pill:hover {
+  transform: translateY(-3px) scale(1.02);
+  border-color: #6366f1;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5), 0 0 20px rgba(99, 102, 241, 0.4);
+}
+
+.bg-import-spinner {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(66, 85, 255, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #818cf8;
+  flex-shrink: 0;
+}
+
+.spin-animate {
+  animation: spin 1.2s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.bg-import-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+}
+
+.bg-import-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.2;
+}
+
+.bg-import-sub {
+  font-size: 11px;
+  color: #939bb4;
+  margin-top: 2px;
+  line-height: 1.2;
+}
+
+.bg-import-close-btn {
+  background: transparent;
+  border: none;
+  color: #6b7280;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  margin-left: 2px;
+}
+
+.bg-import-close-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ef4444;
+}
+
+/* 2. Toast Notifications (Success & Error) */
+.bg-import-toast {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  padding: 16px 18px;
+  border-radius: 14px;
+  backdrop-filter: blur(16px);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.3);
+  animation: toastSlideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes toastSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.bg-import-toast.toast-success {
+  background: linear-gradient(135deg, rgba(20, 26, 48, 0.96) 0%, rgba(15, 30, 28, 0.96) 100%);
+  border: 1px solid rgba(35, 178, 109, 0.45);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55), 0 0 24px rgba(35, 178, 109, 0.2);
+}
+
+.bg-import-toast.toast-error {
+  background: linear-gradient(135deg, rgba(28, 20, 30, 0.96) 0%, rgba(36, 16, 22, 0.96) 100%);
+  border: 1px solid rgba(255, 82, 99, 0.45);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55), 0 0 24px rgba(255, 82, 99, 0.2);
+}
+
+.toast-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.toast-body {
+  flex: 1;
+}
+
+.toast-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+  margin-bottom: 4px;
+}
+
+.toast-set-name {
+  font-size: 13px;
+  color: #cbd5e1;
+  line-height: 1.4;
+  margin-bottom: 12px;
+}
+
+.toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toast-actions .btn {
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.toast-actions .btn-primary {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.35);
+}
+
+.toast-actions .btn-primary:hover {
+  background: linear-gradient(135deg, #34d399 0%, #10b981 100%);
+}
+
+.toast-close-corner {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+}
+
+.toast-close-corner:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+/* Mobile Dual-Platform Responsive Tweaks */
+@media (max-width: 768px) {
+  .bg-import-container {
+    bottom: 16px;
+    right: 16px;
+    left: 16px;
+    align-items: center;
+  }
+
+  .bg-import-pill {
+    width: 100%;
+    justify-content: space-between;
+    box-sizing: border-box;
+  }
+
+  .bg-import-toast {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .queue-action-buttons {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .queue-action-buttons .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* ==========================================================================
+   FEEDBACK & BUG REPORT SYSTEM STYLES
+   ========================================================================== */
+
+/* 1. Card Flag Button */
+.btn-card-flag {
+  color: var(--text-secondary);
+  transition: all 0.2s ease;
+}
+
+.btn-card-flag:hover {
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.15);
+  transform: scale(1.08);
+}
+
+/* 2. Header Feedback Button */
+.header-feedback-btn {
+  color: var(--text-secondary);
+  transition: all 0.2s ease;
+}
+
+.header-feedback-btn:hover {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.15);
+}
+
+/* 3. Feedback Modal */
+.feedback-header-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.15);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.feedback-card-preview {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 10px 14px;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.feedback-card-label {
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.feedback-card-term {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 15px;
+  color: var(--text-primary);
+}
+
+.feedback-set-name {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: normal;
+}
+
+.feedback-pills-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.feedback-pill-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.feedback-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: var(--text-primary);
+}
+
+.feedback-pill-btn.active {
+  background: rgba(66, 85, 255, 0.25);
+  border-color: var(--accent-primary);
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(66, 85, 255, 0.3);
+}
+
+.feedback-alert {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.feedback-alert.alert-error {
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #fca5a5;
+}
+
+.feedback-alert.alert-success {
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #6ee7b7;
+}
+
+/* 4. Admin Modal Feedbacks Tab */
+.admin-feedback-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  transition: all 0.18s ease;
+}
+
+.admin-feedback-card:hover {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.admin-feedback-card.is-resolved {
+  opacity: 0.65;
+  border-color: rgba(35, 178, 109, 0.3);
+}
+
+.admin-feedback-card.is-resolved:hover {
+  opacity: 0.9;
+}
+
+.admin-feedback-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-feedback-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.admin-feedback-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.feedback-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.badge-type-pronunciation {
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+.badge-type-definition {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.badge-type-system_error {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+.badge-type-general {
+  background: rgba(167, 139, 250, 0.15);
+  color: #c084fc;
+  border: 1px solid rgba(167, 139, 250, 0.3);
+}
+
+.badge-status-open {
+  background: rgba(234, 179, 8, 0.15);
+  color: #facc15;
+  border: 1px solid rgba(234, 179, 8, 0.3);
+}
+
+.badge-status-resolved {
+  background: rgba(35, 178, 109, 0.15);
+  color: #4ade80;
+  border: 1px solid rgba(35, 178, 109, 0.3);
+}
+
+.admin-feedback-body {
+  font-size: 13px;
+  color: var(--text-primary);
+  line-height: 1.5;
+  background: rgba(0, 0, 0, 0.2);
+  padding: 10px 12px;
+  border-radius: 8px;
+  margin: 8px 0;
+  white-space: pre-wrap;
+}
+
+.admin-feedback-card-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.12);
+  padding: 3px 8px;
+  border-radius: 6px;
+  margin-bottom: 6px;
+}
+
+.admin-feedback-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+
+
 

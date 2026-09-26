@@ -112,3 +112,25 @@
      - Không cưỡng chế chặn phiên đăng nhập đơn thiết bị ngặt nghèo; cho phép đăng nhập linh hoạt trên điện thoại và máy tính.
 - **Hệ quả**: Trải nghiệm lật thẻ siêu mượt 60fps/120fps trên mọi thiết bị; cơ sở dữ liệu chịu tải mượt mà không xung đột khóa; giáo viên kiểm soát học sinh theo lớp dễ dàng; 0 đồng chi phí phát sinh và 0ms độ trễ audio.
 
+---
+
+## ADR-010: Hệ Thống Báo Lỗi/Góp Ý 2-in-1, Phòng Thủ DevTools F12 & Khóa Tài Khoản Chống Brute-Force
+- **Ngày quyết định**: 2026-09-26
+- **Bối cảnh**: 
+  1. Người học và giáo viên cần cơ chế báo lỗi tức thì khi phát hiện từ vựng sai nghĩa, phát âm lỗi hoặc giao diện trục trặc mà không làm gián đoạn buổi học; đồng thời Admin cần quản lý tập trung và đánh dấu đã xử lý.
+  2. Cần phân tích và triệt tiêu triệt để các rủi ro bảo mật: Kẻ tấn công mở DevTools (F12) cố gắng leo quyền Admin, lộ credential trong client bundle, hoặc spam 1,000 requests đăng nhập liên tiếp để dò mật khẩu / làm nghẽn server.
+- **Quyết định**:
+  1. **Feedback & Bug Report 2-in-1**:
+     - Thêm nút Flag 🚩 trên Flashcard (tự động gắn ID thẻ, từ vựng và học phần) + Nút Feedback 💬 trên Header.
+     - Tuân thủ nghiêm ngặt Rule 2.8: Chặn lan truyền cả click và touch (`e.stopPropagation()` & `onTouchStart={(e) => e.stopPropagation()}`) ngăn thẻ bị lật khi bấm nút.
+     - Tích hợp tab "Báo Lỗi & Góp Ý" trong `AdminModal.jsx` với badge đếm số lượng chưa xử lý, bộ lọc trạng thái và nút toggle/xóa.
+  2. **Bảo Mật Phân Quyền & Triệt Tiêu Leo Quyền DevTools F12**:
+     - Client bundle tuyệt đối không giữ quyền quyết định bảo mật: Mọi request quản trị đều phải gửi kèm JWT Bearer Token mã hóa bằng `JWT_SECRET` (HMAC-SHA256 64 ký tự). Kẻ xấu sửa `localStorage` trên DevTools chỉ thay đổi giao diện giả lập, mọi API trả về `401/403` ngay lập tức.
+     - Xóa bỏ hoàn toàn hardcoded admin auto-login trong production client bundle.
+  3. **Cơ Chế Khóa Tài Khoản Chống Brute-Force Đăng Nhập**:
+     - Kết hợp 2 lớp phòng thủ:
+       - Lớp IP: `SlidingWindowRateLimiter` chặn spam >10 req/phút (`HTTP 429 Too Many Requests`).
+       - Lớp Tài khoản: Theo dõi số lần đăng nhập sai theo username bằng in-memory tracker `_account_lockout_until`. Nếu sai 5 lần liên tiếp, tài khoản bị khóa 15 phút (`HTTP 423 Locked`), vô hiệu hóa hoàn toàn các đợt tấn công từ điển / botnet phân tán.
+- **Hệ quả**: Hệ thống phản hồi lỗi minh bạch, gắn kết học viên với giáo viên; triệt tiêu 100% rủi ro leo quyền từ DevTools; chống chịu an toàn trước các cuộc tấn công quét mật khẩu brute-force và DDoS đăng nhập.
+
+

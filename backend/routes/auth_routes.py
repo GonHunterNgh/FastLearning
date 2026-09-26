@@ -1,6 +1,6 @@
 import re
 import json
-from typing import Optional, List
+from typing import Optional, List, Dict
 from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Query, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
@@ -116,17 +116,62 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
             },
         }
 
+import time
+import math
+from collections import defaultdict
+
+# Account Lockout Protection (Max 5 consecutive failed attempts -> 15 min lock)
+_failed_login_attempts: Dict[str, List[float]] = defaultdict(list)
+_account_lockout_until: Dict[str, float] = {}
+
+def reset_lockout_state():
+    """Testing helper to reset failed login states."""
+    _failed_login_attempts.clear()
+    _account_lockout_until.clear()
+
 @router.post("/auth/login")
 @rate_limit(max_requests=10, window_seconds=60, endpoint_name="auth_login", bypass_authenticated=False)
 def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     clean_username = req.username.strip().lower()
+    now = time.time()
+
+    # 1. Check if account is temporarily locked
+    lock_until = _account_lockout_until.get(clean_username, 0)
+    if now < lock_until:
+        remaining_secs = int(lock_until - now)
+        remaining_mins = max(1, math.ceil(remaining_secs / 60))
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail=f"Tài khoản '{clean_username}' đã bị tạm khóa do nhập sai mật khẩu quá 5 lần. Vui lòng thử lại sau {remaining_mins} phút.",
+            headers={"Retry-After": str(remaining_secs)},
+        )
+
     user = db.query(User).filter(User.username == clean_username).first()
 
+    # 2. Check credentials
     if not user or not verify_password(req.password, user.hashed_password):
+        cutoff = now - 900 # 15 minutes window
+        recent_fails = [t for t in _failed_login_attempts[clean_username] if t > cutoff]
+        recent_fails.append(now)
+        _failed_login_attempts[clean_username] = recent_fails
+
+        if len(recent_fails) >= 5:
+            _account_lockout_until[clean_username] = now + 900 # Lock for 15 minutes
+            raise HTTPException(
+                status_code=status.HTTP_423_LOCKED,
+                detail=f"Tài khoản '{clean_username}' đã bị tạm khóa 15 phút do nhập sai mật khẩu 5 lần liên tiếp.",
+                headers={"Retry-After": "900"},
+            )
+
+        remaining_tries = 5 - len(recent_fails)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Tên đăng nhập hoặc mật khẩu không chính xác.",
+            detail=f"Tên đăng nhập hoặc mật khẩu không chính xác. (Còn {remaining_tries} lần thử trước khi khóa tài khoản)",
         )
+
+    # 3. Login success: clear counters
+    _failed_login_attempts.pop(clean_username, None)
+    _account_lockout_until.pop(clean_username, None)
 
     if not user.is_approved:
         raise HTTPException(

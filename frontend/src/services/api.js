@@ -361,6 +361,55 @@ export async function scrapeQuizlet(url, signal) {
   return await response.json();
 }
 
+export async function enqueueQuizletImport(url, autoIpa = true, folderId = null, signal = null) {
+  const response = await fetch('/api/import-quizlet/enqueue', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      url,
+      auto_ipa: Boolean(autoIpa),
+      folder_id: folderId || null,
+    }),
+    signal,
+  });
+
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({ detail: 'Lỗi thêm vào hàng đợi Quizlet' }));
+    throw new Error(err.detail || `Lỗi hàng đợi Quizlet (${response.status})`);
+  }
+
+  return await response.json();
+}
+
+export async function getQuizletImportStatus(jobId, signal = null) {
+  const response = await fetch(`/api/import-quizlet/status/${jobId}`, {
+    method: 'GET',
+    signal,
+  });
+
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({ detail: 'Lỗi lấy trạng thái tiến trình' }));
+    throw new Error(err.detail || `Lỗi trạng thái (${response.status})`);
+  }
+
+  return await response.json();
+}
+
+export async function cancelQuizletImport(jobId) {
+  try {
+    const response = await fetch(`/api/import-quizlet/cancel/${jobId}`, {
+      method: 'POST',
+    });
+    if (!response.ok) return false;
+    const data = await response.json();
+    return data.success;
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchBatchPhonetics(terms, signal) {
   if (!Array.isArray(terms) || terms.length === 0) return {};
   try {
@@ -428,5 +477,80 @@ export async function parseGoogleSheet(url) {
 
   return await res.json();
 }
+
+export async function submitFeedback(payload) {
+  const token = localStorage.getItem('quizfast_token_v1');
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const res = await fetch('/api/feedback', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Lỗi khi gửi phản hồi (${res.status})`);
+  }
+
+  return await res.json();
+}
+
+export async function fetchAdminFeedbacks(statusFilter = '') {
+  const token = localStorage.getItem('quizfast_token_v1');
+  const url = statusFilter ? `/api/admin/feedbacks?status_filter=${statusFilter}` : '/api/admin/feedbacks';
+  const res = await fetch(url, {
+    headers: {
+      'Authorization': `Bearer ${token}`,
+    },
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Lỗi tải danh sách phản hồi (${res.status})`);
+  }
+
+  return await res.json();
+}
+
+export async function updateAdminFeedbackStatus(feedbackId, newStatus) {
+  const token = localStorage.getItem('quizfast_token_v1');
+  const res = await fetch(`/api/admin/feedbacks/${feedbackId}/status`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    },
+    body: JSON.stringify({ status: newStatus }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Lỗi cập nhật trạng thái (${res.status})`);
+  }
+
+  return await res.json();
+}
+
+export async function deleteAdminFeedback(feedbackId) {
+  const token = localStorage.getItem('quizfast_token_v1');
+  const res = await fetch(`/api/admin/feedbacks/${feedbackId}`, {
+    method: 'DELETE',
+    headers: {
+      'Authorization': `Bearer ${token}`,
+    },
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Lỗi xóa phản hồi (${res.status})`);
+  }
+
+  return await res.json();
+}
+
 
 

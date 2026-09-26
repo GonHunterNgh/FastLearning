@@ -13,6 +13,9 @@ import SettingsModal from './components/SettingsModal';
 import FolderModal from './components/FolderModal';
 import AuthModal from './components/AuthModal';
 import AdminModal from './components/AdminModal';
+import FeedbackModal from './components/FeedbackModal';
+import BackgroundImportWidget from './components/BackgroundImportWidget';
+import { getQuizletImportStatus, cancelQuizletImport } from './services/api';
 import {
   getSets,
   saveSets,
@@ -76,6 +79,14 @@ export default function App() {
   });
   const [isLeaderboardMobileOpen, setIsLeaderboardMobileOpen] = useState(false);
   const [streakData, setStreakData] = useState(() => getStreakData());
+  const [activeImportJob, setActiveImportJob] = useState(null);
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const [feedbackContext, setFeedbackContext] = useState(null);
+
+  const handleOpenFeedback = useCallback((ctx = null) => {
+    setFeedbackContext(ctx);
+    setIsFeedbackOpen(true);
+  }, []);
 
   // Fetch all sets from all users across the entire system on mount
   useEffect(() => {
@@ -96,10 +107,11 @@ export default function App() {
     });
   }, []);
 
-  // Auto-login test admin account so user can test the full interface immediately
+  // Auto-login test admin account ONLY in explicit development mode via ?test_admin=1
   useEffect(() => {
+    const isTestMode = typeof window !== 'undefined' && window.location.search.includes('test_admin=1');
     const isExplicitLoggedOut = sessionStorage.getItem('explicit_logged_out') === 'true';
-    if (!isExplicitLoggedOut && (!currentUser || !getAuthToken())) {
+    if (isTestMode && !isExplicitLoggedOut && (!currentUser || !getAuthToken())) {
       login('admin', '123456789')
         .then((data) => {
           if (data?.user) {
@@ -396,6 +408,131 @@ export default function App() {
     }
   };
 
+  const playSuccessChime = useCallback(() => {
+    try {
+      const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtxClass) return;
+      const audioCtx = new AudioCtxClass();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523.25, audioCtx.currentTime); // C5
+      osc.frequency.setValueAtTime(659.25, audioCtx.currentTime + 0.12); // E5
+      osc.frequency.setValueAtTime(783.99, audioCtx.currentTime + 0.24); // G5
+      gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.55);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.55);
+    } catch {
+      // Audio autoplay policy fallback
+    }
+  }, []);
+
+  // Background polling for Quizlet Import Queue
+  useEffect(() => {
+    if (!activeImportJob || !activeImportJob.job_id) return;
+    const { status, job_id } = activeImportJob;
+    if (status !== 'queued' && status !== 'processing') return;
+
+    let isSubscribed = true;
+    const interval = setInterval(async () => {
+      try {
+        const data = await getQuizletImportStatus(job_id);
+        if (!isSubscribed) return;
+
+        if (data.status === 'completed') {
+          clearInterval(interval);
+          playSuccessChime();
+
+          const result = data.result || {};
+          const importedTerms = result.terms || [];
+          const newCards = importedTerms.map((t, idx) => ({
+            id: `c-${Date.now()}-${idx}`,
+            term: t.term,
+            definition: t.definition,
+            ipa: t.ipa || '',
+            example: t.example || '',
+            example_vi: t.example_vi || '',
+            isStarred: false,
+          }));
+
+          const newSetId = 'set-' + Date.now();
+          const finalTitle = activeImportJob.customTitle || result.title || 'Học phần Quizlet mới';
+          const newSet = {
+            id: newSetId,
+            title: finalTitle,
+            description: activeImportJob.customDesc || '',
+            createdAt: new Date().toISOString(),
+            cards: newCards,
+          };
+
+          handleImportSet(newSet, activeImportJob.folder_id || null);
+
+          setActiveImportJob((prev) => ({
+            ...prev,
+            ...data,
+            newSetId: newSetId,
+          }));
+
+          // Trigger Web Notification if allowed
+          if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification('🎉 Nhập Quizlet hoàn tất!', {
+              body: `Học phần "${finalTitle}" (${newCards.length} từ) đã sẵn sàng để học.`,
+            });
+          }
+        } else if (data.status === 'failed') {
+          clearInterval(interval);
+          setActiveImportJob((prev) => ({
+            ...prev,
+            ...data,
+          }));
+        } else {
+          // Update live status, position, ETA, and progress message
+          setActiveImportJob((prev) => ({
+            ...prev,
+            ...data,
+          }));
+        }
+      } catch (err) {
+        console.error('Polling import status error:', err);
+      }
+    }, 1500);
+
+    return () => {
+      isSubscribed = false;
+      clearInterval(interval);
+    };
+  }, [activeImportJob?.job_id, activeImportJob?.status, playSuccessChime]);
+
+  const handleStartImportJob = (jobData) => {
+    setActiveImportJob(jobData);
+  };
+
+  const handleCancelImportJob = async (jobId) => {
+    try {
+      await cancelQuizletImport(jobId);
+    } catch (err) {
+      console.error('Cancel job error:', err);
+    } finally {
+      setActiveImportJob(null);
+    }
+  };
+
+  const handleDismissImportToast = () => {
+    setActiveImportJob(null);
+  };
+
+  const handleLearnNowImported = (setId) => {
+    if (setId) {
+      handleSelectSet(setId);
+      setActiveStudyMode('flashcards');
+      setActiveMode('flashcards');
+    }
+    setActiveImportJob(null);
+  };
+
 
   const handleRestoreSets = (restoredSets) => {
     updateSets(restoredSets);
@@ -498,6 +635,7 @@ export default function App() {
           setIsAuthOpen(true);
         }}
         onOpenAdmin={() => setIsAdminOpen(true)}
+        onOpenFeedback={() => handleOpenFeedback(null)}
         onLogout={handleLogout}
       />
 
@@ -627,6 +765,7 @@ export default function App() {
                 onAddCard={handleAddCard}
                 onUpdateCard={handleUpdateCard}
                 onOpenSettings={() => setIsSettingsOpen(true)}
+                onOpenFeedback={handleOpenFeedback}
                 recentLearnedCards={recentLearnedCards}
                 onSaveRecentLearned={(cards) => {
                   saveRecentLearnedCards(cards);
@@ -655,6 +794,9 @@ export default function App() {
         onOpenSettings={() => setIsSettingsOpen(true)}
         folders={folders}
         activeFolderId={activeFolderId}
+        activeImportJob={activeImportJob}
+        onStartImportJob={handleStartImportJob}
+        onCancelImportJob={handleCancelImportJob}
       />
 
       <SettingsModal
@@ -726,6 +868,20 @@ export default function App() {
         isOpen={isAdminOpen}
         onClose={() => setIsAdminOpen(false)}
         onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
+      />
+
+      <FeedbackModal
+        isOpen={isFeedbackOpen}
+        onClose={() => setIsFeedbackOpen(false)}
+        initialContext={feedbackContext}
+      />
+
+      <BackgroundImportWidget
+        job={activeImportJob}
+        onOpenModal={() => setIsImportOpen(true)}
+        onCancelJob={handleCancelImportJob}
+        onDismissToast={handleDismissImportToast}
+        onLearnNow={handleLearnNowImported}
       />
     </div>
   );

@@ -51,3 +51,20 @@ class QuizletCache(Base):
     terms = Column(Text, nullable=False) # JSON string of terms
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+class Feedback(Base):
+    __tablename__ = "feedbacks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    feedback_type = Column(String(50), nullable=False, default="card_error") # "pronunciation" | "definition" | "system_error" | "general"
+    card_id = Column(String(100), nullable=True)
+    card_term = Column(String(255), nullable=True)
+    set_title = Column(String(255), nullable=True)
+    message = Column(Text, nullable=False)
+    context_info = Column(Text, nullable=True, default="{}") # JSON metadata (UA, platform)
+    status = Column(String(20), nullable=False, default="open") # "open" | "resolved"
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    user = relationship("User", backref="feedbacks")
+

@@ -18,6 +18,8 @@
 | **Phase 6** | **Unified Learn Mode & IPU Spaced Repetition** | ✅ **HOÀN THÀNH** | Gộp 3 chế độ thành 1 (Learn), đánh giá 2 nút (Thuộc / Chưa thuộc), chu kỳ IPU (+1d, +2d, +4d, +7d, +14d), chống tăng cấp liên tục trong ngày, không giảm cấp khi quên |
 | **Phase 7** | **SRS Due Sets Notification & Priority Learning** | ✅ **HOÀN THÀNH** | Nhắc nhở cụ thể từng bộ từ tới hạn hôm nay, Chuông thông báo 🔔 trên Header, Popup chào mừng ưu tiên bộ khẩn cấp nhất, Học liền mạch bộ kế tiếp |
 | **Phase 8** | **IPU Center LMS: 60fps Flip, Class Tracker & Audio Warmer** | ✅ **HOÀN THÀNH** | Khắc phục 100% lag lật thẻ 60fps/120fps, SQLite WAL mode chịu tải 500 học viên, CLI làm nóng 100% audio cache, Dashboard Giám Sát Tiến Độ Lớp Học IPU |
+| **Phase 9** | **Quizlet Async Import Queue & Background Processing** | ✅ **HOÀN THÀNH** | Hàng đợi không đồng bộ FIFO, Concurrency = 1, Ước tính ETA, Nút Trở về trang chủ chạy ngầm, Floating Mini Pill & Toast thông báo "Học ngay" |
+| **Phase 10** | **2-in-1 Bug Report & User Feedback + DevTools/Brute-Force Hardening** | ✅ **HOÀN THÀNH** | Nút báo lỗi nhanh 1-chạm trên Flashcard kèm ID/Thuật ngữ, Nút góp ý trên Header, Quản lý feedback trong AdminModal, Triệt tiêu nguy cơ leo quyền DevTools F12, Chống Brute-force/DDoS đăng nhập (Khóa tài khoản 15p sau 5 lần thử sai) |
 
 
 ---
@@ -191,6 +193,54 @@
   - Endpoint `POST /api/admin/users/{user_id}/class`: Phân bổ và đổi lớp nhanh cho học viên.
   - Giao diện trực quan trong `AdminModal.jsx`: 4 thẻ đo lường thống kê + bảng danh sách học viên theo lớp.
 - [x] **Kiểm thử & Verification**: 100% test cases backend và E2E Playwright đều passed.
+ 
+---
+
+### ✅ Phase 9: Quizlet Async Import Queue & Background Processing (Đã hoàn thành & Đã kiểm thử)
+- [x] **ImportQueueManager Backend (`backend/services/import_queue.py`)**:
+  - Hàng đợi FIFO không đồng bộ sử dụng `asyncio.Queue` và 1 background consumer worker duy nhất (`Concurrency = 1`).
+  - Trạng thái tiến trình: `queued` -> `processing` -> `completed` / `failed` / `cancelled`.
+  - Công thức tính thời gian dự kiến chính xác: $\text{ETA} = (\text{position} \times 8\text{s}) + (\text{job\_remaining\_time})$.
+  - Tự động gắn phiên âm IPA chuẩn cho từng từ sau khi cào.
+- [x] **FastAPI Lifespan & API Endpoints (`backend/main.py`)**:
+  - `POST /api/import-quizlet/enqueue`: Thêm job vào hàng đợi, trả về `job_id`, `position`, `eta_seconds`.
+  - `GET /api/import-quizlet/status/{job_id}`: Trả về trạng thái thời gian thực, tiến độ và kết quả thẻ từ.
+  - `POST /api/import-quizlet/cancel/{job_id}`: Cho phép hủy job khi đang chờ.
+- [x] **Frontend Queue Modal & Nút Trở Về Trang Chủ (`ImportModal.jsx`)**:
+  - Hiển thị Queue Status Banner: Badge Vị trí hàng đợi (`Hàng đợi: Vị trí #X` hoặc `⚡ Đang xử lý`) và Badge ETA (`⏱️ Dự kiến: ~Xs`).
+  - Thanh tiến trình sinh động kết hợp mẹo học từ vựng thú vị (Fun Tips Carousel).
+  - Nút hành động nổi bật: `[ 🏠 Trở về trang chủ (Chạy ngầm) ]` đóng modal ngay lập tức để học viên tiếp tục học, tiến trình vẫn chạy ngầm.
+- [x] **Floating Mini Pill & Toast Thông Báo ("Học Ngay") (`BackgroundImportWidget.jsx` & `App.jsx`)**:
+  - Widget nổi góc phải màn hình (`bg-import-pill`) cập nhật trạng thái thời gian thực, click để mở lại popup.
+  - Khi hoàn thành: Phát âm thanh chúc mừng nhẹ nhàng (Web Audio API), gửi Web Notification của trình duyệt.
+  - Hiển thị Toast Banner nổi bật với nút `[ 🚀 Học ngay ]` tự động mở ngay học phần mới vào chế độ flashcard.
+- [x] **Kiểm thử Toàn Diện**:
+  - 4/4 Unit tests `backend/tests/test_import_queue.py` passed 100%.
+  - Frontend production build passed trong 565ms.
+  - E2E Playwright test kiểm chứng trọn vẹn luồng hàng đợi, đóng modal, widget nổi, toast thông báo và nút "Học ngay".
+
+---
+
+### ✅ Phase 10: 2-in-1 Bug Report & User Feedback + DevTools/Brute-Force Hardening (Đã hoàn thành & Đã kiểm thử)
+- [x] **Backend Feedback API & Models (`backend/models.py` & `backend/routes/feedback_routes.py`)**:
+  - Model `Feedback` lưu trữ `id`, `user_id`, `feedback_type`, `card_id`, `card_term`, `set_title`, `message`, `context_info`, `status`, `created_at`.
+  - Endpoint `POST /api/feedback`: Cho phép học viên hoặc khách gửi báo lỗi/góp ý kèm context (thuật ngữ, ID thẻ từ, tên bộ từ).
+  - Endpoints quản trị: `GET /api/admin/feedbacks`, `POST /api/admin/feedbacks/{id}/status`, `DELETE /api/admin/feedbacks/{id}` bảo vệ bởi `Depends(get_admin_user)`.
+- [x] **Frontend Feedback & Bug Reporting UI (`FeedbackModal.jsx`, `Header.jsx`, `LearnMode.jsx`, `AdminModal.jsx`)**:
+  - **2-in-1 Modal (`FeedbackModal.jsx`)**: Thiết kế dark mode Quizlet cao cấp, hỗ trợ 4 danh mục lỗi trực quan (`Lỗi phát âm`, `Sai nghĩa / chính tả`, `Lỗi web / hiển thị`, `Góp ý khác`), kèm khung xem trước thẻ từ bị gắn cờ (`.feedback-card-preview`).
+  - **Nút Báo lỗi nhanh trên Thẻ (`LearnMode.jsx`)**: Nút cờ 🚩 xuất hiện ở thanh tác vụ trên cả mặt trước & mặt sau thẻ, tự động bóc tách và điền sẵn ID thẻ, từ vựng và tên học phần. Tuân thủ Rule 2.8 (`e.stopPropagation()` & `onTouchStart`) chống hoàn toàn việc lật thẻ ngoài ý muốn.
+  - **Nút Góp ý trên Header (`Header.jsx`)**: Cho phép người học gửi phản ánh chung về hệ thống bất cứ lúc nào.
+  - **Tab Quản lý Góp Ý trong Admin (`AdminModal.jsx`)**: Huy hiệu số lượng chưa xử lý, bộ lọc trạng thái (Tất cả, Chưa xử lý, Đã giải quyết), nút toggle đánh dấu hoàn thành và nút xóa.
+- [x] **Cybersecurity Hardening (Góc nhìn Hacker 10 năm kinh nghiệm)**:
+  - **DevTools F12 Leo quyền**: Kiểm chứng và khẳng định tính bảo mật của JWT Cryptographic Signing. Việc sửa `localStorage` ở client chỉ thay đổi UI giả lập; mọi API admin đều yêu cầu chữ ký Bearer token xác thực backend.
+  - **Gỡ bỏ Secret & Auto-login Admin**: Xóa hoàn toàn credential admin tự động đăng nhập trên client bundle (`App.jsx`); chỉ cho phép kích hoạt khi có query param dev cục bộ (`?test_admin=1`).
+  - **Chống Brute-Force & DDoS Đăng nhập**: Tích hợp cơ chế khóa tài khoản `_account_lockout_until`: Tự động khóa 15 phút (`HTTP 423 Locked`) sau 5 lần nhập sai mật khẩu liên tiếp, kết hợp `SlidingWindowRateLimiter` chặn spam >10 req/phút với `HTTP 429 Too Many Requests`.
+- [x] **Kiểm thử Toàn Diện & Verification**:
+  - 3/3 Unit tests mới `backend/tests/test_feedback_and_security.py` passed 100% (kiểm thử RBAC 403, submission, lockout 423).
+  - Toàn bộ 67/67 unit & integration tests pytest passed 100%.
+  - Frontend production build passed trong 595ms.
+  - E2E Playwright test kiểm chứng trọn vẹn luồng từ Flashcard -> FeedbackModal -> Admin Dashboard -> Cập nhật trạng thái và chụp 3 ảnh bằng chứng.
+
 
 
 

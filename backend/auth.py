@@ -1,4 +1,6 @@
 import os
+from pathlib import Path
+from dotenv import load_dotenv
 import bcrypt
 import jwt
 from datetime import datetime, timedelta
@@ -9,6 +11,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import User
 
+load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env")
 SECRET_KEY = os.getenv("JWT_SECRET", "quizfast-secret-key-2026-super-secure-production")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_DAYS = 30

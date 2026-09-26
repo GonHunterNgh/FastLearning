@@ -14,9 +14,13 @@ import {
   BookOpen,
   Lightbulb,
   Ban,
+  Home,
+  Clock,
+  ListOrdered,
 } from 'lucide-react';
 import {
   scrapeQuizlet,
+  enqueueQuizletImport,
   fetchBatchPhonetics,
   parseGoogleSheet,
 } from '../services/api';
@@ -61,6 +65,9 @@ export default function ImportModal({
   onOpenSettings,
   folders = [],
   activeFolderId = null,
+  activeImportJob = null,
+  onStartImportJob,
+  onCancelImportJob,
 }) {
   const [activeTab, setActiveTab] = useState('scrape'); // 'scrape' | 'text' | 'ai' | 'sheet'
   const [setTitle, setSetTitle] = useState('');
@@ -217,87 +224,43 @@ export default function ImportModal({
     return parsedCards;
   };
 
-  // Tab 1 Scrape Action
+  // Tab 1 Scrape Action (with FIFO Queue & Concurrency = 1)
   const handleScrapeQuizlet = async () => {
     if (!quizletUrl.trim()) {
       setErrorMsg('Vui lòng nhập link học phần Quizlet.');
       return;
     }
 
-    const scrapeStartTime = Date.now();
-    startImportProgressAnimation('📚 Đang kết nối và lấy từ vựng từ Quizlet...');
     setErrorMsg('');
     setSuccessMsg('');
+    setIsLoading(true);
 
     try {
-      const data = await scrapeQuizlet(quizletUrl.trim(), abortControllerRef.current?.signal);
-      if (!data.terms || data.terms.length === 0) {
-        throw new Error('Không tìm thấy từ vựng nào.');
-      }
-
-      let cards = data.terms.map((t, idx) => ({
-        id: 'c-' + Date.now() + '-' + idx,
-        term: t.term,
-        definition: t.definition,
-        ipa: autoGenerateIpa ? (t.ipa || '') : '',
-        example: '',
-        example_vi: '',
-        isStarred: false,
-      }));
-
-      // If autoGenerateIpa is enabled and some terms lack IPA, fetch batch phonetics
-      if (autoGenerateIpa) {
-        const missingTerms = cards.filter((c) => !c.ipa).map((c) => c.term);
-        if (missingTerms.length > 0) {
-          setImportStatusText('🎙️ Đang gắn phiên âm IPA chuẩn giọng bản xứ...');
-          const phoneticsMap = await fetchBatchPhonetics(missingTerms, abortControllerRef.current?.signal);
-          cards = cards.map((c) => ({
-            ...c,
-            ipa: c.ipa || phoneticsMap[c.term] || '',
-          }));
-        }
-      }
-
-      // Ensure smooth theater visibility of at least 1.8s
-      const elapsed = Date.now() - scrapeStartTime;
-      if (elapsed < 1800) {
-        await new Promise((resolve) => setTimeout(resolve, 1800 - elapsed));
-      }
-
-      finishImportProgressAnimation();
-
-      const finalTitle = setTitle.trim() || data.title || 'Bộ từ Quizlet mới';
       const qidMatch = quizletUrl.match(/quizlet\.com\/(?:[a-zA-Z]{2}\/)?(\d+)/);
       const quizletId = qidMatch ? qidMatch[1] : '';
+      const finalTitle = setTitle.trim() || 'Học phần Quizlet mới';
       const baseDesc = setDescription.trim();
       const quizletDesc = baseDesc ? `${baseDesc} [quizlet:${quizletId}]` : (quizletId ? `[quizlet:${quizletId}]` : '');
 
-      setTimeout(() => {
-        onImportSet(
-          {
-            id: 'set-' + Date.now(),
-            quizlet_id: quizletId,
-            title: finalTitle,
-            description: quizletDesc,
-            createdAt: new Date().toISOString(),
-            cards,
-          },
-          selectedFolderId || null
-        );
-        onClose();
-        setIsLoading(false);
-      }, 500);
-    } catch (err) {
-      if (err.name === 'AbortError') {
-        setErrorMsg('Đã dừng cào dữ liệu Quizlet.');
-      } else {
-        console.error('Scrape error:', err);
-        setErrorMsg(err.message || 'Lỗi khi tải dữ liệu từ Quizlet.');
+      const enqueueData = await enqueueQuizletImport(
+        quizletUrl.trim(),
+        autoGenerateIpa,
+        selectedFolderId || null
+      );
+
+      if (onStartImportJob) {
+        onStartImportJob({
+          ...enqueueData,
+          url: quizletUrl.trim(),
+          folder_id: selectedFolderId || null,
+          auto_ipa: autoGenerateIpa,
+          customTitle: finalTitle,
+          customDesc: quizletDesc,
+        });
       }
+    } catch (err) {
       setIsLoading(false);
-    } finally {
-      if (progressTimerRef.current) clearInterval(progressTimerRef.current);
-      if (tipTimerRef.current) clearInterval(tipTimerRef.current);
+      setErrorMsg(err.message || 'Lỗi thêm học phần vào hàng đợi Quizlet.');
     }
   };
 
@@ -549,8 +512,28 @@ export default function ImportModal({
 
 
         <div className="modal-body">
-          {isLoading ? (
+          {(isLoading || (activeImportJob && (activeImportJob.status === 'queued' || activeImportJob.status === 'processing'))) ? (
             <div className="import-theater-container">
+              {/* Queue Status Banner with Position & ETA Badges */}
+              {activeImportJob && (
+                <div className="queue-status-banner">
+                  <div className="queue-badge-row">
+                    {activeImportJob.position === 0 ? (
+                      <span className="queue-badge queue-badge-processing">
+                        <Sparkles size={14} className="spin-animate" /> ⚡ Đang xử lý
+                      </span>
+                    ) : (
+                      <span className="queue-badge queue-badge-waiting">
+                        <ListOrdered size={14} /> Hàng đợi: Vị trí #{activeImportJob.position}
+                      </span>
+                    )}
+                    <span className="queue-badge queue-badge-eta">
+                      <Clock size={14} /> Dự kiến: ~{activeImportJob.eta_seconds || 8}s
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {/* Mascot / Avatar with Glowing Pulse Rings */}
               <div className="import-theater-mascot-box">
                 <div className="import-theater-pulse-ring"></div>
@@ -561,22 +544,32 @@ export default function ImportModal({
               </div>
 
               {/* Header Title & Learner-Friendly Status */}
-              <h3 className="import-theater-title">Đang chuẩn bị bộ thẻ học cho bạn</h3>
+              <h3 className="import-theater-title">
+                {activeImportJob?.position > 0
+                  ? 'Đang trong hàng đợi xử lý Quizlet'
+                  : 'Đang chuẩn bị bộ thẻ học cho bạn'}
+              </h3>
               <div className="import-theater-status-box">
                 <span className="import-theater-status-dot"></span>
-                <p className="import-theater-status-text">{importStatusText}</p>
+                <p className="import-theater-status-text">
+                  {activeImportJob?.progress_msg || importStatusText}
+                </p>
               </div>
 
               {/* Progress Card with Percentage & Animated Bar */}
               <div className="import-theater-progress-card">
                 <div className="import-theater-progress-header">
-                  <span className="import-theater-progress-label">Tiến trình nạp bài</span>
-                  <span className="import-theater-percent-badge">{importPercent}%</span>
+                  <span className="import-theater-progress-label">
+                    {activeImportJob?.position > 0 ? 'Đang xếp hàng chờ đến lượt' : 'Tiến trình nạp bài'}
+                  </span>
+                  <span className="import-theater-percent-badge">
+                    {activeImportJob?.position > 0 ? `Vị trí #${activeImportJob.position}` : `${importPercent}%`}
+                  </span>
                 </div>
                 <div className="import-theater-bar-bg">
                   <div
-                    className="import-theater-bar-fill"
-                    style={{ width: `${importPercent}%` }}
+                    className={`import-theater-bar-fill ${activeImportJob?.position > 0 ? 'queue-waiting-bar' : ''}`}
+                    style={{ width: activeImportJob?.position > 0 ? '100%' : `${importPercent}%` }}
                   >
                     <div className="import-theater-bar-shimmer"></div>
                   </div>
@@ -593,16 +586,34 @@ export default function ImportModal({
                 <p className="import-fun-tip-content">{ENGLISH_LEARNER_TIPS[activeTipIdx].text}</p>
               </div>
 
-              {/* Cancel Button */}
-              <div className="import-theater-actions">
+              {/* Action Buttons: Return Home (Background) & Cancel */}
+              <div className="import-theater-actions queue-action-buttons">
+                <button
+                  type="button"
+                  className="btn btn-primary import-theater-home-btn"
+                  onClick={() => {
+                    setIsLoading(false);
+                    onClose();
+                  }}
+                  title="Trở về trang chủ để tiếp tục học hoặc làm việc khác. Tiến trình sẽ tiếp tục chạy ngầm!"
+                >
+                  <Home size={16} />
+                  <span>🏠 Trở về trang chủ (Chạy ngầm)</span>
+                </button>
+
                 <button
                   type="button"
                   className="btn btn-secondary import-theater-cancel-btn"
-                  onClick={stopImportProgress}
+                  onClick={() => {
+                    if (activeImportJob?.job_id && onCancelImportJob) {
+                      onCancelImportJob(activeImportJob.job_id);
+                    }
+                    stopImportProgress();
+                  }}
                   title="Dừng thao tác nếu không muốn tiếp tục chờ"
                 >
                   <Ban size={15} />
-                  <span>Hủy thao tác</span>
+                  <span>Hủy tiến trình</span>
                 </button>
               </div>
             </div>

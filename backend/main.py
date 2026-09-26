@@ -13,7 +13,7 @@ from database import engine, Base, SessionLocal, get_db
 from models import User
 from auth import hash_password, verify_password
 import models
-from routes import auth_routes, sync_routes
+from routes import auth_routes, sync_routes, feedback_routes
 from services.tts_service import TTSService
 from services.ai_service import AIService
 from services.quizlet_scraper import scrape_quizlet_url, QuizletBlockedException
@@ -88,8 +88,12 @@ async def lifespan(app: FastAPI):
         print(f"🧹 [Startup Cleanup] Đã dọn dẹp {deleted} file âm thanh quá hạn 15 ngày.")
     # 4. Start daily background task
     cleanup_task = asyncio.create_task(periodic_cache_cleanup())
+    # 5. Start Quizlet import queue worker (Concurrency = 1)
+    from services.import_queue import import_queue_manager
+    import_queue_manager.start_worker()
     yield
     cleanup_task.cancel()
+    await import_queue_manager.stop_worker()
 
 app = FastAPI(
     title="QuizFast Spaced Repetition API",
@@ -99,6 +103,7 @@ app = FastAPI(
 # Include Auth & Sync Routers
 app.include_router(auth_routes.router)
 app.include_router(sync_routes.router)
+app.include_router(feedback_routes.router)
 
 # Enable CORS for frontend with secure origin whitelist + development/production
 app.add_middleware(
@@ -304,6 +309,50 @@ async def scrape_quizlet(req: ScrapeQuizletRequest, request: Request):
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+class EnqueueImportRequest(BaseModel):
+    url: str = Field(..., min_length=10, description="Quizlet set URL")
+    folder_id: Optional[str] = Field(None, description="Optional target folder ID")
+    auto_ipa: bool = Field(True, description="Whether to automatically generate IPA")
+
+@app.post("/api/import-quizlet/enqueue")
+@rate_limit(max_requests=20, window_seconds=60, endpoint_name="import_quizlet_enqueue", bypass_authenticated=True)
+async def enqueue_quizlet_import(req: EnqueueImportRequest, request: Request):
+    try:
+        from services.import_queue import import_queue_manager
+        job_info = await import_queue_manager.enqueue(
+            url=req.url,
+            folder_id=req.folder_id,
+            auto_ipa=req.auto_ipa,
+        )
+        return {
+            "success": True,
+            **job_info,
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/import-quizlet/status/{job_id}")
+async def get_quizlet_import_status(job_id: str):
+    from services.import_queue import import_queue_manager
+    status = import_queue_manager.get_status(job_id)
+    if not status:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình import này.")
+    return {
+        "success": True,
+        **status,
+    }
+
+@app.post("/api/import-quizlet/cancel/{job_id}")
+async def cancel_quizlet_import(job_id: str):
+    from services.import_queue import import_queue_manager
+    cancelled = await import_queue_manager.cancel(job_id)
+    return {
+        "success": cancelled,
+        "message": "Đã hủy tiến trình thành công." if cancelled else "Không thể hủy (tiến trình đã bắt đầu hoặc đã hoàn thành).",
+    }
 
 class PhoneticsBatchRequest(BaseModel):
     terms: List[str] = Field(..., description="List of terms to get IPA transcription for")

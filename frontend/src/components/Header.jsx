@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, User, Menu, X, Sparkles, Trophy, Flame, Bell, Rocket, ArrowRight } from 'lucide-react';
+import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, User, Menu, X, Sparkles, Trophy, Flame, Bell, Rocket, ArrowRight, MessageSquare } from 'lucide-react';
 
 export default function Header({
   sets = [],
@@ -27,6 +27,7 @@ export default function Header({
   onOpenAuth,
   onOpenAdmin,
   onLogout,
+  onOpenFeedback,
 }) {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
@@ -390,6 +391,17 @@ export default function Header({
               aria-label="Chuyển đổi giao diện Sáng / Tối"
             >
               {theme === 'dark' ? <Sun size={19} color="#ffcd1f" /> : <Moon size={19} color="#4255ff" />}
+            </button>
+
+            {/* Feedback / Bug Report Button */}
+            <button
+              type="button"
+              className="btn btn-icon btn-ghost header-feedback-btn"
+              onClick={onOpenFeedback}
+              title="Báo lỗi hoặc đóng góp ý kiến"
+              aria-label="Báo lỗi & Góp ý"
+            >
+              <MessageSquare size={19} />
             </button>
 
             <button

@@ -20,6 +20,10 @@ import {
   Clock,
   BookOpen,
   Edit3,
+  MessageSquare,
+  Flag,
+  Volume2,
+  Bug,
 } from 'lucide-react';
 import {
   fetchAllUsers,
@@ -32,14 +36,25 @@ import {
   fetchClassProgress,
   assignUserClass,
 } from '../services/auth';
+import {
+  fetchAdminFeedbacks,
+  updateAdminFeedbackStatus,
+  deleteAdminFeedback,
+} from '../services/api';
 
 export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
-  const [activeTab, setActiveTab] = useState('classes'); // 'classes' | 'users'
+  const [activeTab, setActiveTab] = useState('classes'); // 'classes' | 'users' | 'feedbacks'
   const [classProgressData, setClassProgressData] = useState(null);
   const [selectedClass, setSelectedClass] = useState('all');
   const [isClassLoading, setIsClassLoading] = useState(false);
   const [editingUserId, setEditingUserId] = useState(null);
   const [tempClassName, setTempClassName] = useState('');
+
+  // Feedbacks state
+  const [feedbacks, setFeedbacks] = useState([]);
+  const [feedbackFilter, setFeedbackFilter] = useState('all'); // 'all' | 'open' | 'resolved'
+  const [isFeedbacksLoading, setIsFeedbacksLoading] = useState(false);
+  const [unreadFeedbackCount, setUnreadFeedbackCount] = useState(0);
 
   const [users, setUsers] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -98,6 +113,51 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
       setErrorMsg(err.message || 'Lỗi khi đổi lớp học.');
     }
   };
+
+  const loadFeedbacks = async (filter = feedbackFilter) => {
+    setIsFeedbacksLoading(true);
+    try {
+      const data = await fetchAdminFeedbacks(filter === 'all' ? '' : filter);
+      setFeedbacks(data.feedbacks || []);
+      setUnreadFeedbackCount(data.unread_count || 0);
+    } catch (err) {
+      console.error('Fetch feedbacks error:', err);
+    } finally {
+      setIsFeedbacksLoading(false);
+    }
+  };
+
+  const handleUpdateStatus = async (id, newStatus) => {
+    try {
+      await updateAdminFeedbackStatus(id, newStatus);
+      setFeedbacks((prev) =>
+        prev.map((fb) => (fb.id === id ? { ...fb, status: newStatus } : fb))
+      );
+      if (newStatus === 'resolved') {
+        setUnreadFeedbackCount((prev) => Math.max(0, prev - 1));
+      } else {
+        setUnreadFeedbackCount((prev) => prev + 1);
+      }
+    } catch (err) {
+      alert(err.message || 'Lỗi cập nhật trạng thái');
+    }
+  };
+
+  const handleDeleteFeedbackItem = async (id) => {
+    if (!window.confirm('Bạn có chắc muốn xóa phản hồi này?')) return;
+    try {
+      await deleteAdminFeedback(id);
+      setFeedbacks((prev) => prev.filter((fb) => fb.id !== id));
+    } catch (err) {
+      alert(err.message || 'Lỗi xóa phản hồi');
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      loadFeedbacks();
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
@@ -317,6 +377,43 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
                 }}
               >
                 {pendingUsers.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className={`btn btn-ghost btn-sm ${activeTab === 'feedbacks' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('feedbacks');
+              loadFeedbacks();
+            }}
+            style={{
+              padding: '10px 16px',
+              borderRadius: 0,
+              borderBottom: activeTab === 'feedbacks' ? '2px solid #4255ff' : '2px solid transparent',
+              color: activeTab === 'feedbacks' ? '#4255ff' : 'var(--text-secondary)',
+              fontWeight: 700,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <MessageSquare size={16} />
+            <span>Báo Lỗi & Góp Ý</span>
+            {unreadFeedbackCount > 0 && (
+              <span
+                style={{
+                  background: '#ef4444',
+                  color: '#ffffff',
+                  fontSize: 10,
+                  fontWeight: 800,
+                  padding: '1px 6px',
+                  borderRadius: 10,
+                  marginLeft: 4,
+                }}
+              >
+                {unreadFeedbackCount}
               </span>
             )}
           </button>
@@ -578,7 +675,7 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
               </div>
             </div>
           </div>
-        ) : (
+        ) : activeTab === 'users' ? (
         <div className="modal-body" style={{ gap: 16 }}>
           {errorMsg && (
             <div
@@ -896,6 +993,135 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
             )}
           </div>
         </div>
+        ) : (
+          /* Feedbacks Tab */
+          <div className="modal-body" style={{ gap: 14 }}>
+            {/* Filter Pills */}
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${feedbackFilter === 'all' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => {
+                  setFeedbackFilter('all');
+                  loadFeedbacks('all');
+                }}
+              >
+                Tất cả ({feedbacks.length})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${feedbackFilter === 'open' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => {
+                  setFeedbackFilter('open');
+                  loadFeedbacks('open');
+                }}
+              >
+                Chưa xử lý ({unreadFeedbackCount})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${feedbackFilter === 'resolved' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => {
+                  setFeedbackFilter('resolved');
+                  loadFeedbacks('resolved');
+                }}
+              >
+                Đã giải quyết
+              </button>
+            </div>
+
+            {isFeedbacksLoading ? (
+              <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-secondary)' }}>
+                <Loader2 size={28} className="spin-animate" style={{ margin: '0 auto 10px' }} />
+                <div>Đang tải danh sách phản hồi...</div>
+              </div>
+            ) : feedbacks.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-secondary)' }}>
+                <CheckCircle2 size={36} color="#10b981" style={{ margin: '0 auto 10px' }} />
+                <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>Không có phản hồi nào!</div>
+                <div style={{ fontSize: 13, marginTop: 4 }}>Học viên chưa gửi phản hồi báo lỗi nào trong mục này.</div>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {feedbacks.map((fb) => (
+                  <div
+                    key={fb.id}
+                    className={`admin-feedback-card ${fb.status === 'resolved' ? 'is-resolved' : ''}`}
+                  >
+                    <div className="admin-feedback-header">
+                      <div className="admin-feedback-meta">
+                        <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                          {fb.user?.full_name || fb.user?.username || 'Khách vãng lai'}
+                        </span>
+                        {fb.user?.class_name && (
+                          <span style={{ color: '#818cf8', fontSize: 11, background: 'rgba(99, 102, 241, 0.15)', padding: '1px 6px', borderRadius: 4 }}>
+                            {fb.user.class_name}
+                          </span>
+                        )}
+                        <span>• {fb.created_at ? new Date(fb.created_at).toLocaleString('vi-VN') : ''}</span>
+                      </div>
+
+                      <div className="admin-feedback-badges">
+                        <span className={`feedback-badge badge-type-${fb.feedback_type}`}>
+                          {fb.feedback_type === 'pronunciation' ? '🔊 Phát âm' :
+                           fb.feedback_type === 'definition' ? '📝 Từ vựng/Nghĩa' :
+                           fb.feedback_type === 'system_error' ? '⚡ Hệ thống' : '💬 Góp ý'}
+                        </span>
+                        <span className={`feedback-badge badge-status-${fb.status}`}>
+                          {fb.status === 'resolved' ? '✅ Đã giải quyết' : '⏳ Chưa xử lý'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {fb.card_term && (
+                      <div className="admin-feedback-card-info">
+                        <BookOpen size={13} />
+                        <span>Thẻ: <strong>{fb.card_term}</strong> {fb.set_title ? `(Bộ: ${fb.set_title})` : ''}</span>
+                      </div>
+                    )}
+
+                    <div className="admin-feedback-body">
+                      {fb.message}
+                    </div>
+
+                    <div className="admin-feedback-actions">
+                      {fb.status === 'open' ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => handleUpdateStatus(fb.id, 'resolved')}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                        >
+                          <Check size={14} />
+                          <span>Đánh dấu đã sửa</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => handleUpdateStatus(fb.id, 'open')}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                        >
+                          <RefreshCw size={13} />
+                          <span>Mở lại</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        className="btn btn-icon btn-ghost"
+                        onClick={() => handleDeleteFeedbackItem(fb.id)}
+                        title="Xóa phản hồi này"
+                        style={{ color: 'var(--accent-red)' }}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         )}
 
         <div className="modal-footer">
