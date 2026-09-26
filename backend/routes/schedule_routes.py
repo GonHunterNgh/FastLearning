@@ -1,0 +1,272 @@
+from datetime import datetime, timedelta
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from database import get_db
+from models import StudySchedule, User
+from auth import get_current_approved_user, get_admin_user, get_optional_user
+
+router = APIRouter(prefix="/api", tags=["schedules"])
+
+class CreateScheduleRequest(BaseModel):
+    set_id: str
+    set_title: str
+    class_name: str = "all"
+    scheduled_date: str # YYYY-MM-DD
+    note: Optional[str] = ""
+
+class ScheduleResponse(BaseModel):
+    id: int
+    set_id: str
+    set_title: str
+    class_name: str
+    scheduled_date: str
+    note: Optional[str]
+    created_at: str
+
+    class Config:
+        from_attributes = True
+
+@router.get("/schedules/today")
+def get_today_schedules(
+    date: Optional[str] = Query(None, description="Simulated date in YYYY-MM-DD format for testing"),
+    db: Session = Depends(get_db),
+    user: Optional[User] = Depends(get_optional_user),
+):
+    """
+    Trả về danh sách bộ từ được lên lịch hôm nay (hoặc ngày giả lập date=YYYY-MM-DD)
+    phù hợp với lớp của học viên.
+    Khách vãng lai (user is None) sẽ nhận danh sách rỗng (khách chỉ xem bộ từ mặc định).
+    """
+    if not user:
+        return []
+
+    target_date = date.strip() if date else datetime.utcnow().strftime("%Y-%m-%d")
+    user_class = user.class_name or "Lớp A"
+
+    query = db.query(StudySchedule).filter(
+        StudySchedule.scheduled_date == target_date,
+        (StudySchedule.class_name == "all") | (StudySchedule.class_name == user_class),
+    )
+    schedules = query.order_by(StudySchedule.id.desc()).all()
+
+    return [
+        {
+            "id": s.id,
+            "set_id": s.set_id,
+            "set_title": s.set_title,
+            "class_name": s.class_name,
+            "scheduled_date": s.scheduled_date,
+            "note": s.note or "",
+            "created_at": s.created_at.isoformat() if s.created_at else "",
+        }
+        for s in schedules
+    ]
+
+@router.get("/admin/schedules")
+def get_admin_schedules(
+    class_filter: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
+    """
+    Lấy toàn bộ lịch học đã phân bổ cho Admin quản lý.
+    """
+    query = db.query(StudySchedule)
+    if class_filter and class_filter != "all":
+        query = query.filter(StudySchedule.class_name == class_filter)
+
+    schedules = query.order_by(StudySchedule.scheduled_date.asc(), StudySchedule.id.asc()).all()
+    return [
+        {
+            "id": s.id,
+            "set_id": s.set_id,
+            "set_title": s.set_title,
+            "class_name": s.class_name,
+            "scheduled_date": s.scheduled_date,
+            "note": s.note or "",
+            "created_at": s.created_at.isoformat() if s.created_at else "",
+        }
+        for s in schedules
+    ]
+
+@router.post("/admin/schedules")
+def create_schedule(
+    req: CreateScheduleRequest,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
+    """
+    Admin phân bổ 1 bộ từ vựng vào ngày cụ thể cho lớp học viên.
+    """
+    if not req.set_id or not req.set_title:
+        raise HTTPException(status_code=400, detail="Vui lòng cung cấp mã và tên bộ từ vựng.")
+    
+    if not req.scheduled_date:
+        raise HTTPException(status_code=400, detail="Vui lòng chọn ngày học.")
+
+    schedule = StudySchedule(
+        set_id=req.set_id.strip(),
+        set_title=req.set_title.strip(),
+        class_name=req.class_name.strip() if req.class_name else "all",
+        scheduled_date=req.scheduled_date.strip(),
+        note=req.note.strip() if req.note else "",
+        created_by=admin.id,
+        created_at=datetime.utcnow(),
+    )
+    db.add(schedule)
+    db.commit()
+    db.refresh(schedule)
+
+    return {
+        "status": "success",
+        "schedule": {
+            "id": schedule.id,
+            "set_id": schedule.set_id,
+            "set_title": schedule.set_title,
+            "class_name": schedule.class_name,
+            "scheduled_date": schedule.scheduled_date,
+            "note": schedule.note,
+        },
+    }
+
+@router.delete("/admin/schedules/{schedule_id}")
+def delete_schedule(
+    schedule_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
+    """
+    Admin xóa một lịch học.
+    """
+    schedule = db.query(StudySchedule).filter(StudySchedule.id == schedule_id).first()
+    if not schedule:
+        raise HTTPException(status_code=404, detail="Không tìm thấy lịch học này.")
+    
+    db.delete(schedule)
+    db.commit()
+    return {"status": "success", "message": "Đã xóa lịch học thành công."}
+
+@router.delete("/admin/schedules-clear-all")
+def clear_all_schedules(
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
+    """
+    Xóa sạch toàn bộ lịch học (dùng cho dev/test reset).
+    """
+    db.query(StudySchedule).delete()
+    db.commit()
+    return {"status": "success", "message": "Đã xóa sạch toàn bộ lịch học."}
+
+@router.post("/admin/schedules/mock-seed")
+def seed_mock_schedules(
+    base_date: Optional[str] = Query(None, description="Base date in YYYY-MM-DD. Defaults to today."),
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
+    """
+    Bộ công cụ sinh lịch học mẫu 7 ngày (Hôm qua, Hôm nay, Ngày mai, 4 ngày tiếp theo)
+    để giáo viên / admin kiểm thử tức thì tính năng raise bài học và notification.
+    """
+    try:
+        if base_date:
+            now = datetime.strptime(base_date.strip(), "%Y-%m-%d")
+        else:
+            now = datetime.utcnow()
+    except Exception:
+        now = datetime.utcnow()
+
+    # Dọn sạch các lịch trùng base_date nếu có
+    # Hoặc thêm mới một tuần học mẫu
+    mock_items = [
+        # Hôm qua (-1)
+        {
+            "offset": -1,
+            "set_id": "set-default-1",
+            "set_title": "Bộ từ vựng tiếng Anh cơ bản",
+            "class_name": "Lớp A",
+            "note": "Ôn tập 20 từ vựng nền tảng (Đã qua)",
+        },
+        # Hôm nay (0) - Cho Lớp A
+        {
+            "offset": 0,
+            "set_id": "set-1789037365856",
+            "set_title": "Bộ Từ Vựng BT18 - Giao Tiếp Chuẩn",
+            "class_name": "Lớp A",
+            "note": "⭐ BÀI HỌC HÔM NAY: Nắm vững 18 từ vựng giao tiếp quan trọng",
+        },
+        # Hôm nay (0) - Cho Lớp B
+        {
+            "offset": 0,
+            "set_id": "set-guest-trial",
+            "set_title": "Bộ từ vựng dùng thử (Trial Set)",
+            "class_name": "Lớp B",
+            "note": "Nhiệm vụ hôm nay của Lớp B: Hoàn thành 100% trước 22h",
+        },
+        # Ngày mai (+1) - Cho Lớp A
+        {
+            "offset": 1,
+            "set_id": "set-no-example-demo",
+            "set_title": "Từ Vựng Mẫu Không Có Ví Dụ",
+            "class_name": "Lớp A",
+            "note": "Chuẩn bị từ vựng giao tiếp thương mại cho buổi học ngày mai",
+        },
+        # Ngày kia (+2) - Cho Toàn Trung Tâm
+        {
+            "offset": 2,
+            "set_id": "set-default-1",
+            "set_title": "Bộ từ vựng tiếng Anh cơ bản",
+            "class_name": "all",
+            "note": "Kiểm tra tổng hợp giữa tuần toàn bộ học viên",
+        },
+        # 3 ngày tới (+3) - Cho Lớp B
+        {
+            "offset": 3,
+            "set_id": "set-1789037365856",
+            "set_title": "Bộ Từ Vựng BT18 - Giao Tiếp Chuẩn",
+            "class_name": "Lớp B",
+            "note": "Luyện phát âm chuẩn Azure TTS từng âm tiết",
+        },
+        # 4 ngày tới (+4) - Cho Lớp A
+        {
+            "offset": 4,
+            "set_id": "set-guest-trial",
+            "set_title": "Bộ từ vựng dùng thử (Trial Set)",
+            "class_name": "Lớp A",
+            "note": "Thử thách ghép thẻ nhanh tính giờ cuối tuần",
+        },
+    ]
+
+    created_schedules = []
+    for item in mock_items:
+        date_str = (now + timedelta(days=item["offset"])).strftime("%Y-%m-%d")
+        # Kiểm tra xem đã có lịch tương tự chưa
+        existing = db.query(StudySchedule).filter(
+            StudySchedule.set_id == item["set_id"],
+            StudySchedule.class_name == item["class_name"],
+            StudySchedule.scheduled_date == date_str,
+        ).first()
+
+        if not existing:
+            sched = StudySchedule(
+                set_id=item["set_id"],
+                set_title=item["set_title"],
+                class_name=item["class_name"],
+                scheduled_date=date_str,
+                note=item["note"],
+                created_by=admin.id,
+                created_at=datetime.utcnow(),
+            )
+            db.add(sched)
+            created_schedules.append(sched)
+
+    db.commit()
+
+    return {
+        "status": "success",
+        "seeded_count": len(created_schedules),
+        "message": f"Đã khởi tạo thành công lịch học mẫu 7 ngày ({len(created_schedules)} mục mới) xung quanh ngày {now.strftime('%Y-%m-%d')}!",
+    }

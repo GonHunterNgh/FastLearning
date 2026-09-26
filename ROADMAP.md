@@ -241,6 +241,28 @@
   - Frontend production build passed trong 595ms.
   - E2E Playwright test kiểm chứng trọn vẹn luồng từ Flashcard -> FeedbackModal -> Admin Dashboard -> Cập nhật trạng thái và chụp 3 ảnh bằng chứng.
 
+---
 
-
-
+### ✅ Phase 11: Lịch Học & Phân Bổ (Study Schedule Calendar), Raise Bài Học Tự Động & Time-Travel Simulator (Đã hoàn thành & Đã kiểm thử)
+- [x] **Backend Schedule API & Models (`backend/models.py` & `backend/routes/schedule_routes.py`)**:
+  - Model `StudySchedule` lưu trữ `id`, `set_id`, `set_title`, `class_name` (Lớp A, Lớp B, all), `scheduled_date` (YYYY-MM-DD), `note`, `created_by`, `created_at`.
+  - Endpoint `GET /api/schedules/today?date=YYYY-MM-DD`: Dành cho học viên. Tự động lọc các bộ từ phân bổ cho lớp của học viên hoặc toàn trung tâm (`all`). Khách vãng lai (`guest`) trả về `[]` (cách ly tuyệt đối theo yêu cầu). Hỗ trợ param ngày giả lập `date` cho time-travel testing.
+  - Endpoints Quản trị: `GET /api/admin/schedules`, `POST /api/admin/schedules`, `DELETE /api/admin/schedules/{id}`, `DELETE /api/admin/schedules-clear-all`.
+  - Bộ sinh lịch mẫu 1-click: `POST /api/admin/schedules/mock-seed?base_date=YYYY-MM-DD` sinh tự động 7 ngày lịch học (hôm qua, hôm nay, ngày mai, các ngày tiếp theo) cho Lớp A, Lớp B và toàn trung tâm.
+- [x] **Frontend Study Schedule Management & Time-Travel Simulator (`AdminModal.jsx`)**:
+  - Tab thứ 4: **"Lịch Học & Phân Bổ 📅"** trong modal quản trị IPU.
+  - **Bộ Công Cụ Giả Lập Ngày (Time-Travel Tester)**: Các nút chọn nhanh `Hôm nay (Thực tế)`, `Hôm qua (-1d)`, `Ngày mai (+1d)`, `Ngày kia (+2d)` và ô chọn ngày tùy ý. Cho phép admin và tester "du hành thời gian" kiểm tra tức thì xem bài học nào sẽ được raise lên đầu trang cho học viên.
+  - Nút `[ 🎲 Tạo lịch mẫu 7 ngày ]` khởi tạo dữ liệu kiểm thử chỉ với 1 click.
+  - Form thêm lịch học nhanh kèm dropdown chọn bộ từ vựng có sẵn trong hệ thống, chọn lớp học và ghi chú của giáo viên.
+  - Danh sách timeline lịch học trực quan với các badge nhận diện: `🔥 HÔM NAY (RAISE LÊN)`, `Đã qua`, `Sắp tới`.
+- [x] **Học Viên: Tự Động Raise Lên Đầu & Bắt Đầu Học Ngay (`App.jsx` & `Header.jsx`)**:
+  - **Tự động Raise lên Index 0**: Khi học viên đăng nhập, bộ từ được lên lịch hôm nay tự động được nâng lên vị trí số 1 trong danh mục học phần với tiền tố `⭐ [Lịch hôm nay]`.
+  - **Auto-select Học Ngay**: Tự động chuyển `activeSetId` sang bộ từ được lên lịch hôm nay để học viên vào app là học ngay lập tức.
+  - **Banner Nổi Bật Trên Khu Vực Học**: Khung viền Quizlet Dark Mode sang trọng với badge vàng phát sáng `⭐ BÀI HỌC THEO LỊCH HÔM NAY`, tên lớp học và ghi chú chi tiết từ giáo viên.
+  - **Tích hợp Chuông Thông Báo (`Header.jsx`)**: Menu chuông thông báo hiển thị mục ưu tiên `📅 BÀI HỌC THEO LỊCH HÔM NAY` kèm ghi chú và nút `[ 🚀 Học ngay ]`.
+  - **Banner Cảnh Báo Giả Lập Ngày**: Khi đang ở chế độ Time-Travel, hiển thị banner cam thông báo ngày đang giả lập kèm nút `[ ✕ Trở về thực tế ]`.
+- [x] **Kiểm thử Toàn Diện & Verification**:
+  - 4/4 Unit tests mới `backend/tests/test_study_schedules.py` passed 100% (cách ly khách vãng lai, bảo vệ RBAC admin, mock seeding, cách ly lớp học & time-travel).
+  - Toàn bộ 71/71 unit & integration tests pytest passed 100%.
+  - Frontend production build passed trong 673ms.
+  - E2E Playwright test kiểm chứng trọn vẹn luồng Admin tạo lịch mẫu 7 ngày -> Student Lớp A thấy bộ từ BT18 tự động raise lên đầu và auto-select -> Chuông thông báo hiển thị card bài học theo lịch.

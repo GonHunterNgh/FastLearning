@@ -24,6 +24,10 @@ import {
   Flag,
   Volume2,
   Bug,
+  Calendar,
+  CalendarDays,
+  Sparkles,
+  Plus,
 } from 'lucide-react';
 import {
   fetchAllUsers,
@@ -40,15 +44,39 @@ import {
   fetchAdminFeedbacks,
   updateAdminFeedbackStatus,
   deleteAdminFeedback,
+  fetchAdminSchedules,
+  createAdminSchedule,
+  deleteAdminSchedule,
+  seedMockSchedules,
+  clearAllSchedules,
 } from '../services/api';
 
-export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
-  const [activeTab, setActiveTab] = useState('classes'); // 'classes' | 'users' | 'feedbacks'
+export default function AdminModal({
+  isOpen,
+  onClose,
+  onUsersUpdated,
+  sets = [],
+  simulatedDate = '',
+  onSetSimulatedDate,
+  onSchedulesUpdated,
+}) {
+  const [activeTab, setActiveTab] = useState('classes'); // 'classes' | 'users' | 'feedbacks' | 'schedules'
   const [classProgressData, setClassProgressData] = useState(null);
   const [selectedClass, setSelectedClass] = useState('all');
   const [isClassLoading, setIsClassLoading] = useState(false);
   const [editingUserId, setEditingUserId] = useState(null);
   const [tempClassName, setTempClassName] = useState('');
+
+  // Schedules state
+  const [schedules, setSchedules] = useState([]);
+  const [scheduleClassFilter, setScheduleClassFilter] = useState('all');
+  const [isSchedulesLoading, setIsSchedulesLoading] = useState(false);
+  const [isAddScheduleOpen, setIsAddScheduleOpen] = useState(false);
+  const [newScheduleSetId, setNewScheduleSetId] = useState('');
+  const [newScheduleClass, setNewScheduleClass] = useState('all');
+  const [newScheduleDate, setNewScheduleDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [newScheduleNote, setNewScheduleNote] = useState('');
+  const [isSubmittingSchedule, setIsSubmittingSchedule] = useState(false);
 
   // Feedbacks state
   const [feedbacks, setFeedbacks] = useState([]);
@@ -153,9 +181,94 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
     }
   };
 
+  const loadSchedules = async (cls = scheduleClassFilter) => {
+    setIsSchedulesLoading(true);
+    try {
+      const data = await fetchAdminSchedules(cls);
+      setSchedules(data);
+    } catch (err) {
+      console.error('Fetch schedules error:', err);
+      setErrorMsg(err.message || 'Lỗi khi tải lịch học.');
+    } finally {
+      setIsSchedulesLoading(false);
+    }
+  };
+
+  const handleCreateSchedule = async (e) => {
+    if (e) e.preventDefault();
+    if (!newScheduleSetId) {
+      setErrorMsg('Vui lòng chọn hoặc nhập bộ từ vựng.');
+      return;
+    }
+    const foundSet = sets.find((s) => s.id === newScheduleSetId);
+    const setTitle = foundSet ? foundSet.title : newScheduleSetId;
+
+    setIsSubmittingSchedule(true);
+    try {
+      await createAdminSchedule({
+        setId: newScheduleSetId,
+        setTitle,
+        className: newScheduleClass,
+        scheduledDate: newScheduleDate,
+        note: newScheduleNote,
+      });
+      setActionSuccessMsg('Đã thêm lịch học thành công!');
+      setNewScheduleNote('');
+      setIsAddScheduleOpen(false);
+      await loadSchedules(scheduleClassFilter);
+      if (onSchedulesUpdated) onSchedulesUpdated();
+    } catch (err) {
+      setErrorMsg(err.message || 'Lỗi khi thêm lịch học.');
+    } finally {
+      setIsSubmittingSchedule(false);
+    }
+  };
+
+  const handleDeleteSchedule = async (id) => {
+    if (!window.confirm('Bạn có chắc chắn muốn xóa lịch học này không?')) return;
+    try {
+      await deleteAdminSchedule(id);
+      setSchedules((prev) => prev.filter((s) => s.id !== id));
+      setActionSuccessMsg('Đã xóa lịch học.');
+      if (onSchedulesUpdated) onSchedulesUpdated();
+    } catch (err) {
+      setErrorMsg(err.message || 'Lỗi khi xóa lịch học.');
+    }
+  };
+
+  const handleSeedMock = async () => {
+    setIsSchedulesLoading(true);
+    try {
+      const res = await seedMockSchedules(simulatedDate || null);
+      setActionSuccessMsg(res.message || 'Đã tạo lịch mẫu 7 ngày thành công!');
+      await loadSchedules(scheduleClassFilter);
+      if (onSchedulesUpdated) onSchedulesUpdated();
+    } catch (err) {
+      setErrorMsg(err.message || 'Lỗi khi tạo lịch mẫu.');
+    } finally {
+      setIsSchedulesLoading(false);
+    }
+  };
+
+  const handleClearAll = async () => {
+    if (!window.confirm('Bạn có chắc chắn muốn xóa sạch toàn bộ lịch học không?')) return;
+    setIsSchedulesLoading(true);
+    try {
+      await clearAllSchedules();
+      setSchedules([]);
+      setActionSuccessMsg('Đã xóa toàn bộ lịch học.');
+      if (onSchedulesUpdated) onSchedulesUpdated();
+    } catch (err) {
+      setErrorMsg(err.message || 'Lỗi khi xóa lịch.');
+    } finally {
+      setIsSchedulesLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (isOpen) {
       loadFeedbacks();
+      loadSchedules(scheduleClassFilter);
     }
   }, [isOpen]);
 
@@ -414,6 +527,43 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
                 }}
               >
                 {unreadFeedbackCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className={`btn btn-ghost btn-sm ${activeTab === 'schedules' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('schedules');
+              loadSchedules();
+            }}
+            style={{
+              padding: '10px 16px',
+              borderRadius: 0,
+              borderBottom: activeTab === 'schedules' ? '2px solid #4255ff' : '2px solid transparent',
+              color: activeTab === 'schedules' ? '#4255ff' : 'var(--text-secondary)',
+              fontWeight: 700,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <Calendar size={16} />
+            <span>Lịch Học & Phân Bổ</span>
+            {schedules.length > 0 && (
+              <span
+                style={{
+                  background: 'rgba(66, 85, 255, 0.25)',
+                  color: '#7282ff',
+                  fontSize: 10,
+                  fontWeight: 800,
+                  padding: '1px 6px',
+                  borderRadius: 10,
+                  marginLeft: 4,
+                }}
+              >
+                {schedules.length}
               </span>
             )}
           </button>
@@ -993,7 +1143,7 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
             )}
           </div>
         </div>
-        ) : (
+        ) : activeTab === 'feedbacks' ? (
           /* Feedbacks Tab */
           <div className="modal-body" style={{ gap: 14 }}>
             {/* Filter Pills */}
@@ -1119,6 +1269,363 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          /* Schedules Tab (Lịch Học Tập & Phân Bổ) */
+          <div className="modal-body" style={{ gap: 16 }}>
+            {errorMsg && (
+              <div
+                style={{
+                  background: 'rgba(255, 82, 99, 0.15)',
+                  border: '1px solid var(--accent-red)',
+                  color: '#ff8591',
+                  padding: '10px 14px',
+                  borderRadius: '8px',
+                  fontSize: '13px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <AlertCircle size={16} />
+                <div>{errorMsg}</div>
+              </div>
+            )}
+
+            {actionSuccessMsg && (
+              <div
+                style={{
+                  background: 'rgba(46, 213, 115, 0.15)',
+                  border: '1px solid #2ed573',
+                  color: '#2ed573',
+                  padding: '10px 14px',
+                  borderRadius: '8px',
+                  fontSize: '13px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <Check size={16} />
+                <div>{actionSuccessMsg}</div>
+              </div>
+            )}
+
+            {/* Time-Travel Tester Widget */}
+            <div className="time-travel-card">
+              <div className="time-travel-header">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Clock size={16} color="#f59e0b" />
+                  <span style={{ fontWeight: 800, fontSize: 13, color: '#f59e0b' }}>
+                    🗓️ Bộ Công Cụ Giả Lập Ngày (Time-Travel Tester)
+                  </span>
+                </div>
+                {simulatedDate && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => {
+                      if (onSetSimulatedDate) onSetSimulatedDate('');
+                      setActionSuccessMsg('Đã trở về ngày thực tế.');
+                    }}
+                    style={{ fontSize: 11, padding: '2px 8px', color: '#ff725b', borderColor: '#ff725b' }}
+                  >
+                    ✕ Trở về thực tế
+                  </button>
+                )}
+              </div>
+              <p style={{ margin: '4px 0 10px', fontSize: 12, color: 'var(--text-secondary)' }}>
+                Mô phỏng ngày bất kỳ để kiểm tra xem bài học nào sẽ được <strong>raise lên đầu trang</strong> cho học viên các lớp!
+              </p>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${!simulatedDate ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => {
+                    if (onSetSimulatedDate) onSetSimulatedDate('');
+                    setActionSuccessMsg('Đang ở ngày thực tế hôm nay.');
+                  }}
+                  style={{ fontSize: 12, padding: '4px 10px' }}
+                >
+                  Hôm nay (Thực tế: {new Date().toISOString().slice(0, 10)})
+                </button>
+
+                <button
+                  type="button"
+                  className={`btn btn-sm ${simulatedDate === new Date(Date.now() - 86400000).toISOString().slice(0, 10) ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => {
+                    const d = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+                    if (onSetSimulatedDate) onSetSimulatedDate(d);
+                    setActionSuccessMsg(`Đã đổi sang ngày Hôm qua (${d})`);
+                  }}
+                  style={{ fontSize: 12, padding: '4px 10px' }}
+                >
+                  Hôm qua (-1d)
+                </button>
+
+                <button
+                  type="button"
+                  className={`btn btn-sm ${simulatedDate === new Date(Date.now() + 86400000).toISOString().slice(0, 10) ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => {
+                    const d = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+                    if (onSetSimulatedDate) onSetSimulatedDate(d);
+                    setActionSuccessMsg(`Đã đổi sang ngày Ngày mai (${d})`);
+                  }}
+                  style={{ fontSize: 12, padding: '4px 10px' }}
+                >
+                  Ngày mai (+1d)
+                </button>
+
+                <button
+                  type="button"
+                  className={`btn btn-sm ${simulatedDate === new Date(Date.now() + 172800000).toISOString().slice(0, 10) ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => {
+                    const d = new Date(Date.now() + 172800000).toISOString().slice(0, 10);
+                    if (onSetSimulatedDate) onSetSimulatedDate(d);
+                    setActionSuccessMsg(`Đã đổi sang ngày Ngày kia (${d})`);
+                  }}
+                  style={{ fontSize: 12, padding: '4px 10px' }}
+                >
+                  Ngày kia (+2d)
+                </button>
+
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
+                  <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Chọn ngày:</span>
+                  <input
+                    type="date"
+                    className="input-search"
+                    value={simulatedDate || new Date().toISOString().slice(0, 10)}
+                    onChange={(e) => {
+                      if (onSetSimulatedDate) onSetSimulatedDate(e.target.value);
+                      setActionSuccessMsg(`Đã đổi sang ngày giả lập: ${e.target.value}`);
+                    }}
+                    style={{ width: 140, padding: '4px 8px', fontSize: 12 }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Action Bar & Filter */}
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>Lọc theo lớp:</span>
+                {['all', 'Lớp A', 'Lớp B'].map((cls) => (
+                  <button
+                    key={cls}
+                    type="button"
+                    className={`btn btn-sm ${scheduleClassFilter === cls ? 'btn-primary' : 'btn-ghost'}`}
+                    onClick={() => {
+                      setScheduleClassFilter(cls);
+                      loadSchedules(cls);
+                    }}
+                    style={{ padding: '4px 10px', fontSize: 12 }}
+                  >
+                    {cls === 'all' ? 'Tất cả lớp' : cls}
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={handleSeedMock}
+                  disabled={isSchedulesLoading}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#f59e0b', borderColor: 'rgba(245, 158, 11, 0.4)' }}
+                >
+                  <Sparkles size={14} />
+                  <span>🎲 Tạo lịch mẫu 7 ngày</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => setIsAddScheduleOpen((prev) => !prev)}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                >
+                  <Plus size={14} />
+                  <span>➕ Thêm lịch học</span>
+                </button>
+
+                {schedules.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-ghost btn-sm"
+                    onClick={handleClearAll}
+                    title="Xóa toàn bộ lịch học"
+                    style={{ color: 'var(--accent-red)' }}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Collapsible Add Schedule Form */}
+            {isAddScheduleOpen && (
+              <form onSubmit={handleCreateSchedule} className="schedule-create-box">
+                <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <CalendarDays size={15} color="#4255ff" />
+                  <span>Phân bổ Bộ Từ Vựng Vào Lịch Học</span>
+                </div>
+                <div className="schedule-form-grid">
+                  <div>
+                    <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: 4 }}>
+                      Chọn Bộ Từ Vựng *
+                    </label>
+                    <select
+                      className="input-search"
+                      value={newScheduleSetId}
+                      onChange={(e) => setNewScheduleSetId(e.target.value)}
+                      required
+                      style={{ width: '100%', padding: '7px 10px', fontSize: 13 }}
+                    >
+                      <option value="">-- Chọn một bộ từ --</option>
+                      {sets.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.title} ({s.cards ? s.cards.length : 0} từ)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: 4 }}>
+                      Giao Cho Lớp *
+                    </label>
+                    <select
+                      className="input-search"
+                      value={newScheduleClass}
+                      onChange={(e) => setNewScheduleClass(e.target.value)}
+                      style={{ width: '100%', padding: '7px 10px', fontSize: 13 }}
+                    >
+                      <option value="all">Toàn trung tâm (Tất cả lớp)</option>
+                      <option value="Lớp A">Lớp A</option>
+                      <option value="Lớp B">Lớp B</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: 4 }}>
+                      Ngày Học (Raise lên) *
+                    </label>
+                    <input
+                      type="date"
+                      className="input-search"
+                      value={newScheduleDate}
+                      onChange={(e) => setNewScheduleDate(e.target.value)}
+                      required
+                      style={{ width: '100%', padding: '7px 10px', fontSize: 13 }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ marginTop: 10 }}>
+                  <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: 4 }}>
+                    Ghi Chú / Yêu Cầu Học Tập Của Giáo Viên
+                  </label>
+                  <input
+                    type="text"
+                    className="input-search"
+                    placeholder="VD: ⭐ BÀI HỌC HÔM NAY: Nắm vững 40 từ vựng và làm bài kiểm tra trước 21h"
+                    value={newScheduleNote}
+                    onChange={(e) => setNewScheduleNote(e.target.value)}
+                    style={{ width: '100%', padding: '7px 10px', fontSize: 13 }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setIsAddScheduleOpen(false)}
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-sm"
+                    disabled={isSubmittingSchedule}
+                  >
+                    {isSubmittingSchedule ? <Loader2 size={14} className="animate-spin" /> : 'Lưu Lịch Học'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Schedules List */}
+            {isSchedulesLoading ? (
+              <div style={{ textAlign: 'center', padding: '30px 0', color: 'var(--text-secondary)' }}>
+                <Loader2 size={24} className="animate-spin" style={{ margin: '0 auto 8px' }} />
+                <div>Đang tải lịch học...</div>
+              </div>
+            ) : schedules.length === 0 ? (
+              <div className="schedule-empty-state">
+                <CalendarDays size={36} color="#7282ff" style={{ margin: '0 auto 10px', opacity: 0.7 }} />
+                <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>
+                  Chưa có lịch học nào được phân bổ.
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+                  Hãy bấm nút <strong>"🎲 Tạo lịch mẫu 7 ngày"</strong> phía trên để tự động nạp lịch học mẫu kiểm thử ngay!
+                </div>
+              </div>
+            ) : (
+              <div className="schedules-timeline-list">
+                {schedules.map((sc) => {
+                  const todayStr = simulatedDate || new Date().toISOString().slice(0, 10);
+                  const isToday = sc.scheduled_date === todayStr;
+                  const isPast = sc.scheduled_date < todayStr;
+
+                  return (
+                    <div
+                      key={sc.id}
+                      className={`schedule-item-card ${isToday ? 'is-today-active' : ''}`}
+                    >
+                      <div className="schedule-item-left">
+                        <div className="schedule-date-badge">
+                          <span className="sched-date-text">{sc.scheduled_date}</span>
+                          {isToday && (
+                            <span className="sched-today-pill">
+                              🔥 HÔM NAY (RAISE LÊN)
+                            </span>
+                          )}
+                          {isPast && (
+                            <span className="sched-past-pill">
+                              Đã qua
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="schedule-title-row">
+                          <span className="schedule-set-title">{sc.set_title}</span>
+                          <span className={`class-badge class-${sc.class_name.toLowerCase().replace(/\s+/g, '-')}`}>
+                            {sc.class_name === 'all' ? 'Toàn trung tâm' : sc.class_name}
+                          </span>
+                        </div>
+
+                        {sc.note && (
+                          <div className="schedule-note-text">
+                            📝 {sc.note}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="schedule-item-right">
+                        <button
+                          type="button"
+                          className="btn btn-icon btn-ghost"
+                          onClick={() => handleDeleteSchedule(sc.id)}
+                          title="Xóa lịch học này"
+                          style={{ color: 'var(--accent-red)' }}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Header from './components/Header';
 import LearnMode from './components/LearnMode';
 import ModeNavigation from './components/ModeNavigation';
@@ -15,11 +15,12 @@ import AuthModal from './components/AuthModal';
 import AdminModal from './components/AdminModal';
 import FeedbackModal from './components/FeedbackModal';
 import BackgroundImportWidget from './components/BackgroundImportWidget';
-import { getQuizletImportStatus, cancelQuizletImport } from './services/api';
+import { getQuizletImportStatus, cancelQuizletImport, fetchTodaySchedules } from './services/api';
 import {
   getSets,
   saveSets,
   DEFAULT_GUEST_SETS,
+  ALL_TEST_SETS,
   getActiveSetId,
   setActiveSetId,
   getActiveStudyMode,
@@ -45,7 +46,7 @@ import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder } from './services/exportFolderEngine';
-import { Folder, Plus, PlusCircle } from 'lucide-react';
+import { Folder, Plus, PlusCircle, Clock, Calendar } from 'lucide-react';
 
 export default function App() {
   const [sets, setSets] = useState(() => getSets());
@@ -87,6 +88,46 @@ export default function App() {
     setFeedbackContext(ctx);
     setIsFeedbackOpen(true);
   }, []);
+
+  // Time-Travel Simulated Date state & Today's Schedules
+  const [simulatedDate, setSimulatedDate] = useState(() => {
+    try {
+      return sessionStorage.getItem('quizfast_simulated_date') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [todaySchedules, setTodaySchedules] = useState([]);
+
+  const handleSetSimulatedDate = (date) => {
+    setSimulatedDate(date);
+    try {
+      if (date) {
+        sessionStorage.setItem('quizfast_simulated_date', date);
+      } else {
+        sessionStorage.removeItem('quizfast_simulated_date');
+      }
+    } catch (e) {
+      console.warn('sessionStorage error:', e);
+    }
+  };
+
+  const loadTodaySchedules = useCallback(async () => {
+    if (!currentUser) {
+      setTodaySchedules([]);
+      return;
+    }
+    try {
+      const data = await fetchTodaySchedules(simulatedDate || null);
+      setTodaySchedules(data || []);
+    } catch (err) {
+      console.error('Fetch today schedules error:', err);
+    }
+  }, [currentUser, simulatedDate]);
+
+  useEffect(() => {
+    loadTodaySchedules();
+  }, [loadTodaySchedules]);
 
   // Fetch all sets from all users across the entire system on mount
   useEffect(() => {
@@ -249,13 +290,60 @@ export default function App() {
   };
 
 
-  // Filter sets by active folder (if one is selected)
+  // Filter sets by active folder (if one is selected) and RAISE scheduled sets to the very top!
   const filteredSets = useMemo(() => {
-    if (!activeFolderId) return sets;
-    const folder = folders.find((f) => f.id === activeFolderId);
-    if (!folder || !Array.isArray(folder.setIds)) return [];
-    return sets.filter((s) => folder.setIds.includes(s.id));
-  }, [sets, folders, activeFolderId]);
+    let list = sets;
+    if (activeFolderId) {
+      const folder = folders.find((f) => f.id === activeFolderId);
+      list = folder && Array.isArray(folder.setIds) ? sets.filter((s) => folder.setIds.includes(s.id)) : [];
+    }
+
+    if (!currentUser || !todaySchedules || todaySchedules.length === 0) {
+      return list;
+    }
+
+    const scheduledMap = new Map();
+    todaySchedules.forEach((sc) => {
+      scheduledMap.set(sc.set_id, sc);
+    });
+
+    const scheduledList = [];
+    const regularList = [];
+
+    list.forEach((s) => {
+      if (scheduledMap.has(s.id)) {
+        const sc = scheduledMap.get(s.id);
+        scheduledList.push({
+          ...s,
+          isScheduledToday: true,
+          scheduleNote: sc.note,
+          scheduleClass: sc.class_name,
+        });
+      } else {
+        regularList.push(s);
+      }
+    });
+
+    // Also check if any scheduled set is not in current list (e.g. system default or other sets)
+    todaySchedules.forEach((sc) => {
+      const existsInScheduled = scheduledList.some((s) => s.id === sc.set_id);
+      if (!existsInScheduled) {
+        const inAllSets = sets.find((s) => s.id === sc.set_id);
+        const inDefaultSets = ALL_TEST_SETS.find((s) => s.id === sc.set_id) || DEFAULT_GUEST_SETS.find((s) => s.id === sc.set_id);
+        const match = inAllSets || inDefaultSets;
+        if (match) {
+          scheduledList.push({
+            ...match,
+            isScheduledToday: true,
+            scheduleNote: sc.note,
+            scheduleClass: sc.class_name,
+          });
+        }
+      }
+    });
+
+    return [...scheduledList, ...regularList];
+  }, [sets, folders, activeFolderId, currentUser, todaySchedules]);
 
   const activeFolder = useMemo(() => {
     return folders.find((f) => f.id === activeFolderId) || null;
@@ -274,6 +362,31 @@ export default function App() {
       }
     }
   }, [filteredSets, activeSetId]);
+
+  // Auto-select today's scheduled set when todaySchedules loads or user/simulated date changes
+  const hasAutoSelectedScheduledSet = useRef(false);
+  const prevUserRef = useRef(currentUser?.id);
+  const prevDateRef = useRef(simulatedDate);
+
+  useEffect(() => {
+    if (prevUserRef.current !== currentUser?.id || prevDateRef.current !== simulatedDate) {
+      prevUserRef.current = currentUser?.id;
+      prevDateRef.current = simulatedDate;
+      hasAutoSelectedScheduledSet.current = false;
+    }
+  }, [currentUser?.id, simulatedDate]);
+
+  useEffect(() => {
+    if (todaySchedules && todaySchedules.length > 0 && !hasAutoSelectedScheduledSet.current) {
+      const targetSched = todaySchedules[0];
+      const match = filteredSets.find((s) => s.id === targetSched.set_id);
+      if (match) {
+        setActiveId(match.id);
+        setActiveSetId(match.id);
+        hasAutoSelectedScheduledSet.current = true;
+      }
+    }
+  }, [todaySchedules, filteredSets]);
 
   // Switch study mode and persist to localStorage
   const handleSelectMode = (mode) => {
@@ -626,6 +739,9 @@ export default function App() {
         streakCount={streakData.currentStreak}
         dueSets={dueSets}
         topDueSet={topDueSet}
+        todaySchedules={todaySchedules}
+        simulatedDate={simulatedDate}
+        onSetSimulatedDate={handleSetSimulatedDate}
         onStartSetDue={handleStartSetDue}
         onOpenLeaderboardMobile={() => setIsLeaderboardMobileOpen(true)}
         onOpenDailyDueModal={() => setIsDailyGreetingOpen(true)}
@@ -640,6 +756,42 @@ export default function App() {
       />
 
       <main className="main-content">
+        {/* Simulated Date Warning Banner */}
+        {simulatedDate && (
+          <div className="simulated-date-banner">
+            <Clock size={15} color="#f59e0b" />
+            <span>
+              Đang thử nghiệm giả lập ngày: <strong>{simulatedDate}</strong>. Lịch học của ngày này đang được áp dụng.
+            </span>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => handleSetSimulatedDate('')}
+              style={{ marginLeft: 'auto', fontSize: 11, padding: '2px 8px', color: '#f59e0b', borderColor: '#f59e0b' }}
+            >
+              ✕ Trở về thực tế
+            </button>
+          </div>
+        )}
+
+        {/* Raised Scheduled Set Banner */}
+        {activeSet?.isScheduledToday && (
+          <div className="raised-scheduled-banner">
+            <div className="raised-banner-left">
+              <div className="raised-tag-row">
+                <span className="raised-glow-pill">
+                  ⭐ BÀI HỌC THEO LỊCH HÔM NAY
+                </span>
+                <span className="raised-class-pill">
+                  {activeSet.scheduleClass === 'all' ? 'Toàn trung tâm' : activeSet.scheduleClass}
+                </span>
+              </div>
+              <div className="raised-banner-desc">
+                {activeSet.scheduleNote || 'Nhiệm vụ học tập được giáo viên phân bổ cho hôm nay. Hoàn thành để duy trì chuỗi học!'}
+              </div>
+            </div>
+          </div>
+        )}
         {filteredSets.length === 0 ? (
           <div
             style={{
@@ -868,6 +1020,10 @@ export default function App() {
         isOpen={isAdminOpen}
         onClose={() => setIsAdminOpen(false)}
         onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
+        sets={sets}
+        simulatedDate={simulatedDate}
+        onSetSimulatedDate={handleSetSimulatedDate}
+        onSchedulesUpdated={loadTodaySchedules}
       />
 
       <FeedbackModal

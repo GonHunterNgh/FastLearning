@@ -13,7 +13,7 @@ from database import engine, Base, SessionLocal, get_db
 from models import User
 from auth import hash_password, verify_password
 import models
-from routes import auth_routes, sync_routes, feedback_routes
+from routes import auth_routes, sync_routes, feedback_routes, schedule_routes
 from services.tts_service import TTSService
 from services.ai_service import AIService
 from services.quizlet_scraper import scrape_quizlet_url, QuizletBlockedException
@@ -104,6 +104,7 @@ app = FastAPI(
 app.include_router(auth_routes.router)
 app.include_router(sync_routes.router)
 app.include_router(feedback_routes.router)
+app.include_router(schedule_routes.router)
 
 # Enable CORS for frontend with secure origin whitelist + development/production
 app.add_middleware(

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, User, Menu, X, Sparkles, Trophy, Flame, Bell, Rocket, ArrowRight, MessageSquare } from 'lucide-react';
+import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, User, Menu, X, Sparkles, Trophy, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock } from 'lucide-react';
 
 export default function Header({
   sets = [],
@@ -21,6 +21,9 @@ export default function Header({
   streakCount = 0,
   dueSets = [],
   topDueSet = null,
+  todaySchedules = [],
+  simulatedDate = '',
+  onSetSimulatedDate,
   onStartSetDue,
   onOpenLeaderboardMobile,
   onOpenDailyDueModal,
@@ -100,7 +103,7 @@ export default function Header({
               ) : (
                 sets.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.title}
+                    {s.isScheduledToday ? `⭐ [Lịch hôm nay] ${s.title}` : s.title}
                   </option>
                 ))
               )}
@@ -201,7 +204,7 @@ export default function Header({
             {user && user.role === 'admin' && (
               <button
                 type="button"
-                className="btn btn-secondary"
+                className="btn btn-secondary btn-admin-shield"
                 onClick={onOpenAdmin}
                 title="Quản lý và phê duyệt thành viên"
                 style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}
@@ -271,16 +274,16 @@ export default function Header({
             <div className="header-notif-wrapper" ref={notifRef} style={{ position: 'relative' }}>
               <button
                 type="button"
-                className={`btn btn-icon header-notif-btn ${dueSets.length > 0 ? 'has-due' : ''}`}
+                className={`btn btn-icon header-notif-btn ${(dueSets.length > 0 || todaySchedules.length > 0) ? 'has-due' : ''}`}
                 onClick={() => setIsNotifOpen((prev) => !prev)}
-                title={dueSets.length > 0 ? `${dueSets.length} bộ từ tới hạn hôm nay` : 'Không có bộ từ nào tới hạn'}
+                title={(dueSets.length > 0 || todaySchedules.length > 0) ? `${dueSets.length + todaySchedules.length} thông báo học tập hôm nay` : 'Không có thông báo'}
                 aria-label="Thông báo học phần tới hạn"
                 aria-expanded={isNotifOpen}
                 style={{ position: 'relative' }}
               >
-                <Bell size={18} color={dueSets.length > 0 ? '#ff725b' : 'var(--text-secondary)'} />
-                {dueSets.length > 0 && (
-                  <span className="header-notif-badge">{dueSets.length}</span>
+                <Bell size={18} color={(dueSets.length > 0 || todaySchedules.length > 0) ? '#ff725b' : 'var(--text-secondary)'} />
+                {(dueSets.length > 0 || todaySchedules.length > 0) && (
+                  <span className="header-notif-badge">{dueSets.length + todaySchedules.length}</span>
                 )}
               </button>
 
@@ -289,23 +292,56 @@ export default function Header({
                   <div className="notif-dropdown-header">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <Bell size={16} color="#ff725b" />
-                      <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>Bộ từ tới hạn hôm nay</span>
+                      <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>Nhiệm Vụ & Ôn Tập Hôm Nay</span>
                     </div>
-                    <span className="notif-count-tag">{dueSets.length} bộ</span>
+                    <span className="notif-count-tag">{dueSets.length + todaySchedules.length} mục</span>
                   </div>
 
                   <div className="notif-dropdown-body">
-                    {dueSets.length === 0 ? (
+                    {/* 1. SCHEDULED SETS SECTION (Raised prominently) */}
+                    {todaySchedules.length > 0 && (
+                      <div className="notif-scheduled-section">
+                        <div className="notif-scheduled-header">
+                          <Calendar size={13} color="#f59e0b" />
+                          <span>BÀI HỌC THEO LỊCH HÔM NAY ({todaySchedules.length})</span>
+                        </div>
+                        {todaySchedules.map((sc) => (
+                          <div key={sc.id} className="notif-scheduled-card">
+                            <div className="notif-sched-badge-row">
+                              <span className="notif-sched-class-pill">
+                                {sc.class_name === 'all' ? 'Toàn trung tâm' : sc.class_name}
+                              </span>
+                              <span className="notif-sched-tag">⭐ Bài học theo lịch</span>
+                            </div>
+                            <div className="notif-sched-title">{sc.set_title}</div>
+                            {sc.note && <div className="notif-sched-note">📝 {sc.note}</div>}
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm notif-top-action-btn"
+                              onClick={() => {
+                                setIsNotifOpen(false);
+                                if (onSelectSet) onSelectSet(sc.set_id);
+                              }}
+                            >
+                              <Rocket size={13} />
+                              <span>Học ngay</span>
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {dueSets.length === 0 && todaySchedules.length === 0 ? (
                       <div className="notif-empty-state">
-                        <span>🎉 Tuyệt vời! Tất cả học phần đều đã hoàn thành ôn tập hôm nay.</span>
+                        <span>🎉 Tuyệt vời! Bạn không có lịch học hay bài tập quá hạn nào hôm nay.</span>
                       </div>
                     ) : (
                       <>
-                        {/* Top priority set */}
+                        {/* Top priority due set */}
                         {topDueSet && (
                           <div className="notif-top-set-item">
                             <div className="notif-top-badge">
-                              <span>⚡ Ưu tiên học trước</span>
+                              <span>⚡ Ưu tiên ôn tập</span>
                               {topDueSet.oldestOverdueDays > 0 && (
                                 <span className="overdue-chip">Quá hạn {topDueSet.oldestOverdueDays} ngày</span>
                               )}
@@ -372,6 +408,21 @@ export default function Header({
                 </div>
               )}
             </div>
+
+            {/* Time-Travel Indicator Chip */}
+            {simulatedDate && (
+              <div
+                className="header-simulated-date-chip"
+                title={`Đang trong chế độ kiểm thử ngày: ${simulatedDate}. Nhấp để trở về ngày thực tế.`}
+                onClick={() => {
+                  if (onSetSimulatedDate) onSetSimulatedDate('');
+                }}
+              >
+                <Clock size={13} color="#f59e0b" />
+                <span>Test: {simulatedDate}</span>
+                <X size={12} />
+              </div>
+            )}
 
             {/* Streak Badge (Desktop) */}
             <div

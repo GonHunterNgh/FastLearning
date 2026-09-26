@@ -68,3 +68,17 @@ class Feedback(Base):
 
     user = relationship("User", backref="feedbacks")
 
+class StudySchedule(Base):
+    __tablename__ = "study_schedules"
+
+    id = Column(Integer, primary_key=True, index=True)
+    set_id = Column(String(100), nullable=False, index=True)
+    set_title = Column(String(255), nullable=False)
+    class_name = Column(String(50), nullable=False, default="all") # "all" | "Lớp A" | "Lớp B"
+    scheduled_date = Column(String(10), nullable=False, index=True) # "YYYY-MM-DD"
+    note = Column(Text, nullable=True, default="")
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    creator = relationship("User", foreign_keys=[created_by])
+

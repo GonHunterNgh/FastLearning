@@ -109,3 +109,18 @@ async def get_admin_user(
             detail="Bạn không có quyền quản trị viên (Admin).",
         )
     return current_user
+
+async def get_optional_user(
+    auth: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    db: Session = Depends(get_db),
+) -> Optional[User]:
+    if not auth or not auth.credentials:
+        return None
+    try:
+        payload = decode_access_token(auth.credentials)
+        if not payload or "sub" not in payload:
+            return None
+        user_id = payload.get("sub")
+        return db.query(User).filter(User.id == int(user_id)).first()
+    except Exception:
+        return None

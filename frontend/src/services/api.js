@@ -552,5 +552,125 @@ export async function deleteAdminFeedback(feedbackId) {
   return await res.json();
 }
 
+// ================= STUDY SCHEDULE APIS =================
+
+export async function fetchTodaySchedules(simulatedDate = null) {
+  const token = localStorage.getItem('quizfast_token_v1');
+  let url = '/api/schedules/today';
+  if (simulatedDate) {
+    url += `?date=${encodeURIComponent(simulatedDate)}`;
+  }
+  const headers = {};
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    return [];
+  }
+  return await res.json();
+}
+
+export async function fetchAdminSchedules(classFilter = '') {
+  const token = localStorage.getItem('quizfast_token_v1');
+  let url = '/api/admin/schedules';
+  if (classFilter && classFilter !== 'all') {
+    url += `?class_filter=${encodeURIComponent(classFilter)}`;
+  }
+  const res = await fetch(url, {
+    headers: {
+      'Authorization': `Bearer ${token}`,
+    },
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Lỗi tải lịch học (${res.status})`);
+  }
+
+  return await res.json();
+}
+
+export async function createAdminSchedule({ setId, setTitle, className, scheduledDate, note }) {
+  const token = localStorage.getItem('quizfast_token_v1');
+  const res = await fetch('/api/admin/schedules', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      set_id: setId,
+      set_title: setTitle,
+      class_name: className,
+      scheduled_date: scheduledDate,
+      note,
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Lỗi tạo lịch học (${res.status})`);
+  }
+
+  return await res.json();
+}
+
+export async function deleteAdminSchedule(scheduleId) {
+  const token = localStorage.getItem('quizfast_token_v1');
+  const res = await fetch(`/api/admin/schedules/${scheduleId}`, {
+    method: 'DELETE',
+    headers: {
+      'Authorization': `Bearer ${token}`,
+    },
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Lỗi xóa lịch học (${res.status})`);
+  }
+
+  return await res.json();
+}
+
+export async function seedMockSchedules(baseDate = null) {
+  const token = localStorage.getItem('quizfast_token_v1');
+  let url = '/api/admin/schedules/mock-seed';
+  if (baseDate) {
+    url += `?base_date=${encodeURIComponent(baseDate)}`;
+  }
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${token}`,
+    },
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Lỗi sinh lịch mẫu (${res.status})`);
+  }
+
+  return await res.json();
+}
+
+export async function clearAllSchedules() {
+  const token = localStorage.getItem('quizfast_token_v1');
+  const res = await fetch('/api/admin/schedules-clear-all', {
+    method: 'DELETE',
+    headers: {
+      'Authorization': `Bearer ${token}`,
+    },
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Lỗi xóa toàn bộ lịch (${res.status})`);
+  }
+
+  return await res.json();
+}
+
 
 

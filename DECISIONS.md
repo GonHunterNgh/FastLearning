@@ -133,4 +133,30 @@
        - Lớp Tài khoản: Theo dõi số lần đăng nhập sai theo username bằng in-memory tracker `_account_lockout_until`. Nếu sai 5 lần liên tiếp, tài khoản bị khóa 15 phút (`HTTP 423 Locked`), vô hiệu hóa hoàn toàn các đợt tấn công từ điển / botnet phân tán.
 - **Hệ quả**: Hệ thống phản hồi lỗi minh bạch, gắn kết học viên với giáo viên; triệt tiêu 100% rủi ro leo quyền từ DevTools; chống chịu an toàn trước các cuộc tấn công quét mật khẩu brute-force và DDoS đăng nhập.
 
+---
+
+## ADR-011: Lịch Học & Phân Bổ (Study Schedule Calendar), Raise Bài Học Tự Động & Time-Travel Simulator
+- **Ngày quyết định**: 2026-09-26
+- **Bối cảnh**:
+  1. Trung tâm IPU cần tính năng xếp lịch học bài theo ngày cho từng lớp (Lớp A, Lớp B, Toàn trung tâm).
+  2. Vào đúng ngày được lên lịch, học viên của lớp đó khi mở ứng dụng phải thấy bộ từ đó tự động được raise lên vị trí đầu tiên (index 0) và tự động kích hoạt học ngay, kèm banner nổi bật và chuông thông báo.
+  3. Khách vãng lai (Guest) tuyệt đối không được thấy các bài học theo lịch của học viên (chỉ được xem các bộ từ mặc định dùng thử).
+  4. Cần công cụ tạo lịch mẫu 7 ngày và bộ giả lập ngày (Time-Travel Tester) để tester và giáo viên có thể kiểm tra trước các kịch bản phân bổ lịch cho ngày hôm qua, hôm nay, ngày mai mà không cần đổi đồng hồ hệ điều hành.
+- **Quyết định**:
+  1. **Backend Model & API (`StudySchedule`)**:
+     - Lưu trữ ngày học định dạng ISO `YYYY-MM-DD`, mã bộ từ, tiêu đề, lớp học áp dụng (`Lớp A`, `Lớp B`, `all`), ghi chú của giáo viên.
+     - Endpoint `GET /api/schedules/today?date=YYYY-MM-DD`: Sử dụng dependency `get_optional_user`. Nếu là Guest -> trả về mảng rỗng `[]`. Nếu là học viên -> lọc chính xác theo lớp của học viên hoặc `all`.
+     - Endpoints quản trị: CRUD lịch học có kiểm tra quyền Admin, và bộ sinh 7 ngày lịch mẫu `POST /api/admin/schedules/mock-seed`.
+  2. **Frontend Auto-Raise & Auto-Select (`App.jsx` & `Header.jsx`)**:
+     - `filteredSets`: Đưa toàn bộ các học phần được lên lịch hôm nay lên đầu danh sách (index 0) với cờ `isScheduledToday: true`.
+     - `Header.jsx`: Dropdown chọn bộ từ vựng hiển thị tiền tố `⭐ [Lịch hôm nay]`.
+     - Tự động chuyển `activeSetId` sang bộ từ theo lịch khi học viên vào app (`hasAutoSelectedScheduledSet`), hiển thị banner vàng phát sáng `⭐ BÀI HỌC THEO LỊCH HÔM NAY`.
+     - Chuông thông báo hiển thị mục ưu tiên kèm nút `[ 🚀 Học ngay ]`.
+  3. **Bộ Công Cụ Giả Lập Ngày (Time-Travel Simulator)**:
+     - Widget Time-Travel trong tab "Lịch Học & Phân Bổ" của `AdminModal.jsx`: Cho phép chọn nhanh Hôm nay, Hôm qua (-1d), Ngày mai (+1d), Ngày kia (+2d) hoặc ngày tùy ý.
+     - Lưu trạng thái vào `sessionStorage` để kiểm thử xuyên suốt các màn hình và cung cấp nút reset "✕ Trở về thực tế".
+  4. **Quy Trình Nhánh `development`**:
+     - Tạo và đẩy toàn bộ thay đổi lên nhánh `development` trên GitHub (`origin/development`) để kiểm thử cô lập mà không ảnh hưởng nhánh `main`.
+- **Hệ quả**: Học viên vào học ngay đúng bài được giao mà không cần tìm kiếm; giáo viên phân bổ lịch linh hoạt; việc kiểm thử lịch học diễn ra tức thì với 1 click mock seeder và time-travel simulator; bảo mật và cách ly dữ liệu học sinh/khách được đảm bảo 100%.
+
 
