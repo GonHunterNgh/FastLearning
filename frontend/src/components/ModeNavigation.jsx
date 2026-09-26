@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronDown, Gamepad2, Headphones, Check } from 'lucide-react';
+import { ChevronDown, Gamepad2, Headphones, Check, Flame, ArrowLeft } from 'lucide-react';
 
 export default function ModeNavigation({
   activeMode = 'learn',
@@ -43,36 +43,39 @@ export default function ModeNavigation({
   return (
     <nav className="mode-navigation-bar" aria-label="Chế độ học tập">
       <div className="mode-tabs-container">
-        {/* Tab 1: Học tập */}
-        <button
-          type="button"
-          className={`mode-tab-btn ${activeMode === 'learn' ? 'active' : ''}`}
-          onClick={() => {
-            setIsGameMenuOpen(false);
-            onSelectMode('learn');
-          }}
-          title="Học tự do toàn bộ từ vựng trong học phần"
-        >
-          <span className="mode-label">Học tập</span>
-        </button>
-
-        <div className="mode-tab-divider" aria-hidden="true" />
-
-        {/* Tab 2: Ôn hôm nay */}
-        <button
-          type="button"
-          className={`mode-tab-btn ${activeMode === 'due' ? 'active' : ''} ${dueCount > 0 ? 'has-due' : ''}`}
-          onClick={() => {
-            setIsGameMenuOpen(false);
-            onSelectMode('due');
-          }}
-          title="Tập trung ôn luyện các từ đến hạn Spaced Repetition hôm nay"
-        >
-          <span className="mode-label">Ôn hôm nay</span>
-          {dueCount > 0 && (
-            <span className="mode-badge">{dueCount > 99 ? '99+' : dueCount}</span>
-          )}
-        </button>
+        {/* Chuyển đổi giữa Ôn hôm nay và Quay lại học tự do */}
+        {activeMode === 'due' ? (
+          <button
+            type="button"
+            className="mode-tab-btn active"
+            onClick={() => {
+              setIsGameMenuOpen(false);
+              onSelectMode('learn');
+            }}
+            title="Quay lại học tự do toàn bộ thẻ của học phần"
+            style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--accent-blue-hover)' }}
+          >
+            <ArrowLeft size={15} />
+            <span className="mode-label">Quay lại học thẻ tự do</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={`mode-tab-btn ${dueCount > 0 ? 'has-due' : ''}`}
+            onClick={() => {
+              setIsGameMenuOpen(false);
+              onSelectMode('due');
+            }}
+            title="Tập trung ôn luyện các từ đến hạn Spaced Repetition hôm nay"
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+          >
+            <Flame size={15} color="#ff725b" />
+            <span className="mode-label">Ôn hôm nay</span>
+            {dueCount > 0 && (
+              <span className="mode-badge">{dueCount > 99 ? '99+' : dueCount}</span>
+            )}
+          </button>
+        )}
 
         <div className="mode-tab-divider" aria-hidden="true" />
 

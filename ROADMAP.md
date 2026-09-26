@@ -16,6 +16,7 @@
 | **Phase 4** | **Dictation / Spelling Mode (Nghe viết chính tả)** | ✅ **HOÀN THÀNH** | Che mặt chữ, phát âm Azure TTS, gõ từ vào input, diff highlight ký tự đúng/sai và gợi ý Hint |
 | **Phase 5** | **Quản lý Thư mục (Folders) & Export/Backup** | ✅ **HOÀN THÀNH** | Phân loại học phần theo Thư mục, lọc theo thư mục, xuất file Anki TSV (.txt), CSV RFC 4180, Full JSON backup & khôi phục |
 | **Phase 6** | **Unified Learn Mode & IPU Spaced Repetition** | ✅ **HOÀN THÀNH** | Gộp 3 chế độ thành 1 (Learn), đánh giá 2 nút (Thuộc / Chưa thuộc), chu kỳ IPU (+1d, +2d, +4d, +7d, +14d), chống tăng cấp liên tục trong ngày, không giảm cấp khi quên |
+| **Phase 7** | **SRS Due Sets Notification & Priority Learning** | ✅ **HOÀN THÀNH** | Nhắc nhở cụ thể từng bộ từ tới hạn hôm nay, Chuông thông báo 🔔 trên Header, Popup chào mừng ưu tiên bộ khẩn cấp nhất, Học liền mạch bộ kế tiếp |
 
 ---
 
@@ -150,4 +151,27 @@
 - [x] **Tinh Gọn Thanh Điều Hướng (`ModeNavigation.jsx`)**:
   - Rút gọn còn 3 tab trọng tâm: `Học & Ôn tập (Learn)`, `Ghép thẻ (Match)`, `Chính tả (Spelling)`.
 - [x] **Kiểm thử & Verification**: 24/24 frontend unit tests passed, 28/28 backend tests passed, frontend build 489ms passed.
+
+---
+
+### ✅ Phase 7: SRS Due Sets Notification & Priority Learning (Đã hoàn thành & Đã kiểm thử)
+- [x] **Spaced Repetition Urgency Engine (`srsEngine.js`)**:
+  - `getSetsWithDueSummary(sets, todayStr)`: Tự động phân tích toàn bộ học phần của người dùng.
+  - Công thức xếp hạng khẩn cấp: `urgencyScore = oldestOverdueDays * 100 + dueCount`.
+  - Xác định chính xác bộ từ ưu tiên số 1 (`topDueSet`) và mảng các bộ từ kế tiếp.
+- [x] **Header Notification Dropdown (`Header.jsx` & `index.css`)**:
+  - Icon Chuông thông báo 🔔 trên Header kèm huy hiệu số bộ từ đến hạn (`badge`).
+  - Popover dropdown hiển thị `topDueSet` đóng khung viền nổi bật kèm nút `[ 🚀 Học ngay ]`.
+  - Danh sách các bộ từ kế tiếp có nhãn số từ đến hạn và nút mũi tên vào học trực tiếp.
+  - Xử lý click outside tự đóng dropdown, đặt bên trong `header-desktop-actions` để tối ưu 0 overflow trên mobile.
+- [x] **Popup Chào Mừng Hàng Ngày (`DailyDueGreetingModal.jsx`)**:
+  - Cải tiến giao diện hiển thị Featured Card `🎯 Bộ từ ưu tiên học trước hôm nay: {topDueSet.title}` kèm nút lớn `[ 🚀 Học ngay: {topDueSet.title} ({dueCount} từ) ]`.
+  - Danh sách cuộn các bộ từ khác để học viên linh hoạt lựa chọn.
+- [x] **Trải Nghiệm Học Liền Mạch (`LearnMode.jsx`)**:
+  - Khi hoàn tất phiên học của một bộ từ, màn hình chúc mừng tự động phát hiện và gợi ý bộ từ kế tiếp cần ôn hôm nay (`[ ⏭️ Tiếp tục học: {nextDueSet.title} ]`).
+- [x] **Responsive Mobile & Dual-Platform Verification**:
+  - Đưa notification & streak vào trong layout responsive, loại bỏ triệt để hiện tượng tràn ngang trên màn hình 393px.
+  - Tích hợp mục "Bộ từ tới hạn hôm nay" trong Slide-out drawer trên mobile, click mở thẳng popup modal.
+  - 100% tests passed: `test_mobile_modal_overflow.py`, `test_dual_platform.py`, `test_iphone_safari.py`, `test_ui_playwright.py`.
+
 

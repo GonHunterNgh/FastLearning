@@ -24,6 +24,7 @@ def test_mobile_modals_and_typography():
                 status: 'active'
             }));
             localStorage.setItem('quizfast_token_v1', 'mock_token');
+            sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
         """)
 
         page.goto("http://localhost:5173")
@@ -102,18 +103,12 @@ def test_mobile_modals_and_typography():
         page.wait_for_selector(".create-set-modal-dialog", state="detached")
         time.sleep(0.4)
 
-        # 4. Import Modal (AI generation tab)
+        # 4. Import Modal (3 external import tabs)
         page.locator(".mobile-menu-toggle").click()
         time.sleep(0.4)
         page.locator(".mobile-drawer-nav-item:has-text('Nhập / Import')").click()
         page.wait_for_selector(".modal-dialog", state="visible")
         time.sleep(0.5)
-
-        # Switch to AI tab
-        ai_tab = page.locator(".modal-tab-btn:has-text('Tự sinh bằng AI')")
-        assert ai_tab.is_visible()
-        ai_tab.click()
-        time.sleep(0.4)
 
         import_overflow = page.evaluate("""() => {
             const d = document.querySelector('.modal-dialog');
@@ -122,19 +117,41 @@ def test_mobile_modals_and_typography():
                 docOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth
             };
         }""")
-        print(f"Import AI modal overflow: {import_overflow}")
+        print(f"Import modal overflow: {import_overflow}")
         assert not import_overflow["docOverflow"], "Doc overflow during Import"
         assert not import_overflow["dialogOverflow"], "Import dialog overflow"
+
+        page.locator(".modal-dialog button[title*='Đóng']").first.click()
+        page.wait_for_selector(".modal-dialog", state="detached")
+        time.sleep(0.4)
+
+        # 5. Dedicated AI Generate Modal from mobile drawer
+        page.locator(".mobile-menu-toggle").click()
+        time.sleep(0.4)
+        page.locator(".mobile-drawer-nav-item:has-text('Tạo học phần bằng AI')").click()
+        page.wait_for_selector(".ai-generate-dialog", state="visible")
+        time.sleep(0.5)
+
+        ai_overflow = page.evaluate("""() => {
+            const d = document.querySelector('.ai-generate-dialog');
+            return {
+                dialogOverflow: d.scrollWidth > d.clientWidth,
+                docOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth
+            };
+        }""")
+        print(f"AI modal overflow: {ai_overflow}")
+        assert not ai_overflow["docOverflow"], "Doc overflow during AI Modal"
+        assert not ai_overflow["dialogOverflow"], "AI dialog overflow"
 
         submit_btn = page.locator("button:has-text('Tự động tạo thẻ bằng AI')")
         assert submit_btn.is_visible()
 
-        screenshot_import = f"{artifact_dir}/mobile_04_ai_import_dialog.png"
-        page.screenshot(path=screenshot_import)
-        print(f"Captured import AI modal: {screenshot_import}")
+        screenshot_ai = f"{artifact_dir}/mobile_04_ai_dialog.png"
+        page.screenshot(path=screenshot_ai)
+        print(f"Captured mobile AI modal: {screenshot_ai}")
 
-        page.locator(".modal-dialog button[title*='Đóng']").first.click()
-        page.wait_for_selector(".modal-dialog", state="detached")
+        page.locator(".ai-generate-dialog button[title*='Đóng']").first.click()
+        page.wait_for_selector(".ai-generate-dialog", state="detached")
         time.sleep(0.4)
 
         browser.close()

@@ -5,6 +5,9 @@ import ModeNavigation from './components/ModeNavigation';
 import MatchMode from './components/MatchMode';
 import SpellingMode from './components/SpellingMode';
 import ImportModal from './components/ImportModal';
+import AiGenerateModal from './components/AiGenerateModal';
+import DailyDueGreetingModal from './components/DailyDueGreetingModal';
+import LeaderboardWidget from './components/LeaderboardWidget';
 import CreateSetModal from './components/CreateSetModal';
 import SettingsModal from './components/SettingsModal';
 import FolderModal from './components/FolderModal';
@@ -36,7 +39,8 @@ import {
   fetchAllUsers,
 } from './services/auth';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
-import { getSRSStats, getTodayDateString } from './services/srsEngine';
+import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary } from './services/srsEngine';
+import { getStreakData } from './services/streakService';
 import { assignSetToFolder } from './services/exportFolderEngine';
 import { Folder, Plus, PlusCircle } from 'lucide-react';
 
@@ -61,6 +65,17 @@ export default function App() {
   const [theme, setTheme] = useState(() => {
     return localStorage.getItem('fastlearning_theme') || 'dark';
   });
+  const [isAiGenerateOpen, setIsAiGenerateOpen] = useState(false);
+  const [aiGenerateFolderId, setAiGenerateFolderId] = useState(null);
+  const [isDailyGreetingOpen, setIsDailyGreetingOpen] = useState(() => {
+    try {
+      return !sessionStorage.getItem('quizfast_greeting_dismissed');
+    } catch {
+      return true;
+    }
+  });
+  const [isLeaderboardMobileOpen, setIsLeaderboardMobileOpen] = useState(false);
+  const [streakData, setStreakData] = useState(() => getStreakData());
 
   // Fetch all sets from all users across the entire system on mount
   useEffect(() => {
@@ -196,6 +211,15 @@ export default function App() {
     setIsCreateSetOpen(true);
   };
 
+  const handleOpenAiGenerate = (folderId = null) => {
+    if (!currentUser) {
+      requireAuth('tự động tạo học phần bằng Trợ lý AI', 'register');
+      return;
+    }
+    setAiGenerateFolderId(folderId || activeFolderId || null);
+    setIsAiGenerateOpen(true);
+  };
+
   const handleOpenImport = () => {
     if (!currentUser) {
       requireAuth('nhập học phần từ Quizlet và Google Sheets', 'register');
@@ -245,10 +269,12 @@ export default function App() {
     setActiveStudyMode(mode);
   };
 
-  // Switch set
+  // Switch set (always return to flashcard study mode)
   const handleSelectSet = (id) => {
     setActiveId(id);
     setActiveSetId(id);
+    setActiveMode('learn');
+    setActiveStudyMode('learn');
   };
 
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
@@ -294,6 +320,10 @@ export default function App() {
         e.target.isContentEditable
       ) {
         return;
+      }
+      if (e.key === 'a' || e.key === 'A') {
+        e.preventDefault();
+        handleOpenAiGenerate();
       }
       if (e.key === 'i' || e.key === 'I') {
         e.preventDefault();
@@ -391,10 +421,52 @@ export default function App() {
   };
 
   const todayStr = useMemo(() => getTodayDateString(), []);
-  const currentSetSRSStats = useMemo(() => {
-    if (!activeSet || !Array.isArray(activeSet.cards)) return { totalCards: 0, dueCount: 0 };
-    return getSRSStats(activeSet.cards, todayStr);
+
+  // Group and rank all sets with due cards by SRS urgency
+  const dueSummary = useMemo(() => {
+    return getSetsWithDueSummary(sets, todayStr);
+  }, [sets, todayStr]);
+
+  const { dueSets, totalDueCards, topDueSet } = dueSummary;
+
+  // Active set due cards count
+  const activeSetDueCards = useMemo(() => {
+    if (!activeSet || !Array.isArray(activeSet.cards)) return [];
+    return getDueCards(activeSet.cards, todayStr);
   }, [activeSet, todayStr]);
+
+  const activeSetSRSStats = useMemo(() => {
+    return {
+      dueCount: activeSetDueCards.length,
+      totalCards: activeSet?.cards?.length || 0,
+    };
+  }, [activeSetDueCards, activeSet]);
+
+  const effectiveSetForLearn = useMemo(() => {
+    if (activeMode === 'due' && activeSet) {
+      return {
+        ...activeSet,
+        cards: activeSetDueCards.length > 0 ? activeSetDueCards : (activeSet.cards || []),
+      };
+    }
+    return activeSet;
+  }, [activeMode, activeSet, activeSetDueCards]);
+
+  const handleStartSetDue = (targetSetId) => {
+    if (targetSetId && targetSetId !== activeSetId) {
+      setActiveId(targetSetId);
+      setActiveSetId(targetSetId);
+    }
+    setActiveMode('due');
+    setActiveStudyMode('due');
+    sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+    setIsDailyGreetingOpen(false);
+  };
+
+  const handleCloseDailyGreeting = () => {
+    sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+    setIsDailyGreetingOpen(false);
+  };
 
   return (
     <div className="app-layout">
@@ -403,6 +475,7 @@ export default function App() {
         activeSetId={activeSet?.id}
         onSelectSet={handleSelectSet}
         onOpenCreateSet={handleOpenCreateSet}
+        onOpenAiGenerate={() => handleOpenAiGenerate()}
         onOpenImport={handleOpenImport}
         onOpenSettings={() => setIsSettingsOpen(true)}
         folders={folders}
@@ -413,6 +486,12 @@ export default function App() {
         onToggleTheme={handleToggleTheme}
         user={currentUser}
         pendingUsersCount={pendingUsersCount}
+        streakCount={streakData.currentStreak}
+        dueSets={dueSets}
+        topDueSet={topDueSet}
+        onStartSetDue={handleStartSetDue}
+        onOpenLeaderboardMobile={() => setIsLeaderboardMobileOpen(true)}
+        onOpenDailyDueModal={() => setIsDailyGreetingOpen(true)}
         onOpenAuth={() => {
           setAuthNotice('');
           setAuthInitialMode('login');
@@ -507,7 +586,7 @@ export default function App() {
             <ModeNavigation
               activeMode={activeMode}
               onSelectMode={handleSelectMode}
-              srsStats={currentSetSRSStats}
+              srsStats={activeSetSRSStats}
             />
 
             {/* Conditional Study Mode Views */}
@@ -529,12 +608,16 @@ export default function App() {
               />
             ) : (
               <LearnMode
-                key={`${activeSet?.id || 'set'}-${activeMode}`}
-                set={activeSet}
+                key={`${effectiveSetForLearn?.id || 'set'}-${activeMode}`}
+                set={effectiveSetForLearn}
                 sets={sets}
                 initialScope={activeMode === 'due' ? 'due' : 'all'}
                 onSelectSet={handleSelectSet}
-                onUpdateSets={updateSets}
+                onStartSetDue={handleStartSetDue}
+                onUpdateSets={(newSets) => {
+                  updateSets(newSets);
+                  setStreakData(getStreakData());
+                }}
                 onToggleStar={handleToggleStar}
                 autoPlayDefault={appSettings.autoPlayAudio}
                 onCardChange={handleCardChange}
@@ -594,11 +677,38 @@ export default function App() {
         onSelectFolder={setActiveFolderId}
         onUpdateFolders={updateFolders}
         onSelectSet={(setId) => {
-          setActiveId(setId);
-          setActiveSetId(setId);
+          handleSelectSet(setId);
         }}
         onOpenCreateSet={handleOpenCreateSet}
+        onOpenAiGenerate={(folderId) => handleOpenAiGenerate(folderId)}
         onOpenImport={handleOpenImport}
+      />
+
+      <AiGenerateModal
+        isOpen={isAiGenerateOpen}
+        onClose={() => setIsAiGenerateOpen(false)}
+        onImportSet={handleImportSet}
+        folders={folders}
+        activeFolderId={aiGenerateFolderId}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+      />
+
+      <DailyDueGreetingModal
+        isOpen={isDailyGreetingOpen && dueSets.length > 0}
+        onClose={handleCloseDailyGreeting}
+        dueSets={dueSets}
+        topDueSet={topDueSet}
+        totalDueCount={totalDueCards}
+        streakData={streakData}
+        totalSetsCount={sets.length}
+        onStartSetDue={handleStartSetDue}
+      />
+
+      <LeaderboardWidget
+        currentUser={currentUser}
+        streakData={streakData}
+        isOpenMobile={isLeaderboardMobileOpen}
+        onCloseMobile={() => setIsLeaderboardMobileOpen(false)}
       />
 
       <AuthModal

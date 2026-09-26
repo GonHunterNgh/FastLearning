@@ -34,6 +34,12 @@ def test_iphone_safari():
         assert scroll_width <= client_width + 1, f"LỖI: Tràn viền ngang trên iPhone ({scroll_width} > {client_width})"
         print("✅ Giao diện vừa vặn hoàn hảo 100% trên màn hình iPhone, không tràn viền!")
 
+        # Đóng popup chào hỏi nếu xuất hiện
+        greeting = page.locator(".daily-greeting-dialog")
+        if greeting.is_visible():
+            page.locator('.daily-greeting-dialog button[aria-label="Đóng"]').click()
+            time.sleep(0.3)
+
         # 2. Kiểm tra Chế độ Học tập (Learn Mode)
         print("📖 [1/4] Kiểm tra Chế độ Học tập...")
         # Mode navigation bar should be visible above card per Rule 2.12

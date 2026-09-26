@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, User, Menu, X } from 'lucide-react';
+import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, User, Menu, X, Sparkles, Trophy, Flame, Bell, Rocket, ArrowRight } from 'lucide-react';
 
 export default function Header({
   sets = [],
   activeSetId,
   onSelectSet,
   onOpenCreateSet,
+  onOpenAiGenerate,
   onOpenImport,
   onOpenSettings,
   folders = [],
@@ -17,13 +18,39 @@ export default function Header({
   onToggleTheme,
   user = null,
   pendingUsersCount = 0,
+  streakCount = 0,
+  dueSets = [],
+  topDueSet = null,
+  onStartSetDue,
+  onOpenLeaderboardMobile,
+  onOpenDailyDueModal,
   onOpenAuth,
   onOpenAdmin,
   onLogout,
 }) {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const notifRef = useRef(null);
+
   const activeFolder = folders.find((f) => f.id === activeFolderId);
   const activeSet = sets.find((s) => s.id === activeSetId) || sets[0];
+
+  // Close notification popover when clicking outside
+  useEffect(() => {
+    function handleClickOutside(e) {
+      if (notifRef.current && !notifRef.current.contains(e.target)) {
+        setIsNotifOpen(false);
+      }
+    }
+    if (isNotifOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      document.addEventListener('touchstart', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+    };
+  }, [isNotifOpen]);
 
   return (
     <header className="app-header">
@@ -135,12 +162,24 @@ export default function Header({
               type="button"
               className="btn btn-primary"
               onClick={onOpenCreateSet}
-              title="Tạo học phần mới với hỗ trợ từ AI (Phím N)"
+              title="Tạo học phần mới thủ công (Phím N)"
               style={{ display: 'flex', alignItems: 'center', gap: 6 }}
             >
               <PlusCircle size={17} />
               <span>Tạo bộ từ mới</span>
               <span className="kbd" style={{ marginLeft: 6, fontSize: 11, background: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 'none', padding: '1px 5px' }}>N</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-secondary header-ai-btn"
+              onClick={onOpenAiGenerate}
+              title="Tự động tạo học phần bằng Trợ lý AI (Phím A)"
+              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+            >
+              <Sparkles size={16} color="#a855f7" />
+              <span>Tạo bằng AI</span>
+              <span className="kbd" style={{ marginLeft: 4, fontSize: 11, background: 'rgba(168, 85, 247, 0.2)', color: '#c084fc', border: 'none', padding: '1px 5px' }}>A</span>
             </button>
 
             <button
@@ -227,6 +266,121 @@ export default function Header({
               </button>
             )}
 
+            {/* Notification Bell Button & Popover */}
+            <div className="header-notif-wrapper" ref={notifRef} style={{ position: 'relative' }}>
+              <button
+                type="button"
+                className={`btn btn-icon header-notif-btn ${dueSets.length > 0 ? 'has-due' : ''}`}
+                onClick={() => setIsNotifOpen((prev) => !prev)}
+                title={dueSets.length > 0 ? `${dueSets.length} bộ từ tới hạn hôm nay` : 'Không có bộ từ nào tới hạn'}
+                aria-label="Thông báo học phần tới hạn"
+                aria-expanded={isNotifOpen}
+                style={{ position: 'relative' }}
+              >
+                <Bell size={18} color={dueSets.length > 0 ? '#ff725b' : 'var(--text-secondary)'} />
+                {dueSets.length > 0 && (
+                  <span className="header-notif-badge">{dueSets.length}</span>
+                )}
+              </button>
+
+              {isNotifOpen && (
+                <div className="header-notif-dropdown">
+                  <div className="notif-dropdown-header">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <Bell size={16} color="#ff725b" />
+                      <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>Bộ từ tới hạn hôm nay</span>
+                    </div>
+                    <span className="notif-count-tag">{dueSets.length} bộ</span>
+                  </div>
+
+                  <div className="notif-dropdown-body">
+                    {dueSets.length === 0 ? (
+                      <div className="notif-empty-state">
+                        <span>🎉 Tuyệt vời! Tất cả học phần đều đã hoàn thành ôn tập hôm nay.</span>
+                      </div>
+                    ) : (
+                      <>
+                        {/* Top priority set */}
+                        {topDueSet && (
+                          <div className="notif-top-set-item">
+                            <div className="notif-top-badge">
+                              <span>⚡ Ưu tiên học trước</span>
+                              {topDueSet.oldestOverdueDays > 0 && (
+                                <span className="overdue-chip">Quá hạn {topDueSet.oldestOverdueDays} ngày</span>
+                              )}
+                            </div>
+                            <div className="notif-set-title">{topDueSet.title}</div>
+                            <div className="notif-set-meta">
+                              <span className="notif-due-badge">{topDueSet.dueCount} từ cần ôn</span>
+                              <span className="notif-total-badge">/ {topDueSet.totalCards} từ</span>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm notif-top-action-btn"
+                              onClick={() => {
+                                setIsNotifOpen(false);
+                                if (onStartSetDue) onStartSetDue(topDueSet.id);
+                              }}
+                            >
+                              <Rocket size={14} />
+                              <span>Học ngay</span>
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Other due sets */}
+                        {dueSets.length > 1 && (
+                          <div className="notif-other-section">
+                            <div className="notif-other-label">Các bộ từ khác ({dueSets.length - 1}):</div>
+                            <div className="notif-other-list">
+                              {dueSets.slice(1).map((s) => (
+                                <div
+                                  key={s.id}
+                                  className="notif-set-item"
+                                  onClick={() => {
+                                    setIsNotifOpen(false);
+                                    if (onStartSetDue) onStartSetDue(s.id);
+                                  }}
+                                >
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div className="notif-sub-title">{s.title}</div>
+                                    <div className="notif-sub-meta">
+                                      <span className="notif-due-pill">{s.dueCount} từ đến hạn</span>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setIsNotifOpen(false);
+                                      if (onStartSetDue) onStartSetDue(s.id);
+                                    }}
+                                    title={`Học ${s.title}`}
+                                  >
+                                    <ArrowRight size={14} />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Streak Badge (Desktop) */}
+            <div
+              className="header-streak-badge"
+              title={`Chuỗi học tập liên tiếp: ${streakCount || 0} ngày`}
+            >
+              <Flame size={14} color="#ff725b" />
+              <span>{streakCount || 0}</span>
+            </div>
+
             {/* Theme Toggle Button */}
             <button
               type="button"
@@ -246,6 +400,17 @@ export default function Header({
               <Settings size={20} />
             </button>
           </div>
+
+          {/* Mobile Leaderboard Quick Trigger */}
+          <button
+            type="button"
+            className="btn btn-icon mobile-leaderboard-toggle"
+            onClick={onOpenLeaderboardMobile}
+            title="Bảng xếp hạng"
+            style={{ marginRight: 4, color: '#ffcd1f' }}
+          >
+            <Trophy size={18} />
+          </button>
 
           {/* Mobile Menu Toggle Button (Visible only on screens <= 768px via CSS) */}
           <button
@@ -340,6 +505,27 @@ export default function Header({
                 {activeFolder && <span className="drawer-badge">{activeFolder.name}</span>}
               </button>
 
+              {dueSets.length > 0 && (
+                <button
+                  type="button"
+                  className="mobile-drawer-nav-item"
+                  onClick={() => {
+                    setIsDrawerOpen(false);
+                    if (onOpenDailyDueModal) {
+                      onOpenDailyDueModal();
+                    } else {
+                      setIsNotifOpen(true);
+                    }
+                  }}
+                >
+                  <Bell size={18} color="#ff725b" />
+                  <span>Bộ từ tới hạn hôm nay</span>
+                  <span className="drawer-badge badge-warning" style={{ background: 'rgba(255, 114, 91, 0.2)', color: '#ff725b' }}>
+                    {dueSets.length} bộ
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
                 className="mobile-drawer-nav-item"
@@ -350,6 +536,30 @@ export default function Header({
               >
                 <PlusCircle size={18} color="#22c55e" />
                 <span>Tạo học phần mới</span>
+              </button>
+
+              <button
+                type="button"
+                className="mobile-drawer-nav-item"
+                onClick={() => {
+                  setIsDrawerOpen(false);
+                  onOpenAiGenerate();
+                }}
+              >
+                <Sparkles size={18} color="#a855f7" />
+                <span>Tạo học phần bằng AI</span>
+              </button>
+
+              <button
+                type="button"
+                className="mobile-drawer-nav-item"
+                onClick={() => {
+                  setIsDrawerOpen(false);
+                  onOpenLeaderboardMobile();
+                }}
+              >
+                <Trophy size={18} color="#ffcd1f" />
+                <span>Bảng xếp hạng học tập</span>
               </button>
 
               <button

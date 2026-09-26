@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import {
   scrapeQuizlet,
-  enrichWords,
   fetchBatchPhonetics,
   parseGoogleSheet,
 } from '../services/api';
@@ -86,8 +85,6 @@ export default function ImportModal({
   const [termSeparator, setTermSeparator] = useState('\t'); // Tab by default
   const [cardSeparator, setCardSeparator] = useState('\n'); // Newline by default
 
-  // Tab 3: AI Enrich
-  const [aiWordsText, setAiWordsText] = useState('');
 
   // Tab 4: Google Sheets
   const [sheetUrl, setSheetUrl] = useState('');
@@ -351,62 +348,6 @@ export default function ImportModal({
     }
   };
 
-  // Tab 3 AI Enrich Action
-  const handleAiEnrich = async () => {
-    const rawWords = aiWordsText
-      .split(/[\n,]+/)
-      .map((w) => w.trim())
-      .filter(Boolean);
-
-    if (rawWords.length === 0) {
-      setErrorMsg('Vui lòng nhập ít nhất 1 từ tiếng Anh.');
-      return;
-    }
-
-    startImportProgressAnimation('🤖 Trợ lý AI đang phân tích từ vựng và tự động tạo câu ví dụ...');
-    setErrorMsg('');
-
-    try {
-      const enrichedCards = await enrichWords(rawWords);
-      if (!enrichedCards || enrichedCards.length === 0) {
-        throw new Error('AI không trả về kết quả hợp lệ.');
-      }
-
-      const cards = enrichedCards.map((c, idx) => ({
-        id: 'c-' + Date.now() + '-' + idx,
-        term: c.term,
-        ipa: c.ipa || '',
-        definition: c.definition || '',
-        example: c.example || '',
-        example_vi: c.example_vi || '',
-        isStarred: false,
-      }));
-
-      finishImportProgressAnimation();
-
-      const finalTitle = setTitle.trim() || `Từ vựng sinh bởi AI (${cards.length} từ)`;
-      setTimeout(() => {
-        onImportSet(
-          {
-            id: 'set-' + Date.now(),
-            title: finalTitle,
-            description: setDescription.trim() || `Phân tích và dịch nghĩa tự động bởi Trợ lý AI`,
-            createdAt: new Date().toISOString(),
-            cards,
-          },
-          selectedFolderId || null
-        );
-        onClose();
-      }, 500);
-    } catch (err) {
-      console.error('AI enrich error:', err);
-      setErrorMsg(err.message || 'Lỗi khi kết nối Trợ lý AI.');
-    } finally {
-      if (progressTimerRef.current) clearInterval(progressTimerRef.current);
-      if (tipTimerRef.current) clearInterval(tipTimerRef.current);
-      setIsLoading(false);
-    }
-  };
 
   // Tab 4 Google Sheets Scan Action
   const handleScanSheet = async () => {
@@ -570,7 +511,7 @@ export default function ImportModal({
           </button>
         </div>
 
-        {/* 4 Tabs */}
+        {/* 3 Tabs Chuẩn Import Nguồn Ngoài */}
         <div className="modal-tabs">
           <button
             className={`modal-tab-btn ${activeTab === 'scrape' ? 'active' : ''}`}
@@ -580,7 +521,7 @@ export default function ImportModal({
             }}
           >
             <Link2 size={16} />
-            <span>Gắn link Quizlet</span>
+            <span>Link Quizlet</span>
           </button>
 
           <button
@@ -592,17 +533,6 @@ export default function ImportModal({
           >
             <FileText size={16} />
             <span>Dán text Quizlet</span>
-          </button>
-
-          <button
-            className={`modal-tab-btn ${activeTab === 'ai' ? 'active' : ''}`}
-            onClick={() => {
-              setActiveTab('ai');
-              setErrorMsg('');
-            }}
-          >
-            <Sparkles size={16} />
-            <span>✨ Tự sinh bằng AI</span>
           </button>
 
           <button
@@ -725,7 +655,7 @@ export default function ImportModal({
                 onChange={(e) => setSelectedFolderId(e.target.value)}
                 style={{ cursor: 'pointer' }}
               >
-                <option value="">Không chọn thư mục (Tất cả)</option>
+                <option value="">Toàn bộ (Mặc định)</option>
                 {folders.map((f) => (
                   <option key={f.id} value={f.id}>
                     📁 {f.name} ({f.setIds ? f.setIds.length : 0} học phần)
@@ -810,59 +740,6 @@ export default function ImportModal({
             </>
           )}
 
-          {/* TAB 2: AI OpenCode Zen Auto-Enrich */}
-          {activeTab === 'ai' && (
-            <div className="form-group">
-              <label className="form-label">
-                Nhập danh sách từ tiếng Anh thô (mỗi dòng 1 từ hoặc cách nhau bằng dấu phẩy)
-              </label>
-              <textarea
-                className="form-textarea"
-                placeholder={`Ví dụ:\nconspicuous\nquintessential\nparadigm\nserendipity`}
-                value={aiWordsText}
-                onChange={(e) => setAiWordsText(e.target.value)}
-                style={{ minHeight: 180 }}
-              />
-              <span className="form-hint" style={{ display: 'block', marginTop: 8 }}>
-                Trợ lý AI sẽ tự động phân tích và tạo: Phiên âm quốc tế IPA chuẩn, định nghĩa tiếng Việt dễ hiểu, và câu ví dụ song ngữ.
-                <span style={{ display: 'block', marginTop: 4, color: '#7282ff' }}>
-                  💡 Mã kết nối AI miễn phí 100%: Lấy tại{' '}
-                  <a
-                    href="https://console.groq.com/keys"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ color: '#ffcd1f', textDecoration: 'underline', fontWeight: 600 }}
-                  >
-                    console.groq.com/keys
-                  </a>{' '}
-                  {onOpenSettings ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onOpenSettings();
-                      }}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        color: '#ffcd1f',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        fontSize: 12,
-                        textDecoration: 'underline',
-                        padding: 0,
-                        marginLeft: 4,
-                      }}
-                    >
-                      hoặc mở Cài đặt
-                    </button>
-                  ) : (
-                    'hoặc mở Cài đặt để dán khóa.'
-                  )}
-                </span>
-              </span>
-            </div>
-          )}
 
           {/* TAB 3: Scrape Quizlet URL */}
           {activeTab === 'scrape' && (
@@ -1154,25 +1031,6 @@ export default function ImportModal({
             </button>
           )}
 
-          {activeTab === 'ai' && (
-            <button
-              className="btn btn-primary"
-              onClick={handleAiEnrich}
-              disabled={isLoading || !aiWordsText.trim()}
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 size={18} className="animate-spin" />
-                  <span>Đang phân tích từ bằng AI...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles size={18} />
-                  <span>✨ Tự động tạo thẻ bằng AI</span>
-                </>
-              )}
-            </button>
-          )}
 
           {activeTab === 'scrape' && (
             <button

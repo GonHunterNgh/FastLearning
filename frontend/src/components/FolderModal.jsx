@@ -14,6 +14,7 @@ import {
   PlusCircle,
   Search,
   BookOpen,
+  Sparkles,
 } from 'lucide-react';
 import {
   createFolder,
@@ -36,6 +37,7 @@ export default function FolderModal({
   onSelectSet,
   onOpenCreateSet,
   onOpenImport,
+  onOpenAiGenerate,
 }) {
   const [selectedFolderId, setSelectedFolderId] = useState(activeFolderId || (folders[0]?.id ?? null));
   const [isCreating, setIsCreating] = useState(false);
@@ -516,6 +518,23 @@ export default function FolderModal({
                   >
                     <PlusCircle size={16} />
                     <span>Tạo học phần mới</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-secondary folder-action-btn"
+                    onClick={() => {
+                      if (onSelectFolder) onSelectFolder(currentFolder.id);
+                      onClose();
+                      if (onOpenAiGenerate) onOpenAiGenerate(currentFolder.id);
+                    }}
+                    style={{
+                      background: 'linear-gradient(135deg, rgba(66, 85, 255, 0.15), rgba(168, 85, 247, 0.2))',
+                      borderColor: 'rgba(168, 85, 247, 0.4)',
+                    }}
+                  >
+                    <Sparkles size={16} color="#a855f7" />
+                    <span>Tạo bằng AI</span>
                   </button>
 
                   <button

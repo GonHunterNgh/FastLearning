@@ -29,6 +29,7 @@ import {
   initCardSRS,
 } from '../services/srsEngine';
 import TermsList from './TermsList';
+import { recordStudyActivity } from '../services/streakService';
 
 export default function LearnMode({
   set,
@@ -47,6 +48,7 @@ export default function LearnMode({
   onOpenSettings,
   recentLearnedCards = [],
   onSaveRecentLearned,
+  onStartSetDue,
 }) {
   const isDefinitionFirst = cardFrontSide === 'definition';
   const todayStr = useMemo(() => getTodayDateString(), []);
@@ -94,6 +96,7 @@ export default function LearnMode({
   const prevSetIdRef = useRef(set?.id);
   const prevCardIdRef = useRef(null);
   const prevShowingEnglishRef = useRef(false);
+  const relearnFlagsRef = useRef(new Map()); // cardId -> count of consecutive correct passes (0 or 1)
 
   // Sync when set or initialScope changes
   useEffect(() => {
@@ -102,6 +105,7 @@ export default function LearnMode({
       const initial = initialScope === 'due' ? [...dueCardsList] : [...initializedCards];
       setStudyScope(initialScope);
       setSessionLearnedCards([]);
+      relearnFlagsRef.current.clear();
       setReviewQueue(initial);
       setInitialQueueCount(initial.length);
       setReviewedCount(0);
@@ -378,9 +382,10 @@ export default function LearnMode({
 
       const nextSRS = calculateNextReviewIPU(currentCard.srs, isKnown, todayStr);
 
-      // Persist updated SRS state to sets
+      // Persist updated SRS state to sets (supporting originSetId for global due mode)
+      const targetSetId = currentCard.originSetId || set.id;
       const updatedSets = sets.map((s) => {
-        if (s.id !== set.id) return s;
+        if (s.id !== targetSetId) return s;
         const updatedCards = s.cards.map((c) =>
           c.id === currentCard.id ? { ...c, srs: nextSRS } : c
         );
@@ -391,50 +396,85 @@ export default function LearnMode({
       setIsFlipped(false);
       setReviewedCount((prev) => prev + 1);
 
+      // Record study activity to streak
+      if (isKnown) {
+        recordStudyActivity(1);
+      }
+
       // Reset state tracking refs when advancing
       prevCardIdRef.current = null;
       prevShowingEnglishRef.current = false;
 
-      // Queue management:
-      // If UNKNOWN (false): non-punitive, re-insert randomly 2 to 10 positions behind
+      // Two-Flag Relearning Queue Management:
       if (!isKnown) {
-        const recycledCard = { ...currentCard, srs: nextSRS };
+        // ❌ CHƯA THUỘC: Đánh dấu cần 2 cờ xác nhận, đặt cờ = 0 (reset cờ nếu đã có 1)
+        relearnFlagsRef.current.set(currentCard.id, 0);
+        const recycledCard = { ...currentCard, srs: nextSRS, relearnProgress: 0 };
+
         setReviewQueue((prevQueue) => {
           const nextQ = prevQueue.slice(1);
           if (nextQ.length === 0) {
             return [recycledCard];
           }
-          // Random offset between 2 and 10 (bounded by queue length)
+          // Random offset between 2 and 20 (bounded by queue length)
           const minOffset = Math.min(2, nextQ.length);
-          const maxOffset = Math.min(10, nextQ.length);
+          const maxOffset = Math.min(20, nextQ.length);
           const randomOffset = Math.floor(Math.random() * (maxOffset - minOffset + 1)) + minOffset;
 
           nextQ.splice(randomOffset, 0, recycledCard);
           return nextQ;
         });
       } else {
-        // KNOWN (true): remove from queue and record to sessionLearnedCards
-        setSessionLearnedCards((prev) => {
-          if (prev.some((c) => c.id === currentCard.id)) return prev;
-          const updated = [...prev, currentCard];
-          if (onSaveRecentLearned) {
-            onSaveRecentLearned(updated);
-          }
-          return updated;
-        });
-        setReviewQueue((prevQueue) => prevQueue.slice(1));
-      }
+        // ✅ THUỘC:
+        const hasFlag = relearnFlagsRef.current.has(currentCard.id);
+        const currentFlags = hasFlag ? relearnFlagsRef.current.get(currentCard.id) : 0;
 
-      // Check if finished
-      if (reviewQueue.length <= 1 && isKnown) {
-        try {
-          confetti({
-            particleCount: 80,
-            spread: 80,
-            ticks: 60,
-            origin: { y: 0.6 },
+        if (hasFlag && currentFlags === 0) {
+          // Lần 1 thuộc sau khi từng bị chưa thuộc: Tăng lên 1 cờ, CHƯA XÓA KHỎI HÀNG ĐỢI!
+          relearnFlagsRef.current.set(currentCard.id, 1);
+          const recycledCard = { ...currentCard, srs: nextSRS, relearnProgress: 1 };
+
+          setReviewQueue((prevQueue) => {
+            const nextQ = prevQueue.slice(1);
+            if (nextQ.length === 0) {
+              return [recycledCard];
+            }
+            // Random offset between 2 and 20 (bounded by queue length)
+            const minOffset = Math.min(2, nextQ.length);
+            const maxOffset = Math.min(20, nextQ.length);
+            const randomOffset = Math.floor(Math.random() * (maxOffset - minOffset + 1)) + minOffset;
+
+            nextQ.splice(randomOffset, 0, recycledCard);
+            return nextQ;
           });
-        } catch (e) {}
+        } else {
+          // Đã đạt 2 cờ liên tiếp HOẶC thuộc ngay từ đầu không cần củng cố:
+          if (hasFlag) {
+            relearnFlagsRef.current.delete(currentCard.id);
+          }
+
+          setSessionLearnedCards((prev) => {
+            if (prev.some((c) => c.id === currentCard.id)) return prev;
+            const updated = [...prev, currentCard];
+            if (onSaveRecentLearned) {
+              onSaveRecentLearned(updated);
+            }
+            return updated;
+          });
+          setReviewQueue((prevQueue) => prevQueue.slice(1));
+
+          // Check if finished
+          if (reviewQueue.length <= 1) {
+            try {
+              confetti({
+                particleCount: 80,
+                spread: 80,
+                ticks: 60,
+                origin: { y: 0.6 },
+              });
+            } catch (e) {}
+          }
+        }
       }
     },
     [currentCard, set, sets, todayStr, reviewQueue.length, onUpdateSets, onSaveRecentLearned]
@@ -841,48 +881,103 @@ export default function LearnMode({
 
             {/* Suggestions for other sets due today based on Spaced Repetition */}
             {otherDueSets.length > 0 ? (
-              <div style={{ marginTop: 24, textAlign: 'left', width: '100%', maxWidth: 520, margin: '24px auto 0 auto' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                  <Brain size={18} color="var(--accent-blue)" />
-                  <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
-                    Bộ từ đến ngày cần ôn hôm nay ({otherDueSets.length}):
-                  </h3>
+              <div className="next-due-set-banner" style={{ marginTop: 24, textAlign: 'left', width: '100%', maxWidth: 520, margin: '24px auto 0 auto' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Brain size={18} color="var(--accent-blue)" />
+                    <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
+                      Hôm nay còn {otherDueSets.length} bộ từ tới hạn ôn tập!
+                    </h3>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {otherDueSets.map((dueSet) => (
-                    <div
-                      key={dueSet.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '10px 14px',
-                        borderRadius: 'var(--radius-md)',
-                        background: 'var(--bg-primary)',
-                        border: '1px solid var(--border-color)',
-                      }}
-                    >
-                      <div style={{ minWidth: 0, flex: 1, marginRight: 12 }}>
-                        <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {dueSet.title}
-                        </div>
-                        <div style={{ fontSize: 12, color: '#f59e0b', fontWeight: 500 }}>
-                          ⏰ Cần ôn: {dueSet.dueCount} từ (theo công thức trung tâm)
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        style={{ fontSize: 12, padding: '6px 14px', whiteSpace: 'nowrap' }}
-                        onClick={() => {
-                          if (onSelectSet) onSelectSet(dueSet.id);
+
+                {/* Top next due set CTA */}
+                <div
+                  style={{
+                    background: 'linear-gradient(135deg, rgba(66, 85, 255, 0.12), rgba(168, 85, 247, 0.12))',
+                    border: '1px solid rgba(114, 130, 255, 0.35)',
+                    borderRadius: 'var(--radius-md)',
+                    padding: '14px 16px',
+                    marginBottom: 12,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: '#ffcd1f', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 2 }}>
+                      ⚡ Bộ kế tiếp cần ôn:
+                    </div>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {otherDueSets[0].title}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                      <strong style={{ color: '#ff725b' }}>{otherDueSets[0].dueCount} từ</strong> đến hạn ôn tập
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ fontSize: 13, padding: '8px 16px', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 6 }}
+                    onClick={() => {
+                      if (onStartSetDue) {
+                        onStartSetDue(otherDueSets[0].id);
+                      } else if (onSelectSet) {
+                        onSelectSet(otherDueSets[0].id);
+                      }
+                    }}
+                  >
+                    <span>Tiếp tục học</span>
+                    <ArrowRight size={14} />
+                  </button>
+                </div>
+
+                {/* Other due sets if > 1 */}
+                {otherDueSets.length > 1 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>
+                      Các bộ còn lại ({otherDueSets.length - 1}):
+                    </div>
+                    {otherDueSets.slice(1).map((dueSet) => (
+                      <div
+                        key={dueSet.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '10px 14px',
+                          borderRadius: 'var(--radius-md)',
+                          background: 'var(--bg-primary)',
+                          border: '1px solid var(--border-color)',
                         }}
                       >
-                        Ôn ngay
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                        <div style={{ minWidth: 0, flex: 1, marginRight: 12 }}>
+                          <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {dueSet.title}
+                          </div>
+                          <div style={{ fontSize: 12, color: '#f59e0b', fontWeight: 500 }}>
+                            {dueSet.dueCount} từ đến hạn
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ fontSize: 12, padding: '5px 12px', whiteSpace: 'nowrap' }}
+                          onClick={() => {
+                            if (onStartSetDue) {
+                              onStartSetDue(dueSet.id);
+                            } else if (onSelectSet) {
+                              onSelectSet(dueSet.id);
+                            }
+                          }}
+                        >
+                          Học
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : (
               <div style={{ marginTop: 20, padding: '12px 16px', background: 'rgba(35, 194, 137, 0.1)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(35, 194, 137, 0.25)', color: '#23c289', fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
@@ -938,7 +1033,46 @@ export default function LearnMode({
             >
               {/* FACE 1: FRONT */}
               <div className="card-face card-front">
-                <div className="card-header-bar" style={{ justifyContent: 'flex-end' }}>
+                <div className="card-header-bar" style={{ justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    {currentCard?.originSetTitle && (
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: '#7282ff',
+                          background: 'rgba(66, 85, 255, 0.12)',
+                          padding: '2px 8px',
+                          borderRadius: 12,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                      >
+                        📚 {currentCard.originSetTitle}
+                      </span>
+                    )}
+                    {currentCard && relearnFlagsRef.current.has(currentCard.id) && (
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          color: relearnFlagsRef.current.get(currentCard.id) === 1 ? '#22c55e' : '#eab308',
+                          background: relearnFlagsRef.current.get(currentCard.id) === 1 ? 'rgba(34, 197, 94, 0.15)' : 'rgba(234, 179, 8, 0.15)',
+                          padding: '2px 8px',
+                          borderRadius: 12,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                        title="Từ này đang trong diện củng cố: Cần thuộc 2 lần liên tiếp để hoàn thành"
+                      >
+                        <span>🎯 Củng cố:</span>
+                        <span>{relearnFlagsRef.current.get(currentCard.id)}/2</span>
+                        <span>{relearnFlagsRef.current.get(currentCard.id) === 1 ? '🟢⚪' : '⚪⚪'}</span>
+                      </span>
+                    )}
+                  </div>
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                     {/* Only show audio button on English face */}
                     {!isDefinitionFirst && (
@@ -1098,7 +1232,46 @@ export default function LearnMode({
 
               {/* FACE 2: BACK */}
               <div className="card-face card-back">
-                <div className="card-header-bar" style={{ justifyContent: 'flex-end' }}>
+                <div className="card-header-bar" style={{ justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    {currentCard?.originSetTitle && (
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: '#7282ff',
+                          background: 'rgba(66, 85, 255, 0.12)',
+                          padding: '2px 8px',
+                          borderRadius: 12,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                      >
+                        📚 {currentCard.originSetTitle}
+                      </span>
+                    )}
+                    {currentCard && relearnFlagsRef.current.has(currentCard.id) && (
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          color: relearnFlagsRef.current.get(currentCard.id) === 1 ? '#22c55e' : '#eab308',
+                          background: relearnFlagsRef.current.get(currentCard.id) === 1 ? 'rgba(34, 197, 94, 0.15)' : 'rgba(234, 179, 8, 0.15)',
+                          padding: '2px 8px',
+                          borderRadius: 12,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                        title="Từ này đang trong diện củng cố: Cần thuộc 2 lần liên tiếp để hoàn thành"
+                      >
+                        <span>🎯 Củng cố:</span>
+                        <span>{relearnFlagsRef.current.get(currentCard.id)}/2</span>
+                        <span>{relearnFlagsRef.current.get(currentCard.id) === 1 ? '🟢⚪' : '⚪⚪'}</span>
+                      </span>
+                    )}
+                  </div>
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                     {/* Only show audio button on English face */}
                     {isDefinitionFirst && (

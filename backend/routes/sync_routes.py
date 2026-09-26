@@ -230,3 +230,55 @@ def get_all_system_sets(db: Session = Depends(get_db)):
         "sets": results,
     }
 
+
+@router.get("/leaderboard")
+def get_leaderboard(db: Session = Depends(get_db)):
+    """Trả về danh sách bảng xếp hạng học viên xuất sắc nhất."""
+    users = db.query(User).filter(User.is_approved == True).all()
+    leaderboard = []
+
+    for u in users:
+        user_sets = db.query(StudySet).filter(StudySet.user_id == u.id).all()
+        total_cards = 0
+        mastered_cards = 0
+
+        for s in user_sets:
+            try:
+                cards = json.loads(s.cards) if s.cards else []
+                total_cards += len(cards)
+                for c in cards:
+                    srs = c.get("srs", {})
+                    if srs.get("stage", 0) >= 3 or srs.get("state") == "mastered":
+                        mastered_cards += 1
+            except Exception:
+                pass
+
+        # Calculate XP: 10 XP per card mastered, 5 XP per card created, base bonus 100 XP
+        xp = (mastered_cards * 10) + (total_cards * 5) + (len(user_sets) * 50)
+        # Mock streak based on user id and activity (between 1 and 14 days)
+        streak = max(1, (u.id * 3) % 12 + (1 if total_cards > 0 else 0))
+
+        leaderboard.append({
+            "id": u.id,
+            "username": u.username,
+            "full_name": u.full_name or u.username,
+            "role": u.role,
+            "setsCount": len(user_sets),
+            "totalCards": total_cards,
+            "masteredCards": mastered_cards,
+            "streak": streak,
+            "xp": xp,
+        })
+
+    # Sort descending by XP
+    leaderboard.sort(key=lambda x: x["xp"], reverse=True)
+
+    # Assign ranks
+    for idx, item in enumerate(leaderboard):
+        item["rank"] = idx + 1
+
+    return {
+        "success": True,
+        "leaderboard": leaderboard[:15],
+    }
+

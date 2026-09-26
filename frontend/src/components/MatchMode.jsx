@@ -360,17 +360,28 @@ export default function MatchMode({
     <div className="study-mode-container">
       {/* Top Controls Bar */}
       <div className="match-play-header">
-        <button
-          type="button"
-          className="btn btn-icon btn-ghost"
-          onClick={() => {
-            setTimerActive(false);
-            setGameState('lobby');
-          }}
-          title="Dừng trận đấu"
-        >
-          <ArrowLeft size={20} />
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button
+            type="button"
+            className="btn btn-icon btn-ghost"
+            onClick={() => {
+              setTimerActive(false);
+              setGameState('lobby');
+            }}
+            title="Dừng trận đấu về sảnh"
+          >
+            <ArrowLeft size={18} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={onBackToLearn}
+            style={{ fontSize: 13, gap: 4, padding: '6px 10px' }}
+            title="Quay lại học thẻ flashcard"
+          >
+            <span>Về học thẻ</span>
+          </button>
+        </div>
 
         {/* Live Timer Badge */}
         <div className={`match-timer-badge ${penaltyFlash ? 'penalty' : ''}`}>

@@ -3,7 +3,7 @@ from pathlib import Path
 import time
 
 def test_ui_playwright_e2e():
-    artifact_dir = Path("/Users/nguyenthoai/.gemini/antigravity-ide/brain/2eacdbc7-a096-4a0b-af64-1b071ec48e4d")
+    artifact_dir = Path("/Users/nguyenthoai/.gemini/antigravity-ide/brain/efd54b39-c732-4611-9fae-e35afbc1eea3")
     screenshot_learn = artifact_dir / "quizlet_learn_mode.png"
     screenshot_test = artifact_dir / "quizlet_test_mode.png"
 
@@ -14,25 +14,51 @@ def test_ui_playwright_e2e():
 
         page.goto("http://127.0.0.1:5173", wait_until="networkidle")
 
-        # 1. Verify Mode navigation tab exists
-        active_tab = page.locator(".mode-tab-btn.active")
-        active_tab.wait_for()
-        assert "Học tập" in active_tab.text_content()
+        # 1. Check Daily Due Greeting modal on initial visit
+        greeting_dialog = page.locator(".daily-greeting-dialog")
+        if greeting_dialog.is_visible():
+            assert "Mục tiêu học tập hôm nay" in greeting_dialog.text_content()
+            # Verify Featured Top Set Card exists
+            featured_box = page.locator(".daily-featured-set-box")
+            if featured_box.is_visible():
+                assert "ƯU TIÊN HỌC NGAY" in featured_box.text_content()
+            # Dismiss modal via close button
+            page.locator('.daily-greeting-dialog button[aria-label="Đóng"]').click()
+            time.sleep(0.3)
 
-        # Check Learn mode card
+        # 2. Check Notification Bell & Dropdown on Header
+        notif_btn = page.locator(".header-notif-btn")
+        notif_btn.wait_for()
+        assert notif_btn.is_visible()
+        notif_btn.click()
+        time.sleep(0.3)
+        notif_dropdown = page.locator(".header-notif-dropdown")
+        notif_dropdown.wait_for()
+        assert "Bộ từ tới hạn hôm nay" in notif_dropdown.text_content()
+        # Close notification dropdown by clicking bell again
+        notif_btn.click()
+        time.sleep(0.3)
+
+        # 3. Verify Mode navigation exists with "Ôn hôm nay" (no redundant "Học tập" button)
+        nav_bar = page.locator(".mode-navigation-bar")
+        nav_bar.wait_for()
+        assert "Ôn hôm nay" in nav_bar.text_content()
+        assert "Học tập" not in nav_bar.text_content()
+
+        # 3. Check Learn mode card front side
         word_el = page.locator(".card-main-word")
         word_el.wait_for()
         assert len(word_el.text_content().strip()) > 0
         page.screenshot(path=str(screenshot_learn))
 
-        # 2. Test Card Flip in Learn Mode
+        # 4. Test Card Flip in Learn Mode
         page.locator(".card-perspective-box").click()
         time.sleep(0.3)
         def_el = page.locator(".card-def-text")
         def_el.wait_for()
         assert len(def_el.text_content().strip()) > 0
 
-        # 3. Check evaluation buttons in Learn Mode
+        # 5. Check evaluation buttons in Learn Mode
         btn_unmastered = page.locator(".srs-btn-again")
         btn_mastered = page.locator(".srs-btn-good")
         btn_unmastered.wait_for()
@@ -41,13 +67,41 @@ def test_ui_playwright_e2e():
         assert btn_mastered.is_visible()
         page.screenshot(path=str(screenshot_test))
 
-        # 4. Switch to Match Mode via Game Dropdown
+        # 6. Switch to Match Mode via Game Dropdown
         page.locator('.mode-tab-dropdown-btn').click()
         time.sleep(0.3)
         page.locator('.mode-dropdown-item:has-text("Ghép thẻ")').click()
         time.sleep(0.4)
         active_game_tab = page.locator('.mode-tab-dropdown-btn.active')
         assert "Ghép thẻ" in active_game_tab.text_content()
+
+        # 7. Check "Quay lại" in Match Lobby returns to Learn Mode
+        page.locator('.resume-actions button:has-text("Quay lại")').click()
+        time.sleep(0.4)
+        assert page.locator(".card-perspective-box").is_visible()
+
+        # 8. Test Dedicated AI Generate Modal trigger
+        page.locator('.header-ai-btn').click()
+        time.sleep(0.3)
+        ai_dialog = page.locator('.ai-generate-dialog')
+        ai_dialog.wait_for()
+        assert "Tự động tạo học phần bằng AI" in ai_dialog.text_content()
+        # Close AI Modal
+        page.locator('.ai-generate-dialog button[aria-label="Đóng"]').click()
+        time.sleep(0.3)
+
+        # 9. Test Import Modal (verify 3 tabs and no text wrap)
+        page.locator('button[aria-label="Thêm học phần"]').click()
+        time.sleep(0.3)
+        import_dialog = page.locator('.modal-dialog:has-text("Thêm học phần từ vựng mới")')
+        import_dialog.wait_for()
+        assert "Link Quizlet" in import_dialog.text_content()
+        assert "Dán text Quizlet" in import_dialog.text_content()
+        assert "Google Sheets" in import_dialog.text_content()
+        assert "Tự sinh bằng AI" not in import_dialog.text_content()
+        # Close Import Modal
+        page.locator('.modal-dialog:has-text("Thêm học phần từ vựng mới") button[aria-label="Đóng"]').click()
+        time.sleep(0.3)
 
         browser.close()
 

@@ -228,3 +228,66 @@ export function getGlobalDueCards(sets = [], todayStr = getTodayDateString()) {
   }
   return dueCards;
 }
+
+/**
+ * Tổng hợp và xếp hạng các học phần có từ vựng đến hạn hôm nay theo Độ Khẩn Cấp SRS (Urgency Score).
+ * Bộ nào có từ quá hạn lâu nhất sẽ xếp lên đầu (topDueSet).
+ */
+export function getSetsWithDueSummary(sets = [], todayStr = getTodayDateString()) {
+  if (!Array.isArray(sets)) {
+    return { dueSets: [], totalDueCards: 0, topDueSet: null };
+  }
+
+  const todayTime = parseDate(todayStr).getTime();
+  const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+  const dueSets = [];
+  let totalDueCards = 0;
+
+  for (const s of sets) {
+    if (!Array.isArray(s.cards) || s.cards.length === 0) continue;
+
+    const dueCards = [];
+    let oldestOverdueDays = 0;
+
+    for (const card of s.cards) {
+      const initialized = initCardSRS(card, todayStr);
+      if (isCardDue(initialized, todayStr)) {
+        dueCards.push(initialized);
+
+        if (initialized.srs?.dueDate) {
+          const dueTime = parseDate(initialized.srs.dueDate).getTime();
+          const overdueDays = Math.max(0, Math.floor((todayTime - dueTime) / ONE_DAY_MS));
+          if (overdueDays > oldestOverdueDays) {
+            oldestOverdueDays = overdueDays;
+          }
+        }
+      }
+    }
+
+    if (dueCards.length > 0) {
+      totalDueCards += dueCards.length;
+      // Trọng số: Ngày quá hạn nhân 100 + số lượng thẻ đến hạn
+      const urgencyScore = oldestOverdueDays * 100 + dueCards.length;
+
+      dueSets.push({
+        id: s.id,
+        title: s.title,
+        dueCount: dueCards.length,
+        totalCards: s.cards.length,
+        oldestOverdueDays,
+        urgencyScore,
+        cards: dueCards,
+      });
+    }
+  }
+
+  // Sắp xếp giảm dần theo urgencyScore (độ khẩn cấp cao nhất lên đầu)
+  dueSets.sort((a, b) => b.urgencyScore - a.urgencyScore);
+
+  return {
+    dueSets,
+    totalDueCards,
+    topDueSet: dueSets[0] || null,
+  };
+}

@@ -1,7 +1,7 @@
 import os
 import asyncio
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, BackgroundTasks, Query, Response, Request
+from fastapi import FastAPI, HTTPException, BackgroundTasks, Query, Response, Request, Depends
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from typing import Optional, List
 
 import config
-from database import engine, Base, SessionLocal
+from database import engine, Base, SessionLocal, get_db
 from models import User
 from auth import hash_password, verify_password
 import models
@@ -158,6 +158,12 @@ async def get_config():
         "opencode_zen_base_url": config.OPENCODE_ZEN_BASE_URL,
         "opencode_key_set": bool(config.OPENCODE_API_KEY),
     }
+
+@app.get("/api/leaderboard")
+def get_leaderboard_endpoint(db = Depends(get_db)):
+    from routes.sync_routes import get_leaderboard
+    return get_leaderboard(db)
+
 
 @app.post("/api/tts")
 @rate_limit(max_requests=10, window_seconds=60, endpoint_name="tts", bypass_authenticated=True)
