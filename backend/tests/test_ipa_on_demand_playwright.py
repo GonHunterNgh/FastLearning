@@ -8,14 +8,23 @@ def test_ipa_import_checkbox_and_on_demand_creation():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 800})
+        context.add_init_script("""
+            localStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 1, username: 'admin', full_name: 'Quản trị viên', role: 'admin', is_approved: true }));
+            localStorage.setItem('quizfast_token_v1', 'mock_admin_token');
+            sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+        """)
         page = context.new_page()
 
         # Navigate to web app
         page.goto("http://127.0.0.1:5173", wait_until="networkidle")
 
         # 1. Open Import Modal
-        page.click("button:has-text('Thêm học phần')")
+        page.locator('button:has-text("Nhập / Import"), button:has-text("Thêm học phần")').first.click()
         page.wait_for_selector(".modal-dialog")
+
+        # Switch to "Dán text Quizlet" tab
+        page.click("button:has-text('Dán text Quizlet')")
+        page.wait_for_timeout(300)
 
         # Verify checkbox exists and is checked by default
         checkbox = page.locator("#chk-auto-ipa-text")

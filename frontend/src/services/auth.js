@@ -250,3 +250,44 @@ export async function resetUserPassword(userId, newPassword = '123456') {
   return data;
 }
 
+export async function fetchClassProgress(className = '') {
+  const token = getAuthToken();
+  if (!token) throw new Error('Chưa đăng nhập');
+
+  const url = className && className !== 'all'
+    ? `/api/admin/class-progress?class_name=${encodeURIComponent(className)}`
+    : '/api/admin/class-progress';
+
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || 'Lỗi khi tải tiến độ lớp học');
+  }
+
+  return data;
+}
+
+export async function assignUserClass(userId, className) {
+  const token = getAuthToken();
+  if (!token) throw new Error('Chưa đăng nhập');
+
+  const res = await fetch(`/api/admin/users/${userId}/class`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ class_name: className }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || 'Lỗi khi gán lớp cho học viên');
+  }
+
+  return data;
+}
+

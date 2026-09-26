@@ -14,6 +14,12 @@ import {
   Lock,
   ChevronDown,
   ChevronUp,
+  GraduationCap,
+  Users,
+  CheckCircle2,
+  Clock,
+  BookOpen,
+  Edit3,
 } from 'lucide-react';
 import {
   fetchAllUsers,
@@ -23,9 +29,18 @@ import {
   deleteUser,
   changeAdminPassword,
   resetUserPassword,
+  fetchClassProgress,
+  assignUserClass,
 } from '../services/auth';
 
 export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
+  const [activeTab, setActiveTab] = useState('classes'); // 'classes' | 'users'
+  const [classProgressData, setClassProgressData] = useState(null);
+  const [selectedClass, setSelectedClass] = useState('all');
+  const [isClassLoading, setIsClassLoading] = useState(false);
+  const [editingUserId, setEditingUserId] = useState(null);
+  const [tempClassName, setTempClassName] = useState('');
+
   const [users, setUsers] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -59,9 +74,35 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
     }
   };
 
+  const loadClassProgress = async (cls = selectedClass) => {
+    setIsClassLoading(true);
+    try {
+      const data = await fetchClassProgress(cls);
+      setClassProgressData(data);
+    } catch (err) {
+      console.error('Fetch class progress error:', err);
+      setErrorMsg(err.message || 'Lỗi khi tải tiến độ lớp học.');
+    } finally {
+      setIsClassLoading(false);
+    }
+  };
+
+  const handleUpdateClass = async (userId, targetClass) => {
+    if (!targetClass.trim()) return;
+    try {
+      await assignUserClass(userId, targetClass.trim());
+      setActionSuccessMsg('Đã chuyển lớp học thành công!');
+      setEditingUserId(null);
+      await loadClassProgress(selectedClass);
+    } catch (err) {
+      setErrorMsg(err.message || 'Lỗi khi đổi lớp học.');
+    }
+  };
+
   useEffect(() => {
     if (isOpen) {
       loadUsers();
+      loadClassProgress(selectedClass);
     }
   }, [isOpen]);
 
@@ -196,11 +237,11 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 680, maxHeight: '85vh' }}>
+      <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 840, maxHeight: '88vh' }}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Shield size={22} color="var(--accent-blue)" />
-            <h2 className="modal-title">Quản lý Thành viên Nội bộ</h2>
+            <h2 className="modal-title">Quản Lý & Giám Sát IPU</h2>
             {pendingUsers.length > 0 && (
               <span
                 style={{
@@ -222,6 +263,322 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
           </button>
         </div>
 
+        {/* Navigation Tabs */}
+        <div style={{ display: 'flex', gap: 8, padding: '0 24px', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-secondary)' }}>
+          <button
+            type="button"
+            className={`btn btn-ghost btn-sm ${activeTab === 'classes' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('classes');
+              loadClassProgress(selectedClass);
+            }}
+            style={{
+              padding: '10px 16px',
+              borderRadius: 0,
+              borderBottom: activeTab === 'classes' ? '2px solid #4255ff' : '2px solid transparent',
+              color: activeTab === 'classes' ? '#4255ff' : 'var(--text-secondary)',
+              fontWeight: 700,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <GraduationCap size={16} />
+            <span>Giám Sát Tiến Độ Lớp Học</span>
+          </button>
+
+          <button
+            type="button"
+            className={`btn btn-ghost btn-sm ${activeTab === 'users' ? 'active' : ''}`}
+            onClick={() => setActiveTab('users')}
+            style={{
+              padding: '10px 16px',
+              borderRadius: 0,
+              borderBottom: activeTab === 'users' ? '2px solid #4255ff' : '2px solid transparent',
+              color: activeTab === 'users' ? '#4255ff' : 'var(--text-secondary)',
+              fontWeight: 700,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <Users size={16} />
+            <span>Thành Viên & Phê Duyệt</span>
+            {pendingUsers.length > 0 && (
+              <span
+                style={{
+                  background: 'rgba(255, 205, 31, 0.2)',
+                  color: '#eab308',
+                  fontSize: 10,
+                  fontWeight: 800,
+                  padding: '1px 6px',
+                  borderRadius: 10,
+                  marginLeft: 4,
+                }}
+              >
+                {pendingUsers.length}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {activeTab === 'classes' ? (
+          <div className="modal-body" style={{ gap: 16 }}>
+            {errorMsg && (
+              <div
+                style={{
+                  background: 'rgba(255, 82, 99, 0.15)',
+                  border: '1px solid var(--accent-red)',
+                  color: '#ff8591',
+                  padding: '10px 14px',
+                  borderRadius: '8px',
+                  fontSize: '13px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <AlertCircle size={16} />
+                <div>{errorMsg}</div>
+              </div>
+            )}
+
+            {actionSuccessMsg && (
+              <div
+                style={{
+                  background: 'rgba(35, 194, 137, 0.15)',
+                  border: '1px solid var(--accent-green)',
+                  color: '#23c289',
+                  padding: '10px 14px',
+                  borderRadius: '8px',
+                  fontSize: '13px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <Check size={16} />
+                <div>{actionSuccessMsg}</div>
+              </div>
+            )}
+
+            {/* Class filter and reload */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>Chọn Lớp:</span>
+                <select
+                  value={selectedClass}
+                  onChange={(e) => {
+                    const cls = e.target.value;
+                    setSelectedClass(cls);
+                    loadClassProgress(cls);
+                  }}
+                  style={{
+                    background: 'var(--bg-secondary)',
+                    border: '1px solid var(--border-color)',
+                    color: 'var(--text-primary)',
+                    padding: '6px 12px',
+                    borderRadius: 8,
+                    fontSize: 13,
+                    fontWeight: 600,
+                  }}
+                >
+                  <option value="all">Tất cả các lớp ({classProgressData?.summary?.total_students || 0} học viên)</option>
+                  {(classProgressData?.classes || []).map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => loadClassProgress(selectedClass)}
+                disabled={isClassLoading}
+                style={{ padding: '6px 12px' }}
+              >
+                <RefreshCw size={13} className={isClassLoading ? 'animate-spin' : ''} />
+                <span>Cập nhật</span>
+              </button>
+            </div>
+
+            {/* 4 Summary Metric Cards */}
+            {classProgressData?.summary && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10 }}>
+                <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 10, padding: '12px 14px' }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>TỔNG HỌC VIÊN</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', marginTop: 4 }}>
+                    {classProgressData.summary.total_students}
+                  </div>
+                </div>
+
+                <div style={{ background: 'rgba(34, 197, 94, 0.08)', border: '1px solid rgba(34, 197, 94, 0.3)', borderRadius: 10, padding: '12px 14px' }}>
+                  <div style={{ fontSize: 11, color: '#22c55e', fontWeight: 600 }}>🟢 ĐÃ HỌC HÔM NAY</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: '#22c55e', marginTop: 4 }}>
+                    {classProgressData.summary.studied_today}
+                  </div>
+                </div>
+
+                <div style={{ background: 'rgba(234, 179, 8, 0.08)', border: '1px solid rgba(234, 179, 8, 0.3)', borderRadius: 10, padding: '12px 14px' }}>
+                  <div style={{ fontSize: 11, color: '#eab308', fontWeight: 600 }}>⚠️ CHƯA HỌC HÔM NAY</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: '#eab308', marginTop: 4 }}>
+                    {classProgressData.summary.pending_study}
+                  </div>
+                </div>
+
+                <div style={{ background: 'rgba(168, 85, 247, 0.08)', border: '1px solid rgba(168, 85, 247, 0.3)', borderRadius: 10, padding: '12px 14px' }}>
+                  <div style={{ fontSize: 11, color: '#a855f7', fontWeight: 600 }}>🎯 TỪ ĐÃ NẮM VỮNG</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: '#a855f7', marginTop: 4 }}>
+                    {classProgressData.summary.total_mastered_words} <span style={{ fontSize: 12, fontWeight: 500 }}>từ</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Students Progress Table */}
+            <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 10, overflow: 'hidden' }}>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 13 }}>
+                  <thead>
+                    <tr style={{ background: 'rgba(255, 255, 255, 0.03)', borderBottom: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
+                      <th style={{ padding: '10px 14px' }}>Học viên</th>
+                      <th style={{ padding: '10px 14px' }}>Lớp</th>
+                      <th style={{ padding: '10px 14px' }}>Hôm nay</th>
+                      <th style={{ padding: '10px 14px' }}>Cần ôn</th>
+                      <th style={{ padding: '10px 14px' }}>Đã thuộc</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {isClassLoading ? (
+                      <tr>
+                        <td colSpan={5} style={{ padding: 30, textAlign: 'center', color: 'var(--text-secondary)' }}>
+                          <Loader2 size={20} className="animate-spin" style={{ margin: '0 auto 8px' }} />
+                          <div>Đang tải tiến độ học tập...</div>
+                        </td>
+                      </tr>
+                    ) : (classProgressData?.students || []).length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ padding: 30, textAlign: 'center', color: 'var(--text-secondary)' }}>
+                          Chưa có học viên nào trong lớp này.
+                        </td>
+                      </tr>
+                    ) : (
+                      classProgressData.students.map((stu) => (
+                        <tr key={stu.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                          <td style={{ padding: '10px 14px' }}>
+                            <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{stu.full_name}</div>
+                            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>@{stu.username}</div>
+                          </td>
+                          <td style={{ padding: '10px 14px' }}>
+                            {editingUserId === stu.id ? (
+                              <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                                <input
+                                  type="text"
+                                  value={tempClassName}
+                                  onChange={(e) => setTempClassName(e.target.value)}
+                                  placeholder="Tên lớp..."
+                                  style={{
+                                    width: 100,
+                                    padding: '3px 6px',
+                                    fontSize: 12,
+                                    borderRadius: 6,
+                                    border: '1px solid #4255ff',
+                                    background: 'var(--bg-primary)',
+                                    color: 'var(--text-primary)',
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  onClick={() => handleUpdateClass(stu.id, tempClassName)}
+                                  style={{ padding: '2px 6px', fontSize: 11 }}
+                                >
+                                  Lưu
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  onClick={() => setEditingUserId(null)}
+                                  style={{ padding: '2px 6px', fontSize: 11 }}
+                                >
+                                  Hủy
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingUserId(stu.id);
+                                  setTempClassName(stu.class_name);
+                                }}
+                                title="Click để đổi lớp"
+                                style={{
+                                  background: 'rgba(66, 85, 255, 0.12)',
+                                  border: '1px solid rgba(66, 85, 255, 0.25)',
+                                  color: '#7282ff',
+                                  fontSize: 12,
+                                  fontWeight: 600,
+                                  padding: '2px 8px',
+                                  borderRadius: 12,
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                }}
+                              >
+                                <span>{stu.class_name}</span>
+                                <Edit3 size={10} />
+                              </button>
+                            )}
+                          </td>
+                          <td style={{ padding: '10px 14px' }}>
+                            {stu.has_studied_today ? (
+                              <span
+                                style={{
+                                  background: 'rgba(34, 197, 94, 0.15)',
+                                  color: '#22c55e',
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  padding: '2px 8px',
+                                  borderRadius: 12,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                }}
+                              >
+                                <span>🟢 Đã học</span>
+                                <span>({stu.studied_today_count} từ)</span>
+                              </span>
+                            ) : (
+                              <span
+                                style={{
+                                  background: 'rgba(234, 179, 8, 0.12)',
+                                  color: '#eab308',
+                                  fontSize: 11,
+                                  fontWeight: 600,
+                                  padding: '2px 8px',
+                                  borderRadius: 12,
+                                }}
+                              >
+                                ⚠️ Chưa học
+                              </span>
+                            )}
+                          </td>
+                          <td style={{ padding: '10px 14px', color: stu.due_today_count > 0 ? '#ff725b' : 'var(--text-secondary)', fontWeight: 600 }}>
+                            {stu.due_today_count} từ
+                          </td>
+                          <td style={{ padding: '10px 14px', color: 'var(--text-primary)', fontWeight: 600 }}>
+                            {stu.mastered_cards} / {stu.total_cards}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="modal-body" style={{ gap: 16 }}>
           {errorMsg && (
             <div
@@ -539,6 +896,7 @@ export default function AdminModal({ isOpen, onClose, onUsersUpdated }) {
             )}
           </div>
         </div>
+        )}
 
         <div className="modal-footer">
           <button type="button" className="btn btn-ghost" onClick={loadUsers} disabled={isLoading}>

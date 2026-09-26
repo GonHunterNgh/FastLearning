@@ -73,6 +73,13 @@ async def periodic_cache_cleanup():
 async def lifespan(app: FastAPI):
     # 1. Initialize database tables
     Base.metadata.create_all(bind=engine)
+    try:
+        from sqlalchemy import text
+        with engine.connect() as conn:
+            conn.execute(text("ALTER TABLE users ADD COLUMN class_name VARCHAR(50) DEFAULT 'Lớp A'"))
+            conn.commit()
+    except Exception:
+        pass
     # 2. Seed default admin user (bcrypt hashed)
     seed_admin_user()
     # 3. Clean up audio files older than 15 days on startup

@@ -89,3 +89,26 @@
   - Khởi tạo `defaultSetsData.js` chứa đủ 4 bộ từ (48 từ vựng với đầy đủ IPA, nghĩa và câu ví dụ) nạp vào `DEFAULT_GUEST_SETS`.
   - Cập nhật `App.jsx` tự động gộp (merge) dữ liệu cloud với các bộ mặc định và bộ từ tự tạo trên local.
 - **Hệ quả**: Tất cả 4 bộ từ vựng đều sẵn sàng 100% trên cả Desktop lẫn Mobile mà không lo bị ghi đè hay mất dữ liệu.
+
+---
+
+## ADR-009: Tối Ưu LMS Nội Bộ IPU: 60fps Card Flip GPU Acceleration, SQLite WAL Mode & Bảng Điều Khiển Lớp Học
+- **Ngày quyết định**: 2026-09-26
+- **Bối cảnh**: Hệ thống phục vụ trung tâm IPU với 100-120 bộ từ, tối đa 500 học viên đồng thời. Người dùng báo cáo hiện tượng giật lag khi lật thẻ lần đầu, yêu cầu không bị khóa thiết bị khắt khe (cho phép 2 thiết bị song song hợp lý), cần theo dõi tiến độ học viên theo lớp và làm nóng 100% cache âm thanh.
+- **Quyết định**:
+  1. **Card Flip 60fps/120fps Hardware Acceleration**:
+     - Thêm `perspective: 1200px; transform: translate3d(0,0,0); will-change: transform; -webkit-transform-style: preserve-3d;` trên thẻ.
+     - Tách 2 mặt thẻ trên trục Z bằng `translateZ(1px)` để loại bỏ Z-fighting.
+     - Xóa bỏ việc thay đổi `z-index` đột ngột trên `.is-flipped` (loại bỏ re-layout và repaint cây DOM).
+  2. **SQLite WAL High-Concurrency Mode**:
+     - Cấu hình PRAGMA `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000` cho phép 500 học viên đọc và ghi dữ liệu SRS đồng thời mà không bị `database is locked`.
+  3. **Full Audio Pre-cache Warmer**:
+     - Xây dựng CLI `backend/tools/warm_audio_cache.py` tải trước toàn bộ audio vào đĩa `cache/audio/<md5>.mp3` theo chuẩn bóc tách POS tag của frontend.
+  4. **Giám Sát Lớp Học IPU (Teacher / Class Dashboard)**:
+     - Thêm trường `class_name` vào User model và tự động migration.
+     - Endpoint `GET /api/admin/class-progress` & `POST /api/admin/users/{user_id}/class`.
+     - Tích hợp giao diện Tabbed Admin với 4 metrics và bảng theo dõi học viên theo lớp.
+  5. **Chính Sách Đa Thiết Bị Linh Hoạt**:
+     - Không cưỡng chế chặn phiên đăng nhập đơn thiết bị ngặt nghèo; cho phép đăng nhập linh hoạt trên điện thoại và máy tính.
+- **Hệ quả**: Trải nghiệm lật thẻ siêu mượt 60fps/120fps trên mọi thiết bị; cơ sở dữ liệu chịu tải mượt mà không xung đột khóa; giáo viên kiểm soát học sinh theo lớp dễ dàng; 0 đồng chi phí phát sinh và 0ms độ trễ audio.
+

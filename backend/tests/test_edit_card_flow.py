@@ -8,6 +8,10 @@ def test_no_example_set_and_full_card_edit_flow():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 950})
+        context.add_init_script("""
+            localStorage.clear();
+            sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+        """)
         page = context.new_page()
 
         # Handle dialog confirm automatically for delete testing

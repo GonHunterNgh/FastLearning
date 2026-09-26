@@ -384,3 +384,99 @@ def approve_user_by_token(
 </html>""",
         status_code=200,
     )
+
+class UpdateClassRequest(BaseModel):
+    class_name: str = Field(..., min_length=1, max_length=50)
+
+@router.get("/admin/class-progress")
+def get_class_progress(
+    class_name: Optional[str] = None,
+    admin: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    from datetime import datetime
+    query = db.query(User).filter(User.role != "admin")
+    if class_name and class_name != "all":
+        query = query.filter(User.class_name == class_name)
+    
+    users = query.all()
+    today_str = datetime.utcnow().strftime("%Y-%m-%d")
+    
+    classes_list = set()
+    all_users_all_classes = db.query(User.class_name).distinct().all()
+    for row in all_users_all_classes:
+        if row[0]:
+            classes_list.add(row[0])
+    if not classes_list:
+        classes_list = {"Lớp A", "Lớp B"}
+
+    results = []
+    for u in users:
+        sets = db.query(StudySet).filter(StudySet.user_id == u.id).all()
+        total_cards = 0
+        mastered_cards = 0
+        due_today_count = 0
+        studied_today_count = 0
+        
+        for s in sets:
+            if not s.cards:
+                continue
+            try:
+                cards = json.loads(s.cards) if isinstance(s.cards, str) else s.cards
+                for c in cards:
+                    total_cards += 1
+                    srs = c.get("srs", {})
+                    stage = srs.get("stage", 0)
+                    if stage >= 3:
+                        mastered_cards += 1
+                    
+                    last_reviewed = srs.get("lastReviewedDate", "")
+                    if last_reviewed == today_str:
+                        studied_today_count += 1
+                        
+                    due_date = srs.get("dueDate", "")
+                    if due_date and due_date <= today_str:
+                        due_today_count += 1
+            except Exception:
+                pass
+                
+        results.append({
+            "id": u.id,
+            "username": u.username,
+            "full_name": u.full_name or u.username,
+            "class_name": getattr(u, "class_name", "Lớp A") or "Lớp A",
+            "is_approved": u.is_approved,
+            "total_cards": total_cards,
+            "mastered_cards": mastered_cards,
+            "studied_today_count": studied_today_count,
+            "due_today_count": due_today_count,
+            "has_studied_today": studied_today_count > 0,
+            "sets_count": len(sets),
+            "created_at": u.created_at.strftime("%Y-%m-%d") if u.created_at else "",
+        })
+        
+    return {
+        "classes": sorted(list(classes_list)),
+        "students": results,
+        "summary": {
+            "total_students": len(results),
+            "studied_today": sum(1 for r in results if r["has_studied_today"]),
+            "pending_study": sum(1 for r in results if not r["has_studied_today"]),
+            "total_mastered_words": sum(r["mastered_cards"] for r in results),
+        },
+    }
+
+@router.post("/admin/users/{user_id}/class")
+def update_user_class(
+    user_id: int,
+    req: UpdateClassRequest,
+    admin: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
+    user.class_name = req.class_name.strip()
+    db.commit()
+    return {"success": True, "message": f"Đã chuyển học viên {user.username} sang {user.class_name}."}
+

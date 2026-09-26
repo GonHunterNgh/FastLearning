@@ -12,6 +12,7 @@ def test_card_front_side_selection():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 920})
+        context.add_init_script("sessionStorage.setItem('quizfast_greeting_dismissed', 'true');")
         page = context.new_page()
 
         print("1. Navigating to http://127.0.0.1:5173...", flush=True)

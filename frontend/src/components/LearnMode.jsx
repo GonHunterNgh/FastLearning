@@ -160,7 +160,11 @@ export default function LearnMode({
   const rawCurrentCard = reviewQueue[0] || null;
   const liveCardData = set?.cards?.find((c) => c.id === rawCurrentCard?.id);
   const currentCard = rawCurrentCard
-    ? { ...rawCurrentCard, ...(liveCardData || {}) }
+    ? {
+        ...rawCurrentCard,
+        ...(liveCardData || {}),
+        ipa: (liveCardData?.ipa || rawCurrentCard?.ipa || ''),
+      }
     : null;
   const parsedFront = currentCard ? parseCardTerm(currentCard.term) : null;
   const isCurrentStarred = Boolean(currentCard?.isStarred);
@@ -1028,7 +1032,7 @@ export default function LearnMode({
                   : dragOffset !== 0
                   ? `${isFlipped ? 'rotateY(180deg) ' : ''}translateX(${dragOffset}px) rotate(${dragOffset * 0.05}deg)`
                   : undefined,
-                transition: isDragging ? 'none' : 'transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1)',
+                transition: isDragging ? 'none' : undefined,
               }}
             >
               {/* FACE 1: FRONT */}

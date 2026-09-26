@@ -15,6 +15,8 @@ def test_learn_mode_ipa_sync_between_terms_list_and_study_frame():
 
         # Seed test set with an empty IPA card into localStorage with correct keys
         page.evaluate("""() => {
+            localStorage.clear();
+            sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
             const testSet = {
                 id: 'test-ielts-2',
                 title: 'ielts 2',

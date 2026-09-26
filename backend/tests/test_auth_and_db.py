@@ -107,3 +107,24 @@ def test_auth_full_flow():
     assert retrieved["sets"][0]["title"] == "3000 Oxford Words"
     assert len(retrieved["folders"]) == 1
     assert retrieved["folders"][0]["name"] == "IELTS Reading"
+
+    # 9. Admin assigns student to a specific class (e.g. 'IELTS 6.5-K12')
+    class_assign_res = client.post(
+        f"/api/admin/users/{student_id}/class",
+        json={"class_name": "IELTS 6.5-K12"},
+        headers={"Authorization": f"Bearer {admin_token}"}
+    )
+    assert class_assign_res.status_code == 200
+    assert class_assign_res.json()["success"] is True
+
+    # 10. Admin checks class progress report
+    progress_res = client.get("/api/admin/class-progress?class_name=IELTS 6.5-K12", headers={"Authorization": f"Bearer {admin_token}"})
+    assert progress_res.status_code == 200
+    pdata = progress_res.json()
+    assert "students" in pdata
+    assert "summary" in pdata
+    assert len(pdata["students"]) >= 1
+    stu = pdata["students"][0]
+    assert stu["class_name"] == "IELTS 6.5-K12"
+    assert stu["username"] == "student_an"
+    assert stu["total_cards"] == 1
