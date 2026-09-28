@@ -845,7 +845,7 @@ export default function App() {
                 sets={sets}
                 recentLearnedCards={recentLearnedCards}
                 onSelectSet={handleSelectSet}
-                onBackToLearn={() => handleSelectMode('learn')}
+                onBackToLearn={() => handleSelectMode('due')}
               />
             ) : activeMode === 'spelling' ? (
               <SpellingMode
@@ -853,7 +853,7 @@ export default function App() {
                 sets={sets}
                 recentLearnedCards={recentLearnedCards}
                 onSelectSet={handleSelectSet}
-                onBackToLearn={() => handleSelectMode('learn')}
+                onBackToLearn={() => handleSelectMode('due')}
               />
             ) : (
               <LearnMode

@@ -169,24 +169,36 @@ def send_due_reminders(
     for u in users:
         sets = db.query(StudySet).filter(StudySet.user_id == u.id).all()
         due_cards_count = 0
+        due_sets_count = 0
+
         for s in sets:
             if not s.cards:
                 continue
             try:
                 cards = json.loads(s.cards) if isinstance(s.cards, str) else s.cards
+                set_due = False
                 for c in cards:
                     srs = c.get("srs", {})
                     due_date = srs.get("dueDate", "")
                     if due_date and due_date <= today_str:
                         due_cards_count += 1
+                        set_due = True
+                if set_due:
+                    due_sets_count += 1
             except Exception:
                 pass
 
+        # If user has 0 cards due today (already finished or none due), skip sending!
         if due_cards_count > 0:
             user_subs = db.query(PushSubscription).filter(PushSubscription.user_id == u.id).all()
+            if not user_subs:
+                continue
+
             title = random.choice(CUTE_TITLES)
-            body_template = random.choice(CUTE_BODIES)
-            body = body_template.format(count=due_cards_count)
+            if due_sets_count == 1:
+                body = f"Hôm nay bạn có 1 bộ từ ({due_cards_count} từ vựng) đang đợi bạn nè. Vào lướt xíu là xong ngay thui hà! 🥰"
+            else:
+                body = f"Hôm nay bạn có {due_sets_count} bộ từ ({due_cards_count} từ vựng) cần hoàn thành nè, vào học xíu nha bạn iu! 🌸✨"
 
             payload = {
                 "title": title,

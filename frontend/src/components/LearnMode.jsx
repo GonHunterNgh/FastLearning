@@ -79,7 +79,7 @@ export default function LearnMode({
   // Session queue of cards to study: based on initialScope
   const [reviewQueue, setReviewQueue] = useState(() => {
     if (initialScope === 'due') {
-      return [...dueCardsList];
+      return dueCardsList.length > 0 ? [...dueCardsList] : [...initializedCards];
     }
     return [...initializedCards];
   });
@@ -104,7 +104,9 @@ export default function LearnMode({
   useEffect(() => {
     if (set?.id !== prevSetIdRef.current) {
       prevSetIdRef.current = set?.id;
-      const initial = initialScope === 'due' ? [...dueCardsList] : [...initializedCards];
+      const initial = initialScope === 'due'
+        ? (dueCardsList.length > 0 ? [...dueCardsList] : [...initializedCards])
+        : [...initializedCards];
       setStudyScope(initialScope);
       setSessionLearnedCards([]);
       relearnFlagsRef.current.clear();
@@ -556,6 +558,7 @@ export default function LearnMode({
         handleRate(true);
         setDragOffset(0);
         setSwipeDirection(null);
+        touchMovedRef.current = false;
       }, 220);
     } else if (dragOffset < -threshold) {
       // Swiped Left -> CHƯA THUỘC (Still Learning)
@@ -564,17 +567,25 @@ export default function LearnMode({
         handleRate(false);
         setDragOffset(0);
         setSwipeDirection(null);
+        touchMovedRef.current = false;
       }, 220);
     } else {
       // Released without reaching threshold -> Spring back to center
       setDragOffset(0);
+      setTimeout(() => {
+        touchMovedRef.current = false;
+      }, 60);
     }
 
     touchStartXRef.current = null;
     touchStartYRef.current = null;
   };
 
-  const handleCardClick = () => {
+  const handleCardClick = (e) => {
+    // If click happened on any interactive button or control, NEVER flip the card
+    if (e && e.target && e.target.closest('button, .btn, input, textarea, select, a, [role="button"]')) {
+      return;
+    }
     // Only flip if not dragging/swiping
     if (!touchMovedRef.current) {
       handleFlip();
@@ -752,79 +763,12 @@ export default function LearnMode({
                 type="button"
                 className="btn btn-primary"
                 onClick={handleStudyAllCards}
-                title="Học toàn bộ thẻ trong học phần"
+                title="Luyện tập lại toàn bộ thẻ trong học phần"
               >
                 <RotateCw size={16} />
-                <span>Học toàn bộ ({initializedCards.length} từ)</span>
+                <span>Luyện tập lại bộ này ({initializedCards.length} từ)</span>
               </button>
             </div>
-          </div>
-        ) : studyScope === 'due' && dueCardsList.length === 0 && sessionLearnedCards.length === 0 ? (
-          /* Empty Due Cards Screen */
-          <div className="srs-complete-card">
-            <div className="resume-icon-badge" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b' }}>
-              <Flame size={44} />
-            </div>
-            <h2 className="resume-title">Không có từ nào đến hạn cần ôn hôm nay</h2>
-            <p className="resume-desc">
-              Tất cả từ vựng trong học phần <strong>{set?.title}</strong> đều đang đúng tiến độ Spaced Repetition. Bạn có thể luyện tập toàn bộ từ bất cứ lúc nào!
-            </p>
-            <div className="resume-actions" style={{ marginTop: 20, display: 'flex', gap: 12, justifyContent: 'center' }}>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleStudyAllCards}
-                title="Học toàn bộ thẻ trong học phần"
-              >
-                <RotateCw size={16} />
-                <span>Học toàn bộ ({initializedCards.length} từ)</span>
-              </button>
-            </div>
-            {otherDueSets.length > 0 && (
-              <div style={{ marginTop: 24, textAlign: 'left', width: '100%', maxWidth: 520, margin: '24px auto 0 auto' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                  <Brain size={18} color="var(--accent-blue)" />
-                  <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
-                    Bộ từ khác đang có từ cần ôn hôm nay ({otherDueSets.length}):
-                  </h3>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {otherDueSets.map((dueSet) => (
-                    <div
-                      key={dueSet.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '10px 14px',
-                        borderRadius: 'var(--radius-md)',
-                        background: 'var(--bg-primary)',
-                        border: '1px solid var(--border-color)',
-                      }}
-                    >
-                      <div style={{ minWidth: 0, flex: 1, marginRight: 12 }}>
-                        <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {dueSet.title}
-                        </div>
-                        <div style={{ fontSize: 12, color: '#f59e0b', fontWeight: 500 }}>
-                          ⏰ Cần ôn: {dueSet.dueCount} từ (theo công thức trung tâm)
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        style={{ fontSize: 12, padding: '6px 14px', whiteSpace: 'nowrap' }}
-                        onClick={() => {
-                          if (onSelectSet) onSelectSet(dueSet.id);
-                        }}
-                      >
-                        Ôn ngay
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
         ) : (
           /* Completed Session Screen */
@@ -1011,7 +955,7 @@ export default function LearnMode({
                 title="Luyện tập lại toàn bộ thẻ trong học phần"
               >
                 <RotateCw size={16} />
-                <span>Học lại bộ này ({initializedCards.length} từ)</span>
+                <span>Luyện tập lại bộ này ({initializedCards.length} từ)</span>
               </button>
             </div>
           </div>

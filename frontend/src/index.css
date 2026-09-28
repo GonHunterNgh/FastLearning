@@ -707,12 +707,52 @@ body {
   background: var(--bg-card);
   -webkit-transform: rotateY(0deg) translateZ(1px);
   transform: rotateY(0deg) translateZ(1px);
+  pointer-events: auto;
 }
 
 .card-back {
   background: var(--bg-card-back);
   -webkit-transform: rotateY(180deg) translateZ(1px);
   transform: rotateY(180deg) translateZ(1px);
+}
+
+/* Strictly isolate pointer events: when not flipped, card-back is 100% inert */
+.card-back,
+.card-back * {
+  pointer-events: none !important;
+}
+
+/* When flipped: card-front is 100% inert, card-back is fully interactive */
+.flashcard-inner.is-flipped .card-front,
+.flashcard-inner.is-flipped .card-front * {
+  pointer-events: none !important;
+}
+
+.flashcard-inner.is-flipped .card-back,
+.flashcard-inner.is-flipped .card-back * {
+  pointer-events: auto !important;
+}
+
+/* Ensure all interactive buttons inside active face are always clickable */
+.card-face button,
+.card-face .btn,
+.card-face .btn-icon,
+.card-face .btn-create-ipa,
+.card-face .btn-card-edit-word,
+.card-face .btn-star,
+.card-face .btn-card-flag {
+  position: relative;
+  z-index: 30;
+  touch-action: manipulation !important;
+  cursor: pointer !important;
+  transform: none !important;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease !important;
+}
+
+/* Ensure svg icons inside buttons never intercept or split mouse events */
+button svg,
+.btn svg {
+  pointer-events: none !important;
 }
 
 .card-header-bar {
@@ -796,6 +836,13 @@ body {
 /* Ponytail: Hide Vietnamese POS label across the app in 1 line */
 .pos-label-vi {
   display: none !important;
+}
+
+/* Ponytail: Daily reminder time picker — mobile/PWA only, hide on desktop */
+@media (min-width: 769px) {
+  .reminder-time-mobile-only {
+    display: none !important;
+  }
 }
 
 /* Quick Edit button directly on card word and top bar */
