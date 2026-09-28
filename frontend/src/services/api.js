@@ -672,5 +672,23 @@ export async function clearAllSchedules() {
   return await res.json();
 }
 
+export async function sendDueReminders() {
+  const token = localStorage.getItem('quizfast_token_v1');
+  const res = await fetch('/api/push/send-due-reminders', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${token}`,
+    },
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Lỗi gửi nhắc học (${res.status})`);
+  }
+
+  return await res.json();
+}
+
+
 
 

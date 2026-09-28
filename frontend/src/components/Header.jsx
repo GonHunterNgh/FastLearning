@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, User, Menu, X, Sparkles, Trophy, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock } from 'lucide-react';
+import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, User, Menu, X, Sparkles, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown } from 'lucide-react';
 
 export default function Header({
   sets = [],
@@ -25,7 +25,6 @@ export default function Header({
   simulatedDate = '',
   onSetSimulatedDate,
   onStartSetDue,
-  onOpenLeaderboardMobile,
   onOpenDailyDueModal,
   onOpenAuth,
   onOpenAdmin,
@@ -34,19 +33,24 @@ export default function Header({
 }) {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
   const notifRef = useRef(null);
+  const createMenuRef = useRef(null);
 
   const activeFolder = folders.find((f) => f.id === activeFolderId);
   const activeSet = sets.find((s) => s.id === activeSetId) || sets[0];
 
-  // Close notification popover when clicking outside
+  // Close popovers when clicking outside
   useEffect(() => {
     function handleClickOutside(e) {
       if (notifRef.current && !notifRef.current.contains(e.target)) {
         setIsNotifOpen(false);
       }
+      if (createMenuRef.current && !createMenuRef.current.contains(e.target)) {
+        setIsCreateMenuOpen(false);
+      }
     }
-    if (isNotifOpen) {
+    if (isNotifOpen || isCreateMenuOpen) {
       document.addEventListener('mousedown', handleClickOutside);
       document.addEventListener('touchstart', handleClickOutside);
     }
@@ -54,7 +58,8 @@ export default function Header({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('touchstart', handleClickOutside);
     };
-  }, [isNotifOpen]);
+  }, [isNotifOpen, isCreateMenuOpen]);
+
 
   return (
     <header className="app-header">
@@ -162,43 +167,86 @@ export default function Header({
               )}
             </div>
 
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={onOpenCreateSet}
-              title="Tạo học phần mới thủ công (Phím N)"
-              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-            >
-              <PlusCircle size={17} />
-              <span>Tạo bộ từ mới</span>
-              <span className="kbd" style={{ marginLeft: 6, fontSize: 11, background: 'rgba(255,255,255,0.2)', color: '#ffffff', border: 'none', padding: '1px 5px' }}>N</span>
-            </button>
+            {/* Unified Create / Import Dropdown */}
+            <div className="header-create-wrapper" ref={createMenuRef} style={{ position: 'relative' }}>
+              <button
+                type="button"
+                className="btn btn-primary header-create-btn"
+                onClick={() => setIsCreateMenuOpen((prev) => !prev)}
+                title="Tạo học phần mới, dùng AI hoặc nhập từ Quizlet"
+                aria-expanded={isCreateMenuOpen}
+                style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+              >
+                <PlusCircle size={17} />
+                <span>Tạo / Thêm</span>
+                <ChevronDown size={14} style={{ opacity: 0.8, transform: isCreateMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+              </button>
 
-            <button
-              type="button"
-              className="btn btn-secondary header-ai-btn"
-              onClick={onOpenAiGenerate}
-              title="Tự động tạo học phần bằng Trợ lý AI (Phím A)"
-              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-            >
-              <Sparkles size={16} color="#a855f7" />
-              <span>Tạo bằng AI</span>
-              <span className="kbd" style={{ marginLeft: 4, fontSize: 11, background: 'rgba(168, 85, 247, 0.2)', color: '#c084fc', border: 'none', padding: '1px 5px' }}>A</span>
-            </button>
+              {isCreateMenuOpen && (
+                <div className="header-create-dropdown">
+                  <button
+                    type="button"
+                    className="create-dropdown-item"
+                    onClick={() => {
+                      setIsCreateMenuOpen(false);
+                      onOpenCreateSet();
+                    }}
+                  >
+                    <div className="create-dropdown-icon" style={{ background: 'rgba(66, 85, 255, 0.15)', color: '#4255ff' }}>
+                      <PlusCircle size={18} />
+                    </div>
+                    <div className="create-dropdown-text">
+                      <div className="create-dropdown-title">
+                        <span>Tạo bộ từ mới</span>
+                        <span className="kbd">N</span>
+                      </div>
+                      <div className="create-dropdown-desc">Nhập từ vựng, định nghĩa thủ công</div>
+                    </div>
+                  </button>
 
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={onOpenImport}
-              title="Thêm học phần từ Quizlet, Google Sheets hoặc văn bản (Phím I)"
-              aria-label="Thêm học phần"
-              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-            >
-              <Plus size={17} />
-              <span>Nhập / Import</span>
-              <span style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden', opacity: 0 }}>Thêm học phần</span>
-              <span className="kbd" style={{ marginLeft: 6, fontSize: 11, background: 'rgba(255,255,255,0.1)', color: 'var(--text-secondary)', border: 'none', padding: '1px 5px' }}>I</span>
-            </button>
+                  <button
+                    type="button"
+                    className="create-dropdown-item"
+                    onClick={() => {
+                      setIsCreateMenuOpen(false);
+                      onOpenAiGenerate();
+                    }}
+                  >
+                    <div className="create-dropdown-icon" style={{ background: 'rgba(168, 85, 247, 0.15)', color: '#a855f7' }}>
+                      <Sparkles size={18} />
+                    </div>
+                    <div className="create-dropdown-text">
+                      <div className="create-dropdown-title">
+                        <span>Tạo bằng AI</span>
+                        <span className="kbd" style={{ background: 'rgba(168, 85, 247, 0.2)', color: '#c084fc' }}>A</span>
+                      </div>
+                      <div className="create-dropdown-desc">Tự động sinh từ vựng & câu ví dụ theo chủ đề</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="create-dropdown-item"
+                    onClick={() => {
+                      setIsCreateMenuOpen(false);
+                      onOpenImport();
+                    }}
+                  >
+                    <div className="create-dropdown-icon" style={{ background: 'rgba(6, 182, 212, 0.15)', color: '#06b6d4' }}>
+                      <Plus size={18} />
+                    </div>
+                    <div className="create-dropdown-text">
+                      <div className="create-dropdown-title">
+                        <span>Nhập / Import</span>
+                        <span className="kbd">I</span>
+                      </div>
+                      <div className="create-dropdown-desc">Cào từ Quizlet, Google Sheets hoặc văn bản</div>
+                    </div>
+                  </button>
+                </div>
+              )}
+            </div>
+
 
             {/* Admin Management Button */}
             {user && user.role === 'admin' && (
@@ -270,147 +318,153 @@ export default function Header({
               </button>
             )}
 
-            {/* Notification Bell Button & Popover */}
-            <div className="header-notif-wrapper" ref={notifRef} style={{ position: 'relative' }}>
-              <button
-                type="button"
-                className={`btn btn-icon header-notif-btn ${(dueSets.length > 0 || todaySchedules.length > 0) ? 'has-due' : ''}`}
-                onClick={() => setIsNotifOpen((prev) => !prev)}
-                title={(dueSets.length > 0 || todaySchedules.length > 0) ? `${dueSets.length + todaySchedules.length} thông báo học tập hôm nay` : 'Không có thông báo'}
-                aria-label="Thông báo học phần tới hạn"
-                aria-expanded={isNotifOpen}
-                style={{ position: 'relative' }}
-              >
-                <Bell size={18} color={(dueSets.length > 0 || todaySchedules.length > 0) ? '#ff725b' : 'var(--text-secondary)'} />
-                {(dueSets.length > 0 || todaySchedules.length > 0) && (
-                  <span className="header-notif-badge">{dueSets.length + todaySchedules.length}</span>
-                )}
-              </button>
+            {/* Notification Bell Button & Popover (Logged-in users only) */}
+            {user && (
+              <div className="header-notif-wrapper" ref={notifRef} style={{ position: 'relative' }}>
+                <button
+                  type="button"
+                  className={`btn btn-icon header-notif-btn ${(dueSets.length > 0 || todaySchedules.length > 0) ? 'has-due' : ''}`}
+                  onClick={() => setIsNotifOpen((prev) => !prev)}
+                  title={(dueSets.length > 0 || todaySchedules.length > 0) ? `${dueSets.length + todaySchedules.length} thông báo học tập hôm nay` : 'Không có thông báo'}
+                  aria-label="Thông báo học phần tới hạn"
+                  aria-expanded={isNotifOpen}
+                  style={{ position: 'relative' }}
+                >
+                  <Bell size={18} color={(dueSets.length > 0 || todaySchedules.length > 0) ? '#ff725b' : 'var(--text-secondary)'} />
+                  {(dueSets.length > 0 || todaySchedules.length > 0) && (
+                    <span className="header-notif-badge">{dueSets.length + todaySchedules.length}</span>
+                  )}
+                </button>
 
-              {isNotifOpen && (
-                <div className="header-notif-dropdown">
-                  <div className="notif-dropdown-header">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <Bell size={16} color="#ff725b" />
-                      <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>Nhiệm Vụ & Ôn Tập Hôm Nay</span>
+                {isNotifOpen && (
+                  <div className="header-notif-dropdown">
+                    <div className="notif-dropdown-header">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Bell size={16} color="#ff725b" />
+                        <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>Nhiệm Vụ & Ôn Tập Hôm Nay</span>
+                      </div>
+                      <span className="notif-count-tag">{dueSets.length + todaySchedules.length} mục</span>
                     </div>
-                    <span className="notif-count-tag">{dueSets.length + todaySchedules.length} mục</span>
-                  </div>
 
-                  <div className="notif-dropdown-body">
-                    {/* 1. SCHEDULED SETS SECTION (Raised prominently) */}
-                    {todaySchedules.length > 0 && (
-                      <div className="notif-scheduled-section">
-                        <div className="notif-scheduled-header">
-                          <Calendar size={13} color="#f59e0b" />
-                          <span>BÀI HỌC THEO LỊCH HÔM NAY ({todaySchedules.length})</span>
+                    <div className="notif-dropdown-body">
+                      {/* 1. SCHEDULED SETS SECTION (Raised prominently) */}
+                      {todaySchedules.length > 0 && (
+                        <div className="notif-scheduled-section">
+                          <div className="notif-scheduled-header">
+                            <Calendar size={13} color="#f59e0b" />
+                            <span>BÀI HỌC THEO LỊCH HÔM NAY ({todaySchedules.length})</span>
+                          </div>
+                          {todaySchedules.map((sc) => (
+                            <div key={sc.id} className="notif-scheduled-card">
+                              <div className="notif-sched-badge-row">
+                                <span className="notif-sched-class-pill">
+                                  {sc.class_name === 'all' ? 'Toàn trung tâm' : sc.class_name}
+                                </span>
+                                <span className="notif-sched-tag">📢 Bài tập mới từ giáo viên</span>
+                              </div>
+                              <div className="notif-sched-title" style={{ fontSize: 13, fontWeight: 700 }}>
+                                Giáo viên đã đăng bài: <strong style={{ color: 'var(--accent-blue-light, #7282ff)' }}>{sc.set_title}</strong>
+                              </div>
+                              <div className="notif-sched-note" style={{ color: 'var(--text-secondary)', fontSize: 12, margin: '4px 0 8px' }}>
+                                {sc.note ? `📝 "${sc.note}"` : 'Hãy vào học và luyện tập bộ từ này ngay hôm nay nhé!'}
+                              </div>
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm notif-top-action-btn"
+                                onClick={() => {
+                                  setIsNotifOpen(false);
+                                  if (onSelectSet) onSelectSet(sc.set_id);
+                                }}
+                              >
+                                <Rocket size={13} />
+                                <span>Vào học bộ từ này ngay</span>
+                              </button>
+                            </div>
+                          ))}
                         </div>
-                        {todaySchedules.map((sc) => (
-                          <div key={sc.id} className="notif-scheduled-card">
-                            <div className="notif-sched-badge-row">
-                              <span className="notif-sched-class-pill">
-                                {sc.class_name === 'all' ? 'Toàn trung tâm' : sc.class_name}
-                              </span>
-                              <span className="notif-sched-tag">⭐ Bài học theo lịch</span>
-                            </div>
-                            <div className="notif-sched-title">{sc.set_title}</div>
-                            {sc.note && <div className="notif-sched-note">📝 {sc.note}</div>}
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm notif-top-action-btn"
-                              onClick={() => {
-                                setIsNotifOpen(false);
-                                if (onSelectSet) onSelectSet(sc.set_id);
-                              }}
-                            >
-                              <Rocket size={13} />
-                              <span>Học ngay</span>
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                      )}
 
-                    {dueSets.length === 0 && todaySchedules.length === 0 ? (
-                      <div className="notif-empty-state">
-                        <span>🎉 Tuyệt vời! Bạn không có lịch học hay bài tập quá hạn nào hôm nay.</span>
-                      </div>
-                    ) : (
-                      <>
-                        {/* Top priority due set */}
-                        {topDueSet && (
-                          <div className="notif-top-set-item">
-                            <div className="notif-top-badge">
-                              <span>⚡ Ưu tiên ôn tập</span>
-                              {topDueSet.oldestOverdueDays > 0 && (
-                                <span className="overdue-chip">Quá hạn {topDueSet.oldestOverdueDays} ngày</span>
-                              )}
+                      {dueSets.length === 0 && todaySchedules.length === 0 ? (
+                        <div className="notif-empty-state">
+                          <span>🎉 Tuyệt vời! Bạn không có lịch học hay bài tập quá hạn nào hôm nay.</span>
+                        </div>
+                      ) : (
+                        <>
+                          {/* Top priority due set */}
+                          {topDueSet && (
+                            <div className="notif-top-set-item">
+                              <div className="notif-top-badge">
+                                <span>⚡ Ưu tiên ôn tập</span>
+                                {topDueSet.oldestOverdueDays > 0 && (
+                                  <span className="overdue-chip">Quá hạn {topDueSet.oldestOverdueDays} ngày</span>
+                                )}
+                              </div>
+                              <div className="notif-set-title">{topDueSet.title}</div>
+                              <div className="notif-set-meta">
+                                <span className="notif-due-badge">{topDueSet.dueCount} từ cần ôn</span>
+                                <span className="notif-total-badge">/ {topDueSet.totalCards} từ</span>
+                              </div>
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm notif-top-action-btn"
+                                onClick={() => {
+                                  setIsNotifOpen(false);
+                                  if (onStartSetDue) onStartSetDue(topDueSet.id);
+                                }}
+                              >
+                                <Rocket size={14} />
+                                <span>Học ngay</span>
+                              </button>
                             </div>
-                            <div className="notif-set-title">{topDueSet.title}</div>
-                            <div className="notif-set-meta">
-                              <span className="notif-due-badge">{topDueSet.dueCount} từ cần ôn</span>
-                              <span className="notif-total-badge">/ {topDueSet.totalCards} từ</span>
-                            </div>
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm notif-top-action-btn"
-                              onClick={() => {
-                                setIsNotifOpen(false);
-                                if (onStartSetDue) onStartSetDue(topDueSet.id);
-                              }}
-                            >
-                              <Rocket size={14} />
-                              <span>Học ngay</span>
-                            </button>
-                          </div>
-                        )}
+                          )}
 
-                        {/* Other due sets */}
-                        {dueSets.length > 1 && (
-                          <div className="notif-other-section">
-                            <div className="notif-other-label">Các bộ từ khác ({dueSets.length - 1}):</div>
-                            <div className="notif-other-list">
-                              {dueSets.slice(1).map((s) => (
-                                <div
-                                  key={s.id}
-                                  className="notif-set-item"
-                                  onClick={() => {
-                                    setIsNotifOpen(false);
-                                    if (onStartSetDue) onStartSetDue(s.id);
-                                  }}
-                                >
-                                  <div style={{ minWidth: 0, flex: 1 }}>
-                                    <div className="notif-sub-title">{s.title}</div>
-                                    <div className="notif-sub-meta">
-                                      <span className="notif-due-pill">{s.dueCount} từ đến hạn</span>
-                                    </div>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
+                          {/* Other due sets */}
+                          {dueSets.length > 1 && (
+                            <div className="notif-other-section">
+                              <div className="notif-other-label">Các bộ từ khác ({dueSets.length - 1}):</div>
+                              <div className="notif-other-list">
+                                {dueSets.slice(1).map((s) => (
+                                  <div
+                                    key={s.id}
+                                    className="notif-set-item"
+                                    onClick={() => {
                                       setIsNotifOpen(false);
                                       if (onStartSetDue) onStartSetDue(s.id);
                                     }}
-                                    title={`Học ${s.title}`}
                                   >
-                                    <ArrowRight size={14} />
-                                  </button>
-                                </div>
-                              ))}
+                                    <div style={{ minWidth: 0, flex: 1 }}>
+                                      <div className="notif-sub-title">{s.title}</div>
+                                      <div className="notif-sub-meta">
+                                        <span className="notif-due-pill">{s.dueCount} từ đến hạn</span>
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-sm"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setIsNotifOpen(false);
+                                        if (onStartSetDue) onStartSetDue(s.id);
+                                      }}
+                                      title={`Học ${s.title}`}
+                                    >
+                                      <ArrowRight size={14} />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
                             </div>
-                          </div>
-                        )}
-                      </>
-                    )}
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
-            {/* Time-Travel Indicator Chip */}
-            {simulatedDate && (
+            {/* Time-Travel Indicator Chip (Admin or dev test only) */}
+            {user && simulatedDate && (
               <div
                 className="header-simulated-date-chip"
                 title={`Đang trong chế độ kiểm thử ngày: ${simulatedDate}. Nhấp để trở về ngày thực tế.`}
@@ -424,56 +478,56 @@ export default function Header({
               </div>
             )}
 
-            {/* Streak Badge (Desktop) */}
-            <div
-              className="header-streak-badge"
-              title={`Chuỗi học tập liên tiếp: ${streakCount || 0} ngày`}
-            >
-              <Flame size={14} color="#ff725b" />
-              <span>{streakCount || 0}</span>
+            {/* Streak Badge (Desktop - Logged-in users only) */}
+            {user && (
+              <div
+                className="header-streak-badge"
+                title={`Chuỗi học tập liên tiếp: ${streakCount || 0} ngày`}
+              >
+                <Flame size={14} color="#ff725b" />
+                <span>{streakCount || 0}</span>
+              </div>
+            )}
+
+
+            {/* Utility Quick Actions Group */}
+            <div className="header-utility-group">
+              {/* Theme Toggle Button */}
+              <button
+                type="button"
+                className="btn btn-icon btn-theme-toggle"
+                onClick={onToggleTheme}
+                title={theme === 'dark' ? 'Chuyển sang giao diện Sáng (Light Mode)' : 'Chuyển sang giao diện Tối (Dark Mode)'}
+                aria-label="Chuyển đổi giao diện Sáng / Tối"
+              >
+                {theme === 'dark' ? <Sun size={18} color="#ffcd1f" /> : <Moon size={18} color="#4255ff" />}
+              </button>
+
+              {/* Feedback / Bug Report Button (Logged-in users only) */}
+              {user && (
+                <button
+                  type="button"
+                  className="btn btn-icon btn-ghost header-feedback-btn"
+                  onClick={onOpenFeedback}
+                  title="Báo lỗi hoặc đóng góp ý kiến"
+                  aria-label="Báo lỗi & Góp ý"
+                >
+                  <MessageSquare size={18} />
+                </button>
+              )}
+
+              {/* Settings Button */}
+              <button
+                className="btn btn-icon"
+                onClick={onOpenSettings}
+                title="Cài đặt API Key & Tùy chọn"
+                aria-label="Cài đặt"
+              >
+                <Settings size={18} />
+              </button>
             </div>
-
-            {/* Theme Toggle Button */}
-            <button
-              type="button"
-              className="btn btn-icon btn-theme-toggle"
-              onClick={onToggleTheme}
-              title={theme === 'dark' ? 'Chuyển sang giao diện Sáng (Light Mode)' : 'Chuyển sang giao diện Tối (Dark Mode)'}
-              aria-label="Chuyển đổi giao diện Sáng / Tối"
-            >
-              {theme === 'dark' ? <Sun size={19} color="#ffcd1f" /> : <Moon size={19} color="#4255ff" />}
-            </button>
-
-            {/* Feedback / Bug Report Button */}
-            <button
-              type="button"
-              className="btn btn-icon btn-ghost header-feedback-btn"
-              onClick={onOpenFeedback}
-              title="Báo lỗi hoặc đóng góp ý kiến"
-              aria-label="Báo lỗi & Góp ý"
-            >
-              <MessageSquare size={19} />
-            </button>
-
-            <button
-              className="btn btn-icon"
-              onClick={onOpenSettings}
-              title="Cài đặt API Key & Tùy chọn"
-            >
-              <Settings size={20} />
-            </button>
           </div>
 
-          {/* Mobile Leaderboard Quick Trigger */}
-          <button
-            type="button"
-            className="btn btn-icon mobile-leaderboard-toggle"
-            onClick={onOpenLeaderboardMobile}
-            title="Bảng xếp hạng"
-            style={{ marginRight: 4, color: '#ffcd1f' }}
-          >
-            <Trophy size={18} />
-          </button>
 
           {/* Mobile Menu Toggle Button (Visible only on screens <= 768px via CSS) */}
           <button
@@ -568,7 +622,7 @@ export default function Header({
                 {activeFolder && <span className="drawer-badge">{activeFolder.name}</span>}
               </button>
 
-              {dueSets.length > 0 && (
+              {user && dueSets.length > 0 && (
                 <button
                   type="button"
                   className="mobile-drawer-nav-item"
@@ -611,18 +665,6 @@ export default function Header({
               >
                 <Sparkles size={18} color="#a855f7" />
                 <span>Tạo học phần bằng AI</span>
-              </button>
-
-              <button
-                type="button"
-                className="mobile-drawer-nav-item"
-                onClick={() => {
-                  setIsDrawerOpen(false);
-                  onOpenLeaderboardMobile();
-                }}
-              >
-                <Trophy size={18} color="#ffcd1f" />
-                <span>Bảng xếp hạng học tập</span>
               </button>
 
               <button

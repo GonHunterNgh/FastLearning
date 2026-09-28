@@ -1,0 +1,24 @@
+{
+  "name": "QuizFast - Học Từ Vựng",
+  "short_name": "QuizFast",
+  "description": "Ứng dụng học từ vựng tiếng Anh với phát âm chuẩn native và nhắc lịch học Spaced Repetition.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a092d",
+  "theme_color": "#4255ff",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/logo192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/logo512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ]
+}

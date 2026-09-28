@@ -1,0 +1,215 @@
+import base64
+import json
+import logging
+from typing import Optional, Dict, Any
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+from database import get_db
+from models import User, PushSubscription
+from auth import get_optional_user, get_current_approved_user
+import config
+
+logger = logging.getLogger("push_notification")
+
+router = APIRouter(prefix="/api/push", tags=["Push Notifications"])
+
+class SubscribeRequest(BaseModel):
+    endpoint: str = Field(..., description="Push subscription endpoint URL")
+    keys: Dict[str, str] = Field(..., description="Keys: p256dh and auth")
+
+class PushMessageRequest(BaseModel):
+    title: str = Field(..., description="Notification title")
+    body: str = Field(..., description="Notification body")
+    url: Optional[str] = Field("/", description="Target URL when clicked")
+    tag: Optional[str] = Field("quizfast-general", description="Notification tag/id")
+    target_class: Optional[str] = Field(None, description="Optional class filter e.g. Lớp A or all")
+
+@router.get("/public-key")
+def get_public_key():
+    """Return the VAPID Public Key for client PushManager subscription."""
+    return {"publicKey": config.VAPID_PUBLIC_KEY}
+
+@router.post("/subscribe")
+def register_subscription(
+    payload: SubscribeRequest,
+    request: Request,
+    current_user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """Save or update push subscription for the logged-in user."""
+    p256dh = payload.keys.get("p256dh", "")
+    auth = payload.keys.get("auth", "")
+
+    if not payload.endpoint or not p256dh or not auth:
+        raise HTTPException(status_code=400, detail="Thông tin subscription không đầy đủ.")
+
+    user_agent = request.headers.get("user-agent", "")[:250]
+
+    existing = db.query(PushSubscription).filter(PushSubscription.endpoint == payload.endpoint).first()
+    if existing:
+        existing.user_id = current_user.id if current_user else None
+        existing.p256dh = p256dh
+        existing.auth = auth
+        existing.user_agent = user_agent
+    else:
+        new_sub = PushSubscription(
+            user_id=current_user.id if current_user else None,
+            endpoint=payload.endpoint,
+            p256dh=p256dh,
+            auth=auth,
+            user_agent=user_agent,
+        )
+        db.add(new_sub)
+
+    db.commit()
+    return {"status": "ok", "message": "Đã lưu đăng ký nhận thông báo đẩy thành công."}
+
+def send_web_push(subscription_info: Dict[str, Any], payload_data: Dict[str, Any]) -> bool:
+    """Send web push notification using pywebpush."""
+    try:
+        from pywebpush import webpush, WebPushException
+
+        private_key_pem = base64.b64decode(config.VAPID_PRIVATE_KEY_B64).decode("utf-8")
+        
+        webpush(
+            subscription_info=subscription_info,
+            data=json.dumps(payload_data, ensure_ascii=False),
+            vapid_private_key=private_key_pem,
+            vapid_claims={"sub": config.VAPID_CLAIMS_SUB},
+            timeout=10,
+        )
+        return True
+    except Exception as e:
+        logger.warning(f"WebPush delivery failed: {e}")
+        return False
+
+@router.post("/broadcast")
+def broadcast_notification(
+    payload: PushMessageRequest,
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    """Admin broadcasts a push notification to users."""
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền gửi thông báo đẩy.")
+
+    query = db.query(PushSubscription).join(User, PushSubscription.user_id == User.id, isouter=True)
+    if payload.target_class and payload.target_class != "all":
+        query = query.filter(User.class_name == payload.target_class)
+
+    subs = query.all()
+    success_count = 0
+    fail_count = 0
+
+    notification_payload = {
+        "title": payload.title,
+        "body": payload.body,
+        "url": payload.url or "/",
+        "tag": payload.tag or "quizfast-notif",
+        "icon": "/logo192.png",
+        "badge": "/logo192.png",
+    }
+
+    for s in subs:
+        sub_info = {
+            "endpoint": s.endpoint,
+            "keys": {
+                "p256dh": s.p256dh,
+                "auth": s.auth,
+            }
+        }
+        if send_web_push(sub_info, notification_payload):
+            success_count += 1
+        else:
+            fail_count += 1
+
+    return {
+        "status": "ok",
+        "total_targets": len(subs),
+        "success": success_count,
+        "failed": fail_count,
+    }
+
+@router.post("/send-due-reminders")
+def send_due_reminders(
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Quét danh sách học viên có từ vựng đến hạn hôm nay và gửi thông báo nhắc học với văn phong đáng yêu.
+    """
+    from datetime import datetime
+    import random
+    from models import StudySet
+
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền kích hoạt gửi nhắc học hàng loạt.")
+
+    today_str = datetime.utcnow().strftime("%Y-%m-%d")
+    
+    CUTE_TITLES = [
+        "Học đi bạn ei! 🥺✨",
+        "Bạn ơi hôm nay chưa vào học nè! 🌸",
+        "Ting ting! QuizFast nhớ bạn rùi á 💖",
+        "Chớp mắt cái là đến giờ ôn bài nè bạn ơi! 🚀",
+        "Duy trì chuỗi học siêu cấp vip pro thui nào! 🔥",
+    ]
+
+    CUTE_BODIES = [
+        "Có {count} từ vựng đang xếp hàng đợi bạn ghé thăm nè. Vào lướt xíu là xong ngay thui hà! 🥰",
+        "Đừng để mấy từ vựng cô đơn nha! Hôm nay có {count} từ cần bạn ôn lại đó, cố lên nè! 💪✨",
+        "Vào làm bài 3 phút thui bạn ei, giữ vững phong độ đỉnh nóc kịch trần nào! 🌟",
+        "Não bộ đang sẵn sàng nạp năng lượng rùi á! Ôn ngay {count} từ hôm nay nha bạn iu! 🥑📚",
+    ]
+
+    users = db.query(User).filter(User.role != "admin").all()
+    notified_count = 0
+
+    for u in users:
+        sets = db.query(StudySet).filter(StudySet.user_id == u.id).all()
+        due_cards_count = 0
+        for s in sets:
+            if not s.cards:
+                continue
+            try:
+                cards = json.loads(s.cards) if isinstance(s.cards, str) else s.cards
+                for c in cards:
+                    srs = c.get("srs", {})
+                    due_date = srs.get("dueDate", "")
+                    if due_date and due_date <= today_str:
+                        due_cards_count += 1
+            except Exception:
+                pass
+
+        if due_cards_count > 0:
+            user_subs = db.query(PushSubscription).filter(PushSubscription.user_id == u.id).all()
+            title = random.choice(CUTE_TITLES)
+            body_template = random.choice(CUTE_BODIES)
+            body = body_template.format(count=due_cards_count)
+
+            payload = {
+                "title": title,
+                "body": body,
+                "url": "/",
+                "tag": f"due-reminder-{today_str}",
+                "icon": "/logo192.png",
+                "badge": "/logo192.png",
+            }
+
+            for s in user_subs:
+                sub_info = {
+                    "endpoint": s.endpoint,
+                    "keys": {
+                        "p256dh": s.p256dh,
+                        "auth": s.auth,
+                    }
+                }
+                if send_web_push(sub_info, payload):
+                    notified_count += 1
+
+    return {
+        "status": "ok",
+        "message": f"Đã gửi nhắc nhở siêu dễ thương tới {notified_count} thiết bị của học viên!",
+        "notified_devices": notified_count,
+    }

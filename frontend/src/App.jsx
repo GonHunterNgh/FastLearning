@@ -7,7 +7,6 @@ import SpellingMode from './components/SpellingMode';
 import ImportModal from './components/ImportModal';
 import AiGenerateModal from './components/AiGenerateModal';
 import DailyDueGreetingModal from './components/DailyDueGreetingModal';
-import LeaderboardWidget from './components/LeaderboardWidget';
 import CreateSetModal from './components/CreateSetModal';
 import SettingsModal from './components/SettingsModal';
 import FolderModal from './components/FolderModal';
@@ -78,7 +77,6 @@ export default function App() {
       return true;
     }
   });
-  const [isLeaderboardMobileOpen, setIsLeaderboardMobileOpen] = useState(false);
   const [streakData, setStreakData] = useState(() => getStreakData());
   const [activeImportJob, setActiveImportJob] = useState(null);
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
@@ -129,8 +127,9 @@ export default function App() {
     loadTodaySchedules();
   }, [loadTodaySchedules]);
 
-  // Fetch all sets from all users across the entire system on mount
+  // Fetch all sets from all users across the entire system when logged in (Admin or Students)
   useEffect(() => {
+    if (!currentUser) return;
     fetchAllSystemSets().then((systemSets) => {
       if (Array.isArray(systemSets) && systemSets.length > 0) {
         setSets((prev) => {
@@ -146,7 +145,7 @@ export default function App() {
         });
       }
     });
-  }, []);
+  }, [currentUser]);
 
   // Auto-login test admin account ONLY in explicit development mode via ?test_admin=1
   useEffect(() => {
@@ -363,30 +362,8 @@ export default function App() {
     }
   }, [filteredSets, activeSetId]);
 
-  // Auto-select today's scheduled set when todaySchedules loads or user/simulated date changes
-  const hasAutoSelectedScheduledSet = useRef(false);
-  const prevUserRef = useRef(currentUser?.id);
-  const prevDateRef = useRef(simulatedDate);
-
-  useEffect(() => {
-    if (prevUserRef.current !== currentUser?.id || prevDateRef.current !== simulatedDate) {
-      prevUserRef.current = currentUser?.id;
-      prevDateRef.current = simulatedDate;
-      hasAutoSelectedScheduledSet.current = false;
-    }
-  }, [currentUser?.id, simulatedDate]);
-
-  useEffect(() => {
-    if (todaySchedules && todaySchedules.length > 0 && !hasAutoSelectedScheduledSet.current) {
-      const targetSched = todaySchedules[0];
-      const match = filteredSets.find((s) => s.id === targetSched.set_id);
-      if (match) {
-        setActiveId(match.id);
-        setActiveSetId(match.id);
-        hasAutoSelectedScheduledSet.current = true;
-      }
-    }
-  }, [todaySchedules, filteredSets]);
+  // Student keeps their last active set (no auto-forcing activeSetId when new schedule arrives)
+  // The new schedule is prominently announced via Notification Bell and can be opened with 1 click.
 
   // Switch study mode and persist to localStorage
   const handleSelectMode = (mode) => {
@@ -743,7 +720,6 @@ export default function App() {
         simulatedDate={simulatedDate}
         onSetSimulatedDate={handleSetSimulatedDate}
         onStartSetDue={handleStartSetDue}
-        onOpenLeaderboardMobile={() => setIsLeaderboardMobileOpen(true)}
         onOpenDailyDueModal={() => setIsDailyGreetingOpen(true)}
         onOpenAuth={() => {
           setAuthNotice('');
@@ -774,24 +750,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Raised Scheduled Set Banner */}
-        {activeSet?.isScheduledToday && (
-          <div className="raised-scheduled-banner">
-            <div className="raised-banner-left">
-              <div className="raised-tag-row">
-                <span className="raised-glow-pill">
-                  ⭐ BÀI HỌC THEO LỊCH HÔM NAY
-                </span>
-                <span className="raised-class-pill">
-                  {activeSet.scheduleClass === 'all' ? 'Toàn trung tâm' : activeSet.scheduleClass}
-                </span>
-              </div>
-              <div className="raised-banner-desc">
-                {activeSet.scheduleNote || 'Nhiệm vụ học tập được giáo viên phân bổ cho hôm nay. Hoàn thành để duy trì chuỗi học!'}
-              </div>
-            </div>
-          </div>
-        )}
+
         {filteredSets.length === 0 ? (
           <div
             style={{
@@ -988,7 +947,7 @@ export default function App() {
       />
 
       <DailyDueGreetingModal
-        isOpen={isDailyGreetingOpen && dueSets.length > 0}
+        isOpen={Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0)}
         onClose={handleCloseDailyGreeting}
         dueSets={dueSets}
         topDueSet={topDueSet}
@@ -996,13 +955,6 @@ export default function App() {
         streakData={streakData}
         totalSetsCount={sets.length}
         onStartSetDue={handleStartSetDue}
-      />
-
-      <LeaderboardWidget
-        currentUser={currentUser}
-        streakData={streakData}
-        isOpenMobile={isLeaderboardMobileOpen}
-        onCloseMobile={() => setIsLeaderboardMobileOpen(false)}
       />
 
       <AuthModal

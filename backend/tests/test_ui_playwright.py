@@ -34,7 +34,7 @@ def test_ui_playwright_e2e():
         time.sleep(0.3)
         notif_dropdown = page.locator(".header-notif-dropdown")
         notif_dropdown.wait_for()
-        assert "Bộ từ tới hạn hôm nay" in notif_dropdown.text_content()
+        assert ("Nhiệm Vụ & Ôn Tập Hôm Nay" in notif_dropdown.text_content() or "Giáo viên đã đăng bài" in notif_dropdown.text_content())
         # Close notification dropdown by clicking bell again
         notif_btn.click()
         time.sleep(0.3)
@@ -80,8 +80,10 @@ def test_ui_playwright_e2e():
         time.sleep(0.4)
         assert page.locator(".card-perspective-box").is_visible()
 
-        # 8. Test Dedicated AI Generate Modal trigger
-        page.locator('.header-ai-btn').click()
+        # 8. Test Dedicated AI Generate Modal trigger via Unified Create Dropdown
+        page.locator('.header-create-btn').click()
+        time.sleep(0.3)
+        page.locator('.create-dropdown-item:has-text("Tạo bằng AI")').click()
         time.sleep(0.3)
         ai_dialog = page.locator('.ai-generate-dialog')
         ai_dialog.wait_for()
@@ -90,8 +92,10 @@ def test_ui_playwright_e2e():
         page.locator('.ai-generate-dialog button[aria-label="Đóng"]').click()
         time.sleep(0.3)
 
-        # 9. Test Import Modal (verify 3 tabs and no text wrap)
-        page.locator('button[aria-label="Thêm học phần"]').click()
+        # 9. Test Import Modal (verify 3 tabs and no text wrap) via Unified Create Dropdown
+        page.locator('.header-create-btn').click()
+        time.sleep(0.3)
+        page.locator('.create-dropdown-item:has-text("Nhập / Import")').click()
         time.sleep(0.3)
         import_dialog = page.locator('.modal-dialog:has-text("Thêm học phần từ vựng mới")')
         import_dialog.wait_for()

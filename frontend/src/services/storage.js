@@ -44,29 +44,51 @@ export const DEFAULT_INITIAL_SETS = DEFAULT_GUEST_SETS;
 
 export function getSets() {
   try {
+    const userRaw = localStorage.getItem('quizfast_user_v1');
+    const isLoggedIn = !!userRaw;
+    let currentUser = null;
+    try {
+      if (userRaw) currentUser = JSON.parse(userRaw);
+    } catch {}
+
+    const defaultSets = (currentUser && currentUser.role === 'admin') ? ALL_TEST_SETS : DEFAULT_GUEST_SETS;
+
     const raw = localStorage.getItem(STORAGE_KEY_SETS);
     if (!raw) {
-      saveSets(ALL_TEST_SETS);
-      return ALL_TEST_SETS;
+      saveSets(defaultSets);
+      return defaultSets;
     }
     let parsed = json_safe_parse(raw);
     if (!Array.isArray(parsed) || parsed.length === 0) {
-      saveSets(ALL_TEST_SETS);
-      return ALL_TEST_SETS;
+      saveSets(defaultSets);
+      return defaultSets;
     }
 
-    // Ensure all test sets from the system are present in local storage
-    const existingIds = new Set(parsed.map((s) => s.id));
-    const missingSets = ALL_TEST_SETS.filter((s) => !existingIds.has(s.id));
-    if (missingSets.length > 0) {
-      parsed = [...parsed, ...missingSets];
-      saveSets(parsed);
+    // For Guest (not logged in): strictly keep only the 2 guest sample sets, preventing stale cached sets
+    if (!isLoggedIn) {
+      const guestIds = new Set(DEFAULT_GUEST_SETS.map((s) => s.id));
+      const filtered = parsed.filter((s) => guestIds.has(s.id));
+      if (filtered.length === DEFAULT_GUEST_SETS.length) {
+        return filtered;
+      }
+      saveSets(DEFAULT_GUEST_SETS);
+      return DEFAULT_GUEST_SETS;
+    }
+
+    // For Admin: ensure all test sets are present in local storage
+    if (currentUser?.role === 'admin') {
+      const existingIds = new Set(parsed.map((s) => s.id));
+      const missingSets = ALL_TEST_SETS.filter((s) => !existingIds.has(s.id));
+      if (missingSets.length > 0) {
+        parsed = [...parsed, ...missingSets];
+        saveSets(parsed);
+      }
     }
 
     return parsed;
   } catch (e) {
     console.error('Error loading sets from localStorage', e);
-    return ALL_TEST_SETS;
+    return DEFAULT_GUEST_SETS;
   }
 }
 

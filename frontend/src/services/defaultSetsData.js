@@ -69,8 +69,78 @@ export const QUICK_TRIAL_SET = [
         "testStatus": "untested"
       }
     ]
+  },
+  {
+    "id": "set-guest-fun-daily",
+    "title": "Từ vựng Giao tiếp Hàng ngày (Demo 6 từ)",
+    "description": "Bộ từ vựng giao tiếp thực tế, vui nhộn và thông dụng mỗi ngày.",
+    "createdAt": "2026-09-22T08:00:00.000Z",
+    "cards": [
+      {
+        "id": "c-guest-fun-1",
+        "term": "awesome (adj)",
+        "ipa": "/ˈɔː.səm/",
+        "definition": "tuyệt vời, đỉnh chóp",
+        "example": "That magic trick was absolutely awesome!",
+        "example_vi": "Màn ảo thuật đó thực sự quá đỉnh chóp!",
+        "isStarred": true,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-guest-fun-2",
+        "term": "chill out (v)",
+        "ipa": "/tʃɪl aʊt/",
+        "definition": "thư giãn, xả hơi",
+        "example": "Let's grab a coffee and chill out this weekend.",
+        "example_vi": "Cuối tuần này đi uống cà phê xả hơi một chút đi.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-guest-fun-3",
+        "term": "hang out (v)",
+        "ipa": "/hæŋ aʊt/",
+        "definition": "đi chơi, tụ tập bạn bè",
+        "example": "They usually hang out at the park after school.",
+        "example_vi": "Họ thường tụ tập đi chơi ở công viên sau giờ học.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-guest-fun-4",
+        "term": "curious (adj)",
+        "ipa": "/ˈkjʊr.i.əs/",
+        "definition": "tò mò, ham học hỏi",
+        "example": "Children are always curious about how things work.",
+        "example_vi": "Trẻ nhỏ luôn tò mò về cách mọi thứ vận hành.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-guest-fun-5",
+        "term": "cheerful (adj)",
+        "ipa": "/ˈtʃɪr.fəl/",
+        "definition": "vui tươi, rạng rỡ",
+        "example": "Her cheerful smile brightened up the whole room.",
+        "example_vi": "Nụ cười rạng rỡ của cô ấy làm bừng sáng cả căn phòng.",
+        "isStarred": true,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-guest-fun-6",
+        "term": "adventure (n)",
+        "ipa": "/ədˈven.tʃər/",
+        "definition": "chuyến phiêu lưu thú vị",
+        "example": "Life is a daring adventure or nothing at all.",
+        "example_vi": "Cuộc sống hoặc là một chuyến phiêu lưu táo bạo, hoặc chẳng là gì cả.",
+        "isStarred": false,
+        "testStatus": "untested"
+      }
+    ]
   }
 ];
+
+export const GUEST_TWO_SETS = QUICK_TRIAL_SET;
 
 /**
  * Toàn bộ các bộ từ mẫu trên bản local/test (dành cho Admin/Tester)
@@ -558,5 +628,6 @@ export const ALL_TEST_SETS = [
   }
 ];
 
-export const DEFAULT_GUEST_SETS = ALL_TEST_SETS;
-export const DEFAULT_INITIAL_SETS = ALL_TEST_SETS;
+export const DEFAULT_GUEST_SETS = GUEST_TWO_SETS;
+export const DEFAULT_INITIAL_SETS = GUEST_TWO_SETS;
+

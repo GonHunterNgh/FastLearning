@@ -120,6 +120,38 @@ def create_schedule(
     db.commit()
     db.refresh(schedule)
 
+    # Automatically broadcast Web Push Notification to students
+    try:
+        from routes.push_routes import send_web_push
+        from models import PushSubscription
+
+        query = db.query(PushSubscription).join(User, PushSubscription.user_id == User.id, isouter=True)
+        if schedule.class_name and schedule.class_name != "all":
+            query = query.filter(User.class_name == schedule.class_name)
+
+        subs = query.all()
+        notification_payload = {
+            "title": f"✨ Bạn ơi, giáo viên vừa giao bài mới nè! 💌",
+            "body": f"Bộ từ '{schedule.set_title}' đang đợi bạn khám phá á. {schedule.note or 'Vào luyện xíu là thuộc ngay thui nè bạn ei!'} 🥰",
+            "url": f"/?set_id={schedule.set_id}",
+            "tag": f"schedule-{schedule.id}",
+            "icon": "/logo192.png",
+            "badge": "/logo192.png",
+        }
+
+        for s in subs:
+            sub_info = {
+                "endpoint": s.endpoint,
+                "keys": {
+                    "p256dh": s.p256dh,
+                    "auth": s.auth,
+                }
+            }
+            send_web_push(sub_info, notification_payload)
+    except Exception as e:
+        # Non-blocking if push service fails
+        pass
+
     return {
         "status": "success",
         "schedule": {

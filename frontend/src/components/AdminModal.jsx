@@ -28,6 +28,7 @@ import {
   CalendarDays,
   Sparkles,
   Plus,
+  Bell,
 } from 'lucide-react';
 import {
   fetchAllUsers,
@@ -49,6 +50,7 @@ import {
   deleteAdminSchedule,
   seedMockSchedules,
   clearAllSchedules,
+  sendDueReminders,
 } from '../services/api';
 
 export default function AdminModal({
@@ -77,6 +79,7 @@ export default function AdminModal({
   const [newScheduleDate, setNewScheduleDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [newScheduleNote, setNewScheduleNote] = useState('');
   const [isSubmittingSchedule, setIsSubmittingSchedule] = useState(false);
+  const [isSendingReminders, setIsSendingReminders] = useState(false);
 
   // Feedbacks state
   const [feedbacks, setFeedbacks] = useState([]);
@@ -637,16 +640,40 @@ export default function AdminModal({
                 </select>
               </div>
 
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => loadClassProgress(selectedClass)}
-                disabled={isClassLoading}
-                style={{ padding: '6px 12px' }}
-              >
-                <RefreshCw size={13} className={isClassLoading ? 'animate-spin' : ''} />
-                <span>Cập nhật</span>
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={async () => {
+                    setIsSendingReminders(true);
+                    try {
+                      const res = await sendDueReminders();
+                      setActionSuccessMsg(res.message || 'Đã gửi nhắc học siêu dễ thương thành công!');
+                    } catch (e) {
+                      setErrorMsg(e.message || 'Lỗi gửi thông báo nhắc học');
+                    } finally {
+                      setIsSendingReminders(false);
+                    }
+                  }}
+                  disabled={isSendingReminders}
+                  title="Gửi thông báo đẩy với văn phong dễ thương đến toàn bộ học viên có từ vựng đến hạn hôm nay"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#f59e0b', borderColor: 'rgba(245, 158, 11, 0.4)' }}
+                >
+                  <Bell size={13} />
+                  <span>{isSendingReminders ? 'Đang gửi...' : '💌 Gửi nhắc học (Văn đáng yêu)'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => loadClassProgress(selectedClass)}
+                  disabled={isClassLoading}
+                  style={{ padding: '6px 12px' }}
+                >
+                  <RefreshCw size={13} className={isClassLoading ? 'animate-spin' : ''} />
+                  <span>Cập nhật</span>
+                </button>
+              </div>
             </div>
 
             {/* 4 Summary Metric Cards */}

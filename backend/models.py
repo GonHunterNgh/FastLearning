@@ -13,6 +13,7 @@ class User(Base):
     role = Column(String(20), nullable=False, default="user") # "admin" | "user"
     is_approved = Column(Boolean, nullable=False, default=False)
     class_name = Column(String(50), nullable=True, default="Lớp A")
+    reminder_time = Column(String(10), nullable=True, default="20:00") # "HH:MM", default 20:00
     created_at = Column(DateTime, default=datetime.utcnow)
 
     sets = relationship("StudySet", back_populates="owner", cascade="all, delete-orphan")
@@ -81,4 +82,18 @@ class StudySchedule(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     creator = relationship("User", foreign_keys=[created_by])
+
+class PushSubscription(Base):
+    __tablename__ = "push_subscriptions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    endpoint = Column(Text, nullable=False, unique=True, index=True)
+    p256dh = Column(Text, nullable=False)
+    auth = Column(Text, nullable=False)
+    user_agent = Column(String(255), nullable=True, default="")
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    user = relationship("User", backref="push_subscriptions")
+
 

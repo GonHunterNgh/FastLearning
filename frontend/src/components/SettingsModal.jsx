@@ -9,6 +9,11 @@ import {
   importFromJSON,
   triggerBrowserDownload,
 } from '../services/exportFolderEngine';
+import {
+  requestAndSubscribePush,
+  getNotificationPermissionState,
+  isPushNotificationSupported,
+} from '../services/pushNotification';
 
 export default function SettingsModal({
   isOpen,
@@ -24,13 +29,32 @@ export default function SettingsModal({
   const [exportTargetSetId, setExportTargetSetId] = useState(activeSetId || sets[0]?.id || '');
   const [isTestingAudio, setIsTestingAudio] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [pushStatus, setPushStatus] = useState(() => getNotificationPermissionState());
+  const [isPushSubscribing, setIsPushSubscribing] = useState(false);
+  const [pushMsg, setPushMsg] = useState('');
 
   useEffect(() => {
     if (isOpen) {
       setSettings(getAppSettings());
       setSavedSuccess(false);
+      setPushStatus(getNotificationPermissionState());
+      setPushMsg('');
     }
   }, [isOpen]);
+
+  const handleEnablePush = async () => {
+    setIsPushSubscribing(true);
+    setPushMsg('');
+    try {
+      await requestAndSubscribePush();
+      setPushStatus('granted');
+      setPushMsg('✅ Đã bật thông báo đẩy thành công! Thiết bị sẽ nhận được thông báo khi giáo viên giao bài.');
+    } catch (err) {
+      setPushMsg(`❌ ${err.message || 'Không thể đăng ký nhận thông báo.'}`);
+    } finally {
+      setIsPushSubscribing(false);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -278,6 +302,46 @@ export default function SettingsModal({
                 title="Xuất file CSV (.csv)"
               >
                 <span style={{ fontWeight: 600, fontSize: 12 }}>Xuất Excel</span>
+              </button>
+            </div>
+
+            {/* 4. Thông báo đẩy Web Push (iPhone PWA / Android / Máy tính) */}
+            <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', marginTop: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+                  4. Thông báo nhắc học (Web Push)
+                </h3>
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: 12,
+                    background: pushStatus === 'granted' ? 'rgba(34, 197, 94, 0.15)' : 'rgba(234, 179, 8, 0.15)',
+                    color: pushStatus === 'granted' ? '#22c55e' : '#eab308',
+                  }}
+                >
+                  {pushStatus === 'granted' ? '🟢 Đã kích hoạt' : '⚠️ Chưa bật'}
+                </span>
+              </div>
+              <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '0 0 10px', lineHeight: 1.4 }}>
+                Nhận thông báo khi giáo viên đăng bài mới hoặc nhắc nhở từ vựng đến hạn ôn tập (Hỗ trợ màn hình khóa iPhone khi Add to Home Screen và Android).
+              </p>
+
+              {pushMsg && (
+                <div style={{ fontSize: 12, padding: '6px 10px', borderRadius: 6, marginBottom: 8, background: 'rgba(66, 85, 255, 0.12)', color: '#7282ff' }}>
+                  {pushMsg}
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleEnablePush}
+                disabled={isPushSubscribing}
+                style={{ width: '100%', fontSize: 12, padding: '8px 12px', justifyContent: 'center' }}
+              >
+                {isPushSubscribing ? 'Đang xử lý...' : pushStatus === 'granted' ? '🔔 Cập nhật lại quyền nhận thông báo' : '🔔 Bật thông báo đẩy trên thiết bị này'}
               </button>
             </div>
 
