@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { getAppSettings, saveAppSettings } from '../services/storage';
-import { playAudio } from '../services/api';
+import { playAudio, updateUserReminderTime } from '../services/api';
 import {
   exportToAnkiTSV,
   exportToCSV,
@@ -32,6 +32,14 @@ export default function SettingsModal({
   const [pushStatus, setPushStatus] = useState(() => getNotificationPermissionState());
   const [isPushSubscribing, setIsPushSubscribing] = useState(false);
   const [pushMsg, setPushMsg] = useState('');
+  const [reminderTime, setReminderTime] = useState(() => {
+    try {
+      const user = JSON.parse(localStorage.getItem('quizfast_user_v1') || '{}');
+      return user.reminder_time || getAppSettings().reminderTime || '20:00';
+    } catch {
+      return '20:00';
+    }
+  });
 
   useEffect(() => {
     if (isOpen) {
@@ -39,8 +47,31 @@ export default function SettingsModal({
       setSavedSuccess(false);
       setPushStatus(getNotificationPermissionState());
       setPushMsg('');
+      try {
+        const user = JSON.parse(localStorage.getItem('quizfast_user_v1') || '{}');
+        if (user.reminder_time) {
+          setReminderTime(user.reminder_time);
+        }
+      } catch {}
     }
   }, [isOpen]);
+
+  const handleReminderTimeChange = async (e) => {
+    const val = e.target.value;
+    setReminderTime(val);
+    handleChange('reminderTime', val);
+    try {
+      await updateUserReminderTime(val);
+      try {
+        const u = JSON.parse(localStorage.getItem('quizfast_user_v1') || '{}');
+        u.reminder_time = val;
+        localStorage.setItem('quizfast_user_v1', JSON.stringify(u));
+      } catch {}
+      setPushMsg(`✅ Đã lưu giờ nhắc học mỗi ngày: ${val}`);
+    } catch (err) {
+      console.warn('Could not sync reminder time:', err);
+    }
+  };
 
   const handleEnablePush = async () => {
     setIsPushSubscribing(true);
@@ -343,6 +374,35 @@ export default function SettingsModal({
               >
                 {isPushSubscribing ? 'Đang xử lý...' : pushStatus === 'granted' ? '🔔 Cập nhật lại quyền nhận thông báo' : '🔔 Bật thông báo đẩy trên thiết bị này'}
               </button>
+
+              {/* Daily Reminder Time Picker */}
+              <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
+                      ⏰ Giờ nhắc học mỗi ngày
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                      Tự động nhắc các bộ từ đến hạn ôn tập
+                    </div>
+                  </div>
+                  <input
+                    type="time"
+                    value={reminderTime}
+                    onChange={handleReminderTimeChange}
+                    style={{
+                      width: '110px',
+                      padding: '5px 8px',
+                      fontSize: '13px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-secondary)',
+                      color: 'var(--text-primary)',
+                      border: '1px solid var(--border-color)',
+                      textAlign: 'center',
+                    }}
+                  />
+                </div>
+              </div>
             </div>
 
             {/* Full System Backup & Restore */}

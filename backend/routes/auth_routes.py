@@ -189,6 +189,8 @@ def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db
             "full_name": user.full_name,
             "role": user.role,
             "is_approved": user.is_approved,
+            "class_name": user.class_name,
+            "reminder_time": user.reminder_time or "20:00",
         },
     }
 
@@ -200,7 +202,27 @@ def get_me(current_user: User = Depends(get_current_user)):
         "full_name": current_user.full_name,
         "role": current_user.role,
         "is_approved": current_user.is_approved,
+        "class_name": current_user.class_name,
+        "reminder_time": current_user.reminder_time or "20:00",
         "created_at": current_user.created_at.isoformat() if current_user.created_at else "",
+    }
+
+class UpdateReminderTimeRequest(BaseModel):
+    reminder_time: str = Field(..., pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+
+@router.put("/auth/reminder-time")
+def update_reminder_time(
+    req: UpdateReminderTimeRequest,
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    current_user.reminder_time = req.reminder_time
+    db.commit()
+    db.refresh(current_user)
+    return {
+        "status": "ok",
+        "reminder_time": current_user.reminder_time,
+        "message": f"Đã lưu giờ nhắc học mỗi ngày: {current_user.reminder_time}",
     }
 
 # --- ADMIN ENDPOINTS ---

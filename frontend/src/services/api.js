@@ -689,6 +689,21 @@ export async function sendDueReminders() {
   return await res.json();
 }
 
+export async function updateUserReminderTime(reminderTime) {
+  const token = localStorage.getItem('quizfast_token_v1');
+  const res = await fetch('/api/auth/reminder-time', {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    },
+    body: JSON.stringify({ reminder_time: reminderTime }),
+  });
 
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Lỗi cập nhật giờ nhắc học (${res.status})`);
+  }
 
-
+  return await res.json();
+}
