@@ -80,6 +80,13 @@ async def lifespan(app: FastAPI):
             conn.commit()
     except Exception:
         pass
+    try:
+        from sqlalchemy import text
+        with engine.connect() as conn:
+            conn.execute(text("ALTER TABLE users ADD COLUMN reminder_time VARCHAR(10) DEFAULT '20:00'"))
+            conn.commit()
+    except Exception:
+        pass
     # 2. Seed default admin user (bcrypt hashed)
     seed_admin_user()
     # 3. Clean up audio files older than 15 days on startup
