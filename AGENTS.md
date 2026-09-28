@@ -171,6 +171,21 @@
 
 ---
 
+### 2.15. Quy Tắc Nhánh Git (Git Branch Workflow: Develop Only)
+- **Bối cảnh & Triệu chứng**: Nhánh `main` là nhánh sản xuất/nguồn ổn định (production/release). Việc tự ý đẩy code trực tiếp lên `main` sau mỗi task nhỏ tiềm ẩn nguy cơ gây lỗi toàn hệ thống hoặc thiếu kiểm soát phiên bản.
+- **CẤM**: 
+  - TUYỆT ĐỐI KHÔNG commit hoặc push trực tiếp lên nhánh `main` trừ khi người dùng ra chỉ thị tường minh ("push lên main").
+- **ĐÚNG**:
+  - Mọi công việc, task tính năng, sửa lỗi sau khi hoàn thành và vượt qua kiểm thử BẮT BUỘC chỉ được commit và push lên nhánh `develop`:
+    ```bash
+    git checkout develop
+    git add <files>
+    git commit -m "feat/fix: <description>"
+    git push origin develop
+    ```
+
+---
+
 ## 3. Lệnh vận hành & Kiểm thử (Verification Commands)
 
 | Tác vụ | Lệnh thực thi |
@@ -181,3 +196,4 @@
 | Kiểm thử TTS & Cache | `backend/venv/bin/pytest backend/tests/test_tts.py -v` |
 | Kiểm thử UI Playwright | `backend/venv/bin/python backend/tests/test_ui_playwright.py` |
 | Build kiểm tra Frontend | `npm run build --prefix frontend` |
+
