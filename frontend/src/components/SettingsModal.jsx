@@ -375,8 +375,8 @@ export default function SettingsModal({
                 {isPushSubscribing ? 'Đang xử lý...' : pushStatus === 'granted' ? '🔔 Cập nhật lại quyền nhận thông báo' : '🔔 Bật thông báo đẩy trên thiết bị này'}
               </button>
 
-              {/* Daily Reminder Time Picker */}
-              <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+              {/* Daily Reminder Time Picker — Mobile/PWA only */}
+              <div className="reminder-time-mobile-only" style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                   <div>
                     <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>

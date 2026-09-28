@@ -838,6 +838,13 @@ button svg,
   display: none !important;
 }
 
+/* Ponytail: Daily reminder time picker — mobile/PWA only, hide on desktop */
+@media (min-width: 769px) {
+  .reminder-time-mobile-only {
+    display: none !important;
+  }
+}
+
 /* Quick Edit button directly on card word and top bar */
 .btn-card-edit-word {
   display: inline-flex;
