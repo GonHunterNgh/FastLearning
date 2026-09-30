@@ -1,40 +1,25 @@
 import { getAppSettings } from './storage.js';
 import { cleanTextForTTS } from './termParser.js';
+import { createLruCache } from './lruCache.js';
 
 // In-memory audio URL cache for instantaneous 0ms playback with LRU eviction
 const MAX_AUDIO_BLOB_CACHE_SIZE = 60;
-const audioBlobCache = new Map();
+// Cached decoded AudioBuffers for Web Audio API instant playback (LRU, max 60)
+const MAX_AUDIO_BUFFER_CACHE_SIZE = 60;
+
+const audioBlobCache = createLruCache(MAX_AUDIO_BLOB_CACHE_SIZE, (url) => {
+  if (!url) return;
+  try {
+    URL.revokeObjectURL(url);
+  } catch (e) {}
+});
 
 function setAudioBlobCache(key, url) {
-  if (audioBlobCache.has(key)) {
-    const oldUrl = audioBlobCache.get(key);
-    if (oldUrl && oldUrl !== url) {
-      try {
-        URL.revokeObjectURL(oldUrl);
-      } catch (e) {}
-    }
-    audioBlobCache.delete(key);
-  } else if (audioBlobCache.size >= MAX_AUDIO_BLOB_CACHE_SIZE) {
-    const oldestKey = audioBlobCache.keys().next().value;
-    if (oldestKey) {
-      const oldestUrl = audioBlobCache.get(oldestKey);
-      if (oldestUrl) {
-        try {
-          URL.revokeObjectURL(oldestUrl);
-        } catch (e) {}
-      }
-      audioBlobCache.delete(oldestKey);
-    }
-  }
   audioBlobCache.set(key, url);
 }
 
 function getAudioBlobCache(key) {
-  if (!audioBlobCache.has(key)) return null;
-  const url = audioBlobCache.get(key);
-  audioBlobCache.delete(key);
-  audioBlobCache.set(key, url);
-  return url;
+  return audioBlobCache.has(key) ? audioBlobCache.get(key) : null;
 }
 
 // In-flight network requests tracking to prevent duplicate concurrent calls
@@ -42,7 +27,16 @@ const inFlightAudioPromises = new Map();
 // Flag registry tracking which audio keys have already been prefetched/cached
 const prefetchedCacheKeys = new Set();
 // Cached decoded AudioBuffers for Web Audio API instant playback
-const audioBufferCache = new Map();
+const audioBufferCache = createLruCache(MAX_AUDIO_BUFFER_CACHE_SIZE);
+
+// Gắn Bearer token (nếu người dùng đã đăng nhập) cho mọi call TTS.
+// Backend rate_limit(bypass_authenticated=True) chỉ miễn hạn mức khi có token hợp lệ.
+function authHeaders() {
+  const headers = { 'Content-Type': 'application/json' };
+  const token = localStorage.getItem('quizfast_token_v1');
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  return headers;
+}
 
 let globalAudioContext = null;
 let currentSourceNode = null;
@@ -157,9 +151,7 @@ export async function playAudio(rawText, customOptions = {}) {
 
       const response = await fetch('/api/tts', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: authHeaders(),
         body: JSON.stringify(payload),
       });
 
@@ -272,15 +264,16 @@ export async function prefetchAudioBatch(rawWords, customOptions = {}) {
 
   try {
     // 1. Trigger background prefetch into backend disk cache
-    await fetch('/api/tts/prefetch', {
+    const res = await fetch('/api/tts/prefetch', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({
         words: wordsToFetch,
         voice,
         rate,
       }),
     });
+    if (!res.ok) throw new Error(`Prefetch failed with status ${res.status}`);
 
     // 2. Also prefetch first 3 words directly into frontend RAM blob cache
     const headWords = wordsToFetch.slice(0, 3);
@@ -289,7 +282,7 @@ export async function prefetchAudioBatch(rawWords, customOptions = {}) {
       if (!audioBlobCache.has(cacheKey) && !inFlightAudioPromises.has(cacheKey)) {
         const fetchPromise = fetch('/api/tts', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders(),
           body: JSON.stringify({ text: w, voice, rate }),
         })
           .then((res) => (res.ok ? res.blob() : null))
@@ -310,6 +303,10 @@ export async function prefetchAudioBatch(rawWords, customOptions = {}) {
       }
     }
   } catch (err) {
+    // Rollback mark để lần gọi sau gửi lại được đúng các từ này (BUG-4)
+    wordsToFetch.forEach((w) => {
+      prefetchedCacheKeys.delete(`${w.trim().toLowerCase()}__${voice}__${rate}`);
+    });
     console.warn('Prefetch audio batch warning:', err);
   }
 }

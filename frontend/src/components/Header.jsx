@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, User, Menu, X, Sparkles, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown } from 'lucide-react';
+import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Sparkles, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown } from 'lucide-react';
 
 export default function Header({
   sets = [],
@@ -28,6 +28,8 @@ export default function Header({
   onOpenDailyDueModal,
   onOpenAuth,
   onOpenAdmin,
+  adminViewMode = 'dashboard',
+  onToggleAdminViewMode,
   onLogout,
   onOpenFeedback,
 }) {
@@ -248,32 +250,62 @@ export default function Header({
             </div>
 
 
-            {/* Admin Management Button */}
+            {/* Admin Management / View Switcher Button */}
             {user && user.role === 'admin' && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-admin-shield"
-                onClick={onOpenAdmin}
-                title="Quản lý và phê duyệt thành viên"
-                style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}
-              >
-                <Shield size={17} color="var(--accent-blue)" />
-                <span>Quản trị</span>
-                {pendingUsersCount > 0 && (
-                  <span
-                    style={{
-                      background: '#eab308',
-                      color: '#000000',
-                      fontSize: 10,
-                      fontWeight: 800,
-                      padding: '1px 5px',
-                      borderRadius: 8,
-                    }}
-                  >
-                    {pendingUsersCount}
-                  </span>
-                )}
-              </button>
+              adminViewMode === 'dashboard' ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-switch-view"
+                  onClick={() => onToggleAdminViewMode && onToggleAdminViewMode('student')}
+                  title="Chuyển sang trải nghiệm giao diện như một học viên"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    borderColor: '#7282ff',
+                    color: '#7282ff',
+                    background: 'rgba(66, 85, 255, 0.12)',
+                    fontWeight: 600,
+                  }}
+                >
+                  <GraduationCap size={16} color="#7282ff" />
+                  <span>Xem như Học viên</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-admin-shield"
+                  onClick={() => (onToggleAdminViewMode ? onToggleAdminViewMode('dashboard') : (onOpenAdmin && onOpenAdmin()))}
+                  title="Quay lại không gian quản trị IPU"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    borderColor: '#10b981',
+                    color: '#10b981',
+                    background: 'rgba(16, 185, 129, 0.12)',
+                    fontWeight: 700,
+                    position: 'relative',
+                  }}
+                >
+                  <Shield size={16} color="#10b981" />
+                  <span>Quản trị IPU</span>
+                  {pendingUsersCount > 0 && (
+                    <span
+                      style={{
+                        background: '#eab308',
+                        color: '#000000',
+                        fontSize: 10,
+                        fontWeight: 800,
+                        padding: '1px 5px',
+                        borderRadius: 8,
+                      }}
+                    >
+                      {pendingUsersCount}
+                    </span>
+                  )}
+                </button>
+              )
             )}
 
             {/* User Profile or Login Button */}
@@ -529,6 +561,19 @@ export default function Header({
           </div>
 
 
+          {/* Mobile Admin Mode Quick Switcher */}
+          {user && user.role === 'admin' && (
+            <button
+              type="button"
+              className="btn btn-icon btn-admin-shield"
+              onClick={() => onToggleAdminViewMode && onToggleAdminViewMode(adminViewMode === 'dashboard' ? 'student' : 'dashboard')}
+              title={adminViewMode === 'dashboard' ? 'Xem như Học viên' : 'Quay lại Quản trị IPU'}
+              style={{ marginRight: 4, color: adminViewMode === 'dashboard' ? '#7282ff' : '#10b981' }}
+            >
+              {adminViewMode === 'dashboard' ? <GraduationCap size={19} /> : <Shield size={19} />}
+            </button>
+          )}
+
           {/* Mobile Menu Toggle Button (Visible only on screens <= 768px via CSS) */}
           <button
             type="button"
@@ -685,13 +730,26 @@ export default function Header({
                   className="mobile-drawer-nav-item"
                   onClick={() => {
                     setIsDrawerOpen(false);
-                    onOpenAdmin();
+                    if (onToggleAdminViewMode) {
+                      onToggleAdminViewMode(adminViewMode === 'dashboard' ? 'student' : 'dashboard');
+                    } else if (onOpenAdmin) {
+                      onOpenAdmin();
+                    }
                   }}
                 >
-                  <Shield size={18} color="var(--accent-blue)" />
-                  <span>Quản trị viên</span>
-                  {pendingUsersCount > 0 && (
-                    <span className="drawer-badge badge-warning">{pendingUsersCount} chờ duyệt</span>
+                  {adminViewMode === 'dashboard' ? (
+                    <>
+                      <GraduationCap size={18} color="#7282ff" />
+                      <span>Xem giao diện học viên</span>
+                    </>
+                  ) : (
+                    <>
+                      <Shield size={18} color="#10b981" />
+                      <span>Quay lại Dashboard Quản trị</span>
+                      {pendingUsersCount > 0 && (
+                        <span className="drawer-badge badge-warning">{pendingUsersCount} chờ duyệt</span>
+                      )}
+                    </>
                   )}
                 </button>
               )}

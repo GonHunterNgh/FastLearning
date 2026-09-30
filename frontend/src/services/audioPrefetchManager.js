@@ -1,5 +1,6 @@
 import { prefetchAudioBatch } from './api.js';
 import { getAppSettings } from './storage.js';
+import { buildPrefetchWordsForCards } from './prefetchWords.js';
 
 /**
  * AudioPrefetchManager
@@ -92,7 +93,7 @@ export class AudioPrefetchManager {
   prefetchWindow(startIndex, count, voice = this.activeVoice) {
     if (!this.cards || this.cards.length === 0) return;
     const slice = this.cards.slice(startIndex, startIndex + count);
-    const rawWords = slice.map((c) => c.term).filter(Boolean);
+    const rawWords = buildPrefetchWordsForCards(slice);
     if (rawWords.length > 0) {
       prefetchAudioBatch(rawWords, { voice });
     }

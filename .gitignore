@@ -17,4 +17,5 @@ scratch/
 .vscode/
 *.db
 backend/data/
+logs/
 

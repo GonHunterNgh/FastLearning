@@ -207,13 +207,14 @@ export default function LearnMode({
 
   // Notify parent of card change
   useEffect(() => {
-    if (onCardChange && currentCard && set?.cards) {
-      const idx = set.cards.findIndex((c) => c.id === currentCard.id);
+    if (onCardChange && currentCard) {
+      const fullCards = sets?.find((s) => s.id === (currentCard.originSetId || set?.id))?.cards || set?.cards || [];
+      const idx = fullCards.findIndex((c) => c.id === currentCard.id);
       if (idx !== -1) {
         onCardChange(idx);
       }
     }
-  }, [currentCard, onCardChange, set?.cards]);
+  }, [currentCard, onCardChange, sets, set?.id, set?.cards]);
 
   // Speak handler
   const handleSpeak = useCallback(

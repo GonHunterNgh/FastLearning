@@ -1,6 +1,5 @@
 import pytest
 from pathlib import Path
-import os
 import sys
 
 # Add backend to sys.path
@@ -28,52 +27,23 @@ async def test_tts_service_synthesis_and_cache(tmp_path):
     assert audio_bytes == audio_bytes_2
     assert is_cached_2 is True
 
-def test_15_day_cache_cleanup(tmp_path):
-    import time
+def test_atomic_write_bytes_leaves_no_tmp_file(tmp_path):
+    from services.tts_service import atomic_write_bytes
+
+    target = tmp_path / "voice.mp3"
+    atomic_write_bytes(target, b"mp3-bytes")
+
+    assert target.read_bytes() == b"mp3-bytes"
+    assert list(tmp_path.glob("*.tmp")) == []
+
+def test_partial_tmp_file_is_never_served(tmp_path):
     service = TTSService(cache_dir=tmp_path)
+    key = get_audio_cache_key("hello_0%_0%", "en-GB-SoniaNeural")
 
-    now = time.time()
-    old_file = tmp_path / "old_audio.mp3"
-    recent_file = tmp_path / "recent_audio.mp3"
-    non_mp3 = tmp_path / "other.txt"
+    # Giả lập process chết giữa chừng khi ghi file
+    (tmp_path / f"{key}.mp3.tmp").write_bytes(b"truncated")
 
-    old_file.write_bytes(b"old")
-    recent_file.write_bytes(b"recent")
-    non_mp3.write_bytes(b"keep")
-
-    # Set old_file mtime to 16 days ago
-    sixteen_days_ago = now - (16 * 86400)
-    os.utime(old_file, (sixteen_days_ago, sixteen_days_ago))
-
-    # Set recent_file mtime to 5 days ago
-    five_days_ago = now - (5 * 86400)
-    os.utime(recent_file, (five_days_ago, five_days_ago))
-
-    deleted = service.clean_expired_cache(days=15)
-    assert deleted == 1
-    assert not old_file.exists(), "Old file (>15 days) should be deleted"
-    assert recent_file.exists(), "Recent file (<15 days) should be kept"
-    assert non_mp3.exists(), "Non-mp3 file should not be touched"
-
-@pytest.mark.asyncio
-async def test_cache_mtime_touch_on_access(tmp_path):
-    import time
-    service = TTSService(cache_dir=tmp_path)
-
-    # Pre-cache word
-    audio_bytes, _ = await service.synthesize_speech("touchtest", voice="en-US-JennyNeural")
-    cache_key = get_audio_cache_key("touchtest_0%_0%", "en-US-JennyNeural")
-    cache_file = tmp_path / f"{cache_key}.mp3"
-    assert cache_file.exists()
-
-    # Artificially age the file by 5 days
-    five_days_ago = time.time() - (5 * 86400)
-    os.utime(cache_file, (five_days_ago, five_days_ago))
-    assert cache_file.stat().st_mtime < time.time() - 4 * 86400
-
-    # Access word again -> should update mtime to now
-    await service.synthesize_speech("touchtest", voice="en-US-JennyNeural")
-    assert abs(cache_file.stat().st_mtime - time.time()) < 5
+    assert service.get_cached_file("hello", voice="en-GB-SoniaNeural") is None
 
 @pytest.mark.asyncio
 async def test_prefetch_words_batch(tmp_path):

@@ -72,18 +72,13 @@ def test_tts_ssml_param_validation():
         validate_ssml_params("en-GB-SoniaNeural", "0%", "+1000%")
 
 
-# 3. Clean Cache DoS Protection (Blind Test)
-def test_clean_cache_prevents_wipe():
-    # days <= 0 must be rejected with 422
-    response = client.post("/api/tts/clean-cache?days=0")
-    assert response.status_code == 422
-
-    response = client.post("/api/tts/clean-cache?days=-5")
-    assert response.status_code == 422
-
-    # days >= 1 is valid
+# 3. Clean Cache endpoint đã bị XOÁ (giữ cache vĩnh viễn, không cho ai xoá từ bên ngoài)
+def test_clean_cache_endpoint_removed():
     response = client.post("/api/tts/clean-cache?days=15")
-    assert response.status_code == 200
+    assert response.status_code in (404, 405)
+
+    response = client.post("/api/tts/clean-cache?days=0")
+    assert response.status_code in (404, 405)
 
 
 # 4. Request Payload Size Limits (Blind Test)

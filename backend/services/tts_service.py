@@ -1,7 +1,6 @@
 import hashlib
 import html
 import os
-import time
 import asyncio
 import re
 from pathlib import Path
@@ -35,6 +34,15 @@ def get_audio_cache_key(text: str, voice: str) -> str:
     raw = f"{normalized}_{voice}"
     return hashlib.md5(raw.encode("utf-8")).hexdigest()
 
+def atomic_write_bytes(path: Path, data: bytes) -> None:
+    """
+    Ghi file nguyên tử: ghi vào <name>.tmp rồi os.replace() sang tên thật.
+    Tránh để lại file .mp3 cụt (được serve mãi) nếu process chết giữa chừng.
+    """
+    tmp = path.parent / f"{path.name}.tmp"
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
 class TTSService:
     def __init__(
         self,
@@ -49,30 +57,6 @@ class TTSService:
         # Tracking dictionary to prevent duplicate concurrent requests to Azure
         self._active_tasks: Dict[str, asyncio.Task] = {}
 
-
-    def clean_expired_cache(self, days: int = 15) -> int:
-        """
-        Deletes audio cache files that have not been accessed/modified in the last `days` days.
-        Returns the count of deleted files.
-        """
-        if days < 1:
-            raise ValueError("Số ngày dọn dẹp cache (days) phải lớn hơn hoặc bằng 1.")
-
-        now = time.time()
-        max_age_seconds = days * 86400
-        deleted_count = 0
-
-        for f in self.cache_dir.glob("*.mp3"):
-            try:
-                mtime = f.stat().st_mtime
-                if (now - mtime) > max_age_seconds:
-                    f.unlink(missing_ok=True)
-                    deleted_count += 1
-            except Exception as e:
-                print(f"Lỗi khi dọn dẹp file cache {f}: {e}")
-
-        return deleted_count
-
     def get_cached_file(
         self,
         text: str,
@@ -84,10 +68,6 @@ class TTSService:
         cache_key = get_audio_cache_key(f"{text}_{clean_rate}_{clean_pitch}", clean_voice)
         cache_file = self.cache_dir / f"{cache_key}.mp3"
         if cache_file.exists():
-            try:
-                os.utime(cache_file, None)
-            except Exception:
-                pass
             return cache_file
         return None
 
@@ -101,18 +81,13 @@ class TTSService:
         """
         Synthesizes speech using Azure Speech REST API.
         Returns a tuple of (audio_bytes, is_from_cache).
-        Refreshes cache file timestamp (mtime) on every access to enforce 15-day sliding TTL.
+        Cache file được giữ vĩnh viễn, không có TTL.
         """
         voice, rate, pitch = validate_ssml_params(voice, rate, pitch)
         cache_key = get_audio_cache_key(f"{text}_{rate}_{pitch}", voice)
         cache_file = self.cache_dir / f"{cache_key}.mp3"
 
         if cache_file.exists():
-            # Refresh modification time (sliding 15-day TTL)
-            try:
-                os.utime(cache_file, None)
-            except Exception:
-                pass
             return cache_file.read_bytes(), True
 
         # In-flight deduplication: if another coroutine is already fetching this exact audio, wait for it
@@ -149,8 +124,8 @@ class TTSService:
                     )
 
                 data = response.content
-                # Save to disk cache
-                cache_file.write_bytes(data)
+                # Save to disk cache (atomic)
+                atomic_write_bytes(cache_file, data)
                 return data
 
         task = asyncio.create_task(_fetch_from_azure())

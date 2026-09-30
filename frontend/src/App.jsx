@@ -12,6 +12,7 @@ import SettingsModal from './components/SettingsModal';
 import FolderModal from './components/FolderModal';
 import AuthModal from './components/AuthModal';
 import AdminModal from './components/AdminModal';
+import AdminWorkspace from './components/AdminWorkspace';
 import FeedbackModal from './components/FeedbackModal';
 import BackgroundImportWidget from './components/BackgroundImportWidget';
 import { getQuizletImportStatus, cancelQuizletImport, fetchTodaySchedules } from './services/api';
@@ -45,7 +46,7 @@ import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder } from './services/exportFolderEngine';
-import { Folder, Plus, PlusCircle, Clock, Calendar } from 'lucide-react';
+import { Folder, Plus, PlusCircle, Clock, Calendar, Shield } from 'lucide-react';
 
 export default function App() {
   const [sets, setSets] = useState(() => getSets());
@@ -77,6 +78,24 @@ export default function App() {
       return true;
     }
   });
+  // Admin View Mode: 'dashboard' (full workspace) vs 'student' (pure learner view)
+  const [adminViewMode, setAdminViewMode] = useState(() => {
+    try {
+      return localStorage.getItem('quizfast_admin_view_mode') || 'dashboard';
+    } catch {
+      return 'dashboard';
+    }
+  });
+
+  const handleToggleAdminViewMode = (mode) => {
+    const next = mode || (adminViewMode === 'dashboard' ? 'student' : 'dashboard');
+    setAdminViewMode(next);
+    try {
+      localStorage.setItem('quizfast_admin_view_mode', next);
+    } catch (e) {
+      console.warn('localStorage error:', e);
+    }
+  };
   const [streakData, setStreakData] = useState(() => getStreakData());
   const [activeImportJob, setActiveImportJob] = useState(null);
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
@@ -726,14 +745,49 @@ export default function App() {
           setAuthInitialMode('login');
           setIsAuthOpen(true);
         }}
-        onOpenAdmin={() => setIsAdminOpen(true)}
+        adminViewMode={adminViewMode}
+        onToggleAdminViewMode={handleToggleAdminViewMode}
+        onOpenAdmin={() => handleToggleAdminViewMode('dashboard')}
         onOpenFeedback={() => handleOpenFeedback(null)}
         onLogout={handleLogout}
       />
 
       <main className="main-content">
-        {/* Simulated Date Warning Banner */}
-        {simulatedDate && (
+        {currentUser && currentUser.role === 'admin' && adminViewMode === 'dashboard' ? (
+          <AdminWorkspace
+            sets={sets}
+            simulatedDate={simulatedDate}
+            onSetSimulatedDate={handleSetSimulatedDate}
+            onSchedulesUpdated={loadTodaySchedules}
+            onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
+            onSwitchToStudentView={() => handleToggleAdminViewMode('student')}
+          />
+        ) : (
+          <>
+            {/* Admin preview banner when Admin switches to student view */}
+            {currentUser && currentUser.role === 'admin' && adminViewMode === 'student' && (
+              <div className="admin-student-preview-banner">
+                <div className="preview-banner-content">
+                  <div className="preview-badge-row">
+                    <span className="preview-badge">👁️ CHẾ ĐỘ XEM HỌC VIÊN</span>
+                    <span className="preview-text">
+                      Bạn đang xem giao diện như một học viên bình thường. Mọi công cụ quản lý đã được ẩn.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary btn-return-admin"
+                    onClick={() => handleToggleAdminViewMode('dashboard')}
+                  >
+                    <Shield size={14} />
+                    <span>Quay lại Dashboard Quản trị ↩</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Simulated Date Warning Banner */}
+            {simulatedDate && (
           <div className="simulated-date-banner">
             <Clock size={15} color="#f59e0b" />
             <span>
@@ -886,7 +940,9 @@ export default function App() {
             )}
           </>
         )}
-      </main>
+      </>
+    )}
+  </main>
 
       {/* Modals */}
       <CreateSetModal

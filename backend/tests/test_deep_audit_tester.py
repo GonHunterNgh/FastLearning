@@ -51,10 +51,10 @@ class TestDeepSecurityAudit:
                 validate_ssml_params("en-US-Nova", r, "0Hz")
 
     def test_cache_wipe_bounds(self):
-        # Kiểm tra chặn hoàn toàn các giá trị ngày phá hủy
-        for invalid_days in [-10, 0, -1, 366, 10000]:
-            resp = client.post(f"/api/tts/clean-cache?days={invalid_days}")
-            assert resp.status_code == 422, f"Days {invalid_days} should be rejected with 422"
+        # Endpoint clean-cache đã bị xoá -> mọi giá trị ngày đều ra 404 hoặc 405
+        for days in [-10, 0, -1, 366, 10000]:
+            resp = client.post(f"/api/tts/clean-cache?days={days}")
+            assert resp.status_code in (404, 405), f"Days {days} phải trả 404/405 vì endpoint đã bị xoá"
 
     def test_payload_overflow_guard(self):
         # Gửi payload văn bản vượt quá 500 ký tự vào TTS
