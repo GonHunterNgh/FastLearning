@@ -64,6 +64,10 @@ export default function App() {
   const [authInitialMode, setAuthInitialMode] = useState('login');
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
+  const currentUserRef = useRef(currentUser);
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
   const [pendingUsersCount, setPendingUsersCount] = useState(0);
   const [recentLearnedCards, setRecentLearnedCards] = useState(() => getRecentLearnedCards());
   const [theme, setTheme] = useState(() => {
@@ -275,7 +279,7 @@ export default function App() {
   };
 
   const handleOpenCreateSet = () => {
-    if (!currentUser) {
+    if (!currentUserRef.current) {
       requireAuth('tự tạo và lưu trữ học phần riêng của bạn', 'register');
       return;
     }
@@ -283,7 +287,7 @@ export default function App() {
   };
 
   const handleOpenAiGenerate = (folderId = null) => {
-    if (!currentUser) {
+    if (!currentUserRef.current) {
       requireAuth('tự động tạo học phần bằng Trợ lý AI', 'register');
       return;
     }
@@ -292,7 +296,7 @@ export default function App() {
   };
 
   const handleOpenImport = () => {
-    if (!currentUser) {
+    if (!currentUserRef.current) {
       requireAuth('nhập học phần từ Quizlet và Google Sheets', 'register');
       return;
     }
@@ -300,7 +304,7 @@ export default function App() {
   };
 
   const handleOpenFolders = () => {
-    if (!currentUser) {
+    if (!currentUserRef.current) {
       requireAuth('quản lý thư mục học tập', 'login');
       return;
     }

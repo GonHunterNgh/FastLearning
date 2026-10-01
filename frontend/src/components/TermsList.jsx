@@ -199,7 +199,7 @@ export default function TermsList({
         return;
       }
 
-      if (e.key === 'a' || e.key === 'A' || e.key === 'n' || e.key === 'N') {
+      if (e.altKey && (e.key === 'a' || e.key === 'A' || e.key === 'n' || e.key === 'N')) {
         e.preventDefault();
         setIsAddingNew(true);
         setTimeout(() => {
@@ -270,7 +270,7 @@ export default function TermsList({
             className="btn btn-secondary terms-btn-add"
             style={{ height: 38 }}
             onClick={() => setIsAddingNew(!isAddingNew)}
-            title="Thêm từ mới vào học phần (Phím A hoặc N)"
+            title="Thêm từ mới vào học phần (Phím Alt+A hoặc Alt+N)"
           >
             <Plus size={16} />
             <span>Thêm từ</span>

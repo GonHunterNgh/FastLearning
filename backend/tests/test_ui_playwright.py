@@ -3,7 +3,8 @@ from pathlib import Path
 import time
 
 def test_ui_playwright_e2e():
-    artifact_dir = Path("/Users/nguyenthoai/.gemini/antigravity-ide/brain/efd54b39-c732-4611-9fae-e35afbc1eea3")
+    artifact_dir = Path(__file__).resolve().parent / ".test_artifacts"
+    artifact_dir.mkdir(parents=True, exist_ok=True)
     screenshot_learn = artifact_dir / "quizlet_learn_mode.png"
     screenshot_test = artifact_dir / "quizlet_test_mode.png"
 
