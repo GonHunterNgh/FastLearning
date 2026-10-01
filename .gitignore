@@ -18,4 +18,5 @@ scratch/
 *.db
 backend/data/
 logs/
+.codegraph/
 

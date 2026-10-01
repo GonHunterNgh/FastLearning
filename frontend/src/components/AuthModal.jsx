@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
-import { X, LogIn, UserPlus, AlertCircle, CheckCircle2, Loader2, ShieldAlert, KeyRound, ArrowLeft } from 'lucide-react';
+import { X, LogIn, UserPlus, AlertCircle, CheckCircle2, Loader2, ShieldAlert, KeyRound, ArrowLeft, Clock, Sparkles } from 'lucide-react';
 import { login, register, requestForgotPassword } from '../services/auth';
 
 export default function AuthModal({
   isOpen,
   onClose,
   onLoginSuccess,
+  onRegisterPending,
   initialMode = 'login',
   notice = '',
 }) {
-  const [mode, setMode] = useState(initialMode); // 'login' | 'register' | 'forgot'
+  const [mode, setMode] = useState(initialMode); // 'login' | 'register' | 'forgot' | 'pending_notice'
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -17,6 +18,8 @@ export default function AuthModal({
   const [errorMsg, setErrorMsg] = useState('');
   const [pendingNotice, setPendingNotice] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [isPendingSuccess, setIsPendingSuccess] = useState(false);
+  const [registeredPendingUser, setRegisteredPendingUser] = useState(null);
 
   // Sync mode with initialMode whenever modal opens
   React.useEffect(() => {
@@ -25,6 +28,7 @@ export default function AuthModal({
       setErrorMsg('');
       setPendingNotice('');
       setSuccessMsg('');
+      setIsPendingSuccess(false);
     }
   }, [isOpen, initialMode]);
 
@@ -78,18 +82,156 @@ export default function AuthModal({
           onClose();
         } else {
           // Normal user pending approval
-          setPendingNotice('Đăng ký thành công! Tài khoản của bạn đang chờ Quản trị viên phê duyệt. Vui lòng liên hệ Admin để được kích hoạt tài khoản.');
-          setMode('login');
-          setPassword('');
+          const pendingInfo = {
+            username: data.user?.username || username.trim(),
+            full_name: data.user?.full_name || fullName.trim(),
+            is_pending: true,
+            registeredAt: new Date().toISOString(),
+          };
+          try {
+            sessionStorage.setItem('quizfast_pending_user', JSON.stringify(pendingInfo));
+          } catch {}
+          if (onRegisterPending) {
+            onRegisterPending(pendingInfo);
+          }
+          setRegisteredPendingUser(pendingInfo);
+          setIsPendingSuccess(true);
         }
       }
     } catch (err) {
       console.error('Auth error:', err);
-      setErrorMsg(err.message || 'Đã có lỗi xảy ra. Vui lòng thử lại.');
+      const isPendingErr = err.message && err.message.toLowerCase().includes('chờ quản trị viên phê duyệt');
+      if (isPendingErr) {
+        const pendingInfo = {
+          username: username.trim(),
+          full_name: username.trim(),
+          is_pending: true,
+        };
+        try {
+          sessionStorage.setItem('quizfast_pending_user', JSON.stringify(pendingInfo));
+        } catch {}
+        if (onRegisterPending) {
+          onRegisterPending(pendingInfo);
+        }
+        setPendingNotice('Tài khoản của bạn đang chờ Quản trị viên kích hoạt. Bạn hoàn toàn có thể đóng cửa sổ này để trải nghiệm các bộ từ vựng mẫu có sẵn bên dưới!');
+      } else {
+        setErrorMsg(err.message || 'Đã có lỗi xảy ra. Vui lòng thử lại.');
+      }
     } finally {
       setIsLoading(false);
     }
   };
+
+  if (isPendingSuccess) {
+    return (
+      <div className="modal-overlay" onClick={onClose}>
+        <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460, textAlign: 'center', padding: '32px 24px' }}>
+          <div style={{
+            width: 64,
+            height: 64,
+            borderRadius: '50%',
+            background: 'rgba(16, 185, 129, 0.15)',
+            border: '1px solid rgba(16, 185, 129, 0.35)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            margin: '0 auto 16px auto',
+          }}>
+            <CheckCircle2 size={34} color="#10b981" />
+          </div>
+          <h2 style={{ fontSize: 21, fontWeight: 700, margin: '0 0 8px 0', color: 'var(--text-primary)' }}>
+            Đăng ký thành công!
+          </h2>
+          <p style={{ fontSize: 14, color: 'var(--text-secondary)', margin: '0 0 16px 0', lineHeight: 1.5 }}>
+            Chào mừng <strong>{registeredPendingUser?.full_name || registeredPendingUser?.username}</strong> gia nhập QuizFast!
+          </p>
+
+          <div style={{
+            background: 'var(--bg-card-hover)',
+            border: '1px solid var(--border-color)',
+            borderRadius: '12px',
+            padding: '16px',
+            marginBottom: '20px',
+            textAlign: 'left',
+            fontSize: '13px',
+            lineHeight: 1.6,
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: '#f59e0b', marginBottom: 6 }}>
+              <Clock size={16} />
+              <span>Trạng thái: Đang chờ Quản trị viên kích hoạt</span>
+            </div>
+            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+              Tài khoản của bạn đã được ghi nhận. Để đảm bảo an toàn nội dung, quyền tự tạo học phần riêng &amp; Trợ lý AI sẽ tự động mở khóa ngay khi Admin phê duyệt.
+            </p>
+            <p style={{ margin: '10px 0 0 0', color: 'var(--text-primary)', fontWeight: 600 }}>
+              ✨ Trong lúc chờ, bạn có thể <u>tự do học và trải nghiệm toàn bộ các bộ từ mẫu có sẵn</u> với phát âm Azure TTS native và mini-game!
+            </p>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: '100%', padding: '11px', fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+            onClick={() => {
+              setIsPendingSuccess(false);
+              onClose();
+            }}
+          >
+            <span>Bắt đầu học thử bộ từ mẫu ngay 🚀</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (mode === 'pending_notice') {
+    return (
+      <div className="modal-overlay" onClick={onClose}>
+        <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460, textAlign: 'center', padding: '30px 24px' }}>
+          <div style={{
+            width: 60,
+            height: 60,
+            borderRadius: '50%',
+            background: 'rgba(245, 158, 11, 0.15)',
+            border: '1px solid rgba(245, 158, 11, 0.35)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            margin: '0 auto 16px auto',
+          }}>
+            <Clock size={30} color="#f59e0b" />
+          </div>
+          <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 8px 0', color: 'var(--text-primary)' }}>
+            Tài khoản đang chờ phê duyệt
+          </h2>
+          <div style={{
+            background: 'var(--bg-card-hover)',
+            border: '1px solid var(--border-color)',
+            borderRadius: '12px',
+            padding: '16px',
+            margin: '16px 0 20px 0',
+            textAlign: 'left',
+            fontSize: '13px',
+            lineHeight: 1.6,
+            color: 'var(--text-secondary)',
+          }}>
+            {notice || 'Tài khoản của bạn đã được ghi nhận và đang chờ Ban Quản trị phê duyệt để mở khóa quyền tự tạo bộ từ riêng và Trợ lý AI.'}
+            <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--border-color)', color: 'var(--text-primary)', fontWeight: 600 }}>
+              💡 Bạn vẫn có thể học và làm bài tập không giới hạn với các bộ từ vựng mẫu có sẵn bên dưới!
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: '100%', padding: '11px', fontSize: 14, fontWeight: 600 }}
+            onClick={onClose}
+          >
+            Đã hiểu, quay lại học từ vựng
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="modal-overlay" onClick={onClose}>

@@ -417,7 +417,7 @@ export default function AdminModal({
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Shield size={22} color="var(--accent-blue)" />
-            <h2 className="modal-title">Quản Lý & Giám Sát IPU</h2>
+            <h2 className="modal-title">Quản Lý & Giám Sát Hệ Thống</h2>
             {pendingUsers.length > 0 && (
               <span
                 style={{

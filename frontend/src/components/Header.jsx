@@ -276,7 +276,7 @@ export default function Header({
                   type="button"
                   className="btn btn-secondary btn-admin-shield"
                   onClick={() => (onToggleAdminViewMode ? onToggleAdminViewMode('dashboard') : (onOpenAdmin && onOpenAdmin()))}
-                  title="Quay lại không gian quản trị IPU"
+                  title="Quay lại không gian quản trị Hệ Thống"
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -289,7 +289,7 @@ export default function Header({
                   }}
                 >
                   <Shield size={16} color="#10b981" />
-                  <span>Quản trị IPU</span>
+                  <span>Quản trị Hệ Thống</span>
                   {pendingUsersCount > 0 && (
                     <span
                       style={{
@@ -339,15 +339,28 @@ export default function Header({
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={onOpenAuth}
-                style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-              >
-                <LogIn size={16} />
-                <span>Đăng nhập</span>
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <a
+                  href="/landing-quizfast-public.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-ghost btn-sm"
+                  title="Xem trang giới thiệu tính năng & phương pháp học QuizFast"
+                  style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, textDecoration: 'none', color: 'var(--text-secondary)' }}
+                >
+                  <Rocket size={15} color="var(--accent-blue)" />
+                  <span>Giới thiệu</span>
+                </a>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={onOpenAuth}
+                  style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                >
+                  <LogIn size={15} />
+                  <span>Đăng nhập</span>
+                </button>
+              </div>
             )}
 
             {/* Notification Bell Button & Popover (Logged-in users only) */}
@@ -567,7 +580,7 @@ export default function Header({
               type="button"
               className="btn btn-icon btn-admin-shield"
               onClick={() => onToggleAdminViewMode && onToggleAdminViewMode(adminViewMode === 'dashboard' ? 'student' : 'dashboard')}
-              title={adminViewMode === 'dashboard' ? 'Xem như Học viên' : 'Quay lại Quản trị IPU'}
+              title={adminViewMode === 'dashboard' ? 'Xem như Học viên' : 'Quay lại Quản trị Hệ Thống'}
               style={{ marginRight: 4, color: adminViewMode === 'dashboard' ? '#7282ff' : '#10b981' }}
             >
               {adminViewMode === 'dashboard' ? <GraduationCap size={19} /> : <Shield size={19} />}
@@ -776,6 +789,18 @@ export default function Header({
                 <Settings size={18} color="#939bb4" />
                 <span>Cài đặt & API Key</span>
               </button>
+
+              <a
+                href="/landing-quizfast-public.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mobile-drawer-nav-item"
+                style={{ textDecoration: 'none' }}
+                onClick={() => setIsDrawerOpen(false)}
+              >
+                <Rocket size={18} color="var(--accent-blue)" />
+                <span>Trang giới thiệu tính năng</span>
+              </a>
             </div>
           </div>
         </div>,

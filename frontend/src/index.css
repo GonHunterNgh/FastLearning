@@ -28,28 +28,28 @@
 }
 
 [data-theme="light"] {
-  --bg-primary: #f6f7fb;
+  --bg-primary: #f4f5f8;
   --bg-secondary: #ffffff;
   --bg-card: #ffffff;
-  --bg-card-hover: #f1f3f9;
-  --bg-card-back: #f8f9fd;
-  --accent-blue: #4255ff;
-  --accent-blue-hover: #3142e6;
-  --accent-blue-light: rgba(66, 85, 255, 0.1);
+  --bg-card-hover: #f1f3f7;
+  --bg-card-back: #fafbfc;
+  --accent-blue: #3b49df;
+  --accent-blue-hover: #2f3ab2;
+  --accent-blue-light: rgba(59, 73, 223, 0.08);
   --accent-star: #f59e0b;
   --accent-star-hover: #d97706;
   --accent-green: #10b981;
   --accent-red: #ef4444;
-  --text-primary: #1a1d28;
-  --text-secondary: #586380;
-  --text-muted: #8c96ac;
-  --border-color: #e2e5ec;
-  --border-active: #c5cbd8;
-  --bg-input: #f0f2f7;
-  --bg-input-focus: #e2e6f0;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --border-color: #e2e8f0;
+  --border-active: #cbd5e1;
+  --bg-input: #f1f4f9;
+  --bg-input-focus: #e2e8f0;
   --bg-elevated: #ffffff;
-  --shadow-card: 0 4px 20px rgba(0, 0, 0, 0.06);
-  --shadow-pop: 0 10px 28px rgba(66, 85, 255, 0.18);
+  --shadow-card: 0 4px 20px rgba(15, 23, 42, 0.06);
+  --shadow-pop: 0 10px 28px rgba(59, 73, 223, 0.16);
 }
 
 [data-theme="light"] .card-face {
@@ -68,18 +68,18 @@
 }
 
 [data-theme="light"] .card-front-sentence {
-  background: rgba(66, 85, 255, 0.06);
+  background: rgba(59, 73, 223, 0.05);
   color: var(--text-primary);
 }
 
 [data-theme="light"] .card-example-box {
-  background: rgba(66, 85, 255, 0.05);
+  background: rgba(59, 73, 223, 0.04);
 }
 
 [data-theme="light"] .card-ipa-text {
-  background: rgba(66, 85, 255, 0.08);
-  border-color: rgba(66, 85, 255, 0.25);
-  color: #3b82f6;
+  background: rgba(59, 73, 223, 0.07);
+  border-color: rgba(59, 73, 223, 0.2);
+  color: var(--accent-blue);
   box-shadow: none;
 }
 
@@ -5949,6 +5949,230 @@ select:focus {
   border-radius: 10px;
   margin-bottom: 16px;
   font-size: 13px;
+}
+
+/* ==========================================================================
+   Pending Approval Banner (Mẫu 3 - Chào đón người dùng & Hướng dẫn học thử)
+   ========================================================================== */
+.pending-approval-banner {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, rgba(66, 85, 255, 0.08) 100%);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 14px;
+  padding: 14px 18px;
+  margin-bottom: 20px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
+  transition: all 0.25s ease;
+}
+
+[data-theme="light"] .pending-approval-banner {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 50%, #eff6ff 100%);
+  border-color: #fde68a;
+  box-shadow: 0 4px 16px rgba(245, 158, 11, 0.08);
+}
+
+.pending-banner-inner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.pending-banner-icon-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #f59e0b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pending-banner-text-box {
+  flex: 1;
+  min-width: 0;
+}
+
+.pending-banner-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.pending-status-pill {
+  background: #f59e0b;
+  color: #1e1b4b;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  letter-spacing: 0.2px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.pending-banner-desc {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.pending-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pending-action-explore-btn {
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap !important;
+}
+
+.pending-dismiss-btn {
+  color: var(--text-muted);
+  padding: 6px;
+  border-radius: 8px;
+}
+
+.pending-dismiss-btn:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme="light"] .pending-dismiss-btn:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+/* ==========================================================================
+   Guest Welcome Banner (Dành cho khách chưa đăng ký)
+   ========================================================================== */
+.guest-welcome-banner {
+  background: linear-gradient(135deg, rgba(66, 85, 255, 0.1) 0%, rgba(14, 165, 233, 0.07) 100%);
+  border: 1px solid rgba(66, 85, 255, 0.25);
+  border-radius: 14px;
+  padding: 12px 18px;
+  margin-bottom: 20px;
+  transition: all 0.25s ease;
+}
+
+[data-theme="light"] .guest-welcome-banner {
+  background: linear-gradient(135deg, #eff6ff 0%, #f0fdf4 100%);
+  border-color: #bfdbfe;
+  box-shadow: 0 4px 16px rgba(59, 130, 246, 0.06);
+}
+
+.guest-banner-inner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.guest-banner-icon-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: rgba(66, 85, 255, 0.15);
+  border: 1px solid rgba(66, 85, 255, 0.3);
+  color: var(--accent-blue);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.guest-banner-text-box {
+  flex: 1;
+  min-width: 0;
+}
+
+.guest-banner-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 2px;
+}
+
+.guest-free-pill {
+  background: rgba(16, 185, 129, 0.18);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.guest-banner-desc {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.guest-link-btn {
+  background: none;
+  border: none;
+  padding: 0 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-blue);
+  text-decoration: underline;
+  cursor: pointer;
+  display: inline;
+}
+
+.guest-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.guest-dismiss-btn {
+  color: var(--text-muted);
+  padding: 5px;
+  border-radius: 8px;
+}
+
+.guest-dismiss-btn:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme="light"] .guest-dismiss-btn:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+@media (max-width: 768px) {
+  .pending-banner-inner,
+  .guest-banner-inner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .pending-banner-actions,
+  .guest-banner-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .pending-action-explore-btn {
+    width: calc(100% - 36px);
+    text-align: center;
+  }
 }
 
 /* Raised Scheduled Set Banner */
