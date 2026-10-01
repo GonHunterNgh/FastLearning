@@ -18,4 +18,6 @@ scratch/
 *.db
 backend/data/
 logs/
-
+.codegraph/
+.test_artifacts/
+artifacts/
