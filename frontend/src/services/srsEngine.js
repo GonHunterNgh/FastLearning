@@ -166,6 +166,12 @@ export function getSRSStats(cards = [], todayStr = getTodayDateString()) {
   let newCount = 0;
   let learningCount = 0;
   let masteredCount = 0;
+  let stage0Count = 0;
+  let stage1Count = 0;
+  let stage2Count = 0;
+  let stage3Count = 0;
+  let stage4Count = 0;
+  let stage5Count = 0;
 
   for (const card of cards) {
     if (isCardDue(card, todayStr)) {
@@ -177,10 +183,16 @@ export function getSRSStats(cards = [], todayStr = getTodayDateString()) {
 
     if (stage === undefined || stage === 0 || state === 'new') {
       newCount++;
+      stage0Count++;
     } else if (stage >= 5 || state === 'mastered') {
       masteredCount++;
+      stage5Count++;
     } else {
       learningCount++;
+      if (stage === 1) stage1Count++;
+      else if (stage === 2) stage2Count++;
+      else if (stage === 3) stage3Count++;
+      else if (stage === 4) stage4Count++;
     }
   }
 
@@ -190,6 +202,12 @@ export function getSRSStats(cards = [], todayStr = getTodayDateString()) {
     newCount,
     learningCount,
     masteredCount,
+    stage0Count,
+    stage1Count,
+    stage2Count,
+    stage3Count,
+    stage4Count,
+    stage5Count,
   };
 }
 

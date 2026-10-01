@@ -14,6 +14,7 @@ import {
   VolumeX,
   Layers,
   ArrowLeft,
+  ArrowRight,
   Maximize2,
   Pencil,
   X,
@@ -53,7 +54,16 @@ export default function LearnMode({
   onOpenFeedback,
 }) {
   const isDefinitionFirst = cardFrontSide === 'definition';
-  const todayStr = useMemo(() => getTodayDateString(), []);
+  const [todayStr, setTodayStr] = useState(() => getTodayDateString());
+
+  // Tự động làm mới ngày khi ứng dụng chạy qua nửa đêm
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const nowStr = getTodayDateString();
+      setTodayStr((prev) => (prev !== nowStr ? nowStr : prev));
+    }, 60000);
+    return () => clearInterval(interval);
+  }, []);
 
   const [isFocusMode, setIsFocusMode] = useState(false);
   const [studyScope, setStudyScope] = useState(initialScope);
@@ -163,13 +173,14 @@ export default function LearnMode({
   // Current active card in queue, merged with liveCardData from set.cards for instant reactivity (IPA, stars, edits)
   const rawCurrentCard = reviewQueue[0] || null;
   const liveCardData = set?.cards?.find((c) => c.id === rawCurrentCard?.id);
-  const currentCard = rawCurrentCard
-    ? {
-        ...rawCurrentCard,
-        ...(liveCardData || {}),
-        ipa: (liveCardData?.ipa || rawCurrentCard?.ipa || ''),
-      }
-    : null;
+  const currentCard = useMemo(() => {
+    if (!rawCurrentCard) return null;
+    return {
+      ...rawCurrentCard,
+      ...(liveCardData || {}),
+      ipa: liveCardData?.ipa || rawCurrentCard?.ipa || '',
+    };
+  }, [rawCurrentCard, liveCardData]);
   const parsedFront = currentCard ? parseCardTerm(currentCard.term) : null;
   const isCurrentStarred = Boolean(currentCard?.isStarred);
 
@@ -389,7 +400,21 @@ export default function LearnMode({
     (isKnown) => {
       if (!currentCard || !set) return;
 
-      const nextSRS = calculateNextReviewIPU(currentCard.srs, isKnown, todayStr);
+      const hasFlag = relearnFlagsRef.current.has(currentCard.id);
+      const currentFlags = hasFlag ? relearnFlagsRef.current.get(currentCard.id) : 0;
+
+      // Nếu là lần đầu bấm Thuộc khi đang dính cờ củng cố: CHƯA thăng cấp SRS
+      const isIntermediateRelearn = isKnown && hasFlag && currentFlags === 0;
+
+      let nextSRS;
+      if (isIntermediateRelearn) {
+        nextSRS = {
+          ...currentCard.srs,
+          lastReviewedDate: todayStr,
+        };
+      } else {
+        nextSRS = calculateNextReviewIPU(currentCard.srs, isKnown, todayStr);
+      }
 
       // Persist updated SRS state to sets (supporting originSetId for global due mode)
       const targetSetId = currentCard.originSetId || set.id;
@@ -425,9 +450,9 @@ export default function LearnMode({
           if (nextQ.length === 0) {
             return [recycledCard];
           }
-          // Random offset between 2 and 20 (bounded by queue length)
+          // Random offset between 2 and 10 (bounded by queue length, per AGENTS.md 2.14)
           const minOffset = Math.min(2, nextQ.length);
-          const maxOffset = Math.min(20, nextQ.length);
+          const maxOffset = Math.min(10, nextQ.length);
           const randomOffset = Math.floor(Math.random() * (maxOffset - minOffset + 1)) + minOffset;
 
           nextQ.splice(randomOffset, 0, recycledCard);
@@ -435,9 +460,6 @@ export default function LearnMode({
         });
       } else {
         // ✅ THUỘC:
-        const hasFlag = relearnFlagsRef.current.has(currentCard.id);
-        const currentFlags = hasFlag ? relearnFlagsRef.current.get(currentCard.id) : 0;
-
         if (hasFlag && currentFlags === 0) {
           // Lần 1 thuộc sau khi từng bị chưa thuộc: Tăng lên 1 cờ, CHƯA XÓA KHỎI HÀNG ĐỢI!
           relearnFlagsRef.current.set(currentCard.id, 1);
@@ -448,9 +470,9 @@ export default function LearnMode({
             if (nextQ.length === 0) {
               return [recycledCard];
             }
-            // Random offset between 2 and 20 (bounded by queue length)
+            // Random offset between 2 and 10 (bounded by queue length)
             const minOffset = Math.min(2, nextQ.length);
-            const maxOffset = Math.min(20, nextQ.length);
+            const maxOffset = Math.min(10, nextQ.length);
             const randomOffset = Math.floor(Math.random() * (maxOffset - minOffset + 1)) + minOffset;
 
             nextQ.splice(randomOffset, 0, recycledCard);
