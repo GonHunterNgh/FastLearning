@@ -118,22 +118,23 @@ export function getHintMask(targetWord = '', hintLevel = 0) {
 export function maskTargetWordInSentence(sentence = '', targetWord = '') {
   if (!sentence || !targetWord) return sentence;
 
-  // Lấy gốc từ (Stem) để bắt cả các dạng biến thể chia thì như adapted, adapts, adapting
   const cleanTarget = targetWord.toLowerCase().trim();
-  const firstWord = cleanTarget.split(' ')[0]; // Nếu là cụm từ thì lấy từ đầu
-
-  const stem = firstWord.length > 4 ? firstWord.slice(0, firstWord.length - 2) : firstWord;
+  if (!cleanTarget) return sentence;
 
   try {
-    const regex = new RegExp(`\\b${stem}[a-z]*\\b`, 'gi');
-    if (regex.test(sentence)) {
-      return sentence.replace(regex, '[ _____ ]');
+    // 1. Ưu tiên khớp chính xác nguyên mẫu hoặc cụm từ (Word Boundary)
+    const exactRegex = new RegExp(`\\b${cleanTarget}\\b`, 'gi');
+    if (exactRegex.test(sentence)) {
+      return sentence.replace(exactRegex, '[ _____ ]');
     }
 
-    // Thử khớp nguyên cụm từ
-    const phraseRegex = new RegExp(`\\b${cleanTarget}\\b`, 'gi');
-    if (phraseRegex.test(sentence)) {
-      return sentence.replace(phraseRegex, '[ _____ ]');
+    // 2. Với từ đơn dài > 4 ký tự, thử các dạng biến thể thì tiếng Anh chuẩn (s, es, ed, ing, d)
+    const firstWord = cleanTarget.split(' ')[0];
+    if (firstWord.length > 4) {
+      const inflectedRegex = new RegExp(`\\b${firstWord}(?:s|es|ed|ing|d)?\\b`, 'gi');
+      if (inflectedRegex.test(sentence)) {
+        return sentence.replace(inflectedRegex, '[ _____ ]');
+      }
     }
   } catch (e) {
     // Fallback nếu regex lỗi ký tự đặc biệt

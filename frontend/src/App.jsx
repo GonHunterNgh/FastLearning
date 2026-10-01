@@ -390,12 +390,14 @@ export default function App() {
     setActiveStudyMode(mode);
   };
 
-  // Switch set (always return to flashcard study mode)
-  const handleSelectSet = (id) => {
+  // Switch set (optional preserveMode boolean)
+  const handleSelectSet = (id, preserveMode = false) => {
     setActiveId(id);
     setActiveSetId(id);
-    setActiveMode('learn');
-    setActiveStudyMode('learn');
+    if (!preserveMode) {
+      setActiveMode('learn');
+      setActiveStudyMode('learn');
+    }
   };
 
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
@@ -898,7 +900,7 @@ export default function App() {
                 set={activeSet}
                 sets={sets}
                 recentLearnedCards={recentLearnedCards}
-                onSelectSet={handleSelectSet}
+                onSelectSet={(id) => handleSelectSet(id, true)}
                 onBackToLearn={() => handleSelectMode('due')}
               />
             ) : activeMode === 'spelling' ? (
@@ -906,7 +908,7 @@ export default function App() {
                 set={activeSet}
                 sets={sets}
                 recentLearnedCards={recentLearnedCards}
-                onSelectSet={handleSelectSet}
+                onSelectSet={(id) => handleSelectSet(id, true)}
                 onBackToLearn={() => handleSelectMode('due')}
               />
             ) : (

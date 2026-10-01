@@ -153,7 +153,7 @@ export default function MatchMode({
         // Check if all pairs are solved
         if (nextMatched.size === tiles.length) {
           setTimerActive(false);
-          const finalTimeMs = elapsedMs;
+          const finalTimeMs = (Date.now() - startTimeRef.current) + penaltyOffsetRef.current;
 
           // Check & save high score
           if (effectiveDeck?.id) {
@@ -193,7 +193,7 @@ export default function MatchMode({
         }, 500);
       }
     },
-    [gameState, matchedIds, wrongIds, selectedTile, tiles.length, elapsedMs, set]
+    [gameState, matchedIds, wrongIds, selectedTile, tiles.length, effectiveDeck]
   );
 
   // If set has too few cards
