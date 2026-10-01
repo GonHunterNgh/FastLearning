@@ -1,7 +1,11 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, ForeignKey
 from sqlalchemy.orm import relationship
 from database import Base
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
 
 class User(Base):
     __tablename__ = "users"
@@ -14,7 +18,7 @@ class User(Base):
     is_approved = Column(Boolean, nullable=False, default=False)
     class_name = Column(String(50), nullable=True, default="Lớp A")
     reminder_time = Column(String(10), nullable=True, default="20:00") # "HH:MM", default 20:00
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     sets = relationship("StudySet", back_populates="owner", cascade="all, delete-orphan")
     folders = relationship("Folder", back_populates="owner", cascade="all, delete-orphan")
@@ -27,8 +31,8 @@ class StudySet(Base):
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=True, default="")
     cards = Column(Text, nullable=False, default="[]") # JSON string of cards
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
     owner = relationship("User", back_populates="sets")
 
@@ -40,7 +44,7 @@ class Folder(Base):
     name = Column(String(100), nullable=False)
     color = Column(String(30), nullable=True, default="#4255ff")
     set_ids = Column(Text, nullable=False, default="[]") # JSON string of set ids
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     owner = relationship("User", back_populates="folders")
 
@@ -50,8 +54,8 @@ class QuizletCache(Base):
     quizlet_id = Column(String(50), primary_key=True, index=True)
     title = Column(String(255), nullable=False)
     terms = Column(Text, nullable=False) # JSON string of terms
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
 class Feedback(Base):
     __tablename__ = "feedbacks"
@@ -65,7 +69,7 @@ class Feedback(Base):
     message = Column(Text, nullable=False)
     context_info = Column(Text, nullable=True, default="{}") # JSON metadata (UA, platform)
     status = Column(String(20), nullable=False, default="open") # "open" | "resolved"
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     user = relationship("User", backref="feedbacks")
 
@@ -79,7 +83,7 @@ class StudySchedule(Base):
     scheduled_date = Column(String(10), nullable=False, index=True) # "YYYY-MM-DD"
     note = Column(Text, nullable=True, default="")
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     creator = relationship("User", foreign_keys=[created_by])
 
@@ -92,7 +96,7 @@ class PushSubscription(Base):
     p256dh = Column(Text, nullable=False)
     auth = Column(Text, nullable=False)
     user_agent = Column(String(255), nullable=True, default="")
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     user = relationship("User", backref="push_subscriptions")
 

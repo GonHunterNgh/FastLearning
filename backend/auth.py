@@ -3,7 +3,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 import bcrypt
 import jwt
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -31,7 +31,7 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     to_encode = data.copy()
-    expire = datetime.utcnow() + (expires_delta or timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS))
+    expire = datetime.now(timezone.utc) + (expires_delta or timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS))
     to_encode.update({"exp": expire})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
@@ -48,7 +48,7 @@ def create_approval_token(user_id: int, username: str, expires_hours: int = 48) 
         "sub": str(user_id),
         "username": username,
         "purpose": "approve_user",
-        "exp": datetime.utcnow() + timedelta(hours=expires_hours),
+        "exp": datetime.now(timezone.utc) + timedelta(hours=expires_hours),
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 

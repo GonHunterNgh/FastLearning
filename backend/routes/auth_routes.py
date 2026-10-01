@@ -461,13 +461,13 @@ def get_class_progress(
     admin: User = Depends(get_admin_user),
     db: Session = Depends(get_db),
 ):
-    from datetime import datetime
+    from datetime import datetime, timezone
     query = db.query(User).filter(User.role != "admin")
     if class_name and class_name != "all":
         query = query.filter(User.class_name == class_name)
     
     users = query.all()
-    today_str = datetime.utcnow().strftime("%Y-%m-%d")
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     
     classes_list = set()
     all_users_all_classes = db.query(User.class_name).distinct().all()
