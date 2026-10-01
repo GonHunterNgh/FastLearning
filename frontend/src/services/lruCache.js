@@ -7,8 +7,8 @@
 export function createLruCache(maxSize, onEvict) {
   const map = new Map();
 
-  const evict = (value) => {
-    if (onEvict && value !== undefined) onEvict(value);
+  const evict = (value, key) => {
+    if (onEvict && value !== undefined) onEvict(value, key);
   };
 
   return {
@@ -26,10 +26,10 @@ export function createLruCache(maxSize, onEvict) {
       if (map.has(key)) {
         const old = map.get(key);
         map.delete(key);
-        if (old !== value) evict(old);
+        if (old !== value) evict(old, key);
       } else if (map.size >= maxSize) {
         const oldestKey = map.keys().next().value;
-        evict(map.get(oldestKey));
+        evict(map.get(oldestKey), oldestKey);
         map.delete(oldestKey);
       }
       map.set(key, value);

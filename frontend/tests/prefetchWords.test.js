@@ -60,3 +60,18 @@ test('buildPrefetchWordsForCards flatten nhiều thẻ và bỏ phần tử rỗ
   assert.ok(words.includes('amusement'));
   assert.deepEqual(buildPrefetchWordsForCards('not-an-array'), []);
 });
+
+test('cleanTextForTTS must strip unclosed parentheses, delimiter POS, and study symbols', () => {
+  // Unclosed parentheses/brackets
+  assert.equal(cleanTextForTTS('abandon (v'), 'abandon');
+  assert.equal(cleanTextForTTS('adapt (v.'), 'adapt');
+  assert.equal(cleanTextForTTS('flexible [adj'), 'flexible');
+
+  // Hyphen / colon / comma POS
+  assert.equal(cleanTextForTTS('abandon - v'), 'abandon');
+  assert.equal(cleanTextForTTS('development, n.'), 'development');
+  assert.equal(cleanTextForTTS('adapt: v'), 'adapt');
+
+  // Study symbols
+  assert.equal(cleanTextForTTS('look forward to ~ing'), 'look forward to ing');
+});

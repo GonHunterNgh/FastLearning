@@ -7,11 +7,17 @@ const MAX_AUDIO_BLOB_CACHE_SIZE = 60;
 // Cached decoded AudioBuffers for Web Audio API instant playback (LRU, max 60)
 const MAX_AUDIO_BUFFER_CACHE_SIZE = 60;
 
-const audioBlobCache = createLruCache(MAX_AUDIO_BLOB_CACHE_SIZE, (url) => {
+// Flag registry tracking which audio keys have already been prefetched/cached
+const prefetchedCacheKeys = new Set();
+
+const audioBlobCache = createLruCache(MAX_AUDIO_BLOB_CACHE_SIZE, (url, key) => {
   if (!url) return;
   try {
     URL.revokeObjectURL(url);
   } catch (e) {}
+  if (key) {
+    prefetchedCacheKeys.delete(key);
+  }
 });
 
 function setAudioBlobCache(key, url) {
@@ -24,8 +30,6 @@ function getAudioBlobCache(key) {
 
 // In-flight network requests tracking to prevent duplicate concurrent calls
 const inFlightAudioPromises = new Map();
-// Flag registry tracking which audio keys have already been prefetched/cached
-const prefetchedCacheKeys = new Set();
 // Cached decoded AudioBuffers for Web Audio API instant playback
 const audioBufferCache = createLruCache(MAX_AUDIO_BUFFER_CACHE_SIZE);
 

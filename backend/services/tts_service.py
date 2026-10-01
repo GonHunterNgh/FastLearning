@@ -34,12 +34,14 @@ def get_audio_cache_key(text: str, voice: str) -> str:
     raw = f"{normalized}_{voice}"
     return hashlib.md5(raw.encode("utf-8")).hexdigest()
 
+import uuid
+
 def atomic_write_bytes(path: Path, data: bytes) -> None:
     """
-    Ghi file nguyên tử: ghi vào <name>.tmp rồi os.replace() sang tên thật.
-    Tránh để lại file .mp3 cụt (được serve mãi) nếu process chết giữa chừng.
+    Ghi file nguyên tử: ghi vào <name>.<pid>.<uuid>.tmp rồi os.replace() sang tên thật.
+    Tránh để lại file .mp3 cụt và tránh race condition giữa các tiến trình/worker đồng thời.
     """
-    tmp = path.parent / f"{path.name}.tmp"
+    tmp = path.parent / f"{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
     tmp.write_bytes(data)
     os.replace(tmp, path)
 
