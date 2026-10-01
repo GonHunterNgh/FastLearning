@@ -20,6 +20,17 @@ seed_admin_user()
 client = TestClient(app)
 
 def test_auth_full_flow():
+    # Clean up student_an if exists from prior tests to ensure test isolation
+    from database import SessionLocal
+    cleanup_db = SessionLocal()
+    try:
+        existing_user = cleanup_db.query(models.User).filter(models.User.username == "student_an").first()
+        if existing_user:
+            cleanup_db.delete(existing_user)
+            cleanup_db.commit()
+    finally:
+        cleanup_db.close()
+
     # 1. Login with Pre-seeded Admin
     res = client.post("/api/auth/login", json={
         "username": "admin",

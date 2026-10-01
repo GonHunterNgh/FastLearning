@@ -75,8 +75,17 @@ export function cleanTextForTTS(text) {
     cleaned = cleaned.replace(item.pattern, '');
   }
 
-  // Also strip any remaining parenthetical or bracketed notes/annotations e.g. (noun), (sb/sth), [adj]
+  // Strip closed parentheses and brackets
   cleaned = cleaned.replace(/\([^)]*\)/g, '').replace(/\[[^\]]*\]/g, '');
+
+  // Strip unclosed parentheses and brackets at end of string: e.g. "abandon (v", "adapt [adj"
+  cleaned = cleaned.replace(/\s*\([a-zA-Z0-9\s.,\-_/]*$/, '').replace(/\s*\[[a-zA-Z0-9\s.,\-_/]*$/, '');
+
+  // Strip hyphen/colon/comma POS suffixes: e.g. "abandon - v", "abandon, n.", "adapt: v"
+  cleaned = cleaned.replace(/\s*[-:,/]\s*(?:n|v|adj|adv|prep|conj|pron|phr\s*v|idiom)\.?\s*$/i, '');
+
+  // Strip study symbols like ~
+  cleaned = cleaned.replace(/~/g, '');
 
   // Clean extra spaces and punctuation left over
   cleaned = cleaned.replace(/\s+/g, ' ').trim();

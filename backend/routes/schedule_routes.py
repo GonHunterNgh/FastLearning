@@ -1,7 +1,7 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -26,8 +26,7 @@ class ScheduleResponse(BaseModel):
     note: Optional[str]
     created_at: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 @router.get("/schedules/today")
 def get_today_schedules(
@@ -43,7 +42,7 @@ def get_today_schedules(
     if not user:
         return []
 
-    target_date = date.strip() if date else datetime.utcnow().strftime("%Y-%m-%d")
+    target_date = date.strip() if (date and date.strip()) else datetime.now(timezone.utc).strftime("%Y-%m-%d")
     user_class = user.class_name or "Lớp A"
 
     query = db.query(StudySchedule).filter(
@@ -114,7 +113,7 @@ def create_schedule(
         scheduled_date=req.scheduled_date.strip(),
         note=req.note.strip() if req.note else "",
         created_by=admin.id,
-        created_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc),
     )
     db.add(schedule)
     db.commit()
@@ -207,9 +206,9 @@ def seed_mock_schedules(
         if base_date:
             now = datetime.strptime(base_date.strip(), "%Y-%m-%d")
         else:
-            now = datetime.utcnow()
+            now = datetime.now(timezone.utc)
     except Exception:
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
 
     # Dọn sạch các lịch trùng base_date nếu có
     # Hoặc thêm mới một tuần học mẫu
@@ -290,7 +289,7 @@ def seed_mock_schedules(
                 scheduled_date=date_str,
                 note=item["note"],
                 created_by=admin.id,
-                created_at=datetime.utcnow(),
+                created_at=datetime.now(timezone.utc),
             )
             db.add(sched)
             created_schedules.append(sched)

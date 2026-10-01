@@ -1,0 +1,1343 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Shield,
+  Check,
+  Trash2,
+  UserCheck,
+  AlertCircle,
+  Loader2,
+  RefreshCw,
+  UserCog,
+  UserMinus,
+  KeyRound,
+  Lock,
+  GraduationCap,
+  Users,
+  CheckCircle2,
+  Clock,
+  BookOpen,
+  Edit3,
+  MessageSquare,
+  Flag,
+  Volume2,
+  Bug,
+  Calendar,
+  CalendarDays,
+  Sparkles,
+  Plus,
+  Bell,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
+import {
+  fetchAllUsers,
+  approveUser,
+  revokeUser,
+  toggleUserRole,
+  deleteUser,
+  changeAdminPassword,
+  resetUserPassword,
+  fetchClassProgress,
+  assignUserClass,
+} from '../services/auth';
+import {
+  fetchAdminFeedbacks,
+  updateAdminFeedbackStatus,
+  deleteAdminFeedback,
+  fetchAdminSchedules,
+  createAdminSchedule,
+  deleteAdminSchedule,
+  seedMockSchedules,
+  clearAllSchedules,
+  sendDueReminders,
+} from '../services/api';
+
+export default function AdminWorkspace({
+  sets = [],
+  simulatedDate = '',
+  onSetSimulatedDate,
+  onSchedulesUpdated,
+  onUsersUpdated,
+  onSwitchToStudentView,
+}) {
+  // Default to 'schedules' tab as requested
+  const [activeTab, setActiveTab] = useState('schedules'); // 'schedules' | 'classes' | 'users' | 'feedbacks'
+
+  // Class Progress state
+  const [classProgressData, setClassProgressData] = useState(null);
+  const [selectedClass, setSelectedClass] = useState('all');
+  const [isClassLoading, setIsClassLoading] = useState(false);
+  const [editingUserId, setEditingUserId] = useState(null);
+  const [tempClassName, setTempClassName] = useState('');
+
+  // Schedules state
+  const [schedules, setSchedules] = useState([]);
+  const [scheduleClassFilter, setScheduleClassFilter] = useState('all');
+  const [isSchedulesLoading, setIsSchedulesLoading] = useState(false);
+  const [isAddScheduleOpen, setIsAddScheduleOpen] = useState(false);
+  const [newScheduleSetId, setNewScheduleSetId] = useState('');
+  const [newScheduleClass, setNewScheduleClass] = useState('all');
+  const [newScheduleDate, setNewScheduleDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [newScheduleNote, setNewScheduleNote] = useState('');
+  const [isSubmittingSchedule, setIsSubmittingSchedule] = useState(false);
+
+  // Feedbacks state
+  const [feedbacks, setFeedbacks] = useState([]);
+  const [feedbackFilter, setFeedbackFilter] = useState('all');
+  const [isFeedbacksLoading, setIsFeedbacksLoading] = useState(false);
+  const [unreadFeedbackCount, setUnreadFeedbackCount] = useState(0);
+
+  // Users state
+  const [users, setUsers] = useState([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [actionSuccessMsg, setActionSuccessMsg] = useState('');
+  const [actionLoadingId, setActionLoadingId] = useState(null);
+
+  // Admin Change Password states
+  const [showChangePassword, setShowChangePassword] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [passwordSuccessMsg, setPasswordSuccessMsg] = useState('');
+  const [passwordErrorMsg, setPasswordErrorMsg] = useState('');
+
+  // Web push reminder state
+  const [isSendingReminders, setIsSendingReminders] = useState(false);
+
+  const loadUsers = async () => {
+    setIsLoading(true);
+    setErrorMsg('');
+    try {
+      const data = await fetchAllUsers();
+      setUsers(data);
+      if (onUsersUpdated) {
+        const pendingCount = data.filter((u) => !u.is_approved).length;
+        onUsersUpdated(pendingCount);
+      }
+    } catch (err) {
+      console.error('Fetch users error:', err);
+      setErrorMsg(err.message || 'Lỗi khi tải danh sách thành viên.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const loadClassProgress = async (cls = selectedClass) => {
+    setIsClassLoading(true);
+    try {
+      const data = await fetchClassProgress(cls);
+      setClassProgressData(data);
+    } catch (err) {
+      console.error('Fetch class progress error:', err);
+    } finally {
+      setIsClassLoading(false);
+    }
+  };
+
+  const loadSchedules = async () => {
+    setIsSchedulesLoading(true);
+    try {
+      const data = await fetchAdminSchedules(scheduleClassFilter);
+      setSchedules(data || []);
+    } catch (err) {
+      console.error('Fetch admin schedules error:', err);
+    } finally {
+      setIsSchedulesLoading(false);
+    }
+  };
+
+  const loadFeedbacks = async () => {
+    setIsFeedbacksLoading(true);
+    try {
+      const data = await fetchAdminFeedbacks(feedbackFilter);
+      const list = data?.feedbacks || (Array.isArray(data) ? data : []);
+      setFeedbacks(list);
+      const unread = typeof data?.unread_count === 'number' ? data.unread_count : list.filter((f) => f.status === 'open').length;
+      setUnreadFeedbackCount(unread);
+    } catch (err) {
+      console.error('Fetch feedbacks error:', err);
+    } finally {
+      setIsFeedbacksLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadUsers();
+    loadClassProgress(selectedClass);
+    loadSchedules();
+    loadFeedbacks();
+  }, []);
+
+  useEffect(() => {
+    loadClassProgress(selectedClass);
+  }, [selectedClass]);
+
+  useEffect(() => {
+    loadSchedules();
+  }, [scheduleClassFilter]);
+
+  useEffect(() => {
+    loadFeedbacks();
+  }, [feedbackFilter]);
+
+  // Schedules Handlers
+  const handleCreateSchedule = async (e) => {
+    e.preventDefault();
+    if (!newScheduleSetId) {
+      setErrorMsg('Vui lòng chọn bộ từ vựng.');
+      return;
+    }
+    const targetSet = sets.find((s) => s.id === newScheduleSetId);
+    const setTitle = targetSet ? targetSet.title : 'Bộ từ vựng';
+
+    setIsSubmittingSchedule(true);
+    setErrorMsg('');
+    try {
+      await createAdminSchedule({
+        set_id: newScheduleSetId,
+        set_title: setTitle,
+        class_name: newScheduleClass,
+        scheduled_date: newScheduleDate,
+        note: newScheduleNote,
+      });
+      setActionSuccessMsg(`Đã phân bổ lịch học "${setTitle}" thành công!`);
+      setIsAddScheduleOpen(false);
+      setNewScheduleNote('');
+      loadSchedules();
+      if (onSchedulesUpdated) onSchedulesUpdated();
+      setTimeout(() => setActionSuccessMsg(''), 4000);
+    } catch (err) {
+      setErrorMsg(err.message || 'Lỗi khi tạo lịch học.');
+    } finally {
+      setIsSubmittingSchedule(false);
+    }
+  };
+
+  const handleDeleteSchedule = async (id, title) => {
+    if (!window.confirm(`Xóa lịch học "${title}"?`)) return;
+    try {
+      await deleteAdminSchedule(id);
+      loadSchedules();
+      if (onSchedulesUpdated) onSchedulesUpdated();
+    } catch (err) {
+      alert(err.message || 'Lỗi khi xóa lịch học.');
+    }
+  };
+
+  const handleSeedMockSchedules = async () => {
+    setIsSchedulesLoading(true);
+    setErrorMsg('');
+    try {
+      const base = simulatedDate || new Date().toISOString().slice(0, 10);
+      const res = await seedMockSchedules(base);
+      setActionSuccessMsg(res.message || 'Đã tạo lịch mẫu 7 ngày thành công!');
+      loadSchedules();
+      if (onSchedulesUpdated) onSchedulesUpdated();
+      setTimeout(() => setActionSuccessMsg(''), 4000);
+    } catch (err) {
+      setErrorMsg(err.message || 'Lỗi khi tạo lịch mẫu.');
+    } finally {
+      setIsSchedulesLoading(false);
+    }
+  };
+
+  const handleClearAllSchedules = async () => {
+    if (!window.confirm('CẢNH BÁO: Xóa sạch toàn bộ lịch học của trung tâm?')) return;
+    setIsSchedulesLoading(true);
+    try {
+      await clearAllSchedules();
+      setActionSuccessMsg('Đã xóa sạch toàn bộ lịch học.');
+      loadSchedules();
+      if (onSchedulesUpdated) onSchedulesUpdated();
+      setTimeout(() => setActionSuccessMsg(''), 4000);
+    } catch (err) {
+      setErrorMsg(err.message || 'Lỗi khi xóa lịch học.');
+    } finally {
+      setIsSchedulesLoading(false);
+    }
+  };
+
+  // Feedback Handlers
+  const handleToggleFeedbackStatus = async (fb) => {
+    const nextStatus = fb.status === 'open' ? 'resolved' : 'open';
+    try {
+      await updateAdminFeedbackStatus(fb.id, nextStatus);
+      loadFeedbacks();
+    } catch (err) {
+      alert(err.message || 'Lỗi cập nhật trạng thái.');
+    }
+  };
+
+  const handleDeleteFeedback = async (id) => {
+    if (!window.confirm('Xóa báo lỗi này?')) return;
+    try {
+      await deleteAdminFeedback(id);
+      loadFeedbacks();
+    } catch (err) {
+      alert(err.message || 'Lỗi xóa báo lỗi.');
+    }
+  };
+
+  // User Actions
+  const handleApprove = async (id, username) => {
+    setActionLoadingId(id);
+    try {
+      await approveUser(id);
+      setActionSuccessMsg(`Đã phê duyệt tài khoản "${username}" thành công.`);
+      await Promise.all([loadUsers(), loadClassProgress(selectedClass)]);
+      setTimeout(() => setActionSuccessMsg(''), 3000);
+    } catch (err) {
+      setErrorMsg(err.message || 'Lỗi phê duyệt.');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleRevoke = async (id, username) => {
+    if (!window.confirm(`Thu hồi quyền truy cập của "${username}"?`)) return;
+    setActionLoadingId(id);
+    try {
+      await revokeUser(id);
+      setActionSuccessMsg(`Đã khóa tài khoản "${username}".`);
+      await Promise.all([loadUsers(), loadClassProgress(selectedClass)]);
+      setTimeout(() => setActionSuccessMsg(''), 3000);
+    } catch (err) {
+      setErrorMsg(err.message || 'Lỗi khóa tài khoản.');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleToggleRole = async (id, currentRole, username) => {
+    const newRole = currentRole === 'admin' ? 'user' : 'admin';
+    if (!window.confirm(`Đổi vai trò "${username}" sang ${newRole === 'admin' ? 'Quản trị viên' : 'Học viên'}?`)) return;
+    setActionLoadingId(id);
+    try {
+      await toggleUserRole(id, newRole);
+      await Promise.all([loadUsers(), loadClassProgress(selectedClass)]);
+    } catch (err) {
+      setErrorMsg(err.message || 'Lỗi đổi vai trò.');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleDeleteUser = async (id, username) => {
+    if (!window.confirm(`CẢNH BÁO: Xóa vĩnh viễn tài khoản "${username}"?`)) return;
+    setActionLoadingId(id);
+    try {
+      await deleteUser(id);
+      setActionSuccessMsg(`Đã xóa vĩnh viễn "${username}".`);
+      await Promise.all([loadUsers(), loadClassProgress(selectedClass)]);
+      setTimeout(() => setActionSuccessMsg(''), 3000);
+    } catch (err) {
+      setErrorMsg(err.message || 'Lỗi xóa tài khoản.');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleSaveClass = async (userId) => {
+    try {
+      await assignUserClass(userId, tempClassName);
+      setEditingUserId(null);
+      await Promise.all([loadClassProgress(selectedClass), loadUsers()]);
+    } catch (err) {
+      alert(err.message || 'Lỗi gán lớp.');
+    }
+  };
+
+  const handleResetUserPassword = async (userId, username) => {
+    const newPass = window.prompt(`Nhập mật khẩu mới cho @${username}:`);
+    if (!newPass) return;
+    if (newPass.length < 6) {
+      setErrorMsg('Mật khẩu mới phải có ít nhất 6 ký tự.');
+      return;
+    }
+    setActionLoadingId(userId);
+    try {
+      const res = await resetUserPassword(userId, newPass);
+      setActionSuccessMsg(res.message || `Đã đặt lại mật khẩu cho @${username}!`);
+      setTimeout(() => setActionSuccessMsg(''), 3000);
+    } catch (err) {
+      setErrorMsg(err.message || 'Lỗi khi đặt lại mật khẩu.');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setPasswordErrorMsg('');
+    setPasswordSuccessMsg('');
+
+    if (!currentPassword) {
+      setPasswordErrorMsg('Vui lòng nhập mật khẩu hiện tại.');
+      return;
+    }
+    if (!newPassword || newPassword.length < 6) {
+      setPasswordErrorMsg('Mật khẩu mới phải có ít nhất 6 ký tự.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordErrorMsg('Xác nhận mật khẩu mới không khớp.');
+      return;
+    }
+
+    setIsChangingPassword(true);
+    try {
+      const res = await changeAdminPassword(currentPassword, newPassword);
+      setPasswordSuccessMsg(res.message || 'Đã đổi mật khẩu Quản trị viên thành công!');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setTimeout(() => setPasswordSuccessMsg(''), 4000);
+    } catch (err) {
+      setPasswordErrorMsg(err.message || 'Lỗi khi đổi mật khẩu.');
+    } finally {
+      setIsChangingPassword(false);
+    }
+  };
+
+  const handleSendDueReminders = async () => {
+    setIsSendingReminders(true);
+    try {
+      const res = await sendDueReminders();
+      setActionSuccessMsg(res.message || 'Đã gửi thông báo nhắc học thành công!');
+      setTimeout(() => setActionSuccessMsg(''), 4000);
+    } catch (e) {
+      setErrorMsg(e.message || 'Lỗi gửi thông báo nhắc học');
+    } finally {
+      setIsSendingReminders(false);
+    }
+  };
+
+  // Helper date calculations for Time-Travel
+  const getTodayISO = () => new Date().toISOString().slice(0, 10);
+  const getOffsetDateISO = (days) => {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return d.toISOString().slice(0, 10);
+  };
+  const currentDateEffective = simulatedDate || getTodayISO();
+  const userClasses = Array.from(new Set(users.map((u) => u.class_name).filter(Boolean)));
+  const availableClasses = Array.from(new Set(['Lớp A', 'Lớp B', ...userClasses]));
+
+  const pendingUsers = users.filter((u) => !u.is_approved);
+  const approvedUsers = users.filter((u) => u.is_approved);
+
+  return (
+    <div className="admin-workspace-page">
+      {/* Top Banner & Header */}
+      <div className="admin-workspace-header">
+        <div className="admin-header-title-wrap">
+          <div className="admin-shield-icon-circle">
+            <Shield size={28} color="#4255ff" />
+          </div>
+          <div>
+            <h1 className="admin-workspace-title">
+              Trung Tâm Quản Trị & Điều Hành IPU
+            </h1>
+            <p className="admin-workspace-subtitle">
+              Đăng & phân bổ bài học theo lịch, giám sát tiến độ lớp học và kiểm duyệt thành viên
+            </p>
+          </div>
+        </div>
+
+        <div className="admin-header-actions" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={handleSendDueReminders}
+            disabled={isSendingReminders}
+            title="Gửi thông báo đẩy đến toàn bộ học viên có từ vựng đến hạn hôm nay"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#f59e0b', borderColor: 'rgba(245, 158, 11, 0.4)' }}
+          >
+            {isSendingReminders ? <Loader2 size={16} className="spin-icon" /> : <Bell size={16} />}
+            <span>Gửi thông báo đẩy</span>
+          </button>
+
+          {onSwitchToStudentView && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-switch-to-student"
+              onClick={onSwitchToStudentView}
+              title="Chuyển sang trải nghiệm giao diện như một học viên"
+            >
+              <GraduationCap size={18} color="#7282ff" />
+              <span>Chuyển sang Giao diện Học viên</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Global Alerts */}
+      {actionSuccessMsg && (
+        <div className="admin-alert-banner success">
+          <Check size={18} />
+          <span>{actionSuccessMsg}</span>
+        </div>
+      )}
+      {errorMsg && (
+        <div className="admin-alert-banner error">
+          <AlertCircle size={18} />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {/* Sub-Navigation Tabs */}
+      <div className="admin-workspace-tabs">
+        <button
+          type="button"
+          className={`admin-tab-btn ${activeTab === 'schedules' ? 'active' : ''}`}
+          onClick={() => setActiveTab('schedules')}
+        >
+          <Calendar size={18} />
+          <span>Đăng Bài & Lịch Học</span>
+          {schedules.length > 0 && (
+            <span className="admin-tab-badge">{schedules.length}</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className={`admin-tab-btn ${activeTab === 'classes' ? 'active' : ''}`}
+          onClick={() => setActiveTab('classes')}
+        >
+          <GraduationCap size={18} />
+          <span>Giám Sát Tiến Độ Lớp</span>
+        </button>
+
+        <button
+          type="button"
+          className={`admin-tab-btn ${activeTab === 'users' ? 'active' : ''}`}
+          onClick={() => setActiveTab('users')}
+        >
+          <Users size={18} />
+          <span>Thành Viên & Phê Duyệt</span>
+          {pendingUsers.length > 0 && (
+            <span className="admin-tab-badge warning">{pendingUsers.length}</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className={`admin-tab-btn ${activeTab === 'feedbacks' ? 'active' : ''}`}
+          onClick={() => setActiveTab('feedbacks')}
+        >
+          <MessageSquare size={18} />
+          <span>Báo Lỗi & Góp Ý</span>
+          {unreadFeedbackCount > 0 && (
+            <span className="admin-tab-badge danger">{unreadFeedbackCount}</span>
+          )}
+        </button>
+      </div>
+
+      {/* TAB CONTENT */}
+      <div className="admin-workspace-content">
+        {/* ========================================================================= */}
+        {/* TAB 1: SCHEDULES & ASSIGNMENTS (PRIMARY) */}
+        {/* ========================================================================= */}
+        {activeTab === 'schedules' && (
+          <div className="admin-sched-tab-content">
+            {/* Quick Action Top Bar */}
+            <div className="admin-sched-action-bar">
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setIsAddScheduleOpen(!isAddScheduleOpen)}
+                >
+                  <Plus size={16} />
+                  <span>{isAddScheduleOpen ? 'Đóng form đăng bài' : '➕ Đăng bài tập mới'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-mock-seed"
+                  onClick={handleSeedMockSchedules}
+                  title="Sinh ngay 7 ngày lịch học mẫu (Hôm qua, Hôm nay, Ngày mai) để kiểm thử tức thì"
+                >
+                  <Sparkles size={16} color="#eab308" />
+                  <span>🎲 Tạo lịch mẫu 7 ngày</span>
+                </button>
+
+                {schedules.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={handleClearAllSchedules}
+                    style={{ color: '#ef4444' }}
+                    title="Xóa toàn bộ lịch học"
+                  >
+                    <Trash2 size={16} />
+                    <span>Xóa sạch lịch</span>
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={loadSchedules}
+                disabled={isSchedulesLoading}
+              >
+                <RefreshCw size={15} className={isSchedulesLoading ? 'spin-icon' : ''} />
+                <span>Làm mới</span>
+              </button>
+            </div>
+
+            {/* Time-Travel Tester Card */}
+            <div className="time-travel-card">
+              <div className="time-travel-title">
+                <Clock size={16} color="#f59e0b" />
+                <span>🕒 Bộ Công Cụ Giả Lập Ngày (Time-Travel Tester)</span>
+              </div>
+              <p className="time-travel-desc">
+                Mô phỏng ngày bất kỳ để kiểm tra xem bài học nào sẽ được <strong>tự động raise lên đầu trang và kích hoạt học ngay</strong> cho học viên!
+              </p>
+              <div className="time-travel-btn-row">
+                <button
+                  type="button"
+                  className={`btn-time-travel ${!simulatedDate || simulatedDate === getTodayISO() ? 'active' : ''}`}
+                  onClick={() => onSetSimulatedDate && onSetSimulatedDate('')}
+                >
+                  Hôm nay (Thực tế: {getTodayISO()})
+                </button>
+                <button
+                  type="button"
+                  className={`btn-time-travel ${simulatedDate === getOffsetDateISO(-1) ? 'active' : ''}`}
+                  onClick={() => onSetSimulatedDate && onSetSimulatedDate(getOffsetDateISO(-1))}
+                >
+                  Hôm qua (-1d)
+                </button>
+                <button
+                  type="button"
+                  className={`btn-time-travel ${simulatedDate === getOffsetDateISO(1) ? 'active' : ''}`}
+                  onClick={() => onSetSimulatedDate && onSetSimulatedDate(getOffsetDateISO(1))}
+                >
+                  Ngày mai (+1d)
+                </button>
+                <button
+                  type="button"
+                  className={`btn-time-travel ${simulatedDate === getOffsetDateISO(2) ? 'active' : ''}`}
+                  onClick={() => onSetSimulatedDate && onSetSimulatedDate(getOffsetDateISO(2))}
+                >
+                  Ngày kia (+2d)
+                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
+                  <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Chọn ngày:</span>
+                  <input
+                    type="date"
+                    value={currentDateEffective}
+                    onChange={(e) => onSetSimulatedDate && onSetSimulatedDate(e.target.value)}
+                    style={{
+                      background: 'var(--bg-input)',
+                      border: '1px solid var(--border-color)',
+                      color: 'var(--text-primary)',
+                      borderRadius: 6,
+                      padding: '4px 8px',
+                      fontSize: 12,
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Collapsible Create Form */}
+            {isAddScheduleOpen && (
+              <form onSubmit={handleCreateSchedule} className="admin-sched-form">
+                <h3 style={{ fontSize: 15, fontWeight: 700, margin: '0 0 14px', color: 'var(--text-primary)' }}>
+                  Phân Bổ Lịch Học Cho Lớp
+                </h3>
+
+                <div className="sched-form-grid">
+                  <div>
+                    <label style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                      Chọn Bộ Từ Vựng *
+                    </label>
+                    <select
+                      value={newScheduleSetId}
+                      onChange={(e) => setNewScheduleSetId(e.target.value)}
+                      required
+                      className="sched-form-select"
+                    >
+                      <option value="">-- Chọn một bộ từ --</option>
+                      {sets.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.title} ({s.cards ? s.cards.length : 0} từ)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                      Lớp Áp Dụng *
+                    </label>
+                    <select
+                      value={newScheduleClass}
+                      onChange={(e) => setNewScheduleClass(e.target.value)}
+                      className="sched-form-select"
+                    >
+                      <option value="all">Toàn trung tâm (Tất cả lớp)</option>
+                      {availableClasses.map((cls) => (
+                        <option key={cls} value={cls}>{cls}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                      Ngày Học (YYYY-MM-DD) *
+                    </label>
+                    <input
+                      type="date"
+                      value={newScheduleDate}
+                      onChange={(e) => setNewScheduleDate(e.target.value)}
+                      required
+                      className="sched-form-input"
+                    />
+                  </div>
+                </div>
+
+                <div style={{ marginTop: 12 }}>
+                  <label style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                    Ghi Chú / Lời Dặn Của Giáo Viên (Tùy chọn)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ví dụ: ⭐ BÀI HỌC HÔM NAY: Nắm vững 18 từ vựng giao tiếp quan trọng..."
+                    value={newScheduleNote}
+                    onChange={(e) => setNewScheduleNote(e.target.value)}
+                    className="sched-form-input"
+                  />
+                </div>
+
+                <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={isSubmittingSchedule}
+                  >
+                    {isSubmittingSchedule ? 'Đang phân bổ...' : '✓ Xác nhận Phân Bổ Lịch Học'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setIsAddScheduleOpen(false)}
+                  >
+                    Hủy
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Class Filter Pills */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '20px 0 14px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 13, color: 'var(--text-secondary)', fontWeight: 600 }}>Lọc theo lớp:</span>
+              {['all', ...availableClasses].map((cls) => (
+                <button
+                  key={cls}
+                  type="button"
+                  className={`pill-btn ${scheduleClassFilter === cls ? 'active' : ''}`}
+                  onClick={() => setScheduleClassFilter(cls)}
+                >
+                  {cls === 'all' ? 'Tất cả lớp' : cls}
+                </button>
+              ))}
+            </div>
+
+            {/* Schedules Timeline List */}
+            {isSchedulesLoading ? (
+              <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-secondary)' }}>
+                <RefreshCw size={24} className="spin-icon" style={{ margin: '0 auto 8px', display: 'block' }} />
+                <span>Đang tải lịch học...</span>
+              </div>
+            ) : schedules.length === 0 ? (
+              <div className="sched-empty-card">
+                <CalendarDays size={40} color="#939bb4" style={{ margin: '0 auto 12px', display: 'block', opacity: 0.5 }} />
+                <h4 style={{ margin: '0 0 6px', color: 'var(--text-primary)' }}>Chưa có lịch học nào</h4>
+                <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
+                  Hãy bấm <strong>"➕ Đăng bài tập mới"</strong> hoặc <strong>"🎲 Tạo lịch mẫu 7 ngày"</strong> để kiểm thử tức thì!
+                </p>
+              </div>
+            ) : (
+              <div className="sched-cards-list">
+                {schedules.map((sc) => {
+                  const isToday = sc.scheduled_date === currentDateEffective;
+                  const isPast = sc.scheduled_date < currentDateEffective;
+
+                  return (
+                    <div
+                      key={sc.id}
+                      className={`schedule-item-card ${isToday ? 'is-today' : ''} ${isPast ? 'is-past' : ''}`}
+                    >
+                      <div className="sched-card-header">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span className="sched-date-label">{sc.scheduled_date}</span>
+                          {isToday && (
+                            <span className="sched-today-pill">🔥 HÔM NAY (RAISE LÊN)</span>
+                          )}
+                          {isPast && (
+                            <span className="sched-past-pill">Đã qua</span>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          className="sched-delete-btn"
+                          onClick={() => handleDeleteSchedule(sc.id, sc.set_title)}
+                          title="Xóa lịch học này"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+
+                      <div className="sched-card-body">
+                        <div className="sched-set-title-row">
+                          <span className="sched-set-title">{sc.set_title}</span>
+                          <span className="sched-class-badge">
+                            {sc.class_name === 'all' ? 'Toàn trung tâm' : sc.class_name}
+                          </span>
+                        </div>
+
+                        {sc.note && (
+                          <div className="sched-note-text">
+                            📝 {sc.note}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 2: CLASS PROGRESS */}
+        {/* ========================================================================= */}
+        {activeTab === 'classes' && (
+          <div className="admin-classes-tab">
+            {/* 4 Metric Cards */}
+            {classProgressData?.summary && (
+              <div className="admin-stats-grid">
+                <div className="admin-stat-card">
+                  <div className="stat-label">Tổng học viên</div>
+                  <div className="stat-value">{classProgressData.summary.total_students || 0}</div>
+                  <div className="stat-sub">
+                    {selectedClass === 'all' ? 'Toàn trung tâm' : selectedClass}
+                  </div>
+                </div>
+
+                <div className="admin-stat-card">
+                  <div className="stat-label">Đã học hôm nay</div>
+                  <div className="stat-value" style={{ color: '#10b981' }}>
+                    {classProgressData.summary.studied_today || 0}
+                  </div>
+                  <div className="stat-sub">Học viên đã học bài</div>
+                </div>
+
+                <div className="admin-stat-card">
+                  <div className="stat-label">Chưa học</div>
+                  <div className="stat-value" style={{ color: '#f59e0b' }}>
+                    {classProgressData.summary.pending_study || 0}
+                  </div>
+                  <div className="stat-sub">Cần nhắc nhở ôn bài</div>
+                </div>
+
+                <div className="admin-stat-card">
+                  <div className="stat-label">Từ đã làm chủ</div>
+                  <div className="stat-value" style={{ color: '#6366f1' }}>
+                    {classProgressData.summary.total_mastered_words || 0}
+                  </div>
+                  <div className="stat-sub">Tổng số từ đã thuộc</div>
+                </div>
+              </div>
+            )}
+
+            {/* Class Filter Tabs */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '20px 0 14px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 13, color: 'var(--text-secondary)', fontWeight: 600 }}>Xem lớp:</span>
+              {['all', ...availableClasses].map((cls) => (
+                <button
+                  key={cls}
+                  type="button"
+                  className={`pill-btn ${selectedClass === cls ? 'active' : ''}`}
+                  onClick={() => setSelectedClass(cls)}
+                >
+                  {cls === 'all' ? 'Toàn trung tâm' : cls}
+                </button>
+              ))}
+            </div>
+
+            {/* Students Table */}
+            {isClassLoading ? (
+              <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-secondary)' }}>
+                <RefreshCw size={24} className="spin-icon" style={{ margin: '0 auto 8px', display: 'block' }} />
+                <span>Đang tải tiến độ lớp học...</span>
+              </div>
+            ) : classProgressData && classProgressData.students.length > 0 ? (
+              <div className="admin-table-container">
+                <table className="admin-custom-table">
+                  <thead>
+                    <tr>
+                      <th>Học viên</th>
+                      <th>Lớp học</th>
+                      <th>Chuỗi học (Streak)</th>
+                      <th>Đã thuộc</th>
+                      <th>Cần ôn</th>
+                      <th>Trạng thái</th>
+                      <th>Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {classProgressData.students.map((st) => (
+                      <tr key={st.id}>
+                        <td>
+                          <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                            {st.full_name || st.username}
+                          </div>
+                          <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                            @{st.username}
+                          </div>
+                        </td>
+                        <td>
+                          {editingUserId === st.id ? (
+                            <div style={{ display: 'flex', gap: 4 }}>
+                              <select
+                                value={tempClassName}
+                                onChange={(e) => setTempClassName(e.target.value)}
+                                style={{
+                                  background: 'var(--bg-input)',
+                                  border: '1px solid var(--border-color)',
+                                  color: 'var(--text-primary)',
+                                  borderRadius: 4,
+                                  fontSize: 12,
+                                  padding: '2px 4px',
+                                }}
+                              >
+                                {availableClasses.map((cls) => (
+                                  <option key={cls} value={cls}>{cls}</option>
+                                ))}
+                                <option value="">(Chưa phân lớp)</option>
+                              </select>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                onClick={() => handleSaveClass(st.id)}
+                              >
+                                ✓
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-ghost"
+                                onClick={() => setEditingUserId(null)}
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="sched-class-badge">
+                              {st.class_name || 'Chưa phân lớp'}
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <span style={{ color: '#eab308', fontWeight: 700 }}>
+                            🔥 {st.streak || 0} ngày
+                          </span>
+                        </td>
+                        <td style={{ color: '#10b981', fontWeight: 600 }}>{st.mastered_cards || 0} từ</td>
+                        <td style={{ color: (st.due_today_count || st.due_cards || 0) > 0 ? '#f59e0b' : 'var(--text-secondary)' }}>
+                          {st.due_today_count || st.due_cards || 0} từ
+                        </td>
+                        <td>
+                          {st.has_studied_today || st.is_active_today ? (
+                            <span style={{ color: '#10b981', fontSize: 12, fontWeight: 700 }}>
+                              ✓ Đã học hôm nay
+                            </span>
+                          ) : (
+                            <span style={{ color: '#939bb4', fontSize: 12 }}>
+                              Chưa học
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-secondary"
+                            onClick={() => {
+                              setEditingUserId(st.id);
+                              setTempClassName(st.class_name || 'Lớp A');
+                            }}
+                          >
+                            <Edit3 size={13} />
+                            <span>Đổi lớp</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="sched-empty-card">
+                Chưa có học viên nào trong lớp này.
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 3: USERS & APPROVALS */}
+        {/* ========================================================================= */}
+        {activeTab === 'users' && (
+          <div className="admin-users-tab">
+            {/* Admin Change Password Accordion */}
+            <div
+              style={{
+                background: 'var(--bg-secondary)',
+                border: '1px solid var(--border-color)',
+                borderRadius: 10,
+                overflow: 'hidden',
+                marginBottom: 20,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setShowChangePassword(!showChangePassword);
+                  setPasswordErrorMsg('');
+                  setPasswordSuccessMsg('');
+                }}
+                style={{
+                  width: '100%',
+                  padding: '12px 16px',
+                  background: 'none',
+                  border: 'none',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  cursor: 'pointer',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, color: 'var(--accent-blue)' }}>
+                  <Lock size={16} />
+                  <span>ĐỔI MẬT KHẨU QUẢN TRỊ VIÊN</span>
+                </div>
+                {showChangePassword ? <ChevronUp size={16} color="var(--accent-blue)" /> : <ChevronDown size={16} color="var(--text-secondary)" />}
+              </button>
+
+              {showChangePassword && (
+                <form onSubmit={handleChangePassword} style={{ padding: '0 16px 16px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {passwordErrorMsg && (
+                    <div style={{ background: 'rgba(255, 82, 99, 0.15)', border: '1px solid var(--accent-red)', color: '#ff8591', padding: '8px 12px', borderRadius: 6, fontSize: 12 }}>
+                      {passwordErrorMsg}
+                    </div>
+                  )}
+                  {passwordSuccessMsg && (
+                    <div style={{ background: 'rgba(35, 194, 137, 0.15)', border: '1px solid var(--accent-green)', color: '#23c289', padding: '8px 12px', borderRadius: 6, fontSize: 12 }}>
+                      {passwordSuccessMsg}
+                    </div>
+                  )}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+                    <input
+                      type="password"
+                      className="form-input"
+                      placeholder="Mật khẩu hiện tại"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      disabled={isChangingPassword}
+                      style={{ fontSize: 12, padding: '8px 10px' }}
+                    />
+                    <input
+                      type="password"
+                      className="form-input"
+                      placeholder="Mật khẩu mới (≥6 ký tự)"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      disabled={isChangingPassword}
+                      style={{ fontSize: 12, padding: '8px 10px' }}
+                    />
+                    <input
+                      type="password"
+                      className="form-input"
+                      placeholder="Xác nhận mật khẩu mới"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      disabled={isChangingPassword}
+                      style={{ fontSize: 12, padding: '8px 10px' }}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <button
+                      type="submit"
+                      className="btn btn-primary"
+                      disabled={isChangingPassword}
+                      style={{ padding: '6px 14px', fontSize: 12 }}
+                    >
+                      {isChangingPassword ? <Loader2 size={14} className="spin-icon" /> : 'Lưu mật khẩu mới'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            {/* Pending Approvals */}
+            <div style={{ marginBottom: 24 }}>
+              <h3 style={{ fontSize: 15, fontWeight: 700, margin: '0 0 12px', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Clock size={16} color="#eab308" />
+                <span>Yêu Cầu Chờ Duyệt ({pendingUsers.length})</span>
+              </h3>
+
+              {pendingUsers.length === 0 ? (
+                <div className="sched-empty-card">
+                  Không có tài khoản nào đang chờ phê duyệt.
+                </div>
+              ) : (
+                <div className="admin-table-container">
+                  <table className="admin-custom-table">
+                    <thead>
+                      <tr>
+                        <th>Họ tên</th>
+                        <th>Tên đăng nhập</th>
+                        <th>Ngày đăng ký</th>
+                        <th>Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pendingUsers.map((u) => (
+                        <tr key={u.id}>
+                          <td style={{ fontWeight: 600 }}>{u.full_name || '(Chưa đặt)'}</td>
+                          <td>@{u.username}</td>
+                          <td style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                            {u.created_at ? new Date(u.created_at).toLocaleDateString('vi-VN') : '—'}
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                onClick={() => handleApprove(u.id, u.username)}
+                                disabled={actionLoadingId === u.id}
+                              >
+                                <Check size={14} />
+                                <span>Phê duyệt</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-ghost"
+                                onClick={() => handleDeleteUser(u.id, u.username)}
+                                style={{ color: '#ef4444' }}
+                                disabled={actionLoadingId === u.id}
+                              >
+                                <Trash2 size={14} />
+                                <span>Từ chối</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Approved Users */}
+            <div>
+              <h3 style={{ fontSize: 15, fontWeight: 700, margin: '0 0 12px', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <UserCheck size={16} color="#10b981" />
+                <span>Thành Viên Đã Kích Hoạt ({approvedUsers.length})</span>
+              </h3>
+
+              <div className="admin-table-container">
+                <table className="admin-custom-table">
+                  <thead>
+                    <tr>
+                      <th>Thành viên</th>
+                      <th>Lớp học</th>
+                      <th>Vai trò</th>
+                      <th>Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {approvedUsers.map((u) => (
+                      <tr key={u.id}>
+                        <td>
+                          <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                            {u.full_name || u.username}
+                          </div>
+                          <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                            @{u.username}
+                          </div>
+                        </td>
+                        <td>
+                          <span className="sched-class-badge">
+                            {u.class_name || 'Chưa phân lớp'}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 700,
+                              color: u.role === 'admin' ? '#7282ff' : '#939bb4',
+                              background: u.role === 'admin' ? 'rgba(66, 85, 255, 0.15)' : 'rgba(255,255,255,0.06)',
+                              padding: '2px 8px',
+                              borderRadius: 6,
+                            }}
+                          >
+                            {u.role === 'admin' ? 'Quản trị viên' : 'Học viên'}
+                          </span>
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-secondary"
+                              onClick={() => handleToggleRole(u.id, u.role, u.username)}
+                              disabled={actionLoadingId === u.id}
+                              title="Chuyển đổi vai trò"
+                            >
+                              <UserCog size={13} />
+                              <span>Đổi vai trò</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              onClick={() => handleRevoke(u.id, u.username)}
+                              disabled={actionLoadingId === u.id}
+                              title="Tạm khóa tài khoản"
+                              style={{ color: '#f59e0b' }}
+                            >
+                              <UserMinus size={13} />
+                              <span>Khóa</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              onClick={() => handleResetUserPassword(u.id, u.username)}
+                              disabled={actionLoadingId === u.id}
+                              title="Đặt lại mật khẩu cho học viên"
+                              style={{ color: '#60a5fa' }}
+                            >
+                              <KeyRound size={13} />
+                              <span>Reset</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              onClick={() => handleDeleteUser(u.id, u.username)}
+                              disabled={actionLoadingId === u.id}
+                              style={{ color: '#ef4444' }}
+                              title="Xóa vĩnh viễn"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 4: BUG REPORTS & FEEDBACK */}
+        {/* ========================================================================= */}
+        {activeTab === 'feedbacks' && (
+          <div className="admin-feedbacks-tab">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+              <span style={{ fontSize: 13, color: 'var(--text-secondary)', fontWeight: 600 }}>Lọc trạng thái:</span>
+              {[
+                { id: 'all', label: 'Tất cả' },
+                { id: 'open', label: 'Chưa xử lý' },
+                { id: 'resolved', label: 'Đã giải quyết' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  className={`pill-btn ${feedbackFilter === tab.id ? 'active' : ''}`}
+                  onClick={() => setFeedbackFilter(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {isFeedbacksLoading ? (
+              <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-secondary)' }}>
+                <RefreshCw size={24} className="spin-icon" style={{ margin: '0 auto 8px', display: 'block' }} />
+                <span>Đang tải danh sách báo lỗi...</span>
+              </div>
+            ) : feedbacks.length === 0 ? (
+              <div className="sched-empty-card">
+                Chưa có báo lỗi hay góp ý nào trong mục này.
+              </div>
+            ) : (
+              <div className="feedback-cards-grid">
+                {feedbacks.map((fb) => (
+                  <div key={fb.id} className={`admin-feedback-card ${fb.status}`}>
+                    <div className="feedback-card-top">
+                      <span className="feedback-type-badge">{fb.feedback_type}</span>
+                      <span className={`feedback-status-pill ${fb.status}`}>
+                        {fb.status === 'resolved' ? '✓ Đã giải quyết' : '⏳ Chưa xử lý'}
+                      </span>
+                    </div>
+
+                    {(fb.card_term || fb.set_title) && (
+                      <div className="feedback-context-box">
+                        {fb.set_title && <div><strong>Bộ từ:</strong> {fb.set_title}</div>}
+                        {fb.card_term && <div><strong>Thuật ngữ:</strong> {fb.card_term}</div>}
+                      </div>
+                    )}
+
+                    <div className="feedback-message-text">
+                      "{fb.message}"
+                    </div>
+
+                    <div className="feedback-card-footer">
+                      <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                        {fb.created_at ? new Date(fb.created_at).toLocaleString('vi-VN') : ''}
+                      </span>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-secondary"
+                          onClick={() => handleToggleFeedbackStatus(fb)}
+                        >
+                          {fb.status === 'open' ? 'Đánh dấu xong' : 'Mở lại'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          style={{ color: '#ef4444' }}
+                          onClick={() => handleDeleteFeedback(fb.id)}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

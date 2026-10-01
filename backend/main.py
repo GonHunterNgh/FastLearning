@@ -1,7 +1,7 @@
 import os
 import asyncio
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, BackgroundTasks, Query, Response, Request, Depends
+from fastapi import FastAPI, HTTPException, BackgroundTasks, Response, Request, Depends
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -55,19 +55,6 @@ def seed_admin_user():
         print(f"Lỗi khi seed tài khoản admin: {e}")
     finally:
         db.close()
-
-async def periodic_cache_cleanup():
-    """Background loop that cleans up cache files older than 15 days once every 24 hours."""
-    while True:
-        try:
-            await asyncio.sleep(86400)  # 24 hours
-            deleted = tts_service.clean_expired_cache(days=15)
-            if deleted > 0:
-                print(f"🧹 [Auto-Cleanup] Đã dọn dẹp {deleted} file âm thanh quá hạn 15 ngày.")
-        except asyncio.CancelledError:
-            break
-        except Exception as e:
-            print(f"Lỗi trong quá trình dọn dẹp định kỳ cache: {e}")
 
 async def periodic_due_reminders_worker():
     """
@@ -168,18 +155,12 @@ async def lifespan(app: FastAPI):
         pass
     # 2. Seed default admin user (bcrypt hashed)
     seed_admin_user()
-    # 3. Clean up audio files older than 15 days on startup
-    deleted = tts_service.clean_expired_cache(days=15)
-    if deleted > 0:
-        print(f"🧹 [Startup Cleanup] Đã dọn dẹp {deleted} file âm thanh quá hạn 15 ngày.")
-    # 4. Start daily background tasks
-    cleanup_task = asyncio.create_task(periodic_cache_cleanup())
+    # 3. Start daily background tasks
     reminders_task = asyncio.create_task(periodic_due_reminders_worker())
-    # 5. Start Quizlet import queue worker (Concurrency = 1)
+    # 4. Start Quizlet import queue worker (Concurrency = 1)
     from services.import_queue import import_queue_manager
     import_queue_manager.start_worker()
     yield
-    cleanup_task.cancel()
     reminders_task.cancel()
     await import_queue_manager.stop_worker()
 
@@ -320,16 +301,26 @@ async def text_to_speech(req: TTSRequest, request: Request):
         raise HTTPException(status_code=500, detail=str(e))
 
 class PrefetchRequest(BaseModel):
-    words: List[str] = Field(..., min_length=1, max_length=100, description="List of terms to prefetch audio for (max 100)")
+    words: List[str] = Field(..., min_length=1, max_length=30, description="List of terms to prefetch audio for (max 30 = 10 cards x 3 strings)")
     voice: Optional[str] = Field("en-GB-SoniaNeural", description="Azure Voice name")
     rate: Optional[str] = Field("0%", description="Speech rate adjust")
     pitch: Optional[str] = Field("0%", description="Pitch adjustment")
 
 @app.post("/api/tts/prefetch")
-async def prefetch_audio(req: PrefetchRequest, background_tasks: BackgroundTasks):
+@rate_limit(max_requests=20, window_seconds=60, endpoint_name="tts_prefetch", bypass_authenticated=False)
+async def prefetch_audio(req: PrefetchRequest, request: Request, background_tasks: BackgroundTasks):
     """
     Kích hoạt tải âm thầm toàn bộ file audio vào cache ổ cứng dưới nền.
+    Không bắt đăng nhập (giữ trải nghiệm khách), nhưng có rate limit cho MỌI người
+    và chặn văn bản quá dài để không lọt lỗ chống đốt tiền Azure.
     """
+    for word in req.words:
+        if len(word.strip()) > 300:
+            raise HTTPException(
+                status_code=400,
+                detail="Từng từ vựng prefetch không được vượt quá 300 ký tự.",
+            )
+
     background_tasks.add_task(
         tts_service.prefetch_words,
         words=req.words,
@@ -341,18 +332,6 @@ async def prefetch_audio(req: PrefetchRequest, background_tasks: BackgroundTasks
         "status": "prefetching_started",
         "word_count": len(req.words),
         "message": "Đang tải âm thầm file âm thanh vào cache ổ cứng",
-    }
-
-@app.post("/api/tts/clean-cache")
-async def clean_audio_cache(days: int = Query(15, ge=1, le=365, description="Số ngày tối thiểu để dọn dẹp cache (1-365)")):
-    """
-    Dọn dẹp thủ công hoặc định kỳ các file cache âm thanh quá hạn N ngày (mặc định 15 ngày, tối thiểu 1 ngày).
-    """
-    deleted = tts_service.clean_expired_cache(days=days)
-    return {
-        "deleted_count": deleted,
-        "days_threshold": days,
-        "message": f"Đã dọn dẹp {deleted} file âm thanh quá hạn {days} ngày.",
     }
 
 @app.post("/api/ai/enrich")

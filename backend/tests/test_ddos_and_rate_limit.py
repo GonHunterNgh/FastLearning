@@ -24,24 +24,27 @@ def reset_limiter():
     yield
     limiter.reset()
 
+from unittest.mock import patch
+
 def test_auth_register_rate_limit_anonymous():
     """Kiểm tra bot/người lạ spam đăng ký bị chặn ở request thứ 6 (max 5/phút)."""
-    for i in range(5):
-        res = client.post(
+    with patch("routes.auth_routes.send_new_user_notification_sync"):
+        for i in range(5):
+            res = client.post(
+                "/api/auth/register",
+                json={"username": f"spamuser_{i}", "password": "password123"},
+                headers={"X-Forwarded-For": "198.51.100.1"}
+            )
+            assert res.status_code == 200
+
+        # Lần thứ 6 từ cùng IP phải bị 429 Too Many Requests
+        blocked_res = client.post(
             "/api/auth/register",
-            json={"username": f"spamuser_{i}", "password": "password123"},
+            json={"username": "spamuser_6", "password": "password123"},
             headers={"X-Forwarded-For": "198.51.100.1"}
         )
-        assert res.status_code == 200
-
-    # Lần thứ 6 từ cùng IP phải bị 429 Too Many Requests
-    blocked_res = client.post(
-        "/api/auth/register",
-        json={"username": "spamuser_6", "password": "password123"},
-        headers={"X-Forwarded-For": "198.51.100.1"}
-    )
-    assert blocked_res.status_code == 429
-    assert "quá nhiều yêu cầu" in blocked_res.json()["detail"]
+        assert blocked_res.status_code == 429
+        assert "quá nhiều yêu cầu" in blocked_res.json()["detail"]
 
 def test_authenticated_user_bypasses_rate_limit():
     """Học viên đã đăng nhập (có token) được MIỄN TRỪ HOÀN TOÀN, nghe phát âm thoải mái không bị 429."""

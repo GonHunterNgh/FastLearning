@@ -23,6 +23,7 @@ def test_prefetch_and_voice_change():
 
         page.on("request", handle_request)
 
+
         print("1. Loading app at http://127.0.0.1:5173...")
         page.goto("http://127.0.0.1:5173")
         page.wait_for_load_state("networkidle")
@@ -33,8 +34,8 @@ def test_prefetch_and_voice_change():
         first_req = prefetch_requests[0]
         print(f"Initial prefetch: words count = {len(first_req['words'])}, voice = {first_req.get('voice')}")
         assert first_req.get("voice") == "en-GB-SoniaNeural", f"Expected default voice en-GB-SoniaNeural, got {first_req.get('voice')}"
-        assert len(first_req["words"]) <= 10, f"Expected at most 10 words, got {len(first_req['words'])}"
-        print("✓ Initial prefetch verified: Sonia default voice and sliding window 10 words.")
+        assert len(first_req["words"]) <= 30, f"Expected at most 30 strings for 10 cards, got {len(first_req['words'])}"
+        print("✓ Initial prefetch verified: Sonia default voice and sliding window.")
 
         # 2. Open Settings modal and check default voice selected
         print("2. Opening Settings modal...")
@@ -72,15 +73,14 @@ def test_prefetch_and_voice_change():
         trial_req = prefetch_requests[0]
         print(f"Voice change prefetch words: {trial_req['words']}, voice: {trial_req.get('voice')}")
         assert trial_req.get("voice") == "en-US-ChristopherNeural"
-        assert len(trial_req["words"]) == 3, f"Trial mode MUST ONLY prefetch 3 words! Got {len(trial_req['words'])}"
-        print("✓ 3-Word Voice Trial Mode confirmed: exactly 3 words prefetched with Christopher.")
+        assert len(trial_req["words"]) <= 9 and "explore" in trial_req["words"], f"Trial mode MUST prefetch 3 cards (up to 9 items)! Got {len(trial_req['words'])}"
+        print("✓ 3-Card Voice Trial Mode confirmed: prefetched headwords and examples with Christopher.")
 
         # 5. Move 1 step forward (still in trial mode)
         print("5. Moving 1 step forward...")
         prefetch_requests.clear()
-        page.keyboard.press("ArrowRight")
-        time.sleep(0.5)
-        # Should not trigger extra prefetch
+        page.locator('.srs-btn-good').click()
+        time.sleep(0.8)
         print(f"Requests on step 1: {len(prefetch_requests)}")
         assert len(prefetch_requests) == 0, "Step 1 in trial mode should not request new audio (already has 3 words)"
         print("✓ Step 1 in trial mode verified: no redundant requests.")
@@ -88,8 +88,8 @@ def test_prefetch_and_voice_change():
         # 6. Move 2nd step forward (reaching 3rd word -> exits trial mode!)
         print("6. Moving 2nd step forward (to 3rd word of trial)...")
         prefetch_requests.clear()
-        page.keyboard.press("ArrowRight")
-        time.sleep(0.5)
+        page.locator('.srs-btn-good').click()
+        time.sleep(1.0)
         # Trial succeeded! Normal sliding window 10 words resumes
         print(f"Requests on step 2 (exit trial): {len(prefetch_requests)}")
         assert len(prefetch_requests) >= 1, "Step 2 should exit trial mode and trigger normal 10-word prefetch"

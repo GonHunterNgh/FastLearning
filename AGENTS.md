@@ -62,10 +62,13 @@
 
 ### 2.5. Cơ chế Two-Tier Audio Cache
 - **Bối cảnh**: Azure TTS tính phí theo ký tự và có độ trễ mạng khi phát lại từ vừa học.
-- **CẤM**: Không gọi lại API TTS nếu từ đó đã được phát trong phiên học hoặc đã có trong cache disk.
+- **CẤM**: Không gọi lại API TTS nếu từ đó đã được phát trong phiên học hoặc đã có trong cache disk. Không gửi `card.term` thô lên prefetch (gây lệch key với playAudio). Không thiết lập vòng dọn dẹp cache TTL (làm mất audio vĩnh viễn đã trả phí).
 - **ĐÚNG**:
-  - Tier 1 (Client): `Map<cacheKey, blobUrl>` trong `frontend/src/services/storage.js` cho phép replay tức thì (0ms).
+  - Tier 1 (Client): `Map<cacheKey, blobUrl>` (giới hạn LRU 60 phần tử) trong `frontend/src/services/api.js` cho phép replay tức thì (0ms).
   - Tier 2 (Server): `cache/audio/<md5(voice:rate:text)>.mp3` trên server. Nếu file đã tồn tại, trả về ngay `FileResponse` với MIME `audio/mpeg` không gọi Azure Speech API.
+  - **Key equality rule**: Text gửi lên `/api/tts/prefetch` và text mà `playAudio` phát BẮT BUỘC đi qua cùng helper `buildPrefetchWords()` trong `frontend/src/services/prefetchWords.js`. Không bao giờ gửi `card.term` thô (2 tầng key sẽ lệch nhau).
+  - **Không có TTL**: Cache `cache/audio/` giữ vĩnh viễn, endpoint `/api/tts/clean-cache` và vòng dọn 15 ngày đã bị xoá — không tái thêm bất kỳ đường xoá cache nào.
+  - **Atomic Write**: Mọi file audio ghi đĩa phải dùng `atomic_write_bytes` (ghi ra `.tmp` rồi `os.replace`) để tránh tình trạng đứt mạng/sập process để lại file mp3 cụt.
 
 ### 2.6. Quy tắc Responsive Dual-Platform (Mobile & Desktop/Windows)
 - **Bối cảnh**: Học viên sử dụng xen kẽ giữa điện thoại di động (lướt học nhanh trên xe bus, công viên) và máy tính / Windows (học tập trung, làm bài kiểm tra). Bất kỳ thay đổi giao diện nào chỉ làm cho một bên mà quên bên kia sẽ làm vỡ trải nghiệm của người dùng.

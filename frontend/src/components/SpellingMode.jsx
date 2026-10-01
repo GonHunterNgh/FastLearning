@@ -85,6 +85,15 @@ export default function SpellingMode({
   }, [effectiveDeck]);
 
   const inputRef = useRef(null);
+  const advanceTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (advanceTimerRef.current) {
+        clearTimeout(advanceTimerRef.current);
+      }
+    };
+  }, []);
 
   const currentCard = queue[currentIndex] || null;
   const parsed = currentCard ? parseCardTerm(currentCard.term) : null;
@@ -108,7 +117,7 @@ export default function SpellingMode({
         setIsPlayingAudio(false);
       }
     },
-    [targetWord, isPlayingAudio]
+    [targetWord]
   );
 
   // Auto-play audio and focus input on new card
@@ -125,10 +134,14 @@ export default function SpellingMode({
         if (inputRef.current) inputRef.current.focus();
       }, 100);
     }
-  }, [currentIndex, currentCard?.id, isFinished]);
+  }, [currentIndex, currentCard?.id, targetWord, isFinished, handleSpeak]);
 
   // Advance to next card
   const handleAdvance = useCallback(() => {
+    if (advanceTimerRef.current) {
+      clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
     if (currentIndex < queue.length - 1) {
       setCurrentIndex((prev) => prev + 1);
     } else {
@@ -176,7 +189,7 @@ export default function SpellingMode({
       if (isCorrect) {
         setEvalState('correct');
         // Auto-advance after 1 second
-        setTimeout(() => {
+        advanceTimerRef.current = setTimeout(() => {
           handleAdvance();
         }, 1000);
       } else {
@@ -221,8 +234,8 @@ export default function SpellingMode({
 
   // Restart session
   const handleRestart = () => {
-    if (!set || !Array.isArray(set.cards)) return;
-    setQueue([...set.cards]);
+    if (!effectiveCards || effectiveCards.length === 0) return;
+    setQueue([...effectiveCards]);
     setCurrentIndex(0);
     setUserInput('');
     setHintLevel(0);

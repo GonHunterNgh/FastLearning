@@ -12,6 +12,7 @@ import SettingsModal from './components/SettingsModal';
 import FolderModal from './components/FolderModal';
 import AuthModal from './components/AuthModal';
 import AdminModal from './components/AdminModal';
+import AdminWorkspace from './components/AdminWorkspace';
 import FeedbackModal from './components/FeedbackModal';
 import BackgroundImportWidget from './components/BackgroundImportWidget';
 import { getQuizletImportStatus, cancelQuizletImport, fetchTodaySchedules } from './services/api';
@@ -45,7 +46,7 @@ import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder } from './services/exportFolderEngine';
-import { Folder, Plus, PlusCircle, Clock, Calendar } from 'lucide-react';
+import { Folder, Plus, PlusCircle, Clock, Calendar, Shield } from 'lucide-react';
 
 export default function App() {
   const [sets, setSets] = useState(() => getSets());
@@ -63,6 +64,10 @@ export default function App() {
   const [authInitialMode, setAuthInitialMode] = useState('login');
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
+  const currentUserRef = useRef(currentUser);
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
   const [pendingUsersCount, setPendingUsersCount] = useState(0);
   const [recentLearnedCards, setRecentLearnedCards] = useState(() => getRecentLearnedCards());
   const [theme, setTheme] = useState(() => {
@@ -77,6 +82,24 @@ export default function App() {
       return true;
     }
   });
+  // Admin View Mode: 'dashboard' (full workspace) vs 'student' (pure learner view)
+  const [adminViewMode, setAdminViewMode] = useState(() => {
+    try {
+      return localStorage.getItem('quizfast_admin_view_mode') || 'dashboard';
+    } catch {
+      return 'dashboard';
+    }
+  });
+
+  const handleToggleAdminViewMode = (mode) => {
+    const next = mode || (adminViewMode === 'dashboard' ? 'student' : 'dashboard');
+    setAdminViewMode(next);
+    try {
+      localStorage.setItem('quizfast_admin_view_mode', next);
+    } catch (e) {
+      console.warn('localStorage error:', e);
+    }
+  };
   const [streakData, setStreakData] = useState(() => getStreakData());
   const [activeImportJob, setActiveImportJob] = useState(null);
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
@@ -256,7 +279,7 @@ export default function App() {
   };
 
   const handleOpenCreateSet = () => {
-    if (!currentUser) {
+    if (!currentUserRef.current) {
       requireAuth('tự tạo và lưu trữ học phần riêng của bạn', 'register');
       return;
     }
@@ -264,7 +287,7 @@ export default function App() {
   };
 
   const handleOpenAiGenerate = (folderId = null) => {
-    if (!currentUser) {
+    if (!currentUserRef.current) {
       requireAuth('tự động tạo học phần bằng Trợ lý AI', 'register');
       return;
     }
@@ -273,7 +296,7 @@ export default function App() {
   };
 
   const handleOpenImport = () => {
-    if (!currentUser) {
+    if (!currentUserRef.current) {
       requireAuth('nhập học phần từ Quizlet và Google Sheets', 'register');
       return;
     }
@@ -281,7 +304,7 @@ export default function App() {
   };
 
   const handleOpenFolders = () => {
-    if (!currentUser) {
+    if (!currentUserRef.current) {
       requireAuth('quản lý thư mục học tập', 'login');
       return;
     }
@@ -371,12 +394,14 @@ export default function App() {
     setActiveStudyMode(mode);
   };
 
-  // Switch set (always return to flashcard study mode)
-  const handleSelectSet = (id) => {
+  // Switch set (optional preserveMode boolean)
+  const handleSelectSet = (id, preserveMode = false) => {
     setActiveId(id);
     setActiveSetId(id);
-    setActiveMode('learn');
-    setActiveStudyMode('learn');
+    if (!preserveMode) {
+      setActiveMode('learn');
+      setActiveStudyMode('learn');
+    }
   };
 
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
@@ -726,14 +751,49 @@ export default function App() {
           setAuthInitialMode('login');
           setIsAuthOpen(true);
         }}
-        onOpenAdmin={() => setIsAdminOpen(true)}
+        adminViewMode={adminViewMode}
+        onToggleAdminViewMode={handleToggleAdminViewMode}
+        onOpenAdmin={() => handleToggleAdminViewMode('dashboard')}
         onOpenFeedback={() => handleOpenFeedback(null)}
         onLogout={handleLogout}
       />
 
       <main className="main-content">
-        {/* Simulated Date Warning Banner */}
-        {simulatedDate && (
+        {currentUser && currentUser.role === 'admin' && adminViewMode === 'dashboard' ? (
+          <AdminWorkspace
+            sets={sets}
+            simulatedDate={simulatedDate}
+            onSetSimulatedDate={handleSetSimulatedDate}
+            onSchedulesUpdated={loadTodaySchedules}
+            onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
+            onSwitchToStudentView={() => handleToggleAdminViewMode('student')}
+          />
+        ) : (
+          <>
+            {/* Admin preview banner when Admin switches to student view */}
+            {currentUser && currentUser.role === 'admin' && adminViewMode === 'student' && (
+              <div className="admin-student-preview-banner">
+                <div className="preview-banner-content">
+                  <div className="preview-badge-row">
+                    <span className="preview-badge">👁️ CHẾ ĐỘ XEM HỌC VIÊN</span>
+                    <span className="preview-text">
+                      Bạn đang xem giao diện như một học viên bình thường. Mọi công cụ quản lý đã được ẩn.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary btn-return-admin"
+                    onClick={() => handleToggleAdminViewMode('dashboard')}
+                  >
+                    <Shield size={14} />
+                    <span>Quay lại Dashboard Quản trị ↩</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Simulated Date Warning Banner */}
+            {simulatedDate && (
           <div className="simulated-date-banner">
             <Clock size={15} color="#f59e0b" />
             <span>
@@ -844,7 +904,7 @@ export default function App() {
                 set={activeSet}
                 sets={sets}
                 recentLearnedCards={recentLearnedCards}
-                onSelectSet={handleSelectSet}
+                onSelectSet={(id) => handleSelectSet(id, true)}
                 onBackToLearn={() => handleSelectMode('due')}
               />
             ) : activeMode === 'spelling' ? (
@@ -852,7 +912,7 @@ export default function App() {
                 set={activeSet}
                 sets={sets}
                 recentLearnedCards={recentLearnedCards}
-                onSelectSet={handleSelectSet}
+                onSelectSet={(id) => handleSelectSet(id, true)}
                 onBackToLearn={() => handleSelectMode('due')}
               />
             ) : (
@@ -886,7 +946,9 @@ export default function App() {
             )}
           </>
         )}
-      </main>
+      </>
+    )}
+  </main>
 
       {/* Modals */}
       <CreateSetModal

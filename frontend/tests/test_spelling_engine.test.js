@@ -95,4 +95,15 @@ test('TDD: maskTargetWordInSentence masks root or inflected occurrence in exampl
   const sentence2 = 'I fell asleep while watching TV.';
   const masked2 = maskTargetWordInSentence(sentence2, 'fall asleep');
   assert.ok(masked2.includes('[ _____ ]') || masked2.includes('asleep'));
+
+  // Non-greedy guard: 'pen' must not mask 'pencil'
+  const sentence3 = 'Please write with a pen, not a pencil.';
+  const masked3 = maskTargetWordInSentence(sentence3, 'pen');
+  assert.ok(masked3.includes('pencil'), 'Should keep pencil intact');
+  assert.ok(masked3.includes('[ _____ ]'), 'Should mask pen');
+
+  // 'car' must not mask 'careful'
+  const sentence4 = 'Drive the car and be careful.';
+  const masked4 = maskTargetWordInSentence(sentence4, 'car');
+  assert.ok(masked4.includes('careful'), 'Should keep careful intact');
 });
