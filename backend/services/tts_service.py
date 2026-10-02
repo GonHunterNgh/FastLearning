@@ -29,12 +29,24 @@ def validate_ssml_params(voice: str, rate: str = "0%", pitch: str = "0%") -> Tup
 
     return clean_voice, clean_rate, clean_pitch
 
+def normalize_text_for_cache(text: str) -> str:
+    if not text:
+        return ""
+    # Normalize smart quotes & apostrophes: ‘ ’ -> ' and “ ” -> "
+    t = text.replace("‘", "'").replace("’", "'").replace("“", '"').replace("”", '"')
+    # Collapse multiple whitespaces/newlines into a single space
+    t = re.sub(r"\s+", " ", t).strip()
+    return t.lower()
+
 def get_audio_cache_key(text: str, voice: str) -> str:
-    normalized = text.strip().lower()
+    normalized = normalize_text_for_cache(text)
     raw = f"{normalized}_{voice}"
     return hashlib.md5(raw.encode("utf-8")).hexdigest()
 
 import uuid
+
+# Shared in-flight deduplication across all instances (including custom key requests)
+_SHARED_ACTIVE_TASKS: Dict[str, asyncio.Task] = {}
 
 def atomic_write_bytes(path: Path, data: bytes) -> None:
     """
@@ -57,7 +69,7 @@ class TTSService:
         self.cache_dir = Path(cache_dir or config.AUDIO_CACHE_DIR)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         # Tracking dictionary to prevent duplicate concurrent requests to Azure
-        self._active_tasks: Dict[str, asyncio.Task] = {}
+        self._active_tasks: Dict[str, asyncio.Task] = _SHARED_ACTIVE_TASKS
 
     def get_cached_file(
         self,
@@ -101,7 +113,10 @@ class TTSService:
             raise ValueError("Azure Speech Key is not configured.")
 
         async def _fetch_from_azure() -> bytes:
-            escaped_text = html.escape(text.strip())
+            clean_text = re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F]", "", text.strip())
+            clean_text = clean_text.replace("‘", "'").replace("’", "'").replace("“", '"').replace("”", '"')
+            clean_text = re.sub(r"\s+", " ", clean_text)
+            escaped_text = html.escape(clean_text)
             ssml = (
                 f"<speak version='1.0' xml:lang='en-US'>"
                 f"<voice xml:lang='en-US' xml:gender='Female' name='{voice}'>"

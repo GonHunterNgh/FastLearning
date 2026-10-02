@@ -18,7 +18,19 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 GROQ_BASE_URL = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
 
-AUDIO_CACHE_DIR = Path(os.getenv("AUDIO_CACHE_DIR", str(base_dir / "cache" / "audio")))
+cache_env = os.getenv("AUDIO_CACHE_DIR", "")
+if cache_env:
+    raw_path = Path(cache_env)
+    if raw_path.is_absolute():
+        AUDIO_CACHE_DIR = raw_path
+    else:
+        # If relative, anchor to project root (base_dir.parent) if present, else base_dir
+        if (base_dir.parent / raw_path).exists() or (base_dir.parent / "cache").exists():
+            AUDIO_CACHE_DIR = (base_dir.parent / raw_path).resolve()
+        else:
+            AUDIO_CACHE_DIR = (base_dir / raw_path).resolve()
+else:
+    AUDIO_CACHE_DIR = (base_dir.parent / "cache" / "audio").resolve()
 AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 # VAPID Keys for Web Push Notifications (PWA iOS/Android/Desktop)
