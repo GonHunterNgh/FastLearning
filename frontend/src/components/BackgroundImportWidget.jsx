@@ -26,7 +26,7 @@ export default function BackgroundImportWidget({
           </div>
           <div className="bg-import-info">
             <div className="bg-import-title">
-              {job.status === 'processing' ? '⚡ Đang cào Quizlet...' : `⏳ Hàng đợi: Vị trí #${job.position || 1}`}
+              {job.status === 'processing' ? '⚡ Đang tải bộ từ từ Quizlet...' : `⏳ Hàng đợi: Vị trí #${job.position || 1}`}
             </div>
             <div className="bg-import-sub">
               Dự kiến: ~{job.eta_seconds || 8}s • {job.progress_msg || 'Đang xử lý'}
@@ -55,7 +55,7 @@ export default function BackgroundImportWidget({
             <CheckCircle2 size={24} color="#10b981" />
           </div>
           <div className="toast-body">
-            <div className="toast-title">🎉 Nhập Quizlet hoàn tất!</div>
+            <div className="toast-title">🎉 Đã tải xong bộ từ!</div>
             <div className="toast-set-name">
               <strong>{job.result?.title}</strong> ({job.result?.count} từ vựng)
             </div>
@@ -96,7 +96,7 @@ export default function BackgroundImportWidget({
           <div className="toast-body">
             <div className="toast-title">❌ Nhập Quizlet thất bại</div>
             <div className="toast-set-name text-danger">
-              {job.error || 'Không thể cào dữ liệu từ đường link này.'}
+              {job.error || 'Không thể tải bộ từ từ đường link này.'}
             </div>
             <div className="toast-actions" style={{ marginTop: 8 }}>
               <button

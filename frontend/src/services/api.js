@@ -268,14 +268,18 @@ export async function prefetchAudioBatch(rawWords, customOptions = {}) {
 
   try {
     // 1. Trigger background prefetch into backend disk cache
+    const prefetchPayload = {
+      words: wordsToFetch,
+      voice,
+      rate,
+    };
+    if (settings.speechKey) prefetchPayload.speech_key = settings.speechKey;
+    if (settings.speechRegion) prefetchPayload.speech_region = settings.speechRegion;
+
     const res = await fetch('/api/tts/prefetch', {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify({
-        words: wordsToFetch,
-        voice,
-        rate,
-      }),
+      body: JSON.stringify(prefetchPayload),
     });
     if (!res.ok) throw new Error(`Prefetch failed with status ${res.status}`);
 
@@ -284,10 +288,14 @@ export async function prefetchAudioBatch(rawWords, customOptions = {}) {
     for (const w of headWords) {
       const cacheKey = `${w.trim().toLowerCase()}__${voice}__${rate}`;
       if (!audioBlobCache.has(cacheKey) && !inFlightAudioPromises.has(cacheKey)) {
+        const itemPayload = { text: w, voice, rate };
+        if (settings.speechKey) itemPayload.speech_key = settings.speechKey;
+        if (settings.speechRegion) itemPayload.speech_region = settings.speechRegion;
+
         const fetchPromise = fetch('/api/tts', {
           method: 'POST',
           headers: authHeaders(),
-          body: JSON.stringify({ text: w, voice, rate }),
+          body: JSON.stringify(itemPayload),
         })
           .then((res) => (res.ok ? res.blob() : null))
           .then((blob) => {
@@ -355,8 +363,8 @@ export async function scrapeQuizlet(url, signal) {
   });
 
   if (!response.ok) {
-    const err = await response.json().catch(() => ({ detail: 'Lỗi cào dữ liệu Quizlet' }));
-    throw new Error(err.detail || `Lỗi cào Quizlet (${response.status})`);
+    const err = await response.json().catch(() => ({ detail: 'Lỗi tải bộ từ từ Quizlet' }));
+    throw new Error(err.detail || `Lỗi tải Quizlet (${response.status})`);
   }
 
   return await response.json();

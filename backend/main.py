@@ -305,6 +305,8 @@ class PrefetchRequest(BaseModel):
     voice: Optional[str] = Field("en-GB-SoniaNeural", description="Azure Voice name")
     rate: Optional[str] = Field("0%", description="Speech rate adjust")
     pitch: Optional[str] = Field("0%", description="Pitch adjustment")
+    speech_key: Optional[str] = Field(None, description="Azure Speech API key")
+    speech_region: Optional[str] = Field(None, description="Azure Speech Region")
 
 @app.post("/api/tts/prefetch")
 @rate_limit(max_requests=20, window_seconds=60, endpoint_name="tts_prefetch", bypass_authenticated=False)
@@ -321,8 +323,15 @@ async def prefetch_audio(req: PrefetchRequest, request: Request, background_task
                 detail="Từng từ vựng prefetch không được vượt quá 300 ký tự.",
             )
 
+    target_service = tts_service
+    if req.speech_key or req.speech_region:
+        target_service = TTSService(
+            speech_key=req.speech_key or config.SPEECH_KEY,
+            speech_region=req.speech_region or config.SPEECH_REGION,
+        )
+
     background_tasks.add_task(
-        tts_service.prefetch_words,
+        target_service.prefetch_words,
         words=req.words,
         voice=req.voice or "en-GB-SoniaNeural",
         rate=req.rate or "0%",

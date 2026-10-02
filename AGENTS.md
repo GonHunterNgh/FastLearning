@@ -174,18 +174,20 @@
 
 ---
 
-### 2.15. Quy Tắc Nhánh Git (Git Branch Workflow: Develop Only)
-- **Bối cảnh & Triệu chứng**: Nhánh `main` là nhánh sản xuất/nguồn ổn định (production/release). Việc tự ý đẩy code trực tiếp lên `main` sau mỗi task nhỏ tiềm ẩn nguy cơ gây lỗi toàn hệ thống hoặc thiếu kiểm soát phiên bản.
+### 2.15. Quy Tắc Nhánh Git (Git Branch Workflow: Test First & Approval Gate)
+- **Bối cảnh & Triệu chứng**: Đẩy code trực tiếp lên `develop` hoặc `main` sau mỗi task nhỏ dễ gây rác commit hoặc đưa lỗi chưa qua kiểm duyệt vào nhánh chính.
 - **CẤM**: 
-  - TUYỆT ĐỐI KHÔNG commit hoặc push trực tiếp lên nhánh `main` trừ khi người dùng ra chỉ thị tường minh ("push lên main").
+  - TUYỆT ĐỐI KHÔNG commit hoặc push trực tiếp lên `main` trừ khi người dùng ra chỉ thị tường minh.
+  - MẶC ĐỊNH KHÔNG ĐƯỢC push lên `develop` (trừ trường hợp sửa lỗi nghiêm trọng - Critical bugfix), hoặc BẮT BUỘC PHẢI HỎI Ý KIẾN VÀ ĐƯỢC USER ĐỒNG Ý trước khi push lên `develop`.
 - **ĐÚNG**:
-  - Mọi công việc, task tính năng, sửa lỗi sau khi hoàn thành và vượt qua kiểm thử BẮT BUỘC chỉ được commit và push lên nhánh `develop`:
+  - Mọi công việc, bản cập nhật mới, tính năng mới sau khi hoàn thành và vượt qua kiểm thử BẮT BUỘC push lên nhánh `test` để kiểm tra trước:
     ```bash
-    git checkout develop
+    git checkout test
     git add <files>
     git commit -m "feat/fix: <description>"
-    git push origin develop
+    git push origin test
     ```
+  - Khi cần đồng bộ sang `develop` hoặc `main`: Luôn xin phép và chờ User xác nhận ("Đã kiểm tra xong trên test, bạn có muốn đẩy sang develop/main không?").
 
 ---
 

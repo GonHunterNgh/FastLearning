@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
-import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2 } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2, Zap } from 'lucide-react';
 import { playAudio, fetchBatchPhonetics, suggestWord } from '../services/api';
 import { parseCardTerm } from '../services/termParser';
 import { getAppSettings } from '../services/storage';
+import { findExistingExamples } from '../services/exampleMatcher';
 
 const POS_OPTIONS = [
   { tag: 'n', label: 'danh từ' },
@@ -48,7 +49,13 @@ export default function TermsList({
   // AI suggestion state
   const [suggestion, setSuggestion] = useState(null);
   const [loadingSuggestion, setLoadingSuggestion] = useState(false);
-  const [selectedImage, setSelectedImage] = useState('');
+  // Real-time matching for existing library examples (0ms instant)
+  const existingExamples = useMemo(() => {
+    if (!isAddingNew || !newTerm.trim() || newTerm.trim().length < 2) return [];
+    const cleanWord = newTerm.split('\n')[0].replace(/\([^)]*\)/g, '').trim();
+    if (!cleanWord || cleanWord.length < 2) return [];
+    return findExistingExamples(cleanWord);
+  }, [newTerm, isAddingNew]);
 
   // Real-time AI suggestion debounce (450ms)
   useEffect(() => {
@@ -326,7 +333,7 @@ export default function TermsList({
           <div className="terms-add-form-grid">
             <div className="form-group">
               <label className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span>Thuật ngữ tiếng Anh (*)</span>
+                <span>Từ tiếng Anh (*)</span>
                 {loadingSuggestion && (
                   <span style={{ fontSize: 11, color: '#93c5fd', display: 'flex', alignItems: 'center', gap: 4 }}>
                     <Loader2 size={12} className="spin" /> Trợ lý AI đang phân tích...
@@ -345,7 +352,7 @@ export default function TermsList({
             </div>
 
             <div className="form-group">
-              <label className="form-label">Phiên âm IPA (tùy chọn)</label>
+              <label className="form-label">Cách đọc (tùy chọn)</label>
               <input
                 type="text"
                 className="form-input"
@@ -422,7 +429,7 @@ export default function TermsList({
           )}
 
           <div className="form-group">
-            <label className="form-label">Định nghĩa tiếng Việt (*)</label>
+            <label className="form-label">Nghĩa tiếng Việt (*)</label>
             <input
               type="text"
               className="form-input"
@@ -443,6 +450,114 @@ export default function TermsList({
               onChange={(e) => setNewExample(e.target.value)}
             />
           </div>
+
+          {existingExamples.length > 0 && (
+            <div
+              style={{
+                marginTop: -4,
+                marginBottom: 12,
+                background: 'rgba(16, 185, 129, 0.05)',
+                border: '1px solid rgba(16, 185, 129, 0.3)',
+                borderRadius: 8,
+                padding: '9px 12px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: '#10b981', display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <Zap size={13} color="#10b981" /> ⚡ Ví dụ có sẵn trong thư viện (kèm phát âm chuẩn 0ms):
+                </span>
+                <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>Tiết kiệm quota Azure</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {existingExamples.map((exObj, exIdx) => {
+                  const isSelected = newExample.trim() === exObj.en.trim();
+                  return (
+                    <div
+                      key={exIdx}
+                      style={{
+                        padding: '6px 10px',
+                        borderRadius: 6,
+                        background: isSelected ? 'rgba(16, 185, 129, 0.15)' : 'rgba(255, 255, 255, 0.03)',
+                        border: isSelected ? '1px solid #10b981' : '1px solid rgba(255, 255, 255, 0.08)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 12, fontWeight: 600, color: isSelected ? '#34d399' : 'var(--text-primary)' }}>
+                          {exObj.en}
+                        </div>
+                        {exObj.vi && (
+                          <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
+                            → {exObj.vi}
+                          </div>
+                        )}
+                        <div style={{ fontSize: 10, color: '#939bb4', marginTop: 2 }}>
+                          Nguồn: <span style={{ color: '#a5afff' }}>{exObj.fromSet}</span> ({exObj.fromTerm})
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            playAudio(exObj.en).catch(() => {});
+                          }}
+                          title="Nghe thử phát âm"
+                          style={{
+                            background: 'rgba(255, 255, 255, 0.06)',
+                            border: '1px solid rgba(255, 255, 255, 0.15)',
+                            borderRadius: 6,
+                            padding: '4px 7px',
+                            color: 'var(--text-primary)',
+                            fontSize: 11,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 4,
+                          }}
+                        >
+                          <Volume2 size={12} />
+                          <span>Nghe</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNewExample(exObj.en);
+                            const cleanHeadword = newTerm.split('\n')[0].trim();
+                            if (cleanHeadword) {
+                              setNewTerm(`${cleanHeadword}\n${exObj.en}`);
+                            }
+                          }}
+                          style={{
+                            background: isSelected ? '#10b981' : 'rgba(16, 185, 129, 0.2)',
+                            border: '1px solid #10b981',
+                            borderRadius: 6,
+                            padding: '4px 8px',
+                            color: isSelected ? '#ffffff' : '#34d399',
+                            fontSize: 11,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 4,
+                          }}
+                        >
+                          {isSelected ? <Check size={11} /> : <span>+</span>}
+                          <span>{isSelected ? 'Đang dùng' : 'Dùng câu này'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
             <button
@@ -503,7 +618,7 @@ export default function TermsList({
                   <div className="import-meta-grid" style={{ marginBottom: 0 }}>
                     <div className="form-group" style={{ margin: 0 }}>
                       <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span>Thuật ngữ tiếng Anh (*)</span>
+                        <span>Từ tiếng Anh (*)</span>
                         {editPos && (
                           <span className="pos-pill-badge" style={{ fontSize: 11, padding: '1px 6px' }}>
                             <span className="pos-tag">({editPos})</span>
@@ -532,7 +647,7 @@ export default function TermsList({
 
                     <div className="form-group" style={{ margin: 0 }}>
                       <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span>Phiên âm IPA</span>
+                        <span>Cách đọc</span>
                         <button
                           type="button"
                           className="btn btn-ghost"
@@ -617,7 +732,7 @@ export default function TermsList({
                   </div>
 
                   <div className="form-group" style={{ margin: 0 }}>
-                    <label className="form-label">Định nghĩa tiếng Việt (*)</label>
+                    <label className="form-label">Nghĩa tiếng Việt (*)</label>
                     <input
                       type="text"
                       className="form-input"
@@ -713,10 +828,10 @@ export default function TermsList({
                     style={{ marginTop: 4 }}
                     onClick={(e) => handleCreateIpa(card, e)}
                     disabled={loadingIpaId === card.id}
-                    title="Tạo phiên âm IPA cho từ này"
+                    title="Tạo cách đọc cho từ này"
                   >
                     <Sparkles size={11} />
-                    <span>{loadingIpaId === card.id ? 'Đang tạo...' : '+ Tạo IPA'}</span>
+                    <span>{loadingIpaId === card.id ? 'Đang tạo...' : '+ Thêm cách đọc'}</span>
                   </button>
                 )}
 

@@ -11,10 +11,10 @@ import {
 import { enrichWords } from '../services/api';
 
 const AI_LOADING_TIPS = [
-  '🤖 Trợ lý AI đang phân tích ngữ cảnh và chọn lọc định nghĩa tự nhiên nhất...',
-  '✨ Đang tạo phiên âm quốc tế IPA chuẩn cho từng từ vựng...',
-  '💡 Đang sinh câu ví dụ song ngữ Anh - Việt sinh động giúp nhớ lâu...',
-  '🚀 Đang tối ưu cấu trúc thẻ học để sẵn sàng cho phiên Spaced Repetition...',
+  '🤖 Trợ lý AI đang phân tích ngữ cảnh và chọn lọc nghĩa tự nhiên nhất...',
+  '✨ Đang tìm cách đọc chuẩn cho từng từ vựng...',
+  '💡 Đang tạo câu ví dụ song ngữ Anh - Việt sinh động giúp nhớ lâu...',
+  '🚀 Đang chuẩn bị các thẻ để bạn sẵn sàng ôn tập...',
 ];
 
 export default function AiGenerateModal({
@@ -135,7 +135,7 @@ export default function AiGenerateModal({
                 Tự động tạo học phần bằng AI
               </h2>
               <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)' }}>
-                Nhập danh sách từ thô để AI tự sinh IPA chuẩn, nghĩa tiếng Việt và câu ví dụ
+                Dán danh sách từ để AI tự tìm cách đọc, nghĩa và câu ví dụ
               </p>
             </div>
           </div>
@@ -227,7 +227,7 @@ export default function AiGenerateModal({
               {/* Textarea for words */}
               <div className="form-group" style={{ margin: 0 }}>
                 <label className="form-label">
-                  <span>Nhập danh sách từ tiếng Anh thô</span>
+                  <span>Dán danh sách từ tiếng Anh</span>
                   <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-secondary)', marginLeft: 6 }}>
                     (mỗi dòng 1 từ hoặc cách nhau bằng dấu phẩy)
                   </span>

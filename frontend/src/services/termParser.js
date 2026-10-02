@@ -87,6 +87,9 @@ export function cleanTextForTTS(text) {
   // Strip study symbols like ~
   cleaned = cleaned.replace(/~/g, '');
 
+  // Normalize smart quotes and apostrophes to standard ASCII
+  cleaned = cleaned.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+
   // Clean extra spaces and punctuation left over
   cleaned = cleaned.replace(/\s+/g, ' ').trim();
   return cleaned;
