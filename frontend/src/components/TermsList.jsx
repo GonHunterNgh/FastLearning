@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2, Zap } from 'lucide-react';
-import { playAudio, fetchBatchPhonetics, suggestWord } from '../services/api';
+import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2, Zap, Languages } from 'lucide-react';
+import { playAudio, fetchBatchPhonetics, suggestWord, translateExample } from '../services/api';
 import { parseCardTerm } from '../services/termParser';
 import { getAppSettings } from '../services/storage';
 import { findExistingExamples } from '../services/exampleMatcher';
@@ -27,6 +27,7 @@ export default function TermsList({
   const [searchQuery, setSearchQuery] = useState('');
   const [playingId, setPlayingId] = useState(null);
   const [loadingIpaId, setLoadingIpaId] = useState(null);
+  const [translatingCardId, setTranslatingCardId] = useState(null);
 
   // Edit card state
   const [editingCardId, setEditingCardId] = useState(null);
@@ -111,6 +112,25 @@ export default function TermsList({
       console.error(e);
     } finally {
       setPlayingId(null);
+    }
+  };
+
+  const handleTranslateRowExample = async (card, sentence) => {
+    if (!card || !sentence || translatingCardId === card.id) return;
+    setTranslatingCardId(card.id);
+    try {
+      const viTranslation = await translateExample(sentence);
+      if (viTranslation && onUpdateCard) {
+        onUpdateCard({
+          ...card,
+          example_vi: viTranslation,
+        });
+      }
+    } catch (err) {
+      console.error('Translation error in TermsList:', err);
+      alert(err.message || 'Không thể dịch lúc này.');
+    } finally {
+      setTranslatingCardId(null);
     }
   };
 
@@ -852,7 +872,30 @@ export default function TermsList({
                   >
                     <Volume2 size={13} />
                   </button>
-                  {card.example_vi && <span style={{ color: 'var(--text-secondary)' }}> — {card.example_vi}</span>}
+                  {card.example_vi ? (
+                    <span style={{ color: 'var(--text-secondary)' }}> — {card.example_vi}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-translate-example"
+                      onClick={() => handleTranslateRowExample(card, card.example || parsed.exampleText)}
+                      disabled={translatingCardId === card.id}
+                      style={{ marginLeft: 4 }}
+                      title="Dịch câu ví dụ sang tiếng Việt"
+                    >
+                      {translatingCardId === card.id ? (
+                        <>
+                          <Loader2 size={11} className="spin-icon" />
+                          <span>Đang dịch...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Languages size={11} />
+                          <span>Dịch ví dụ</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <button

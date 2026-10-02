@@ -7116,3 +7116,36 @@ select:focus {
     min-height: 180px !important;
   }
 }
+
+/* Translate Example Button (Ponytail Minimalist Style) */
+.btn-translate-example {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: 1px dashed rgba(114, 130, 255, 0.4);
+  color: #939bb4;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.btn-translate-example:hover:not(:disabled) {
+  background: rgba(114, 130, 255, 0.12);
+  border-color: #7282ff;
+  color: #ffffff;
+}
+
+.btn-translate-example:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-translate-example .spin-icon {
+  animation: spin 1s linear infinite;
+}
+

@@ -20,9 +20,11 @@ import {
   X,
   Flag,
   Headphones,
+  Languages,
+  Loader2,
 } from 'lucide-react';
 import { parseCardTerm } from '../services/termParser';
-import { playAudio, fetchBatchPhonetics } from '../services/api';
+import { playAudio, fetchBatchPhonetics, translateExample } from '../services/api';
 import {
   getDueCards,
   calculateNextReviewIPU,
@@ -102,6 +104,7 @@ export default function LearnMode({
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [audioError, setAudioError] = useState(null);
   const [loadingIpaId, setLoadingIpaId] = useState(null);
+  const [translatingCardId, setTranslatingCardId] = useState(null);
   const [autoPlay, setAutoPlay] = useState(autoPlayDefault);
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -321,6 +324,33 @@ export default function LearnMode({
     },
     [onUpdateCard]
   );
+
+  // Translate example sentence on-demand
+  const handleTranslateCardExample = async (card, e, customSentence = null) => {
+    if (e) {
+      e.stopPropagation();
+    }
+    if (!card || translatingCardId === card.id) return;
+    const sentenceToTranslate = customSentence || card.example || parsedFront?.exampleText;
+    if (!sentenceToTranslate) return;
+
+    setTranslatingCardId(card.id);
+    try {
+      const viTranslation = await translateExample(sentenceToTranslate);
+      if (viTranslation) {
+        const updatedCard = {
+          ...card,
+          example_vi: viTranslation,
+        };
+        handleUpdateCardLocal(updatedCard);
+      }
+    } catch (err) {
+      console.error('Translation error in LearnMode:', err);
+      alert(err.message || 'Không thể dịch câu ví dụ lúc này.');
+    } finally {
+      setTranslatingCardId(null);
+    }
+  };
 
   // Quick Edit Card Modal State
   const [editingCard, setEditingCard] = useState(null);
@@ -1159,11 +1189,33 @@ export default function LearnMode({
                               <Volume2 size={16} />
                             </button>
                           </div>
-                        </div>
-                      )}
-                      {currentCard.example_vi && (
-                        <div className="card-front-sentence" style={{ marginTop: 8 }}>
-                          <span>"{currentCard.example_vi}"</span>
+                          {currentCard.example_vi ? (
+                            <div className="example-vi" style={{ marginTop: 4, color: '#939bb4', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
+                              {currentCard.example_vi}
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn-translate-example"
+                              style={{ marginTop: 4, alignSelf: 'flex-start' }}
+                              onClick={(e) => handleTranslateCardExample(currentCard, e, currentCard.example)}
+                              onTouchStart={(e) => e.stopPropagation()}
+                              disabled={translatingCardId === currentCard.id}
+                              title="Dịch câu ví dụ sang tiếng Việt"
+                            >
+                              {translatingCardId === currentCard.id ? (
+                                <>
+                                  <Loader2 size={12} className="spin-icon" />
+                                  <span>Đang dịch...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Languages size={12} />
+                                  <span>Dịch ví dụ</span>
+                                </>
+                              )}
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1213,6 +1265,33 @@ export default function LearnMode({
                               <Volume2 size={16} />
                             </button>
                           </div>
+                          {currentCard.example_vi ? (
+                            <div className="example-vi" style={{ marginTop: 4, color: '#939bb4', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
+                              {currentCard.example_vi}
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn-translate-example"
+                              style={{ marginTop: 4, alignSelf: 'flex-start' }}
+                              onClick={(e) => handleTranslateCardExample(currentCard, e, parsedFront?.exampleText || currentCard.example)}
+                              onTouchStart={(e) => e.stopPropagation()}
+                              disabled={translatingCardId === currentCard.id}
+                              title="Dịch câu ví dụ sang tiếng Việt"
+                            >
+                              {translatingCardId === currentCard.id ? (
+                                <>
+                                  <Loader2 size={12} className="spin-icon" />
+                                  <span>Đang dịch...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Languages size={12} />
+                                  <span>Dịch ví dụ</span>
+                                </>
+                              )}
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1369,6 +1448,33 @@ export default function LearnMode({
                               <Volume2 size={16} />
                             </button>
                           </div>
+                          {currentCard.example_vi ? (
+                            <div className="example-vi" style={{ marginTop: 4, color: '#939bb4', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
+                              {currentCard.example_vi}
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn-translate-example"
+                              style={{ marginTop: 4, alignSelf: 'flex-start' }}
+                              onClick={(e) => handleTranslateCardExample(currentCard, e, parsedFront?.exampleText || currentCard.example)}
+                              onTouchStart={(e) => e.stopPropagation()}
+                              disabled={translatingCardId === currentCard.id}
+                              title="Dịch câu ví dụ sang tiếng Việt"
+                            >
+                              {translatingCardId === currentCard.id ? (
+                                <>
+                                  <Loader2 size={12} className="spin-icon" />
+                                  <span>Đang dịch...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Languages size={12} />
+                                  <span>Dịch ví dụ</span>
+                                </>
+                              )}
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1402,8 +1508,32 @@ export default function LearnMode({
                               <Volume2 size={16} />
                             </button>
                           </div>
-                          {currentCard.example_vi && (
-                            <div className="example-vi">{currentCard.example_vi}</div>
+                          {currentCard.example_vi ? (
+                            <div className="example-vi" style={{ marginTop: 4, color: '#939bb4', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
+                              {currentCard.example_vi}
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn-translate-example"
+                              style={{ marginTop: 4, alignSelf: 'flex-start' }}
+                              onClick={(e) => handleTranslateCardExample(currentCard, e, currentCard.example || parsedFront?.exampleText)}
+                              onTouchStart={(e) => e.stopPropagation()}
+                              disabled={translatingCardId === currentCard.id}
+                              title="Dịch câu ví dụ sang tiếng Việt"
+                            >
+                              {translatingCardId === currentCard.id ? (
+                                <>
+                                  <Loader2 size={12} className="spin-icon" />
+                                  <span>Đang dịch...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Languages size={12} />
+                                  <span>Dịch ví dụ</span>
+                                </>
+                              )}
+                            </button>
                           )}
                         </div>
                       )}

@@ -166,21 +166,6 @@ export default function App() {
   // Share Set Link Toast & URL Parameter Detection
   const [shareToast, setShareToast] = useState('');
 
-  const handleShareSet = useCallback(() => {
-    if (!activeSet) return;
-    const shareUrl = `${window.location.origin}/?share_set=${encodeURIComponent(activeSet.id)}`;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(shareUrl).then(() => {
-        setShareToast(`Đã sao chép link học phần "${activeSet.title}"!`);
-        setTimeout(() => setShareToast(''), 3500);
-      }).catch(() => {
-        prompt('Sao chép liên kết chia sẻ học phần này:', shareUrl);
-      });
-    } else {
-      prompt('Sao chép liên kết chia sẻ học phần này:', shareUrl);
-    }
-  }, [activeSet]);
-
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -459,6 +444,21 @@ export default function App() {
 
   // Active study set
   const activeSet = filteredSets.find((s) => s.id === activeSetId) || filteredSets[0] || null;
+
+  const handleShareSet = useCallback(() => {
+    if (!activeSet) return;
+    const shareUrl = `${window.location.origin}/?share_set=${encodeURIComponent(activeSet.id)}`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(shareUrl).then(() => {
+        setShareToast(`Đã sao chép link học phần "${activeSet.title}"!`);
+        setTimeout(() => setShareToast(''), 3500);
+      }).catch(() => {
+        prompt('Sao chép liên kết chia sẻ học phần này:', shareUrl);
+      });
+    } else {
+      prompt('Sao chép liên kết chia sẻ học phần này:', shareUrl);
+    }
+  }, [activeSet]);
 
   // Auto-sync activeSetId when filteredSets changes so selection is never orphaned
   useEffect(() => {

@@ -733,3 +733,38 @@ export async function updateUserReminderTime(reminderTime) {
 
   return await res.json();
 }
+
+export async function translateExample(text, customApiKey = null) {
+  const clean = (text || '').trim();
+  if (!clean) {
+    throw new Error('Văn bản cần dịch không được để trống.');
+  }
+
+  const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+  const groqKey =
+    customApiKey ||
+    (typeof localStorage !== 'undefined' ? localStorage.getItem('quizlet_groq_api_key') : null) ||
+    settings.groqApiKey ||
+    null;
+
+  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('quizfast_token_v1') : null;
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  const res = await fetch('/api/ai/translate-example', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      text: clean,
+      groq_api_key: groqKey,
+    }),
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.detail || 'Không thể dịch câu ví dụ lúc này.');
+  }
+
+  const data = await res.json();
+  return data.translated_text || '';
+}

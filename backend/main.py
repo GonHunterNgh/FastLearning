@@ -1,4 +1,5 @@
 import os
+import re
 import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Response, Request, Depends
@@ -229,6 +230,10 @@ class SuggestWordRequest(BaseModel):
     api_key: Optional[str] = Field(None, description="Optional override API key")
     groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
 
+class TranslateExampleRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=1000, description="English example sentence to translate")
+    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
+
 class ScrapeQuizletRequest(BaseModel):
     url: str = Field(..., min_length=5, description="Quizlet study set URL")
 
@@ -373,6 +378,38 @@ async def suggest_word(req: SuggestWordRequest):
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/ai/translate-example")
+@rate_limit(max_requests=60, window_seconds=3600, endpoint_name="translate_example", bypass_authenticated=True)
+async def translate_example_sentence(req: TranslateExampleRequest, request: Request):
+    raw_text = req.text.strip()
+    if not raw_text:
+        raise HTTPException(status_code=400, detail="Vui lòng cung cấp câu ví dụ cần dịch.")
+
+    # Strip term / POS header if user sent whole card term
+    clean_sentence = raw_text
+    if "\n" in raw_text:
+        lines = [l.strip() for l in raw_text.splitlines() if l.strip()]
+        clean_sentence = " ".join(lines[1:]) if len(lines) > 1 else lines[0]
+
+    # Strip any dangling (v), (n) tags
+    clean_sentence = re.sub(r"\s*\([^)]*\)", "", clean_sentence).strip()
+    if not clean_sentence:
+        raise HTTPException(status_code=400, detail="Không tìm thấy câu ví dụ hợp lệ sau khi làm sạch.")
+
+    from services.llm_router import llm_router
+    translated = await llm_router.translate_text(
+        text=clean_sentence,
+        source_lang="en",
+        target_lang="vi",
+        custom_key=req.groq_api_key
+    )
+
+    return {
+        "success": True,
+        "original_text": clean_sentence,
+        "translated_text": translated,
+    }
 
 @app.post("/api/scrape-quizlet")
 @rate_limit(max_requests=15, window_seconds=60, endpoint_name="scrape_quizlet", bypass_authenticated=True)
