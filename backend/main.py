@@ -1,5 +1,6 @@
 import os
 import re
+import secrets
 import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Response, Request, Depends
@@ -30,16 +31,23 @@ def seed_admin_user():
     try:
         admin_user = db.query(User).filter(User.username == "admin").first()
         if not admin_user:
+            initial_password = os.getenv("ADMIN_INITIAL_PASSWORD", "").strip()
+            if not initial_password:
+                initial_password = secrets.token_urlsafe(12)
+                print(
+                    "🔐 [Seed] Biến ADMIN_INITIAL_PASSWORD chưa được đặt — đã tạo mật khẩu ngẫu nhiên cho admin. "
+                    f"Mật khẩu khởi tạo (in ra 1 lần, hãy lưu lại và đăng nhập đổi ngay): {initial_password}"
+                )
             admin_user = User(
                 username="admin",
                 full_name="Quản trị viên",
-                hashed_password=hash_password("123456789"),
+                hashed_password=hash_password(initial_password),
                 role="admin",
                 is_approved=True,
             )
             db.add(admin_user)
             db.commit()
-            print("👑 [Seed] Tài khoản Quản trị viên 'admin' (mật khẩu mã hóa Bcrypt một chiều) đã được khởi tạo thành công.")
+            print("👑 [Seed] Tài khoản Quản trị viên 'admin' đã được khởi tạo thành công.")
         else:
             updated = False
             if admin_user.role != "admin":
