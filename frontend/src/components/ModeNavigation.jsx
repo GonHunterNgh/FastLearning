@@ -51,7 +51,7 @@ export default function ModeNavigation({
             setIsGameMenuOpen(false);
             onSelectMode('due');
           }}
-          title="Tập trung ôn luyện từ vựng theo chu kỳ Spaced Repetition"
+          title="Ôn các từ cần nhớ hôm nay"
           style={{ display: 'flex', alignItems: 'center', gap: 6 }}
         >
           <Flame size={15} color="#ff725b" />
@@ -71,7 +71,7 @@ export default function ModeNavigation({
             onClick={() => setIsGameMenuOpen((prev) => !prev)}
             aria-expanded={isGameMenuOpen}
             aria-haspopup="true"
-            title="Các trò chơi luyện tập (Ghép thẻ, Chính tả)"
+            title="Trò chơi luyện tập"
           >
             <span className="mode-label">{getGameLabel()}</span>
             <ChevronDown
@@ -93,7 +93,7 @@ export default function ModeNavigation({
                 </div>
                 <div className="mode-dropdown-item-text">
                   <span className="mode-dropdown-item-title">Ghép thẻ</span>
-                  <span className="mode-dropdown-item-desc">Nối từ tính giờ</span>
+                  <span className="mode-dropdown-item-desc">Ghép từ nhanh</span>
                 </div>
                 {activeMode === 'match' && <Check size={14} className="mode-dropdown-check" />}
               </button>
@@ -109,7 +109,7 @@ export default function ModeNavigation({
                 </div>
                 <div className="mode-dropdown-item-text">
                   <span className="mode-dropdown-item-title">Chính tả</span>
-                  <span className="mode-dropdown-item-desc">Nghe & gõ từ vựng</span>
+                  <span className="mode-dropdown-item-desc">Luyện nghe & viết từ</span>
                 </div>
                 {activeMode === 'spelling' && <Check size={14} className="mode-dropdown-check" />}
               </button>

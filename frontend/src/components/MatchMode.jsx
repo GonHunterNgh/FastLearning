@@ -226,9 +226,9 @@ export default function MatchMode({
             <Gamepad2 size={44} />
           </div>
 
-          <h2 className="match-lobby-title">Trò Chơi Ghép Thẻ (Match Game)</h2>
+          <h2 className="match-lobby-title">Trò Chơi Ghép Thẻ</h2>
           <p className="match-lobby-desc">
-            Nhiệm vụ của bạn là ghép nối các cặp <strong>Thuật ngữ tiếng Anh</strong> và <strong>Định nghĩa tiếng Việt</strong> tương ứng càng nhanh càng tốt.
+            Nhiệm vụ của bạn là ghép nối các cặp <strong>Từ tiếng Anh</strong> và <strong>Nghĩa tiếng Việt</strong> tương ứng càng nhanh càng tốt.
           </p>
 
           {/* Flexible Deck Selector */}

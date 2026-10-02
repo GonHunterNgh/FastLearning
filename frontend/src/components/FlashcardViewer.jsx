@@ -235,7 +235,7 @@ export default function FlashcardViewer({
                 <button
                   className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
                   onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
-                  title="Phát âm từ vựng tiếng Anh (Phím S)"
+                  title="Nghe phát âm (S)"
                 >
                   <Volume2 size={22} />
                 </button>
@@ -246,7 +246,7 @@ export default function FlashcardViewer({
                     e.stopPropagation();
                     if (onToggleStar) onToggleStar(currentCard.id);
                   }}
-                  title="Đánh dấu sao từ khó (Phím X)"
+                  title="Đánh dấu sao (X)"
                 >
                   <Star size={22} fill={currentCard.isStarred ? 'currentColor' : 'none'} />
                 </button>
@@ -300,10 +300,10 @@ export default function FlashcardViewer({
                       className="btn-create-ipa"
                       onClick={(e) => handleCreateIpa(currentCard, e)}
                       disabled={loadingIpaId === currentCard.id}
-                      title="Tạo phiên âm IPA cho từ này"
+                      title="Tạo cách đọc"
                     >
                       <Sparkles size={14} />
-                      <span>{loadingIpaId === currentCard.id ? 'Đang tạo IPA...' : '✨ Tạo phiên âm IPA'}</span>
+                      <span>{loadingIpaId === currentCard.id ? 'Đang tạo...' : '✨ Thêm cách đọc'}</span>
                     </button>
                   )}
 
@@ -314,7 +314,7 @@ export default function FlashcardViewer({
                         className="btn btn-icon btn-ghost"
                         style={{ padding: 4, flexShrink: 0 }}
                         onClick={(e) => handleSpeak(parsedFront.exampleText, e)}
-                        title="Nghe đọc cả câu ví dụ (Phím E)"
+                        title="Nghe ví dụ (E)"
                       >
                         <Volume2 size={16} />
                       </button>
@@ -337,7 +337,7 @@ export default function FlashcardViewer({
                 <button
                   className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
                   onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
-                  title="Nghe phát âm từ tiếng Anh (Phím S)"
+                  title="Nghe phát âm (S)"
                 >
                   <Volume2 size={22} />
                 </button>
@@ -348,7 +348,7 @@ export default function FlashcardViewer({
                     e.stopPropagation();
                     if (onToggleStar) onToggleStar(currentCard.id);
                   }}
-                  title="Đánh dấu sao"
+                  title="Đánh dấu sao (X)"
                 >
                   <Star size={22} fill={currentCard.isStarred ? 'currentColor' : 'none'} />
                 </button>
@@ -377,10 +377,10 @@ export default function FlashcardViewer({
                       className="btn-create-ipa"
                       onClick={(e) => handleCreateIpa(currentCard, e)}
                       disabled={loadingIpaId === currentCard.id}
-                      title="Tạo phiên âm IPA cho từ này"
+                      title="Tạo cách đọc"
                     >
                       <Sparkles size={14} />
-                      <span>{loadingIpaId === currentCard.id ? 'Đang tạo IPA...' : '✨ Tạo phiên âm IPA'}</span>
+                      <span>{loadingIpaId === currentCard.id ? 'Đang tạo...' : '✨ Thêm cách đọc'}</span>
                     </button>
                   )}
 
@@ -392,7 +392,7 @@ export default function FlashcardViewer({
                           className="btn btn-icon btn-ghost"
                           style={{ padding: 4 }}
                           onClick={(e) => handleSpeak(parsedFront?.exampleText || currentCard.example, e)}
-                          title="Nghe đọc câu ví dụ (Phím E)"
+                          title="Nghe ví dụ (E)"
                         >
                           <Volume2 size={16} />
                         </button>
@@ -423,7 +423,7 @@ export default function FlashcardViewer({
                           className="btn btn-icon btn-ghost"
                           style={{ padding: 4 }}
                           onClick={(e) => handleSpeak(currentCard.example, e)}
-                          title="Nghe đọc câu ví dụ (Phím E)"
+                          title="Nghe ví dụ (E)"
                         >
                           <Volume2 size={16} />
                         </button>
@@ -461,7 +461,7 @@ export default function FlashcardViewer({
             <button
               className={`btn ${autoPlay ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => setAutoPlay(!autoPlay)}
-              title="Tự động đọc từ khi chuyển sang thẻ mới"
+              title="Tự động phát âm"
             >
               {autoPlay ? <Volume2 size={18} /> : <VolumeX size={18} />}
               <span>Tự động đọc</span>

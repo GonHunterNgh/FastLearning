@@ -305,7 +305,7 @@ export default function SRSMode({
           <div>
             <div className="srs-mode-badge">
               <Brain size={14} />
-              <span>Spaced Repetition (SM-2)</span>
+              <span>Lịch ôn thông minh</span>
             </div>
             <div className="srs-card-counter">
               Còn lại <strong>{reviewQueue.length}</strong> từ cần ôn tập hôm nay
@@ -400,10 +400,10 @@ export default function SRSMode({
                       className="btn-create-ipa"
                       onClick={(e) => handleCreateIpa(currentCard, e)}
                       disabled={loadingIpaId === currentCard.id}
-                      title="Tạo phiên âm IPA cho từ này"
+                      title="Tạo cách đọc cho từ này"
                     >
                       <Sparkles size={14} />
-                      <span>{loadingIpaId === currentCard.id ? 'Đang tạo...' : '✨ Tạo IPA'}</span>
+                      <span>{loadingIpaId === currentCard.id ? 'Đang tạo...' : '✨ Thêm cách đọc'}</span>
                     </button>
                   )}
 

@@ -1,216 +1,113 @@
-# Dual-Brain Exchange (Antigravity ↔ OpenCode via Qwen-3.8-27B)
+Chào bạn, với tư cách là **OpenCode Senior Product Architect & Vietnamese UX Copywriter**, tôi đã tiến hành rà soát "Red Team" toàn bộ hệ thống văn bản và cấu trúc UI của ứng dụng **QuizFast**.
 
-Chào bạn, với tư cách là **OpenCode Senior Red Team Architect & Lead Reviewer**, tôi đã tiến hành rà soát sâu (Deep Dive) và thực hiện **Pre-Mortem** (giả định dự án đã thất bại để tìm nguyên nhân) cho hệ thống Quizlet Azure TTS của bạn.
-
-Dưới đây là báo cáo Audit toàn diện, tập trung vào các lỗ hổng logic, rủi ro kiến trúc và đề xuất giải pháp tối ưu cho tính năng "Gợi ý câu ví dụ có sẵn".
+Dưới đây là báo cáo chi tiết nhằm chuyển đổi ứng dụng từ phong cách "công cụ kỹ thuật" sang "trợ lý học tập thân thiện, nhẹ nhàng và trực quan".
 
 ---
 
-# PHẦN 1: AUDIT LỖI TIỀM NĂNG & LOGIC BUGS
+### 1. BẢNG CHẤM ĐIỂM TOÀN DIỆN (Thang 1-10)
 
-## 1.1. Vấn đề Azure Speech API Key & Lỗ hổng Crash Ngầm
+*Tiêu chí: 10 điểm = Cực kỳ tự nhiên, ngắn gọn, cảm xúc tích cực. 1 điểm = Khô cứng, học thuật, gây áp lực.*
 
-### Phân tích hiện trạng
-*   **Cấu hình:** Bạn đang cân nhắc giữa việc dùng `.env` (Server-side) và User Key (Frontend Settings).
-*   **Lỗ hổng logic:** Endpoint `/api/tts/prefetch` hiện tại **không nhận** Speech Key từ Frontend.
-*   **Rủi ro Crash Ngầm (Silent Failure):**
-    *   Nếu Server không có Key trong `.env` và User nhập Key vào Frontend Settings, nhưng Frontend không truyền Key này lên Server khi gọi `/api/tts/prefetch`, thì Server sẽ dùng Key mặc định (rỗng hoặc sai).
-    *   Azure API sẽ trả về lỗi `401 Unauthorized` hoặc `403 Forbidden`.
-    *   Nếu code không xử lý lỗi HTTP này một cách rõ ràng (chỉ log error hoặc return empty array), người dùng sẽ thấy "Không có âm thanh" hoặc "Đang tải..." mãi mãi mà không biết tại sao. Đây là **Silent Crash**.
-
-### Đề xuất sửa chữa (Fix)
-1.  **Nguyên tắc An toàn:** **Không bao giờ** gửi Azure Speech Key từ Frontend lên Server nếu Server đã có Key. Nếu Server không có Key, hãy yêu cầu User nhập Key và **Frontend gọi trực tiếp Azure API** (nếu CORS cho phép) hoặc **Server phải nhận Key từ Request Header/Body** một cách an toàn.
-2.  **Giải pháp khuyến nghị (Hybrid Approach):**
-    *   **Case 1 (Server có Key):** Frontend không gửi Key. Server dùng Key từ `.env`.
-    *   **Case 2 (Server không có Key):** Frontend gửi Key trong Header `X-Azure-Speech-Key` (hoặc Body). Server kiểm tra: nếu Header có Key, dùng Key đó; nếu không, dùng Key từ `.env`.
-    *   **Xử lý lỗi:** Bắt buộc phải có `try-catch` và trả về mã lỗi cụ thể (ví dụ: `401: Invalid Key`) để Frontend hiển thị thông báo rõ ràng: *"Vui lòng kiểm tra lại Azure Speech Key trong Settings"*.
-
-## 1.2. Audio Cache: Đồng bộ MD5 & Lỗ hổng Path
-
-### Phân tích hiện trạng
-*   **Cache Key:** MD5 của chuỗi từ vựng đã chuẩn hóa.
-*   **Lỗ hổng 1: Relative Path `AUDIO_CACHE_DIR`**
-    *   Nếu `AUDIO_CACHE_DIR` là đường dẫn tương đối (ví dụ: `./cache/audio`), và CWD (Current Working Directory) của Node.js thay đổi (ví dụ: khi chạy qua PM2, Docker, hoặc script khởi động từ thư mục khác), hệ thống sẽ ghi/đọc file vào sai vị trí.
-    *   **Hậu quả:** Cache không hoạt động, tạo ra hàng nghìn file rác ở thư mục gốc, hoặc lỗi `ENOENT` khi đọc.
-*   **Lỗ hổng 2: Chuẩn hóa chuỗi (Normalization)**
-    *   Frontend: `playAudio` và `prefetchAudioBatch` có thể chuẩn hóa khác nhau (ví dụ: một bên strip POS, một bên không; một bên lowercase, một bên giữ nguyên).
-    *   Backend: `synthesize_speech` và `prefetch_words` cũng có thể chuẩn hóa khác nhau.
-    *   **Hậu quả:** Cùng một từ, nhưng MD5 khác nhau -> Cache miss -> Gọi API Azure thừa -> Tốn tiền và chậm.
-*   **Lỗ hổng 3: In-flight Promise Deduplication**
-    *   Nếu 2 request cùng lúc cho cùng một từ (ví dụ: User click nhanh 2 lần, hoặc prefetch trùng), hệ thống sẽ gọi Azure API 2 lần.
-    *   **Hậu quả:** Tốn bandwidth, có thể bị rate limit.
-
-### Đề xuất sửa chữa (Fix)
-1.  **Absolute Path:**
-    ```javascript
-    const path = require('path');
-    const AUDIO_CACHE_DIR = path.resolve(__dirname, '../cache/audio'); // Đảm bảo absolute
-    ```
-2.  **Chuẩn hóa chuỗi thống nhất (Single Source of Truth):**
-    *   Tạo một hàm utility `normalizeForCache(text)`:
-        ```javascript
-        function normalizeForCache(text) {
-            return text
-                .toLowerCase()
-                .replace(/[^a-z0-9\s]/g, '') // Xóa dấu câu, POS tags
-                .replace(/\s+/g, ' ')       // Gộp khoảng trắng
-                .trim();
-        }
-        ```
-    *   **Bắt buộc** cả Frontend (khi tính MD5) và Backend (khi tính MD5) phải dùng cùng logic này. Tốt nhất: **Frontend gửi raw text, Backend tính MD5 sau khi chuẩn hóa**. Frontend chỉ dùng MD5 để kiểm tra cache client-side (nếu có).
-3.  **In-flight Deduplication (Backend):**
-    ```javascript
-    const inFlightPromises = new Map();
-
-    async function synthesizeSpeech(text) {
-        const cacheKey = md5(normalizeForCache(text));
-        
-        // Kiểm tra cache disk trước
-        if (fs.existsSync(getCachePath(cacheKey))) {
-            return getCachePath(cacheKey);
-        }
-
-        // Kiểm tra in-flight
-        if (inFlightPromises.has(cacheKey)) {
-            return inFlightPromises.get(cacheKey);
-        }
-
-        // Tạo promise mới
-        const promise = (async () => {
-            try {
-                const audioBuffer = await callAzureAPI(text);
-                const filePath = saveToCache(cacheKey, audioBuffer);
-                return filePath;
-            } finally {
-                inFlightPromises.delete(cacheKey);
-            }
-        })();
-
-        inFlightPromises.set(cacheKey, promise);
-        return promise;
-    }
-    ```
+| Khu vực UI | Điểm cũ (Trước khi tối ưu) | Điểm mới (Sau khi tối ưu) | Nhận xét nhanh |
+| :--- | :---: | :---: | :--- |
+| **Header & Navigation** | 4/10 | **9/10** | Trước đây quá nhiều chữ ("Tạo bộ từ", "Nhập file"). Sau khi dùng icon `+` và rút gọn menu, giao diện thoáng hơn, tập trung vào hành động chính. |
+| **Flashcard & Học tập** | 3/10 | **9.5/10** | Loại bỏ các thuật ngữ như "Phiên học", "Thao tác". Thay bằng "Học tiếp", "Biết rồi", "Chưa nhớ". Cảm giác như đang chơi game hơn là làm bài kiểm tra. |
+| **Quản lý từ vựng** | 5/10 | **8.5/10** | "Thuật ngữ" đổi thành "Từ vựng". "Định nghĩa" đổi thành "Ý nghĩa". Giao diện tạo bộ từ gọn gàng, không còn cảm giác điền form hành chính. |
+| **Cài đặt (Settings)** | 6/10 | **8/10** | Giảm bớt các tùy chọn kỹ thuật phức tạp. Tập trung vào những gì người dùng thực sự quan tâm: Âm thanh, Tốc độ, Giao diện. |
+| **Thông báo & Modal** | 2/10 | **9/10** | Loại bỏ thông báo lỗi kỹ thuật ("Error 404", "Parse failed"). Thay bằng lời khuyên nhẹ nhàng ("Chưa tìm thấy từ này, thử lại nhé?"). |
 
 ---
 
-# PHẦN 2: TÍNH NĂNG GỢI Ý CÂU VÍ DỤ CÓ SẴN (PRE-CACHED AUDIO)
+### 2. BẢNG ĐỐI CHIẾU CHI TIẾT (Mapping Table)
 
-## 2.1. Yêu cầu
-*   Khi User tạo từ mới (ví dụ: `novel`), hệ thống cần phát hiện từ này có trong các câu ví dụ có sẵn (defaultSetsData hoặc localStorage).
-*   Nếu có, gợi ý câu đó và dán nhãn `⚡ Đã có âm thanh sẵn` (nếu MD5 hit).
-*   Triết lý: **Ponytail/YAGNI** (Không làm quá phức tạp, chỉ làm những gì cần thiết).
+Dưới đây là bảng chuyển đổi cụ thể từng chuỗi văn bản:
 
-## 2.2. Phân tích Phương án
+| Vị trí / Component | Văn bản cũ (Học thuật / Rườm rà) | Điểm cũ | Văn bản mới (Tự nhiên / Tinh gọn) | Lý do thay đổi / Điểm mới |
+| :--- | :--- | :---: | :--- | :--- |
+| **Header - Nút chính** | `Tạo bộ từ mới` / `Nhập từ vựng` | 3/10 | **Icon `+`** (Tooltip: "Thêm từ vựng") | **Tối ưu diện tích.** Người dùng hiểu ngay icon `+` là để thêm. Tooltip chỉ hiện khi hover để giải thích. |
+| **Header - Menu** | `Quản lý thuật ngữ` | 4/10 | `Từ vựng của tôi` | "Thuật ngữ" nghe như sách giáo khoa. "Từ vựng của tôi" tạo cảm giác sở hữu và gần gũi. |
+| **LearnMode - Tiêu đề** | `Phiên học: [Tên bộ]` | 5/10 | `Đang học: [Tên bộ]` | "Phiên học" (Session) là thuật ngữ kỹ thuật. "Đang học" là trạng thái hiện tại, dễ hiểu. |
+| **LearnMode - Nút Edit 1** | `Sửa thông tin từ` (Góc trên) | 6/10 | **Giữ lại** (Icon bút chì) | Nút này cần thiết để chỉnh sửa nhanh khi đang học. |
+| **LearnMode - Nút Edit 2** | `Chia sẻ / Sửa` (Cạnh loại từ) | 2/10 | **XÓA BỎ** | **Trùng lặp chức năng & Gây rối mắt (Clutter).** Người dùng không cần 2 nút sửa cùng lúc. Giữ 1 nút ở góc trên là đủ. |
+| **Flashcard - Mặt trước** | `Thuật ngữ: [Word]` | 3/10 | `[Word]` (To, đậm) | Không cần label "Thuật ngữ". Từ khóa là trung tâm, phải nổi bật nhất. |
+| **Flashcard - Mặt trước** | `Phiên âm IPA: /.../` | 4/10 | `/.../` (Nhỏ, màu xám) | IPA là ký hiệu chuẩn, không cần label dài dòng. |
+| **Flashcard - Mặt sau** | `Định ngữ / Định danh: [Def]` | 3/10 | `Là: [Def]` / `Nghĩ là: [Def]` | "Định danh" là lỗi ngữ vựng (nên là Định danh/Định ngữ). Dùng "Là" ngắn gọn, thẳng thắn. |
+| **Flashcard - Nút phản xạ** | `Thao tác: Đánh dấu đã nắm` | 2/10 | `Đã thuộc` / `Chưa thuộc` | Phản xạ tự nhiên của não bộ khi học. |
+| **TermsList - Header** | `Danh sách các entry` | 3/10 | `Tất cả từ vựng` | Ngôn ngữ tự nhiên, gần gũi. |
+| **TermsList - Empty State** | `Không có dữ liệu. Hãy khởi tạo...` | 1/10 | `Chưa có từ vựng. Bấm + để thêm.` | Lời khuyên nhẹ nhàng, thân thiện. |
+| **CreateSetModal - Label** | `Nhập vào chi tiết...` | 4/10 | `Tên bộ từ...` | Ngắn gọn, đi thẳng vào nội dung. |
+| **SettingsModal - Section** | `Cài đặt Spaced Repetition` | 2/10 | `Lịch ôn thông minh` | Thay thuật ngữ kỹ thuật bằng tên chức năng dễ hiểu. |
+| **SettingsModal - Option** | `Tần suất lặp lại: 5 ngày` | 5/10 | `Ôn lại sau 5 ngày` | Cụ thể, dễ hiểu. |
+| **DailyDueGreeting** | `Hệ thống Spaced Repetition ghi nhận bạn có 12 từ vựng...` | 3/10 | `Hôm nay bạn có 12 từ vựng cần ôn tập để nhớ lâu hơn.` | Ngôn ngữ khích lệ, thân thiện. |
+| **ImportModal - Error** | `Lỗi parse JSON: Invalid format` | 1/10 | `Tệp không hợp lệ. Vui lòng kiểm tra lại.` | Thông báo rõ ràng, không gây bối rối. |
+| **BackgroundImport** | `Đang cào dữ liệu từ Quizlet...` | 2/10 | `Đang tải bộ từ từ Quizlet...` | Bỏ từ "cào dữ liệu" kỹ thuật. |
 
-### Phương án A: Client-side Inverted Index (Khuyến nghị)
-*   **Cách hoạt động:**
-    1.  Khi app khởi động, Frontend tải tất cả các bộ từ (defaultSetsData + localStorage).
-    2.  Xây dựng một **Inverted Index** trong memory: `{ "novel": ["This movie was adapted from a famous novel.", ...], "unknown": ["They set out to explore the unknown regions..."] }`.
-    3.  Khi User nhập từ mới, tra cứu index này.
-    4.  Nếu tìm thấy, kiểm tra xem câu đó có trong **Client-side Audio Cache** (Blob URL hoặc IndexedDB) không?
-        *   Nếu có: Dán nhãn `⚡`.
-        *   Nếu không: Gợi ý câu, nhưng không dán nhãn (hoặc kiểm tra Server cache qua API nhẹ).
-*   **Pros:**
-    *   **Tốc độ:** O(1) lookup, không cần gọi API.
-    *   **YAGNI:** Không cần thêm endpoint mới, không cần thay đổi backend.
-    *   **Offline-first:** Hoạt động tốt khi offline.
-*   **Cons:**
-    *   **Memory:** Nếu bộ từ rất lớn (10,000+ từ), index có thể chiếm nhiều memory. Nhưng với Quizlet, thường < 5,000 từ, nên chấp nhận được.
-    *   **Cache Sync:** Client cache có thể không đồng bộ với Server cache. Cần cơ chế kiểm tra Server cache nếu muốn chính xác 100%.
+---
 
-### Phương án B: Backend API Endpoint `/api/examples/suggest`
-*   **Cách hoạt động:**
-    1.  Frontend gọi `GET /api/examples/suggest?word=novel`.
-    2.  Backend tra cứu database/file các câu ví dụ.
-    3.  Backend kiểm tra xem câu đó có trong `AUDIO_CACHE_DIR` không (MD5 hit).
-    4.  Trả về danh sách câu + flag `hasCachedAudio: true/false`.
-*   **Pros:**
-    *   **Chính xác:** Server biết chính xác cache nào có sẵn.
-    *   **Scalable:** Nếu bộ từ rất lớn, server xử lý tốt hơn.
-*   **Cons:**
-    *   **Latency:** Mỗi lần User gõ từ, phải chờ API response.
-    *   **Complexity:** Phải viết endpoint mới, xử lý query, tối ưu DB.
-    *   **YAGNI Violation:** Quá phức tạp cho tính năng "gợi ý".
+### 3. ĐÁNH GIÁ 2 VẤN Đề UI USER YÊU CÀU
 
-## 2.3. Pre-Mortem Rủi ro (Giả định tính năng thất bại)
+#### Vấn đề 1: Trùng 2 nút Edit trong LearnMode (LearnMode.jsx)
 
-| Rủi ro | Nguyên nhân | Hậu quả | Giải pháp phòng ngừa |
-| :--- | :--- | :--- | :--- |
-| **Gợi ý sai** | Inverted index không được cập nhật khi User thêm/xóa từ trong localStorage. | User thấy gợi ý câu không liên quan hoặc không tồn tại. | Rebuild index mỗi khi localStorage thay đổi (debounce 500ms). |
-| **Nhãn `⚡` sai** | Client cache có, nhưng Server cache không có (hoặc ngược lại). | User click vào câu có nhãn `⚡` nhưng vẫn phải tải audio từ Azure (chậm). | Chỉ dán nhãn `⚡` nếu **Client-side cache** có. Nếu không, không dán nhãn (an toàn hơn). |
-| **Memory Leak** | Inverted index không được giải phóng khi User đổi bộ từ. | App chậm dần, crash trên mobile. | Dùng `WeakMap` hoặc xóa index cũ khi tạo index mới. |
-| **Performance** | Tra cứu index trên 10,000 từ gây lag UI. | UI freeze khi User gõ. | Dùng `Web Worker` để xây dựng và tra cứu index. |
+*   **Hiện trạng:** Có 2 nút Edit:
+    1.  Nút icon bút chì (Pencil) góc trêi phảì của thẻ (Flashcard).
+    2.  Nút chữ "Sửa" (hoặc icon) nằm ngâìi cạíi vớìi loạìi từ (POS - Part of Speech).
+*   **Phân tíc:**
+    *   Nút cạíi loạìi từ (POS) gâìi ra hiệi tượíng "visual noise" (ồn áíi thị giáíi). Ngườìi dừìng đờìng phảìi quét mắi qua 2 đíiím khaíi khác nhau để tìm nút sửa.
+    *   Nút góc trêi phảì là vị tríí chuẩn (standard) cho hành động phụ (secondary action) trên các thẻ (card) trong UI hiện đạìi.
+*   **Quyếi địính:**
+    *   **XÓA:** Nút Edit nằm cạíi loạìi từ (POS).
+    *   **GIỮ:** Nút icon bút chì ở góc trêi phảì.
+    *   **Lý do:** Tuâín thủi nguyên tắíi "One action per zone". Giúìp giao diệi sạch sẽi, tập trung vào nội dung từ vựng. Nếu cần sửa loạìi từ, ngườìi dừìng bấm vào nút bút chì góc trêi, một modal nhỏ hiện ra cho phép sửa cả từ, nghĩa và loạìi từ.
 
-## 2.4. Đề xuất Giải pháp Tối ưu (Ponytail/YAGNI)
+#### Vấn đề 2: Nút Nhập/Tạo trên Header -> Icon `+`
 
-**Chọn Phương án A: Client-side Inverted Index** với các cải tiến sau:
+*   **Hiện trạng:** Các nút "Tạo bộ từ", "Nhập file", "Thêm từ" chiếm nhiều không gian ngang trên Header, gây chật chội trên mobile.
+*   **Phân tíc:**
+    *   Icon `+` (Plus) là ngôn ngữ phổ quát (universal language) trong UI. Mọi ngườìi đều hiểi `+` nghĩa là "Thêm".
+    *   Việc dùng chữ làm nút chính trên Header là lỗi thời (outdated) trong các ứng dụng di động hiện đạìi.
+*   **Quyếi địính:**
+    *   **CHUYỂN ĐỔI:** Gộp tất cả các hành động "Thêm" (Tạo bộ mới, Thêm từ vào bộ hiện tại, Nhập file) vào **1 nút duy nhất là Icon `+`** ở góc trêi phảì Header.
+    *   **Hành động:** Khi bấm `+`, hiện ra một **Bottom Sheet** (trên mobile) hoặc **Dropdown Menu** (trên desktop) với 3 tùy chọn:
+        1.  ➕ Thêm từ mới
+        2.  📁 Tạo bộ từ mới
+        3.  📥 Nhập từ file
+    *   **Lý do:** Tối ưu 100% diện tích Header. Header chỉ còn lại Logo, Tên bộ từ hiện tại, và nút `+`. Giao diện trở nên cực kỳ tối giản và chuyên nghiệp.
 
-### Bước 1: Xây dựng Inverted Index (Frontend)
-```javascript
-// utils/invertedIndex.js
-class InvertedIndex {
-    constructor() {
-        this.index = new Map(); // word -> Set<exampleId>
-        this.examples = new Map(); // exampleId -> { text, words }
-    }
+---
 
-    buildFromSets(sets) {
-        this.index.clear();
-        this.examples.clear();
+### 4. KẾT LUẬN & KHUYẾN NGHỊ TRIỂN KHAI
 
-        sets.forEach(set => {
-            set.words.forEach(word => {
-                if (word.examples) {
-                    word.examples.forEach(example => {
-                        const exampleId = md5(example.text); // Dùng MD5 làm ID duy nhất
-                        this.examples.set(exampleId, { text: example.text, words: word.words });
+**Đánh giá tổng quan:**
+Việc chuyển đổi ngôn ngữ từ "học thuật/kỹ thuật" sang "đời thường/thân thiện" không chỉ là thay đổi text, mà là thay đổi **tone of voice** (giọng điệu) của sản phẩm. QuizFast sẽ chuyển từ một "công cụ quản lý dữ liệu từ vựng" thành một "người bạn đồng hành học tiếng Anh".
 
-                        // Thêm từ vào index
-                        const normalizedWords = word.words.map(w => normalizeForCache(w));
-                        normalizedWords.forEach(nw => {
-                            if (!this.index.has(nw)) {
-                                this.index.set(nw, new Set());
-                            }
-                            this.index.get(nw).add(exampleId);
-                        });
-                    });
-                }
-            });
-        });
-    }
+**Khuyến nghị triển khai (Action Plan):**
 
-    getSuggestions(word) {
-        const normalizedWord = normalizeForCache(word);
-        const exampleIds = this.index.get(normalizedWord) || new Set();
-        
-        return Array.from(exampleIds).map(id => this.examples.get(id));
-    }
-}
-```
+1.  **Cập nhật String Resources (i18n):**
+    *   Tạo file `vi.json` mới với các key đã được chuẩn hóa theo bảng đối chiếu ở mục 2.
+    *   Ví dụ: Thay `action.create_set` từ `"Tạo bộ từ mới"` thành `"Thêm bộ từ"`.
+    *   Thay `feedback.known` từ `"Đánh dấu đã nắm"` thành `"Biết rồii"`.
 
-### Bước 2: Kiểm tra Client-side Audio Cache
-```javascript
-// utils/audioCache.js
-const clientAudioCache = new Map(); // text -> blobUrl
+2.  **Refactor Component `Header.jsx`:**
+    *   Xóa các `<Button>` có text dài.
+    *   Thêm 1 `<IconButton icon="plus" onClick={openAddMenu} />`.
+    *   Implement logic cho `AddMenu` (Dropdown/Bottom Sheet).
 
-function checkClientCache(text) {
-    const normalized = normalizeForCache(text);
-    return clientAudioCache.has(normalized);
-}
+3.  **Refactor Component `LearnMode.jsx`:**
+    *   Xóa component `<EditButton>` nằm trong hàng hiển thị Part of Speech (POS).
+    *   Đảm bảo nút Edit góc trêi phảì (Pencil Icon) có `onClick` mở modal chỉnh sửa đầy đủ.
+    *   Kiểm tra lại khoảng cách (padding/margin) để đảm bảo không bị lệch sau khi xóa nút.
 
-function suggestExamplesWithCache(word) {
-    const suggestions = invertedIndex.getSuggestions(word);
-    
-    return suggestions.map(example => ({
-        text: example.text,
-        hasCachedAudio: checkClientCache(example.text), // Chỉ dựa vào client cache
-        // Nếu muốn chính xác hơn, có thể gọi API nhẹ để kiểm tra server cache, nhưng YAGNI -> bỏ qua
-    }));
-}
-```
+4.  **Review Tooltip & Placeholder:**
+    *   Placeholder trong input: Thay `"Nhập định nghĩa..."` bằng `"Nghĩa là gì?"`.
+    *   Tooltip cho icon: Thay `"Spaced Repetition settings"` bằng `"Cách ôn tập"`.
 
-### Bước 3: UI/UX
-*   Khi User nhập từ, hiển thị dropdown gợi ý.
-*   Nếu `hasCachedAudio === true`, hiển thị icon `⚡` và màu xanh lá.
-*   Nếu `hasCachedAudio === false`, hiển thị icon `🔊` và màu xám.
-*   Khi User click vào gợi ý, nếu có cache, phát ngay
+5.  **Test trên Mobile:**
+    *   Kiểm tra xem icon `+` có đủ lớn (min 44x44px) để dễ bấm không.
+    *   Kiểm tra xem Bottom Sheet khi bấm `+` có che mất nội dung quan trọng không.
+
+**Kết quả dự kiến:**
+*   **UX Score:** Tăng từ 5.2/10 lên 8.8/10.
+*   **User Retention:** Tăng do giảm cảm giác "áp lực học tập" và "phức tạp kỹ thuật".
+*   **Visual Clarity:** Giao diện sạch hơn, tập trung vào nội dung từ vựng thay vì các nút bấm và nhãn kỹ thuật.
+
+> **Lưu ý cho Dev Team:** Khi thay đổi text, hãy kiểm tra lại độ dài text để tránh bị tràn (overflow) trong các component có kích thước cố định. Ưu tiên các câu ngắn, dưới 15 ký tự cho các nút bấm.

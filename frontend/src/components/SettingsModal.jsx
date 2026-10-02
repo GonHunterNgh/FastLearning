@@ -260,8 +260,8 @@ export default function SettingsModal({
                 onChange={(e) => handleChange('cardFrontSide', e.target.value)}
                 style={{ fontSize: 13, padding: '7px 10px' }}
               >
-                <option value="term">Thuật ngữ Tiếng Anh trước</option>
-                <option value="definition">Định nghĩa Tiếng Việt trước</option>
+                <option value="term">Từ tiếng Anh trước</option>
+                <option value="definition">Nghĩa tiếng Việt trước</option>
               </select>
             </div>
           </div>
@@ -297,7 +297,7 @@ export default function SettingsModal({
             {/* Set selection for export */}
             <div className="form-group" style={{ marginBottom: 8, gap: 4 }}>
               <label className="form-label" style={{ fontSize: 11 }}>
-                Học phần:
+                Bộ từ:
               </label>
               <select
                 className="form-input"

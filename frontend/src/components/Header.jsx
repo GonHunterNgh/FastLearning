@@ -151,7 +151,7 @@ export default function Header({
                     e.stopPropagation();
                     if (onClearFolderFilter) onClearFolderFilter();
                   }}
-                  title="Thoát thư mục (Xem tất cả học phần)"
+                  title="Xem tất cả bộ từ"
                   style={{
                     padding: '0 8px',
                     borderLeft: 'none',
@@ -175,13 +175,13 @@ export default function Header({
                 type="button"
                 className="btn btn-primary header-create-btn"
                 onClick={() => setIsCreateMenuOpen((prev) => !prev)}
-                title="Tạo học phần mới, dùng AI hoặc nhập từ Quizlet"
+                title="Tạo hoặc nhập bộ từ mới"
+                aria-label="Tạo hoặc nhập bộ từ mới"
                 aria-expanded={isCreateMenuOpen}
-                style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '0 10px', height: 38, minWidth: 42, justifyContent: 'center' }}
               >
-                <PlusCircle size={17} />
-                <span>Tạo / Thêm</span>
-                <ChevronDown size={14} style={{ opacity: 0.8, transform: isCreateMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+                <Plus size={19} />
+                <ChevronDown size={13} style={{ opacity: 0.8, transform: isCreateMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
               </button>
 
               {isCreateMenuOpen && (
@@ -199,10 +199,10 @@ export default function Header({
                     </div>
                     <div className="create-dropdown-text">
                       <div className="create-dropdown-title">
-                        <span>Tạo bộ từ mới</span>
+                        <span>Tạo bộ từ</span>
                         <span className="kbd">N</span>
                       </div>
-                      <div className="create-dropdown-desc">Nhập từ vựng, định nghĩa thủ công</div>
+                      <div className="create-dropdown-desc">Tự nhập từ và nghĩa</div>
                     </div>
                   </button>
 
@@ -222,7 +222,7 @@ export default function Header({
                         <span>Tạo bằng AI</span>
                         <span className="kbd" style={{ background: 'rgba(168, 85, 247, 0.2)', color: '#c084fc' }}>A</span>
                       </div>
-                      <div className="create-dropdown-desc">Tự động sinh từ vựng & câu ví dụ theo chủ đề</div>
+                      <div className="create-dropdown-desc">Tự động gợi ý từ & ví dụ theo chủ đề</div>
                     </div>
                   </button>
 
@@ -239,10 +239,10 @@ export default function Header({
                     </div>
                     <div className="create-dropdown-text">
                       <div className="create-dropdown-title">
-                        <span>Nhập / Import</span>
+                        <span>Nhập từ Quizlet / Sheet</span>
                         <span className="kbd">I</span>
                       </div>
-                      <div className="create-dropdown-desc">Cào từ Quizlet, Google Sheets hoặc văn bản</div>
+                      <div className="create-dropdown-desc">Lấy từ link Quizlet, Google Sheets hoặc văn bản</div>
                     </div>
                   </button>
                 </div>
@@ -428,7 +428,7 @@ export default function Header({
                               <div className="notif-top-badge">
                                 <span>⚡ Ưu tiên ôn tập</span>
                                 {topDueSet.oldestOverdueDays > 0 && (
-                                  <span className="overdue-chip">Quá hạn {topDueSet.oldestOverdueDays} ngày</span>
+                                  <span className="overdue-chip">Trễ {topDueSet.oldestOverdueDays} ngày</span>
                                 )}
                               </div>
                               <div className="notif-set-title">{topDueSet.title}</div>
@@ -681,7 +681,7 @@ export default function Header({
                   }}
                 >
                   <Bell size={18} color="#ff725b" />
-                  <span>Bộ từ tới hạn hôm nay</span>
+                  <span>Bộ từ cần ôn hôm nay</span>
                   <span className="drawer-badge badge-warning" style={{ background: 'rgba(255, 114, 91, 0.2)', color: '#ff725b' }}>
                     {dueSets.length} bộ
                   </span>
@@ -721,7 +721,7 @@ export default function Header({
                 }}
               >
                 <Plus size={18} color="#06b6d4" />
-                <span>Nhập / Import từ Quizlet</span>
+                <span>Nhập từ Quizlet / Sheet</span>
               </button>
 
               {user && user.role === 'admin' && (

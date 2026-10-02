@@ -333,7 +333,7 @@ export default function TermsList({
           <div className="terms-add-form-grid">
             <div className="form-group">
               <label className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span>Thuật ngữ tiếng Anh (*)</span>
+                <span>Từ tiếng Anh (*)</span>
                 {loadingSuggestion && (
                   <span style={{ fontSize: 11, color: '#93c5fd', display: 'flex', alignItems: 'center', gap: 4 }}>
                     <Loader2 size={12} className="spin" /> Trợ lý AI đang phân tích...
@@ -352,7 +352,7 @@ export default function TermsList({
             </div>
 
             <div className="form-group">
-              <label className="form-label">Phiên âm IPA (tùy chọn)</label>
+              <label className="form-label">Cách đọc (tùy chọn)</label>
               <input
                 type="text"
                 className="form-input"
@@ -429,7 +429,7 @@ export default function TermsList({
           )}
 
           <div className="form-group">
-            <label className="form-label">Định nghĩa tiếng Việt (*)</label>
+            <label className="form-label">Nghĩa tiếng Việt (*)</label>
             <input
               type="text"
               className="form-input"
@@ -618,7 +618,7 @@ export default function TermsList({
                   <div className="import-meta-grid" style={{ marginBottom: 0 }}>
                     <div className="form-group" style={{ margin: 0 }}>
                       <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span>Thuật ngữ tiếng Anh (*)</span>
+                        <span>Từ tiếng Anh (*)</span>
                         {editPos && (
                           <span className="pos-pill-badge" style={{ fontSize: 11, padding: '1px 6px' }}>
                             <span className="pos-tag">({editPos})</span>
@@ -647,7 +647,7 @@ export default function TermsList({
 
                     <div className="form-group" style={{ margin: 0 }}>
                       <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span>Phiên âm IPA</span>
+                        <span>Cách đọc</span>
                         <button
                           type="button"
                           className="btn btn-ghost"
@@ -732,7 +732,7 @@ export default function TermsList({
                   </div>
 
                   <div className="form-group" style={{ margin: 0 }}>
-                    <label className="form-label">Định nghĩa tiếng Việt (*)</label>
+                    <label className="form-label">Nghĩa tiếng Việt (*)</label>
                     <input
                       type="text"
                       className="form-input"
@@ -828,10 +828,10 @@ export default function TermsList({
                     style={{ marginTop: 4 }}
                     onClick={(e) => handleCreateIpa(card, e)}
                     disabled={loadingIpaId === card.id}
-                    title="Tạo phiên âm IPA cho từ này"
+                    title="Tạo cách đọc cho từ này"
                   >
                     <Sparkles size={11} />
-                    <span>{loadingIpaId === card.id ? 'Đang tạo...' : '+ Tạo IPA'}</span>
+                    <span>{loadingIpaId === card.id ? 'Đang tạo...' : '+ Thêm cách đọc'}</span>
                   </button>
                 )}
 

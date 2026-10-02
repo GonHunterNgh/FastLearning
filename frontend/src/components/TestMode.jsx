@@ -400,10 +400,10 @@ export default function TestMode({
                               className="btn-create-ipa-small"
                               onClick={(e) => handleCreateIpa(card, e)}
                               disabled={loadingIpaId === card.id}
-                              title="Tạo phiên âm IPA cho từ này"
+                              title="Tạo cách đọc cho từ này"
                             >
                               <Sparkles size={12} />
-                              <span>{loadingIpaId === card.id ? 'Đang tạo...' : 'Tạo IPA'}</span>
+                              <span>{loadingIpaId === card.id ? 'Đang tạo...' : '+ Thêm cách đọc'}</span>
                             </button>
                           )}
                         </div>
@@ -520,7 +520,7 @@ export default function TestMode({
                 className="card-badge"
                 style={isDefinitionFirst ? { background: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24', borderColor: 'rgba(245, 158, 11, 0.3)' } : {}}
               >
-                {isDefinitionFirst ? 'Định nghĩa cần kiểm tra' : 'Thuật ngữ cần kiểm tra'}
+                {isDefinitionFirst ? 'Nghĩa tiếng Việt cần kiểm tra' : 'Từ tiếng Anh cần kiểm tra'}
               </span>
 
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -528,7 +528,7 @@ export default function TestMode({
                   type="button"
                   className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
                   onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
-                  title="Phát âm từ vựng tiếng Anh (Phím S)"
+                  title="Nghe phát âm (S)"
                 >
                   <Volume2 size={22} />
                 </button>
@@ -582,10 +582,10 @@ export default function TestMode({
                       className="btn-create-ipa"
                       onClick={(e) => handleCreateIpa(currentCard, e)}
                       disabled={loadingIpaId === currentCard.id}
-                      title="Tạo phiên âm IPA cho từ này"
+                      title="Tạo cách đọc"
                     >
                       <Sparkles size={14} />
-                      <span>{loadingIpaId === currentCard.id ? 'Đang tạo IPA...' : '✨ Tạo phiên âm IPA'}</span>
+                      <span>{loadingIpaId === currentCard.id ? 'Đang tạo...' : '✨ Thêm cách đọc'}</span>
                     </button>
                   )}
 
@@ -597,7 +597,7 @@ export default function TestMode({
                         className="btn btn-icon btn-ghost"
                         style={{ padding: 4, flexShrink: 0 }}
                         onClick={(e) => handleSpeak(parsedFront.exampleText, e)}
-                        title="Nghe đọc cả câu ví dụ (Phím E)"
+                        title="Nghe ví dụ (E)"
                       >
                         <Volume2 size={16} />
                       </button>
@@ -617,7 +617,7 @@ export default function TestMode({
           <div className="card-face card-back">
             <div className="card-header-bar">
               <span className="card-badge">
-                {isDefinitionFirst ? 'Thuật ngữ & Đáp án tiếng Anh' : 'Định nghĩa & Đáp án'}
+                {isDefinitionFirst ? 'Từ & Đáp án tiếng Anh' : 'Nghĩa & Đáp án'}
               </span>
 
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -625,7 +625,7 @@ export default function TestMode({
                   type="button"
                   className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
                   onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
-                  title="Nghe phát âm từ tiếng Anh (Phím S)"
+                  title="Nghe phát âm (S)"
                 >
                   <Volume2 size={22} />
                 </button>
@@ -654,10 +654,10 @@ export default function TestMode({
                       className="btn-create-ipa"
                       onClick={(e) => handleCreateIpa(currentCard, e)}
                       disabled={loadingIpaId === currentCard.id}
-                      title="Tạo phiên âm IPA cho từ này"
+                      title="Tạo cách đọc"
                     >
                       <Sparkles size={14} />
-                      <span>{loadingIpaId === currentCard.id ? 'Đang tạo IPA...' : '✨ Tạo phiên âm IPA'}</span>
+                      <span>{loadingIpaId === currentCard.id ? 'Đang tạo...' : '✨ Thêm cách đọc'}</span>
                     </button>
                   )}
 
