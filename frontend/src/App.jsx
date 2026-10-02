@@ -49,7 +49,7 @@ import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder } from './services/exportFolderEngine';
-import { Folder, Plus, PlusCircle, Clock, Calendar, Shield, Sparkles, Rocket, X, CheckCircle2 } from 'lucide-react';
+import { Folder, Plus, PlusCircle, Clock, Calendar, Shield, Sparkles, Rocket, X, CheckCircle2, Share2 } from 'lucide-react';
 
 export default function App() {
   const [sets, setSets] = useState(() => getSets());
@@ -162,6 +162,58 @@ export default function App() {
     setFeedbackContext(ctx);
     setIsFeedbackOpen(true);
   }, []);
+
+  // Share Set Link Toast & URL Parameter Detection
+  const [shareToast, setShareToast] = useState('');
+
+  const handleShareSet = useCallback(() => {
+    if (!activeSet) return;
+    const shareUrl = `${window.location.origin}/?share_set=${encodeURIComponent(activeSet.id)}`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(shareUrl).then(() => {
+        setShareToast(`Đã sao chép link học phần "${activeSet.title}"!`);
+        setTimeout(() => setShareToast(''), 3500);
+      }).catch(() => {
+        prompt('Sao chép liên kết chia sẻ học phần này:', shareUrl);
+      });
+    } else {
+      prompt('Sao chép liên kết chia sẻ học phần này:', shareUrl);
+    }
+  }, [activeSet]);
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const shareId = params.get('share_set') || params.get('set');
+      if (!shareId) return;
+
+      const existing = sets.find((s) => s.id === shareId);
+      if (existing) {
+        setActiveId(shareId);
+        setActiveSetId(shareId);
+      } else {
+        fetchAllSystemSets().then((allSets) => {
+          if (Array.isArray(allSets)) {
+            const found = allSets.find((s) => s.id === shareId);
+            if (found) {
+              setSets((prev) => {
+                if (prev.some((p) => p.id === found.id)) return prev;
+                const next = [found, ...prev];
+                saveSets(next);
+                return next;
+              });
+              setActiveId(found.id);
+              setActiveSetId(found.id);
+              setShareToast(`Đã nạp học phần được chia sẻ: "${found.title}"!`);
+              setTimeout(() => setShareToast(''), 4000);
+            }
+          }
+        });
+      }
+    } catch (e) {
+      console.warn('Share set link detection error:', e);
+    }
+  }, [sets]);
 
   // Time-Travel Simulated Date state & Today's Schedules
   const [simulatedDate, setSimulatedDate] = useState(() => {
@@ -1012,8 +1064,8 @@ export default function App() {
           </div>
         ) : (
           <>
-            {/* Set Overview Title */}
-            <div style={{ marginBottom: 12 }}>
+            {/* Set Overview Title & Share Action */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
               <h1
                 style={{
                   fontSize: 26,
@@ -1025,6 +1077,18 @@ export default function App() {
               >
                 {activeSet?.title}
               </h1>
+              {activeSet && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleShareSet}
+                  title="Sao chép link chia sẻ học phần này để gửi cho người khác"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, padding: '6px 14px' }}
+                >
+                  <Share2 size={15} color="#4255ff" />
+                  <span>Chia sẻ link</span>
+                </button>
+              )}
             </div>
 
             {/* Mode Navigation Tabs (Học & Ôn tập / Ghép thẻ / Chính tả) */}
@@ -1214,6 +1278,31 @@ export default function App() {
         streakData={streakData}
         user={currentUser}
       />
+
+      {shareToast && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 24,
+            right: 24,
+            background: '#0a092d',
+            color: '#ffffff',
+            border: '1px solid #4255ff',
+            boxShadow: '0 8px 24px rgba(66, 85, 255, 0.35)',
+            borderRadius: 10,
+            padding: '12px 18px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            zIndex: 9999,
+            fontWeight: 600,
+            fontSize: 13,
+          }}
+        >
+          <CheckCircle2 size={18} color="#2dd4bf" />
+          <span>{shareToast}</span>
+        </div>
+      )}
     </div>
   );
 }
