@@ -786,10 +786,10 @@ export default function LearnMode({
                 type="button"
                 className="btn btn-primary"
                 onClick={handleStudyAllCards}
-                title="Luyện tập lại toàn bộ thẻ trong học phần"
+                title="Học lại toàn bộ thẻ từ đầu"
               >
                 <RotateCw size={16} />
-                <span>Luyện tập lại bộ này ({initializedCards.length} từ)</span>
+                <span>Học lại từ đầu ({initializedCards.length} từ)</span>
               </button>
             </div>
           </div>
@@ -800,11 +800,11 @@ export default function LearnMode({
               <CheckCircle2 size={48} />
             </div>
             <h2 className="resume-title">
-              🎉 Chúc mừng bạn vừa học xong {sessionLearnedCards.length || initialQueueCount || initializedCards.length} từ vựng!
+              🎉 Xuất sắc! Bạn đã học xong lượt này!
             </h2>
             <p className="resume-desc">
-              Bạn đã hoàn thành phiên học cho học phần <strong>{set?.title}</strong>.
-              Hệ thống Spaced Repetition sẽ tự động hẹn lịch khi đến chu kỳ ôn tập tiếp theo!
+              Bạn đã hoàn thành phiên học cho học phần <strong>{set?.title}</strong>.{' '}
+              Ứng dụng sẽ tự động nhắc bạn khi đến ngày cần ôn tập tiếp theo!
             </p>
 
             {/* Recent Learned Words Summary Box */}
@@ -835,7 +835,7 @@ export default function LearnMode({
 
             <div className="srs-stats-pills-row">
               <div className="srs-stat-pill">
-                <span className="pill-label">Từ đã hoàn thành</span>
+                <span className="pill-label">Đã thuộc</span>
                 <span className="pill-val text-primary">{sessionLearnedCards.length || initialQueueCount || initializedCards.length} từ</span>
               </div>
               <div className="srs-stat-pill">
@@ -975,10 +975,10 @@ export default function LearnMode({
                 type="button"
                 className="btn btn-secondary"
                 onClick={handleStudyAllCards}
-                title="Luyện tập lại toàn bộ thẻ trong học phần"
+                title="Học lại toàn bộ thẻ từ đầu"
               >
                 <RotateCw size={16} />
-                <span>Luyện tập lại bộ này ({initializedCards.length} từ)</span>
+                <span>Học lại từ đầu ({initializedCards.length} từ)</span>
               </button>
             </div>
           </div>
@@ -1057,7 +1057,7 @@ export default function LearnMode({
                         type="button"
                         className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
                         onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
-                        title="Phát âm từ vựng tiếng Anh (Phím S)"
+                        title="Nghe phát âm (S)"
                       >
                         <Volume2 size={22} />
                       </button>
@@ -1099,7 +1099,7 @@ export default function LearnMode({
                       type="button"
                       className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
                       onClick={(e) => handleToggleCardStar(currentCard.id, e)}
-                      title={isCurrentStarred ? 'Bỏ sao (Phím X)' : 'Đánh dấu sao từ khó (Phím X)'}
+                      title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}
                     >
                       <Star
                         size={22}
@@ -1116,7 +1116,7 @@ export default function LearnMode({
                           e.stopPropagation();
                           setIsFocusMode(true);
                         }}
-                        title="Mở chế độ học tập trung (Toàn màn hình)"
+                        title="Toàn màn hình"
                       >
                         <Maximize2 size={20} />
                       </button>
@@ -1152,7 +1152,7 @@ export default function LearnMode({
                               className="btn btn-icon btn-ghost"
                               style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
                               onClick={(e) => handleSpeak(currentCard.example, e)}
-                              title="Nghe đọc câu ví dụ (Phím E)"
+                              title="Nghe ví dụ (E)"
                             >
                               <Volume2 size={16} />
                             </button>
@@ -1175,18 +1175,6 @@ export default function LearnMode({
                             <span className="pos-label-vi">{parsedFront.pos.label}</span>
                           </span>
                         )}
-                        <button
-                          type="button"
-                          className="btn-card-edit-word"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleStartEditCard();
-                          }}
-                          onTouchStart={(e) => e.stopPropagation()}
-                          title="Sửa nhanh từ này"
-                        >
-                          <Pencil size={15} />
-                        </button>
                       </div>
 
                       {currentCard.ipa ? (
@@ -1201,10 +1189,10 @@ export default function LearnMode({
                           }}
                           onTouchStart={(e) => e.stopPropagation()}
                           disabled={loadingIpaId === currentCard.id}
-                          title="Tạo phiên âm IPA cho từ này"
+                          title="Tạo cách đọc"
                         >
                           <Sparkles size={14} />
-                          <span>{loadingIpaId === currentCard.id ? 'Đang tạo...' : 'Tạo phiên âm IPA'}</span>
+                          <span>{loadingIpaId === currentCard.id ? 'Đang tạo...' : 'Thêm cách đọc'}</span>
                         </button>
                       )}
 
@@ -1218,7 +1206,7 @@ export default function LearnMode({
                               className="btn btn-icon btn-ghost"
                               style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
                               onClick={(e) => handleSpeak(parsedFront?.exampleText || currentCard.example, e)}
-                              title="Nghe đọc câu ví dụ (Phím E)"
+                              title="Nghe ví dụ (E)"
                             >
                               <Volume2 size={16} />
                             </button>
@@ -1283,7 +1271,7 @@ export default function LearnMode({
                         type="button"
                         className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
                         onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
-                        title="Nghe phát âm từ tiếng Anh (Phím S)"
+                        title="Nghe phát âm (S)"
                       >
                         <Volume2 size={22} />
                       </button>
@@ -1325,7 +1313,7 @@ export default function LearnMode({
                       type="button"
                       className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
                       onClick={(e) => handleToggleCardStar(currentCard.id, e)}
-                      title={isCurrentStarred ? 'Bỏ sao (Phím X)' : 'Đánh dấu sao'}
+                      title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}
                     >
                       <Star
                         size={22}
@@ -1342,7 +1330,7 @@ export default function LearnMode({
                           e.stopPropagation();
                           setIsFocusMode(true);
                         }}
-                        title="Mở chế độ học tập trung (Toàn màn hình)"
+                        title="Toàn màn hình"
                       >
                         <Maximize2 size={20} />
                       </button>
@@ -1361,18 +1349,6 @@ export default function LearnMode({
                             <span className="pos-label-vi">{parsedFront.pos.label}</span>
                           </span>
                         )}
-                        <button
-                          type="button"
-                          className="btn-card-edit-word"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleStartEditCard();
-                          }}
-                          onTouchStart={(e) => e.stopPropagation()}
-                          title="Sửa nhanh từ này"
-                        >
-                          <Pencil size={15} />
-                        </button>
                       </div>
 
                       {currentCard.ipa && <div className="card-ipa-text">{currentCard.ipa}</div>}
@@ -1386,7 +1362,7 @@ export default function LearnMode({
                               className="btn btn-icon btn-ghost"
                               style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
                               onClick={(e) => handleSpeak(parsedFront?.exampleText || currentCard.example, e)}
-                              title="Nghe đọc câu ví dụ (Phím E)"
+                              title="Nghe ví dụ (E)"
                             >
                               <Volume2 size={16} />
                             </button>
@@ -1419,7 +1395,7 @@ export default function LearnMode({
                               className="btn btn-icon btn-ghost"
                               style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
                               onClick={(e) => handleSpeak(currentCard.example || parsedFront?.exampleText, e)}
-                              title="Nghe đọc câu ví dụ (Phím E)"
+                              title="Nghe ví dụ (E)"
                             >
                               <Volume2 size={16} />
                             </button>
@@ -1589,7 +1565,7 @@ export default function LearnMode({
               <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div className="import-meta-grid" style={{ marginBottom: 0 }}>
                   <div className="form-group" style={{ margin: 0 }}>
-                    <label className="form-label">Thuật ngữ tiếng Anh (*)</label>
+                    <label className="form-label">Từ tiếng Anh (*)</label>
                     <input
                       type="text"
                       className="form-input"
@@ -1630,7 +1606,7 @@ export default function LearnMode({
 
                 <div className="form-group" style={{ margin: 0 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                    <label className="form-label" style={{ margin: 0 }}>Phiên âm IPA</label>
+                    <label className="form-label" style={{ margin: 0 }}>Cách đọc</label>
                     <button
                       type="button"
                       className="btn btn-ghost"
@@ -1651,7 +1627,7 @@ export default function LearnMode({
                         }
                       }}
                     >
-                      {loadingEditIpa ? 'Đang tra...' : '⚡ Tra IPA tự động'}
+                      {loadingEditIpa ? 'Đang tra...' : '⚡ Tra cách đọc'}
                     </button>
                   </div>
                   <input
@@ -1664,7 +1640,7 @@ export default function LearnMode({
                 </div>
 
                 <div className="form-group" style={{ margin: 0 }}>
-                  <label className="form-label">Định nghĩa tiếng Việt (*)</label>
+                  <label className="form-label">Nghĩa tiếng Việt (*)</label>
                   <textarea
                     className="form-input"
                     rows={2}

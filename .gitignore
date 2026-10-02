@@ -21,3 +21,13 @@ logs/
 .codegraph/
 .test_artifacts/
 artifacts/
+
+# Local runner & helper scripts
+run.sh
+start.sh
+stop.sh
+
+# AI planning & exchange logs
+PLAN.md
+DUAL_BRAIN_EXCHANGE_LOG.md
+OPENCODE_QA_REPORT.md

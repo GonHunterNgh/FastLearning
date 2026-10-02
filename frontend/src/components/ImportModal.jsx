@@ -682,7 +682,7 @@ export default function ImportModal({
             <>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div className="form-group">
-                  <label className="form-label">Ký tự ngăn cách Từ và Định nghĩa</label>
+                  <label className="form-label">Ký tự ngăn cách Từ và Nghĩa</label>
                   <select
                     className="form-input"
                     value={termSeparator}

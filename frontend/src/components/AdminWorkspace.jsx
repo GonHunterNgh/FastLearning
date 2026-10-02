@@ -438,7 +438,7 @@ export default function AdminWorkspace({
           </div>
           <div>
             <h1 className="admin-workspace-title">
-              Trung Tâm Quản Trị & Điều Hành IPU
+              Trung Tâm Quản Trị & Điều Hành Hệ Thống
             </h1>
             <p className="admin-workspace-subtitle">
               Đăng & phân bổ bài học theo lịch, giám sát tiến độ lớp học và kiểm duyệt thành viên
@@ -1301,7 +1301,7 @@ export default function AdminWorkspace({
                     {(fb.card_term || fb.set_title) && (
                       <div className="feedback-context-box">
                         {fb.set_title && <div><strong>Bộ từ:</strong> {fb.set_title}</div>}
-                        {fb.card_term && <div><strong>Thuật ngữ:</strong> {fb.card_term}</div>}
+                        {fb.card_term && <div><strong>Từ vựng:</strong> {fb.card_term}</div>}
                       </div>
                     )}
 

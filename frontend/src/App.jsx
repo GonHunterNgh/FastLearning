@@ -46,7 +46,7 @@ import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder } from './services/exportFolderEngine';
-import { Folder, Plus, PlusCircle, Clock, Calendar, Shield } from 'lucide-react';
+import { Folder, Plus, PlusCircle, Clock, Calendar, Shield, Sparkles, Rocket, X, CheckCircle2 } from 'lucide-react';
 
 export default function App() {
   const [sets, setSets] = useState(() => getSets());
@@ -68,6 +68,54 @@ export default function App() {
   useEffect(() => {
     currentUserRef.current = currentUser;
   }, [currentUser]);
+
+  // Pending user state (for users registered but waiting for admin approval)
+  const [pendingUser, setPendingUser] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem('quizfast_pending_user');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [isPendingBannerDismissed, setIsPendingBannerDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem('quizfast_pending_banner_dismissed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const [isGuestBannerDismissed, setIsGuestBannerDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem('quizfast_guest_banner_dismissed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleRegisterPending = (pendingData) => {
+    setPendingUser(pendingData);
+    setIsPendingBannerDismissed(false);
+    try {
+      sessionStorage.removeItem('quizfast_pending_banner_dismissed');
+    } catch {}
+  };
+
+  const handleDismissPendingBanner = () => {
+    setIsPendingBannerDismissed(true);
+    try {
+      sessionStorage.setItem('quizfast_pending_banner_dismissed', 'true');
+    } catch {}
+  };
+
+  const handleDismissGuestBanner = () => {
+    setIsGuestBannerDismissed(true);
+    try {
+      sessionStorage.setItem('quizfast_guest_banner_dismissed', 'true');
+    } catch {}
+  };
   const [pendingUsersCount, setPendingUsersCount] = useState(0);
   const [recentLearnedCards, setRecentLearnedCards] = useState(() => getRecentLearnedCards());
   const [theme, setTheme] = useState(() => {
@@ -199,17 +247,9 @@ export default function App() {
 
     // 1. Fetch user data from database
     fetchUserData().then((cloudData) => {
-      if (cloudData && Array.isArray(cloudData.sets) && cloudData.sets.length > 0) {
-        setSets((prev) => {
-          const cloudIds = new Set(cloudData.sets.map((s) => s.id));
-          const missingDefaults = DEFAULT_GUEST_SETS.filter((s) => !cloudIds.has(s.id));
-          const prevCustom = (prev || []).filter(
-            (p) => !cloudIds.has(p.id) && !missingDefaults.some((m) => m.id === p.id)
-          );
-          const merged = [...cloudData.sets, ...missingDefaults, ...prevCustom];
-          saveSets(merged);
-          return merged;
-        });
+      if (cloudData && Array.isArray(cloudData.sets)) {
+        setSets(cloudData.sets);
+        saveSets(cloudData.sets);
         if (Array.isArray(cloudData.folders)) {
           setFolders(cloudData.folders);
           saveFolders(cloudData.folders);
@@ -255,6 +295,9 @@ export default function App() {
 
   const handleLoginSuccess = (user) => {
     sessionStorage.removeItem('explicit_logged_out');
+    sessionStorage.removeItem('quizfast_pending_user');
+    sessionStorage.removeItem('quizfast_pending_banner_dismissed');
+    setPendingUser(null);
     setCurrentUser(user);
     setAuthNotice('');
   };
@@ -273,8 +316,13 @@ export default function App() {
 
   // Require login/register for member-only actions
   const requireAuth = (actionName, targetMode = 'register') => {
-    setAuthNotice(`Vui lòng đăng nhập hoặc tạo tài khoản để ${actionName}.`);
-    setAuthInitialMode(targetMode);
+    if (pendingUser) {
+      setAuthNotice(`Tài khoản "${pendingUser.full_name || pendingUser.username}" của bạn đang chờ Ban Quản trị kích hoạt. Tính năng ${actionName} sẽ mở khóa ngay sau khi tài khoản được duyệt.`);
+      setAuthInitialMode('pending_notice');
+    } else {
+      setAuthNotice(`Vui lòng đăng nhập hoặc tạo tài khoản để ${actionName}. Bạn hoàn toàn có thể tự do học và luyện tập toàn bộ các bộ từ mẫu có sẵn bên dưới!`);
+      setAuthInitialMode(targetMode);
+    }
     setIsAuthOpen(true);
   };
 
@@ -810,6 +858,88 @@ export default function App() {
           </div>
         )}
 
+            {/* Pending Approval Banner (For newly registered or pending users) */}
+            {!currentUser && pendingUser && !isPendingBannerDismissed && (
+              <div className="pending-approval-banner">
+                <div className="pending-banner-inner">
+                  <div className="pending-banner-icon-box">
+                    <Sparkles size={22} className="pending-sparkle-icon" />
+                  </div>
+                  <div className="pending-banner-text-box">
+                    <div className="pending-banner-title">
+                      <span>🎉 Chào mừng <strong>{pendingUser.full_name || pendingUser.username}</strong>! Tài khoản đang chờ Quản trị viên kích hoạt</span>
+                      <span className="pending-status-pill">Chờ duyệt</span>
+                    </div>
+                    <p className="pending-banner-desc">
+                      Để bảo vệ chất lượng dữ liệu, quyền tạo bộ từ &amp; AI sẽ tự động mở khóa sau khi Admin duyệt. Trong lúc chờ, bạn có thể <strong>học và luyện tập tự do toàn bộ các bộ từ mẫu bên dưới</strong> với âm thanh Azure TTS chuẩn native!
+                    </p>
+                  </div>
+                  <div className="pending-banner-actions">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary pending-action-explore-btn"
+                      onClick={() => {
+                        const el = document.querySelector('.flashcard-section') || document.querySelector('.mode-navigation');
+                        if (el) el.scrollIntoView({ behavior: 'smooth' });
+                      }}
+                    >
+                      Học thử ngay →
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-icon btn-ghost pending-dismiss-btn"
+                      onClick={handleDismissPendingBanner}
+                      title="Đóng thông báo"
+                    >
+                      <X size={18} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Guest Experience Banner (For visitors who haven't registered) */}
+            {!currentUser && !pendingUser && !isGuestBannerDismissed && (
+              <div className="guest-welcome-banner">
+                <div className="guest-banner-inner">
+                  <div className="guest-banner-icon-box">
+                    <Rocket size={20} className="guest-rocket-icon" />
+                  </div>
+                  <div className="guest-banner-text-box">
+                    <div className="guest-banner-title">
+                      <span>Chế độ Trải nghiệm Khách</span>
+                      <span className="guest-free-pill">Miễn phí 100%</span>
+                    </div>
+                    <p className="guest-banner-desc">
+                      Bạn đang trải nghiệm các bộ từ vựng mẫu với âm thanh Azure TTS chuẩn native và mini-game.{' '}
+                      <button
+                        type="button"
+                        className="guest-link-btn"
+                        onClick={() => {
+                          setAuthNotice('');
+                          setAuthInitialMode('register');
+                          setIsAuthOpen(true);
+                        }}
+                      >
+                        Đăng ký tài khoản
+                      </button>{' '}
+                      để lưu tiến độ ghi nhớ SRS và mở khóa đầy đủ tính năng!
+                    </p>
+                  </div>
+                  <div className="guest-banner-actions">
+                    <button
+                      type="button"
+                      className="btn btn-icon btn-ghost guest-dismiss-btn"
+                      onClick={handleDismissGuestBanner}
+                      title="Đóng thông báo"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
 
         {filteredSets.length === 0 ? (
           <div
@@ -1028,6 +1158,7 @@ export default function App() {
         initialMode={authInitialMode}
         notice={authNotice}
         onLoginSuccess={handleLoginSuccess}
+        onRegisterPending={handleRegisterPending}
       />
 
       <AdminModal

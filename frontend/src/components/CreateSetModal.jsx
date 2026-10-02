@@ -200,7 +200,7 @@ export default function CreateSetModal({
     );
 
     if (validCards.length === 0) {
-      setErrorMsg('Vui lòng nhập ít nhất một thẻ có đầy đủ Thuật ngữ và Định nghĩa.');
+      setErrorMsg('Vui lòng nhập ít nhất một từ có đầy đủ Từ và Nghĩa.');
       return;
     }
 
@@ -262,7 +262,7 @@ export default function CreateSetModal({
                 Tạo học phần mới
               </h2>
               <p style={{ margin: '2px 0 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
-                Nhập từ vựng, AI sẽ tự động gợi ý phiên âm, loại từ, định nghĩa và ví dụ kèm nhiều lựa chọn
+                Nhập từ tiếng Anh, AI sẽ tự động gợi ý cách đọc, loại từ, nghĩa và câu ví dụ
               </p>
             </div>
           </div>
@@ -557,7 +557,7 @@ export default function CreateSetModal({
                           textTransform: 'uppercase',
                         }}
                       >
-                        Thuật ngữ (Tiếng Anh) <span style={{ color: '#ef4444' }}>*</span>
+                        Từ tiếng Anh <span style={{ color: '#ef4444' }}>*</span>
                       </label>
                       <input
                         type="text"
@@ -625,7 +625,7 @@ export default function CreateSetModal({
                           textTransform: 'uppercase',
                         }}
                       >
-                        Phiên âm (IPA)
+                        Cách đọc (tùy chọn)
                       </label>
                       <input
                         type="text"
@@ -658,7 +658,7 @@ export default function CreateSetModal({
                         textTransform: 'uppercase',
                       }}
                     >
-                      Định nghĩa (Tiếng Việt) <span style={{ color: '#ef4444' }}>*</span>
+                      Nghĩa tiếng Việt <span style={{ color: '#ef4444' }}>*</span>
                     </label>
                     <input
                       type="text"
@@ -807,7 +807,7 @@ export default function CreateSetModal({
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
                         <span style={{ fontSize: 11, fontWeight: 700, color: '#10b981', display: 'flex', alignItems: 'center', gap: 5 }}>
-                          <Zap size={13} color="#10b981" /> ⚡ Ví dụ có sẵn trong thư viện (kèm phát âm chuẩn 0ms):
+                          <Zap size={13} color="#10b981" /> ⚡ Gợi ý ví dụ có sẵn giọng đọc chuẩn:
                         </span>
                         <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>Tiết kiệm quota Azure</span>
                       </div>
