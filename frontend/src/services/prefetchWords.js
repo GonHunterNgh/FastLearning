@@ -4,7 +4,7 @@ import { parseCardTerm } from './termParser.js';
  * Trả về danh sách chuỗi sẽ gửi lên /api/tts/prefetch cho MỘT thẻ.
  *
  * BẮT BUỘC trùng với text mà playAudio thật sự phát:
- * - mặt trước phát parsed.cleanWord (FlashcardViewer.jsx / LearnMode.jsx)
+ * - mặt trước phát parsed.cleanWord (LearnMode.jsx)
  * - nút ví dụ phát parsed.exampleText hoặc card.example
  * Nếu lệch thì cache key phía server (md5 của text) sẽ khác nhau và
  * toàn bộ file prefetch thành rác (xem báo cáo audit BUG-1).

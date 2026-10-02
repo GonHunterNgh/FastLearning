@@ -177,9 +177,17 @@ app.include_router(schedule_routes.router)
 app.include_router(push_routes.router)
 
 # Enable CORS for frontend with secure origin whitelist + development/production
+cors_origins_env = os.getenv("CORS_ORIGINS", "").strip()
+allowed_origins = [o.strip() for o in cors_origins_env.split(",") if o.strip()] if cors_origins_env else [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -242,10 +250,6 @@ async def get_config():
         "opencode_key_set": bool(config.OPENCODE_API_KEY),
     }
 
-@app.get("/api/leaderboard")
-def get_leaderboard_endpoint(db = Depends(get_db)):
-    from routes.sync_routes import get_leaderboard
-    return get_leaderboard(db)
 
 
 @app.post("/api/tts")

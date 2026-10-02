@@ -247,17 +247,9 @@ export default function App() {
 
     // 1. Fetch user data from database
     fetchUserData().then((cloudData) => {
-      if (cloudData && Array.isArray(cloudData.sets) && cloudData.sets.length > 0) {
-        setSets((prev) => {
-          const cloudIds = new Set(cloudData.sets.map((s) => s.id));
-          const missingDefaults = DEFAULT_GUEST_SETS.filter((s) => !cloudIds.has(s.id));
-          const prevCustom = (prev || []).filter(
-            (p) => !cloudIds.has(p.id) && !missingDefaults.some((m) => m.id === p.id)
-          );
-          const merged = [...cloudData.sets, ...missingDefaults, ...prevCustom];
-          saveSets(merged);
-          return merged;
-        });
+      if (cloudData && Array.isArray(cloudData.sets)) {
+        setSets(cloudData.sets);
+        saveSets(cloudData.sets);
         if (Array.isArray(cloudData.folders)) {
           setFolders(cloudData.folders);
           saveFolders(cloudData.folders);

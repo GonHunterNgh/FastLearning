@@ -139,14 +139,14 @@ def send_due_reminders(
     """
     Quét danh sách học viên có từ vựng đến hạn hôm nay và gửi thông báo nhắc học với văn phong đáng yêu.
     """
-    from datetime import datetime
+    from datetime import datetime, timezone
     import random
     from models import StudySet
 
     if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền kích hoạt gửi nhắc học hàng loạt.")
 
-    today_str = datetime.utcnow().strftime("%Y-%m-%d")
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     
     CUTE_TITLES = [
         "Học đi bạn ei! 🥺✨",
