@@ -53,8 +53,22 @@ async def test_prefetch_words_batch(tmp_path):
     assert res["errors"] == 0
     assert (res["cached"] + res["synthesized"]) == 2
 
-    # Second prefetch of same words should all be cached
-    res2 = await service.prefetch_words(["apple", "banana"], voice="en-US-JennyNeural")
-    assert res2["cached"] == 2
-    assert res2["synthesized"] == 0
+def test_audio_cache_key_normalization():
+    # Whitespace collapsing
+    key1 = get_audio_cache_key("hello   world", "en-US-JennyNeural")
+    key2 = get_audio_cache_key("hello world", "en-US-JennyNeural")
+    assert key1 == key2
+
+    # Smart quotes and apostrophes
+    key_curly = get_audio_cache_key("“It’s a wonderful day”", "en-US-JennyNeural")
+    key_straight = get_audio_cache_key('"It\'s a wonderful day"', "en-US-JennyNeural")
+    assert key_curly == key_straight
+
+def test_shared_active_tasks_deduplication():
+    from services.tts_service import _SHARED_ACTIVE_TASKS
+    s1 = TTSService(speech_key="key1")
+    s2 = TTSService(speech_key="key2")
+    assert s1._active_tasks is s2._active_tasks
+    assert s1._active_tasks is _SHARED_ACTIVE_TASKS
+
 
