@@ -10,9 +10,12 @@ import {
   Check,
   ChevronDown,
   Folder,
+  Volume2,
+  Zap,
 } from 'lucide-react';
-import { suggestWord } from '../services/api';
+import { suggestWord, playAudio } from '../services/api';
 import { getAppSettings } from '../services/storage';
+import { findExistingExamples } from '../services/exampleMatcher';
 
 const POS_OPTIONS = [
   { value: 'n', label: 'Danh từ (n)' },
@@ -36,6 +39,7 @@ function createEmptyCard(idx) {
     example_vi: '',
     isLoadingAi: false,
     lastSuggestedTerm: '',
+    matchedExamples: [],
     aiOptions: {
       definitions: [],
       examples: [],
@@ -103,7 +107,16 @@ export default function CreateSetModal({
   // Update specific card field
   const handleUpdateCard = (id, field, value) => {
     setCards((prev) => {
-      const updated = prev.map((c) => (c.id === id ? { ...c, [field]: value } : c));
+      const updated = prev.map((c) => {
+        if (c.id !== id) return c;
+        const newCard = { ...c, [field]: value };
+        if (field === 'term') {
+          newCard.matchedExamples = findExistingExamples(value, null, newCard.pos);
+        } else if (field === 'pos') {
+          newCard.matchedExamples = findExistingExamples(newCard.term, null, value);
+        }
+        return newCard;
+      });
       return ensureTrailingEmptyCard(updated);
     });
   };
@@ -145,6 +158,7 @@ export default function CreateSetModal({
           // If current example is empty or force mode, fill primary example
           const newEx = (!c.example.trim() || force) ? (suggestion.example || '') : c.example;
           const newExVi = (!c.example_vi.trim() || force) ? (suggestion.example_vi || '') : c.example_vi;
+          const matchedExs = findExistingExamples(term, null, newPos);
 
           return {
             ...c,
@@ -154,6 +168,7 @@ export default function CreateSetModal({
             example: newEx,
             example_vi: newExVi,
             isLoadingAi: false,
+            matchedExamples: matchedExs.length > 0 ? matchedExs : (c.matchedExamples || []),
             aiOptions: {
               definitions: suggestion.definitions || (suggestion.definition ? [suggestion.definition] : []),
               examples: suggestion.examples || (suggestion.example ? [{ en: suggestion.example, vi: suggestion.example_vi || '' }] : []),
@@ -776,6 +791,110 @@ export default function CreateSetModal({
                       />
                     </div>
                   </div>
+
+                  {/* Pre-Existing Examples from Library (Cached Audio / 0ms) */}
+                  {card.matchedExamples && card.matchedExamples.length > 0 && (
+                    <div
+                      style={{
+                        background: 'rgba(16, 185, 129, 0.05)',
+                        border: '1px solid rgba(16, 185, 129, 0.3)',
+                        borderRadius: 8,
+                        padding: '9px 12px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: '#10b981', display: 'flex', alignItems: 'center', gap: 5 }}>
+                          <Zap size={13} color="#10b981" /> ⚡ Ví dụ có sẵn trong thư viện (kèm phát âm chuẩn 0ms):
+                        </span>
+                        <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>Tiết kiệm quota Azure</span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        {card.matchedExamples.map((exObj, exIdx) => {
+                          const isSelected = card.example.trim() === exObj.en.trim();
+                          return (
+                            <div
+                              key={exIdx}
+                              style={{
+                                padding: '7px 10px',
+                                borderRadius: 6,
+                                background: isSelected ? 'rgba(16, 185, 129, 0.15)' : 'rgba(255, 255, 255, 0.03)',
+                                border: isSelected ? '1px solid #10b981' : '1px solid rgba(255, 255, 255, 0.08)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 8,
+                              }}
+                            >
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ fontSize: 12.5, fontWeight: 600, color: isSelected ? '#34d399' : 'var(--text-primary)' }}>
+                                  {exObj.en}
+                                </div>
+                                {exObj.vi && (
+                                  <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+                                    → {exObj.vi}
+                                  </div>
+                                )}
+                                <div style={{ fontSize: 10, color: '#939bb4', marginTop: 3 }}>
+                                  Nguồn: <span style={{ color: '#a5afff' }}>{exObj.fromSet}</span> ({exObj.fromTerm})
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    playAudio(exObj.en).catch(() => {});
+                                  }}
+                                  title="Nghe thử phát âm"
+                                  style={{
+                                    background: 'rgba(255, 255, 255, 0.06)',
+                                    border: '1px solid rgba(255, 255, 255, 0.15)',
+                                    borderRadius: 6,
+                                    padding: '5px 8px',
+                                    color: 'var(--text-primary)',
+                                    fontSize: 11,
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                  }}
+                                >
+                                  <Volume2 size={12} />
+                                  <span>Nghe</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handleUpdateCard(card.id, 'example', exObj.en);
+                                    if (exObj.vi) handleUpdateCard(card.id, 'example_vi', exObj.vi);
+                                  }}
+                                  style={{
+                                    background: isSelected ? '#10b981' : 'rgba(16, 185, 129, 0.2)',
+                                    border: '1px solid #10b981',
+                                    borderRadius: 6,
+                                    padding: '5px 9px',
+                                    color: isSelected ? '#ffffff' : '#34d399',
+                                    fontSize: 11,
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                  }}
+                                >
+                                  {isSelected ? <Check size={12} /> : <span>+</span>}
+                                  <span>{isSelected ? 'Đang dùng' : 'Dùng câu này'}</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* AI Alternative Examples Options */}
                   {hasExOptions && (

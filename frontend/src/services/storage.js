@@ -37,7 +37,7 @@ export const BT18_IPA_MAP = {
   "touring (adj - đứng trước n)\nThe touring musicians will perform in five cities.": "/ˈtʊrɪŋ/"
 };
 
-import { DEFAULT_GUEST_SETS, ALL_TEST_SETS } from './defaultSetsData';
+import { DEFAULT_GUEST_SETS, ALL_TEST_SETS } from './defaultSetsData.js';
 export { DEFAULT_GUEST_SETS, ALL_TEST_SETS };
 
 export const DEFAULT_INITIAL_SETS = DEFAULT_GUEST_SETS;

@@ -23,7 +23,7 @@ nohup "$PROJECT_ROOT/backend/venv/bin/uvicorn" main:app --app-dir "$PROJECT_ROOT
 BACKEND_PID=$!
 
 echo "⚡ Đang khởi động Frontend Vite (Port 5173)..."
-(cd "$PROJECT_ROOT/frontend" && CI=true nohup "$PROJECT_ROOT/frontend/node_modules/.bin/vite" --host 0.0.0.0 --port 5173 > "$PROJECT_ROOT/logs/frontend.log" 2>&1 &)
+(cd "$PROJECT_ROOT/frontend" && nohup "$PROJECT_ROOT/frontend/node_modules/.bin/vite" --host 0.0.0.0 --port 5173 > "$PROJECT_ROOT/logs/frontend.log" 2>&1 &)
 FRONTEND_PID=$!
 
 # Wait for both services to be responsive (max 6 seconds)
