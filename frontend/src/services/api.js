@@ -78,6 +78,23 @@ if (typeof window !== 'undefined') {
   window.addEventListener('keydown', unlockAudio, true);
 }
 
+export function stopAudio() {
+  if (currentSourceNode) {
+    try {
+      currentSourceNode.stop();
+      currentSourceNode.disconnect();
+    } catch (e) {}
+    currentSourceNode = null;
+  }
+  if (currentAudioElement) {
+    try {
+      currentAudioElement.pause();
+      currentAudioElement.currentTime = 0;
+    } catch (e) {}
+    currentAudioElement = null;
+  }
+}
+
 export async function playAudio(rawText, customOptions = {}) {
   const text = cleanTextForTTS(rawText);
   if (!text || !text.trim()) return;

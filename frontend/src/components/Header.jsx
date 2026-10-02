@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Sparkles, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown } from 'lucide-react';
+import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Sparkles, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3 } from 'lucide-react';
 
 export default function Header({
   sets = [],
@@ -32,6 +32,7 @@ export default function Header({
   onToggleAdminViewMode,
   onLogout,
   onOpenFeedback,
+  onOpenAnalytics,
 }) {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
@@ -561,6 +562,19 @@ export default function Header({
                 </button>
               )}
 
+              {/* Analytics Progress Button */}
+              {onOpenAnalytics && (
+                <button
+                  type="button"
+                  className="btn btn-icon btn-ghost header-analytics-btn"
+                  onClick={onOpenAnalytics}
+                  title="Xem Bảng phân tích tiến độ &amp; chu kỳ ghi nhớ"
+                  aria-label="Phân tích tiến độ"
+                >
+                  <BarChart3 size={18} color="var(--accent-blue)" />
+                </button>
+              )}
+
               {/* Settings Button */}
               <button
                 className="btn btn-icon"
@@ -777,6 +791,20 @@ export default function Header({
                 {theme === 'dark' ? <Sun size={18} color="#ffcd1f" /> : <Moon size={18} color="#4255ff" />}
                 <span>Giao diện: {theme === 'dark' ? 'Tối (Dark Mode)' : 'Sáng (Light Mode)'}</span>
               </button>
+
+              {onOpenAnalytics && (
+                <button
+                  type="button"
+                  className="mobile-drawer-nav-item"
+                  onClick={() => {
+                    setIsDrawerOpen(false);
+                    onOpenAnalytics();
+                  }}
+                >
+                  <BarChart3 size={18} color="#a855f7" />
+                  <span>Tiến độ &amp; Thống kê cá nhân</span>
+                </button>
+              )}
 
               <button
                 type="button"

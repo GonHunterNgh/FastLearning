@@ -4,6 +4,9 @@ import LearnMode from './components/LearnMode';
 import ModeNavigation from './components/ModeNavigation';
 import MatchMode from './components/MatchMode';
 import SpellingMode from './components/SpellingMode';
+import QuizMode from './components/QuizMode';
+import HandsFreeAudioModal from './components/HandsFreeAudioModal';
+import AnalyticsModal from './components/AnalyticsModal';
 import ImportModal from './components/ImportModal';
 import AiGenerateModal from './components/AiGenerateModal';
 import DailyDueGreetingModal from './components/DailyDueGreetingModal';
@@ -59,6 +62,8 @@ export default function App() {
   const [isCreateSetOpen, setIsCreateSetOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isHandsFreeOpen, setIsHandsFreeOpen] = useState(false);
+  const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [authNotice, setAuthNotice] = useState('');
   const [authInitialMode, setAuthInitialMode] = useState('login');
@@ -803,6 +808,7 @@ export default function App() {
         onToggleAdminViewMode={handleToggleAdminViewMode}
         onOpenAdmin={() => handleToggleAdminViewMode('dashboard')}
         onOpenFeedback={() => handleOpenFeedback(null)}
+        onOpenAnalytics={() => setIsAnalyticsOpen(true)}
         onLogout={handleLogout}
       />
 
@@ -1045,6 +1051,14 @@ export default function App() {
                 onSelectSet={(id) => handleSelectSet(id, true)}
                 onBackToLearn={() => handleSelectMode('due')}
               />
+            ) : activeMode === 'quiz' ? (
+              <QuizMode
+                set={activeSet}
+                sets={sets}
+                recentLearnedCards={recentLearnedCards}
+                onSelectSet={(id) => handleSelectSet(id, true)}
+                onBackToLearn={() => handleSelectMode('due')}
+              />
             ) : (
               <LearnMode
                 key={`${effectiveSetForLearn?.id || 'set'}-${activeMode}`}
@@ -1067,6 +1081,7 @@ export default function App() {
                 onUpdateCard={handleUpdateCard}
                 onOpenSettings={() => setIsSettingsOpen(true)}
                 onOpenFeedback={handleOpenFeedback}
+                onOpenHandsFree={() => setIsHandsFreeOpen(true)}
                 recentLearnedCards={recentLearnedCards}
                 onSaveRecentLearned={(cards) => {
                   saveRecentLearnedCards(cards);
@@ -1183,6 +1198,21 @@ export default function App() {
         onCancelJob={handleCancelImportJob}
         onDismissToast={handleDismissImportToast}
         onLearnNow={handleLearnNowImported}
+      />
+
+      <HandsFreeAudioModal
+        isOpen={isHandsFreeOpen}
+        onClose={() => setIsHandsFreeOpen(false)}
+        cards={activeSet?.cards || []}
+        title={activeSet?.title ? `Rảnh tay: ${activeSet.title}` : 'Luyện nghe Rảnh tay'}
+      />
+
+      <AnalyticsModal
+        isOpen={isAnalyticsOpen}
+        onClose={() => setIsAnalyticsOpen(false)}
+        sets={sets}
+        streakData={streakData}
+        user={currentUser}
       />
     </div>
   );

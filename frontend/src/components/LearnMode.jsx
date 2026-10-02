@@ -19,6 +19,7 @@ import {
   Pencil,
   X,
   Flag,
+  Headphones,
 } from 'lucide-react';
 import { parseCardTerm } from '../services/termParser';
 import { playAudio, fetchBatchPhonetics } from '../services/api';
@@ -52,6 +53,7 @@ export default function LearnMode({
   onSaveRecentLearned,
   onStartSetDue,
   onOpenFeedback,
+  onOpenHandsFree,
 }) {
   const isDefinitionFirst = cardFrontSide === 'definition';
   const [todayStr, setTodayStr] = useState(() => getTodayDateString());
@@ -1518,6 +1520,19 @@ export default function LearnMode({
                 {autoPlay ? <Volume2 size={14} /> : <VolumeX size={14} />}
                 <span>Tự động phát âm</span>
               </button>
+
+              {onOpenHandsFree && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={onOpenHandsFree}
+                  title="Luyện nghe rảnh tay — tự động lướt và phát âm từng từ kèm ví dụ"
+                  style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                >
+                  <Headphones size={14} />
+                  <span>Rảnh tay</span>
+                </button>
+              )}
             </div>
           )}
         </>

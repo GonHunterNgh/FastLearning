@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronDown, Gamepad2, Headphones, Check, Flame, ArrowLeft } from 'lucide-react';
+import { ChevronDown, Gamepad2, Headphones, Check, Flame, ArrowLeft, FileQuestion } from 'lucide-react';
 
 export default function ModeNavigation({
   activeMode = 'learn',
@@ -27,11 +27,12 @@ export default function ModeNavigation({
     };
   }, [isGameMenuOpen]);
 
-  const isGameActive = activeMode === 'match' || activeMode === 'spelling';
+  const isGameActive = activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz';
 
   const getGameLabel = () => {
     if (activeMode === 'match') return 'Ghép thẻ';
     if (activeMode === 'spelling') return 'Chính tả';
+    if (activeMode === 'quiz') return 'Luyện thi';
     return 'Trò chơi';
   };
 
@@ -109,9 +110,25 @@ export default function ModeNavigation({
                 </div>
                 <div className="mode-dropdown-item-text">
                   <span className="mode-dropdown-item-title">Chính tả</span>
-                  <span className="mode-dropdown-item-desc">Luyện nghe & viết từ</span>
+                  <span className="mode-dropdown-item-desc">Luyện nghe &amp; viết từ</span>
                 </div>
                 {activeMode === 'spelling' && <Check size={14} className="mode-dropdown-check" />}
+              </button>
+
+              <button
+                type="button"
+                className={`mode-dropdown-item ${activeMode === 'quiz' ? 'selected' : ''}`}
+                onClick={() => handleSelectGame('quiz')}
+                role="menuitem"
+              >
+                <div className="mode-dropdown-item-icon">
+                  <FileQuestion size={16} />
+                </div>
+                <div className="mode-dropdown-item-text">
+                  <span className="mode-dropdown-item-title">Luyện thi (Quiz)</span>
+                  <span className="mode-dropdown-item-desc">Trắc nghiệm &amp; Đúng/Sai</span>
+                </div>
+                {activeMode === 'quiz' && <Check size={14} className="mode-dropdown-check" />}
               </button>
             </div>
           )}

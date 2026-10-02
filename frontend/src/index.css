@@ -7046,6 +7046,73 @@ select:focus {
   }
 }
 
+/* ==========================================================================
+   QUIZ MODE, HANDS-FREE AUDIO, & PERSONAL ANALYTICS STYLES
+   ========================================================================== */
 
+.quiz-option-btn {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  outline: none;
+}
 
+.quiz-option-btn:not(:disabled):hover {
+  border-color: var(--accent-blue, #4255ff) !important;
+  background: rgba(66, 85, 255, 0.12) !important;
+  transform: translateY(-1px);
+}
 
+.quiz-option-btn:not(:disabled):active {
+  transform: scale(0.985);
+}
+
+.heatmap-cell {
+  position: relative;
+  cursor: pointer;
+}
+
+.heatmap-cell:hover {
+  transform: scale(1.2);
+  z-index: 5;
+  box-shadow: 0 0 10px rgba(35, 194, 137, 0.4);
+}
+
+/* Modal animation & scrollbar styling */
+.hands-free-dialog,
+.analytics-dialog {
+  animation: modalPopIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+  .analytics-metrics-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  .analytics-heatmap-grid {
+    grid-template-columns: repeat(10, 1fr) !important;
+  }
+
+  .quiz-question-box {
+    padding: 20px 16px !important;
+  }
+
+  .hands-free-dialog {
+    padding: 16px !important;
+  }
+
+  .hands-free-card-hero {
+    padding: 24px 16px !important;
+    min-height: 180px !important;
+  }
+}

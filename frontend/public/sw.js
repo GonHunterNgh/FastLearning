@@ -1,12 +1,93 @@
-// QuizFast Service Worker for Web Push Notifications & Background Reminder
-const CACHE_NAME = 'quizfast-cache-v1';
+// QuizFast Service Worker for Offline PWA Caching & Web Push Notifications
+const CACHE_NAME = 'quizfast-v1';
+const STATIC_ASSETS = [
+  '/',
+  '/index.html',
+  '/src/main.jsx',
+  '/src/index.css',
+  '/manifest.json',
+  '/favicon.ico',
+];
 
+// Install: Pre-cache static shell assets
 self.addEventListener('install', (event) => {
-  self.skipWaiting();
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(STATIC_ASSETS))
+      .then(() => self.skipWaiting())
+      .catch((err) => {
+        console.warn('[SW] Pre-caching warning:', err);
+        return self.skipWaiting();
+      })
+  );
 });
 
+// Activate: Clean up old versions and claim clients
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches
+      .keys()
+      .then((cacheNames) => {
+        return Promise.all(
+          cacheNames.map((name) => {
+            if (name !== CACHE_NAME) {
+              return caches.delete(name);
+            }
+            return null;
+          })
+        );
+      })
+      .then(() => self.clients.claim())
+  );
+});
+
+// Fetch: Cache First for static assets, Network First for /api/
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+
+  // Skip non-GET requests for caching
+  if (event.request.method !== 'GET') {
+    return;
+  }
+
+  // Network First for /api/ endpoints
+  if (url.pathname.startsWith('/api/')) {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          // If valid response, clone and cache
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(() => {
+          // Network failed, attempt cache fallback
+          return caches.match(event.request);
+        })
+    );
+    return;
+  }
+
+  // Cache First for static assets
+  event.respondWith(
+    caches.match(event.request).then((cachedResponse) => {
+      if (cachedResponse) {
+        return cachedResponse;
+      }
+      return fetch(event.request).then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200) {
+          const responseToCache = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => {
+            cache.put(event.request, responseToCache);
+          });
+        }
+        return networkResponse;
+      });
+    })
+  );
 });
 
 // Listen to incoming push events from server (Apple APNs / Google FCM)

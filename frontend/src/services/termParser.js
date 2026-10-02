@@ -94,3 +94,5 @@ export function cleanTextForTTS(text) {
   cleaned = cleaned.replace(/\s+/g, ' ').trim();
   return cleaned;
 }
+
+export const parseCardContent = parseCardTerm;
