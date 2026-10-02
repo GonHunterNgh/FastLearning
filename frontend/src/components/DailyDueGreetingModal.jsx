@@ -109,8 +109,8 @@ export default function DailyDueGreetingModal({
           <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 16px 0', lineHeight: 1.5 }}>
             {dueSets.length > 0 ? (
               <>
-                Hệ thống Spaced Repetition ghi nhận bạn có{' '}
-                <strong style={{ color: '#ff725b' }}>{dueSets.length} học phần</strong> ({totalDueCount} từ) cần ôn hôm nay trên toàn bộ {totalSetsCount} học phần.
+                Hôm nay bạn có{' '}
+                <strong style={{ color: '#ff725b' }}>{dueSets.length} học phần</strong> ({totalDueCount} từ vựng cần ôn tập để nhớ lâu hơn) trên toàn bộ {totalSetsCount} học phần.
               </>
             ) : (
               <>Tuyệt vời! Bạn đã hoàn thành toàn bộ từ vựng đến hạn hôm nay.</>
@@ -175,7 +175,7 @@ export default function DailyDueGreetingModal({
                 }}
               >
                 <Rocket size={17} />
-                <span>Học ngay: {topDueSet.title} ({topDueSet.dueCount} từ)</span>
+                <span>Bắt đầu ôn ngay: {topDueSet.title} ({topDueSet.dueCount} từ)</span>
               </button>
             </div>
           )}

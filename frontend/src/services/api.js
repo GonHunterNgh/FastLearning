@@ -363,8 +363,8 @@ export async function scrapeQuizlet(url, signal) {
   });
 
   if (!response.ok) {
-    const err = await response.json().catch(() => ({ detail: 'Lỗi cào dữ liệu Quizlet' }));
-    throw new Error(err.detail || `Lỗi cào Quizlet (${response.status})`);
+    const err = await response.json().catch(() => ({ detail: 'Lỗi tải bộ từ từ Quizlet' }));
+    throw new Error(err.detail || `Lỗi tải Quizlet (${response.status})`);
   }
 
   return await response.json();

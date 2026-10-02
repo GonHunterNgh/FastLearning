@@ -4714,6 +4714,13 @@ select:focus {
 .header-create-btn {
   font-weight: 600;
   transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  padding: 0 10px;
+  height: 38px;
+  min-width: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
 }
 
 .header-create-dropdown {
