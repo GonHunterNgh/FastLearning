@@ -191,6 +191,29 @@
 
 ---
 
+### 2.16. Mô Hình Mặc Định: Manager-Orchestrator & 60s Watchdog Liveness
+- **Bối cảnh & Triệu chứng**: Đọc và sửa hàng chục file trực tiếp trong cửa sổ chat chính làm context phình to (100k-200k tokens), gây tốn chi phí và làm AI bị loãng chú ý (Attention Drift). Nếu subagent bị kẹt do interactive prompt hoặc loop thì session bị đơ.
+- **CẤM**: 
+  - KHÔNG đọc hàng chục file code vào context chính khi giải quyết task đa file (> 1 file).
+  - KHÔNG dispatch subagents mà không đặt Watchdog timer giám sát.
+- **ĐÚNG**:
+  - Antigravity hoạt động như **Manager / Orchestrator**: Context chính luôn tinh gọn (< 25k tokens), phân rã task thành các nhóm file độc lập và giao việc cho **Subagents song song (Parallel dispatch)**.
+  - BẮT BUỘC đặt **Watchdog Timer 60s** (`schedule(DurationSeconds=60, TimerCondition='any')`) ngầm mỗi khi dispatch subagents.
+  - Nếu sau 60s chưa xong: Gọi `manage_subagents(Action='list')` kiểm tra `stateDetail`. Nếu bị kẹt hoặc loop -> gọi `manage_subagents(Action='kill')` và tự động hồi phục.
+
+---
+
+### 2.17. Kích Hoạt Thinking With OpenCode Cho Vấn Đề Phức Tạp & Dự Án Cần Thảo Luận
+- **Bối cảnh & Triệu chứng**: Khi gặp bài toán hóc búa, trade-off kiến trúc (ví dụ: tối ưu cache, cấu trúc dữ liệu, vượt bot detection, phân luồng), nếu 1 AI tự nghĩ tự làm dễ sinh ra thiên kiến (bias) hoặc bỏ sót rủi ro.
+- **CẤM**: KHÔNG tự ý chốt kiến trúc phức tạp khi chưa có phân tích Pre-Mortem rủi ro.
+- **ĐÚNG**:
+  - BẮT BUỘC kích hoạt **Dual-Brain Co-Thinking với OpenCode** (qua OpenCode Bridge / Qwen 27B / Mimo 2.6 / Solar Pro) để:
+    1. Cùng suy nghĩ, phản biện điểm mù (Red Team Pre-Mortem).
+    2. Đánh giá ưu/nhược điểm các phương án và tổng hợp phương án tối ưu vào Kế hoạch.
+    3. Dùng OpenCode làm QA Tester độc lập (0đ) để rà soát Git Diff trước khi báo cáo User.
+
+---
+
 ## 3. Lệnh vận hành & Kiểm thử (Verification Commands)
 
 | Tác vụ | Lệnh thực thi |
