@@ -148,20 +148,86 @@ export async function deleteUser(userId) {
   return data;
 }
 
-export async function syncUserData(sets, folders) {
+let pendingSyncPayload = null;
+let syncDebounceTimer = null;
+let isSyncInProgress = false;
+
+async function executeCloudSync(payload) {
   const token = getAuthToken();
-  if (!token) return;
+  if (!token || !payload) return;
+  isSyncInProgress = true;
+  try {
+    const res = await fetch('/api/sync/data', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    return await res.json().catch(() => ({}));
+  } catch (err) {
+    console.warn('Cloud sync background error:', err);
+  } finally {
+    isSyncInProgress = false;
+    // If state changed while request was in-flight, send the newest snapshot
+    if (pendingSyncPayload) {
+      const next = pendingSyncPayload;
+      pendingSyncPayload = null;
+      executeCloudSync(next);
+    }
+  }
+}
 
-  const res = await fetch('/api/sync/data', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ sets, folders }),
+export function syncUserData(sets, folders, options = {}) {
+  const payload = { sets, folders };
+  pendingSyncPayload = payload;
+
+  if (options.immediate) {
+    if (syncDebounceTimer) {
+      clearTimeout(syncDebounceTimer);
+      syncDebounceTimer = null;
+    }
+    const toSend = pendingSyncPayload;
+    pendingSyncPayload = null;
+    return executeCloudSync(toSend);
+  }
+
+  if (syncDebounceTimer) {
+    clearTimeout(syncDebounceTimer);
+  }
+
+  syncDebounceTimer = setTimeout(() => {
+    syncDebounceTimer = null;
+    if (!isSyncInProgress && pendingSyncPayload) {
+      const toSend = pendingSyncPayload;
+      pendingSyncPayload = null;
+      executeCloudSync(toSend);
+    }
+  }, 800);
+}
+
+export async function flushSyncUserData() {
+  if (syncDebounceTimer) {
+    clearTimeout(syncDebounceTimer);
+    syncDebounceTimer = null;
+  }
+  if (pendingSyncPayload) {
+    const toSend = pendingSyncPayload;
+    pendingSyncPayload = null;
+    return await executeCloudSync(toSend);
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', () => {
+    flushSyncUserData();
   });
-
-  return await res.json().catch(() => ({}));
+  window.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushSyncUserData();
+    }
+  });
 }
 
 export async function fetchUserData() {

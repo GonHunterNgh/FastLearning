@@ -81,9 +81,15 @@ export default function QuizMode({
     setQuizResults(null);
   }, [effectiveCards, questionCountChoice]);
 
+  const deckKey = `${effectiveDeck?.id || 'none'}-${effectiveCards.length}-${questionCountChoice}-${selectedDeckSource}`;
+  const prevDeckKeyRef = useRef('');
+
   useEffect(() => {
-    initQuiz();
-  }, [initQuiz]);
+    if (prevDeckKeyRef.current !== deckKey) {
+      prevDeckKeyRef.current = deckKey;
+      initQuiz();
+    }
+  }, [deckKey, initQuiz]);
 
   const advanceTimerRef = useRef(null);
 

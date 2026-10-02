@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Shield,
   Check,
@@ -39,6 +39,7 @@ import {
   resetUserPassword,
   fetchClassProgress,
   assignUserClass,
+  fetchAllSystemSets,
 } from '../services/auth';
 import {
   fetchAdminFeedbacks,
@@ -80,6 +81,22 @@ export default function AdminWorkspace({
   const [newScheduleDate, setNewScheduleDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [newScheduleNote, setNewScheduleNote] = useState('');
   const [isSubmittingSchedule, setIsSubmittingSchedule] = useState(false);
+  const [systemSets, setSystemSets] = useState([]);
+
+  useEffect(() => {
+    fetchAllSystemSets().then((res) => {
+      if (Array.isArray(res) && res.length > 0) {
+        setSystemSets(res);
+      }
+    });
+  }, []);
+
+  const allAvailableSets = useMemo(() => {
+    const map = new Map();
+    (sets || []).forEach((s) => map.set(s.id, s));
+    systemSets.forEach((s) => map.set(s.id, s));
+    return Array.from(map.values());
+  }, [sets, systemSets]);
 
   // Feedbacks state
   const [feedbacks, setFeedbacks] = useState([]);
@@ -189,7 +206,7 @@ export default function AdminWorkspace({
       setErrorMsg('Vui lòng chọn bộ từ vựng.');
       return;
     }
-    const targetSet = sets.find((s) => s.id === newScheduleSetId);
+    const targetSet = allAvailableSets.find((s) => s.id === newScheduleSetId);
     const setTitle = targetSet ? targetSet.title : 'Bộ từ vựng';
 
     setIsSubmittingSchedule(true);
@@ -665,7 +682,7 @@ export default function AdminWorkspace({
                       className="sched-form-select"
                     >
                       <option value="">-- Chọn một bộ từ --</option>
-                      {sets.map((s) => (
+                      {allAvailableSets.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.title} ({s.cards ? s.cards.length : 0} từ)
                         </option>

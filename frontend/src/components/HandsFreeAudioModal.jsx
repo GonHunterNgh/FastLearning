@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   X,
   Play,
@@ -31,18 +31,25 @@ export default function HandsFreeAudioModal({
     return () => unsubscribe();
   }, []);
 
+  const wasOpenRef = useRef(false);
+
   // Initialize and start when modal opens
   useEffect(() => {
-    if (isOpen && cards.length > 0) {
+    if (isOpen && !wasOpenRef.current && cards.length > 0) {
+      wasOpenRef.current = true;
       audioPlayerEngine.setCards(cards, initialIndex);
       audioPlayerEngine.play();
-    } else if (!isOpen) {
+    } else if (!isOpen && wasOpenRef.current) {
+      wasOpenRef.current = false;
       audioPlayerEngine.stop();
     }
+  }, [isOpen, cards, initialIndex]);
+
+  useEffect(() => {
     return () => {
       audioPlayerEngine.stop();
     };
-  }, [isOpen, cards, initialIndex]);
+  }, []);
 
   // Handle keyboard shortcuts (Space = Play/Pause, ArrowLeft = Prev, ArrowRight = Next, Esc = Close)
   useEffect(() => {
