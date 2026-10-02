@@ -46,7 +46,7 @@ import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder } from './services/exportFolderEngine';
-import { Folder, Plus, PlusCircle, Clock, Calendar, Shield, Sparkles, Rocket, X, CheckCircle2 } from 'lucide-react';
+import { Folder, Plus, PlusCircle, Clock, Calendar, Shield, Sparkles, Rocket, X, CheckCircle2, Trash2 } from 'lucide-react';
 
 export default function App() {
   const [sets, setSets] = useState(() => getSets());
@@ -198,25 +198,6 @@ export default function App() {
     loadTodaySchedules();
   }, [loadTodaySchedules]);
 
-  // Fetch all sets from all users across the entire system when logged in (Admin or Students)
-  useEffect(() => {
-    if (!currentUser) return;
-    fetchAllSystemSets().then((systemSets) => {
-      if (Array.isArray(systemSets) && systemSets.length > 0) {
-        setSets((prev) => {
-          const prevList = prev || [];
-          const existingIds = new Set(prevList.map((s) => s.id));
-          const newSets = systemSets.filter((s) => !existingIds.has(s.id));
-          if (newSets.length > 0) {
-            const merged = [...prevList, ...newSets];
-            saveSets(merged);
-            return merged;
-          }
-          return prevList;
-        });
-      }
-    });
-  }, [currentUser]);
 
   // Auto-login test admin account ONLY in explicit development mode via ?test_admin=1
   useEffect(() => {
@@ -569,6 +550,29 @@ export default function App() {
       updateFolders(updatedFolders);
       setActiveFolderId(targetFolderId);
     }
+  };
+
+  const handleDeleteActiveSet = () => {
+    if (!activeSet) return;
+    const isGuestDefault = DEFAULT_GUEST_SETS.some((s) => s.id === activeSet.id);
+    const confirmMsg = isGuestDefault
+      ? `Bạn có chắc muốn ẩn học phần mẫu "${activeSet.title}" khỏi danh sách hiển thị không?`
+      : `Bạn có chắc chắn muốn xóa vĩnh viễn học phần "${activeSet.title}" không? Mọi từ vựng và tiến độ học sẽ bị xóa hoàn toàn và không thể khôi phục.`;
+
+    if (!window.confirm(confirmMsg)) return;
+
+    const remainingSets = sets.filter((s) => s.id !== activeSet.id);
+    const updatedFolders = folders.map((f) => ({
+      ...f,
+      setIds: Array.isArray(f.setIds) ? f.setIds.filter((id) => id !== activeSet.id) : [],
+    }));
+
+    updateSets(remainingSets);
+    updateFolders(updatedFolders);
+
+    const nextId = remainingSets[0]?.id || '';
+    setActiveId(nextId);
+    setActiveSetId(nextId);
   };
 
   const playSuccessChime = useCallback(() => {
@@ -1006,8 +1010,8 @@ export default function App() {
           </div>
         ) : (
           <>
-            {/* Set Overview Title */}
-            <div style={{ marginBottom: 12 }}>
+            {/* Set Overview Title & Actions */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
               <h1
                 style={{
                   fontSize: 26,
@@ -1019,6 +1023,26 @@ export default function App() {
               >
                 {activeSet?.title}
               </h1>
+              {activeSet && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleDeleteActiveSet}
+                  title="Xóa vĩnh viễn học phần này"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 13,
+                    padding: '6px 12px',
+                    color: '#ff725b',
+                    borderColor: 'rgba(255, 114, 91, 0.3)',
+                  }}
+                >
+                  <Trash2 size={15} color="#ff725b" />
+                  <span>Xóa học phần</span>
+                </button>
+              )}
             </div>
 
             {/* Mode Navigation Tabs (Học & Ôn tập / Ghép thẻ / Chính tả) */}
