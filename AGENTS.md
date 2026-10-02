@@ -191,26 +191,27 @@
 
 ---
 
-### 2.16. Mô Hình Mặc Định: Manager-Orchestrator & 60s Watchdog Liveness
-- **Bối cảnh & Triệu chứng**: Đọc và sửa hàng chục file trực tiếp trong cửa sổ chat chính làm context phình to (100k-200k tokens), gây tốn chi phí và làm AI bị loãng chú ý (Attention Drift). Nếu subagent bị kẹt do interactive prompt hoặc loop thì session bị đơ.
+### 2.16. Mô Hình Mặc Định: Manager-Orchestrator & Watchdog Liveness Heartbeat
+- **Bối cảnh & Triệu chứng**: Đọc và sửa hàng chục file trực tiếp trong cửa sổ chat chính làm context phình to (100k-200k tokens), gây tốn chi phí và làm AI bị loãng chú ý (Attention Drift). Nếu subagent bị kẹt do interactive prompt hoặc loop thì session bị đơ. Ngược lại, nếu kill cứng nhắc đúng 60s khi subagent đang chạy test/build sẽ làm gãy công việc.
 - **CẤM**: 
   - KHÔNG đọc hàng chục file code vào context chính khi giải quyết task đa file (> 1 file).
   - KHÔNG dispatch subagents mà không đặt Watchdog timer giám sát.
+  - TUYỆT ĐỐI KHÔNG kill subagent đúng 60s nếu subagent vẫn đang chạy bình thường, không bị nghẽn/treo.
 - **ĐÚNG**:
   - Antigravity hoạt động như **Manager / Orchestrator**: Context chính luôn tinh gọn (< 25k tokens), phân rã task thành các nhóm file độc lập và giao việc cho **Subagents song song (Parallel dispatch)**.
-  - BẮT BUỘC đặt **Watchdog Timer 60s** (`schedule(DurationSeconds=60, TimerCondition='any')`) ngầm mỗi khi dispatch subagents.
-  - Nếu sau 60s chưa xong: Gọi `manage_subagents(Action='list')` kiểm tra `stateDetail`. Nếu bị kẹt hoặc loop -> gọi `manage_subagents(Action='kill')` và tự động hồi phục.
+  - BẮT BUỘC đặt **Watchdog Timer 60s** (`schedule(DurationSeconds=60, TimerCondition='any')`) ngầm mỗi khi dispatch subagents như một nhịp heartbeat kiểm tra sinh tồn.
+  - Khi timer 60s kích hoạt: Gọi `manage_subagents(Action='list')` bắt mạch `stateDetail`. Nếu subagent vẫn đang tiến triển (đang chạy tool, chạy test suite, build code) -> BẮT BUỘC gia hạn thêm timer 60s. CHỈ gọi `manage_subagents(Action='kill')` khi subagent bị kẹt loop, đơ không sinh output hoặc chờ input ảo.
 
 ---
 
-### 2.17. Kích Hoạt Thinking With OpenCode Cho Vấn Đề Phức Tạp & Dự Án Cần Thảo Luận
-- **Bối cảnh & Triệu chứng**: Khi gặp bài toán hóc búa, trade-off kiến trúc (ví dụ: tối ưu cache, cấu trúc dữ liệu, vượt bot detection, phân luồng), nếu 1 AI tự nghĩ tự làm dễ sinh ra thiên kiến (bias) hoặc bỏ sót rủi ro.
-- **CẤM**: KHÔNG tự ý chốt kiến trúc phức tạp khi chưa có phân tích Pre-Mortem rủi ro.
+### 2.17. Kích Hoạt Thinking With OpenCode Cho Vấn Đề Phức Tạp & Giữ OpenCode Cho Kiểm Thử QA
+- **Bối cảnh & Triệu chứng**: Khi gặp bài toán hóc búa, trade-off kiến trúc (ví dụ: tối ưu cache, cấu trúc dữ liệu, vượt bot detection, phân luồng), nếu 1 AI tự nghĩ tự làm dễ sinh ra thiên kiến (bias) hoặc bỏ sót rủi ro. Tuy nhiên, gửi prompt phân tích quá dài, đa câu hỏi cho OpenCode CLI sẽ gây timeout (>120s) và treo process.
+- **CẤM**: 
+  - KHÔNG tự ý chốt kiến trúc phức tạp khi chưa có phân tích Pre-Mortem rủi ro.
+  - KHÔNG gửi prompt phân tích đa nhiệm cồng kềnh cho OpenCode CLI làm nghẽn tiến trình.
 - **ĐÚNG**:
-  - BẮT BUỘC kích hoạt **Dual-Brain Co-Thinking với OpenCode** (qua OpenCode Bridge / Qwen 27B / Mimo 2.6 / Solar Pro) để:
-    1. Cùng suy nghĩ, phản biện điểm mù (Red Team Pre-Mortem).
-    2. Đánh giá ưu/nhược điểm các phương án và tổng hợp phương án tối ưu vào Kế hoạch.
-    3. Dùng OpenCode làm QA Tester độc lập (0đ) để rà soát Git Diff trước khi báo cáo User.
+  - OpenCode chỉ chuyên trách kiểm thử độc lập (QA Tester / Red Team Reviewer) với chi phí 0đ: kiểm thử git diff, bắt lỗi biên, chạy test chéo.
+  - Mọi prompt giao cho OpenCode BẮT BUỘC phải chia nhỏ (chunked prompts), đơn nhiệm, có tiêu chí pass/fail nhị phân rõ ràng để hoàn thành nhanh dưới 30s.
 
 ---
 
