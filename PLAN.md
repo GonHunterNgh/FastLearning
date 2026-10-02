@@ -1,50 +1,33 @@
-# BẢN KẾ HOẠCH BẮT LỖI & CHUẨN HOÁ HỆ THỐNG TOÀN DIỆN (SYSTEM AUDIT & FIX PLAN)
+# BẢN KẾ HOẠCH BẮT LỖI, BẢO MẬT & NÂNG CẤP TÍNH NĂNG TOÀN DIỆN (SYSTEM HARDENING & FEATURE EXPANSION PLAN)
 
-> **Mục tiêu**: Khắc phục 100% các lỗi runtime, xung đột phím tắt, lỗi state/dependency, chuẩn hoá Backend Python 3.12+ và hoàn thiện UI/UX responsive di động.
+> **Chiến lược Git theo chỉ thị của User**:
+> - **Track A (Sửa lỗi, bảo mật, dọn dẹp)**: Thực thi ngay, kiểm thử toàn diện, đưa lên nhánh `develop` rồi merge lên `main`.
+> - **Track B (Tính năng mới: Quiz, Luyện nghe rảnh tay, Analytics, Share link, PWA Offline)**: Phát triển và kiểm thử, đưa lên nhánh `test`.
+> - **Quy tắc bảo mật riêng tư**: Loại bỏ hoàn toàn tính năng Bảng xếp hạng công khai (Leaderboard) để bảo vệ 100% dữ liệu học viên.
 
 ---
 
-## 1. TỔNG HỢP CÁC LỖI CẦN XỬ LÝ (BUG MANIFEST)
+## 📌 BẢNG THEO DÕI CÁC HẠNG MỤC CẦN TRIỂN KHAI
 
-| STT | Mức độ | Thành phần | Mô tả chi tiết lỗi | Giải pháp khắc phục |
+### 🛡️ TRACK A: SỬA LỖI & DỌN DẸP CODE (develop -> main)
+
+| STT | Trạng thái | Hạng mục | Files tác động | Mô tả chi tiết |
 |---|---|---|---|---|
-| 1 | 🔴 **CRITICAL** | `LearnMode.jsx` | Thiếu import `ArrowRight` (dòng 883) gây crash React trắng trang khi hoàn thành phiên học và có bộ từ khác đến hạn. | Thêm `ArrowRight` vào import từ `lucide-react`. |
-| 2 | 🟠 **HIGH** | `App.jsx` & `TermsList.jsx` | Xung đột phím tắt toàn cục: Phím `A` và `N` mở đồng thời cả Modal tạo học phần lẫn Form thêm từ inline. | Tách rõ: Phím `N` / `A` toàn cục mở Modal; trong TermsList chỉ kích hoạt khi ấn nút hoặc dùng `Alt+N` / click trực tiếp. |
-| 3 | 🟠 **HIGH** | `MatchMode.jsx` | Stale closure trong `useCallback`: Thiếu `effectiveDeck` trong deps, lưu sai điểm kỷ lục khi chọn học từ vừa học (`recent`). | Bổ sung `effectiveDeck` vào dependency array của `handleTileClick`. |
-| 4 | 🟠 **HIGH** | `SpellingMode.jsx` | `handleRestart` gán cứng `setQueue([...set.cards])` làm mất deck `recentLearnedCards` khi người dùng bấm Chơi lại. | Sửa thành `setQueue([...effectiveCards])`. |
-| 5 | 🟡 **MEDIUM** | `backend/` | Hàng loạt cảnh báo deprecation `datetime.utcnow()` và Pydantic V2 `class Config` trong `schedule_routes.py`. | Cập nhật sang `datetime.now(datetime.UTC)` và `ConfigDict(from_attributes=True)`. |
-| 6 | 🟡 **MEDIUM** | `test_ui_playwright.py` | Đường dẫn cứng `artifact_dir` tới session ID cũ (`/brain/efd54b39-...`). | Chuyển sang đường dẫn tương đối an toàn với `mkdir(parents=True, exist_ok=True)`. |
-| 7 | 🟡 **MEDIUM** | `ModeNavigation.jsx` & UI | Khi bộ từ có `dueCount = 0`, học viên mới dễ bối rối với nhãn "Ôn hôm nay". | Cải tiến nhãn thông minh: hiển thị `[ 🧠 Học tập ]` khi `dueCount === 0` và `[ 🔥 Ôn hôm nay ({dueCount}) ]` khi `dueCount > 0`. |
+| A1 | ⏳ Đang chờ | **Vá lỗi Zombie Sets / Folders & Data Sync** | `backend/routes/sync_routes.py`, `frontend/src/App.jsx` | Thêm logic DELETE các set/folder bị xóa trên server; bỏ ép buộc tự hồi sinh `DEFAULT_GUEST_SETS`. |
+| A2 | ⏳ Đang chờ | **Xóa Bảng Xếp Hạng & Bảo mật Học Viên** | `frontend/src/components/LeaderboardWidget.jsx` (xóa), `backend/routes/sync_routes.py`, `backend/main.py`, `backend/auth.py`, `backend/routes/push_routes.py` | Xóa `LeaderboardWidget` & endpoint `/api/sync/leaderboard`; thắt chặt CORS origins; cảnh báo JWT secret mặc định; sửa deprecation `datetime.utcnow()`. |
+| A3 | ⏳ Đang chờ | **Dọn rác 4 Component mồ côi & Tách Admin Tabs** | Xóa: `FlashcardViewer.jsx`, `SRSMode.jsx`, `TestMode.jsx`, `MobileBottomNav.jsx`. Tách tabs dùng chung giữa `AdminWorkspace` & `AdminModal`. | Xóa sạch mã nguồn thừa sau refactor; giảm trùng lặp 95% giữa 2 file Admin. |
+| A4 | ⏳ Đang chờ | **Cấu hình tách biệt Pytest Unit vs Playwright** | `pytest.ini`, `backend/tests/` | Thêm config pytest loại bỏ tự động quét các file browser tests khi chạy `pytest` mặc định. |
+| A5 | ⏳ Đang chờ | **Verification Gate A & Merge lên Main** | Git branch: `develop` & `main` | Chạy 100% backend unit tests + frontend tests + frontend build. Merge sang `develop` rồi merge lên `main`. |
 
 ---
 
-## 2. PRE-MORTEM & PHÂN TÍCH RỦI RO BIÊN (EDGE CASES)
+### 🚀 TRACK B: TÍNH NĂNG MỚI (Nhánh test)
 
-1. **Rủi ro hồi quy âm thanh (Audio Prefetch Regress)**:
-   - Khi sửa đổi các component chế độ học, tuyệt đối tuân thủ **Key Equality Rule**: Luôn gửi text đã qua `cleanTextForTTS` để khớp chính xác giữa Cache Tier 1 (Client LRU 60) và Tier 2 (Server MD5 Disk).
-2. **Rủi ro nhảy layout trên thiết bị cảm ứng (Mobile Viewport Containment)**:
-   - Mọi animation vuốt thẻ flashcard phải dùng `%` (`105%`), không dùng `vw` để tránh kéo giãn canvas toàn trang.
-   - Giữ nguyên `passive: false` và `e.preventDefault()` trong `touchmove`.
-3. **Rủi ro quyền Git & Branch**:
-   - Chỉ commit và push lên nhánh `develop` sau khi tất cả các bài kiểm thử unit/integration và build đều PASS.
-
----
-
-## 3. KẾ HOẠCH TRIỂN KHAI TỪNG BƯỚC (STEP-BY-STEP IMPLEMENTATION)
-
-### Task 1: Vá lỗi Critical & Logic trong các component Frontend
-- [ ] Bổ sung `ArrowRight` vào import của `frontend/src/components/LearnMode.jsx`.
-- [ ] Khắc phục xung đột phím tắt giữa `App.jsx` và `TermsList.jsx`.
-- [ ] Sửa dependency trong `MatchMode.jsx` và logic restart deck trong `SpellingMode.jsx`.
-- [ ] Tối ưu hiển thị nhãn tab thông minh trong `ModeNavigation.jsx`.
-
-### Task 2: Chuẩn hoá Backend Python 3.12+ & Pydantic V2
-- [ ] Cập nhật `datetime.now(datetime.UTC)` trên `backend/auth.py`, `backend/routes/schedule_routes.py`, `backend/routes/auth_routes.py`, `backend/models.py`.
-- [ ] Nâng cấp `ConfigDict` trong `backend/routes/schedule_routes.py`.
-- [ ] Sửa đường dẫn artifact động trong `backend/tests/test_ui_playwright.py`.
-
-### Task 3: Kiểm thử toàn diện & Verification Gate
-- [ ] Chạy frontend unit test: `npm test --prefix frontend` (37/37 passed).
-- [ ] Chạy frontend build: `npm run build --prefix frontend`.
-- [ ] Chạy backend pytest: `backend/venv/bin/pytest backend/tests/test_tts.py backend/tests/test_sheet_importer.py backend/tests/test_image_service.py -v`.
-- [ ] Dọn sạch file tạm ad-hoc và cập nhật tài liệu.
+| STT | Trạng thái | Hạng mục | Files tác động | Mô tả chi tiết |
+|---|---|---|---|---|
+| B1 | ⏳ Đang chờ | **Chế độ Làm bài kiểm tra (Quiz Mode)** | `frontend/src/services/quizEngine.js`, `frontend/src/components/QuizMode.jsx`, `ModeNavigation.jsx` | Trắc nghiệm 4 đáp án, Đúng/Sai, Điền từ ngữ cảnh, tính điểm %, xem lại câu sai. |
+| B2 | ⏳ Đang chờ | **Chế độ Luyện nghe Rảnh tay (Hands-free Player)** | `frontend/src/services/audioPlayerEngine.js`, `frontend/src/components/HandsFreeAudioModal.jsx`, `Header.jsx` | Tự động phát tuần tự: Từ Anh -> Nghĩa Việt -> Câu ví dụ -> Chuyển từ; điều chỉnh tốc độ đọc và khoảng nghỉ. |
+| B3 | ⏳ Đang chờ | **Phân tích Tiến độ Cá nhân & Retention Curve** | `frontend/src/services/analyticsEngine.js`, `frontend/src/components/AnalyticsModal.jsx`, `Header.jsx` | Thống kê phân bổ Stage 0-5 của học viên, Heatmap hoạt động 30 ngày (bảo mật cá nhân). |
+| B4 | ⏳ Đang chờ | **Chia sẻ Học phần bằng 1-Click Link** | `frontend/src/App.jsx`, `frontend/src/components/Header.jsx` | Tạo link `?share_set=<id>`, người nhận mở là học ngay và có nút "+ Lưu vào kho từ". |
+| B5 | ⏳ Đang chờ | **PWA Offline-First Asset Cache** | `frontend/public/sw.js` | Lưu trữ static assets trong Service Worker để app mở được cả khi mất mạng. |
+| B6 | ⏳ Đang chờ | **Verification Gate B & Push Git test** | Git branch: `test` | Chạy full test suite, build production, push lên `origin/test`. |
