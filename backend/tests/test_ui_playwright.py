@@ -11,9 +11,13 @@ def test_ui_playwright_e2e():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 920})
+        context.add_init_script("""
+            localStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 1, username: 'admin', full_name: 'Quản trị viên', role: 'admin', is_approved: true }));
+            localStorage.setItem('quizfast_token_v1', 'mock_admin_token');
+        """)
         page = context.new_page()
 
-        page.goto("http://127.0.0.1:5173/?test_admin=1", wait_until="networkidle")
+        page.goto("http://127.0.0.1:5173/", wait_until="networkidle")
 
         # 1. Check Daily Due Greeting modal on initial visit
         greeting_dialog = page.locator(".daily-greeting-dialog")

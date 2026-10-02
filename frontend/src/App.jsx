@@ -37,8 +37,6 @@ import {
 } from './services/storage';
 import {
   getCurrentUser,
-  getAuthToken,
-  login,
   clearAuthSession,
   syncUserData,
   fetchUserData,
@@ -240,23 +238,6 @@ export default function App() {
     loadTodaySchedules();
   }, [loadTodaySchedules]);
 
-
-  // Auto-login test admin account ONLY in explicit development mode via ?test_admin=1
-  useEffect(() => {
-    const isTestMode = typeof window !== 'undefined' && window.location.search.includes('test_admin=1');
-    const isExplicitLoggedOut = sessionStorage.getItem('explicit_logged_out') === 'true';
-    if (isTestMode && !isExplicitLoggedOut && (!currentUser || !getAuthToken())) {
-      login('admin', '123456789')
-        .then((data) => {
-          if (data?.user) {
-            setCurrentUser(data.user);
-          }
-        })
-        .catch((err) => {
-          console.warn('Auto-login test admin account failed:', err);
-        });
-    }
-  }, []);
 
   // Sync theme to document element
   useEffect(() => {

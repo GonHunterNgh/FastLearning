@@ -16,7 +16,7 @@ def test_ipa_import_checkbox_and_on_demand_creation():
         page = context.new_page()
 
         # Navigate to web app
-        page.goto("http://127.0.0.1:5173/?test_admin=1", wait_until="networkidle")
+        page.goto("http://127.0.0.1:5173/", wait_until="networkidle")
 
         # 1. Open Import Modal
         page.locator('button:has-text("Nhập / Import"), button:has-text("Thêm học phần")').first.click()
