@@ -14,7 +14,7 @@ const POS_OPTIONS = [
   { tag: 'idiom', label: 'thành ngữ' },
 ];
 
-export default function TermsList({
+function TermsList({
   cards = [],
   onToggleStar,
   onDeleteCard,
@@ -984,3 +984,5 @@ export default function TermsList({
     </div>
   );
 }
+
+export default React.memo(TermsList);

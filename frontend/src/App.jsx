@@ -278,22 +278,22 @@ export default function App() {
   };
 
   // Save folders when changed & sync to server
-  const updateFolders = (newFolders) => {
+  const updateFolders = useCallback((newFolders) => {
     setFolders(newFolders);
     saveFolders(newFolders);
     if (currentUser) {
       syncUserData(sets, newFolders);
     }
-  };
+  }, [currentUser, sets]);
 
   // Save sets when changed & sync to server
-  const updateSets = (newSets) => {
+  const updateSets = useCallback((newSets) => {
     setSets(newSets);
     saveSets(newSets);
     if (currentUser) {
       syncUserData(newSets, folders);
     }
-  };
+  }, [currentUser, folders]);
 
   const handleLoginSuccess = (user) => {
     sessionStorage.removeItem('explicit_logged_out');
@@ -454,20 +454,20 @@ export default function App() {
   // The new schedule is prominently announced via Notification Bell and can be opened with 1 click.
 
   // Switch study mode and persist to localStorage
-  const handleSelectMode = (mode) => {
+  const handleSelectMode = useCallback((mode) => {
     setActiveMode(mode);
     setActiveStudyMode(mode);
-  };
+  }, []);
 
   // Switch set (optional preserveMode boolean)
-  const handleSelectSet = (id, preserveMode = false) => {
+  const handleSelectSet = useCallback((id, preserveMode = false) => {
     setActiveId(id);
     setActiveSetId(id);
     if (!preserveMode) {
       setActiveMode('learn');
       setActiveStudyMode('learn');
     }
-  };
+  }, []);
 
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
 
@@ -485,6 +485,19 @@ export default function App() {
     }
   };
 
+  // Stable callbacks for LearnMode props (React.memo — identity must not change)
+  const handleUpdateSetsFromLearn = useCallback((newSets) => {
+    updateSets(newSets);
+    setStreakData(getStreakData());
+  }, [updateSets]);
+
+  const handleOpenSettings = useCallback(() => setIsSettingsOpen(true), []);
+  const handleOpenHandsFree = useCallback(() => setIsHandsFreeOpen(true), []);
+  const handleSaveRecentLearned = useCallback((cards) => {
+    saveRecentLearnedCards(cards);
+    setRecentLearnedCards(cards);
+  }, []);
+
   // Smart audio prefetch: initialize 10-word sliding window for the active set
   // (Chỉ khi LearnMode đang render; Match/Spelling/Quiz tự nạp deck của chính nó)
   useEffect(() => {
@@ -495,7 +508,7 @@ export default function App() {
   }, [activeSet?.id, activeMode]);
 
   // Update a single card's IPA on-demand
-  const handleUpdateCardIpa = (cardId, ipa) => {
+  const handleUpdateCardIpa = useCallback((cardId, ipa) => {
     if (!activeSet) return;
     const updatedCards = activeSet.cards.map((c) =>
       c.id === cardId ? { ...c, ipa } : c
@@ -504,7 +517,7 @@ export default function App() {
       s.id === activeSet.id ? { ...s, cards: updatedCards } : s
     );
     updateSets(updatedSets);
-  };
+  }, [activeSet, sets, updateSets]);
 
   // Global shortcut: Key 'I' opens Import Modal, Key 'N' opens Create Set Modal
   useEffect(() => {
@@ -532,7 +545,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const handleToggleStar = (cardId) => {
+  const handleToggleStar = useCallback((cardId) => {
     if (!activeSet) return;
     const updatedCards = activeSet.cards.map((c) =>
       c.id === cardId ? { ...c, isStarred: !c.isStarred } : c
@@ -541,27 +554,27 @@ export default function App() {
       s.id === activeSet.id ? { ...s, cards: updatedCards } : s
     );
     updateSets(updatedSets);
-  };
+  }, [activeSet, sets, updateSets]);
 
-  const handleDeleteCard = (cardId) => {
+  const handleDeleteCard = useCallback((cardId) => {
     if (!activeSet) return;
     const updatedCards = activeSet.cards.filter((c) => c.id !== cardId);
     const updatedSets = sets.map((s) =>
       s.id === activeSet.id ? { ...s, cards: updatedCards } : s
     );
     updateSets(updatedSets);
-  };
+  }, [activeSet, sets, updateSets]);
 
-  const handleAddCard = (newCard) => {
+  const handleAddCard = useCallback((newCard) => {
     if (!activeSet) return;
     const updatedCards = [...activeSet.cards, newCard];
     const updatedSets = sets.map((s) =>
       s.id === activeSet.id ? { ...s, cards: updatedCards } : s
     );
     updateSets(updatedSets);
-  };
+  }, [activeSet, sets, updateSets]);
 
-  const handleUpdateCard = (updatedCard) => {
+  const handleUpdateCard = useCallback((updatedCard) => {
     if (!activeSet || !updatedCard) return;
     const updatedCards = activeSet.cards.map((c) =>
       c.id === updatedCard.id ? { ...c, ...updatedCard } : c
@@ -570,7 +583,7 @@ export default function App() {
       s.id === activeSet.id ? { ...s, cards: updatedCards } : s
     );
     updateSets(updatedSets);
-  };
+  }, [activeSet, sets, updateSets]);
 
   const handleImportSet = (newSetOrSets, targetFolderId = null) => {
     const toAdd = Array.isArray(newSetOrSets) ? newSetOrSets : [newSetOrSets];
@@ -794,7 +807,7 @@ export default function App() {
     return activeSet;
   }, [activeMode, activeSet, activeSetDueCards]);
 
-  const handleStartSetDue = (targetSetId) => {
+  const handleStartSetDue = useCallback((targetSetId) => {
     if (targetSetId && targetSetId !== activeSetId) {
       setActiveId(targetSetId);
       setActiveSetId(targetSetId);
@@ -803,7 +816,7 @@ export default function App() {
     setActiveStudyMode('due');
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
     setIsDailyGreetingOpen(false);
-  };
+  }, [activeSetId]);
 
   const handleCloseDailyGreeting = () => {
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
@@ -1138,10 +1151,7 @@ export default function App() {
                 initialScope={activeMode === 'due' ? 'due' : 'all'}
                 onSelectSet={handleSelectSet}
                 onStartSetDue={handleStartSetDue}
-                onUpdateSets={(newSets) => {
-                  updateSets(newSets);
-                  setStreakData(getStreakData());
-                }}
+                onUpdateSets={handleUpdateSetsFromLearn}
                 onToggleStar={handleToggleStar}
                 autoPlayDefault={appSettings.autoPlayAudio}
                 onCardChange={handleCardChange}
@@ -1150,14 +1160,11 @@ export default function App() {
                 onDeleteCard={handleDeleteCard}
                 onAddCard={handleAddCard}
                 onUpdateCard={handleUpdateCard}
-                onOpenSettings={() => setIsSettingsOpen(true)}
+                onOpenSettings={handleOpenSettings}
                 onOpenFeedback={handleOpenFeedback}
-                onOpenHandsFree={() => setIsHandsFreeOpen(true)}
+                onOpenHandsFree={handleOpenHandsFree}
                 recentLearnedCards={recentLearnedCards}
-                onSaveRecentLearned={(cards) => {
-                  saveRecentLearnedCards(cards);
-                  setRecentLearnedCards(cards);
-                }}
+                onSaveRecentLearned={handleSaveRecentLearned}
               />
             )}
           </>

@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { ChevronDown, Gamepad2, Headphones, Check, Flame, ArrowLeft, FileQuestion } from 'lucide-react';
 
-export default function ModeNavigation({
+function ModeNavigation({
   activeMode = 'learn',
   onSelectMode,
   srsStats,
@@ -137,3 +137,5 @@ export default function ModeNavigation({
     </nav>
   );
 }
+
+export default React.memo(ModeNavigation);

@@ -36,7 +36,7 @@ import {
 import TermsList from './TermsList';
 import { recordStudyActivity } from '../services/streakService';
 
-export default function LearnMode({
+function LearnMode({
   set,
   sets,
   initialScope = 'all',
@@ -1843,3 +1843,5 @@ export default function LearnMode({
     </div>
   );
 }
+
+export default React.memo(LearnMode);
