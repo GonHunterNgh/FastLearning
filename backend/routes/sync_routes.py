@@ -13,6 +13,8 @@ router = APIRouter(prefix="/api/sync", tags=["Sync"])
 class SyncDataRequest(BaseModel):
     sets: List[Dict[str, Any]] = Field(default_factory=list)
     folders: List[Dict[str, Any]] = Field(default_factory=list)
+    deleted_set_ids: List[str] = Field(default_factory=list)
+    deleted_folder_ids: List[str] = Field(default_factory=list)
 
 @router.get("/data")
 def get_user_data(
@@ -88,10 +90,15 @@ def save_user_data(
             )
             db.add(new_set)
 
-    # Delete sets belonging to current_user that are not in payload.sets
-    for s_id, s_obj in existing_sets.items():
-        if s_id not in payload_set_ids:
+    # Chỉ xóa những bộ client khai báo tường minh đã xóa — KHÔNG suy diễn từ payload thiếu
+    # (suy diễn đó từng khiến 2 tab xóa sạch học phần của nhau)
+    target_deleted_set_ids = {str(x) for x in payload.deleted_set_ids}
+    deleted_sets_count = 0
+    for s_id in target_deleted_set_ids:
+        s_obj = existing_sets.get(s_id)
+        if s_obj is not None:
             db.delete(s_obj)
+            deleted_sets_count += 1
 
     # Upsert folders
     existing_folders = {f.id: f for f in db.query(Folder).filter(Folder.user_id == current_user.id).all()}
@@ -118,10 +125,13 @@ def save_user_data(
             )
             db.add(new_folder)
 
-    # Delete folders belonging to current_user that are not in payload.folders
-    for f_id, f_obj in existing_folders.items():
-        if f_id not in payload_folder_ids:
+    target_deleted_folder_ids = {str(x) for x in payload.deleted_folder_ids}
+    deleted_folders_count = 0
+    for f_id in target_deleted_folder_ids:
+        f_obj = existing_folders.get(f_id)
+        if f_obj is not None:
             db.delete(f_obj)
+            deleted_folders_count += 1
 
     db.commit()
 
@@ -160,6 +170,8 @@ def save_user_data(
         "success": True,
         "sets_count": len(payload.sets),
         "folders_count": len(payload.folders),
+        "deleted_sets_count": deleted_sets_count,
+        "deleted_folders_count": deleted_folders_count,
     }
 
 @router.get("/all-system-sets")

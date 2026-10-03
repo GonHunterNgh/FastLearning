@@ -1,3 +1,5 @@
+import { computeDeletedIds } from './syncDiff.js';
+
 const TOKEN_KEY = 'quizfast_token_v1';
 const USER_KEY = 'quizfast_user_v1';
 
@@ -151,6 +153,9 @@ export async function deleteUser(userId) {
 let pendingSyncPayload = null;
 let syncDebounceTimer = null;
 let isSyncInProgress = false;
+// Ảnh chụp lần sync/fetch thành công gần nhất — nguồn tính deleted_*_ids tường minh
+let lastSyncedSetIds = null;
+let lastSyncedFolderIds = null;
 
 async function executeCloudSync(payload) {
   const token = getAuthToken();
@@ -165,12 +170,17 @@ async function executeCloudSync(payload) {
       },
       body: JSON.stringify(payload),
     });
-    return await res.json().catch(() => ({}));
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      lastSyncedSetIds = new Set((payload.sets || []).map((s) => s && s.id).filter(Boolean));
+      lastSyncedFolderIds = new Set((payload.folders || []).map((f) => f && f.id).filter(Boolean));
+    }
+    return data;
   } catch (err) {
     console.warn('Cloud sync background error:', err);
   } finally {
     isSyncInProgress = false;
-    // If state changed while request was in-flight, send the newest snapshot
+    // Nếu state thay đổi khi request còn in-flight, gửi snapshot mới nhất
     if (pendingSyncPayload) {
       const next = pendingSyncPayload;
       pendingSyncPayload = null;
@@ -180,7 +190,12 @@ async function executeCloudSync(payload) {
 }
 
 export function syncUserData(sets, folders, options = {}) {
-  const payload = { sets, folders };
+  const payload = {
+    sets,
+    folders,
+    deleted_set_ids: computeDeletedIds(lastSyncedSetIds, sets),
+    deleted_folder_ids: computeDeletedIds(lastSyncedFolderIds, folders),
+  };
   pendingSyncPayload = payload;
 
   if (options.immediate) {
@@ -239,7 +254,12 @@ export async function fetchUserData() {
   });
 
   if (!res.ok) return null;
-  return await res.json().catch(() => null);
+  const data = await res.json().catch(() => null);
+  if (data && Array.isArray(data.sets)) {
+    lastSyncedSetIds = new Set(data.sets.map((s) => s && s.id).filter(Boolean));
+    lastSyncedFolderIds = new Set((Array.isArray(data.folders) ? data.folders : []).map((f) => f && f.id).filter(Boolean));
+  }
+  return data;
 }
 
 export async function fetchAllSystemSets() {
