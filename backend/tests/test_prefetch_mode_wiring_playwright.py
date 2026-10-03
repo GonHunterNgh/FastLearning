@@ -1,6 +1,28 @@
+import json
 import time
 
 from playwright.sync_api import sync_playwright
+
+# Deck "Các từ vừa học gần nhất" seed sẵn để đổi deck trong phiên.
+# KHÁC deck Learn (6 từ) nên cardCount đổi được -> chứng minh re-prefetch, không vacuous.
+RECENT_LEARNED_CARDS = [
+    {
+        "id": "rc-1",
+        "term": "harmony (n)",
+        "definition": "sự hòa hợp",
+        "example": "They lived in harmony with nature.",
+        "isStarred": False,
+        "testStatus": "untested",
+    },
+    {
+        "id": "rc-2",
+        "term": "patience (n)",
+        "definition": "sự kiên nhẫn",
+        "example": "Learning a language takes patience.",
+        "isStarred": False,
+        "testStatus": "untested",
+    },
+]
 
 
 def test_prefetch_wired_for_spelling_quiz_match():
@@ -12,8 +34,16 @@ def test_prefetch_wired_for_spelling_quiz_match():
         context = browser.new_context(viewport={"width": 1280, "height": 920})
         context.add_init_script(
             "sessionStorage.setItem('quizfast_greeting_dismissed', 'true');"
+            "localStorage.setItem('quizlet_recent_learned_cards_v1', "
+            + json.dumps(json.dumps(RECENT_LEARNED_CARDS))
+            + ");"
         )
         page = context.new_page()
+        prefetch_requests = []
+        page.on(
+            "request",
+            lambda r: prefetch_requests.append(r.url) if "/api/tts/prefetch" in r.url else None,
+        )
         page.goto("http://127.0.0.1:5173", wait_until="networkidle")
         time.sleep(1.0)
 
@@ -42,6 +72,30 @@ def test_prefetch_wired_for_spelling_quiz_match():
             "() => window.__audioPrefetchManager.getState().currentIndex === 1",
             timeout=10000,
         )
+
+        # 2b. ĐỔI DECK trong phiên Chính tả (rủi ro P1: deck change -> re-prefetch)
+        #     Switch sang "Các từ vừa học gần nhất" -> manager PHẢI nạp deck mới
+        #     (cardCount đổi) và currentIndex reset về 0.
+        st = state()
+        assert st["cardCount"] == learn_count, st
+        assert st["currentIndex"] == 1, st
+        n_prefetch_before = len(prefetch_requests)
+        page.locator("#spelling-active-deck-select").select_option("recent")
+        page.wait_for_function(
+            "n => window.__audioPrefetchManager.getState().cardCount === n",
+            arg=len(RECENT_LEARNED_CARDS),
+            timeout=5000,
+        )
+        deadline = time.time() + 5
+        while len(prefetch_requests) <= n_prefetch_before and time.time() < deadline:
+            time.sleep(0.1)
+        assert len(prefetch_requests) > n_prefetch_before, (
+            "Đổi deck phải phát sinh request /api/tts/prefetch mới (re-prefetch)"
+        )
+        st = state()
+        assert st["cardCount"] != learn_count, st
+        assert st["cardCount"] == len(RECENT_LEARNED_CARDS), st
+        assert st["currentIndex"] == 0, st
 
         # 3. Vào Luyện thi: effect câu hỏi gọi prefetchCardsNow ngay khi vào
         calls_before_quiz = state()["prefetchNowCalls"]
@@ -79,7 +133,12 @@ def test_prefetch_wired_for_spelling_quiz_match():
             timeout=5000,
         )
 
-        # 6. Quay lại Học tập: App priming lại deck Learn (guard theo activeMode)
+        # 6. Quay lại Học tập: App priming lại deck Learn (guard theo activeMode).
+        #    Guard KHÔNG vacuous: ngay trước đó manager vẫn đang giữ deck Chính tả
+        #    "vừa học" (2 từ) — khác hẳn deck Learn (learn_count) — nên assert
+        #    cardCount == learn_count sau quay về chứng minh re-prime thật sự.
+        st_in_game = state()
+        assert st_in_game["cardCount"] != learn_count, st_in_game
         page.locator('button[title="Quay lại Ôn hôm nay"]').click()
         time.sleep(1.0)
         st = state()

@@ -134,6 +134,32 @@ test('TDD: navigation trả về network trước, chỉ fallback cache khi offl
   assert.ok(fallback && fallback.ok, 'Offline phải fallback cache /index.html');
 });
 
+test('TDD: offline route CHƯA từng thăm fallback đúng entry /index.html (không phải cache rác)', async () => {
+  const sw = loadServiceWorker();
+  await runWaitUntil(sw.listeners.install);
+  const precache = sw.cacheStores['quizfast-test123'];
+  assert.ok(precache.get('/index.html'), 'Thiếu entry precache /index.html');
+  assert.ok(
+    !precache.has('https://app.local/nonexistent'),
+    '/nonexistent không được có sẵn trong cache (để chắc chắn không pass nhầm)'
+  );
+
+  sw.sandbox.fetch = async () => { throw new Error('offline'); };
+  const responded = callFetch(sw.listeners.fetch, {
+    url: 'https://app.local/nonexistent',
+    method: 'GET',
+    mode: 'navigate',
+  });
+  const res = await responded;
+  assert.ok(res && res.ok, 'Offline phải fallback cache');
+  assert.strictEqual(
+    res,
+    precache.get('/index.html'),
+    'Response phải LÀ entry /index.html (match("/index.html")), không phải cache của route khác'
+  );
+  assert.equal(res.url, '/index.html');
+});
+
 test('TDD: static asset đã precache trả từ cache, không chạm network', async () => {
   const sw = loadServiceWorker();
   await runWaitUntil(sw.listeners.install);

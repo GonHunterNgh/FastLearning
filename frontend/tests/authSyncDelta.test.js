@@ -81,3 +81,37 @@ test('TDD: fetchUserData nạp snapshot -> sync kế tiếp với cùng data kh�
   const after = fetchCalls.filter((c) => c.url === '/api/sync/delta').length;
   assert.equal(after, before, 'Snapshot đã khớp state thì không delta nào phát sinh');
 });
+
+test('TDD: sync fail -> KHÔNG commit snapshot -> lần sau gửi lại đúng set dirty, ok:true mới commit', async () => {
+  const deltaCalls = () => fetchCalls.filter((c) => c.url === '/api/sync/delta');
+  const lastBody = () => JSON.parse(deltaCalls()[deltaCalls().length - 1].options.body);
+  const changedA2 = { ...changedA, cards: [...changedA.cards, { id: 'c4', term: 'hey', definition: 'ê' }] };
+
+  // Server từ chối: ok:false -> snapshot không được commit
+  globalThis.fetch = async (url, options = {}) => {
+    fetchCalls.push({ url, options });
+    return { ok: false, status: 500, json: async () => ({ detail: 'server down' }) };
+  };
+
+  const beforeFail = deltaCalls().length;
+  await syncUserData([changedA2], [], { immediate: true });
+  assert.equal(deltaCalls().length, beforeFail + 1, 'Lần sync fail vẫn phải gửi delta');
+  assert.deepEqual(lastBody().sets.map((s) => s.id), ['set-a'], 'set-a dirty so với snapshot changedA');
+
+  // Snapshot chưa commit -> lần sync sau vẫn coi set-a là dirty và gửi lại
+  await syncUserData([changedA2], [], { immediate: true });
+  assert.equal(deltaCalls().length, beforeFail + 2, 'Fail thì lần sau PHẢI gửi lại (không được bỏ qua)');
+  assert.deepEqual(lastBody().sets.map((s) => s.id), ['set-a'], 'Resend vẫn phải chứa đúng set-a dirty');
+
+  // Server ok -> lần này mới commit snapshot
+  globalThis.fetch = async (url, options = {}) => {
+    fetchCalls.push({ url, options });
+    return { ok: true, status: 200, json: async () => ({ success: true }) };
+  };
+  await syncUserData([changedA2], [], { immediate: true });
+  assert.deepEqual(lastBody().sets.map((s) => s.id), ['set-a'], 'Commit vẫn đi qua delta chứa set-a');
+
+  const beforeClean = deltaCalls().length;
+  await syncUserData([changedA2], [], { immediate: true });
+  assert.equal(deltaCalls().length, beforeClean, 'ok:true đã commit -> state giữ nguyên không delta nào');
+});
