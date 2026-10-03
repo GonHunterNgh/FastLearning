@@ -1,0 +1,228 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  generateQuiz,
+  checkAnswer,
+  evaluateQuizResults,
+} from '../src/services/quizEngine.js';
+
+const mockCards = [
+  {
+    id: 'c1',
+    term: 'abandon (v)\nThey abandoned the burning ship.',
+    definition: 'từ bỏ, ruồng bỏ',
+    example: 'They abandoned the burning ship.',
+  },
+  {
+    id: 'c2',
+    term: 'collaborate (v)\nWe collaborated with international partners.',
+    definition: 'hợp tác, cộng tác',
+    example: 'We collaborated with international partners.',
+  },
+  {
+    id: 'c3',
+    term: 'diligent (adj)\nHe is a diligent worker.',
+    definition: 'chăm chỉ, cần cù',
+    example: 'He is a diligent worker.',
+  },
+  {
+    id: 'c4',
+    term: 'evaluate (v)\nWe need to evaluate the results carefully.',
+    definition: 'đánh giá, định giá',
+    example: 'We need to evaluate the results carefully.',
+  },
+  {
+    id: 'c5',
+    term: 'feasible (adj)\nIt is not feasible to complete it today.',
+    definition: 'khả thi, có thể thực hiện được',
+    example: 'It is not feasible to complete it today.',
+  },
+];
+
+test('TDD: generateQuiz returns empty array for empty cards or invalid input', () => {
+  assert.deepEqual(generateQuiz([]), []);
+  assert.deepEqual(generateQuiz(null), []);
+  assert.deepEqual(generateQuiz([{ foo: 'bar' }]), []);
+});
+
+test('TDD: generateQuiz produces specified number of questions', () => {
+  const quiz = generateQuiz(mockCards, { count: 8 });
+  assert.equal(quiz.length, 8);
+});
+
+test('TDD: generateQuiz multiple_choice produces 4 distinct options with 1 correct option', () => {
+  const quiz = generateQuiz(mockCards, { count: 5, includeTypes: ['multiple_choice'] });
+  assert.equal(quiz.length, 5);
+
+  for (const q of quiz) {
+    assert.equal(q.type, 'multiple_choice');
+    assert.equal(q.options.length, 4);
+
+    // Kiểm tra 4 đáp án phân biệt (distinct)
+    const texts = q.options.map((o) => o.text);
+    const uniqueTexts = new Set(texts);
+    assert.equal(uniqueTexts.size, 4, 'Options must be 4 distinct choices');
+
+    // Đúng 1 đáp án được đánh dấu isCorrect = true
+    const correctOptions = q.options.filter((o) => o.isCorrect);
+    assert.equal(correctOptions.length, 1);
+    assert.equal(correctOptions[0].text, q.correctAnswer);
+  }
+});
+
+test('TDD: generateQuiz fallback distractor safely when cards count < 4', () => {
+  const tinyCards = [
+    { id: 't1', term: 'explore (v)', definition: 'khám phá' },
+    { id: 't2', term: 'innovate (v)', definition: 'đổi mới sáng tạo' },
+  ];
+
+  const quiz = generateQuiz(tinyCards, { count: 4, includeTypes: ['multiple_choice', 'fill_blank'] });
+  assert.equal(quiz.length, 4);
+
+  for (const q of quiz) {
+    assert.equal(q.options.length, 4);
+    const texts = q.options.map((o) => o.text);
+    const uniqueTexts = new Set(texts);
+    assert.equal(uniqueTexts.size, 4, 'Must have 4 distinct options even with small deck');
+
+    const correctOptions = q.options.filter((o) => o.isCorrect);
+    assert.equal(correctOptions.length, 1);
+  }
+});
+
+test('TDD: generateQuiz true_false handles 50/50 swap logic', () => {
+  const quiz = generateQuiz(mockCards, { count: 20, includeTypes: ['true_false'] });
+  assert.equal(quiz.length, 20);
+
+  let trueCount = 0;
+  let falseCount = 0;
+
+  for (const q of quiz) {
+    assert.equal(q.type, 'true_false');
+    assert.ok(q.options.length === 2);
+    if (q.isStatementTrue) {
+      trueCount++;
+      assert.equal(q.correctAnswer, 'Đúng');
+    } else {
+      falseCount++;
+      assert.equal(q.correctAnswer, 'Sai');
+    }
+  }
+
+  // Cả hai loại đều phải xuất hiện với 20 mẫu
+  assert.ok(trueCount > 0, 'True questions should exist');
+  assert.ok(falseCount > 0, 'False questions should exist');
+});
+
+test('TDD: generateQuiz fill_blank masks the target word in example sentence', () => {
+  const quiz = generateQuiz(mockCards, { count: 5, includeTypes: ['fill_blank'] });
+  for (const q of quiz) {
+    assert.equal(q.type, 'fill_blank');
+    assert.ok(q.prompt.includes('[ _____ ]'), 'Sentence must mask target word');
+    assert.equal(q.options.length, 4);
+    assert.ok(q.options.some((o) => o.text.toLowerCase() === q.correctAnswer.toLowerCase() && o.isCorrect));
+  }
+});
+
+test('TDD: checkAnswer handles case insensitivity and whitespace for multiple_choice and fill_blank', () => {
+  const mcQuestion = {
+    type: 'multiple_choice',
+    correctAnswer: 'từ bỏ, ruồng bỏ',
+  };
+
+  assert.equal(checkAnswer(mcQuestion, 'từ bỏ, ruồng bỏ').isCorrect, true);
+  assert.equal(checkAnswer(mcQuestion, '  TỪ BỎ, RUỒNG BỎ  ').isCorrect, true);
+  assert.equal(checkAnswer(mcQuestion, 'khác hoàn toàn').isCorrect, false);
+
+  const fbQuestion = {
+    type: 'fill_blank',
+    correctAnswer: 'collaborate',
+  };
+
+  assert.equal(checkAnswer(fbQuestion, 'collaborate').isCorrect, true);
+  assert.equal(checkAnswer(fbQuestion, 'COLLABORATE').isCorrect, true);
+  assert.equal(checkAnswer(fbQuestion, '  Collaborate ').isCorrect, true);
+  assert.equal(checkAnswer(fbQuestion, 'collaboration').isCorrect, false);
+});
+
+test('TDD: checkAnswer correctly parses true/false across boolean and string inputs', () => {
+  const tfTrueQuestion = {
+    type: 'true_false',
+    correctAnswer: 'Đúng',
+  };
+
+  assert.equal(checkAnswer(tfTrueQuestion, true).isCorrect, true);
+  assert.equal(checkAnswer(tfTrueQuestion, 'Đúng').isCorrect, true);
+  assert.equal(checkAnswer(tfTrueQuestion, 'dung').isCorrect, true);
+  assert.equal(checkAnswer(tfTrueQuestion, 'true').isCorrect, true);
+  assert.equal(checkAnswer(tfTrueQuestion, false).isCorrect, false);
+  assert.equal(checkAnswer(tfTrueQuestion, 'Sai').isCorrect, false);
+
+  const tfFalseQuestion = {
+    type: 'true_false',
+    correctAnswer: 'Sai',
+  };
+
+  assert.equal(checkAnswer(tfFalseQuestion, false).isCorrect, true);
+  assert.equal(checkAnswer(tfFalseQuestion, 'Sai').isCorrect, true);
+  assert.equal(checkAnswer(tfFalseQuestion, 'sai').isCorrect, true);
+  assert.equal(checkAnswer(tfFalseQuestion, 'false').isCorrect, true);
+  assert.equal(checkAnswer(tfFalseQuestion, true).isCorrect, false);
+  assert.equal(checkAnswer(tfFalseQuestion, 'Đúng').isCorrect, false);
+});
+
+test('TDD: evaluateQuizResults grades accurately and assigns correct ranks', () => {
+  const questions = [
+    { id: 'q_1', type: 'multiple_choice', correctAnswer: 'A' },
+    { id: 'q_2', type: 'multiple_choice', correctAnswer: 'B' },
+    { id: 'q_3', type: 'multiple_choice', correctAnswer: 'C' },
+    { id: 'q_4', type: 'multiple_choice', correctAnswer: 'D' },
+    { id: 'q_5', type: 'multiple_choice', correctAnswer: 'E' },
+    { id: 'q_6', type: 'multiple_choice', correctAnswer: 'F' },
+    { id: 'q_7', type: 'multiple_choice', correctAnswer: 'G' },
+    { id: 'q_8', type: 'multiple_choice', correctAnswer: 'H' },
+    { id: 'q_9', type: 'multiple_choice', correctAnswer: 'I' },
+    { id: 'q_10', type: 'multiple_choice', correctAnswer: 'K' },
+  ];
+
+  // 1. 10/10 -> 100% -> Xuất sắc
+  const perfectAnswers = {
+    q_1: 'A', q_2: 'B', q_3: 'C', q_4: 'D', q_5: 'E',
+    q_6: 'F', q_7: 'G', q_8: 'H', q_9: 'I', q_10: 'K',
+  };
+  const res1 = evaluateQuizResults(questions, perfectAnswers);
+  assert.equal(res1.total, 10);
+  assert.equal(res1.correctCount, 10);
+  assert.equal(res1.incorrectCount, 0);
+  assert.equal(res1.percentage, 100);
+  assert.equal(res1.rank, 'Xuất sắc');
+
+  // 2. 8/10 -> 80% -> Giỏi
+  const goodAnswers = {
+    q_1: 'A', q_2: 'B', q_3: 'C', q_4: 'D', q_5: 'E',
+    q_6: 'F', q_7: 'G', q_8: 'H', q_9: 'WRONG', q_10: 'WRONG',
+  };
+  const res2 = evaluateQuizResults(questions, goodAnswers);
+  assert.equal(res2.correctCount, 8);
+  assert.equal(res2.percentage, 80);
+  assert.equal(res2.rank, 'Giỏi');
+
+  // 3. 6/10 -> 60% -> Đạt
+  const passAnswers = {
+    q_1: 'A', q_2: 'B', q_3: 'C', q_4: 'D', q_5: 'E',
+    q_6: 'F', q_7: 'WRONG', q_8: 'WRONG', q_9: 'WRONG', q_10: 'WRONG',
+  };
+  const res3 = evaluateQuizResults(questions, passAnswers);
+  assert.equal(res3.correctCount, 6);
+  assert.equal(res3.percentage, 60);
+  assert.equal(res3.rank, 'Đạt');
+
+  // 4. 4/10 -> 40% -> Cần cố gắng
+  const failAnswers = {
+    q_1: 'A', q_2: 'B', q_3: 'C', q_4: 'D',
+  };
+  const res4 = evaluateQuizResults(questions, failAnswers);
+  assert.equal(res4.correctCount, 4);
+  assert.equal(res4.percentage, 40);
+  assert.equal(res4.rank, 'Cần cố gắng');
+});

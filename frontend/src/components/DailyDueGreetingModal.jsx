@@ -13,6 +13,7 @@ import {
   getNotificationPermission,
   requestNotificationPermission,
 } from '../services/notificationService';
+import { useModalGuards } from '../hooks/useModalGuards';
 
 function getTimeGreeting() {
   const hour = new Date().getHours();
@@ -33,6 +34,8 @@ export default function DailyDueGreetingModal({
 }) {
   const [notificationState, setNotificationState] = useState(() => getNotificationPermission());
   const [isRequestingNotif, setIsRequestingNotif] = useState(false);
+
+  useModalGuards(isOpen, onClose);
 
   if (!isOpen) return null;
 

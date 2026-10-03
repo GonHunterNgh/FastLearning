@@ -30,6 +30,22 @@ test('TDD: getTargetSpellingWord extracts clean headword without POS or example 
   assert.equal(getTargetSpellingWord(term5), 'campaigning');
 });
 
+test('TDD: getTargetSpellingWord LUÔN trùng parseCardTerm().cleanWord (khớp key prefetch)', async () => {
+  const { parseCardTerm } = await import('../src/services/termParser.js');
+  const cases = [
+    'adapt (v) This movie was adapted from a famous novel.',
+    'conversion (n) The conversion of sunlight into energy is how solar panels work.',
+    'amusement (n)',
+    'adapt (v)\nThis movie was adapted from a famous novel.',
+    'straight away',
+    'state-of-the-art (adj)\nThis is a state-of-the-art machine.',
+    'New York',
+  ];
+  for (const term of cases) {
+    assert.equal(getTargetSpellingWord(term), parseCardTerm(term).cleanWord, `Term: ${term}`);
+  }
+});
+
 test('TDD: checkSpelling handles case insensitivity and trims whitespace', () => {
   assert.equal(checkSpelling('adapt', 'adapt'), true);
   assert.equal(checkSpelling('  ADAPT  ', 'adapt'), true);

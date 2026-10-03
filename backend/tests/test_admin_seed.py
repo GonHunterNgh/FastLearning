@@ -2,6 +2,7 @@ import pytest
 from pathlib import Path
 import sys
 import bcrypt
+import os
 
 # Add backend directory to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -55,3 +56,68 @@ def test_admin_login_wrong_password():
         "password": "wrongpassword"
     })
     assert response.status_code == 401
+
+
+def _delete_admin():
+    db = SessionLocal()
+    try:
+        db.query(User).filter(User.username == "admin").delete()
+        db.commit()
+    finally:
+        db.close()
+
+
+def _reset_admin_to_test_default():
+    """Trả lại admin với mật khẩu mặc định của môi trường test (ADMIN_INITIAL_PASSWORD=123456789).
+
+    BẮT BUỘC tự đặt lại env TRƯỚC khi seed: helper này chạy trong `finally`
+    nghĩa là monkeypatch của test vẫn còn hiệu lực (env vẫn là
+    "EnvBootstrapPw!2026" hoặc đã bị delenv) — nếu seed ngay lúc đó, admin
+    sẽ bị reseed bằng sai mật khẩu và làm hỏng các test login
+    admin/123456789 chạy sau. Đặt trực tiếp qua os.environ là an toàn vì
+    monkeypatch teardown sẽ khôi phục lại giá trị gốc đã ghi nhận.
+    """
+    os.environ["ADMIN_INITIAL_PASSWORD"] = "123456789"
+    _delete_admin()
+    seed_admin_user()
+
+
+def test_admin_seed_uses_admin_initial_password_env(monkeypatch):
+    """ADMIN_INITIAL_PASSWORD đặt gì thì hash bcrypt phải đúng giá trị đó."""
+    monkeypatch.setenv("ADMIN_INITIAL_PASSWORD", "EnvBootstrapPw!2026")
+    _delete_admin()
+    try:
+        seed_admin_user()
+        db = SessionLocal()
+        try:
+            admin = db.query(User).filter(User.username == "admin").first()
+            assert admin is not None
+            assert bcrypt.checkpw(
+                "EnvBootstrapPw!2026".encode("utf-8"),
+                admin.hashed_password.encode("utf-8"),
+            ) is True
+        finally:
+            db.close()
+    finally:
+        _reset_admin_to_test_default()
+
+
+def test_admin_seed_random_password_when_env_missing(monkeypatch):
+    """Không đặt ADMIN_INITIAL_PASSWORD -> mật khẩu phải là ngẫu nhiên, KHÔNG còn 123456789."""
+    monkeypatch.delenv("ADMIN_INITIAL_PASSWORD", raising=False)
+    _delete_admin()
+    try:
+        seed_admin_user()
+        db = SessionLocal()
+        try:
+            admin = db.query(User).filter(User.username == "admin").first()
+            assert admin is not None
+            assert admin.hashed_password != "123456789"
+            assert bcrypt.checkpw(
+                "123456789".encode("utf-8"),
+                admin.hashed_password.encode("utf-8"),
+            ) is False
+        finally:
+            db.close()
+    finally:
+        _reset_admin_to_test_default()

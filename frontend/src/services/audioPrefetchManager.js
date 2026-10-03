@@ -107,6 +107,20 @@ export class AudioPrefetchManager {
   }
 
   /**
+   * Tải trước NGAY các thẻ được chỉ định (dùng cho Quiz/Match nơi thứ tự
+   * phát âm không theo index của this.cards).
+   */
+  prefetchCardsNow(cards) {
+    if (!Array.isArray(cards) || cards.length === 0) return;
+    const valid = cards.filter(Boolean);
+    if (valid.length === 0) return;
+    const words = buildPrefetchWordsForCards(valid);
+    if (words.length > 0) {
+      prefetchAudioBatch(words, { voice: this.activeVoice });
+    }
+  }
+
+  /**
    * Trả về trạng thái hiện tại (phục vụ kiểm tra & gỡ lỗi)
    */
   getState() {

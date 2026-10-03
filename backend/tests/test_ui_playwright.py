@@ -1,4 +1,5 @@
 from playwright.sync_api import sync_playwright
+from helpers_seed import seed_help_seen
 from pathlib import Path
 import time
 
@@ -11,9 +12,15 @@ def test_ui_playwright_e2e():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 920})
+        context.add_init_script("""
+            localStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 1, username: 'admin', full_name: 'Quản trị viên', role: 'admin', is_approved: true }));
+            localStorage.setItem('quizfast_token_v1', 'mock_admin_token');
+            localStorage.setItem('quizfast_admin_view_mode', 'student');
+        """)
+        seed_help_seen(context)
         page = context.new_page()
 
-        page.goto("http://127.0.0.1:5173/?test_admin=1", wait_until="networkidle")
+        page.goto("http://127.0.0.1:5173/", wait_until="networkidle")
 
         # 1. Check Daily Due Greeting modal on initial visit
         greeting_dialog = page.locator(".daily-greeting-dialog")
@@ -76,8 +83,8 @@ def test_ui_playwright_e2e():
         active_game_tab = page.locator('.mode-tab-dropdown-btn.active')
         assert "Ghép thẻ" in active_game_tab.text_content()
 
-        # 7. Check "Quay lại" in Match Lobby returns to Learn Mode
-        page.locator('.resume-actions button:has-text("Quay lại")').click()
+        # 7. Check "Về Ôn hôm nay" in Match Lobby returns to Learn Mode
+        page.locator('.resume-actions button[title="Quay lại Ôn hôm nay"]').click()
         time.sleep(0.4)
         assert page.locator(".card-perspective-box").is_visible()
 
@@ -96,7 +103,7 @@ def test_ui_playwright_e2e():
         # 9. Test Import Modal (verify 3 tabs and no text wrap) via Unified Create Dropdown
         page.locator('.header-create-btn').click()
         time.sleep(0.3)
-        page.locator('.create-dropdown-item:has-text("Nhập / Import")').click()
+        page.locator('.create-dropdown-item:has-text("Nhập từ Quizlet")').click()
         time.sleep(0.3)
         import_dialog = page.locator('.modal-dialog:has-text("Thêm học phần từ vựng mới")')
         import_dialog.wait_for()

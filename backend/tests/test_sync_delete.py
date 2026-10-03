@@ -104,6 +104,7 @@ def test_sync_delete_study_sets(auth_user):
             }
         ],
         "folders": [],
+        "deleted_set_ids": ["test-set-01"],
     }
 
     res2 = client.post("/api/sync/data", json=payload_one_set, headers=headers)
@@ -165,6 +166,7 @@ def test_sync_delete_folders(auth_user):
         "folders": [
             {"id": "folder-02", "name": "Thư mục B", "color": "#ff5555", "setIds": []}
         ],
+        "deleted_folder_ids": ["folder-01"],
     }, headers=headers)
     assert res2.status_code == 200
 

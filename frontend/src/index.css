@@ -1,3 +1,85 @@
+/* Inter self-hosted (Google Fonts CDN, OFL) — xem docs/superpowers/plans/2026-10-02-p1-performance.md Task 11 */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/inter-400-vietnamese.woff2) format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/inter-400-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(/fonts/inter-500-vietnamese.woff2) format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(/fonts/inter-500-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(/fonts/inter-600-vietnamese.woff2) format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(/fonts/inter-600-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(/fonts/inter-700-vietnamese.woff2) format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(/fonts/inter-700-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url(/fonts/inter-800-vietnamese.woff2) format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url(/fonts/inter-800-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
   --bg-primary: #0a092d;
   --bg-secondary: #131738;
@@ -5270,13 +5352,25 @@ select:focus {
   flex-shrink: 0;
 }
 
-.spin-animate {
+.spin-animate,
+.animate-spin,
+.spin-icon,
+.spin {
   animation: spin 1.2s linear infinite;
 }
 
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin,
+  .spin-icon,
+  .spin,
+  .spin-animate {
+    animation: none;
+  }
 }
 
 .bg-import-info {
@@ -7046,6 +7140,229 @@ select:focus {
   }
 }
 
+/* ==========================================================================
+   QUIZ MODE, HANDS-FREE AUDIO, & PERSONAL ANALYTICS STYLES
+   ========================================================================== */
 
+.quiz-option-btn {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  outline: none;
+}
 
+.quiz-option-btn:not(:disabled):hover {
+  border-color: var(--accent-blue, #4255ff) !important;
+  background: rgba(66, 85, 255, 0.12) !important;
+  transform: translateY(-1px);
+}
 
+.quiz-option-btn:not(:disabled):active {
+  transform: scale(0.985);
+}
+
+.heatmap-cell {
+  position: relative;
+  cursor: pointer;
+}
+
+.heatmap-cell:hover {
+  transform: scale(1.2);
+  z-index: 5;
+  box-shadow: 0 0 10px rgba(35, 194, 137, 0.4);
+}
+
+/* Modal animation & scrollbar styling */
+.hands-free-dialog,
+.analytics-dialog {
+  animation: modalPopIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+  .analytics-metrics-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  .analytics-heatmap-grid {
+    grid-template-columns: repeat(10, 1fr) !important;
+  }
+
+  .quiz-question-box {
+    padding: 20px 16px !important;
+  }
+
+  .hands-free-dialog {
+    padding: 16px !important;
+  }
+
+  .hands-free-card-hero {
+    padding: 24px 16px !important;
+    min-height: 180px !important;
+  }
+}
+
+/* Translate Example Button (Ponytail Minimalist Style) */
+.btn-translate-example {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: 1px dashed rgba(114, 130, 255, 0.4);
+  color: #939bb4;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.btn-translate-example:hover:not(:disabled) {
+  background: rgba(114, 130, 255, 0.12);
+  border-color: #7282ff;
+  color: #ffffff;
+}
+
+.btn-translate-example:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   GLOBAL TOAST STACK (L14)
+   ========================================================================== */
+.toast-stack {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 10001;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: min(420px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.toast-item {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--accent-blue);
+  border-radius: 10px;
+  padding: 12px 14px;
+  box-shadow: 0 8px 24px rgba(66, 85, 255, 0.35);
+  font-size: 13px;
+  font-weight: 600;
+  animation: toastIn 0.2s ease;
+}
+
+.toast-success { border-color: #2dd4bf; box-shadow: 0 8px 24px rgba(45, 212, 191, 0.25); }
+.toast-success .toast-type-icon { color: #2dd4bf; }
+.toast-error { border-color: var(--accent-red); box-shadow: 0 8px 24px rgba(255, 82, 99, 0.25); }
+.toast-error .toast-type-icon { color: var(--accent-red); }
+.toast-info .toast-type-icon { color: var(--accent-blue); }
+
+.toast-message { flex: 1; user-select: text; white-space: pre-line; }
+
+.toast-action-btn {
+  background: transparent;
+  border: 1px solid var(--accent-blue);
+  color: var(--accent-blue);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.toast-close-btn {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  padding: 2px;
+}
+
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 768px) {
+  .toast-stack {
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    max-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-item { animation: none; }
+}
+
+/* ==========================================================================
+   CONFIRM / PROMPT DIALOG (L15)
+   ========================================================================== */
+.btn-danger {
+  background: var(--accent-red);
+  color: #ffffff;
+}
+.btn-danger:hover {
+  background: #e63e50;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(255, 82, 99, 0.35);
+}
+
+.confirm-dialog-overlay {
+  z-index: 1300;
+}
+
+.confirm-dialog {
+  max-width: 440px;
+}
+
+.confirm-dialog-message {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-primary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.confirm-dialog-input {
+  width: 100%;
+}
+
+/* ==========================================================================
+   A11Y: KEYBOARD FOCUS RINGS (L17) — các selector từng khai báo outline:none
+   .form-input:focus (:2120) đã có box-shadow indicator nên không liệt kê lại.
+   ========================================================================== */
+.btn-create-ipa:focus-visible,
+.btn-create-ipa-small:focus-visible,
+.lobby-deck-select:focus-visible,
+.spelling-deck-mini-select:focus-visible,
+.spelling-input:focus-visible,
+.sched-form-select:focus-visible,
+.sched-form-input:focus-visible,
+.quiz-option-btn:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
+}

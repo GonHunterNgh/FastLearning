@@ -1,4 +1,5 @@
 from playwright.sync_api import sync_playwright
+from helpers_seed import seed_help_seen
 import json
 import time
 
@@ -9,6 +10,7 @@ def test_prefetch_and_voice_change():
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 920})
         context.add_init_script("sessionStorage.setItem('quizfast_greeting_dismissed', 'true');")
+        seed_help_seen(context)
         page = context.new_page()
 
         # Track POST /api/tts/prefetch calls

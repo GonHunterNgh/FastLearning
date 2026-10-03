@@ -1,4 +1,6 @@
 import os
+import re
+import secrets
 import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Response, Request, Depends
@@ -11,7 +13,7 @@ from typing import Optional, List
 import config
 from database import engine, Base, SessionLocal, get_db
 from models import User
-from auth import hash_password, verify_password
+from auth import hash_password, verify_password, get_current_approved_user
 import models
 from routes import auth_routes, sync_routes, feedback_routes, schedule_routes, push_routes
 from services.tts_service import TTSService
@@ -29,16 +31,23 @@ def seed_admin_user():
     try:
         admin_user = db.query(User).filter(User.username == "admin").first()
         if not admin_user:
+            initial_password = os.getenv("ADMIN_INITIAL_PASSWORD", "").strip()
+            if not initial_password:
+                initial_password = secrets.token_urlsafe(12)
+                print(
+                    "🔐 [Seed] Biến ADMIN_INITIAL_PASSWORD chưa được đặt — đã tạo mật khẩu ngẫu nhiên cho admin. "
+                    f"Mật khẩu khởi tạo (in ra 1 lần, hãy lưu lại và đăng nhập đổi ngay): {initial_password}"
+                )
             admin_user = User(
                 username="admin",
                 full_name="Quản trị viên",
-                hashed_password=hash_password("123456789"),
+                hashed_password=hash_password(initial_password),
                 role="admin",
                 is_approved=True,
             )
             db.add(admin_user)
             db.commit()
-            print("👑 [Seed] Tài khoản Quản trị viên 'admin' (mật khẩu mã hóa Bcrypt một chiều) đã được khởi tạo thành công.")
+            print("👑 [Seed] Tài khoản Quản trị viên 'admin' đã được khởi tạo thành công.")
         else:
             updated = False
             if admin_user.role != "admin":
@@ -56,80 +65,93 @@ def seed_admin_user():
     finally:
         db.close()
 
+def _due_reminder_tick_sync(now=None):
+    """
+    Một lượt quét nhắc ôn tập (sync, blocking) — CHỈ được gọi qua asyncio.to_thread.
+    Quét user có reminder_time trùng phút hiện tại (UTC+7) và có từ vựng tới hạn,
+    gửi web push cho từng subscription.
+    """
+    from datetime import datetime, timezone, timedelta
+    from database import SessionLocal
+    from models import User, StudySet, PushSubscription
+    from routes.push_routes import send_web_push
+    import json
+
+    vn_now = now or datetime.now(timezone(timedelta(hours=7)))
+    now_time_str = vn_now.strftime("%H:%M")
+    today_str = vn_now.strftime("%Y-%m-%d")
+
+    db = SessionLocal()
+    try:
+        users = db.query(User).filter(User.reminder_time == now_time_str, User.role != "admin").all()
+        for u in users:
+            sets = db.query(StudySet).filter(StudySet.user_id == u.id).all()
+            due_cards_count = 0
+            due_sets_count = 0
+            for s in sets:
+                if not s.cards:
+                    continue
+                try:
+                    cards = json.loads(s.cards) if isinstance(s.cards, str) else s.cards
+                    set_due = False
+                    for c in cards:
+                        srs = c.get("srs", {})
+                        due_date = srs.get("dueDate", "")
+                        if due_date and due_date <= today_str:
+                            due_cards_count += 1
+                            set_due = True
+                    if set_due:
+                        due_sets_count += 1
+                except Exception:
+                    pass
+
+            if due_cards_count > 0:
+                user_subs = db.query(PushSubscription).filter(PushSubscription.user_id == u.id).all()
+                if not user_subs:
+                    continue
+
+                title = "Bạn ơi hôm nay chưa vào học nè! 🌸"
+                if due_sets_count == 1:
+                    body = f"Hôm nay bạn có 1 bộ từ ({due_cards_count} từ vựng) đang đợi bạn nè. Vào lướt xíu là xong ngay thui hà! 🥰"
+                else:
+                    body = f"Hôm nay bạn có {due_sets_count} bộ từ ({due_cards_count} từ vựng) cần hoàn thành nè, vào học xíu nha bạn iu! 🌸✨"
+
+                payload = {
+                    "title": title,
+                    "body": body,
+                    "url": "/",
+                    "tag": f"due-reminder-{today_str}",
+                    "icon": "/logo192.png",
+                    "badge": "/logo192.png",
+                }
+
+                for s in user_subs:
+                    sub_info = {
+                        "endpoint": s.endpoint,
+                        "keys": {
+                            "p256dh": s.p256dh,
+                            "auth": s.auth,
+                        }
+                    }
+                    send_web_push(sub_info, payload)
+    finally:
+        db.close()
+
+
+async def run_due_reminder_tick(now=None) -> None:
+    """Chạy một lượt quét trong threadpool — DB sync + HTTP push không được chặn event loop."""
+    await asyncio.to_thread(_due_reminder_tick_sync, now)
+
+
 async def periodic_due_reminders_worker():
     """
-    Background worker that checks every 60s if any learner's reminder_time matches current minute (UTC+7).
-    If user has due cards and hasn't finished them, sends cute push reminder.
+    Background worker: mỗi 60s gọi một lượt quét nhắc ôn tập.
+    Toàn bộ công việc blocking nằm trong thread (run_due_reminder_tick).
     """
     while True:
         try:
             await asyncio.sleep(60)
-            from datetime import datetime, timezone, timedelta
-            from database import SessionLocal
-            from models import User, StudySet, PushSubscription
-            from routes.push_routes import send_web_push
-            import json, random
-
-            # Local Vietnam time (UTC+7)
-            vn_now = datetime.now(timezone(timedelta(hours=7)))
-            now_time_str = vn_now.strftime("%H:%M")
-            today_str = vn_now.strftime("%Y-%m-%d")
-
-            db = SessionLocal()
-            try:
-                users = db.query(User).filter(User.reminder_time == now_time_str, User.role != "admin").all()
-                for u in users:
-                    sets = db.query(StudySet).filter(StudySet.user_id == u.id).all()
-                    due_cards_count = 0
-                    due_sets_count = 0
-                    for s in sets:
-                        if not s.cards:
-                            continue
-                        try:
-                            cards = json.loads(s.cards) if isinstance(s.cards, str) else s.cards
-                            set_due = False
-                            for c in cards:
-                                srs = c.get("srs", {})
-                                due_date = srs.get("dueDate", "")
-                                if due_date and due_date <= today_str:
-                                    due_cards_count += 1
-                                    set_due = True
-                            if set_due:
-                                due_sets_count += 1
-                        except Exception:
-                            pass
-
-                    if due_cards_count > 0:
-                        user_subs = db.query(PushSubscription).filter(PushSubscription.user_id == u.id).all()
-                        if not user_subs:
-                            continue
-
-                        title = "Bạn ơi hôm nay chưa vào học nè! 🌸"
-                        if due_sets_count == 1:
-                            body = f"Hôm nay bạn có 1 bộ từ ({due_cards_count} từ vựng) đang đợi bạn nè. Vào lướt xíu là xong ngay thui hà! 🥰"
-                        else:
-                            body = f"Hôm nay bạn có {due_sets_count} bộ từ ({due_cards_count} từ vựng) cần hoàn thành nè, vào học xíu nha bạn iu! 🌸✨"
-
-                        payload = {
-                            "title": title,
-                            "body": body,
-                            "url": "/",
-                            "tag": f"due-reminder-{today_str}",
-                            "icon": "/logo192.png",
-                            "badge": "/logo192.png",
-                        }
-
-                        for s in user_subs:
-                            sub_info = {
-                                "endpoint": s.endpoint,
-                                "keys": {
-                                    "p256dh": s.p256dh,
-                                    "auth": s.auth,
-                                }
-                            }
-                            send_web_push(sub_info, payload)
-            finally:
-                db.close()
+            await run_due_reminder_tick()
         except asyncio.CancelledError:
             break
         except Exception:
@@ -137,6 +159,9 @@ async def periodic_due_reminders_worker():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # 0. Fail-fast: không cho production chạy với SQLite ephemeral (mất dữ liệu mỗi redeploy)
+    from database import ensure_durable_storage
+    ensure_durable_storage()
     # 1. Initialize database tables
     Base.metadata.create_all(bind=engine)
     try:
@@ -229,6 +254,10 @@ class SuggestWordRequest(BaseModel):
     api_key: Optional[str] = Field(None, description="Optional override API key")
     groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
 
+class TranslateExampleRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=1000, description="English example sentence to translate")
+    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
+
 class ScrapeQuizletRequest(BaseModel):
     url: str = Field(..., min_length=5, description="Quizlet study set URL")
 
@@ -313,7 +342,7 @@ class PrefetchRequest(BaseModel):
     speech_region: Optional[str] = Field(None, description="Azure Speech Region")
 
 @app.post("/api/tts/prefetch")
-@rate_limit(max_requests=20, window_seconds=60, endpoint_name="tts_prefetch", bypass_authenticated=False)
+@rate_limit(max_requests=20, window_seconds=60, endpoint_name="tts_prefetch", bypass_authenticated=True)
 async def prefetch_audio(req: PrefetchRequest, request: Request, background_tasks: BackgroundTasks):
     """
     Kích hoạt tải âm thầm toàn bộ file audio vào cache ổ cứng dưới nền.
@@ -348,7 +377,12 @@ async def prefetch_audio(req: PrefetchRequest, request: Request, background_task
     }
 
 @app.post("/api/ai/enrich")
-async def enrich_vocabulary(req: EnrichRequest):
+@rate_limit(max_requests=10, window_seconds=60, endpoint_name="ai_enrich", bypass_authenticated=False)
+async def enrich_vocabulary(
+    req: EnrichRequest,
+    request: Request,
+    current_user: User = Depends(get_current_approved_user),
+):
     try:
         results = await ai_service.enrich_words(
             words=req.words,
@@ -361,7 +395,8 @@ async def enrich_vocabulary(req: EnrichRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/ai/suggest")
-async def suggest_word(req: SuggestWordRequest):
+@rate_limit(max_requests=30, window_seconds=60, endpoint_name="ai_suggest", bypass_authenticated=True)
+async def suggest_word(req: SuggestWordRequest, request: Request):
     try:
         suggestion = await ai_service.suggest_word_details(
             word=req.word,
@@ -373,6 +408,38 @@ async def suggest_word(req: SuggestWordRequest):
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/ai/translate-example")
+@rate_limit(max_requests=60, window_seconds=3600, endpoint_name="translate_example", bypass_authenticated=True)
+async def translate_example_sentence(req: TranslateExampleRequest, request: Request):
+    raw_text = req.text.strip()
+    if not raw_text:
+        raise HTTPException(status_code=400, detail="Vui lòng cung cấp câu ví dụ cần dịch.")
+
+    # Strip term / POS header if user sent whole card term
+    clean_sentence = raw_text
+    if "\n" in raw_text:
+        lines = [l.strip() for l in raw_text.splitlines() if l.strip()]
+        clean_sentence = " ".join(lines[1:]) if len(lines) > 1 else lines[0]
+
+    # Strip any dangling (v), (n) tags
+    clean_sentence = re.sub(r"\s*\([^)]*\)", "", clean_sentence).strip()
+    if not clean_sentence:
+        raise HTTPException(status_code=400, detail="Không tìm thấy câu ví dụ hợp lệ sau khi làm sạch.")
+
+    from services.llm_router import llm_router
+    translated = await llm_router.translate_text(
+        text=clean_sentence,
+        source_lang="en",
+        target_lang="vi",
+        custom_key=req.groq_api_key
+    )
+
+    return {
+        "success": True,
+        "original_text": clean_sentence,
+        "translated_text": translated,
+    }
 
 @app.post("/api/scrape-quizlet")
 @rate_limit(max_requests=15, window_seconds=60, endpoint_name="scrape_quizlet", bypass_authenticated=True)

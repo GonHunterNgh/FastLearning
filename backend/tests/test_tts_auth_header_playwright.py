@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from playwright.sync_api import sync_playwright
+from helpers_seed import seed_help_seen
 from auth import create_access_token
 
 BT18_SET_ID = "set-1789037365856"
@@ -27,6 +28,7 @@ def test_tts_requests_carry_authorization_header():
             }));
             """
         )
+        seed_help_seen(context)
         context.add_init_script(f"localStorage.setItem('quizfast_token_v1', '{token}');")
 
         page = context.new_page()

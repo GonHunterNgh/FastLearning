@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2, Zap } from 'lucide-react';
-import { playAudio, fetchBatchPhonetics, suggestWord } from '../services/api';
+import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2, Zap, Languages } from 'lucide-react';
+import { playAudio, fetchBatchPhonetics, suggestWord, translateExample } from '../services/api';
 import { parseCardTerm } from '../services/termParser';
 import { getAppSettings } from '../services/storage';
 import { findExistingExamples } from '../services/exampleMatcher';
+import { toast } from '../services/toast';
+import { useConfirm } from './ConfirmProvider';
 
 const POS_OPTIONS = [
   { tag: 'n', label: 'danh từ' },
@@ -14,7 +16,7 @@ const POS_OPTIONS = [
   { tag: 'idiom', label: 'thành ngữ' },
 ];
 
-export default function TermsList({
+function TermsList({
   cards = [],
   onToggleStar,
   onDeleteCard,
@@ -27,6 +29,7 @@ export default function TermsList({
   const [searchQuery, setSearchQuery] = useState('');
   const [playingId, setPlayingId] = useState(null);
   const [loadingIpaId, setLoadingIpaId] = useState(null);
+  const [translatingCardId, setTranslatingCardId] = useState(null);
 
   // Edit card state
   const [editingCardId, setEditingCardId] = useState(null);
@@ -49,6 +52,12 @@ export default function TermsList({
   // AI suggestion state
   const [suggestion, setSuggestion] = useState(null);
   const [loadingSuggestion, setLoadingSuggestion] = useState(false);
+  const [selectedImage, setSelectedImage] = useState('');
+
+  // Cửa sổ hiển thị list: chỉ render 50 hàng đầu, nút "Hiển thị thêm" nới thêm 50
+  const INITIAL_VISIBLE = 50;
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE);
+
   // Real-time matching for existing library examples (0ms instant)
   const existingExamples = useMemo(() => {
     if (!isAddingNew || !newTerm.trim() || newTerm.trim().length < 2) return [];
@@ -56,6 +65,8 @@ export default function TermsList({
     if (!cleanWord || cleanWord.length < 2) return [];
     return findExistingExamples(cleanWord);
   }, [newTerm, isAddingNew]);
+
+  const { confirmDialog } = useConfirm();
 
   // Real-time AI suggestion debounce (450ms)
   useEffect(() => {
@@ -80,7 +91,7 @@ export default function TermsList({
           }
         }
       } catch (err) {
-        console.warn('AI suggestion warning:', err);
+        toast('Không lấy được gợi ý AI. Kiểm tra kết nối mạng hoặc mã API trong Cài đặt.', { type: 'error', key: 'ai-suggest' });
       } finally {
         setLoadingSuggestion(false);
       }
@@ -108,9 +119,28 @@ export default function TermsList({
     try {
       await playAudio(text);
     } catch (e) {
-      console.error(e);
+      toast('Không phát được âm thanh. Kiểm tra SPEECH_KEY hoặc kết nối mạng.', { type: 'error', key: 'tts' });
     } finally {
       setPlayingId(null);
+    }
+  };
+
+  const handleTranslateRowExample = async (card, sentence) => {
+    if (!card || !sentence || translatingCardId === card.id) return;
+    setTranslatingCardId(card.id);
+    try {
+      const viTranslation = await translateExample(sentence);
+      if (viTranslation && onUpdateCard) {
+        onUpdateCard({
+          ...card,
+          example_vi: viTranslation,
+        });
+      }
+    } catch (err) {
+      console.error('Translation error in TermsList:', err);
+      toast(err.message || 'Không thể dịch lúc này.', { type: 'error', key: 'translate' });
+    } finally {
+      setTranslatingCardId(null);
     }
   };
 
@@ -126,13 +156,22 @@ export default function TermsList({
       if (ipa && onUpdateCardIpa) {
         onUpdateCardIpa(card.id, ipa);
       } else if (!ipa) {
-        alert('Không tìm thấy phiên âm offline cho từ này. Hãy thêm mã kết nối AI trong Cài đặt để AI tự động tạo phiên âm.');
+        toast('Không tìm thấy phiên âm offline cho từ này. Hãy thêm mã kết nối AI trong Cài đặt để AI tự động tạo phiên âm.', { type: 'error', key: 'ipa' });
       }
     } catch (err) {
-      console.error('Failed to create IPA in TermsList:', err);
+      toast('Không tạo được phiên âm cho từ này. Kiểm tra kết nối mạng.', { type: 'error', key: 'ipa' });
     } finally {
       setLoadingIpaId(null);
     }
+  };
+
+  const handleDeleteCardClick = async (card) => {
+    const ok = await confirmDialog({
+      title: 'Xóa từ',
+      message: `Xóa từ "${card.term}" khỏi học phần?`,
+      confirmLabel: 'Xóa',
+    });
+    if (ok) onDeleteCard(card.id);
   };
 
   const handleSaveNewCard = (e) => {
@@ -223,16 +262,25 @@ export default function TermsList({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isAddingNew]);
 
-  const filteredCards = cards.filter((card) => {
-    if (filterStarred && !card.isStarred) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchTerm = card.term.toLowerCase().includes(q);
-      const matchDef = card.definition.toLowerCase().includes(q);
-      return matchTerm || matchDef;
-    }
-    return true;
-  });
+  const filteredCards = useMemo(() => {
+    return cards.filter((card) => {
+      if (filterStarred && !card.isStarred) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matchTerm = card.term.toLowerCase().includes(q);
+        const matchDef = card.definition.toLowerCase().includes(q);
+        return matchTerm || matchDef;
+      }
+      return true;
+    });
+  }, [cards, filterStarred, searchQuery]);
+
+  // Đổi bộ lọc/tìm kiếm -> về window 50 đầu
+  useEffect(() => {
+    setVisibleCount(INITIAL_VISIBLE);
+  }, [searchQuery, filterStarred]);
+
+  const visibleCards = filteredCards.slice(0, visibleCount);
 
   return (
     <div className="terms-section">
@@ -590,7 +638,7 @@ export default function TermsList({
             : 'Không tìm thấy từ vựng phù hợp.'}
         </div>
       ) : (
-        filteredCards.map((card) => {
+        visibleCards.map((card) => {
           if (editingCardId === card.id) {
             return (
               <div
@@ -852,7 +900,30 @@ export default function TermsList({
                   >
                     <Volume2 size={13} />
                   </button>
-                  {card.example_vi && <span style={{ color: 'var(--text-secondary)' }}> — {card.example_vi}</span>}
+                  {card.example_vi ? (
+                    <span style={{ color: 'var(--text-secondary)' }}> — {card.example_vi}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-translate-example"
+                      onClick={() => handleTranslateRowExample(card, card.example || parsed.exampleText)}
+                      disabled={translatingCardId === card.id}
+                      style={{ marginLeft: 4 }}
+                      title="Dịch câu ví dụ sang tiếng Việt"
+                    >
+                      {translatingCardId === card.id ? (
+                        <>
+                          <Loader2 size={11} className="spin-icon" />
+                          <span>Đang dịch...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Languages size={11} />
+                          <span>Dịch ví dụ</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <button
@@ -899,11 +970,7 @@ export default function TermsList({
 
               <button
                 className="btn btn-icon btn-ghost"
-                onClick={() => {
-                  if (confirm(`Xóa từ "${card.term}" khỏi học phần?`)) {
-                    onDeleteCard(card.id);
-                  }
-                }}
+                onClick={(e) => { e.stopPropagation(); handleDeleteCardClick(card); }}
                 title="Xóa từ"
               >
                 <Trash2 size={18} />
@@ -913,6 +980,19 @@ export default function TermsList({
         );
       })
       )}
+
+      {filteredCards.length > visibleCount && (
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={() => setVisibleCount((c) => c + INITIAL_VISIBLE)}
+          style={{ width: '100%', marginTop: 12 }}
+        >
+          Hiển thị thêm {Math.min(INITIAL_VISIBLE, filteredCards.length - visibleCount)} từ ({visibleCards.length}/{filteredCards.length})
+        </button>
+      )}
     </div>
   );
 }
+
+export default React.memo(TermsList);

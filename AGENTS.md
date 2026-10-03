@@ -191,26 +191,44 @@
 
 ---
 
-### 2.16. Mô Hình Mặc Định: Manager-Orchestrator & 60s Watchdog Liveness
-- **Bối cảnh & Triệu chứng**: Đọc và sửa hàng chục file trực tiếp trong cửa sổ chat chính làm context phình to (100k-200k tokens), gây tốn chi phí và làm AI bị loãng chú ý (Attention Drift). Nếu subagent bị kẹt do interactive prompt hoặc loop thì session bị đơ.
+### 2.16. Mô Hình Mặc Định: Manager-Orchestrator & Watchdog Liveness Heartbeat
+- **Bối cảnh & Triệu chứng**: Đọc và sửa hàng chục file trực tiếp trong cửa sổ chat chính làm context phình to (100k-200k tokens), gây tốn chi phí và làm AI bị loãng chú ý (Attention Drift). Nếu subagent bị kẹt do interactive prompt hoặc loop thì session bị đơ. Ngược lại, nếu kill cứng nhắc đúng 60s khi subagent đang chạy test/build sẽ làm gãy công việc.
 - **CẤM**: 
   - KHÔNG đọc hàng chục file code vào context chính khi giải quyết task đa file (> 1 file).
   - KHÔNG dispatch subagents mà không đặt Watchdog timer giám sát.
+  - TUYỆT ĐỐI KHÔNG kill subagent đúng 60s nếu subagent vẫn đang chạy bình thường, không bị nghẽn/treo.
 - **ĐÚNG**:
   - Antigravity hoạt động như **Manager / Orchestrator**: Context chính luôn tinh gọn (< 25k tokens), phân rã task thành các nhóm file độc lập và giao việc cho **Subagents song song (Parallel dispatch)**.
-  - BẮT BUỘC đặt **Watchdog Timer 60s** (`schedule(DurationSeconds=60, TimerCondition='any')`) ngầm mỗi khi dispatch subagents.
-  - Nếu sau 60s chưa xong: Gọi `manage_subagents(Action='list')` kiểm tra `stateDetail`. Nếu bị kẹt hoặc loop -> gọi `manage_subagents(Action='kill')` và tự động hồi phục.
+  - BẮT BUỘC đặt **Watchdog Timer 60s** (`schedule(DurationSeconds=60, TimerCondition='any')`) ngầm mỗi khi dispatch subagents như một nhịp heartbeat kiểm tra sinh tồn.
+  - Khi timer 60s kích hoạt: Gọi `manage_subagents(Action='list')` bắt mạch `stateDetail`. Nếu subagent vẫn đang tiến triển (đang chạy tool, chạy test suite, build code) -> BẮT BUỘC gia hạn thêm timer 60s. CHỈ gọi `manage_subagents(Action='kill')` khi subagent bị kẹt loop, đơ không sinh output hoặc chờ input ảo.
 
 ---
 
-### 2.17. Kích Hoạt Thinking With OpenCode Cho Vấn Đề Phức Tạp & Dự Án Cần Thảo Luận
-- **Bối cảnh & Triệu chứng**: Khi gặp bài toán hóc búa, trade-off kiến trúc (ví dụ: tối ưu cache, cấu trúc dữ liệu, vượt bot detection, phân luồng), nếu 1 AI tự nghĩ tự làm dễ sinh ra thiên kiến (bias) hoặc bỏ sót rủi ro.
-- **CẤM**: KHÔNG tự ý chốt kiến trúc phức tạp khi chưa có phân tích Pre-Mortem rủi ro.
+### 2.17. Kích Hoạt Thinking With OpenCode Cho Vấn Đề Phức Tạp & Giữ OpenCode Cho Kiểm Thử QA
+- **Bối cảnh & Triệu chứng**: Khi gặp bài toán hóc búa, trade-off kiến trúc (ví dụ: tối ưu cache, cấu trúc dữ liệu, vượt bot detection, phân luồng), nếu 1 AI tự nghĩ tự làm dễ sinh ra thiên kiến (bias) hoặc bỏ sót rủi ro. Tuy nhiên, gửi prompt phân tích quá dài, đa câu hỏi cho OpenCode CLI sẽ gây timeout (>120s) và treo process.
+- **CẤM**: 
+  - KHÔNG tự ý chốt kiến trúc phức tạp khi chưa có phân tích Pre-Mortem rủi ro.
+  - KHÔNG gửi prompt phân tích đa nhiệm cồng kềnh cho OpenCode CLI làm nghẽn tiến trình.
 - **ĐÚNG**:
-  - BẮT BUỘC kích hoạt **Dual-Brain Co-Thinking với OpenCode** (qua OpenCode Bridge / Qwen 27B / Mimo 2.6 / Solar Pro) để:
-    1. Cùng suy nghĩ, phản biện điểm mù (Red Team Pre-Mortem).
-    2. Đánh giá ưu/nhược điểm các phương án và tổng hợp phương án tối ưu vào Kế hoạch.
-    3. Dùng OpenCode làm QA Tester độc lập (0đ) để rà soát Git Diff trước khi báo cáo User.
+  - OpenCode chỉ chuyên trách kiểm thử độc lập (QA Tester / Red Team Reviewer) với chi phí 0đ: kiểm thử git diff, bắt lỗi biên, chạy test chéo.
+  - Mọi prompt giao cho OpenCode BẮT BUỘC phải chia nhỏ (chunked prompts), đơn nhiệm, có tiêu chí pass/fail nhị phân rõ ràng để hoàn thành nhanh dưới 30s.
+
+---
+
+### 2.18. Quy Tắc Test Kinh Tế (Scoped Test Gates & Parallel Verification)
+- **Bối cảnh & Triệu chứng**: Trong 3 plan (P0/P1/P2), reviewer bị lệnh "chạy lại cả 4 gate vì không tin report" → mỗi task chạy toàn bộ suite 4-16 lần, ~200 lần chạy test cho ~4.700 dòng diff, phung phí token/thời gian. Test những phần không đụng tới = mua sự an toàn bằng tiền.
+- **CẤM**:
+  - KHÔNG chạy full suite cho thay đổi phạm vi hẹp (sửa 1 file/module → chỉ chạy test của file/module đó).
+  - KHÔNG chạy Playwright/e2e khi diff không đụng UI flow (CSS-only, backend-only → bỏ qua e2e).
+  - KHÔNG ra lệnh reviewer "re-run all gates / don't trust the report" — reviewer chỉ verify evidence + chạy tối đa 1-2 test có thể bắt lỗi của diff đó; thiếu evidence → hỏi implementer lấy output, không tự replay cả matrix.
+  - KHÔNG chạy song song nhưng tuần tự các gate độc lập (backend ∥ frontend ∥ build phải chạy cùng lúc).
+  - KHÔNG để bug lặp lại 2 lần: root cause fix xong BẮT BUỘC ghi 1 dòng vào `LESSONS.md` ngay trong task đó (ledger `.superpowers/` không tính); trước khi sửa khu vực đó phải đọc `LESSONS.md`.
+- **ĐÚNG**:
+  - **Phân loại diff trước khi test**: (A) local 1 file/module → test của code đổi + lint/typecheck; (B) shared logic (auth, sync, cache key, hook/util dùng lại) → test direct dependents; (C) dependency/build config/migration/global format → full suite MỘT LẦN ở final gate.
+  - Câu hỏi quyết định: *"Test nào sẽ FAIL nếu thay đổi này sai?"* — chạy đúng test đó.
+  - Implementer chạy gate MỘT LẦN, ghi raw output vào report; reviewer spot-check đối chiếu output + đọc diff.
+  - Gate độc lập giao subagent/nhánh tool call song song trên cùng HEAD, gộp kết quả 1 verdict.
+  - Test mới: kiểm tra đã có test cover behavior này chưa — chỉ viết test cho dòng/behavior THAY ĐỔI.
 
 ---
 

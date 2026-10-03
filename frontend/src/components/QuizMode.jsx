@@ -1,0 +1,633 @@
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import confetti from 'canvas-confetti';
+import {
+  HelpCircle,
+  CheckCircle2,
+  XCircle,
+  Volume2,
+  ArrowLeft,
+  ArrowRight,
+  RotateCw,
+  Trophy,
+  Award,
+  Sparkles,
+  AlertCircle,
+  FileQuestion,
+  ChevronRight,
+} from 'lucide-react';
+import { generateQuiz, checkAnswer, evaluateQuizResults } from '../services/quizEngine';
+import { playAudio } from '../services/api';
+import { getTargetSpellingWord } from '../services/spellingEngine';
+import { cleanTextForTTS } from '../services/termParser';
+import { audioPrefetchManager } from '../services/audioPrefetchManager';
+import { toast } from '../services/toast';
+
+export default function QuizMode({
+  set,
+  sets = [],
+  recentLearnedCards = [],
+  onSelectSet,
+  onBackToLearn,
+}) {
+  const [selectedDeckSource, setSelectedDeckSource] = useState('current');
+  const [questionCountChoice, setQuestionCountChoice] = useState(10);
+
+  // Deck lựa chọn
+  const effectiveDeck = useMemo(() => {
+    if (selectedDeckSource === 'recent' && recentLearnedCards.length >= 1) {
+      return {
+        id: 'recent',
+        title: 'Các từ vừa học gần nhất',
+        cards: recentLearnedCards,
+      };
+    }
+    if (selectedDeckSource !== 'current' && selectedDeckSource !== 'recent') {
+      const target = sets.find((s) => s.id === selectedDeckSource);
+      if (target && Array.isArray(target.cards)) {
+        return target;
+      }
+    }
+    return set || { id: 'default', title: 'Học phần', cards: [] };
+  }, [selectedDeckSource, recentLearnedCards, sets, set]);
+
+  const effectiveCards = effectiveDeck?.cards || [];
+
+  // Trạng thái bài thi
+  const [questions, setQuestions] = useState([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [userAnswers, setUserAnswers] = useState({});
+  const [selectedOption, setSelectedOption] = useState(null);
+  const [answerState, setAnswerState] = useState('answering'); // 'answering' | 'checked'
+  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [isFinished, setIsFinished] = useState(false);
+  const [quizResults, setQuizResults] = useState(null);
+
+  // Khởi tạo bài thi mới
+  const initQuiz = useCallback(() => {
+    if (!effectiveCards || effectiveCards.length === 0) {
+      setQuestions([]);
+      return;
+    }
+    const count = Math.min(questionCountChoice, Math.max(effectiveCards.length, 5));
+    const generated = generateQuiz(effectiveCards, {
+      count,
+      includeTypes: ['multiple_choice', 'true_false', 'fill_blank'],
+    });
+
+    setQuestions(generated);
+    setCurrentIndex(0);
+    setUserAnswers({});
+    setSelectedOption(null);
+    setAnswerState('answering');
+    setIsFinished(false);
+    setQuizResults(null);
+  }, [effectiveCards, questionCountChoice]);
+
+  const deckKey = `${effectiveDeck?.id || 'none'}-${effectiveCards.length}-${questionCountChoice}-${selectedDeckSource}`;
+  const prevDeckKeyRef = useRef('');
+
+  useEffect(() => {
+    if (prevDeckKeyRef.current !== deckKey) {
+      prevDeckKeyRef.current = deckKey;
+      initQuiz();
+    }
+  }, [deckKey, initQuiz]);
+
+  // Prefetch: câu hỏi lấy từ bộ thẻ trộn, không theo index deck → prefetch theo thẻ cụ thể
+  useEffect(() => {
+    const current = questions[currentIndex];
+    const next = questions[currentIndex + 1];
+    audioPrefetchManager.prefetchCardsNow([current?.card, next?.card]);
+  }, [currentIndex, questions]);
+
+  const advanceTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (advanceTimerRef.current) {
+        clearTimeout(advanceTimerRef.current);
+      }
+    };
+  }, []);
+
+  const currentQuestion = questions[currentIndex] || null;
+
+  // Phát âm Azure TTS
+  const handleSpeak = useCallback(async (text) => {
+    if (!text || isPlayingAudio) return;
+    try {
+      setIsPlayingAudio(true);
+      await playAudio(text);
+    } catch (e) {
+      toast('Không phát được âm thanh. Kiểm tra kết nối mạng.', { type: 'error', key: 'tts' });
+    } finally {
+      setIsPlayingAudio(false);
+    }
+  }, [isPlayingAudio]);
+
+  // Chọn câu trả lời
+  const handleSelectOption = (option) => {
+    if (answerState === 'checked' || !currentQuestion) return;
+
+    const answerValue = option.text !== undefined ? option.text : option.value;
+    setSelectedOption(option);
+    setAnswerState('checked');
+
+    const updatedAnswers = {
+      ...userAnswers,
+      [currentQuestion.id]: answerValue,
+    };
+    setUserAnswers(updatedAnswers);
+
+    const { isCorrect } = checkAnswer(currentQuestion, answerValue);
+
+    // Nếu trả lời đúng, tự động chuyển sau 1.2s; nếu sai, chờ người dùng đọc đáp án đúng rồi bấm Tiếp
+    if (isCorrect) {
+      advanceTimerRef.current = setTimeout(() => {
+        handleNextQuestion(updatedAnswers);
+      }, 1200);
+    }
+  };
+
+  // Chuyển sang câu kế tiếp hoặc hoàn thành
+  const handleNextQuestion = (answersMap = userAnswers) => {
+    if (advanceTimerRef.current) {
+      clearTimeout(advanceTimerRef.current);
+    }
+
+    if (currentIndex + 1 < questions.length) {
+      setCurrentIndex((prev) => prev + 1);
+      setSelectedOption(null);
+      setAnswerState('answering');
+    } else {
+      // Hoàn thành bài thi
+      const evaluated = evaluateQuizResults(questions, answersMap);
+      setQuizResults(evaluated);
+      setIsFinished(true);
+
+      // Bắn pháo hoa confetti nếu đạt >= 60%
+      if (evaluated.percentage >= 60) {
+        try {
+          confetti({
+            particleCount: 80,
+            spread: 80,
+            ticks: 60,
+            origin: { y: 0.55 },
+          });
+        } catch (e) {}
+      }
+    }
+  };
+
+  // Trống thẻ
+  if (!effectiveCards || effectiveCards.length === 0) {
+    return (
+      <div className="study-mode-container">
+        <div className="empty-state-card" style={{ textAlign: 'center', padding: '48px 24px' }}>
+          <FileQuestion size={48} color="#939bb4" style={{ marginBottom: 16 }} />
+          <h2 style={{ color: 'var(--text-primary)', marginBottom: 8 }}>Học phần chưa có thẻ từ vựng</h2>
+          <p style={{ color: 'var(--text-secondary)', marginBottom: 20 }}>
+            Vui lòng thêm từ vựng vào học phần trước khi bắt đầu làm bài thi kiểm tra.
+          </p>
+          <button type="button" className="btn btn-secondary" onClick={onBackToLearn}>
+            <ArrowLeft size={16} />
+            <span>Quay lại học thẻ</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // MÀN HÌNH KẾT QUẢ BÀI THI
+  if (isFinished && quizResults) {
+    return (
+      <div className="study-mode-container quiz-finish-container">
+        <div className="spelling-finish-card quiz-results-card">
+          <div
+            className="resume-icon-badge"
+            style={{
+              background:
+                quizResults.percentage >= 80
+                  ? 'rgba(35, 194, 137, 0.15)'
+                  : quizResults.percentage >= 60
+                  ? 'rgba(66, 85, 255, 0.15)'
+                  : 'rgba(255, 114, 91, 0.15)',
+              color:
+                quizResults.percentage >= 80
+                  ? '#23c289'
+                  : quizResults.percentage >= 60
+                  ? '#4255ff'
+                  : '#ff725b',
+            }}
+          >
+            {quizResults.percentage >= 80 ? (
+              <Trophy size={48} />
+            ) : quizResults.percentage >= 60 ? (
+              <Award size={48} />
+            ) : (
+              <AlertCircle size={48} />
+            )}
+          </div>
+
+          <h2 className="resume-title" style={{ fontSize: 26, fontWeight: 800 }}>
+            {quizResults.percentage >= 90
+              ? 'Xuất sắc tuyệt đối! 🏆'
+              : quizResults.percentage >= 80
+              ? 'Kết quả rất tốt! 🌟'
+              : quizResults.percentage >= 60
+              ? 'Đạt yêu cầu! 👍'
+              : 'Cần ôn tập thêm! 💪'}
+          </h2>
+
+          <p className="resume-desc" style={{ maxWidth: 520, margin: '8px auto 20px auto' }}>
+            Bạn đã hoàn thành bài thi cho bộ từ <strong>{effectiveDeck?.title || set?.title}</strong> với xếp loại{' '}
+            <strong style={{ color: 'var(--accent-blue)' }}>{quizResults.rank}</strong>.
+          </p>
+
+          {/* Metric Stats Pills */}
+          <div className="srs-stats-pills-row" style={{ margin: '20px 0 28px 0' }}>
+            <div className="srs-stat-pill">
+              <span className="pill-label">Điểm số</span>
+              <span
+                className="pill-val"
+                style={{
+                  color:
+                    quizResults.percentage >= 80
+                      ? '#23c289'
+                      : quizResults.percentage >= 60
+                      ? '#4255ff'
+                      : '#ff725b',
+                  fontSize: 24,
+                  fontWeight: 800,
+                }}
+              >
+                {quizResults.percentage}%
+              </span>
+            </div>
+            <div className="srs-stat-pill">
+              <span className="pill-label">Số câu đúng</span>
+              <span className="pill-val text-success">
+                {quizResults.correctCount} / {quizResults.total}
+              </span>
+            </div>
+            <div className="srs-stat-pill">
+              <span className="pill-label">Số câu sai</span>
+              <span className="pill-val text-danger">{quizResults.incorrectCount}</span>
+            </div>
+            <div className="srs-stat-pill">
+              <span className="pill-label">Xếp loại</span>
+              <span className="pill-val text-primary">{quizResults.rank}</span>
+            </div>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="resume-actions" style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={initQuiz}
+              style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px' }}
+            >
+              <RotateCw size={17} />
+              <span>Làm lại bài thi</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={onBackToLearn}
+              style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px' }}
+            >
+              <ArrowLeft size={17} />
+              <span>Quay lại học thẻ</span>
+            </button>
+          </div>
+
+          {/* Review Incorrect Questions Section */}
+          {quizResults.incorrectCount > 0 && (
+            <div className="quiz-review-section" style={{ marginTop: 36, textAlign: 'left' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  marginBottom: 16,
+                  borderBottom: '1px solid var(--border-color)',
+                  paddingBottom: 8,
+                }}
+              >
+                <AlertCircle size={18} color="#ff725b" />
+                <h3 style={{ fontSize: 16, fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
+                  Xem lại {quizResults.incorrectCount} câu trả lời chưa đúng
+                </h3>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {quizResults.details
+                  .filter((d) => !d.isCorrect)
+                  .map((item, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        background: 'var(--bg-main)',
+                        border: '1px solid rgba(255, 114, 91, 0.3)',
+                        borderRadius: 10,
+                        padding: '14px 18px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                        <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
+                          {item.question.headword || item.question.prompt}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 11,
+                            padding: '2px 8px',
+                            borderRadius: 12,
+                            background: 'rgba(255, 114, 91, 0.15)',
+                            color: '#ff725b',
+                            fontWeight: 600,
+                          }}
+                        >
+                          {item.question.type === 'multiple_choice'
+                            ? 'Trắc nghiệm'
+                            : item.question.type === 'true_false'
+                            ? 'Đúng / Sai'
+                            : 'Điền từ'}
+                        </span>
+                      </div>
+
+                      <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                        {item.question.subPrompt}
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+                        <div style={{ color: '#ff725b' }}>
+                          ✖ Câu trả lời của bạn: <strong>{String(item.userAnswer || '(Bỏ trống)')}</strong>
+                        </div>
+                        <div style={{ color: '#23c289' }}>
+                          ✔ Đáp án chính xác: <strong>{String(item.correctAnswer)}</strong>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // MÀN HÌNH LÀM BÀI THI QUIZ
+  const progressPercent = Math.round(((currentIndex + 1) / questions.length) * 100);
+
+  return (
+    <div className="study-mode-container quiz-mode-wrapper">
+      {/* Quiz Header Bar */}
+      <div className="study-mode-header" style={{ marginBottom: 16 }}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={onBackToLearn}
+          title="Quay lại Ôn tập"
+        >
+          <ArrowLeft size={16} />
+          <span>Thoát</span>
+        </button>
+
+        <div className="study-mode-meta" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
+            Câu {currentIndex + 1} / {questions.length}
+          </span>
+          <span className="quiz-badge-type" style={{ fontSize: 11, background: 'rgba(66, 85, 255, 0.15)', color: '#4255ff', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>
+            {currentQuestion?.type === 'multiple_choice'
+              ? 'Trắc nghiệm'
+              : currentQuestion?.type === 'true_false'
+              ? 'Đúng / Sai'
+              : 'Điền từ khuyết'}
+          </span>
+        </div>
+
+        {/* Deck Selector */}
+        <select
+          className="lobby-deck-select"
+          style={{ maxWidth: 220, fontSize: 12, padding: '4px 10px' }}
+          value={selectedDeckSource}
+          onChange={(e) => {
+            setSelectedDeckSource(e.target.value);
+            if (e.target.value !== 'current' && e.target.value !== 'recent' && onSelectSet) {
+              onSelectSet(e.target.value);
+            }
+          }}
+        >
+          <option value="current">📁 {set?.title || 'Bộ hiện tại'}</option>
+          {recentLearnedCards.length >= 1 && (
+            <option value="recent">⭐ Vừa học ({recentLearnedCards.length})</option>
+          )}
+          {sets
+            .filter((s) => s.id !== set?.id && Array.isArray(s.cards) && s.cards.length >= 1)
+            .map((s) => (
+              <option key={s.id} value={s.id}>
+                📚 {s.title}
+              </option>
+            ))}
+        </select>
+      </div>
+
+      {/* Progress Bar Gradient */}
+      <div className="test-progress-bar-container" style={{ margin: '8px 0 24px 0' }}>
+        <div
+          className="test-progress-fill"
+          style={{
+            width: `${progressPercent}%`,
+            background: 'linear-gradient(90deg, #4255ff 0%, #23c289 100%)',
+            height: 6,
+            borderRadius: 3,
+            transition: 'width 0.3s ease',
+          }}
+        />
+      </div>
+
+      {/* Main Question Card */}
+      {currentQuestion && (
+        <div
+          className="quiz-question-box"
+          style={{
+            background: 'var(--bg-card)',
+            border: '1px solid var(--border-color)',
+            borderRadius: 16,
+            padding: '32px 24px',
+            maxWidth: 680,
+            margin: '0 auto',
+            boxShadow: '0 8px 30px rgba(0, 0, 0, 0.25)',
+          }}
+        >
+          {/* Sub prompt instruction */}
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 12, fontWeight: 600 }}>
+            {currentQuestion.subPrompt}
+          </div>
+
+          {/* Question Prompt Hero */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              background: 'var(--bg-main)',
+              borderRadius: 12,
+              padding: '20px 24px',
+              marginBottom: 20,
+              border: '1px solid var(--border-color)',
+            }}
+          >
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div
+                style={{
+                  fontSize: 22,
+                  fontWeight: 800,
+                  color: 'var(--text-primary)',
+                  letterSpacing: '-0.3px',
+                  lineHeight: 1.4,
+                  wordBreak: 'break-word',
+                }}
+              >
+                {currentQuestion.prompt}
+              </div>
+
+              {currentQuestion.type === 'true_false' && (
+                <div style={{ marginTop: 10, fontSize: 16, color: '#4255ff', fontWeight: 600 }}>
+                  👉 {currentQuestion.displayedDefinition}
+                </div>
+              )}
+            </div>
+
+            {/* Speaker Button for Azure TTS */}
+            <button
+              type="button"
+              className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleSpeak(currentQuestion.headword || currentQuestion.prompt);
+              }}
+              onTouchStart={(e) => e.stopPropagation()}
+              title="Phát âm tiếng Anh chuẩn Azure TTS"
+              style={{
+                marginLeft: 16,
+                width: 44,
+                height: 44,
+                borderRadius: '50%',
+                background: 'rgba(66, 85, 255, 0.15)',
+                color: '#4255ff',
+                flexShrink: 0,
+              }}
+            >
+              <Volume2 size={22} />
+            </button>
+          </div>
+
+          {/* Options Grid */}
+          <div
+            className="quiz-options-grid"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: currentQuestion.type === 'true_false' ? '1fr 1fr' : '1fr',
+              gap: 12,
+            }}
+          >
+            {currentQuestion.options.map((opt) => {
+              const optVal = opt.text !== undefined ? opt.text : opt.value;
+              const isSelected = selectedOption && (selectedOption.text === opt.text || selectedOption.value === opt.value);
+              const isOptionCorrect = opt.isCorrect;
+
+              let btnStyle = {
+                background: 'var(--bg-main)',
+                border: '1.5px solid var(--border-color)',
+                color: 'var(--text-primary)',
+              };
+
+              if (answerState === 'checked') {
+                if (isOptionCorrect) {
+                  // Đáp án đúng luôn sáng Xanh lá
+                  btnStyle = {
+                    background: 'rgba(35, 194, 137, 0.18)',
+                    border: '1.5px solid #23c289',
+                    color: '#23c289',
+                    fontWeight: 700,
+                  };
+                } else if (isSelected && !isOptionCorrect) {
+                  // Đáp án người dùng chọn bị sai sáng Đỏ
+                  btnStyle = {
+                    background: 'rgba(255, 77, 79, 0.18)',
+                    border: '1.5px solid #ff4d4f',
+                    color: '#ff4d4f',
+                    fontWeight: 700,
+                  };
+                } else {
+                  btnStyle = {
+                    ...btnStyle,
+                    opacity: 0.5,
+                  };
+                }
+              }
+
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className="quiz-option-btn"
+                  onClick={() => handleSelectOption(opt)}
+                  disabled={answerState === 'checked'}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '16px 20px',
+                    borderRadius: 12,
+                    fontSize: 15,
+                    cursor: answerState === 'checked' ? 'default' : 'pointer',
+                    transition: 'all 0.15s ease',
+                    textAlign: 'left',
+                    lineHeight: 1.4,
+                    ...btnStyle,
+                  }}
+                >
+                  <span style={{ flex: 1, minWidth: 0 }}>{String(opt.text)}</span>
+
+                  {answerState === 'checked' && isOptionCorrect && (
+                    <CheckCircle2 size={18} color="#23c289" style={{ marginLeft: 10, flexShrink: 0 }} />
+                  )}
+                  {answerState === 'checked' && isSelected && !isOptionCorrect && (
+                    <XCircle size={18} color="#ff4d4f" style={{ marginLeft: 10, flexShrink: 0 }} />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Action Row after answering */}
+          {answerState === 'checked' && (
+            <div
+              style={{
+                marginTop: 20,
+                display: 'flex',
+                justifyContent: 'flex-end',
+                alignItems: 'center',
+                animation: 'fadeIn 0.2s ease',
+              }}
+            >
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => handleNextQuestion()}
+                style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 22px' }}
+              >
+                <span>{currentIndex + 1 < questions.length ? 'Câu tiếp theo' : 'Xem kết quả'}</span>
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

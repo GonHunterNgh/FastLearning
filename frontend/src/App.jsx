@@ -1,20 +1,10 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import Header from './components/Header';
 import LearnMode from './components/LearnMode';
 import ModeNavigation from './components/ModeNavigation';
 import MatchMode from './components/MatchMode';
 import SpellingMode from './components/SpellingMode';
-import ImportModal from './components/ImportModal';
-import AiGenerateModal from './components/AiGenerateModal';
-import DailyDueGreetingModal from './components/DailyDueGreetingModal';
-import CreateSetModal from './components/CreateSetModal';
-import SettingsModal from './components/SettingsModal';
-import FolderModal from './components/FolderModal';
-import AuthModal from './components/AuthModal';
-import AdminModal from './components/AdminModal';
-import AdminWorkspace from './components/AdminWorkspace';
-import FeedbackModal from './components/FeedbackModal';
-import BackgroundImportWidget from './components/BackgroundImportWidget';
+import QuizMode from './components/QuizMode';
 import { getQuizletImportStatus, cancelQuizletImport, fetchTodaySchedules } from './services/api';
 import {
   getSets,
@@ -31,22 +21,41 @@ import {
   saveFolders,
   getRecentLearnedCards,
   saveRecentLearnedCards,
+  hasSeenHelp,
+  markHelpSeen,
 } from './services/storage';
 import {
   getCurrentUser,
-  getAuthToken,
-  login,
   clearAuthSession,
   syncUserData,
   fetchUserData,
-  fetchAllSystemSets,
+  fetchSharedSet,
   fetchAllUsers,
 } from './services/auth';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder } from './services/exportFolderEngine';
-import { Folder, Plus, PlusCircle, Clock, Calendar, Shield, Sparkles, Rocket, X, CheckCircle2, Trash2 } from 'lucide-react';
+import { Folder, Plus, PlusCircle, Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2 } from 'lucide-react';
+import ErrorBoundary from './components/ErrorBoundary';
+import ToastStack from './components/ToastStack';
+import HelpModal from './components/HelpModal';
+import { useConfirm } from './components/ConfirmProvider';
+import { toast } from './services/toast';
+
+const AdminModal = React.lazy(() => import('./components/AdminModal'));
+const AdminWorkspace = React.lazy(() => import('./components/AdminWorkspace'));
+const ImportModal = React.lazy(() => import('./components/ImportModal'));
+const AiGenerateModal = React.lazy(() => import('./components/AiGenerateModal'));
+const DailyDueGreetingModal = React.lazy(() => import('./components/DailyDueGreetingModal'));
+const CreateSetModal = React.lazy(() => import('./components/CreateSetModal'));
+const SettingsModal = React.lazy(() => import('./components/SettingsModal'));
+const FolderModal = React.lazy(() => import('./components/FolderModal'));
+const AuthModal = React.lazy(() => import('./components/AuthModal'));
+const FeedbackModal = React.lazy(() => import('./components/FeedbackModal'));
+const HandsFreeAudioModal = React.lazy(() => import('./components/HandsFreeAudioModal'));
+const AnalyticsModal = React.lazy(() => import('./components/AnalyticsModal'));
+const BackgroundImportWidget = React.lazy(() => import('./components/BackgroundImportWidget'));
 
 export default function App() {
   const [sets, setSets] = useState(() => getSets());
@@ -59,6 +68,8 @@ export default function App() {
   const [isCreateSetOpen, setIsCreateSetOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isHandsFreeOpen, setIsHandsFreeOpen] = useState(false);
+  const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [authNotice, setAuthNotice] = useState('');
   const [authInitialMode, setAuthInitialMode] = useState('login');
@@ -123,6 +134,7 @@ export default function App() {
   });
   const [isAiGenerateOpen, setIsAiGenerateOpen] = useState(false);
   const [aiGenerateFolderId, setAiGenerateFolderId] = useState(null);
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isDailyGreetingOpen, setIsDailyGreetingOpen] = useState(() => {
     try {
       return !sessionStorage.getItem('quizfast_greeting_dismissed');
@@ -157,6 +169,39 @@ export default function App() {
     setFeedbackContext(ctx);
     setIsFeedbackOpen(true);
   }, []);
+
+  const { confirmDialog } = useConfirm();
+
+  // Share Set Link URL Parameter Detection
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const shareId = params.get('share_set') || params.get('set');
+      if (!shareId) return;
+
+      const existing = sets.find((s) => s.id === shareId);
+      if (existing) {
+        setActiveId(shareId);
+        setActiveSetId(shareId);
+      } else {
+        fetchSharedSet(shareId).then((found) => {
+          if (found) {
+            setSets((prev) => {
+              if (prev.some((p) => p.id === found.id)) return prev;
+              const next = [found, ...prev];
+              saveSets(next);
+              return next;
+            });
+            setActiveId(found.id);
+            setActiveSetId(found.id);
+            toast(`Đã nạp học phần được chia sẻ: "${found.title}"!`, { type: 'success' });
+          }
+        });
+      }
+    } catch (e) {
+      console.warn('Share set link detection error:', e);
+    }
+  }, [sets]);
 
   // Time-Travel Simulated Date state & Today's Schedules
   const [simulatedDate, setSimulatedDate] = useState(() => {
@@ -199,23 +244,6 @@ export default function App() {
   }, [loadTodaySchedules]);
 
 
-  // Auto-login test admin account ONLY in explicit development mode via ?test_admin=1
-  useEffect(() => {
-    const isTestMode = typeof window !== 'undefined' && window.location.search.includes('test_admin=1');
-    const isExplicitLoggedOut = sessionStorage.getItem('explicit_logged_out') === 'true';
-    if (isTestMode && !isExplicitLoggedOut && (!currentUser || !getAuthToken())) {
-      login('admin', '123456789')
-        .then((data) => {
-          if (data?.user) {
-            setCurrentUser(data.user);
-          }
-        })
-        .catch((err) => {
-          console.warn('Auto-login test admin account failed:', err);
-        });
-    }
-  }, []);
-
   // Sync theme to document element
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -227,19 +255,26 @@ export default function App() {
     if (!currentUser) return;
 
     // 1. Fetch user data from database
-    fetchUserData().then((cloudData) => {
-      if (cloudData && Array.isArray(cloudData.sets)) {
-        setSets(cloudData.sets);
-        saveSets(cloudData.sets);
-        if (Array.isArray(cloudData.folders)) {
-          setFolders(cloudData.folders);
-          saveFolders(cloudData.folders);
+    fetchUserData()
+      .then((cloudData) => {
+        if (cloudData && Array.isArray(cloudData.sets)) {
+          setSets(cloudData.sets);
+          saveSets(cloudData.sets);
+          if (Array.isArray(cloudData.folders)) {
+            setFolders(cloudData.folders);
+            saveFolders(cloudData.folders);
+          }
+        } else {
+          // First time cloud sync for this user: upload local sets to server
+          syncUserData(sets, folders);
         }
-      } else {
-        // First time cloud sync for this user: upload local sets to server
-        syncUserData(sets, folders);
-      }
-    });
+      })
+      .catch(() => {
+        toast('Không tải được dữ liệu từ đám mây. Dữ liệu trên máy vẫn an toàn — thử lại sau.', {
+          type: 'error',
+          key: 'fetch-user',
+        });
+      });
 
     // 2. If Admin, check pending users count
     if (currentUser.role === 'admin') {
@@ -257,22 +292,22 @@ export default function App() {
   };
 
   // Save folders when changed & sync to server
-  const updateFolders = (newFolders) => {
+  const updateFolders = useCallback((newFolders) => {
     setFolders(newFolders);
     saveFolders(newFolders);
     if (currentUser) {
       syncUserData(sets, newFolders);
     }
-  };
+  }, [currentUser, sets]);
 
   // Save sets when changed & sync to server
-  const updateSets = (newSets) => {
+  const updateSets = useCallback((newSets) => {
     setSets(newSets);
     saveSets(newSets);
     if (currentUser) {
       syncUserData(newSets, folders);
     }
-  };
+  }, [currentUser, folders]);
 
   const handleLoginSuccess = (user) => {
     sessionStorage.removeItem('explicit_logged_out');
@@ -403,6 +438,23 @@ export default function App() {
   // Active study set
   const activeSet = filteredSets.find((s) => s.id === activeSetId) || filteredSets[0] || null;
 
+  const handleShareSet = useCallback(() => {
+    if (!activeSet) return;
+    const shareUrl = `${window.location.origin}/?share_set=${encodeURIComponent(activeSet.id)}`;
+    const fallback = () => toast(`Không sao chép được tự động — hãy copy thủ công: ${shareUrl}`, {
+      type: 'info',
+      key: 'share',
+      duration: 8000,
+    });
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(shareUrl).then(() => {
+        toast(`Đã sao chép link học phần "${activeSet.title}"!`, { type: 'success' });
+      }).catch(fallback);
+    } else {
+      fallback();
+    }
+  }, [activeSet]);
+
   // Auto-sync activeSetId when filteredSets changes so selection is never orphaned
   useEffect(() => {
     if (filteredSets.length > 0) {
@@ -418,20 +470,20 @@ export default function App() {
   // The new schedule is prominently announced via Notification Bell and can be opened with 1 click.
 
   // Switch study mode and persist to localStorage
-  const handleSelectMode = (mode) => {
+  const handleSelectMode = useCallback((mode) => {
     setActiveMode(mode);
     setActiveStudyMode(mode);
-  };
+  }, []);
 
   // Switch set (optional preserveMode boolean)
-  const handleSelectSet = (id, preserveMode = false) => {
+  const handleSelectSet = useCallback((id, preserveMode = false) => {
     setActiveId(id);
     setActiveSetId(id);
     if (!preserveMode) {
       setActiveMode('learn');
       setActiveStudyMode('learn');
     }
-  };
+  }, []);
 
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
 
@@ -449,15 +501,30 @@ export default function App() {
     }
   };
 
+  // Stable callbacks for LearnMode props (React.memo — identity must not change)
+  const handleUpdateSetsFromLearn = useCallback((newSets) => {
+    updateSets(newSets);
+    setStreakData(getStreakData());
+  }, [updateSets]);
+
+  const handleOpenSettings = useCallback(() => setIsSettingsOpen(true), []);
+  const handleOpenHandsFree = useCallback(() => setIsHandsFreeOpen(true), []);
+  const handleSaveRecentLearned = useCallback((cards) => {
+    saveRecentLearnedCards(cards);
+    setRecentLearnedCards(cards);
+  }, []);
+
   // Smart audio prefetch: initialize 10-word sliding window for the active set
+  // (Chỉ khi LearnMode đang render; Match/Spelling/Quiz tự nạp deck của chính nó)
   useEffect(() => {
+    if (activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz') return;
     if (!activeSet || !Array.isArray(activeSet.cards) || activeSet.cards.length === 0) return;
     setCurrentCardIndex(0);
     audioPrefetchManager.setCards(activeSet.cards);
-  }, [activeSet?.id]);
+  }, [activeSet?.id, activeMode]);
 
   // Update a single card's IPA on-demand
-  const handleUpdateCardIpa = (cardId, ipa) => {
+  const handleUpdateCardIpa = useCallback((cardId, ipa) => {
     if (!activeSet) return;
     const updatedCards = activeSet.cards.map((c) =>
       c.id === cardId ? { ...c, ipa } : c
@@ -466,7 +533,7 @@ export default function App() {
       s.id === activeSet.id ? { ...s, cards: updatedCards } : s
     );
     updateSets(updatedSets);
-  };
+  }, [activeSet, sets, updateSets]);
 
   // Global shortcut: Key 'I' opens Import Modal, Key 'N' opens Create Set Modal
   useEffect(() => {
@@ -494,7 +561,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const handleToggleStar = (cardId) => {
+  const handleToggleStar = useCallback((cardId) => {
     if (!activeSet) return;
     const updatedCards = activeSet.cards.map((c) =>
       c.id === cardId ? { ...c, isStarred: !c.isStarred } : c
@@ -503,27 +570,27 @@ export default function App() {
       s.id === activeSet.id ? { ...s, cards: updatedCards } : s
     );
     updateSets(updatedSets);
-  };
+  }, [activeSet, sets, updateSets]);
 
-  const handleDeleteCard = (cardId) => {
+  const handleDeleteCard = useCallback((cardId) => {
     if (!activeSet) return;
     const updatedCards = activeSet.cards.filter((c) => c.id !== cardId);
     const updatedSets = sets.map((s) =>
       s.id === activeSet.id ? { ...s, cards: updatedCards } : s
     );
     updateSets(updatedSets);
-  };
+  }, [activeSet, sets, updateSets]);
 
-  const handleAddCard = (newCard) => {
+  const handleAddCard = useCallback((newCard) => {
     if (!activeSet) return;
     const updatedCards = [...activeSet.cards, newCard];
     const updatedSets = sets.map((s) =>
       s.id === activeSet.id ? { ...s, cards: updatedCards } : s
     );
     updateSets(updatedSets);
-  };
+  }, [activeSet, sets, updateSets]);
 
-  const handleUpdateCard = (updatedCard) => {
+  const handleUpdateCard = useCallback((updatedCard) => {
     if (!activeSet || !updatedCard) return;
     const updatedCards = activeSet.cards.map((c) =>
       c.id === updatedCard.id ? { ...c, ...updatedCard } : c
@@ -532,7 +599,7 @@ export default function App() {
       s.id === activeSet.id ? { ...s, cards: updatedCards } : s
     );
     updateSets(updatedSets);
-  };
+  }, [activeSet, sets, updateSets]);
 
   const handleImportSet = (newSetOrSets, targetFolderId = null) => {
     const toAdd = Array.isArray(newSetOrSets) ? newSetOrSets : [newSetOrSets];
@@ -552,14 +619,19 @@ export default function App() {
     }
   };
 
-  const handleDeleteActiveSet = () => {
+  const handleDeleteActiveSet = async () => {
     if (!activeSet) return;
     const isGuestDefault = DEFAULT_GUEST_SETS.some((s) => s.id === activeSet.id);
     const confirmMsg = isGuestDefault
       ? `Bạn có chắc muốn ẩn học phần mẫu "${activeSet.title}" khỏi danh sách hiển thị không?`
       : `Bạn có chắc chắn muốn xóa vĩnh viễn học phần "${activeSet.title}" không? Mọi từ vựng và tiến độ học sẽ bị xóa hoàn toàn và không thể khôi phục.`;
 
-    if (!window.confirm(confirmMsg)) return;
+    const ok = await confirmDialog({
+      title: isGuestDefault ? 'Ẩn học phần mẫu' : 'Xóa học phần',
+      message: confirmMsg,
+      confirmLabel: isGuestDefault ? 'Ẩn' : 'Xóa vĩnh viễn',
+    });
+    if (!ok) return;
 
     const remainingSets = sets.filter((s) => s.id !== activeSet.id);
     const updatedFolders = folders.map((f) => ({
@@ -733,6 +805,19 @@ export default function App() {
 
   const { dueSets, totalDueCards, topDueSet } = dueSummary;
 
+  // Onboarding: mở HelpModal 1 lần đầu tiên (L16) — đặt sau khi dueSets tồn tại
+  const greetingVisible = Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0);
+  useEffect(() => {
+    if (isHelpOpen || hasSeenHelp()) return;
+    if (greetingVisible) return; // chờ đóng greeting trước (nếu có)
+    setIsHelpOpen(true);
+  }, [greetingVisible, isHelpOpen]);
+
+  const handleCloseHelp = () => {
+    setIsHelpOpen(false);
+    markHelpSeen();
+  };
+
   // Active set due cards count
   const activeSetDueCards = useMemo(() => {
     if (!activeSet || !Array.isArray(activeSet.cards)) return [];
@@ -756,7 +841,7 @@ export default function App() {
     return activeSet;
   }, [activeMode, activeSet, activeSetDueCards]);
 
-  const handleStartSetDue = (targetSetId) => {
+  const handleStartSetDue = useCallback((targetSetId) => {
     if (targetSetId && targetSetId !== activeSetId) {
       setActiveId(targetSetId);
       setActiveSetId(targetSetId);
@@ -765,7 +850,7 @@ export default function App() {
     setActiveStudyMode('due');
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
     setIsDailyGreetingOpen(false);
-  };
+  }, [activeSetId]);
 
   const handleCloseDailyGreeting = () => {
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
@@ -782,6 +867,7 @@ export default function App() {
         onOpenAiGenerate={() => handleOpenAiGenerate()}
         onOpenImport={handleOpenImport}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenHelp={() => setIsHelpOpen(true)}
         folders={folders}
         activeFolderId={activeFolderId}
         onOpenFolders={handleOpenFolders}
@@ -807,19 +893,24 @@ export default function App() {
         onToggleAdminViewMode={handleToggleAdminViewMode}
         onOpenAdmin={() => handleToggleAdminViewMode('dashboard')}
         onOpenFeedback={() => handleOpenFeedback(null)}
+        onOpenAnalytics={() => setIsAnalyticsOpen(true)}
         onLogout={handleLogout}
       />
 
       <main className="main-content">
         {currentUser && currentUser.role === 'admin' && adminViewMode === 'dashboard' ? (
-          <AdminWorkspace
-            sets={sets}
-            simulatedDate={simulatedDate}
-            onSetSimulatedDate={handleSetSimulatedDate}
-            onSchedulesUpdated={loadTodaySchedules}
-            onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
-            onSwitchToStudentView={() => handleToggleAdminViewMode('student')}
-          />
+          <ErrorBoundary>
+            <Suspense fallback={null}>
+              <AdminWorkspace
+                sets={sets}
+                simulatedDate={simulatedDate}
+                onSetSimulatedDate={handleSetSimulatedDate}
+                onSchedulesUpdated={loadTodaySchedules}
+                onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
+                onSwitchToStudentView={() => handleToggleAdminViewMode('student')}
+              />
+            </Suspense>
+          </ErrorBoundary>
         ) : (
           <>
             {/* Admin preview banner when Admin switches to student view */}
@@ -1024,24 +1115,36 @@ export default function App() {
                 {activeSet?.title}
               </h1>
               {activeSet && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={handleDeleteActiveSet}
-                  title="Xóa vĩnh viễn học phần này"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    fontSize: 13,
-                    padding: '6px 12px',
-                    color: '#ff725b',
-                    borderColor: 'rgba(255, 114, 91, 0.3)',
-                  }}
-                >
-                  <Trash2 size={15} color="#ff725b" />
-                  <span>Xóa học phần</span>
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={handleShareSet}
+                    title="Sao chép link chia sẻ học phần này để gửi cho người khác"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, padding: '6px 14px' }}
+                  >
+                    <Share2 size={15} color="#4255ff" />
+                    <span>Chia sẻ link</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={handleDeleteActiveSet}
+                    title="Xóa vĩnh viễn học phần này"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      fontSize: 13,
+                      padding: '6px 12px',
+                      color: '#ff725b',
+                      borderColor: 'rgba(255, 114, 91, 0.3)',
+                    }}
+                  >
+                    <Trash2 size={15} color="#ff725b" />
+                    <span>Xóa</span>
+                  </button>
+                </div>
               )}
             </div>
 
@@ -1069,6 +1172,14 @@ export default function App() {
                 onSelectSet={(id) => handleSelectSet(id, true)}
                 onBackToLearn={() => handleSelectMode('due')}
               />
+            ) : activeMode === 'quiz' ? (
+              <QuizMode
+                set={activeSet}
+                sets={sets}
+                recentLearnedCards={recentLearnedCards}
+                onSelectSet={(id) => handleSelectSet(id, true)}
+                onBackToLearn={() => handleSelectMode('due')}
+              />
             ) : (
               <LearnMode
                 key={`${effectiveSetForLearn?.id || 'set'}-${activeMode}`}
@@ -1077,10 +1188,7 @@ export default function App() {
                 initialScope={activeMode === 'due' ? 'due' : 'all'}
                 onSelectSet={handleSelectSet}
                 onStartSetDue={handleStartSetDue}
-                onUpdateSets={(newSets) => {
-                  updateSets(newSets);
-                  setStreakData(getStreakData());
-                }}
+                onUpdateSets={handleUpdateSetsFromLearn}
                 onToggleStar={handleToggleStar}
                 autoPlayDefault={appSettings.autoPlayAudio}
                 onCardChange={handleCardChange}
@@ -1089,13 +1197,11 @@ export default function App() {
                 onDeleteCard={handleDeleteCard}
                 onAddCard={handleAddCard}
                 onUpdateCard={handleUpdateCard}
-                onOpenSettings={() => setIsSettingsOpen(true)}
+                onOpenSettings={handleOpenSettings}
                 onOpenFeedback={handleOpenFeedback}
+                onOpenHandsFree={handleOpenHandsFree}
                 recentLearnedCards={recentLearnedCards}
-                onSaveRecentLearned={(cards) => {
-                  saveRecentLearnedCards(cards);
-                  setRecentLearnedCards(cards);
-                }}
+                onSaveRecentLearned={handleSaveRecentLearned}
               />
             )}
           </>
@@ -1105,109 +1211,178 @@ export default function App() {
   </main>
 
       {/* Modals */}
-      <CreateSetModal
-        isOpen={isCreateSetOpen}
-        onClose={() => setIsCreateSetOpen(false)}
-        onSaveSet={handleImportSet}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        folders={folders}
-        activeFolderId={activeFolderId}
-      />
+      <ErrorBoundary>
+        {isCreateSetOpen && (
+          <Suspense fallback={null}>
+            <CreateSetModal
+              isOpen={isCreateSetOpen}
+              onClose={() => setIsCreateSetOpen(false)}
+              onSaveSet={handleImportSet}
+              onOpenSettings={() => setIsSettingsOpen(true)}
+              folders={folders}
+              activeFolderId={activeFolderId}
+            />
+          </Suspense>
+        )}
 
-      <ImportModal
-        isOpen={isImportOpen}
-        onClose={() => setIsImportOpen(false)}
-        onImportSet={handleImportSet}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        folders={folders}
-        activeFolderId={activeFolderId}
-        activeImportJob={activeImportJob}
-        onStartImportJob={handleStartImportJob}
-        onCancelImportJob={handleCancelImportJob}
-      />
+        {isImportOpen && (
+          <Suspense fallback={null}>
+            <ImportModal
+              isOpen={isImportOpen}
+              onClose={() => setIsImportOpen(false)}
+              onImportSet={handleImportSet}
+              onOpenSettings={() => setIsSettingsOpen(true)}
+              folders={folders}
+              activeFolderId={activeFolderId}
+              activeImportJob={activeImportJob}
+              onStartImportJob={handleStartImportJob}
+              onCancelImportJob={handleCancelImportJob}
+            />
+          </Suspense>
+        )}
 
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        sets={sets}
-        activeSetId={activeSet?.id}
-        folders={folders}
-        onRestoreBackup={handleRestoreBackup}
-        onRestoreSets={handleRestoreSets}
-        onSaveSettings={handleSaveSettings}
-      />
+        {isSettingsOpen && (
+          <Suspense fallback={null}>
+            <SettingsModal
+              isOpen={isSettingsOpen}
+              onClose={() => setIsSettingsOpen(false)}
+              sets={sets}
+              activeSetId={activeSet?.id}
+              folders={folders}
+              onRestoreBackup={handleRestoreBackup}
+              onRestoreSets={handleRestoreSets}
+              onSaveSettings={handleSaveSettings}
+            />
+          </Suspense>
+        )}
 
-      <FolderModal
-        isOpen={isFolderModalOpen}
-        onClose={() => setIsFolderModalOpen(false)}
-        folders={folders}
-        sets={sets}
-        activeFolderId={activeFolderId}
-        onSelectFolder={setActiveFolderId}
-        onUpdateFolders={updateFolders}
-        onSelectSet={(setId) => {
-          handleSelectSet(setId);
-        }}
-        onOpenCreateSet={handleOpenCreateSet}
-        onOpenAiGenerate={(folderId) => handleOpenAiGenerate(folderId)}
-        onOpenImport={handleOpenImport}
-      />
+        {isFolderModalOpen && (
+          <Suspense fallback={null}>
+            <FolderModal
+              isOpen={isFolderModalOpen}
+              onClose={() => setIsFolderModalOpen(false)}
+              folders={folders}
+              sets={sets}
+              activeFolderId={activeFolderId}
+              onSelectFolder={setActiveFolderId}
+              onUpdateFolders={updateFolders}
+              onSelectSet={(setId) => {
+                handleSelectSet(setId);
+              }}
+              onOpenCreateSet={handleOpenCreateSet}
+              onOpenAiGenerate={(folderId) => handleOpenAiGenerate(folderId)}
+              onOpenImport={handleOpenImport}
+            />
+          </Suspense>
+        )}
 
-      <AiGenerateModal
-        isOpen={isAiGenerateOpen}
-        onClose={() => setIsAiGenerateOpen(false)}
-        onImportSet={handleImportSet}
-        folders={folders}
-        activeFolderId={aiGenerateFolderId}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-      />
+        {isAiGenerateOpen && (
+          <Suspense fallback={null}>
+            <AiGenerateModal
+              isOpen={isAiGenerateOpen}
+              onClose={() => setIsAiGenerateOpen(false)}
+              onImportSet={handleImportSet}
+              folders={folders}
+              activeFolderId={aiGenerateFolderId}
+              onOpenSettings={() => setIsSettingsOpen(true)}
+            />
+          </Suspense>
+        )}
 
-      <DailyDueGreetingModal
-        isOpen={Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0)}
-        onClose={handleCloseDailyGreeting}
-        dueSets={dueSets}
-        topDueSet={topDueSet}
-        totalDueCount={totalDueCards}
-        streakData={streakData}
-        totalSetsCount={sets.length}
-        onStartSetDue={handleStartSetDue}
-      />
+        {greetingVisible && (
+          <Suspense fallback={null}>
+            <DailyDueGreetingModal
+              isOpen={greetingVisible}
+              onClose={handleCloseDailyGreeting}
+              dueSets={dueSets}
+              topDueSet={topDueSet}
+              totalDueCount={totalDueCards}
+              streakData={streakData}
+              totalSetsCount={sets.length}
+              onStartSetDue={handleStartSetDue}
+            />
+          </Suspense>
+        )}
 
-      <AuthModal
-        isOpen={isAuthOpen}
-        onClose={() => {
-          setIsAuthOpen(false);
-          setAuthNotice('');
-        }}
-        initialMode={authInitialMode}
-        notice={authNotice}
-        onLoginSuccess={handleLoginSuccess}
-        onRegisterPending={handleRegisterPending}
-      />
+        <HelpModal isOpen={isHelpOpen} onClose={handleCloseHelp} />
 
-      <AdminModal
-        isOpen={isAdminOpen}
-        onClose={() => setIsAdminOpen(false)}
-        onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
-        sets={sets}
-        simulatedDate={simulatedDate}
-        onSetSimulatedDate={handleSetSimulatedDate}
-        onSchedulesUpdated={loadTodaySchedules}
-      />
+        {isAuthOpen && (
+          <Suspense fallback={null}>
+            <AuthModal
+              isOpen={isAuthOpen}
+              onClose={() => {
+                setIsAuthOpen(false);
+                setAuthNotice('');
+              }}
+              initialMode={authInitialMode}
+              notice={authNotice}
+              onLoginSuccess={handleLoginSuccess}
+              onRegisterPending={handleRegisterPending}
+            />
+          </Suspense>
+        )}
 
-      <FeedbackModal
-        isOpen={isFeedbackOpen}
-        onClose={() => setIsFeedbackOpen(false)}
-        initialContext={feedbackContext}
-      />
+        {isAdminOpen && (
+          <Suspense fallback={null}>
+            <AdminModal
+              isOpen={isAdminOpen}
+              onClose={() => setIsAdminOpen(false)}
+              onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
+              sets={sets}
+              simulatedDate={simulatedDate}
+              onSetSimulatedDate={handleSetSimulatedDate}
+              onSchedulesUpdated={loadTodaySchedules}
+            />
+          </Suspense>
+        )}
 
-      <BackgroundImportWidget
-        job={activeImportJob}
-        onOpenModal={() => setIsImportOpen(true)}
-        onCancelJob={handleCancelImportJob}
-        onDismissToast={handleDismissImportToast}
-        onLearnNow={handleLearnNowImported}
-      />
+        {isFeedbackOpen && (
+          <Suspense fallback={null}>
+            <FeedbackModal
+              isOpen={isFeedbackOpen}
+              onClose={() => setIsFeedbackOpen(false)}
+              initialContext={feedbackContext}
+            />
+          </Suspense>
+        )}
+
+        {activeImportJob && (
+          <Suspense fallback={null}>
+            <BackgroundImportWidget
+              job={activeImportJob}
+              onOpenModal={() => setIsImportOpen(true)}
+              onCancelJob={handleCancelImportJob}
+              onDismissToast={handleDismissImportToast}
+              onLearnNow={handleLearnNowImported}
+            />
+          </Suspense>
+        )}
+
+        {isHandsFreeOpen && (
+          <Suspense fallback={null}>
+            <HandsFreeAudioModal
+              isOpen={isHandsFreeOpen}
+              onClose={() => setIsHandsFreeOpen(false)}
+              cards={activeSet?.cards || []}
+              title={activeSet?.title ? `Rảnh tay: ${activeSet.title}` : 'Luyện nghe Rảnh tay'}
+            />
+          </Suspense>
+        )}
+
+        {isAnalyticsOpen && (
+          <Suspense fallback={null}>
+            <AnalyticsModal
+              isOpen={isAnalyticsOpen}
+              onClose={() => setIsAnalyticsOpen(false)}
+              sets={sets}
+              streakData={streakData}
+              user={currentUser}
+            />
+          </Suspense>
+        )}
+      </ErrorBoundary>
+
+      <ToastStack />
     </div>
   );
 }

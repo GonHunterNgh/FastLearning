@@ -1,8 +1,96 @@
+import os
+import sys
+from pathlib import Path
+
+# Mật khẩu admin ổn định cho toàn bộ test (các test login admin/123456789 phụ thuộc vào đây)
+os.environ.setdefault("ADMIN_INITIAL_PASSWORD", "123456789")
+
+# Cho phép `from helpers_seed import ...` chạy được cả khi pytest lẫn chạy trực tiếp `python tests/test_*.py`
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 import pytest
 from middleware.rate_limiter import limiter
+from database import SessionLocal
+import models
+from auth import create_access_token, hash_password
+
+SHARED_SET_ID = "set-shared-privacy-test"
 
 @pytest.fixture(autouse=True)
 def reset_rate_limiter_each_test():
     limiter.reset()
     yield
     limiter.reset()
+
+
+@pytest.fixture
+def auth_user():
+    """Tạo/reset user approved + dọn dữ liệu cũ — dùng chung cho các test sync."""
+    db = SessionLocal()
+    try:
+        user = db.query(models.User).filter(models.User.username == "sync_learner").first()
+        if user:
+            db.query(models.StudySet).filter(models.StudySet.user_id == user.id).delete()
+            db.query(models.Folder).filter(models.Folder.user_id == user.id).delete()
+            db.commit()
+        else:
+            user = models.User(
+                username="sync_learner",
+                full_name="Sync Learner",
+                hashed_password=hash_password("testpass123"),
+                role="user",
+                is_approved=True,
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+
+        token = create_access_token({"sub": str(user.id), "username": user.username})
+        return {"user_id": user.id, "token": token}
+    finally:
+        db.close()
+
+
+@pytest.fixture
+def privacy_users():
+    """Tạo admin + user thường + 1 bộ từ công khai, dọn sạch dữ liệu cũ trước."""
+    db = SessionLocal()
+    try:
+        db.query(models.StudySet).filter(models.StudySet.id == SHARED_SET_ID).delete()
+        db.query(models.User).filter(models.User.username.in_(["privacy_admin", "privacy_learner"])).delete()
+        db.commit()
+
+        admin = models.User(
+            username="privacy_admin",
+            full_name="Privacy Admin",
+            hashed_password=hash_password("testpass123"),
+            role="admin",
+            is_approved=True,
+        )
+        learner = models.User(
+            username="privacy_learner",
+            full_name="Privacy Learner",
+            hashed_password=hash_password("testpass123"),
+            role="user",
+            is_approved=True,
+        )
+        db.add_all([admin, learner])
+        db.commit()
+        db.refresh(admin)
+        db.refresh(learner)
+
+        db.add(models.StudySet(
+            id=SHARED_SET_ID,
+            user_id=learner.id,
+            title="Bộ chia sẻ thử",
+            description="Dữ liệu test privacy",
+            cards='[{"term": "shared", "definition": "chia sẻ"}]',
+        ))
+        db.commit()
+
+        return {
+            "admin_token": create_access_token({"sub": str(admin.id), "username": admin.username}),
+            "user_token": create_access_token({"sub": str(learner.id), "username": learner.username}),
+        }
+    finally:
+        db.close()

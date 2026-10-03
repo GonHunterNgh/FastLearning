@@ -1,6 +1,7 @@
 import time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from helpers_seed import seed_help_seen
 
 def test_dual_platform():
     artifact_dir = Path("/Users/nguyenthoai/.gemini/antigravity-ide/brain/da3eb78a-2c83-41ea-941b-c129b473b1d4")
@@ -30,6 +31,7 @@ def test_dual_platform():
         browser_desktop = p.chromium.launch(headless=True)
         desktop_ctx = browser_desktop.new_context(viewport={"width": 1280, "height": 800})
         desktop_ctx.add_init_script(admin_init_script)
+        seed_help_seen(desktop_ctx)
         page_desktop = desktop_ctx.new_page()
 
         page_desktop.goto("http://127.0.0.1:5173", wait_until="networkidle")
@@ -81,6 +83,7 @@ def test_dual_platform():
         browser_mobile = p.webkit.launch(headless=True)
         mobile_ctx = browser_mobile.new_context(**iphone_device)
         mobile_ctx.add_init_script(admin_init_script)
+        seed_help_seen(mobile_ctx)
         page_mobile = mobile_ctx.new_page()
 
         page_mobile.goto("http://127.0.0.1:5173", wait_until="networkidle")

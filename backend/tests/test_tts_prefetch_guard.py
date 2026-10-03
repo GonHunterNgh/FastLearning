@@ -11,6 +11,7 @@ from database import Base, engine
 import models
 from main import app, tts_service
 from middleware.rate_limiter import limiter
+from auth import create_access_token
 
 Base.metadata.create_all(bind=engine)
 
@@ -79,3 +80,19 @@ def test_prefetch_rate_limit_áp_dụng_cho_tất_cả():
         headers=ip,
     )
     assert blocked.status_code == 429
+
+
+def test_prefetch_user_đăng_nhập_bị_miễn_rate_limit():
+    """L9: user đã đăng nhập không được 429 khi prefetch (hết 20/phút = key bị kẹt im lặng)."""
+    token = create_access_token({"sub": "1", "username": "admin", "role": "admin"})
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "X-Forwarded-For": "198.51.100.55",
+    }
+    for i in range(25):
+        res = client.post(
+            "/api/tts/prefetch",
+            json={"words": [f"authword{i}"], "voice": "en-GB-SoniaNeural"},
+            headers=headers,
+        )
+        assert res.status_code == 200, f"Request {i + 1} không được 429: {res.status_code}"

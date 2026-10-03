@@ -9,6 +9,7 @@ import {
   Key,
 } from 'lucide-react';
 import { enrichWords } from '../services/api';
+import { useModalGuards } from '../hooks/useModalGuards';
 
 const AI_LOADING_TIPS = [
   '🤖 Trợ lý AI đang phân tích ngữ cảnh và chọn lọc nghĩa tự nhiên nhất...',
@@ -56,6 +57,8 @@ export default function AiGenerateModal({
       if (tipTimerRef.current) clearInterval(tipTimerRef.current);
     };
   }, [isLoading]);
+
+  useModalGuards(isOpen, onClose);
 
   if (!isOpen) return null;
 

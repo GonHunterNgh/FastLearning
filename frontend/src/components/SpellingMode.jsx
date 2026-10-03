@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { parseCardTerm } from '../services/termParser';
 import { playAudio } from '../services/api';
+import { audioPrefetchManager } from '../services/audioPrefetchManager';
+import { toast } from '../services/toast';
 import {
   getTargetSpellingWord,
   checkSpelling,
@@ -84,6 +86,16 @@ export default function SpellingMode({
     setIsFinished(false);
   }, [effectiveDeck]);
 
+  // Prefetch: nạp deck Chính tả vào manager (cửa sổ 10 từ) khi đổi deck
+  useEffect(() => {
+    audioPrefetchManager.setCards(effectiveCards);
+  }, [effectiveDeck]);
+
+  // Prefetch: trượt cửa sổ theo tiến trình gõ (index của queue = index của deck)
+  useEffect(() => {
+    audioPrefetchManager.onCardChange(currentIndex);
+  }, [currentIndex]);
+
   const inputRef = useRef(null);
   const advanceTimerRef = useRef(null);
 
@@ -112,7 +124,7 @@ export default function SpellingMode({
       try {
         await playAudio(wordToSpeak);
       } catch (err) {
-        console.error('Audio playback error', err);
+        toast('Không phát được âm thanh. Kiểm tra kết nối mạng.', { type: 'error', key: 'tts' });
       } finally {
         setIsPlayingAudio(false);
       }

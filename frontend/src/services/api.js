@@ -1,6 +1,7 @@
 import { getAppSettings } from './storage.js';
 import { cleanTextForTTS } from './termParser.js';
 import { createLruCache } from './lruCache.js';
+import { toast } from './toast.js';
 
 // In-memory audio URL cache for instantaneous 0ms playback with LRU eviction
 const MAX_AUDIO_BLOB_CACHE_SIZE = 60;
@@ -9,6 +10,12 @@ const MAX_AUDIO_BUFFER_CACHE_SIZE = 60;
 
 // Flag registry tracking which audio keys have already been prefetched/cached
 const prefetchedCacheKeys = new Set();
+
+// Memo response AI: gõ pause rồi quay lại từ cũ / bộ từ cũ không gọi API thêm lần nữa
+const suggestWordMemo = createLruCache(100);
+const enrichWordsMemo = createLruCache(50);
+// Ký tự NUL tách phần từ/bộ từ khỏi model + api key trong memo key (không thể trùng nội dung do NUL không xuất hiện trong text user)
+const AI_MEMO_SEP = String.fromCharCode(0);
 
 const audioBlobCache = createLruCache(MAX_AUDIO_BLOB_CACHE_SIZE, (url, key) => {
   if (!url) return;
@@ -76,6 +83,23 @@ if (typeof window !== 'undefined') {
   window.addEventListener('click', unlockAudio, true);
   window.addEventListener('touchstart', unlockAudio, true);
   window.addEventListener('keydown', unlockAudio, true);
+}
+
+export function stopAudio() {
+  if (currentSourceNode) {
+    try {
+      currentSourceNode.stop();
+      currentSourceNode.disconnect();
+    } catch (e) {}
+    currentSourceNode = null;
+  }
+  if (currentAudioElement) {
+    try {
+      currentAudioElement.pause();
+      currentAudioElement.currentTime = 0;
+    } catch (e) {}
+    currentAudioElement = null;
+  }
 }
 
 export async function playAudio(rawText, customOptions = {}) {
@@ -319,7 +343,7 @@ export async function prefetchAudioBatch(rawWords, customOptions = {}) {
     wordsToFetch.forEach((w) => {
       prefetchedCacheKeys.delete(`${w.trim().toLowerCase()}__${voice}__${rate}`);
     });
-    console.warn('Prefetch audio batch warning:', err);
+    toast('Không tải trước được âm thanh — sẽ tự thử lại khi bạn học từ này.', { type: 'info', key: 'prefetch' });
   }
 }
 
@@ -330,11 +354,13 @@ export async function enrichWords(words, customApiKey = null, customModel = null
   const apiKey = customApiKey || settings.groqApiKey || settings.opencodeApiKey || null;
   const model = customModel || settings.groqModel || settings.opencodeModel || 'llama-3.3-70b-versatile';
 
+  const memoKey = words.map((w) => String(w).trim().toLowerCase()).join('|')
+    + AI_MEMO_SEP + model + AI_MEMO_SEP + (apiKey ?? '');
+  if (enrichWordsMemo.has(memoKey)) return enrichWordsMemo.get(memoKey);
+
   const response = await fetch('/api/ai/enrich', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
+    headers: authHeaders(),
     body: JSON.stringify({
       words,
       api_key: apiKey,
@@ -349,7 +375,9 @@ export async function enrichWords(words, customApiKey = null, customModel = null
   }
 
   const data = await response.json();
-  return data.cards || [];
+  const cards = data.cards || [];
+  enrichWordsMemo.set(memoKey, cards);
+  return cards;
 }
 
 export async function scrapeQuizlet(url, signal) {
@@ -435,7 +463,7 @@ export async function fetchBatchPhonetics(terms, signal) {
     return data.phonetics || {};
   } catch (e) {
     if (e.name === 'AbortError') return {};
-    console.error('Error fetching batch phonetics:', e);
+    toast('Không tải được phiên âm từ máy chủ. Kiểm tra kết nối mạng.', { type: 'error', key: 'phonetics' });
     return {};
   }
 }
@@ -444,6 +472,9 @@ export async function suggestWord(word) {
   if (!word || !word.trim()) return null;
   const settings = getAppSettings();
   const apiKey = settings.groqApiKey || settings.opencodeApiKey || null;
+  const model = settings.groqModel || settings.opencodeModel || '';
+  const memoKey = word.trim().toLowerCase() + AI_MEMO_SEP + model + AI_MEMO_SEP + (apiKey ?? '');
+  if (suggestWordMemo.has(memoKey)) return suggestWordMemo.get(memoKey);
 
   const res = await fetch('/api/ai/suggest', {
     method: 'POST',
@@ -463,7 +494,9 @@ export async function suggestWord(word) {
   }
 
   const data = await res.json();
-  return data.suggestion || null;
+  const suggestion = data.suggestion || null;
+  if (suggestion) suggestWordMemo.set(memoKey, suggestion);
+  return suggestion;
 }
 
 export async function parseGoogleSheet(url) {
@@ -715,4 +748,39 @@ export async function updateUserReminderTime(reminderTime) {
   }
 
   return await res.json();
+}
+
+export async function translateExample(text, customApiKey = null) {
+  const clean = (text || '').trim();
+  if (!clean) {
+    throw new Error('Văn bản cần dịch không được để trống.');
+  }
+
+  const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+  const groqKey =
+    customApiKey ||
+    (typeof localStorage !== 'undefined' ? localStorage.getItem('quizlet_groq_api_key') : null) ||
+    settings.groqApiKey ||
+    null;
+
+  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('quizfast_token_v1') : null;
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  const res = await fetch('/api/ai/translate-example', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      text: clean,
+      groq_api_key: groqKey,
+    }),
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.detail || 'Không thể dịch câu ví dụ lúc này.');
+  }
+
+  const data = await res.json();
+  return data.translated_text || '';
 }

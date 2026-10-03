@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Flag, Volume2, BookOpen, Bug, MessageSquare, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { submitFeedback } from '../services/api';
+import { useModalGuards } from '../hooks/useModalGuards';
 
 const FEEDBACK_TYPES = [
   { id: 'pronunciation', label: 'Lỗi phát âm', icon: Volume2, color: '#38bdf8' },
@@ -32,6 +33,8 @@ export default function FeedbackModal({
       setErrorMsg('');
     }
   }, [isOpen, initialContext]);
+
+  useModalGuards(isOpen, onClose);
 
   if (!isOpen) return null;
 

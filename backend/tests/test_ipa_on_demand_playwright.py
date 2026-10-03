@@ -1,6 +1,7 @@
 import os
 import pytest
 from playwright.sync_api import sync_playwright
+from helpers_seed import seed_help_seen
 
 ARTIFACT_DIR = "/Users/nguyenthoai/.gemini/antigravity-ide/brain/2eacdbc7-a096-4a0b-af64-1b071ec48e4d"
 
@@ -13,10 +14,11 @@ def test_ipa_import_checkbox_and_on_demand_creation():
             localStorage.setItem('quizfast_token_v1', 'mock_admin_token');
             sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
         """)
+        seed_help_seen(context)
         page = context.new_page()
 
         # Navigate to web app
-        page.goto("http://127.0.0.1:5173/?test_admin=1", wait_until="networkidle")
+        page.goto("http://127.0.0.1:5173/", wait_until="networkidle")
 
         # 1. Open Import Modal
         page.locator('button:has-text("Nhập / Import"), button:has-text("Thêm học phần")').first.click()

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Loader2, CheckCircle2, AlertCircle, Rocket, X, ExternalLink } from 'lucide-react';
+import { useConfirm } from './ConfirmProvider';
 
 export default function BackgroundImportWidget({
   job,
@@ -8,6 +9,8 @@ export default function BackgroundImportWidget({
   onDismissToast,
   onLearnNow,
 }) {
+  const { confirmDialog } = useConfirm();
+
   if (!job) return null;
 
   const isRunning = job.status === 'queued' || job.status === 'processing';
@@ -36,11 +39,15 @@ export default function BackgroundImportWidget({
             type="button"
             className="bg-import-close-btn"
             title="Hủy tiến trình này"
-            onClick={(e) => {
+            onClick={async (e) => {
               e.stopPropagation();
-              if (window.confirm('Bạn có chắc muốn hủy tiến trình nhập này không?')) {
-                onCancelJob(job.job_id);
-              }
+              const ok = await confirmDialog({
+                title: 'Hủy tiến trình nhập',
+                message: 'Bạn có chắc muốn hủy tiến trình nhập này không?',
+                confirmLabel: 'Hủy tiến trình',
+                cancelLabel: 'Tiếp tục',
+              });
+              if (ok) onCancelJob(job.job_id);
             }}
           >
             <X size={14} />

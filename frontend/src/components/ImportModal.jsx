@@ -24,6 +24,7 @@ import {
   fetchBatchPhonetics,
   parseGoogleSheet,
 } from '../services/api';
+import { useModalGuards } from '../hooks/useModalGuards';
 
 const ENGLISH_LEARNER_TIPS = [
   {
@@ -177,6 +178,7 @@ export default function ImportModal({
     setErrorMsg('Đã dừng thao tác.');
   };
 
+  useModalGuards(isOpen, onClose);
 
   if (!isOpen) return null;
 

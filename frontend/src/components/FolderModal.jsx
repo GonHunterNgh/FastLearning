@@ -23,6 +23,8 @@ import {
   assignSetToFolder,
   removeSetFromFolder,
 } from '../services/exportFolderEngine';
+import { useConfirm } from './ConfirmProvider';
+import { useModalGuards } from '../hooks/useModalGuards';
 
 const PRESET_COLORS = ['#4255ff', '#23b26d', '#ffcd1f', '#ff725b', '#a033ff', '#3ccfcf'];
 
@@ -50,6 +52,10 @@ export default function FolderModal({
   const [isAddingExisting, setIsAddingExisting] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
+  const { confirmDialog } = useConfirm();
+
+  useModalGuards(isOpen, onClose);
+
   if (!isOpen) return null;
 
   const currentFolder = folders.find((f) => f.id === selectedFolderId);
@@ -74,15 +80,19 @@ export default function FolderModal({
     setIsCreating(false);
   };
 
-  const handleDeleteFolder = (folderId) => {
-    if (window.confirm('Bạn có chắc muốn xóa thư mục này? Các học phần bên trong sẽ không bị xóa.')) {
-      const updated = deleteFolder(folders, folderId);
-      onUpdateFolders(updated);
-      if (activeFolderId === folderId && onSelectFolder) {
-        onSelectFolder(null);
-      }
-      setSelectedFolderId(updated[0]?.id || null);
+  const handleDeleteFolder = async (folderId) => {
+    const ok = await confirmDialog({
+      title: 'Xóa thư mục',
+      message: 'Bạn có chắc muốn xóa thư mục này? Các học phần bên trong sẽ không bị xóa.',
+      confirmLabel: 'Xóa thư mục',
+    });
+    if (!ok) return;
+    const updated = deleteFolder(folders, folderId);
+    onUpdateFolders(updated);
+    if (activeFolderId === folderId && onSelectFolder) {
+      onSelectFolder(null);
     }
+    setSelectedFolderId(updated[0]?.id || null);
   };
 
   const handleStartEdit = (folder) => {

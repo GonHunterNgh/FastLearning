@@ -1,3 +1,6 @@
+import { buildSyncDelta, snapshotFromCloudData } from './syncDiff.js';
+import { toast } from './toast.js';
+
 const TOKEN_KEY = 'quizfast_token_v1';
 const USER_KEY = 'quizfast_user_v1';
 
@@ -18,11 +21,16 @@ export function getCurrentUser() {
 export function setAuthSession(token, user) {
   if (token) localStorage.setItem(TOKEN_KEY, token);
   if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
+  // Đổi tài khoản không reload → không được kế thừa snapshot/payload sync của user trước
+  syncSnapshot = snapshotFromCloudData(null);
+  pendingSyncPayload = null;
 }
 
 export function clearAuthSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  syncSnapshot = snapshotFromCloudData(null);
+  pendingSyncPayload = null;
 }
 
 export async function login(username, password) {
@@ -151,26 +159,69 @@ export async function deleteUser(userId) {
 let pendingSyncPayload = null;
 let syncDebounceTimer = null;
 let isSyncInProgress = false;
+// Ảnh chụp trạng thái đã xác nhận với server (id -> canonicalJson) — nguồn duy nhất
+// để tính dirty sets + deleted_*_ids tại THỜI ĐIỂM GỬI.
+let syncSnapshot = snapshotFromCloudData(null);
+// Payload của lần sync thất bại gần nhất — chỉ phục vụ nút "Thử lại" trên toast,
+// KHÔNG gán vào pendingSyncPayload (finally đang resend → sẽ thành vòng retry vô hạn).
+let lastFailedPayload = null;
 
 async function executeCloudSync(payload) {
   const token = getAuthToken();
   if (!token || !payload) return;
   isSyncInProgress = true;
   try {
-    const res = await fetch('/api/sync/data', {
+    // Tính delta NGAY TRƯỚC khi gửi, so với snapshot đã commit gần nhất —
+    // giữ ngữ nghĩa send-time của P0 (chặn race add-then-delete): payload xếp hàng
+    // khi snapshot còn cũ mà gửi khi snapshot đã chứa set vừa thêm thì vẫn báo
+    // đúng phần dirty và id cần xóa tại thời điểm request đi.
+    const delta = buildSyncDelta(syncSnapshot, payload.sets, payload.folders);
+    // State không đổi so với server -> đừng gửi request thừa
+    if (!delta.changed) return;
+    const res = await fetch('/api/sync/delta', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        sets: delta.sets,
+        folders: delta.folders,
+        deleted_set_ids: delta.deleted_set_ids,
+        deleted_folder_ids: delta.deleted_folder_ids,
+      }),
     });
-    return await res.json().catch(() => ({}));
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      // Chỉ commit snapshot khi server xác nhận — sync fail thì lần sync sau
+      // tự phát hiện lại phần dirty so với snapshot cũ.
+      syncSnapshot = delta.snapshot;
+    } else {
+      console.warn('Cloud sync rejected:', res.status);
+      throw new Error(`HTTP ${res.status}`);
+    }
+    lastFailedPayload = null;
+    return data;
   } catch (err) {
     console.warn('Cloud sync background error:', err);
+    lastFailedPayload = payload;
+    // key 'sync' dedupe: finally re-send fail tiếp cũng không bắn toast thứ 2
+    toast('Đồng bộ đám mây thất bại — dữ liệu vẫn còn an toàn trên máy này.', {
+      type: 'error',
+      key: 'sync',
+      duration: 8000,
+      action: {
+        label: 'Thử lại',
+        onClick: () => {
+          const p = lastFailedPayload;
+          lastFailedPayload = null;
+          if (p) executeCloudSync(p);
+        },
+      },
+    });
   } finally {
     isSyncInProgress = false;
-    // If state changed while request was in-flight, send the newest snapshot
+    // Nếu state thay đổi khi request còn in-flight, gửi snapshot mới nhất
     if (pendingSyncPayload) {
       const next = pendingSyncPayload;
       pendingSyncPayload = null;
@@ -180,8 +231,9 @@ async function executeCloudSync(payload) {
 }
 
 export function syncUserData(sets, folders, options = {}) {
-  const payload = { sets, folders };
-  pendingSyncPayload = payload;
+  // Chỉ xếp hàng trạng thái hiện tại — delta (dirty sets + deleted_*_ids) được
+  // tính lúc gửi (executeCloudSync) để luôn so với snapshot mới nhất đã commit.
+  pendingSyncPayload = { sets, folders };
 
   if (options.immediate) {
     if (syncDebounceTimer) {
@@ -238,18 +290,43 @@ export async function fetchUserData() {
     headers: { Authorization: `Bearer ${token}` },
   });
 
-  if (!res.ok) return null;
-  return await res.json().catch(() => null);
+  if (!res.ok) {
+    // Trước đây !res.ok trả về null → App hiểu nhầm là "lần đầu sync" và upload ngược lên.
+    // Bây giờ ném lỗi để App hiện toast thay vì âm thầm sai nhánh.
+    // Snapshot chỉ được commit ở nhánh res.ok bên dưới — throw tại đây không đụng vào nó.
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const data = await res.json().catch(() => null);
+  if (data && Array.isArray(data.sets)) {
+    // Nạp snapshot (side effect nội bộ): sync kế tiếp với cùng data sẽ không delta nào phát sinh
+    syncSnapshot = snapshotFromCloudData(data);
+  }
+  return data;
 }
 
 export async function fetchAllSystemSets() {
   try {
-    const res = await fetch('/api/sync/all-system-sets');
+    const token = getAuthToken();
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const res = await fetch('/api/sync/all-system-sets', { headers });
     if (!res.ok) return null;
     const data = await res.json().catch(() => null);
     return data?.sets || [];
   } catch (e) {
     console.warn('Error fetching all system sets:', e);
+    return null;
+  }
+}
+
+export async function fetchSharedSet(setId) {
+  if (!setId) return null;
+  try {
+    const res = await fetch(`/api/sync/shared-set/${encodeURIComponent(setId)}`);
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    return (data && data.set) || null;
+  } catch (e) {
+    console.warn('Error fetching shared set:', e);
     return null;
   }
 }

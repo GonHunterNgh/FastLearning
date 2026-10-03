@@ -1,6 +1,7 @@
 import time
 import os
 from playwright.sync_api import sync_playwright
+from helpers_seed import seed_help_seen
 
 def test_mobile_modals_and_typography():
     artifact_dir = "/Users/nguyenthoai/.gemini/antigravity-ide/brain/da3eb78a-2c83-41ea-941b-c129b473b1d4"
@@ -26,6 +27,7 @@ def test_mobile_modals_and_typography():
             localStorage.setItem('quizfast_token_v1', 'mock_token');
             sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
         """)
+        seed_help_seen(page)
 
         page.goto("http://localhost:5173")
         page.wait_for_load_state("networkidle")
