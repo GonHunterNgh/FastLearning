@@ -23,6 +23,7 @@ function tryReload() {
   } catch {
     // sessionStorage bị chặn → vẫn reload 1 lần, guard module-level giữ chỗ
   }
+  window.location.reload();
   return true;
 }
 
