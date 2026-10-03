@@ -52,6 +52,7 @@ function TermsList({
   // AI suggestion state
   const [suggestion, setSuggestion] = useState(null);
   const [loadingSuggestion, setLoadingSuggestion] = useState(false);
+  const [selectedImage, setSelectedImage] = useState('');
 
   // Cửa sổ hiển thị list: chỉ render 50 hàng đầu, nút "Hiển thị thêm" nới thêm 50
   const INITIAL_VISIBLE = 50;

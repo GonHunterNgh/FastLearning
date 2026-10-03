@@ -55,7 +55,7 @@ def test_fetch_user_data_failure_shows_vietnamese_toast():
         context = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
         context.add_init_script(_init_learner_session())
         page = context.new_page()
-        page.route("**/api/sync/data", lambda route: route.abort())
+        page.route("**/api/sync/data", lambda route: route.fulfill(status=500, content_type="application/json", body="{}"))
         page.goto(BASE_URL, wait_until="networkidle")
         page.wait_for_selector('.toast-stack .toast-item:has-text("Không tải được dữ liệu")', timeout=8000)
         assert page.locator(".toast-stack").get_attribute("aria-live") == "polite"
@@ -186,3 +186,13 @@ def test_esc_closes_import_modal_and_locks_body_scroll():
 
         assert page.evaluate("document.body.style.overflow") == "", "modal đóng phải unlock body scroll"
         browser.close()
+
+
+if __name__ == "__main__":
+    test_spinners_css_animate()
+    test_spinners_disabled_under_reduced_motion()
+    test_fetch_user_data_failure_shows_vietnamese_toast()
+    test_sync_failure_shows_retry_toast()
+    test_delete_set_uses_in_app_confirm_dialog()
+    test_first_run_help_modal_and_header_help_button()
+    test_esc_closes_import_modal_and_locks_body_scroll()

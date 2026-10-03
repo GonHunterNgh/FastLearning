@@ -1,31 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-const TARGET_FILES = [
-  'src/App.jsx',
-  'src/components/SettingsModal.jsx',
-  'src/components/TermsList.jsx',
-  'src/components/LearnMode.jsx',
-  'src/components/FolderModal.jsx',
-  'src/components/BackgroundImportWidget.jsx',
-  'src/components/AdminModal.jsx',
-  'src/components/AdminWorkspace.jsx',
-];
+// Quét TOÀN BỘ src/**/*.{js,jsx} — file mới thêm vào sau này vẫn bị bắt.
+const SRC_DIR = join(root, 'src');
+const TARGET_FILES = readdirSync(SRC_DIR, { recursive: true })
+  .map((rel) => rel.replaceAll('\\', '/'))
+  .filter((rel) => /\.(js|jsx)$/.test(rel))
+  .map((rel) => join('src', rel));
 
 const FORBIDDEN = [
   { name: 'alert()', re: /(?<![\w.$])alert\s*\(/ },
   { name: 'confirm() trần', re: /(?<![\w.$])confirm\s*\(/ },
   { name: 'prompt() trần', re: /(?<![\w.$])prompt\s*\(/ },
+  { name: 'window.alert()', re: /window\.alert\s*\(/ },
   { name: 'window.confirm()', re: /window\.confirm\s*\(/ },
   { name: 'window.prompt()', re: /window\.prompt\s*\(/ },
 ];
 
-test('không còn dialog native alert/confirm/prompt trong các user views', () => {
+test('không còn dialog native alert/confirm/prompt trong toàn bộ frontend/src', () => {
+  assert.ok(TARGET_FILES.length > 0, 'Phải quét được file trong frontend/src');
   const violations = [];
   for (const rel of TARGET_FILES) {
     const content = readFileSync(join(root, rel), 'utf8');
