@@ -50,6 +50,11 @@ export default function TermsList({
   // AI suggestion state
   const [suggestion, setSuggestion] = useState(null);
   const [loadingSuggestion, setLoadingSuggestion] = useState(false);
+
+  // Cửa sổ hiển thị list: chỉ render 50 hàng đầu, nút "Hiển thị thêm" nới thêm 50
+  const INITIAL_VISIBLE = 50;
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE);
+
   // Real-time matching for existing library examples (0ms instant)
   const existingExamples = useMemo(() => {
     if (!isAddingNew || !newTerm.trim() || newTerm.trim().length < 2) return [];
@@ -243,16 +248,25 @@ export default function TermsList({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isAddingNew]);
 
-  const filteredCards = cards.filter((card) => {
-    if (filterStarred && !card.isStarred) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchTerm = card.term.toLowerCase().includes(q);
-      const matchDef = card.definition.toLowerCase().includes(q);
-      return matchTerm || matchDef;
-    }
-    return true;
-  });
+  const filteredCards = useMemo(() => {
+    return cards.filter((card) => {
+      if (filterStarred && !card.isStarred) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matchTerm = card.term.toLowerCase().includes(q);
+        const matchDef = card.definition.toLowerCase().includes(q);
+        return matchTerm || matchDef;
+      }
+      return true;
+    });
+  }, [cards, filterStarred, searchQuery]);
+
+  // Đổi bộ lọc/tìm kiếm -> về window 50 đầu
+  useEffect(() => {
+    setVisibleCount(INITIAL_VISIBLE);
+  }, [searchQuery, filterStarred]);
+
+  const visibleCards = filteredCards.slice(0, visibleCount);
 
   return (
     <div className="terms-section">
@@ -610,7 +624,7 @@ export default function TermsList({
             : 'Không tìm thấy từ vựng phù hợp.'}
         </div>
       ) : (
-        filteredCards.map((card) => {
+        visibleCards.map((card) => {
           if (editingCardId === card.id) {
             return (
               <div
@@ -955,6 +969,17 @@ export default function TermsList({
           </div>
         );
       })
+      )}
+
+      {filteredCards.length > visibleCount && (
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={() => setVisibleCount((c) => c + INITIAL_VISIBLE)}
+          style={{ width: '100%', marginTop: 12 }}
+        >
+          Hiển thị thêm {Math.min(INITIAL_VISIBLE, filteredCards.length - visibleCount)} từ ({visibleCards.length}/{filteredCards.length})
+        </button>
       )}
     </div>
   );
