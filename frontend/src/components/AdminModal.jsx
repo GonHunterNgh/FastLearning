@@ -52,6 +52,8 @@ import {
   clearAllSchedules,
   sendDueReminders,
 } from '../services/api';
+import { toast } from '../services/toast';
+import { useConfirm } from './ConfirmProvider';
 
 export default function AdminModal({
   isOpen,
@@ -62,6 +64,7 @@ export default function AdminModal({
   onSetSimulatedDate,
   onSchedulesUpdated,
 }) {
+  const { confirmDialog, promptDialog } = useConfirm();
   const [activeTab, setActiveTab] = useState('classes'); // 'classes' | 'users' | 'feedbacks' | 'schedules'
   const [classProgressData, setClassProgressData] = useState(null);
   const [selectedClass, setSelectedClass] = useState('all');
@@ -170,17 +173,23 @@ export default function AdminModal({
         setUnreadFeedbackCount((prev) => prev + 1);
       }
     } catch (err) {
-      alert(err.message || 'Lỗi cập nhật trạng thái');
+      toast(err.message || 'Lỗi cập nhật trạng thái', { type: 'error' });
     }
   };
 
   const handleDeleteFeedbackItem = async (id) => {
-    if (!window.confirm('Bạn có chắc muốn xóa phản hồi này?')) return;
+    const ok = await confirmDialog({
+      title: 'Xóa phản hồi',
+      message: 'Bạn có chắc muốn xóa phản hồi này?',
+      confirmLabel: 'Xóa',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await deleteAdminFeedback(id);
       setFeedbacks((prev) => prev.filter((fb) => fb.id !== id));
     } catch (err) {
-      alert(err.message || 'Lỗi xóa phản hồi');
+      toast(err.message || 'Lỗi xóa phản hồi', { type: 'error' });
     }
   };
 
@@ -228,7 +237,13 @@ export default function AdminModal({
   };
 
   const handleDeleteSchedule = async (id) => {
-    if (!window.confirm('Bạn có chắc chắn muốn xóa lịch học này không?')) return;
+    const ok = await confirmDialog({
+      title: 'Xóa lịch học',
+      message: 'Bạn có chắc chắn muốn xóa lịch học này không?',
+      confirmLabel: 'Xóa',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await deleteAdminSchedule(id);
       setSchedules((prev) => prev.filter((s) => s.id !== id));
@@ -254,7 +269,13 @@ export default function AdminModal({
   };
 
   const handleClearAll = async () => {
-    if (!window.confirm('Bạn có chắc chắn muốn xóa sạch toàn bộ lịch học không?')) return;
+    const ok = await confirmDialog({
+      title: 'Xóa toàn bộ lịch học',
+      message: 'Bạn có chắc chắn muốn xóa sạch toàn bộ lịch học không?',
+      confirmLabel: 'Xóa sạch',
+      danger: true,
+    });
+    if (!ok) return;
     setIsSchedulesLoading(true);
     try {
       await clearAllSchedules();
@@ -300,9 +321,13 @@ export default function AdminModal({
   };
 
   const handleRevoke = async (userId, username) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn Kick / Thu hồi quyền của @${username}? Người này sẽ bị chặn truy cập và chuyển về danh sách chờ phê duyệt.`)) {
-      return;
-    }
+    const ok = await confirmDialog({
+      title: 'Thu hồi quyền truy cập',
+      message: `Bạn có chắc chắn muốn Kick / Thu hồi quyền của @${username}? Người này sẽ bị chặn truy cập và chuyển về danh sách chờ phê duyệt.`,
+      confirmLabel: 'Thu hồi',
+      danger: true,
+    });
+    if (!ok) return;
     setActionLoadingId(userId);
     setErrorMsg('');
     setActionSuccessMsg('');
@@ -333,9 +358,13 @@ export default function AdminModal({
   };
 
   const handleDelete = async (userId, username) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa vĩnh viễn tài khoản @${username}?`)) {
-      return;
-    }
+    const ok = await confirmDialog({
+      title: 'Xóa tài khoản',
+      message: `Bạn có chắc chắn muốn xóa vĩnh viễn tài khoản @${username}?`,
+      confirmLabel: 'Xóa vĩnh viễn',
+      danger: true,
+    });
+    if (!ok) return;
     setActionLoadingId(userId);
     setErrorMsg('');
     setActionSuccessMsg('');
@@ -351,11 +380,14 @@ export default function AdminModal({
   };
 
   const handleResetPassword = async (userId, username) => {
-    const input = window.prompt(
-      `Nhập mật khẩu mới cho học viên @${username}\n(Để trống sẽ tự động đặt mặc định là 123456):`,
-      '123456'
-    );
-    if (input === null) return; // Cancelled
+    const input = await promptDialog({
+      title: 'Cấp lại mật khẩu',
+      message: `Nhập mật khẩu mới cho học viên @${username}. Để trống sẽ tự động đặt mặc định là 123456.`,
+      inputType: 'password',
+      placeholder: '123456',
+      defaultValue: '123456',
+    });
+    if (input === null) return; // Hủy
 
     const newPw = input.trim() || '123456';
     if (newPw.length < 6) {

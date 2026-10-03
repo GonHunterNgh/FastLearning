@@ -52,6 +52,8 @@ import {
   clearAllSchedules,
   sendDueReminders,
 } from '../services/api';
+import { toast } from '../services/toast';
+import { useConfirm } from './ConfirmProvider';
 
 export default function AdminWorkspace({
   sets = [],
@@ -61,6 +63,7 @@ export default function AdminWorkspace({
   onUsersUpdated,
   onSwitchToStudentView,
 }) {
+  const { confirmDialog, promptDialog } = useConfirm();
   // Default to 'schedules' tab as requested
   const [activeTab, setActiveTab] = useState('schedules'); // 'schedules' | 'classes' | 'users' | 'feedbacks'
 
@@ -233,13 +236,19 @@ export default function AdminWorkspace({
   };
 
   const handleDeleteSchedule = async (id, title) => {
-    if (!window.confirm(`Xóa lịch học "${title}"?`)) return;
+    const ok = await confirmDialog({
+      title: 'Xóa lịch học',
+      message: `Xóa lịch học "${title}"?`,
+      confirmLabel: 'Xóa',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await deleteAdminSchedule(id);
       loadSchedules();
       if (onSchedulesUpdated) onSchedulesUpdated();
     } catch (err) {
-      alert(err.message || 'Lỗi khi xóa lịch học.');
+      toast(err.message || 'Lỗi khi xóa lịch học.', { type: 'error' });
     }
   };
 
@@ -261,7 +270,13 @@ export default function AdminWorkspace({
   };
 
   const handleClearAllSchedules = async () => {
-    if (!window.confirm('CẢNH BÁO: Xóa sạch toàn bộ lịch học của trung tâm?')) return;
+    const ok = await confirmDialog({
+      title: 'Xóa toàn bộ lịch học',
+      message: 'CẢNH BÁO: Xóa sạch toàn bộ lịch học của trung tâm?',
+      confirmLabel: 'Xóa sạch',
+      danger: true,
+    });
+    if (!ok) return;
     setIsSchedulesLoading(true);
     try {
       await clearAllSchedules();
@@ -283,17 +298,23 @@ export default function AdminWorkspace({
       await updateAdminFeedbackStatus(fb.id, nextStatus);
       loadFeedbacks();
     } catch (err) {
-      alert(err.message || 'Lỗi cập nhật trạng thái.');
+      toast(err.message || 'Lỗi cập nhật trạng thái.', { type: 'error' });
     }
   };
 
   const handleDeleteFeedback = async (id) => {
-    if (!window.confirm('Xóa báo lỗi này?')) return;
+    const ok = await confirmDialog({
+      title: 'Xóa báo lỗi',
+      message: 'Xóa báo lỗi này?',
+      confirmLabel: 'Xóa',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await deleteAdminFeedback(id);
       loadFeedbacks();
     } catch (err) {
-      alert(err.message || 'Lỗi xóa báo lỗi.');
+      toast(err.message || 'Lỗi xóa báo lỗi.', { type: 'error' });
     }
   };
 
@@ -313,7 +334,13 @@ export default function AdminWorkspace({
   };
 
   const handleRevoke = async (id, username) => {
-    if (!window.confirm(`Thu hồi quyền truy cập của "${username}"?`)) return;
+    const ok = await confirmDialog({
+      title: 'Thu hồi quyền truy cập',
+      message: `Thu hồi quyền truy cập của "${username}"?`,
+      confirmLabel: 'Thu hồi',
+      danger: true,
+    });
+    if (!ok) return;
     setActionLoadingId(id);
     try {
       await revokeUser(id);
@@ -329,7 +356,13 @@ export default function AdminWorkspace({
 
   const handleToggleRole = async (id, currentRole, username) => {
     const newRole = currentRole === 'admin' ? 'user' : 'admin';
-    if (!window.confirm(`Đổi vai trò "${username}" sang ${newRole === 'admin' ? 'Quản trị viên' : 'Học viên'}?`)) return;
+    const ok = await confirmDialog({
+      title: 'Đổi vai trò',
+      message: `Đổi vai trò "${username}" sang ${newRole === 'admin' ? 'Quản trị viên' : 'Học viên'}?`,
+      confirmLabel: 'Đổi vai trò',
+      danger: false,
+    });
+    if (!ok) return;
     setActionLoadingId(id);
     try {
       await toggleUserRole(id, newRole);
@@ -342,7 +375,13 @@ export default function AdminWorkspace({
   };
 
   const handleDeleteUser = async (id, username) => {
-    if (!window.confirm(`CẢNH BÁO: Xóa vĩnh viễn tài khoản "${username}"?`)) return;
+    const ok = await confirmDialog({
+      title: 'Xóa tài khoản',
+      message: `CẢNH BÁO: Xóa vĩnh viễn tài khoản "${username}"?`,
+      confirmLabel: 'Xóa vĩnh viễn',
+      danger: true,
+    });
+    if (!ok) return;
     setActionLoadingId(id);
     try {
       await deleteUser(id);
@@ -362,12 +401,17 @@ export default function AdminWorkspace({
       setEditingUserId(null);
       await Promise.all([loadClassProgress(selectedClass), loadUsers()]);
     } catch (err) {
-      alert(err.message || 'Lỗi gán lớp.');
+      toast(err.message || 'Lỗi gán lớp.', { type: 'error' });
     }
   };
 
   const handleResetUserPassword = async (userId, username) => {
-    const newPass = window.prompt(`Nhập mật khẩu mới cho @${username}:`);
+    const newPass = await promptDialog({
+      title: 'Đặt lại mật khẩu',
+      message: `Nhập mật khẩu mới cho @${username}: (tối thiểu 6 ký tự)`,
+      inputType: 'password',
+      placeholder: 'Mật khẩu mới',
+    });
     if (!newPass) return;
     if (newPass.length < 6) {
       setErrorMsg('Mật khẩu mới phải có ít nhất 6 ký tự.');

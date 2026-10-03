@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-// Task 6 sẽ thêm 2 file admin vào danh sách này
 const TARGET_FILES = [
   'src/App.jsx',
   'src/components/SettingsModal.jsx',
@@ -14,6 +13,8 @@ const TARGET_FILES = [
   'src/components/LearnMode.jsx',
   'src/components/FolderModal.jsx',
   'src/components/BackgroundImportWidget.jsx',
+  'src/components/AdminModal.jsx',
+  'src/components/AdminWorkspace.jsx',
 ];
 
 const FORBIDDEN = [
