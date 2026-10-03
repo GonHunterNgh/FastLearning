@@ -71,3 +71,34 @@ test('enrichWords: cùng bộ từ (khác hoa/thường) chỉ fetch 1 lần', a
   assert.equal(first[0].term, 'cat');
   assert.equal(second[0].term, 'cat');
 });
+
+test('enrichWords: memo key gồm model và api key — đổi model/key là fetch lại', async () => {
+  fetchCalls.length = 0;
+  await enrichWords(['zebra'], null, 'model-a'); // mới -> 1
+  await enrichWords(['zebra'], null, 'model-a'); // cùng model/key -> memo
+  assert.equal(fetchCalls.length, 1);
+
+  await enrichWords(['zebra'], null, 'model-b'); // đổi model -> fetch mới
+  assert.equal(fetchCalls.length, 2);
+
+  await enrichWords(['zebra'], 'key-2', 'model-a'); // đổi api key -> fetch mới
+  assert.equal(fetchCalls.length, 3);
+
+  fetchCalls.length = 0;
+  await enrichWords(['zebra'], 'key-2', 'model-a'); // cùng model/key -> memo
+  assert.equal(fetchCalls.length, 0);
+});
+
+test('suggestWord: memo key gồm api key — đổi key là fetch lại', async () => {
+  fetchCalls.length = 0;
+  await suggestWord('lion', 'key-a'); // mới -> 1
+  await suggestWord('lion', 'key-a'); // cùng key -> memo
+  assert.equal(fetchCalls.length, 1);
+
+  await suggestWord('lion', 'key-b'); // đổi key -> fetch mới
+  assert.equal(fetchCalls.length, 2);
+
+  fetchCalls.length = 0;
+  await suggestWord('lion', 'key-b'); // cùng key -> memo
+  assert.equal(fetchCalls.length, 0);
+});
