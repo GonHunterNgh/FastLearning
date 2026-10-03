@@ -348,7 +348,7 @@ function LearnMode({
       }
     } catch (err) {
       console.error('Translation error in LearnMode:', err);
-      alert(err.message || 'Không thể dịch câu ví dụ lúc này.');
+      toast(err.message || 'Không thể dịch câu ví dụ lúc này.', { type: 'error', key: 'translate' });
     } finally {
       setTranslatingCardId(null);
     }

@@ -5,6 +5,7 @@ import { parseCardTerm } from '../services/termParser';
 import { getAppSettings } from '../services/storage';
 import { findExistingExamples } from '../services/exampleMatcher';
 import { toast } from '../services/toast';
+import { useConfirm } from './ConfirmProvider';
 
 const POS_OPTIONS = [
   { tag: 'n', label: 'danh từ' },
@@ -63,6 +64,8 @@ function TermsList({
     if (!cleanWord || cleanWord.length < 2) return [];
     return findExistingExamples(cleanWord);
   }, [newTerm, isAddingNew]);
+
+  const { confirmDialog } = useConfirm();
 
   // Real-time AI suggestion debounce (450ms)
   useEffect(() => {
@@ -134,7 +137,7 @@ function TermsList({
       }
     } catch (err) {
       console.error('Translation error in TermsList:', err);
-      alert(err.message || 'Không thể dịch lúc này.');
+      toast(err.message || 'Không thể dịch lúc này.', { type: 'error', key: 'translate' });
     } finally {
       setTranslatingCardId(null);
     }
@@ -152,13 +155,24 @@ function TermsList({
       if (ipa && onUpdateCardIpa) {
         onUpdateCardIpa(card.id, ipa);
       } else if (!ipa) {
-        alert('Không tìm thấy phiên âm offline cho từ này. Hãy thêm mã kết nối AI trong Cài đặt để AI tự động tạo phiên âm.');
+        toast('Không tìm thấy phiên âm offline cho từ này. Hãy thêm mã kết nối AI trong Cài đặt để AI tự động tạo phiên âm.', { type: 'error', key: 'ipa' });
       }
     } catch (err) {
       toast('Không tạo được phiên âm cho từ này. Kiểm tra kết nối mạng.', { type: 'error', key: 'ipa' });
     } finally {
       setLoadingIpaId(null);
     }
+  };
+
+  const handleDeleteCardClick = async (card) => {
+    const ok = await confirmDialog({
+      title: 'Xóa từ',
+      message: `Xóa từ "${card.term}" khỏi học phần?`,
+      confirmLabel: 'Xóa',
+      cancelLabel: 'Hủy',
+      danger: true,
+    });
+    if (ok) onDeleteCard(card.id);
   };
 
   const handleSaveNewCard = (e) => {
@@ -957,11 +971,7 @@ function TermsList({
 
               <button
                 className="btn btn-icon btn-ghost"
-                onClick={() => {
-                  if (confirm(`Xóa từ "${card.term}" khỏi học phần?`)) {
-                    onDeleteCard(card.id);
-                  }
-                }}
+                onClick={(e) => { e.stopPropagation(); handleDeleteCardClick(card); }}
                 title="Xóa từ"
               >
                 <Trash2 size={18} />

@@ -14,6 +14,7 @@ import {
   getNotificationPermissionState,
   isPushNotificationSupported,
 } from '../services/pushNotification';
+import { toast } from '../services/toast';
 
 export default function SettingsModal({
   isOpen,
@@ -112,7 +113,7 @@ export default function SettingsModal({
         rate: settings.speechRate,
       });
     } catch (e) {
-      alert('Lỗi thử giọng đọc: ' + e.message);
+      toast('Lỗi thử giọng đọc: ' + e.message, { type: 'error' });
     } finally {
       setIsTestingAudio(false);
     }
@@ -124,7 +125,7 @@ export default function SettingsModal({
   // Export Anki TSV
   const handleExportAnki = () => {
     if (!selectedExportSet) {
-      alert('Chưa chọn học phần để xuất!');
+      toast('Chưa chọn học phần để xuất!', { type: 'error' });
       return;
     }
     const tsv = exportToAnkiTSV(selectedExportSet);
@@ -135,7 +136,7 @@ export default function SettingsModal({
   // Export CSV (Excel / Sheets)
   const handleExportCSV = () => {
     if (!selectedExportSet) {
-      alert('Chưa chọn học phần để xuất!');
+      toast('Chưa chọn học phần để xuất!', { type: 'error' });
       return;
     }
     const csv = exportToCSV(selectedExportSet);
@@ -175,10 +176,10 @@ export default function SettingsModal({
         } else if (onRestoreSets) {
           onRestoreSets(backupData.sets);
         }
-        alert(`Đã khôi phục thành công ${backupData.sets.length} học phần!`);
+        toast(`Đã khôi phục thành công ${backupData.sets.length} học phần!`, { type: 'success' });
         onClose();
       } catch (err) {
-        alert('Không thể đọc file: ' + err.message);
+        toast('Không thể đọc file: ' + err.message, { type: 'error' });
       }
     };
     reader.readAsText(file);
