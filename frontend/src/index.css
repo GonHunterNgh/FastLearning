@@ -7360,3 +7360,18 @@ select:focus {
   width: 100%;
 }
 
+/* ==========================================================================
+   A11Y: KEYBOARD FOCUS RINGS (L17) — các selector từng khai báo outline:none
+   .form-input:focus (:2120) đã có box-shadow indicator nên không liệt kê lại.
+   ========================================================================== */
+.btn-create-ipa:focus-visible,
+.btn-create-ipa-small:focus-visible,
+.lobby-deck-select:focus-visible,
+.spelling-deck-mini-select:focus-visible,
+.spelling-input:focus-visible,
+.sched-form-select:focus-visible,
+.sched-form-input:focus-visible,
+.quiz-option-btn:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
+}
