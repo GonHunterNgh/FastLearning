@@ -174,6 +174,138 @@ def save_user_data(
         "deleted_folders_count": deleted_folders_count,
     }
 
+class SyncDeltaRequest(BaseModel):
+    sets: List[Dict[str, Any]] = Field(default_factory=list)
+    folders: List[Dict[str, Any]] = Field(default_factory=list)
+    deleted_set_ids: List[str] = Field(default_factory=list)
+    deleted_folder_ids: List[str] = Field(default_factory=list)
+
+@router.post("/delta")
+def save_user_data_delta(
+    payload: SyncDeltaRequest,
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Đồng bộ giai đoạn (delta): chỉ upsert đúng những gì client báo là thay đổi.
+    KHÔNG xóa ngầm — mọi delete phải đến từ deleted_set_ids / deleted_folder_ids tường minh.
+    Đúng 1 lần db.commit() duy nhất (khác POST /data vốn commit thêm cho QuizletCache).
+    """
+    # Không bao giờ đụng vào id đã thuộc user khác (không update, không tạo trùng chủ)
+    payload_set_ids = {str(s.get("id") or "") for s in payload.sets} - {""}
+    foreign_set_ids = set()
+    if payload_set_ids:
+        foreign_set_ids = {
+            sid for (sid,) in db.query(StudySet.id).filter(
+                StudySet.id.in_(payload_set_ids),
+                StudySet.user_id != current_user.id,
+            )
+        }
+
+    existing_sets = {s.id: s for s in db.query(StudySet).filter(StudySet.user_id == current_user.id).all()}
+    for s_data in payload.sets:
+        s_id = str(s_data.get("id") or "")
+        if not s_id:
+            continue
+        # Chỉ chặn TẠO MỚI id đã thuộc user khác; update row của chính mình vẫn chạy
+        if s_id not in existing_sets and s_id in foreign_set_ids:
+            continue
+        cards_json = json.dumps(s_data.get("cards", []), ensure_ascii=False)
+
+        if s_id in existing_sets:
+            db_set = existing_sets[s_id]
+            db_set.title = s_data.get("title", db_set.title)
+            db_set.description = s_data.get("description", db_set.description)
+            db_set.cards = cards_json
+        else:
+            new_set = StudySet(
+                id=s_id,
+                user_id=current_user.id,
+                title=s_data.get("title", "Bộ từ mới"),
+                description=s_data.get("description", ""),
+                cards=cards_json,
+            )
+            db.add(new_set)
+            existing_sets[s_id] = new_set
+
+    deleted_count = 0
+    for s_id in {str(x) for x in payload.deleted_set_ids}:
+        s_obj = existing_sets.get(s_id)
+        if s_obj is not None:
+            db.delete(s_obj)
+            deleted_count += 1
+
+    existing_folders = {f.id: f for f in db.query(Folder).filter(Folder.user_id == current_user.id).all()}
+    for f_data in payload.folders:
+        f_id = str(f_data.get("id") or "")
+        if not f_id:
+            continue
+        set_ids_json = json.dumps(f_data.get("setIds", []), ensure_ascii=False)
+
+        if f_id in existing_folders:
+            db_folder = existing_folders[f_id]
+            db_folder.name = f_data.get("name", db_folder.name)
+            db_folder.color = f_data.get("color", db_folder.color)
+            db_folder.set_ids = set_ids_json
+        else:
+            new_folder = Folder(
+                id=f_id,
+                user_id=current_user.id,
+                name=f_data.get("name", "Thư mục"),
+                color=f_data.get("color", "#4255ff"),
+                set_ids=set_ids_json,
+            )
+            db.add(new_folder)
+            existing_folders[f_id] = new_folder
+
+    for f_id in {str(x) for x in payload.deleted_folder_ids}:
+        f_obj = existing_folders.get(f_id)
+        if f_obj is not None:
+            db.delete(f_obj)
+            deleted_count += 1
+
+    # Đăng ký QuizletCache cho set trong delta — GIỮ hành vi của POST /data nhưng
+    # KHÔNG commit ở đây để bảo đảm đúng 1 commit cho cả request
+    for s_data in payload.sets:
+        qid = s_data.get("quizlet_id")
+        desc = s_data.get("description", "")
+        if not qid and desc:
+            m = re.search(r"\[quizlet:(\d+)\]", desc)
+            if m:
+                qid = m.group(1)
+        if qid:
+            try:
+                cached_entry = db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first()
+                cards_list = s_data.get("cards", [])
+                terms_clean = [
+                    {"term": c.get("term", ""), "definition": c.get("definition", ""), "ipa": c.get("ipa", "")}
+                    for c in cards_list if c.get("term") and c.get("definition")
+                ]
+                if terms_clean:
+                    if cached_entry:
+                        cached_entry.title = s_data.get("title", cached_entry.title)
+                        cached_entry.terms = json.dumps(terms_clean, ensure_ascii=False)
+                    else:
+                        db.add(QuizletCache(
+                            quizlet_id=qid,
+                            title=s_data.get("title", "Bộ từ Quizlet"),
+                            terms=json.dumps(terms_clean, ensure_ascii=False),
+                        ))
+            except Exception as e:
+                print(f"Error registering QuizletCache in delta: {e}")
+
+    db.commit()
+
+    return {
+        "success": True,
+        "sets_count": len(payload.sets),
+        "folders_count": len(payload.folders),
+        "deleted_count": deleted_count,
+    }
+
+# ponytail: chấp nhận lặp ~40 dòng logic với POST /data để tách bạch 2 protocol
+# (delta = upsert từng phần + xóa tường minh, /data = full payload) không xung đột thay đổi P0.
+
 @router.get("/all-system-sets")
 def get_all_system_sets(
     limit: int = 200,
