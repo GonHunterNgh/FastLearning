@@ -468,10 +468,10 @@ export async function fetchBatchPhonetics(terms, signal) {
   }
 }
 
-export async function suggestWord(word, customApiKey = null) {
+export async function suggestWord(word) {
   if (!word || !word.trim()) return null;
   const settings = getAppSettings();
-  const apiKey = customApiKey || settings.groqApiKey || settings.opencodeApiKey || null;
+  const apiKey = settings.groqApiKey || settings.opencodeApiKey || null;
   const model = settings.groqModel || settings.opencodeModel || '';
   const memoKey = word.trim().toLowerCase() + AI_MEMO_SEP + model + AI_MEMO_SEP + (apiKey ?? '');
   if (suggestWordMemo.has(memoKey)) return suggestWordMemo.get(memoKey);

@@ -10,7 +10,7 @@ export default function Header({
   onOpenAiGenerate,
   onOpenImport,
   onOpenSettings,
-  onOpenHelp = null,
+  onOpenHelp,
   folders = [],
   activeFolderId = null,
   onOpenFolders,
@@ -587,17 +587,15 @@ export default function Header({
               </button>
 
               {/* Help / Onboarding Button */}
-              {onOpenHelp && (
-                <button
-                  type="button"
-                  className="btn btn-icon btn-ghost header-help-btn"
-                  onClick={onOpenHelp}
-                  title="Trợ giúp & Hướng dẫn"
-                  aria-label="Trợ giúp & Hướng dẫn"
-                >
-                  <HelpCircle size={18} />
-                </button>
-              )}
+              <button
+                type="button"
+                className="btn btn-icon btn-ghost header-help-btn"
+                onClick={onOpenHelp}
+                title="Trợ giúp & Hướng dẫn"
+                aria-label="Trợ giúp & Hướng dẫn"
+              >
+                <HelpCircle size={18} />
+              </button>
             </div>
           </div>
 
@@ -820,19 +818,17 @@ export default function Header({
                 </button>
               )}
 
-              {onOpenHelp && (
-                <button
-                  type="button"
-                  className="mobile-drawer-nav-item"
-                  onClick={() => {
-                    setIsDrawerOpen(false);
-                    onOpenHelp();
-                  }}
-                >
-                  <HelpCircle size={18} color="#4255ff" />
-                  <span>Trợ giúp &amp; Hướng dẫn</span>
-                </button>
-              )}
+              <button
+                type="button"
+                className="mobile-drawer-nav-item"
+                onClick={() => {
+                  setIsDrawerOpen(false);
+                  onOpenHelp();
+                }}
+              >
+                <HelpCircle size={18} color="#4255ff" />
+                <span>Trợ giúp &amp; Hướng dẫn</span>
+              </button>
 
               <button
                 type="button"

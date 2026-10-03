@@ -1,4 +1,5 @@
 from playwright.sync_api import sync_playwright
+from helpers_seed import seed_help_seen
 
 BASE_URL = "http://127.0.0.1:5173"
 
@@ -40,20 +41,20 @@ def test_spinners_disabled_under_reduced_motion():
         browser.close()
 
 
-def _init_learner_session():
-    return """
+def _init_learner_session(context):
+    context.add_init_script("""
         localStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 'u1', username: 'learner', full_name: 'Học viên', role: 'learner', is_approved: true }));
         localStorage.setItem('quizfast_token_v1', 'mock_token');
-        localStorage.setItem('quizfast_help_seen_v1', 'true');
         sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
-    """
+    """)
+    seed_help_seen(context)
 
 
 def test_fetch_user_data_failure_shows_vietnamese_toast():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
-        context.add_init_script(_init_learner_session())
+        _init_learner_session(context)
         page = context.new_page()
         page.route("**/api/sync/data", lambda route: route.fulfill(status=500, content_type="application/json", body="{}"))
         page.goto(BASE_URL, wait_until="networkidle")
@@ -72,7 +73,7 @@ def test_sync_failure_shows_retry_toast():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
-        context.add_init_script(_init_learner_session())
+        _init_learner_session(context)
         page = context.new_page()
         # HEAD: sync POST đi tới /api/sync/delta (P1 delta protocol) — abort cả 2 endpoint
         page.route("**/api/sync/data", _abort_post)
@@ -105,7 +106,8 @@ def test_delete_set_uses_in_app_confirm_dialog():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
-        context.add_init_script(_init_learner_session() + _seed_custom_set())
+        _init_learner_session(context)
+        context.add_init_script(_seed_custom_set())
         page = context.new_page()
         page.on("dialog", lambda d: (native_dialogs.append(d.type), d.dismiss()))
         page.goto(BASE_URL, wait_until="networkidle")
@@ -169,7 +171,7 @@ def test_esc_closes_import_modal_and_locks_body_scroll():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
-        context.add_init_script(_init_learner_session())
+        _init_learner_session(context)
         page = context.new_page()
         page.goto(BASE_URL, wait_until="networkidle")
 

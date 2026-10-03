@@ -183,7 +183,6 @@ export default function AdminModal({
       title: 'Xóa phản hồi',
       message: 'Bạn có chắc muốn xóa phản hồi này?',
       confirmLabel: 'Xóa',
-      danger: true,
     });
     if (!ok) return;
     try {
@@ -242,7 +241,6 @@ export default function AdminModal({
       title: 'Xóa lịch học',
       message: 'Bạn có chắc chắn muốn xóa lịch học này không?',
       confirmLabel: 'Xóa',
-      danger: true,
     });
     if (!ok) return;
     try {
@@ -274,7 +272,6 @@ export default function AdminModal({
       title: 'Xóa toàn bộ lịch học',
       message: 'Bạn có chắc chắn muốn xóa sạch toàn bộ lịch học không?',
       confirmLabel: 'Xóa sạch',
-      danger: true,
     });
     if (!ok) return;
     setIsSchedulesLoading(true);
@@ -328,7 +325,6 @@ export default function AdminModal({
       title: 'Thu hồi quyền truy cập',
       message: `Bạn có chắc chắn muốn Kick / Thu hồi quyền của @${username}? Người này sẽ bị chặn truy cập và chuyển về danh sách chờ phê duyệt.`,
       confirmLabel: 'Thu hồi',
-      danger: true,
     });
     if (!ok) return;
     setActionLoadingId(userId);
@@ -365,7 +361,6 @@ export default function AdminModal({
       title: 'Xóa tài khoản',
       message: `Bạn có chắc chắn muốn xóa vĩnh viễn tài khoản @${username}?`,
       confirmLabel: 'Xóa vĩnh viễn',
-      danger: true,
     });
     if (!ok) return;
     setActionLoadingId(userId);

@@ -46,7 +46,6 @@ export default function BackgroundImportWidget({
                 message: 'Bạn có chắc muốn hủy tiến trình nhập này không?',
                 confirmLabel: 'Hủy tiến trình',
                 cancelLabel: 'Tiếp tục',
-                danger: true,
               });
               if (ok) onCancelJob(job.job_id);
             }}

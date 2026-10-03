@@ -441,22 +441,17 @@ export default function App() {
   const handleShareSet = useCallback(() => {
     if (!activeSet) return;
     const shareUrl = `${window.location.origin}/?share_set=${encodeURIComponent(activeSet.id)}`;
+    const fallback = () => toast(`Không sao chép được tự động — hãy copy thủ công: ${shareUrl}`, {
+      type: 'info',
+      key: 'share',
+      duration: 8000,
+    });
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(shareUrl).then(() => {
         toast(`Đã sao chép link học phần "${activeSet.title}"!`, { type: 'success' });
-      }).catch(() => {
-        toast(`Không sao chép được tự động — hãy copy thủ công: ${shareUrl}`, {
-          type: 'info',
-          key: 'share',
-          duration: 8000,
-        });
-      });
+      }).catch(fallback);
     } else {
-      toast(`Không sao chép được tự động — hãy copy thủ công: ${shareUrl}`, {
-        type: 'info',
-        key: 'share',
-        duration: 8000,
-      });
+      fallback();
     }
   }, [activeSet]);
 
@@ -635,8 +630,6 @@ export default function App() {
       title: isGuestDefault ? 'Ẩn học phần mẫu' : 'Xóa học phần',
       message: confirmMsg,
       confirmLabel: isGuestDefault ? 'Ẩn' : 'Xóa vĩnh viễn',
-      cancelLabel: 'Hủy',
-      danger: true,
     });
     if (!ok) return;
 
@@ -1296,10 +1289,10 @@ export default function App() {
           </Suspense>
         )}
 
-        {Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0) && (
+        {greetingVisible && (
           <Suspense fallback={null}>
             <DailyDueGreetingModal
-              isOpen={Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0)}
+              isOpen={greetingVisible}
               onClose={handleCloseDailyGreeting}
               dueSets={dueSets}
               topDueSet={topDueSet}

@@ -5,7 +5,6 @@ import React from 'react';
 // Boundary này bắt lỗi lazy/chunk và tải lại trang để lấy bundle mới.
 const RELOAD_COOLDOWN_MS = 10000;
 const RELOAD_TS_KEY = 'quizfast_error_boundary_reload_at';
-let lastReloadAt = 0;
 
 function tryReload() {
   let last = 0;
@@ -16,12 +15,11 @@ function tryReload() {
   }
   const now = Date.now();
   // Không reload quá 2 lần trong 10s (chống vòng lặp reload với lỗi không phải do chunk)
-  if (now - last < RELOAD_COOLDOWN_MS || now - lastReloadAt < RELOAD_COOLDOWN_MS) return false;
-  lastReloadAt = now;
+  if (now - last < RELOAD_COOLDOWN_MS) return false;
   try {
     sessionStorage.setItem(RELOAD_TS_KEY, String(now));
   } catch {
-    // sessionStorage bị chặn → vẫn reload 1 lần, guard module-level giữ chỗ
+    // sessionStorage bị chặn → vẫn reload 1 lần, cooldown sessionStorage giữ chỗ
   }
   window.location.reload();
   return true;

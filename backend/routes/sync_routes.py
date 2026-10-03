@@ -1,6 +1,6 @@
 import json
 import re
-from typing import List, Dict, Any, Union
+from typing import List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -174,18 +174,12 @@ def save_user_data(
         "deleted_folders_count": deleted_folders_count,
     }
 
-def _norm_id(value: Any) -> str:
-    """Chuẩn hóa id về chuỗi: None → "", số 0 không bị nuốt (khác `str(v or "")`)."""
-    return str(value) if value is not None else ""
-
-
 class SyncDeltaRequest(BaseModel):
     sets: List[Dict[str, Any]] = Field(default_factory=list)
     folders: List[Dict[str, Any]] = Field(default_factory=list)
-    # Union[str, int]: id số nguyên được chấp nhận ở cả 2 phía rồi chuẩn hóa cùng nhau,
-    # tránh lệch "upsert nhận / delete trả 422" (POST /data vẫn strict List[str])
-    deleted_set_ids: List[Union[str, int]] = Field(default_factory=list)
-    deleted_folder_ids: List[Union[str, int]] = Field(default_factory=list)
+    # Id là chuỗi (như POST /data): client phát 'set-' + Date.now(), PK String(100)
+    deleted_set_ids: List[str] = Field(default_factory=list)
+    deleted_folder_ids: List[str] = Field(default_factory=list)
 
 @router.post("/delta")
 def save_user_data_delta(
@@ -203,8 +197,8 @@ def save_user_data_delta(
     # Id có trong danh sách xóa → BỎ QUA khi upsert (delete-wins).
     # Nhờ vậy không bao giờ đưa object pending vào bản đồ rồi db.delete() nó
     # (InvalidRequestError "Instance is not persisted" → 500).
-    target_deleted_set_ids = {_norm_id(x) for x in payload.deleted_set_ids} - {""}
-    target_deleted_folder_ids = {_norm_id(x) for x in payload.deleted_folder_ids} - {""}
+    target_deleted_set_ids = set(payload.deleted_set_ids) - {""}
+    target_deleted_folder_ids = set(payload.deleted_folder_ids) - {""}
 
     # Id trùng giữa 2 user là HỢP LỆ (composite PK (id, user_id) của StudySet/Folder):
     # delta luôn upsert row CỦA CALLER — không query id thuộc user khác, không bỏ lặng.
@@ -215,7 +209,7 @@ def save_user_data_delta(
     sets_count = 0
     existing_sets = {s.id: s for s in db.query(StudySet).filter(StudySet.user_id == current_user.id).all()}
     for s_data in payload.sets:
-        s_id = _norm_id(s_data.get("id"))
+        s_id = str(s_data.get("id"))
         if not s_id or s_id in target_deleted_set_ids:
             continue
         sets_count += 1
@@ -247,7 +241,7 @@ def save_user_data_delta(
     folders_count = 0
     existing_folders = {f.id: f for f in db.query(Folder).filter(Folder.user_id == current_user.id).all()}
     for f_data in payload.folders:
-        f_id = _norm_id(f_data.get("id"))
+        f_id = str(f_data.get("id"))
         if not f_id or f_id in target_deleted_folder_ids:
             continue
         folders_count += 1

@@ -1,6 +1,7 @@
 import os
 import pytest
 from playwright.sync_api import sync_playwright
+from helpers_seed import seed_help_seen
 
 ARTIFACT_DIR = "/Users/nguyenthoai/.gemini/antigravity-ide/brain/da3eb78a-2c83-41ea-941b-c129b473b1d4"
 
@@ -11,8 +12,8 @@ def test_no_example_set_and_full_card_edit_flow():
         context.add_init_script("""
             localStorage.clear();
             sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
-            localStorage.setItem('quizfast_help_seen_v1', 'true');
         """)
+        seed_help_seen(context)
         page = context.new_page()
 
         # Handle dialog confirm automatically for delete testing

@@ -23,35 +23,27 @@ Object.defineProperty(globalThis, 'fetch', {
 
 const { AudioPrefetchManager } = await import('../src/services/audioPrefetchManager.js');
 
-test('getState có 2 field mới prefetchNowCalls / lastPrefetchNowWords', () => {
+// Đếm số lần tải trước qua request POST /api/tts/prefetch (không dùng counter trong prod)
+const prefetchReqs = () => fetchCalls.filter((c) => c.url === '/api/tts/prefetch');
+
+test('getState có đủ field trạng thái', () => {
   const mgr = new AudioPrefetchManager();
   const st = mgr.getState();
-  assert.equal(st.prefetchNowCalls, 0);
-  assert.equal(st.lastPrefetchNowWords, 0);
-  for (const key of [
-    'activeVoice',
-    'currentIndex',
-    'isTrialMode',
-    'trialBaseIndex',
-    'cardCount',
-    'prefetchNowCalls',
-    'lastPrefetchNowWords',
-  ]) {
+  for (const key of ['activeVoice', 'currentIndex', 'isTrialMode', 'trialBaseIndex', 'cardCount']) {
     assert.ok(key in st, `getState() thiếu field ${key}`);
   }
 });
 
-test('prefetchCardsNow với mảng rỗng / toàn null không tăng bộ đếm', () => {
+test('prefetchCardsNow với mảng rỗng / toàn null không gửi request prefetch', () => {
+  fetchCalls.length = 0;
   const mgr = new AudioPrefetchManager();
   mgr.prefetchCardsNow([]);
   mgr.prefetchCardsNow(null);
   mgr.prefetchCardsNow([null, undefined]);
-  const st = mgr.getState();
-  assert.equal(st.prefetchNowCalls, 0);
-  assert.equal(st.lastPrefetchNowWords, 0);
+  assert.equal(prefetchReqs().length, 0);
 });
 
-test('prefetchCardsNow tăng bộ đếm đúng 1 và gửi đúng words các thẻ chỉ định', async () => {
+test('prefetchCardsNow gửi đúng 1 request với words các thẻ chỉ định', async () => {
   fetchCalls.length = 0;
   const mgr = new AudioPrefetchManager();
   const cards = [
@@ -60,30 +52,27 @@ test('prefetchCardsNow tăng bộ đếm đúng 1 và gửi đúng words các th
     null,
   ];
   mgr.prefetchCardsNow(cards);
-  const st = mgr.getState();
-  assert.equal(st.prefetchNowCalls, 1);
-  assert.equal(st.lastPrefetchNowWords, 4);
 
-  const req = fetchCalls.find((c) => c.url === '/api/tts/prefetch');
-  assert.ok(req, 'phải có 1 call POST /api/tts/prefetch');
-  assert.deepEqual(req.body.words, [
+  const reqs = prefetchReqs();
+  assert.equal(reqs.length, 1, 'phải có đúng 1 call POST /api/tts/prefetch');
+  assert.deepEqual(reqs[0].body.words, [
     'zebra-crossing',
     'Wait at the zebra crossing.',
     'quokka',
     'A quokka looks always smiling.',
   ]);
-  assert.equal(req.body.voice, st.activeVoice);
+  assert.equal(reqs[0].body.voice, mgr.getState().activeVoice);
 });
 
-test('gọi 2 lần liên tiếp -> bộ đếm tăng dần, không đụng đ.cards hay currentIndex', () => {
+test('gọi 2 lần liên tiếp -> 2 request, không đụng đ.cards hay currentIndex', () => {
   const mgr = new AudioPrefetchManager();
   mgr.setCards([{ term: 'alpha (n)' }, { term: 'beta (n)' }]);
   assert.equal(mgr.getState().currentIndex, 0);
+  fetchCalls.length = 0;
   mgr.prefetchCardsNow([{ term: 'gamma (n)' }]);
   mgr.prefetchCardsNow([{ term: 'delta (n)' }]);
   const st = mgr.getState();
-  assert.equal(st.prefetchNowCalls, 2);
-  assert.equal(st.lastPrefetchNowWords, 1);
+  assert.equal(prefetchReqs().length, 2);
   assert.equal(st.cardCount, 2);
   assert.equal(st.currentIndex, 0);
 });

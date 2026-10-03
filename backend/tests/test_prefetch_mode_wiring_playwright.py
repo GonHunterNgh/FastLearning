@@ -2,6 +2,7 @@ import json
 import time
 
 from playwright.sync_api import sync_playwright
+from helpers_seed import seed_help_seen
 
 # Deck "Các từ vừa học gần nhất" seed sẵn để đổi deck trong phiên.
 # KHÁC deck Learn (6 từ) nên cardCount đổi được -> chứng minh re-prefetch, không vacuous.
@@ -34,11 +35,11 @@ def test_prefetch_wired_for_spelling_quiz_match():
         context = browser.new_context(viewport={"width": 1280, "height": 920})
         context.add_init_script(
             "sessionStorage.setItem('quizfast_greeting_dismissed', 'true');"
-            "localStorage.setItem('quizfast_help_seen_v1', 'true');"
             "localStorage.setItem('quizlet_recent_learned_cards_v1', "
             + json.dumps(json.dumps(RECENT_LEARNED_CARDS))
             + ");"
         )
+        seed_help_seen(context)
         page = context.new_page()
         prefetch_requests = []
         page.on(

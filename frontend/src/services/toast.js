@@ -13,10 +13,6 @@ export function subscribeToToasts(fn) {
   return () => listeners.delete(fn);
 }
 
-export function getToasts() {
-  return items;
-}
-
 export function dismissToast(id) {
   const item = items.find((t) => t.id === id);
   if (!item) return;

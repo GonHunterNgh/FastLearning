@@ -1,6 +1,7 @@
 import os
 import pytest
 from playwright.sync_api import sync_playwright
+from helpers_seed import seed_help_seen
 
 ARTIFACT_DIR = "/Users/nguyenthoai/.gemini/antigravity-ide/brain/2eacdbc7-a096-4a0b-af64-1b071ec48e4d"
 
@@ -11,9 +12,9 @@ def test_ipa_import_checkbox_and_on_demand_creation():
         context.add_init_script("""
             localStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 1, username: 'admin', full_name: 'Quản trị viên', role: 'admin', is_approved: true }));
             localStorage.setItem('quizfast_token_v1', 'mock_admin_token');
-            localStorage.setItem('quizfast_help_seen_v1', 'true');
             sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
         """)
+        seed_help_seen(context)
         page = context.new_page()
 
         # Navigate to web app

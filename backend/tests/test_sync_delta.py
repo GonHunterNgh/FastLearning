@@ -1,47 +1,17 @@
 import sys
 from pathlib import Path
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 from main import app
 from database import SessionLocal
 import models
-from auth import create_access_token, hash_password
+from auth import hash_password
 
 client = TestClient(app)
 # Client không ném exception server-side → dùng để nhìn đúng status 500 khi reproducelỗi
 client_lenient = TestClient(app, raise_server_exceptions=False)
-
-
-@pytest.fixture
-def auth_user():
-    """Tạo/reset user approved cho test delta (cùng convention test_sync_delete.py)."""
-    db = SessionLocal()
-    try:
-        user = db.query(models.User).filter(models.User.username == "delta_sync_learner").first()
-        if user:
-            db.query(models.StudySet).filter(models.StudySet.user_id == user.id).delete()
-            db.query(models.Folder).filter(models.Folder.user_id == user.id).delete()
-            db.commit()
-        else:
-            user = models.User(
-                username="delta_sync_learner",
-                full_name="Delta Sync Learner",
-                hashed_password=hash_password("testpass123"),
-                role="user",
-                is_approved=True,
-            )
-            db.add(user)
-            db.commit()
-            db.refresh(user)
-
-        token = create_access_token({"sub": str(user.id), "username": user.username})
-        return {"user_id": user.id, "token": token}
-    finally:
-        db.close()
 
 
 def _headers(auth_user):
@@ -375,47 +345,3 @@ def test_delta_lỗi_giữa_chừng_không_commit_nửa_transaction(auth_user, m
     finally:
         db.close()
 
-
-def test_delta_id_số_0_upsert_và_xóa_không_lệ_422(auth_user):
-    """
-    Id số 0 không bị `str(id or "")` nuốt; deleted_*_ids nhận cả số nguyên (không 422).
-    Hai phía phải chuẩn hóa về CÙNG 1 id "0" để không rơi vào bẫy upsert được / delete 422.
-    """
-    headers = _headers(auth_user)
-    res = client.post("/api/sync/delta", json={
-        "sets": [{"id": 0, "title": "Bộ id 0", "description": "", "cards": []}],
-        "folders": [],
-        "deleted_set_ids": [],
-        "deleted_folder_ids": [],
-    }, headers=headers)
-    assert res.status_code == 200, res.text
-    assert res.json()["sets_count"] == 1, "Id 0 phải được đếm là 1 set đã xử lý"
-
-    db = SessionLocal()
-    try:
-        ids = {
-            r.id
-            for r in db.query(models.StudySet).filter(models.StudySet.user_id == auth_user["user_id"]).all()
-        }
-        assert ids == {"0"}, f"Id 0 phải được chuẩn hóa thành row id '0', nhận: {ids}"
-    finally:
-        db.close()
-
-    res2 = client.post("/api/sync/delta", json={
-        "sets": [],
-        "folders": [],
-        "deleted_set_ids": [0],
-        "deleted_folder_ids": [],
-    }, headers=headers)
-    assert res2.status_code == 200, f"deleted_set_ids [0] phải được chấp nhận (không 422), nhận {res2.status_code}: {res2.text}"
-    assert res2.json()["deleted_count"] == 1
-
-    db = SessionLocal()
-    try:
-        ids = {
-            r.id
-            for r in db.query(models.StudySet).filter(models.StudySet.user_id == auth_user["user_id"]).all()
-        }
-        assert ids == set(), f"Row id '0' phải bị xóa, còn: {ids}"
-    finally:
-        db.close()

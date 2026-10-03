@@ -5352,25 +5352,16 @@ select:focus {
   flex-shrink: 0;
 }
 
-.spin-animate {
+.spin-animate,
+.animate-spin,
+.spin-icon,
+.spin {
   animation: spin 1.2s linear infinite;
 }
 
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
-}
-
-.animate-spin {
-  animation: spin 1.2s linear infinite;
-}
-
-.spin-icon {
-  animation: spin 1.2s linear infinite;
-}
-
-.spin {
-  animation: spin 1.2s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

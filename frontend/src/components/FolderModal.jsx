@@ -85,8 +85,6 @@ export default function FolderModal({
       title: 'Xóa thư mục',
       message: 'Bạn có chắc muốn xóa thư mục này? Các học phần bên trong sẽ không bị xóa.',
       confirmLabel: 'Xóa thư mục',
-      cancelLabel: 'Hủy',
-      danger: true,
     });
     if (!ok) return;
     const updated = deleteFolder(folders, folderId);

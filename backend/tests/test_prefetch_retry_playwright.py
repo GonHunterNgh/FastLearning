@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from playwright.sync_api import sync_playwright
+from helpers_seed import seed_help_seen
 from auth import create_access_token
 
 SONIA = "en-GB-SoniaNeural"
@@ -32,12 +33,12 @@ def test_failed_prefetch_is_retried_on_next_voice_change():
         context.add_init_script(
             """
             sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
-            localStorage.setItem('quizfast_help_seen_v1', 'true');
             localStorage.setItem('quizfast_user_v1', JSON.stringify({
                 id: '1', username: 'student', full_name: 'Học viên', role: 'user'
             }));
             """
         )
+        seed_help_seen(context)
         context.add_init_script(f"localStorage.setItem('quizfast_token_v1', '{token}');")
 
         page = context.new_page()

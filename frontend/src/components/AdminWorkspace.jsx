@@ -240,7 +240,6 @@ export default function AdminWorkspace({
       title: 'Xóa lịch học',
       message: `Xóa lịch học "${title}"?`,
       confirmLabel: 'Xóa',
-      danger: true,
     });
     if (!ok) return;
     try {
@@ -274,7 +273,6 @@ export default function AdminWorkspace({
       title: 'Xóa toàn bộ lịch học',
       message: 'CẢNH BÁO: Xóa sạch toàn bộ lịch học của trung tâm?',
       confirmLabel: 'Xóa sạch',
-      danger: true,
     });
     if (!ok) return;
     setIsSchedulesLoading(true);
@@ -307,7 +305,6 @@ export default function AdminWorkspace({
       title: 'Xóa báo lỗi',
       message: 'Xóa báo lỗi này?',
       confirmLabel: 'Xóa',
-      danger: true,
     });
     if (!ok) return;
     try {
@@ -338,7 +335,6 @@ export default function AdminWorkspace({
       title: 'Thu hồi quyền truy cập',
       message: `Thu hồi quyền truy cập của "${username}"?`,
       confirmLabel: 'Thu hồi',
-      danger: true,
     });
     if (!ok) return;
     setActionLoadingId(id);
@@ -379,7 +375,6 @@ export default function AdminWorkspace({
       title: 'Xóa tài khoản',
       message: `CẢNH BÁO: Xóa vĩnh viễn tài khoản "${username}"?`,
       confirmLabel: 'Xóa vĩnh viễn',
-      danger: true,
     });
     if (!ok) return;
     setActionLoadingId(id);

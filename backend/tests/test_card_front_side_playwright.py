@@ -1,6 +1,7 @@
 import time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from helpers_seed import seed_help_seen
 
 def test_card_front_side_selection():
     artifact_dir = Path("/Users/nguyenthoai/.gemini/antigravity-ide/brain/2eacdbc7-a096-4a0b-af64-1b071ec48e4d")
@@ -12,7 +13,8 @@ def test_card_front_side_selection():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 920})
-        context.add_init_script("sessionStorage.setItem('quizfast_greeting_dismissed', 'true'); localStorage.setItem('quizfast_help_seen_v1', 'true');")
+        context.add_init_script("sessionStorage.setItem('quizfast_greeting_dismissed', 'true');")
+        seed_help_seen(context)
         page = context.new_page()
 
         print("1. Navigating to http://127.0.0.1:5173...", flush=True)

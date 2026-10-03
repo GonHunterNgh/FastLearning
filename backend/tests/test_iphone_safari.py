@@ -1,6 +1,7 @@
 import time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from helpers_seed import seed_help_seen
 
 def test_iphone_safari():
     artifact_dir = Path("/Users/nguyenthoai/.gemini/antigravity-ide/brain/da3eb78a-2c83-41ea-941b-c129b473b1d4")
@@ -21,7 +22,7 @@ def test_iphone_safari():
         # Launch WebKit (Apple Safari)
         browser = p.webkit.launch(headless=True)
         context = browser.new_context(**iphone_device)
-        context.add_init_script("localStorage.setItem('quizfast_help_seen_v1', 'true');")
+        seed_help_seen(context)
         page = context.new_page()
 
         print("🌐 Đang truy cập ứng dụng http://127.0.0.1:5173 trên iPhone Safari...")

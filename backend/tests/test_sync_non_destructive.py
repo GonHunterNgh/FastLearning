@@ -1,8 +1,6 @@
 import sys
 from pathlib import Path
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
@@ -10,35 +8,8 @@ from fastapi.testclient import TestClient
 from main import app
 from database import SessionLocal
 import models
-from auth import create_access_token, hash_password
 
 client = TestClient(app)
-
-
-@pytest.fixture
-def auth_user():
-    db = SessionLocal()
-    try:
-        user = db.query(models.User).filter(models.User.username == "sync_nd_user").first()
-        if user:
-            db.query(models.StudySet).filter(models.StudySet.user_id == user.id).delete()
-            db.query(models.Folder).filter(models.Folder.user_id == user.id).delete()
-            db.commit()
-        else:
-            user = models.User(
-                username="sync_nd_user",
-                full_name="Sync ND",
-                hashed_password=hash_password("testpass123"),
-                role="user",
-                is_approved=True,
-            )
-            db.add(user)
-            db.commit()
-            db.refresh(user)
-        token = create_access_token({"sub": str(user.id), "username": user.username})
-        return {"user_id": user.id, "token": token}
-    finally:
-        db.close()
 
 
 def _headers(auth_user):

@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 
 const fetchCalls = [];
 
+// suggestWord đọc api key từ app settings (localStorage) — test đổi key qua đây
+let appSettings = {};
+
 Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
   value: {
-    getItem: () => null,
+    getItem: (key) => (key === 'quizlet_jenny_settings_v1' ? JSON.stringify(appSettings) : null),
     setItem: () => {},
     removeItem: () => {},
   },
@@ -91,14 +94,17 @@ test('enrichWords: memo key gồm model và api key — đổi model/key là fet
 
 test('suggestWord: memo key gồm api key — đổi key là fetch lại', async () => {
   fetchCalls.length = 0;
-  await suggestWord('lion', 'key-a'); // mới -> 1
-  await suggestWord('lion', 'key-a'); // cùng key -> memo
+  appSettings = { groqApiKey: 'key-a' };
+  await suggestWord('lion'); // mới -> 1
+  await suggestWord('lion'); // cùng key -> memo
   assert.equal(fetchCalls.length, 1);
 
-  await suggestWord('lion', 'key-b'); // đổi key -> fetch mới
+  appSettings = { groqApiKey: 'key-b' }; // đổi key -> fetch mới
+  await suggestWord('lion');
   assert.equal(fetchCalls.length, 2);
 
   fetchCalls.length = 0;
-  await suggestWord('lion', 'key-b'); // cùng key -> memo
+  await suggestWord('lion'); // cùng key -> memo
   assert.equal(fetchCalls.length, 0);
+  appSettings = {};
 });

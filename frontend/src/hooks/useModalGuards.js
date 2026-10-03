@@ -47,7 +47,7 @@ function releaseScrollLock() {
  * BẮT BUỘC gọi trước mọi early-return `if (!isOpen) return null`.
  */
 export function useModalGuards(isOpen, onClose, options = {}) {
-  const { closeOnEsc = true, lockScroll = true } = options;
+  const { closeOnEsc = true } = options;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -55,12 +55,12 @@ export function useModalGuards(isOpen, onClose, options = {}) {
     if (!isOpen) return undefined;
     const guard = { onClose: () => onCloseRef.current() };
     if (closeOnEsc) pushGuard(guard);
-    if (lockScroll) acquireScrollLock();
+    acquireScrollLock();
     return () => {
       if (closeOnEsc) popGuard(guard);
-      if (lockScroll) releaseScrollLock();
+      releaseScrollLock();
     };
-  }, [isOpen, closeOnEsc, lockScroll]);
+  }, [isOpen, closeOnEsc]);
 }
 
 // Chỉ xuất cho test unit (node --test) — không dùng ngoài hook.

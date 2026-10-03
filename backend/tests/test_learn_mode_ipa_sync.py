@@ -1,6 +1,7 @@
 import os
 import pytest
 from playwright.sync_api import sync_playwright
+from helpers_seed import seed_help_seen, seed_help_seen_now
 
 ARTIFACT_DIR = "/Users/nguyenthoai/.gemini/antigravity-ide/brain/da3eb78a-2c83-41ea-941b-c129b473b1d4"
 
@@ -8,7 +9,7 @@ def test_learn_mode_ipa_sync_between_terms_list_and_study_frame():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 900})
-        context.add_init_script("localStorage.setItem('quizfast_help_seen_v1', 'true');")
+        seed_help_seen(context)
         page = context.new_page()
 
         # Navigate to web app
@@ -17,7 +18,6 @@ def test_learn_mode_ipa_sync_between_terms_list_and_study_frame():
         # Seed test set with an empty IPA card into localStorage with correct keys
         page.evaluate("""() => {
             localStorage.clear();
-            localStorage.setItem('quizfast_help_seen_v1', 'true');
             sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
             const testSet = {
                 id: 'test-ielts-2',
@@ -38,6 +38,7 @@ def test_learn_mode_ipa_sync_between_terms_list_and_study_frame():
             localStorage.setItem('quizlet_jenny_sets_v1', JSON.stringify([testSet]));
             localStorage.setItem('quizlet_jenny_active_set_id_v1', 'test-ielts-2');
         }""")
+        seed_help_seen_now(page)
 
         page.reload(wait_until="networkidle")
 

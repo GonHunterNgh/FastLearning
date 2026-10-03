@@ -1,65 +1,14 @@
 import sys
 from pathlib import Path
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
 from main import app
-from database import SessionLocal
-import models
-from auth import create_access_token, hash_password
+from tests.conftest import SHARED_SET_ID
 
 client = TestClient(app)
-
-SHARED_SET_ID = "set-shared-privacy-test"
-
-
-@pytest.fixture
-def privacy_users():
-    """Tạo admin + user thường + 1 bộ từ công khai, dọn sạch dữ liệu cũ trước."""
-    db = SessionLocal()
-    try:
-        db.query(models.StudySet).filter(models.StudySet.id == SHARED_SET_ID).delete()
-        db.query(models.User).filter(models.User.username.in_(["privacy_admin", "privacy_learner"])).delete()
-        db.commit()
-
-        admin = models.User(
-            username="privacy_admin",
-            full_name="Privacy Admin",
-            hashed_password=hash_password("testpass123"),
-            role="admin",
-            is_approved=True,
-        )
-        learner = models.User(
-            username="privacy_learner",
-            full_name="Privacy Learner",
-            hashed_password=hash_password("testpass123"),
-            role="user",
-            is_approved=True,
-        )
-        db.add_all([admin, learner])
-        db.commit()
-        db.refresh(admin)
-        db.refresh(learner)
-
-        db.add(models.StudySet(
-            id=SHARED_SET_ID,
-            user_id=learner.id,
-            title="Bộ chia sẻ thử",
-            description="Dữ liệu test privacy",
-            cards='[{"term": "shared", "definition": "chia sẻ"}]',
-        ))
-        db.commit()
-
-        return {
-            "admin_token": create_access_token({"sub": str(admin.id), "username": admin.username}),
-            "user_token": create_access_token({"sub": str(learner.id), "username": learner.username}),
-        }
-    finally:
-        db.close()
 
 
 def test_all_system_sets_requires_auth(privacy_users):

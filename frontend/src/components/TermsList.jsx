@@ -170,8 +170,6 @@ function TermsList({
       title: 'Xóa từ',
       message: `Xóa từ "${card.term}" khỏi học phần?`,
       confirmLabel: 'Xóa',
-      cancelLabel: 'Hủy',
-      danger: true,
     });
     if (ok) onDeleteCard(card.id);
   };
