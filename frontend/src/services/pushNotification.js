@@ -17,7 +17,8 @@ export async function registerServiceWorker() {
     return null;
   }
   try {
-    const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    const buildId = typeof __BUILD_ID__ !== 'undefined' ? __BUILD_ID__ : 'dev';
+    const registration = await navigator.serviceWorker.register(`/sw.js?v=${buildId}`, { scope: '/' });
     return registration;
   } catch (err) {
     console.warn('Service Worker registration failed:', err);

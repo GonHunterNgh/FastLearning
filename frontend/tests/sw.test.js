@@ -1,0 +1,148 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+const swPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'sw.js');
+
+function loadServiceWorker({ search = '?v=test123' } = {}) {
+  const listeners = {};
+  const cacheStores = {};   // cacheName -> Map<url, response>
+  let addedAssets = null;
+
+  const makeCache = (name) => ({
+    async addAll(urls) {
+      addedAssets = urls;
+      for (const u of urls) cacheStores[name].set(u, { ok: true, url: u });
+    },
+    async put(req, res) {
+      const key = typeof req === 'string' ? req : req.url;
+      cacheStores[name].set(key, res);
+    },
+    async match(req) {
+      const key = typeof req === 'string' ? req : req.url;
+      return cacheStores[name].get(key) || null;
+    },
+  });
+
+  const sandbox = {
+    console,
+    URL,
+    Promise,
+    self: {
+      location: new URL(`https://app.local/sw.js${search}`),
+      addEventListener(type, handler) { listeners[type] = handler; },
+      skipWaiting: () => Promise.resolve(),
+      clients: { claim: () => Promise.resolve(), matchAll: async () => [], openWindow: async () => null },
+      registration: { showNotification: async () => {} },
+    },
+    caches: {
+      async open(name) {
+        if (!cacheStores[name]) cacheStores[name] = new Map();
+        return makeCache(name);
+      },
+      async keys() { return Object.keys(cacheStores); },
+      async delete(name) { delete cacheStores[name]; return true; },
+      async match(req) {
+        const key = typeof req === 'string' ? req : req.url;
+        for (const store of Object.values(cacheStores)) {
+          if (store.has(key)) return store.get(key);
+        }
+        return null;
+      },
+    },
+    fetch: async () => { throw new Error('fetch not stubbed for this test'); },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(readFileSync(swPath, 'utf8'), sandbox);
+  return {
+    listeners,
+    cacheStores,
+    sandbox,
+    getAddedAssets: () => addedAssets,
+  };
+}
+
+function runWaitUntil(handler, eventExtra = {}) {
+  let pending = null;
+  handler({ waitUntil: (p) => { pending = p; }, ...eventExtra });
+  return pending;
+}
+
+function callFetch(handler, request) {
+  let responded = null;
+  handler({ request, respondWith: (p) => { responded = p; } });
+  return responded;
+}
+
+test('TDD: CACHE_NAME versioned theo query ?v=', async () => {
+  const { listeners, cacheStores } = loadServiceWorker({ search: '?v=abc9' });
+  await runWaitUntil(listeners.install);
+  assert.ok(cacheStores['quizfast-abc9'], `Thiếu cache quizfast-abc9, có: ${Object.keys(cacheStores)}`);
+});
+
+test('TDD: precache list đúng shell prod, KHÔNG chứa /src/* dev path', async () => {
+  const { listeners, getAddedAssets } = loadServiceWorker();
+  await runWaitUntil(listeners.install);
+  const assets = [...getAddedAssets()];
+  assert.deepEqual(assets, ['/', '/index.html', '/manifest.json', '/favicon.ico']);
+  assert.ok(!assets.includes('/src/main.jsx'));
+  assert.ok(!assets.includes('/src/index.css'));
+});
+
+test('TDD: activate xoá cache version cũ, giữ cache version hiện tại', async () => {
+  const { listeners, cacheStores } = loadServiceWorker({ search: '?v=v2' });
+  cacheStores['quizfast-v1'] = new Map();
+  await runWaitUntil(listeners.activate);
+  assert.ok(!cacheStores['quizfast-v1'], 'Cache cũ phải bị xoá');
+  assert.ok(cacheStores['quizfast-v2'], 'Cache version hiện tại phải giữ');
+});
+
+test('TDD: GET /api/* KHÔNG được respondWith (không cache, không can thiệp)', () => {
+  const { listeners } = loadServiceWorker();
+  const responded = callFetch(listeners.fetch, {
+    url: 'https://app.local/api/tts/prefetch',
+    method: 'GET',
+    mode: 'cors',
+  });
+  assert.equal(responded, null, 'Request /api/* phải được SW bỏ qua hoàn toàn');
+});
+
+test('TDD: navigation trả về network trước, chỉ fallback cache khi offline', async () => {
+  const sw = loadServiceWorker();
+  await runWaitUntil(sw.listeners.install);
+
+  const networkResp = { ok: true, status: 200, clone: () => ({ ok: true }) };
+  sw.sandbox.fetch = async () => networkResp;
+
+  const online = callFetch(sw.listeners.fetch, {
+    url: 'https://app.local/lessons',
+    method: 'GET',
+    mode: 'navigate',
+  });
+  assert.strictEqual(await online, networkResp, 'Online phải trả network response');
+
+  sw.sandbox.fetch = async () => { throw new Error('offline'); };
+  const offline = callFetch(sw.listeners.fetch, {
+    url: 'https://app.local/lessons',
+    method: 'GET',
+    mode: 'navigate',
+  });
+  const fallback = await offline;
+  assert.ok(fallback && fallback.ok, 'Offline phải fallback cache /index.html');
+});
+
+test('TDD: static asset đã precache trả từ cache, không chạm network', async () => {
+  const sw = loadServiceWorker();
+  await runWaitUntil(sw.listeners.install);
+  sw.sandbox.fetch = async () => { throw new Error('network phải không được gọi'); };
+  const responded = callFetch(sw.listeners.fetch, {
+    url: 'https://app.local/manifest.json',
+    method: 'GET',
+    mode: 'no-cors',
+  });
+  const res = await responded;
+  assert.ok(res && res.ok);
+});

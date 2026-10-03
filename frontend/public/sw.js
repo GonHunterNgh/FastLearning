@@ -1,10 +1,10 @@
 // QuizFast Service Worker for Offline PWA Caching & Web Push Notifications
-const CACHE_NAME = 'quizfast-v1';
+const VERSION_MATCH = /[?&]v=([^&]+)/.exec(self.location ? self.location.search : '');
+const BUILD_VERSION = VERSION_MATCH ? VERSION_MATCH[1] : 'dev';
+const CACHE_NAME = `quizfast-${BUILD_VERSION}`;
 const STATIC_ASSETS = [
   '/',
   '/index.html',
-  '/src/main.jsx',
-  '/src/index.css',
   '/manifest.json',
   '/favicon.ico',
 ];
@@ -27,7 +27,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
-      .keys()
+      .open(CACHE_NAME)
+      .then(() => caches.keys())
       .then((cacheNames) => {
         return Promise.all(
           cacheNames.map((name) => {
@@ -42,49 +43,58 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch: Cache First for static assets, Network First for /api/
+// Fetch: network-first cho navigation/HTML, cache-first cho static, KHÔNG BAO GIỜ cache /api/*
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Skip non-GET requests for caching
   if (event.request.method !== 'GET') {
     return;
   }
 
-  // Network First for /api/ endpoints
+  // Không bao giờ cache API (âm thanh, sync, auth...) — trả quyền xử lý cho trình duyệt
   if (url.pathname.startsWith('/api/')) {
+    return;
+  }
+
+  const isNavigation =
+    event.request.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html');
+
+  if (isNavigation) {
     event.respondWith(
       fetch(event.request)
-        .then((response) => {
-          // If valid response, clone and cache
-          if (response && response.status === 200) {
-            const copy = response.clone();
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.ok) {
+            const copy = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
           }
-          return response;
+          return networkResponse;
         })
-        .catch(() => {
-          // Network failed, attempt cache fallback
-          return caches.match(event.request);
-        })
+        .catch(() =>
+          caches.match(event.request).then((cached) => cached || caches.match('/index.html'))
+        )
     );
     return;
   }
 
-  // Cache First for static assets
+  // Static asset: cache-first (hash trong tên file nên an toàn)
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {
         return cachedResponse;
       }
-      return fetch(event.request).then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200) {
-          const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
-          });
+      return caches.match(url.pathname).then((pathCached) => {
+        if (pathCached) {
+          return pathCached;
         }
-        return networkResponse;
+        return fetch(event.request).then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const responseToCache = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(event.request, responseToCache);
+            });
+          }
+          return networkResponse;
+        });
       });
     })
   );
