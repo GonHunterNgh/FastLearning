@@ -82,3 +82,51 @@ def test_sync_failure_shows_retry_toast():
         page.wait_for_selector('.toast-item:has-text("Đồng bộ đám mây thất bại")', timeout=8000)
         assert page.locator('.toast-action-btn:has-text("Thử lại")').count() >= 1
         browser.close()
+
+
+def _seed_custom_set():
+    # Profile mới chỉ có bộ mẫu của khách (nhánh "Ẩn học phần mẫu") — seed 1 bộ của riêng học viên
+    # để kiểm thử đúng nhánh "Xóa vĩnh viễn" với nút danger.
+    return """
+        localStorage.setItem('quizlet_jenny_sets_v1', JSON.stringify([{
+            id: 'set-custom-ielts',
+            title: 'Từ vựng IELTS',
+            description: '',
+            createdAt: '2026-10-01T00:00:00.000Z',
+            cards: [{ id: 'c1', term: 'abandon', definition: 'từ bỏ', isStarred: false, testStatus: 'untested' }]
+        }]));
+        localStorage.setItem('quizlet_jenny_active_set_id_v1', 'set-custom-ielts');
+    """
+
+
+def test_delete_set_uses_in_app_confirm_dialog():
+    native_dialogs = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        context = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+        context.add_init_script(_init_learner_session() + _seed_custom_set())
+        page = context.new_page()
+        page.on("dialog", lambda d: (native_dialogs.append(d.type), d.dismiss()))
+        page.goto(BASE_URL, wait_until="networkidle")
+
+        sets_before = page.evaluate("JSON.parse(localStorage.getItem('quizlet_jenny_sets_v1') || '[]').length")
+        page.click('button[title="Xóa vĩnh viễn học phần này"]')
+        page.wait_for_selector(".confirm-dialog", timeout=5000)
+        assert "Xóa" in page.locator(".confirm-dialog").text_content()
+
+        # 1. Hủy -> không xóa gì
+        page.locator(".confirm-dialog .btn-ghost").click()
+        page.wait_for_selector(".confirm-dialog", state="detached")
+        sets_cancel = page.evaluate("JSON.parse(localStorage.getItem('quizlet_jenny_sets_v1') || '[]').length")
+        assert sets_cancel == sets_before
+
+        # 2. Xác nhận -> mất 1 set
+        page.click('button[title="Xóa vĩnh viễn học phần này"]')
+        page.wait_for_selector(".confirm-dialog", timeout=5000)
+        page.locator(".confirm-dialog-confirm").click()
+        page.wait_for_selector(".confirm-dialog", state="detached")
+        sets_after = page.evaluate("JSON.parse(localStorage.getItem('quizlet_jenny_sets_v1') || '[]').length")
+        assert sets_after == sets_before - 1
+
+        assert native_dialogs == [], f"Vẫn còn dialog native: {native_dialogs}"
+        browser.close()

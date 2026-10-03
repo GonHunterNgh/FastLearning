@@ -7326,3 +7326,37 @@ select:focus {
   .toast-item { animation: none; }
 }
 
+/* ==========================================================================
+   CONFIRM / PROMPT DIALOG (L15)
+   ========================================================================== */
+.btn-danger {
+  background: var(--accent-red);
+  color: #ffffff;
+}
+.btn-danger:hover {
+  background: #e63e50;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(255, 82, 99, 0.35);
+}
+
+.confirm-dialog-overlay {
+  z-index: 1300;
+}
+
+.confirm-dialog {
+  max-width: 440px;
+}
+
+.confirm-dialog-message {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-primary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.confirm-dialog-input {
+  width: 100%;
+}
+

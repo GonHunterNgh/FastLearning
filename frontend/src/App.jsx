@@ -34,9 +34,10 @@ import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder } from './services/exportFolderEngine';
-import { Folder, Plus, PlusCircle, Clock, Calendar, Shield, Sparkles, Rocket, X, CheckCircle2, Share2, Trash2 } from 'lucide-react';
+import { Folder, Plus, PlusCircle, Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2 } from 'lucide-react';
 import ErrorBoundary from './components/ErrorBoundary';
 import ToastStack from './components/ToastStack';
+import { useConfirm } from './components/ConfirmProvider';
 import { toast } from './services/toast';
 
 const AdminModal = React.lazy(() => import('./components/AdminModal'));
@@ -165,9 +166,9 @@ export default function App() {
     setIsFeedbackOpen(true);
   }, []);
 
-  // Share Set Link Toast & URL Parameter Detection
-  const [shareToast, setShareToast] = useState('');
+  const { confirmDialog } = useConfirm();
 
+  // Share Set Link URL Parameter Detection
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -189,8 +190,7 @@ export default function App() {
             });
             setActiveId(found.id);
             setActiveSetId(found.id);
-            setShareToast(`Đã nạp học phần được chia sẻ: "${found.title}"!`);
-            setTimeout(() => setShareToast(''), 4000);
+            toast(`Đã nạp học phần được chia sẻ: "${found.title}"!`, { type: 'success' });
           }
         });
       }
@@ -439,13 +439,20 @@ export default function App() {
     const shareUrl = `${window.location.origin}/?share_set=${encodeURIComponent(activeSet.id)}`;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(shareUrl).then(() => {
-        setShareToast(`Đã sao chép link học phần "${activeSet.title}"!`);
-        setTimeout(() => setShareToast(''), 3500);
+        toast(`Đã sao chép link học phần "${activeSet.title}"!`, { type: 'success' });
       }).catch(() => {
-        prompt('Sao chép liên kết chia sẻ học phần này:', shareUrl);
+        toast(`Không sao chép được tự động — hãy copy thủ công: ${shareUrl}`, {
+          type: 'info',
+          key: 'share',
+          duration: 8000,
+        });
       });
     } else {
-      prompt('Sao chép liên kết chia sẻ học phần này:', shareUrl);
+      toast(`Không sao chép được tự động — hãy copy thủ công: ${shareUrl}`, {
+        type: 'info',
+        key: 'share',
+        duration: 8000,
+      });
     }
   }, [activeSet]);
 
@@ -613,14 +620,21 @@ export default function App() {
     }
   };
 
-  const handleDeleteActiveSet = () => {
+  const handleDeleteActiveSet = async () => {
     if (!activeSet) return;
     const isGuestDefault = DEFAULT_GUEST_SETS.some((s) => s.id === activeSet.id);
     const confirmMsg = isGuestDefault
       ? `Bạn có chắc muốn ẩn học phần mẫu "${activeSet.title}" khỏi danh sách hiển thị không?`
       : `Bạn có chắc chắn muốn xóa vĩnh viễn học phần "${activeSet.title}" không? Mọi từ vựng và tiến độ học sẽ bị xóa hoàn toàn và không thể khôi phục.`;
 
-    if (!window.confirm(confirmMsg)) return;
+    const ok = await confirmDialog({
+      title: isGuestDefault ? 'Ẩn học phần mẫu' : 'Xóa học phần',
+      message: confirmMsg,
+      confirmLabel: isGuestDefault ? 'Ẩn' : 'Xóa vĩnh viễn',
+      cancelLabel: 'Hủy',
+      danger: true,
+    });
+    if (!ok) return;
 
     const remainingSets = sets.filter((s) => s.id !== activeSet.id);
     const updatedFolders = folders.map((f) => ({
@@ -1356,31 +1370,6 @@ export default function App() {
       </ErrorBoundary>
 
       <ToastStack />
-
-      {shareToast && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 24,
-            right: 24,
-            background: '#0a092d',
-            color: '#ffffff',
-            border: '1px solid #4255ff',
-            boxShadow: '0 8px 24px rgba(66, 85, 255, 0.35)',
-            borderRadius: 10,
-            padding: '12px 18px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            zIndex: 9999,
-            fontWeight: 600,
-            fontSize: 13,
-          }}
-        >
-          <CheckCircle2 size={18} color="#2dd4bf" />
-          <span>{shareToast}</span>
-        </div>
-      )}
     </div>
   );
 }
