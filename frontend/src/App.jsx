@@ -35,6 +35,7 @@ import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDue
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder } from './services/exportFolderEngine';
 import { Folder, Plus, PlusCircle, Clock, Calendar, Shield, Sparkles, Rocket, X, CheckCircle2, Share2, Trash2 } from 'lucide-react';
+import ErrorBoundary from './components/ErrorBoundary';
 
 const AdminModal = React.lazy(() => import('./components/AdminModal'));
 const AdminWorkspace = React.lazy(() => import('./components/AdminWorkspace'));
@@ -864,16 +865,18 @@ export default function App() {
 
       <main className="main-content">
         {currentUser && currentUser.role === 'admin' && adminViewMode === 'dashboard' ? (
-          <Suspense fallback={null}>
-            <AdminWorkspace
-              sets={sets}
-              simulatedDate={simulatedDate}
-              onSetSimulatedDate={handleSetSimulatedDate}
-              onSchedulesUpdated={loadTodaySchedules}
-              onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
-              onSwitchToStudentView={() => handleToggleAdminViewMode('student')}
-            />
-          </Suspense>
+          <ErrorBoundary>
+            <Suspense fallback={null}>
+              <AdminWorkspace
+                sets={sets}
+                simulatedDate={simulatedDate}
+                onSetSimulatedDate={handleSetSimulatedDate}
+                onSchedulesUpdated={loadTodaySchedules}
+                onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
+                onSwitchToStudentView={() => handleToggleAdminViewMode('student')}
+              />
+            </Suspense>
+          </ErrorBoundary>
         ) : (
           <>
             {/* Admin preview banner when Admin switches to student view */}
@@ -1174,172 +1177,174 @@ export default function App() {
   </main>
 
       {/* Modals */}
-      {isCreateSetOpen && (
-        <Suspense fallback={null}>
-          <CreateSetModal
-            isOpen={isCreateSetOpen}
-            onClose={() => setIsCreateSetOpen(false)}
-            onSaveSet={handleImportSet}
-            onOpenSettings={() => setIsSettingsOpen(true)}
-            folders={folders}
-            activeFolderId={activeFolderId}
-          />
-        </Suspense>
-      )}
+      <ErrorBoundary>
+        {isCreateSetOpen && (
+          <Suspense fallback={null}>
+            <CreateSetModal
+              isOpen={isCreateSetOpen}
+              onClose={() => setIsCreateSetOpen(false)}
+              onSaveSet={handleImportSet}
+              onOpenSettings={() => setIsSettingsOpen(true)}
+              folders={folders}
+              activeFolderId={activeFolderId}
+            />
+          </Suspense>
+        )}
 
-      {isImportOpen && (
-        <Suspense fallback={null}>
-          <ImportModal
-            isOpen={isImportOpen}
-            onClose={() => setIsImportOpen(false)}
-            onImportSet={handleImportSet}
-            onOpenSettings={() => setIsSettingsOpen(true)}
-            folders={folders}
-            activeFolderId={activeFolderId}
-            activeImportJob={activeImportJob}
-            onStartImportJob={handleStartImportJob}
-            onCancelImportJob={handleCancelImportJob}
-          />
-        </Suspense>
-      )}
+        {isImportOpen && (
+          <Suspense fallback={null}>
+            <ImportModal
+              isOpen={isImportOpen}
+              onClose={() => setIsImportOpen(false)}
+              onImportSet={handleImportSet}
+              onOpenSettings={() => setIsSettingsOpen(true)}
+              folders={folders}
+              activeFolderId={activeFolderId}
+              activeImportJob={activeImportJob}
+              onStartImportJob={handleStartImportJob}
+              onCancelImportJob={handleCancelImportJob}
+            />
+          </Suspense>
+        )}
 
-      {isSettingsOpen && (
-        <Suspense fallback={null}>
-          <SettingsModal
-            isOpen={isSettingsOpen}
-            onClose={() => setIsSettingsOpen(false)}
-            sets={sets}
-            activeSetId={activeSet?.id}
-            folders={folders}
-            onRestoreBackup={handleRestoreBackup}
-            onRestoreSets={handleRestoreSets}
-            onSaveSettings={handleSaveSettings}
-          />
-        </Suspense>
-      )}
+        {isSettingsOpen && (
+          <Suspense fallback={null}>
+            <SettingsModal
+              isOpen={isSettingsOpen}
+              onClose={() => setIsSettingsOpen(false)}
+              sets={sets}
+              activeSetId={activeSet?.id}
+              folders={folders}
+              onRestoreBackup={handleRestoreBackup}
+              onRestoreSets={handleRestoreSets}
+              onSaveSettings={handleSaveSettings}
+            />
+          </Suspense>
+        )}
 
-      {isFolderModalOpen && (
-        <Suspense fallback={null}>
-          <FolderModal
-            isOpen={isFolderModalOpen}
-            onClose={() => setIsFolderModalOpen(false)}
-            folders={folders}
-            sets={sets}
-            activeFolderId={activeFolderId}
-            onSelectFolder={setActiveFolderId}
-            onUpdateFolders={updateFolders}
-            onSelectSet={(setId) => {
-              handleSelectSet(setId);
-            }}
-            onOpenCreateSet={handleOpenCreateSet}
-            onOpenAiGenerate={(folderId) => handleOpenAiGenerate(folderId)}
-            onOpenImport={handleOpenImport}
-          />
-        </Suspense>
-      )}
+        {isFolderModalOpen && (
+          <Suspense fallback={null}>
+            <FolderModal
+              isOpen={isFolderModalOpen}
+              onClose={() => setIsFolderModalOpen(false)}
+              folders={folders}
+              sets={sets}
+              activeFolderId={activeFolderId}
+              onSelectFolder={setActiveFolderId}
+              onUpdateFolders={updateFolders}
+              onSelectSet={(setId) => {
+                handleSelectSet(setId);
+              }}
+              onOpenCreateSet={handleOpenCreateSet}
+              onOpenAiGenerate={(folderId) => handleOpenAiGenerate(folderId)}
+              onOpenImport={handleOpenImport}
+            />
+          </Suspense>
+        )}
 
-      {isAiGenerateOpen && (
-        <Suspense fallback={null}>
-          <AiGenerateModal
-            isOpen={isAiGenerateOpen}
-            onClose={() => setIsAiGenerateOpen(false)}
-            onImportSet={handleImportSet}
-            folders={folders}
-            activeFolderId={aiGenerateFolderId}
-            onOpenSettings={() => setIsSettingsOpen(true)}
-          />
-        </Suspense>
-      )}
+        {isAiGenerateOpen && (
+          <Suspense fallback={null}>
+            <AiGenerateModal
+              isOpen={isAiGenerateOpen}
+              onClose={() => setIsAiGenerateOpen(false)}
+              onImportSet={handleImportSet}
+              folders={folders}
+              activeFolderId={aiGenerateFolderId}
+              onOpenSettings={() => setIsSettingsOpen(true)}
+            />
+          </Suspense>
+        )}
 
-      {Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0) && (
-        <Suspense fallback={null}>
-          <DailyDueGreetingModal
-            isOpen={Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0)}
-            onClose={handleCloseDailyGreeting}
-            dueSets={dueSets}
-            topDueSet={topDueSet}
-            totalDueCount={totalDueCards}
-            streakData={streakData}
-            totalSetsCount={sets.length}
-            onStartSetDue={handleStartSetDue}
-          />
-        </Suspense>
-      )}
+        {Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0) && (
+          <Suspense fallback={null}>
+            <DailyDueGreetingModal
+              isOpen={Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0)}
+              onClose={handleCloseDailyGreeting}
+              dueSets={dueSets}
+              topDueSet={topDueSet}
+              totalDueCount={totalDueCards}
+              streakData={streakData}
+              totalSetsCount={sets.length}
+              onStartSetDue={handleStartSetDue}
+            />
+          </Suspense>
+        )}
 
-      {isAuthOpen && (
-        <Suspense fallback={null}>
-          <AuthModal
-            isOpen={isAuthOpen}
-            onClose={() => {
-              setIsAuthOpen(false);
-              setAuthNotice('');
-            }}
-            initialMode={authInitialMode}
-            notice={authNotice}
-            onLoginSuccess={handleLoginSuccess}
-            onRegisterPending={handleRegisterPending}
-          />
-        </Suspense>
-      )}
+        {isAuthOpen && (
+          <Suspense fallback={null}>
+            <AuthModal
+              isOpen={isAuthOpen}
+              onClose={() => {
+                setIsAuthOpen(false);
+                setAuthNotice('');
+              }}
+              initialMode={authInitialMode}
+              notice={authNotice}
+              onLoginSuccess={handleLoginSuccess}
+              onRegisterPending={handleRegisterPending}
+            />
+          </Suspense>
+        )}
 
-      {isAdminOpen && (
-        <Suspense fallback={null}>
-          <AdminModal
-            isOpen={isAdminOpen}
-            onClose={() => setIsAdminOpen(false)}
-            onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
-            sets={sets}
-            simulatedDate={simulatedDate}
-            onSetSimulatedDate={handleSetSimulatedDate}
-            onSchedulesUpdated={loadTodaySchedules}
-          />
-        </Suspense>
-      )}
+        {isAdminOpen && (
+          <Suspense fallback={null}>
+            <AdminModal
+              isOpen={isAdminOpen}
+              onClose={() => setIsAdminOpen(false)}
+              onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
+              sets={sets}
+              simulatedDate={simulatedDate}
+              onSetSimulatedDate={handleSetSimulatedDate}
+              onSchedulesUpdated={loadTodaySchedules}
+            />
+          </Suspense>
+        )}
 
-      {isFeedbackOpen && (
-        <Suspense fallback={null}>
-          <FeedbackModal
-            isOpen={isFeedbackOpen}
-            onClose={() => setIsFeedbackOpen(false)}
-            initialContext={feedbackContext}
-          />
-        </Suspense>
-      )}
+        {isFeedbackOpen && (
+          <Suspense fallback={null}>
+            <FeedbackModal
+              isOpen={isFeedbackOpen}
+              onClose={() => setIsFeedbackOpen(false)}
+              initialContext={feedbackContext}
+            />
+          </Suspense>
+        )}
 
-      {activeImportJob && (
-        <Suspense fallback={null}>
-          <BackgroundImportWidget
-            job={activeImportJob}
-            onOpenModal={() => setIsImportOpen(true)}
-            onCancelJob={handleCancelImportJob}
-            onDismissToast={handleDismissImportToast}
-            onLearnNow={handleLearnNowImported}
-          />
-        </Suspense>
-      )}
+        {activeImportJob && (
+          <Suspense fallback={null}>
+            <BackgroundImportWidget
+              job={activeImportJob}
+              onOpenModal={() => setIsImportOpen(true)}
+              onCancelJob={handleCancelImportJob}
+              onDismissToast={handleDismissImportToast}
+              onLearnNow={handleLearnNowImported}
+            />
+          </Suspense>
+        )}
 
-      {isHandsFreeOpen && (
-        <Suspense fallback={null}>
-          <HandsFreeAudioModal
-            isOpen={isHandsFreeOpen}
-            onClose={() => setIsHandsFreeOpen(false)}
-            cards={activeSet?.cards || []}
-            title={activeSet?.title ? `Rảnh tay: ${activeSet.title}` : 'Luyện nghe Rảnh tay'}
-          />
-        </Suspense>
-      )}
+        {isHandsFreeOpen && (
+          <Suspense fallback={null}>
+            <HandsFreeAudioModal
+              isOpen={isHandsFreeOpen}
+              onClose={() => setIsHandsFreeOpen(false)}
+              cards={activeSet?.cards || []}
+              title={activeSet?.title ? `Rảnh tay: ${activeSet.title}` : 'Luyện nghe Rảnh tay'}
+            />
+          </Suspense>
+        )}
 
-      {isAnalyticsOpen && (
-        <Suspense fallback={null}>
-          <AnalyticsModal
-            isOpen={isAnalyticsOpen}
-            onClose={() => setIsAnalyticsOpen(false)}
-            sets={sets}
-            streakData={streakData}
-            user={currentUser}
-          />
-        </Suspense>
-      )}
+        {isAnalyticsOpen && (
+          <Suspense fallback={null}>
+            <AnalyticsModal
+              isOpen={isAnalyticsOpen}
+              onClose={() => setIsAnalyticsOpen(false)}
+              sets={sets}
+              streakData={streakData}
+              user={currentUser}
+            />
+          </Suspense>
+        )}
+      </ErrorBoundary>
 
       {shareToast && (
         <div

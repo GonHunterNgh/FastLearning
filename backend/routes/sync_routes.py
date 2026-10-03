@@ -206,25 +206,17 @@ def save_user_data_delta(
     target_deleted_set_ids = {_norm_id(x) for x in payload.deleted_set_ids} - {""}
     target_deleted_folder_ids = {_norm_id(x) for x in payload.deleted_folder_ids} - {""}
 
-    # Không bao giờ đụng vào id đã thuộc user khác (không update, không tạo trùng chủ)
-    payload_set_ids = {_norm_id(s.get("id")) for s in payload.sets} - {""}
-    foreign_set_ids = set()
-    if payload_set_ids:
-        foreign_set_ids = {
-            sid for (sid,) in db.query(StudySet.id).filter(
-                StudySet.id.in_(payload_set_ids),
-                StudySet.user_id != current_user.id,
-            )
-        }
+    # Id trùng giữa 2 user là HỢP LỆ (composite PK (id, user_id) của StudySet/Folder):
+    # delta luôn upsert row CỦA CALLER — không query id thuộc user khác, không bỏ lặng.
+    # Bỏ lặng từng khiến share-link / set-quizlet-<qid> / admin all-system-sets
+    # bị "đã sync" ở client nhưng server không có → fetchUserData full-replace xóa mất.
+    # Quyền sở hữu vẫn được đảm bảo: mọi UPDATE/DELETE đều scoped theo user_id bên dưới.
 
     sets_count = 0
     existing_sets = {s.id: s for s in db.query(StudySet).filter(StudySet.user_id == current_user.id).all()}
     for s_data in payload.sets:
         s_id = _norm_id(s_data.get("id"))
         if not s_id or s_id in target_deleted_set_ids:
-            continue
-        # Chỉ chặn TẠO MỚI id đã thuộc user khác; update row của chính mình vẫn chạy
-        if s_id not in existing_sets and s_id in foreign_set_ids:
             continue
         sets_count += 1
         cards_json = json.dumps(s_data.get("cards", []), ensure_ascii=False)
@@ -317,8 +309,8 @@ def save_user_data_delta(
 
     return {
         "success": True,
-        # Đếm số item ĐÃ XỬ LÝ (bỏ id rỗng, id bị skip vì thuộc user khác,
-        # id nằm trong danh sách xóa) — không phải len(payload) như POST /data
+        # Đếm số item ĐÃ XỬ LÝ (bỏ id rỗng, id nằm trong danh sách xóa;
+        # id trùng user khác VẪN được tạo row riêng cho caller) — không phải len(payload) như POST /data
         "sets_count": sets_count,
         "folders_count": folders_count,
         "deleted_count": deleted_count,

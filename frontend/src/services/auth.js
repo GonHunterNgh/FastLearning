@@ -20,6 +20,9 @@ export function getCurrentUser() {
 export function setAuthSession(token, user) {
   if (token) localStorage.setItem(TOKEN_KEY, token);
   if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
+  // Đổi tài khoản không reload → không được kế thừa snapshot/payload sync của user trước
+  syncSnapshot = snapshotFromCloudData(null);
+  pendingSyncPayload = null;
 }
 
 export function clearAuthSession() {

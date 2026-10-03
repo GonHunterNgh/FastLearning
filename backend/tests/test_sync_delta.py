@@ -158,8 +158,8 @@ def test_delta_không_có_token_bị_từ_chối(auth_user):
     assert res.status_code in (401, 403)
 
 
-def test_delta_không_gửi_set_của_user_khác(auth_user):
-    """Set có id trùng nhưng thuộc user khác KHÔNG được delta chạm vào."""
+def _seed_other_owners_set(set_id, title="Set của người khác"):
+    """Tạo user khác (nếu cần) và gán cho họ 1 set có id cho trước."""
     db = SessionLocal()
     try:
         other = db.query(models.User).filter(models.User.username == "delta_other_owner").first()
@@ -176,48 +176,82 @@ def test_delta_không_gửi_set_của_user_khác(auth_user):
             db.refresh(other)
 
         db.query(models.StudySet).filter(
-            models.StudySet.id == "d-set-shared-id",
+            models.StudySet.id == set_id,
             models.StudySet.user_id == other.id,
         ).delete()
-        db.add(
-            models.StudySet(
-                id="d-set-shared-id",
-                user_id=other.id,
-                title="Set của người khác",
-                cards="[]",
-            )
-        )
+        db.add(models.StudySet(id=set_id, user_id=other.id, title=title, cards="[]"))
         db.commit()
-        other_id = other.id
+        return other.id
     finally:
         db.close()
 
+
+def _other_owners_set_title(set_id, other_id):
+    db = SessionLocal()
+    try:
+        row = db.query(models.StudySet).filter(
+            models.StudySet.id == set_id,
+            models.StudySet.user_id == other_id,
+        ).first()
+        return None if row is None else row.title
+    finally:
+        db.close()
+
+
+def test_delta_id_trùng_user_khác_tạo_row_riêng_của_caller(auth_user):
+    """Id trùng giữa 2 user là HỢP LỆ (composite PK (id, user_id)).
+
+    Contract: delta tạo/upsert row của CHÍNH caller — không bỏ lặng (bỏ lặng từng
+    khiến client commit snapshot → "đã sync" nhưng server không có → full-replace
+    lần sau xóa mất), không đụng row của user khác, delete vẫn scoped theo user.
+    """
+    other_id = _seed_other_owners_set("d-set-shared-id")
     headers = _headers(auth_user)
+
+    # 1. Upsert id đã thuộc user khác → caller được row RIÊNG của mình
     delta = {
-        "sets": [_set("d-set-shared-id", "Cố gắn nhãn owner", [{"term": "x", "definition": "y"}])],
+        "sets": [_set("d-set-shared-id", "Bản của tôi", [{"term": "x", "definition": "y"}])],
         "folders": [],
         "deleted_set_ids": [],
         "deleted_folder_ids": [],
     }
     res = client.post("/api/sync/delta", json=delta, headers=headers)
     assert res.status_code == 200, res.text
-    assert res.json()["sets_count"] == 0, "Set bị skip (thuộc user khác) không được tính vào sets_count"
+    assert res.json()["sets_count"] == 1, "Row mới của caller phải được đếm vào sets_count"
 
-    db = SessionLocal()
-    try:
-        own = db.query(models.StudySet).filter(
-            models.StudySet.id == "d-set-shared-id",
-            models.StudySet.user_id == auth_user["user_id"],
-        ).first()
-        assert own is None, "Delta không được tạo set mới bằng id đã thuộc user khác"
+    # 2. Row của caller tồn tại + GET /data thấy bản sao của họ
+    get_res = client.get("/api/sync/data", headers=headers)
+    assert get_res.status_code == 200, get_res.text
+    mine = {s["id"]: s for s in get_res.json()["sets"]}
+    assert "d-set-shared-id" in mine, "Caller phải thấy bản sao của chính mình sau delta"
+    assert mine["d-set-shared-id"]["title"] == "Bản của tôi"
 
-        foreign = db.query(models.StudySet).filter(
-            models.StudySet.id == "d-set-shared-id",
-            models.StudySet.user_id == other_id,
-        ).first()
-        assert foreign is not None and foreign.title == "Set của người khác"
-    finally:
-        db.close()
+    # 3. Row của user khác NGUYÊN VẸN (không bị delta ghi đè nhãn owner)
+    assert _other_owners_set_title("d-set-shared-id", other_id) == "Set của người khác"
+
+    # 4. DELETE vẫn scoped: caller xóa được row CỦA HỌ, không đụng row user khác
+    del_res = client.post("/api/sync/delta", json={
+        "sets": [],
+        "folders": [],
+        "deleted_set_ids": ["d-set-shared-id"],
+        "deleted_folder_ids": [],
+    }, headers=headers)
+    assert del_res.status_code == 200, del_res.text
+    assert del_res.json()["deleted_count"] == 1
+    assert _other_owners_set_title("d-set-shared-id", other_id) == "Set của người khác"
+
+    # 5. Caller không còn row nào → delete id đó nữa KHÔNG được chạm row user khác
+    del_again = client.post("/api/sync/delta", json={
+        "sets": [],
+        "folders": [],
+        "deleted_set_ids": ["d-set-shared-id"],
+        "deleted_folder_ids": [],
+    }, headers=headers)
+    assert del_again.status_code == 200, del_again.text
+    assert del_again.json()["deleted_count"] == 0, "Không có row của caller thì không được delete gì"
+    assert _other_owners_set_title("d-set-shared-id", other_id) == "Set của người khác", (
+        "Delete KHÔNG được phép đụng row của user khác (bảo mật)"
+    )
 
 
 def test_delta_upsert_và_xóa_cùng_id_set_trả_200(auth_user):
