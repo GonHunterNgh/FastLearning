@@ -215,6 +215,23 @@
 
 ---
 
+### 2.18. Quy Tắc Test Kinh Tế (Scoped Test Gates & Parallel Verification)
+- **Bối cảnh & Triệu chứng**: Trong 3 plan (P0/P1/P2), reviewer bị lệnh "chạy lại cả 4 gate vì không tin report" → mỗi task chạy toàn bộ suite 4-16 lần, ~200 lần chạy test cho ~4.700 dòng diff, phung phí token/thời gian. Test những phần không đụng tới = mua sự an toàn bằng tiền.
+- **CẤM**:
+  - KHÔNG chạy full suite cho thay đổi phạm vi hẹp (sửa 1 file/module → chỉ chạy test của file/module đó).
+  - KHÔNG chạy Playwright/e2e khi diff không đụng UI flow (CSS-only, backend-only → bỏ qua e2e).
+  - KHÔNG ra lệnh reviewer "re-run all gates / don't trust the report" — reviewer chỉ verify evidence + chạy tối đa 1-2 test có thể bắt lỗi của diff đó; thiếu evidence → hỏi implementer lấy output, không tự replay cả matrix.
+  - KHÔNG chạy song song nhưng tuần tự các gate độc lập (backend ∥ frontend ∥ build phải chạy cùng lúc).
+  - KHÔNG để bug lặp lại 2 lần: root cause fix xong BẮT BUỘC ghi 1 dòng vào `LESSONS.md` ngay trong task đó (ledger `.superpowers/` không tính); trước khi sửa khu vực đó phải đọc `LESSONS.md`.
+- **ĐÚNG**:
+  - **Phân loại diff trước khi test**: (A) local 1 file/module → test của code đổi + lint/typecheck; (B) shared logic (auth, sync, cache key, hook/util dùng lại) → test direct dependents; (C) dependency/build config/migration/global format → full suite MỘT LẦN ở final gate.
+  - Câu hỏi quyết định: *"Test nào sẽ FAIL nếu thay đổi này sai?"* — chạy đúng test đó.
+  - Implementer chạy gate MỘT LẦN, ghi raw output vào report; reviewer spot-check đối chiếu output + đọc diff.
+  - Gate độc lập giao subagent/nhánh tool call song song trên cùng HEAD, gộp kết quả 1 verdict.
+  - Test mới: kiểm tra đã có test cover behavior này chưa — chỉ viết test cho dòng/behavior THAY ĐỔI.
+
+---
+
 ## 3. Lệnh vận hành & Kiểm thử (Verification Commands)
 
 | Tác vụ | Lệnh thực thi |
