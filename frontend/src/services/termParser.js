@@ -35,7 +35,7 @@ export function parseCardTerm(rawTerm) {
     // 2. Check if a single line contains word + POS followed by a capitalized sentence
     // e.g., "conversion (n) The conversion of sunlight into energy is how solar panels work."
     const inlineMatch = raw.match(
-      /^([a-zA-Z0-9\s\-']+(?:\s*\([a-zA-Z\s,.]+\))?)\s+([A-Z][^.?!]*[.?!]?.*)$/
+      /^([a-zA-Z0-9\s\-']+\s*\([a-zA-Z\s,./]+\))\s+([A-Z][^.?!]*[.?!]?.*)$/
     );
     if (inlineMatch) {
       primary = inlineMatch[1].trim();

@@ -3,20 +3,15 @@
  * Quản lý bóc tách từ mục tiêu, so khớp chính tả, diff ký tự và gợi ý chữ cái (Hint).
  */
 
+import { parseCardTerm } from './termParser.js';
+
 /**
- * Trích xuất từ vựng chính (Headword) từ chuỗi term có chứa POS tag và ví dụ
- * Ví dụ: "adapt (v)\nThis movie was adapted from a novel." -> "adapt"
+ * Trích xuất từ vựng chính (Headword) từ chuỗi term có chứa POS tag và ví dụ.
+ * BẮT BUỘC đi qua parseCardTerm để key phát âm trùng key prefetch (xem prefetchWords.js).
  */
 export function getTargetSpellingWord(term = '') {
   if (!term) return '';
-
-  // Lấy dòng đầu tiên trước dấu xuống dòng
-  const firstLine = term.split('\n')[0].trim();
-
-  // Bóc tách nhãn loại từ trong ngoặc đơn ở cuối chuỗi
-  const cleaned = firstLine.replace(/\s*\([^)]*\)\s*$/, '').trim();
-
-  return cleaned;
+  return parseCardTerm(term).cleanWord || '';
 }
 
 /**
