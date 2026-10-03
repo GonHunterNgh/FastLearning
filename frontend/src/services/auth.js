@@ -162,13 +162,21 @@ async function executeCloudSync(payload) {
   if (!token || !payload) return;
   isSyncInProgress = true;
   try {
+    // Tính deleted ids NGAY TRƯỚC khi gửi, so với snapshot đã commit gần nhất —
+    // chặn race "add-then-delete": payload xếp hàng khi snapshot còn cũ mà gửi
+    // khi snapshot đã chứa set vừa thêm thì vẫn báo đúng id cần xóa.
+    const body = {
+      ...payload,
+      deleted_set_ids: computeDeletedIds(lastSyncedSetIds, payload.sets),
+      deleted_folder_ids: computeDeletedIds(lastSyncedFolderIds, payload.folders),
+    };
     const res = await fetch('/api/sync/data', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(body),
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
@@ -190,12 +198,9 @@ async function executeCloudSync(payload) {
 }
 
 export function syncUserData(sets, folders, options = {}) {
-  const payload = {
-    sets,
-    folders,
-    deleted_set_ids: computeDeletedIds(lastSyncedSetIds, sets),
-    deleted_folder_ids: computeDeletedIds(lastSyncedFolderIds, folders),
-  };
+  // Chỉ xếp hàng sets/folders — deleted ids được tính lúc gửi (executeCloudSync)
+  // để luôn so với snapshot lastSynced* mới nhất, không phải snapshot tại thời điểm xếp hàng.
+  const payload = { sets, folders };
   pendingSyncPayload = payload;
 
   if (options.immediate) {
