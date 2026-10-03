@@ -17,6 +17,7 @@ import { suggestWord, playAudio } from '../services/api';
 import { getAppSettings } from '../services/storage';
 import { findExistingExamples } from '../services/exampleMatcher';
 import { toast } from '../services/toast';
+import { useModalGuards } from '../hooks/useModalGuards';
 
 const POS_OPTIONS = [
   { value: 'n', label: 'Danh từ (n)' },
@@ -75,6 +76,8 @@ export default function CreateSetModal({
   ]);
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useModalGuards(isOpen, onClose);
 
   if (!isOpen) return null;
 

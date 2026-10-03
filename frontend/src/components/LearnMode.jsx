@@ -36,6 +36,7 @@ import {
 import TermsList from './TermsList';
 import { recordStudyActivity } from '../services/streakService';
 import { toast } from '../services/toast';
+import { useModalGuards } from '../hooks/useModalGuards';
 
 function LearnMode({
   set,
@@ -363,6 +364,8 @@ function LearnMode({
   const [editExample, setEditExample] = useState('');
   const [editExampleVi, setEditExampleVi] = useState('');
   const [loadingEditIpa, setLoadingEditIpa] = useState(false);
+
+  useModalGuards(Boolean(editingCard), () => setEditingCard(null));
 
   const handleStartEditCard = () => {
     if (!currentCard) return;

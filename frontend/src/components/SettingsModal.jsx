@@ -15,6 +15,7 @@ import {
   isPushNotificationSupported,
 } from '../services/pushNotification';
 import { toast } from '../services/toast';
+import { useModalGuards } from '../hooks/useModalGuards';
 
 export default function SettingsModal({
   isOpen,
@@ -87,6 +88,8 @@ export default function SettingsModal({
       setIsPushSubscribing(false);
     }
   };
+
+  useModalGuards(isOpen, onClose);
 
   if (!isOpen) return null;
 

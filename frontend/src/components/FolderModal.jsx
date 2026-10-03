@@ -24,6 +24,7 @@ import {
   removeSetFromFolder,
 } from '../services/exportFolderEngine';
 import { useConfirm } from './ConfirmProvider';
+import { useModalGuards } from '../hooks/useModalGuards';
 
 const PRESET_COLORS = ['#4255ff', '#23b26d', '#ffcd1f', '#ff725b', '#a033ff', '#3ccfcf'];
 
@@ -52,6 +53,8 @@ export default function FolderModal({
   const [searchQuery, setSearchQuery] = useState('');
 
   const { confirmDialog } = useConfirm();
+
+  useModalGuards(isOpen, onClose);
 
   if (!isOpen) return null;
 

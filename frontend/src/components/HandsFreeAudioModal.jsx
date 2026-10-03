@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import audioPlayerEngine from '../services/audioPlayerEngine';
 import { parseCardContent } from '../services/termParser';
+import { useModalGuards } from '../hooks/useModalGuards';
 
 export default function HandsFreeAudioModal({
   isOpen,
@@ -80,6 +81,8 @@ export default function HandsFreeAudioModal({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, playerState.isPlaying, onClose]);
+
+  useModalGuards(isOpen, onClose, { closeOnEsc: false });
 
   if (!isOpen) return null;
 

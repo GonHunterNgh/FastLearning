@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, LogIn, UserPlus, AlertCircle, CheckCircle2, Loader2, ShieldAlert, KeyRound, ArrowLeft, Clock, Sparkles } from 'lucide-react';
 import { login, register, requestForgotPassword } from '../services/auth';
+import { useModalGuards } from '../hooks/useModalGuards';
 
 export default function AuthModal({
   isOpen,
@@ -31,6 +32,8 @@ export default function AuthModal({
       setIsPendingSuccess(false);
     }
   }, [isOpen, initialMode]);
+
+  useModalGuards(isOpen, onClose);
 
   if (!isOpen) return null;
 

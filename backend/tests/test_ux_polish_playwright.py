@@ -163,3 +163,26 @@ def test_first_run_help_modal_and_header_help_button():
         assert "SRS" in content or "giãn cách" in content
         assert "1 → 2 → 4 → 7 → 14 → 28" in content
         browser.close()
+
+
+def test_esc_closes_import_modal_and_locks_body_scroll():
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        context = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+        context.add_init_script(_init_learner_session())
+        page = context.new_page()
+        page.goto(BASE_URL, wait_until="networkidle")
+
+        assert page.evaluate("document.body.style.overflow") == ""
+
+        page.locator(".header-create-btn").click()
+        page.locator('.create-dropdown-item:has-text("Nhập từ Quizlet / Sheet")').click()
+        page.wait_for_selector(".modal-dialog", timeout=5000)
+
+        assert page.evaluate("document.body.style.overflow") == "hidden", "modal mở phải lock body scroll"
+
+        page.keyboard.press("Escape")
+        page.wait_for_selector(".modal-dialog", state="detached", timeout=5000)
+
+        assert page.evaluate("document.body.style.overflow") == "", "modal đóng phải unlock body scroll"
+        browser.close()

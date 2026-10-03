@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { getPersonalAnalytics } from '../services/analyticsEngine';
+import { useModalGuards } from '../hooks/useModalGuards';
 
 export default function AnalyticsModal({
   isOpen,
@@ -21,6 +22,8 @@ export default function AnalyticsModal({
   streakData = null,
   user = null,
 }) {
+  useModalGuards(isOpen, onClose);
+
   const analytics = useMemo(() => {
     return getPersonalAnalytics(sets, streakData);
   }, [sets, streakData]);

@@ -54,6 +54,7 @@ import {
 } from '../services/api';
 import { toast } from '../services/toast';
 import { useConfirm } from './ConfirmProvider';
+import { useModalGuards } from '../hooks/useModalGuards';
 
 export default function AdminModal({
   isOpen,
@@ -302,6 +303,8 @@ export default function AdminModal({
       loadClassProgress(selectedClass);
     }
   }, [isOpen]);
+
+  useModalGuards(isOpen, onClose);
 
   if (!isOpen) return null;
 
