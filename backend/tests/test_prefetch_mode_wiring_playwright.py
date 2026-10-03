@@ -52,6 +52,14 @@ def test_prefetch_wired_for_spelling_quiz_match():
         def state():
             return page.evaluate("() => window.__audioPrefetchManager.getState()")
 
+        # prefetchCardsNow được quan sát qua request /api/tts/prefetch
+        # (counter prod prefetchNowCalls/lastPrefetchNowWords đã bị ponytail xoá)
+        def wait_more_prefetch(before, msg):
+            deadline = time.time() + 5
+            while len(prefetch_requests) <= before and time.time() < deadline:
+                time.sleep(0.1)
+            assert len(prefetch_requests) > before, msg
+
         # 0. Learn là điểm nền
         learn_count = state()["cardCount"]
         assert learn_count > 0
@@ -99,41 +107,43 @@ def test_prefetch_wired_for_spelling_quiz_match():
         assert st["cardCount"] == len(RECENT_LEARNED_CARDS), st
         assert st["currentIndex"] == 0, st
 
+        # 2c. ĐỔI GIỌNG ĐỘC (voice nằm trong cache key: md5(voice:rate:text)) để
+        #     các từ của deck Learn không còn bị dedup ở api.js:280-286. Không đổi
+        #     giọng thì Quiz/Match vẫn dùng từ đã prefetch lúc load -> không có
+        #     request mới nào để quan sát (cách test_prefetch_playwright.py làm).
+        n_before_voice = len(prefetch_requests)
+        page.evaluate(
+            "() => window.__audioPrefetchManager.onVoiceChange('en-US-ChristopherNeural', 0)"
+        )
+        wait_more_prefetch(
+            n_before_voice,
+            "Đổi giọng đọc phải phát sinh request /api/tts/prefetch (3 từ trial)",
+        )
+        assert state()["activeVoice"] == "en-US-ChristopherNeural", state()
+
         # 3. Vào Luyện thi: effect câu hỏi gọi prefetchCardsNow ngay khi vào
-        calls_before_quiz = state()["prefetchNowCalls"]
+        calls_before_quiz = len(prefetch_requests)
         page.locator(".mode-tab-dropdown-btn").click()
         time.sleep(0.3)
         page.locator('.mode-dropdown-item:has-text("Luyện thi")').click()
         page.locator(".quiz-question-box").wait_for()
-        page.wait_for_function(
-            "n => window.__audioPrefetchManager.getState().prefetchNowCalls > n",
-            arg=calls_before_quiz,
-            timeout=5000,
-        )
+        wait_more_prefetch(calls_before_quiz, "Vào Luyện thi phải phát sinh request /api/tts/prefetch")
 
         # 4. Trả lời + sang câu tiếp: prefetchCardsNow gọi lại với câu kế
-        calls_before_next = state()["prefetchNowCalls"]
+        calls_before_next = len(prefetch_requests)
         page.locator(".quiz-option-btn").first.click()
         time.sleep(0.3)
         page.locator('button:has-text("Câu tiếp theo")').click()
-        page.wait_for_function(
-            "n => window.__audioPrefetchManager.getState().prefetchNowCalls > n",
-            arg=calls_before_next,
-            timeout=5000,
-        )
+        wait_more_prefetch(calls_before_next, "Sang câu kế phải phát sinh request /api/tts/prefetch mới")
 
         # 5. Ghép thẻ: bấm Bắt đầu -> prefetch đúng thẻ vòng đấu
         page.locator(".mode-tab-dropdown-btn").click()
         time.sleep(0.3)
         page.locator('.mode-dropdown-item:has-text("Ghép thẻ")').click()
         page.locator(".match-start-btn").wait_for()
-        calls_before_match = state()["prefetchNowCalls"]
+        calls_before_match = len(prefetch_requests)
         page.locator(".match-start-btn").click()
-        page.wait_for_function(
-            "n => window.__audioPrefetchManager.getState().prefetchNowCalls > n",
-            arg=calls_before_match,
-            timeout=5000,
-        )
+        wait_more_prefetch(calls_before_match, "Bắt đầu Ghép thẻ phải phát sinh request /api/tts/prefetch mới")
 
         # 6. Quay lại Học tập: App priming lại deck Learn (guard theo activeMode).
         #    Guard KHÔNG vacuous: ngay trước đó manager vẫn đang giữ deck Chính tả
