@@ -1,4 +1,4 @@
-import { computeDeletedIds } from './syncDiff.js';
+import { buildSyncDelta, snapshotFromCloudData } from './syncDiff.js';
 
 const TOKEN_KEY = 'quizfast_token_v1';
 const USER_KEY = 'quizfast_user_v1';
@@ -25,6 +25,8 @@ export function setAuthSession(token, user) {
 export function clearAuthSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  syncSnapshot = snapshotFromCloudData(null);
+  pendingSyncPayload = null;
 }
 
 export async function login(username, password) {
@@ -153,35 +155,42 @@ export async function deleteUser(userId) {
 let pendingSyncPayload = null;
 let syncDebounceTimer = null;
 let isSyncInProgress = false;
-// Ảnh chụp lần sync/fetch thành công gần nhất — nguồn tính deleted_*_ids tường minh
-let lastSyncedSetIds = null;
-let lastSyncedFolderIds = null;
+// Ảnh chụp trạng thái đã xác nhận với server (id -> canonicalJson) — nguồn duy nhất
+// để tính dirty sets + deleted_*_ids tại THỜI ĐIỂM GỬI.
+let syncSnapshot = snapshotFromCloudData(null);
 
 async function executeCloudSync(payload) {
   const token = getAuthToken();
   if (!token || !payload) return;
   isSyncInProgress = true;
   try {
-    // Tính deleted ids NGAY TRƯỚC khi gửi, so với snapshot đã commit gần nhất —
-    // chặn race "add-then-delete": payload xếp hàng khi snapshot còn cũ mà gửi
-    // khi snapshot đã chứa set vừa thêm thì vẫn báo đúng id cần xóa.
-    const body = {
-      ...payload,
-      deleted_set_ids: computeDeletedIds(lastSyncedSetIds, payload.sets),
-      deleted_folder_ids: computeDeletedIds(lastSyncedFolderIds, payload.folders),
-    };
-    const res = await fetch('/api/sync/data', {
+    // Tính delta NGAY TRƯỚC khi gửi, so với snapshot đã commit gần nhất —
+    // giữ ngữ nghĩa send-time của P0 (chặn race add-then-delete): payload xếp hàng
+    // khi snapshot còn cũ mà gửi khi snapshot đã chứa set vừa thêm thì vẫn báo
+    // đúng phần dirty và id cần xóa tại thời điểm request đi.
+    const delta = buildSyncDelta(syncSnapshot, payload.sets, payload.folders);
+    // State không đổi so với server -> đừng gửi request thừa
+    if (!delta.changed) return;
+    const res = await fetch('/api/sync/delta', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify({
+        sets: delta.sets,
+        folders: delta.folders,
+        deleted_set_ids: delta.deleted_set_ids,
+        deleted_folder_ids: delta.deleted_folder_ids,
+      }),
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
-      lastSyncedSetIds = new Set((payload.sets || []).map((s) => s && s.id).filter(Boolean));
-      lastSyncedFolderIds = new Set((payload.folders || []).map((f) => f && f.id).filter(Boolean));
+      // Chỉ commit snapshot khi server xác nhận — sync fail thì lần sync sau
+      // tự phát hiện lại phần dirty so với snapshot cũ.
+      syncSnapshot = delta.snapshot;
+    } else {
+      console.warn('Cloud sync rejected:', res.status);
     }
     return data;
   } catch (err) {
@@ -198,10 +207,9 @@ async function executeCloudSync(payload) {
 }
 
 export function syncUserData(sets, folders, options = {}) {
-  // Chỉ xếp hàng sets/folders — deleted ids được tính lúc gửi (executeCloudSync)
-  // để luôn so với snapshot lastSynced* mới nhất, không phải snapshot tại thời điểm xếp hàng.
-  const payload = { sets, folders };
-  pendingSyncPayload = payload;
+  // Chỉ xếp hàng trạng thái hiện tại — delta (dirty sets + deleted_*_ids) được
+  // tính lúc gửi (executeCloudSync) để luôn so với snapshot mới nhất đã commit.
+  pendingSyncPayload = { sets, folders };
 
   if (options.immediate) {
     if (syncDebounceTimer) {
@@ -261,8 +269,8 @@ export async function fetchUserData() {
   if (!res.ok) return null;
   const data = await res.json().catch(() => null);
   if (data && Array.isArray(data.sets)) {
-    lastSyncedSetIds = new Set(data.sets.map((s) => s && s.id).filter(Boolean));
-    lastSyncedFolderIds = new Set((Array.isArray(data.folders) ? data.folders : []).map((f) => f && f.id).filter(Boolean));
+    // Nạp snapshot (side effect nội bộ): sync kế tiếp với cùng data sẽ không delta nào phát sinh
+    syncSnapshot = snapshotFromCloudData(data);
   }
   return data;
 }
