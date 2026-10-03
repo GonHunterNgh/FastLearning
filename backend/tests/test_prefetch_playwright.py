@@ -8,7 +8,7 @@ def test_prefetch_and_voice_change():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 920})
-        context.add_init_script("sessionStorage.setItem('quizfast_greeting_dismissed', 'true');")
+        context.add_init_script("sessionStorage.setItem('quizfast_greeting_dismissed', 'true'); localStorage.setItem('quizfast_help_seen_v1', 'true');")
         page = context.new_page()
 
         # Track POST /api/tts/prefetch calls

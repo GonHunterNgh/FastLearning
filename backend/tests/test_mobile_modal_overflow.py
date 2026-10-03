@@ -24,6 +24,7 @@ def test_mobile_modals_and_typography():
                 status: 'active'
             }));
             localStorage.setItem('quizfast_token_v1', 'mock_token');
+            localStorage.setItem('quizfast_help_seen_v1', 'true');
             sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
         """)
 

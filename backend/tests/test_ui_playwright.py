@@ -15,6 +15,7 @@ def test_ui_playwright_e2e():
             localStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 1, username: 'admin', full_name: 'Quản trị viên', role: 'admin', is_approved: true }));
             localStorage.setItem('quizfast_token_v1', 'mock_admin_token');
             localStorage.setItem('quizfast_admin_view_mode', 'student');
+            localStorage.setItem('quizfast_help_seen_v1', 'true');
         """)
         page = context.new_page()
 

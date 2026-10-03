@@ -5,6 +5,7 @@ def test_on_demand_example_translation():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 800})
+        context.add_init_script("localStorage.setItem('quizfast_help_seen_v1', 'true');")
         page = context.new_page()
 
         # 1. Open app and inject test card where example_vi is empty

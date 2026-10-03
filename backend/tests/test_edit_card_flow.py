@@ -11,6 +11,7 @@ def test_no_example_set_and_full_card_edit_flow():
         context.add_init_script("""
             localStorage.clear();
             sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+            localStorage.setItem('quizfast_help_seen_v1', 'true');
         """)
         page = context.new_page()
 

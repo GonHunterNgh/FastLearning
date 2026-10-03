@@ -8,6 +8,7 @@ def test_learn_mode_ipa_sync_between_terms_list_and_study_frame():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 900})
+        context.add_init_script("localStorage.setItem('quizfast_help_seen_v1', 'true');")
         page = context.new_page()
 
         # Navigate to web app

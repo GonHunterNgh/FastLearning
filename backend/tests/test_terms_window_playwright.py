@@ -9,6 +9,7 @@ def test_terms_list_window_and_load_more():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 920})
+        context.add_init_script("localStorage.setItem('quizfast_help_seen_v1', 'true');")
         page = context.new_page()
         page.goto("http://127.0.0.1:5173", wait_until="networkidle")
 

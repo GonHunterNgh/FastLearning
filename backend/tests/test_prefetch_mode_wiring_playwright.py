@@ -34,6 +34,7 @@ def test_prefetch_wired_for_spelling_quiz_match():
         context = browser.new_context(viewport={"width": 1280, "height": 920})
         context.add_init_script(
             "sessionStorage.setItem('quizfast_greeting_dismissed', 'true');"
+            "localStorage.setItem('quizfast_help_seen_v1', 'true');"
             "localStorage.setItem('quizlet_recent_learned_cards_v1', "
             + json.dumps(json.dumps(RECENT_LEARNED_CARDS))
             + ");"

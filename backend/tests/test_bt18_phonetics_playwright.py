@@ -10,6 +10,7 @@ def test_bt18_phonetics_display():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 920})
+        context.add_init_script("localStorage.setItem('quizfast_help_seen_v1', 'true');")
         page = context.new_page()
 
         print("1. Navigating to http://127.0.0.1:5173...", flush=True)

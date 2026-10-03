@@ -19,6 +19,7 @@ def test_dual_platform():
         is_approved: true
     }));
     localStorage.setItem('quizfast_token_v1', 'mock_admin_token_for_dev_test');
+    localStorage.setItem('quizfast_help_seen_v1', 'true');
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
     """
 

@@ -21,6 +21,7 @@ def test_iphone_safari():
         # Launch WebKit (Apple Safari)
         browser = p.webkit.launch(headless=True)
         context = browser.new_context(**iphone_device)
+        context.add_init_script("localStorage.setItem('quizfast_help_seen_v1', 'true');")
         page = context.new_page()
 
         print("🌐 Đang truy cập ứng dụng http://127.0.0.1:5173 trên iPhone Safari...")

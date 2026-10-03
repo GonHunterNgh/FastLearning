@@ -32,6 +32,7 @@ def test_failed_prefetch_is_retried_on_next_voice_change():
         context.add_init_script(
             """
             sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+            localStorage.setItem('quizfast_help_seen_v1', 'true');
             localStorage.setItem('quizfast_user_v1', JSON.stringify({
                 id: '1', username: 'student', full_name: 'Học viên', role: 'user'
             }));
