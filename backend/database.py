@@ -3,8 +3,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
-# True nếu KHÔNG có DATABASE_URL env -> app sẽ dùng SQLite local (ephemeral trên Render)
-USING_SQLITE_FALLBACK = not DATABASE_URL
+# True nếu KHÔNG có DATABASE_URL env hoặc URL trỏ sqlite scheme -> dùng SQLite local (ephemeral trên Render)
+USING_SQLITE_FALLBACK = not DATABASE_URL or DATABASE_URL.startswith("sqlite")
 
 if DATABASE_URL:
     # Fix postgres:// or postgresql:// -> postgresql+psycopg2:// for SQLAlchemy with psycopg2 driver
