@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { parseCardTerm } from '../services/termParser';
 import { playAudio } from '../services/api';
+import { audioPrefetchManager } from '../services/audioPrefetchManager';
 import {
   generateMatchTiles,
   checkMatch,
@@ -85,6 +86,11 @@ export default function MatchMode({
 
     const newTiles = generateMatchTiles(effectiveCards, 6);
     setTiles(newTiles);
+    const roundCards = newTiles
+      .filter((t) => t.type === 'term')
+      .map((t) => effectiveCards.find((c) => c.id === t.cardId))
+      .filter(Boolean);
+    audioPrefetchManager.prefetchCardsNow(roundCards);
     setSelectedTile(null);
     setMatchedIds(new Set());
     setWrongIds(new Set());

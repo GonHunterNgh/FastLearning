@@ -19,6 +19,7 @@ import { generateQuiz, checkAnswer, evaluateQuizResults } from '../services/quiz
 import { playAudio } from '../services/api';
 import { getTargetSpellingWord } from '../services/spellingEngine';
 import { cleanTextForTTS } from '../services/termParser';
+import { audioPrefetchManager } from '../services/audioPrefetchManager';
 
 export default function QuizMode({
   set,
@@ -90,6 +91,13 @@ export default function QuizMode({
       initQuiz();
     }
   }, [deckKey, initQuiz]);
+
+  // Prefetch: câu hỏi lấy từ bộ thẻ trộn, không theo index deck → prefetch theo thẻ cụ thể
+  useEffect(() => {
+    const current = questions[currentIndex];
+    const next = questions[currentIndex + 1];
+    audioPrefetchManager.prefetchCardsNow([current?.card, next?.card]);
+  }, [currentIndex, questions]);
 
   const advanceTimerRef = useRef(null);
 

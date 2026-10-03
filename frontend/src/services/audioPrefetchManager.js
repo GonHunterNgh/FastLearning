@@ -24,6 +24,8 @@ export class AudioPrefetchManager {
     this.currentIndex = 0;
     this.isTrialMode = false;
     this.trialBaseIndex = 0;
+    this.prefetchNowCalls = 0;
+    this.lastPrefetchNowWords = 0;
   }
 
   /**
@@ -107,6 +109,22 @@ export class AudioPrefetchManager {
   }
 
   /**
+   * Tải trước NGAY các thẻ được chỉ định (dùng cho Quiz/Match nơi thứ tự
+   * phát âm không theo index của this.cards).
+   */
+  prefetchCardsNow(cards) {
+    if (!Array.isArray(cards) || cards.length === 0) return;
+    const valid = cards.filter(Boolean);
+    if (valid.length === 0) return;
+    const words = buildPrefetchWordsForCards(valid);
+    this.prefetchNowCalls += 1;
+    this.lastPrefetchNowWords = words.length;
+    if (words.length > 0) {
+      prefetchAudioBatch(words, { voice: this.activeVoice });
+    }
+  }
+
+  /**
    * Trả về trạng thái hiện tại (phục vụ kiểm tra & gỡ lỗi)
    */
   getState() {
@@ -116,6 +134,8 @@ export class AudioPrefetchManager {
       isTrialMode: this.isTrialMode,
       trialBaseIndex: this.trialBaseIndex,
       cardCount: this.cards.length,
+      prefetchNowCalls: this.prefetchNowCalls,
+      lastPrefetchNowWords: this.lastPrefetchNowWords,
     };
   }
 }

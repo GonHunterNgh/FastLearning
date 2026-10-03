@@ -486,11 +486,13 @@ export default function App() {
   };
 
   // Smart audio prefetch: initialize 10-word sliding window for the active set
+  // (Chỉ khi LearnMode đang render; Match/Spelling/Quiz tự nạp deck của chính nó)
   useEffect(() => {
+    if (activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz') return;
     if (!activeSet || !Array.isArray(activeSet.cards) || activeSet.cards.length === 0) return;
     setCurrentCardIndex(0);
     audioPrefetchManager.setCards(activeSet.cards);
-  }, [activeSet?.id]);
+  }, [activeSet?.id, activeMode]);
 
   // Update a single card's IPA on-demand
   const handleUpdateCardIpa = (cardId, ipa) => {
