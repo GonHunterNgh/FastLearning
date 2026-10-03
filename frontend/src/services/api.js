@@ -10,6 +10,10 @@ const MAX_AUDIO_BUFFER_CACHE_SIZE = 60;
 // Flag registry tracking which audio keys have already been prefetched/cached
 const prefetchedCacheKeys = new Set();
 
+// Memo response AI: gõ pause rồi quay lại từ cũ / bộ từ cũ không gọi API thêm lần nữa
+const suggestWordMemo = createLruCache(100);
+const enrichWordsMemo = createLruCache(50);
+
 const audioBlobCache = createLruCache(MAX_AUDIO_BLOB_CACHE_SIZE, (url, key) => {
   if (!url) return;
   try {
@@ -347,6 +351,9 @@ export async function enrichWords(words, customApiKey = null, customModel = null
   const apiKey = customApiKey || settings.groqApiKey || settings.opencodeApiKey || null;
   const model = customModel || settings.groqModel || settings.opencodeModel || 'llama-3.3-70b-versatile';
 
+  const memoKey = words.map((w) => String(w).trim().toLowerCase()).join('|');
+  if (enrichWordsMemo.has(memoKey)) return enrichWordsMemo.get(memoKey);
+
   const response = await fetch('/api/ai/enrich', {
     method: 'POST',
     headers: authHeaders(),
@@ -364,7 +371,9 @@ export async function enrichWords(words, customApiKey = null, customModel = null
   }
 
   const data = await response.json();
-  return data.cards || [];
+  const cards = data.cards || [];
+  enrichWordsMemo.set(memoKey, cards);
+  return cards;
 }
 
 export async function scrapeQuizlet(url, signal) {
@@ -457,6 +466,8 @@ export async function fetchBatchPhonetics(terms, signal) {
 
 export async function suggestWord(word) {
   if (!word || !word.trim()) return null;
+  const memoKey = word.trim().toLowerCase();
+  if (suggestWordMemo.has(memoKey)) return suggestWordMemo.get(memoKey);
   const settings = getAppSettings();
   const apiKey = settings.groqApiKey || settings.opencodeApiKey || null;
 
@@ -478,7 +489,9 @@ export async function suggestWord(word) {
   }
 
   const data = await res.json();
-  return data.suggestion || null;
+  const suggestion = data.suggestion || null;
+  if (suggestion) suggestWordMemo.set(memoKey, suggestion);
+  return suggestion;
 }
 
 export async function parseGoogleSheet(url) {
