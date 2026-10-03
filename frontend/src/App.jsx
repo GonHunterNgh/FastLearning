@@ -21,6 +21,8 @@ import {
   saveFolders,
   getRecentLearnedCards,
   saveRecentLearnedCards,
+  hasSeenHelp,
+  markHelpSeen,
 } from './services/storage';
 import {
   getCurrentUser,
@@ -37,6 +39,7 @@ import { assignSetToFolder } from './services/exportFolderEngine';
 import { Folder, Plus, PlusCircle, Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2 } from 'lucide-react';
 import ErrorBoundary from './components/ErrorBoundary';
 import ToastStack from './components/ToastStack';
+import HelpModal from './components/HelpModal';
 import { useConfirm } from './components/ConfirmProvider';
 import { toast } from './services/toast';
 
@@ -131,6 +134,7 @@ export default function App() {
   });
   const [isAiGenerateOpen, setIsAiGenerateOpen] = useState(false);
   const [aiGenerateFolderId, setAiGenerateFolderId] = useState(null);
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isDailyGreetingOpen, setIsDailyGreetingOpen] = useState(() => {
     try {
       return !sessionStorage.getItem('quizfast_greeting_dismissed');
@@ -808,6 +812,19 @@ export default function App() {
 
   const { dueSets, totalDueCards, topDueSet } = dueSummary;
 
+  // Onboarding: mở HelpModal 1 lần đầu tiên (L16) — đặt sau khi dueSets tồn tại
+  const greetingVisible = Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0);
+  useEffect(() => {
+    if (isHelpOpen || hasSeenHelp()) return;
+    if (greetingVisible) return; // chờ đóng greeting trước (nếu có)
+    setIsHelpOpen(true);
+  }, [greetingVisible, isHelpOpen]);
+
+  const handleCloseHelp = () => {
+    setIsHelpOpen(false);
+    markHelpSeen();
+  };
+
   // Active set due cards count
   const activeSetDueCards = useMemo(() => {
     if (!activeSet || !Array.isArray(activeSet.cards)) return [];
@@ -857,6 +874,7 @@ export default function App() {
         onOpenAiGenerate={() => handleOpenAiGenerate()}
         onOpenImport={handleOpenImport}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenHelp={() => setIsHelpOpen(true)}
         folders={folders}
         activeFolderId={activeFolderId}
         onOpenFolders={handleOpenFolders}
@@ -1292,6 +1310,8 @@ export default function App() {
             />
           </Suspense>
         )}
+
+        <HelpModal isOpen={isHelpOpen} onClose={handleCloseHelp} />
 
         {isAuthOpen && (
           <Suspense fallback={null}>

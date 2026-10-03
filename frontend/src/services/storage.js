@@ -3,6 +3,23 @@ const STORAGE_KEY_ACTIVE = 'quizlet_jenny_active_set_id_v1';
 const STORAGE_KEY_SETTINGS = 'quizlet_jenny_settings_v1';
 const STORAGE_KEY_STUDY_MODE = 'quizlet_study_mode_v1';
 const STORAGE_KEY_FOLDERS = 'quizlet_folders_v1';
+const STORAGE_KEY_HELP_SEEN = 'quizfast_help_seen_v1';
+
+export function hasSeenHelp() {
+  try {
+    return localStorage.getItem(STORAGE_KEY_HELP_SEEN) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function markHelpSeen() {
+  try {
+    localStorage.setItem(STORAGE_KEY_HELP_SEEN, 'true');
+  } catch {
+    // localStorage blocked -> bỏ qua, lần sau help hiện lại cũng không sao
+  }
+}
 
 export const BT18_IPA_MAP = {
   "adapt (v)\nThis movie was adapted from a famous novel.": "/əˈdæpt/",

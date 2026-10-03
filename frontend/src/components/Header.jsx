@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Sparkles, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3 } from 'lucide-react';
+import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Sparkles, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle } from 'lucide-react';
 
 export default function Header({
   sets = [],
@@ -10,6 +10,7 @@ export default function Header({
   onOpenAiGenerate,
   onOpenImport,
   onOpenSettings,
+  onOpenHelp = null,
   folders = [],
   activeFolderId = null,
   onOpenFolders,
@@ -584,6 +585,19 @@ export default function Header({
               >
                 <Settings size={18} />
               </button>
+
+              {/* Help / Onboarding Button */}
+              {onOpenHelp && (
+                <button
+                  type="button"
+                  className="btn btn-icon btn-ghost header-help-btn"
+                  onClick={onOpenHelp}
+                  title="Trợ giúp & Hướng dẫn"
+                  aria-label="Trợ giúp & Hướng dẫn"
+                >
+                  <HelpCircle size={18} />
+                </button>
+              )}
             </div>
           </div>
 
@@ -803,6 +817,20 @@ export default function Header({
                 >
                   <BarChart3 size={18} color="#a855f7" />
                   <span>Tiến độ &amp; Thống kê cá nhân</span>
+                </button>
+              )}
+
+              {onOpenHelp && (
+                <button
+                  type="button"
+                  className="mobile-drawer-nav-item"
+                  onClick={() => {
+                    setIsDrawerOpen(false);
+                    onOpenHelp();
+                  }}
+                >
+                  <HelpCircle size={18} color="#4255ff" />
+                  <span>Trợ giúp &amp; Hướng dẫn</span>
                 </button>
               )}
 

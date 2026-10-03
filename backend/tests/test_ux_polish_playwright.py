@@ -44,6 +44,7 @@ def _init_learner_session():
     return """
         localStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 'u1', username: 'learner', full_name: 'Học viên', role: 'learner', is_approved: true }));
         localStorage.setItem('quizfast_token_v1', 'mock_token');
+        localStorage.setItem('quizfast_help_seen_v1', 'true');
         sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
     """
 
@@ -129,4 +130,36 @@ def test_delete_set_uses_in_app_confirm_dialog():
         assert sets_after == sets_before - 1
 
         assert native_dialogs == [], f"Vẫn còn dialog native: {native_dialogs}"
+        browser.close()
+
+
+def test_first_run_help_modal_and_header_help_button():
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        context = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+        context.add_init_script("""
+            sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+        """)
+        page = context.new_page()
+        page.goto(BASE_URL, wait_until="networkidle")
+
+        # 1. Lần đầu (chưa có localStorage key) -> help tự mở
+        page.wait_for_selector(".modal-dialog >> text=Trợ giúp nhanh", timeout=6000)
+        page.locator(".modal-footer .btn-primary", has_text="Đã hiểu").click()
+        page.wait_for_selector(".modal-dialog", state="detached")
+
+        # 2. Reload -> không tự mở nữa
+        page.reload(wait_until="networkidle")
+        page.wait_for_timeout(800)
+        assert page.locator("text=Trợ giúp nhanh").count() == 0
+
+        # 3. Nút ? ở header mở lại được
+        page.locator('button[title="Trợ giúp & Hướng dẫn"]').click()
+        page.wait_for_selector(".modal-dialog >> text=Trợ giúp nhanh", timeout=5000)
+
+        # 4. Nội dung SRS + Ôn hôm nay có mặt (L16)
+        content = page.locator(".modal-dialog").text_content()
+        assert "Ôn hôm nay" in content
+        assert "SRS" in content or "giãn cách" in content
+        assert "1 → 2 → 4 → 7 → 14 → 28" in content
         browser.close()
