@@ -13,7 +13,7 @@ from typing import Optional, List
 import config
 from database import engine, Base, SessionLocal, get_db
 from models import User
-from auth import hash_password, verify_password
+from auth import hash_password, verify_password, get_current_approved_user
 import models
 from routes import auth_routes, sync_routes, feedback_routes, schedule_routes, push_routes
 from services.tts_service import TTSService
@@ -361,7 +361,12 @@ async def prefetch_audio(req: PrefetchRequest, request: Request, background_task
     }
 
 @app.post("/api/ai/enrich")
-async def enrich_vocabulary(req: EnrichRequest):
+@rate_limit(max_requests=10, window_seconds=60, endpoint_name="ai_enrich", bypass_authenticated=False)
+async def enrich_vocabulary(
+    req: EnrichRequest,
+    request: Request,
+    current_user: User = Depends(get_current_approved_user),
+):
     try:
         results = await ai_service.enrich_words(
             words=req.words,
@@ -374,7 +379,8 @@ async def enrich_vocabulary(req: EnrichRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/ai/suggest")
-async def suggest_word(req: SuggestWordRequest):
+@rate_limit(max_requests=30, window_seconds=60, endpoint_name="ai_suggest", bypass_authenticated=True)
+async def suggest_word(req: SuggestWordRequest, request: Request):
     try:
         suggestion = await ai_service.suggest_word_details(
             word=req.word,

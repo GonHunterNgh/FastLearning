@@ -349,9 +349,7 @@ export async function enrichWords(words, customApiKey = null, customModel = null
 
   const response = await fetch('/api/ai/enrich', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
+    headers: authHeaders(),
     body: JSON.stringify({
       words,
       api_key: apiKey,

@@ -68,6 +68,10 @@ class AIService:
         if not clean_words:
             return []
 
+        # Ngân sách token: đủ cho term/ipa/definition/example của từng từ, nhưng chặn lỗ
+        # hổng sinh chuỗi vô hạn (mặc định provider sẽ đốt full context nếu thiếu tham số này)
+        max_tokens = min(4000, 150 * len(clean_words) + 200)
+
         prompt_words = "\n".join(f"- {w}" for w in clean_words)
 
         messages = [
@@ -102,6 +106,7 @@ class AIService:
                     "model": groq_model,
                     "messages": messages,
                     "temperature": 0.2,
+                    "max_tokens": max_tokens,
                 }
                 url = f"{config.GROQ_BASE_URL}/chat/completions"
                 async with httpx.AsyncClient(timeout=30.0) as client:
@@ -122,6 +127,7 @@ class AIService:
             "model": target_model,
             "messages": messages,
             "temperature": 0.3,
+            "max_tokens": max_tokens,
         }
 
         url = f"{self.base_url}/chat/completions"
