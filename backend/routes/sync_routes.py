@@ -1,6 +1,6 @@
 import json
 import re
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Union
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -174,11 +174,18 @@ def save_user_data(
         "deleted_folders_count": deleted_folders_count,
     }
 
+def _norm_id(value: Any) -> str:
+    """Chuẩn hóa id về chuỗi: None → "", số 0 không bị nuốt (khác `str(v or "")`)."""
+    return str(value) if value is not None else ""
+
+
 class SyncDeltaRequest(BaseModel):
     sets: List[Dict[str, Any]] = Field(default_factory=list)
     folders: List[Dict[str, Any]] = Field(default_factory=list)
-    deleted_set_ids: List[str] = Field(default_factory=list)
-    deleted_folder_ids: List[str] = Field(default_factory=list)
+    # Union[str, int]: id số nguyên được chấp nhận ở cả 2 phía rồi chuẩn hóa cùng nhau,
+    # tránh lệch "upsert nhận / delete trả 422" (POST /data vẫn strict List[str])
+    deleted_set_ids: List[Union[str, int]] = Field(default_factory=list)
+    deleted_folder_ids: List[Union[str, int]] = Field(default_factory=list)
 
 @router.post("/delta")
 def save_user_data_delta(
@@ -189,10 +196,18 @@ def save_user_data_delta(
     """
     Đồng bộ giai đoạn (delta): chỉ upsert đúng những gì client báo là thay đổi.
     KHÔNG xóa ngầm — mọi delete phải đến từ deleted_set_ids / deleted_folder_ids tường minh.
-    Đúng 1 lần db.commit() duy nhất (khác POST /data vốn commit thêm cho QuizletCache).
+    Id xuất hiện ở CẢ 2 phía (upsert + deleted_*_ids) → upsert bị bỏ qua, delete thắng.
+    Đúng 1 lần db.commit() duy nhất (khác POST /data vốn commit thêm cho QuizletCache);
+    có exception giữa chừng → get_db.close() rollback, không để lại nửa transaction.
     """
+    # Id có trong danh sách xóa → BỎ QUA khi upsert (delete-wins).
+    # Nhờ vậy không bao giờ đưa object pending vào bản đồ rồi db.delete() nó
+    # (InvalidRequestError "Instance is not persisted" → 500).
+    target_deleted_set_ids = {_norm_id(x) for x in payload.deleted_set_ids} - {""}
+    target_deleted_folder_ids = {_norm_id(x) for x in payload.deleted_folder_ids} - {""}
+
     # Không bao giờ đụng vào id đã thuộc user khác (không update, không tạo trùng chủ)
-    payload_set_ids = {str(s.get("id") or "") for s in payload.sets} - {""}
+    payload_set_ids = {_norm_id(s.get("id")) for s in payload.sets} - {""}
     foreign_set_ids = set()
     if payload_set_ids:
         foreign_set_ids = {
@@ -202,14 +217,16 @@ def save_user_data_delta(
             )
         }
 
+    sets_count = 0
     existing_sets = {s.id: s for s in db.query(StudySet).filter(StudySet.user_id == current_user.id).all()}
     for s_data in payload.sets:
-        s_id = str(s_data.get("id") or "")
-        if not s_id:
+        s_id = _norm_id(s_data.get("id"))
+        if not s_id or s_id in target_deleted_set_ids:
             continue
         # Chỉ chặn TẠO MỚI id đã thuộc user khác; update row của chính mình vẫn chạy
         if s_id not in existing_sets and s_id in foreign_set_ids:
             continue
+        sets_count += 1
         cards_json = json.dumps(s_data.get("cards", []), ensure_ascii=False)
 
         if s_id in existing_sets:
@@ -229,17 +246,19 @@ def save_user_data_delta(
             existing_sets[s_id] = new_set
 
     deleted_count = 0
-    for s_id in {str(x) for x in payload.deleted_set_ids}:
+    for s_id in target_deleted_set_ids:
         s_obj = existing_sets.get(s_id)
         if s_obj is not None:
             db.delete(s_obj)
             deleted_count += 1
 
+    folders_count = 0
     existing_folders = {f.id: f for f in db.query(Folder).filter(Folder.user_id == current_user.id).all()}
     for f_data in payload.folders:
-        f_id = str(f_data.get("id") or "")
-        if not f_id:
+        f_id = _norm_id(f_data.get("id"))
+        if not f_id or f_id in target_deleted_folder_ids:
             continue
+        folders_count += 1
         set_ids_json = json.dumps(f_data.get("setIds", []), ensure_ascii=False)
 
         if f_id in existing_folders:
@@ -258,7 +277,7 @@ def save_user_data_delta(
             db.add(new_folder)
             existing_folders[f_id] = new_folder
 
-    for f_id in {str(x) for x in payload.deleted_folder_ids}:
+    for f_id in target_deleted_folder_ids:
         f_obj = existing_folders.get(f_id)
         if f_obj is not None:
             db.delete(f_obj)
@@ -298,8 +317,10 @@ def save_user_data_delta(
 
     return {
         "success": True,
-        "sets_count": len(payload.sets),
-        "folders_count": len(payload.folders),
+        # Đếm số item ĐÃ XỬ LÝ (bỏ id rỗng, id bị skip vì thuộc user khác,
+        # id nằm trong danh sách xóa) — không phải len(payload) như POST /data
+        "sets_count": sets_count,
+        "folders_count": folders_count,
         "deleted_count": deleted_count,
     }
 

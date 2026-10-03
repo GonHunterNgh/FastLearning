@@ -12,6 +12,8 @@ import models
 from auth import create_access_token, hash_password
 
 client = TestClient(app)
+# Client không ném exception server-side → dùng để nhìn đúng status 500 khi reproducelỗi
+client_lenient = TestClient(app, raise_server_exceptions=False)
 
 
 @pytest.fixture
@@ -199,6 +201,7 @@ def test_delta_không_gửi_set_của_user_khác(auth_user):
     }
     res = client.post("/api/sync/delta", json=delta, headers=headers)
     assert res.status_code == 200, res.text
+    assert res.json()["sets_count"] == 0, "Set bị skip (thuộc user khác) không được tính vào sets_count"
 
     db = SessionLocal()
     try:
@@ -213,5 +216,172 @@ def test_delta_không_gửi_set_của_user_khác(auth_user):
             models.StudySet.user_id == other_id,
         ).first()
         assert foreign is not None and foreign.title == "Set của người khác"
+    finally:
+        db.close()
+
+
+def test_delta_upsert_và_xóa_cùng_id_set_trả_200(auth_user):
+    """Id vừa nằm trong `sets` vừa nằm trong `deleted_set_ids` → 200, không 500, không để lại row."""
+    headers = _headers(auth_user)
+    _seed_sets(headers, [_set("d-set-ex", "Bộ cũ", [{"term": "a", "definition": "b"}])])
+
+    # Case 1: id MỚI vừa upsert vừa xóa trong cùng request
+    res = client_lenient.post("/api/sync/delta", json={
+        "sets": [_set("d-set-new", "Sắp xóa", [])],
+        "folders": [],
+        "deleted_set_ids": ["d-set-new"],
+        "deleted_folder_ids": [],
+    }, headers=headers)
+    assert res.status_code == 200, f"Upsert+delete id mới phải 200 (không 500), nhận {res.status_code}: {res.text}"
+
+    # Case 2: id ĐÃ CÓ upsert + delete → delete thắng, vẫn 200
+    res2 = client_lenient.post("/api/sync/delta", json={
+        "sets": [_set("d-set-ex", "Sẽ bị xóa", [])],
+        "folders": [],
+        "deleted_set_ids": ["d-set-ex"],
+        "deleted_folder_ids": [],
+    }, headers=headers)
+    assert res2.status_code == 200, f"Upsert+delete id đã có phải 200, nhận {res2.status_code}: {res2.text}"
+    assert res2.json()["deleted_count"] == 1
+
+    db = SessionLocal()
+    try:
+        ids = {
+            r.id
+            for r in db.query(models.StudySet).filter(models.StudySet.user_id == auth_user["user_id"]).all()
+        }
+        assert ids == set(), f"Không được để lại row nào sau khi delete, còn: {ids}"
+    finally:
+        db.close()
+
+
+def test_delta_upsert_và_xóa_cùng_id_folder_trả_200(auth_user):
+    """Folder id vừa upsert vừa delete → 200, không 500, không để lại row."""
+    headers = _headers(auth_user)
+    seed = {
+        "sets": [],
+        "folders": [{"id": "d-fold-ex", "name": "Thư mục cũ", "color": "#4255ff", "setIds": []}],
+    }
+    assert client.post("/api/sync/data", json=seed, headers=headers).status_code == 200
+
+    res = client_lenient.post("/api/sync/delta", json={
+        "sets": [],
+        "folders": [{"id": "d-fold-new", "name": "Tạo dở rồi xóa", "color": "#ff5555", "setIds": []}],
+        "deleted_set_ids": [],
+        "deleted_folder_ids": ["d-fold-new"],
+    }, headers=headers)
+    assert res.status_code == 200, f"Folder upsert+delete id mới phải 200 (không 500), nhận {res.status_code}: {res.text}"
+
+    res2 = client_lenient.post("/api/sync/delta", json={
+        "sets": [],
+        "folders": [{"id": "d-fold-ex", "name": "Sửa rồi xóa", "color": "#4255ff", "setIds": []}],
+        "deleted_set_ids": [],
+        "deleted_folder_ids": ["d-fold-ex"],
+    }, headers=headers)
+    assert res2.status_code == 200, res2.text
+    assert res2.json()["deleted_count"] == 1
+
+    db = SessionLocal()
+    try:
+        ids = {
+            f.id
+            for f in db.query(models.Folder).filter(models.Folder.user_id == auth_user["user_id"]).all()
+        }
+        assert ids == set(), f"Không được để lại folder nào sau khi delete, còn: {ids}"
+    finally:
+        db.close()
+
+
+def test_delta_lỗi_giữa_chừng_không_commit_nửa_transaction(auth_user, monkeypatch):
+    """
+    Ép exception SAU khi đã có ghi (upsert set + query Folder autoflush + add folder)
+    và TRƯỚC commit → endpoint 500 nhưng DB phải giữ nguyên trạng thái gốc (rollback).
+    """
+    from routes import sync_routes
+
+    headers = _headers(auth_user)
+    _seed_sets(headers, [_set("d-set-atomic", "Tiêu đề gốc", [{"term": "x", "definition": "y"}])])
+
+    delta = {
+        "sets": [{
+            "id": "d-set-atomic",
+            "title": "Tiêu đề sửa nửa chừng",
+            "description": "mô tả kích hoạt nhánh QuizletCache",
+            "cards": [],
+        }],
+        "folders": [{"id": "d-fold-atomic", "name": "Thư mục tạo dở", "color": "#4255ff", "setIds": []}],
+        "deleted_set_ids": [],
+        "deleted_folder_ids": [],
+    }
+
+    class _BoomRe:
+        @staticmethod
+        def search(*args, **kwargs):
+            raise RuntimeError("giả lập lỗi giữa transaction")
+
+    monkeypatch.setattr(sync_routes, "re", _BoomRe)
+
+    res = client_lenient.post("/api/sync/delta", json=delta, headers=headers)
+    assert res.status_code == 500, f"Kỳ vọng 500 khi exception giữa chừng, nhận {res.status_code}"
+
+    db = SessionLocal()
+    try:
+        s = db.query(models.StudySet).filter(
+            models.StudySet.id == "d-set-atomic",
+            models.StudySet.user_id == auth_user["user_id"],
+        ).first()
+        assert s is not None and s.title == "Tiêu đề gốc", (
+            f"Phải rollback về 'Tiêu đề gốc', còn: {s.title if s else None}"
+        )
+        f = db.query(models.Folder).filter(
+            models.Folder.id == "d-fold-atomic",
+            models.Folder.user_id == auth_user["user_id"],
+        ).first()
+        assert f is None, "Folder tạo dở không được commit lại (rollback toàn bộ)"
+    finally:
+        db.close()
+
+
+def test_delta_id_số_0_upsert_và_xóa_không_lệ_422(auth_user):
+    """
+    Id số 0 không bị `str(id or "")` nuốt; deleted_*_ids nhận cả số nguyên (không 422).
+    Hai phía phải chuẩn hóa về CÙNG 1 id "0" để không rơi vào bẫy upsert được / delete 422.
+    """
+    headers = _headers(auth_user)
+    res = client.post("/api/sync/delta", json={
+        "sets": [{"id": 0, "title": "Bộ id 0", "description": "", "cards": []}],
+        "folders": [],
+        "deleted_set_ids": [],
+        "deleted_folder_ids": [],
+    }, headers=headers)
+    assert res.status_code == 200, res.text
+    assert res.json()["sets_count"] == 1, "Id 0 phải được đếm là 1 set đã xử lý"
+
+    db = SessionLocal()
+    try:
+        ids = {
+            r.id
+            for r in db.query(models.StudySet).filter(models.StudySet.user_id == auth_user["user_id"]).all()
+        }
+        assert ids == {"0"}, f"Id 0 phải được chuẩn hóa thành row id '0', nhận: {ids}"
+    finally:
+        db.close()
+
+    res2 = client.post("/api/sync/delta", json={
+        "sets": [],
+        "folders": [],
+        "deleted_set_ids": [0],
+        "deleted_folder_ids": [],
+    }, headers=headers)
+    assert res2.status_code == 200, f"deleted_set_ids [0] phải được chấp nhận (không 422), nhận {res2.status_code}: {res2.text}"
+    assert res2.json()["deleted_count"] == 1
+
+    db = SessionLocal()
+    try:
+        ids = {
+            r.id
+            for r in db.query(models.StudySet).filter(models.StudySet.user_id == auth_user["user_id"]).all()
+        }
+        assert ids == set(), f"Row id '0' phải bị xóa, còn: {ids}"
     finally:
         db.close()
