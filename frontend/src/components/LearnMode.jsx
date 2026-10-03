@@ -84,8 +84,9 @@ function LearnMode({
   }, [initializedCards, todayStr]);
 
   const starredCardsList = useMemo(() => {
+    const liveById = new Map((set?.cards || []).map((c) => [c.id, c]));
     return initializedCards.filter((c) => {
-      const live = set?.cards?.find((sc) => sc.id === c.id);
+      const live = liveById.get(c.id);
       return live ? live.isStarred : c.isStarred;
     });
   }, [initializedCards, set?.cards]);
