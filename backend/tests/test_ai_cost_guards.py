@@ -18,6 +18,18 @@ import models
 client = TestClient(app)
 
 
+@pytest.fixture(autouse=True)
+def _clear_ai_response_cache():
+    """Cache singleton sống xuyên suốt phiên pytest — phải dọn trước MỖI test
+    (test không được kế thừa cache của test trước) và sau test cuối
+    (không rò rỉ ra `test_ai_suggestion.py::test_ai_service_suggest_word_details`
+    vốn assert term == 'dog' nhưng sẽ trúng fake cache 'cat')."""
+    from services.ai_service import ai_response_cache
+    ai_response_cache.clear()
+    yield
+    ai_response_cache.clear()
+
+
 @pytest.fixture
 def approved_user():
     """Tạo (hoặc reset) 1 user đã duyệt để test auth/rate limit AI."""
@@ -164,3 +176,57 @@ def test_enrich_words_sends_bounded_max_tokens(monkeypatch):
     payload = _FakeAsyncClient.captured_payloads[0]
     assert payload["max_tokens"] == min(4000, 150 * len(words) + 200)
     assert payload["max_tokens"] <= 4000
+
+
+def test_ai_response_cache_lru_eviction():
+    from services.ai_service import _ResponseLRUCache
+
+    cache = _ResponseLRUCache(capacity=2)
+    cache.set("a", 1)
+    cache.set("b", 2)
+    cache.set("c", 3)
+    assert cache.get("a") is None
+    assert len(cache) == 2
+    assert cache.get("b") == 2
+    assert cache.get("c") == 3
+
+
+def test_suggest_result_cached_across_calls(monkeypatch):
+    """Gọi 2 lần (cùng từ, khác hoa/thường/khoảng trắng) -> provider chỉ bị gọi 1 lần, ảnh Bing không scrape lại."""
+    from services.ai_service import ai_response_cache, AIService
+
+    ai_response_cache.clear()
+    _FakeAsyncClient.captured_payloads.clear()
+    monkeypatch.setattr("services.ai_service.httpx.AsyncClient", _FakeAsyncClient)
+    monkeypatch.setattr(
+        "services.ai_service.search_contextual_images",
+        AsyncMock(return_value=["https://img.example/a.jpg"]),
+    )
+
+    service = AIService(api_key="test-key")
+    first = asyncio.run(service.suggest_word_details("dog"))
+    posts_after_first = len(_FakeAsyncClient.captured_payloads)
+    assert posts_after_first >= 1, "lần đầu phải gọi provider ít nhất 1 lần"
+
+    second = asyncio.run(service.suggest_word_details("  DOG  "))
+    assert len(_FakeAsyncClient.captured_payloads) == posts_after_first
+    assert second["term"] == first["term"]
+    assert second["images"] == first["images"]
+
+
+def test_enrich_result_cached_by_normalized_word_batch(monkeypatch):
+    """Cùng bộ từ (khác hoa/thường/space) -> chỉ gọi provider 1 lần."""
+    from services.ai_service import ai_response_cache, AIService
+
+    ai_response_cache.clear()
+    _FakeAsyncClient.captured_payloads.clear()
+    monkeypatch.setattr("services.ai_service.httpx.AsyncClient", _FakeAsyncClient)
+
+    service = AIService(api_key="test-key")
+    first = asyncio.run(service.enrich_words(["Cat", "dog"]))
+    posts_after_first = len(_FakeAsyncClient.captured_payloads)
+    assert posts_after_first >= 1
+
+    second = asyncio.run(service.enrich_words(["  cat ", "DOG"]))
+    assert len(_FakeAsyncClient.captured_payloads) == posts_after_first
+    assert [c["term"] for c in second] == [c["term"] for c in first]

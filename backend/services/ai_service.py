@@ -1,11 +1,43 @@
 import json
 import re
 from typing import List, Dict, Any, Optional
+from collections import OrderedDict
 import httpx
 
 import config
 from services.image_service import search_contextual_images
 from services.phonetics_service import get_word_ipa
+
+
+class _ResponseLRUCache:
+    """Cache response AI in-memory kiểu LRU, không TTL: kết quả từ vựng hầu như bất biến."""
+
+    def __init__(self, capacity: int = 500):
+        self.capacity = capacity
+        self._data: "OrderedDict[str, Any]" = OrderedDict()
+
+    def get(self, key: str):
+        if key not in self._data:
+            return None
+        self._data.move_to_end(key)
+        return self._data[key]
+
+    def set(self, key: str, value: Any) -> None:
+        if key in self._data:
+            self._data.move_to_end(key)
+        self._data[key] = value
+        while len(self._data) > self.capacity:
+            self._data.popitem(last=False)
+
+    def clear(self) -> None:
+        self._data.clear()
+
+    def __len__(self) -> int:
+        return len(self._data)
+
+
+ai_response_cache = _ResponseLRUCache(capacity=500)
+
 
 def parse_ai_json_response(raw_text: str) -> List[Dict[str, str]]:
     cleaned = raw_text.strip()
@@ -68,6 +100,11 @@ class AIService:
         if not clean_words:
             return []
 
+        cache_key = "enrich:" + (model or self.default_model) + ":" + "|".join(w.lower() for w in clean_words)
+        cached = ai_response_cache.get(cache_key)
+        if cached is not None:
+            return list(cached)
+
         # Ngân sách token: đủ cho term/ipa/definition/example của từng từ, nhưng chặn lỗ
         # hổng sinh chuỗi vô hạn (mặc định provider sẽ đốt full context nếu thiếu tham số này)
         max_tokens = min(4000, 150 * len(clean_words) + 200)
@@ -113,7 +150,9 @@ class AIService:
                     response = await client.post(url, headers=headers, json=payload)
                     if response.status_code == 200:
                         content = response.json()["choices"][0]["message"]["content"]
-                        return parse_ai_json_response(content)
+                        result = parse_ai_json_response(content)
+                        ai_response_cache.set(cache_key, result)
+                        return result
             except Exception as e:
                 print(f"Groq enrich_words error: {e}")
 
@@ -148,7 +187,9 @@ class AIService:
             except (KeyError, IndexError):
                 raise RuntimeError(f"Định dạng phản hồi không hợp lệ từ AI: {data}")
 
-            return parse_ai_json_response(content)
+            result = parse_ai_json_response(content)
+            ai_response_cache.set(cache_key, result)
+            return result
 
     async def suggest_word_details(
         self,
@@ -159,6 +200,11 @@ class AIService:
         clean_word = (word or "").strip()
         if not clean_word:
             raise ValueError("Từ vựng không được để trống.")
+
+        cache_key = f"suggest:{clean_word.lower()}"
+        cached = ai_response_cache.get(cache_key)
+        if cached is not None:
+            return dict(cached)
 
         groq_key = groq_api_key or (api_key if api_key and api_key.startswith("gsk_") else None) or config.GROQ_API_KEY
         groq_url = f"{config.GROQ_BASE_URL}/chat/completions"
@@ -273,7 +319,7 @@ class AIService:
         if not images:
             images = await search_contextual_images(clean_word, max_results=4)
 
-        return {
+        result = {
             "term": term,
             "pos": pos,
             "ipa": ipa,
@@ -285,3 +331,5 @@ class AIService:
             "image_query": image_query,
             "images": images,
         }
+        ai_response_cache.set(cache_key, result)
+        return result
