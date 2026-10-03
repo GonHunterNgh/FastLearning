@@ -264,12 +264,27 @@ export async function fetchUserData() {
 
 export async function fetchAllSystemSets() {
   try {
-    const res = await fetch('/api/sync/all-system-sets');
+    const token = getAuthToken();
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const res = await fetch('/api/sync/all-system-sets', { headers });
     if (!res.ok) return null;
     const data = await res.json().catch(() => null);
     return data?.sets || [];
   } catch (e) {
     console.warn('Error fetching all system sets:', e);
+    return null;
+  }
+}
+
+export async function fetchSharedSet(setId) {
+  if (!setId) return null;
+  try {
+    const res = await fetch(`/api/sync/shared-set/${encodeURIComponent(setId)}`);
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    return (data && data.set) || null;
+  } catch (e) {
+    console.warn('Error fetching shared set:', e);
     return null;
   }
 }

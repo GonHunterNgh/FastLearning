@@ -40,7 +40,7 @@ import {
   clearAuthSession,
   syncUserData,
   fetchUserData,
-  fetchAllSystemSets,
+  fetchSharedSet,
   fetchAllUsers,
 } from './services/auth';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
@@ -175,21 +175,18 @@ export default function App() {
         setActiveId(shareId);
         setActiveSetId(shareId);
       } else {
-        fetchAllSystemSets().then((allSets) => {
-          if (Array.isArray(allSets)) {
-            const found = allSets.find((s) => s.id === shareId);
-            if (found) {
-              setSets((prev) => {
-                if (prev.some((p) => p.id === found.id)) return prev;
-                const next = [found, ...prev];
-                saveSets(next);
-                return next;
-              });
-              setActiveId(found.id);
-              setActiveSetId(found.id);
-              setShareToast(`Đã nạp học phần được chia sẻ: "${found.title}"!`);
-              setTimeout(() => setShareToast(''), 4000);
-            }
+        fetchSharedSet(shareId).then((found) => {
+          if (found) {
+            setSets((prev) => {
+              if (prev.some((p) => p.id === found.id)) return prev;
+              const next = [found, ...prev];
+              saveSets(next);
+              return next;
+            });
+            setActiveId(found.id);
+            setActiveSetId(found.id);
+            setShareToast(`Đã nạp học phần được chia sẻ: "${found.title}"!`);
+            setTimeout(() => setShareToast(''), 4000);
           }
         });
       }

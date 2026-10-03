@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from database import get_db
 from models import User, StudySet, Folder, QuizletCache
-from auth import get_current_approved_user
+from auth import get_current_approved_user, get_admin_user
 
 router = APIRouter(prefix="/api/sync", tags=["Sync"])
 
@@ -175,11 +175,19 @@ def save_user_data(
     }
 
 @router.get("/all-system-sets")
-def get_all_system_sets(db: Session = Depends(get_db)):
+def get_all_system_sets(
+    limit: int = 200,
+    offset: int = 0,
+    current_user: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
     """
-    Trả về toàn bộ các bộ từ vựng hiện có trong hệ thống từ tất cả người dùng
-    và toàn bộ các bộ đã lưu trong quizlet_cache, không cần yêu cầu đăng nhập.
+    (CHỈ ADMIN) Trả về bộ từ trong toàn hệ thống để chọn lịch nhắc học.
+    Có phân trang limit/offset — trước đây endpoint này không auth và trả toàn bộ
+    library mọi người cho bất kỳ ai gọi (lỗ hổng L6).
     """
+    limit = max(1, min(limit, 500))
+    offset = max(0, offset)
     # 1. Quét tất cả study_sets từ tất cả người dùng trong database
     all_db_sets = db.query(StudySet).order_by(StudySet.created_at.desc()).all()
     seen_ids = set()
@@ -248,12 +256,75 @@ def get_all_system_sets(db: Session = Depends(get_db)):
     except Exception as e:
         print(f"Error querying QuizletCache for all-system-sets: {e}")
 
+    total = len(results)
+    page = results[offset:offset + limit]
     return {
         "success": True,
-        "count": len(results),
-        "sets": results,
+        "count": len(page),
+        "total": total,
+        "sets": page,
     }
 
 
+@router.get("/shared-set/{set_id}")
+def get_shared_set(set_id: str, db: Session = Depends(get_db)):
+    """
+    (CÔNG KHAI) Trả về đúng MỘT bộ từ theo id — dùng cho link chia sẻ ?share_set=.
+    Khách chưa đăng nhập vẫn mở được link, nhưng không thể liệt kê library người khác.
+    """
+    s = db.query(StudySet).filter(StudySet.id == set_id).first()
+    if s is not None:
+        try:
+            cards = json.loads(s.cards) if s.cards else []
+        except Exception:
+            cards = []
+        author_name = s.owner.full_name if s.owner and s.owner.full_name else (s.owner.username if s.owner else "Thành viên hệ thống")
+        return {
+            "success": True,
+            "set": {
+                "id": s.id,
+                "title": s.title,
+                "description": s.description or "",
+                "createdAt": s.created_at.isoformat() if s.created_at else "",
+                "cards": cards,
+                "author": author_name,
+            },
+        }
 
+    # Học phần import từ Quizlet có id dạng set-quizlet-<qid>
+    if set_id.startswith("set-quizlet-"):
+        quizlet_id = set_id[len("set-quizlet-"):]
+        cached = db.query(QuizletCache).filter(QuizletCache.quizlet_id == quizlet_id).first()
+        if cached is not None:
+            try:
+                terms = json.loads(cached.terms) if cached.terms else []
+            except Exception:
+                terms = []
+            cards = [
+                {
+                    "id": f"c-qcache-{quizlet_id}-{idx}",
+                    "term": t.get("term", ""),
+                    "definition": t.get("definition", ""),
+                    "ipa": t.get("ipa", ""),
+                    "example": "",
+                    "example_vi": "",
+                    "isStarred": False,
+                    "testStatus": "untested",
+                }
+                for idx, t in enumerate(terms)
+            ]
+            if cards:
+                return {
+                    "success": True,
+                    "set": {
+                        "id": set_id,
+                        "title": cached.title,
+                        "description": f"Đồng bộ từ Quizlet ID {quizlet_id}",
+                        "createdAt": cached.created_at.isoformat() if cached.created_at else "",
+                        "cards": cards,
+                        "author": "Cộng đồng Quizlet",
+                    },
+                }
+
+    raise HTTPException(status_code=404, detail="Không tìm thấy học phần được chia sẻ.")
 
