@@ -5361,6 +5361,27 @@ select:focus {
   to { transform: rotate(360deg); }
 }
 
+.animate-spin {
+  animation: spin 1.2s linear infinite;
+}
+
+.spin-icon {
+  animation: spin 1.2s linear infinite;
+}
+
+.spin {
+  animation: spin 1.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin,
+  .spin-icon,
+  .spin,
+  .spin-animate {
+    animation: none;
+  }
+}
+
 .bg-import-info {
   display: flex;
   flex-direction: column;
@@ -7225,9 +7246,5 @@ select:focus {
 .btn-translate-example:disabled {
   opacity: 0.6;
   cursor: not-allowed;
-}
-
-.btn-translate-example .spin-icon {
-  animation: spin 1s linear infinite;
 }
 
