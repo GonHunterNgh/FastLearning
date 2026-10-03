@@ -342,7 +342,7 @@ class PrefetchRequest(BaseModel):
     speech_region: Optional[str] = Field(None, description="Azure Speech Region")
 
 @app.post("/api/tts/prefetch")
-@rate_limit(max_requests=20, window_seconds=60, endpoint_name="tts_prefetch", bypass_authenticated=False)
+@rate_limit(max_requests=20, window_seconds=60, endpoint_name="tts_prefetch", bypass_authenticated=True)
 async def prefetch_audio(req: PrefetchRequest, request: Request, background_tasks: BackgroundTasks):
     """
     Kích hoạt tải âm thầm toàn bộ file audio vào cache ổ cứng dưới nền.
