@@ -20,6 +20,7 @@ import { playAudio } from '../services/api';
 import { getTargetSpellingWord } from '../services/spellingEngine';
 import { cleanTextForTTS } from '../services/termParser';
 import { audioPrefetchManager } from '../services/audioPrefetchManager';
+import { toast } from '../services/toast';
 
 export default function QuizMode({
   set,
@@ -118,7 +119,7 @@ export default function QuizMode({
       setIsPlayingAudio(true);
       await playAudio(text);
     } catch (e) {
-      console.warn('Quiz TTS error:', e);
+      toast('Không phát được âm thanh. Kiểm tra kết nối mạng.', { type: 'error', key: 'tts' });
     } finally {
       setIsPlayingAudio(false);
     }

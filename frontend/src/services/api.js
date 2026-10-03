@@ -1,6 +1,7 @@
 import { getAppSettings } from './storage.js';
 import { cleanTextForTTS } from './termParser.js';
 import { createLruCache } from './lruCache.js';
+import { toast } from './toast.js';
 
 // In-memory audio URL cache for instantaneous 0ms playback with LRU eviction
 const MAX_AUDIO_BLOB_CACHE_SIZE = 60;
@@ -342,7 +343,7 @@ export async function prefetchAudioBatch(rawWords, customOptions = {}) {
     wordsToFetch.forEach((w) => {
       prefetchedCacheKeys.delete(`${w.trim().toLowerCase()}__${voice}__${rate}`);
     });
-    console.warn('Prefetch audio batch warning:', err);
+    toast('Không tải trước được âm thanh — sẽ tự thử lại khi bạn học từ này.', { type: 'info', key: 'prefetch' });
   }
 }
 
@@ -462,7 +463,7 @@ export async function fetchBatchPhonetics(terms, signal) {
     return data.phonetics || {};
   } catch (e) {
     if (e.name === 'AbortError') return {};
-    console.error('Error fetching batch phonetics:', e);
+    toast('Không tải được phiên âm từ máy chủ. Kiểm tra kết nối mạng.', { type: 'error', key: 'phonetics' });
     return {};
   }
 }

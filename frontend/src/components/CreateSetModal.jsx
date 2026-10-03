@@ -16,6 +16,7 @@ import {
 import { suggestWord, playAudio } from '../services/api';
 import { getAppSettings } from '../services/storage';
 import { findExistingExamples } from '../services/exampleMatcher';
+import { toast } from '../services/toast';
 
 const POS_OPTIONS = [
   { value: 'n', label: 'Danh từ (n)' },
@@ -178,7 +179,7 @@ export default function CreateSetModal({
         return ensureTrailingEmptyCard(updated);
       });
     } catch (err) {
-      console.warn('AI Suggestion error:', err);
+      toast('Không lấy được gợi ý AI. Kiểm tra kết nối mạng hoặc mã API trong Cài đặt.', { type: 'error', key: 'ai-suggest' });
       setCards((prev) =>
         prev.map((c) => (c.id === id ? { ...c, isLoadingAi: false } : c))
       );

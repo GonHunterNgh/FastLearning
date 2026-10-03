@@ -37,6 +37,7 @@ import { assignSetToFolder } from './services/exportFolderEngine';
 import { Folder, Plus, PlusCircle, Clock, Calendar, Shield, Sparkles, Rocket, X, CheckCircle2, Share2, Trash2 } from 'lucide-react';
 import ErrorBoundary from './components/ErrorBoundary';
 import ToastStack from './components/ToastStack';
+import { toast } from './services/toast';
 
 const AdminModal = React.lazy(() => import('./components/AdminModal'));
 const AdminWorkspace = React.lazy(() => import('./components/AdminWorkspace'));
@@ -250,19 +251,26 @@ export default function App() {
     if (!currentUser) return;
 
     // 1. Fetch user data from database
-    fetchUserData().then((cloudData) => {
-      if (cloudData && Array.isArray(cloudData.sets)) {
-        setSets(cloudData.sets);
-        saveSets(cloudData.sets);
-        if (Array.isArray(cloudData.folders)) {
-          setFolders(cloudData.folders);
-          saveFolders(cloudData.folders);
+    fetchUserData()
+      .then((cloudData) => {
+        if (cloudData && Array.isArray(cloudData.sets)) {
+          setSets(cloudData.sets);
+          saveSets(cloudData.sets);
+          if (Array.isArray(cloudData.folders)) {
+            setFolders(cloudData.folders);
+            saveFolders(cloudData.folders);
+          }
+        } else {
+          // First time cloud sync for this user: upload local sets to server
+          syncUserData(sets, folders);
         }
-      } else {
-        // First time cloud sync for this user: upload local sets to server
-        syncUserData(sets, folders);
-      }
-    });
+      })
+      .catch(() => {
+        toast('Không tải được dữ liệu từ đám mây. Dữ liệu trên máy vẫn an toàn — thử lại sau.', {
+          type: 'error',
+          key: 'fetch-user',
+        });
+      });
 
     // 2. If Admin, check pending users count
     if (currentUser.role === 'admin') {

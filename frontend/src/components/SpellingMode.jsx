@@ -15,6 +15,7 @@ import {
 import { parseCardTerm } from '../services/termParser';
 import { playAudio } from '../services/api';
 import { audioPrefetchManager } from '../services/audioPrefetchManager';
+import { toast } from '../services/toast';
 import {
   getTargetSpellingWord,
   checkSpelling,
@@ -123,7 +124,7 @@ export default function SpellingMode({
       try {
         await playAudio(wordToSpeak);
       } catch (err) {
-        console.error('Audio playback error', err);
+        toast('Không phát được âm thanh. Kiểm tra kết nối mạng.', { type: 'error', key: 'tts' });
       } finally {
         setIsPlayingAudio(false);
       }

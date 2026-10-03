@@ -4,6 +4,7 @@ import { playAudio, fetchBatchPhonetics, suggestWord, translateExample } from '.
 import { parseCardTerm } from '../services/termParser';
 import { getAppSettings } from '../services/storage';
 import { findExistingExamples } from '../services/exampleMatcher';
+import { toast } from '../services/toast';
 
 const POS_OPTIONS = [
   { tag: 'n', label: 'danh từ' },
@@ -86,7 +87,7 @@ function TermsList({
           }
         }
       } catch (err) {
-        console.warn('AI suggestion warning:', err);
+        toast('Không lấy được gợi ý AI. Kiểm tra kết nối mạng hoặc mã API trong Cài đặt.', { type: 'error', key: 'ai-suggest' });
       } finally {
         setLoadingSuggestion(false);
       }
@@ -114,7 +115,7 @@ function TermsList({
     try {
       await playAudio(text);
     } catch (e) {
-      console.error(e);
+      toast('Không phát được âm thanh. Kiểm tra SPEECH_KEY hoặc kết nối mạng.', { type: 'error', key: 'tts' });
     } finally {
       setPlayingId(null);
     }
@@ -154,7 +155,7 @@ function TermsList({
         alert('Không tìm thấy phiên âm offline cho từ này. Hãy thêm mã kết nối AI trong Cài đặt để AI tự động tạo phiên âm.');
       }
     } catch (err) {
-      console.error('Failed to create IPA in TermsList:', err);
+      toast('Không tạo được phiên âm cho từ này. Kiểm tra kết nối mạng.', { type: 'error', key: 'ipa' });
     } finally {
       setLoadingIpaId(null);
     }

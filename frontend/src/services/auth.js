@@ -1,4 +1,5 @@
 import { buildSyncDelta, snapshotFromCloudData } from './syncDiff.js';
+import { toast } from './toast.js';
 
 const TOKEN_KEY = 'quizfast_token_v1';
 const USER_KEY = 'quizfast_user_v1';
@@ -161,6 +162,9 @@ let isSyncInProgress = false;
 // Ảnh chụp trạng thái đã xác nhận với server (id -> canonicalJson) — nguồn duy nhất
 // để tính dirty sets + deleted_*_ids tại THỜI ĐIỂM GỬI.
 let syncSnapshot = snapshotFromCloudData(null);
+// Payload của lần sync thất bại gần nhất — chỉ phục vụ nút "Thử lại" trên toast,
+// KHÔNG gán vào pendingSyncPayload (finally đang resend → sẽ thành vòng retry vô hạn).
+let lastFailedPayload = null;
 
 async function executeCloudSync(payload) {
   const token = getAuthToken();
@@ -194,10 +198,27 @@ async function executeCloudSync(payload) {
       syncSnapshot = delta.snapshot;
     } else {
       console.warn('Cloud sync rejected:', res.status);
+      throw new Error(`HTTP ${res.status}`);
     }
+    lastFailedPayload = null;
     return data;
   } catch (err) {
     console.warn('Cloud sync background error:', err);
+    lastFailedPayload = payload;
+    // key 'sync' dedupe: finally re-send fail tiếp cũng không bắn toast thứ 2
+    toast('Đồng bộ đám mây thất bại — dữ liệu vẫn còn an toàn trên máy này.', {
+      type: 'error',
+      key: 'sync',
+      duration: 8000,
+      action: {
+        label: 'Thử lại',
+        onClick: () => {
+          const p = lastFailedPayload;
+          lastFailedPayload = null;
+          if (p) executeCloudSync(p);
+        },
+      },
+    });
   } finally {
     isSyncInProgress = false;
     // Nếu state thay đổi khi request còn in-flight, gửi snapshot mới nhất
@@ -269,7 +290,12 @@ export async function fetchUserData() {
     headers: { Authorization: `Bearer ${token}` },
   });
 
-  if (!res.ok) return null;
+  if (!res.ok) {
+    // Trước đây !res.ok trả về null → App hiểu nhầm là "lần đầu sync" và upload ngược lên.
+    // Bây giờ ném lỗi để App hiện toast thay vì âm thầm sai nhánh.
+    // Snapshot chỉ được commit ở nhánh res.ok bên dưới — throw tại đây không đụng vào nó.
+    throw new Error(`HTTP ${res.status}`);
+  }
   const data = await res.json().catch(() => null);
   if (data && Array.isArray(data.sets)) {
     // Nạp snapshot (side effect nội bộ): sync kế tiếp với cùng data sẽ không delta nào phát sinh

@@ -35,6 +35,7 @@ import {
 } from '../services/srsEngine';
 import TermsList from './TermsList';
 import { recordStudyActivity } from '../services/streakService';
+import { toast } from '../services/toast';
 
 function LearnMode({
   set,
@@ -294,7 +295,7 @@ function LearnMode({
         );
       }
     } catch (err) {
-      console.error('Failed to create IPA in LearnMode:', err);
+      toast('Không tạo được phiên âm. Kiểm tra kết nối mạng.', { type: 'error', key: 'ipa' });
     } finally {
       setLoadingIpaId(null);
     }
