@@ -3,6 +3,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
+# True nếu KHÔNG có DATABASE_URL env -> app sẽ dùng SQLite local (ephemeral trên Render)
+USING_SQLITE_FALLBACK = not DATABASE_URL
 
 if DATABASE_URL:
     # Fix postgres:// or postgresql:// -> postgresql+psycopg2:// for SQLAlchemy with psycopg2 driver
@@ -41,3 +43,17 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def ensure_durable_storage() -> None:
+    """
+    Fail-fast cho môi trường production: Render Free có disk ephemeral,
+    SQLite trên đó sẽ bị xóa sạch mỗi redeploy -> bắt buộc phải có DATABASE_URL.
+    """
+    is_production = bool(os.getenv("RENDER")) or os.getenv("ENVIRONMENT") == "production"
+    if USING_SQLITE_FALLBACK and is_production:
+        raise RuntimeError(
+            "DATABASE_URL chưa được cấu hình trên môi trường production. "
+            "Disk trên Render Free là ephemeral (xóa sạch mỗi redeploy) — SQLite sẽ mất toàn bộ dữ liệu người dùng. "
+            "Hãy đặt biến môi trường DATABASE_URL (Supabase PostgreSQL — xem docs/DEPLOYMENT_GUIDE.md) rồi khởi động lại."
+        )

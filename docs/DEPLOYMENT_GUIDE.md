@@ -108,3 +108,10 @@ Render Free tự động tắt server (vào chế độ ngủ / spin down) sau *
 - **Mật khẩu admin:** lần deploy đầu, app seed tài khoản `admin` từ biến `ADMIN_INITIAL_PASSWORD`.
   Nếu biến trống, mật khẩu ngẫu nhiên được in ra log Render MỘT LẦN — lưu lại ngay và đăng nhập đổi mật khẩu.
   Deployment đã tồn tại từ trước: admin giữ mật khẩu cũ, nên chủ động đổi mật khẩu sau khi nâng cấp.
+- **Dữ liệu không bao giờ nằm trên SQLite ở production:** nếu thiếu `DATABASE_URL`, app từ chối khởi động
+  (fail-fast) thay vì âm thầm ghi vào SQLite ephemeral của Render Free bị xóa mỗi redeploy.
+  Luôn cấu hình `DATABASE_URL` (Supabase free — Bước 1) trong Environment của Render.
+- **Audio cache trên gói Free là ephemeral:** file `cache/audio` mất sau mỗi redeploy nên phải
+  phát lại Azure TTS cho đến khi cache ấm lại (chi phí rất nhỏ). Không có TTL/xóa cache theo quy tắc
+  AGENTS.md 2.5. Nếu muốn cache sống qua redeploy: nâng instance trả phí + gắn disk (xem `render.yaml`)
+  và đặt `AUDIO_CACHE_DIR=/var/data/cache/audio`.

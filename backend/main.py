@@ -159,6 +159,9 @@ async def periodic_due_reminders_worker():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # 0. Fail-fast: không cho production chạy với SQLite ephemeral (mất dữ liệu mỗi redeploy)
+    from database import ensure_durable_storage
+    ensure_durable_storage()
     # 1. Initialize database tables
     Base.metadata.create_all(bind=engine)
     try:
