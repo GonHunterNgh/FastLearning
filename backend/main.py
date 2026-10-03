@@ -65,80 +65,93 @@ def seed_admin_user():
     finally:
         db.close()
 
+def _due_reminder_tick_sync(now=None):
+    """
+    Một lượt quét nhắc ôn tập (sync, blocking) — CHỈ được gọi qua asyncio.to_thread.
+    Quét user có reminder_time trùng phút hiện tại (UTC+7) và có từ vựng tới hạn,
+    gửi web push cho từng subscription.
+    """
+    from datetime import datetime, timezone, timedelta
+    from database import SessionLocal
+    from models import User, StudySet, PushSubscription
+    from routes.push_routes import send_web_push
+    import json
+
+    vn_now = now or datetime.now(timezone(timedelta(hours=7)))
+    now_time_str = vn_now.strftime("%H:%M")
+    today_str = vn_now.strftime("%Y-%m-%d")
+
+    db = SessionLocal()
+    try:
+        users = db.query(User).filter(User.reminder_time == now_time_str, User.role != "admin").all()
+        for u in users:
+            sets = db.query(StudySet).filter(StudySet.user_id == u.id).all()
+            due_cards_count = 0
+            due_sets_count = 0
+            for s in sets:
+                if not s.cards:
+                    continue
+                try:
+                    cards = json.loads(s.cards) if isinstance(s.cards, str) else s.cards
+                    set_due = False
+                    for c in cards:
+                        srs = c.get("srs", {})
+                        due_date = srs.get("dueDate", "")
+                        if due_date and due_date <= today_str:
+                            due_cards_count += 1
+                            set_due = True
+                    if set_due:
+                        due_sets_count += 1
+                except Exception:
+                    pass
+
+            if due_cards_count > 0:
+                user_subs = db.query(PushSubscription).filter(PushSubscription.user_id == u.id).all()
+                if not user_subs:
+                    continue
+
+                title = "Bạn ơi hôm nay chưa vào học nè! 🌸"
+                if due_sets_count == 1:
+                    body = f"Hôm nay bạn có 1 bộ từ ({due_cards_count} từ vựng) đang đợi bạn nè. Vào lướt xíu là xong ngay thui hà! 🥰"
+                else:
+                    body = f"Hôm nay bạn có {due_sets_count} bộ từ ({due_cards_count} từ vựng) cần hoàn thành nè, vào học xíu nha bạn iu! 🌸✨"
+
+                payload = {
+                    "title": title,
+                    "body": body,
+                    "url": "/",
+                    "tag": f"due-reminder-{today_str}",
+                    "icon": "/logo192.png",
+                    "badge": "/logo192.png",
+                }
+
+                for s in user_subs:
+                    sub_info = {
+                        "endpoint": s.endpoint,
+                        "keys": {
+                            "p256dh": s.p256dh,
+                            "auth": s.auth,
+                        }
+                    }
+                    send_web_push(sub_info, payload)
+    finally:
+        db.close()
+
+
+async def run_due_reminder_tick(now=None) -> None:
+    """Chạy một lượt quét trong threadpool — DB sync + HTTP push không được chặn event loop."""
+    await asyncio.to_thread(_due_reminder_tick_sync, now)
+
+
 async def periodic_due_reminders_worker():
     """
-    Background worker that checks every 60s if any learner's reminder_time matches current minute (UTC+7).
-    If user has due cards and hasn't finished them, sends cute push reminder.
+    Background worker: mỗi 60s gọi một lượt quét nhắc ôn tập.
+    Toàn bộ công việc blocking nằm trong thread (run_due_reminder_tick).
     """
     while True:
         try:
             await asyncio.sleep(60)
-            from datetime import datetime, timezone, timedelta
-            from database import SessionLocal
-            from models import User, StudySet, PushSubscription
-            from routes.push_routes import send_web_push
-            import json, random
-
-            # Local Vietnam time (UTC+7)
-            vn_now = datetime.now(timezone(timedelta(hours=7)))
-            now_time_str = vn_now.strftime("%H:%M")
-            today_str = vn_now.strftime("%Y-%m-%d")
-
-            db = SessionLocal()
-            try:
-                users = db.query(User).filter(User.reminder_time == now_time_str, User.role != "admin").all()
-                for u in users:
-                    sets = db.query(StudySet).filter(StudySet.user_id == u.id).all()
-                    due_cards_count = 0
-                    due_sets_count = 0
-                    for s in sets:
-                        if not s.cards:
-                            continue
-                        try:
-                            cards = json.loads(s.cards) if isinstance(s.cards, str) else s.cards
-                            set_due = False
-                            for c in cards:
-                                srs = c.get("srs", {})
-                                due_date = srs.get("dueDate", "")
-                                if due_date and due_date <= today_str:
-                                    due_cards_count += 1
-                                    set_due = True
-                            if set_due:
-                                due_sets_count += 1
-                        except Exception:
-                            pass
-
-                    if due_cards_count > 0:
-                        user_subs = db.query(PushSubscription).filter(PushSubscription.user_id == u.id).all()
-                        if not user_subs:
-                            continue
-
-                        title = "Bạn ơi hôm nay chưa vào học nè! 🌸"
-                        if due_sets_count == 1:
-                            body = f"Hôm nay bạn có 1 bộ từ ({due_cards_count} từ vựng) đang đợi bạn nè. Vào lướt xíu là xong ngay thui hà! 🥰"
-                        else:
-                            body = f"Hôm nay bạn có {due_sets_count} bộ từ ({due_cards_count} từ vựng) cần hoàn thành nè, vào học xíu nha bạn iu! 🌸✨"
-
-                        payload = {
-                            "title": title,
-                            "body": body,
-                            "url": "/",
-                            "tag": f"due-reminder-{today_str}",
-                            "icon": "/logo192.png",
-                            "badge": "/logo192.png",
-                        }
-
-                        for s in user_subs:
-                            sub_info = {
-                                "endpoint": s.endpoint,
-                                "keys": {
-                                    "p256dh": s.p256dh,
-                                    "auth": s.auth,
-                                }
-                            }
-                            send_web_push(sub_info, payload)
-            finally:
-                db.close()
+            await run_due_reminder_tick()
         except asyncio.CancelledError:
             break
         except Exception:
