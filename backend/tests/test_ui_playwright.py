@@ -81,8 +81,8 @@ def test_ui_playwright_e2e():
         active_game_tab = page.locator('.mode-tab-dropdown-btn.active')
         assert "Ghép thẻ" in active_game_tab.text_content()
 
-        # 7. Check "Quay lại" in Match Lobby returns to Learn Mode
-        page.locator('.resume-actions button:has-text("Quay lại")').click()
+        # 7. Check "Về Ôn hôm nay" in Match Lobby returns to Learn Mode
+        page.locator('.resume-actions button[title="Quay lại Ôn hôm nay"]').click()
         time.sleep(0.4)
         assert page.locator(".card-perspective-box").is_visible()
 
@@ -101,7 +101,7 @@ def test_ui_playwright_e2e():
         # 9. Test Import Modal (verify 3 tabs and no text wrap) via Unified Create Dropdown
         page.locator('.header-create-btn').click()
         time.sleep(0.3)
-        page.locator('.create-dropdown-item:has-text("Nhập / Import")').click()
+        page.locator('.create-dropdown-item:has-text("Nhập từ Quizlet")').click()
         time.sleep(0.3)
         import_dialog = page.locator('.modal-dialog:has-text("Thêm học phần từ vựng mới")')
         import_dialog.wait_for()
