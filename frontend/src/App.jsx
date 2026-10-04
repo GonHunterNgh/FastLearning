@@ -907,34 +907,11 @@ export default function App() {
                 onSetSimulatedDate={handleSetSimulatedDate}
                 onSchedulesUpdated={loadTodaySchedules}
                 onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
-                onSwitchToStudentView={() => handleToggleAdminViewMode('student')}
               />
             </Suspense>
           </ErrorBoundary>
         ) : (
           <>
-            {/* Admin preview banner when Admin switches to student view */}
-            {currentUser && currentUser.role === 'admin' && adminViewMode === 'student' && (
-              <div className="admin-student-preview-banner">
-                <div className="preview-banner-content">
-                  <div className="preview-badge-row">
-                    <span className="preview-badge">👁️ CHẾ ĐỘ XEM HỌC VIÊN</span>
-                    <span className="preview-text">
-                      Bạn đang xem giao diện như một học viên bình thường. Mọi công cụ quản lý đã được ẩn.
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary btn-return-admin"
-                    onClick={() => handleToggleAdminViewMode('dashboard')}
-                  >
-                    <Shield size={14} />
-                    <span>Quay lại Dashboard Quản trị ↩</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
             {/* Simulated Date Warning Banner */}
             {simulatedDate && (
           <div className="simulated-date-banner">

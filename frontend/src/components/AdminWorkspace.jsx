@@ -514,18 +514,6 @@ export default function AdminWorkspace({
             {isSendingReminders ? <Loader2 size={16} className="spin-icon" /> : <Bell size={16} />}
             <span>Gửi thông báo đẩy</span>
           </button>
-
-          {onSwitchToStudentView && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-switch-to-student"
-              onClick={onSwitchToStudentView}
-              title="Chuyển sang trải nghiệm giao diện như một học viên"
-            >
-              <GraduationCap size={18} color="#7282ff" />
-              <span>Chuyển sang Giao diện Học viên</span>
-            </button>
-          )}
         </div>
       </div>
 
