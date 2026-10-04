@@ -223,11 +223,17 @@ def test_cors_strict_origins():
 
 def test_secret_key_production_warning(monkeypatch):
     """
-    Kiểm tra auth.py phát sinh cảnh báo bảo mật khi dùng default SECRET_KEY trong môi trường production.
+    auth.py fail-fast (RuntimeError) khi dùng default SECRET_KEY trong môi trường production.
     """
     import auth
     monkeypatch.setenv("JWT_SECRET", "quizfast-secret-key-2026-super-secure-production")
     monkeypatch.setenv("RENDER", "true")
 
-    with pytest.warns(RuntimeWarning, match="BẢO MẬT NGUY HIỂM"):
+    with pytest.raises(RuntimeError, match="JWT_SECRET chưa được cấu hình"):
         importlib.reload(auth)
+
+    # Khôi phục module auth cho các test chạy sau (reload dở để lại module hỏng)
+    monkeypatch.setenv("JWT_SECRET", "test-restore-secret-key")
+    monkeypatch.setenv("RENDER", "")
+    monkeypatch.setenv("ENVIRONMENT", "")
+    importlib.reload(auth)
