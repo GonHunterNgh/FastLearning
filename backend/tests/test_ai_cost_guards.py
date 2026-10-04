@@ -192,16 +192,12 @@ def test_ai_response_cache_lru_eviction():
 
 
 def test_suggest_result_cached_across_calls(monkeypatch):
-    """Gọi 2 lần (cùng từ, khác hoa/thường/khoảng trắng) -> provider chỉ bị gọi 1 lần, ảnh Bing không scrape lại."""
+    """Gọi 2 lần (cùng từ, khác hoa/thường/khoảng trắng) -> provider chỉ bị gọi 1 lần."""
     from services.ai_service import ai_response_cache, AIService
 
     ai_response_cache.clear()
     _FakeAsyncClient.captured_payloads.clear()
     monkeypatch.setattr("services.ai_service.httpx.AsyncClient", _FakeAsyncClient)
-    monkeypatch.setattr(
-        "services.ai_service.search_contextual_images",
-        AsyncMock(return_value=["https://img.example/a.jpg"]),
-    )
 
     service = AIService(api_key="test-key")
     first = asyncio.run(service.suggest_word_details("dog"))
@@ -211,7 +207,7 @@ def test_suggest_result_cached_across_calls(monkeypatch):
     second = asyncio.run(service.suggest_word_details("  DOG  "))
     assert len(_FakeAsyncClient.captured_payloads) == posts_after_first
     assert second["term"] == first["term"]
-    assert second["images"] == first["images"]
+    assert second["definition"] == first["definition"]
 
 
 def test_enrich_result_cached_by_normalized_word_batch(monkeypatch):

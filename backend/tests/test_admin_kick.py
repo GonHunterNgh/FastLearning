@@ -17,6 +17,17 @@ seed_admin_user()
 client = TestClient(app)
 
 def test_admin_kick_revoke_flow():
+    # Clean up target user if exists from prior tests to ensure test isolation
+    from database import SessionLocal
+    cleanup_db = SessionLocal()
+    try:
+        existing_user = cleanup_db.query(models.User).filter(models.User.username == "kick_target_user").first()
+        if existing_user:
+            cleanup_db.delete(existing_user)
+            cleanup_db.commit()
+    finally:
+        cleanup_db.close()
+
     # 1. Login with Admin
     admin_login = client.post("/api/auth/login", json={
         "username": "admin",

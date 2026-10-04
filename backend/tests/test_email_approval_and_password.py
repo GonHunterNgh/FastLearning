@@ -85,6 +85,15 @@ def test_admin_change_password_and_no_seed_overwrite():
     assert restore_res.status_code == 200
 
 def test_token_approval_flow():
+    # Clean up token_student if exists
+    from database import SessionLocal
+    cleanup_db = SessionLocal()
+    try:
+        cleanup_db.query(models.User).filter(models.User.username == "token_student").delete(synchronize_session=False)
+        cleanup_db.commit()
+    finally:
+        cleanup_db.close()
+
     # 1. Register a student
     reg_res = client.post("/api/auth/register", json={
         "username": "token_student",
@@ -122,12 +131,22 @@ def test_token_approval_flow():
     assert login_success.status_code == 200
 
 def test_forgot_and_reset_password_flow():
+    # Clean up forgot_student if exists
+    from database import SessionLocal
+    cleanup_db = SessionLocal()
+    try:
+        cleanup_db.query(models.User).filter(models.User.username == "forgot_student").delete(synchronize_session=False)
+        cleanup_db.commit()
+    finally:
+        cleanup_db.close()
+
     # 1. Register and approve a student
     reg_res = client.post("/api/auth/register", json={
         "username": "forgot_student",
         "password": "initialpassword",
         "full_name": "Forgot Student",
     })
+    assert reg_res.status_code == 200
     student_id = reg_res.json()["user"]["id"]
     
     # Approve student via token
