@@ -28,6 +28,14 @@ from unittest.mock import patch
 
 def test_auth_register_rate_limit_anonymous():
     """Kiểm tra bot/người lạ spam đăng ký bị chặn ở request thứ 6 (max 5/phút)."""
+    from database import SessionLocal
+    cleanup_db = SessionLocal()
+    try:
+        cleanup_db.query(models.User).filter(models.User.username.like("spamuser_%")).delete(synchronize_session=False)
+        cleanup_db.commit()
+    finally:
+        cleanup_db.close()
+
     with patch("routes.auth_routes.send_new_user_notification_sync"):
         for i in range(5):
             res = client.post(

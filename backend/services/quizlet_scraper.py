@@ -53,6 +53,24 @@ class QuizletBlockedException(Exception):
     """Raised when Quizlet blocks automated requests with Cloudflare or 403"""
     pass
 
+def clean_chinese_text(text: str) -> str:
+    """
+    Filters out Chinese Hanzi Unicode characters and CJK punctuation/symbols,
+    then normalizes surrounding whitespace and punctuation.
+    """
+    if not text:
+        return ""
+    # Strip CJK ideographs, compatibility chars, CJK punctuation, fullwidth forms
+    cleaned = re.sub(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]", "", str(text))
+    cleaned = re.sub(r"\s*,\s*", ", ", cleaned)
+    cleaned = re.sub(r",\s*,+", ", ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    cleaned = re.sub(r"^[,\s]+", "", cleaned)
+    cleaned = re.sub(r"[,\s]+$", "", cleaned)
+    return cleaned
+
+remove_chinese_characters = clean_chinese_text
+
 def _enrich_terms_with_ipa(terms: List[Dict[str, str]]) -> List[Dict[str, str]]:
     for t in terms:
         if not t.get("ipa"):
@@ -111,7 +129,10 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
                             elif side.get("label") == "definition":
                                 defn = media[0]["plainText"]
                     if word and defn:
-                        terms.append({"term": word.strip(), "definition": defn.strip()})
+                        c_word = clean_chinese_text(word.strip())
+                        c_defn = clean_chinese_text(defn.strip())
+                        if c_word and c_defn:
+                            terms.append({"term": c_word, "definition": c_defn})
 
             if not terms:
                 # Fallback to direct set / cards props in pageProps
@@ -124,7 +145,10 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
                     word = t.get("word") or t.get("term") or t.get("question")
                     definition = t.get("definition") or t.get("answer")
                     if word and definition:
-                        terms.append({"term": str(word).strip(), "definition": str(definition).strip()})
+                        c_word = clean_chinese_text(str(word).strip())
+                        c_defn = clean_chinese_text(str(definition).strip())
+                        if c_word and c_defn:
+                            terms.append({"term": c_word, "definition": c_defn})
         except Exception:
             pass
 
@@ -149,7 +173,10 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
                         word = part.get("text") or part.get("word") or part.get("name")
                         definition = part.get("definition") or part.get("text")
                         if word and definition and word != definition:
-                            terms.append({"term": str(word).strip(), "definition": str(definition).strip()})
+                            c_word = clean_chinese_text(str(word).strip())
+                            c_defn = clean_chinese_text(str(definition).strip())
+                            if c_word and c_defn:
+                                terms.append({"term": c_word, "definition": c_defn})
         except Exception:
             continue
 
@@ -166,7 +193,10 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
         clean_word = html.unescape(re.sub(r"<[^>]+>", "", word_html).strip())
         clean_def = html.unescape(re.sub(r"<[^>]+>", "", def_html).strip())
         if clean_word and clean_def:
-            terms.append({"term": clean_word, "definition": clean_def})
+            c_word = clean_chinese_text(clean_word)
+            c_defn = clean_chinese_text(clean_def)
+            if c_word and c_defn:
+                terms.append({"term": c_word, "definition": c_defn})
 
     return QuizletScrapeResult(title=title, terms=_enrich_terms_with_ipa(terms))
 

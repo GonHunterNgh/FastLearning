@@ -6,6 +6,8 @@ import { getAppSettings } from '../services/storage';
 import { findExistingExamples } from '../services/exampleMatcher';
 import { toast } from '../services/toast';
 import { useConfirm } from './ConfirmProvider';
+import TermAutocompleteInput from './TermAutocompleteInput';
+import { lookupDictionary, saveCustomWord } from '../services/dictionaryService';
 
 const POS_OPTIONS = [
   { tag: 'n', label: 'danh từ' },
@@ -52,7 +54,6 @@ function TermsList({
   // AI suggestion state
   const [suggestion, setSuggestion] = useState(null);
   const [loadingSuggestion, setLoadingSuggestion] = useState(false);
-  const [selectedImage, setSelectedImage] = useState('');
 
   // Cửa sổ hiển thị list: chỉ render 50 hàng đầu, nút "Hiển thị thêm" nới thêm 50
   const INITIAL_VISIBLE = 50;
@@ -68,37 +69,57 @@ function TermsList({
 
   const { confirmDialog } = useConfirm();
 
-  // Real-time AI suggestion debounce (450ms)
-  useEffect(() => {
-    if (!isAddingNew || !newTerm.trim() || newTerm.trim().length < 2) {
-      setSuggestion(null);
-      setLoadingSuggestion(false);
-      return;
-    }
-    // Don't auto-suggest if user is pasting multi-line or already has POS in parentheses
-    if (newTerm.includes('\n') || newTerm.includes('(')) {
-      return;
-    }
+  // Auto-fill IPA & dictionary lookup onBlur or word select (0 AI tokens, offline / free API)
+  const handleTermBlurOrSelect = async (wordToLookup) => {
+    const raw = (wordToLookup || newTerm || '').trim();
+    if (!raw) return;
+    const cleanWord = raw.split('\n')[0].replace(/\([^)]*\)/g, '').trim().toLowerCase();
+    if (!cleanWord) return;
 
-    const timer = setTimeout(async () => {
-      setLoadingSuggestion(true);
+    // 1. Auto-fill IPA if empty
+    if (!newIpa.trim()) {
       try {
-        const res = await suggestWord(newTerm.trim());
-        if (res) {
-          setSuggestion(res);
-          if (res.images && res.images.length > 0 && !selectedImage) {
-            setSelectedImage(res.images[0]);
-          }
+        const pMap = await fetchBatchPhonetics([cleanWord]);
+        if (pMap && pMap[cleanWord]) {
+          setNewIpa(pMap[cleanWord]);
         }
       } catch (err) {
-        toast('Không lấy được gợi ý AI. Kiểm tra kết nối mạng hoặc mã API trong Cài đặt.', { type: 'error', key: 'ai-suggest' });
-      } finally {
-        setLoadingSuggestion(false);
+        // Ignore offline error
       }
-    }, 450);
+    }
 
-    return () => clearTimeout(timer);
-  }, [newTerm, isAddingNew]);
+    // 2. Free dictionary lookup (Cambridge/Wiktionary via free dictionary API)
+    try {
+      const dictData = await lookupDictionary(cleanWord);
+      if (dictData) {
+        if (!newIpa.trim() && dictData.phonetic) {
+          setNewIpa(dictData.phonetic);
+        }
+        if (!newExample.trim() && dictData.primaryExample) {
+          setNewExample(dictData.primaryExample);
+        }
+      }
+    } catch (err) {
+      // Ignore
+    }
+  };
+
+  // Manual AI suggest trigger (Only called when user explicitly clicks "Gợi ý AI")
+  const handleManualAiSuggest = async () => {
+    const term = newTerm.trim();
+    if (!term) return;
+    setLoadingSuggestion(true);
+    try {
+      const res = await suggestWord(term);
+      if (res) {
+        setSuggestion(res);
+      }
+    } catch (err) {
+      toast('Không lấy được gợi ý AI. Kiểm tra kết nối mạng hoặc mã API trong Cài đặt.', { type: 'error', key: 'ai-suggest' });
+    } finally {
+      setLoadingSuggestion(false);
+    }
+  };
 
   const handleApplySuggestion = () => {
     if (!suggestion) return;
@@ -106,10 +127,9 @@ function TermsList({
       ? `${suggestion.term} (${suggestion.pos})\n${suggestion.example}`
       : `${suggestion.term}\n${suggestion.example}`;
     setNewTerm(formattedTerm);
-    setNewDef(suggestion.definition);
-    setNewIpa(suggestion.ipa);
-    setNewExample(suggestion.example);
-    setNewImageUrl(selectedImage);
+    setNewDef(suggestion.definition || newDef);
+    setNewIpa(suggestion.ipa || newIpa);
+    if (suggestion.example) setNewExample(suggestion.example);
     setSuggestion(null);
   };
 
@@ -178,6 +198,11 @@ function TermsList({
     e.preventDefault();
     if (!newTerm.trim() || !newDef.trim()) return;
 
+    const cleanWord = newTerm.split('\n')[0].replace(/\([^)]*\)/g, '').trim();
+    if (cleanWord) {
+      saveCustomWord(cleanWord);
+    }
+
     if (onAddCard) {
       onAddCard({
         id: 'c-' + Date.now(),
@@ -185,7 +210,7 @@ function TermsList({
         ipa: newIpa.trim(),
         definition: newDef.trim(),
         example: newExample.trim(),
-        imageUrl: newImageUrl || selectedImage || '',
+        imageUrl: newImageUrl || '',
         isStarred: false,
       });
     }
@@ -194,7 +219,6 @@ function TermsList({
     setNewDef('');
     setNewIpa('');
     setNewExample('');
-    setSelectedImage('');
     setNewImageUrl('');
     setSuggestion(null);
     setIsAddingNew(false);
@@ -382,18 +406,27 @@ function TermsList({
             <div className="form-group">
               <label className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span>Từ tiếng Anh (*)</span>
-                {loadingSuggestion && (
-                  <span style={{ fontSize: 11, color: '#93c5fd', display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <Loader2 size={12} className="spin" /> Trợ lý AI đang phân tích...
-                  </span>
-                )}
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleManualAiSuggest}
+                  disabled={loadingSuggestion || !newTerm.trim()}
+                  style={{ fontSize: 11, padding: '2px 8px', display: 'flex', alignItems: 'center', gap: 4, height: 24 }}
+                  title="Nhờ AI tạo định nghĩa, phiên âm và câu ví dụ tiếng Việt"
+                >
+                  {loadingSuggestion ? <Loader2 size={11} className="spin" /> : <Sparkles size={11} />}
+                  <span>{loadingSuggestion ? 'Đang hỏi AI...' : 'Gợi ý AI'}</span>
+                </button>
               </label>
-              <input
-                type="text"
-                className="form-input"
-                placeholder="Ví dụ: extraordinary (gõ chữ để AI gợi ý tức thì)"
+              <TermAutocompleteInput
                 value={newTerm}
-                onChange={(e) => setNewTerm(e.target.value)}
+                onChange={(val) => setNewTerm(val)}
+                onSelectWord={(word) => {
+                  setNewTerm(word);
+                  handleTermBlurOrSelect(word);
+                }}
+                onBlur={() => handleTermBlurOrSelect(newTerm)}
+                placeholder="Ví dụ: river, extraordinary..."
                 autoFocus
                 required
               />
@@ -444,33 +477,6 @@ function TermsList({
 
                 {suggestion.example && (
                   <div className="ai-suggestion-example">"{suggestion.example}"</div>
-                )}
-
-                {/* 4 Contextual Image Thumbnails */}
-                {suggestion.images && suggestion.images.length > 0 && (
-                  <div className="ai-suggestion-images-section">
-                    <span className="ai-suggestion-images-label">
-                      📷 Chọn ảnh phù hợp với ngữ cảnh (click để chọn):
-                    </span>
-                    <div className="suggestion-thumbs-grid">
-                      {suggestion.images.map((imgUrl, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          className={`suggestion-thumb-btn ${selectedImage === imgUrl ? 'active' : ''}`}
-                          onClick={() => setSelectedImage(imgUrl)}
-                          title="Chọn ảnh này"
-                        >
-                          <img src={imgUrl} alt="" className="suggestion-thumb-img" />
-                          {selectedImage === imgUrl && (
-                            <div className="suggestion-thumb-check">
-                              <Check size={10} strokeWidth={3} />
-                            </div>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
                 )}
               </div>
             </div>

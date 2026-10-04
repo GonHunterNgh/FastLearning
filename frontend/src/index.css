@@ -4796,13 +4796,14 @@ select:focus {
 .header-create-btn {
   font-weight: 600;
   transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
-  padding: 0 10px;
-  height: 38px;
-  min-width: 42px;
+  padding: 0;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  border-radius: var(--radius-md);
 }
 
 .header-create-dropdown {
@@ -7366,3 +7367,50 @@ select:focus {
   outline: 2px solid var(--accent-blue);
   outline-offset: 2px;
 }
+
+/* ==========================================================================
+   Weak Card Re-Study & Autocomplete Dropdown Styles
+   ========================================================================== */
+.weak-restart-btn {
+  background: #f59e0b !important;
+  color: #000000 !important;
+  font-weight: 700 !important;
+  border: none !important;
+  padding: 8px 18px !important;
+  border-radius: var(--radius-md, 8px) !important;
+  cursor: pointer !important;
+  font-size: 0.95rem !important;
+  transition: all 0.2s ease !important;
+}
+
+.weak-restart-btn:hover {
+  background: #d97706 !important;
+  transform: translateY(-1px);
+}
+
+.full-restart-btn {
+  background: transparent !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-color) !important;
+  padding: 8px 18px !important;
+  border-radius: var(--radius-md, 8px) !important;
+  cursor: pointer !important;
+  font-size: 0.95rem !important;
+  transition: all 0.2s ease !important;
+}
+
+.full-restart-btn:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: var(--accent-blue) !important;
+}
+
+/* Mobile responsive navbar cleanup at <= 768px */
+@media (max-width: 768px) {
+  .header-actions {
+    gap: 4px;
+  }
+  .header-user-badge span {
+    display: none;
+  }
+}
+

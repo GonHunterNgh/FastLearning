@@ -180,10 +180,9 @@ export default function Header({
                 title="Tạo hoặc nhập bộ từ mới"
                 aria-label="Tạo hoặc nhập bộ từ mới"
                 aria-expanded={isCreateMenuOpen}
-                style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '0 10px', height: 38, minWidth: 42, justifyContent: 'center' }}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, minWidth: 36, padding: 0 }}
               >
-                <Plus size={19} />
-                <ChevronDown size={13} style={{ opacity: 0.8, transform: isCreateMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+                <Plus size={20} />
               </button>
 
               {isCreateMenuOpen && (
@@ -251,56 +250,61 @@ export default function Header({
               )}
             </div>
 
-
-            {/* Admin Management / View Switcher Button */}
+            {/* Admin Management / View Switcher Icon Button */}
             {user && user.role === 'admin' && (
               adminViewMode === 'dashboard' ? (
                 <button
                   type="button"
-                  className="btn btn-secondary btn-switch-view"
+                  className="btn btn-icon btn-switch-view"
                   onClick={() => onToggleAdminViewMode && onToggleAdminViewMode('student')}
                   title="Chuyển sang trải nghiệm giao diện như một học viên"
+                  aria-label="Xem như Học viên"
                   style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
+                    width: 36,
+                    height: 36,
                     borderColor: '#7282ff',
                     color: '#7282ff',
                     background: 'rgba(66, 85, 255, 0.12)',
-                    fontWeight: 600,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
                   }}
                 >
-                  <GraduationCap size={16} color="#7282ff" />
-                  <span>Xem như Học viên</span>
+                  <GraduationCap size={18} color="#7282ff" />
                 </button>
               ) : (
                 <button
                   type="button"
-                  className="btn btn-secondary btn-admin-shield"
+                  className="btn btn-icon btn-admin-shield"
                   onClick={() => (onToggleAdminViewMode ? onToggleAdminViewMode('dashboard') : (onOpenAdmin && onOpenAdmin()))}
                   title="Quay lại không gian quản trị Hệ Thống"
+                  aria-label="Quản trị Hệ Thống"
                   style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
+                    width: 36,
+                    height: 36,
                     borderColor: '#10b981',
                     color: '#10b981',
                     background: 'rgba(16, 185, 129, 0.12)',
-                    fontWeight: 700,
                     position: 'relative',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
                   }}
                 >
-                  <Shield size={16} color="#10b981" />
-                  <span>Quản trị Hệ Thống</span>
+                  <Shield size={18} color="#10b981" />
                   {pendingUsersCount > 0 && (
                     <span
                       style={{
+                        position: 'absolute',
+                        top: -4,
+                        right: -4,
                         background: '#eab308',
                         color: '#000000',
                         fontSize: 10,
                         fontWeight: 800,
                         padding: '1px 5px',
                         borderRadius: 8,
+                        lineHeight: 1.2,
                       }}
                     >
                       {pendingUsersCount}
@@ -308,61 +312,6 @@ export default function Header({
                   )}
                 </button>
               )
-            )}
-
-            {/* User Profile or Login Button */}
-            {user ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '5px 10px',
-                    background: 'rgba(255, 255, 255, 0.06)',
-                    borderRadius: 8,
-                    fontSize: 13,
-                    fontWeight: 600,
-                    color: 'var(--text-primary)',
-                  }}
-                  title={`Đang đăng nhập: ${user.full_name || user.username} (${user.role === 'admin' ? 'Quản trị viên' : 'Học viên'})`}
-                >
-                  <User size={15} color="var(--accent-blue)" />
-                  <span>{user.full_name || user.username}</span>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-icon btn-ghost"
-                  onClick={onLogout}
-                  title="Đăng xuất"
-                  style={{ padding: 6 }}
-                >
-                  <LogOut size={17} />
-                </button>
-              </div>
-            ) : (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <a
-                  href="/landing-quizfast-public.html"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-ghost btn-sm"
-                  title="Xem trang giới thiệu tính năng & phương pháp học QuizFast"
-                  style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, textDecoration: 'none', color: 'var(--text-secondary)' }}
-                >
-                  <Rocket size={15} color="var(--accent-blue)" />
-                  <span>Giới thiệu</span>
-                </a>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={onOpenAuth}
-                  style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-                >
-                  <LogIn size={15} />
-                  <span>Đăng nhập</span>
-                </button>
-              </div>
             )}
 
             {/* Notification Bell Button & Popover (Logged-in users only) */}
@@ -597,6 +546,61 @@ export default function Header({
                 <HelpCircle size={18} />
               </button>
             </div>
+
+            {/* User Profile or Login Button (Far Right of Navbar) */}
+            {user ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 4 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '5px 10px',
+                    background: 'rgba(255, 255, 255, 0.06)',
+                    borderRadius: 8,
+                    fontSize: 13,
+                    fontWeight: 600,
+                    color: 'var(--text-primary)',
+                  }}
+                  title={`Đang đăng nhập: ${user.full_name || user.username} (${user.role === 'admin' ? 'Quản trị viên' : 'Học viên'})`}
+                >
+                  <User size={15} color="var(--accent-blue)" />
+                  <span>{user.full_name || user.username}</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-icon btn-ghost"
+                  onClick={onLogout}
+                  title="Đăng xuất"
+                  style={{ padding: 6 }}
+                >
+                  <LogOut size={17} />
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 4 }}>
+                <a
+                  href="/landing-quizfast-public.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-ghost btn-sm"
+                  title="Xem trang giới thiệu tính năng & phương pháp học QuizFast"
+                  style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, textDecoration: 'none', color: 'var(--text-secondary)' }}
+                >
+                  <Rocket size={15} color="var(--accent-blue)" />
+                  <span>Giới thiệu</span>
+                </a>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={onOpenAuth}
+                  style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                >
+                  <LogIn size={15} />
+                  <span>Đăng nhập</span>
+                </button>
+              </div>
+            )}
           </div>
 
 

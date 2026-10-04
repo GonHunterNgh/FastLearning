@@ -5,7 +5,6 @@ from collections import OrderedDict
 import httpx
 
 import config
-from services.image_service import search_contextual_images
 from services.phonetics_service import get_word_ipa
 
 
@@ -222,7 +221,6 @@ class AIService:
             "- 'example': primary natural English example sentence demonstrating everyday usage\n"
             "- 'example_vi': natural Vietnamese translation of the primary example sentence\n"
             "- 'examples': array of 2-3 objects, each with 'en' (English sentence) and 'vi' (Vietnamese translation)\n"
-            "- 'image_query': a specific 2-4 word visual search phrase describing the example scene (e.g. 'dog barking mailman')\n"
             "Output ONLY the valid JSON object."
         )
 
@@ -312,13 +310,6 @@ class AIService:
         if not examples:
             examples = [{"en": example, "vi": example_vi}]
 
-        image_query = str(parsed_data.get("image_query") or f"{clean_word} photo").strip()
-
-        # Concurrently search images using image_query
-        images = await search_contextual_images(image_query, max_results=4)
-        if not images:
-            images = await search_contextual_images(clean_word, max_results=4)
-
         result = {
             "term": term,
             "pos": pos,
@@ -328,8 +319,7 @@ class AIService:
             "example": example,
             "example_vi": example_vi,
             "examples": examples,
-            "image_query": image_query,
-            "images": images,
+            "images": [],
         }
         ai_response_cache.set(cache_key, result)
         return result

@@ -13,11 +13,13 @@ import {
   Volume2,
   Zap,
 } from 'lucide-react';
-import { suggestWord, playAudio } from '../services/api';
+import { suggestWord, playAudio, fetchBatchPhonetics } from '../services/api';
 import { getAppSettings } from '../services/storage';
 import { findExistingExamples } from '../services/exampleMatcher';
 import { toast } from '../services/toast';
 import { useModalGuards } from '../hooks/useModalGuards';
+import TermAutocompleteInput from './TermAutocompleteInput';
+import { lookupDictionary, saveCustomWord } from '../services/dictionaryService';
 
 const POS_OPTIONS = [
   { value: 'n', label: 'Danh từ (n)' },
@@ -189,6 +191,43 @@ export default function CreateSetModal({
     }
   };
 
+  // Auto-fill IPA & dictionary lookup onBlur or word select (0 AI tokens, offline / free API)
+  const handleCardTermBlurOrSelect = async (cardId, wordToLookup) => {
+    const card = cards.find((c) => c.id === cardId);
+    if (!card) return;
+    const raw = (wordToLookup || card.term || '').trim();
+    if (!raw) return;
+    const cleanWord = raw.split('\n')[0].replace(/\([^)]*\)/g, '').trim().toLowerCase();
+    if (!cleanWord) return;
+
+    // 1. Auto-fill IPA if empty
+    if (!card.ipa.trim()) {
+      try {
+        const pMap = await fetchBatchPhonetics([cleanWord]);
+        if (pMap && pMap[cleanWord]) {
+          handleUpdateCard(cardId, 'ipa', pMap[cleanWord]);
+        }
+      } catch (err) {
+        // Ignore offline error
+      }
+    }
+
+    // 2. Free dictionary lookup (Cambridge/Wiktionary via free dictionary API)
+    try {
+      const dictData = await lookupDictionary(cleanWord);
+      if (dictData) {
+        if (!card.ipa.trim() && dictData.phonetic) {
+          handleUpdateCard(cardId, 'ipa', dictData.phonetic);
+        }
+        if (!card.example.trim() && dictData.primaryExample) {
+          handleUpdateCard(cardId, 'example', dictData.primaryExample);
+        }
+      }
+    } catch (err) {
+      // Ignore
+    }
+  };
+
   // Submit and create set
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -211,6 +250,12 @@ export default function CreateSetModal({
     setIsSubmitting(true);
 
     try {
+      // Save custom words for future autocomplete suggestions
+      validCards.forEach((c) => {
+        const clean = c.term.split('\n')[0].replace(/\([^)]*\)/g, '').trim();
+        if (clean) saveCustomWord(clean);
+      });
+
       const newSet = {
         id: 'set-' + Date.now(),
         title: title.trim(),
@@ -563,12 +608,15 @@ export default function CreateSetModal({
                       >
                         Từ tiếng Anh <span style={{ color: '#ef4444' }}>*</span>
                       </label>
-                      <input
-                        type="text"
-                        placeholder="Ví dụ: resilient, accommodate..."
+                      <TermAutocompleteInput
                         value={card.term}
-                        onChange={(e) => handleUpdateCard(card.id, 'term', e.target.value)}
-                        onBlur={() => handleAiSuggest(card.id, false)}
+                        onChange={(val) => handleUpdateCard(card.id, 'term', val)}
+                        onSelectWord={(word) => {
+                          handleUpdateCard(card.id, 'term', word);
+                          handleCardTermBlurOrSelect(card.id, word);
+                        }}
+                        onBlur={() => handleCardTermBlurOrSelect(card.id, card.term)}
+                        placeholder="Ví dụ: resilient, accommodate..."
                         style={{
                           width: '100%',
                           padding: '8px 12px',

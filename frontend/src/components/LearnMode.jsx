@@ -117,17 +117,21 @@ function LearnMode({
   const prevCardIdRef = useRef(null);
   const prevShowingEnglishRef = useRef(false);
   const relearnFlagsRef = useRef(new Map()); // cardId -> count of consecutive correct passes (0 or 1)
+  const knownSetCardIdsRef = useRef(new Set(set?.cards?.map((c) => c.id) || []));
+  const weakCardIdsRef = useRef(new Set()); // cardId set of words marked as weak/unknown during session
 
   // Sync when set or initialScope changes
   useEffect(() => {
     if (set?.id !== prevSetIdRef.current) {
       prevSetIdRef.current = set?.id;
+      knownSetCardIdsRef.current = new Set(set?.cards?.map((c) => c.id) || []);
+      weakCardIdsRef.current.clear();
+      relearnFlagsRef.current.clear();
       const initial = initialScope === 'due'
         ? (dueCardsList.length > 0 ? [...dueCardsList] : [...initializedCards])
         : [...initializedCards];
       setStudyScope(initialScope);
       setSessionLearnedCards([]);
-      relearnFlagsRef.current.clear();
       setReviewQueue(initial);
       setInitialQueueCount(initial.length);
       setReviewedCount(0);
@@ -137,34 +141,30 @@ function LearnMode({
     }
   }, [set?.id, initializedCards, initialScope, dueCardsList]);
 
-  // Sync reviewQueue cards with set.cards updates (IPA generation, card edits, deletions)
+  // Sync reviewQueue cards with set.cards updates (new cards addition, edits, deletions, IPA)
   useEffect(() => {
     if (!set?.cards) return;
+    const currentCards = set.cards;
+    const newCards = currentCards.filter((c) => !knownSetCardIdsRef.current.has(c.id));
+    knownSetCardIdsRef.current = new Set(currentCards.map((c) => c.id));
+
     setReviewQueue((prevQueue) => {
-      if (prevQueue.length === 0) return prevQueue;
-      const cardMap = new Map(set.cards.map((c) => [c.id, c]));
+      const cardMap = new Map(currentCards.map((c) => [c.id, c]));
       const filtered = prevQueue.filter((c) => cardMap.has(c.id));
-      let hasChanges = filtered.length !== prevQueue.length;
       const updatedQueue = filtered.map((c) => {
         const live = cardMap.get(c.id);
         if (!live) return c;
-        if (
-          c.ipa !== live.ipa ||
-          c.term !== live.term ||
-          c.definition !== live.definition ||
-          c.example !== live.example ||
-          c.example_vi !== live.example_vi ||
-          c.imageUrl !== live.imageUrl ||
-          c.isStarred !== live.isStarred
-        ) {
-          hasChanges = true;
-          return { ...c, ...live };
-        }
-        return c;
+        return { ...c, ...live };
       });
-      return hasChanges ? updatedQueue : prevQueue;
+
+      if (newCards.length > 0) {
+        const initializedNew = newCards.map((c) => initCardSRS(c, todayStr));
+        setInitialQueueCount((prev) => prev + initializedNew.length);
+        return [...updatedQueue, ...initializedNew];
+      }
+      return updatedQueue;
     });
-  }, [set?.cards]);
+  }, [set?.cards, todayStr]);
 
   // Handle Escape key to exit Focus Mode
   useEffect(() => {
@@ -478,7 +478,8 @@ function LearnMode({
 
       // Two-Flag Relearning Queue Management:
       if (!isKnown) {
-        // ❌ CHƯA THUỘC: Đánh dấu cần 2 cờ xác nhận, đặt cờ = 0 (reset cờ nếu đã có 1)
+        // ❌ CHƯA THUỘC: Đánh dấu từ yếu và đặt cờ = 0 (reset cờ nếu đã có 1)
+        weakCardIdsRef.current.add(currentCard.id);
         relearnFlagsRef.current.set(currentCard.id, 0);
         const recycledCard = { ...currentCard, srs: nextSRS, relearnProgress: 0 };
 
@@ -519,6 +520,9 @@ function LearnMode({
           // Đã đạt 2 cờ liên tiếp HOẶC thuộc ngay từ đầu không cần củng cố:
           if (hasFlag) {
             relearnFlagsRef.current.delete(currentCard.id);
+          }
+          if (weakCardIdsRef.current.has(currentCard.id)) {
+            weakCardIdsRef.current.delete(currentCard.id);
           }
 
           setSessionLearnedCards((prev) => {
@@ -663,6 +667,18 @@ function LearnMode({
         return;
       }
 
+      if (reviewQueue.length === 0) {
+        if (e.code === 'Space' || e.key === 'r' || e.key === 'R') {
+          e.preventDefault();
+          if (weakCardIdsRef.current.size > 0) {
+            handleStudyWeakCards();
+          } else {
+            handleStudyAllCards();
+          }
+        }
+        return;
+      }
+
       if (e.code === 'Space') {
         e.preventDefault();
         handleFlip();
@@ -699,9 +715,25 @@ function LearnMode({
 
   // Scope handlers
   const handleStudyAllCards = () => {
+    weakCardIdsRef.current.clear();
+    relearnFlagsRef.current.clear();
     setStudyScope('all');
     setReviewQueue([...initializedCards]);
     setInitialQueueCount(initializedCards.length);
+    setReviewedCount(0);
+    setIsFlipped(false);
+    prevCardIdRef.current = null;
+    prevShowingEnglishRef.current = false;
+  };
+
+  const handleStudyWeakCards = () => {
+    const weakCards = initializedCards.filter((c) => weakCardIdsRef.current.has(c.id));
+    if (weakCards.length === 0) return;
+    weakCardIdsRef.current.clear();
+    relearnFlagsRef.current.clear();
+    setStudyScope('weak');
+    setReviewQueue([...weakCards]);
+    setInitialQueueCount(weakCards.length);
     setReviewedCount(0);
     setIsFlipped(false);
     prevCardIdRef.current = null;
@@ -821,12 +853,11 @@ function LearnMode({
             <div className="resume-actions" style={{ marginTop: 20, display: 'flex', gap: 12, justifyContent: 'center' }}>
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-secondary full-restart-btn"
                 onClick={handleStudyAllCards}
                 title="Học lại toàn bộ thẻ từ đầu"
               >
-                <RotateCw size={16} />
-                <span>Học lại từ đầu ({initializedCards.length} từ)</span>
+                Học lại toàn bộ ({initializedCards.length})
               </button>
             </div>
           </div>
@@ -997,6 +1028,24 @@ function LearnMode({
             )}
 
             <div className="resume-actions" style={{ marginTop: 24, display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+              {weakCardIdsRef.current.size > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-warning weak-restart-btn"
+                  onClick={handleStudyWeakCards}
+                  title="Học lại các từ chưa thuộc trong phiên này"
+                >
+                  Học lại các từ còn yếu ({weakCardIdsRef.current.size})
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary full-restart-btn"
+                onClick={handleStudyAllCards}
+                title="Học lại toàn bộ thẻ từ đầu"
+              >
+                Học lại toàn bộ ({initializedCards.length})
+              </button>
               {(sessionLearnedCards.length > 0 || recentLearnedCards.length > 0) && (
                 <button
                   type="button"
@@ -1008,15 +1057,6 @@ function LearnMode({
                   <span>Ôn lại các từ vừa học ({(sessionLearnedCards.length > 0 ? sessionLearnedCards : recentLearnedCards).length} từ)</span>
                 </button>
               )}
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={handleStudyAllCards}
-                title="Học lại toàn bộ thẻ từ đầu"
-              >
-                <RotateCw size={16} />
-                <span>Học lại từ đầu ({initializedCards.length} từ)</span>
-              </button>
             </div>
           </div>
         )

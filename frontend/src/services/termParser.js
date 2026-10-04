@@ -90,9 +90,28 @@ export function cleanTextForTTS(text) {
   // Normalize smart quotes and apostrophes to standard ASCII
   cleaned = cleaned.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
 
+  // Strip Chinese Hanzi characters & CJK symbols from TTS text
+  cleaned = cleaned.replace(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]/g, '');
+
   // Clean extra spaces and punctuation left over
   cleaned = cleaned.replace(/\s+/g, ' ').trim();
   return cleaned;
 }
 
+/**
+ * Removes Chinese Hanzi characters (Unicode ranges: CJK Unified Ideographs & symbols) and cleans punctuation
+ */
+export function removeChineseCharacters(text) {
+  if (!text || typeof text !== 'string') return '';
+  let cleaned = text.replace(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]/g, '');
+  cleaned = cleaned.replace(/\s*,\s*/g, ', ');
+  cleaned = cleaned.replace(/,\s*,+/g, ', ');
+  cleaned = cleaned.replace(/\s+/g, ' ').trim();
+  cleaned = cleaned.replace(/^[,\s]+/, '').replace(/[,\s]+$/, '');
+  return cleaned;
+}
+
+export const cleanChineseText = removeChineseCharacters;
+
 export const parseCardContent = parseCardTerm;
+
