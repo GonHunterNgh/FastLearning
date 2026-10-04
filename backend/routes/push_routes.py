@@ -67,6 +67,9 @@ def register_subscription(
 
 def send_web_push(subscription_info: Dict[str, Any], payload_data: Dict[str, Any]) -> bool:
     """Send web push notification using pywebpush."""
+    if not config.VAPID_PRIVATE_KEY_B64:
+        logger.warning("WebPush disabled: VAPID_PRIVATE_KEY_B64 chưa cấu hình, bỏ qua gửi push.")
+        return False
     try:
         from pywebpush import webpush, WebPushException
 

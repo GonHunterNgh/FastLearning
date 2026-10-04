@@ -265,4 +265,18 @@
   - 4/4 Unit tests mới `backend/tests/test_study_schedules.py` passed 100% (cách ly khách vãng lai, bảo vệ RBAC admin, mock seeding, cách ly lớp học & time-travel).
   - Toàn bộ 71/71 unit & integration tests pytest passed 100%.
   - Frontend production build passed trong 673ms.
-  - E2E Playwright test kiểm chứng trọn vẹn luồng Admin tạo lịch mẫu 7 ngày -> Student Lớp A thấy bộ từ BT18 tự động raise lên đầu và auto-select -> Chuông thông báo hiển thị card bài học theo lịch.
+   - E2E Playwright test kiểm chứng trọn vẹn luồng Admin tạo lịch mẫu 7 ngày -> Student Lớp A thấy bộ từ BT18 tự động raise lên đầu và auto-select -> Chuông thông báo hiển thị card bài học theo lịch.
+
+---
+
+## 📝 Ghi chú plan chờ trao đổi (2026-10-04, chưa làm — chờ user chốt)
+
+### A. TTS ngầm theo bộ từ (thay vì prefetch theo cửa sổ trượt)
+- Khi 1 bộ từ mới xuất hiện (import xong / tạo xong), server tự enqueue toàn bộ từ vào hàng đợi TTS ngầm, gọi Azure tối đa ~20 lượt/phút (ngưỡng không bị coi spam), chạy tiếp cho tới khi xong bộ rồi thôi.
+- Khách vãng lai vẫn nghe được vì audio đã có sẵn trong cache — không tốn thêm call lúc học.
+- Cần chốt: hàng đợi để ở đâu (bảng DB hay memory), worker riêng hay tái dùng import_queue worker, có ưu tiên bộ đang mở không, giới hạn bộ tối đa bao nhiêu từ.
+
+### B. Luồng nhập từ + Enter (thay nút Gợi ý AI thủ công)
+- Gõ đúng 1 từ + Enter → tra nghĩa 1 + ví dụ từ Cambridge/Oxford API, dịch ví dụ bằng Google dịch, tự nhảy focus tới ô ví dụ kèm vài lựa chọn rồi mới dịch.
+- Nhập 2+ từ (có space/`_`/`-`) → Cambridge không hỗ trợ → hiện nút Gợi ý AI (Groq) thay vì từ điển.
+- Nỗi lo tiếng Việt: làm sao auto-fill hết nghĩa tiếng Việt sau khi nhập — cần chốt nguồn nghĩa (Groq suggest hay Google dịch definition EN→VI) trước khi viết plan chi tiết.

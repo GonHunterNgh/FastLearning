@@ -30,9 +30,8 @@ async def test_ai_service_suggest_word_details():
     assert "examples" in result
     assert isinstance(result.get("examples"), list)
     assert len(result.get("examples")) > 0
-    assert "image_query" in result
-    assert "images" in result
-    assert isinstance(result.get("images"), list)
+    # Ảnh minh họa đã bỏ khỏi pipeline (commit 0a393e8): backend luôn trả images=[]
+    assert result.get("images") == []
 
 def test_api_ai_suggest_endpoint():
     response = client.post("/api/ai/suggest", json={"word": "cat"})

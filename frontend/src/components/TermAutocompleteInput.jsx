@@ -12,6 +12,7 @@ export default function TermAutocompleteInput({
   onSelectWord,
   onBlur,
   onFocus,
+  onEnter,
   placeholder = 'Ví dụ: river, extraordinary...',
   required = false,
   autoFocus = false,
@@ -79,6 +80,10 @@ export default function TermAutocompleteInput({
       if (activeIndex >= 0 && activeIndex < suggestions.length) {
         e.preventDefault();
         handleSelect(suggestions[activeIndex]);
+      } else {
+        e.preventDefault();
+        setIsOpen(false);
+        onEnter?.();
       }
     } else if (e.key === 'Escape') {
       e.preventDefault();

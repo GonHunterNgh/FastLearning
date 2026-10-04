@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import User
 
-import warnings
 import logging
 
 logger = logging.getLogger("auth_security")
@@ -23,13 +22,12 @@ ACCESS_TOKEN_EXPIRE_DAYS = 30
 
 DEFAULT_SECRET_KEY = "quizfast-secret-key-2026-super-secure-production"
 if SECRET_KEY == DEFAULT_SECRET_KEY and (os.getenv("RENDER") or os.getenv("ENVIRONMENT") == "production"):
-    security_warning_msg = (
-        "🚨 [BẢO MẬT NGUY HIỂM] Đang sử dụng SECRET_KEY mặc định trong môi trường production! "
-        "Vui lòng thiết lập biến môi trường JWT_SECRET ngay lập tức để bảo vệ dữ liệu người dùng."
+    raise RuntimeError(
+        "JWT_SECRET chưa được cấu hình trên môi trường production. "
+        "Chạy với SECRET_KEY mặc định cho phép giả mạo session admin — "
+        "hãy đặt biến môi trường JWT_SECRET rồi khởi động lại. "
+        "(Local dev không có RENDER/ENVIRONMENT=production vẫn chạy bình thường.)"
     )
-    logger.warning(security_warning_msg)
-    warnings.warn(security_warning_msg, RuntimeWarning, stacklevel=2)
-    print(security_warning_msg)
 
 security = HTTPBearer(auto_error=False)
 
