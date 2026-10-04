@@ -41,7 +41,9 @@ else:
 AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 # VAPID Keys for Web Push Notifications (PWA iOS/Android/Desktop)
+# Public key được client dùng để subscribe nên không bí mật; private key
+# BẮT BUỘC qua env, không default trong source (từng lộ trên git).
 VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "BG5taCzeV2UBWJrMiLH-chdI-cbzfT2paQjZXLY0LTuHC_7n2gE0xmdneww54h5ApqFFG8R8RqR_2bM95t6l1q4")
-VAPID_PRIVATE_KEY_B64 = os.getenv("VAPID_PRIVATE_KEY_B64", "LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCk1JR0hBZ0VBTUJNR0J5cUdTTTQ5QWdFR0NDcUdTTTQ5QXdFSEJHMHdhd0lCQVFRZ2htSGExb1B4eFhQSVVlSUkKaE1JeXpwRktNb3pvVTZKUE9OYzJOczdKN2RtaFJBTkNBQVJ1YldnczNsZGxBVmlheklpeC9uSVhTUG5HODMwOQpxV2tJMlZ5Mk5DMDdod3YrNTlvQk5NWm5aM3NNT2VJZVFLYWhSUnZFZkVha2Y5bXpQZWJlcGRhdQotLS0tLUVORCBQUklWQVRFIEtFWS0tLS0tCg==")
+VAPID_PRIVATE_KEY_B64 = os.getenv("VAPID_PRIVATE_KEY_B64", "")
 VAPID_CLAIMS_SUB = os.getenv("VAPID_CLAIMS_SUB", "mailto:admin@quizfast.app")
 
