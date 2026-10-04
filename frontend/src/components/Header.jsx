@@ -250,70 +250,6 @@ export default function Header({
               )}
             </div>
 
-            {/* Admin Management / View Switcher Icon Button */}
-            {user && user.role === 'admin' && (
-              adminViewMode === 'dashboard' ? (
-                <button
-                  type="button"
-                  className="btn btn-icon btn-switch-view"
-                  onClick={() => onToggleAdminViewMode && onToggleAdminViewMode('student')}
-                  title="Chuyển sang trải nghiệm giao diện như một học viên"
-                  aria-label="Xem như Học viên"
-                  style={{
-                    width: 36,
-                    height: 36,
-                    borderColor: '#7282ff',
-                    color: '#7282ff',
-                    background: 'rgba(66, 85, 255, 0.12)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <GraduationCap size={18} color="#7282ff" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-icon btn-admin-shield"
-                  onClick={() => (onToggleAdminViewMode ? onToggleAdminViewMode('dashboard') : (onOpenAdmin && onOpenAdmin()))}
-                  title="Quay lại không gian quản trị Hệ Thống"
-                  aria-label="Quản trị Hệ Thống"
-                  style={{
-                    width: 36,
-                    height: 36,
-                    borderColor: '#10b981',
-                    color: '#10b981',
-                    background: 'rgba(16, 185, 129, 0.12)',
-                    position: 'relative',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Shield size={18} color="#10b981" />
-                  {pendingUsersCount > 0 && (
-                    <span
-                      style={{
-                        position: 'absolute',
-                        top: -4,
-                        right: -4,
-                        background: '#eab308',
-                        color: '#000000',
-                        fontSize: 10,
-                        fontWeight: 800,
-                        padding: '1px 5px',
-                        borderRadius: 8,
-                        lineHeight: 1.2,
-                      }}
-                    >
-                      {pendingUsersCount}
-                    </span>
-                  )}
-                </button>
-              )
-            )}
-
             {/* Notification Bell Button & Popover (Logged-in users only) */}
             {user && (
               <div className="header-notif-wrapper" ref={notifRef} style={{ position: 'relative' }}>
@@ -556,16 +492,43 @@ export default function Header({
                     alignItems: 'center',
                     gap: 6,
                     padding: '5px 10px',
-                    background: 'rgba(255, 255, 255, 0.06)',
+                    background: user.role === 'admin' ? 'rgba(66, 85, 255, 0.15)' : 'rgba(255, 255, 255, 0.06)',
                     borderRadius: 8,
                     fontSize: 13,
                     fontWeight: 600,
-                    color: 'var(--text-primary)',
+                    color: user.role === 'admin' ? '#a5afff' : 'var(--text-primary)',
+                    cursor: user.role === 'admin' ? 'pointer' : 'default',
+                    border: user.role === 'admin' ? '1px solid rgba(66, 85, 255, 0.3)' : 'none',
                   }}
-                  title={`Đang đăng nhập: ${user.full_name || user.username} (${user.role === 'admin' ? 'Quản trị viên' : 'Học viên'})`}
+                  onClick={() => {
+                    if (user.role === 'admin' && onToggleAdminViewMode) {
+                      onToggleAdminViewMode(adminViewMode === 'dashboard' ? 'student' : 'dashboard');
+                    }
+                  }}
+                  title={user.role === 'admin' ? (adminViewMode === 'dashboard' ? 'Bấm để xem giao diện Học viên' : 'Bấm để quay lại Dashboard Quản trị') : `Đang đăng nhập: ${user.full_name || user.username}`}
                 >
-                  <User size={15} color="var(--accent-blue)" />
+                  {user.role === 'admin' && adminViewMode === 'dashboard' ? (
+                    <Shield size={15} color="#10b981" />
+                  ) : (
+                    <User size={15} color="var(--accent-blue)" />
+                  )}
                   <span>{user.full_name || user.username}</span>
+                  {pendingUsersCount > 0 && user.role === 'admin' && (
+                    <span
+                      style={{
+                        background: '#eab308',
+                        color: '#000000',
+                        fontSize: 10,
+                        fontWeight: 800,
+                        padding: '1px 5px',
+                        borderRadius: 8,
+                        lineHeight: 1.2,
+                        marginLeft: 4,
+                      }}
+                    >
+                      {pendingUsersCount}
+                    </span>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -602,20 +565,6 @@ export default function Header({
               </div>
             )}
           </div>
-
-
-          {/* Mobile Admin Mode Quick Switcher */}
-          {user && user.role === 'admin' && (
-            <button
-              type="button"
-              className="btn btn-icon btn-admin-shield"
-              onClick={() => onToggleAdminViewMode && onToggleAdminViewMode(adminViewMode === 'dashboard' ? 'student' : 'dashboard')}
-              title={adminViewMode === 'dashboard' ? 'Xem như Học viên' : 'Quay lại Quản trị Hệ Thống'}
-              style={{ marginRight: 4, color: adminViewMode === 'dashboard' ? '#7282ff' : '#10b981' }}
-            >
-              {adminViewMode === 'dashboard' ? <GraduationCap size={19} /> : <Shield size={19} />}
-            </button>
-          )}
 
           {/* Mobile Menu Toggle Button (Visible only on screens <= 768px via CSS) */}
           <button

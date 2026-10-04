@@ -232,6 +232,23 @@
 
 ---
 
+### 2.19. Mô Hình Phân Quyền Vận Hành: Giám Đốc Antigravity + Dev Grok + QA OpenCode (Tri-Party Workflow)
+- **Bối cảnh**: Để tối ưu chi phí token, tăng tốc độ viết code, và đảm bảo an toàn bảo mật 100% không bị rò rỉ mã nguồn nhạy cảm trong khi vẫn cung cấp đủ ngữ cảnh kiến trúc cho lập trình viên.
+- **Quy tắc 3 bên bắt buộc**:
+  1. 👑 **Giám Đốc / Orchestrator (Antigravity)**:
+     - Lập toàn bộ Kế hoạch (Plan), thiết kế kiến trúc, trích xuất ngữ cảnh liên kết Frontend & Backend qua CodeGraph (`codegraph explore` / `context`).
+     - Chuẩn bị Sanitized Workspace: Chỉ cấp các file liên quan cần thiết, tự động lọc sạch và mask 100% các bí mật (`.env`, auth tokens, API keys, credentials).
+  2. 💻 **Lập Trình Viên 100% (Grok Dev Worker)**:
+     - **100% mã nguồn thực thi** được ủy quyền cho Grok CLI trong Sandbox cô lập: `~/.gemini/config/skills/grok-isolated-coder/scripts/grok_sandbox.py`.
+     - Grok nhận được: (1) File đích cần sửa, (2) Bản đồ kiến trúc CodeGraph (hàm, type, call paths), (3) Các file phụ trợ đã được lọc sạch bí mật.
+     - **CẤM** chạy Grok trực tiếp trong root repo để tránh quét bừa bãi; Tự động hủy sạch `/tmp` và xóa session Grok ngay sau khi hoàn thành.
+  3. 🛡️ **Kiểm Thử & Đảm Bảo Chất Lượng (QA Engine - OpenCode & Dual-Grok Test)**:
+     - **Mặc định**: OpenCode đóng vai trò Red Team QA độc lập (0đ chi phí context chính), rà soát `git diff`, cú pháp, edge cases.
+     - **Tác vụ test phức tạp / Logic thuật toán sâu**: Antigravity ủy quyền thêm cho Grok trong Sandbox viết test suite riêng biệt (`test_*.py`) để chạy thử nghiệm, sau đó chuyển cho OpenCode và Antigravity đối soát chéo trước khi merge vào repo chính.
+
+
+---
+
 ## 3. Lệnh vận hành & Kiểm thử (Verification Commands)
 
 | Tác vụ | Lệnh thực thi |
@@ -242,4 +259,5 @@
 | Kiểm thử TTS & Cache | `backend/venv/bin/pytest backend/tests/test_tts.py -v` |
 | Kiểm thử UI Playwright | `backend/venv/bin/python backend/tests/test_ui_playwright.py` |
 | Build kiểm tra Frontend | `npm run build --prefix frontend` |
+
 
