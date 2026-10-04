@@ -477,7 +477,7 @@ export default function CreateSetModal({
                 Danh sách thẻ ({cards.length})
               </span>
               <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Mẹo: Nhập từ rồi bấm <kbd style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: 4 }}>Tab</kbd> để AI tự điền
+                Mẹo: Nhập từ rồi bấm <kbd style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: 4 }}>Enter</kbd> để tra IPA + ví dụ, bấm Gợi ý AI để điền nghĩa
               </span>
             </div>
 
@@ -616,6 +616,7 @@ export default function CreateSetModal({
                           handleCardTermBlurOrSelect(card.id, word);
                         }}
                         onBlur={() => handleCardTermBlurOrSelect(card.id, card.term)}
+                        onEnter={() => handleCardTermBlurOrSelect(card.id, card.term)}
                         placeholder="Ví dụ: resilient, accommodate..."
                         style={{
                           width: '100%',
