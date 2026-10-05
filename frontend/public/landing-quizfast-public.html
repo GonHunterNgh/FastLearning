@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>QuizFast — Nền Tảng Học Từ Vựng Thông Minh & Ghi Nhớ Dài Hạn</title>
+  <title>QuizFast — Học từ vựng nhớ lâu</title>
   <style>
     /* Inter self-hosted (copy mau @font-face tu frontend/src/index.css) */
     @font-face {
@@ -637,6 +637,36 @@
       .hero-heading { font-size: 32px; }
       .decks-grid { grid-template-columns: 1fr; }
     }
+    /* Hiệu ứng: vào trang, hiện dần khi cuộn, nút bóng lướt */
+    html { scroll-behavior: smooth; }
+    @keyframes rise-in {
+      from { opacity: 0; transform: translateY(26px); }
+      to { opacity: 1; transform: none; }
+    }
+    .hero-layout > div:first-child > * { animation: rise-in .7s cubic-bezier(.2,.7,.2,1) both; }
+    .hero-layout > div:first-child > *:nth-child(2) { animation-delay: .08s; }
+    .hero-layout > div:first-child > *:nth-child(3) { animation-delay: .16s; }
+    .hero-layout > div:first-child > *:nth-child(4) { animation-delay: .24s; }
+    .hero-layout > div:first-child > *:nth-child(5) { animation-delay: .32s; }
+    .card-scene { animation: float-y 7s ease-in-out infinite; }
+    @keyframes float-y {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-10px); }
+    }
+    .reveal { opacity: 0; transform: translateY(24px); transition: opacity .6s ease, transform .6s cubic-bezier(.2,.7,.2,1); }
+    .reveal.visible { opacity: 1; transform: none; }
+    .btn-hero-primary { position: relative; overflow: hidden; }
+    .btn-hero-primary::after {
+      content: ''; position: absolute; top: 0; left: -60%; width: 40%; height: 100%;
+      background: linear-gradient(100deg, transparent, rgba(255,255,255,.5), transparent);
+      transform: skewX(-20deg); transition: left .6s ease; pointer-events: none;
+    }
+    .btn-hero-primary:hover::after { left: 130%; }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+      .reveal { opacity: 1 !important; transform: none !important; }
+    }
   </style>
 </head>
 <body>
@@ -670,14 +700,14 @@
     <section class="hero-layout">
       <div>
         <div class="hero-badge-tag">
-          <span>⚡ Phương pháp học từ vựng thông minh — Nhớ sâu, không nhồi nhét</span>
+          <span>⚡ Học từ vựng nhớ lâu, không học vẹt</span>
         </div>
         <h1 class="hero-heading">
-          Học từ vựng nhanh hơn.<br>
-          Nhớ lâu <span class="italic-highlight">theo lịch ôn thông minh</span>!
+          Học ít.<br>
+          Nhớ <span class="italic-highlight">lâu</span>!
         </h1>
         <p class="hero-desc">
-          QuizFast kết hợp <strong>giọng đọc tiếng Anh do Azure AI tạo sẵn</strong> cùng <strong>lịch ôn lặp lại ngắt quãng (Spaced Repetition)</strong> giúp từ vựng được nhắc lại đúng lúc để ghi nhớ bền hơn.
+          Mỗi ngày vài phút: nghe giọng bản xứ, lật thẻ, ôn đúng lúc sắp quên — từ vựng ở lại trong đầu.
         </p>
         <div class="hero-action-group">
           <button class="btn-hero-primary" onclick="scrollToDecks()">
@@ -689,9 +719,9 @@
           </button>
         </div>
         <div class="hero-trust-row">
-          <div class="trust-bullet">✓ Giọng đọc tiếng Anh do Azure AI tạo sẵn</div>
-          <div class="trust-bullet">✓ 4 Giọng đọc US & UK</div>
-          <div class="trust-bullet">✓ Nhập bộ từ Quizlet về để học</div>
+          <div class="trust-bullet">✓ Giọng bản xứ Mỹ & Anh</div>
+          <div class="trust-bullet">✓ 4 cách học: lật thẻ, ghép thẻ, chính tả, trắc nghiệm</div>
+          <div class="trust-bullet">✓ Mang bộ từ Quizlet về học</div>
         </div>
       </div>
 
@@ -700,7 +730,7 @@
         <div class="card-3d-box" id="mainCard" onclick="flipCard()">
           <div class="card-meta-line">
             <span>BỘ TỪ: OXFORD 3000 ESSENTIAL</span>
-            <span>TỪ THÔNG DỤNG</span>
+            <span>TỪ PHỔ BIẾN</span>
           </div>
           <div class="card-word-line">
             <span class="card-word-title" id="headword">Persist</span>
@@ -708,10 +738,10 @@
           </div>
           <div class="card-ipa-text">/pəˈsɪst/ • (động từ)</div>
           <div class="card-definition-text" id="meaning">
-            Kiên trì, bền bỉ tiếp tục làm điều gì đó dù gặp khó khăn, thử thách.
+            Kiên trì, không bỏ cuộc dù khó khăn.
           </div>
           <div class="card-tag-pill">
-            Collocations: persist in doing something, persist with
+            Cụm từ hay gặp: persist in doing something, persist with
           </div>
           <div class="card-example-box" id="exampleSentence">
             "If you persist with your daily vocabulary study, your English fluency will improve tremendously."
@@ -731,21 +761,18 @@
     <section class="features-section" id="features">
       <div class="features-grid">
         <div class="feature-card">
-          <div class="feature-step">Trụ cột 01</div>
-          <h3>Nhắc Đúng Lúc Sắp Quên</h3>
-          <p>Hệ thống tự động tính toán thời điểm từ vựng sắp phai mờ để nhắc bạn ôn lại đúng lúc, giúp bạn nhớ sâu từng từ mà không cần học nhồi nhét.</p>
+          <h3>Tự nhắc khi sắp quên</h3>
+          <p>Máy nhớ giùm bạn: từ nào sắp quên thì nó nhắc ôn đúng hôm đó.</p>
         </div>
 
         <div class="feature-card">
-          <div class="feature-step">Trụ cột 02</div>
-          <h3>Học Theo Ngữ Cảnh Thật</h3>
-          <p>Tuyệt đối không học từ đơn lẻ. Mọi thẻ từ trên QuizFast đều được tích hợp đầy đủ: Phiên âm chuẩn IPA, các cụm từ hay đi cùng nhau và câu ví dụ đời thường sinh động do AI hỗ trợ giải nghĩa.</p>
+          <h3>Học cả câu, không học từ lẻ</h3>
+          <p>Mỗi thẻ có sẵn cách đọc, cụm từ hay gặp và một câu ví dụ dễ hiểu.</p>
         </div>
 
         <div class="feature-card">
-          <div class="feature-step">Trụ cột 03</div>
-          <h3>Luyện Phản Xạ Đa Dạng</h3>
-          <p>Kết hợp 3 chế độ học tập: Lật thẻ ghi nhớ, Ghép thẻ phản xạ tốc độ và Chế độ Nghe - Gõ chính tả giúp bạn luyện phản xạ nhận diện từ và chữa dứt điểm tật viết sai chính tả.</p>
+          <h3>Nghe – đoán – gõ</h3>
+          <p>Lật thẻ, ghép thẻ, nghe rồi gõ — tay quen thì nhớ, khỏi học vẹt.</p>
         </div>
       </div>
     </section>
@@ -765,7 +792,7 @@
               <th style="width: 25%;">Tiêu chí so sánh</th>
               <th style="width: 25%;">Học vẹt & Chép sổ tay</th>
               <th style="width: 25%;">Quizlet Phổ Thông</th>
-              <th class="col-star" style="width: 25%;">⭐ QuizFast (Nền Tảng Này)</th>
+              <th class="col-star" style="width: 25%;">⭐ QuizFast</th>
             </tr>
           </thead>
           <tbody>
@@ -773,13 +800,13 @@
               <td><strong>Giọng đọc tiếng Anh</strong></td>
               <td><span class="tick-no">—</span> Tự nhẩm theo trí nhớ, không có âm thanh đối chiếu.</td>
               <td><span class="tick-no">—</span> Giọng đọc máy cơ bản nghe chưa tự nhiên.</td>
-              <td class="col-star"><span class="tick-yes">✓</span> Giọng đọc tiếng Anh do Azure AI tạo sẵn, rõ trọng âm và ngữ điệu.</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Giọng bản xứ đọc mẫu, rõ trọng âm, đúng ngữ điệu.</td>
             </tr>
             <tr>
               <td><strong>Nhắc bài theo lịch ôn</strong></td>
               <td><span class="tick-no">—</span> Ôn ngẫu hứng, dễ quên sau vài ngày không xem lại.</td>
               <td><span class="tick-no">—</span> Lịch ôn thủ công do người học tự sắp xếp.</td>
-              <td class="col-star"><span class="tick-yes">✓</span> Lịch ôn lặp lại ngắt quãng nhắc đúng ngày đến hạn.</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Máy tự nhắc ôn đúng ngày đến hạn.</td>
             </tr>
             <tr>
               <td><strong>Tạo bộ từ</strong></td>
@@ -801,46 +828,28 @@
     <!-- CURATED DECKS (TRY BEFORE SIGN-UP) -->
     <section class="decks-section" id="decks">
       <div class="section-head">
-        <span class="section-tag">KHO HỌC LIỆU MẪU</span>
-        <h2 class="section-title">Chọn một bộ từ và bắt đầu học ngay</h2>
-        <p class="section-desc">Không cần đăng ký tài khoản. Bấm vào bất kỳ bộ từ nào bên dưới để trải nghiệm ngay lập tức!</p>
+        <span class="section-tag">BẮT ĐẦU TRONG 10 GIÂY</span>
+        <h2 class="section-title">Mở máy là học ngay</h2>
+        <p class="section-desc">Chưa cần tài khoản. Học thử 6 từ mẫu với đầy đủ tính năng.</p>
       </div>
 
       <div class="decks-grid">
         <div class="deck-item">
           <div>
-            <span class="deck-category">Cốt lõi • 3000 từ</span>
-            <h4>Oxford 3000™ Essential</h4>
-            <p>3000 từ vựng cốt lõi thường gặp giúp bạn hiểu được nhiều cuộc hội thoại tiếng Anh hàng ngày.</p>
+            <span class="deck-category">Học thử • 6 từ</span>
+            <h4>Trải nghiệm nhanh</h4>
+            <p>6 từ mẫu: nghe giọng bản xứ, lật thẻ, ghép thẻ, chính tả — thử hết rồi hẵng đăng ký.</p>
           </div>
-          <a href="/app" class="btn-study-card">Vào học thử ngay →</a>
+          <a href="/app" class="btn-study-card">Vào học ngay →</a>
         </div>
 
         <div class="deck-item">
           <div>
-            <span class="deck-category">Giao tiếp • Thực tế</span>
-            <h4>Tiếng Anh Giao Tiếp Hàng Ngày</h4>
-            <p>Các câu hỏi đáp, chào hỏi, gọi món, đi mua sắm và hỏi đường thông dụng nhất cho người mới bắt đầu.</p>
+            <span class="deck-category">Từ bộ của bạn • 1 link</span>
+            <h4>Mang link Quizlet về</h4>
+            <p>Có sẵn bộ từ trên Quizlet? Dán link vào app là học tiếp, khỏi gõ lại từng từ.</p>
           </div>
-          <a href="/app" class="btn-study-card">Vào học thử ngay →</a>
-        </div>
-
-        <div class="deck-item">
-          <div>
-            <span class="deck-category">Công sở • Đi làm</span>
-            <h4>Tiếng Anh Đi Làm & Viết Email</h4>
-            <p>Tổng hợp từ vựng viết email chuyên nghiệp, họp hành, báo cáo tiến độ và đàm phán công việc.</p>
-          </div>
-          <a href="/app" class="btn-study-card">Vào học thử ngay →</a>
-        </div>
-
-        <div class="deck-item">
-          <div>
-            <span class="deck-category">Luyện thi • Học thuật</span>
-            <h4>Từ Vựng Luyện Thi IELTS & TOEIC</h4>
-            <p>Bộ từ vựng chọn lọc các chủ đề hay gặp nhất trong đề thi giúp cải thiện điểm số.</p>
-          </div>
-          <a href="/app" class="btn-study-card">Vào học thử ngay →</a>
+          <a href="/app" class="btn-study-card">Vào app nhập link →</a>
         </div>
       </div>
     </section>
@@ -926,7 +935,7 @@
       }
     }
 
-    // Audio Voice Preview — file demo Azure thật, fallback speechSynthesis khi lỗi
+    // Audio Voice Preview — file giọng bản xứ tạo sẵn, fallback giọng máy khi lỗi
     function playAudioDemo() {
       try {
         const audio = new Audio('/audio/demo-persist-nova.mp3');
@@ -947,6 +956,25 @@
         window.speechSynthesis.speak(u);
       } catch (e) { /* bỏ qua khi trình duyệt không hỗ trợ */ }
     }
+
+    // Hiện dần các khối khi cuộn tới
+    (function () {
+      var els = document.querySelectorAll('.feature-card, .deck-item, .compare-section, .decks-section, .section-head');
+      els.forEach(function (el, i) {
+        el.classList.add('reveal');
+        el.style.transitionDelay = ((i % 4) * 0.08) + 's';
+      });
+      if (!('IntersectionObserver' in window)) {
+        els.forEach(function (el) { el.classList.add('visible'); });
+        return;
+      }
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          if (en.isIntersecting) { en.target.classList.add('visible'); io.unobserve(en.target); }
+        });
+      }, { threshold: 0.12 });
+      els.forEach(function (el) { io.observe(el); });
+    })();
 
     function scrollToDecks() {
       document.getElementById('decks').scrollIntoView({ behavior: 'smooth' });
