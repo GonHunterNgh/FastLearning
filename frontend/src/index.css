@@ -7714,3 +7714,45 @@ select:focus {
   background: var(--accent-blue) !important;
 }
 
+/* Task 6: Light Mode Modals */
+[data-theme="light"] .modal-overlay {
+  background: rgba(15, 23, 42, 0.45);
+}
+
+[data-theme="light"] .modal-dialog {
+  background: #ffffff;
+  border-color: var(--border-color);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+}
+
+[data-theme="light"] .form-input,
+[data-theme="light"] .form-textarea,
+[data-theme="light"] .form-select,
+[data-theme="light"] select {
+  background: #ffffff;
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .form-input:focus,
+[data-theme="light"] .form-textarea:focus,
+[data-theme="light"] .form-select:focus,
+[data-theme="light"] select:focus {
+  border-color: var(--accent-red);
+  box-shadow: 0 0 0 3px rgba(192, 57, 43, 0.15);
+}
+
+[data-theme="light"] .settings-modal-dialog,
+[data-theme="light"] .create-set-modal-dialog,
+[data-theme="light"] .import-modal-dialog {
+  background: #ffffff;
+}
+
+/* Mobile responsive constraints from spec */
+@media (max-width: 768px) {
+  [data-theme="light"] .card-headword-text,
+  [data-theme="light"] .headword {
+    font-size: 26px !important;
+  }
+}
+

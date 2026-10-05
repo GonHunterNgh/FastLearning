@@ -95,7 +95,7 @@ export default function HandsFreeAudioModal({
   const getPhaseBadge = () => {
     switch (playerState.phase) {
       case 'headword':
-        return { text: 'Đang phát: Từ vựng', color: '#4255ff', bg: 'rgba(66, 85, 255, 0.15)' };
+        return { text: 'Đang phát: Từ vựng', color: 'var(--accent-blue)', bg: 'var(--accent-blue-light)' };
       case 'pause_headword':
         return { text: 'Nghỉ ngắn...', color: '#939bb4', bg: 'rgba(255, 255, 255, 0.08)' };
       case 'example':
@@ -136,7 +136,7 @@ export default function HandsFreeAudioModal({
         className="modal-dialog hands-free-dialog"
         onClick={(e) => e.stopPropagation()}
         style={{
-          background: 'var(--bg-card, #131435)',
+          background: 'var(--bg-card)',
           border: '1px solid var(--border-color, #2e3856)',
           borderRadius: 20,
           width: '100%',
@@ -156,7 +156,7 @@ export default function HandsFreeAudioModal({
                 width: 36,
                 height: 36,
                 borderRadius: '50%',
-                background: 'linear-gradient(135deg, #4255ff, #23c289)',
+                background: 'linear-gradient(135deg, var(--accent-blue), var(--accent-green))',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -209,7 +209,7 @@ export default function HandsFreeAudioModal({
           <div
             style={{
               height: 5,
-              background: 'var(--bg-main, #0a092d)',
+              background: 'var(--bg-main, var(--bg-primary))',
               borderRadius: 3,
               overflow: 'hidden',
             }}
@@ -218,7 +218,7 @@ export default function HandsFreeAudioModal({
               style={{
                 width: `${progressPercent}%`,
                 height: '100%',
-                background: 'linear-gradient(90deg, #4255ff, #23c289)',
+                background: 'var(--accent-blue)',
                 transition: 'width 0.3s ease',
               }}
             />
@@ -229,12 +229,12 @@ export default function HandsFreeAudioModal({
         <div
           className="hands-free-card-hero"
           style={{
-            background: 'var(--bg-main, #0a092d)',
+            background: 'var(--bg-main, var(--bg-primary))',
             border: `2px solid ${
               playerState.phase === 'headword'
-                ? '#4255ff'
+                ? 'var(--accent-blue)'
                 : playerState.phase === 'example'
-                ? '#23c289'
+                ? 'var(--accent-green)'
                 : 'var(--border-color, #2e3856)'
             }`,
             borderRadius: 16,
@@ -370,7 +370,7 @@ export default function HandsFreeAudioModal({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              background: 'linear-gradient(135deg, #4255ff, #23c289)',
+              background: 'linear-gradient(135deg, var(--accent-blue), var(--accent-green))',
               boxShadow: '0 6px 20px rgba(66, 85, 255, 0.4)',
               border: 'none',
               cursor: 'pointer',
