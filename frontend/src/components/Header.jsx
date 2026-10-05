@@ -471,7 +471,7 @@ export default function Header({
                     alignItems: 'center',
                     gap: 6,
                     padding: '5px 10px',
-                    background: user.role === 'admin' ? 'var(--accent-blue-light)' : 'rgba(255, 255, 255, 0.06)',
+                    background: user.role === 'admin' ? 'var(--accent-blue-light)' : 'var(--bg-card-hover)',
                     borderRadius: 8,
                     fontSize: 13,
                     fontWeight: 600,

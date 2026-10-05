@@ -677,17 +677,67 @@ function TermsList({
       {/* Cards List */}
       {filteredCards.length === 0 ? (
         <div
+          className="terms-empty-state"
+          data-testid="terms-empty-search"
           style={{
             background: 'var(--bg-card)',
+            border: '1px solid var(--border-color)',
             padding: 32,
             borderRadius: 'var(--radius-md)',
             textAlign: 'center',
             color: 'var(--text-secondary)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 8,
           }}
         >
-          {filterStarred
-            ? 'Chưa có từ nào được gắn sao trong học phần này.'
-            : 'Không tìm thấy từ vựng phù hợp.'}
+          {searchQuery.trim() ? (
+            <>
+              <Search size={36} style={{ color: 'var(--text-secondary)', opacity: 0.6 }} />
+              <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
+                Không tìm thấy từ vựng phù hợp.
+              </p>
+              <p style={{ margin: 0, fontSize: 13 }}>
+                {`Không có kết quả cho "${searchQuery.trim()}". Thử từ khóa khác hoặc xoá bộ lọc đang áp dụng.`}
+              </p>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ marginTop: 8 }}
+                onClick={() => {
+                  setSearchQuery('');
+                  setFilterStarred(false);
+                }}
+                title="Xoá tìm kiếm và bộ lọc sao"
+              >
+                Xoá bộ lọc
+              </button>
+            </>
+          ) : filterStarred ? (
+            <>
+              <Search size={36} style={{ color: 'var(--text-secondary)', opacity: 0.6 }} />
+              <p style={{ margin: 0, fontSize: 14 }}>
+                Chưa có từ nào được gắn sao trong học phần này.
+              </p>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ marginTop: 8 }}
+                onClick={() => setFilterStarred(false)}
+                title="Tắt lọc từ có sao"
+              >
+                Xoá bộ lọc
+              </button>
+            </>
+          ) : (
+            <>
+              <Search size={36} style={{ color: 'var(--text-secondary)', opacity: 0.6 }} />
+              <p style={{ margin: 0, fontSize: 14 }}>
+                Học phần này chưa có từ nào. Nhấn “Thêm từ” để tạo thẻ đầu tiên.
+              </p>
+            </>
+          )}
         </div>
       ) : (
         visibleCards.map((card) => {

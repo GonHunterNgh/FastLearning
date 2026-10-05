@@ -1,6 +1,7 @@
 let items = [];
 const listeners = new Set();
 let seq = 0;
+const MAX_TOASTS = 4;
 
 function emit() {
   const snapshot = items;
@@ -28,6 +29,11 @@ export function toast(message, options = {}) {
   const id = ++seq;
   const item = { id, message, type, key, action, timer: setTimeout(() => dismissToast(id), ms) };
   items = [...items, item];
+  while (items.length > MAX_TOASTS) {
+    const oldest = items[0];
+    clearTimeout(oldest.timer);
+    items = items.slice(1);
+  }
   emit();
   return id;
 }
