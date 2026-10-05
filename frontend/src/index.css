@@ -83,6 +83,7 @@
 :root {
   --bg-primary: #0a092d;
   --bg-secondary: #131738;
+  --bg-main: var(--bg-primary);
   --bg-card: #2e3856;
   --bg-card-hover: #374266;
   --bg-card-back: #262e49;
@@ -110,74 +111,85 @@
 }
 
 [data-theme="light"] {
-  --bg-primary: #f4f5f8;
+  --bg-primary: #f6f7f9;
   --bg-secondary: #ffffff;
+  --bg-main: #f6f7f9;
   --bg-card: #ffffff;
-  --bg-card-hover: #f1f3f7;
+  --bg-card-hover: #fafbfc;
   --bg-card-back: #fafbfc;
-  --accent-blue: #3b49df;
-  --accent-blue-hover: #2f3ab2;
-  --accent-blue-light: rgba(59, 73, 223, 0.08);
-  --accent-star: #f59e0b;
-  --accent-star-hover: #d97706;
-  --accent-green: #10b981;
-  --accent-red: #ef4444;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
-  --border-color: #e2e8f0;
-  --border-active: #cbd5e1;
-  --bg-input: #f1f4f9;
-  --bg-input-focus: #e2e8f0;
+  --accent-blue: #c0392b;
+  --accent-blue-hover: #96281b;
+  --accent-blue-light: rgba(192, 57, 43, 0.08);
+  --accent-star: #b7791f;
+  --accent-star-hover: #975a16;
+  --accent-green: #1e8449;
+  --accent-red: #c0392b;
+  --text-primary: #1a2a3a;
+  --text-secondary: #5b6474;
+  --text-muted: #8a94a6;
+  --border-color: #e3e6ea;
+  --border-active: #cbd0d7;
+  --bg-input: #ffffff;
+  --bg-input-focus: #fafbfc;
   --bg-elevated: #ffffff;
-  --shadow-card: 0 4px 20px rgba(15, 23, 42, 0.06);
-  --shadow-pop: 0 10px 28px rgba(59, 73, 223, 0.16);
+  --shadow-card: 0 4px 22px rgba(0, 0, 0, 0.05);
+  --shadow-pop: 0 10px 28px rgba(192, 57, 43, 0.16);
+
+  /* Semantic Direct Tokens */
+  --red: #c0392b;
+  --red-dark: #96281b;
+  --red-soft: rgba(192, 57, 43, 0.08);
+  --green: #1e8449;
+  --green-soft: #eaf7ee;
+  --amber: #b7791f;
+  --amber-soft: #fdf6e7;
+  --bg: #f6f7f9;
+  --card: #ffffff;
+  --line: #e3e6ea;
+  --text: #1a2a3a;
+  --muted: #5b6474;
+  --faint: #8a94a6;
+  --r: 14px;
 }
 
 [data-theme="light"] .card-face {
   background: var(--bg-card);
-  border-color: var(--border-color);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 4px 22px rgba(0, 0, 0, 0.05);
 }
 
 [data-theme="light"] .card-face:hover {
   border-color: var(--border-active);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
 }
 
 [data-theme="light"] .card-face.card-back {
   background: var(--bg-card-back);
 }
 
-[data-theme="light"] .card-front-sentence {
-  background: rgba(59, 73, 223, 0.05);
-  color: var(--text-primary);
-}
-
+[data-theme="light"] .card-front-sentence,
 [data-theme="light"] .card-example-box {
-  background: rgba(59, 73, 223, 0.04);
+  background: #fafbfc;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
 }
 
 [data-theme="light"] .card-ipa-text {
-  background: rgba(59, 73, 223, 0.07);
-  border-color: rgba(59, 73, 223, 0.2);
-  color: var(--accent-blue);
+  background: var(--red-soft);
+  border-color: rgba(192, 57, 43, 0.22);
+  color: var(--red);
   box-shadow: none;
 }
 
 [data-theme="light"] .pos-pill-badge {
-  background: rgba(100, 116, 139, 0.08);
+  background: rgba(100, 116, 139, 0.1);
   border-color: rgba(100, 116, 139, 0.22);
   color: #475569;
 }
 
 [data-theme="light"] .pos-tag {
-  color: #334155;
-}
-
-[data-theme="light"] .pos-label-vi {
-  color: #64748b;
-  border-left-color: rgba(0, 0, 0, 0.12);
+  color: #475569;
 }
 
 [data-theme="light"] .srs-btn {
@@ -188,28 +200,30 @@
 
 [data-theme="light"] .srs-btn-again {
   background: #fffafa;
-  border-color: rgba(239, 68, 68, 0.35);
+  border-color: rgba(192, 57, 43, 0.35);
+  color: var(--red);
 }
 [data-theme="light"] .srs-btn-again:hover:not(:disabled) {
   background: #fef2f2;
-  border-color: #ef4444;
-  box-shadow: 0 6px 16px rgba(239, 68, 68, 0.15);
+  border-color: var(--red);
+  box-shadow: 0 6px 16px rgba(192, 57, 43, 0.15);
 }
 
 [data-theme="light"] .srs-btn-good {
-  background: #f7fcf9;
-  border-color: rgba(35, 194, 137, 0.35);
+  background: var(--green);
+  border-color: var(--green);
+  color: #ffffff;
 }
 [data-theme="light"] .srs-btn-good:hover:not(:disabled) {
-  background: #ecfdf5;
-  border-color: #10b981;
-  box-shadow: 0 6px 16px rgba(35, 194, 137, 0.15);
+  background: #176839;
+  border-color: #176839;
+  box-shadow: 0 6px 16px rgba(30, 132, 73, 0.2);
 }
 
 [data-theme="light"] .term-ipa-badge {
-  color: #2563eb;
-  background: rgba(37, 99, 235, 0.08);
-  border: 1px solid rgba(37, 99, 235, 0.18);
+  color: var(--red);
+  background: var(--red-soft);
+  border: 1px solid rgba(192, 57, 43, 0.22);
   width: fit-content;
   align-self: flex-start;
 }
