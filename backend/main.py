@@ -564,6 +564,31 @@ if os.path.isdir(frontend_dist):
     async def redirect_legacy_app(full_path: str):
         return RedirectResponse(url=f"/home/{full_path}", status_code=307)
 
+    @app.get("/og-cover.png")
+    async def serve_og_cover():
+        path = os.path.join(frontend_dist, "og-cover.png")
+        if not os.path.isfile(path):
+            path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend", "public", "og-cover.png")
+        if os.path.isfile(path):
+            return FileResponse(
+                path,
+                media_type="image/png",
+                headers={
+                    "Cache-Control": "public, max-age=86400",
+                    "Access-Control-Allow-Origin": "*",
+                }
+            )
+        return Response(status_code=404)
+
+    @app.get("/favicon.ico")
+    async def serve_favicon():
+        path = os.path.join(frontend_dist, "favicon.ico")
+        if not os.path.isfile(path):
+            path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend", "public", "favicon.ico")
+        if os.path.isfile(path):
+            return FileResponse(path, media_type="image/x-icon", headers={"Cache-Control": "no-cache, must-revalidate"})
+        return Response(status_code=404)
+
     app.mount("/home", StaticFiles(directory=frontend_dist, html=True), name="home")
 
     # Static còn lại ở root cho landing/crawler/PWA (audio demo, og-cover, fonts,
