@@ -471,7 +471,7 @@ export default function SpellingMode({
           className="test-progress-fill"
           style={{
             width: `${Math.min(100, Math.round(((currentIndex + 1) / queue.length) * 100))}%`,
-            background: 'linear-gradient(90deg, #23c289, #4255ff)',
+            background: 'var(--accent-blue)',
           }}
         />
       </div>

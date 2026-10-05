@@ -399,7 +399,7 @@ export default function QuizMode({
           <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
             Câu {currentIndex + 1} / {questions.length}
           </span>
-          <span className="quiz-badge-type" style={{ fontSize: 11, background: 'rgba(66, 85, 255, 0.15)', color: '#4255ff', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>
+          <span className="quiz-badge-type" style={{ fontSize: 11, background: 'var(--accent-blue-light)', color: 'var(--accent-blue)', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>
             {currentQuestion?.type === 'multiple_choice'
               ? 'Trắc nghiệm'
               : currentQuestion?.type === 'true_false'
@@ -440,7 +440,7 @@ export default function QuizMode({
           className="test-progress-fill"
           style={{
             width: `${progressPercent}%`,
-            background: 'linear-gradient(90deg, #4255ff 0%, #23c289 100%)',
+            background: 'var(--accent-blue)',
             height: 6,
             borderRadius: 3,
             transition: 'width 0.3s ease',
@@ -516,8 +516,8 @@ export default function QuizMode({
                 width: 44,
                 height: 44,
                 borderRadius: '50%',
-                background: 'rgba(66, 85, 255, 0.15)',
-                color: '#4255ff',
+                background: 'var(--accent-blue-light)',
+                color: 'var(--accent-blue)',
                 flexShrink: 0,
               }}
             >
@@ -549,17 +549,17 @@ export default function QuizMode({
                 if (isOptionCorrect) {
                   // Đáp án đúng luôn sáng Xanh lá
                   btnStyle = {
-                    background: 'rgba(35, 194, 137, 0.18)',
-                    border: '1.5px solid #23c289',
-                    color: '#23c289',
+                    background: 'var(--green-soft, rgba(35, 194, 137, 0.18))',
+                    border: '1.5px solid var(--accent-green)',
+                    color: 'var(--accent-green)',
                     fontWeight: 700,
                   };
                 } else if (isSelected && !isOptionCorrect) {
                   // Đáp án người dùng chọn bị sai sáng Đỏ
                   btnStyle = {
-                    background: 'rgba(255, 77, 79, 0.18)',
-                    border: '1.5px solid #ff4d4f',
-                    color: '#ff4d4f',
+                    background: 'rgba(255, 77, 79, 0.12)',
+                    border: '1.5px solid var(--accent-red)',
+                    color: 'var(--accent-red)',
                     fontWeight: 700,
                   };
                 } else {
