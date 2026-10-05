@@ -813,10 +813,10 @@ function LearnMode({
 
       {/* Normal Header: Session Progress Bar */}
       {!isFocusMode && (
-        <div className="test-progress-bar-container" style={{ margin: '8px 0 16px 0' }}>
+        <div className="progress-bar-track learn-progress-track" style={{ margin: '8px 0 16px 0' }}>
           <div
-            className="test-progress-fill"
-            style={{ width: `${progressPercent}%`, background: 'linear-gradient(90deg, #4255ff, #23c289)' }}
+            className="progress-bar-fill learn-progress-fill"
+            style={{ width: `${progressPercent}%` }}
           />
         </div>
       )}
@@ -1608,7 +1608,7 @@ function LearnMode({
                 title="Chưa thuộc từ này, giữ nguyên cấp độ và ôn lại cuối phiên (Phím 1)"
                 style={{ padding: '16px 12px' }}
               >
-                <span className="srs-btn-title" style={{ color: '#ff4d4f' }}>
+                <span className="srs-btn-title">
                   Chưa thuộc
                 </span>
                 <span className="srs-hotkey-badge">1</span>
@@ -1622,7 +1622,7 @@ function LearnMode({
                 title="Đã thuộc từ này, nâng cấp độ theo chu kỳ IPU (Phím 2)"
                 style={{ padding: '16px 12px' }}
               >
-                <span className="srs-btn-title" style={{ color: '#23c289' }}>
+                <span className="srs-btn-title">
                   Thuộc
                 </span>
                 <span className="srs-hotkey-badge">2</span>

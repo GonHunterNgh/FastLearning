@@ -203,6 +203,9 @@
   border-color: rgba(192, 57, 43, 0.35);
   color: var(--red);
 }
+[data-theme="light"] .srs-btn-again .srs-btn-title {
+  color: var(--red);
+}
 [data-theme="light"] .srs-btn-again:hover:not(:disabled) {
   background: #fef2f2;
   border-color: var(--red);
@@ -212,6 +215,9 @@
 [data-theme="light"] .srs-btn-good {
   background: var(--green);
   border-color: var(--green);
+  color: #ffffff;
+}
+[data-theme="light"] .srs-btn-good .srs-btn-title {
   color: #ffffff;
 }
 [data-theme="light"] .srs-btn-good:hover:not(:disabled) {
@@ -303,12 +309,80 @@
   font-weight: 800;
 }
 
+[data-theme="light"] .mode-tab-btn.active .mode-badge {
+  background: #ffffff;
+  color: var(--accent-red);
+}
+
 [data-theme="light"] .header-create-dropdown,
 [data-theme="light"] .header-notif-popover,
 [data-theme="light"] .header-notif-dropdown {
   background: #ffffff;
   border: 1px solid var(--border-color);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
+}
+
+/* Light Mode Progress Bar */
+[data-theme="light"] .progress-bar-track,
+[data-theme="light"] .learn-progress-track {
+  background: #eceff3;
+  height: 4px;
+  border-radius: 99px;
+}
+
+[data-theme="light"] .progress-bar-fill,
+[data-theme="light"] .learn-progress-fill {
+  background: var(--accent-red) !important;
+  border-radius: 99px;
+}
+
+/* Flashcard Status Badge & Dot Indicator */
+.card-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+
+.card-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-red);
+}
+
+.card-status-dot.mastered {
+  background: var(--accent-green);
+}
+
+[data-theme="light"] .card-status-pill {
+  color: var(--text-secondary);
+  background: #f2f4f6;
+}
+
+[data-theme="light"] .card-status-dot {
+  background: var(--accent-red);
+}
+
+[data-theme="light"] .card-status-dot.mastered {
+  background: var(--accent-green);
+}
+
+/* Focus mode overlay in light mode */
+[data-theme="light"] .focus-mode-backdrop,
+[data-theme="light"] .zen-focus-active {
+  background: rgba(246, 247, 249, 0.95);
+}
+
+[data-theme="light"] .zen-back-btn {
+  background: #ffffff;
+  border-color: var(--border-color);
+  color: var(--text-primary);
 }
 
 .daily-greeting-dialog {
