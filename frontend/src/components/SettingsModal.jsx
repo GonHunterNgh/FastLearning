@@ -270,32 +270,10 @@ export default function SettingsModal({
             </div>
           </div>
 
-          {/* 3. Trợ lý AI */}
+          {/* 3. Xuất & Sao lưu */}
           <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
             <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>
-              3. Trợ lý AI Thông minh
-            </h3>
-
-            <div className="form-group" style={{ gap: 4 }}>
-              <label className="form-label" style={{ fontSize: 12 }}>Mã kết nối AI (API Key)</label>
-              <input
-                type="password"
-                className="form-input"
-                placeholder="Dán mã gsk_... (console.groq.com)"
-                value={settings.groqApiKey || settings.opencodeApiKey || ''}
-                onChange={(e) => {
-                  handleChange('groqApiKey', e.target.value);
-                  handleChange('opencodeApiKey', e.target.value);
-                }}
-                style={{ fontSize: 13, padding: '7px 10px' }}
-              />
-            </div>
-          </div>
-
-          {/* 4. Xuất & Sao lưu */}
-          <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-            <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>
-              4. Xuất & Sao lưu
+              3. Xuất & Sao lưu
             </h3>
 
             {/* Set selection for export */}

@@ -43,7 +43,7 @@ export default function HelpModal({ isOpen, onClose }) {
           </section>
 
           <section style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-color)', borderRadius: 10, padding: 14 }}>
-            <h3 style={{ margin: '0 0 8px', fontSize: 14, color: 'var(--text-primary)' }}>Ôn tập giãn cách (SRS) hoạt động thế nào?</h3>
+            <h3 style={{ margin: '0 0 8px', fontSize: 14, color: 'var(--text-primary)' }}>Cách hệ thống nhắc bạn ôn bài đúng lúc</h3>
             <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.7 }}>
               <li>Mỗi từ có cấp độ riêng và một <b style={{ color: 'var(--text-primary)' }}>ngày ôn tiếp theo</b>.</li>
               <li>Bấm <b style={{ color: '#23c289' }}>Đã thuộc</b> → từ được đẩy xa dần: 1 → 2 → 4 → 7 → 14 → 28 ngày, rồi thành thạo.</li>
@@ -55,7 +55,7 @@ export default function HelpModal({ isOpen, onClose }) {
           <section>
             <h3 style={{ margin: '0 0 8px', fontSize: 14, color: 'var(--text-primary)' }}>Nút 🔥 “Ôn hôm nay” là gì?</h3>
             <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-              Chế độ học chính: lọc đúng các từ <b>đến hạn hôm nay</b> theo lịch SRS (số trong huy hiệu là số từ chờ ôn).
+              Chế độ học chính: lọc đúng các từ cần ôn hôm nay (số trong huy hiệu là số từ chờ bạn ôn).
               Bấm vào vẫn học được toàn bộ học phần khi bạn muốn học tự do — không bị ép buộc.
             </p>
           </section>

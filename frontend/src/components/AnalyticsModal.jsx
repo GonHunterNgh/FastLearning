@@ -210,7 +210,7 @@ export default function AnalyticsModal({
               {analytics.masteryPercentage}%
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-              Chỉ số % Mastery
+              Tỷ lệ từ đã thuộc
             </div>
           </div>
         </div>
@@ -228,11 +228,11 @@ export default function AnalyticsModal({
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Layers size={18} color="var(--accent-blue)" />
               <h4 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
-                Phân Bổ Chu Kỳ Lặp Lại IPU (Spaced Repetition)
+                Tiến Độ Ghi Nhớ & Lịch Ôn Tập
               </h4>
             </div>
             <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              6 Cấp độ ghi nhớ
+              6 mức độ ghi nhớ
             </span>
           </div>
 

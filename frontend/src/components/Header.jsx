@@ -1,13 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Sparkles, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle } from 'lucide-react';
+import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle } from 'lucide-react';
 
 export default function Header({
   sets = [],
   activeSetId,
   onSelectSet,
   onOpenCreateSet,
-  onOpenAiGenerate,
   onOpenImport,
   onOpenSettings,
   onOpenHelp,
@@ -204,26 +203,6 @@ export default function Header({
                         <span className="kbd">N</span>
                       </div>
                       <div className="create-dropdown-desc">Tự nhập từ và nghĩa</div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    className="create-dropdown-item"
-                    onClick={() => {
-                      setIsCreateMenuOpen(false);
-                      onOpenAiGenerate();
-                    }}
-                  >
-                    <div className="create-dropdown-icon" style={{ background: 'rgba(168, 85, 247, 0.15)', color: '#a855f7' }}>
-                      <Sparkles size={18} />
-                    </div>
-                    <div className="create-dropdown-text">
-                      <div className="create-dropdown-title">
-                        <span>Tạo bằng AI</span>
-                        <span className="kbd" style={{ background: 'rgba(168, 85, 247, 0.2)', color: '#c084fc' }}>A</span>
-                      </div>
-                      <div className="create-dropdown-desc">Tự động gợi ý từ & ví dụ theo chủ đề</div>
                     </div>
                   </button>
 
@@ -690,18 +669,6 @@ export default function Header({
               >
                 <PlusCircle size={18} color="#22c55e" />
                 <span>Tạo học phần mới</span>
-              </button>
-
-              <button
-                type="button"
-                className="mobile-drawer-nav-item"
-                onClick={() => {
-                  setIsDrawerOpen(false);
-                  onOpenAiGenerate();
-                }}
-              >
-                <Sparkles size={18} color="#a855f7" />
-                <span>Tạo học phần bằng AI</span>
               </button>
 
               <button

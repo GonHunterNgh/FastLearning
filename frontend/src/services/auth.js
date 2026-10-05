@@ -49,15 +49,18 @@ export async function login(username, password) {
   return data;
 }
 
-export async function register(username, password, fullName = '') {
+export async function register(username, password, fullName = '', inviteCode = '') {
+  const payload = {
+    username,
+    password,
+    full_name: fullName,
+  };
+  if (inviteCode) payload.invite_code = inviteCode;
+
   const res = await fetch('/api/auth/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      username,
-      password,
-      full_name: fullName,
-    }),
+    body: JSON.stringify(payload),
   });
 
   const data = await res.json().catch(() => ({}));
@@ -65,7 +68,7 @@ export async function register(username, password, fullName = '') {
     throw new Error(data.detail || `Đăng ký thất bại (${res.status})`);
   }
 
-  if (data.access_token && data.user) {
+  if (data.is_approved && data.access_token) {
     setAuthSession(data.access_token, data.user);
   }
 
@@ -370,7 +373,7 @@ export async function requestForgotPassword(username) {
   return data;
 }
 
-export async function resetUserPassword(userId, newPassword = '123456') {
+export async function resetUserPassword(userId, newPassword = "<MASKED_SECRET>") {
   const token = getAuthToken();
   if (!token) throw new Error('Chưa đăng nhập');
 

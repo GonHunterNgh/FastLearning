@@ -153,3 +153,43 @@ def rate_limit(max_requests: int, window_seconds: int = 60, endpoint_name: str =
         import inspect
         return async_wrapper if inspect.iscoroutinefunction(func) else sync_wrapper
     return decorator
+
+
+def check_tts_rate_limit(request: Request):
+    """
+    Giới hạn nghe phát âm TTS:
+    - admin: miễn trừ
+    - user đã đăng nhập: 30 request / 60s theo user_id
+    - khách (không có token): 10 request / 60s theo IP
+    """
+    auth_header = request.headers.get("authorization", "")
+    token = ""
+    if auth_header.startswith("Bearer "):
+        token = auth_header[7:].strip()
+
+    payload = None
+    if token:
+        try:
+            from auth import decode_access_token
+            payload = decode_access_token(token)
+        except Exception:
+            payload = None
+
+    if isinstance(payload, dict):
+        if payload.get("role") == "admin":
+            return
+        user_id = payload.get("sub")
+        if user_id:
+            if limiter.is_rate_limited(f"user:{user_id}:tts", 30, 60):
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Bạn đang học rất nhanh! Vui lòng nghỉ ngơi 30 giây rồi tiếp tục nghe phát âm nhé.",
+                )
+            return
+
+    ip = limiter.get_client_ip(request)
+    if limiter.is_rate_limited(f"guest:{ip}:tts", 10, 60):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Bạn đã đạt giới hạn nghe của khách (10 từ/phút). Vui lòng đăng nhập để nghe 30 từ/phút.",
+        )

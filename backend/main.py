@@ -20,7 +20,7 @@ from services.tts_service import TTSService
 from services.ai_service import AIService
 from services.quizlet_scraper import scrape_quizlet_url, QuizletBlockedException
 from services.phonetics_service import get_word_ipa, get_batch_ipa
-from middleware.rate_limiter import rate_limit
+from middleware.rate_limiter import check_tts_rate_limit, rate_limit
 
 tts_service = TTSService()
 ai_service = AIService()
@@ -282,7 +282,6 @@ async def get_config():
 
 
 @app.post("/api/tts")
-@rate_limit(max_requests=10, window_seconds=60, endpoint_name="tts", bypass_authenticated=True)
 async def text_to_speech(req: TTSRequest, request: Request):
     if len(req.text.strip()) > 300:
         raise HTTPException(
@@ -313,6 +312,8 @@ async def text_to_speech(req: TTSRequest, request: Request):
                 },
             )
 
+        check_tts_rate_limit(request)
+
         audio_bytes, is_cached = await service.synthesize_speech(
             text=req.text,
             voice=voice,
@@ -328,6 +329,8 @@ async def text_to_speech(req: TTSRequest, request: Request):
                 "Cache-Control": "public, max-age=31536000",
             },
         )
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
