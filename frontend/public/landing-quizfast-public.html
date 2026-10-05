@@ -676,6 +676,14 @@
       0%, 100% { margin-top: 0; }
       50% { margin-top: -14px; }
     }
+    #spaceCat.angry { animation: cat-shake .5s ease; }
+    @keyframes cat-shake {
+      0%, 100% { margin-left: 0; }
+      20% { margin-left: -9px; }
+      40% { margin-left: 8px; }
+      60% { margin-left: -6px; }
+      80% { margin-left: 5px; }
+    }
     #confettiCanvas { position: fixed; inset: 0; z-index: 600; pointer-events: none; }
     .auth-tabs {
       display: flex; gap: 6px; background: var(--bg-page);
@@ -1049,25 +1057,33 @@
           osc.start(t); osc2.start(t); osc.stop(t + 0.6); osc2.stop(t + 0.6);
         } catch (e) {}
       }
-      function boom(cx, cy) {
+      // Mèo giận: cào 3 vệt đỏ tại điểm bấm
+      function scratch(cx, cy) {
         var cv = document.getElementById('confettiCanvas');
         var ctx = cv.getContext('2d');
         cv.width = window.innerWidth; cv.height = window.innerHeight;
-        var colors = ['#c0392b', '#1e8449', '#b7791f', '#e8a0a0', '#7cc79b'];
-        var ps = [];
-        for (var i = 0; i < 70; i++) {
-          ps.push({ x: cx, y: cy, vx: (Math.random() - 0.5) * 11, vy: Math.random() * -9 - 2,
-            s: Math.random() * 7 + 3, c: colors[i % colors.length], r: Math.random() * Math.PI, life: 1 });
+        var claws = [];
+        for (var i = -1; i <= 1; i++) {
+          claws.push({ ox: i * 26, len: 130 + Math.random() * 30, prog: 0, alpha: 1 });
         }
-        var frames = 0;
+        var tilt = -0.5 + Math.random() * 0.24;
         (function tick() {
           ctx.clearRect(0, 0, cv.width, cv.height);
-          ps.forEach(function (p) {
-            p.x += p.vx; p.y += p.vy; p.vy += 0.35; p.r += 0.2; p.life -= 0.012;
-            ctx.save(); ctx.globalAlpha = Math.max(p.life, 0); ctx.translate(p.x, p.y); ctx.rotate(p.r);
-            ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.s / 2, p.s, p.s * 0.62); ctx.restore();
+          ctx.save();
+          ctx.translate(cx, cy); ctx.rotate(tilt);
+          ctx.lineCap = 'round';
+          claws.forEach(function (c) {
+            var drawn = c.len * Math.min(c.prog, 1);
+            ctx.globalAlpha = Math.max(c.alpha, 0);
+            ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 8;
+            ctx.beginPath(); ctx.moveTo(c.ox - 45, -70); ctx.lineTo(c.ox - 45 + drawn * 0.7, -70 + drawn); ctx.stroke();
+            ctx.globalAlpha = Math.max(c.alpha * 0.45, 0);
+            ctx.strokeStyle = '#e88'; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(c.ox - 45 + 7, -70); ctx.lineTo(c.ox - 45 + 7 + drawn * 0.7, -70 + drawn); ctx.stroke();
           });
-          if (++frames < 110) requestAnimationFrame(tick);
+          ctx.restore();
+          claws.forEach(function (c) { c.prog += 0.22; if (c.prog > 1) c.alpha -= 0.06; });
+          if (claws.some(function (c) { return c.alpha > 0; })) requestAnimationFrame(tick);
           else ctx.clearRect(0, 0, cv.width, cv.height);
         })();
       }
@@ -1097,7 +1113,11 @@
       function pat(e) {
         var r = cat.getBoundingClientRect();
         playMeow();
-        if (!reduce) boom(r.left + r.width / 2, r.top + r.height / 2);
+        if (!reduce) scratch(r.left + r.width / 2, r.top + r.height / 2);
+        cat.classList.remove('angry');
+        void cat.offsetWidth;
+        cat.classList.add('angry');
+        setTimeout(function () { cat.classList.remove('angry'); }, 650);
         var to = farSpot(curPos());
         var rot = Math.round(360 + Math.random() * 360);
         cat.style.transitionDuration = '0.55s';
