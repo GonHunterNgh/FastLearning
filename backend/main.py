@@ -532,9 +532,27 @@ async def parse_google_sheet(req: ParseGoogleSheetRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-# Mount frontend/dist for production serving (e.g. Hugging Face Spaces / Docker)
+# Gộp landing + app thành 1 web: GET / trả landing, app SPA phục vụ tại /app
 frontend_dist = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend", "dist")
 if os.path.isdir(frontend_dist):
+    @app.get("/")
+    async def serve_landing():
+        landing = os.path.join(frontend_dist, "landing-quizfast-public.html")
+        if os.path.isfile(landing):
+            return FileResponse(landing, media_type="text/html")
+        return FileResponse(os.path.join(frontend_dist, "index.html"), media_type="text/html")
+
+    @app.get("/app/{full_path:path}")
+    async def serve_spa_fallback(full_path: str):
+        candidate = os.path.normpath(os.path.join(frontend_dist, full_path))
+        if full_path and candidate.startswith(frontend_dist) and os.path.isfile(candidate):
+            return FileResponse(candidate)
+        return FileResponse(os.path.join(frontend_dist, "index.html"), media_type="text/html")
+
+    app.mount("/app", StaticFiles(directory=frontend_dist, html=True), name="app")
+
+    # Static còn lại ở root cho landing/crawler/PWA (audio demo, og-cover, fonts,
+    # sw.js, manifest...). Đặt CUỐI để không nuốt /api/*, /app/* và GET / ở trên.
     app.mount("/", StaticFiles(directory=frontend_dist, html=True), name="static")
 
 
