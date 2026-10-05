@@ -36,6 +36,7 @@ import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder } from './services/exportFolderEngine';
+import { parseCardTerm } from './services/termParser';
 import { Folder, Plus, PlusCircle, Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2 } from 'lucide-react';
 import ErrorBoundary from './components/ErrorBoundary';
 import ToastStack from './components/ToastStack';
@@ -722,15 +723,20 @@ export default function App() {
 
           const result = data.result || {};
           const importedTerms = result.terms || [];
-          const newCards = importedTerms.map((t, idx) => ({
-            id: `c-${Date.now()}-${idx}`,
-            term: t.term,
-            definition: t.definition,
-            ipa: t.ipa || '',
-            example: t.example || '',
-            example_vi: t.example_vi || '',
-            isStarred: false,
-          }));
+          const newCards = importedTerms.map((t, idx) => {
+            const parsed = parseCardTerm(t.term);
+            const headword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || t.term);
+            const example = t.example || parsed.exampleText || '';
+            return {
+              id: `c-${Date.now()}-${idx}`,
+              term: headword,
+              definition: t.definition,
+              ipa: t.ipa || '',
+              example,
+              example_vi: t.example_vi || '',
+              isStarred: false,
+            };
+          });
 
           const newSetId = 'set-' + Date.now();
           const finalTitle = activeImportJob.customTitle || result.title || 'Học phần Quizlet mới';
@@ -875,15 +881,20 @@ export default function App() {
       try {
         const scraped = await scrapeQuizlet(item.quizletUrl, abortController.signal);
         if (scraped && scraped.terms && scraped.terms.length > 0) {
-          let cards = scraped.terms.map((t, cIdx) => ({
-            id: `c-${Date.now()}-${i}-${cIdx}`,
-            term: t.term,
-            definition: t.definition,
-            ipa: autoGenerateIpa ? (t.ipa || '') : '',
-            example: t.example || '',
-            example_vi: t.example_vi || '',
-            isStarred: false,
-          }));
+          let cards = scraped.terms.map((t, cIdx) => {
+            const parsed = parseCardTerm(t.term);
+            const headword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || t.term);
+            const example = t.example || parsed.exampleText || '';
+            return {
+              id: `c-${Date.now()}-${i}-${cIdx}`,
+              term: headword,
+              definition: t.definition,
+              ipa: autoGenerateIpa ? (t.ipa || '') : '',
+              example,
+              example_vi: t.example_vi || '',
+              isStarred: false,
+            };
+          });
 
           if (autoGenerateIpa) {
             const missingTerms = cards.filter((c) => !c.ipa).map((c) => c.term);

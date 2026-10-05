@@ -190,6 +190,19 @@ function LearnMode({
     };
   }, [rawCurrentCard, liveCardData]);
   const parsedFront = currentCard ? parseCardTerm(currentCard.term) : null;
+  const displayIpa = useMemo(() => {
+    if (!currentCard?.ipa) return '';
+    const rawIpa = currentCard.ipa.trim();
+    if (parsedFront?.exampleText && parsedFront?.cleanWord) {
+      const cleanWordCount = parsedFront.cleanWord.trim().split(/\s+/).length;
+      const inner = rawIpa.replace(/^\/|\/$/g, '').trim();
+      const ipaWords = inner.split(/\s+/);
+      if (ipaWords.length > cleanWordCount * 2) {
+        return `/${ipaWords.slice(0, cleanWordCount).join(' ')}/`;
+      }
+    }
+    return rawIpa;
+  }, [currentCard?.ipa, parsedFront?.cleanWord, parsedFront?.exampleText]);
   const isCurrentStarred = Boolean(currentCard?.isStarred);
 
   // Deck statistics
@@ -1324,8 +1337,8 @@ function LearnMode({
                         )}
                       </div>
 
-                      {currentCard.ipa ? (
-                        <div className="card-ipa-text">{currentCard.ipa}</div>
+                      {displayIpa ? (
+                        <div className="card-ipa-text">{displayIpa}</div>
                       ) : (
                         <button
                           type="button"
@@ -1525,7 +1538,7 @@ function LearnMode({
                         )}
                       </div>
 
-                      {currentCard.ipa && <div className="card-ipa-text">{currentCard.ipa}</div>}
+                      {displayIpa && <div className="card-ipa-text">{displayIpa}</div>}
 
                       {(parsedFront?.exampleText || currentCard.example) && (
                         <div className="card-example-box" style={{ marginTop: 12 }}>

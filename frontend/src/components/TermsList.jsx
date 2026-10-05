@@ -965,6 +965,19 @@ function TermsList({
           }
 
           const parsed = parseCardTerm(card.term);
+          const rowIpa = (() => {
+            if (!card.ipa) return '';
+            const rawIpa = card.ipa.trim();
+            if (parsed.exampleText && parsed.cleanWord) {
+              const cleanWordCount = parsed.cleanWord.trim().split(/\s+/).length;
+              const inner = rawIpa.replace(/^\/|\/$/g, '').trim();
+              const ipaWords = inner.split(/\s+/);
+              if (ipaWords.length > cleanWordCount * 2) {
+                return `/${ipaWords.slice(0, cleanWordCount).join(' ')}/`;
+              }
+            }
+            return rawIpa;
+          })();
           return (
             <div key={card.id} className="term-card-row">
               {/* Left: Term + POS + IPA + Audio */}
@@ -997,8 +1010,8 @@ function TermsList({
                   </div>
                 </div>
 
-                {card.ipa ? (
-                  <span className="term-ipa-badge">{card.ipa}</span>
+                {rowIpa ? (
+                  <span className="term-ipa-badge">{rowIpa}</span>
                 ) : (
                   <button
                     type="button"

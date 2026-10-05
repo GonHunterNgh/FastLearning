@@ -22,28 +22,65 @@ export function parseCardTerm(rawTerm) {
     return { cleanWord: '', pos: null, exampleText: '' };
   }
 
-  const raw = rawTerm.trim();
-  let primary = raw;
+  // Normalize HTML breaks into newlines first
+  const normalized = rawTerm
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/?(?:div|p)[^>]*>/gi, '\n')
+    .trim();
+
+  let primary = normalized;
   let exampleText = '';
 
-  // 1. Check if there are newlines
-  if (raw.includes('\n')) {
-    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  // 1. Primary check: check if there are newlines (Quizlet standard delimiter for term vs example)
+  if (normalized.includes('\n')) {
+    const lines = normalized.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     primary = lines[0] || '';
     exampleText = lines.slice(1).join(' ');
   } else {
     // 2. Check if a single line contains word + POS followed by a capitalized sentence
     // e.g., "conversion (n) The conversion of sunlight into energy is how solar panels work."
-    const inlineMatch = raw.match(
+    const posInlineMatch = primary.match(
       /^([a-zA-Z0-9\s\-']+\s*\([a-zA-Z\s,./]+\))\s+([A-Z][^.?!]*[.?!]?.*)$/
     );
-    if (inlineMatch) {
-      primary = inlineMatch[1].trim();
-      exampleText = inlineMatch[2].trim();
+    if (posInlineMatch) {
+      primary = posInlineMatch[1].trim();
+      exampleText = posInlineMatch[2].trim();
+    } else {
+      // 3. Check for repeated phrase at start of sentence (phrase can be multi-word, e.g. "at present"):
+      // e.g., "at present At present, we don't have any available rooms."
+      const words = primary.split(/\s+/);
+      let foundRepeat = false;
+      for (let len = 1; len <= Math.min(5, Math.floor(words.length / 2)); len++) {
+        const phrase1 = words.slice(0, len).join(' ');
+        const phrase2 = words.slice(len, len * 2).join(' ');
+        if (phrase1.toLowerCase() === phrase2.toLowerCase()) {
+          primary = phrase1;
+          exampleText = words.slice(len).join(' ');
+          foundRepeat = true;
+          break;
+        }
+      }
+
+      // 4. Check for term without POS followed by a full capitalized sentence with punctuation:
+      // e.g., "at all He didn't help me at all."
+      if (!foundRepeat) {
+        const sentenceMatch = primary.match(
+          /^([a-zA-Z0-9\s\-']+?)\s+([A-Z][a-zA-Z0-9\s\-',;:"'()’“”]+[.?!]['"”’]?)$/
+        );
+        if (sentenceMatch) {
+          const termWords = sentenceMatch[1].trim().split(/\s+/);
+          const sentWords = sentenceMatch[2].trim().split(/\s+/);
+          // Term must be a concise phrase (<= 5 words) and sentence must be at least 3 words
+          if (termWords.length >= 1 && termWords.length <= 5 && sentWords.length >= 3) {
+            primary = sentenceMatch[1].trim();
+            exampleText = sentenceMatch[2].trim();
+          }
+        }
+      }
     }
   }
 
-  // 3. Extract Part of Speech (POS) from primary
+  // 5. Extract Part of Speech (POS) from primary
   let pos = null;
   let cleanWord = primary;
 
@@ -56,7 +93,7 @@ export function parseCardTerm(rawTerm) {
   }
 
   return {
-    original: raw,
+    original: rawTerm.trim(),
     cleanWord,
     pos,
     exampleText,
@@ -69,6 +106,12 @@ export function parseCardTerm(rawTerm) {
 export function cleanTextForTTS(text) {
   if (!text) return '';
   let cleaned = text.trim();
+
+  // If text contains newlines or HTML breaks, take only the headword/first line
+  cleaned = cleaned.replace(/<br\s*\/?>/gi, '\n');
+  if (cleaned.includes('\n')) {
+    cleaned = cleaned.split(/\r?\n/)[0].trim();
+  }
 
   // Strip POS like (n), (v), (adj), (noun), (verb)...
   for (const item of POS_MAP) {

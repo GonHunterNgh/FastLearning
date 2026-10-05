@@ -59,18 +59,63 @@ class QuizletBlockedException(Exception):
 def clean_chinese_text(text: str) -> str:
     """
     Filters out Chinese Hanzi Unicode characters and CJK punctuation/symbols,
-    then normalizes surrounding whitespace and punctuation.
+    then normalizes surrounding whitespace and punctuation, PRESERVING newlines.
     """
     if not text:
         return ""
+    # Normalize HTML breaks into newlines first
+    cleaned = re.sub(r"<br\s*/?>", "\n", str(text), flags=re.IGNORECASE)
+    cleaned = re.sub(r"<\/?(?:div|p)[^>]*>", "\n", cleaned, flags=re.IGNORECASE)
     # Strip CJK ideographs, compatibility chars, CJK punctuation, fullwidth forms
-    cleaned = re.sub(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]", "", str(text))
-    cleaned = re.sub(r"\s*,\s*", ", ", cleaned)
-    cleaned = re.sub(r",\s*,+", ", ", cleaned)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    cleaned = re.sub(r"^[,\s]+", "", cleaned)
-    cleaned = re.sub(r"[,\s]+$", "", cleaned)
-    return cleaned
+    cleaned = re.sub(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]", "", cleaned)
+    cleaned = re.sub(r"[^\S\r\n]*,[^\S\r\n]*", ", ", cleaned)
+    cleaned = re.sub(r",[^\S\r\n]*,+", ", ", cleaned)
+    # Normalize horizontal whitespace only, preserving \n
+    cleaned = re.sub(r"[^\S\r\n]+", " ", cleaned)
+    cleaned = re.sub(r"(\r?\n)+", "\n", cleaned)
+    lines = [re.sub(r"^[,\s]+", "", line).rstrip() for line in cleaned.splitlines()]
+    cleaned = "\n".join(l for l in lines if l)
+    return cleaned.strip()
+
+def split_term_and_example(raw_word: str) -> tuple[str, str]:
+    """
+    Splits a Quizlet card word into headword (or phrase) and example sentence.
+    A term can be a multi-word phrase (e.g. 'at present', 'at all'), not just 1 single word.
+    Newlines strictly denote separation between headword and example sentence.
+    """
+    if not raw_word:
+        return "", ""
+
+    norm = re.sub(r"<br\s*/?>", "\n", str(raw_word), flags=re.IGNORECASE)
+    norm = re.sub(r"<\/?(?:div|p)[^>]*>", "\n", norm, flags=re.IGNORECASE).strip()
+
+    # 1. Newline is the primary delimiter
+    if "\n" in norm:
+        lines = [l.strip() for l in norm.splitlines() if l.strip()]
+        if len(lines) > 1:
+            return lines[0], " ".join(lines[1:])
+        if lines:
+            return lines[0], ""
+
+    # 2. Check for repeated phrase at start of sentence:
+    # e.g. "at present At present, we don't have any available rooms."
+    words = norm.split()
+    for wlen in range(1, min(6, len(words) // 2 + 1)):
+        p1 = " ".join(words[:wlen])
+        p2 = " ".join(words[wlen:wlen * 2])
+        if p1.lower() == p2.lower():
+            return p1, " ".join(words[wlen:])
+
+    # 3. Check for term without POS followed by a capitalized sentence ending with punctuation:
+    # e.g. "at all He didn't help me at all."
+    m = re.match(r"^([a-zA-Z0-9\s\-']+?)\s+([A-Z][a-zA-Z0-9\s\-',;:\"]+[.?!]['\"]?)$", norm)
+    if m:
+        t_words = m.group(1).strip().split()
+        s_words = m.group(2).strip().split()
+        if 1 <= len(t_words) <= 5 and len(s_words) >= 3:
+            return m.group(1).strip(), m.group(2).strip()
+
+    return norm, ""
 
 remove_chinese_characters = clean_chinese_text
 
@@ -135,7 +180,11 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
                         c_word = clean_chinese_text(word.strip())
                         c_defn = clean_chinese_text(defn.strip())
                         if c_word and c_defn:
-                            terms.append({"term": c_word, "definition": c_defn})
+                            head_word, ex_text = split_term_and_example(c_word)
+                            term_obj = {"term": head_word, "definition": c_defn}
+                            if ex_text:
+                                term_obj["example"] = ex_text
+                            terms.append(term_obj)
 
             if not terms:
                 # Fallback to direct set / cards props in pageProps
@@ -151,7 +200,11 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
                         c_word = clean_chinese_text(str(word).strip())
                         c_defn = clean_chinese_text(str(definition).strip())
                         if c_word and c_defn:
-                            terms.append({"term": c_word, "definition": c_defn})
+                            head_word, ex_text = split_term_and_example(c_word)
+                            term_obj = {"term": head_word, "definition": c_defn}
+                            if ex_text:
+                                term_obj["example"] = ex_text
+                            terms.append(term_obj)
         except Exception:
             pass
 
@@ -179,7 +232,11 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
                             c_word = clean_chinese_text(str(word).strip())
                             c_defn = clean_chinese_text(str(definition).strip())
                             if c_word and c_defn:
-                                terms.append({"term": c_word, "definition": c_defn})
+                                head_word, ex_text = split_term_and_example(c_word)
+                                term_obj = {"term": head_word, "definition": c_defn}
+                                if ex_text:
+                                    term_obj["example"] = ex_text
+                                terms.append(term_obj)
         except Exception:
             continue
 
@@ -199,7 +256,11 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
             c_word = clean_chinese_text(clean_word)
             c_defn = clean_chinese_text(clean_def)
             if c_word and c_defn:
-                terms.append({"term": c_word, "definition": c_defn})
+                head_word, ex_text = split_term_and_example(c_word)
+                term_obj = {"term": head_word, "definition": c_defn}
+                if ex_text:
+                    term_obj["example"] = ex_text
+                terms.append(term_obj)
 
     return QuizletScrapeResult(title=title, terms=_enrich_terms_with_ipa(terms))
 
