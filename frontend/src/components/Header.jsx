@@ -69,9 +69,7 @@ export default function Header({
       <div className="header-container">
         <div className="header-left">
           <div className="logo-brand">
-            <div className="logo-icon">
-              <Zap size={20} fill="#ffffff" />
-            </div>
+            <img src="/logo.png" alt="QuizFast Logo" className="logo-icon-img" />
             <span>QuizFast</span>
           </div>
 
@@ -565,9 +563,7 @@ export default function Header({
           <div className="mobile-drawer-content" onClick={(e) => e.stopPropagation()}>
             <div className="mobile-drawer-header">
               <div className="logo-brand">
-                <div className="logo-icon">
-                  <Zap size={18} fill="#ffffff" />
-                </div>
+                <img src="/logo.png" alt="QuizFast Logo" className="logo-icon-img" />
                 <span>QuizFast</span>
               </div>
               <button className="btn btn-icon btn-ghost" onClick={() => setIsDrawerOpen(false)} aria-label="Đóng menu">
