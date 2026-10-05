@@ -214,10 +214,16 @@ export default function SettingsModal({
                   onChange={(e) => handleChange('speechVoice', e.target.value)}
                   style={{ fontSize: 13, padding: '6px 10px' }}
                 >
-                  <option value="en-GB-SoniaNeural">Giọng 1 (Nữ Anh)</option>
-                  <option value="en-GB-RyanNeural">Giọng 2 (Nam Anh)</option>
-                  <option value="en-US-Nova:DragonHDLatestNeural">Giọng 3 (Nữ Mỹ)</option>
-                  <option value="en-US-ChristopherNeural">Giọng 4 (Nam Mỹ)</option>
+                  <option value="en-GB-SoniaNeural">Giọng 1 (Nữ Anh, gốc)</option>
+                  <option value="en-GB-RyanNeural">Giọng 2 (Nam Anh, gốc)</option>
+                  <option value="en-US-Nova:DragonHDLatestNeural">Giọng 3 (Nữ Mỹ, gốc)</option>
+                  <option value="en-US-ChristopherNeural">Giọng 4 (Nam Mỹ, gốc)</option>
+                  <option value="local-nu-anh-nhe">Giọng 5 (Nữ Anh nhẹ, free)</option>
+                  <option value="local-nu-my-tre">Giọng 6 (Nữ Mỹ trẻ, free)</option>
+                  <option value="local-nam-anh-tram">Giọng 7 (Nam Anh trầm, free)</option>
+                  <option value="local-nam-my-teen">Giọng 8 (Nam Mỹ teen, free)</option>
+                  <option value="local-nu-uc">Giọng 9 (Nữ Úc, free)</option>
+                  <option value="local-nam-my-tram">Giọng 10 (Nam Mỹ trầm, free)</option>
                 </select>
               </div>
 

@@ -193,6 +193,10 @@ export async function playAudio(rawText, customOptions = {}) {
 
       const arrayBuffer = await response.arrayBuffer();
 
+      if (response.headers.get('X-Voice-Fallback') === 'true') {
+        toast('Giọng mới đang được render, tạm phát Giọng 1 nhé.', { type: 'info', key: 'voice-fallback' });
+      }
+
       // If AudioContext is available, decode and store buffer for 100% reliable Safari playback
       if (audioCtx) {
         try {

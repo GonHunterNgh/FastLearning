@@ -7,8 +7,25 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import User, StudySet, Folder, QuizletCache
 from auth import get_current_approved_user, get_admin_user
+from services.render_queue import clean_for_tts, enqueue_texts
+from services.voice_slots import DEFAULT_VOICE
 
 router = APIRouter(prefix="/api/sync", tags=["Sync"])
+
+
+def _enqueue_set_words(db: Session, sets_data) -> None:
+    """Seed job render free (giong mac dinh) cho tu moi luu. Non-fatal."""
+    try:
+        words = []
+        for s in sets_data or []:
+            for c in (s.get("cards") or []):
+                w = clean_for_tts(c.get("term", ""))
+                if w:
+                    words.append(w)
+        if words:
+            enqueue_texts(db, words, DEFAULT_VOICE, "0%", "0%")
+    except Exception as e:
+        print(f"Enqueue render jobs failed (non-fatal): {e}")
 
 class SyncDataRequest(BaseModel):
     sets: List[Dict[str, Any]] = Field(default_factory=list)
@@ -166,6 +183,8 @@ def save_user_data(
             except Exception as e:
                 print(f"Error registering QuizletCache: {e}")
 
+    _enqueue_set_words(db, payload.sets)
+
     return {
         "success": True,
         "sets_count": len(payload.sets),
@@ -300,6 +319,8 @@ def save_user_data_delta(
                 print(f"Error registering QuizletCache in delta: {e}")
 
     db.commit()
+
+    _enqueue_set_words(db, payload.sets)
 
     return {
         "success": True,

@@ -1,5 +1,6 @@
 """Hang doi render Mac: enqueue + lookup/save audio dung chung server/worker."""
 
+import re
 from typing import List, Optional
 
 from sqlalchemy.exc import IntegrityError
@@ -7,6 +8,35 @@ from sqlalchemy.orm import Session
 
 import models
 from services.tts_service import get_audio_cache_key
+
+# Port 1-1 tu cleanTextForTTS (frontend/src/services/termParser.js) de key
+# enqueue KHOP key playAudio. KHONG dung clean_text_for_tts cua warm_audio_cache
+# (regex [nva] cua no an chu cai trong tu, vd "abandon" -> "b do").
+_POS_PATTERNS = [
+    r"\((?:n|n\.|noun)\)", r"\((?:v|v\.|verb)\)",
+    r"\((?:adj|adj\.|a|adjective)\)", r"\((?:adv|adv\.|adverb)\)",
+    r"\((?:prep|prep\.|preposition)\)", r"\((?:conj|conj\.|conjunction)\)",
+    r"\((?:pron|pron\.|pronoun)\)", r"\((?:phr\s*v|phrasal\s*verb)\)",
+    r"\((?:idiom)\)", r"\((?:n[,\/]\s*v|v[,\/]\s*n|noun[,\/]\s*verb|verb[,\/]\s*noun)\)",
+]
+_CJK = "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef"
+
+
+def clean_for_tts(text: str) -> str:
+    if not text:
+        return ""
+    t = text.strip()
+    for p in _POS_PATTERNS:
+        t = re.sub(p, "", t, flags=re.IGNORECASE)
+    t = re.sub(r"\([^)]*\)", "", t)
+    t = re.sub(r"\[[^\]]*\]", "", t)
+    t = re.sub(r"\s*\([a-zA-Z0-9\s.,\-_/]*$", "", t)
+    t = re.sub(r"\s*\[[a-zA-Z0-9\s.,\-_/]*$", "", t)
+    t = re.sub(r"\s*[-:,/]\s*(?:n|v|adj|adv|prep|conj|pron|phr\s*v|idiom)\.?\s*$", "", t, flags=re.IGNORECASE)
+    t = t.replace("~", "")
+    t = t.replace("\u2018", "'").replace("\u2019", "'").replace("\u201c", '"').replace("\u201d", '"')
+    t = re.sub(f"[{_CJK}]", "", t)
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def cache_key_for(text: str, voice: str, rate: str = "0%", pitch: str = "0%") -> str:

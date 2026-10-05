@@ -129,3 +129,29 @@ def test_render_endpoints_require_admin(auth_user):
     h = {"Authorization": f"Bearer {auth_user['token']}"}
     assert client.get("/api/render/pending", headers=h).status_code == 403
     assert client.post("/api/render/upload", json={"cache_key": "x", "mp3_base64": "eA=="}, headers=h).status_code == 403
+
+
+def test_clean_for_tts_key_parity():
+    from services.render_queue import clean_for_tts
+    assert clean_for_tts("abandon (v)") == "abandon"
+    assert clean_for_tts("explore (v)") == "explore"
+    assert clean_for_tts("chill out (v)") == "chill out"
+    assert clean_for_tts("knowledge (n)") == "knowledge"
+    assert clean_for_tts("hello world") == "hello world"
+    assert clean_for_tts("resilient (adj)") == "resilient"
+
+
+def test_new_set_enqueues_missing_words(auth_user):
+    from models import RenderJob
+    h = {"Authorization": f"Bearer {auth_user['token']}"}
+    payload = {"sets": [{"id": "set-enq-xyz", "title": "T", "description": "", "cards": [
+        {"term": "enqueueword xyz (v)", "definition": "d"}]}], "folders": [],
+        "deleted_set_ids": [], "deleted_folder_ids": []}
+    r = client.post("/api/sync/data", json=payload, headers=h)
+    assert r.status_code == 200
+    db = _db()
+    try:
+        n = db.query(RenderJob).filter(RenderJob.text == "enqueueword xyz").count()
+    finally:
+        db.close()
+    assert n >= 1
