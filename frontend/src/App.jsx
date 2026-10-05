@@ -5,7 +5,7 @@ import ModeNavigation from './components/ModeNavigation';
 import MatchMode from './components/MatchMode';
 import SpellingMode from './components/SpellingMode';
 import QuizMode from './components/QuizMode';
-import { getQuizletImportStatus, cancelQuizletImport, fetchTodaySchedules } from './services/api';
+import { getQuizletImportStatus, cancelQuizletImport, fetchTodaySchedules, scrapeQuizlet, fetchBatchPhonetics } from './services/api';
 import {
   getSets,
   saveSets,
@@ -159,6 +159,8 @@ export default function App() {
   };
   const [streakData, setStreakData] = useState(() => getStreakData());
   const [activeImportJob, setActiveImportJob] = useState(null);
+  const [activeBatchJob, setActiveBatchJob] = useState(null);
+  const batchAbortControllerRef = useRef(null);
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
   const [feedbackContext, setFeedbackContext] = useState(null);
 
@@ -768,6 +770,175 @@ export default function App() {
     setActiveImportJob(jobData);
   };
 
+  const handleStartBatchImport = async ({ items, selectedFolderId, autoGenerateIpa = true }) => {
+    if (!items || items.length === 0) return;
+
+    if (batchAbortControllerRef.current) {
+      batchAbortControllerRef.current.abort();
+    }
+    const abortController = new AbortController();
+    batchAbortControllerRef.current = abortController;
+
+    const total = items.length;
+    setActiveBatchJob({
+      isBatch: true,
+      status: 'processing',
+      current: 1,
+      total,
+      percent: 5,
+      activeTitle: items[0].title || 'Đang kết nối Quizlet...',
+      completedSets: [],
+      failedSets: [],
+    });
+
+    toast(`🚀 Bắt đầu tải hàng loạt ${total} bộ từ Quizlet trong nền...`, { type: 'info' });
+
+    const completed = [];
+    const failed = [];
+    let lastCreatedSetId = '';
+
+    for (let i = 0; i < total; i++) {
+      if (abortController.signal.aborted) break;
+
+      const item = items[i];
+      const startPercent = Math.max(5, Math.round((i / total) * 100));
+
+      setActiveBatchJob((prev) => ({
+        ...prev,
+        current: i + 1,
+        percent: startPercent,
+        activeTitle: item.title || `Bộ từ #${i + 1}`,
+      }));
+
+      try {
+        const scraped = await scrapeQuizlet(item.quizletUrl, abortController.signal);
+        if (scraped && scraped.terms && scraped.terms.length > 0) {
+          let cards = scraped.terms.map((t, cIdx) => ({
+            id: `c-${Date.now()}-${i}-${cIdx}`,
+            term: t.term,
+            definition: t.definition,
+            ipa: autoGenerateIpa ? (t.ipa || '') : '',
+            example: t.example || '',
+            example_vi: t.example_vi || '',
+            isStarred: false,
+          }));
+
+          if (autoGenerateIpa) {
+            const missingTerms = cards.filter((c) => !c.ipa).map((c) => c.term);
+            if (missingTerms.length > 0) {
+              try {
+                const phoneticsMap = await fetchBatchPhonetics(missingTerms);
+                cards = cards.map((c) => ({
+                  ...c,
+                  ipa: c.ipa || phoneticsMap[c.term] || '',
+                }));
+              } catch {
+                // Ignore phonetics error
+              }
+            }
+          }
+
+          const finalTitle = item.title || scraped.title || `Học phần ${i + 1}`;
+          const newSetId = `set-${Date.now()}-${i}`;
+          lastCreatedSetId = newSetId;
+          const newSet = {
+            id: newSetId,
+            title: finalTitle,
+            description: item.date
+              ? `Ngày: ${item.date} • ${item.tabName || ''} • Quizlet: ${item.quizletUrl}`
+              : (item.tabName ? `${item.tabName} • Quizlet: ${item.quizletUrl}` : `Nhập từ Quizlet: ${item.quizletUrl}`),
+            createdAt: new Date().toISOString(),
+            cards,
+          };
+
+          handleImportSet(newSet, selectedFolderId || null);
+
+          completed.push({
+            id: newSetId,
+            title: finalTitle,
+            count: cards.length,
+          });
+
+          playSuccessChime();
+
+          toast(`✅ Đã nhập thành công bộ ${i + 1}/${total}: "${finalTitle}" (${cards.length} thẻ)`, {
+            type: 'success',
+            duration: 4000,
+          });
+
+          if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification(`✅ Đã tải xong bộ ${i + 1}/${total}: ${finalTitle}`, {
+              body: `${cards.length} từ vựng đã sẵn sàng để học.`,
+            });
+          }
+        } else {
+          throw new Error('Không trích xuất được từ vựng từ link này');
+        }
+      } catch (err) {
+        if (abortController.signal.aborted) break;
+        console.error(`Lỗi khi nhập ${item.title}:`, err);
+        failed.push({
+          title: item.title || `Bộ từ #${i + 1}`,
+          error: err.message || 'Lỗi kết nối',
+        });
+        toast(`⚠️ Không thể nhập bộ ${i + 1}: "${item.title}" (${err.message})`, { type: 'error' });
+      }
+
+      const endPercent = Math.round(((i + 1) / total) * 100);
+      setActiveBatchJob((prev) => ({
+        ...prev,
+        current: i + 1,
+        percent: endPercent,
+        completedSets: [...completed],
+        failedSets: [...failed],
+      }));
+
+      if (i < total - 1 && !abortController.signal.aborted) {
+        await new Promise((r) => setTimeout(r, 1200));
+      }
+    }
+
+    if (abortController.signal.aborted) {
+      toast('Đã dừng tiến trình nhập hàng loạt.', { type: 'info' });
+      setActiveBatchJob(null);
+      return;
+    }
+
+    if (completed.length > 0) {
+      setActiveBatchJob({
+        isBatch: true,
+        status: 'completed',
+        total,
+        current: total,
+        percent: 100,
+        completedSets: completed,
+        failedSets: failed,
+        lastSetId: lastCreatedSetId,
+      });
+      playSuccessChime();
+      toast(`🎉 Đã hoàn tất nhập ${completed.length}/${total} bộ từ Quizlet!`, { type: 'success' });
+    } else {
+      setActiveBatchJob({
+        isBatch: true,
+        status: 'failed',
+        total,
+        current: total,
+        percent: 100,
+        completedSets: [],
+        failedSets: failed,
+        error: failed.map((f) => `${f.title}: ${f.error}`).join('; '),
+      });
+      toast(`❌ Không thể nhập bộ từ nào từ danh sách Quizlet.`, { type: 'error' });
+    }
+  };
+
+  const handleCancelBatchImport = () => {
+    if (batchAbortControllerRef.current) {
+      batchAbortControllerRef.current.abort();
+    }
+    setActiveBatchJob(null);
+  };
+
   const handleCancelImportJob = async (jobId) => {
     try {
       await cancelQuizletImport(jobId);
@@ -780,6 +951,7 @@ export default function App() {
 
   const handleDismissImportToast = () => {
     setActiveImportJob(null);
+    setActiveBatchJob(null);
   };
 
   const handleLearnNowImported = (setId) => {
@@ -789,6 +961,7 @@ export default function App() {
       setActiveMode('flashcards');
     }
     setActiveImportJob(null);
+    setActiveBatchJob(null);
   };
 
 
@@ -1217,8 +1390,9 @@ export default function App() {
               onOpenSettings={() => setIsSettingsOpen(true)}
               folders={folders}
               activeFolderId={activeFolderId}
-              activeImportJob={activeImportJob}
+              activeImportJob={activeBatchJob || activeImportJob}
               onStartImportJob={handleStartImportJob}
+              onStartBatchImport={handleStartBatchImport}
               onCancelImportJob={handleCancelImportJob}
             />
           </Suspense>
@@ -1316,12 +1490,12 @@ export default function App() {
           </Suspense>
         )}
 
-        {activeImportJob && (
+        {(activeBatchJob || activeImportJob) && (
           <Suspense fallback={null}>
             <BackgroundImportWidget
-              job={activeImportJob}
+              job={activeBatchJob || activeImportJob}
               onOpenModal={() => setIsImportOpen(true)}
-              onCancelJob={handleCancelImportJob}
+              onCancelJob={activeBatchJob ? handleCancelBatchImport : handleCancelImportJob}
               onDismissToast={handleDismissImportToast}
               onLearnNow={handleLearnNowImported}
             />

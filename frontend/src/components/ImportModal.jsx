@@ -17,6 +17,7 @@ import {
   Home,
   Clock,
   ListOrdered,
+  Rocket,
 } from 'lucide-react';
 import {
   scrapeQuizlet,
@@ -68,6 +69,7 @@ export default function ImportModal({
   activeFolderId = null,
   activeImportJob = null,
   onStartImportJob,
+  onStartBatchImport,
   onCancelImportJob,
 }) {
   const [activeTab, setActiveTab] = useState('scrape'); // 'scrape' | 'text' | 'ai' | 'sheet'
@@ -87,6 +89,12 @@ export default function ImportModal({
 
   // Tab 1: Scrape Quizlet
   const [quizletUrl, setQuizletUrl] = useState('');
+
+  const detectedUrls = React.useMemo(() => {
+    if (!quizletUrl.trim()) return [];
+    const matches = quizletUrl.match(/https?:\/\/(?:www\.)?quizlet\.com\/[^\s"',]+/gi) || [];
+    return [...new Set(matches.map((u) => u.trim()))];
+  }, [quizletUrl]);
 
   // Tab 2: Quizlet Text Export
   const [rawText, setRawText] = useState('');
@@ -233,6 +241,29 @@ export default function ImportModal({
       return;
     }
 
+    if (detectedUrls.length > 1) {
+      const items = detectedUrls.map((url, idx) => {
+        const qidMatch = url.match(/quizlet\.com\/(?:[a-zA-Z]{2}\/)?(\d+)(?:\/([a-zA-Z0-9_-]+))?/);
+        const slug = qidMatch && qidMatch[2] ? qidMatch[2].replace(/-/g, ' ') : '';
+        const title = slug ? slug.charAt(0).toUpperCase() + slug.slice(1) : `Bộ từ Quizlet ${idx + 1}`;
+        return {
+          id: `qz-batch-${Date.now()}-${idx}`,
+          title,
+          quizletUrl: url,
+        };
+      });
+
+      if (onStartBatchImport) {
+        onStartBatchImport({
+          items,
+          selectedFolderId: selectedFolderId || null,
+          autoGenerateIpa,
+        });
+        onClose();
+        return;
+      }
+    }
+
     setErrorMsg('');
     setSuccessMsg('');
     setIsLoading(true);
@@ -260,6 +291,7 @@ export default function ImportModal({
           customDesc: quizletDesc,
         });
       }
+      onClose();
     } catch (err) {
       setIsLoading(false);
       setErrorMsg(err.message || 'Lỗi thêm học phần vào hàng đợi Quizlet.');
@@ -368,6 +400,16 @@ export default function ImportModal({
     const itemsToImport = sheetData.items.filter((it) => selectedSheetItemIds.has(it.id));
     if (itemsToImport.length === 0) {
       setErrorMsg('Vui lòng chọn ít nhất 1 học phần để nhập.');
+      return;
+    }
+
+    if (onStartBatchImport) {
+      onStartBatchImport({
+        items: itemsToImport,
+        selectedFolderId: selectedFolderId || null,
+        autoGenerateIpa,
+      });
+      onClose();
       return;
     }
 
@@ -758,13 +800,37 @@ export default function ImportModal({
           {activeTab === 'scrape' && (
             <>
               <div className="form-group">
-                <label className="form-label">Đường dẫn (URL) bộ từ trên Quizlet</label>
-                <input
-                  type="url"
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                  <label className="form-label" style={{ margin: 0 }}>
+                    Đường dẫn (URL) bộ từ trên Quizlet
+                  </label>
+                  {detectedUrls.length > 1 && (
+                    <span
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        color: '#10b981',
+                        background: 'rgba(16, 185, 129, 0.15)',
+                        padding: '2px 8px',
+                        borderRadius: 10,
+                      }}
+                    >
+                      ⚡ Nhận diện {detectedUrls.length} link Quizlet
+                    </span>
+                  )}
+                </div>
+                <textarea
                   className="form-input"
-                  placeholder="https://quizlet.com/vn/123456789/ten-hoc-phan-flash-cards/"
+                  placeholder={`Dán 1 link hoặc nhiều link Quizlet (mỗi link 1 dòng):\nhttps://quizlet.com/vn/847570547/bt18-flash-cards/\nhttps://quizlet.com/vn/879123456/academic-vocab-flash-cards/`}
                   value={quizletUrl}
                   onChange={(e) => setQuizletUrl(e.target.value)}
+                  rows={detectedUrls.length > 1 ? 4 : 2}
+                  style={{
+                    resize: 'vertical',
+                    fontFamily: 'inherit',
+                    fontSize: 13,
+                    lineHeight: 1.5,
+                  }}
                 />
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 8 }}>
                   <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500 }}>Thử nhanh với link mẫu:</span>
@@ -1056,6 +1122,11 @@ export default function ImportModal({
                   <Loader2 size={18} className="animate-spin" />
                   <span>Đang quét Quizlet...</span>
                 </>
+              ) : detectedUrls.length > 1 ? (
+                <>
+                  <Rocket size={18} />
+                  <span>Nhập hàng loạt {detectedUrls.length} bộ từ Quizlet</span>
+                </>
               ) : (
                 <>
                   <Link2 size={18} />
@@ -1069,19 +1140,10 @@ export default function ImportModal({
             <button
               className="btn btn-primary"
               onClick={handleBatchImportSheet}
-              disabled={isLoading || !sheetData || selectedSheetItemIds.size === 0 || sheetImportProgress.isImporting}
+              disabled={isLoading || !sheetData || selectedSheetItemIds.size === 0}
             >
-              {sheetImportProgress.isImporting ? (
-                <>
-                  <Loader2 size={18} className="animate-spin" />
-                  <span>Đang nhập ({sheetImportProgress.current}/{sheetImportProgress.total})...</span>
-                </>
-              ) : (
-                <>
-                  <FileSpreadsheet size={18} />
-                  <span>Nhập {selectedSheetItemIds.size} học phần đã chọn</span>
-                </>
-              )}
+              <Rocket size={18} />
+              <span>Nhập hàng loạt {selectedSheetItemIds.size} học phần đã chọn</span>
             </button>
           )}
         </div>
