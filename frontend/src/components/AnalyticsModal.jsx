@@ -53,7 +53,7 @@ export default function AnalyticsModal({
         className="modal-dialog analytics-dialog"
         onClick={(e) => e.stopPropagation()}
         style={{
-          background: 'var(--bg-card, #131435)',
+          background: 'var(--bg-card)',
           border: '1px solid var(--border-color, #2e3856)',
           borderRadius: 20,
           width: '100%',
@@ -75,7 +75,7 @@ export default function AnalyticsModal({
                 width: 42,
                 height: 42,
                 borderRadius: 12,
-                background: 'linear-gradient(135deg, #4255ff, #a855f7)',
+                background: 'linear-gradient(135deg, var(--accent-blue), var(--accent-star))',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -121,7 +121,7 @@ export default function AnalyticsModal({
           {/* Card 1: Tổng số từ */}
           <div
             style={{
-              background: 'var(--bg-main, #0a092d)',
+              background: 'var(--bg-main, var(--bg-primary))',
               border: '1px solid var(--border-color, #2e3856)',
               borderRadius: 14,
               padding: 16,
@@ -145,7 +145,7 @@ export default function AnalyticsModal({
           {/* Card 2: Đã thành thạo (Stage >= 3) */}
           <div
             style={{
-              background: 'var(--bg-main, #0a092d)',
+              background: 'var(--bg-main, var(--bg-primary))',
               border: '1px solid rgba(35, 194, 137, 0.3)',
               borderRadius: 14,
               padding: 16,
@@ -169,7 +169,7 @@ export default function AnalyticsModal({
           {/* Card 3: Đang ghi nhớ (Stage 1-2) */}
           <div
             style={{
-              background: 'var(--bg-main, #0a092d)',
+              background: 'var(--bg-main, var(--bg-primary))',
               border: '1px solid rgba(66, 85, 255, 0.3)',
               borderRadius: 14,
               padding: 16,
@@ -178,11 +178,11 @@ export default function AnalyticsModal({
               gap: 6,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#4255ff' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: 'var(--accent-blue)' }}>
               <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>Đang ghi nhớ</span>
               <TrendingUp size={16} />
             </div>
-            <div style={{ fontSize: 24, fontWeight: 800, color: '#4255ff' }}>
+            <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--accent-blue)' }}>
               {analytics.learningCount}
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
@@ -193,7 +193,7 @@ export default function AnalyticsModal({
           {/* Card 4: Tỷ lệ thành thạo */}
           <div
             style={{
-              background: 'var(--bg-main, #0a092d)',
+              background: 'var(--bg-main, var(--bg-primary))',
               border: '1px solid rgba(168, 85, 247, 0.3)',
               borderRadius: 14,
               padding: 16,
@@ -218,7 +218,7 @@ export default function AnalyticsModal({
         {/* IPU Spaced Repetition Distribution Bar Chart */}
         <div
           style={{
-            background: 'var(--bg-main, #0a092d)',
+            background: 'var(--bg-main, var(--bg-primary))',
             border: '1px solid var(--border-color, #2e3856)',
             borderRadius: 16,
             padding: 20,
@@ -301,7 +301,7 @@ export default function AnalyticsModal({
         {/* 30-Day Activity Heatmap Grid */}
         <div
           style={{
-            background: 'var(--bg-main, #0a092d)',
+            background: 'var(--bg-main, var(--bg-primary))',
             border: '1px solid var(--border-color, #2e3856)',
             borderRadius: 16,
             padding: 20,
@@ -354,7 +354,7 @@ export default function AnalyticsModal({
                     aspectRatio: '1',
                     borderRadius: 6,
                     background: bg,
-                    border: cell.isToday ? '1.5px solid #4255ff' : '1px solid transparent',
+                    border: cell.isToday ? '1.5px solid var(--accent-blue)' : '1px solid transparent',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
@@ -364,7 +364,7 @@ export default function AnalyticsModal({
                   }}
                   title={`${cell.date}: Đã học ${cell.count} từ vựng${cell.isToday ? ' (Hôm nay)' : ''}`}
                 >
-                  <span style={{ fontSize: 9, color: cell.level > 2 ? '#0a092d' : 'var(--text-secondary)', fontWeight: 700 }}>
+                  <span style={{ fontSize: 9, color: cell.level > 2 ? '#1a2a3a' : 'var(--text-secondary)', fontWeight: 700 }}>
                     {cell.dayOfMonth}
                   </span>
                 </div>
@@ -391,7 +391,7 @@ export default function AnalyticsModal({
             color: 'var(--text-secondary)',
           }}
         >
-          <Lock size={15} color="#4255ff" style={{ flexShrink: 0 }} />
+          <Lock size={15} color="var(--accent-blue)" style={{ flexShrink: 0 }} />
           <span>
             <strong>Bảo mật cá nhân:</strong> Toàn bộ dữ liệu tiến độ và thống kê ghi nhớ được lưu trữ và tính toán riêng tư cho tài khoản của bạn, không chia sẻ với người dùng khác.
           </span>
