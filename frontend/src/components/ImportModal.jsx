@@ -497,7 +497,7 @@ export default function ImportModal({
             }}
           >
             <FileText size={16} />
-            <span>Dán text Quizlet</span>
+            <span>Dán danh sách từ</span>
           </button>
 
           <button
@@ -722,7 +722,7 @@ export default function ImportModal({
                   style={{ minHeight: 180 }}
                 />
                 <span className="form-hint">
-                  Mẹo: Trên Quizlet, bấm nút "..." bên cạnh học phần → Chọn "Xuất/Export" → Chọn "Sao chép văn bản" → Dán vào đây!
+                  Mẹo: Bạn có thể dán danh sách từ vựng dạng: từ - nghĩa (mỗi từ một dòng) hoặc xuất từ Quizlet dán vào đây!
                 </span>
               </div>
 

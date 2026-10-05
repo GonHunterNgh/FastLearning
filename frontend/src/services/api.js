@@ -184,6 +184,9 @@ export async function playAudio(rawText, customOptions = {}) {
       });
 
       if (!response.ok) {
+        if (response.status === 429) {
+          toast('Bạn đang học rất nhanh! Vui lòng nghỉ ngơi 30 giây rồi tiếp tục nghe phát âm nhé.', { type: 'warning' });
+        }
         const err = await response.json().catch(() => ({ detail: 'Lỗi phát âm' }));
         throw new Error(err.detail || `Lỗi âm thanh (${response.status})`);
       }

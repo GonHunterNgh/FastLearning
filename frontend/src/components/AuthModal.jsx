@@ -15,6 +15,14 @@ export default function AuthModal({
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
+  const [inviteCode, setInviteCode] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('invite') || sessionStorage.getItem('quizfast_invite_code') || '';
+    } catch {
+      return '';
+    }
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [pendingNotice, setPendingNotice] = useState('');
@@ -76,7 +84,7 @@ export default function AuthModal({
         onClose();
       } else {
         // Register
-        const data = await register(username.trim(), password, fullName.trim());
+        const data = await register(username.trim(), password, fullName.trim(), inviteCode.trim());
         if (data.is_approved && data.access_token) {
           // First user auto-admin
           if (onLoginSuccess) {
@@ -463,6 +471,25 @@ export default function AuthModal({
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={isLoading}
                 />
+              </div>
+            )}
+
+            {mode === 'register' && (
+              <div className="form-group">
+                <label className="form-label">Mã mời (nếu có)</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Dán mã mời để kích hoạt ngay"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                  disabled={isLoading}
+                />
+                {inviteCode.trim() && (
+                  <span className="form-hint" style={{ fontSize: 12, lineHeight: 1.5 }}>
+                    ✨ Tài khoản sẽ được duyệt tự động ngay lập tức!
+                  </span>
+                )}
               </div>
             )}
 

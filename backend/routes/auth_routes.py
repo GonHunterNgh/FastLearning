@@ -29,6 +29,7 @@ class RegisterRequest(BaseModel):
     username: str = Field(..., min_length=3, max_length=50)
     password: str = Field(..., min_length=6, max_length=100)
     full_name: Optional[str] = Field("", max_length=100)
+    invite_code: Optional[str] = Field(None)
 
 class LoginRequest(BaseModel):
     username: str = Field(..., min_length=1)
@@ -61,11 +62,14 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
             detail="Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên khác.",
         )
 
-    # First registered user automatically becomes Admin and is auto-approved
+    # First registered user automatically becomes Admin and is auto-approved.
+    # A valid invite code also auto-approves, but only the first user is admin.
+    import config
     user_count = db.query(User).count()
     is_first_user = (user_count == 0)
+    has_valid_invite = bool(req.invite_code and req.invite_code.strip() == config.INVITE_CODE)
+    is_approved = True if (is_first_user or has_valid_invite) else False
     role = "admin" if is_first_user else "user"
-    is_approved = True if is_first_user else False
 
     new_user = User(
         username=clean_username,

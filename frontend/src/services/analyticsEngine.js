@@ -44,14 +44,14 @@ export function getPersonalAnalytics(sets = [], streakData = null) {
   let learningCount = 0; // Stage 1 hoặc 2
   let newCount = 0;      // Stage 0 hoặc chưa học
 
-  // 6 cấp độ IPU: [Stage 0, Stage 1 (+1d), Stage 2 (+2d), Stage 3 (+4d), Stage 4 (+7d), Stage 5 (+14d/28d)]
+  // 6 cấp độ IPU: [Mới học, Nhớ tạm, Quen dần, Đã thuộc, Nhớ sâu, Thành thạo]
   const ipuDistribution = [
-    { stage: 0, label: 'Stage 0', interval: 'Mới', count: 0, color: '#939bb4' },
-    { stage: 1, label: 'Stage 1', interval: '+1d', count: 0, color: '#38bdf8' },
-    { stage: 2, label: 'Stage 2', interval: '+2d', count: 0, color: '#6366f1' },
-    { stage: 3, label: 'Stage 3', interval: '+4d', count: 0, color: '#a855f7' },
-    { stage: 4, label: 'Stage 4', interval: '+7d', count: 0, color: '#ec4899' },
-    { stage: 5, label: 'Stage 5+', interval: '+14d/28d', count: 0, color: '#23c289' },
+    { stage: 0, label: 'Mới học', interval: 'Chưa ôn', count: 0, color: '#939bb4' },
+    { stage: 1, label: 'Nhớ tạm', interval: 'Sau 1 ngày', count: 0, color: '#38bdf8' },
+    { stage: 2, label: 'Quen dần', interval: 'Sau 2 ngày', count: 0, color: '#6366f1' },
+    { stage: 3, label: 'Đã thuộc', interval: 'Sau 4 ngày', count: 0, color: '#a855f7' },
+    { stage: 4, label: 'Nhớ sâu', interval: 'Sau 1 tuần', count: 0, color: '#ec4899' },
+    { stage: 5, label: 'Thành thạo', interval: 'Sau 2-4 tuần', count: 0, color: '#23c289' },
   ];
 
   // Map đếm ngày học từ dữ liệu thẻ (lastReviewedDate hoặc lastAdvancedDate)

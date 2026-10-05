@@ -46,7 +46,6 @@ import { toast } from './services/toast';
 const AdminModal = React.lazy(() => import('./components/AdminModal'));
 const AdminWorkspace = React.lazy(() => import('./components/AdminWorkspace'));
 const ImportModal = React.lazy(() => import('./components/ImportModal'));
-const AiGenerateModal = React.lazy(() => import('./components/AiGenerateModal'));
 const DailyDueGreetingModal = React.lazy(() => import('./components/DailyDueGreetingModal'));
 const CreateSetModal = React.lazy(() => import('./components/CreateSetModal'));
 const SettingsModal = React.lazy(() => import('./components/SettingsModal'));
@@ -132,8 +131,6 @@ export default function App() {
   const [theme, setTheme] = useState(() => {
     return localStorage.getItem('fastlearning_theme') || 'dark';
   });
-  const [isAiGenerateOpen, setIsAiGenerateOpen] = useState(false);
-  const [aiGenerateFolderId, setAiGenerateFolderId] = useState(null);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isDailyGreetingOpen, setIsDailyGreetingOpen] = useState(() => {
     try {
@@ -202,6 +199,25 @@ export default function App() {
       console.warn('Share set link detection error:', e);
     }
   }, [sets]);
+
+  // Invite code URL parameter detection
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const inviteParam = params.get('invite');
+      if (!inviteParam) return;
+
+      sessionStorage.setItem('quizfast_invite_code', inviteParam);
+
+      if (!currentUserRef.current) {
+        setAuthInitialMode('register');
+        setAuthNotice('Chào mừng bạn! Mã mời đã sẵn sàng — bạn có thể đăng ký để bắt đầu học ngay.');
+        setIsAuthOpen(true);
+      }
+    } catch (e) {
+      console.warn('Invite code detection error:', e);
+    }
+  }, []);
 
   // Time-Travel Simulated Date state & Today's Schedules
   const [simulatedDate, setSimulatedDate] = useState(() => {
@@ -348,15 +364,6 @@ export default function App() {
       return;
     }
     setIsCreateSetOpen(true);
-  };
-
-  const handleOpenAiGenerate = (folderId = null) => {
-    if (!currentUserRef.current) {
-      requireAuth('tự động tạo học phần bằng Trợ lý AI', 'register');
-      return;
-    }
-    setAiGenerateFolderId(folderId || activeFolderId || null);
-    setIsAiGenerateOpen(true);
   };
 
   const handleOpenImport = () => {
@@ -543,10 +550,6 @@ export default function App() {
         e.target.isContentEditable
       ) {
         return;
-      }
-      if (e.key === 'a' || e.key === 'A') {
-        e.preventDefault();
-        handleOpenAiGenerate();
       }
       if (e.key === 'i' || e.key === 'I') {
         e.preventDefault();
@@ -864,7 +867,6 @@ export default function App() {
         activeSetId={activeSet?.id}
         onSelectSet={handleSelectSet}
         onOpenCreateSet={handleOpenCreateSet}
-        onOpenAiGenerate={() => handleOpenAiGenerate()}
         onOpenImport={handleOpenImport}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenHelp={() => setIsHelpOpen(true)}
@@ -1247,21 +1249,7 @@ export default function App() {
                 handleSelectSet(setId);
               }}
               onOpenCreateSet={handleOpenCreateSet}
-              onOpenAiGenerate={(folderId) => handleOpenAiGenerate(folderId)}
               onOpenImport={handleOpenImport}
-            />
-          </Suspense>
-        )}
-
-        {isAiGenerateOpen && (
-          <Suspense fallback={null}>
-            <AiGenerateModal
-              isOpen={isAiGenerateOpen}
-              onClose={() => setIsAiGenerateOpen(false)}
-              onImportSet={handleImportSet}
-              folders={folders}
-              activeFolderId={aiGenerateFolderId}
-              onOpenSettings={() => setIsSettingsOpen(true)}
             />
           </Suspense>
         )}

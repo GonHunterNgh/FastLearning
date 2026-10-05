@@ -116,7 +116,7 @@ export default function DailyDueGreetingModal({
                 <strong style={{ color: '#ff725b' }}>{dueSets.length} học phần</strong> ({totalDueCount} từ vựng cần ôn tập để nhớ lâu hơn) trên toàn bộ {totalSetsCount} học phần.
               </>
             ) : (
-              <>Tuyệt vời! Bạn đã hoàn thành toàn bộ từ vựng đến hạn hôm nay.</>
+              <>Tuyệt vời! Bạn đã hoàn thành toàn bộ bài ôn hôm nay.</>
             )}
           </p>
 

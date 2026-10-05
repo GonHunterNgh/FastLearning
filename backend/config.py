@@ -25,6 +25,8 @@ OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "https://ollama.com/v1")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 OPENROUTER_BASE_URL = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 
+INVITE_CODE = os.getenv("INVITE_CODE", "vip2026")
+
 cache_env = os.getenv("AUDIO_CACHE_DIR", "")
 if cache_env:
     raw_path = Path(cache_env)
