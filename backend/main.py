@@ -306,6 +306,7 @@ async def text_to_speech(req: TTSRequest, request: Request):
         voice, rate, pitch = validate_ssml_params(voice, rate, pitch)
 
         db = SessionLocal()
+        hit = None
         try:
             # Giong free-only chua co audio -> xep hang render + tam phat giong 1
             serve_voice, voice_fallback = voice, False
@@ -327,6 +328,12 @@ async def text_to_speech(req: TTSRequest, request: Request):
                 if voice_fallback:
                     headers["X-Voice-Fallback"] = "true"
                 return Response(content=hit, media_type="audio/mpeg", headers=headers)
+        except Exception as e:
+            # DB chet thi van phat nhu cu (truc tiep Azure), khong vo response
+            print(f"Audio lookup failed, falling back to direct synth: {e}")
+            serve_voice = voice if not is_free_only(voice) else fallback_voice(voice)
+            voice_fallback = is_free_only(voice)
+            hit = None
         finally:
             db.close()
 
@@ -339,13 +346,16 @@ async def text_to_speech(req: TTSRequest, request: Request):
             pitch=pitch,
         )
         # Write-through disk + DB (origin azure: Mac se nang cap free sau)
-        db = SessionLocal()
         try:
-            store_synthesized(db, req.text, serve_voice, rate, pitch, audio_bytes, origin="azure")
-            if not is_free_only(serve_voice):
-                enqueue_texts(db, [req.text], serve_voice, rate, pitch)
-        finally:
-            db.close()
+            db = SessionLocal()
+            try:
+                store_synthesized(db, req.text, serve_voice, rate, pitch, audio_bytes, origin="azure")
+                if not is_free_only(serve_voice):
+                    enqueue_texts(db, [req.text], serve_voice, rate, pitch)
+            finally:
+                db.close()
+        except Exception as e:
+            print(f"Audio write-through failed (non-fatal): {e}")
 
         return Response(
             content=audio_bytes,

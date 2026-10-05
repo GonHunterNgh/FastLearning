@@ -159,4 +159,16 @@
      - Tạo và đẩy toàn bộ thay đổi lên nhánh `development` trên GitHub (`origin/development`) để kiểm thử cô lập mà không ảnh hưởng nhánh `main`.
 - **Hệ quả**: Học viên vào học ngay đúng bài được giao mà không cần tìm kiếm; giáo viên phân bổ lịch linh hoạt; việc kiểm thử lịch học diễn ra tức thì với 1 click mock seeder và time-travel simulator; bảo mật và cách ly dữ liệu học sinh/khách được đảm bảo 100%.
 
+---
+
+## ADR-0XX: Mac Render Farm + 10 giọng (free trước, gốc sau)
+- **Ngày quyết định**: 2026-10-05
+- **Bối cảnh**: Azure TTS tính tiền theo ký tự; disk Render ephemeral nên `cache/audio/` mất mỗi redeploy; Mac Air M5 dư GPU lúc rảnh.
+- **Quyết định**:
+  1. Serve 3 tầng: file disk → Postgres (`audio_cache`) → synthesize. Key md5 cũ giữ nguyên nên cache Azure cũ tái dùng.
+  2. Hàng đợi `render_jobs`: miss thì Azure 1 từ trả ngay + enqueue; Mac worker poll → render MLX → upload (disk + DB `origin=free`).
+  3. 10 slot giọng (canonical `services/voice_slots.py`): slot 1-4 giữ id Azure (có free thì phát free, chưa có thì gốc + enqueue nâng cấp); slot 5-10 free-only, miss thì tạm phát Giọng 1 kèm header `X-Voice-Fallback`.
+- **Phương án bị từ chối**: R2/S3 ngay (thừa ở scale hiện tại, Supabase 500MB ≈ 5000 từ đủ dùng); chạy MLX realtime trên server (Render không GPU, CPU chậm ~5x realtime).
+- **Hệ quả**: Từ nghe rồi phát 0ms/0đ; từ mới tốn đúng 1 call Azure rồi free dần về 0.
+
 
