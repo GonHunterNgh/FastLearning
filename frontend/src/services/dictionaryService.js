@@ -98,12 +98,13 @@ export async function lookupDictionary(word) {
   if (!cleanWord) return null;
 
   try {
-    const resp = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(cleanWord)}`);
+    const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(1800) : undefined;
+    const resp = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(cleanWord)}`, { signal });
     if (!resp.ok) {
       if (resp.status === 404) {
         return null;
       }
-      throw new Error(`Dictionary API error: ${resp.status}`);
+      return null;
     }
     const data = await resp.json();
     if (!Array.isArray(data) || data.length === 0) {
@@ -157,7 +158,7 @@ export async function lookupDictionary(word) {
       raw: data,
     };
   } catch (err) {
-    console.error(`Error looking up dictionary for "${cleanWord}":`, err);
+    // Graceful fallback when free dictionary API is offline or times out
     return null;
   }
 }

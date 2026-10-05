@@ -258,6 +258,17 @@ class TranslateExampleRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=1000, description="English example sentence to translate")
     groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
 
+class SenseItem(BaseModel):
+    id: Optional[str] = Field(None, description="Sense ID")
+    pos: Optional[str] = Field(None, description="Part of speech")
+    definition: str = Field(..., description="Vietnamese definition")
+
+class SenseExamplesRequest(BaseModel):
+    word: str = Field(..., min_length=1, max_length=100, description="Target word")
+    senses: List[SenseItem] = Field(..., min_length=1, max_length=10, description="List of senses")
+    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
+    api_key: Optional[str] = Field(None, description="Optional override API key")
+
 class ScrapeQuizletRequest(BaseModel):
     url: str = Field(..., min_length=5, description="Quizlet study set URL")
 
@@ -409,6 +420,21 @@ async def suggest_word(req: SuggestWordRequest, request: Request):
         return {"success": True, "suggestion": suggestion}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/ai/sense-examples")
+@rate_limit(max_requests=30, window_seconds=60, endpoint_name="sense_examples", bypass_authenticated=True)
+async def generate_sense_examples_route(req: SenseExamplesRequest, request: Request):
+    try:
+        senses_dict = [{"id": s.id, "pos": s.pos, "definition": s.definition} for s in req.senses]
+        examples = await ai_service.generate_sense_examples(
+            word=req.word,
+            senses=senses_dict,
+            groq_api_key=req.groq_api_key,
+            api_key=req.api_key,
+        )
+        return {"success": True, "examples": examples}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

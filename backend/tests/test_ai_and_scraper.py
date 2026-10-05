@@ -90,3 +90,26 @@ def test_parse_ai_json_response():
     assert cards[0]["term"] == "perseverance"
     assert cards[0]["ipa"] == "/ˌpɜː.sɪˈvɪə.rəns/"
     assert "kiên trì" in cards[0]["definition"]
+
+@pytest.mark.asyncio
+async def test_generate_sense_examples_mock():
+    from main import app
+    from fastapi.testclient import TestClient
+    client = TestClient(app)
+    # Test endpoint rejects empty word/senses
+    res = client.post("/api/ai/sense-examples", json={"word": "", "senses": []})
+    assert res.status_code == 422
+
+    # Test endpoint handles valid payload
+    res = client.post("/api/ai/sense-examples", json={
+        "word": "mentor",
+        "senses": [{"id": "s1", "definition": "người cố vấn"}]
+    })
+    assert res.status_code == 200
+    data = res.json()
+    assert data["success"] is True
+    assert isinstance(data["examples"], list)
+    if data["examples"]:
+        assert data["examples"][0]["id"] == "s1"
+        assert "en" in data["examples"][0]
+        assert "vi" in data["examples"][0]

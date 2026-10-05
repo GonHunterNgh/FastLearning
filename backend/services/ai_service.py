@@ -323,3 +323,105 @@ class AIService:
         }
         ai_response_cache.set(cache_key, result)
         return result
+
+    async def generate_sense_examples(
+        self,
+        word: str,
+        senses: List[Dict[str, Any]],
+        groq_api_key: Optional[str] = None,
+        api_key: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        clean_word = (word or "").strip()
+        if not clean_word or not senses:
+            return []
+
+        groq_key = groq_api_key or (api_key if api_key and api_key.startswith("gsk_") else None) or config.GROQ_API_KEY
+        groq_url = f"{config.GROQ_BASE_URL}/chat/completions"
+        groq_model = config.GROQ_MODEL
+
+        senses_lines = []
+        for i, s in enumerate(senses):
+            sid = s.get("id") or f"sense-{i}"
+            sdef = s.get("definition") or ""
+            senses_lines.append(f"- ID: {sid} | Nghĩa: {sdef}")
+        senses_text = "\n".join(senses_lines)
+
+        prompt = (
+            f"You are an expert English-Vietnamese linguist. For the English word '{clean_word}', "
+            f"we have the following Vietnamese definitions/senses:\n{senses_text}\n\n"
+            "For each sense above, generate ONE natural English example sentence demonstrating that specific meaning in everyday life, "
+            "and provide its natural Vietnamese translation.\n"
+            "Return a JSON array of objects with the exact keys:\n"
+            "- 'id': the exact ID from above\n"
+            "- 'en': natural English example sentence\n"
+            "- 'vi': natural Vietnamese translation\n"
+            "Output ONLY the JSON array."
+        )
+
+        messages = [
+            {"role": "user", "content": prompt}
+        ]
+
+        content = ""
+        if groq_key:
+            try:
+                headers = {
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {groq_key}",
+                }
+                payload = {
+                    "model": groq_model,
+                    "messages": messages,
+                    "temperature": 0.2,
+                    "max_tokens": 500,
+                }
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    resp = await client.post(groq_url, headers=headers, json=payload)
+                    if resp.status_code == 200:
+                        content = resp.json()["choices"][0]["message"]["content"]
+            except Exception as e:
+                print(f"Groq generate_sense_examples warning: {e}")
+
+        # Fallback to OpenCode Zen if Groq failed
+        active_zen_key = api_key or self.api_key
+        if not content and active_zen_key:
+            try:
+                headers = {
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {active_zen_key}",
+                }
+                payload = {
+                    "model": self.default_model,
+                    "messages": messages,
+                    "temperature": 0.3,
+                    "max_tokens": 500,
+                }
+                async with httpx.AsyncClient(timeout=15.0) as client:
+                    resp = await client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload)
+                    if resp.status_code == 200:
+                        content = resp.json()["choices"][0]["message"]["content"]
+            except Exception as e:
+                print(f"OpenCode Zen fallback warning: {e}")
+
+        if not content:
+            return []
+
+        try:
+            cleaned_text = re.sub(r"^```(?:json)?\s*", "", content.strip(), flags=re.MULTILINE)
+            cleaned_text = re.sub(r"\s*```$", "", cleaned_text, flags=re.MULTILINE).strip()
+            arr_match = re.search(r"\[.*\]", cleaned_text, re.DOTALL)
+            if arr_match:
+                data = json.loads(arr_match.group(0))
+                if isinstance(data, list):
+                    return [
+                        {
+                            "id": item.get("id"),
+                            "en": str(item.get("en", "")).strip(),
+                            "vi": str(item.get("vi", "")).strip(),
+                        }
+                        for item in data if isinstance(item, dict) and item.get("en")
+                    ]
+        except Exception as e:
+            print(f"Parse sense examples JSON error: {e}")
+
+        return []

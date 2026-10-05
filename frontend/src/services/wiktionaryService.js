@@ -1,10 +1,16 @@
-import { saveCustomWord } from './dictionaryService.js';
+import { lookupDictionary, saveCustomWord } from './dictionaryService.js';
 
 const SKIP_SECTIONS = new Set([
   'từ nguyên',
   'tham khảo',
   'cách phát âm',
   'cách dùng',
+  'chia động từ',
+  'từ phái sinh',
+  'dịch',
+  'từ đồng nghĩa',
+  'trái nghĩa',
+  'từ liên quan',
 ]);
 
 const POS_MAP = {
@@ -73,7 +79,14 @@ function splitExample(line) {
   };
 }
 
-function parseSenses(englishText) {
+function isHeadwordLine(line, word) {
+  if (!word) return false;
+  const s = line.trim().toLowerCase();
+  const w = word.toLowerCase();
+  return s === w || s.startsWith(w + ' ') || s.startsWith(w + '/') || s.startsWith(w + '\t') || s.startsWith(w + '(');
+}
+
+function parseSenses(englishText, cleanWord) {
   const senses = [];
   let currentPos = '';
   let currentDef = null;
@@ -110,6 +123,8 @@ function parseSenses(englishText) {
       }
       continue;
     }
+
+    if (isHeadwordLine(line, cleanWord)) continue;
 
     const definition = stripLeadingNotes(stripLeadingMarks(line));
     if (!definition) continue;
@@ -150,8 +165,23 @@ export async function lookupWiktionary(word) {
     const ipaMatch = englishText.match(/IPA(?:[^\n:]*):\s*\/([^\/]+)\//);
     const ipa = ipaMatch ? `/${ipaMatch[1]}/` : '';
 
-    // ponytail: chỉ giữ sense có sẵn câu ví dụ — sense không ví dụ bị bỏ để UI gọn + đỡ phải fetch bổ sung
-    const senses = parseSenses(englishText).filter((s) => s.example && s.example.trim());
+    const senses = parseSenses(englishText, cleanWord);
+
+    // Prioritize a sense that has an example if one exists, otherwise pick the first sense
+    const primaryWithExample = senses.find((s) => s.example && s.example.trim());
+    const primarySense = primaryWithExample || senses[0] || null;
+
+    // Fallback: If primary sense has no example, try Free Dictionary API
+    if (primarySense && !primarySense.example) {
+      try {
+        const dict = await lookupDictionary(cleanWord);
+        if (dict?.primaryExample) {
+          primarySense.example = dict.primaryExample;
+        }
+      } catch (e) {
+        // ignore fallback error
+      }
+    }
 
     saveCustomWord(cleanWord);
 
@@ -159,7 +189,7 @@ export async function lookupWiktionary(word) {
       word: cleanWord,
       ipa,
       senses,
-      primarySense: senses[0] || null,
+      primarySense,
       definitions: senses.map((sense) => sense.definition).filter(Boolean),
       examples: senses
         .filter((sense) => sense.example)

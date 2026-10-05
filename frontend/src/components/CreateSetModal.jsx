@@ -13,7 +13,7 @@ import {
   Volume2,
   Zap,
 } from 'lucide-react';
-import { suggestWord, playAudio, fetchBatchPhonetics } from '../services/api';
+import { suggestWord, playAudio, fetchBatchPhonetics, generateSenseExamples } from '../services/api';
 import { getAppSettings } from '../services/storage';
 import { findExistingExamples } from '../services/exampleMatcher';
 import { toast } from '../services/toast';
@@ -205,53 +205,130 @@ export default function CreateSetModal({
     const cleanWord = raw.split('\n')[0].replace(/\([^)]*\)/g, '').trim().toLowerCase();
     if (!cleanWord) return;
 
-    // ponytail: chạy song song IPA + Wiktionary (đã lọc sense có ví dụ), bỏ dictionaryapi.dev ở giữa cho nhanh
+    // Chạy song song IPA + Wiktionary
     const [pMap, wData] = await Promise.all([
       !card.ipa.trim() ? fetchBatchPhonetics([cleanWord]).catch(() => null) : Promise.resolve(null),
       lookupWiktionary(cleanWord).catch(() => null),
     ]);
 
-    if (pMap && pMap[cleanWord]) {
-      handleUpdateCard(cardId, 'ipa', pMap[cleanWord]);
+    let finalWData = wData;
+    if (!finalWData || !finalWData.definitions || finalWData.definitions.length === 0) {
+      // Fallback AI nếu từ chưa có trên từ điển Wiktionary
+      try {
+        const aiRes = await suggestWord(cleanWord);
+        if (aiRes) {
+          finalWData = {
+            ipa: aiRes.ipa || '',
+            senses: (aiRes.definitions || [aiRes.definition]).filter(Boolean).map((d, i) => ({
+              id: 'ai-sense-' + i,
+              pos: aiRes.pos || 'n',
+              definition: d,
+              example: aiRes.example || '',
+              example_vi: aiRes.example_vi || '',
+            })),
+            primarySense: {
+              id: 'ai-sense-0',
+              pos: aiRes.pos || 'n',
+              definition: aiRes.definition || '',
+              example: aiRes.example || '',
+              example_vi: aiRes.example_vi || '',
+            },
+            definitions: aiRes.definitions || [aiRes.definition],
+            examples: aiRes.examples || (aiRes.example ? [{ en: aiRes.example, vi: aiRes.example_vi || '' }] : []),
+          };
+        }
+      } catch (e) {
+        // bỏ qua lỗi fallback AI
+      }
     }
 
     try {
-      if (wData) {
-        const primary = wData.primarySense;
-        const senses = Array.isArray(wData.senses) ? wData.senses : [];
+      const phoneticsIpa = pMap && pMap[cleanWord] ? pMap[cleanWord] : '';
+      if (finalWData) {
+        const primary = finalWData.primarySense;
+        const senses = Array.isArray(finalWData.senses) ? finalWData.senses : [];
         setCards((prev) => {
           const updated = prev.map((c) => {
             if (c.id !== cardId) return c;
             const isDefEmpty = !c.definition.trim();
+            const matchedExs = findExistingExamples(cleanWord, null, primary?.pos || c.pos);
+            const fallbackEx = matchedExs[0] || null;
+
             const next = {
               ...c,
               senses,
               selectedSenseId: isDefEmpty ? (primary?.id || '') : '',
               aiOptions: {
-                definitions: wData.definitions?.length
-                  ? wData.definitions
+                definitions: finalWData.definitions?.length
+                  ? finalWData.definitions
                   : senses.map((sense) => sense.definition).filter(Boolean),
-                examples: wData.examples?.length
-                  ? wData.examples
+                examples: finalWData.examples?.length
+                  ? finalWData.examples
                   : senses
                       .filter((sense) => sense.example)
                       .map((sense) => ({ en: sense.example, vi: sense.example_vi || '' })),
               },
             };
-            if (!c.ipa.trim() && wData.ipa) {
-              next.ipa = wData.ipa;
+            if (!c.ipa.trim()) {
+              next.ipa = phoneticsIpa || finalWData.ipa || '';
             }
             if (isDefEmpty && primary) {
               next.definition = primary.definition || '';
-              next.example = primary.example || '';
-              next.example_vi = primary.example_vi || '';
+              next.example = primary.example || (fallbackEx ? fallbackEx.en : '');
+              next.example_vi = primary.example_vi || (fallbackEx ? (fallbackEx.vi || '') : '');
               if (primary.pos) next.pos = primary.pos;
             }
-            next.matchedExamples = findExistingExamples(next.term, null, next.pos);
+            next.matchedExamples = matchedExs.length > 0 ? matchedExs : (c.matchedExamples || []);
             return next;
           });
           return ensureTrailingEmptyCard(updated);
         });
+
+        // Nếu các nét nghĩa chưa có câu ví dụ, gọi Groq xử lý tự động tạo câu ví dụ dựa trên các nét nghĩa
+        if (senses.length > 0 && senses.some((s) => !s.example || !s.example.trim())) {
+          generateSenseExamples(cleanWord, senses)
+            .then((genList) => {
+              if (!genList || genList.length === 0) return;
+              const exMap = new Map(genList.map((g) => [g.id, g]));
+
+              setCards((prev) => {
+                const updated = prev.map((c) => {
+                  if (c.id !== cardId) return c;
+                  const updatedSenses = c.senses.map((s) => {
+                    const found = exMap.get(s.id);
+                    if (found && (!s.example || !s.example.trim())) {
+                      return { ...s, example: found.en, example_vi: found.vi };
+                    }
+                    return s;
+                  });
+
+                  const activeSense =
+                    updatedSenses.find((s) => s.id === c.selectedSenseId) || updatedSenses[0];
+
+                  const next = {
+                    ...c,
+                    senses: updatedSenses,
+                    aiOptions: {
+                      ...c.aiOptions,
+                      examples: genList.map((g) => ({ en: g.en, vi: g.vi })),
+                    },
+                  };
+
+                  // Nếu câu ví dụ hiện tại chưa có, tự động áp dụng ví dụ của nét nghĩa đang chọn
+                  if (!c.example.trim() && activeSense && activeSense.example) {
+                    next.example = activeSense.example;
+                    next.example_vi = activeSense.example_vi || '';
+                  }
+
+                  return next;
+                });
+                return ensureTrailingEmptyCard(updated);
+              });
+            })
+            .catch(() => {});
+        }
+      } else if (phoneticsIpa) {
+        handleUpdateCard(cardId, 'ipa', phoneticsIpa);
       }
     } catch (err) {
       setCards((prev) =>
@@ -270,8 +347,8 @@ export default function CreateSetModal({
         const next = {
           ...c,
           definition: sense.definition || '',
-          example: sense.example || '',
-          example_vi: sense.example_vi || '',
+          example: sense.example || c.example || '',
+          example_vi: sense.example_vi || c.example_vi || '',
           selectedSenseId: sense.id || '',
         };
         if (sense.pos) next.pos = sense.pos;
@@ -280,6 +357,18 @@ export default function CreateSetModal({
       });
       return ensureTrailingEmptyCard(updated);
     });
+
+    // Tự động cuộn và tạo hiệu ứng trỏ đến đúng ô câu ví dụ tương ứng
+    setTimeout(() => {
+      const exEl = document.getElementById(`example-input-${cardId}`);
+      if (exEl) {
+        exEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        exEl.classList.add('highlight-pulse');
+        setTimeout(() => {
+          exEl.classList.remove('highlight-pulse');
+        }, 1000);
+      }
+    }, 60);
   };
 
   // Submit and create set
@@ -579,6 +668,7 @@ export default function CreateSetModal({
                       {/* Delete Card Button */}
                       <button
                         type="button"
+                        tabIndex={-1}
                         className="btn btn-icon btn-ghost"
                         onClick={() => handleRemoveCard(card.id)}
                         title="Xóa thẻ này"
@@ -606,14 +696,21 @@ export default function CreateSetModal({
                         Từ tiếng Anh <span style={{ color: '#ef4444' }}>*</span>
                       </label>
                       <TermAutocompleteInput
+                        id={`term-input-${card.id}`}
                         value={card.term}
                         onChange={(val) => handleUpdateCard(card.id, 'term', val)}
                         onSelectWord={(word) => {
                           handleUpdateCard(card.id, 'term', word);
                           handleCardTermBlurOrSelect(card.id, word);
+                          const defEl = document.getElementById(`def-input-${card.id}`);
+                          if (defEl) defEl.focus();
                         }}
                         onBlur={() => handleCardTermBlurOrSelect(card.id, card.term)}
-                        onEnter={() => handleCardTermBlurOrSelect(card.id, card.term)}
+                        onEnter={() => {
+                          handleCardTermBlurOrSelect(card.id, card.term);
+                          const defEl = document.getElementById(`def-input-${card.id}`);
+                          if (defEl) defEl.focus();
+                        }}
                         placeholder="Ví dụ: resilient, accommodate..."
                         style={{
                           width: '100%',
@@ -711,10 +808,18 @@ export default function CreateSetModal({
                       Nghĩa tiếng Việt <span style={{ color: '#ef4444' }}>*</span>
                     </label>
                     <input
+                      id={`def-input-${card.id}`}
                       type="text"
                       placeholder="Ví dụ: kiên cường, có khả năng phục hồi nhanh..."
                       value={card.definition}
                       onChange={(e) => handleUpdateCard(card.id, 'definition', e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Tab' && !e.shiftKey) {
+                          e.preventDefault();
+                          const exEl = document.getElementById(`example-input-${card.id}`);
+                          if (exEl) exEl.focus();
+                        }
+                      }}
                       style={{
                         width: '100%',
                         padding: '8px 12px',
@@ -748,6 +853,7 @@ export default function CreateSetModal({
                             <button
                               key={sense.id}
                               type="button"
+                              tabIndex={-1}
                               onClick={() => handleSelectSense(card.id, sense)}
                               title="Nhấp để áp dụng nét nghĩa và câu ví dụ này"
                               style={{
@@ -793,6 +899,7 @@ export default function CreateSetModal({
                             <button
                               key={defIdx}
                               type="button"
+                              tabIndex={-1}
                               onClick={() => handleUpdateCard(card.id, 'definition', def)}
                               title="Nhấp để áp dụng nghĩa này"
                               style={{
@@ -839,10 +946,18 @@ export default function CreateSetModal({
                         Câu ví dụ (Tiếng Anh)
                       </label>
                       <textarea
+                        id={`example-input-${card.id}`}
                         rows={2}
                         placeholder="She showed a resilient spirit in the face of adversity."
                         value={card.example}
                         onChange={(e) => handleUpdateCard(card.id, 'example', e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Tab' && !e.shiftKey) {
+                            e.preventDefault();
+                            const exViEl = document.getElementById(`example-vi-input-${card.id}`);
+                            if (exViEl) exViEl.focus();
+                          }
+                        }}
                         style={{
                           width: '100%',
                           padding: '8px 12px',
@@ -871,10 +986,21 @@ export default function CreateSetModal({
                         Dịch câu ví dụ (Tiếng Việt)
                       </label>
                       <textarea
+                        id={`example-vi-input-${card.id}`}
                         rows={2}
                         placeholder="Cô ấy đã thể hiện một tinh thần kiên cường khi đối mặt với nghịch cảnh."
                         value={card.example_vi}
                         onChange={(e) => handleUpdateCard(card.id, 'example_vi', e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Tab' && !e.shiftKey) {
+                            const nextCard = cards[index + 1];
+                            if (nextCard) {
+                              e.preventDefault();
+                              const nextTermEl = document.getElementById(`term-input-${nextCard.id}`);
+                              if (nextTermEl) nextTermEl.focus();
+                            }
+                          }
+                        }}
                         style={{
                           width: '100%',
                           padding: '8px 12px',
@@ -941,6 +1067,7 @@ export default function CreateSetModal({
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                                 <button
                                   type="button"
+                                  tabIndex={-1}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     playAudio(exObj.en).catch(() => {});
@@ -964,6 +1091,7 @@ export default function CreateSetModal({
                                 </button>
                                 <button
                                   type="button"
+                                  tabIndex={-1}
                                   onClick={() => {
                                     handleUpdateCard(card.id, 'example', exObj.en);
                                     if (exObj.vi) handleUpdateCard(card.id, 'example_vi', exObj.vi);
@@ -974,7 +1102,6 @@ export default function CreateSetModal({
                                     borderRadius: 6,
                                     padding: '5px 9px',
                                     color: isSelected ? '#ffffff' : '#34d399',
-                                    fontSize: 11,
                                     fontWeight: 600,
                                     cursor: 'pointer',
                                     display: 'flex',

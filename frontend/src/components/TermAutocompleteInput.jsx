@@ -7,6 +7,7 @@ import { getAutocompleteSuggestions } from '../services/dictionaryService';
  * and user's custom dictionary in localStorage.
  */
 export default function TermAutocompleteInput({
+  id,
   value = '',
   onChange,
   onSelectWord,
@@ -120,6 +121,7 @@ export default function TermAutocompleteInput({
     >
       <input
         ref={inputRef}
+        id={id}
         type="text"
         className={className}
         value={value}

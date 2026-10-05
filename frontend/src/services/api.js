@@ -502,6 +502,38 @@ export async function suggestWord(word) {
   return suggestion;
 }
 
+export async function generateSenseExamples(word, senses) {
+  if (!word || !senses || senses.length === 0) return [];
+  const settings = getAppSettings();
+  const apiKey = settings.groqApiKey || settings.opencodeApiKey || null;
+
+  try {
+    const res = await fetch('/api/ai/sense-examples', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        word: word.trim(),
+        senses: senses.map((s, idx) => ({
+          id: s.id || `sense-${idx}`,
+          pos: s.pos || '',
+          definition: s.definition || '',
+        })),
+        groq_api_key: apiKey,
+        api_key: apiKey,
+      }),
+    });
+
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.examples || [];
+  } catch (err) {
+    console.warn('generateSenseExamples failed:', err);
+    return [];
+  }
+}
+
 export async function parseGoogleSheet(url) {
   if (!url || !url.trim()) {
     throw new Error('Vui lòng nhập link Google Sheet.');

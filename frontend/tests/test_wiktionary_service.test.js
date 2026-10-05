@@ -20,3 +20,18 @@ test('lookupWiktionary: làm sạch từ có POS trong ngoặc và lấy kết q
     assert.ok(res.definitions.length > 0, 'Phải có danh sách definitions');
   }
 });
+
+test('lookupWiktionary: từ không có ví dụ inline trên Wiktionary (mentor, riverside) vẫn trả về đầy đủ senses và definition', async () => {
+  const res = await lookupWiktionary('mentor');
+  assert.ok(res, 'mentor phải tìm thấy kết quả');
+  assert.ok(res.senses.length > 0, 'mentor phải có senses');
+  assert.ok(
+    res.primarySense?.definition.includes('cố vấn') || res.primarySense?.definition.includes('thầy'),
+    'Định nghĩa mentor phải chính xác'
+  );
+
+  const resRiver = await lookupWiktionary('riverside');
+  assert.ok(resRiver, 'riverside phải tìm thấy kết quả');
+  assert.ok(resRiver.senses.length > 0, 'riverside phải có senses');
+  assert.equal(resRiver.primarySense?.definition, 'Bờ sông.');
+});

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2, Zap, Languages } from 'lucide-react';
-import { playAudio, fetchBatchPhonetics, suggestWord, translateExample } from '../services/api';
+import { playAudio, fetchBatchPhonetics, suggestWord, translateExample, generateSenseExamples } from '../services/api';
 import { parseCardTerm } from '../services/termParser';
 import { getAppSettings } from '../services/storage';
 import { findExistingExamples } from '../services/exampleMatcher';
@@ -103,6 +103,31 @@ function TermsList({
         } else {
           setSelectedSenseId('');
         }
+
+        // Nếu các nét nghĩa chưa có ví dụ, gọi Groq sinh ví dụ tự động
+        if (wData.senses && wData.senses.length > 0 && wData.senses.some((s) => !s.example || !s.example.trim())) {
+          generateSenseExamples(cleanWord, wData.senses)
+            .then((genList) => {
+              if (!genList || genList.length === 0) return;
+              const exMap = new Map(genList.map((g) => [g.id, g]));
+              setSenses((prevSenses) =>
+                prevSenses.map((s) => {
+                  const found = exMap.get(s.id);
+                  if (found && (!s.example || !s.example.trim())) {
+                    return { ...s, example: found.en, example_vi: found.vi };
+                  }
+                  return s;
+                })
+              );
+              setNewExample((prevEx) => {
+                if (!prevEx.trim() && genList[0]?.en) {
+                  return genList[0].en;
+                }
+                return prevEx;
+              });
+            })
+            .catch(() => {});
+        }
       } else {
         setSenses([]);
         setSelectedSenseId('');
@@ -116,8 +141,20 @@ function TermsList({
   const handleSelectSense = (sense) => {
     if (!sense) return;
     setNewDef(sense.definition || '');
-    setNewExample(sense.example || '');
+    if (sense.example) {
+      setNewExample(sense.example);
+    }
     setSelectedSenseId(sense.id || '');
+
+    // Tự động cuộn và tạo hiệu ứng trỏ đến đúng ô câu ví dụ
+    setTimeout(() => {
+      const exEl = document.getElementById('new-example-input');
+      if (exEl) {
+        exEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        exEl.classList.add('highlight-pulse');
+        setTimeout(() => exEl.classList.remove('highlight-pulse'), 1000);
+      }
+    }, 60);
   };
 
   // Manual AI suggest trigger (Only called when user explicitly clicks "Gợi ý AI")
@@ -474,6 +511,7 @@ function TermsList({
           <div className="form-group">
             <label className="form-label">Nghĩa tiếng Việt (*)</label>
             <input
+              id="new-def-input"
               type="text"
               className="form-input"
               placeholder="Ví dụ: phi thường, lạ thường"
@@ -481,6 +519,12 @@ function TermsList({
               onChange={(e) => {
                 setNewDef(e.target.value);
                 setSelectedSenseId('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Tab' && !e.shiftKey) {
+                  e.preventDefault();
+                  document.getElementById('new-example-input')?.focus();
+                }
               }}
               required
             />
@@ -496,6 +540,7 @@ function TermsList({
                       <button
                         key={sense.id || sense.definition}
                         type="button"
+                        tabIndex={-1}
                         onClick={() => handleSelectSense(sense)}
                         style={{
                           display: 'inline-flex',
@@ -525,6 +570,7 @@ function TermsList({
           <div className="form-group">
             <label className="form-label">Câu ví dụ tiếng Anh (tùy chọn)</label>
             <input
+              id="new-example-input"
               type="text"
               className="form-input"
               placeholder="Ví dụ: She has an extraordinary talent for music."
