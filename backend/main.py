@@ -16,7 +16,10 @@ from models import User
 from auth import hash_password, verify_password, get_current_approved_user
 import models
 from routes import auth_routes, sync_routes, feedback_routes, schedule_routes, push_routes
-from services.tts_service import TTSService
+from services.tts_service import TTSService, validate_ssml_params
+from services.audio_serve import lookup_cached, store_synthesized
+from services.render_queue import cache_key_for, enqueue_texts, is_free_ready
+from services.voice_slots import fallback_voice, is_free_only
 from services.ai_service import AIService
 from services.quizlet_scraper import scrape_quizlet_url, QuizletBlockedException
 from services.phonetics_service import get_word_ipa, get_batch_ipa
@@ -299,27 +302,49 @@ async def text_to_speech(req: TTSRequest, request: Request):
         voice = req.voice or "en-GB-SoniaNeural"
         rate = req.rate or "0%"
         pitch = req.pitch or "0%"
+        voice, rate, pitch = validate_ssml_params(voice, rate, pitch)
 
-        # Check if file exists in cache first to serve FileResponse (zero Python RAM overhead via kernel sendfile)
-        cached_file = service.get_cached_file(text=req.text, voice=voice, rate=rate, pitch=pitch)
-        if cached_file:
-            return FileResponse(
-                path=cached_file,
-                media_type="audio/mpeg",
-                headers={
+        db = SessionLocal()
+        try:
+            # Giong free-only chua co audio -> xep hang render + tam phat giong 1
+            serve_voice, voice_fallback = voice, False
+            if is_free_only(voice) and lookup_cached(db, req.text, voice, rate, pitch) is None:
+                enqueue_texts(db, [req.text], voice, rate, pitch)
+                serve_voice, voice_fallback = fallback_voice(voice), True
+
+            # Disk -> DB (DB hit thi phuc hoi file disk)
+            hit = lookup_cached(db, req.text, serve_voice, rate, pitch)
+            if hit is not None:
+                if serve_voice == voice and not is_free_only(voice):
+                    # Dang phat ban Azure cu -> nho Mac render ban free nang cap dan
+                    if not is_free_ready(db, cache_key_for(req.text, voice, rate, pitch)):
+                        enqueue_texts(db, [req.text], voice, rate, pitch)
+                headers = {
                     "X-Audio-Cached": "true",
                     "Cache-Control": "public, max-age=31536000",
-                },
-            )
+                }
+                if voice_fallback:
+                    headers["X-Voice-Fallback"] = "true"
+                return Response(content=hit, media_type="audio/mpeg", headers=headers)
+        finally:
+            db.close()
 
         check_tts_rate_limit(request)
 
         audio_bytes, is_cached = await service.synthesize_speech(
             text=req.text,
-            voice=voice,
+            voice=serve_voice,
             rate=rate,
             pitch=pitch,
         )
+        # Write-through disk + DB (origin azure: Mac se nang cap free sau)
+        db = SessionLocal()
+        try:
+            store_synthesized(db, req.text, serve_voice, rate, pitch, audio_bytes, origin="azure")
+            if not is_free_only(serve_voice):
+                enqueue_texts(db, [req.text], serve_voice, rate, pitch)
+        finally:
+            db.close()
 
         return Response(
             content=audio_bytes,
@@ -327,6 +352,7 @@ async def text_to_speech(req: TTSRequest, request: Request):
             headers={
                 "X-Audio-Cached": "true" if is_cached else "false",
                 "Cache-Control": "public, max-age=31536000",
+                **({"X-Voice-Fallback": "true"} if voice_fallback else {}),
             },
         )
     except HTTPException:
