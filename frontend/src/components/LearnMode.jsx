@@ -713,6 +713,20 @@ function LearnMode({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleFlip, handleRate, handleSpeak, parsedFront, currentCard, isDefinitionFirst, isFlipped, handleToggleCardStar]);
 
+  // Ponytail: đưa user tới form "Thêm từ" có sẵn của TermsList bên dưới
+  // (LearnMode không có prop mở ImportModal nên nút Import chỉ dẫn về thư viện qua text).
+  const handleFocusAddTerm = useCallback(() => {
+    const section = document.querySelector('.learn-mode-terms-section');
+    if (section && section.scrollIntoView) {
+      section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    if (!document.getElementById('add-term-form')) {
+      section?.querySelector('.terms-btn-add')?.click();
+    } else {
+      document.getElementById('add-term-form')?.querySelector('input')?.focus();
+    }
+  }, []);
+
   // Scope handlers
   const handleStudyAllCards = () => {
     weakCardIdsRef.current.clear();
@@ -840,7 +854,29 @@ function LearnMode({
 
       {/* Main Study Area: Flashcard or Completion Screen */}
       {reviewQueue.length === 0 ? (
-        studyScope === 'starred' && starredCardsList.length === 0 ? (
+        initializedCards.length === 0 ? (
+          /* Empty Set Screen: chưa có thẻ nào — CTA tạo thẻ đầu tiên */
+          <div className="srs-complete-card" data-testid="learn-empty-set">
+            <div className="resume-icon-badge" style={{ background: 'var(--bg-secondary)', color: 'var(--text-secondary)' }}>
+              <Layers size={44} />
+            </div>
+            <h2 className="resume-title">Học phần này chưa có thẻ nào</h2>
+            <p className="resume-desc">
+              Hãy thêm từ vựng đầu tiên để bắt đầu học. Bạn cũng có thể import hàng loạt
+              từ Quizlet ở màn hình thư viện học phần.
+            </p>
+            <div className="resume-actions" style={{ marginTop: 20, display: 'flex', gap: 12, justifyContent: 'center' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleFocusAddTerm}
+                title="Mở form thêm từ vựng đầu tiên"
+              >
+                ＋ Thêm từ đầu tiên
+              </button>
+            </div>
+          </div>
+        ) : studyScope === 'starred' && starredCardsList.length === 0 ? (
           /* Empty Starred Cards Screen */
           <div className="srs-complete-card">
             <div className="resume-icon-badge" style={{ background: 'rgba(255, 205, 31, 0.15)', color: '#ffcd1f' }}>
@@ -859,6 +895,18 @@ function LearnMode({
               >
                 Học lại toàn bộ ({initializedCards.length})
               </button>
+            </div>
+          </div>
+        ) : reviewedCount === 0 && sessionLearnedCards.length === 0 ? (
+          /* Skeleton: queue rỗng nhưng bộ vẫn còn cards (đang chuyển bộ/khởi tạo) */
+          <div className="card-perspective-box" data-testid="learn-skeleton">
+            <div className="card-face card-front" role="status" aria-busy="true" aria-label="Đang tải thẻ học">
+              <div className="card-center-content">
+                <Loader2 size={36} className="spin-icon" style={{ color: 'var(--text-secondary)' }} />
+                <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginTop: 12 }}>
+                  Đang chuẩn bị thẻ học...
+                </p>
+              </div>
             </div>
           </div>
         ) : (
