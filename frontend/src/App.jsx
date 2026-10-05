@@ -622,32 +622,48 @@ export default function App() {
     }
   };
 
-  const handleDeleteActiveSet = async () => {
-    if (!activeSet) return;
-    const isGuestDefault = DEFAULT_GUEST_SETS.some((s) => s.id === activeSet.id);
+  const handleDeleteSet = async (setId) => {
+    const targetSet = sets.find((s) => s.id === setId) || (activeSet?.id === setId ? activeSet : null);
+    if (!targetSet) return false;
+    const isGuestDefault = DEFAULT_GUEST_SETS.some((s) => s.id === targetSet.id);
     const confirmMsg = isGuestDefault
-      ? `Bạn có chắc muốn ẩn học phần mẫu "${activeSet.title}" khỏi danh sách hiển thị không?`
-      : `Bạn có chắc chắn muốn xóa vĩnh viễn học phần "${activeSet.title}" không? Mọi từ vựng và tiến độ học sẽ bị xóa hoàn toàn và không thể khôi phục.`;
+      ? `Bạn có chắc muốn ẩn học phần mẫu "${targetSet.title}" khỏi danh sách hiển thị không?`
+      : `Bạn có chắc chắn muốn xóa bộ từ này không?\n\n"${targetSet.title}" (${targetSet.cards?.length || 0} thẻ)\nMọi từ vựng và tiến độ học sẽ bị xóa hoàn toàn và không thể khôi phục.`;
 
     const ok = await confirmDialog({
-      title: isGuestDefault ? 'Ẩn học phần mẫu' : 'Xóa học phần',
+      title: isGuestDefault ? 'Ẩn học phần mẫu' : 'Xóa bộ từ',
       message: confirmMsg,
       confirmLabel: isGuestDefault ? 'Ẩn' : 'Xóa vĩnh viễn',
     });
-    if (!ok) return;
+    if (!ok) return false;
 
-    const remainingSets = sets.filter((s) => s.id !== activeSet.id);
+    const remainingSets = sets.filter((s) => s.id !== targetSet.id);
     const updatedFolders = folders.map((f) => ({
       ...f,
-      setIds: Array.isArray(f.setIds) ? f.setIds.filter((id) => id !== activeSet.id) : [],
+      setIds: Array.isArray(f.setIds) ? f.setIds.filter((id) => id !== targetSet.id) : [],
     }));
 
-    updateSets(remainingSets);
-    updateFolders(updatedFolders);
+    setSets(remainingSets);
+    saveSets(remainingSets);
+    setFolders(updatedFolders);
+    saveFolders(updatedFolders);
+    if (currentUser) {
+      syncUserData(remainingSets, updatedFolders);
+    }
 
-    const nextId = remainingSets[0]?.id || '';
-    setActiveId(nextId);
-    setActiveSetId(nextId);
+    if (activeSetId === targetSet.id) {
+      const nextId = remainingSets[0]?.id || '';
+      setActiveId(nextId);
+      setActiveSetId(nextId);
+    }
+    toast(`Đã xóa bộ từ "${targetSet.title}"`, { type: 'info' });
+    return true;
+  };
+
+  const handleDeleteActiveSet = () => {
+    if (activeSet) {
+      handleDeleteSet(activeSet.id);
+    }
   };
 
   const playSuccessChime = useCallback(() => {
@@ -1236,6 +1252,7 @@ export default function App() {
               onSelectSet={(setId) => {
                 handleSelectSet(setId);
               }}
+              onDeleteSet={handleDeleteSet}
               onOpenCreateSet={handleOpenCreateSet}
               onOpenImport={handleOpenImport}
             />

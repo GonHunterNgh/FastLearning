@@ -1830,6 +1830,21 @@ button svg,
   text-align: center;
 }
 
+.folder-set-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  transition: all 0.15s ease;
+}
+
+.folder-set-item:hover {
+  border-color: rgba(66, 85, 255, 0.35);
+}
+
 .folder-modal-footer {
   border-top: 1px solid var(--border-color);
   padding: 14px 20px;
@@ -1918,6 +1933,22 @@ button svg,
     background: var(--bg-secondary) !important;
     border-top: 1px solid var(--border-color) !important;
     flex-shrink: 0 !important;
+  }
+
+  .folder-set-item {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+    padding: 12px 10px !important;
+  }
+
+  .folder-set-actions {
+    display: flex !important;
+    justify-content: flex-end !important;
+    width: 100% !important;
+    gap: 8px !important;
+    border-top: 1px dashed rgba(255, 255, 255, 0.08) !important;
+    padding-top: 8px !important;
   }
 }
 

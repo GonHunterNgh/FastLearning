@@ -3,6 +3,7 @@ import {
   X,
   Folder,
   FolderPlus,
+  FolderMinus,
   Trash2,
   Edit2,
   Check,
@@ -36,10 +37,11 @@ export default function FolderModal({
   onSelectFolder,
   onUpdateFolders,
   onSelectSet,
+  onDeleteSet,
   onOpenCreateSet,
   onOpenImport,
 }) {
-  const [selectedFolderId, setSelectedFolderId] = useState(activeFolderId || (folders[0]?.id ?? null));
+  const [selectedFolderId, setSelectedFolderId] = useState(activeFolderId || null);
   const [isCreating, setIsCreating] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [newFolderDesc, setNewFolderDesc] = useState('');
@@ -129,6 +131,23 @@ export default function FolderModal({
     setIsAddingExisting(false);
   };
 
+  const handleDeleteSetClick = async (s) => {
+    if (!onDeleteSet) return;
+    await onDeleteSet(s.id);
+  };
+
+  const handleRemoveFromFolderClick = async (s) => {
+    if (!currentFolder) return;
+    const ok = await confirmDialog({
+      title: 'Gỡ khỏi thư mục',
+      message: `Bạn có chắc muốn gỡ bộ từ "${s.title}" khỏi thư mục "${currentFolder.name}" không?\n(Bộ từ vẫn được giữ nguyên trong danh sách Tất cả học phần).`,
+      confirmLabel: 'Gỡ khỏi thư mục',
+    });
+    if (!ok) return;
+    const updated = removeSetFromFolder(folders, currentFolder.id, s.id);
+    onUpdateFolders(updated);
+  };
+
   const filteredExistingSets = sets.filter((s) => {
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
@@ -212,14 +231,22 @@ export default function FolderModal({
                 padding: '10px 12px',
                 borderRadius: 'var(--radius-md)',
                 cursor: 'pointer',
-                background: activeFolderId === null && !selectedFolderId ? 'rgba(66, 85, 255, 0.18)' : 'transparent',
-                border: activeFolderId === null && !selectedFolderId ? '1px solid #4255ff' : '1px solid transparent',
+                background: selectedFolderId === null ? 'rgba(66, 85, 255, 0.18)' : 'transparent',
+                border: selectedFolderId === null ? '1px solid #4255ff' : '1px solid transparent',
                 transition: 'all 0.15s ease',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Layers size={16} color="#939bb4" />
-                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>Tất cả học phần</span>
+                <Layers size={16} color={selectedFolderId === null ? '#4255ff' : '#939bb4'} />
+                <span
+                  style={{
+                    fontSize: 13,
+                    fontWeight: selectedFolderId === null ? 700 : 500,
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  Tất cả học phần
+                </span>
               </div>
               <span
                 style={{
@@ -762,7 +789,7 @@ export default function FolderModal({
                               </div>
                             </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                            <div className="folder-set-actions" style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                               <button
                                 type="button"
                                 className="btn btn-primary"
@@ -778,9 +805,18 @@ export default function FolderModal({
                               <button
                                 type="button"
                                 className="btn btn-ghost btn-icon"
+                                style={{ color: 'var(--text-secondary)', padding: 6 }}
+                                onClick={() => handleRemoveFromFolderClick(s)}
+                                title="Gỡ khỏi thư mục này"
+                              >
+                                <FolderMinus size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-icon"
                                 style={{ color: '#ff725b', padding: 6 }}
-                                onClick={() => handleToggleSetInFolder(currentFolder.id, s.id)}
-                                title="Gỡ khỏi thư mục này (không xóa học phần)"
+                                onClick={() => handleDeleteSetClick(s)}
+                                title="Xóa vĩnh viễn bộ từ này"
                               >
                                 <Trash2 size={15} />
                               </button>
@@ -793,8 +829,261 @@ export default function FolderModal({
                 )}
               </div>
             ) : (
-              <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-secondary)' }}>
-                Chọn một thư mục ở danh sách bên trái hoặc tạo mới để quản lý học phần.
+              /* All Sets View (Tất cả học phần) */
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                {/* Header for All Sets */}
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    borderBottom: '1px solid var(--border-color)',
+                    paddingBottom: 14,
+                    gap: 12,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <div
+                      style={{
+                        width: 36,
+                        height: 36,
+                        borderRadius: 10,
+                        background: 'rgba(66, 85, 255, 0.15)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Layers size={20} color="#4255ff" />
+                    </div>
+                    <div>
+                      <h3 style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+                        Tất cả học phần ({sets.length})
+                      </h3>
+                      <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '2px 0 0 0' }}>
+                        Toàn bộ các bộ từ trong tài khoản. Xem, học hoặc xóa bớt nhanh chóng.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ fontSize: 12, padding: '6px 12px', display: 'flex', alignItems: 'center', gap: 6 }}
+                      onClick={() => {
+                        onClose();
+                        if (onOpenCreateSet) onOpenCreateSet();
+                      }}
+                    >
+                      <PlusCircle size={14} />
+                      <span>Tạo học phần</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ fontSize: 12, padding: '6px 12px', display: 'flex', alignItems: 'center', gap: 6 }}
+                      onClick={() => {
+                        onClose();
+                        if (onOpenImport) onOpenImport();
+                      }}
+                    >
+                      <FolderPlus size={14} />
+                      <span>Nhập Quizlet</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Search Bar for All Sets */}
+                {sets.length > 0 && (
+                  <div style={{ position: 'relative' }}>
+                    <Search
+                      size={15}
+                      color="#939bb4"
+                      style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }}
+                    />
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder={`Tìm kiếm trong ${sets.length} bộ từ...`}
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      style={{ paddingLeft: 36, paddingRight: searchQuery ? 32 : 12, fontSize: 13 }}
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        style={{
+                          position: 'absolute',
+                          right: 8,
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          padding: 4,
+                          color: 'var(--text-secondary)',
+                        }}
+                        onClick={() => setSearchQuery('')}
+                        title="Xóa tìm kiếm"
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Sets List */}
+                {filteredExistingSets.length === 0 ? (
+                  <div className="folder-empty-state-box">
+                    <BookOpen size={28} color="#939bb4" />
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 2 }}>
+                        {sets.length === 0 ? 'Bạn chưa có học phần nào' : 'Không tìm thấy học phần phù hợp'}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                        {sets.length === 0
+                          ? 'Bắt đầu bằng cách tạo học phần mới hoặc nhập bộ từ từ Quizlet.'
+                          : `Không có học phần nào khớp với từ khóa "${searchQuery}".`}
+                      </div>
+                    </div>
+                    {sets.length === 0 && (
+                      <div className="folder-empty-action-btns">
+                        <button
+                          type="button"
+                          className="btn btn-primary folder-empty-btn"
+                          onClick={() => {
+                            onClose();
+                            if (onOpenCreateSet) onOpenCreateSet();
+                          }}
+                        >
+                          <PlusCircle size={14} />
+                          <span>Tạo học phần mới</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {filteredExistingSets.map((s) => {
+                      const parentFolders = folders.filter((f) => (f.setIds || []).includes(s.id));
+                      return (
+                        <div
+                          key={s.id}
+                          className="folder-set-item"
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            padding: '10px 14px',
+                            borderRadius: 'var(--radius-md)',
+                            background: 'var(--bg-card)',
+                            border: '1px solid var(--border-color)',
+                            transition: 'all 0.15s ease',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
+                            <div
+                              style={{
+                                width: 32,
+                                height: 32,
+                                borderRadius: 8,
+                                background: 'rgba(66, 85, 255, 0.12)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0,
+                              }}
+                            >
+                              <BookOpen size={16} color="#4255ff" />
+                            </div>
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div
+                                style={{
+                                  fontSize: 14,
+                                  fontWeight: 600,
+                                  color: 'var(--text-primary)',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                                title={s.title}
+                              >
+                                {s.title}
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: 12,
+                                  color: 'var(--text-secondary)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: 6,
+                                  flexWrap: 'wrap',
+                                  marginTop: 2,
+                                }}
+                              >
+                                <span>{s.cards?.length || 0} thẻ</span>
+                                {s.description && (
+                                  <span style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    • {s.description}
+                                  </span>
+                                )}
+                                {parentFolders.length > 0 ? (
+                                  parentFolders.map((pf) => (
+                                    <span
+                                      key={pf.id}
+                                      style={{
+                                        fontSize: 10.5,
+                                        padding: '1px 6px',
+                                        borderRadius: 6,
+                                        background: `${pf.color || '#4255ff'}22`,
+                                        color: pf.color || '#7282ff',
+                                        fontWeight: 600,
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: 3,
+                                      }}
+                                    >
+                                      📁 {pf.name}
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span style={{ fontSize: 10.5, color: 'var(--text-secondary)', opacity: 0.65 }}>
+                                    (Chưa xếp thư mục)
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="folder-set-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              style={{ fontSize: 12, padding: '5px 12px' }}
+                              onClick={() => {
+                                if (onSelectSet) onSelectSet(s.id);
+                                if (onSelectFolder) onSelectFolder(null);
+                                onClose();
+                              }}
+                            >
+                              Học bộ này
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon"
+                              style={{ color: '#ff725b', padding: 6 }}
+                              onClick={() => handleDeleteSetClick(s)}
+                              title={`Xóa bộ từ "${s.title}"`}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>
