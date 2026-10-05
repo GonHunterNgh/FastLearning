@@ -856,7 +856,7 @@
             <h4>Trải nghiệm nhanh</h4>
             <p>6 từ mẫu: nghe giọng bản xứ, lật thẻ, ghép thẻ, chính tả — thử hết rồi hẵng đăng ký.</p>
           </div>
-          <a href="/app" class="btn-study-card">Vào học ngay →</a>
+          <a href="/home" class="btn-study-card">Vào học ngay →</a>
         </div>
 
         <div class="deck-item">
@@ -865,7 +865,7 @@
             <h4>Mang link Quizlet về</h4>
             <p>Có sẵn bộ từ trên Quizlet? Dán link vào app là học tiếp, khỏi gõ lại từng từ.</p>
           </div>
-          <a href="/app" class="btn-study-card">Vào app nhập link →</a>
+          <a href="/home" class="btn-study-card">Vào app nhập link →</a>
         </div>
       </div>
     </section>
@@ -1093,7 +1093,7 @@
           if (data.user) localStorage.setItem('quizfast_user_v1', JSON.stringify(data.user));
         } catch (err) {}
         closeRegister();
-        window.location.href = '/app';
+        window.location.href = '/home';
       } catch (err) {
         alert('Không kết nối được máy chủ, bạn thử lại nhé.');
       }
@@ -1128,7 +1128,7 @@
         }
         closeRegister();
         const pending = data && (data.is_approved === false || data.pending === true);
-        window.location.href = pending ? '/app?pending=1' : '/app';
+        window.location.href = pending ? '/home?pending=1' : '/home';
       } catch (err) {
         alert('Không kết nối được máy chủ, bạn thử lại nhé.');
       }

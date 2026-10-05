@@ -40,7 +40,7 @@ test('landing: SpeechSynthesisUtterance khong còn là nguồn phát chính', ()
 test('landing: co audio demo that + register that + link /app', () => {
   assert.ok(src.includes('demo-persist-nova.mp3'), 'thiếu "demo-persist-nova.mp3"');
   assert.ok(src.includes('/api/auth/register'), 'thiếu "/api/auth/register"');
-  assert.ok(src.includes('"/app"'), 'thiếu \'"/app"\'');
+  assert.ok(src.includes('"/home"'), 'thiếu \'"/home"\'');
 });
 
 test('landing: tu de hieu, khong jargon (Azure / Spaced Repetition / Collocations / Tru cot)', () => {
