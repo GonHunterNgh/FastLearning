@@ -19,7 +19,7 @@ import { findExistingExamples } from '../services/exampleMatcher';
 import { toast } from '../services/toast';
 import { useModalGuards } from '../hooks/useModalGuards';
 import TermAutocompleteInput from './TermAutocompleteInput';
-import { lookupDictionary, saveCustomWord } from '../services/dictionaryService';
+import { saveCustomWord } from '../services/dictionaryService';
 import { lookupWiktionary } from '../services/wiktionaryService.js';
 
 const POS_OPTIONS = [
@@ -205,35 +205,17 @@ export default function CreateSetModal({
     const cleanWord = raw.split('\n')[0].replace(/\([^)]*\)/g, '').trim().toLowerCase();
     if (!cleanWord) return;
 
-    // 1. Auto-fill IPA if empty
-    if (!card.ipa.trim()) {
-      try {
-        const pMap = await fetchBatchPhonetics([cleanWord]);
-        if (pMap && pMap[cleanWord]) {
-          handleUpdateCard(cardId, 'ipa', pMap[cleanWord]);
-        }
-      } catch (err) {
-        // Ignore offline error
-      }
-    }
+    // ponytail: chạy song song IPA + Wiktionary (đã lọc sense có ví dụ), bỏ dictionaryapi.dev ở giữa cho nhanh
+    const [pMap, wData] = await Promise.all([
+      !card.ipa.trim() ? fetchBatchPhonetics([cleanWord]).catch(() => null) : Promise.resolve(null),
+      lookupWiktionary(cleanWord).catch(() => null),
+    ]);
 
-    // 2. Free dictionary lookup (Cambridge/Wiktionary via free dictionary API)
-    try {
-      const dictData = await lookupDictionary(cleanWord);
-      if (dictData) {
-        if (!card.ipa.trim() && dictData.phonetic) {
-          handleUpdateCard(cardId, 'ipa', dictData.phonetic);
-        }
-        if (!card.example.trim() && dictData.primaryExample) {
-          handleUpdateCard(cardId, 'example', dictData.primaryExample);
-        }
-      }
-    } catch (err) {
-      // Ignore
+    if (pMap && pMap[cleanWord]) {
+      handleUpdateCard(cardId, 'ipa', pMap[cleanWord]);
     }
 
     try {
-      const wData = await lookupWiktionary(cleanWord);
       if (wData) {
         const primary = wData.primarySense;
         const senses = Array.isArray(wData.senses) ? wData.senses : [];

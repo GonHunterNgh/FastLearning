@@ -1,4 +1,4 @@
-import { lookupDictionary, saveCustomWord } from './dictionaryService.js';
+import { saveCustomWord } from './dictionaryService.js';
 
 const SKIP_SECTIONS = new Set([
   'từ nguyên',
@@ -150,14 +150,8 @@ export async function lookupWiktionary(word) {
     const ipaMatch = englishText.match(/IPA(?:[^\n:]*):\s*\/([^\/]+)\//);
     const ipa = ipaMatch ? `/${ipaMatch[1]}/` : '';
 
-    const senses = parseSenses(englishText);
-
-    if (senses.length > 0 && !senses[0].example) {
-      const dict = await lookupDictionary(cleanWord);
-      if (dict?.primaryExample) {
-        senses[0].example = dict.primaryExample;
-      }
-    }
+    // ponytail: chỉ giữ sense có sẵn câu ví dụ — sense không ví dụ bị bỏ để UI gọn + đỡ phải fetch bổ sung
+    const senses = parseSenses(englishText).filter((s) => s.example && s.example.trim());
 
     saveCustomWord(cleanWord);
 
