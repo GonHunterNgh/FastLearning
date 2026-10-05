@@ -42,3 +42,22 @@ test('landing: co audio demo that + register that + link /app', () => {
   assert.ok(src.includes('/api/auth/register'), 'thiếu "/api/auth/register"');
   assert.ok(src.includes('"/app"'), 'thiếu \'"/app"\'');
 });
+
+test('landing: tu de hieu, khong jargon (Azure / Spaced Repetition / Collocations / Tru cot)', () => {
+  for (const s of ['Azure', 'Spaced Repetition', 'ngắt quãng', 'Collocations', 'Trụ cột']) {
+    assert.ok(!src.includes(s), `landing còn jargon "${s}"`);
+  }
+});
+
+test('landing: chi quang cao bo tu co that', () => {
+  const noOptions = src.replace(/<option>.*?<\/option>/gs, '');
+  for (const s of ['Oxford 3000', 'TOEIC', 'Viết Email']) {
+    assert.ok(!noOptions.includes(s), `landing còn bộ từ không có thật "${s}"`);
+  }
+  assert.ok(src.includes('Trải nghiệm nhanh'), 'thiếu bộ demo có thật');
+});
+
+test('landing: co hieu ung reveal + giam chuyen dong', () => {
+  assert.ok(src.includes('IntersectionObserver'), 'thiếu reveal khi cuộn');
+  assert.ok(src.includes('prefers-reduced-motion'), 'thiếu tôn trọng giảm chuyển động');
+});
