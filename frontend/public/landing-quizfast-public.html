@@ -87,21 +87,6 @@
       --radius-sm: 8px;
     }
 
-    [data-theme="dark"] {
-      --navy-deep: #f8fafc;
-      --navy-subtle: rgba(255, 255, 255, 0.06);
-      --bg-page: #051326;
-      --bg-surface: #0a2140;
-      --bg-surface-elevated: #0e2a52;
-      --border-subtle: #173864;
-      --text-main: #f8fafc;
-      --text-body: #cbd5e1;
-      --text-muted: #94a3b8;
-      --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
-      --shadow-card: 0 12px 32px -4px rgba(0, 0, 0, 0.5);
-      --shadow-float: 0 24px 48px -12px rgba(0, 0, 0, 0.7);
-    }
-
     * { box-sizing: border-box; margin: 0; padding: 0; transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease; }
 
     body {
@@ -142,10 +127,8 @@
       font-weight: 800;
       font-size: 22px;
       letter-spacing: -0.5px;
+      color: var(--orange-accent);
     }
-    .logo-navy { color: #1a2a3a; }
-    .logo-orange { color: var(--orange-accent); }
-    [data-theme="dark"] .logo-navy { color: #ffffff; }
 
     .nav-menu {
       display: flex;
@@ -165,16 +148,6 @@
       display: flex;
       align-items: center;
       gap: 12px;
-    }
-    .btn-theme-switch {
-      background: none;
-      border: 1px solid var(--border-subtle);
-      padding: 8px 14px;
-      border-radius: var(--radius-pill);
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--text-main);
-      cursor: pointer;
     }
     .btn-nav-signup {
       background: var(--orange-accent);
@@ -383,9 +356,6 @@
       padding: 12px 14px;
       border-radius: 0 6px 6px 0;
       font-style: italic;
-    }
-    [data-theme="dark"] .card-example-box {
-      border-left-color: var(--orange-accent);
     }
     .card-hint-row {
       display: flex;
@@ -674,9 +644,7 @@
   <!-- Top Navbar -->
   <header class="public-header">
     <div class="container header-inner">
-      <a href="#" class="logo-brand">
-        <span class="logo-navy">Quiz</span><span class="logo-orange">Fast</span>
-      </a>
+      <a href="#" class="logo-brand">QuizFast</a>
 
       <ul class="nav-menu">
         <li><a href="#features">Phương pháp</a></li>
@@ -685,9 +653,6 @@
       </ul>
 
       <div class="header-actions">
-        <button class="btn-theme-switch" onclick="toggleTheme()" id="themeBtn">
-          <span>🌙 Giao diện tối</span>
-        </button>
         <button class="btn-nav-signup" onclick="openRegister()">
           <span>Đăng ký tài khoản</span>
         </button>
@@ -906,17 +871,6 @@
     card.addEventListener('mouseleave', () => {
       card.style.transform = 'rotateX(0deg) rotateY(0deg)';
     });
-
-    // Toggle Dark / Light Theme
-    function toggleTheme() {
-      const html = document.documentElement;
-      const current = html.getAttribute('data-theme');
-      const next = current === 'dark' ? 'light' : 'dark';
-      html.setAttribute('data-theme', next);
-      
-      const btn = document.getElementById('themeBtn');
-      btn.innerHTML = next === 'dark' ? '☀️ Giao diện sáng' : '🌙 Giao diện tối';
-    }
 
     // Interactive Card Flip
     let isFlipped = false;

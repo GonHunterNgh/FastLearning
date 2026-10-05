@@ -61,3 +61,9 @@ test('landing: co hieu ung reveal + giam chuyen dong', () => {
   assert.ok(src.includes('IntersectionObserver'), 'thiếu reveal khi cuộn');
   assert.ok(src.includes('prefers-reduced-motion'), 'thiếu tôn trọng giảm chuyển động');
 });
+
+test('landing: chi giao dien sang, logo viet lien QuizFast', () => {
+  assert.ok(!src.includes('[data-theme="dark"]'), 'landing còn block dark mode');
+  assert.ok(!src.includes('toggleTheme'), 'landing còn nút chuyển theme');
+  assert.ok(src.includes('>QuizFast</a>'), 'logo phải viết liền QuizFast');
+});
