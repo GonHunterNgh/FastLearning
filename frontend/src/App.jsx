@@ -63,6 +63,16 @@ export default function App() {
   const [appSettings, setAppSettings] = useState(() => getAppSettings());
   const [folders, setFolders] = useState(() => getFolders());
   const [activeFolderId, setActiveFolderId] = useState(null);
+
+  const setsRef = useRef(sets);
+  useEffect(() => {
+    setsRef.current = sets;
+  }, [sets]);
+
+  const foldersRef = useRef(folders);
+  useEffect(() => {
+    foldersRef.current = folders;
+  }, [folders]);
   const [isFolderModalOpen, setIsFolderModalOpen] = useState(false);
   const [isCreateSetOpen, setIsCreateSetOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
@@ -311,21 +321,23 @@ export default function App() {
 
   // Save folders when changed & sync to server
   const updateFolders = useCallback((newFolders) => {
+    foldersRef.current = newFolders;
     setFolders(newFolders);
     saveFolders(newFolders);
-    if (currentUser) {
-      syncUserData(sets, newFolders);
+    if (currentUserRef.current) {
+      syncUserData(setsRef.current, newFolders);
     }
-  }, [currentUser, sets]);
+  }, []);
 
   // Save sets when changed & sync to server
   const updateSets = useCallback((newSets) => {
+    setsRef.current = newSets;
     setSets(newSets);
     saveSets(newSets);
-    if (currentUser) {
-      syncUserData(newSets, folders);
+    if (currentUserRef.current) {
+      syncUserData(newSets, foldersRef.current);
     }
-  }, [currentUser, folders]);
+  }, []);
 
   const handleLoginSuccess = (user) => {
     sessionStorage.removeItem('explicit_logged_out');
@@ -606,23 +618,25 @@ export default function App() {
     updateSets(updatedSets);
   }, [activeSet, sets, updateSets]);
 
-  const handleImportSet = (newSetOrSets, targetFolderId = null) => {
+  const handleImportSet = useCallback((newSetOrSets, targetFolderId = null) => {
     const toAdd = Array.isArray(newSetOrSets) ? newSetOrSets : [newSetOrSets];
     if (toAdd.length === 0) return;
-    const updatedSets = [...toAdd, ...sets];
+    const currentSets = setsRef.current;
+    const toAddIds = new Set(toAdd.map((s) => s.id));
+    const updatedSets = [...toAdd, ...currentSets.filter((s) => !toAddIds.has(s.id))];
     updateSets(updatedSets);
     setActiveId(toAdd[0].id);
     setActiveSetId(toAdd[0].id);
 
     if (targetFolderId) {
-      let updatedFolders = folders;
+      let currentFolders = foldersRef.current;
       toAdd.forEach((s) => {
-        updatedFolders = assignSetToFolder(updatedFolders, targetFolderId, s.id);
+        currentFolders = assignSetToFolder(currentFolders, targetFolderId, s.id);
       });
-      updateFolders(updatedFolders);
+      updateFolders(currentFolders);
       setActiveFolderId(targetFolderId);
     }
-  };
+  }, [updateSets, updateFolders]);
 
   const handleDeleteSet = async (setId) => {
     const targetSet = sets.find((s) => s.id === setId) || (activeSet?.id === setId ? activeSet : null);
@@ -851,7 +865,21 @@ export default function App() {
             cards,
           };
 
-          handleImportSet(newSet, selectedFolderId || null);
+          // Safely prepend to current sets avoiding stale closure
+          const currentSets = setsRef.current;
+          const updatedSets = [newSet, ...currentSets.filter((s) => s.id !== newSetId)];
+          setsRef.current = updatedSets;
+          setSets(updatedSets);
+          saveSets(updatedSets);
+
+          if (selectedFolderId) {
+            const currentFolders = foldersRef.current;
+            const updatedFolders = assignSetToFolder(currentFolders, selectedFolderId, newSetId);
+            foldersRef.current = updatedFolders;
+            setFolders(updatedFolders);
+            saveFolders(updatedFolders);
+            setActiveFolderId(selectedFolderId);
+          }
 
           completed.push({
             id: newSetId,
@@ -899,12 +927,22 @@ export default function App() {
     }
 
     if (abortController.signal.aborted) {
+      if (currentUserRef.current && completed.length > 0) {
+        syncUserData(setsRef.current, foldersRef.current, { immediate: true });
+      }
       toast('Đã dừng tiến trình nhập hàng loạt.', { type: 'info' });
       setActiveBatchJob(null);
       return;
     }
 
     if (completed.length > 0) {
+      if (lastCreatedSetId) {
+        setActiveId(lastCreatedSetId);
+        setActiveSetId(lastCreatedSetId);
+      }
+      if (currentUserRef.current) {
+        syncUserData(setsRef.current, foldersRef.current, { immediate: true });
+      }
       setActiveBatchJob({
         isBatch: true,
         status: 'completed',
@@ -1429,6 +1467,7 @@ export default function App() {
               onDeleteSet={handleDeleteSet}
               onOpenCreateSet={handleOpenCreateSet}
               onOpenImport={handleOpenImport}
+              onImportSet={handleImportSet}
             />
           </Suspense>
         )}

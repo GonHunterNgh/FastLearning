@@ -15,6 +15,9 @@ def validate_quizlet_url(url: str) -> str:
     if not cleaned:
         raise ValueError("Đường dẫn Quizlet không được để trống.")
     
+    if not re.match(r"^https?://", cleaned, re.IGNORECASE):
+        cleaned = "https://" + cleaned
+
     parsed = urllib.parse.urlsplit(cleaned)
     if parsed.scheme.lower() not in ("http", "https"):
         raise ValueError("Chỉ chấp nhận giao thức an toàn http hoặc https.")

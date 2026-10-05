@@ -92,8 +92,8 @@ export default function ImportModal({
 
   const detectedUrls = React.useMemo(() => {
     if (!quizletUrl.trim()) return [];
-    const matches = quizletUrl.match(/https?:\/\/(?:www\.)?quizlet\.com\/[^\s"',]+/gi) || [];
-    return [...new Set(matches.map((u) => u.trim()))];
+    const matches = quizletUrl.match(/(?:https?:\/\/)?(?:www\.)?quizlet\.com\/[^\s"',]+/gi) || [];
+    return [...new Set(matches.map((u) => (u.startsWith('http') ? u.trim() : `https://${u.trim()}`)))];
   }, [quizletUrl]);
 
   // Tab 2: Quizlet Text Export
@@ -268,15 +268,20 @@ export default function ImportModal({
     setSuccessMsg('');
     setIsLoading(true);
 
+    let targetUrl = quizletUrl.trim();
+    if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
+      targetUrl = `https://${targetUrl}`;
+    }
+
     try {
-      const qidMatch = quizletUrl.match(/quizlet\.com\/(?:[a-zA-Z]{2}\/)?(\d+)/);
+      const qidMatch = targetUrl.match(/quizlet\.com\/(?:[a-zA-Z]{2}\/)?(\d+)/);
       const quizletId = qidMatch ? qidMatch[1] : '';
       const finalTitle = setTitle.trim() || 'Học phần Quizlet mới';
       const baseDesc = setDescription.trim();
       const quizletDesc = baseDesc ? `${baseDesc} [quizlet:${quizletId}]` : (quizletId ? `[quizlet:${quizletId}]` : '');
 
       const enqueueData = await enqueueQuizletImport(
-        quizletUrl.trim(),
+        targetUrl,
         autoGenerateIpa,
         selectedFolderId || null
       );
@@ -284,14 +289,13 @@ export default function ImportModal({
       if (onStartImportJob) {
         onStartImportJob({
           ...enqueueData,
-          url: quizletUrl.trim(),
+          url: targetUrl,
           folder_id: selectedFolderId || null,
           auto_ipa: autoGenerateIpa,
           customTitle: finalTitle,
           customDesc: quizletDesc,
         });
       }
-      onClose();
     } catch (err) {
       setIsLoading(false);
       setErrorMsg(err.message || 'Lỗi thêm học phần vào hàng đợi Quizlet.');

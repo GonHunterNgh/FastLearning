@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
-import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle } from 'lucide-react';
+import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle, Check, Search, BookOpen } from 'lucide-react';
 
 export default function Header({
   sets = [],
@@ -37,11 +36,20 @@ export default function Header({
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
+  const [isSetSelectorOpen, setIsSetSelectorOpen] = useState(false);
+  const [setSearchQuery, setSetSearchQuery] = useState('');
   const notifRef = useRef(null);
   const createMenuRef = useRef(null);
+  const setSelectorRef = useRef(null);
 
   const activeFolder = folders.find((f) => f.id === activeFolderId);
   const activeSet = sets.find((s) => s.id === activeSetId) || sets[0];
+
+  const dropdownFilteredSets = React.useMemo(() => {
+    if (!setSearchQuery.trim()) return sets;
+    const q = setSearchQuery.toLowerCase().trim();
+    return sets.filter((s) => s.title && s.title.toLowerCase().includes(q));
+  }, [sets, setSearchQuery]);
 
   // Close popovers when clicking outside
   useEffect(() => {
@@ -52,8 +60,11 @@ export default function Header({
       if (createMenuRef.current && !createMenuRef.current.contains(e.target)) {
         setIsCreateMenuOpen(false);
       }
+      if (setSelectorRef.current && !setSelectorRef.current.contains(e.target)) {
+        setIsSetSelectorOpen(false);
+      }
     }
-    if (isNotifOpen || isCreateMenuOpen) {
+    if (isNotifOpen || isCreateMenuOpen || isSetSelectorOpen) {
       document.addEventListener('mousedown', handleClickOutside);
       document.addEventListener('touchstart', handleClickOutside);
     }
@@ -61,7 +72,20 @@ export default function Header({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('touchstart', handleClickOutside);
     };
-  }, [isNotifOpen, isCreateMenuOpen]);
+  }, [isNotifOpen, isCreateMenuOpen, isSetSelectorOpen]);
+
+  // Escape key closes open dropdowns
+  useEffect(() => {
+    function handleKeyDown(e) {
+      if (e.key === 'Escape') {
+        setIsSetSelectorOpen(false);
+        setIsNotifOpen(false);
+        setIsCreateMenuOpen(false);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
 
   return (
@@ -73,7 +97,7 @@ export default function Header({
             <span>QuizFast</span>
           </div>
 
-          <div className="set-selector-wrap" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div className="set-selector-wrap" ref={setSelectorRef} style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
             {activeFolder && (
               <div
                 style={{
@@ -97,23 +121,197 @@ export default function Header({
                 </span>
               </div>
             )}
-            <select
-              className="set-select-btn"
-              value={activeSetId || ''}
-              onChange={(e) => onSelectSet(e.target.value)}
+
+            <button
+              type="button"
+              className={`set-select-btn ${isSetSelectorOpen ? 'active' : ''}`}
+              onClick={() => {
+                setIsSetSelectorOpen((prev) => !prev);
+                setSetSearchQuery('');
+              }}
+              title={activeSet?.title || 'Chọn học phần'}
+              aria-haspopup="listbox"
+              aria-expanded={isSetSelectorOpen}
             >
-              {sets.length === 0 ? (
-                <option value="" disabled>
-                  (Thư mục trống)
-                </option>
-              ) : (
-                sets.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.isScheduledToday ? `⭐ [Lịch hôm nay] ${s.title}` : s.title}
-                  </option>
-                ))
-              )}
-            </select>
+              <span className="set-select-label">
+                {sets.length === 0 ? '(Thư mục trống)' : activeSet?.title || 'Chọn học phần'}
+              </span>
+              <ChevronDown
+                size={14}
+                style={{
+                  transform: isSetSelectorOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                  transition: 'transform 0.2s ease',
+                  flexShrink: 0,
+                  color: 'var(--text-secondary)',
+                  marginLeft: 'auto',
+                }}
+              />
+            </button>
+
+            {isSetSelectorOpen && (
+              <div className="set-select-dropdown" role="listbox">
+                <div className="set-dropdown-header">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <BookOpen size={14} color="#7282ff" />
+                    <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
+                      Danh sách học phần ({sets.length})
+                    </span>
+                  </div>
+                  {activeFolder && (
+                    <span
+                      style={{
+                        fontSize: 11,
+                        background: 'rgba(66, 85, 255, 0.15)',
+                        color: activeFolder.color || '#7282ff',
+                        padding: '1px 6px',
+                        borderRadius: 6,
+                        fontWeight: 600,
+                      }}
+                    >
+                      {activeFolder.name}
+                    </span>
+                  )}
+                </div>
+
+                {sets.length > 5 && (
+                  <div className="set-dropdown-search-wrap">
+                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                      <Search size={13} color="#939bb4" style={{ position: 'absolute', left: 8 }} />
+                      <input
+                        type="text"
+                        className="set-dropdown-search-input"
+                        placeholder="Tìm kiếm học phần..."
+                        value={setSearchQuery}
+                        onChange={(e) => setSetSearchQuery(e.target.value)}
+                        autoFocus
+                        style={{ paddingLeft: 26 }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="set-dropdown-list">
+                  {sets.length === 0 ? (
+                    <div style={{ padding: '16px 12px', textAlign: 'center' }}>
+                      <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
+                        Thư mục này chưa có học phần nào.
+                      </p>
+                      {activeFolder && onClearFolderFilter && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ marginTop: 8, fontSize: 12, width: '100%' }}
+                          onClick={() => {
+                            onClearFolderFilter();
+                            setIsSetSelectorOpen(false);
+                          }}
+                        >
+                          Xem tất cả học phần
+                        </button>
+                      )}
+                    </div>
+                  ) : dropdownFilteredSets.length === 0 ? (
+                    <div style={{ padding: '12px', textAlign: 'center', fontSize: 12, color: 'var(--text-secondary)' }}>
+                      Không tìm thấy học phần phù hợp
+                    </div>
+                  ) : (
+                    dropdownFilteredSets.map((s) => {
+                      const isActive = s.id === activeSetId;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          className={`set-dropdown-item ${isActive ? 'active' : ''}`}
+                          onClick={() => {
+                            onSelectSet(s.id);
+                            setIsSetSelectorOpen(false);
+                          }}
+                          role="option"
+                          aria-selected={isActive}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
+                            {isActive ? (
+                              <Check size={14} color="#4255ff" style={{ flexShrink: 0 }} />
+                            ) : (
+                              <div style={{ width: 14, flexShrink: 0 }} />
+                            )}
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div
+                                style={{
+                                  fontSize: 13,
+                                  fontWeight: isActive ? 700 : 500,
+                                  color: isActive ? '#7282ff' : 'var(--text-primary)',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
+                                {s.title}
+                              </div>
+                              {s.isScheduledToday && (
+                                <span
+                                  style={{
+                                    fontSize: 10,
+                                    fontWeight: 700,
+                                    color: '#f59e0b',
+                                    background: 'rgba(245, 158, 11, 0.12)',
+                                    padding: '1px 5px',
+                                    borderRadius: 4,
+                                    display: 'inline-block',
+                                    marginTop: 2,
+                                  }}
+                                >
+                                  ⭐ Lịch hôm nay
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <span
+                            style={{
+                              fontSize: 11,
+                              color: 'var(--text-secondary)',
+                              background: 'var(--bg-primary)',
+                              padding: '2px 6px',
+                              borderRadius: 8,
+                              flexShrink: 0,
+                              marginLeft: 6,
+                            }}
+                          >
+                            {s.cards?.length || 0} thẻ
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="set-dropdown-footer">
+                  <button
+                    type="button"
+                    className="btn btn-ghost set-dropdown-footer-btn"
+                    onClick={() => {
+                      setIsSetSelectorOpen(false);
+                      if (onOpenCreateSet) onOpenCreateSet();
+                    }}
+                  >
+                    <Plus size={13} />
+                    <span>Tạo mới</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost set-dropdown-footer-btn"
+                    onClick={() => {
+                      setIsSetSelectorOpen(false);
+                      if (onOpenImport) onOpenImport();
+                    }}
+                  >
+                    <Folder size={13} />
+                    <span>Nhập Quizlet</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
