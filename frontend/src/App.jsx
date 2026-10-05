@@ -734,10 +734,13 @@ export default function App() {
 
           const newSetId = 'set-' + Date.now();
           const finalTitle = activeImportJob.customTitle || result.title || 'Học phần Quizlet mới';
+          const singleQid = result.quizlet_id || (activeImportJob.url && activeImportJob.url.match(/quizlet\.com\/(?:[a-zA-Z]{2}\/)?(\d+)/)?.[1]);
           const newSet = {
             id: newSetId,
             title: finalTitle,
             description: activeImportJob.customDesc || '',
+            quizletUrl: activeImportJob.url || undefined,
+            quizletId: singleQid || undefined,
             createdAt: new Date().toISOString(),
             cards: newCards,
           };
@@ -810,6 +813,7 @@ export default function App() {
     const completed = [];
     const failed = [];
     let lastCreatedSetId = '';
+    const processedQids = new Set();
 
     for (let i = 0; i < total; i++) {
       if (abortController.signal.aborted) break;
@@ -823,6 +827,50 @@ export default function App() {
         percent: startPercent,
         activeTitle: item.title || `Bộ từ #${i + 1}`,
       }));
+
+      // Extract Quizlet ID if available
+      const qidMatch = item.quizletUrl?.match(/quizlet\.com\/(?:[a-zA-Z]{2}\/)?(\d+)/);
+      const qid = qidMatch ? qidMatch[1] : null;
+
+      if (qid && processedQids.has(qid)) {
+        continue;
+      }
+      if (qid) {
+        processedQids.add(qid);
+      }
+
+      // Check if this set already exists in user's library
+      const existingSet = setsRef.current.find((s) => {
+        if (qid && (s.quizletId === qid || s.id === `set-quizlet-${qid}`)) return true;
+        if (qid && s.description && s.description.includes(qid)) return true;
+        if (s.quizletUrl && item.quizletUrl && s.quizletUrl === item.quizletUrl) return true;
+        return false;
+      });
+
+      if (existingSet) {
+        // Link existing set to selected folder if provided
+        if (selectedFolderId) {
+          const currentFolders = foldersRef.current;
+          const updatedFolders = assignSetToFolder(currentFolders, selectedFolderId, existingSet.id);
+          foldersRef.current = updatedFolders;
+          setFolders(updatedFolders);
+          saveFolders(updatedFolders);
+          setActiveFolderId(selectedFolderId);
+        }
+
+        lastCreatedSetId = existingSet.id;
+        completed.push({
+          id: existingSet.id,
+          title: existingSet.title,
+          count: existingSet.cards?.length || 0,
+        });
+
+        toast(`ℹ️ "${existingSet.title}" (${existingSet.cards?.length || 0} thẻ) đã có sẵn trong tài khoản${selectedFolderId ? ' — đã gán vào thư mục' : ''}.`, {
+          type: 'info',
+          duration: 4000,
+        });
+        continue;
+      }
 
       try {
         const scraped = await scrapeQuizlet(item.quizletUrl, abortController.signal);
@@ -861,6 +909,8 @@ export default function App() {
             description: item.date
               ? `Ngày: ${item.date} • ${item.tabName || ''} • Quizlet: ${item.quizletUrl}`
               : (item.tabName ? `${item.tabName} • Quizlet: ${item.quizletUrl}` : `Nhập từ Quizlet: ${item.quizletUrl}`),
+            quizletUrl: item.quizletUrl,
+            quizletId: qid || undefined,
             createdAt: new Date().toISOString(),
             cards,
           };
@@ -905,11 +955,13 @@ export default function App() {
       } catch (err) {
         if (abortController.signal.aborted) break;
         console.error(`Lỗi khi nhập ${item.title}:`, err);
-        failed.push({
+        const failItem = {
           title: item.title || `Bộ từ #${i + 1}`,
+          url: item.quizletUrl || '',
           error: err.message || 'Lỗi kết nối',
-        });
-        toast(`⚠️ Không thể nhập bộ ${i + 1}: "${item.title}" (${err.message})`, { type: 'error' });
+        };
+        failed.push(failItem);
+        toast(`⚠️ Không thể nhập bộ ${i + 1}: "${failItem.title}" (${failItem.error})`, { type: 'error', duration: 5000 });
       }
 
       const endPercent = Math.round(((i + 1) / total) * 100);
@@ -954,7 +1006,18 @@ export default function App() {
         lastSetId: lastCreatedSetId,
       });
       playSuccessChime();
-      toast(`🎉 Đã hoàn tất nhập ${completed.length}/${total} bộ từ Quizlet!`, { type: 'success' });
+      if (failed.length > 0) {
+        const failedNames = failed.map((f) => f.title).join(', ');
+        toast(`🎉 Đã nhập ${completed.length}/${total} bộ từ. ⚠️ Thất bại ${failed.length} bộ: ${failedNames}`, {
+          type: 'warning',
+          duration: 9000,
+        });
+      } else {
+        toast(`🎉 Đã hoàn tất nhập ${completed.length}/${total} bộ từ Quizlet!`, {
+          type: 'success',
+          duration: 5000,
+        });
+      }
     } else {
       setActiveBatchJob({
         isBatch: true,
@@ -966,7 +1029,8 @@ export default function App() {
         failedSets: failed,
         error: failed.map((f) => `${f.title}: ${f.error}`).join('; '),
       });
-      toast(`❌ Không thể nhập bộ từ nào từ danh sách Quizlet.`, { type: 'error' });
+      const failedSummary = failed.map((f) => `• ${f.title}: ${f.error}`).join('\n');
+      toast(`❌ Không thể nhập bộ từ nào:\n${failedSummary}`, { type: 'error', duration: 8000 });
     }
   };
 

@@ -93,7 +93,19 @@ export default function ImportModal({
   const detectedUrls = React.useMemo(() => {
     if (!quizletUrl.trim()) return [];
     const matches = quizletUrl.match(/(?:https?:\/\/)?(?:www\.)?quizlet\.com\/[^\s"',]+/gi) || [];
-    return [...new Set(matches.map((u) => (u.startsWith('http') ? u.trim() : `https://${u.trim()}`)))];
+    const seenQids = new Set();
+    const uniqueUrls = [];
+    for (const raw of matches) {
+      const u = raw.startsWith('http') ? raw.trim() : `https://${raw.trim()}`;
+      const qidMatch = u.match(/quizlet\.com\/(?:[a-zA-Z]{2}\/)?(\d+)/);
+      if (qidMatch) {
+        const qid = qidMatch[1];
+        if (seenQids.has(qid)) continue;
+        seenQids.add(qid);
+      }
+      uniqueUrls.push(u);
+    }
+    return uniqueUrls;
   }, [quizletUrl]);
 
   // Tab 2: Quizlet Text Export

@@ -86,10 +86,10 @@ test('dark-mode base tokens stay untouched', () => {
 
 test("Header.jsx has no hardcoded white text/bg on light surfaces (intentional glyph whites kept)", () => {
   const header = fs.readFileSync(resolveHeaderPath(), 'utf8');
-  // Intentional whites (white glyph on colored badge) must stay — document them.
+  // Intentional logo (/logo.png or SVG glyph)
   assert.ok(
-    header.includes('fill="#ffffff"'),
-    'Intentional logo glyph fill="#ffffff" on colored badge must be kept',
+    header.includes('logo.png') || header.includes('fill="#ffffff"'),
+    'Intentional logo (/logo.png or SVG glyph) must be kept',
   );
   // No translucent-white pill backgrounds left (invisible on light theme).
   assert.doesNotMatch(

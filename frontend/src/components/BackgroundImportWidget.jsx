@@ -193,6 +193,35 @@ export default function BackgroundImportWidget({
                 ))}
               </div>
             )}
+            {job.failedSets && job.failedSets.length > 0 && (
+              <div
+                style={{
+                  fontSize: 11.5,
+                  color: '#f87171',
+                  marginTop: 8,
+                  padding: '6px 8px',
+                  background: 'rgba(239, 68, 68, 0.12)',
+                  border: '1px solid rgba(239, 68, 68, 0.25)',
+                  borderRadius: 6,
+                  maxHeight: 85,
+                  overflowY: 'auto',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                }}
+              >
+                <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <AlertCircle size={13} color="#ef4444" />
+                  <span>{job.failedSets.length} bộ gặp lỗi:</span>
+                </div>
+                {job.failedSets.map((f, idx) => (
+                  <div key={idx} style={{ fontSize: 11, paddingLeft: 6 }}>
+                    <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>• {f.title}: </span>
+                    <span style={{ color: '#f87171' }}>{f.error}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="toast-actions" style={{ marginTop: 10 }}>
               {job.lastSetId && (
                 <button
@@ -273,6 +302,27 @@ export default function BackgroundImportWidget({
             <div className="toast-set-name text-danger">
               {job.error || 'Không thể tải bộ từ từ đường link này.'}
             </div>
+            {job.failedSets && job.failedSets.length > 0 && (
+              <div
+                style={{
+                  fontSize: 11.5,
+                  color: '#f87171',
+                  marginTop: 6,
+                  maxHeight: 90,
+                  overflowY: 'auto',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                }}
+              >
+                {job.failedSets.map((f, idx) => (
+                  <div key={idx} style={{ fontSize: 11, paddingLeft: 4 }}>
+                    <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>• {f.title}: </span>
+                    <span style={{ color: '#f87171' }}>{f.error}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="toast-actions" style={{ marginTop: 8 }}>
               <button
                 type="button"

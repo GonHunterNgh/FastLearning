@@ -25,7 +25,7 @@ test('BackgroundImportWidget: supports batch import with % progress bar and set 
   assert.ok(source.includes('job.completedSets'), 'Must show list of completed sets');
 });
 
-test('ImportModal: detects multiple Quizlet URLs and delegates to onStartBatchImport', () => {
+test('ImportModal: detects multiple Quizlet URLs and deduplicates by quizlet_id', () => {
   const source = readFileSync(join(__dirname, '../src/components/ImportModal.jsx'), 'utf8');
 
   // Must accept onStartBatchImport prop
@@ -34,12 +34,15 @@ test('ImportModal: detects multiple Quizlet URLs and delegates to onStartBatchIm
   // Must detect multiple URLs via regex
   assert.ok(source.includes('detectedUrls'), 'Must compute detectedUrls');
 
+  // Must deduplicate by quizlet_id
+  assert.ok(source.includes('seenQids'), 'Must deduplicate URLs pointing to the same Quizlet ID');
+
   // Must show batch button when detectedUrls.length > 1
   assert.ok(source.includes('detectedUrls.length > 1'), 'Must check for multiple detected URLs');
   assert.ok(source.includes('Nhập hàng loạt'), 'Must have batch import button text');
 });
 
-test('App.jsx: manages background batch import with individual set notifications and chime', () => {
+test('App.jsx: manages background batch import with deduplication and detailed failure reporting', () => {
   const source = readFileSync(join(__dirname, '../src/App.jsx'), 'utf8');
 
   // Must define activeBatchJob state
@@ -48,8 +51,15 @@ test('App.jsx: manages background batch import with individual set notifications
   // Must define handleStartBatchImport
   assert.ok(source.includes('handleStartBatchImport'), 'App must implement handleStartBatchImport');
 
+  // Must check if set already exists in setsRef
+  assert.ok(source.includes('existingSet'), 'App must check for existing set by quizlet ID or URL');
+  assert.ok(source.includes('đã có sẵn trong tài khoản'), 'Must notify user if set is already existing');
+
   // Must notify user per set: "Đã nhập thành công bộ"
   assert.ok(source.includes('Đã nhập thành công bộ'), 'Must show toast on each individual completed set');
+
+  // Must report failed sets specifically
+  assert.ok(source.includes('failed.length > 0'), 'Must report count and details of failed sets');
 
   // Must pass onStartBatchImport to ImportModal
   assert.ok(source.includes('onStartBatchImport={handleStartBatchImport}'), 'Must pass onStartBatchImport to ImportModal');
@@ -57,3 +67,12 @@ test('App.jsx: manages background batch import with individual set notifications
   // Must pass activeBatchJob to BackgroundImportWidget
   assert.ok(source.includes('activeBatchJob || activeImportJob'), 'Must render BackgroundImportWidget for batch jobs');
 });
+
+test('BackgroundImportWidget: renders failedSets breakdown if any sets fail during batch import', () => {
+  const source = readFileSync(join(__dirname, '../src/components/BackgroundImportWidget.jsx'), 'utf8');
+
+  // Must handle job.failedSets
+  assert.ok(source.includes('job.failedSets'), 'Widget must check for job.failedSets');
+  assert.ok(source.includes('bộ gặp lỗi'), 'Widget must render failed sets heading');
+});
+
