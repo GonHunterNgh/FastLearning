@@ -7,7 +7,7 @@ import { findExistingExamples } from '../services/exampleMatcher';
 import { toast } from '../services/toast';
 import { useConfirm } from './ConfirmProvider';
 import TermAutocompleteInput from './TermAutocompleteInput';
-import { lookupDictionary, saveCustomWord } from '../services/dictionaryService';
+import { saveCustomWord } from '../services/dictionaryService';
 import { lookupWiktionary } from '../services/wiktionaryService.js';
 
 const POS_OPTIONS = [
@@ -79,36 +79,18 @@ function TermsList({
     const cleanWord = raw.split('\n')[0].replace(/\([^)]*\)/g, '').trim().toLowerCase();
     if (!cleanWord) return;
 
-    // 1. Auto-fill IPA if empty
-    if (!newIpa.trim()) {
-      try {
-        const pMap = await fetchBatchPhonetics([cleanWord]);
-        if (pMap && pMap[cleanWord]) {
-          setNewIpa(pMap[cleanWord]);
-        }
-      } catch (err) {
-        // Ignore offline error
-      }
-    }
+    // ponytail: chạy song song IPA + Wiktionary (đã lọc sense có ví dụ), bỏ dictionaryapi.dev ở giữa cho nhanh
+    const [pMap, wData] = await Promise.all([
+      !newIpa.trim() ? fetchBatchPhonetics([cleanWord]).catch(() => null) : Promise.resolve(null),
+      lookupWiktionary(cleanWord).catch(() => null),
+    ]);
 
-    // 2. Free dictionary lookup (Cambridge/Wiktionary via free dictionary API)
-    try {
-      const dictData = await lookupDictionary(cleanWord);
-      if (dictData) {
-        if (!newIpa.trim() && dictData.phonetic) {
-          setNewIpa(dictData.phonetic);
-        }
-        if (!newExample.trim() && dictData.primaryExample) {
-          setNewExample(dictData.primaryExample);
-        }
-      }
-    } catch (err) {
-      // Ignore
+    if (pMap && pMap[cleanWord]) {
+      setNewIpa(pMap[cleanWord]);
     }
 
     // 3. Vietnamese Wiktionary senses
     try {
-      const wData = await lookupWiktionary(cleanWord);
       if (wData) {
         if (!newIpa.trim()) {
           setNewIpa(wData.ipa || newIpa);
