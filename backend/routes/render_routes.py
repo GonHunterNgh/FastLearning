@@ -1,0 +1,107 @@
+"""Hang doi render cho Mac worker: enqueue -> pending -> upload -> status."""
+
+import base64
+import binascii
+import time
+from datetime import datetime, timezone
+from typing import List
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+import models
+from auth import get_admin_user, get_current_approved_user
+from database import get_db
+from middleware.rate_limiter import rate_limit
+from models import User
+from services.audio_serve import disk_path
+from services.render_queue import enqueue_texts, save_audio
+from services.tts_service import atomic_write_bytes, validate_ssml_params
+import config
+
+router = APIRouter(prefix="/api/render", tags=["render"])
+
+_worker_last_seen: float = 0.0
+
+
+class EnqueueRequest(BaseModel):
+    words: List[str] = Field(..., min_length=1, max_length=30)
+    voice: str = "en-GB-SoniaNeural"
+    rate: str = "0%"
+    pitch: str = "0%"
+
+
+class UploadRequest(BaseModel):
+    cache_key: str = Field(..., min_length=32, max_length=32)
+    mp3_base64: str = Field(..., min_length=100)
+
+
+def _is_mp3(data: bytes) -> bool:
+    if data.startswith(b"ID3"):
+        return True
+    return len(data) > 2 and data[0] == 0xFF and (data[1] & 0xE0) == 0xE0
+
+
+@router.post("/enqueue")
+@rate_limit(max_requests=20, window_seconds=60, endpoint_name="render_enqueue", bypass_authenticated=False)
+def enqueue_jobs(req: EnqueueRequest, request: Request,
+                 user: User = Depends(get_current_approved_user),
+                 db: Session = Depends(get_db)):
+    try:
+        voice, rate, pitch = validate_ssml_params(req.voice, req.rate, req.pitch)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    queued = enqueue_texts(db, req.words, voice, rate, pitch)
+    return {"queued": queued}
+
+
+@router.get("/pending")
+def pending_jobs(limit: int = 10, db: Session = Depends(get_db),
+                 admin: User = Depends(get_admin_user)):
+    limit = max(1, min(limit, 50))
+    now = datetime.now(timezone.utc)
+    jobs = (db.query(models.RenderJob)
+            .filter(models.RenderJob.status == "pending")
+            .order_by(models.RenderJob.created_at.asc())
+            .limit(limit).all())
+    out = []
+    for j in jobs:
+        j.status, j.attempts, j.updated_at = "processing", j.attempts + 1, now
+        out.append({"cache_key": j.cache_key, "text": j.text, "voice": j.voice,
+                    "rate": j.rate, "pitch": j.pitch})
+    db.commit()
+    return out
+
+
+@router.post("/upload")
+def upload_render(req: UploadRequest, db: Session = Depends(get_db),
+                  admin: User = Depends(get_admin_user)):
+    try:
+        mp3 = base64.b64decode(req.mp3_base64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=400, detail="mp3_base64 khong hop le.")
+    if len(mp3) > 500 * 1024 or not _is_mp3(mp3):
+        raise HTTPException(status_code=400, detail="File khong phai MP3 hoac qua lon.")
+    job = db.get(models.RenderJob, req.cache_key)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Khong tim thay job.")
+    atomic_write_bytes(disk_path(config.AUDIO_CACHE_DIR, req.cache_key), mp3)
+    save_audio(db, req.cache_key, job.text, job.voice, job.rate, job.pitch, mp3, origin="free")
+    job.status = "done"
+    job.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"ok": True, "cache_key": req.cache_key}
+
+
+@router.post("/heartbeat")
+def worker_heartbeat(admin: User = Depends(get_admin_user)):
+    global _worker_last_seen
+    _worker_last_seen = time.time()
+    return {"ok": True}
+
+
+@router.get("/status")
+def worker_status(db: Session = Depends(get_db)):
+    pending = db.query(models.RenderJob).filter(models.RenderJob.status == "pending").count()
+    return {"mac_online": (time.time() - _worker_last_seen) < 90, "pending_jobs": pending}

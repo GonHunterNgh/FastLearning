@@ -15,7 +15,7 @@ from database import engine, Base, SessionLocal, get_db
 from models import User
 from auth import hash_password, verify_password, get_current_approved_user
 import models
-from routes import auth_routes, sync_routes, feedback_routes, schedule_routes, push_routes
+from routes import auth_routes, sync_routes, feedback_routes, schedule_routes, push_routes, render_routes
 from services.tts_service import TTSService, validate_ssml_params
 from services.audio_serve import lookup_cached, store_synthesized
 from services.render_queue import cache_key_for, enqueue_texts, is_free_ready
@@ -203,6 +203,7 @@ app.include_router(sync_routes.router)
 app.include_router(feedback_routes.router)
 app.include_router(schedule_routes.router)
 app.include_router(push_routes.router)
+app.include_router(render_routes.router)
 
 # Enable CORS for frontend with secure origin whitelist + development/production
 cors_origins_env = os.getenv("CORS_ORIGINS", "").strip()

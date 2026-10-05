@@ -94,3 +94,36 @@ def test_enqueue_texts_dedups():
         assert (n1, n2) == (1, 0)
     finally:
         db.close()
+
+
+def _admin_token():
+    from auth import create_access_token
+    return create_access_token({"sub": "1", "username": "admin", "role": "admin"})
+
+
+def test_enqueue_and_upload_roundtrip():
+    import base64
+    from models import RenderJob
+    db = _db()
+    try:
+        db.query(RenderJob).filter(RenderJob.text == "hellojob xyz").delete()
+        db.commit()
+    finally:
+        db.close()
+    h = {"Authorization": f"Bearer {_admin_token()}"}
+    r = client.post("/api/render/enqueue", json={"words": ["hellojob xyz"], "voice": "en-GB-SoniaNeural"}, headers=h)
+    assert r.status_code == 200 and r.json()["queued"] == 1
+    p = client.get("/api/render/pending?limit=10", headers=h)
+    assert p.status_code == 200 and p.json()[0]["text"] == "hellojob xyz"
+    key = p.json()[0]["cache_key"]
+    fake_mp3 = b"\xff\xf3fake" + b"\x00" * 200
+    u = client.post("/api/render/upload", json={"cache_key": key, "mp3_base64": base64.b64encode(fake_mp3).decode()}, headers=h)
+    assert u.status_code == 200 and u.json()["ok"] is True
+    s = client.get("/api/render/status")
+    assert s.status_code == 200 and "mac_online" in s.json()
+
+
+def test_render_endpoints_require_admin(auth_user):
+    h = {"Authorization": f"Bearer {auth_user['token']}"}
+    assert client.get("/api/render/pending", headers=h).status_code == 403
+    assert client.post("/api/render/upload", json={"cache_key": "x", "mp3_base64": "eA=="}, headers=h).status_code == 403
