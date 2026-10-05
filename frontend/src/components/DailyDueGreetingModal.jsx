@@ -53,15 +53,13 @@ export default function DailyDueGreetingModal({
         onClick={(e) => e.stopPropagation()}
         style={{
           maxWidth: 540,
-          background: 'linear-gradient(180deg, #13123b 0%, #0a092d 100%)',
-          border: '1px solid rgba(114, 130, 255, 0.25)',
-          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.6), 0 0 40px rgba(66, 85, 255, 0.2)',
           textAlign: 'center',
           overflow: 'hidden',
         }}
       >
         {/* Glow Header Accent */}
         <div
+          className="daily-greeting-accent-bar"
           style={{
             height: 4,
             background: 'linear-gradient(90deg, #ff725b, #ffcd1f, #4255ff, #a855f7)',

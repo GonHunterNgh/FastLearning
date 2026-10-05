@@ -84,11 +84,11 @@ export default function Header({
                   gap: 4,
                   fontSize: 11,
                   fontWeight: 700,
-                  color: activeFolder.color || '#7282ff',
-                  background: 'rgba(66, 85, 255, 0.12)',
+                  color: activeFolder.color || 'var(--accent-blue, #7282ff)',
+                  background: 'var(--accent-blue-light)',
                   padding: '4px 8px',
                   borderRadius: 6,
-                  border: `1px solid ${activeFolder.color || 'rgba(66, 85, 255, 0.3)'}`,
+                  border: `1px solid ${activeFolder.color || 'var(--accent-blue-light)'}`,
                   whiteSpace: 'nowrap',
                 }}
                 title={`Đang lọc theo thư mục: ${activeFolder.name}`}
@@ -194,7 +194,7 @@ export default function Header({
                       onOpenCreateSet();
                     }}
                   >
-                    <div className="create-dropdown-icon" style={{ background: 'rgba(66, 85, 255, 0.15)', color: '#4255ff' }}>
+                    <div className="create-dropdown-icon" style={{ background: 'var(--accent-blue-light)', color: 'var(--accent-blue)' }}>
                       <PlusCircle size={18} />
                     </div>
                     <div className="create-dropdown-text">
@@ -471,13 +471,13 @@ export default function Header({
                     alignItems: 'center',
                     gap: 6,
                     padding: '5px 10px',
-                    background: user.role === 'admin' ? 'rgba(66, 85, 255, 0.15)' : 'rgba(255, 255, 255, 0.06)',
+                    background: user.role === 'admin' ? 'var(--accent-blue-light)' : 'rgba(255, 255, 255, 0.06)',
                     borderRadius: 8,
                     fontSize: 13,
                     fontWeight: 600,
-                    color: user.role === 'admin' ? '#a5afff' : 'var(--text-primary)',
+                    color: user.role === 'admin' ? 'var(--accent-blue, #a5afff)' : 'var(--text-primary)',
                     cursor: user.role === 'admin' ? 'pointer' : 'default',
-                    border: user.role === 'admin' ? '1px solid rgba(66, 85, 255, 0.3)' : 'none',
+                    border: user.role === 'admin' ? '1px solid var(--accent-blue-light)' : 'none',
                   }}
                   onClick={() => {
                     if (user.role === 'admin' && onToggleAdminViewMode) {

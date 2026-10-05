@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 test('Light theme tokens match demo-quizfast-colors.md spec', () => {
-  const cssPath = path.resolve('frontend/src/index.css');
+  const cssPath = fs.existsSync(path.resolve('frontend/src/index.css'))
+    ? path.resolve('frontend/src/index.css')
+    : path.resolve('src/index.css');
   const css = fs.readFileSync(cssPath, 'utf8');
 
   // Kiểm tra khai báo [data-theme="light"]
