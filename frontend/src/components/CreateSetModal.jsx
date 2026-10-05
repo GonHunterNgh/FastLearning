@@ -20,6 +20,7 @@ import { toast } from '../services/toast';
 import { useModalGuards } from '../hooks/useModalGuards';
 import TermAutocompleteInput from './TermAutocompleteInput';
 import { lookupDictionary, saveCustomWord } from '../services/dictionaryService';
+import { lookupWiktionary } from '../services/wiktionaryService.js';
 
 const POS_OPTIONS = [
   { value: 'n', label: 'Danh từ (n)' },
@@ -44,6 +45,8 @@ function createEmptyCard(idx) {
     isLoadingAi: false,
     lastSuggestedTerm: '',
     matchedExamples: [],
+    senses: [],
+    selectedSenseId: '',
     aiOptions: {
       definitions: [],
       examples: [],
@@ -116,7 +119,9 @@ export default function CreateSetModal({
       const updated = prev.map((c) => {
         if (c.id !== id) return c;
         const newCard = { ...c, [field]: value };
-        if (field === 'term') {
+        if (field === 'definition') {
+          newCard.selectedSenseId = '';
+        } else if (field === 'term') {
           newCard.matchedExamples = findExistingExamples(value, null, newCard.pos);
         } else if (field === 'pos') {
           newCard.matchedExamples = findExistingExamples(newCard.term, null, value);
@@ -226,6 +231,73 @@ export default function CreateSetModal({
     } catch (err) {
       // Ignore
     }
+
+    try {
+      const wData = await lookupWiktionary(cleanWord);
+      if (wData) {
+        const primary = wData.primarySense;
+        const senses = Array.isArray(wData.senses) ? wData.senses : [];
+        setCards((prev) => {
+          const updated = prev.map((c) => {
+            if (c.id !== cardId) return c;
+            const isDefEmpty = !c.definition.trim();
+            const next = {
+              ...c,
+              senses,
+              selectedSenseId: isDefEmpty ? (primary?.id || '') : '',
+              aiOptions: {
+                definitions: wData.definitions?.length
+                  ? wData.definitions
+                  : senses.map((sense) => sense.definition).filter(Boolean),
+                examples: wData.examples?.length
+                  ? wData.examples
+                  : senses
+                      .filter((sense) => sense.example)
+                      .map((sense) => ({ en: sense.example, vi: sense.example_vi || '' })),
+              },
+            };
+            if (!c.ipa.trim() && wData.ipa) {
+              next.ipa = wData.ipa;
+            }
+            if (isDefEmpty && primary) {
+              next.definition = primary.definition || '';
+              next.example = primary.example || '';
+              next.example_vi = primary.example_vi || '';
+              if (primary.pos) next.pos = primary.pos;
+            }
+            next.matchedExamples = findExistingExamples(next.term, null, next.pos);
+            return next;
+          });
+          return ensureTrailingEmptyCard(updated);
+        });
+      }
+    } catch (err) {
+      setCards((prev) =>
+        prev.map((c) =>
+          c.id === cardId ? { ...c, senses: [], selectedSenseId: '' } : c
+        )
+      );
+    }
+  };
+
+  const handleSelectSense = (cardId, sense) => {
+    if (!sense) return;
+    setCards((prev) => {
+      const updated = prev.map((c) => {
+        if (c.id !== cardId) return c;
+        const next = {
+          ...c,
+          definition: sense.definition || '',
+          example: sense.example || '',
+          example_vi: sense.example_vi || '',
+          selectedSenseId: sense.id || '',
+        };
+        if (sense.pos) next.pos = sense.pos;
+        next.matchedExamples = findExistingExamples(next.term, null, next.pos);
+        return next;
+      });
+      return ensureTrailingEmptyCard(updated);
+    });
   };
 
   // Submit and create set
@@ -477,40 +549,9 @@ export default function CreateSetModal({
                 Danh sách thẻ ({cards.length})
               </span>
               <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Mẹo: Nhập từ rồi bấm <kbd style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: 4 }}>Enter</kbd> để tra IPA + ví dụ, bấm Gợi ý AI để điền nghĩa
+                Mẹo: Nhập từ rồi bấm <kbd style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: 4 }}>Enter</kbd> hoặc rời ô để tự động tra phiên âm, nghĩa tiếng Việt và câu ví dụ từ điển miễn phí
               </span>
             </div>
-
-            {!getAppSettings().groqApiKey && (
-              <div
-                className="create-set-ai-notice"
-              >
-                <span>💡 Bật tính năng AI tự động: Thêm mã kết nối AI để tự động điền thẻ.</span>
-                {onOpenSettings && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenSettings();
-                    }}
-                    style={{
-                      background: 'transparent',
-                      border: 'none',
-                      color: '#ffcd1f',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      fontSize: 12,
-                      textDecoration: 'underline',
-                      padding: 0,
-                      whiteSpace: 'nowrap',
-                      marginLeft: 8,
-                    }}
-                  >
-                    Mở Cài đặt
-                  </button>
-                )}
-              </div>
-            )}
 
             {cards.map((card, index) => {
               const hasDefOptions = card.aiOptions?.definitions?.length > 1;
@@ -553,32 +594,6 @@ export default function CreateSetModal({
                     </span>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      {/* AI Suggest Button */}
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => handleAiSuggest(card.id, true)}
-                        disabled={!card.term.trim() || card.isLoadingAi}
-                        title="Yêu cầu AI phân tích và gợi ý lại từ này"
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          fontSize: 12,
-                          padding: '4px 10px',
-                          color: card.isLoadingAi ? 'var(--text-secondary)' : '#7282ff',
-                          borderColor: 'rgba(66, 85, 255, 0.3)',
-                          background: 'rgba(66, 85, 255, 0.08)',
-                        }}
-                      >
-                        {card.isLoadingAi ? (
-                          <Loader2 size={13} className="animate-spin" />
-                        ) : (
-                          <Sparkles size={13} />
-                        )}
-                        <span>{card.isLoadingAi ? 'Đang gợi ý...' : 'Gợi ý AI'}</span>
-                      </button>
-
                       {/* Delete Card Button */}
                       <button
                         type="button"
@@ -729,8 +744,55 @@ export default function CreateSetModal({
                       }}
                     />
 
-                    {/* AI Alternative Definitions Options */}
-                    {hasDefOptions && (
+                    {/* Sense pills: Wiktionary senses take priority over AI definition chips */}
+                    {Array.isArray(card.senses) && card.senses.length > 0 ? (
+                      <div
+                        style={{
+                          marginTop: 6,
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        <span style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                          Các nét nghĩa:
+                        </span>
+                        {card.senses.map((sense) => {
+                          const isSelected = card.selectedSenseId
+                            ? card.selectedSenseId === sense.id
+                            : card.definition.trim() === (sense.definition || '').trim();
+                          return (
+                            <button
+                              key={sense.id}
+                              type="button"
+                              onClick={() => handleSelectSense(card.id, sense)}
+                              title="Nhấp để áp dụng nét nghĩa và câu ví dụ này"
+                              style={{
+                                border: isSelected
+                                  ? '1px solid #4255ff'
+                                  : '1px solid rgba(255, 255, 255, 0.12)',
+                                background: isSelected
+                                  ? 'rgba(66, 85, 255, 0.2)'
+                                  : 'rgba(255, 255, 255, 0.04)',
+                                color: isSelected ? '#a5afff' : 'var(--text-primary)',
+                                borderRadius: 14,
+                                padding: '3px 9px',
+                                fontSize: 12,
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 4,
+                                transition: 'all 0.15s ease',
+                              }}
+                            >
+                              {isSelected ? <Check size={11} /> : <span>+</span>}
+                              <span>{sense.definition}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : hasDefOptions ? (
                       <div
                         style={{
                           marginTop: 6,
@@ -775,7 +837,7 @@ export default function CreateSetModal({
                           );
                         })}
                       </div>
-                    )}
+                    ) : null}
                   </div>
 
                   {/* Example & Translation Grid */}

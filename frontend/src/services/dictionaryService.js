@@ -1,9 +1,10 @@
-import { COMMON_VOCAB_WORDS } from './commonVocab';
+import { COMMON_VOCAB_WORDS } from './commonVocab.js';
 
 /**
  * Save user custom word to localStorage for personalized autocomplete
  */
 export function saveCustomWord(word) {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
   if (!word || typeof word !== 'string') return;
   const clean = word.trim().toLowerCase();
   if (!clean) return;
