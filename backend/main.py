@@ -543,6 +543,11 @@ if os.path.isdir(frontend_dist):
             return FileResponse(landing, media_type="text/html")
         return FileResponse(os.path.join(frontend_dist, "index.html"), media_type="text/html")
 
+    @app.get("/landing-quizfast-public.html")
+    async def hide_landing_file():
+        # Ẩn URL file .html thô: trang chủ duy nhất là /, app là /home
+        return RedirectResponse(url="/", status_code=301)
+
     @app.get("/home")
     @app.get("/app")
     async def serve_spa_root():

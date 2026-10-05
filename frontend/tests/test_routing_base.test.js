@@ -30,3 +30,8 @@ test('main.py mount dist tại /home + fallback SPA về index.html (+ redirect 
   assert.ok(mainPy.includes('/home/{full_path:path}') || mainPy.includes('"/home"'), 'thiếu route /home không slash');
   assert.ok(mainPy.includes('/app/{full_path:path}'), 'thiếu redirect tương thích /app cũ');
 });
+
+test('main.py chặn URL file .html thô, redirect về /', () => {
+  assert.ok(mainPy.includes('/landing-quizfast-public.html'), 'thiếu route chặn file landing .html');
+  assert.ok(mainPy.includes('RedirectResponse'), 'route chặn phải redirect');
+});

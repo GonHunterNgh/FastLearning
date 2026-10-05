@@ -522,9 +522,7 @@ export default function Header({
             ) : (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 4 }}>
                 <a
-                  href="/landing-quizfast-public.html"
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href="/"
                   className="btn btn-ghost btn-sm"
                   title="Xem trang giới thiệu tính năng & phương pháp học QuizFast"
                   style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, textDecoration: 'none', color: 'var(--text-secondary)' }}
@@ -763,9 +761,7 @@ export default function Header({
               </button>
 
               <a
-                href="/landing-quizfast-public.html"
-                target="_blank"
-                rel="noopener noreferrer"
+                href="/"
                 className="mobile-drawer-nav-item"
                 style={{ textDecoration: 'none' }}
                 onClick={() => setIsDrawerOpen(false)}
