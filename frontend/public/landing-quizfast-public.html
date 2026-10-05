@@ -697,7 +697,7 @@
 </head>
 <body>
   <div class="space-grid" aria-hidden="true"></div>
-  <div id="spaceCat" title="Bấm mèo kêu meo meo" role="button" tabindex="0"><svg width="58" height="58" viewBox="0 0 64 64"><path d="M12 26 L8 8 L24 16 Z" fill="#e8a04c"/><path d="M52 26 L56 8 L40 16 Z" fill="#e8a04c"/><path d="M14 24 L11 12 L22 17 Z" fill="#f7c98b"/><path d="M50 24 L53 12 L42 17 Z" fill="#f7c98b"/><circle cx="32" cy="36" r="22" fill="#f7c98b"/><circle cx="24" cy="34" r="2.6" fill="#1a2a3a"/><circle cx="40" cy="34" r="2.6" fill="#1a2a3a"/><circle cx="24.8" cy="33.2" r="0.9" fill="#fff"/><circle cx="40.8" cy="33.2" r="0.9" fill="#fff"/><ellipse cx="17" cy="41" rx="3.4" ry="2.2" fill="#f5a3a3" opacity=".8"/><ellipse cx="47" cy="41" rx="3.4" ry="2.2" fill="#f5a3a3" opacity=".8"/><path d="M28 42 Q32 46 36 42" stroke="#1a2a3a" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M32 46 L32 50" stroke="#1a2a3a" stroke-width="2" stroke-linecap="round"/><g stroke="#c9a06a" stroke-width="1.6" stroke-linecap="round"><line x1="4" y1="36" x2="14" y2="38"/><line x1="4" y1="44" x2="14" y2="42"/><line x1="60" y1="36" x2="50" y2="38"/><line x1="60" y1="44" x2="50" y2="42"/></g><rect x="24" y="54" width="16" height="5" rx="2.5" fill="#c0392b"/><circle cx="32" cy="59" r="2.6" fill="#f5c107"/></svg></div>
+  <div id="spaceCat" title="Bấm mèo kêu meo meo" role="button" tabindex="0"><svg width="66" height="66" viewBox="0 0 72 72"><path d="M14 30 L8 8 L28 18 Z" fill="#e8933c"/><path d="M58 30 L64 8 L44 18 Z" fill="#e8933c"/><path d="M16 27 L13 13 L25 19 Z" fill="#f9cfa3"/><path d="M56 27 L59 13 L47 19 Z" fill="#f9cfa3"/><circle cx="36" cy="40" r="25" fill="#f5b45e"/><rect x="30" y="17" width="5" height="9" rx="2.5" fill="#d98a2b"/><rect x="39" y="17" width="5" height="9" rx="2.5" fill="#d98a2b"/><rect x="12" y="38" width="6" height="4" rx="2" fill="#d98a2b" transform="rotate(-20 15 40)"/><rect x="54" y="38" width="6" height="4" rx="2" fill="#d98a2b" transform="rotate(20 57 40)"/><circle cx="27" cy="38" r="6.5" fill="#fff"/><circle cx="45" cy="38" r="6.5" fill="#fff"/><circle cx="27" cy="39" r="3.4" fill="#1a2a3a"/><circle cx="45" cy="39" r="3.4" fill="#1a2a3a"/><circle cx="28.2" cy="37.8" r="1.3" fill="#fff"/><circle cx="46.2" cy="37.8" r="1.3" fill="#fff"/><ellipse cx="19" cy="47" rx="4" ry="2.6" fill="#f5a3a3" opacity=".85"/><ellipse cx="53" cy="47" rx="4" ry="2.6" fill="#f5a3a3" opacity=".85"/><ellipse cx="36" cy="48" rx="2.4" ry="1.8" fill="#c96f6f"/><path d="M36 50 Q36 55 30 55 Q36 58 42 55 Q36 55 36 50" fill="#8f3b3b"/><ellipse cx="36" cy="56.5" rx="3" ry="2" fill="#e88"/><rect x="26" y="61" width="20" height="6" rx="3" fill="#c0392b"/><circle cx="36" cy="66" r="3" fill="#f5c107"/></svg></div>
   <canvas id="confettiCanvas" aria-hidden="true"></canvas>
 
   <!-- Top Navbar -->
@@ -1086,9 +1086,17 @@
         }
         return { x: x, y: y };
       }
+      function playMeow() {
+        try {
+          var a = new Audio('/audio/meow.ogg');
+          var p = a.play();
+          if (p && typeof p.catch === 'function') p.catch(function () { meow(); });
+          a.onerror = function () { meow(); };
+        } catch (err) { meow(); }
+      }
       function pat(e) {
         var r = cat.getBoundingClientRect();
-        meow();
+        playMeow();
         if (!reduce) boom(r.left + r.width / 2, r.top + r.height / 2);
         var to = farSpot(curPos());
         var rot = Math.round(360 + Math.random() * 360);
