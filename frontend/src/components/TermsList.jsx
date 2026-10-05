@@ -8,6 +8,7 @@ import { toast } from '../services/toast';
 import { useConfirm } from './ConfirmProvider';
 import TermAutocompleteInput from './TermAutocompleteInput';
 import { lookupDictionary, saveCustomWord } from '../services/dictionaryService';
+import { lookupWiktionary } from '../services/wiktionaryService.js';
 
 const POS_OPTIONS = [
   { tag: 'n', label: 'danh từ' },
@@ -50,6 +51,8 @@ function TermsList({
   const [newIpa, setNewIpa] = useState('');
   const [newExample, setNewExample] = useState('');
   const [newImageUrl, setNewImageUrl] = useState('');
+  const [senses, setSenses] = useState([]);
+  const [selectedSenseId, setSelectedSenseId] = useState('');
 
   // AI suggestion state
   const [suggestion, setSuggestion] = useState(null);
@@ -102,6 +105,37 @@ function TermsList({
     } catch (err) {
       // Ignore
     }
+
+    // 3. Vietnamese Wiktionary senses
+    try {
+      const wData = await lookupWiktionary(cleanWord);
+      if (wData) {
+        if (!newIpa.trim()) {
+          setNewIpa(wData.ipa || newIpa);
+        }
+        setSenses(wData.senses || []);
+        if (!newDef.trim() && wData.primarySense) {
+          setNewDef(wData.primarySense.definition || '');
+          setNewExample(wData.primarySense.example || '');
+          setSelectedSenseId(wData.primarySense.id || '');
+        } else {
+          setSelectedSenseId('');
+        }
+      } else {
+        setSenses([]);
+        setSelectedSenseId('');
+      }
+    } catch (err) {
+      setSenses([]);
+      setSelectedSenseId('');
+    }
+  };
+
+  const handleSelectSense = (sense) => {
+    if (!sense) return;
+    setNewDef(sense.definition || '');
+    setNewExample(sense.example || '');
+    setSelectedSenseId(sense.id || '');
   };
 
   // Manual AI suggest trigger (Only called when user explicitly clicks "Gợi ý AI")
@@ -221,6 +255,20 @@ function TermsList({
     setNewExample('');
     setNewImageUrl('');
     setSuggestion(null);
+    setSenses([]);
+    setSelectedSenseId('');
+    setIsAddingNew(false);
+  };
+
+  const handleCancelNew = () => {
+    setNewTerm('');
+    setNewDef('');
+    setNewIpa('');
+    setNewExample('');
+    setNewImageUrl('');
+    setSuggestion(null);
+    setSenses([]);
+    setSelectedSenseId('');
     setIsAddingNew(false);
   };
 
@@ -264,7 +312,7 @@ function TermsList({
         e.target.isContentEditable
       ) {
         if (e.key === 'Escape' && isAddingNew) {
-          setIsAddingNew(false);
+          handleCancelNew();
         }
         return;
       }
@@ -374,50 +422,9 @@ function TermsList({
             gap: 12,
           }}
         >
-          {!getAppSettings().groqApiKey && (
-            <div
-              className="create-set-ai-notice"
-            >
-              <span>💡 Bật Trợ lý AI: Thêm mã kết nối AI miễn phí trong Cài đặt để tự gợi ý nghĩa & ví dụ.</span>
-              {onOpenSettings && (
-                <button
-                  type="button"
-                  onClick={onOpenSettings}
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    color: '#ffcd1f',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    fontSize: 12,
-                    textDecoration: 'underline',
-                    padding: 0,
-                    whiteSpace: 'nowrap',
-                    marginLeft: 8,
-                  }}
-                >
-                  Mở Cài đặt
-                </button>
-              )}
-            </div>
-          )}
-
           <div className="terms-add-form-grid">
             <div className="form-group">
-              <label className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span>Từ tiếng Anh (*)</span>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={handleManualAiSuggest}
-                  disabled={loadingSuggestion || !newTerm.trim()}
-                  style={{ fontSize: 11, padding: '2px 8px', display: 'flex', alignItems: 'center', gap: 4, height: 24 }}
-                  title="Nhờ AI tạo định nghĩa, phiên âm và câu ví dụ tiếng Việt"
-                >
-                  {loadingSuggestion ? <Loader2 size={11} className="spin" /> : <Sparkles size={11} />}
-                  <span>{loadingSuggestion ? 'Đang hỏi AI...' : 'Gợi ý AI'}</span>
-                </button>
-              </label>
+              <label className="form-label">Từ tiếng Anh (*)</label>
               <TermAutocompleteInput
                 value={newTerm}
                 onChange={(val) => setNewTerm(val)}
@@ -489,9 +496,48 @@ function TermsList({
               className="form-input"
               placeholder="Ví dụ: phi thường, lạ thường"
               value={newDef}
-              onChange={(e) => setNewDef(e.target.value)}
+              onChange={(e) => {
+                setNewDef(e.target.value);
+                setSelectedSenseId('');
+              }}
               required
             />
+            {senses.length > 0 && (
+              <div style={{ marginTop: 8 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                  Các nét nghĩa:
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {senses.map((sense) => {
+                    const isSelected = selectedSenseId === sense.id;
+                    return (
+                      <button
+                        key={sense.id || sense.definition}
+                        type="button"
+                        onClick={() => handleSelectSense(sense)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          maxWidth: '100%',
+                          padding: '4px 10px',
+                          borderRadius: 999,
+                          border: isSelected ? '1px solid #6366f1' : '1px solid rgba(255, 255, 255, 0.12)',
+                          background: isSelected ? 'rgba(99, 102, 241, 0.18)' : 'rgba(255, 255, 255, 0.04)',
+                          color: isSelected ? '#c7d2fe' : 'var(--text-primary)',
+                          fontSize: 12,
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        {isSelected && <Check size={12} />}
+                        <span>{sense.definition}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="form-group">
@@ -617,7 +663,7 @@ function TermsList({
             <button
               type="button"
               className="btn btn-ghost"
-              onClick={() => setIsAddingNew(false)}
+              onClick={handleCancelNew}
             >
               Hủy
             </button>
