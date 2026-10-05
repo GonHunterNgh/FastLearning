@@ -113,9 +113,11 @@ def test_enqueue_and_upload_roundtrip():
     h = {"Authorization": f"Bearer {_admin_token()}"}
     r = client.post("/api/render/enqueue", json={"words": ["hellojob xyz"], "voice": "en-GB-SoniaNeural"}, headers=h)
     assert r.status_code == 200 and r.json()["queued"] == 1
-    p = client.get("/api/render/pending?limit=10", headers=h)
-    assert p.status_code == 200 and p.json()[0]["text"] == "hellojob xyz"
-    key = p.json()[0]["cache_key"]
+    p = client.get("/api/render/pending?limit=50", headers=h)
+    assert p.status_code == 200
+    mine = [j for j in p.json() if j["text"] == "hellojob xyz"]
+    assert len(mine) == 1
+    key = mine[0]["cache_key"]
     fake_mp3 = b"\xff\xf3fake" + b"\x00" * 200
     u = client.post("/api/render/upload", json={"cache_key": key, "mp3_base64": base64.b64encode(fake_mp3).decode()}, headers=h)
     assert u.status_code == 200 and u.json()["ok"] is True
