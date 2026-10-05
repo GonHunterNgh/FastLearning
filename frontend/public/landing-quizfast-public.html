@@ -4,14 +4,58 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>QuizFast — Nền Tảng Học Từ Vựng Thông Minh & Ghi Nhớ Dài Hạn</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,700;1,700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
   <style>
+    /* Inter self-hosted (copy mau @font-face tu frontend/src/index.css) */
+    @font-face {
+      font-family: 'Inter';
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url(/fonts/inter-400-vietnamese.woff2) format('woff2');
+      unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+    }
+    @font-face {
+      font-family: 'Inter';
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url(/fonts/inter-400-latin.woff2) format('woff2');
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+    @font-face {
+      font-family: 'Inter';
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url(/fonts/inter-700-vietnamese.woff2) format('woff2');
+      unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+    }
+    @font-face {
+      font-family: 'Inter';
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url(/fonts/inter-700-latin.woff2) format('woff2');
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+    @font-face {
+      font-family: 'Inter';
+      font-style: normal;
+      font-weight: 800;
+      font-display: swap;
+      src: url(/fonts/inter-800-vietnamese.woff2) format('woff2');
+      unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+    }
+    @font-face {
+      font-family: 'Inter';
+      font-style: normal;
+      font-weight: 800;
+      font-display: swap;
+      src: url(/fonts/inter-800-latin.woff2) format('woff2');
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
     :root {
-      --font-sans: 'Plus Jakarta Sans', -apple-system, sans-serif;
-      --font-serif: 'Playfair Display', Georgia, serif;
-      --font-mono: 'JetBrains Mono', monospace;
+      --font-sans: 'Inter', 'Segoe UI', Roboto, sans-serif;
       
       /* Signature Red Palette (đồng bộ demo-quizfast-colors.md) */
       --navy-deep: #1a2a3a;          /* Chữ đầm */
@@ -151,45 +195,6 @@
     }
 
     /* ------------------------------------------------------------- */
-    /* PENDING APPROVAL NOTICE BANNER (PUBLIC / FRIENDLY)            */
-    /* ------------------------------------------------------------- */
-    .pending-notice-banner {
-      background: var(--bg-surface);
-      border: 1px solid var(--border-subtle);
-      border-left: 5px solid var(--orange-accent);
-      border-radius: var(--radius-sm);
-      padding: 18px 24px;
-      margin: 28px 0 16px 0;
-      box-shadow: var(--shadow-sm);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 20px;
-    }
-    .notice-tag {
-      display: inline-block;
-      font-size: 11px;
-      font-weight: 800;
-      text-transform: uppercase;
-      letter-spacing: 0.6px;
-      background: var(--orange-light);
-      color: var(--orange-accent);
-      padding: 3px 8px;
-      border-radius: 4px;
-      margin-bottom: 4px;
-    }
-    .notice-title {
-      font-size: 15px;
-      font-weight: 800;
-      color: var(--text-main);
-      margin-bottom: 2px;
-    }
-    .notice-desc {
-      font-size: 13px;
-      color: var(--text-muted);
-    }
-
-    /* ------------------------------------------------------------- */
     /* HERO SECTION                                                  */
     /* ------------------------------------------------------------- */
     .hero-layout {
@@ -221,7 +226,7 @@
       margin-bottom: 18px;
     }
     .hero-heading span.italic-highlight {
-      font-family: var(--font-serif);
+      font-family: 'Inter', 'Segoe UI', Roboto, sans-serif;
       font-style: italic;
       color: var(--orange-accent);
     }
@@ -292,8 +297,10 @@
       perspective: 1000px;
     }
     .card-3d-box {
-      background: var(--bg-surface);
-      border: 1.5px solid var(--border-subtle);
+      background: rgba(255, 255, 255, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.65);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
       border-radius: var(--radius-card);
       padding: 38px 34px;
       box-shadow: var(--shadow-float);
@@ -314,7 +321,7 @@
       text-transform: uppercase;
       letter-spacing: 0.8px;
       margin-bottom: 20px;
-      font-family: var(--font-mono);
+      font-family: 'Inter', 'Segoe UI', Roboto, sans-serif;
     }
     .card-word-line {
       display: flex;
@@ -345,7 +352,7 @@
     }
     .btn-speaker-round:hover { transform: scale(1.1); }
     .card-ipa-text {
-      font-family: var(--font-mono);
+      font-family: 'Inter', 'Segoe UI', Roboto, sans-serif;
       font-size: 14px;
       color: var(--orange-accent);
       font-weight: 600;
@@ -405,8 +412,10 @@
       gap: 28px;
     }
     .feature-card {
-      background: var(--bg-surface);
-      border: 1px solid var(--border-subtle);
+      background: rgba(255, 255, 255, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.65);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
       border-radius: var(--radius-card);
       padding: 36px 30px;
       box-shadow: var(--shadow-sm);
@@ -515,8 +524,10 @@
       margin-top: 36px;
     }
     .deck-item {
-      background: var(--bg-surface);
-      border: 1px solid var(--border-subtle);
+      background: rgba(255, 255, 255, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.65);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
       border-radius: var(--radius-sm);
       padding: 24px 20px;
       box-shadow: var(--shadow-sm);
@@ -585,7 +596,10 @@
       padding: 20px;
     }
     .modal-dialog {
-      background: var(--bg-surface);
+      background: rgba(255, 255, 255, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.65);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
       border-radius: var(--radius-card);
       max-width: 480px;
       width: 100%;
@@ -604,6 +618,15 @@
       color: var(--text-muted);
     }
 
+    .tick-yes {
+      color: #1e8449;
+      font-weight: 800;
+    }
+    .tick-no {
+      color: #939bb4;
+      font-weight: 600;
+    }
+
     @media (max-width: 900px) {
       .hero-layout { grid-template-columns: 1fr; }
       .nav-menu { display: none; }
@@ -613,7 +636,6 @@
     @media (max-width: 600px) {
       .hero-heading { font-size: 32px; }
       .decks-grid { grid-template-columns: 1fr; }
-      .pending-notice-banner { flex-direction: column; align-items: flex-start; }
     }
   </style>
 </head>
@@ -629,7 +651,7 @@
       <ul class="nav-menu">
         <li><a href="#features">Phương pháp</a></li>
         <li><a href="#compare">So sánh</a></li>
-        <li><a href="#decks">Học thử 0đ</a></li>
+        <li><a href="#decks">Học thử</a></li>
       </ul>
 
       <div class="header-actions">
@@ -644,21 +666,6 @@
   </header>
 
   <div class="container">
-    <!-- Public Friendly Pending Notice Banner -->
-    <div class="pending-notice-banner">
-      <div style="display: flex; align-items: center; gap: 16px;">
-        <div style="font-size: 34px;">🎉</div>
-        <div>
-          <span class="notice-tag">Tài khoản mới đăng ký</span>
-          <div class="notice-heading">Tài khoản của bạn đang được Ban Quản trị phê duyệt</div>
-          <div class="notice-desc">Hệ thống đang xác thực để mở khóa tính năng tự tạo bộ từ riêng và đồng bộ đám mây. Trong lúc chờ duyệt, bạn có thể tự do học và luyện tập toàn bộ các bộ từ vựng có sẵn bên dưới!</div>
-        </div>
-      </div>
-      <button class="btn-hero-secondary" style="white-space: nowrap; font-size: 13px;" onclick="scrollToDecks()">
-        Khám phá bộ từ ↓
-      </button>
-    </div>
-
     <!-- Hero Section -->
     <section class="hero-layout">
       <div>
@@ -667,14 +674,14 @@
         </div>
         <h1 class="hero-heading">
           Học từ vựng nhanh hơn.<br>
-          Nhớ lâu <span class="italic-highlight">gấp 3 lần</span>!
+          Nhớ lâu <span class="italic-highlight">theo lịch ôn thông minh</span>!
         </h1>
         <p class="hero-desc">
-          Tạm biệt những ngày học vẹt trước quên sau. QuizFast kết hợp <strong>4 giọng đọc bản xứ Azure AI chuẩn native</strong> cùng <strong>thuật toán lặp lại ngắt quãng (Spaced Repetition)</strong> giúp từ vựng tự động khắc sâu vào trí nhớ dài hạn mà không hề tốn sức.
+          QuizFast kết hợp <strong>giọng đọc tiếng Anh do Azure AI tạo sẵn</strong> cùng <strong>lịch ôn lặp lại ngắt quãng (Spaced Repetition)</strong> giúp từ vựng được nhắc lại đúng lúc để ghi nhớ bền hơn.
         </p>
         <div class="hero-action-group">
           <button class="btn-hero-primary" onclick="scrollToDecks()">
-            <span>Bắt đầu học thử 0đ</span>
+            <span>Bắt đầu học thử</span>
             <span>⚡</span>
           </button>
           <button class="btn-hero-secondary" onclick="playAudioDemo()">
@@ -682,9 +689,9 @@
           </button>
         </div>
         <div class="hero-trust-row">
-          <div class="trust-bullet">✓ 100% Không quảng cáo rác</div>
-          <div class="trust-bullet">✓ 4 Giọng đọc bản xứ US & UK</div>
-          <div class="trust-bullet">✓ Hút trọn Quizlet về 3 giây</div>
+          <div class="trust-bullet">✓ Giọng đọc tiếng Anh do Azure AI tạo sẵn</div>
+          <div class="trust-bullet">✓ 4 Giọng đọc US & UK</div>
+          <div class="trust-bullet">✓ Nhập bộ từ Quizlet về để học</div>
         </div>
       </div>
 
@@ -748,7 +755,7 @@
       <div class="section-head">
         <span class="section-tag">TẠI SAO CHỌN QUIZFAST?</span>
         <h2 class="section-title">Khác biệt hoàn toàn so với các cách học cũ</h2>
-        <p class="section-desc">Bảng đối chiếu minh bạch giúp bạn hiểu vì sao học trên QuizFast lại nhanh thuộc và nhớ lâu hơn.</p>
+        <p class="section-desc">Bảng đối chiếu các điểm khác nhau giữa QuizFast và các cách học khác.</p>
       </div>
 
       <div class="table-wrapper">
@@ -757,40 +764,34 @@
             <tr>
               <th style="width: 25%;">Tiêu chí so sánh</th>
               <th style="width: 25%;">Học vẹt & Chép sổ tay</th>
-              <th style="width: 25%;">Quizlet Phổ Thông (Bản Free)</th>
+              <th style="width: 25%;">Quizlet Phổ Thông</th>
               <th class="col-star" style="width: 25%;">⭐ QuizFast (Nền Tảng Này)</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><strong>Giọng đọc bản xứ</strong></td>
-              <td>Không có âm thanh, tự nhẩm dễ phát âm sai.</td>
-              <td>Giọng robot tổng hợp rè, nuốt phụ âm đuôi /t/, /d/, /s/.</td>
-              <td class="col-star"><strong>4 Giọng đọc bản xứ Azure AI</strong> chuẩn Anh-Mỹ, nhấn đúng trọng âm và ngữ điệu tự nhiên.</td>
+              <td><strong>Giọng đọc tiếng Anh</strong></td>
+              <td><span class="tick-no">—</span> Tự nhẩm theo trí nhớ, không có âm thanh đối chiếu.</td>
+              <td><span class="tick-no">—</span> Giọng đọc máy cơ bản nghe chưa tự nhiên.</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Giọng đọc tiếng Anh do Azure AI tạo sẵn, rõ trọng âm và ngữ điệu.</td>
             </tr>
             <tr>
-              <td><strong>Quảng cáo & Chi phí</strong></td>
-              <td>Miễn phí nhưng tốn công, nhanh chán nản.</td>
-              <td>Quảng cáo dày đặc, liên tục chèo kéo mua gói Plus đắt đỏ.</td>
-              <td class="col-star"><strong>100% Không quảng cáo</strong>, hoàn toàn miễn phí mọi chế độ học tập.</td>
+              <td><strong>Nhắc bài theo lịch ôn</strong></td>
+              <td><span class="tick-no">—</span> Ôn ngẫu hứng, dễ quên sau vài ngày không xem lại.</td>
+              <td><span class="tick-no">—</span> Lịch ôn thủ công do người học tự sắp xếp.</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Lịch ôn lặp lại ngắt quãng nhắc đúng ngày đến hạn.</td>
             </tr>
             <tr>
-              <td><strong>Nhắc bài thông minh</strong></td>
-              <td>Tự học ngẫu hứng, sau 1 tuần quên sạch 80% từ đã học.</td>
-              <td>Tính năng học thông minh bị khóa sau Paywall.</td>
-              <td class="col-star"><strong>Spaced Repetition tự động</strong> nhắc đúng ngày sắp quên, cày từ nhàn mà nhớ sâu.</td>
-            </tr>
-            <tr>
-              <td><strong>Tạo bộ từ & Đồng bộ</strong></td>
-              <td>Ngồi chép tay từng từ tốn cả tiếng đồng hồ.</td>
-              <td>Phải tự gõ hoặc tìm kiếm nguồn trôi nổi trên mạng.</td>
-              <td class="col-star"><strong>1 click kéo trọn bộ Quizlet về</strong> trong 3 giây + <strong>AI tự tạo câu ví dụ đời thường</strong>.</td>
+              <td><strong>Tạo bộ từ</strong></td>
+              <td><span class="tick-no">—</span> Chép tay từng từ tốn nhiều thời gian.</td>
+              <td><span class="tick-no">—</span> Tự gõ hoặc tìm nguồn sưu tầm trên mạng.</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Nhập bộ từ Quizlet về học, AI hỗ trợ tạo câu ví dụ.</td>
             </tr>
             <tr>
               <td><strong>Chế độ luyện chính tả</strong></td>
-              <td>Tự che vở ngồi viết lại thủ công.</td>
-              <td>Bị giới hạn số lượt chơi.</td>
-              <td class="col-star"><strong>Chế độ Luyện gõ chính tả</strong> giúp nghe rõ âm đuôi và viết đúng 100% không sai ký tự.</td>
+              <td><span class="tick-no">—</span> Tự che vở ngồi viết lại thủ công.</td>
+              <td><span class="tick-no">—</span> Luyện viết theo mẫu có sẵn.</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Chế độ nghe - gõ chính tả luyện nghe âm đuôi và viết đúng từ.</td>
             </tr>
           </tbody>
         </table>
@@ -800,7 +801,7 @@
     <!-- CURATED DECKS (TRY BEFORE SIGN-UP) -->
     <section class="decks-section" id="decks">
       <div class="section-head">
-        <span class="section-tag">KHO HỌC LIỆU MẪU MIỄN PHÍ</span>
+        <span class="section-tag">KHO HỌC LIỆU MẪU</span>
         <h2 class="section-title">Chọn một bộ từ và bắt đầu học ngay</h2>
         <p class="section-desc">Không cần đăng ký tài khoản. Bấm vào bất kỳ bộ từ nào bên dưới để trải nghiệm ngay lập tức!</p>
       </div>
@@ -810,9 +811,9 @@
           <div>
             <span class="deck-category">Cốt lõi • 3000 từ</span>
             <h4>Oxford 3000™ Essential</h4>
-            <p>3000 từ vựng cốt lõi quan trọng nhất giúp bạn hiểu được 90% các cuộc hội thoại tiếng Anh hàng ngày.</p>
+            <p>3000 từ vựng cốt lõi thường gặp giúp bạn hiểu được nhiều cuộc hội thoại tiếng Anh hàng ngày.</p>
           </div>
-          <a href="/" class="btn-study-card">Vào học thử ngay →</a>
+          <a href="/app" class="btn-study-card">Vào học thử ngay →</a>
         </div>
 
         <div class="deck-item">
@@ -821,7 +822,7 @@
             <h4>Tiếng Anh Giao Tiếp Hàng Ngày</h4>
             <p>Các câu hỏi đáp, chào hỏi, gọi món, đi mua sắm và hỏi đường thông dụng nhất cho người mới bắt đầu.</p>
           </div>
-          <a href="/" class="btn-study-card">Vào học thử ngay →</a>
+          <a href="/app" class="btn-study-card">Vào học thử ngay →</a>
         </div>
 
         <div class="deck-item">
@@ -830,16 +831,16 @@
             <h4>Tiếng Anh Đi Làm & Viết Email</h4>
             <p>Tổng hợp từ vựng viết email chuyên nghiệp, họp hành, báo cáo tiến độ và đàm phán công việc.</p>
           </div>
-          <a href="/" class="btn-study-card">Vào học thử ngay →</a>
+          <a href="/app" class="btn-study-card">Vào học thử ngay →</a>
         </div>
 
         <div class="deck-item">
           <div>
             <span class="deck-category">Luyện thi • Học thuật</span>
             <h4>Từ Vựng Luyện Thi IELTS & TOEIC</h4>
-            <p>Bộ từ vựng chọn lọc các chủ đề hay gặp nhất trong đề thi giúp bứt phá điểm số nhanh chóng.</p>
+            <p>Bộ từ vựng chọn lọc các chủ đề hay gặp nhất trong đề thi giúp cải thiện điểm số.</p>
           </div>
-          <a href="/" class="btn-study-card">Vào học thử ngay →</a>
+          <a href="/app" class="btn-study-card">Vào học thử ngay →</a>
         </div>
       </div>
     </section>
@@ -856,15 +857,15 @@
       <form onsubmit="handleRegisterSubmit(event)">
         <div style="margin-bottom: 14px;">
           <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Họ và tên của bạn</label>
-          <input type="text" required placeholder="Nguyễn Văn A" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
+          <input id="regFullName" type="text" required placeholder="Nguyễn Văn A" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
         </div>
         <div style="margin-bottom: 14px;">
           <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Tên đăng nhập (viết liền không dấu)</label>
-          <input type="text" required placeholder="nguyenvana" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
+          <input id="regUsername" type="text" required placeholder="nguyenvana" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
         </div>
         <div style="margin-bottom: 14px;">
           <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Mục tiêu học tập của bạn</label>
-          <select style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
+          <select id="regGoal" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
             <option>Học tiếng Anh giao tiếp hàng ngày</option>
             <option>Tiếng Anh công sở / Đi làm</option>
             <option>Luyện thi chứng chỉ (IELTS / TOEIC / THPTQG)</option>
@@ -873,7 +874,7 @@
         </div>
         <div style="margin-bottom: 20px;">
           <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Mật khẩu</label>
-          <input type="password" required placeholder="••••••••" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
+          <input id="regPassword" type="password" required placeholder="••••••••" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
         </div>
         <button type="submit" class="btn-hero-primary" style="width: 100%; justify-content: center;">
           Đăng ký tài khoản →
@@ -925,12 +926,26 @@
       }
     }
 
-    // Audio Voice Preview
+    // Audio Voice Preview — file demo Azure thật, fallback speechSynthesis khi lỗi
     function playAudioDemo() {
-      const u = new SpeechSynthesisUtterance('Persist. If you persist with your daily vocabulary study, your English fluency will improve tremendously.');
-      u.lang = 'en-US';
-      u.rate = 0.9;
-      window.speechSynthesis.speak(u);
+      try {
+        const audio = new Audio('/audio/demo-persist-nova.mp3');
+        const p = audio.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => fallbackSpeak());
+        }
+        audio.onerror = () => fallbackSpeak();
+      } catch (e) {
+        fallbackSpeak();
+      }
+    }
+    function fallbackSpeak() {
+      try {
+        const u = new SpeechSynthesisUtterance('Persist. If you persist with your daily vocabulary study, your English fluency will improve tremendously.');
+        u.lang = 'en-US';
+        u.rate = 0.9;
+        window.speechSynthesis.speak(u);
+      } catch (e) { /* bỏ qua khi trình duyệt không hỗ trợ */ }
     }
 
     function scrollToDecks() {
@@ -943,10 +958,28 @@
     function closeRegister() {
       document.getElementById('registerModal').style.display = 'none';
     }
-    function handleRegisterSubmit(e) {
+    async function handleRegisterSubmit(e) {
       e.preventDefault();
-      closeRegister();
-      alert('🎉 Đăng ký thành công! Đơn của bạn đã được gửi tới Ban Quản trị. Trong lúc chờ phê duyệt quyền tạo bộ từ riêng, bạn có thể tự do học và luyện tập toàn bộ các bộ từ vựng có sẵn trên trang chủ!');
+      const username = document.getElementById('regUsername').value.trim();
+      const password = document.getElementById('regPassword').value;
+      const full_name = document.getElementById('regFullName').value.trim();
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password, full_name, invite_code: 'vip2026' })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          alert(data.detail || data.message || 'Đăng ký chưa thành công, bạn thử lại nhé.');
+          return;
+        }
+        closeRegister();
+        const pending = data && (data.is_approved === false || data.pending === true);
+        window.location.href = pending ? '/app?pending=1' : '/app';
+      } catch (err) {
+        alert('Không kết nối được máy chủ, bạn thử lại nhé.');
+      }
     }
   </script>
 </body>

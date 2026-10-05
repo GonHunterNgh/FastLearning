@@ -973,7 +973,7 @@ export default function App() {
             )}
 
             {/* Guest Experience Banner (For visitors who haven't registered) */}
-            {!currentUser && !pendingUser && !isGuestBannerDismissed && (
+            {!currentUser && !pendingUser && !isGuestBannerDismissed && !['learn', 'due', 'match', 'spelling', 'quiz'].includes(activeMode) && (
               <div className="guest-welcome-banner">
                 <div className="guest-banner-inner">
                   <div className="guest-banner-icon-box">
@@ -985,19 +985,7 @@ export default function App() {
                       <span className="guest-free-pill">Miễn phí 100%</span>
                     </div>
                     <p className="guest-banner-desc">
-                      Bạn đang trải nghiệm các bộ từ vựng mẫu với âm thanh Azure TTS chuẩn native và mini-game.{' '}
-                      <button
-                        type="button"
-                        className="guest-link-btn"
-                        onClick={() => {
-                          setAuthNotice('');
-                          setAuthInitialMode('register');
-                          setIsAuthOpen(true);
-                        }}
-                      >
-                        Đăng ký tài khoản
-                      </button>{' '}
-                      để lưu tiến độ ghi nhớ SRS và mở khóa đầy đủ tính năng!
+                      Bạn đang trải nghiệm các bộ từ vựng mẫu với âm thanh Azure TTS chuẩn native và mini-game.
                     </p>
                   </div>
                   <div className="guest-banner-actions">
