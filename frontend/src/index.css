@@ -7594,3 +7594,123 @@ select:focus {
   }
 }
 
+/* Task 5: Light Mode Mini-Games (Match / Spelling / Quiz) */
+[data-theme="light"] .match-tile {
+  background: #fafbfc;
+  border: 1px solid var(--border-color);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+[data-theme="light"] .match-tile-word {
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .match-tile-def {
+  color: var(--text-secondary);
+}
+
+[data-theme="light"] .match-tile:hover:not(.matched) {
+  border-color: rgba(192, 57, 43, 0.5);
+  box-shadow: 0 4px 14px rgba(192, 57, 43, 0.1);
+}
+
+[data-theme="light"] .match-tile.selected {
+  border-color: var(--accent-red);
+  background: var(--red-soft);
+  box-shadow: 0 0 0 2px rgba(192, 57, 43, 0.3);
+}
+
+[data-theme="light"] .match-tile.matched {
+  border-color: var(--accent-green);
+  background: var(--green-soft);
+  color: var(--accent-green);
+}
+
+[data-theme="light"] .match-tile.wrong {
+  border-color: var(--accent-red);
+  background: #fdeeec;
+}
+
+[data-theme="light"] .spelling-main-card {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  box-shadow: 0 4px 22px rgba(0, 0, 0, 0.05);
+}
+
+[data-theme="light"] .spelling-def-text {
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .spelling-speaker-btn {
+  background: var(--accent-red);
+  box-shadow: 0 6px 24px rgba(192, 57, 43, 0.25);
+}
+
+[data-theme="light"] .spelling-speaker-btn:hover {
+  box-shadow: 0 8px 28px rgba(192, 57, 43, 0.4);
+}
+
+[data-theme="light"] .spelling-input {
+  background: #ffffff;
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .spelling-input:focus {
+  border-color: var(--accent-red);
+  box-shadow: 0 0 0 3px rgba(192, 57, 43, 0.15);
+}
+
+[data-theme="light"] .spelling-input.correct {
+  border-color: var(--accent-green);
+  background: var(--green-soft);
+  color: var(--accent-green);
+}
+
+[data-theme="light"] .spelling-input.wrong {
+  border-color: var(--accent-red);
+  background: #fdeeec;
+  color: var(--accent-red);
+}
+
+[data-theme="light"] .spelling-submit-btn {
+  background: var(--accent-red);
+}
+
+[data-theme="light"] .spelling-submit-btn:hover {
+  background: var(--accent-blue-hover);
+}
+
+[data-theme="light"] .quiz-question-box {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  box-shadow: 0 4px 22px rgba(0, 0, 0, 0.05);
+}
+
+[data-theme="light"] .quiz-option-btn {
+  background: #ffffff;
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .quiz-option-btn:not(:disabled):hover {
+  border-color: var(--accent-red) !important;
+  background: var(--red-soft) !important;
+}
+
+[data-theme="light"] .quiz-option-btn.right {
+  border-color: var(--accent-green) !important;
+  background: var(--green-soft) !important;
+  color: var(--accent-green) !important;
+}
+
+[data-theme="light"] .quiz-option-btn.wrong {
+  border-color: var(--accent-red) !important;
+  background: #fdeeec !important;
+  color: var(--accent-red) !important;
+}
+
+[data-theme="light"] .test-progress-fill {
+  background: var(--accent-blue) !important;
+}
+
