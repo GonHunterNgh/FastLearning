@@ -441,6 +441,47 @@
   border: 1px solid var(--border-color);
 }
 
+/* Task 4: Terms search, filter pills & autocomplete — light theme */
+[data-theme="light"] .terms-search-input {
+  background: #ffffff;
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .terms-search-input:focus {
+  border-color: var(--accent-red);
+  box-shadow: 0 0 0 3px rgba(192, 57, 43, 0.15);
+}
+
+[data-theme="light"] .filter-pill-btn {
+  background: #ffffff;
+  border-color: var(--border-color);
+  color: var(--text-secondary);
+}
+
+[data-theme="light"] .filter-pill-btn.active {
+  background: var(--accent-red);
+  color: #ffffff;
+  border-color: var(--accent-red);
+}
+
+[data-theme="light"] .term-autocomplete-dropdown {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+}
+
+[data-theme="light"] .term-autocomplete-item {
+  color: var(--text-primary);
+  border-bottom: 1px solid #f1f3f7;
+}
+
+[data-theme="light"] .term-autocomplete-item:hover,
+[data-theme="light"] .term-autocomplete-item.active {
+  background: var(--red-soft);
+  color: var(--accent-red);
+}
+
 * {
   margin: 0;
   padding: 0;

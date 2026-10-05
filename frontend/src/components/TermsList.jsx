@@ -556,8 +556,8 @@ function TermsList({
               style={{
                 marginTop: -4,
                 marginBottom: 12,
-                background: 'rgba(16, 185, 129, 0.05)',
-                border: '1px solid rgba(16, 185, 129, 0.3)',
+                background: 'var(--green-soft)',
+                border: '1px solid var(--accent-green)',
                 borderRadius: 8,
                 padding: '9px 12px',
                 display: 'flex',
@@ -566,8 +566,8 @@ function TermsList({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: '#10b981', display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <Zap size={13} color="#10b981" /> ⚡ Ví dụ có sẵn trong thư viện (kèm phát âm chuẩn 0ms):
+                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-green)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <Zap size={13} color="var(--accent-green)" /> ⚡ Ví dụ có sẵn trong thư viện (kèm phát âm chuẩn 0ms):
                 </span>
                 <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>Tiết kiệm quota Azure</span>
               </div>
@@ -580,8 +580,8 @@ function TermsList({
                       style={{
                         padding: '6px 10px',
                         borderRadius: 6,
-                        background: isSelected ? 'rgba(16, 185, 129, 0.15)' : 'rgba(255, 255, 255, 0.03)',
-                        border: isSelected ? '1px solid #10b981' : '1px solid rgba(255, 255, 255, 0.08)',
+                        background: isSelected ? 'rgba(var(--accent-green-rgb, 30, 132, 73), 0.15)' : 'rgba(255, 255, 255, 0.03)',
+                        border: isSelected ? '1px solid var(--accent-green)' : '1px solid rgba(255, 255, 255, 0.08)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
@@ -635,8 +635,8 @@ function TermsList({
                             }
                           }}
                           style={{
-                            background: isSelected ? '#10b981' : 'rgba(16, 185, 129, 0.2)',
-                            border: '1px solid #10b981',
+                            background: isSelected ? 'var(--accent-green)' : 'var(--green-soft)',
+                            border: '1px solid var(--accent-green)',
                             borderRadius: 6,
                             padding: '4px 8px',
                             color: isSelected ? '#ffffff' : '#34d399',
