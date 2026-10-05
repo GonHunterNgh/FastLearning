@@ -55,7 +55,7 @@ function ModeNavigation({
           title="Ôn các từ cần nhớ hôm nay"
           style={{ display: 'flex', alignItems: 'center', gap: 6 }}
         >
-          <Flame size={15} color="#ff725b" />
+          <Flame size={15} className="mode-icon-flame" color="currentColor" />
           <span className="mode-label">Ôn hôm nay</span>
           {dueCount > 0 && (
             <span className="mode-badge">{dueCount > 99 ? '99+' : dueCount}</span>
