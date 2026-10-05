@@ -331,6 +331,32 @@
   -webkit-backdrop-filter: blur(14px) saturate(160%);
 }
 
+/* Dropdown thông báo: nền đặc cho dễ đọc, không lộ chữ bên dưới */
+[data-theme="light"] .header-notif-dropdown {
+  background: #ffffff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+[data-theme="light"] .notif-top-set-item {
+  background: var(--red-soft);
+  border-color: rgba(192, 57, 43, 0.3);
+}
+
+[data-theme="light"] .notif-top-badge {
+  color: var(--accent-red);
+}
+
+[data-theme="light"] .overdue-chip {
+  color: var(--accent-red);
+  background: rgba(192, 57, 43, 0.12);
+  font-weight: 700;
+}
+
+[data-theme="light"] .notif-due-badge {
+  color: var(--accent-red);
+}
+
 /* Light-mode hardcode fixes: white hover washes were invisible on bright bg */
 [data-theme="light"] .btn-ghost:hover {
   background: rgba(0, 0, 0, 0.06);
