@@ -453,15 +453,17 @@
     }
     table.compare-tbl {
       width: 100%;
+      min-width: 620px;
       border-collapse: collapse;
       text-align: left;
     }
     table.compare-tbl th {
-      padding: 16px 20px;
+      padding: 14px 16px;
       font-size: 14px;
       font-weight: 800;
       color: var(--text-main);
       border-bottom: 2px solid var(--border-subtle);
+      white-space: nowrap;
     }
     table.compare-tbl th.col-star {
       background: var(--orange-light);
@@ -469,11 +471,11 @@
       border-radius: 8px 8px 0 0;
     }
     table.compare-tbl td {
-      padding: 18px 20px;
+      padding: 14px 16px;
       font-size: 14px;
       border-bottom: 1px solid var(--border-subtle);
       color: var(--text-body);
-      vertical-align: top;
+      vertical-align: middle;
     }
     table.compare-tbl td.col-star {
       background: var(--orange-light);
@@ -606,6 +608,8 @@
     @media (max-width: 600px) {
       .hero-heading { font-size: 32px; }
       .decks-grid { grid-template-columns: 1fr; }
+      .table-wrapper { padding: 12px; border-radius: 14px; }
+      table.compare-tbl th, table.compare-tbl td { padding: 10px 8px; font-size: 12.5px; }
     }
     /* Hiệu ứng: vào trang, hiện dần khi cuộn, nút bóng lướt */
     html { scroll-behavior: smooth; }
@@ -632,6 +636,50 @@
       transform: skewX(-20deg); transition: left .6s ease; pointer-events: none;
     }
     .btn-hero-primary:hover::after { left: 130%; }
+    /* Nền lưới 3D + mèo bay */
+    .space-grid {
+      position: fixed; inset: auto 0 0 0; height: 46vh; z-index: 0; pointer-events: none;
+      overflow: hidden; opacity: .55;
+      -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,.9), transparent 95%);
+      mask-image: linear-gradient(to top, rgba(0,0,0,.9), transparent 95%);
+    }
+    .space-grid::before {
+      content: ''; position: absolute; left: -25%; right: -25%; top: -10%; bottom: -60%;
+      background-image:
+        repeating-linear-gradient(to right, rgba(192,57,43,.28) 0 2px, transparent 2px 56px),
+        repeating-linear-gradient(to bottom, rgba(192,57,43,.28) 0 2px, transparent 2px 56px);
+      transform: perspective(520px) rotateX(58deg);
+      transform-origin: top center;
+      animation: grid-drift 6s linear infinite;
+    }
+    @keyframes grid-drift {
+      from { background-position-y: 0, 0; }
+      to { background-position-y: 0, 112px; }
+    }
+    .container, .public-header { position: relative; z-index: 1; }
+    #spaceCat {
+      position: fixed; z-index: 500; font-size: 46px; cursor: pointer; user-select: none;
+      left: 0; top: 0; filter: drop-shadow(0 6px 12px rgba(192,57,43,.3));
+      transition: transform 3.2s cubic-bezier(.45,.05,.35,1);
+      animation: cat-bob 2.4s ease-in-out infinite;
+    }
+    @keyframes cat-bob {
+      0%, 100% { margin-top: 0; }
+      50% { margin-top: -14px; }
+    }
+    #spaceCat.zoom { transition: transform .45s cubic-bezier(.2,.9,.3,1.4); }
+    #confettiCanvas { position: fixed; inset: 0; z-index: 600; pointer-events: none; }
+    .auth-tabs {
+      display: flex; gap: 6px; background: var(--bg-page);
+      border: 1px solid var(--border-subtle); border-radius: 10px;
+      padding: 4px; margin-bottom: 16px;
+    }
+    .auth-tab {
+      flex: 1; border: 0; background: transparent; border-radius: 7px;
+      padding: 9px; font-family: inherit; font-size: 14px; font-weight: 700;
+      color: var(--text-muted); cursor: pointer;
+    }
+    .auth-tab.active { background: var(--orange-accent); color: #fff; box-shadow: 0 2px 10px var(--orange-glow); }
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
       *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -640,6 +688,9 @@
   </style>
 </head>
 <body>
+  <div class="space-grid" aria-hidden="true"></div>
+  <div id="spaceCat" title="Bấm mèo kêu meo meo" role="button" tabindex="0">🐱</div>
+  <canvas id="confettiCanvas" aria-hidden="true"></canvas>
 
   <!-- Top Navbar -->
   <header class="public-header">
@@ -754,36 +805,36 @@
         <table class="compare-tbl">
           <thead>
             <tr>
-              <th style="width: 25%;">Tiêu chí so sánh</th>
-              <th style="width: 25%;">Học vẹt & Chép sổ tay</th>
-              <th style="width: 25%;">Quizlet Phổ Thông</th>
-              <th class="col-star" style="width: 25%;">⭐ QuizFast</th>
+              <th>Tính năng</th>
+              <th>Học vẹt</th>
+              <th>Quizlet</th>
+              <th class="col-star">⭐ QuizFast</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><strong>Giọng đọc tiếng Anh</strong></td>
-              <td><span class="tick-no">—</span> Tự nhẩm theo trí nhớ, không có âm thanh đối chiếu.</td>
-              <td><span class="tick-no">—</span> Giọng đọc máy cơ bản nghe chưa tự nhiên.</td>
-              <td class="col-star"><span class="tick-yes">✓</span> Giọng bản xứ đọc mẫu, rõ trọng âm, đúng ngữ điệu.</td>
+              <td><strong>Giọng bản xứ</strong></td>
+              <td><span class="tick-no">—</span> Không có</td>
+              <td><span class="tick-no">—</span> Giọng máy</td>
+              <td class="col-star"><span class="tick-yes">✓</span> 4 giọng Mỹ & Anh</td>
             </tr>
             <tr>
-              <td><strong>Nhắc bài theo lịch ôn</strong></td>
-              <td><span class="tick-no">—</span> Ôn ngẫu hứng, dễ quên sau vài ngày không xem lại.</td>
-              <td><span class="tick-no">—</span> Lịch ôn thủ công do người học tự sắp xếp.</td>
-              <td class="col-star"><span class="tick-yes">✓</span> Máy tự nhắc ôn đúng ngày đến hạn.</td>
+              <td><strong>Nhắc ôn</strong></td>
+              <td><span class="tick-no">—</span> Hay quên</td>
+              <td><span class="tick-no">—</span> Tự nhớ lịch</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Máy nhắc mỗi ngày</td>
             </tr>
             <tr>
-              <td><strong>Tạo bộ từ</strong></td>
-              <td><span class="tick-no">—</span> Chép tay từng từ tốn nhiều thời gian.</td>
-              <td><span class="tick-no">—</span> Tự gõ hoặc tìm nguồn sưu tầm trên mạng.</td>
-              <td class="col-star"><span class="tick-yes">✓</span> Nhập bộ từ Quizlet về học, AI hỗ trợ tạo câu ví dụ.</td>
+              <td><strong>Lấy bộ từ</strong></td>
+              <td><span class="tick-no">—</span> Chép tay</td>
+              <td><span class="tick-no">—</span> Gõ tay</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Dán link là học</td>
             </tr>
             <tr>
-              <td><strong>Chế độ luyện chính tả</strong></td>
-              <td><span class="tick-no">—</span> Tự che vở ngồi viết lại thủ công.</td>
-              <td><span class="tick-no">—</span> Luyện viết theo mẫu có sẵn.</td>
-              <td class="col-star"><span class="tick-yes">✓</span> Chế độ nghe - gõ chính tả luyện nghe âm đuôi và viết đúng từ.</td>
+              <td><strong>Chính tả</strong></td>
+              <td><span class="tick-no">—</span> Viết vở</td>
+              <td><span class="tick-no">—</span> Có, giới hạn</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Nghe–gõ thoải mái</td>
             </tr>
           </tbody>
         </table>
@@ -820,15 +871,34 @@
     </section>
   </div>
 
-  <!-- Registration Modal -->
+  <!-- Auth Modal: Đăng nhập / Đăng ký -->
   <div class="modal-backdrop" id="registerModal" onclick="closeRegister()">
     <div class="modal-dialog" onclick="event.stopPropagation()">
       <button class="modal-close" onclick="closeRegister()">✕</button>
-      <div style="font-size: 32px; margin-bottom: 8px;">🚀</div>
-      <h3 style="font-size: 20px; font-weight: 800; color: var(--text-main); margin-bottom: 6px;">Đăng ký Tài Khoản QuizFast</h3>
-      <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 20px;">Sau khi đăng ký, tài khoản sẽ được duyệt để mở khóa quyền tự tạo bộ từ riêng. Trong lúc chờ bạn vẫn học thử được toàn bộ các bộ từ có sẵn!</p>
-      
-      <form onsubmit="handleRegisterSubmit(event)">
+      <div style="font-size: 32px; margin-bottom: 8px;">⚡</div>
+      <h3 style="font-size: 20px; font-weight: 800; color: var(--text-main); margin-bottom: 6px;">Chào bạn đến với QuizFast</h3>
+      <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 16px;">Có tài khoản rồi thì đăng nhập. Chưa có thì tạo một cái mới.</p>
+
+      <div class="auth-tabs">
+        <button type="button" id="tabLogin" class="auth-tab active" onclick="switchAuthTab('login')">Đăng nhập</button>
+        <button type="button" id="tabRegister" class="auth-tab" onclick="switchAuthTab('register')">Đăng ký</button>
+      </div>
+
+      <form onsubmit="handleLoginSubmit(event)" id="loginForm">
+        <div style="margin-bottom: 14px;">
+          <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Tên đăng nhập</label>
+          <input id="loginUsername" type="text" required placeholder="nguyenvana" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
+        </div>
+        <div style="margin-bottom: 20px;">
+          <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Mật khẩu</label>
+          <input id="loginPassword" type="password" required placeholder="••••••••" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
+        </div>
+        <button type="submit" class="btn-hero-primary" style="width: 100%; justify-content: center;">
+          Vào học ngay →
+        </button>
+      </form>
+
+      <form onsubmit="handleRegisterSubmit(event)" id="registerForm" style="display: none;">
         <div style="margin-bottom: 14px;">
           <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Họ và tên của bạn</label>
           <input id="regFullName" type="text" required placeholder="Nguyễn Văn A" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
@@ -838,20 +908,15 @@
           <input id="regUsername" type="text" required placeholder="nguyenvana" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
         </div>
         <div style="margin-bottom: 14px;">
-          <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Mục tiêu học tập của bạn</label>
-          <select id="regGoal" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
-            <option>Học tiếng Anh giao tiếp hàng ngày</option>
-            <option>Tiếng Anh công sở / Đi làm</option>
-            <option>Luyện thi chứng chỉ (IELTS / TOEIC / THPTQG)</option>
-            <option>Mở rộng vốn từ vựng tổng quát</option>
-          </select>
+          <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Mã mời (nếu có)</label>
+          <input id="regInvite" type="text" placeholder="Nhập mã mời để duyệt nhanh" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
         </div>
         <div style="margin-bottom: 20px;">
           <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Mật khẩu</label>
           <input id="regPassword" type="password" required placeholder="••••••••" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
         </div>
         <button type="submit" class="btn-hero-primary" style="width: 100%; justify-content: center;">
-          Đăng ký tài khoản →
+          Tạo tài khoản →
         </button>
       </form>
     </div>
@@ -879,13 +944,13 @@
       const word = document.getElementById('headword');
       const def = document.getElementById('meaning');
       if (isFlipped) {
-        word.textContent = 'Kiên Trì, Bền Bỉ';
-        word.style.fontSize = '30px';
-        def.textContent = 'Tiếng Anh: Persist /pəˈsɪst/ (v) - Tiếp tục theo đuổi mục tiêu dù gặp nhiều chông gai.';
+        word.textContent = 'Kiên trì, không bỏ cuộc';
+        word.style.fontSize = '26px';
+        def.textContent = 'Tiếng Anh: Persist /pəˈsɪst/ (v) - Kiên trì, không bỏ cuộc dù khó khăn.';
       } else {
         word.textContent = 'Persist';
         word.style.fontSize = '38px';
-        def.textContent = 'Kiên trì, bền bỉ tiếp tục làm điều gì đó dù gặp khó khăn, thử thách.';
+        def.textContent = 'Kiên trì, không bỏ cuộc dù khó khăn.';
       }
     }
 
@@ -930,6 +995,109 @@
       els.forEach(function (el) { io.observe(el); });
     })();
 
+    // Mèo bay ngẫu nhiên + kêu meo + pháo giấy
+    (function () {
+      var cat = document.getElementById('spaceCat');
+      var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      function hop() {
+        var x = 4 + Math.random() * 88;
+        var y = 8 + Math.random() * 76;
+        var r = Math.round(Math.random() * 50 - 25);
+        cat.style.transform = 'translate(' + x + 'vw,' + y + 'vh) rotate(' + r + 'deg)';
+      }
+      hop();
+      setInterval(hop, 4200);
+      var actx = null;
+      function meow() {
+        try {
+          actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+          var t = actx.currentTime;
+          var osc = actx.createOscillator();
+          var gain = actx.createGain();
+          var lfo = actx.createOscillator();
+          var lfoGain = actx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(520, t);
+          osc.frequency.linearRampToValueAtTime(880, t + 0.16);
+          osc.frequency.linearRampToValueAtTime(360, t + 0.42);
+          lfo.type = 'sine'; lfo.frequency.value = 28;
+          lfoGain.gain.value = 40;
+          lfo.connect(lfoGain); lfoGain.connect(osc.frequency);
+          gain.gain.setValueAtTime(0.0001, t);
+          gain.gain.exponentialRampToValueAtTime(0.25, t + 0.05);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+          osc.connect(gain); gain.connect(actx.destination);
+          osc.start(t); lfo.start(t); osc.stop(t + 0.5); lfo.stop(t + 0.5);
+        } catch (e) {}
+      }
+      function boom(cx, cy) {
+        var cv = document.getElementById('confettiCanvas');
+        var ctx = cv.getContext('2d');
+        cv.width = window.innerWidth; cv.height = window.innerHeight;
+        var colors = ['#c0392b', '#1e8449', '#b7791f', '#e8a0a0', '#7cc79b'];
+        var ps = [];
+        for (var i = 0; i < 70; i++) {
+          ps.push({ x: cx, y: cy, vx: (Math.random() - 0.5) * 11, vy: Math.random() * -9 - 2,
+            s: Math.random() * 7 + 3, c: colors[i % colors.length], r: Math.random() * Math.PI, life: 1 });
+        }
+        var frames = 0;
+        (function tick() {
+          ctx.clearRect(0, 0, cv.width, cv.height);
+          ps.forEach(function (p) {
+            p.x += p.vx; p.y += p.vy; p.vy += 0.35; p.r += 0.2; p.life -= 0.012;
+            ctx.save(); ctx.globalAlpha = Math.max(p.life, 0); ctx.translate(p.x, p.y); ctx.rotate(p.r);
+            ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.s / 2, p.s, p.s * 0.62); ctx.restore();
+          });
+          if (++frames < 110) requestAnimationFrame(tick);
+          else ctx.clearRect(0, 0, cv.width, cv.height);
+        })();
+      }
+      function pat(e) {
+        var r = cat.getBoundingClientRect();
+        meow();
+        if (!reduce) boom(r.left + r.width / 2, r.top + r.height / 2);
+        cat.classList.add('zoom');
+        var m = /translate\(([-\d.]+)vw,([-\d.]+)vh\)/.exec(cat.style.transform || '');
+        var x = m ? +m[1] : 46, y = m ? +m[2] : 40;
+        cat.style.transform = 'translate(' + x + 'vw,' + y + 'vh) rotate(360deg) scale(1.35)';
+        setTimeout(function () { cat.classList.remove('zoom'); hop(); }, 480);
+      }
+      cat.addEventListener('click', pat);
+      cat.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') pat(e); });
+    })();
+
+    function switchAuthTab(which) {
+      var isLogin = which === 'login';
+      document.getElementById('tabLogin').classList.toggle('active', isLogin);
+      document.getElementById('tabRegister').classList.toggle('active', !isLogin);
+      document.getElementById('loginForm').style.display = isLogin ? '' : 'none';
+      document.getElementById('registerForm').style.display = isLogin ? 'none' : '';
+    }
+    async function handleLoginSubmit(e) {
+      e.preventDefault();
+      var username = document.getElementById('loginUsername').value.trim();
+      var password = document.getElementById('loginPassword').value;
+      try {
+        var res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: username, password: password })
+        });
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok) {
+          alert(data.detail || data.message || 'Đăng nhập chưa thành công, bạn kiểm tra lại nhé.');
+          return;
+        }
+        try {
+          if (data.access_token) localStorage.setItem('quizfast_token_v1', data.access_token);
+          if (data.user) localStorage.setItem('quizfast_user_v1', JSON.stringify(data.user));
+        } catch (err) {}
+        closeRegister();
+        window.location.href = '/app';
+      } catch (err) {
+        alert('Không kết nối được máy chủ, bạn thử lại nhé.');
+      }
+    }
     function scrollToDecks() {
       document.getElementById('decks').scrollIntoView({ behavior: 'smooth' });
     }
@@ -945,11 +1113,13 @@
       const username = document.getElementById('regUsername').value.trim();
       const password = document.getElementById('regPassword').value;
       const full_name = document.getElementById('regFullName').value.trim();
+      const inviteEl = document.getElementById('regInvite');
+      const invite_code = inviteEl ? inviteEl.value.trim() : '';
       try {
         const res = await fetch('/api/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, password, full_name, invite_code: 'vip2026' })
+          body: JSON.stringify({ username, password, full_name, invite_code })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {

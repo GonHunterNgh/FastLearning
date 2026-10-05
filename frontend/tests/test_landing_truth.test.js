@@ -67,3 +67,14 @@ test('landing: chi giao dien sang, logo viet lien QuizFast', () => {
   assert.ok(!src.includes('toggleTheme'), 'landing còn nút chuyển theme');
   assert.ok(src.includes('>QuizFast</a>'), 'logo phải viết liền QuizFast');
 });
+
+test('landing: modal co dang nhap + ma moi, khong hoi nhu cau', () => {
+  assert.ok(src.includes('/api/auth/login'), 'thiếu đăng nhập');
+  assert.ok(src.includes('regInvite'), 'thiếu ô mã mời');
+  assert.ok(!src.includes('regGoal'), 'còn hỏi nhu cầu học');
+});
+
+test('landing: co nen luoi 3D + meo bay', () => {
+  assert.ok(src.includes('space-grid'), 'thiếu nền lưới 3D');
+  assert.ok(src.includes('spaceCat'), 'thiếu mèo bay');
+});
