@@ -1,5 +1,5 @@
 // Web Push Notification Helper for iOS 16.4+, Android & Desktop Browsers
-import { getAuthToken } from './auth';
+import { getAuthToken } from './auth.js';
 
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -10,6 +10,12 @@ function urlBase64ToUint8Array(base64String) {
     outputArray[i] = rawData.charCodeAt(i);
   }
   return outputArray;
+}
+
+function bytesEqual(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 export async function registerServiceWorker() {
@@ -58,8 +64,20 @@ export async function requestAndSubscribePush() {
   const { publicKey } = await res.json();
   const convertedVapidKey = urlBase64ToUint8Array(publicKey);
 
-  // 4. Subscribe to PushManager
+  // 4. Subscribe to PushManager — tự huỷ sub cũ nếu server đổi VAPID key
+  // (không thì push ký key mới gửi tới endpoint key cũ sẽ fail im lặng)
   let subscription = await registration.pushManager.getSubscription();
+  const existingKey = subscription?.options?.applicationServerKey
+    ? new Uint8Array(subscription.options.applicationServerKey)
+    : null;
+  if (subscription && !bytesEqual(existingKey, convertedVapidKey)) {
+    try {
+      await subscription.unsubscribe();
+    } catch (e) {
+      console.warn('Unsubscribe stale push subscription failed:', e);
+    }
+    subscription = null;
+  }
   if (!subscription) {
     subscription = await registration.pushManager.subscribe({
       userVisibleOnly: true,
