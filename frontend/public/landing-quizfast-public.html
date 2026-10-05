@@ -13,30 +13,30 @@
       --font-serif: 'Playfair Display', Georgia, serif;
       --font-mono: 'JetBrains Mono', monospace;
       
-      /* Signature Navy & Flame Orange Palette */
-      --navy-deep: #062a52;          /* Academic Navy */
-      --navy-darker: #041c38;
-      --navy-subtle: rgba(6, 42, 82, 0.05);
-      
-      --orange-accent: #ff4600;       /* Power Up Flame Orange */
-      --orange-hover: #e83f00;
-      --orange-light: rgba(255, 70, 0, 0.08);
-      --orange-glow: rgba(255, 70, 0, 0.25);
-      
-      /* Pure Paper & Warm Ivory (Dịu mắt, 0% chói lóa) */
-      --bg-page: #fbfaf7;
+      /* Signature Red Palette (đồng bộ demo-quizfast-colors.md) */
+      --navy-deep: #1a2a3a;          /* Chữ đầm */
+      --navy-darker: #0f1c28;
+      --navy-subtle: rgba(26, 42, 58, 0.05);
+
+      --orange-accent: #c0392b;       /* Đỏ nhấn */
+      --orange-hover: #96281b;
+      --orange-light: rgba(192, 57, 43, 0.08);
+      --orange-glow: rgba(192, 57, 43, 0.25);
+
+      /* Nền sáng dịu mắt */
+      --bg-page: #f6f7f9;
       --bg-surface: #ffffff;
-      --bg-surface-elevated: #fcfbf9;
-      --border-subtle: #eae8e1;
-      --border-focus: #ff4600;
-      
-      --text-main: #062a52;
-      --text-body: #28364e;
-      --text-muted: #53687e;
-      
-      --shadow-sm: 0 2px 8px rgba(6, 42, 82, 0.04);
-      --shadow-card: 0 12px 32px -4px rgba(6, 42, 82, 0.08), 0 4px 12px rgba(6, 42, 82, 0.03);
-      --shadow-float: 0 24px 48px -12px rgba(6, 42, 82, 0.12);
+      --bg-surface-elevated: #fafbfc;
+      --border-subtle: #e3e6ea;
+      --border-focus: #c0392b;
+
+      --text-main: #1a2a3a;
+      --text-body: #3d4a5c;
+      --text-muted: #5b6474;
+
+      --shadow-sm: 0 2px 8px rgba(26, 42, 58, 0.04);
+      --shadow-card: 0 12px 32px -4px rgba(26, 42, 58, 0.08), 0 4px 12px rgba(26, 42, 58, 0.03);
+      --shadow-float: 0 24px 48px -12px rgba(26, 42, 58, 0.12);
       
       --radius-pill: 9999px;
       --radius-card: 20px;
@@ -99,7 +99,7 @@
       font-size: 22px;
       letter-spacing: -0.5px;
     }
-    .logo-navy { color: #062a52; }
+    .logo-navy { color: #1a2a3a; }
     .logo-orange { color: var(--orange-accent); }
     [data-theme="dark"] .logo-navy { color: #ffffff; }
 
@@ -303,7 +303,7 @@
       user-select: none;
     }
     .card-3d-box:hover {
-      border-color: #062a52;
+      border-color: var(--orange-accent);
     }
     .card-meta-line {
       display: flex;
@@ -372,7 +372,7 @@
       font-size: 14px;
       color: var(--text-muted);
       background: var(--navy-subtle);
-      border-left: 3px solid #062a52;
+      border-left: 3px solid var(--orange-accent);
       padding: 12px 14px;
       border-radius: 0 6px 6px 0;
       font-style: italic;
@@ -577,7 +577,7 @@
       display: none;
       position: fixed;
       inset: 0;
-      background: rgba(6, 42, 82, 0.7);
+      background: rgba(15, 23, 42, 0.55);
       backdrop-filter: blur(6px);
       z-index: 1000;
       align-items: center;
