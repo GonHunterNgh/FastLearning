@@ -676,7 +676,6 @@
       0%, 100% { margin-top: 0; }
       50% { margin-top: -14px; }
     }
-    #spaceCat.zoom { transition: transform .45s cubic-bezier(.2,.9,.3,1.4); }
     #confettiCanvas { position: fixed; inset: 0; z-index: 600; pointer-events: none; }
     .auth-tabs {
       display: flex; gap: 6px; background: var(--bg-page);
@@ -1072,15 +1071,33 @@
           else ctx.clearRect(0, 0, cv.width, cv.height);
         })();
       }
+      function curPos() {
+        var m = /translate\(([-\d.]+)vw,([-\d.]+)vh\)/.exec(cat.style.transform || '');
+        return m ? { x: +m[1], y: +m[2] } : { x: 46, y: 40 };
+      }
+      // Điểm mới: né vùng giữa màn hình, cách chỗ cũ ít nhất ~25vw/vh
+      function farSpot(cur) {
+        var x = 46, y = 40;
+        for (var i = 0; i < 10; i++) {
+          x = Math.random() < 0.5 ? 3 + Math.random() * 25 : 72 + Math.random() * 24;
+          y = 8 + Math.random() * 70;
+          var dx = x - cur.x, dy = y - cur.y;
+          if (dx * dx + dy * dy > 625) break;
+        }
+        return { x: x, y: y };
+      }
       function pat(e) {
         var r = cat.getBoundingClientRect();
         meow();
         if (!reduce) boom(r.left + r.width / 2, r.top + r.height / 2);
-        cat.classList.add('zoom');
-        var m = /translate\(([-\d.]+)vw,([-\d.]+)vh\)/.exec(cat.style.transform || '');
-        var x = m ? +m[1] : 46, y = m ? +m[2] : 40;
-        cat.style.transform = 'translate(' + x + 'vw,' + y + 'vh) rotate(360deg) scale(1.35)';
-        setTimeout(function () { cat.classList.remove('zoom'); hop(); }, 480);
+        var to = farSpot(curPos());
+        var rot = Math.round(360 + Math.random() * 360);
+        cat.style.transitionDuration = '0.55s';
+        cat.style.transform = 'translate(' + to.x + 'vw,' + to.y + 'vh) rotate(' + rot + 'deg) scale(1.3)';
+        setTimeout(function () {
+          cat.style.transform = 'translate(' + to.x + 'vw,' + to.y + 'vh) rotate(' + (rot % 360) + 'deg) scale(1)';
+          setTimeout(function () { cat.style.transitionDuration = ''; }, 600);
+        }, 560);
       }
       cat.addEventListener('click', pat);
       cat.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') pat(e); });
