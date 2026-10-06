@@ -60,6 +60,7 @@ export default function CreateSetModal({
   onSaveSet,
   onOpenSettings,
   folders = [],
+  sets = [],
   activeFolderId = null,
 }) {
   const [title, setTitle] = useState('');
@@ -83,6 +84,9 @@ export default function CreateSetModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useModalGuards(isOpen, onClose);
+
+  // Đếm live: chỉ tính bộ từ còn tồn tại, tránh hiện số ảo từ setIds gãy
+  const liveSetIds = React.useMemo(() => new Set((sets || []).map((s) => s.id)), [sets]);
 
   if (!isOpen) return null;
 
@@ -592,7 +596,7 @@ export default function CreateSetModal({
                 <option value="">Không chọn thư mục (Tất cả)</option>
                 {folders.map((f) => (
                   <option key={f.id} value={f.id}>
-                    📁 {f.name} ({f.setIds ? f.setIds.length : 0} học phần)
+                    📁 {f.name} ({(f.setIds || []).filter((id) => liveSetIds.has(id)).length} học phần)
                   </option>
                 ))}
               </select>

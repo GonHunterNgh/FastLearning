@@ -344,6 +344,25 @@ export default function App() {
     }
   }, []);
 
+  // Tự chữa liên kết gãy: folder.setIds trỏ tới bộ từ không còn tồn tại (di chứng
+  // vụ wipe cũ) thì lặng lẽ lọc bỏ + đồng bộ bản sạch lên server — user không bao giờ
+  // thấy banner. Chỉ ghi khi thực sự thay đổi nên không gây loop render.
+  useEffect(() => {
+    if (!Array.isArray(folders) || folders.length === 0 || !Array.isArray(sets)) return;
+    const liveIds = new Set(sets.map((s) => s.id));
+    let changed = false;
+    const cleaned = folders.map((f) => {
+      if (!Array.isArray(f.setIds)) return f;
+      const valid = f.setIds.filter((id) => liveIds.has(id));
+      if (valid.length !== f.setIds.length) {
+        changed = true;
+        return { ...f, setIds: valid };
+      }
+      return f;
+    });
+    if (changed) updateFolders(cleaned);
+  }, [sets, folders, updateFolders]);
+
   // Save sets when changed & sync to server (ghi đĩa debounce: chấm 10 thẻ trong 2s chỉ stringify 1 lần)
   const updateSets = useCallback((newSets) => {
     setsRef.current = newSets;
@@ -373,6 +392,11 @@ export default function App() {
     setActiveId(DEFAULT_GUEST_SETS[0].id);
     setActiveSetId(DEFAULT_GUEST_SETS[0].id);
     saveSets(DEFAULT_GUEST_SETS);
+    // Xóa folders local: nếu không, account đăng nhập kế tiếp trên cùng trình duyệt
+    // sẽ thừa hưởng folders (kèm setIds gãy) của account cũ và sync ngược lên server nó.
+    setFolders([]);
+    saveFolders([]);
+    setActiveFolderId(null);
     // Đăng xuất là ra thẳng trang giới thiệu (production "/" = landing;
     // dev "/" chính là app nên chỉ reload lại chế độ khách, không hại gì).
     window.location.href = '/';
@@ -1508,6 +1532,7 @@ export default function App() {
               onSaveSet={handleImportSet}
               onOpenSettings={() => setIsSettingsOpen(true)}
               folders={folders}
+              sets={sets}
               activeFolderId={activeFolderId}
             />
           </Suspense>
@@ -1521,6 +1546,7 @@ export default function App() {
               onImportSet={handleImportSet}
               onOpenSettings={() => setIsSettingsOpen(true)}
               folders={folders}
+              sets={sets}
               activeFolderId={activeFolderId}
               activeImportJob={activeBatchJob || activeImportJob}
               onStartImportJob={handleStartImportJob}

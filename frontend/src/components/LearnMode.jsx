@@ -120,6 +120,7 @@ function LearnMode({
   const knownSetCardIdsRef = useRef(new Set(set?.cards?.map((c) => c.id) || []));
   const weakCardIdsRef = useRef(new Set()); // cardId set of words marked as weak/unknown during session
   const reviewQueueLengthRef = useRef(0); // perf: avoid reviewQueue.length in handleRate deps
+  const lastRateRef = useRef({ id: null, ts: 0 }); // guard chống double-fire: click đúp / giữ phím / swipe+click đánh giá 2 lần cùng 1 thẻ
   // Sync when set or initialScope changes
   useEffect(() => {
     if (set?.id !== prevSetIdRef.current) {
@@ -127,6 +128,7 @@ function LearnMode({
       knownSetCardIdsRef.current = new Set(set?.cards?.map((c) => c.id) || []);
       weakCardIdsRef.current.clear();
       relearnFlagsRef.current.clear();
+      lastRateRef.current = { id: null, ts: 0 };
       const initial = initialScope === 'due'
         ? (dueCardsList.length > 0 ? [...dueCardsList] : [...initializedCards])
         : [...initializedCards];
@@ -459,6 +461,13 @@ function LearnMode({
     (isKnown) => {
       if (!currentCard || !set) return;
 
+      // Chặn double-fire: cùng 1 thẻ trong 450ms thì bỏ qua lần 2.
+      // handleRate dùng currentCard của closure cũ nên lần 2 sẽ slice mất thẻ kế tiếp
+      // và nhân đôi thẻ hiện tại -> lặp cùng 1 ảnh 2 lần liên tiếp + mất thẻ khỏi hàng đợi.
+      const now = Date.now();
+      if (lastRateRef.current.id === currentCard.id && now - lastRateRef.current.ts < 450) return;
+      lastRateRef.current = { id: currentCard.id, ts: now };
+
       const hasFlag = relearnFlagsRef.current.has(currentCard.id);
       const currentFlags = hasFlag ? relearnFlagsRef.current.get(currentCard.id) : 0;
 
@@ -757,6 +766,7 @@ function LearnMode({
   const handleStudyAllCards = () => {
     weakCardIdsRef.current.clear();
     relearnFlagsRef.current.clear();
+    lastRateRef.current = { id: null, ts: 0 };
     setStudyScope('all');
     setReviewQueue([...initializedCards]);
     setInitialQueueCount(initializedCards.length);
@@ -771,6 +781,7 @@ function LearnMode({
     if (weakCards.length === 0) return;
     weakCardIdsRef.current.clear();
     relearnFlagsRef.current.clear();
+    lastRateRef.current = { id: null, ts: 0 };
     setStudyScope('weak');
     setReviewQueue([...weakCards]);
     setInitialQueueCount(weakCards.length);
@@ -806,6 +817,7 @@ function LearnMode({
     const cardsToStudy = sessionLearnedCards.length > 0 ? sessionLearnedCards : recentLearnedCards;
     if (cardsToStudy.length === 0) return;
     setStudyScope('recent');
+    lastRateRef.current = { id: null, ts: 0 };
     setReviewQueue([...cardsToStudy]);
     setInitialQueueCount(cardsToStudy.length);
     setReviewedCount(0);
@@ -949,32 +961,6 @@ function LearnMode({
               Ứng dụng sẽ tự động nhắc bạn khi đến ngày cần ôn tập tiếp theo!
             </p>
 
-            {/* Recent Learned Words Summary Box */}
-            {(sessionLearnedCards.length > 0 || recentLearnedCards.length > 0) && (
-              <div className="session-learned-words-box">
-                <div className="session-learned-header">
-                  <Sparkles size={16} color="#ffcd1f" />
-                  <span>Các từ vừa hoàn thành trong phiên:</span>
-                </div>
-                <div className="session-learned-tags">
-                  {(sessionLearnedCards.length > 0 ? sessionLearnedCards : recentLearnedCards).slice(0, 15).map((c) => {
-                    const parsed = parseCardTerm(c.term);
-                    return (
-                      <span key={c.id} className="session-learned-pill">
-                        <strong>{parsed.cleanWord || c.term}</strong>
-                        {parsed.pos && <span className="pos-tiny">({parsed.pos.tag})</span>}
-                      </span>
-                    );
-                  })}
-                  {(sessionLearnedCards.length > 0 ? sessionLearnedCards : recentLearnedCards).length > 15 && (
-                    <span className="session-learned-pill-more">
-                      +{(sessionLearnedCards.length > 0 ? sessionLearnedCards : recentLearnedCards).length - 15} từ nữa
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
-
             <div className="srs-stats-pills-row">
               <div className="srs-stat-pill">
                 <span className="pill-label">Đã thuộc</span>
@@ -1006,14 +992,6 @@ function LearnMode({
                   Học lại các từ còn yếu ({weakCardIdsRef.current.size})
                 </button>
               )}
-              <button
-                type="button"
-                className="btn btn-secondary full-restart-btn"
-                onClick={handleStudyAllCards}
-                title="Học lại toàn bộ thẻ từ đầu"
-              >
-                Học lại toàn bộ ({initializedCards.length})
-              </button>
               {(sessionLearnedCards.length > 0 || recentLearnedCards.length > 0) && (
                 <button
                   type="button"

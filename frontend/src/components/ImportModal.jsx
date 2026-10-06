@@ -66,6 +66,7 @@ export default function ImportModal({
   onImportSet,
   onOpenSettings,
   folders = [],
+  sets = [],
   activeFolderId = null,
   activeImportJob = null,
   onStartImportJob,
@@ -75,6 +76,9 @@ export default function ImportModal({
   const [activeTab, setActiveTab] = useState('scrape'); // 'scrape' | 'text' | 'ai' | 'sheet'
   const [setTitle, setSetTitle] = useState('');
   const [selectedFolderId, setSelectedFolderId] = useState(activeFolderId || '');
+
+  // Đếm live: chỉ tính bộ từ còn tồn tại, tránh hiện số ảo từ setIds gãy
+  const liveSetIds = React.useMemo(() => new Set((sets || []).map((s) => s.id)), [sets]);
 
   React.useEffect(() => {
     if (isOpen) {
@@ -729,7 +733,7 @@ export default function ImportModal({
                 <option value="">Toàn bộ (Mặc định)</option>
                 {folders.map((f) => (
                   <option key={f.id} value={f.id}>
-                    📁 {f.name} ({f.setIds ? f.setIds.length : 0} học phần)
+                    📁 {f.name} ({(f.setIds || []).filter((id) => liveSetIds.has(id)).length} học phần)
                   </option>
                 ))}
               </select>

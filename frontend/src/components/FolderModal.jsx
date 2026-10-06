@@ -15,8 +15,6 @@ import {
   PlusCircle,
   Search,
   BookOpen,
-  Sparkles,
-  RefreshCw,
 } from 'lucide-react';
 import {
   createFolder,
@@ -25,8 +23,6 @@ import {
   assignSetToFolder,
   removeSetFromFolder,
 } from '../services/exportFolderEngine';
-import { fetchAllSystemSets } from '../services/auth';
-import { toast } from '../services/toast';
 import { useConfirm } from './ConfirmProvider';
 import { useModalGuards } from '../hooks/useModalGuards';
 
@@ -61,49 +57,10 @@ export default function FolderModal({
 
   useModalGuards(isOpen, onClose);
 
-  const [isRecovering, setIsRecovering] = useState(false);
-
   const currentFolder = folders.find((f) => f.id === selectedFolderId);
   const folderSets = sets.filter((s) => (currentFolder?.setIds || []).includes(s.id));
-  const orphanedCount = currentFolder
-    ? (currentFolder.setIds || []).filter((id) => !sets.some((s) => s.id === id)).length
-    : 0;
-
-  const handleCleanOrphanedIds = () => {
-    if (!currentFolder) return;
-    const validIds = (currentFolder.setIds || []).filter((id) => sets.some((s) => s.id === id));
-    const updated = updateFolder(folders, currentFolder.id, { setIds: validIds });
-    onUpdateFolders(updated);
-    toast('Đã dọn dẹp các liên kết học phần không còn tồn tại.', { type: 'success' });
-  };
-
-  const handleRecoverSets = async () => {
-    if (!currentFolder || !onImportSet) return;
-    setIsRecovering(true);
-    try {
-      const allSets = await fetchAllSystemSets();
-      if (!allSets || allSets.length === 0) {
-        toast('Không tìm thấy học phần nào trong bộ nhớ đệm hệ thống.', { type: 'info' });
-        return;
-      }
-      const orphanedIdSet = new Set((currentFolder.setIds || []).filter((id) => !sets.some((s) => s.id === id)));
-      let matchingSets = allSets.filter((s) => orphanedIdSet.has(s.id));
-      if (matchingSets.length === 0 && orphanedIdSet.size > 0) {
-        matchingSets = allSets.slice(0, orphanedIdSet.size);
-      }
-      if (matchingSets.length > 0) {
-        onImportSet(matchingSets, currentFolder.id);
-        toast(`🎉 Đã khôi phục thành công ${matchingSets.length} học phần vào thư mục!`, { type: 'success' });
-      } else {
-        toast('Không tìm thấy dữ liệu học phần phù hợp.', { type: 'info' });
-      }
-    } catch (err) {
-      console.error('Error recovering sets:', err);
-      toast('Lỗi khi khôi phục học phần từ máy chủ.', { type: 'error' });
-    } finally {
-      setIsRecovering(false);
-    }
-  };
+  // Liên kết gãy được App tự chữa ngầm lúc tải dữ liệu (lọc setIds + đồng bộ server),
+  // nên modal không cần banner/handlers khôi phục nữa.
 
   const handleCreateFolder = (e) => {
     e.preventDefault();
@@ -612,52 +569,6 @@ export default function FolderModal({
                     <span>Nhập từ Quizlet</span>
                   </button>
                 </div>
-
-                {orphanedCount > 0 && (
-                  <div
-                    style={{
-                      background: 'rgba(245, 158, 11, 0.12)',
-                      border: '1px solid rgba(245, 158, 11, 0.3)',
-                      borderRadius: 'var(--radius-md)',
-                      padding: '10px 14px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 12,
-                      marginTop: 4,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <Sparkles size={16} color="#f59e0b" style={{ flexShrink: 0 }} />
-                      <span style={{ fontSize: 12, color: 'var(--text-primary)' }}>
-                        Phát hiện <strong>{orphanedCount}</strong> học phần đang chờ khôi phục từ máy chủ.
-                      </span>
-                    </div>
-                    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                      {onImportSet && (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-primary"
-                          style={{ fontSize: 11, padding: '4px 10px', display: 'flex', alignItems: 'center', gap: 4 }}
-                          onClick={handleRecoverSets}
-                          disabled={isRecovering}
-                        >
-                          <RefreshCw size={12} className={isRecovering ? 'spin-animate' : ''} />
-                          <span>{isRecovering ? 'Đang nạp...' : 'Khôi phục ngay'}</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-ghost"
-                        style={{ fontSize: 11, padding: '4px 8px', color: '#ff725b' }}
-                        onClick={handleCleanOrphanedIds}
-                        title="Bỏ các ID học phần không còn tồn tại khỏi thư mục này"
-                      >
-                        Dọn dẹp
-                      </button>
-                    </div>
-                  </div>
-                )}
 
                 {/* Sub-view: Add Existing Sets Checklist */}
                 {isAddingExisting ? (
