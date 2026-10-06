@@ -165,6 +165,11 @@ async def lifespan(app: FastAPI):
     # 1. Initialize database tables
     Base.metadata.create_all(bind=engine)
     try:
+        from database import ensure_composite_pk
+        ensure_composite_pk()
+    except Exception:
+        pass
+    try:
         from sqlalchemy import text
         with engine.connect() as conn:
             conn.execute(text("ALTER TABLE users ADD COLUMN class_name VARCHAR(50) DEFAULT 'Lớp A'"))
