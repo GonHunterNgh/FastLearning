@@ -119,7 +119,7 @@ function LearnMode({
   const relearnFlagsRef = useRef(new Map()); // cardId -> count of consecutive correct passes (0 or 1)
   const knownSetCardIdsRef = useRef(new Set(set?.cards?.map((c) => c.id) || []));
   const weakCardIdsRef = useRef(new Set()); // cardId set of words marked as weak/unknown during session
-
+  const reviewQueueLengthRef = useRef(0); // perf: avoid reviewQueue.length in handleRate deps
   // Sync when set or initialScope changes
   useEffect(() => {
     if (set?.id !== prevSetIdRef.current) {
@@ -180,7 +180,10 @@ function LearnMode({
 
   // Current active card in queue, merged with liveCardData from set.cards for instant reactivity (IPA, stars, edits)
   const rawCurrentCard = reviewQueue[0] || null;
-  const liveCardData = set?.cards?.find((c) => c.id === rawCurrentCard?.id);
+  const liveCardData = useMemo(
+    () => set?.cards?.find((c) => c.id === rawCurrentCard?.id) ?? null,
+    [set?.cards, rawCurrentCard?.id]
+  );
   const currentCard = useMemo(() => {
     if (!rawCurrentCard) return null;
     return {
@@ -189,7 +192,10 @@ function LearnMode({
       ipa: liveCardData?.ipa || rawCurrentCard?.ipa || '',
     };
   }, [rawCurrentCard, liveCardData]);
-  const parsedFront = currentCard ? parseCardTerm(currentCard.term) : null;
+  const parsedFront = useMemo(
+    () => currentCard ? parseCardTerm(currentCard.term) : null,
+    [currentCard?.term]
+  );
   const displayIpa = useMemo(() => {
     if (!currentCard?.ipa) return '';
     const rawIpa = currentCard.ipa.trim();
@@ -240,13 +246,14 @@ function LearnMode({
   // Notify parent of card change
   useEffect(() => {
     if (onCardChange && currentCard) {
-      const fullCards = sets?.find((s) => s.id === (currentCard.originSetId || set?.id))?.cards || set?.cards || [];
+      const fullCards = set?.cards || [];
       const idx = fullCards.findIndex((c) => c.id === currentCard.id);
       if (idx !== -1) {
         onCardChange(idx);
       }
     }
-  }, [currentCard, onCardChange, sets, set?.id, set?.cards]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentCard?.id, onCardChange, set?.id]);
 
   // Speak handler
   const handleSpeak = useCallback(
@@ -446,6 +453,8 @@ function LearnMode({
   );
 
   // Rate card: isKnown = true (Thuộc) or false (Chưa thuộc)
+  // Keep queue length in ref so handleRate deps don't include reviewQueue.length
+  reviewQueueLengthRef.current = reviewQueue.length;
   const handleRate = useCallback(
     (isKnown) => {
       if (!currentCard || !set) return;
@@ -549,7 +558,7 @@ function LearnMode({
           setReviewQueue((prevQueue) => prevQueue.slice(1));
 
           // Check if finished
-          if (reviewQueue.length <= 1) {
+          if (reviewQueueLengthRef.current <= 1) {
             try {
               confetti({
                 particleCount: 80,
@@ -562,12 +571,13 @@ function LearnMode({
         }
       }
     },
-    [currentCard, set, sets, todayStr, reviewQueue.length, onUpdateSets, onSaveRecentLearned]
+    [currentCard, set, sets, todayStr, onUpdateSets, onSaveRecentLearned]
   );
 
   // Mobile Real-time Touch Drag & Swipe (Swipe Right -> Thuộc, Swipe Left -> Chưa thuộc)
   const touchStartXRef = useRef(null);
   const touchStartYRef = useRef(null);
+  const touchDirectionRef = useRef(null); // 'horizontal' | 'vertical' | null
   const touchMovedRef = useRef(false);
   const cardPerspectiveBoxRef = useRef(null);
 
@@ -575,30 +585,13 @@ function LearnMode({
     if (e.touches && e.touches.length === 1) {
       touchStartXRef.current = e.touches[0].clientX;
       touchStartYRef.current = e.touches[0].clientY;
+      touchDirectionRef.current = null;
       touchMovedRef.current = false;
       setIsDragging(true);
     }
   };
 
-  const handleTouchMove = (e) => {
-    if (touchStartXRef.current === null || !e.touches || e.touches.length !== 1) return;
-    const currentX = e.touches[0].clientX;
-    const currentY = e.touches[0].clientY;
-    const diffX = currentX - touchStartXRef.current;
-    const diffY = currentY - touchStartYRef.current;
-
-    // Track if user actually dragged
-    if (Math.abs(diffX) > 6 || touchMovedRef.current) {
-      touchMovedRef.current = true;
-      // Prevent browser page scrolling when swiping inside card
-      if (e.cancelable) {
-        e.preventDefault();
-      }
-      setDragOffset(diffX);
-    }
-  };
-
-  // Bind non-passive touchmove directly to DOM element to ensure e.preventDefault() works in Safari/Chrome
+  // Bind non-passive touchmove directly to DOM element for fluid directional locking
   useEffect(() => {
     const el = cardPerspectiveBoxRef.current;
     if (!el) return;
@@ -609,14 +602,29 @@ function LearnMode({
       const currentY = e.touches[0].clientY;
       const diffX = currentX - touchStartXRef.current;
       const diffY = currentY - touchStartYRef.current;
+      const absX = Math.abs(diffX);
+      const absY = Math.abs(diffY);
 
-      if (Math.abs(diffX) > 6 || touchMovedRef.current) {
+      // Lock direction after initial 8px threshold
+      if (touchDirectionRef.current === null) {
+        if (absX > 8 || absY > 8) {
+          if (absX >= absY) {
+            touchDirectionRef.current = 'horizontal';
+          } else {
+            touchDirectionRef.current = 'vertical';
+          }
+        }
+      }
+
+      // If user is swiping horizontally -> animate card & prevent vertical scroll
+      if (touchDirectionRef.current === 'horizontal') {
         touchMovedRef.current = true;
         if (e.cancelable) {
           e.preventDefault();
         }
         setDragOffset(diffX);
       }
+      // If user is scrolling vertically -> do not block, allow smooth native browser scroll
     };
 
     el.addEventListener('touchmove', onNativeTouchMove, { passive: false });
@@ -627,8 +635,10 @@ function LearnMode({
     if (touchStartXRef.current === null) return;
     setIsDragging(false);
 
+    const isHorizontalSwipe = touchDirectionRef.current === 'horizontal';
     const threshold = 65; // px threshold for swipe
-    if (dragOffset > threshold) {
+
+    if (isHorizontalSwipe && dragOffset > threshold) {
       // Swiped Right -> THUỘC (Know)
       setSwipeDirection('right');
       setTimeout(() => {
@@ -636,8 +646,9 @@ function LearnMode({
         setDragOffset(0);
         setSwipeDirection(null);
         touchMovedRef.current = false;
+        touchDirectionRef.current = null;
       }, 220);
-    } else if (dragOffset < -threshold) {
+    } else if (isHorizontalSwipe && dragOffset < -threshold) {
       // Swiped Left -> CHƯA THUỘC (Still Learning)
       setSwipeDirection('left');
       setTimeout(() => {
@@ -645,12 +656,14 @@ function LearnMode({
         setDragOffset(0);
         setSwipeDirection(null);
         touchMovedRef.current = false;
+        touchDirectionRef.current = null;
       }, 220);
     } else {
-      // Released without reaching threshold -> Spring back to center
+      // Released without reaching threshold or vertical scroll -> Spring back to center
       setDragOffset(0);
       setTimeout(() => {
         touchMovedRef.current = false;
+        touchDirectionRef.current = null;
       }, 60);
     }
 
@@ -1125,14 +1138,13 @@ function LearnMode({
         <>
           <div
             ref={cardPerspectiveBoxRef}
-            className="card-perspective-box"
+            className={`card-perspective-box ${isDragging && dragOffset !== 0 ? 'is-dragging' : ''}`}
             onClick={handleCardClick}
             onTouchStart={handleTouchStart}
-            onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
           >
             <div
-              className={`flashcard-inner ${isFlipped ? 'is-flipped' : ''} ${swipeDirection ? `swipe-fly-${swipeDirection}` : ''} ${dragOffset > 15 ? 'swipe-tint-right' : dragOffset < -15 ? 'swipe-tint-left' : ''}`}
+              className={`flashcard-inner ${isFlipped ? 'is-flipped' : ''} ${isDragging && dragOffset !== 0 ? 'is-dragging' : ''} ${swipeDirection ? `swipe-fly-${swipeDirection}` : ''} ${dragOffset > 15 ? 'swipe-tint-right' : dragOffset < -15 ? 'swipe-tint-left' : ''}`}
               style={{
                 transform: swipeDirection
                   ? undefined

@@ -9,6 +9,7 @@ import { getQuizletImportStatus, cancelQuizletImport, fetchTodaySchedules, scrap
 import {
   getSets,
   saveSets,
+  scheduleSaveSets,
   DEFAULT_GUEST_SETS,
   ALL_TEST_SETS,
   getActiveSetId,
@@ -151,8 +152,10 @@ export default function App() {
     }
   });
   // Admin View Mode: 'dashboard' (full workspace) vs 'student' (pure learner view)
+  // Đã đăng nhập → mặc định vào trang học, không rớt về dashboard (ponytail: check localStorage, không verify token; guard thật nằm ở API)
   const [adminViewMode, setAdminViewMode] = useState(() => {
     try {
+      if (localStorage.getItem('quizfast_user_v1')) return 'student';
       return localStorage.getItem('quizfast_admin_view_mode') || 'dashboard';
     } catch {
       return 'dashboard';
@@ -330,11 +333,11 @@ export default function App() {
     }
   }, []);
 
-  // Save sets when changed & sync to server
+  // Save sets when changed & sync to server (ghi đĩa debounce: chấm 10 thẻ trong 2s chỉ stringify 1 lần)
   const updateSets = useCallback((newSets) => {
     setsRef.current = newSets;
     setSets(newSets);
-    saveSets(newSets);
+    scheduleSaveSets(newSets);
     if (currentUserRef.current) {
       syncUserData(newSets, foldersRef.current);
     }
@@ -458,7 +461,9 @@ export default function App() {
   }, [folders, activeFolderId]);
 
   // Active study set
-  const activeSet = filteredSets.find((s) => s.id === activeSetId) || filteredSets[0] || null;
+  const activeSet = useMemo(() => {
+    return filteredSets.find((s) => s.id === activeSetId) || filteredSets[0] || null;
+  }, [filteredSets, activeSetId]);
 
   const handleShareSet = useCallback(() => {
     if (!activeSet) return;

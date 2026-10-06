@@ -125,6 +125,44 @@ export function saveSets(sets) {
   }
 }
 
+// Ghi đĩa debounce cho hot path (chấm SRS từng thẻ): gom nhiều lần chấm trong 500ms
+// thành 1 lần stringify. State thật nằm ở React state + sync cloud, localStorage chỉ
+// để reload nên delay 500ms an toàn. Flush khi ẩn tab/đóng trang (mobile Safari dùng pagehide).
+let pendingSetsToSave = null;
+let saveSetsTimer = null;
+
+export function scheduleSaveSets(sets, delayMs = 500) {
+  pendingSetsToSave = sets;
+  if (saveSetsTimer) clearTimeout(saveSetsTimer);
+  saveSetsTimer = setTimeout(() => {
+    saveSetsTimer = null;
+    if (pendingSetsToSave) {
+      const toSave = pendingSetsToSave;
+      pendingSetsToSave = null;
+      saveSets(toSave);
+    }
+  }, delayMs);
+}
+
+export function flushPendingSets() {
+  if (saveSetsTimer) {
+    clearTimeout(saveSetsTimer);
+    saveSetsTimer = null;
+  }
+  if (pendingSetsToSave) {
+    const toSave = pendingSetsToSave;
+    pendingSetsToSave = null;
+    saveSets(toSave);
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => flushPendingSets());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPendingSets();
+  });
+}
+
 export function getActiveSetId() {
   const saved = localStorage.getItem(STORAGE_KEY_ACTIVE);
   if (saved) return saved;
@@ -241,7 +279,7 @@ export function updateCardTestStatus(sets, setId, cardId, status) {
     );
     return { ...s, cards: updatedCards };
   });
-  saveSets(updatedSets);
+  scheduleSaveSets(updatedSets);
   return updatedSets;
 }
 
@@ -254,7 +292,7 @@ export function resetSetTestStatus(sets, setId) {
     }));
     return { ...s, cards: updatedCards };
   });
-  saveSets(updatedSets);
+  scheduleSaveSets(updatedSets);
   return updatedSets;
 }
 
@@ -266,7 +304,7 @@ export function updateCardSRS(sets, setId, cardId, srsData) {
     );
     return { ...s, cards: updatedCards };
   });
-  saveSets(updatedSets);
+  scheduleSaveSets(updatedSets);
   return updatedSets;
 }
 
@@ -286,7 +324,7 @@ export function resetSetSRS(sets, setId, defaultTodayStr) {
     }));
     return { ...s, cards: updatedCards };
   });
-  saveSets(updatedSets);
+  scheduleSaveSets(updatedSets);
   return updatedSets;
 }
 

@@ -1,5 +1,6 @@
 import time
 import asyncio
+import ipaddress
 from collections import defaultdict
 from functools import wraps
 from typing import Callable, Dict, List, Optional
@@ -17,21 +18,32 @@ class SlidingWindowRateLimiter:
         self._requests: Dict[str, List[float]] = defaultdict(list)
         # Lưu thời điểm gửi email gần nhất theo username để chống spam: { username: timestamp }
         self._email_cooldowns: Dict[str, float] = {}
+        self._calls_since_sweep = 0
 
     def get_client_ip(self, request: Request) -> str:
         """Trích xuất địa chỉ IP thực của client kể cả khi đứng sau Proxy / Cloudflare / Render."""
-        forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            # X-Forwarded-For có thể là chuỗi 'client_ip, proxy1, proxy2' -> lấy IP đầu tiên
-            return forwarded.split(",")[0].strip()
-        
-        real_ip = request.headers.get("x-real-ip")
-        if real_ip:
-            return real_ip.strip()
-            
-        if request.client and request.client.host:
-            return request.client.host.strip()
-            
+        direct = request.client.host.strip() if request.client and request.client.host else ""
+        # Chỉ tin header proxy khi kết nối trực tiếp tới từ mạng nội bộ (Render/Cloudflare/proxy),
+        # nếu không attacker tự gửi X-Forwarded-For giả để xoay IP né limit.
+        try:
+            from_proxy = (not direct) or ipaddress.ip_address(direct).is_private or ipaddress.ip_address(direct).is_loopback
+        except ValueError:
+            # direct không phải IP (ví dụ hostname "testclient" của TestClient) → coi như dev sau proxy, tin XFF.
+            # Production direct luôn là IP socket nên nhánh này không mở đường bypass ở prod.
+            from_proxy = True
+        if from_proxy:
+            forwarded = request.headers.get("x-forwarded-for")
+            if forwarded:
+                # X-Forwarded-For có thể là chuỗi 'client_ip, proxy1, proxy2' -> lấy IP đầu tiên
+                return forwarded.split(",")[0].strip()
+
+            real_ip = request.headers.get("x-real-ip")
+            if real_ip:
+                return real_ip.strip()
+
+        if direct:
+            return direct
+
         return "127.0.0.1"
 
     def is_rate_limited(self, key: str, max_requests: int, window_seconds: int) -> bool:
@@ -50,6 +62,21 @@ class SlidingWindowRateLimiter:
             return True
             
         self._requests[key].append(now)
+
+        # Dọn key hết hạn để dict không phình khi bị scan nhiều IP (ponytail: sweep lười mỗi ~200 call,
+        # giữ tối đa 1h gần nhất vì window dài nhất hiện tại là 3600s)
+        self._calls_since_sweep += 1
+        if self._calls_since_sweep >= 200:
+            self._calls_since_sweep = 0
+            sweep_cutoff = now - 3600
+            for k in list(self._requests.keys()):
+                if k == key:
+                    continue
+                kept = [t for t in self._requests[k] if t > sweep_cutoff]
+                if kept:
+                    self._requests[k] = kept
+                else:
+                    del self._requests[k]
         return False
 
     def check_email_cooldown(self, username: str, cooldown_seconds: int = 300) -> bool:

@@ -194,20 +194,28 @@ export async function playAudio(rawText, customOptions = {}) {
       const arrayBuffer = await response.arrayBuffer();
 
       // If AudioContext is available, decode and store buffer for 100% reliable Safari playback
+      let decodedOk = false;
       if (audioCtx) {
         try {
           const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
           audioBufferCache.set(cacheKey, decoded);
+          decodedOk = true;
         } catch (decodeErr) {
           console.warn('AudioContext decodeAudioData error:', decodeErr);
         }
       }
 
-      const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
-      const url = URL.createObjectURL(blob);
-      setAudioBlobCache(cacheKey, url);
+      // Chỉ giữ Blob làm fallback khi Web Audio chưa phục vụ được ngay (không có ctx /
+      // decode lỗi / ctx suspended). Trường hợp phổ biến (decode xong + ctx running) thì
+      // chỉ giữ AudioBuffer, giảm một nửa RAM giữ lại trên mỗi từ.
+      let audioUrl = null;
+      if (!decodedOk || !audioCtx || audioCtx.state !== 'running') {
+        const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
+        audioUrl = URL.createObjectURL(blob);
+        setAudioBlobCache(cacheKey, audioUrl);
+      }
       prefetchedCacheKeys.add(cacheKey);
-      return url;
+      return audioUrl;
     })();
 
     inFlightAudioPromises.set(cacheKey, fetchPromise);
@@ -219,9 +227,16 @@ export async function playAudio(rawText, customOptions = {}) {
     }
   }
 
-  if (!audioUrl) return;
+  // Entry chỉ có buffer (không Blob) vẫn đi tiếp tới bước 4
+  if (!audioUrl && !(audioCtx && audioBufferCache.has(cacheKey))) return;
 
-  // 4. Try Web Audio first if buffer is ready (immune to Safari autoplay blocks)
+  // 4. Try Web Audio first if buffer is ready (immune to Safari autoplay blocks).
+  // Nếu ctx bị suspended sau đó (ví dụ tab từng background), thử resume 1 lần trước khi xét.
+  if (audioCtx && audioCtx.state !== 'running' && audioBufferCache.has(cacheKey)) {
+    try {
+      await audioCtx.resume();
+    } catch (e) {}
+  }
   if (audioCtx && audioCtx.state === 'running' && audioBufferCache.has(cacheKey)) {
     return new Promise((resolve) => {
       try {
@@ -236,12 +251,15 @@ export async function playAudio(rawText, customOptions = {}) {
         source.start(0);
       } catch (err) {
         console.warn('Web Audio playback failed, falling back to HTML5 audio:', err);
-        fallbackHTML5Play(audioUrl).then(resolve);
+        if (audioUrl) fallbackHTML5Play(audioUrl).then(resolve);
+        else resolve();
       }
     });
   }
 
-  // 5. Fallback to standard HTML5 Audio
+  // 5. Fallback to standard HTML5 Audio (entry chỉ-buffer mà resume thất bại thì im lặng:
+  // trường hợp này trước đây HTML5 autoplay cũng bị browser chặn nên vốn đã im lặng)
+  if (!audioUrl) return;
   return fallbackHTML5Play(audioUrl);
 }
 

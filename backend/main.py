@@ -16,7 +16,7 @@ from models import User
 from auth import hash_password, verify_password, get_current_approved_user
 import models
 from routes import auth_routes, sync_routes, feedback_routes, schedule_routes, push_routes
-from services.tts_service import TTSService
+from services.tts_service import TTSService, aclose_shared_http_client
 from services.ai_service import AIService
 from services.quizlet_scraper import scrape_quizlet_url, QuizletBlockedException
 from services.phonetics_service import get_word_ipa, get_batch_ipa
@@ -188,6 +188,7 @@ async def lifespan(app: FastAPI):
     yield
     reminders_task.cancel()
     await import_queue_manager.stop_worker()
+    await aclose_shared_http_client()
 
 app = FastAPI(
     title="QuizFast Spaced Repetition API",

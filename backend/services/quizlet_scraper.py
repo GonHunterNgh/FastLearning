@@ -312,7 +312,7 @@ async def _fetch_html_playwright(url: str) -> str:
             await browser.close()
 
 def _fetch_via_scraperapi(url: str, api_key: str) -> str:
-    scraper_url = f"http://api.scraperapi.com?api_key={api_key.strip()}&url={urllib.parse.quote(url)}"
+    scraper_url = f"https://api.scraperapi.com?api_key={api_key.strip()}&url={urllib.parse.quote(url)}"
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     }

@@ -998,7 +998,7 @@ body {
   height: 440px;
   cursor: pointer;
   margin: 16px 0;
-  touch-action: none !important;
+  touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -1016,8 +1016,12 @@ body {
   transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
   transform-style: preserve-3d;
   -webkit-transform-style: preserve-3d;
-  will-change: transform;
   border-radius: var(--radius-lg);
+}
+
+.flashcard-inner.is-dragging,
+.flashcard-inner.is-flipped {
+  will-change: transform;
 }
 
 .flashcard-inner.is-flipped {
@@ -1097,8 +1101,12 @@ body {
   transition: border-color 0.2s, box-shadow 0.2s;
   user-select: none;
   -webkit-user-select: none;
-  will-change: transform;
   -webkit-font-smoothing: subpixel-antialiased;
+}
+
+.card-perspective-box.is-dragging .card-face,
+.flashcard-inner.is-dragging .card-face {
+  transition: none !important;
 }
 
 .card-face:hover {
@@ -4786,7 +4794,7 @@ select:focus {
     max-height: 390px !important;
     width: 100% !important;
     margin: 4px auto 10px !important;
-    touch-action: none !important;
+    touch-action: pan-y !important;
     user-select: none !important;
     -webkit-user-select: none !important;
     -webkit-touch-callout: none !important;
@@ -4796,7 +4804,7 @@ select:focus {
 
   .card-face {
     padding: 12px 14px !important;
-    touch-action: none !important;
+    touch-action: pan-y !important;
     user-select: none !important;
     -webkit-user-select: none !important;
   }

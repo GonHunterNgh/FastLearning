@@ -48,6 +48,33 @@ import uuid
 # Shared in-flight deduplication across all instances (including custom key requests)
 _SHARED_ACTIVE_TASKS: Dict[str, asyncio.Task] = {}
 
+# Shared httpx client tái dùng connection pool/TLS cho mọi call Azure (ponytail: 1 client
+# thay vì mở mới mỗi request; đóng ở lifespan shutdown, tự mở lại nếu đã close).
+# Key theo event loop vì pytest-asyncio mỗi test một loop (client pool gắn với loop tạo ra nó).
+_shared_http_clients: Dict["asyncio.AbstractEventLoop", httpx.AsyncClient] = {}
+
+def get_shared_http_client() -> httpx.AsyncClient:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return httpx.AsyncClient(timeout=15.0)
+    client = _shared_http_clients.get(loop)
+    if client is None or client.is_closed:
+        for dead_loop, dead_client in list(_shared_http_clients.items()):
+            if dead_loop.is_closed() or dead_client.is_closed:
+                del _shared_http_clients[dead_loop]
+        client = httpx.AsyncClient(timeout=15.0)
+        _shared_http_clients[loop] = client
+    return client
+
+async def aclose_shared_http_client() -> None:
+    while _shared_http_clients:
+        _, client = _shared_http_clients.popitem()
+        try:
+            await client.aclose()
+        except Exception:
+            pass
+
 def atomic_write_bytes(path: Path, data: bytes) -> None:
     """
     Ghi file nguyên tử: ghi vào <name>.<pid>.<uuid>.tmp rồi os.replace() sang tên thật.
@@ -133,17 +160,17 @@ class TTSService:
                 "User-Agent": "QuizletJennyApp",
             }
 
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                response = await client.post(url, headers=headers, content=ssml.encode("utf-8"))
-                if response.status_code != 200:
-                    raise RuntimeError(
-                        f"Azure Speech Error ({response.status_code}): {response.text}"
-                    )
+            client = get_shared_http_client()
+            response = await client.post(url, headers=headers, content=ssml.encode("utf-8"))
+            if response.status_code != 200:
+                raise RuntimeError(
+                    f"Azure Speech Error ({response.status_code}): {response.text}"
+                )
 
-                data = response.content
-                # Save to disk cache (atomic)
-                atomic_write_bytes(cache_file, data)
-                return data
+            data = response.content
+            # Save to disk cache (atomic)
+            atomic_write_bytes(cache_file, data)
+            return data
 
         task = asyncio.create_task(_fetch_from_azure())
         self._active_tasks[cache_key] = task
