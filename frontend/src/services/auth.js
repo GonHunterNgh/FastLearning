@@ -173,6 +173,7 @@ async function executeCloudSync(payload) {
   const token = getAuthToken();
   if (!token || !payload) return;
   isSyncInProgress = true;
+  let httpStatus = 0;
   try {
     // Tính delta NGAY TRƯỚC khi gửi, so với snapshot đã commit gần nhất —
     // giữ ngữ nghĩa send-time của P0 (chặn race add-then-delete): payload xếp hàng
@@ -195,6 +196,7 @@ async function executeCloudSync(payload) {
       }),
     });
     const data = await res.json().catch(() => ({}));
+    httpStatus = res.status;
     if (res.ok) {
       // Chỉ commit snapshot khi server xác nhận — sync fail thì lần sync sau
       // tự phát hiện lại phần dirty so với snapshot cũ.
@@ -208,8 +210,16 @@ async function executeCloudSync(payload) {
   } catch (err) {
     console.warn('Cloud sync background error:', err);
     lastFailedPayload = payload;
+    // Hiện nguyên nhân thật để user tự xử lý đúng cách (401: login lại; 403: chờ duyệt)
+    // thay vì câu chung chung khiến mọi lỗi trông giống nhau.
+    const syncMsg =
+      httpStatus === 401
+        ? 'Phiên đăng nhập đã hết hạn — hãy đăng xuất rồi đăng nhập lại. Dữ liệu trên máy vẫn an toàn.'
+        : httpStatus === 403
+          ? 'Tài khoản đang chờ Quản trị viên duyệt — đồng bộ sẽ tự chạy sau khi được duyệt.'
+          : `Đồng bộ đám mây thất bại${httpStatus ? ` (mã ${httpStatus})` : ''} — dữ liệu vẫn còn an toàn trên máy này.`;
     // key 'sync' dedupe: finally re-send fail tiếp cũng không bắn toast thứ 2
-    toast('Đồng bộ đám mây thất bại — dữ liệu vẫn còn an toàn trên máy này.', {
+    toast(syncMsg, {
       type: 'error',
       key: 'sync',
       duration: 8000,
