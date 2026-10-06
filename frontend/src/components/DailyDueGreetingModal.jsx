@@ -176,7 +176,7 @@ export default function DailyDueGreetingModal({
                 }}
               >
                 <Rocket size={17} />
-                <span>Bắt đầu ôn ngay: {topDueSet.title} ({topDueSet.dueCount} từ)</span>
+                <span>Bắt đầu ôn ngay ({topDueSet.dueCount} từ)</span>
               </button>
             </div>
           )}

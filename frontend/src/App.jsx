@@ -373,6 +373,9 @@ export default function App() {
     setActiveId(DEFAULT_GUEST_SETS[0].id);
     setActiveSetId(DEFAULT_GUEST_SETS[0].id);
     saveSets(DEFAULT_GUEST_SETS);
+    // Đăng xuất là ra thẳng trang giới thiệu (production "/" = landing;
+    // dev "/" chính là app nên chỉ reload lại chế độ khách, không hại gì).
+    window.location.href = '/';
   };
 
   // Require login/register for member-only actions

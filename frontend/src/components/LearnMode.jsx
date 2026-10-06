@@ -543,9 +543,9 @@ function LearnMode({
           if (hasFlag) {
             relearnFlagsRef.current.delete(currentCard.id);
           }
-          if (weakCardIdsRef.current.has(currentCard.id)) {
-            weakCardIdsRef.current.delete(currentCard.id);
-          }
+          // GIỮ nguyên weakCardIdsRef khi thuộc: chỉ cần từng bấm "Chưa thuộc"
+          // trong phiên là từ đó nằm trong danh sách học lại từ yếu (user yêu cầu).
+          // (Xóa ở đây từng khiến nút "còn yếu" không bao giờ hiện vì cuối phiên set luôn rỗng.)
 
           setSessionLearnedCards((prev) => {
             if (prev.some((c) => c.id === currentCard.id)) return prev;
@@ -994,6 +994,39 @@ function LearnMode({
               </div>
             </div>
 
+            {/* Học lại (phạm vi: chỉ bộ đang học) — đặt trên danh sách bộ đến hạn để khỏi cuộn */}
+            <div className="resume-actions" style={{ marginTop: 24, display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+              {weakCardIdsRef.current.size > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-warning weak-restart-btn"
+                  onClick={handleStudyWeakCards}
+                  title="Học lại các từ chưa thuộc trong phiên này"
+                >
+                  Học lại các từ còn yếu ({weakCardIdsRef.current.size})
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary full-restart-btn"
+                onClick={handleStudyAllCards}
+                title="Học lại toàn bộ thẻ từ đầu"
+              >
+                Học lại toàn bộ ({initializedCards.length})
+              </button>
+              {(sessionLearnedCards.length > 0 || recentLearnedCards.length > 0) && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleStudySessionLearnedCards}
+                  title="Ôn tập lại ngay các từ vừa hoàn thành trong phiên này"
+                >
+                  <RotateCcw size={16} />
+                  <span>Ôn lại các từ vừa học ({(sessionLearnedCards.length > 0 ? sessionLearnedCards : recentLearnedCards).length} từ)</span>
+                </button>
+              )}
+            </div>
+
             {/* Suggestions for other sets due today based on Spaced Repetition */}
             {otherDueSets.length > 0 ? (
               <div className="next-due-set-banner" style={{ marginTop: 24, textAlign: 'left', width: '100%', maxWidth: 520, margin: '24px auto 0 auto' }}>
@@ -1101,37 +1134,6 @@ function LearnMode({
               </div>
             )}
 
-            <div className="resume-actions" style={{ marginTop: 24, display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-              {weakCardIdsRef.current.size > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-warning weak-restart-btn"
-                  onClick={handleStudyWeakCards}
-                  title="Học lại các từ chưa thuộc trong phiên này"
-                >
-                  Học lại các từ còn yếu ({weakCardIdsRef.current.size})
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-secondary full-restart-btn"
-                onClick={handleStudyAllCards}
-                title="Học lại toàn bộ thẻ từ đầu"
-              >
-                Học lại toàn bộ ({initializedCards.length})
-              </button>
-              {(sessionLearnedCards.length > 0 || recentLearnedCards.length > 0) && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleStudySessionLearnedCards}
-                  title="Ôn tập lại ngay các từ vừa hoàn thành trong phiên này"
-                >
-                  <RotateCcw size={16} />
-                  <span>Ôn lại các từ vừa học ({(sessionLearnedCards.length > 0 ? sessionLearnedCards : recentLearnedCards).length} từ)</span>
-                </button>
-              )}
-            </div>
           </div>
         )
       ) : (

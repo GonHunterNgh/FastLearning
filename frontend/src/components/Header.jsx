@@ -955,15 +955,17 @@ export default function Header({
                 <span>Cài đặt & API Key</span>
               </button>
 
-              <a
-                href="/"
-                className="mobile-drawer-nav-item"
-                style={{ textDecoration: 'none' }}
-                onClick={() => setIsDrawerOpen(false)}
-              >
-                <Rocket size={18} color="var(--accent-blue)" />
-                <span>Trang giới thiệu tính năng</span>
-              </a>
+              {!user && (
+                <a
+                  href="/"
+                  className="mobile-drawer-nav-item"
+                  style={{ textDecoration: 'none' }}
+                  onClick={() => setIsDrawerOpen(false)}
+                >
+                  <Rocket size={18} color="var(--accent-blue)" />
+                  <span>Trang giới thiệu tính năng</span>
+                </a>
+              )}
             </div>
           </div>
         </div>,

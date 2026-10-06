@@ -1284,6 +1284,7 @@ button svg,
   justify-content: center;
   flex-wrap: wrap;
   gap: 10px;
+  max-width: 100%;
 }
 
 .card-main-word {
@@ -1293,6 +1294,11 @@ button svg,
   letter-spacing: -0.5px;
   line-height: 1.25;
   text-align: center;
+  /* Từ ghép Đức dài không dấu cách từng nong thẻ tới 700px+,
+     làm Chrome Android tự thu nhỏ trang (vỡ tỉ lệ): bắt ngắt từ trong khung. */
+  max-width: 100%;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 /* Part of speech subtle badge */
@@ -1634,7 +1640,8 @@ button svg,
   margin-bottom: 12px;
   padding: 18px 24px;
   display: grid;
-  grid-template-columns: 1fr 1.5fr auto;
+  /* minmax(0, …): từ dài không dấu cách từng nong track grid vượt màn hình mobile */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto;
   gap: 24px;
   align-items: center;
   transition: all 0.2s ease;
@@ -1662,6 +1669,8 @@ button svg,
   font-size: 18px;
   font-weight: 700;
   color: var(--text-primary);
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .term-ipa-badge {
@@ -1685,6 +1694,8 @@ button svg,
   font-size: 16px;
   color: var(--text-primary);
   font-weight: 500;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .term-example-small {
@@ -2582,6 +2593,11 @@ select:focus {
    ========================================================================== */
 .mode-navigation-bar {
   margin-bottom: 20px;
+  /* Menu "Trò chơi" từng bị thẻ flashcard (transform tạo stacking context riêng,
+     nằm sau trong DOM) đè lên: nâng cả thanh nav lên trên nội dung thường,
+     vẫn nằm dưới header sticky (100) và mọi modal/overlay (1050+). */
+  position: relative;
+  z-index: 50;
 }
 
 .mode-tabs-container {
@@ -4509,6 +4525,17 @@ select:focus {
     font-size: 16px;
   }
 
+  /* Header co lại được trên màn hình hẹp: selector nút min-width:140px
+     từng đẩy nút hamburger tràn 20px khỏi viewport */
+  .header-left {
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+  }
+
+  .header-right {
+    flex-shrink: 0 !important;
+  }
+
   .set-selector-wrap {
     flex: 1;
     min-width: 0;
@@ -4517,6 +4544,7 @@ select:focus {
   .set-select-btn {
     width: 100%;
     max-width: 170px;
+    min-width: 0;
     font-size: 13px;
     padding: 6px 20px 6px 8px;
     text-overflow: ellipsis;
@@ -5033,7 +5061,7 @@ select:focus {
   }
 
   .term-card-row {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: minmax(0, 1fr) !important;
     gap: 6px !important;
     padding: 10px 12px !important;
   }
