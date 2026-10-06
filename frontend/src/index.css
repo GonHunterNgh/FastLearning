@@ -179,6 +179,11 @@
   color: var(--text-secondary);
 }
 
+/* Câu dịch tiếng Việt dùng màu chữ chính để đủ tương phản, dễ đọc dấu */
+[data-theme="light"] .example-vi {
+  color: #334155;
+}
+
 [data-theme="light"] .card-ipa-text {
   background: var(--red-soft);
   border-color: rgba(192, 57, 43, 0.22);
@@ -4863,12 +4868,14 @@ select:focus {
   }
 
   .example-en {
-    font-size: 12px !important;
-    line-height: 1.35 !important;
+    font-size: 14px !important;
+    line-height: 1.45 !important;
   }
 
   .example-vi {
-    font-size: 11px !important;
+    font-size: 13px !important;
+    line-height: 1.5 !important;
+    color: var(--text-primary) !important;
   }
 
   /* SRS Action Buttons */
