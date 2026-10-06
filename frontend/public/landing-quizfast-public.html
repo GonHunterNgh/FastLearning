@@ -4,6 +4,22 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>QuizFast — Học từ vựng nhớ lâu</title>
+  <script>
+    /* Đã đăng nhập (còn session trong localStorage) mà mở link gốc "/" thì vào thẳng /home,
+       khỏi kẹt ở trang giới thiệu và tưởng bị logout. Mở "/?noredirect=1" để xem landing. */
+    try {
+      var _q = window.location.search || '';
+      var _h = window.location.hash || '';
+      var _skip = /[?&](noredirect|landing|preview)=1/.test(_q) || _h.indexOf('noredirect') !== -1;
+      var _loggedOut = false;
+      try { _loggedOut = sessionStorage.getItem('explicit_logged_out') === 'true'; } catch (e) {}
+      var _hasSession = false;
+      try {
+        _hasSession = !!localStorage.getItem('quizfast_user_v1') && !!localStorage.getItem('quizfast_token_v1');
+      } catch (e) {}
+      if (!_skip && !_loggedOut && _hasSession) window.location.replace('/home');
+    } catch (e) {}
+  </script>
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=3">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=3">
   <link rel="icon" type="image/png" sizes="192x192" href="/logo192.png?v=3">
