@@ -1235,6 +1235,13 @@
           return;
         }
         closeRegister();
+        // Đăng ký kèm mã mời hợp lệ -> server trả access_token + user (đã duyệt):
+        // lưu session TRƯỚC khi qua /home, không thì rớt vào guest (bug cũ).
+        try {
+          if (data.access_token) localStorage.setItem('quizfast_token_v1', data.access_token);
+          if (data.user) localStorage.setItem('quizfast_user_v1', JSON.stringify(data.user));
+          sessionStorage.removeItem('explicit_logged_out');
+        } catch (err) {}
         const pending = data && (data.is_approved === false || data.pending === true);
         window.location.href = pending ? '/home?pending=1' : '/home';
       } catch (err) {
