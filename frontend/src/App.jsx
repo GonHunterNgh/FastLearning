@@ -289,16 +289,27 @@ export default function App() {
     // 1. Fetch user data from database
     fetchUserData()
       .then((cloudData) => {
-        if (cloudData && Array.isArray(cloudData.sets)) {
-          setSets(cloudData.sets);
-          saveSets(cloudData.sets);
+        const cloudSets = cloudData && Array.isArray(cloudData.sets) ? cloudData.sets : null;
+        const cloudFolders = cloudData && Array.isArray(cloudData.folders) ? cloudData.folders : [];
+        // Chỉ ghi đè máy khi server CÓ dữ liệu, hoặc máy cũng đang trống.
+        // Server trống + máy có dữ liệu (user mới / chưa từng sync): ĐẨY MÁY LÊN,
+        // tuyệt đối không setSets([]) — ghi đè ở đây từng xóa trắng bộ từ của user.
+        if (cloudSets && (cloudSets.length > 0 || sets.length === 0)) {
+          setSets(cloudSets);
+          saveSets(cloudSets);
           if (Array.isArray(cloudData.folders)) {
             setFolders(cloudData.folders);
             saveFolders(cloudData.folders);
           }
         } else {
+          // Giữ lại thư mục trên server nếu máy chưa có (tránh delta xóa nhầm phía server)
+          const effectiveFolders = folders.length > 0 ? folders : cloudFolders;
+          if (effectiveFolders !== folders) {
+            setFolders(effectiveFolders);
+            saveFolders(effectiveFolders);
+          }
           // First time cloud sync for this user: upload local sets to server
-          syncUserData(sets, folders);
+          syncUserData(sets, effectiveFolders);
         }
       })
       .catch(() => {

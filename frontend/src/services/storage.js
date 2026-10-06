@@ -88,7 +88,8 @@ export function getSets() {
       if (filtered.length === DEFAULT_GUEST_SETS.length) {
         return filtered;
       }
-      saveSets(DEFAULT_GUEST_SETS);
+      // KHÔNG saveSets ở đây: ghi đè sẽ xóa vĩnh viễn bộ từ local chưa sync của user
+      // (mất data như vụ hoang_minh) — chỉ trả defaults trong bộ nhớ, dữ liệu gốc còn nguyên cho lần login sau.
       return DEFAULT_GUEST_SETS;
     }
 
