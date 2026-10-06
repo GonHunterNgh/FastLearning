@@ -300,6 +300,9 @@ async def text_to_speech(req: TTSRequest, request: Request):
             status_code=400,
             detail="Văn bản phát âm không được vượt quá 300 ký tự.",
         )
+    # Rate limit TRƯỚC cả cache-hit: nghe lại từ cũ cũng tốn lượt (guest 10/phút, user 30/phút,
+    # admin miễn). Chặn bot replay 1 từ vô hạn để né limit.
+    check_tts_rate_limit(request)
     try:
         service = tts_service
         if req.speech_key or req.speech_region:
@@ -323,8 +326,6 @@ async def text_to_speech(req: TTSRequest, request: Request):
                     "Cache-Control": "public, max-age=31536000",
                 },
             )
-
-        check_tts_rate_limit(request)
 
         audio_bytes, is_cached = await service.synthesize_speech(
             text=req.text,
