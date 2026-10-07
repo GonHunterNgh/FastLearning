@@ -65,11 +65,15 @@ def register_subscription(
     db.commit()
     return {"status": "ok", "message": "Đã lưu đăng ký nhận thông báo đẩy thành công."}
 
-def send_web_push(subscription_info: Dict[str, Any], payload_data: Dict[str, Any]) -> bool:
-    """Send web push notification using pywebpush."""
+def send_web_push(subscription_info: Dict[str, Any], payload_data: Dict[str, Any]) -> str:
+    """Send web push notification using pywebpush.
+
+    Returns "ok" | "failed" | "expired" (sub chết: 404/410 hoặc lệch VAPID key,
+    caller nên xóa để khỏi báo fail oan).
+    """
     if not config.VAPID_PRIVATE_KEY_B64:
         logger.warning("WebPush disabled: VAPID_PRIVATE_KEY_B64 chưa cấu hình, bỏ qua gửi push.")
-        return False
+        return "failed"
     try:
         from pywebpush import webpush, WebPushException
         from py_vapid import Vapid
@@ -84,10 +88,19 @@ def send_web_push(subscription_info: Dict[str, Any], payload_data: Dict[str, Any
             vapid_claims={"sub": config.VAPID_CLAIMS_SUB},
             timeout=10,
         )
-        return True
+        return "ok"
     except Exception as e:
+        resp = getattr(e, "response", None)
+        status = getattr(resp, "status_code", None)
+        try:
+            body = (resp.text or "") if resp is not None else ""
+        except Exception:
+            body = ""
+        if status in (404, 410) or "VapidPkHashMismatch" in body or "expired" in body.lower():
+            logger.warning(f"WebPush subscription hết hạn ({status}), caller nên xóa: {e}")
+            return "expired"
         logger.warning(f"WebPush delivery failed: {e}")
-        return False
+        return "failed"
 
 @router.post("/broadcast")
 def broadcast_notification(
@@ -106,6 +119,7 @@ def broadcast_notification(
     subs = query.all()
     success_count = 0
     fail_count = 0
+    expired_count = 0
 
     notification_payload = {
         "title": payload.title,
@@ -124,16 +138,24 @@ def broadcast_notification(
                 "auth": s.auth,
             }
         }
-        if send_web_push(sub_info, notification_payload):
+        result = send_web_push(sub_info, notification_payload)
+        if result == "ok":
             success_count += 1
+        elif result == "expired":
+            db.delete(s)
+            expired_count += 1
         else:
             fail_count += 1
+
+    if expired_count:
+        db.commit()
 
     return {
         "status": "ok",
         "total_targets": len(subs),
         "success": success_count,
         "failed": fail_count,
+        "expired_cleaned": expired_count,
     }
 
 @router.post("/send-due-reminders")
@@ -222,8 +244,13 @@ def send_due_reminders(
                         "auth": s.auth,
                     }
                 }
-                if send_web_push(sub_info, payload):
+                result = send_web_push(sub_info, payload)
+                if result == "ok":
                     notified_count += 1
+                elif result == "expired":
+                    db.delete(s)
+
+    db.commit()
 
     return {
         "status": "ok",
