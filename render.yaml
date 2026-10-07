@@ -33,6 +33,16 @@ services:
         sync: false
       - key: SCRAPER_API_KEY
         sync: false
+      - key: VAPID_PUBLIC_KEY
+        # Public key Web Push (87 ký tự, bắt đầu BL.../BG...). Thiếu là client
+        # không subscribe được; phải ĐI CHUNG CẶP với VAPID_PRIVATE_KEY_B64.
+        sync: false
+      - key: VAPID_PRIVATE_KEY_B64
+        # base64 1 dòng của private_key.pem (~304 ký tự). Dán PEM thô có
+        # -----BEGIN... + xuống dòng vào đây là sai (log báo Invalid base64/ASN.1).
+        sync: false
+      - key: VAPID_CLAIMS_SUB
+        value: mailto:admin@quizfast.app
     # Audio cache (cache/audio) vẫn nằm trên disk ephemeral ở gói Free — chấp nhận trade-off:
     # redeploy hiếm, chi phí Azure tái tạo mỗi lần rất nhỏ, KHÔNG thêm TTL/xóa cache (AGENTS.md 2.5).
     # Muốn giữ cache qua redeploy: nâng instance có trả phí rồi gắn disk và đặt env:

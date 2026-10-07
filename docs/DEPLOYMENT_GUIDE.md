@@ -81,6 +81,11 @@ SPEECH_KEY=your_azure_speech_key
 SPEECH_REGION=southeastasia
 SPEECH_VOICE=en-US-Nova:DragonHDLatestNeural
 GROQ_API_KEY=your_groq_api_key
+
+# Web Push VAPID (BẮT BUỘC nếu dùng thông báo đẩy — cả 3 phải đi chung 1 cặp)
+VAPID_PUBLIC_KEY=BL...87_ky_tu
+VAPID_PRIVATE_KEY_B64=LS0t...304_ky_tu_1_dong
+VAPID_CLAIMS_SUB=mailto:admin@quizfast.app
 ```
 
 5. Bấm **Save Changes** để Render bắt đầu build và khởi chạy ứng dụng.
@@ -99,6 +104,41 @@ Render Free tự động tắt server (vào chế độ ngủ / spin down) sau *
    - **Monitoring Interval**: **`5 minutes`** *(Định kỳ cứ 5 phút ping một lần, đảm bảo server không bao giờ bị rơi vào mốc 15 phút để ngủ)*.
    - **Alert Contacts**: Tích chọn email của bạn (UptimeRobot chỉ gửi email khi web bị sập DOWN hoặc sống lại UP, không spam khi web hoạt động bình thường).
 3. Bấm **Save changes** / **Create Monitor**.
+
+---
+
+### Bước 5: Thông Báo Đẩy Web Push (VAPID — iPhone/Android/Desktop)
+
+> Bài học xương máu 07/10/2026: thiếu/sai 3 biến này là push chết im lặng
+> (`success:0`), log báo `Invalid base64` hoặc `ASN.1 parsing error`.
+
+1. **Tạo cặp key 1 lần duy nhất** trên máy local:
+   ```bash
+   backend/venv/bin/vapid --gen --applicationServerKey   # in ra public key 87 ký tự
+   backend/venv/bin/python -c "import base64; print(base64.b64encode(open('private_key.pem','rb').read()).decode())"
+   # in ra private base64 1 dòng ~304 ký tự, decode ra phải bắt đầu -----BEGIN EC PRIVATE KEY-----
+   ```
+2. **Dán cả 3 biến lên Render** (tab Environment, đúng service đang chạy web):
+   `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY_B64` (nguyên phần sau dấu `=`, 1 dòng,
+   không `"`, không xuống dòng) + `VAPID_CLAIMS_SUB`. Hai key là 1 cặp — không trộn
+   public của cặp này với private của cặp khác.
+3. **BẮT BUỘC Manual Deploy** sau khi đổi env (đổi env không redeploy là server
+   vẫn chạy key cũ).
+4. **Verify 2 phút:**
+   - `GET https://<app>.onrender.com/api/push/public-key` phải trả đúng public vừa dán.
+   - iPhone: `Chia sẻ > Thêm vào Màn hình chính` (bắt buộc, iOS 16.4+), mở từ icon,
+     đăng nhập, `Cài đặt > Bật thông báo` → `✅ Đã bật thành công`.
+   - Máy tính (admin, F12 Console) gửi test, đọc `success`:
+     ```js
+     await fetch('/api/push/broadcast', {method:'POST',
+       headers:{'Content-Type':'application/json','Authorization':'Bearer '+localStorage.getItem('quizfast_token_v1')},
+       body: JSON.stringify({title:'Test '+new Date().toLocaleTimeString(), body:'Push sống'})})
+       .then(r=>r.json()).then(d=>console.log(d));
+     ```
+   - Tab Logs tìm `WebPush`: hết `Invalid base64`/`ASN.1` là ăn. `400 VapidPkHashMismatch`
+     lẻ tẻ = sub cũ ký key cũ, backend tự xóa (`expired_cleaned`), không cần làm gì.
+5. **Đổi key về sau:** mọi sub cũ tự rớt mismatch và được dọn dần; user mở lại app
+   PWA là tự đăng ký sub mới (code tự hủy sub khi server đổi key).
 
 ---
 
