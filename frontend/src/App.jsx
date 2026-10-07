@@ -44,7 +44,7 @@ import ToastStack from './components/ToastStack';
 import HelpModal from './components/HelpModal';
 import { useConfirm } from './components/ConfirmProvider';
 import { toast } from './services/toast';
-import { hasCompletedPushOnboarding, markPushOnboardingDone } from './services/pushNotification';
+import { hasCompletedPushOnboarding, markPushOnboardingDone, isMobileDevice } from './services/pushNotification';
 
 const AdminModal = React.lazy(() => import('./components/AdminModal'));
 const AdminWorkspace = React.lazy(() => import('./components/AdminWorkspace'));
@@ -1162,10 +1162,11 @@ export default function App() {
 
   const { dueSets, totalDueCards, topDueSet } = dueSummary;
 
-  // Onboarding nhắc học: sau đăng nhập, 1 lần duy nhất mỗi account,
+  // Onboarding nhắc học: chỉ trên mobile, sau đăng nhập, 1 lần duy nhất mỗi account,
   // hiện trước cả greeting để user setup giờ ôn trước khi học từ đầu tiên.
   useEffect(() => {
     if (!currentUser?.id) return;
+    if (!isMobileDevice()) return;
     if (hasCompletedPushOnboarding(currentUser.id)) return;
     setIsPushOnboardOpen(true);
   }, [currentUser?.id]);

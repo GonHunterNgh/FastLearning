@@ -115,6 +115,17 @@ export function isIOSDevice() {
   return /iPhone|iPad|iPod/i.test(ua);
 }
 
+// Chỉ điện thoại/tablet mới cần popup nhắc học (desktop web push ít giá trị, gây phiền).
+export function isMobileDevice() {
+  if (typeof window === 'undefined' || !window.navigator) return false;
+  const ua = window.navigator.userAgent || '';
+  if (/Mobi|Android|iPhone|iPad|iPod/i.test(ua)) return true;
+  try {
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && window.innerWidth <= 768) return true;
+  } catch {}
+  return false;
+}
+
 export function isRunningAsInstalledApp() {
   if (typeof window === 'undefined') return false;
   try {
