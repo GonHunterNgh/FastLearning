@@ -76,6 +76,10 @@ export default function SettingsModal({
   };
 
   const handleEnablePush = async () => {
+    if (getNotificationPermissionState() === 'denied') {
+      setPushMsg('Đã tắt trong hệ thống. Mở Cài đặt iPhone > Thông báo để bật lại.');
+      return;
+    }
     setIsPushSubscribing(true);
     setPushMsg('');
     try {
@@ -83,7 +87,7 @@ export default function SettingsModal({
       setPushStatus('granted');
       setPushMsg('✅ Đã bật nhắc học!');
     } catch (err) {
-      setPushMsg(`❌ ${err.message || 'Không thể đăng ký nhận thông báo.'}`);
+      setPushMsg(`❌ ${err.message || 'Không bật được nhắc học.'}`);
     } finally {
       setIsPushSubscribing(false);
     }
@@ -318,75 +322,6 @@ export default function SettingsModal({
               </button>
             </div>
 
-            {/* 4. Thông báo đẩy Web Push (iPhone PWA / Android / Máy tính) */}
-            <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', marginTop: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-                  4. Thông báo nhắc học (Web Push)
-                </h3>
-                <span
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    padding: '2px 8px',
-                    borderRadius: 12,
-                    background: pushStatus === 'granted' ? 'rgba(34, 197, 94, 0.15)' : 'rgba(234, 179, 8, 0.15)',
-                    color: pushStatus === 'granted' ? '#22c55e' : '#eab308',
-                  }}
-                >
-                  {pushStatus === 'granted' ? '🟢 Đã kích hoạt' : '⚠️ Chưa bật'}
-                </span>
-              </div>
-              <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '0 0 10px', lineHeight: 1.4 }}>
-                Tới giờ học, app tự nhắc trên điện thoại.
-              </p>
-
-              {pushMsg && (
-                <div style={{ fontSize: 12, padding: '6px 10px', borderRadius: 6, marginBottom: 8, background: 'rgba(66, 85, 255, 0.12)', color: '#7282ff' }}>
-                  {pushMsg}
-                </div>
-              )}
-
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleEnablePush}
-                disabled={isPushSubscribing}
-                style={{ width: '100%', fontSize: 12, padding: '8px 12px', justifyContent: 'center' }}
-              >
-                {isPushSubscribing ? 'Đang xử lý...' : pushStatus === 'granted' ? '🔔 Bật lại trên thiết bị này' : '🔔 Bật nhắc học'}
-              </button>
-
-              {/* Daily Reminder Time Picker — Mobile/PWA only */}
-              <div className="reminder-time-mobile-only" style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
-                      ⏰ Giờ nhắc học mỗi ngày
-                    </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                      Tự động nhắc các bộ từ đến hạn ôn tập
-                    </div>
-                  </div>
-                  <input
-                    type="time"
-                    value={reminderTime}
-                    onChange={handleReminderTimeChange}
-                    style={{
-                      width: '110px',
-                      padding: '5px 8px',
-                      fontSize: '13px',
-                      borderRadius: 'var(--radius-sm)',
-                      background: 'var(--bg-secondary)',
-                      color: 'var(--text-primary)',
-                      border: '1px solid var(--border-color)',
-                      textAlign: 'center',
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-
             {/* Full System Backup & Restore */}
             <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 8 }}>
               <div style={{ display: 'flex', gap: 8 }}>
@@ -414,6 +349,82 @@ export default function SettingsModal({
               </div>
             </div>
           </div>
+
+            {/* 4. Nhắc học mỗi ngày — chỉ hiện trên điện thoại */}
+            <div className="push-mobile-only" style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', marginTop: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
+                    🔔 Nhắc học mỗi ngày
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
+                    Tới giờ học, app tự nhắc trên điện thoại.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={pushStatus === 'granted'}
+                  aria-label="Bật nhắc học"
+                  onClick={(e) => { e.stopPropagation(); handleEnablePush(); }}
+                  onTouchStart={(e) => e.stopPropagation()}
+                  disabled={isPushSubscribing}
+                  style={{
+                    flexShrink: 0,
+                    width: 46,
+                    height: 26,
+                    borderRadius: 13,
+                    border: 'none',
+                    cursor: 'pointer',
+                    padding: 3,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: pushStatus === 'granted' ? 'flex-end' : 'flex-start',
+                    background: pushStatus === 'granted' ? '#22c55e' : 'rgba(148,163,184,0.35)',
+                    opacity: isPushSubscribing ? 0.6 : 1,
+                  }}
+                >
+                  <span style={{ width: 20, height: 20, borderRadius: '50%', background: '#fff' }} />
+                </button>
+              </div>
+
+              {pushMsg && (
+                <div style={{ fontSize: 12, padding: '6px 10px', borderRadius: 6, marginTop: 8, background: 'rgba(66, 85, 255, 0.12)', color: '#7282ff' }}>
+                  {pushMsg}
+                </div>
+              )}
+
+              {pushStatus === 'granted' && (
+                <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
+                        ⏰ Giờ nhắc <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-secondary)' }}>(24 giờ)</span>
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                        Đang nhắc lúc <strong style={{ color: 'var(--text-primary)' }}>{reminderTime}</strong> mỗi ngày
+                      </div>
+                    </div>
+                    <input
+                      type="time"
+                      value={reminderTime}
+                      onChange={handleReminderTimeChange}
+                      style={{
+                        width: '110px',
+                        padding: '5px 8px',
+                        fontSize: '13px',
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'var(--bg-secondary)',
+                        color: 'var(--text-primary)',
+                        border: '1px solid var(--border-color)',
+                        textAlign: 'center',
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
         </div>
 
         <div className="modal-footer" style={{ padding: '12px 20px' }}>

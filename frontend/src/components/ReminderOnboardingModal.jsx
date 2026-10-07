@@ -75,17 +75,27 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
 
         {step === 'install' && (
           <>
-            <h2 style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 8px 0' }}>
+            <h2 style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 12px 0' }}>
               Thêm app vào màn hình chính
             </h2>
-            <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7, textAlign: 'left', margin: '0 0 12px 0' }}>
-              <div>1. Bấm nút <Share size={13} style={{ verticalAlign: -2 }} /> <strong>Chia sẻ</strong> ở thanh Safari</div>
-              <div>2. Chọn <strong>Thêm vào MH chính</strong></div>
-              <div>3. Mở app từ <strong>icon ngoài màn hình chính</strong></div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, margin: '0 0 12px 0' }}>
+              {[
+                { n: '1', text: <>Bấm nút <Share size={13} style={{ verticalAlign: -2 }} /> <strong>Chia sẻ</strong> ở thanh Safari</> },
+                { n: '2', text: <>Chọn <strong>Thêm vào màn hình chính</strong></> },
+                { n: '3', text: <>Mở app từ <strong>icon ngoài màn hình chính</strong></> },
+              ].map((s) => (
+                <div key={s.n} style={{ display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 10, padding: '9px 12px', fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.45 }}>
+                  <span style={{ flexShrink: 0, width: 22, height: 22, borderRadius: '50%', background: 'var(--accent-blue)', color: '#fff', fontSize: 12, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    {s.n}
+                  </span>
+                  <span>{s.text}</span>
+                </div>
+              ))}
             </div>
-            <p style={{ fontSize: 12, color: '#eab308', margin: '0 0 16px 0' }}>
-              ⚠️ Chỉ khi mở từ icon ngoài màn hình chính mới nhận được thông báo.
-            </p>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', textAlign: 'left', background: 'rgba(234,179,8,0.12)', border: '1px solid rgba(234,179,8,0.35)', borderRadius: 10, padding: '9px 12px', fontSize: 12, color: '#eab308', lineHeight: 1.5, margin: '0 0 16px 0' }}>
+              <span style={{ flexShrink: 0 }}>⚠️</span>
+              <span>Chỉ khi mở từ icon ngoài màn hình chính mới nhận được thông báo.</span>
+            </div>
             <button type="button" className="btn btn-secondary" onClick={onDone} style={{ width: '100%', padding: '11px', fontSize: 14, fontWeight: 700 }}>
               Để sau
             </button>

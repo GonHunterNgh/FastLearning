@@ -41,6 +41,27 @@ test('Settings: copy muc thong bao da gon', () => {
   assert.ok(src.includes('Tới giờ học, app tự nhắc trên điện thoại.'), 'thiếu copy gọn mới');
 });
 
+test('Settings: cong tac bat/tat, khong chu Web Push, chi hien tren dien thoai', () => {
+  const src = read('src/components/SettingsModal.jsx');
+  assert.ok(src.includes('role="switch"'), 'thiếu công tắc bật/tắt');
+  assert.ok(src.includes('push-mobile-only'), 'thiếu class mobile-only');
+  assert.ok(src.includes('Nhắc học mỗi ngày'), 'thiếu tiêu đề gọn');
+  assert.ok(src.includes('(24 giờ)'), 'thiếu ghi chú giờ 24h');
+  for (const w of ['Web Push', 'Đã kích hoạt', 'Bật lại trên thiết bị này', 'Cập nhật lại quyền']) {
+    assert.ok(!src.includes(w), `copy còn chữ kỳ "${w}"`);
+  }
+  const css = read('src/index.css');
+  assert.ok(css.includes('.push-mobile-only'), 'CSS chưa ẩn mục push trên desktop');
+  assert.ok(css.includes('min-width: 769px'), 'thiếu media query desktop');
+});
+
+test('Header dropdown: khong tran man hinh mobile', () => {
+  const css = read('src/index.css');
+  const m = css.match(/@media\s*\(max-width:\s*768px\)\s*\{[^}]*\.set-select-dropdown\s*\{[^}]*\}/s);
+  assert.ok(m, 'thiếu CSS neo dropdown trong viewport mobile');
+  assert.ok(m[0].includes('right: 0'), 'dropdown mobile phải neo mép phải');
+});
+
 test('sw + payload: icon thong bao dung logo nen toi', () => {
   const sw = read('public/sw.js');
   assert.ok(sw.includes('/logo-192.png'), 'sw chưa đổi icon logo-192');

@@ -1338,6 +1338,23 @@ button svg,
   }
 }
 
+/* Ponytail: push section — phone only, hide on desktop */
+@media (min-width: 769px) {
+  .push-mobile-only {
+    display: none !important;
+  }
+}
+
+/* Ponytail: set-selector dropdown hugs the wrap's right edge on mobile,
+   otherwise its fixed 320px width spills past the viewport (AGENTS 2.7). */
+@media (max-width: 768px) {
+  .set-select-dropdown {
+    left: auto;
+    right: 0;
+    width: min(320px, calc(100vw - 32px));
+  }
+}
+
 /* Quick Edit button directly on card word and top bar */
 .btn-card-edit-word {
   display: inline-flex;
