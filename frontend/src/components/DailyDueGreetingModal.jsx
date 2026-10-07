@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   X,
-  Flame,
   Rocket,
   Bell,
   CheckCircle2,
@@ -82,22 +81,18 @@ export default function DailyDueGreetingModal({
           </div>
 
           {/* Hero Mascot / Badge */}
-          <div
+          <img
+            src="/logo192.png"
+            alt="QuizFast"
             style={{
               width: 64,
               height: 64,
               borderRadius: '50%',
-              background: 'linear-gradient(135deg, rgba(255, 114, 91, 0.2), rgba(255, 205, 31, 0.2))',
-              border: '2px solid rgba(255, 114, 91, 0.4)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
+              display: 'block',
               margin: '0 auto 12px',
               boxShadow: '0 8px 24px rgba(255, 114, 91, 0.25)',
             }}
-          >
-            <Flame size={32} color="#ff725b" />
-          </div>
+          />
 
           {/* Title & Greeting */}
           <div style={{ fontSize: 12, fontWeight: 700, color: '#ffcd1f', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>

@@ -119,8 +119,8 @@ self.addEventListener('push', (event) => {
 
   const options = {
     body: data.body,
-    icon: data.icon || '/favicon.ico',
-    badge: data.badge || '/favicon.ico',
+    icon: data.icon || '/logo-192.png',
+    badge: data.badge || '/logo-192.png',
     tag: data.tag || 'quizfast-reminder',
     renotify: true,
     data: {

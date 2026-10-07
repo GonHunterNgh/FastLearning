@@ -44,11 +44,13 @@ import ToastStack from './components/ToastStack';
 import HelpModal from './components/HelpModal';
 import { useConfirm } from './components/ConfirmProvider';
 import { toast } from './services/toast';
+import { hasCompletedPushOnboarding, markPushOnboardingDone } from './services/pushNotification';
 
 const AdminModal = React.lazy(() => import('./components/AdminModal'));
 const AdminWorkspace = React.lazy(() => import('./components/AdminWorkspace'));
 const ImportModal = React.lazy(() => import('./components/ImportModal'));
 const DailyDueGreetingModal = React.lazy(() => import('./components/DailyDueGreetingModal'));
+const ReminderOnboardingModal = React.lazy(() => import('./components/ReminderOnboardingModal'));
 const CreateSetModal = React.lazy(() => import('./components/CreateSetModal'));
 const SettingsModal = React.lazy(() => import('./components/SettingsModal'));
 const FolderModal = React.lazy(() => import('./components/FolderModal'));
@@ -86,6 +88,7 @@ export default function App() {
   const [authInitialMode, setAuthInitialMode] = useState('login');
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
+  const [isPushOnboardOpen, setIsPushOnboardOpen] = useState(false);
   const currentUserRef = useRef(currentUser);
   useEffect(() => {
     currentUserRef.current = currentUser;
@@ -1159,6 +1162,19 @@ export default function App() {
 
   const { dueSets, totalDueCards, topDueSet } = dueSummary;
 
+  // Onboarding nhắc học: sau đăng nhập, 1 lần duy nhất mỗi account,
+  // hiện trước cả greeting để user setup giờ ôn trước khi học từ đầu tiên.
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    if (hasCompletedPushOnboarding(currentUser.id)) return;
+    setIsPushOnboardOpen(true);
+  }, [currentUser?.id]);
+
+  const handlePushOnboardDone = () => {
+    if (currentUser?.id) markPushOnboardingDone(currentUser.id);
+    setIsPushOnboardOpen(false);
+  };
+
   // Onboarding: mở HelpModal 1 lần đầu tiên (L16) — đặt sau khi dueSets tồn tại
   const greetingVisible = Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0);
   useEffect(() => {
@@ -1614,6 +1630,15 @@ export default function App() {
         )}
 
         <HelpModal isOpen={isHelpOpen} onClose={handleCloseHelp} />
+
+        {isPushOnboardOpen && currentUser && (
+          <Suspense fallback={null}>
+            <ReminderOnboardingModal
+              isOpen={isPushOnboardOpen}
+              onDone={handlePushOnboardDone}
+            />
+          </Suspense>
+        )}
 
         {isAuthOpen && (
           <Suspense fallback={null}>

@@ -69,7 +69,7 @@ export default function SettingsModal({
         u.reminder_time = val;
         localStorage.setItem('quizfast_user_v1', JSON.stringify(u));
       } catch {}
-      setPushMsg(`✅ Đã lưu giờ nhắc học mỗi ngày: ${val}`);
+      setPushMsg(`✅ Đã lưu giờ nhắc học: ${val}`);
     } catch (err) {
       console.warn('Could not sync reminder time:', err);
     }
@@ -81,7 +81,7 @@ export default function SettingsModal({
     try {
       await requestAndSubscribePush();
       setPushStatus('granted');
-      setPushMsg('✅ Đã bật thông báo đẩy thành công! Thiết bị sẽ nhận được thông báo khi giáo viên giao bài.');
+      setPushMsg('✅ Đã bật nhắc học!');
     } catch (err) {
       setPushMsg(`❌ ${err.message || 'Không thể đăng ký nhận thông báo.'}`);
     } finally {
@@ -338,7 +338,7 @@ export default function SettingsModal({
                 </span>
               </div>
               <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '0 0 10px', lineHeight: 1.4 }}>
-                Nhận thông báo khi giáo viên đăng bài mới hoặc nhắc nhở từ vựng đến hạn ôn tập (Hỗ trợ màn hình khóa iPhone khi Add to Home Screen và Android).
+                Tới giờ học, app tự nhắc trên điện thoại.
               </p>
 
               {pushMsg && (
@@ -354,7 +354,7 @@ export default function SettingsModal({
                 disabled={isPushSubscribing}
                 style={{ width: '100%', fontSize: 12, padding: '8px 12px', justifyContent: 'center' }}
               >
-                {isPushSubscribing ? 'Đang xử lý...' : pushStatus === 'granted' ? '🔔 Cập nhật lại quyền nhận thông báo' : '🔔 Bật thông báo đẩy trên thiết bị này'}
+                {isPushSubscribing ? 'Đang xử lý...' : pushStatus === 'granted' ? '🔔 Bật lại trên thiết bị này' : '🔔 Bật nhắc học'}
               </button>
 
               {/* Daily Reminder Time Picker — Mobile/PWA only */}

@@ -1,0 +1,167 @@
+import React, { useState, useEffect } from 'react';
+import { X, Bell, Clock, Share } from 'lucide-react';
+import {
+  requestAndSubscribePush,
+  needsPwaInstallGuide,
+} from '../services/pushNotification';
+import { updateUserReminderTime } from '../services/api';
+import { useModalGuards } from '../hooks/useModalGuards';
+
+// Wizard 3 bước gọn: cài app (chỉ khi mở trong tab Safari) -> bật nhắc học -> chọn giờ.
+// Chỉ hiện sau đăng nhập, 1 lần duy nhất mỗi account (flag ở App.jsx).
+export default function ReminderOnboardingModal({ isOpen, onDone }) {
+  const [step, setStep] = useState('enable');
+  const [isWorking, setIsWorking] = useState(false);
+  const [errMsg, setErrMsg] = useState('');
+  const [reminderTime, setReminderTime] = useState('20:00');
+
+  useEffect(() => {
+    if (isOpen) {
+      setStep(needsPwaInstallGuide() ? 'install' : 'enable');
+      setErrMsg('');
+      setIsWorking(false);
+      try {
+        const user = JSON.parse(localStorage.getItem('quizfast_user_v1') || '{}');
+        if (user.reminder_time) setReminderTime(user.reminder_time);
+      } catch {}
+    }
+  }, [isOpen]);
+
+  useModalGuards(isOpen, onDone);
+
+  if (!isOpen) return null;
+
+  const handleEnable = async () => {
+    setIsWorking(true);
+    setErrMsg('');
+    try {
+      await requestAndSubscribePush();
+      setStep('time');
+    } catch (err) {
+      setErrMsg(err.message || 'Không bật được thông báo.');
+    } finally {
+      setIsWorking(false);
+    }
+  };
+
+  const handleSaveTime = async () => {
+    setIsWorking(true);
+    try {
+      await updateUserReminderTime(reminderTime);
+      try {
+        const u = JSON.parse(localStorage.getItem('quizfast_user_v1') || '{}');
+        u.reminder_time = reminderTime;
+        localStorage.setItem('quizfast_user_v1', JSON.stringify(u));
+      } catch {}
+    } catch {}
+    setIsWorking(false);
+    if (onDone) onDone();
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onDone} style={{ zIndex: 1400 }}>
+      <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420, textAlign: 'center', padding: '28px 22px 20px' }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: -12, marginRight: -8 }}>
+          <button className="btn btn-icon btn-ghost" onClick={onDone} aria-label="Đóng" style={{ color: 'var(--text-secondary)' }}>
+            <X size={18} />
+          </button>
+        </div>
+
+        <img
+          src="/logo192.png"
+          alt="QuizFast"
+          style={{ width: 64, height: 64, borderRadius: '50%', margin: '0 auto 12px', display: 'block' }}
+        />
+
+        {step === 'install' && (
+          <>
+            <h2 style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 8px 0' }}>
+              Thêm app vào màn hình chính
+            </h2>
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7, textAlign: 'left', margin: '0 0 12px 0' }}>
+              <div>1. Bấm nút <Share size={13} style={{ verticalAlign: -2 }} /> <strong>Chia sẻ</strong> ở thanh Safari</div>
+              <div>2. Chọn <strong>Thêm vào MH chính</strong></div>
+              <div>3. Mở app từ <strong>icon ngoài màn hình chính</strong></div>
+            </div>
+            <p style={{ fontSize: 12, color: '#eab308', margin: '0 0 16px 0' }}>
+              ⚠️ Chỉ khi mở từ icon ngoài màn hình chính mới nhận được thông báo.
+            </p>
+            <button type="button" className="btn btn-secondary" onClick={onDone} style={{ width: '100%', padding: '11px', fontSize: 14, fontWeight: 700 }}>
+              Để sau
+            </button>
+          </>
+        )}
+
+        {step === 'enable' && (
+          <>
+            <h2 style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 8px 0' }}>
+              Bật nhắc học mỗi ngày?
+            </h2>
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 16px 0', lineHeight: 1.5 }}>
+              Tới giờ, app nhắc bạn ôn vài phút là nhớ lâu.
+            </p>
+            {errMsg && (
+              <p style={{ fontSize: 12, color: '#ef4444', margin: '0 0 12px 0' }}>{errMsg}</p>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleEnable}
+              disabled={isWorking}
+              style={{ width: '100%', padding: '12px', fontSize: 15, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+            >
+              <Bell size={17} />
+              <span>{isWorking ? 'Đang bật...' : 'Bật nhắc học'}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={onDone}
+              style={{ width: '100%', padding: '8px', fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}
+            >
+              Để sau
+            </button>
+          </>
+        )}
+
+        {step === 'time' && (
+          <>
+            <h2 style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 8px 0' }}>
+              Mấy giờ nhắc bạn học?
+            </h2>
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 16px 0' }}>
+              App sẽ nhắc đúng giờ này mỗi ngày.
+            </p>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, marginBottom: 16 }}>
+              <Clock size={18} color="#7282ff" />
+              <input
+                type="time"
+                value={reminderTime}
+                onChange={(e) => setReminderTime(e.target.value)}
+                style={{
+                  padding: '10px 14px',
+                  fontSize: 18,
+                  fontWeight: 700,
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-secondary)',
+                  color: 'var(--text-primary)',
+                  border: '1px solid var(--border-color)',
+                  textAlign: 'center',
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleSaveTime}
+              disabled={isWorking}
+              style={{ width: '100%', padding: '12px', fontSize: 15, fontWeight: 800 }}
+            >
+              {isWorking ? 'Đang lưu...' : 'Xong, vào học! 🚀'}
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -65,6 +65,17 @@ def register_subscription(
     db.commit()
     return {"status": "ok", "message": "Đã lưu đăng ký nhận thông báo đẩy thành công."}
 
+def daypart_for_hour(vn_hour: int) -> str:
+    """Buổi trong ngày theo giờ VN (0-23) để chọn câu nhắc cho hợp cảnh."""
+    if vn_hour < 11:
+        return "morning"
+    if vn_hour < 14:
+        return "noon"
+    if vn_hour < 18:
+        return "afternoon"
+    return "evening"
+
+
 def send_web_push(subscription_info: Dict[str, Any], payload_data: Dict[str, Any]) -> str:
     """Send web push notification using pywebpush.
 
@@ -126,8 +137,8 @@ def broadcast_notification(
         "body": payload.body,
         "url": payload.url or "/",
         "tag": payload.tag or "quizfast-notif",
-        "icon": "/logo192.png",
-        "badge": "/logo192.png",
+        "icon": "/logo-192.png",
+        "badge": "/logo-192.png",
     }
 
     for s in subs:
@@ -174,20 +185,41 @@ def send_due_reminders(
         raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền kích hoạt gửi nhắc học hàng loạt.")
 
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    
-    CUTE_TITLES = [
-        "Học đi bạn ei! 🥺✨",
-        "Bạn ơi hôm nay chưa vào học nè! 🌸",
-        "Ting ting! QuizFast nhớ bạn rùi á 💖",
-        "Chớp mắt cái là đến giờ ôn bài nè bạn ơi! 🚀",
-        "Duy trì chuỗi học siêu cấp vip pro thui nào! 🔥",
-    ]
+    vn_hour = (datetime.now(timezone.utc).hour + 7) % 24
+    daypart = daypart_for_hour(vn_hour)
+
+    CUTE_TITLES = {
+        "morning": [
+            "Chào buổi sáng, học xíu nè! ☀️",
+            "Nạp từ mới buổi sáng thui! 🌸",
+            "Sáng học 3 phút, nhớ cả ngày ✨",
+        ],
+        "noon": [
+            "Nghỉ trưa lướt vài từ nè! 🍱",
+            "Giờ nghỉ ôn xíu cho vui 💖",
+            "Trưa rảnh tay, học rảnh não 🌤️",
+        ],
+        "afternoon": [
+            "Chiều rùi, ôn bài thui! 🚀",
+            "Chớp mắt cái là đến giờ ôn bài nè! 🌟",
+            "Chiều học nhẹ, tối nhớ lâu 📚",
+        ],
+        "evening": [
+            "Tối nay ôn từ rồi ngủ ngon 🌙",
+            "Học đi bạn ei, mai giỏi hơn! 🥺✨",
+            "Giữ chuỗi học trước khi ngủ nè! 🔥",
+        ],
+    }
 
     CUTE_BODIES = [
         "Có {count} từ vựng đang xếp hàng đợi bạn ghé thăm nè. Vào lướt xíu là xong ngay thui hà! 🥰",
         "Đừng để mấy từ vựng cô đơn nha! Hôm nay có {count} từ cần bạn ôn lại đó, cố lên nè! 💪✨",
         "Vào làm bài 3 phút thui bạn ei, giữ vững phong độ đỉnh nóc kịch trần nào! 🌟",
         "Não bộ đang sẵn sàng nạp năng lượng rùi á! Ôn ngay {count} từ hôm nay nha bạn iu! 🥑📚",
+        "Từ vựng nhớ bạn lắm rùi đó! Ghé ôn {count} từ cho tụi nó vui nè! 💌",
+        "Hôm nay chưa học là mai quên đó nha! Còn {count} từ đang đợi bạn! ⏰",
+        "Ôn {count} từ thui là giữ được chuỗi học rùi, dễ ẹc hà! 🎯",
+        "Bạn iu ơi, {count} từ hôm nay xong là ngủ ngon lắm á! 🌙✨",
     ]
 
     users = db.query(User).filter(User.role != "admin").all()
@@ -221,19 +253,21 @@ def send_due_reminders(
             if not user_subs:
                 continue
 
-            title = random.choice(CUTE_TITLES)
-            if due_sets_count == 1:
+            title = random.choice(CUTE_TITLES[daypart])
+            if due_sets_count == 1 and due_cards_count == 1:
+                body = "Còn đúng 1 từ thui là xong hôm nay rùi, vào lướt 10 giây nè! ⚡"
+            elif due_sets_count == 1:
                 body = f"Hôm nay bạn có 1 bộ từ ({due_cards_count} từ vựng) đang đợi bạn nè. Vào lướt xíu là xong ngay thui hà! 🥰"
             else:
-                body = f"Hôm nay bạn có {due_sets_count} bộ từ ({due_cards_count} từ vựng) cần hoàn thành nè, vào học xíu nha bạn iu! 🌸✨"
+                body = random.choice(CUTE_BODIES).format(count=due_cards_count)
 
             payload = {
                 "title": title,
                 "body": body,
                 "url": "/",
                 "tag": f"due-reminder-{today_str}",
-                "icon": "/logo192.png",
-                "badge": "/logo192.png",
+                "icon": "/logo-192.png",
+                "badge": "/logo-192.png",
             }
 
             for s in user_subs:

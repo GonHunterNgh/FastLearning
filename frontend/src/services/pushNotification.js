@@ -108,3 +108,44 @@ export async function requestAndSubscribePush() {
 
   return true;
 }
+
+export function isIOSDevice() {
+  if (typeof window === 'undefined' || !window.navigator) return false;
+  const ua = window.navigator.userAgent || '';
+  return /iPhone|iPad|iPod/i.test(ua);
+}
+
+export function isRunningAsInstalledApp() {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (window.navigator && window.navigator.standalone === true) return true;
+    if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return true;
+  } catch {}
+  return false;
+}
+
+// iPhone mở trong tab Safari (chưa Thêm vào MH chính) thì push không chạy được
+// -> wizard chỉ hướng dẫn cài app + 1 lưu ý, không cho bật.
+export function needsPwaInstallGuide() {
+  if (typeof window === 'undefined') return false;
+  if (!isPushNotificationSupported()) return true;
+  return isIOSDevice() && !isRunningAsInstalledApp();
+}
+
+const ONBOARD_KEY_PREFIX = 'quizfast_push_onboard_v1__';
+
+export function hasCompletedPushOnboarding(userId) {
+  try {
+    const uid = userId || 'guest';
+    return localStorage.getItem(ONBOARD_KEY_PREFIX + uid) === '1';
+  } catch {
+    return true;
+  }
+}
+
+export function markPushOnboardingDone(userId) {
+  try {
+    const uid = userId || 'guest';
+    localStorage.setItem(ONBOARD_KEY_PREFIX + uid, '1');
+  } catch {}
+}
