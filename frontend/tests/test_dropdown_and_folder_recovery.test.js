@@ -3,8 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
+// Chạy được từ cả repo root lẫn frontend/ (npm test đổi cwd) — cùng pattern test_header_theme.
+const srcPath = (rel) => {
+  const fromRoot = path.resolve('frontend', rel);
+  return fs.existsSync(fromRoot) ? fromRoot : path.resolve(rel);
+};
+
 test('Header.jsx: uses custom accessible dropdown for study sets instead of native select', () => {
-  const headerPath = path.resolve('frontend/src/components/Header.jsx');
+  const headerPath = srcPath('src/components/Header.jsx');
   const content = fs.readFileSync(headerPath, 'utf8');
 
   // Must not have native select for set-select-btn
@@ -20,7 +26,7 @@ test('Header.jsx: uses custom accessible dropdown for study sets instead of nati
 });
 
 test('Header.jsx: sets dropdown provides search filtering and quick actions', () => {
-  const headerPath = path.resolve('frontend/src/components/Header.jsx');
+  const headerPath = srcPath('src/components/Header.jsx');
   const content = fs.readFileSync(headerPath, 'utf8');
 
   assert.match(content, /dropdownFilteredSets/, 'Must compute filtered sets for dropdown');
@@ -30,7 +36,7 @@ test('Header.jsx: sets dropdown provides search filtering and quick actions', ()
 });
 
 test('App.jsx: batch import accumulates setsRef.current preventing stale closure deletion', () => {
-  const appPath = path.resolve('frontend/src/App.jsx');
+  const appPath = srcPath('src/App.jsx');
   const content = fs.readFileSync(appPath, 'utf8');
 
   assert.match(content, /const setsRef = useRef\(sets\);/, 'Must define setsRef');
@@ -39,15 +45,15 @@ test('App.jsx: batch import accumulates setsRef.current preventing stale closure
   assert.match(content, /syncUserData\(setsRef\.current, foldersRef\.current/, 'Must sync final accumulated setsRef at batch completion');
 });
 
-test('FolderModal.jsx: sidebar set count strictly reflects valid available sets & offers recovery', () => {
-  const folderModalPath = path.resolve('frontend/src/components/FolderModal.jsx');
+test('FolderModal.jsx: sidebar set count strictly reflects valid available sets & App self-heals orphans', () => {
+  const folderModalPath = srcPath('src/components/FolderModal.jsx');
   const content = fs.readFileSync(folderModalPath, 'utf8');
 
   // Must filter setCount against available sets
   assert.match(content, /\(f\.setIds \|\| \[\]\)\.filter\(\(id\) => sets\.some/, 'Sidebar count must strictly filter by available sets in sets array');
-  // Must calculate orphanedCount
-  assert.match(content, /orphanedCount/, 'Must calculate orphanedCount for missing sets');
-  // Must offer recovery banner
-  assert.match(content, /handleRecoverSets/, 'Must provide handleRecoverSets action');
-  assert.match(content, /handleCleanOrphanedIds/, 'Must provide handleCleanOrphanedIds action');
+  // Lẽ ra banner recovery ở đây, nhưng kiến trúc hiện tại App tự chữa liên kết gãy
+  // im lặng (xem LESSONS Folder/Silent Self-heal) — FolderModal không còn giữ rác UI đó.
+  const appPath = srcPath('src/App.jsx');
+  const appContent = fs.readFileSync(appPath, 'utf8');
+  assert.match(appContent, /f\.setIds\.filter\(\(id\) => liveIds\.has\(id\)\)/, 'App must silently filter orphaned setIds against live sets');
 });

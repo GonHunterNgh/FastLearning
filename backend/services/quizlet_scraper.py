@@ -15,7 +15,11 @@ def validate_quizlet_url(url: str) -> str:
     if not cleaned:
         raise ValueError("Đường dẫn Quizlet không được để trống.")
     
-    if not re.match(r"^https?://", cleaned, re.IGNORECASE):
+    scheme_match = re.match(r"^([a-zA-Z][a-zA-Z0-9+.-]*)://", cleaned)
+    if scheme_match:
+        if scheme_match.group(1).lower() not in ("http", "https"):
+            raise ValueError("Chỉ chấp nhận giao thức an toàn http hoặc https.")
+    else:
         cleaned = "https://" + cleaned
 
     parsed = urllib.parse.urlsplit(cleaned)
@@ -73,7 +77,7 @@ def clean_chinese_text(text: str) -> str:
     # Normalize horizontal whitespace only, preserving \n
     cleaned = re.sub(r"[^\S\r\n]+", " ", cleaned)
     cleaned = re.sub(r"(\r?\n)+", "\n", cleaned)
-    lines = [re.sub(r"^[,\s]+", "", line).rstrip() for line in cleaned.splitlines()]
+    lines = [re.sub(r"^[,\s]+", "", line).strip().rstrip(",").strip() for line in cleaned.splitlines()]
     cleaned = "\n".join(l for l in lines if l)
     return cleaned.strip()
 

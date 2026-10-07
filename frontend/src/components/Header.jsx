@@ -162,7 +162,7 @@ export default function Header({
                     <span
                       style={{
                         fontSize: 11,
-                        background: 'rgba(66, 85, 255, 0.15)',
+                        background: 'var(--accent-blue-light)',
                         color: activeFolder.color || '#7282ff',
                         padding: '1px 6px',
                         borderRadius: 6,
