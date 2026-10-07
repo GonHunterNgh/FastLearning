@@ -72,13 +72,15 @@ def send_web_push(subscription_info: Dict[str, Any], payload_data: Dict[str, Any
         return False
     try:
         from pywebpush import webpush, WebPushException
+        from py_vapid import Vapid
 
-        private_key_pem = base64.b64decode(config.VAPID_PRIVATE_KEY_B64).decode("utf-8")
-        
+        private_key_pem = base64.b64decode(config.VAPID_PRIVATE_KEY_B64.strip())
+        vapid = Vapid.from_pem(private_key_pem)
+
         webpush(
             subscription_info=subscription_info,
             data=json.dumps(payload_data, ensure_ascii=False),
-            vapid_private_key=private_key_pem,
+            vapid_private_key=vapid,
             vapid_claims={"sub": config.VAPID_CLAIMS_SUB},
             timeout=10,
         )

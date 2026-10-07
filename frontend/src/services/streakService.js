@@ -1,6 +1,14 @@
 import { getTodayDateString } from './srsEngine';
+import { getCurrentUser } from './auth';
 
-const STREAK_STORAGE_KEY = 'quizfast_streak_v1';
+const STREAK_KEY_PREFIX = 'quizfast_streak_v1';
+
+// Streak theo từng account: trước đây 1 key chung nên acc mới trên cùng máy
+// thừa hưởng chuỗi của acc cũ. userId không truyền thì tự lấy từ session.
+function streakKeyFor(userId) {
+  const uid = userId || getCurrentUser()?.id || 'guest';
+  return `${STREAK_KEY_PREFIX}__${uid}`;
+}
 
 function getYesterdayDateString() {
   const d = new Date();
@@ -11,9 +19,9 @@ function getYesterdayDateString() {
   return `${year}-${month}-${day}`;
 }
 
-export function getStreakData() {
+export function getStreakData(userId) {
   try {
-    const raw = localStorage.getItem(STREAK_STORAGE_KEY);
+    const raw = localStorage.getItem(streakKeyFor(userId));
     if (!raw) {
       return {
         currentStreak: 0,
@@ -43,9 +51,9 @@ export function getStreakData() {
   }
 }
 
-export function recordStudyActivity(cardsCount = 1) {
+export function recordStudyActivity(cardsCount = 1, userId) {
   try {
-    const current = getStreakData();
+    const current = getStreakData(userId);
     const today = getTodayDateString();
     const yesterday = getYesterdayDateString();
 
@@ -75,7 +83,7 @@ export function recordStudyActivity(cardsCount = 1) {
       updatedAt: new Date().toISOString(),
     };
 
-    localStorage.setItem(STREAK_STORAGE_KEY, JSON.stringify(payload));
+    localStorage.setItem(streakKeyFor(userId), JSON.stringify(payload));
     return payload;
   } catch (e) {
     return { currentStreak: 1, lastStudyDate: getTodayDateString(), bestStreak: 1, cardsStudiedToday: cardsCount };

@@ -330,6 +330,12 @@ export default function App() {
     }
   }, [currentUser?.id]);
 
+  // Đổi account (login/logout/register) → nạp lại streak của đúng account,
+  // tránh hiện chuỗi ngày học của người dùng trước trên cùng trình duyệt.
+  useEffect(() => {
+    setStreakData(getStreakData(currentUser?.id));
+  }, [currentUser?.id]);
+
   const handleToggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };

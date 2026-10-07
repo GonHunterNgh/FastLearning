@@ -120,7 +120,7 @@ function LearnMode({
   const knownSetCardIdsRef = useRef(new Set(set?.cards?.map((c) => c.id) || []));
   const weakCardIdsRef = useRef(new Set()); // cardId set of words marked as weak/unknown during session
   const reviewQueueLengthRef = useRef(0); // perf: avoid reviewQueue.length in handleRate deps
-  const lastRateRef = useRef({ id: null, ts: 0 }); // guard chống double-fire: click đúp / giữ phím / swipe+click đánh giá 2 lần cùng 1 thẻ
+  const lastRatedCardRef = useRef(null); // guard chống double-fire: cùng 1 object thẻ (chưa kịp re-render) thì bỏ qua lần 2
   // Sync when set or initialScope changes
   useEffect(() => {
     if (set?.id !== prevSetIdRef.current) {
@@ -128,7 +128,7 @@ function LearnMode({
       knownSetCardIdsRef.current = new Set(set?.cards?.map((c) => c.id) || []);
       weakCardIdsRef.current.clear();
       relearnFlagsRef.current.clear();
-      lastRateRef.current = { id: null, ts: 0 };
+      lastRatedCardRef.current = null;
       const initial = initialScope === 'due'
         ? (dueCardsList.length > 0 ? [...dueCardsList] : [...initializedCards])
         : [...initializedCards];
@@ -461,12 +461,14 @@ function LearnMode({
     (isKnown) => {
       if (!currentCard || !set) return;
 
-      // Chặn double-fire: cùng 1 thẻ trong 450ms thì bỏ qua lần 2.
-      // handleRate dùng currentCard của closure cũ nên lần 2 sẽ slice mất thẻ kế tiếp
-      // và nhân đôi thẻ hiện tại -> lặp cùng 1 ảnh 2 lần liên tiếp + mất thẻ khỏi hàng đợi.
-      const now = Date.now();
-      if (lastRateRef.current.id === currentCard.id && now - lastRateRef.current.ts < 450) return;
-      lastRateRef.current = { id: currentCard.id, ts: now };
+      // Chặn double-fire: click đúp / giữ phím / swipe+click gọi 2 lần trước khi
+      // re-render — lần 2 thấy cùng object currentCard cũ (stale closure) nên bỏ qua.
+      // So sánh object (không phải id + thời gian) nên không chặn nhầm lần Thuộc thứ 2
+      // hợp lệ ở cuối bộ (thẻ chèn lại là object mới sau re-render).
+      // Nếu không chặn, lần 2 sẽ slice mất thẻ kế tiếp và nhân đôi thẻ hiện tại
+      // -> lặp cùng 1 ảnh 2 lần liên tiếp + mất thẻ khỏi hàng đợi.
+      if (lastRatedCardRef.current === currentCard) return;
+      lastRatedCardRef.current = currentCard;
 
       const hasFlag = relearnFlagsRef.current.has(currentCard.id);
       const currentFlags = hasFlag ? relearnFlagsRef.current.get(currentCard.id) : 0;
@@ -766,7 +768,7 @@ function LearnMode({
   const handleStudyAllCards = () => {
     weakCardIdsRef.current.clear();
     relearnFlagsRef.current.clear();
-    lastRateRef.current = { id: null, ts: 0 };
+    lastRatedCardRef.current = null;
     setStudyScope('all');
     setReviewQueue([...initializedCards]);
     setInitialQueueCount(initializedCards.length);
@@ -781,7 +783,7 @@ function LearnMode({
     if (weakCards.length === 0) return;
     weakCardIdsRef.current.clear();
     relearnFlagsRef.current.clear();
-    lastRateRef.current = { id: null, ts: 0 };
+    lastRatedCardRef.current = null;
     setStudyScope('weak');
     setReviewQueue([...weakCards]);
     setInitialQueueCount(weakCards.length);
@@ -793,6 +795,7 @@ function LearnMode({
 
   const handleStudyDueCards = () => {
     setStudyScope('due');
+    lastRatedCardRef.current = null;
     const queue = [...dueCardsList];
     setReviewQueue(queue);
     setInitialQueueCount(queue.length);
@@ -804,6 +807,7 @@ function LearnMode({
 
   const handleStudyStarredCards = () => {
     setStudyScope('starred');
+    lastRatedCardRef.current = null;
     const queue = [...starredCardsList];
     setReviewQueue(queue);
     setInitialQueueCount(queue.length);
@@ -817,7 +821,7 @@ function LearnMode({
     const cardsToStudy = sessionLearnedCards.length > 0 ? sessionLearnedCards : recentLearnedCards;
     if (cardsToStudy.length === 0) return;
     setStudyScope('recent');
-    lastRateRef.current = { id: null, ts: 0 };
+    lastRatedCardRef.current = null;
     setReviewQueue([...cardsToStudy]);
     setInitialQueueCount(cardsToStudy.length);
     setReviewedCount(0);
