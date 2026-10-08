@@ -25,6 +25,7 @@ import {
   fetchBatchPhonetics,
   parseGoogleSheet,
 } from '../services/api';
+import { parseImportText } from '../services/importParser';
 import { useModalGuards } from '../hooks/useModalGuards';
 
 const ENGLISH_LEARNER_TIPS = [
@@ -206,50 +207,6 @@ export default function ImportModal({
 
   if (!isOpen) return null;
 
-  // Helper to parse Quizlet text export
-  const parseQuizletExportText = (text, termSep, cardSep) => {
-    if (!text.trim()) return [];
-    const lines = cardSep === '\n' ? text.split(/\r?\n/) : text.split(cardSep);
-    const parsedCards = [];
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i].trim();
-      if (!line) continue;
-
-      let parts = [];
-      if (termSep === '\t') {
-        parts = line.split('\t');
-      } else if (termSep === ',') {
-        parts = line.split(',');
-      } else if (termSep === '-') {
-        parts = line.split(/\s+-\s+/);
-      } else {
-        // Auto: try tab first, then comma, then dash
-        if (line.includes('\t')) parts = line.split('\t');
-        else if (line.includes(' - ')) parts = line.split(' - ');
-        else if (line.includes(',')) parts = line.split(',');
-      }
-
-      if (parts.length >= 2) {
-        const term = parts[0].trim();
-        const definition = parts.slice(1).join(' ').trim();
-        if (term && definition) {
-          parsedCards.push({
-            id: 'c-' + Date.now() + '-' + i,
-            term,
-            definition,
-            ipa: '',
-            example: '',
-            example_vi: '',
-            isStarred: false,
-          });
-        }
-      }
-    }
-
-    return parsedCards;
-  };
-
   // Tab 1 Scrape Action (with FIFO Queue & Concurrency = 1)
   const handleScrapeQuizlet = async () => {
     if (!quizletUrl.trim()) {
@@ -321,7 +278,7 @@ export default function ImportModal({
   // Tab 2 Text Export Action
   const handleImportText = async () => {
     setErrorMsg('');
-    const parsed = parseQuizletExportText(rawText, termSeparator, cardSeparator);
+    const parsed = parseImportText(rawText, termSeparator, cardSeparator);
     if (parsed.length === 0) {
       setErrorMsg('Không thể nhận diện từ vựng. Vui lòng kiểm tra lại định dạng phân cách.');
       return;
@@ -525,7 +482,7 @@ export default function ImportModal({
     }
   };
 
-  const previewCards = parseQuizletExportText(rawText, termSeparator, cardSeparator);
+  const previewCards = parseImportText(rawText, termSeparator, cardSeparator);
 
 
   return (
@@ -774,19 +731,87 @@ export default function ImportModal({
 
               <div className="form-group">
                 <label className="form-label">
-                  Dán nội dung từ Quizlet vào đây (Đã nhận diện: {previewCards.length} từ)
+                  Dán nội dung từ Quizlet / Bảng tính vào đây (Đã nhận diện: {previewCards.length} từ)
                 </label>
                 <textarea
                   className="form-textarea"
-                  placeholder={`Ví dụ định dạng Quizlet:\nserendipity\tsự may mắn tình cờ\nubiquitous\tphổ biến khắp nơi\nephemeral\tphù du, ngắn ngủi`}
+                  placeholder={`Ví dụ định dạng Quizlet hoặc Excel/Google Sheets (2 hoặc 3 cột):\nenvironmental education\tgiáo dục môi trường\tMany IELTS essays examine environmental education.\nclean air\tkhông khí sạch\nfossil fuel\tnhiên liệu hoá thạch\tBurning fossil fuels causes global warming.`}
                   value={rawText}
                   onChange={(e) => setRawText(e.target.value)}
                   style={{ minHeight: 180 }}
                 />
                 <span className="form-hint">
-                  Mẹo: Bạn có thể dán danh sách từ vựng dạng: từ - nghĩa (mỗi từ một dòng) hoặc xuất từ Quizlet dán vào đây!
+                  Mẹo: Hỗ trợ dán 2 cột (Từ - Nghĩa) hoặc 3 cột (Từ - Nghĩa - Câu ví dụ) copy trực tiếp từ Quizlet, Excel hoặc Google Sheets!
                 </span>
               </div>
+
+              {previewCards.length > 0 && (
+                <div
+                  style={{
+                    marginTop: 12,
+                    padding: 12,
+                    background: 'var(--bg-tertiary, rgba(255, 255, 255, 0.04))',
+                    borderRadius: 8,
+                    border: '1px solid var(--border-color, rgba(255, 255, 255, 0.08))',
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: 'var(--text-secondary, #939bb4)',
+                      marginBottom: 8,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <span>Xem trước ({Math.min(previewCards.length, 3)}/{previewCards.length} từ đầu tiên)</span>
+                    <span style={{ color: 'var(--accent-blue, #4255ff)', fontSize: 12 }}>✓ Đã nhận diện cột</span>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {previewCards.slice(0, 3).map((c, idx) => (
+                      <div
+                        key={c.id || idx}
+                        style={{
+                          fontSize: 13,
+                          padding: '6px 10px',
+                          background: 'var(--bg-secondary, rgba(255, 255, 255, 0.03))',
+                          borderRadius: 6,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 2,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <strong style={{ color: 'var(--text-primary)' }}>{c.term}</strong>
+                          <span style={{ color: 'var(--text-secondary)' }}>: {c.definition}</span>
+                        </div>
+                        {c.example && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                            <span
+                              style={{
+                                fontSize: 11,
+                                padding: '1px 6px',
+                                borderRadius: 4,
+                                background: 'rgba(66, 85, 255, 0.15)',
+                                color: 'var(--accent-blue, #4255ff)',
+                                fontWeight: 500,
+                                flexShrink: 0,
+                              }}
+                            >
+                              Ví dụ
+                            </span>
+                            <span style={{ fontSize: 12, color: 'var(--text-secondary, #939bb4)', fontStyle: 'italic' }}>
+                              "{c.example}"
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="form-group" style={{ marginTop: 14 }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', userSelect: 'none' }}>
