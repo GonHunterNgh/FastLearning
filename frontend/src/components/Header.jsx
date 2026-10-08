@@ -101,6 +101,7 @@ export default function Header({
           <div className="set-selector-wrap" ref={setSelectorRef} style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
             {activeFolder && (
               <div
+                className="header-active-folder-badge"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -114,10 +115,10 @@ export default function Header({
                   border: `1px solid ${activeFolder.color || 'var(--accent-blue-light)'}`,
                   whiteSpace: 'nowrap',
                 }}
-                title={`Đang lọc theo thư mục: ${activeFolder.name}`}
+                title={`Đang lọc: ${activeFolder.name}`}
               >
-                <Folder size={12} color={activeFolder.color || '#7282ff'} />
-                <span style={{ maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <Folder size={12} color={activeFolder.color || 'var(--accent-blue, #7282ff)'} />
+                <span className="header-active-folder-name" style={{ maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {activeFolder.name}
                 </span>
               </div>
@@ -333,10 +334,10 @@ export default function Header({
                   borderBottomRightRadius: activeFolder ? 0 : undefined,
                 }}
               >
-                <Folder size={17} color={activeFolder ? (activeFolder.color || '#4255ff') : '#939bb4'} />
-                <span>{activeFolder ? activeFolder.name : 'Thư mục'}</span>
+                <Folder size={17} color={activeFolder ? (activeFolder.color || 'var(--accent-blue)') : '#939bb4'} />
+                <span>Thư mục</span>
                 {activeFolder && (
-                  <span style={{ fontSize: 10, background: 'rgba(66, 85, 255, 0.25)', color: '#7282ff', padding: '1px 6px', borderRadius: 8, fontWeight: 700 }}>
+                  <span className="folder-count-badge">
                     {sets.length}
                   </span>
                 )}
@@ -349,7 +350,7 @@ export default function Header({
                     e.stopPropagation();
                     if (onClearFolderFilter) onClearFolderFilter();
                   }}
-                  title="Xem tất cả bộ từ"
+                  title="Hủy lọc (Xem tất cả học phần)"
                   style={{
                     padding: '0 8px',
                     borderLeft: 'none',
