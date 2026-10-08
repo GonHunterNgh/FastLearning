@@ -1770,17 +1770,15 @@ button svg,
 /* Modals */
 .modal-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: 0;
   background: rgba(0, 0, 0, 0.75);
   backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1200;
-  padding: 20px;
+  padding: 24px 16px;
+  overflow-y: auto;
 }
 
 .modal-dialog {
@@ -1789,11 +1787,13 @@ button svg,
   border-radius: var(--radius-lg);
   width: 100%;
   max-width: 650px;
-  max-height: 90vh;
+  max-height: calc(100vh - 48px);
   display: flex;
   flex-direction: column;
   box-shadow: var(--shadow-pop);
   animation: modalIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  margin: auto;
+  overflow: hidden;
 }
 
 @keyframes modalIn {
@@ -1807,6 +1807,7 @@ button svg,
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .modal-title {
@@ -1961,8 +1962,15 @@ button svg,
   max-width: 880px;
   width: 94%;
   height: 84vh;
+  max-height: min(84vh, calc(100vh - 48px));
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  margin: auto;
+}
+
+.folder-modal-dialog .modal-header {
+  flex-shrink: 0 !important;
 }
 
 .folder-modal-layout {
@@ -2055,7 +2063,7 @@ button svg,
   justify-content: space-between;
   align-items: center;
   background: var(--bg-secondary);
-  flex-shrink: 0;
+  flex-shrink: 0 !important;
 }
 
 @media (max-width: 768px) {
@@ -2063,12 +2071,13 @@ button svg,
     width: 96vw !important;
     max-width: 96vw !important;
     height: 88vh !important;
-    max-height: 88vh !important;
+    max-height: calc(100vh - 24px) !important;
     padding: 0 !important;
     display: flex !important;
     flex-direction: column !important;
     overflow: hidden !important;
     border-radius: 14px !important;
+    margin: auto !important;
   }
 
   .folder-modal-layout {
@@ -4991,15 +5000,16 @@ select:focus {
 
   /* Modals responsiveness - Zero padding on dialog to prevent contents from popping out */
   .modal-overlay {
-    padding: 8px !important;
+    padding: 12px 8px !important;
+    overflow-y: auto !important;
   }
 
   .modal-dialog {
     width: 96vw !important;
     max-width: 96vw !important;
-    max-height: 94vh !important;
+    max-height: calc(100vh - 24px) !important;
     padding: 0 !important;
-    margin: 0 auto !important;
+    margin: auto !important;
     border-radius: 12px !important;
     overflow: hidden !important;
     display: flex !important;

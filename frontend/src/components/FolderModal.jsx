@@ -159,6 +159,9 @@ export default function FolderModal({
     <div className="modal-overlay" onClick={onClose}>
       <div
         className="modal-dialog folder-modal-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="folder-modal-title"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -173,12 +176,13 @@ export default function FolderModal({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                flexShrink: 0,
               }}
             >
               <Folder size={20} color="#4255ff" />
             </div>
             <div>
-              <h2 className="modal-title" style={{ margin: 0, fontSize: 18 }}>
+              <h2 id="folder-modal-title" className="modal-title" style={{ margin: 0, fontSize: 18 }}>
                 Quản lý Thư mục Học phần
               </h2>
               <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)' }}>
@@ -186,7 +190,7 @@ export default function FolderModal({
               </p>
             </div>
           </div>
-          <button className="btn btn-icon btn-ghost" onClick={onClose} aria-label="Đóng">
+          <button className="btn btn-icon btn-ghost" onClick={onClose} aria-label="Đóng" style={{ flexShrink: 0 }}>
             <X size={20} />
           </button>
         </div>
