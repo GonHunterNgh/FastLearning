@@ -4419,13 +4419,9 @@ select:focus {
     display: none !important;
   }
 
-  /* Nút quay lại: chỉ giữ icon <-, ẩn chữ "Thư viện" trên mobile */
-  .mode-back-btn {
-    flex: 0 0 auto !important;
-    min-width: 0 !important;
-    padding: 9px 10px !important;
-    touch-action: manipulation !important;
-  }
+  /* Logo header đã về được Thư viện nên ẩn hẳn nút mũi tên trên mobile.
+     Desktop giữ nguyên. */
+  .mode-back-btn,
   .mode-back-btn .mode-label {
     display: none !important;
   }
@@ -4457,6 +4453,12 @@ select:focus {
     white-space: nowrap !important;
     text-align: center !important;
     touch-action: manipulation !important;
+    /* Mỗi chức năng bọc viền riêng để tách bạch trên mobile */
+    border: 1px solid var(--border-color) !important;
+  }
+
+  .mode-tabs-grid .mode-tab-btn.active {
+    border-color: transparent !important;
   }
 
   .mode-tabs-grid .mode-tab-btn .mode-label {
