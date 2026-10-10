@@ -1161,6 +1161,7 @@ body {
   position: fixed !important;
   inset: 0 !important;
   width: 100vw !important;
+  max-width: none !important;
   height: 100vh !important;
   height: 100dvh !important;
   z-index: 10000 !important;
@@ -3305,7 +3306,7 @@ select:focus {
 .resume-title {
   font-size: 24px;
   font-weight: 800;
-  color: #ffffff;
+  color: var(--text-primary);
   margin-bottom: 12px;
 }
 
@@ -6209,6 +6210,12 @@ select:focus {
   box-shadow: 0 0 10px rgba(66, 85, 255, 0.3);
 }
 
+[data-theme="light"] .feedback-pill-btn.active {
+  background: rgba(66, 85, 255, 0.35);
+  border-color: var(--accent-primary);
+  color: #1e1b4b;
+}
+
 .feedback-alert {
   display: flex;
   align-items: center;
@@ -7894,7 +7901,7 @@ select:focus {
   line-height: 1.55;
   color: var(--text-primary);
   white-space: pre-line;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .confirm-dialog-input {

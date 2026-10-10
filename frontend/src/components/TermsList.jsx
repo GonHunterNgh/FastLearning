@@ -19,6 +19,8 @@ const POS_OPTIONS = [
   { tag: 'idiom', label: 'thành ngữ' },
 ];
 
+const normalizeSearchText = (s) => (s || '').trim().toLowerCase().normalize('NFC');
+
 function TermsList({
   cards = [],
   onToggleStar,
@@ -357,9 +359,9 @@ function TermsList({
     return cards.filter((card) => {
       if (filterStarred && !card.isStarred) return false;
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchTerm = card.term.toLowerCase().includes(q);
-        const matchDef = card.definition.toLowerCase().includes(q);
+        const q = normalizeSearchText(searchQuery);
+        const matchTerm = normalizeSearchText(card.term).includes(q);
+        const matchDef = normalizeSearchText(card.definition).includes(q);
         return matchTerm || matchDef;
       }
       return true;

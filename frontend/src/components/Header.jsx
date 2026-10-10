@@ -450,7 +450,7 @@ export default function Header({
                     <div className="notif-dropdown-header">
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <Bell size={16} color="#ff725b" />
-                        <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>Nhiệm Vụ & Ôn Tập Hôm Nay</span>
+                        <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>Nhiệm vụ & ôn tập hôm nay</span>
                       </div>
                       <span className="notif-count-tag">{dueSets.length + todaySchedules.length} mục</span>
                     </div>

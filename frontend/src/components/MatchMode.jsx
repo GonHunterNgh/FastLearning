@@ -403,7 +403,7 @@ export default function MatchMode({
 
         {/* Pairs progress */}
         <div className="match-pairs-counter">
-          Đã ghép: <strong>{matchedPairsCount} / {totalPairs}</strong>
+          Đã ghép: <strong>{(matchedPairsCount ?? 0)} / {(totalPairs ?? 0)}</strong>
         </div>
       </div>
 
@@ -423,6 +423,15 @@ export default function MatchMode({
                 isWrong ? 'wrong' : ''
               } ${tile.type === 'term' ? 'tile-term' : 'tile-def'}`}
               onClick={() => handleTileClick(tile)}
+              tabIndex={0}
+              role="button"
+              aria-label={tile.text}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleTileClick(tile);
+                }
+              }}
             >
               {tile.type === 'term' ? (
                 <div className="match-tile-content">

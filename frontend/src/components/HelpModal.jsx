@@ -3,7 +3,7 @@ import { X, Flame, Gamepad2, Headphones, ClipboardCheck, Star, Volume2, Keyboard
 import { useModalGuards } from '../hooks/useModalGuards';
 
 const MODES = [
-  { icon: Flame, color: '#ff725b', title: 'Ôn hôm nay', desc: 'Học tập trung các từ đã đến hạn. Không có từ nào đến hạn thì bấm vẫn học được cả bộ.' },
+  { icon: Flame, color: '#ff725b', title: 'Ôn hôm nay', desc: 'Học tập trung các từ đã đến hạn. Nếu không có từ nào đến hạn, bạn vẫn có thể bấm để học toàn bộ học phần.' },
   { icon: Gamepad2, color: '#22c55e', title: 'Ghép thẻ', desc: 'Nối từ với nghĩa nhanh, củng cố phản xạ.' },
   { icon: Headphones, color: '#06b6d4', title: 'Chính tả', desc: 'Nghe phát âm rồi gõ đúng từ — luyện tai và chính tả cùng lúc.' },
   { icon: ClipboardCheck, color: '#a855f7', title: 'Luyện thi', desc: 'Trắc nghiệm 4 lựa chọn để kiểm tra nhanh mức độ nhớ.' },
@@ -46,7 +46,7 @@ export default function HelpModal({ isOpen, onClose }) {
             <h3 style={{ margin: '0 0 8px', fontSize: 14, color: 'var(--text-primary)' }}>Cách hệ thống nhắc bạn ôn bài đúng lúc</h3>
             <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.7 }}>
               <li>Mỗi từ có cấp độ riêng và một <b style={{ color: 'var(--text-primary)' }}>ngày ôn tiếp theo</b>.</li>
-              <li>Bấm <b style={{ color: '#23c289' }}>Đã thuộc</b> → từ được đẩy xa dần: 1 → 2 → 4 → 7 → 14 → 28 ngày, rồi thành thạo.</li>
+              <li>Bấm <b style={{ color: '#23c289' }}>Thuộc</b> → từ được đẩy xa dần: 1 → 2 → 4 → 7 → 14 → 28 ngày, rồi thành thạo.</li>
               <li>Bấm <b style={{ color: '#ff725b' }}>Chưa thuộc</b> → <b>không bị phạt hạ cấp</b>, từ quay lại sau 2-10 thẻ trong phiên để bạn gặp lại ngay.</li>
               <li>Gắn <Star size={12} style={{ verticalAlign: -1 }} /> cho từ khó để ôn riêng (phím <kbd className="kbd">X</kbd>).</li>
             </ul>
@@ -64,7 +64,7 @@ export default function HelpModal({ isOpen, onClose }) {
             <h3 style={{ margin: '0 0 8px', fontSize: 14, color: 'var(--text-primary)' }}>Mẹo nhanh</h3>
             <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
               <Volume2 size={13} style={{ verticalAlign: -2 }} /> bấm 🔊 để nghe phát âm ·{' '}
-              <kbd className="kbd">1</kbd>/<kbd className="kbd">←</kbd> Chưa thuộc · <kbd className="kbd">2</kbd>/<kbd className="kbd">→</kbd> Đã thuộc ·
+              <kbd className="kbd">1</kbd>/<kbd className="kbd">←</kbd> Chưa thuộc · <kbd className="kbd">2</kbd>/<kbd className="kbd">→</kbd> Thuộc ·{' '}
               mở lại hộp thoại này bất cứ lúc nào bằng nút <b>?</b> ở thanh công cụ.
             </p>
           </section>

@@ -106,7 +106,7 @@ export default function FeedbackModal({
               <div className="feedback-card-term">
                 <strong>{initialContext.cardTerm}</strong>
                 {initialContext.setTitle && (
-                  <span className="feedback-set-name">({initialContext.setTitle})</span>
+                  <span className="feedback-set-name">· {initialContext.setTitle}</span>
                 )}
               </div>
             </div>

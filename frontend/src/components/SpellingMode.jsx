@@ -425,7 +425,7 @@ export default function SpellingMode({
 
         <div className="spelling-first-try-badge" title="Tỷ lệ gõ đúng ngay lần nghe đầu tiên">
           <Sparkles size={14} color="#ffcd1f" />
-          <span>Đúng lần 1: <strong>{firstTryCorrectCount} / {initialTotal}</strong></span>
+          <span>Đúng lần 1: <strong>{(firstTryCorrectCount ?? 0)} / {(initialTotal ?? 0)}</strong></span>
         </div>
       </div>
 

@@ -74,6 +74,8 @@ export default function CreateSetModal({
       setDescription('');
       setCards([createEmptyCard(1)]);
       setErrorMsg('');
+      setTitleError(false);
+      setErrorCardId(null);
     }
   }, [isOpen, activeFolderId]);
 
@@ -82,6 +84,8 @@ export default function CreateSetModal({
   ]);
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [titleError, setTitleError] = useState(false);
+  const [errorCardId, setErrorCardId] = useState(null);
 
   useModalGuards(isOpen, onClose);
 
@@ -119,6 +123,7 @@ export default function CreateSetModal({
 
   // Update specific card field
   const handleUpdateCard = (id, field, value) => {
+    if (errorCardId === id) setErrorCardId(null);
     setCards((prev) => {
       const updated = prev.map((c) => {
         if (c.id !== id) return c;
@@ -379,9 +384,13 @@ export default function CreateSetModal({
   const handleSubmit = (e) => {
     e.preventDefault();
     setErrorMsg('');
+    setTitleError(false);
+    setErrorCardId(null);
 
     if (!title.trim()) {
       setErrorMsg('Vui lòng nhập tên học phần.');
+      setTitleError(true);
+      document.getElementById('create-set-title-input')?.focus();
       return;
     }
 
@@ -391,6 +400,11 @@ export default function CreateSetModal({
 
     if (validCards.length === 0) {
       setErrorMsg('Vui lòng nhập ít nhất một từ có đầy đủ Từ và Nghĩa.');
+      const firstIncomplete = cards.find((c) => !c.term.trim() || !c.definition.trim());
+      if (firstIncomplete) {
+        setErrorCardId(firstIncomplete.id);
+        document.getElementById(`term-input-${firstIncomplete.id}`)?.focus();
+      }
       return;
     }
 
@@ -513,16 +527,21 @@ export default function CreateSetModal({
               </label>
               <input
                 type="text"
+                id="create-set-title-input"
                 className="input-field"
                 placeholder='Ví dụ: "IELTS Core Vocabulary", "Oxford 3000"'
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  if (titleError) setTitleError(false);
+                }}
                 autoFocus
                 style={{
                   width: '100%',
                   padding: '10px 12px',
                   background: 'var(--bg-secondary)',
-                  border: '1px solid var(--border-color)',
+                  border: titleError ? '1px solid #ef4444' : '1px solid var(--border-color)',
+                  boxShadow: titleError ? '0 0 0 1px #ef4444' : 'none',
                   borderRadius: 6,
                   color: 'var(--text-primary)',
                   fontSize: 14,
@@ -627,6 +646,9 @@ export default function CreateSetModal({
                 Mẹo: Nhập từ rồi bấm <kbd style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: 4 }}>Enter</kbd> hoặc rời ô để tự động tra phiên âm, nghĩa tiếng Việt và câu ví dụ từ điển miễn phí
               </span>
             </div>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              Thẻ trống mới sẽ tự thêm ở cuối danh sách.
+            </span>
 
             {cards.map((card, index) => {
               const hasDefOptions = card.aiOptions?.definitions?.length > 1;
@@ -720,7 +742,8 @@ export default function CreateSetModal({
                           width: '100%',
                           padding: '8px 12px',
                           background: 'var(--bg-secondary)',
-                          border: '1px solid var(--border-color)',
+                          border: errorCardId === card.id ? '1px solid #ef4444' : '1px solid var(--border-color)',
+                          boxShadow: errorCardId === card.id ? '0 0 0 1px #ef4444' : 'none',
                           borderRadius: 6,
                           color: 'var(--text-primary)',
                           fontSize: 14,

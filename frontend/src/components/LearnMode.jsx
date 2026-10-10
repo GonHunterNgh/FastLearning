@@ -1676,7 +1676,7 @@ function LearnMode({
                 type="button"
                 className="srs-btn srs-btn-good"
                 onClick={() => handleRate(true)}
-                title="Đã thuộc từ này, nâng cấp độ theo chu kỳ IPU (Phím 2)"
+                title="Thuộc từ này, lần ôn sau lùi xa dần theo lịch 1→2→4→7→14→28 ngày (Phím 2)"
                 style={{ padding: '16px 12px' }}
               >
                 <span className="srs-btn-title">
