@@ -327,6 +327,7 @@ def get_all_system_sets(
     """
     limit = max(1, min(limit, 500))
     offset = max(0, offset)
+    # NOTE: paging is approximate — offset/limit applied per-source then merged, so pages may overlap.
     # 1. Quét tất cả study_sets từ tất cả người dùng trong database
     all_db_sets = db.query(StudySet).order_by(StudySet.created_at.desc()).offset(offset).limit(limit).all()
     seen_ids = set()

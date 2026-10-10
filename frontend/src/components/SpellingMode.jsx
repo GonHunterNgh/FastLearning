@@ -93,7 +93,7 @@ export default function SpellingMode({
   // Prefetch: nạp deck Chính tả vào manager (cửa sổ 10 từ) khi đổi deck
   useEffect(() => {
     audioPrefetchManager.setCards(effectiveCards);
-  }, [effectiveDeck]);
+  }, [deckKey]);
 
   // Prefetch: trượt cửa sổ theo tiến trình gõ (index của queue = index của deck)
   useEffect(() => {

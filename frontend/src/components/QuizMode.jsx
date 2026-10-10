@@ -328,7 +328,7 @@ export default function QuizMode({
                     const q = item.question || {};
                     const headword = q.headword || getTargetSpellingWord(q.card?.term || '') || q.prompt;
                     const ipa = q.card?.ipa || '';
-                    const userAns = String(item.userAnswer ?? '(Bỏ trống)');
+                    const userAns = String(item.userAnswer || '(Bỏ trống)');
                     const correctAns = String(item.correctAnswer ?? '');
                     const meaning = q.card?.definition || '';
                     const showMeaning = meaning && meaning !== correctAns ? ` (nghĩa: ${meaning})` : '';
@@ -576,7 +576,7 @@ export default function QuizMode({
               className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
               onClick={(e) => {
                 e.stopPropagation();
-                handleSpeak(currentQuestion.headword);
+                handleSpeak(currentQuestion.headword || currentQuestion.prompt);
               }}
               onTouchStart={(e) => e.stopPropagation()}
               title="Phát âm tiếng Anh chuẩn Azure TTS"

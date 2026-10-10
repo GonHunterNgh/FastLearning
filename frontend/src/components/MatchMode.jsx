@@ -62,12 +62,13 @@ export default function MatchMode({
   const effectiveCards = effectiveDeck?.cards || [];
 
   // Total pairs in this round (selectable, capped by deck size)
+  // ponytail: 18/ván ceiling, multi-round khi deck lớn đo được
   const totalPairs = useMemo(() => {
     if (!effectiveCards || effectiveCards.length === 0) return 0;
-    return Math.min(pairCountChoice, effectiveCards.length);
+    return Math.min(pairCountChoice, 18, effectiveCards.length);
   }, [effectiveCards, pairCountChoice]);
 
-  const [highScore, setHighScore] = useState(() => (effectiveDeck?.id ? getSetHighScore(`${effectiveDeck.id}:${Math.min(pairCountChoice, (effectiveDeck?.cards || []).length)}`) : null));
+  const [highScore, setHighScore] = useState(() => (effectiveDeck?.id ? getSetHighScore(`${effectiveDeck.id}:${Math.min(pairCountChoice, 18, (effectiveDeck?.cards || []).length)}`) : null));
   const [isNewRecord, setIsNewRecord] = useState(false);
 
   const timerRef = useRef(null);
@@ -112,7 +113,7 @@ export default function MatchMode({
         const now = Date.now();
         const baseElapsed = now - startTimeRef.current;
         setElapsedMs(baseElapsed + penaltyOffsetRef.current);
-      }, 500);
+      }, 200);
     } else {
       if (timerRef.current) clearInterval(timerRef.current);
     }
@@ -289,7 +290,7 @@ export default function MatchMode({
               <option value={6}>6 cặp</option>
               <option value={12}>12 cặp</option>
               <option value={18}>18 cặp</option>
-              <option value={effectiveCards.length}>Tất cả ({effectiveCards.length})</option>
+              <option value={effectiveCards.length}>Tất cả (tối đa 18/ván)</option>
             </select>
           </div>
 

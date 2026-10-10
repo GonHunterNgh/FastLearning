@@ -401,24 +401,6 @@ export async function enrichWords(words, customApiKey = null, customModel = null
   return cards;
 }
 
-export async function scrapeQuizlet(url, signal) {
-  const response = await fetch('/api/scrape-quizlet', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ url }),
-    signal,
-  });
-
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({ detail: 'Lỗi tải bộ từ từ Quizlet' }));
-    throw new Error(err.detail || `Lỗi tải Quizlet (${response.status})`);
-  }
-
-  return await response.json();
-}
-
 export async function enqueueQuizletImport(url, autoIpa = true, folderId = null, signal = null) {
   const response = await fetch('/api/import-quizlet/enqueue', {
     method: 'POST',

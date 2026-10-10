@@ -129,9 +129,6 @@ def broadcast_notification(
         query = query.filter(User.class_name == payload.target_class)
 
     subs = query.all()
-    success_count = 0
-    fail_count = 0
-    expired_count = 0
 
     notification_payload = {
         "title": payload.title,
@@ -152,13 +149,11 @@ def broadcast_notification(
         }
         background.add_task(send_web_push, sub_info, notification_payload)
 
+    # Delivery is background-queued (BackgroundTasks); counts below are QUEUED, not delivered.
     return {
         "status": "ok",
         "total_targets": len(subs),
         "queued": len(subs),
-        "success": success_count,
-        "failed": fail_count,
-        "expired_cleaned": expired_count,
     }
 
 @router.post("/send-due-reminders")
