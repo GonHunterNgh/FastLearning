@@ -100,4 +100,23 @@ class PushSubscription(Base):
 
     user = relationship("User", backref="push_subscriptions")
 
+class UserActivityLog(Base):
+    __tablename__ = "user_activity_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    activity_date = Column(String(10), nullable=False, index=True) # "YYYY-MM-DD"
+    cards_studied = Column(Integer, default=0, nullable=False)
+    reviews_count = Column(Integer, default=0, nullable=False)
+    correct_count = Column(Integer, default=0, nullable=False)
+    incorrect_count = Column(Integer, default=0, nullable=False)
+    study_seconds = Column(Integer, default=0, nullable=False)
+    tts_count = Column(Integer, default=0, nullable=False)
+    ai_count = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+
+    user = relationship("User", backref="activity_logs")
+
+
 

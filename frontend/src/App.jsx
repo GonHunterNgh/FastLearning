@@ -1319,6 +1319,7 @@ export default function App() {
                 onSetSimulatedDate={handleSetSimulatedDate}
                 onSchedulesUpdated={loadTodaySchedules}
                 onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
+                onSwitchToStudentView={() => handleToggleAdminViewMode('student')}
               />
             </Suspense>
           </ErrorBoundary>

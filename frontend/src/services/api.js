@@ -835,3 +835,38 @@ export async function translateExample(text, customApiKey = null) {
   const data = await res.json();
   return data.translated_text || '';
 }
+
+export async function syncStudyActivity({
+  date,
+  cards_studied = 0,
+  reviews_count = 0,
+  correct_count = 0,
+  incorrect_count = 0,
+  tts_count = 0,
+  ai_count = 0,
+  study_seconds = 0,
+}) {
+  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('quizfast_token_v1') : null;
+  if (!token) return;
+  try {
+    await fetch('/api/sync/activity', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        date,
+        cards_studied,
+        reviews_count,
+        correct_count,
+        incorrect_count,
+        tts_count,
+        ai_count,
+        study_seconds,
+      }),
+    });
+  } catch (e) {
+    // Non-blocking silently
+  }
+}

@@ -510,7 +510,10 @@ def get_class_progress(
                         due_today_count += 1
             except Exception:
                 pass
-                
+
+        from services.activity_service import calculate_user_streak
+        streak = calculate_user_streak(db, u.id, today_str)
+
         results.append({
             "id": u.id,
             "username": u.username,
@@ -523,6 +526,7 @@ def get_class_progress(
             "due_today_count": due_today_count,
             "has_studied_today": studied_today_count > 0,
             "sets_count": len(sets),
+            "streak": streak,
             "created_at": u.created_at.strftime("%Y-%m-%d") if u.created_at else "",
         })
         

@@ -447,3 +447,25 @@ export async function assignUserClass(userId, className) {
   return data;
 }
 
+export async function fetchAdminLearningReport(params = {}) {
+  const token = getAuthToken();
+  if (!token) throw new Error('Chưa đăng nhập');
+  const query = new URLSearchParams(params).toString();
+  const res = await fetch(`/api/admin/reports/learning?${query}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Lỗi khi tải báo cáo tiến độ học tập.');
+  }
+  return await res.json();
+}
+
+export function getExportReportCsvUrl(params = {}) {
+  const token = getAuthToken();
+  const query = new URLSearchParams({ ...params, token }).toString();
+  return `/api/admin/reports/export-csv?${query}`;
+}
+

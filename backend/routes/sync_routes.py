@@ -1,6 +1,6 @@
 import json
 import re
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -467,4 +467,40 @@ def get_shared_set(set_id: str, db: Session = Depends(get_db)):
                 }
 
     raise HTTPException(status_code=404, detail="Không tìm thấy học phần được chia sẻ.")
+
+
+class ActivitySyncPayload(BaseModel):
+    date: Optional[str] = None  # Defaults to UTC+7 today
+    cards_studied: int = 0
+    reviews_count: int = 0
+    correct_count: int = 0
+    incorrect_count: int = 0
+    tts_count: int = 0
+    ai_count: int = 0
+    study_seconds: int = 0
+
+
+@router.post("/activity")
+def sync_user_activity(
+    payload: ActivitySyncPayload,
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    from datetime import datetime, timezone, timedelta
+    from services.activity_service import record_activity
+
+    date_str = payload.date or datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
+    record_activity(
+        db=db,
+        user_id=current_user.id,
+        date_str=date_str,
+        cards_studied=payload.cards_studied,
+        reviews_count=payload.reviews_count,
+        correct_count=payload.correct_count,
+        incorrect_count=payload.incorrect_count,
+        tts_count=payload.tts_count,
+        ai_count=payload.ai_count,
+        study_seconds=payload.study_seconds,
+    )
+    return {"success": True}
 

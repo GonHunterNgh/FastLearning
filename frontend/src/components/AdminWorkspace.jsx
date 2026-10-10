@@ -28,6 +28,12 @@ import {
   Bell,
   ChevronDown,
   ChevronUp,
+  BarChart3,
+  Trophy,
+  Award,
+  Download,
+  Search,
+  Zap,
 } from 'lucide-react';
 import {
   fetchAllUsers,
@@ -40,6 +46,8 @@ import {
   fetchClassProgress,
   assignUserClass,
   fetchAllSystemSets,
+  fetchAdminLearningReport,
+  getExportReportCsvUrl,
 } from '../services/auth';
 import {
   fetchAdminFeedbacks,
@@ -125,6 +133,93 @@ export default function AdminWorkspace({
 
   // Web push reminder state
   const [isSendingReminders, setIsSendingReminders] = useState(false);
+
+  // Reports State
+  const [reportData, setReportData] = useState(null);
+  const [isReportsLoading, setIsReportsLoading] = useState(false);
+  const [reportPeriod, setReportPeriod] = useState('today'); // 'today' | 'week' | 'month' | 'year' | 'all'
+  const [reportDate, setReportDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [reportMonth, setReportMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [reportYear, setReportYear] = useState(() => String(new Date().getFullYear()));
+  const [reportClassFilter, setReportClassFilter] = useState('all');
+  const [reportSearch, setReportSearch] = useState('');
+  const [reportSortBy, setReportSortBy] = useState('cards_studied');
+  const [reportSortOrder, setReportSortOrder] = useState('desc');
+  const [selectedStudentProfile, setSelectedStudentProfile] = useState(null);
+
+  const studentSets = useMemo(() => {
+    if (!selectedStudentProfile) return [];
+    return allAvailableSets.filter((s) => {
+      const author = s.author || '';
+      return (
+        author === selectedStudentProfile.full_name ||
+        author === selectedStudentProfile.username ||
+        author.toLowerCase() === selectedStudentProfile.username.toLowerCase()
+      );
+    });
+  }, [selectedStudentProfile, allAvailableSets]);
+
+  const loadReports = async () => {
+    setIsReportsLoading(true);
+    try {
+      const params = {
+        period: reportPeriod,
+        class_name: reportClassFilter,
+        search: reportSearch.trim(),
+        sort_by: reportSortBy,
+        sort_order: reportSortOrder,
+      };
+      if (reportPeriod === 'today') params.date = reportDate;
+      if (reportPeriod === 'month') params.month = reportMonth;
+      if (reportPeriod === 'year') params.year = reportYear;
+
+      const data = await fetchAdminLearningReport(params);
+      setReportData(data);
+    } catch (err) {
+      toast(err.message || 'Lỗi khi tải báo cáo học tập.', { type: 'error' });
+    } finally {
+      setIsReportsLoading(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const params = {
+      period: reportPeriod,
+      class_name: reportClassFilter,
+      search: reportSearch.trim(),
+      sort_by: reportSortBy,
+      sort_order: reportSortOrder,
+    };
+    if (reportPeriod === 'today') params.date = reportDate;
+    if (reportPeriod === 'month') params.month = reportMonth;
+    if (reportPeriod === 'year') params.year = reportYear;
+
+    const url = getExportReportCsvUrl(params);
+    window.open(url, '_blank');
+  };
+
+  useEffect(() => {
+    if (activeTab === 'reports') {
+      loadReports();
+    }
+  }, [
+    activeTab,
+    reportPeriod,
+    reportDate,
+    reportMonth,
+    reportYear,
+    reportClassFilter,
+    reportSortBy,
+    reportSortOrder,
+  ]);
+
+  useEffect(() => {
+    if (activeTab !== 'reports') return;
+    const timer = setTimeout(() => {
+      loadReports();
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [reportSearch]);
 
   const loadUsers = async () => {
     setIsLoading(true);
@@ -503,6 +598,18 @@ export default function AdminWorkspace({
         </div>
 
         <div className="admin-header-actions" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          {onSwitchToStudentView && (
+            <button
+              type="button"
+              className="btn btn-outline btn-switch-to-student"
+              onClick={onSwitchToStudentView}
+              title="Chuyển sang xem giao diện học viên"
+            >
+              <BookOpen size={16} />
+              <span>Xem góc nhìn học viên</span>
+            </button>
+          )}
+
           <button
             type="button"
             className="btn btn-outline"
@@ -576,6 +683,15 @@ export default function AdminWorkspace({
           {unreadFeedbackCount > 0 && (
             <span className="admin-tab-badge danger">{unreadFeedbackCount}</span>
           )}
+        </button>
+
+        <button
+          type="button"
+          className={`admin-tab-btn ${activeTab === 'reports' ? 'active' : ''}`}
+          onClick={() => setActiveTab('reports')}
+        >
+          <BarChart3 size={18} />
+          <span>Báo Cáo & Thống Kê</span>
         </button>
       </div>
 
@@ -1090,7 +1206,7 @@ export default function AdminWorkspace({
                       {passwordSuccessMsg}
                     </div>
                   )}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
                     <input
                       type="password"
                       className="form-input"
@@ -1377,6 +1493,561 @@ export default function AdminWorkspace({
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 5: LEARNING REPORTS & RESOURCE ANALYTICS */}
+        {/* ========================================================================= */}
+        {activeTab === 'reports' && (
+          <div className="admin-reports-tab">
+            {/* Control & Filter Bar */}
+            <div className="report-filters-bar">
+              <div className="filter-row filter-row-primary">
+                {/* Period Pills */}
+                <div className="filter-group">
+                  <span className="filter-label">Chu kỳ:</span>
+                  <div className="filter-period-pills">
+                    {[
+                      { id: 'today', label: 'Hôm nay' },
+                      { id: 'week', label: 'Tuần này' },
+                      { id: 'month', label: 'Tháng này' },
+                      { id: 'year', label: 'Năm nay' },
+                      { id: 'all', label: 'Toàn thời gian' },
+                    ].map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className={`pill-btn ${reportPeriod === p.id ? 'active' : ''}`}
+                        onClick={() => setReportPeriod(p.id)}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Date/Month/Year Picker */}
+                {reportPeriod === 'today' && (
+                  <div className="filter-group">
+                    <span className="filter-label">Ngày:</span>
+                    <input
+                      type="date"
+                      className="form-input report-date-picker"
+                      value={reportDate}
+                      onChange={(e) => setReportDate(e.target.value)}
+                    />
+                  </div>
+                )}
+                {reportPeriod === 'month' && (
+                  <div className="filter-group">
+                    <span className="filter-label">Tháng:</span>
+                    <input
+                      type="month"
+                      className="form-input report-date-picker"
+                      value={reportMonth}
+                      onChange={(e) => setReportMonth(e.target.value)}
+                    />
+                  </div>
+                )}
+                {reportPeriod === 'year' && (
+                  <div className="filter-group">
+                    <span className="filter-label">Năm:</span>
+                    <select
+                      className="form-input report-select-picker"
+                      value={reportYear}
+                      onChange={(e) => setReportYear(e.target.value)}
+                    >
+                      {['2024', '2025', '2026', '2027'].map((yr) => (
+                        <option key={yr} value={yr}>Năm {yr}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Class Filter */}
+                <div className="filter-group">
+                  <span className="filter-label">Lớp:</span>
+                  <div className="filter-period-pills">
+                    {['all', ...availableClasses].map((cls) => (
+                      <button
+                        key={cls}
+                        type="button"
+                        className={`pill-btn ${reportClassFilter === cls ? 'active' : ''}`}
+                        onClick={() => setReportClassFilter(cls)}
+                      >
+                        {cls === 'all' ? 'Toàn trung tâm' : cls}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="filter-row filter-row-secondary">
+                {/* Search */}
+                <div className="filter-search-box">
+                  <Search size={15} color="var(--text-secondary)" />
+                  <input
+                    type="text"
+                    className="report-search-input"
+                    placeholder="Tìm theo tên học viên, @username..."
+                    value={reportSearch}
+                    onChange={(e) => setReportSearch(e.target.value)}
+                  />
+                  {reportSearch && (
+                    <button
+                      type="button"
+                      className="btn-clear-search"
+                      onClick={() => setReportSearch('')}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+
+                {/* Sort By */}
+                <div className="filter-sort-group">
+                  <span className="filter-label">Sắp xếp:</span>
+                  <select
+                    className="form-input report-sort-select"
+                    value={reportSortBy}
+                    onChange={(e) => setReportSortBy(e.target.value)}
+                  >
+                    <option value="cards_studied">📚 Từ học nhiều nhất</option>
+                    <option value="mastered">🏆 Đã thuộc nhiều nhất</option>
+                    <option value="sets_count">📦 Bộ từ nhiều nhất</option>
+                    <option value="tts_count">🔊 Lượt nghe TTS</option>
+                    <option value="ai_count">✨ Lượt gọi AI</option>
+                    <option value="streak">🔥 Streak cao nhất</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sort-order"
+                    onClick={() => setReportSortOrder(reportSortOrder === 'desc' ? 'asc' : 'desc')}
+                    title={reportSortOrder === 'desc' ? 'Đang giảm dần (cao xuống thấp)' : 'Đang tăng dần (thấp lên cao)'}
+                  >
+                    {reportSortOrder === 'desc' ? '↓ Giảm dần' : '↑ Tăng dần'}
+                  </button>
+                </div>
+
+                {/* Action Buttons */}
+                <div className="filter-actions-right">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={loadReports}
+                    disabled={isReportsLoading}
+                  >
+                    <RefreshCw size={15} className={isReportsLoading ? 'spin-icon' : ''} />
+                    <span>Làm mới</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-export-csv"
+                    onClick={handleExportCsv}
+                    title="Tải báo cáo dữ liệu định dạng CSV / Excel"
+                  >
+                    <Download size={15} />
+                    <span>Xuất CSV / Excel</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {isReportsLoading && !reportData ? (
+              <div style={{ textAlign: 'center', padding: '50px 0', color: 'var(--text-secondary)' }}>
+                <RefreshCw size={28} className="spin-icon" style={{ margin: '0 auto 10px', display: 'block' }} />
+                <span>Đang tổng hợp báo cáo tiến độ học tập...</span>
+              </div>
+            ) : !reportData ? (
+              <div className="sched-empty-card">
+                Chưa có dữ liệu báo cáo nào. Vui lòng bấm "Làm mới".
+              </div>
+            ) : (
+              <>
+                {/* 4 Executive Summary Cards */}
+                <div className="report-summary-grid">
+                  <div className="report-metric-card">
+                    <div className="metric-card-header">
+                      <span className="metric-title">TỔNG TỪ ĐÃ HỌC</span>
+                      <BookOpen size={20} color="#4255ff" />
+                    </div>
+                    <div className="metric-value" style={{ color: '#4255ff' }}>
+                      {reportData.summary?.total_cards_studied || 0}
+                    </div>
+                    <div className="metric-sub">
+                      Đã thuộc {reportData.summary?.total_mastered || 0} từ (SRS Stage 3+)
+                    </div>
+                  </div>
+
+                  <div className="report-metric-card">
+                    <div className="metric-card-header">
+                      <span className="metric-title">HỌC VIÊN CHĂM CHỈ NHẤT</span>
+                      <Trophy size={20} color="#f59e0b" />
+                    </div>
+                    <div className="metric-value" style={{ color: '#f59e0b', fontSize: 18, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                      {reportData.summary?.top_learner ? (reportData.summary.top_learner.full_name || reportData.summary.top_learner.username) : 'Chưa có'}
+                    </div>
+                    <div className="metric-sub">
+                      {reportData.summary?.top_learner ? (
+                        <>Đã học {reportData.summary.top_learner.cards_studied} từ • 🔥 {reportData.summary.top_learner.streak} ngày streak</>
+                      ) : (
+                        'Chưa có dữ liệu học tập'
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="report-metric-card">
+                    <div className="metric-card-header">
+                      <span className="metric-title">BỘ TỪ & HỌC VIÊN</span>
+                      <GraduationCap size={20} color="#10b981" />
+                    </div>
+                    <div className="metric-value" style={{ color: '#10b981' }}>
+                      {reportData.summary?.total_sets || 0} bộ
+                    </div>
+                    <div className="metric-sub">
+                      {reportData.summary?.total_students || 0} học viên trên hệ thống
+                    </div>
+                  </div>
+
+                  <div className="report-metric-card">
+                    <div className="metric-card-header">
+                      <span className="metric-title">TÀI NGUYÊN TIÊU THỤ</span>
+                      <Zap size={20} color="#a855f7" />
+                    </div>
+                    <div className="metric-value" style={{ color: '#a855f7', fontSize: 20 }}>
+                      {reportData.summary?.total_tts || 0} TTS • {reportData.summary?.total_ai || 0} AI
+                    </div>
+                    <div className="metric-sub">
+                      Lưu trữ DB: {reportData.summary?.total_storage_kb || 0} KB
+                    </div>
+                  </div>
+                </div>
+
+                {/* Leaderboard Podium Top 3 */}
+                {reportData.leaderboard && reportData.leaderboard.length > 0 && (
+                  <div style={{ marginBottom: 28 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+                      <Trophy size={20} color="#f59e0b" />
+                      <h3 style={{ fontSize: 16, fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
+                        Bảng Vinh Danh Top Học Viên Xuất Sắc
+                      </h3>
+                    </div>
+
+                    <div className="admin-leaderboard-grid">
+                      {reportData.leaderboard.map((student, idx) => {
+                        const rankStyles = [
+                          { medal: '🥇', label: 'Quán quân', colorClass: 'podium-gold' },
+                          { medal: '🥈', label: 'Á quân', colorClass: 'podium-silver' },
+                          { medal: '🥉', label: 'Quý quân', colorClass: 'podium-bronze' },
+                        ][idx] || { medal: `#${idx + 1}`, label: `Top ${idx + 1}`, colorClass: '' };
+
+                        return (
+                          <div
+                            key={student.id}
+                            className={`leaderboard-podium-card ${rankStyles.colorClass}`}
+                            onClick={() => setSelectedStudentProfile(student)}
+                            title="Bấm để xem hồ sơ chi tiết"
+                          >
+                            <div className="podium-card-top">
+                              <span className="podium-rank-badge">
+                                {rankStyles.medal} {rankStyles.label}
+                              </span>
+                              <span className="sched-class-badge">{student.class_name || 'Lớp A'}</span>
+                            </div>
+
+                            <div className="podium-user-name">
+                              {student.full_name}
+                            </div>
+                            <div className="podium-user-handle">
+                              @{student.username}
+                            </div>
+
+                            <div className="podium-score-box">
+                              <div className="podium-score-number">
+                                {student.cards_studied}
+                              </div>
+                              <div className="podium-score-label">từ vựng đã học</div>
+                            </div>
+
+                            <div className="podium-stats-row">
+                              <span>🔥 {student.streak} ngày</span>
+                              <span>✓ {student.mastered} thuộc</span>
+                              <span>🎯 {student.retention_rate}% nhớ</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Full Students Data Table */}
+                <div style={{ marginBottom: 24 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+                    <h3 style={{ fontSize: 16, fontWeight: 700, margin: 0, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Users size={18} color="#4255ff" />
+                      <span>Chi Tiết Toàn Bộ Học Viên ({reportData.students?.length || 0})</span>
+                    </h3>
+                    <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      Chu kỳ: {reportData.summary?.start_date || 'Toàn bộ'} {reportData.summary?.end_date ? `→ ${reportData.summary.end_date}` : ''}
+                    </span>
+                  </div>
+
+                  {reportData.students && reportData.students.length > 0 ? (
+                    <div className="admin-table-container">
+                      <table className="admin-custom-table">
+                        <thead>
+                          <tr>
+                            <th style={{ width: 60, textAlign: 'center' }}>Hạng</th>
+                            <th>Học viên</th>
+                            <th>Từ đã học</th>
+                            <th>Đã thuộc (SRS)</th>
+                            <th>Bộ từ</th>
+                            <th>Chuỗi học</th>
+                            <th>Tài nguyên web</th>
+                            <th>Tình trạng</th>
+                            <th style={{ textAlign: 'center' }}>Hồ sơ</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {reportData.students.map((st) => (
+                            <tr key={st.id}>
+                              <td style={{ textAlign: 'center' }}>
+                                <span className={`rank-pill ${st.rank === 1 ? 'rank-gold' : st.rank === 2 ? 'rank-silver' : st.rank === 3 ? 'rank-bronze' : ''}`}>
+                                  {st.rank === 1 ? '🥇 1' : st.rank === 2 ? '🥈 2' : st.rank === 3 ? '🥉 3' : `#${st.rank}`}
+                                </span>
+                              </td>
+                              <td>
+                                <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                                  {st.full_name}
+                                </div>
+                                <div style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                                  <span>@{st.username}</span>
+                                  <span className="sched-class-badge" style={{ fontSize: 10, padding: '1px 6px' }}>
+                                    {st.class_name}
+                                  </span>
+                                </div>
+                              </td>
+                              <td>
+                                <div style={{ fontWeight: 700, color: 'var(--accent-blue)' }}>
+                                  {st.cards_studied} từ
+                                </div>
+                                <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                                  {st.reviews_count} lượt ôn
+                                </div>
+                              </td>
+                              <td>
+                                <div style={{ fontWeight: 600, color: '#10b981' }}>
+                                  {st.mastered} từ
+                                </div>
+                                <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                                  🎯 {st.retention_rate}% nhớ
+                                </div>
+                              </td>
+                              <td>
+                                <div style={{ fontWeight: 600 }}>
+                                  {st.sets_count} bộ
+                                </div>
+                                <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                                  {st.total_cards} từ vựng
+                                </div>
+                              </td>
+                              <td>
+                                <span style={{ color: '#eab308', fontWeight: 700 }}>
+                                  🔥 {st.streak} ngày
+                                </span>
+                              </td>
+                              <td>
+                                <div className="resource-badges-wrap">
+                                  <span className="resource-badge tts" title={`${st.tts_characters} ký tự âm thanh`}>
+                                    🔊 {st.tts_count} ({st.tts_characters} kt)
+                                  </span>
+                                  <span className="resource-badge ai" title="Số lượt sinh định nghĩa/ví dụ AI">
+                                    ✨ {st.ai_count}
+                                  </span>
+                                  <span className="resource-badge db" title="Dung lượng bộ từ trên DB">
+                                    💾 {st.storage_kb} KB
+                                  </span>
+                                </div>
+                              </td>
+                              <td>
+                                <span className={`status-pill ${st.status}`}>
+                                  {st.status === 'active'
+                                    ? '🟢 Tích cực'
+                                    : st.status === 'warning'
+                                    ? '⚠️ Cảnh báo (>3d)'
+                                    : '🚨 Nguy cơ (>7d)'}
+                                </span>
+                              </td>
+                              <td style={{ textAlign: 'center' }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-secondary"
+                                  onClick={() => setSelectedStudentProfile(st)}
+                                  title="Xem hồ sơ học tập và các bộ từ"
+                                >
+                                  <span>Chi tiết</span>
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="sched-empty-card">
+                      Không tìm thấy học viên nào phù hợp với bộ lọc hiện tại.
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {/* Student Profile Modal */}
+            {selectedStudentProfile && (
+              <div className="admin-profile-modal-overlay" onClick={() => setSelectedStudentProfile(null)}>
+                <div className="admin-profile-modal-content" onClick={(e) => e.stopPropagation()}>
+                  <div className="modal-header">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <div className="admin-shield-icon-circle" style={{ width: 40, height: 40 }}>
+                        <GraduationCap size={22} color="#4255ff" />
+                      </div>
+                      <div>
+                        <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
+                          {selectedStudentProfile.full_name}
+                        </h2>
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span>@{selectedStudentProfile.username}</span>
+                          <span className="sched-class-badge">{selectedStudentProfile.class_name}</span>
+                          <span className={`status-pill ${selectedStudentProfile.status}`} style={{ fontSize: 11, padding: '2px 8px' }}>
+                            {selectedStudentProfile.status === 'active' ? '🟢 Tích cực' : selectedStudentProfile.status === 'warning' ? '⚠️ Cảnh báo (>3d)' : '🚨 Nguy cơ (>7d)'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => setSelectedStudentProfile(null)}
+                      style={{ fontSize: 18, padding: '4px 10px' }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  <div className="modal-body" style={{ padding: '20px 24px', maxHeight: '70vh', overflowY: 'auto' }}>
+                    {/* Metrics Grid */}
+                    <div className="report-summary-grid" style={{ marginBottom: 20 }}>
+                      <div className="report-metric-card" style={{ padding: 12 }}>
+                        <div className="metric-title" style={{ fontSize: 11 }}>TỪ ĐÃ HỌC KỲ NÀY</div>
+                        <div className="metric-value" style={{ fontSize: 20, color: '#4255ff' }}>
+                          {selectedStudentProfile.cards_studied}
+                        </div>
+                        <div className="metric-sub">{selectedStudentProfile.reviews_count} lượt review</div>
+                      </div>
+
+                      <div className="report-metric-card" style={{ padding: 12 }}>
+                        <div className="metric-title" style={{ fontSize: 11 }}>ĐÃ THUỘC (SRS)</div>
+                        <div className="metric-value" style={{ fontSize: 20, color: '#10b981' }}>
+                          {selectedStudentProfile.mastered} / {selectedStudentProfile.total_cards}
+                        </div>
+                        <div className="metric-sub">Tỷ lệ nhớ: {selectedStudentProfile.retention_rate}%</div>
+                      </div>
+
+                      <div className="report-metric-card" style={{ padding: 12 }}>
+                        <div className="metric-title" style={{ fontSize: 11 }}>CHUỖI NGÀY HỌC</div>
+                        <div className="metric-value" style={{ fontSize: 20, color: '#eab308' }}>
+                          🔥 {selectedStudentProfile.streak} ngày
+                        </div>
+                        <div className="metric-sub">
+                          Hoạt động gần nhất: {selectedStudentProfile.last_active || 'Chưa ghi nhận'}
+                        </div>
+                      </div>
+
+                      <div className="report-metric-card" style={{ padding: 12 }}>
+                        <div className="metric-title" style={{ fontSize: 11 }}>TÀI NGUYÊN TIÊU THỤ</div>
+                        <div className="metric-value" style={{ fontSize: 15, color: '#a855f7', marginTop: 4 }}>
+                          {selectedStudentProfile.tts_count} TTS • {selectedStudentProfile.ai_count} AI
+                        </div>
+                        <div className="metric-sub">
+                          {selectedStudentProfile.tts_characters} ký tự âm thanh • {selectedStudentProfile.storage_kb} KB DB
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Student's Study Sets */}
+                    <div>
+                      <h3 style={{ fontSize: 15, fontWeight: 700, margin: '0 0 12px', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <BookOpen size={16} color="#4255ff" />
+                        <span>Các Bộ Từ Vựng Của Học Viên ({studentSets.length})</span>
+                      </h3>
+
+                      {studentSets.length === 0 ? (
+                        <div className="sched-empty-card">
+                          Học viên này chưa tạo bộ từ vựng cá nhân nào (hoặc đang học bài qua các bộ từ chung của trung tâm).
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                          {studentSets.map((s) => (
+                            <div key={s.id} className="schedule-item-card" style={{ padding: 14 }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                                <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>
+                                  {s.title}
+                                </div>
+                                <span className="sched-class-badge">
+                                  {s.cards ? s.cards.length : 0} từ
+                                </span>
+                              </div>
+                              {s.description && (
+                                <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '0 0 8px' }}>
+                                  {s.description}
+                                </p>
+                              )}
+                              {s.cards && s.cards.length > 0 && (
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                                  {s.cards.slice(0, 8).map((c, idx) => (
+                                    <span
+                                      key={c.id || idx}
+                                      style={{
+                                        fontSize: 11,
+                                        background: 'rgba(255,255,255,0.06)',
+                                        border: '1px solid var(--border-color)',
+                                        padding: '2px 8px',
+                                        borderRadius: 4,
+                                        color: 'var(--text-primary)',
+                                      }}
+                                    >
+                                      <strong>{c.term}</strong>: {c.definition}
+                                    </span>
+                                  ))}
+                                  {s.cards.length > 8 && (
+                                    <span style={{ fontSize: 11, color: 'var(--text-secondary)', alignSelf: 'center' }}>
+                                      +{s.cards.length - 8} từ khác...
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="modal-footer" style={{ padding: '14px 24px', display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid var(--border-color)' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => setSelectedStudentProfile(null)}
+                    >
+                      Đóng
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
           </div>

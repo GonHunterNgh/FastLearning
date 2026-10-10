@@ -19,6 +19,7 @@ from models import (
     StudySchedule,
     StudySet,
     User,
+    UserActivityLog,
     utcnow,
 )
 
@@ -61,6 +62,7 @@ def test_tablenames():
     assert Feedback.__tablename__ == "feedbacks"
     assert StudySchedule.__tablename__ == "study_schedules"
     assert PushSubscription.__tablename__ == "push_subscriptions"
+    assert UserActivityLog.__tablename__ == "user_activity_logs"
 
 
 def test_user_defaults(db):
@@ -269,3 +271,33 @@ def test_updated_at_bumps_on_update(db):
     db.refresh(c)
     assert s.updated_at > old
     assert c.updated_at > old
+
+
+def test_user_activity_log_defaults_and_relationship(db):
+    u = _make_user(username="act_user")
+    db.add(u)
+    db.commit()
+
+    log = UserActivityLog(
+        user_id=u.id,
+        activity_date="2026-10-10",
+        cards_studied=20,
+        reviews_count=25,
+        tts_count=8,
+    )
+    db.add(log)
+    db.commit()
+    db.refresh(log)
+
+    assert log.id is not None
+    assert log.activity_date == "2026-10-10"
+    assert log.cards_studied == 20
+    assert log.reviews_count == 25
+    assert log.correct_count == 0
+    assert log.incorrect_count == 0
+    assert log.study_seconds == 0
+    assert log.tts_count == 8
+    assert log.ai_count == 0
+    assert log.user.id == u.id
+    assert u.activity_logs[0].id == log.id
+
