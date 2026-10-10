@@ -8169,3 +8169,9 @@ select:focus {
 [data-theme="light"] .learn-counter-text strong, [data-theme="light"] .completion-title, [data-theme="light"] .score-percent, [data-theme="light"] .results-title, [data-theme="light"] .term-word, [data-theme="light"] .match-lobby-title, [data-theme="light"] .match-highscore-banner, [data-theme="light"] .match-timer-badge, [data-theme="light"] .match-pairs-counter strong, [data-theme="light"] .spelling-first-try-badge strong, [data-theme="light"] .spelling-enter-hint strong { color: var(--text-primary); }
 [data-theme="light"] .match-tile-ipa { color: var(--amber); }
 
+/* Follow-up: dropdown đặc + nút hint + Ôn hôm nay nổi bật (light) */
+[data-theme="light"] .mode-dropdown-menu { background: #ffffff; border-color: var(--border-color); box-shadow: 0 12px 32px rgba(0,0,0,.18); backdrop-filter: none; -webkit-backdrop-filter: none; }
+[data-theme="light"] .btn-spelling-hint { color: var(--amber); border-color: rgba(183,121,31,.45); background: var(--amber-soft); }
+[data-theme="light"] .btn-spelling-hint:hover:not(:disabled) { border-color: var(--amber); background: rgba(183,121,31,.18); }
+[data-theme="light"] .mode-tab-btn.has-due:not(.active) { color: var(--amber); background: var(--amber-soft); border: 1px solid rgba(183,121,31,.45); }
+

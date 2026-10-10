@@ -11,6 +11,7 @@ import {
   Lightbulb,
   CornerDownLeft,
   HelpCircle,
+  Eye,
 } from 'lucide-react';
 import { parseCardTerm } from '../services/termParser';
 import { playAudio } from '../services/api';
@@ -122,8 +123,9 @@ export default function SpellingMode({
   const handleSpeak = useCallback(
     async (text) => {
       const wordToSpeak = text || targetWord;
-      if (!wordToSpeak || isPlayingAudio) return;
-
+      if (!wordToSpeak) return;
+      // Không guard isPlayingAudio ở đây: closure stale sẽ bỏ qua autoplay âm thầm
+      // (playAudio đã tự stop audio cũ nên không thể chồng tiếng).
       setIsPlayingAudio(true);
       try {
         await playAudio(wordToSpeak);
@@ -224,6 +226,13 @@ export default function SpellingMode({
   const handleUseHint = useCallback(() => {
     if (!targetWord) return;
     setHintLevel((prev) => Math.min(targetWord.length - 1, prev + 1));
+    if (inputRef.current) inputRef.current.focus();
+  }, [targetWord]);
+
+  // Hint: lộ toàn bộ đáp án
+  const handleRevealAll = useCallback(() => {
+    if (!targetWord) return;
+    setHintLevel(targetWord.length);
     if (inputRef.current) inputRef.current.focus();
   }, [targetWord]);
 
@@ -570,6 +579,16 @@ export default function SpellingMode({
             >
               <Lightbulb size={14} />
               <span>Gợi ý chữ cái</span>
+            </button>
+            <button
+              type="button"
+              className="btn-spelling-hint"
+              onClick={handleRevealAll}
+              disabled={evalState !== 'answering'}
+              title="Lộ toàn bộ đáp án"
+            >
+              <Eye size={14} />
+              <span>Lộ đáp án</span>
             </button>
 
             <span className="spelling-enter-hint">Nhấn <strong>Enter</strong> để kiểm tra</span>
