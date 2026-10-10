@@ -413,7 +413,7 @@ export default function SpellingMode({
             <ArrowLeft size={18} />
           </button>
           <div>
-            <div className="srs-mode-badge" style={{ color: '#23c289' }}>
+            <div className="srs-mode-badge" style={{ color: 'var(--accent-green)' }}>
               <Headphones size={14} />
               <span>Luyện Viết Chính Tả (Dictation)</span>
             </div>

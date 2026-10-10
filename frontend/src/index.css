@@ -8154,3 +8154,18 @@ select:focus {
   border-color: #4255ff !important;
 }
 
+/* Task 1: Light-mode contrast for spelling hints and results */
+[data-theme="light"] .spelling-hint-display { color: var(--text-primary); background: var(--amber-soft); border-color: rgba(183,121,31,.35); }
+[data-theme="light"] .hint-letters { color: var(--amber); }
+[data-theme="light"] .spelling-example-masked { color: var(--text-secondary); }
+[data-theme="light"] .spelling-feedback-banner.correct .feedback-title { color: var(--accent-green); }
+[data-theme="light"] .spelling-feedback-banner.correct .feedback-details { color: var(--text-primary); }
+[data-theme="light"] .feedback-ipa, [data-theme="light"] .expected-word { color: var(--text-primary); }
+[data-theme="light"] .feedback-header-row .feedback-title { color: var(--accent-red); }
+[data-theme="light"] .spelling-diff-tokens-row { background: #f2f4f6; border: 1px solid var(--border-color); }
+[data-theme="light"] .diff-char-badge.correct { background: var(--green-soft); color: var(--accent-green); border-color: var(--accent-green); }
+[data-theme="light"] .diff-char-badge.wrong, [data-theme="light"] .diff-char-badge.extra { background: #fdeeec; color: var(--accent-red); border-color: var(--accent-red); }
+[data-theme="light"] .diff-char-badge.missing { background: var(--amber-soft); color: var(--amber); border-color: var(--amber); }
+[data-theme="light"] .learn-counter-text strong, [data-theme="light"] .completion-title, [data-theme="light"] .score-percent, [data-theme="light"] .results-title, [data-theme="light"] .term-word, [data-theme="light"] .match-lobby-title, [data-theme="light"] .match-highscore-banner, [data-theme="light"] .match-timer-badge, [data-theme="light"] .match-pairs-counter strong, [data-theme="light"] .spelling-first-try-badge strong, [data-theme="light"] .spelling-enter-hint strong { color: var(--text-primary); }
+[data-theme="light"] .match-tile-ipa { color: var(--amber); }
+
