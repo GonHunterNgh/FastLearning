@@ -10,7 +10,7 @@ export default function LibraryHome({
   activeFolderId, onOpenSet, onOpenFolder,
   onClearFolderFilter, onToggleSetInFolder,
   onCreateFolder, onRenameFolder, onDeleteFolder,
-  onCreateSet, onOpenImport,
+  onDeleteSet, onCreateSet, onOpenImport,
 }) {
   const [isCreating, setIsCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -321,6 +321,14 @@ export default function LibraryHome({
                   <X size={14} />
                 </button>
               )}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm lib-icon-btn lib-danger"
+                title="Xóa bộ này vĩnh viễn"
+                onClick={() => onDeleteSet && onDeleteSet(s.id)}
+              >
+                <Trash2 size={14} />
+              </button>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"

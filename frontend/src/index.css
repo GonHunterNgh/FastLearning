@@ -932,41 +932,6 @@ body {
   gap: 4px;
 }
 
-.header-active-folder-badge {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 700;
-  background: var(--accent-blue-light);
-  padding: 4px 8px;
-  border-radius: 6px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.header-active-folder-name {
-  max-width: 110px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.folder-count-badge {
-  font-size: 10px;
-  background: var(--accent-blue-light);
-  color: var(--accent-blue, #7282ff);
-  padding: 1px 6px;
-  border-radius: 8px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-[data-theme="light"] .folder-count-badge {
-  background: rgba(66, 85, 255, 0.12);
-  color: #3142e6;
-}
-
 .header-right {
   display: flex;
   align-items: center;
@@ -4272,15 +4237,6 @@ select:focus {
   .set-selector-wrap {
     flex: 1;
     min-width: 0;
-  }
-
-  .header-active-folder-badge {
-    padding: 3px 6px;
-    font-size: 10px;
-  }
-
-  .header-active-folder-name {
-    max-width: 70px;
   }
 
   .set-select-btn {

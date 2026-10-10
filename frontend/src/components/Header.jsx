@@ -47,11 +47,18 @@ export default function Header({
   const activeFolder = folders.find((f) => f.id === activeFolderId);
   const activeSet = sets.find((s) => s.id === activeSetId) || sets[0];
 
+  // Dropdown bộ chỉ liệt kê bộ trong thư mục đang lọc (phòng App truyền thừa list).
+  const folderSets = React.useMemo(() => {
+    if (!activeFolder) return sets;
+    const ids = new Set(activeFolder.setIds || []);
+    return sets.filter((s) => ids.has(s.id));
+  }, [sets, activeFolder]);
+
   const dropdownFilteredSets = React.useMemo(() => {
-    if (!setSearchQuery.trim()) return sets;
+    if (!setSearchQuery.trim()) return folderSets;
     const q = setSearchQuery.toLowerCase().trim();
-    return sets.filter((s) => s.title && s.title.toLowerCase().includes(q));
-  }, [sets, setSearchQuery]);
+    return folderSets.filter((s) => s.title && s.title.toLowerCase().includes(q));
+  }, [folderSets, setSearchQuery]);
 
   // Close popovers when clicking outside
   useEffect(() => {
@@ -100,31 +107,6 @@ export default function Header({
           </div>
 
           <div className="set-selector-wrap" ref={setSelectorRef} style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
-            {activeFolder && (
-              <div
-                className="header-active-folder-badge"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  fontSize: 11,
-                  fontWeight: 700,
-                  color: activeFolder.color || 'var(--accent-blue, #7282ff)',
-                  background: 'var(--accent-blue-light)',
-                  padding: '4px 8px',
-                  borderRadius: 6,
-                  border: `1px solid ${activeFolder.color || 'var(--accent-blue-light)'}`,
-                  whiteSpace: 'nowrap',
-                }}
-                title={`Đang lọc: ${activeFolder.name}`}
-              >
-                <Folder size={12} color={activeFolder.color || 'var(--accent-blue, #7282ff)'} />
-                <span className="header-active-folder-name" style={{ maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {activeFolder.name}
-                </span>
-              </div>
-            )}
-
             <button
               type="button"
               className={`set-select-btn ${isSetSelectorOpen ? 'active' : ''}`}
@@ -137,7 +119,7 @@ export default function Header({
               aria-expanded={isSetSelectorOpen}
             >
               <span className="set-select-label">
-                {sets.length === 0 ? '(Thư mục trống)' : activeSet?.title || 'Chọn học phần'}
+                {folderSets.length === 0 ? '(Thư mục trống)' : activeSet?.title || 'Chọn học phần'}
               </span>
               <ChevronDown
                 size={14}
@@ -157,7 +139,7 @@ export default function Header({
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <BookOpen size={14} color="#7282ff" />
                     <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
-                      Danh sách học phần ({sets.length})
+                      Danh sách học phần ({folderSets.length})
                     </span>
                   </div>
                   {activeFolder && (
@@ -176,7 +158,7 @@ export default function Header({
                   )}
                 </div>
 
-                {sets.length > 5 && (
+                {folderSets.length > 5 && (
                   <div className="set-dropdown-search-wrap">
                     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                       <Search size={13} color="#939bb4" style={{ position: 'absolute', left: 8 }} />
@@ -194,7 +176,7 @@ export default function Header({
                 )}
 
                 <div className="set-dropdown-list">
-                  {sets.length === 0 ? (
+                  {folderSets.length === 0 ? (
                     <div style={{ padding: '16px 12px', textAlign: 'center' }}>
                       <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
                         Thư mục này chưa có học phần nào.
@@ -337,11 +319,6 @@ export default function Header({
               >
                 <Folder size={17} color={activeFolder ? (activeFolder.color || 'var(--accent-blue)') : '#939bb4'} />
                 <span>Thư mục</span>
-                {activeFolder && (
-                  <span className="folder-count-badge">
-                    {sets.length}
-                  </span>
-                )}
               </button>
               {activeFolder && (
                 <button

@@ -1547,6 +1547,7 @@ export default function App() {
                 onCreateFolder={handleCreateFolder}
                 onRenameFolder={handleRenameFolder}
                 onDeleteFolder={handleDeleteFolder}
+                onDeleteSet={handleDeleteSet}
                 onCreateSet={handleOpenCreateSet}
                 onOpenImport={handleOpenImport}
               />
