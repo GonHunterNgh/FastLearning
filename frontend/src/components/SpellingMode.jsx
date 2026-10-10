@@ -185,22 +185,9 @@ export default function SpellingMode({
       if (e) e.preventDefault();
       if (!currentCard || !targetWord) return;
 
-      // In 'wrong' state, pressing Enter re-checks: fixed-to-correct advances
-      // WITHOUT repeat (removes the re-queued copy); still-wrong advances with repeat.
+      // In 'wrong' state, pressing Enter advances (repeat already queued at submit).
       if (evalState === 'wrong') {
-        if (checkSpelling(userInput, targetWord)) {
-          setQueue((prevQueue) => {
-            const idx = prevQueue.lastIndexOf(currentCard);
-            if (idx < 0) return prevQueue;
-            return [...prevQueue.slice(0, idx), ...prevQueue.slice(idx + 1)];
-          });
-          setEvalState('correct');
-          advanceTimerRef.current = setTimeout(() => {
-            handleAdvance();
-          }, 1000);
-        } else {
-          handleAdvance();
-        }
+        handleAdvance();
         return;
       }
 
@@ -235,8 +222,9 @@ export default function SpellingMode({
         const firstWrong = diff.findIndex((t) => t.status !== 'correct');
         if (firstWrong >= 0) setHintLevel(Math.min(targetWord.length, firstWrong + 1));
 
-        // Re-queue this card at the end of queue for reinforcement
-        setQueue((prevQueue) => [...prevQueue, currentCard]);
+        // Re-queue this card for reinforcement — sai là bắt lặp lại tới khi
+        // đúng 1 phát; còn đúng 1 mình nó thì thôi (khỏi loop vô tận).
+        setQueue((prevQueue) => (prevQueue.length > 1 ? [...prevQueue, currentCard] : prevQueue));
       }
     },
     [currentCard, targetWord, evalState, userInput, hintLevel, attemptedFirstTimeSet, handleAdvance]
