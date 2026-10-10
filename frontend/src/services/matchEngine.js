@@ -59,6 +59,22 @@ export function generateMatchTiles(cards = [], pairCount = 6) {
 }
 
 /**
+ * Sinh tiles theo trang (paging) để phủ hết deck qua nhiều ván.
+ * Cắt lát deterministic `cards.slice(offset, offset + pairCount)` rồi mới
+ * xáo trộn trong trang → các trang không overlap, phủ kín full deck.
+ * @param {Array} cards - Danh sách thẻ từ vựng
+ * @param {number} pairCount - Số cặp mỗi ván
+ * @param {number} offset - Vị trí bắt đầu trang
+ */
+export function generateMatchTilesPaged(cards = [], pairCount = 6, offset = 0) {
+  if (!Array.isArray(cards) || cards.length === 0) {
+    return [];
+  }
+  const page = cards.slice(offset, offset + pairCount);
+  return generateMatchTiles(page, pairCount);
+}
+
+/**
  * Kiểm tra xem 2 ô được chọn có phải là 1 cặp chính xác hay không.
  * Điều kiện: Cùng cardId, khác type, và không phải cùng 1 ô bấm 2 lần.
  */

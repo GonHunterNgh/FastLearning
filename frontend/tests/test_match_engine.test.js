@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   generateMatchTiles,
+  generateMatchTilesPaged,
   checkMatch,
   formatTime,
   evaluateHighScore,
@@ -42,6 +43,26 @@ test('TDD: generateMatchTiles produces 2x tiles with matching pairs and shuffled
   const smallDeck = sampleCards.slice(0, 3);
   const smallTiles = generateMatchTiles(smallDeck, 6);
   assert.equal(smallTiles.length, 6, 'Deck with 3 cards must produce 6 tiles');
+});
+
+test('TDD: paging covers full deck without overlap', () => {
+  const cards = Array.from({ length: 10 }, (_, i) => ({ id: 'c' + i, term: 'w' + i, definition: 'd' + i }));
+  const p1 = generateMatchTiles(cards.slice(0, 6), 6);
+  assert.equal(p1.length, 12);
+
+  const page1 = generateMatchTilesPaged(cards, 6, 0);
+  const page2 = generateMatchTilesPaged(cards, 6, 6);
+  assert.equal(page1.length, 12, 'First page must have 12 tiles (6 pairs)');
+  assert.equal(page2.length, 8, 'Second page must have 8 tiles (4 remaining pairs)');
+
+  const ids1 = new Set(page1.map((t) => t.cardId));
+  const ids2 = new Set(page2.map((t) => t.cardId));
+  assert.equal(ids1.size, 6);
+  assert.equal(ids2.size, 4);
+  for (const id of ids2) {
+    assert.ok(!ids1.has(id), `Card ${id} must not overlap across pages`);
+  }
+  assert.equal(new Set([...ids1, ...ids2]).size, 10, 'Two pages must cover the full 10-card deck');
 });
 
 test('TDD: checkMatch correctly verifies matching term and definition', () => {

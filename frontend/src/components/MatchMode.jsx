@@ -30,6 +30,7 @@ export default function MatchMode({
   onBackToLearn,
 }) {
   const [selectedDeckSource, setSelectedDeckSource] = useState('current');
+  const [pairCountChoice, setPairCountChoice] = useState(6);
   const [gameState, setGameState] = useState('lobby'); // 'lobby' | 'playing' | 'victory'
   const [tiles, setTiles] = useState([]);
   const [selectedTile, setSelectedTile] = useState(null);
@@ -60,31 +61,31 @@ export default function MatchMode({
 
   const effectiveCards = effectiveDeck?.cards || [];
 
-  const [highScore, setHighScore] = useState(() => (effectiveDeck?.id ? getSetHighScore(effectiveDeck.id) : null));
+  // Total pairs in this round (selectable, capped by deck size)
+  const totalPairs = useMemo(() => {
+    if (!effectiveCards || effectiveCards.length === 0) return 0;
+    return Math.min(pairCountChoice, effectiveCards.length);
+  }, [effectiveCards, pairCountChoice]);
+
+  const [highScore, setHighScore] = useState(() => (effectiveDeck?.id ? getSetHighScore(`${effectiveDeck.id}:${Math.min(pairCountChoice, (effectiveDeck?.cards || []).length)}`) : null));
   const [isNewRecord, setIsNewRecord] = useState(false);
 
   const timerRef = useRef(null);
   const startTimeRef = useRef(0);
   const penaltyOffsetRef = useRef(0);
 
-  // Update high score when effective deck changes
+  // Update high score when effective deck or pair count changes
   useEffect(() => {
     if (effectiveDeck?.id) {
-      setHighScore(getSetHighScore(effectiveDeck.id));
+      setHighScore(getSetHighScore(`${effectiveDeck.id}:${totalPairs}`));
     }
-  }, [effectiveDeck?.id]);
-
-  // Total pairs in this round
-  const totalPairs = useMemo(() => {
-    if (!effectiveCards || effectiveCards.length === 0) return 0;
-    return Math.min(6, effectiveCards.length);
-  }, [effectiveCards]);
+  }, [effectiveDeck?.id, totalPairs]);
 
   // Start new game round
   const handleStartGame = useCallback(() => {
     if (!effectiveCards || effectiveCards.length === 0) return;
 
-    const newTiles = generateMatchTiles(effectiveCards, 6);
+    const newTiles = generateMatchTiles(effectiveCards, totalPairs);
     setTiles(newTiles);
     const roundCards = newTiles
       .filter((t) => t.type === 'term')
@@ -102,7 +103,7 @@ export default function MatchMode({
     setElapsedMs(0);
     setTimerActive(true);
     setGameState('playing');
-  }, [effectiveCards]);
+  }, [effectiveCards, totalPairs]);
 
   // Stopwatch timer loop
   useEffect(() => {
@@ -111,7 +112,7 @@ export default function MatchMode({
         const now = Date.now();
         const baseElapsed = now - startTimeRef.current;
         setElapsedMs(baseElapsed + penaltyOffsetRef.current);
-      }, 50);
+      }, 500);
     } else {
       if (timerRef.current) clearInterval(timerRef.current);
     }
@@ -163,7 +164,7 @@ export default function MatchMode({
 
           // Check & save high score
           if (effectiveDeck?.id) {
-            const scoreResult = saveSetHighScore(effectiveDeck.id, finalTimeMs);
+            const scoreResult = saveSetHighScore(`${effectiveDeck.id}:${totalPairs}`, finalTimeMs);
             setIsNewRecord(scoreResult.isNewRecord);
             setHighScore(scoreResult.bestTime);
           }
@@ -199,11 +200,11 @@ export default function MatchMode({
         }, 500);
       }
     },
-    [gameState, matchedIds, wrongIds, selectedTile, tiles.length, effectiveDeck]
+    [gameState, matchedIds, wrongIds, selectedTile, tiles.length, effectiveDeck, totalPairs]
   );
 
-  // If set has too few cards
-  if (!set || !Array.isArray(set.cards) || set.cards.length < 2) {
+  // If effective deck has too few cards
+  if (!effectiveCards || effectiveCards.length < 2) {
     return (
       <div className="study-mode-container">
         <div className="srs-complete-card">
@@ -270,6 +271,25 @@ export default function MatchMode({
                     📚 {s.title} ({s.cards.length} từ)
                   </option>
                 ))}
+            </select>
+          </div>
+
+          {/* Pair count selector */}
+          <div className="lobby-deck-selector-box">
+            <label className="lobby-deck-label" htmlFor="match-pair-count-select">
+              <Gamepad2 size={15} color="#4255ff" />
+              <span>Số cặp mỗi ván:</span>
+            </label>
+            <select
+              id="match-pair-count-select"
+              className="lobby-deck-select"
+              value={pairCountChoice}
+              onChange={(e) => setPairCountChoice(Number(e.target.value))}
+            >
+              <option value={6}>6 cặp</option>
+              <option value={12}>12 cặp</option>
+              <option value={18}>18 cặp</option>
+              <option value={effectiveCards.length}>Tất cả ({effectiveCards.length})</option>
             </select>
           </div>
 
