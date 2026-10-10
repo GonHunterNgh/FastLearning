@@ -466,9 +466,6 @@
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.08) !important;
 }
 
-[data-theme="light"] .daily-greeting-accent-bar {
-  background: linear-gradient(90deg, #c0392b, #b7791f, #1e8449) !important;
-}
 
 
 [data-theme="light"] .term-card-row {

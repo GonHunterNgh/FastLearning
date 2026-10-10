@@ -57,15 +57,7 @@ export default function DailyDueGreetingModal({
           overflow: 'hidden',
         }}
       >
-        {/* Glow Header Accent */}
-        <div
-          className="daily-greeting-accent-bar"
-          style={{
-            height: 4,
-            background: 'linear-gradient(90deg, #ff725b, #ffcd1f, #4255ff, #a855f7)',
-            width: '100%',
-          }}
-        />
+
 
         <div style={{ padding: '24px 22px 20px' }}>
           {/* Close button */}
