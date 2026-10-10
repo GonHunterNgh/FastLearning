@@ -7,7 +7,6 @@ Chạy script này để tải trước toàn bộ file MP3 của tất cả cá
 
 import sys
 import os
-import re
 import json
 import asyncio
 from pathlib import Path
@@ -18,23 +17,8 @@ sys.path.insert(0, str(backend_dir))
 
 from database import SessionLocal
 from models import StudySet
-from services.tts_service import TTSService
+from services.tts_service import TTSService, clean_text_for_tts
 import config
-
-POS_TAG_REGEX = re.compile(
-    r"\s*[\(\[\{]?(?:noun|verb|adjective|adverb|pronoun|preposition|conjunction|interjection|idiom|phrase|phr\.?v\.?|collocation|[nva]|adj|adv|prep|conj|int|phr)[\)\]\}]?\s*",
-    re.IGNORECASE,
-)
-
-def clean_text_for_tts(text: str) -> str:
-    """Loại bỏ các ký hiệu loại từ (POS) như (v), (n), (adj) trước khi gửi TTS."""
-    if not text:
-        return ""
-    clean = POS_TAG_REGEX.sub(" ", text)
-    # Loại bỏ dấu ngoặc đơn và ký tự đặc biệt thừa
-    clean = re.sub(r"[\(\)\[\]\{\}]", "", clean)
-    clean = re.sub(r"\s+", " ", clean).strip()
-    return clean
 
 async def warm_cache_for_all_sets(voice: str = "en-GB-SoniaNeural"):
     print("=" * 65)

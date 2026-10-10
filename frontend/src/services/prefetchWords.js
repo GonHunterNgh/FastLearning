@@ -5,7 +5,7 @@ import { parseCardTerm } from './termParser.js';
  *
  * BẮT BUỘC trùng với text mà playAudio thật sự phát:
  * - mặt trước phát parsed.cleanWord (LearnMode.jsx)
- * - nút ví dụ phát parsed.exampleText hoặc card.example
+ * Chỉ prefetch cleanWord để key equality prefetch==play (không đốt tiền x2).
  * Nếu lệch thì cache key phía server (md5 của text) sẽ khác nhau và
  * toàn bộ file prefetch thành rác (xem báo cáo audit BUG-1).
  */
@@ -18,14 +18,12 @@ export function buildPrefetchWords(card) {
     if (v && !out.includes(v)) out.push(v);
   };
   push(parsed.cleanWord);
-  push(parsed.exampleText);
-  push(card.example);
   return out;
 }
 
 /**
  * Gộp words của nhiều thẻ, loại trùng toàn cục.
- * Trả về tối đa 3 phần tử/thẻ * số thẻ (cửa sổ prefetch là 10 thẻ).
+ * Trả về tối đa 1 phần tử/thẻ * số thẻ (cửa sổ prefetch là 10 thẻ).
  */
 export function buildPrefetchWordsForCards(cards) {
   const out = [];

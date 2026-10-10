@@ -29,11 +29,28 @@ def validate_ssml_params(voice: str, rate: str = "0%", pitch: str = "0%") -> Tup
 
     return clean_voice, clean_rate, clean_pitch
 
+def clean_text_for_tts(text: str) -> str:
+    """Strip POS tags like (n)/(v)/(adj)/(adv) so Azure never reads them aloud."""
+    if not text:
+        return ""
+    t = re.sub(r"\s*\((n|v|adj|adv|a|prep|conj|interj)\)\s*", " ", text, flags=re.IGNORECASE)
+    t = re.sub(r"\s+", " ", t).strip()
+    return t
+
+def normalize_for_cache(text: str, voice: str) -> str:
+    t = (text or "").lower().strip()
+    t = re.sub(r"\s*\((n|v|adj|adv|a|prep|conj|interj)\)\s*", " ", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    return hashlib.md5(f"{voice}:{t}".encode()).hexdigest()
+# ponytail: lower+collapse, upgrade khi cần rate/pitch trong key
+
 def normalize_text_for_cache(text: str) -> str:
     if not text:
         return ""
     # Normalize smart quotes & apostrophes: ‘ ’ -> ' and “ ” -> "
     t = text.replace("‘", "'").replace("’", "'").replace("“", '"').replace("”", '"')
+    # Strip POS tags so legacy key path also avoids double billing
+    t = re.sub(r"\s*\((n|v|adj|adv|a|prep|conj|interj)\)\s*", " ", t, flags=re.IGNORECASE)
     # Collapse multiple whitespaces/newlines into a single space
     t = re.sub(r"\s+", " ", t).strip()
     return t.lower()
@@ -106,7 +123,9 @@ class TTSService:
         pitch: str = "0%",
     ) -> Optional[Path]:
         clean_voice, clean_rate, clean_pitch = validate_ssml_params(voice, rate, pitch)
-        cache_key = get_audio_cache_key(f"{text}_{clean_rate}_{clean_pitch}", clean_voice)
+        # Pre-strip POS BEFORE appending rate/pitch: "abandon (v)_0%_0%" would
+        # otherwise leave a stray space ("abandon _0%_0%") and fork the key.
+        cache_key = normalize_for_cache(f"{clean_text_for_tts(text)}_{clean_rate}_{clean_pitch}", clean_voice)
         cache_file = self.cache_dir / f"{cache_key}.mp3"
         if cache_file.exists():
             return cache_file
@@ -125,7 +144,7 @@ class TTSService:
         Cache file được giữ vĩnh viễn, không có TTL.
         """
         voice, rate, pitch = validate_ssml_params(voice, rate, pitch)
-        cache_key = get_audio_cache_key(f"{text}_{rate}_{pitch}", voice)
+        cache_key = normalize_for_cache(f"{clean_text_for_tts(text)}_{rate}_{pitch}", voice)
         cache_file = self.cache_dir / f"{cache_key}.mp3"
 
         if cache_file.exists():
@@ -142,7 +161,8 @@ class TTSService:
         async def _fetch_from_azure() -> bytes:
             clean_text = re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F]", "", text.strip())
             clean_text = clean_text.replace("‘", "'").replace("’", "'").replace("“", '"').replace("”", '"')
-            clean_text = re.sub(r"\s+", " ", clean_text)
+            clean_text = re.sub(r"\s*\((n|v|adj|adv|a|prep|conj|interj)\)\s*", " ", clean_text, flags=re.IGNORECASE)
+            clean_text = re.sub(r"\s+", " ", clean_text).strip()
             escaped_text = html.escape(clean_text)
             ssml = (
                 f"<speak version='1.0' xml:lang='en-US'>"

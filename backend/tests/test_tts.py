@@ -38,7 +38,8 @@ def test_atomic_write_bytes_leaves_no_tmp_file(tmp_path):
 
 def test_partial_tmp_file_is_never_served(tmp_path):
     service = TTSService(cache_dir=tmp_path)
-    key = get_audio_cache_key("hello_0%_0%", "en-GB-SoniaNeural")
+    from services.tts_service import normalize_for_cache
+    key = normalize_for_cache("hello_0%_0%", "en-GB-SoniaNeural")
 
     # Giả lập process chết giữa chừng khi ghi file
     (tmp_path / f"{key}.mp3.tmp").write_bytes(b"truncated")
@@ -70,5 +71,9 @@ def test_shared_active_tasks_deduplication():
     s2 = TTSService(speech_key="key2")
     assert s1._active_tasks is s2._active_tasks
     assert s1._active_tasks is _SHARED_ACTIVE_TASKS
+
+def test_cache_key_pos_stripped():
+    from services.tts_service import normalize_for_cache
+    assert normalize_for_cache("abandon (v)", "en-US-ChristopherNeural") == normalize_for_cache("abandon", "en-US-ChristopherNeural")
 
 
