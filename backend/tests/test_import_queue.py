@@ -117,3 +117,51 @@ def test_api_enqueue_and_status_endpoints():
         "auto_ipa": True
     })
     assert bad_resp.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_import_job_timeout_releases_worker(monkeypatch):
+    import services.import_queue as iq
+    assert hasattr(iq, "IMPORT_JOB_TIMEOUT_SEC"), "chưa có timeout"
+    monkeypatch.setattr(iq, "IMPORT_JOB_TIMEOUT_SEC", 0.05)
+
+    queue_mgr = ImportQueueManager()
+    queue_mgr.start_worker()
+
+    async def _slow_scrape(url):
+        await asyncio.sleep(1.0)
+        return QuizletScrapeResult(title="Slow", terms=[{"term": "a", "definition": "b"}])
+
+    fast_result = QuizletScrapeResult(
+        title="Fast",
+        terms=[{"term": "quick", "definition": "nhanh"}]
+    )
+
+    call_count = 0
+    async def _mock_scrape(url):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return await _slow_scrape(url)
+        return fast_result
+
+    with patch("services.import_queue.scrape_quizlet_url", side_effect=_mock_scrape):
+        j1 = await queue_mgr.enqueue("https://quizlet.com/88888/slow-flash-cards/")
+        j2 = await queue_mgr.enqueue("https://quizlet.com/99999/fast-flash-cards/")
+
+        for _ in range(40):
+            await asyncio.sleep(0.05)
+            s1 = queue_mgr.get_status(j1["job_id"])
+            s2 = queue_mgr.get_status(j2["job_id"])
+            if s1 and s1["status"] == "failed" and s2 and s2["status"] == "completed":
+                break
+
+        s1 = queue_mgr.get_status(j1["job_id"])
+        s2 = queue_mgr.get_status(j2["job_id"])
+
+        assert s1["status"] == "failed"
+        assert "Quá 45s chưa cào xong" in s1["error"]
+        assert s2["status"] == "completed"
+        assert s2["result"]["title"] == "Fast"
+
+    await queue_mgr.stop_worker()
