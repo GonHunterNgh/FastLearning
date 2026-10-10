@@ -39,7 +39,7 @@ import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDue
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder, createFolder, updateFolder, deleteFolder, removeSetFromFolder } from './services/exportFolderEngine';
 import { parseCardTerm } from './services/termParser';
-import { Folder, Plus, PlusCircle, Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2 } from 'lucide-react';
+import { Folder, Plus, PlusCircle, FolderPlus, Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2 } from 'lucide-react';
 import ErrorBoundary from './components/ErrorBoundary';
 import ToastStack from './components/ToastStack';
 import HelpModal from './components/HelpModal';
@@ -568,6 +568,14 @@ export default function App() {
       }
     }
   }, [filteredSets, activeSetId]);
+
+  // Thư mục rỗng không bao giờ vào màn học-trống: trả về Thư viện
+  // (giao diện rỗng ở Thư viện đồng nhất 3 nút như thư mục có bộ).
+  useEffect(() => {
+    if (!showLibrary && activeFolderId && filteredSets.length === 0) {
+      setShowLibrary(true);
+    }
+  }, [showLibrary, activeFolderId, filteredSets.length]);
 
   // Student keeps their last active set (no auto-forcing activeSetId when new schedule arrives)
   // The new schedule is prominently announced via Notification Bell and can be opened with 1 click.
@@ -1458,6 +1466,14 @@ export default function App() {
               >
                 <PlusCircle size={16} />
                 <span>Tạo học phần mới</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleOpenImport}
+              >
+                <FolderPlus size={16} />
+                <span>Nhập từ Quizlet</span>
               </button>
               <button
                 type="button"
