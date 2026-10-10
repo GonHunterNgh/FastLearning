@@ -39,7 +39,7 @@ import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDue
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder, createFolder, updateFolder, deleteFolder, removeSetFromFolder } from './services/exportFolderEngine';
 import { parseCardTerm } from './services/termParser';
-import { Folder, Plus, PlusCircle, FolderPlus, Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2 } from 'lucide-react';
+import { Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2 } from 'lucide-react';
 import ErrorBoundary from './components/ErrorBoundary';
 import ToastStack from './components/ToastStack';
 import HelpModal from './components/HelpModal';
@@ -1413,79 +1413,6 @@ export default function App() {
             )}
 
 
-        {filteredSets.length === 0 ? (
-          <div
-            style={{
-              background: 'var(--bg-card)',
-              border: '1px solid var(--border-color)',
-              borderRadius: 'var(--radius-lg)',
-              padding: '48px 24px',
-              textAlign: 'center',
-              maxWidth: 560,
-              margin: '40px auto',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 16,
-            }}
-          >
-            <div
-              style={{
-                width: 64,
-                height: 64,
-                borderRadius: '50%',
-                background: 'rgba(66, 85, 255, 0.12)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Folder size={32} color="var(--accent-blue)" />
-            </div>
-            <div>
-              <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 8px 0', color: 'var(--text-primary)' }}>
-                Thư mục &ldquo;{activeFolder?.name || 'này'}&rdquo; chưa có học phần nào
-              </h2>
-              <p style={{ fontSize: 14, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
-                Thêm học phần từ các bộ từ đã có trong tài khoản của bạn, hoặc tạo bộ từ mới để bắt đầu học.
-              </p>
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center', marginTop: 8 }}>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => { setActiveFolderId(null); setShowLibrary(true); }}
-              >
-                <Plus size={16} />
-                <span>Thêm học phần từ bộ đã có</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={handleOpenCreateSet}
-              >
-                <PlusCircle size={16} />
-                <span>Tạo học phần mới</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={handleOpenImport}
-              >
-                <FolderPlus size={16} />
-                <span>Nhập từ Quizlet</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setActiveFolderId(null)}
-              >
-                <span>Xem tất cả học phần</span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
             {/* Set Overview Title & Actions */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
               <h1
@@ -1610,8 +1537,6 @@ export default function App() {
               />
             )}
             </>
-            )}
-          </>
         )}
       </>
     )}
