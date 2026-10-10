@@ -224,6 +224,7 @@ def check_tts_rate_limit(request: Request):
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                     detail="Bạn đang học rất nhanh! Vui lòng nghỉ ngơi 30 giây rồi tiếp tục nghe phát âm nhé.",
+                    headers={"Retry-After": "30"},
                 )
             return
 
@@ -232,4 +233,5 @@ def check_tts_rate_limit(request: Request):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Bạn đã đạt giới hạn nghe của khách (10 từ/phút). Vui lòng đăng nhập để nghe 30 từ/phút.",
+            headers={"Retry-After": "60"},
         )
