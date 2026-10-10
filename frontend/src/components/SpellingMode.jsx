@@ -185,9 +185,22 @@ export default function SpellingMode({
       if (e) e.preventDefault();
       if (!currentCard || !targetWord) return;
 
-      // In 'wrong' state, pressing Enter allows advancing after acknowledging
+      // In 'wrong' state, pressing Enter re-checks: fixed-to-correct advances
+      // WITHOUT repeat (removes the re-queued copy); still-wrong advances with repeat.
       if (evalState === 'wrong') {
-        handleAdvance();
+        if (checkSpelling(userInput, targetWord)) {
+          setQueue((prevQueue) => {
+            const idx = prevQueue.lastIndexOf(currentCard);
+            if (idx < 0) return prevQueue;
+            return [...prevQueue.slice(0, idx), ...prevQueue.slice(idx + 1)];
+          });
+          setEvalState('correct');
+          advanceTimerRef.current = setTimeout(() => {
+            handleAdvance();
+          }, 1000);
+        } else {
+          handleAdvance();
+        }
         return;
       }
 
