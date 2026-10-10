@@ -250,7 +250,7 @@ export default function LibraryHome({
                 placeholder="Tìm kiếm học phần..."
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                style={{ paddingLeft: 32, fontSize: 13 }}
+                style={{ paddingLeft: 32, fontSize: 16 }}
               />
             </div>
           )}

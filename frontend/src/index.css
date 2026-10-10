@@ -2435,6 +2435,12 @@ select:focus {
   border: 1px solid var(--border-color);
 }
 
+/* Wrapper giữ 4 tab chính: desktop hòa vào flex cha (không đổi giao diện),
+   mobile biến thành grid 2x2. */
+.mode-tabs-grid {
+  display: contents;
+}
+
 .mode-tab-btn {
   display: inline-flex;
   align-items: center;
@@ -4399,26 +4405,45 @@ select:focus {
   .mode-tabs-container {
     display: flex !important;
     width: 100% !important;
-    gap: 3px !important;
-    padding: 4px 4px !important;
+    gap: 8px !important;
+    padding: 6px !important;
     background: var(--bg-secondary) !important;
     border-radius: var(--radius-md) !important;
     border: 1px solid var(--border-color) !important;
     box-sizing: border-box !important;
-    align-items: center !important;
+    align-items: stretch !important;
     position: relative !important;
-    overflow-x: auto !important;
+    overflow: visible !important;
   }
   .mode-tabs-container::-webkit-scrollbar {
     display: none !important;
   }
 
-  .mode-tab-btn {
-    flex: 1 1 0 !important;
+  /* Nút quay lại: chỉ giữ icon <-, ẩn chữ "Thư viện" trên mobile */
+  .mode-back-btn {
+    flex: 0 0 auto !important;
+    min-width: 0 !important;
+    padding: 9px 10px !important;
+    touch-action: manipulation !important;
+  }
+  .mode-back-btn .mode-label {
+    display: none !important;
+  }
+
+  /* Grid 2x2 cho 4 chức năng: hàng 1 Flashcard + Ghép thẻ, hàng 2 Chính tả + Luyện thi */
+  .mode-tabs-grid {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 6px !important;
+    flex: 1 1 auto !important;
     min-width: 0 !important;
   }
 
-  .mode-tab-btn {
+  .mode-tab-divider {
+    display: none !important;
+  }
+
+  .mode-tabs-grid .mode-tab-btn {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
@@ -4427,12 +4452,14 @@ select:focus {
     font-size: 13px !important;
     font-weight: 600 !important;
     border-radius: var(--radius-sm) !important;
+    width: 100% !important;
     min-width: 0 !important;
     white-space: nowrap !important;
     text-align: center !important;
+    touch-action: manipulation !important;
   }
 
-  .mode-tab-btn .mode-label {
+  .mode-tabs-grid .mode-tab-btn .mode-label {
     white-space: nowrap !important;
     font-size: 13px !important;
     letter-spacing: -0.2px !important;
@@ -4783,18 +4810,33 @@ select:focus {
     margin-bottom: 3px !important;
   }
 
+  /* Chống iOS Safari tự phóng to trang khi focus input có font-size < 16px.
+     Giữ nguyên màn hình: mọi ô nhập trên mobile phải >= 16px. */
   .form-input:not(.terms-search-input),
   .form-textarea,
+  .form-select,
+  select,
   .input-field {
-    font-size: 12.5px !important;
+    font-size: 16px !important;
     padding: 7px 10px !important;
   }
 
   .terms-search-input {
     width: 100% !important;
-    font-size: 13px !important;
+    font-size: 16px !important;
     padding: 8px 12px 8px 42px !important;
     padding-left: 42px !important;
+  }
+
+  /* Bắt lưới mọi ô nhập còn lại (tìm kiếm header, ô gõ chính tả...): inline style
+     vẫn thắng class nên phải dí thẳng thẻ input/textarea. */
+  input[type="text"],
+  input[type="search"],
+  input:not([type]),
+  textarea,
+  .spelling-input,
+  .set-dropdown-search-input {
+    font-size: 16px !important;
   }
 }
 
@@ -5223,14 +5265,14 @@ select:focus {
 .daily-featured-tag {
   font-size: 11px;
   font-weight: 800;
-  color: #ffcd1f;
+  color: var(--accent-star);
   letter-spacing: 0.5px;
 }
 
 .daily-overdue-tag {
   font-size: 11px;
   font-weight: 700;
-  color: #ff725b;
+  color: var(--accent-red);
   background: rgba(255, 114, 91, 0.18);
   padding: 2px 8px;
   border-radius: 6px;
@@ -5239,7 +5281,7 @@ select:focus {
 .daily-ontime-tag {
   font-size: 11px;
   font-weight: 700;
-  color: #22c55e;
+  color: var(--accent-green);
   background: rgba(34, 197, 94, 0.18);
   padding: 2px 8px;
   border-radius: 6px;
@@ -5264,7 +5306,7 @@ select:focus {
 }
 
 .daily-featured-badge {
-  color: #ff725b;
+  color: var(--accent-red);
   font-weight: 700;
 }
 
@@ -5343,7 +5385,7 @@ select:focus {
 .daily-other-set-badge {
   font-size: 12px;
   font-weight: 700;
-  color: #ff725b;
+  color: var(--accent-red);
   background: rgba(255, 114, 91, 0.12);
   padding: 2px 6px;
   border-radius: 4px;

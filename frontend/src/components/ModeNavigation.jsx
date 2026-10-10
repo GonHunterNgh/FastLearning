@@ -23,9 +23,10 @@ function ModeNavigation({
           <>
             <button
               type="button"
-              className="mode-tab-btn"
+              className="mode-tab-btn mode-back-btn"
               onClick={onBackToLibrary}
               title="Về Thư viện"
+              aria-label="Về Thư viện"
               style={{ display: 'flex', alignItems: 'center', gap: 6 }}
             >
               <ArrowLeft size={15} color="currentColor" />
@@ -34,6 +35,7 @@ function ModeNavigation({
             <div className="mode-tab-divider" aria-hidden="true" />
           </>
         )}
+        <div className="mode-tabs-grid">
         {/* Tab 1: Flashcard (Chế độ học chính) */}
         <button
           type="button"
@@ -65,6 +67,7 @@ function ModeNavigation({
             <span className="mode-label">{label}</span>
           </button>
         ))}
+        </div>
       </div>
     </nav>
   );

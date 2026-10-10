@@ -12,6 +12,7 @@ import {
   getNotificationPermission,
   requestNotificationPermission,
 } from '../services/notificationService';
+import { isMobileDevice } from '../services/pushNotification';
 import { useModalGuards } from '../hooks/useModalGuards';
 
 function getTimeGreeting() {
@@ -95,7 +96,7 @@ export default function DailyDueGreetingModal({
           />
 
           {/* Title & Greeting */}
-          <div style={{ fontSize: 12, fontWeight: 700, color: '#ffcd1f', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent-star)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>
             {getTimeGreeting()}
           </div>
           <h2 style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 8px 0', letterSpacing: '-0.5px' }}>
@@ -106,7 +107,7 @@ export default function DailyDueGreetingModal({
             {dueSets.length > 0 ? (
               <>
                 Hôm nay bạn có{' '}
-                <strong style={{ color: '#ff725b' }}>{dueSets.length} học phần</strong> ({totalDueCount} từ vựng cần ôn tập để nhớ lâu hơn) trên toàn bộ {totalSetsCount} học phần.
+                <strong style={{ color: 'var(--accent-red)' }}>{dueSets.length} học phần</strong> ({totalDueCount} từ vựng cần ôn tập để nhớ lâu hơn) trên toàn bộ {totalSetsCount} học phần.
               </>
             ) : (
               <>Tuyệt vời! Bạn đã hoàn thành toàn bộ bài ôn hôm nay.</>
@@ -130,7 +131,7 @@ export default function DailyDueGreetingModal({
               <div style={{ fontSize: 11, color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>
                 Học phần tới hạn
               </div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: '#ff725b', marginTop: 2 }}>
+              <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--accent-red)', marginTop: 2 }}>
                 {dueSets.length} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>bộ ({totalDueCount} từ)</span>
               </div>
             </div>
@@ -139,7 +140,7 @@ export default function DailyDueGreetingModal({
               <div style={{ fontSize: 11, color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>
                 Chuỗi Streak
               </div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: '#ffcd1f', marginTop: 2 }}>
+              <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--accent-star)', marginTop: 2 }}>
                 🔥 {streakData.currentStreak || 0} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>ngày</span>
               </div>
             </div>
@@ -245,8 +246,10 @@ export default function DailyDueGreetingModal({
             </button>
           </div>
 
-          {/* Web Notification prompt */}
-          {isNotificationSupported() && notificationState !== 'granted' && (
+          {/* Web Notification prompt — chỉ mobile mới nhắc được mỗi ngày
+             (desktop: nút này chỉ xin quyền Notification cục bộ, không có
+             lịch nhắc nào chạy nền nên ẩn đi cho đỡ rối). */}
+          {isNotificationSupported() && isMobileDevice() && notificationState !== 'granted' && (
             <div
               style={{
                 marginTop: 18,
