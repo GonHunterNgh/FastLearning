@@ -37,7 +37,7 @@ import {
 import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
-import { assignSetToFolder } from './services/exportFolderEngine';
+import { assignSetToFolder, createFolder, updateFolder, deleteFolder, removeSetFromFolder } from './services/exportFolderEngine';
 import { parseCardTerm } from './services/termParser';
 import { Folder, Plus, PlusCircle, Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2 } from 'lucide-react';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -54,7 +54,6 @@ const DailyDueGreetingModal = React.lazy(() => import('./components/DailyDueGree
 const ReminderOnboardingModal = React.lazy(() => import('./components/ReminderOnboardingModal'));
 const CreateSetModal = React.lazy(() => import('./components/CreateSetModal'));
 const SettingsModal = React.lazy(() => import('./components/SettingsModal'));
-const FolderModal = React.lazy(() => import('./components/FolderModal'));
 const AuthModal = React.lazy(() => import('./components/AuthModal'));
 const FeedbackModal = React.lazy(() => import('./components/FeedbackModal'));
 const HandsFreeAudioModal = React.lazy(() => import('./components/HandsFreeAudioModal'));
@@ -79,7 +78,6 @@ export default function App() {
   useEffect(() => {
     foldersRef.current = folders;
   }, [folders]);
-  const [isFolderModalOpen, setIsFolderModalOpen] = useState(false);
   const [isCreateSetOpen, setIsCreateSetOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -448,6 +446,35 @@ export default function App() {
     setActiveFolderId(null);
     setShowLibrary(true);
   };
+
+  const handleToggleSetInFolder = useCallback((folderId, setId) => {
+    const target = foldersRef.current.find((f) => f.id === folderId);
+    if (!target) return;
+    const has = (target.setIds || []).includes(setId);
+    updateFolders(
+      has
+        ? removeSetFromFolder(foldersRef.current, folderId, setId)
+        : assignSetToFolder(foldersRef.current, folderId, setId)
+    );
+  }, [updateFolders]);
+
+  const handleCreateFolder = useCallback((name) => {
+    if (!name || !name.trim()) return;
+    const updated = createFolder(foldersRef.current, { name: name.trim() });
+    updateFolders(updated);
+    const created = updated[updated.length - 1];
+    if (created) setActiveFolderId(created.id);
+  }, [updateFolders]);
+
+  const handleRenameFolder = useCallback((folderId, name) => {
+    if (!name || !name.trim()) return;
+    updateFolders(updateFolder(foldersRef.current, folderId, { name: name.trim() }));
+  }, [updateFolders]);
+
+  const handleDeleteFolder = useCallback((folderId) => {
+    updateFolders(deleteFolder(foldersRef.current, folderId));
+    if (activeFolderId === folderId) setActiveFolderId(null);
+  }, [updateFolders, activeFolderId]);
 
 
   // Filter sets by active folder (if one is selected) and RAISE scheduled sets to the very top!
@@ -1419,7 +1446,7 @@ export default function App() {
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={() => setIsFolderModalOpen(true)}
+                onClick={() => { setActiveFolderId(null); setShowLibrary(true); }}
               >
                 <Plus size={16} />
                 <span>Thêm học phần từ bộ đã có</span>
@@ -1500,7 +1527,12 @@ export default function App() {
                 onOpenSet={(id) => { setActiveFolderId(null); handleSelectSet(id); }}
                 onOpenFolder={setActiveFolderId}
                 onClearFolderFilter={() => setActiveFolderId(null)}
-                onManageFolders={() => setIsFolderModalOpen(true)}
+                onToggleSetInFolder={handleToggleSetInFolder}
+                onCreateFolder={handleCreateFolder}
+                onRenameFolder={handleRenameFolder}
+                onDeleteFolder={handleDeleteFolder}
+                onCreateSet={handleOpenCreateSet}
+                onOpenImport={handleOpenImport}
               />
             ) : (
             <>
@@ -1508,6 +1540,7 @@ export default function App() {
               activeMode={activeMode}
               onSelectMode={handleSelectMode}
               srsStats={activeSetSRSStats}
+              onBackToLibrary={() => setShowLibrary(true)}
             />
 
             {/* Conditional Study Mode Views */}
@@ -1612,27 +1645,6 @@ export default function App() {
               onRestoreBackup={handleRestoreBackup}
               onRestoreSets={handleRestoreSets}
               onSaveSettings={handleSaveSettings}
-            />
-          </Suspense>
-        )}
-
-        {isFolderModalOpen && (
-          <Suspense fallback={null}>
-            <FolderModal
-              isOpen={isFolderModalOpen}
-              onClose={() => setIsFolderModalOpen(false)}
-              folders={folders}
-              sets={sets}
-              activeFolderId={activeFolderId}
-              onSelectFolder={setActiveFolderId}
-              onUpdateFolders={updateFolders}
-              onSelectSet={(setId) => {
-                handleSelectSet(setId);
-              }}
-              onDeleteSet={handleDeleteSet}
-              onOpenCreateSet={handleOpenCreateSet}
-              onOpenImport={handleOpenImport}
-              onImportSet={handleImportSet}
             />
           </Suspense>
         )}

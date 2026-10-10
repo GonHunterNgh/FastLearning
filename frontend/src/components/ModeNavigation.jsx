@@ -1,5 +1,5 @@
 import React from 'react';
-import { Gamepad2, Headphones, Flame, FileQuestion } from 'lucide-react';
+import { Gamepad2, Headphones, Flame, FileQuestion, ArrowLeft } from 'lucide-react';
 
 const GAME_TABS = [
   { mode: 'match', label: 'Ghép thẻ', Icon: Gamepad2, title: 'Ghép từ nhanh' },
@@ -11,6 +11,7 @@ function ModeNavigation({
   activeMode = 'learn',
   onSelectMode,
   srsStats,
+  onBackToLibrary = null,
 }) {
   const dueCount = srsStats?.dueCount || 0;
   const isGameActive = activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz';
@@ -18,6 +19,21 @@ function ModeNavigation({
   return (
     <nav className="mode-navigation-bar" aria-label="Chế độ học tập">
       <div className="mode-tabs-container">
+        {onBackToLibrary && (
+          <>
+            <button
+              type="button"
+              className="mode-tab-btn"
+              onClick={onBackToLibrary}
+              title="Về Thư viện"
+              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+            >
+              <ArrowLeft size={15} color="currentColor" />
+              <span className="mode-label">Thư viện</span>
+            </button>
+            <div className="mode-tab-divider" aria-hidden="true" />
+          </>
+        )}
         {/* Tab 1: Flashcard (Chế độ học chính) */}
         <button
           type="button"

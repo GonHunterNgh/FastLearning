@@ -1958,213 +1958,6 @@ button svg,
   align-items: start;
 }
 
-/* Folder Modal - Responsive Dual-Platform */
-.folder-modal-dialog {
-  max-width: 880px;
-  width: 94%;
-  height: 84vh;
-  max-height: min(84vh, calc(100vh - 48px));
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  margin: auto;
-}
-
-.folder-modal-dialog .modal-header {
-  flex-shrink: 0 !important;
-}
-
-.folder-modal-layout {
-  flex: 1;
-  display: grid;
-  grid-template-columns: 260px 1fr;
-  gap: 16px;
-  overflow: hidden;
-  padding: 16px;
-}
-
-.folder-modal-left {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  border-right: 1px solid var(--border-color);
-  padding-right: 14px;
-  overflow-y: auto;
-}
-
-.folder-modal-right {
-  overflow-y: auto;
-  padding-right: 4px;
-}
-
-.folder-action-bar {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.folder-action-btn {
-  font-size: 13px;
-  padding: 7px 14px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.folder-empty-action-btns {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-  flex-wrap: wrap;
-  justify-content: center;
-}
-
-.folder-empty-btn {
-  font-size: 13px;
-  padding: 8px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.folder-empty-state-box {
-  padding: 28px 16px;
-  background: rgba(255, 255, 255, 0.02);
-  border-radius: var(--radius-md);
-  border: 1px dashed var(--border-color);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  text-align: center;
-}
-
-.folder-set-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  transition: all 0.15s ease;
-}
-
-.folder-set-item:hover {
-  border-color: rgba(66, 85, 255, 0.35);
-}
-
-.folder-modal-footer {
-  border-top: 1px solid var(--border-color);
-  padding: 14px 20px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background: var(--bg-secondary);
-  flex-shrink: 0 !important;
-}
-
-@media (max-width: 768px) {
-  .folder-modal-dialog {
-    width: 96vw !important;
-    max-width: 96vw !important;
-    height: 88vh !important;
-    max-height: calc(100vh - 24px) !important;
-    padding: 0 !important;
-    display: flex !important;
-    flex-direction: column !important;
-    overflow: hidden !important;
-    border-radius: 14px !important;
-    margin: auto !important;
-  }
-
-  .folder-modal-layout {
-    display: flex !important;
-    flex-direction: column !important;
-    gap: 10px !important;
-    padding: 10px 12px !important;
-    overflow-y: auto !important;
-    flex: 1 1 auto !important;
-  }
-
-  .folder-modal-left {
-    border-right: none !important;
-    border-bottom: 1px solid var(--border-color) !important;
-    padding-right: 0 !important;
-    padding-bottom: 8px !important;
-    max-height: 120px !important;
-    flex-shrink: 0;
-  }
-
-  .folder-modal-right {
-    overflow-y: visible !important;
-    flex: 1;
-  }
-
-  .folder-empty-state-box {
-    padding: 14px 10px !important;
-    gap: 8px !important;
-  }
-
-  .folder-action-bar {
-    display: flex !important;
-    flex-wrap: wrap !important;
-    gap: 6px !important;
-    width: 100% !important;
-  }
-
-  .folder-action-btn {
-    flex: 1 1 auto !important;
-    justify-content: center !important;
-    font-size: 12.5px !important;
-    padding: 7px 10px !important;
-    white-space: nowrap !important;
-  }
-
-  .folder-empty-action-btns {
-    display: flex !important;
-    flex-direction: column !important;
-    gap: 6px !important;
-    width: 100% !important;
-    max-width: 280px !important;
-    margin: 8px auto 0 !important;
-  }
-
-  .folder-empty-btn {
-    width: 100% !important;
-    justify-content: center !important;
-    font-size: 12.5px !important;
-    padding: 8px 12px !important;
-    white-space: nowrap !important;
-  }
-
-  .folder-modal-footer {
-    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
-    background: var(--bg-secondary) !important;
-    border-top: 1px solid var(--border-color) !important;
-    flex-shrink: 0 !important;
-  }
-
-  .folder-set-item {
-    flex-direction: column !important;
-    align-items: stretch !important;
-    gap: 10px !important;
-    padding: 12px 10px !important;
-  }
-
-  .folder-set-actions {
-    display: flex !important;
-    justify-content: flex-end !important;
-    width: 100% !important;
-    gap: 8px !important;
-    border-top: 1px dashed rgba(255, 255, 255, 0.08) !important;
-    padding-top: 8px !important;
-  }
-}
-
 /* Google Sheet Importer Styles */
 .sheet-scan-box {
   display: flex;
@@ -8053,10 +7846,29 @@ select:focus {
 .lib-set-meta { font-size: 12px; color: var(--text-secondary); }
 .lib-empty-text { font-size: 14px; color: var(--text-secondary); text-align: center; padding: 20px 0; margin: 0; }
 .lib-manage-btn { align-self: flex-start; white-space: nowrap !important; }
+.lib-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lib-inline-form { display: flex; gap: 8px; align-items: center; }
+.lib-inline-form .form-input { flex: 1; min-width: 0; font-size: 13px; }
+.lib-folder-head { display: flex; align-items: center; gap: 8px; }
+.lib-folder-head-name { font-size: 16px; font-weight: 800; color: var(--text-primary); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-icon-btn { padding: 6px !important; }
+.lib-icon-btn.lib-danger { color: #ff725b; }
+.lib-action-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+.lib-picker { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.lib-picker-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.lib-picker-title { font-size: 14px; font-weight: 700; color: var(--text-primary); }
+.lib-picker-sub { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+.lib-picker-list { display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow-y: auto; padding-right: 4px; }
+.lib-check-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: var(--bg-card); border: 1px solid var(--border-color); cursor: pointer; text-align: left; width: 100%; font-family: inherit; }
+.lib-check-row.assigned { background: rgba(66, 85, 255, 0.12); border-color: #4255ff; }
+.lib-check-box { width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--border-color); display: flex; align-items: center; justify-content: center; color: #fff; flex-shrink: 0; }
+.lib-check-row.assigned .lib-check-box { background: #4255ff; border-color: #4255ff; }
+.lib-check-text { display: flex; flex-direction: column; min-width: 0; }
+.lib-empty-box { display: flex; flex-direction: column; gap: 10px; }
 @media (max-width: 768px) {
   .lib-folder-grid { grid-template-columns: 1fr 1fr; }
   .lib-continue-card { flex-direction: column; align-items: stretch; }
   .lib-continue-card .btn { width: 100%; justify-content: center; }
-  .lib-manage-btn { width: 100%; justify-content: center; }
+  .lib-action-bar .btn { flex: 1 1 auto; justify-content: center; }
 }
 
