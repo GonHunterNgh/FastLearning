@@ -442,11 +442,11 @@ export default function App() {
   };
 
   const handleOpenFolders = () => {
-    if (!currentUserRef.current) {
-      requireAuth('quản lý thư mục học tập', 'login');
-      return;
-    }
-    setIsFolderModalOpen(true);
+    // Nút "Thư mục" trên header: mở giao diện duyệt/chọn kiểu explorer (màn Thư viện),
+    // không mở modal quản lý. Quản lý CRUD vẫn nằm ở nút "Quản lý" trong Thư viện.
+    // Duyệt không cần đăng nhập (khách vẫn thấy bộ demo).
+    setActiveFolderId(null);
+    setShowLibrary(true);
   };
 
 
