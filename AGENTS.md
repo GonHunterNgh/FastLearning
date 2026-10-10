@@ -188,6 +188,7 @@
     git push origin develop
     ```
   - Chỉ đẩy sang `main` khi User xác nhận đã test OK trên `develop` ("Đã test OK trên develop, đẩy lên main giúp tôi").
+  - Quy tắc thường trực (user 2026-10-10): xong 1 feature cần test là push ngay lên `develop`, không dồn nhiều feature mới push.
 
 ---
 
