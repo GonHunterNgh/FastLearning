@@ -102,4 +102,19 @@ def test_ssml_parity_with_cache_key_for_dirty_pos():
         assert normalize_for_cache(f"{clean_text_for_tts(dirty)}_0%_0%", "en-GB-SoniaNeural") == \
                normalize_for_cache(f"{expect}_0%_0%", "en-GB-SoniaNeural")
 
+def test_byok_cache_namespaced_server_key_unchanged():
+    import config
+    from services.tts_service import TTSService, normalize_for_cache
+    svc_server = TTSService()
+    assert svc_server._key_hash == ""
+    svc_byok = TTSService(speech_key="CUSTOMER_KEY_123", speech_region="southeastasia")
+    assert svc_byok._key_hash != ""
+    # Cùng từ + voice: file server khác file BYOK
+    f_s = svc_server.cache_dir / f"{normalize_for_cache('hello_0%_0%', 'en-GB-SoniaNeural', svc_server._key_hash)}.mp3"
+    f_b = svc_byok.cache_dir / f"{normalize_for_cache('hello_0%_0%', 'en-GB-SoniaNeural', svc_byok._key_hash)}.mp3"
+    assert f_s.name != f_b.name
+    # Server-key tường minh vẫn ra file cũ (backward-compat 239 files)
+    svc_explicit = TTSService(speech_key=config.SPEECH_KEY, speech_region=config.SPEECH_REGION)
+    assert svc_explicit._key_hash == ""
+
 

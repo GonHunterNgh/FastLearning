@@ -56,11 +56,14 @@ def clean_text_for_tts(text: str) -> str:
     t = re.sub(r"\s+", " ", t).strip()
     return t
 
-def normalize_for_cache(text: str, voice: str) -> str:
+def normalize_for_cache(text: str, voice: str, key_hash: str = "") -> str:
     t = (text or "").lower().strip()
     t = POS_TAG_PATTERN.sub(" ", t)
     t = re.sub(r"\s+", " ", t).strip()
-    return hashlib.md5(f"{voice}:{t}".encode()).hexdigest()
+    base = f"{voice}:{t}"
+    if key_hash:
+        base = f"{voice}:{t}:{key_hash}"
+    return hashlib.md5(base.encode()).hexdigest()
 # ponytail: lower+collapse, upgrade khi cần rate/pitch trong key
 
 def normalize_text_for_cache(text: str) -> str:
@@ -131,6 +134,10 @@ class TTSService:
         self.speech_region = speech_region or config.SPEECH_REGION
         self.cache_dir = Path(cache_dir or config.AUDIO_CACHE_DIR)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+        import hashlib as _hl
+        _server_key = (config.SPEECH_KEY or "").strip()
+        _mine = (self.speech_key or "").strip()
+        self._key_hash = "" if (not _mine or _mine == _server_key) else _hl.sha256(_mine.encode()).hexdigest()[:12]
         # Tracking dictionary to prevent duplicate concurrent requests to Azure
         self._active_tasks: Dict[str, asyncio.Task] = _SHARED_ACTIVE_TASKS
 
@@ -144,7 +151,7 @@ class TTSService:
         clean_voice, clean_rate, clean_pitch = validate_ssml_params(voice, rate, pitch)
         # Pre-strip POS BEFORE appending rate/pitch: "abandon (v)_0%_0%" would
         # otherwise leave a stray space ("abandon _0%_0%") and fork the key.
-        cache_key = normalize_for_cache(f"{clean_text_for_tts(text)}_{clean_rate}_{clean_pitch}", clean_voice)
+        cache_key = normalize_for_cache(f"{clean_text_for_tts(text)}_{clean_rate}_{clean_pitch}", clean_voice, self._key_hash)
         cache_file = self.cache_dir / f"{cache_key}.mp3"
         if cache_file.exists():
             return cache_file
@@ -163,7 +170,7 @@ class TTSService:
         Cache file được giữ vĩnh viễn, không có TTL.
         """
         voice, rate, pitch = validate_ssml_params(voice, rate, pitch)
-        cache_key = normalize_for_cache(f"{clean_text_for_tts(text)}_{rate}_{pitch}", voice)
+        cache_key = normalize_for_cache(f"{clean_text_for_tts(text)}_{rate}_{pitch}", voice, self._key_hash)
         cache_file = self.cache_dir / f"{cache_key}.mp3"
 
         if cache_file.exists():
