@@ -235,17 +235,17 @@
 
 ---
 
-### 2.19. Mô Hình Trực Tiếp: Antigravity Coder & Self-Reviewer Mode
-- **Bối cảnh**: Grok và OpenCode CLI đã được gỡ bỏ khỏi luồng thực thi (tiết kiệm token và loại bỏ phụ thuộc công cụ ngoài). Antigravity đảm nhiệm trọn vẹn cả 2 vai trò: lập trình viên trực tiếp (Direct Coder) và kiểm duyệt viên độc lập (Self-Reviewer).
-- **Quy tắc thực thi**:
-  1. 👑 **Antigravity Coder**:
+### 2.19. Mô Hình Kết Hợp: Antigravity Coder & Local Thinking Tester (LM Studio)
+- **Bối cảnh**: Tách bạch tuyệt đối giữa người lập trình (Coder) và người kiểm thử độc lập (Tester). Thay vì phụ thuộc vào cloud hay tự mình vừa đá bóng vừa thổi còi, hệ thống kết hợp trực tiếp với Local Thinking Model chạy trên LM Studio.
+- **Phân định vai trò**:
+  1. 👑 **Antigravity Coder (Lead Builder)**:
      - Lập kế hoạch, đọc kỹ code xung quanh và CodeGraph trước khi sửa.
-     - Thực hiện surgical diff (chỉ sửa tối thiểu những dòng cần thiết, không sinh boilerplate).
-  2. 🛡️ **Tự Kiểm Duyệt & Verification (Self-Review Gate)**:
-     - Tự động chạy test suite cục bộ (`backend/venv/bin/pytest`) trước và sau khi sửa.
-     - Tự soi `git diff` toàn diện để bắt lỗi bảo mật, memory/cost leak và edge cases.
-     - Gom các thay đổi thành commit logic, không commit/push lắt nhắt khi chưa qua kiểm thử đầy đủ.
-
+     - Thực hiện surgical diff (chỉ sửa tối thiểu những dòng cần thiết, tuân thủ Ponytail).
+  2. 🛡️ **Dedicated Tester (Local Thinking Model: `mellum2.1-12b-a2.5b-thinking-mlx` tại `http://127.0.0.1:1234`)**:
+     - Hoạt động độc lập qua script `python3 ~/.gemini/config/skills/opencode-tester/scripts/lmstudio_tester.py`.
+     - Sau khi Antigravity sửa code: Tự động chạy review `git diff`, kiểm tra edge cases, lỗ hổng logic, bảo mật và thẩm định kết quả test commands (`pytest`).
+     - Chỉ khi Tester trả về `"status": "PASSED"`, Antigravity mới được đánh dấu hoàn thành và push nhánh `develop`.
+- **Lợi ích**: 100% offline, 0đ chi phí token, bảo mật source code cục bộ, tận dụng chuỗi suy luận sâu (reasoning tokens) của model 12B Thinking trên Apple Silicon.
 
 ---
 
@@ -259,5 +259,7 @@
 | Kiểm thử TTS & Cache | `backend/venv/bin/pytest backend/tests/test_tts.py -v` |
 | Kiểm thử UI Playwright | `backend/venv/bin/python backend/tests/test_ui_playwright.py` |
 | Build kiểm tra Frontend | `npm run build --prefix frontend` |
+| Chạy QA Tester (LM Studio) | `./backend/tools/run_tester.sh --mode diff` |
+| Chạy Test Suite qua QA Tester | `./backend/tools/run_tester.sh --mode test --test-cmd "backend/venv/bin/pytest backend/tests/test_tts.py -q"` |
 
 
