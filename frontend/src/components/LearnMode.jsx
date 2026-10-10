@@ -1169,26 +1169,8 @@ function LearnMode({
                         📚 {currentCard.originSetTitle}
                       </span>
                     )}
-                    {currentCard && relearnFlagsRef.current.has(currentCard.id) && (
-                      <span
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 700,
-                          color: relearnFlagsRef.current.get(currentCard.id) === 1 ? '#22c55e' : '#eab308',
-                          background: relearnFlagsRef.current.get(currentCard.id) === 1 ? 'rgba(34, 197, 94, 0.15)' : 'rgba(234, 179, 8, 0.15)',
-                          padding: '2px 8px',
-                          borderRadius: 12,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                        }}
-                        title="Từ này đang trong diện củng cố: Cần thuộc 2 lần liên tiếp để hoàn thành"
-                      >
-                        <span>🎯 Củng cố:</span>
-                        <span>{relearnFlagsRef.current.get(currentCard.id)}/2</span>
-                        <span>{relearnFlagsRef.current.get(currentCard.id) === 1 ? '🟢⚪' : '⚪⚪'}</span>
-                      </span>
-                    )}
+                    {/* Pill "Củng cố x/2" ẩn theo yêu cầu — logic 2-flag giữ nguyên */}
+
                   </div>
                   <div
                     style={{ display: 'flex', gap: '8px', alignItems: 'center' }}
@@ -1432,26 +1414,8 @@ function LearnMode({
                         📚 {currentCard.originSetTitle}
                       </span>
                     )}
-                    {currentCard && relearnFlagsRef.current.has(currentCard.id) && (
-                      <span
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 700,
-                          color: relearnFlagsRef.current.get(currentCard.id) === 1 ? '#22c55e' : '#eab308',
-                          background: relearnFlagsRef.current.get(currentCard.id) === 1 ? 'rgba(34, 197, 94, 0.15)' : 'rgba(234, 179, 8, 0.15)',
-                          padding: '2px 8px',
-                          borderRadius: 12,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                        }}
-                        title="Từ này đang trong diện củng cố: Cần thuộc 2 lần liên tiếp để hoàn thành"
-                      >
-                        <span>🎯 Củng cố:</span>
-                        <span>{relearnFlagsRef.current.get(currentCard.id)}/2</span>
-                        <span>{relearnFlagsRef.current.get(currentCard.id) === 1 ? '🟢⚪' : '⚪⚪'}</span>
-                      </span>
-                    )}
+                    {/* Pill "Củng cố x/2" ẩn theo yêu cầu — logic 2-flag giữ nguyên */}
+
                   </div>
                   <div
                     style={{ display: 'flex', gap: '8px', alignItems: 'center' }}

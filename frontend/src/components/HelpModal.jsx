@@ -3,7 +3,7 @@ import { X, Flame, Gamepad2, Headphones, ClipboardCheck, Star, Volume2, Keyboard
 import { useModalGuards } from '../hooks/useModalGuards';
 
 const MODES = [
-  { icon: Flame, color: '#ff725b', title: 'Ôn hôm nay', desc: 'Học tập trung các từ đã đến hạn. Nếu không có từ nào đến hạn, bạn vẫn có thể bấm để học toàn bộ học phần.' },
+  { icon: Flame, color: '#ff725b', title: 'Flashcard', desc: 'Học tập trung các từ đã đến hạn. Nếu không có từ nào đến hạn, bạn vẫn có thể bấm để học toàn bộ học phần.' },
   { icon: Gamepad2, color: '#22c55e', title: 'Ghép thẻ', desc: 'Nối từ với nghĩa nhanh, củng cố phản xạ.' },
   { icon: Headphones, color: '#06b6d4', title: 'Chính tả', desc: 'Nghe phát âm rồi gõ đúng từ — luyện tai và chính tả cùng lúc.' },
   { icon: ClipboardCheck, color: '#a855f7', title: 'Luyện thi', desc: 'Trắc nghiệm 4 lựa chọn để kiểm tra nhanh mức độ nhớ.' },
@@ -53,7 +53,7 @@ export default function HelpModal({ isOpen, onClose }) {
           </section>
 
           <section>
-            <h3 style={{ margin: '0 0 8px', fontSize: 14, color: 'var(--text-primary)' }}>Nút 🔥 “Ôn hôm nay” là gì?</h3>
+            <h3 style={{ margin: '0 0 8px', fontSize: 14, color: 'var(--text-primary)' }}>Nút 🔥 “Flashcard” là gì?</h3>
             <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
               Chế độ học chính: lọc đúng các từ cần ôn hôm nay (số trong huy hiệu là số từ chờ bạn ôn).
               Bấm vào vẫn học được toàn bộ học phần khi bạn muốn học tự do — không bị ép buộc.

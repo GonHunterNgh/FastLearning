@@ -217,7 +217,7 @@ export default function MatchMode({
           <div className="resume-actions" style={{ marginTop: 20 }}>
             <button type="button" className="btn btn-primary" onClick={onBackToLearn}>
               <ArrowLeft size={16} />
-              <span>Về Ôn hôm nay</span>
+              <span>Về Flashcard</span>
             </button>
           </div>
         </div>
@@ -319,10 +319,10 @@ export default function MatchMode({
               type="button"
               className="btn btn-secondary"
               onClick={onBackToLearn}
-              title="Quay lại Ôn hôm nay"
+              title="Quay lại Flashcard"
             >
               <ArrowLeft size={16} />
-              <span>Về Ôn hôm nay</span>
+              <span>Về Flashcard</span>
             </button>
             <button
               type="button"
@@ -369,7 +369,7 @@ export default function MatchMode({
           <div className="resume-actions" style={{ marginTop: 28 }}>
             <button type="button" className="btn btn-secondary" onClick={onBackToLearn}>
               <ArrowLeft size={16} />
-              <span>Về Ôn hôm nay</span>
+              <span>Về Flashcard</span>
             </button>
             <button
               type="button"
@@ -409,9 +409,9 @@ export default function MatchMode({
             className="btn btn-ghost"
             onClick={onBackToLearn}
             style={{ fontSize: 13, gap: 4, padding: '6px 10px' }}
-            title="Quay lại Ôn hôm nay"
+            title="Quay lại Flashcard"
           >
-            <span>Về Ôn hôm nay</span>
+            <span>Về Flashcard</span>
           </button>
         </div>
 

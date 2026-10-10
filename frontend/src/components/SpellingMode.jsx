@@ -317,7 +317,7 @@ export default function SpellingMode({
           <div className="resume-actions" style={{ marginTop: 20 }}>
             <button type="button" className="btn btn-secondary" onClick={onBackToLearn}>
               <ArrowLeft size={16} />
-              <span>Về Ôn hôm nay</span>
+              <span>Về Flashcard</span>
             </button>
           </div>
         </div>
@@ -394,7 +394,7 @@ export default function SpellingMode({
           <div className="resume-actions" style={{ marginTop: 24 }}>
             <button type="button" className="btn btn-secondary" onClick={onBackToLearn}>
               <ArrowLeft size={16} />
-              <span>Về Ôn hôm nay</span>
+              <span>Về Flashcard</span>
             </button>
             <button type="button" className="btn btn-primary btn-lg" onClick={handleRestart}>
               <RotateCw size={18} />
@@ -422,7 +422,7 @@ export default function SpellingMode({
             type="button"
             className="btn btn-icon btn-ghost"
             onClick={onBackToLearn}
-            title="Quay lại Ôn hôm nay"
+            title="Quay lại Flashcard"
           >
             <ArrowLeft size={18} />
           </button>
