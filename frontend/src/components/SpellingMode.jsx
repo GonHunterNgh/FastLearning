@@ -555,7 +555,15 @@ export default function SpellingMode({
               className={`spelling-input ${evalState}`}
               placeholder="Gõ từ tiếng Anh bạn nghe được..."
               value={userInput}
-              onChange={(e) => setUserInput(e.target.value)}
+              onChange={(e) => {
+                setUserInput(e.target.value);
+                // Đang gõ lại sau khi sai: ẩn ngay đáp án + gợi ý, khỏi nhìn chép.
+                if (evalState === 'wrong') {
+                  setDiffTokens([]);
+                  setShowAnswer(false);
+                  setHintLevel(0);
+                }
+              }}
               disabled={evalState === 'correct'}
               autoComplete="off"
               autoCorrect="off"
