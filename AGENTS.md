@@ -245,6 +245,9 @@
      - Script vận hành: `python3 ~/.gemini/config/skills/opencode-tester/scripts/lmstudio_tester.py` hoặc `./backend/tools/run_tester.sh`.
      - Quy tắc nghiệm thu: Chỉ khi Tester chính trả về `"status": "PASSED"`, Antigravity mới được đánh dấu hoàn thành và push code lên nhánh `develop`.
 - **Lợi ích**: 100% offline cho khâu test, 0đ chi phí token, bảo mật source code cục bộ, suy luận logic sâu qua reasoning tokens của model 12B Thinking trên Apple Silicon.
+- **Quy tắc phân luồng kiểm thử theo phạm vi (Tiered Testing Directive - 2026-10-11)**:
+  1. ⚡ **Frontend / UI / CSS / Trải nghiệm người dùng**: Antigravity tự kiểm thử trực tiếp (Fast Lane: chạy node test, lint, vite build) trong vài giây để tối ưu tốc độ phản hồi cao nhất, không cần chờ tester bên ngoài.
+  2. 🛡️ **Backend / Logic cốt lõi / API tốn phí (TTS, AI) / Quyền hạn & Dữ liệu**: BẮT BUỘC có sự can thiệp kiểm thử độc lập từ bên ngoài (Primary QA Gatekeeper: LM Studio Mellum 2.1 hoặc OpenCode Tester) để thẩm định git diff, bắt lỗi biên và tránh điểm mù "vừa đá bóng vừa thổi còi".
 
 ---
 
