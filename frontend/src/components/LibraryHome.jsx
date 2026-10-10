@@ -324,19 +324,19 @@ export default function LibraryHome({
               )}
               <button
                 type="button"
-                className="btn btn-ghost btn-sm lib-icon-btn lib-danger"
-                title="Xóa bộ này vĩnh viễn"
-                onClick={() => onDeleteSet && onDeleteSet(s.id)}
-              >
-                <Trash2 size={14} />
-              </button>
-              <button
-                type="button"
                 className="btn btn-primary btn-sm"
                 onClick={() => onOpenSet && onOpenSet(s.id)}
               >
                 <Play size={13} />
                 <span>Học</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm lib-icon-btn lib-danger"
+                title="Xóa bộ này vĩnh viễn"
+                onClick={() => onDeleteSet && onDeleteSet(s.id)}
+              >
+                <Trash2 size={14} />
               </button>
               </div>
             </div>
