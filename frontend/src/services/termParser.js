@@ -130,6 +130,14 @@ export function cleanTextForTTS(text) {
   // Strip study symbols like ~
   cleaned = cleaned.replace(/~/g, '');
 
+  // Expand dictionary abbreviations to full words so TTS reads naturally:
+  // sth -> something, sb -> somebody, s.o. -> someone (never bare "so": real word)
+  cleaned = cleaned
+    .replace(/\bs\.o\.?/gi, 'someone')
+    .replace(/\bs\.t\.?/gi, 'something')
+    .replace(/\bsth\b\.?/gi, 'something')
+    .replace(/\bsb\b\.?/gi, 'somebody');
+
   // Normalize smart quotes and apostrophes to standard ASCII
   cleaned = cleaned.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
 

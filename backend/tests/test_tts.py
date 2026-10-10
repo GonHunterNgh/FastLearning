@@ -5,7 +5,7 @@ import sys
 # Add backend to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from services.tts_service import TTSService, get_audio_cache_key
+from services.tts_service import TTSService, get_audio_cache_key, clean_text_for_tts
 
 def test_audio_cache_key():
     key1 = get_audio_cache_key("hello", "en-US-JennyNeural")
@@ -75,5 +75,10 @@ def test_shared_active_tasks_deduplication():
 def test_cache_key_pos_stripped():
     from services.tts_service import normalize_for_cache
     assert normalize_for_cache("abandon (v)", "en-US-ChristopherNeural") == normalize_for_cache("abandon", "en-US-ChristopherNeural")
+
+def test_abbreviations_expanded_for_tts():
+    assert clean_text_for_tts("tell sb sth") == "tell somebody something"
+    assert clean_text_for_tts("ask s.o. sth") == "ask someone something"
+    assert clean_text_for_tts("so good") == "so good"
 
 

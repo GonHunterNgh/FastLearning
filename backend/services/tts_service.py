@@ -34,6 +34,11 @@ def clean_text_for_tts(text: str) -> str:
     if not text:
         return ""
     t = re.sub(r"\s*\((n|v|adj|adv|a|prep|conj|interj)\)\s*", " ", text, flags=re.IGNORECASE)
+    # Expand dictionary abbreviations so Azure reads full words (never bare "so": real word)
+    t = re.sub(r"\bs\.o\.?", "someone", t, flags=re.IGNORECASE)
+    t = re.sub(r"\bs\.t\.?", "something", t, flags=re.IGNORECASE)
+    t = re.sub(r"\bsth\b\.?", "something", t, flags=re.IGNORECASE)
+    t = re.sub(r"\bsb\b\.?", "somebody", t, flags=re.IGNORECASE)
     t = re.sub(r"\s+", " ", t).strip()
     return t
 
