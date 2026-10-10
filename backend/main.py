@@ -131,7 +131,12 @@ def _due_reminder_tick_sync(now=None):
                             "auth": s.auth,
                         }
                     }
-                    send_web_push(sub_info, payload)
+                    status = send_web_push(sub_info, payload)
+                    if status == "expired":
+                        row = db.query(PushSubscription).filter(PushSubscription.id == s.id).first()
+                        if row is not None:
+                            db.delete(row)
+                            db.commit()
     finally:
         db.close()
 

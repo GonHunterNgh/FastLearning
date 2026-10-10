@@ -122,7 +122,7 @@ def create_schedule(
 
     # Automatically broadcast Web Push Notification to students
     try:
-        from routes.push_routes import send_web_push
+        from routes.push_routes import _send_and_prune
         from models import PushSubscription
 
         query = db.query(PushSubscription).join(User, PushSubscription.user_id == User.id, isouter=True)
@@ -147,7 +147,7 @@ def create_schedule(
                     "auth": s.auth,
                 }
             }
-            background.add_task(send_web_push, sub_info, notification_payload)
+            background.add_task(_send_and_prune, s.id, sub_info, notification_payload)
     except Exception as e:
         # Non-blocking if push service fails
         pass

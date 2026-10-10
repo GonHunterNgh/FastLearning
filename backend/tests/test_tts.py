@@ -81,4 +81,11 @@ def test_abbreviations_expanded_for_tts():
     assert clean_text_for_tts("ask s.o. sth") == "ask someone something"
     assert clean_text_for_tts("so good") == "so good"
 
+def test_pos_full_words_stripped_for_tts():
+    assert clean_text_for_tts("abandon (noun)") == "abandon"
+    assert clean_text_for_tts("abandon (verb)") == "abandon"
+    assert clean_text_for_tts(" acquire (verb) ") == "acquire"
+    assert clean_text_for_tts("word (informal)") == "word"
+    assert clean_text_for_tts("so good") == "so good"
+
 

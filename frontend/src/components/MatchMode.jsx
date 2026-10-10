@@ -15,7 +15,7 @@ import { parseCardTerm } from '../services/termParser';
 import { playAudio } from '../services/api';
 import { audioPrefetchManager } from '../services/audioPrefetchManager';
 import {
-  generateMatchTiles,
+  generateMatchTilesPaged,
   checkMatch,
   formatTime,
   getSetHighScore,
@@ -40,6 +40,9 @@ export default function MatchMode({
   const [elapsedMs, setElapsedMs] = useState(0);
   const [timerActive, setTimerActive] = useState(false);
   const [penaltyFlash, setPenaltyFlash] = useState(false);
+  const [roundIndex, setRoundIndex] = useState(0);
+  const orderRef = useRef([]); // thứ tự deck đã trộn của game hiện tại (các ván paging không overlap)
+  const deckLenRef = useRef(0);
 
   // Compute effective deck based on user choice
   const effectiveDeck = useMemo(() => {
@@ -82,15 +85,16 @@ export default function MatchMode({
     }
   }, [effectiveDeck?.id, totalPairs]);
 
-  // Start new game round
-  const handleStartGame = useCallback(() => {
-    if (!effectiveCards || effectiveCards.length === 0) return;
+  // Start a paged round (multi-round phủ hết deck, mỗi ván timer + kỷ lục riêng)
+  const startRound = useCallback((idx) => {
+    const order = orderRef.current.length > 0 ? orderRef.current : effectiveCards;
+    if (!order || order.length === 0) return;
 
-    const newTiles = generateMatchTiles(effectiveCards, totalPairs);
+    const newTiles = generateMatchTilesPaged(order, totalPairs, idx * totalPairs);
     setTiles(newTiles);
     const roundCards = newTiles
       .filter((t) => t.type === 'term')
-      .map((t) => effectiveCards.find((c) => c.id === t.cardId))
+      .map((t) => order.find((c) => c.id === t.cardId))
       .filter(Boolean);
     audioPrefetchManager.prefetchCardsNow(roundCards);
     setSelectedTile(null);
@@ -98,6 +102,7 @@ export default function MatchMode({
     setWrongIds(new Set());
     setIsNewRecord(false);
     setPenaltyFlash(false);
+    setRoundIndex(idx);
 
     penaltyOffsetRef.current = 0;
     startTimeRef.current = Date.now();
@@ -105,6 +110,23 @@ export default function MatchMode({
     setTimerActive(true);
     setGameState('playing');
   }, [effectiveCards, totalPairs]);
+
+  // Start new game: trộn lại thứ tự deck rồi đánh ván 0
+  const handleStartGame = useCallback(() => {
+    if (!effectiveCards || effectiveCards.length === 0) return;
+    const shuffled = [...effectiveCards];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    orderRef.current = shuffled;
+    deckLenRef.current = shuffled.length;
+    startRound(0);
+  }, [effectiveCards, startRound]);
+
+  const deckLen = deckLenRef.current || effectiveCards.length;
+  const totalRounds = Math.max(1, Math.ceil(deckLen / Math.max(1, totalPairs)));
+  const remainingCount = Math.max(0, deckLen - (roundIndex + 1) * totalPairs);
 
   // Stopwatch timer loop
   useEffect(() => {
@@ -354,7 +376,7 @@ export default function MatchMode({
           )}
 
           <h2 className="resume-title" style={{ marginTop: 8 }}>
-            Tuyệt đỉnh! Bạn đã hoàn thành xuất sắc!
+            {remainingCount > 0 ? `Xong ván ${roundIndex + 1}/${totalRounds}!` : 'Tuyệt đỉnh! Bạn đã hoàn thành xuất sắc!'}
           </h2>
 
           <div className="match-final-time-box">
@@ -371,14 +393,25 @@ export default function MatchMode({
               <ArrowLeft size={16} />
               <span>Về Flashcard</span>
             </button>
-            <button
-              type="button"
-              className="btn btn-primary btn-lg"
-              onClick={handleStartGame}
-            >
-              <RotateCw size={18} />
-              <span>Chơi ván mới</span>
-            </button>
+            {remainingCount > 0 ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-lg"
+                onClick={() => startRound(roundIndex + 1)}
+              >
+                <RotateCw size={18} />
+                <span>Ván tiếp theo (còn {remainingCount} từ)</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary btn-lg"
+                onClick={handleStartGame}
+              >
+                <RotateCw size={18} />
+                <span>Chơi ván mới</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

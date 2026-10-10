@@ -109,4 +109,6 @@ async def parse_google_sheet_url(sheet_url: str) -> Dict[str, Any]:
         "sheetTitle": sheet_title,
         "tabsCount": len(tabs),
         "items": items[:200],
+        "totalItems": len(items),
+        "truncated": len(items) > 200,
     }

@@ -28,7 +28,8 @@ from typing import Dict, List, Optional, Tuple
 import config
 from services.tts_service import (
     atomic_write_bytes,
-    get_audio_cache_key,
+    clean_text_for_tts,
+    normalize_for_cache,
     validate_ssml_params,
 )
 from services.voice_slots import VOICE_SLOTS
@@ -91,7 +92,7 @@ class LocalTTSService:
     def get_cached_file(self, text: str, voice: str = "en-GB-SoniaNeural",
                         rate: str = "0%", pitch: str = "0%") -> Optional[Path]:
         voice, rate, pitch = validate_ssml_params(voice, rate, pitch)
-        f = self.cache_dir / f"{get_audio_cache_key(f'{text}_{rate}_{pitch}', voice)}.mp3"
+        f = self.cache_dir / f"{normalize_for_cache(f'{clean_text_for_tts(text)}_{rate}_{pitch}', voice)}.mp3"
         return f if f.exists() else None
 
     def _voice_kwargs(self, voice: str) -> dict:
@@ -106,12 +107,13 @@ class LocalTTSService:
     async def synthesize_speech(self, text: str, voice: str = "en-GB-SoniaNeural",
                                 rate: str = "0%", pitch: str = "0%") -> Tuple[bytes, bool]:
         voice, rate, pitch = validate_ssml_params(voice, rate, pitch)
-        key = get_audio_cache_key(f"{text}_{rate}_{pitch}", voice)
+        cleaned = clean_text_for_tts(text)
+        key = normalize_for_cache(f"{cleaned}_{rate}_{pitch}", voice)
         f = self.cache_dir / f"{key}.mp3"
         if f.exists():
             return f.read_bytes(), True
         model, kind = _load_model()
-        kw = {"text": text.strip(), "num_step": self.num_step,
+        kw = {"text": cleaned, "num_step": self.num_step,
               **self._voice_kwargs(voice)}
         if kind == "torch":
             kw["speed"] = _rate_to_speed(rate)  # MLX: rate chua ho tro, van giu trong key

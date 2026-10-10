@@ -29,22 +29,36 @@ def validate_ssml_params(voice: str, rate: str = "0%", pitch: str = "0%") -> Tup
 
     return clean_voice, clean_rate, clean_pitch
 
+# 1 pattern POS duy nhất cho mọi đường key/speak (mirror POS_MAP frontend):
+# (n)/(noun), (v)/(verb), (adj)/(adjective), (adv)/(adverb), (prep), (conj),
+# (pron), (interj), (phr v), (idiom), (n/v)... — thêm tag mới thì sửa 1 chỗ này.
+POS_TAG_PATTERN = re.compile(
+    r"\s*\((?:n(?:\.|oun)?|v(?:\.|erb)?|a(?:dj(?:\.|ective)?)?|adv(?:\.|erb)?|"
+    r"prep(?:\.|osition)?|conj(?:\.|unction)?|pron(?:\.|oun)?|interj(?:\.|ection)?|"
+    r"phr\s*v|phrasal\s*verb|idiom|"
+    r"n[,\/]\s*v|v[,\/]\s*n|noun[,\/]\s*verb|verb[,\/]\s*noun)\)\s*",
+    re.IGNORECASE,
+)
+
 def clean_text_for_tts(text: str) -> str:
-    """Strip POS tags like (n)/(v)/(adj)/(adv) so Azure never reads them aloud."""
+    """Strip POS tags like (n)/(v)/(noun)/(verb) so Azure never reads them aloud."""
     if not text:
         return ""
-    t = re.sub(r"\s*\((n|v|adj|adv|a|prep|conj|interj)\)\s*", " ", text, flags=re.IGNORECASE)
+    t = POS_TAG_PATTERN.sub(" ", text)
     # Expand dictionary abbreviations so Azure reads full words (never bare "so": real word)
     t = re.sub(r"\bs\.o\.?", "someone", t, flags=re.IGNORECASE)
     t = re.sub(r"\bs\.t\.?", "something", t, flags=re.IGNORECASE)
     t = re.sub(r"\bsth\b\.?", "something", t, flags=re.IGNORECASE)
     t = re.sub(r"\bsb\b\.?", "somebody", t, flags=re.IGNORECASE)
+    # Catch-all như frontend: ngoặc còn sót (vd "(informal)") cũng không được đọc
+    t = re.sub(r"\([^)]*\)", " ", t)
+    t = re.sub(r"\[[^\]]*\]", " ", t)
     t = re.sub(r"\s+", " ", t).strip()
     return t
 
 def normalize_for_cache(text: str, voice: str) -> str:
     t = (text or "").lower().strip()
-    t = re.sub(r"\s*\((n|v|adj|adv|a|prep|conj|interj)\)\s*", " ", t)
+    t = POS_TAG_PATTERN.sub(" ", t)
     t = re.sub(r"\s+", " ", t).strip()
     return hashlib.md5(f"{voice}:{t}".encode()).hexdigest()
 # ponytail: lower+collapse, upgrade khi cần rate/pitch trong key
@@ -55,7 +69,7 @@ def normalize_text_for_cache(text: str) -> str:
     # Normalize smart quotes & apostrophes: ‘ ’ -> ' and “ ” -> "
     t = text.replace("‘", "'").replace("’", "'").replace("“", '"').replace("”", '"')
     # Strip POS tags so legacy key path also avoids double billing
-    t = re.sub(r"\s*\((n|v|adj|adv|a|prep|conj|interj)\)\s*", " ", t, flags=re.IGNORECASE)
+    t = POS_TAG_PATTERN.sub(" ", t)
     # Collapse multiple whitespaces/newlines into a single space
     t = re.sub(r"\s+", " ", t).strip()
     return t.lower()

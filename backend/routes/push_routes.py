@@ -113,6 +113,24 @@ def send_web_push(subscription_info: Dict[str, Any], payload_data: Dict[str, Any
         logger.warning(f"WebPush delivery failed: {e}")
         return "failed"
 
+def _send_and_prune(sub_id: int, subscription_info: Dict[str, Any], payload_data: Dict[str, Any]) -> str:
+    """Gửi push nền + tự xóa sub đã chết (404/410/lệch VAPID) để bảng không phình.
+    Chạy trong BackgroundTasks với session riêng (không dùng session của request)."""
+    from database import SessionLocal
+    status = send_web_push(subscription_info, payload_data)
+    if status == "expired":
+        db = SessionLocal()
+        try:
+            row = db.query(PushSubscription).filter(PushSubscription.id == sub_id).first()
+            if row is not None:
+                db.delete(row)
+                db.commit()
+        except Exception:
+            db.rollback()
+        finally:
+            db.close()
+    return status
+
 @router.post("/broadcast")
 def broadcast_notification(
     payload: PushMessageRequest,
@@ -147,7 +165,7 @@ def broadcast_notification(
                 "auth": s.auth,
             }
         }
-        background.add_task(send_web_push, sub_info, notification_payload)
+        background.add_task(_send_and_prune, s.id, sub_info, notification_payload)
 
     # Delivery is background-queued (BackgroundTasks); counts below are QUEUED, not delivered.
     return {
@@ -266,11 +284,12 @@ def send_due_reminders(
                         "auth": s.auth,
                     }
                 }
-                background.add_task(send_web_push, sub_info, payload)
+                background.add_task(_send_and_prune, s.id, sub_info, payload)
                 notified_count += 1
 
+    # Background-queued nên đây là số đã xếp hàng, không phải đã gửi tới tay.
     return {
         "status": "ok",
         "message": f"Đã xếp hàng gửi nhắc nhở siêu dễ thương tới {notified_count} thiết bị của học viên!",
-        "notified_devices": notified_count,
+        "queued_devices": notified_count,
     }

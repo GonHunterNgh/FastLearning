@@ -1044,9 +1044,10 @@ export default function ImportModal({
                       />
                       <span>Chọn tất cả ({selectedSheetItemIds.size}/{sheetData.items.length} bài)</span>
                     </label>
-                    <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      {sheetData.sheetTitle} • {sheetData.tabsCount} tab đã quét
-                    </span>
+                      <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                        {sheetData.sheetTitle} • {sheetData.tabsCount} tab đã quét
+                        {sheetData.truncated ? ` • Chỉ hiện 200/${sheetData.totalItems} dòng đầu` : ''}
+                      </span>
                   </div>
 
                   <div className="sheet-items-list">
