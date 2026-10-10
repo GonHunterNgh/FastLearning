@@ -195,15 +195,15 @@
 ---
 
 ### 2.16. Mô Hình Mặc Định: Manager-Orchestrator & Watchdog Liveness Heartbeat
-- **Bối cảnh & Triệu chứng**: Đọc và sửa hàng chục file trực tiếp trong cửa sổ chat chính làm context phình to (100k-200k tokens), gây tốn chi phí và làm AI bị loãng chú ý (Attention Drift). Nếu subagent bị kẹt do interactive prompt hoặc loop thì session bị đơ. Ngược lại, nếu kill cứng nhắc đúng 60s khi subagent đang chạy test/build sẽ làm gãy công việc.
+- **Bối cảnh & Triệu chứng**: Đọc và sửa hàng chục file trực tiếp trong cửa sổ chat chính làm context phình to (100k-200k tokens), gây tốn chi phí và làm AI bị loãng chú ý (Attention Drift). Nếu subagent bị kẹt do interactive prompt hoặc loop thì session bị đơ. Ngược lại, nếu kill cứng nhắc đúng 90s khi subagent đang chạy test/build sẽ làm gãy công việc.
 - **CẤM**: 
   - KHÔNG đọc hàng chục file code vào context chính khi giải quyết task đa file (> 1 file).
   - KHÔNG dispatch subagents mà không đặt Watchdog timer giám sát.
-  - TUYỆT ĐỐI KHÔNG kill subagent đúng 60s nếu subagent vẫn đang chạy bình thường, không bị nghẽn/treo.
+  - TUYỆT ĐỐI KHÔNG kill subagent đúng 90s nếu subagent vẫn đang chạy bình thường, không bị nghẽn/treo.
 - **ĐÚNG**:
   - Antigravity hoạt động như **Manager / Orchestrator**: Context chính luôn tinh gọn (< 25k tokens), phân rã task thành các nhóm file độc lập và giao việc cho **Subagents song song (Parallel dispatch)**.
-  - BẮT BUỘC đặt **Watchdog Timer 60s** (`schedule(DurationSeconds=60, TimerCondition='any')`) ngầm mỗi khi dispatch subagents như một nhịp heartbeat kiểm tra sinh tồn.
-  - Khi timer 60s kích hoạt: Gọi `manage_subagents(Action='list')` bắt mạch `stateDetail`. Nếu subagent vẫn đang tiến triển (đang chạy tool, chạy test suite, build code) -> BẮT BUỘC gia hạn thêm timer 60s. CHỈ gọi `manage_subagents(Action='kill')` khi subagent bị kẹt loop, đơ không sinh output hoặc chờ input ảo.
+  - BẮT BUỘC đặt **Watchdog Timer 90s** (`schedule(DurationSeconds=90, TimerCondition='any')`) ngầm mỗi khi dispatch subagents như một nhịp heartbeat kiểm tra sinh tồn.
+  - Khi timer 90s kích hoạt: Gọi `manage_subagents(Action='list')` bắt mạch `stateDetail`. Nếu subagent vẫn đang tiến triển (đang chạy tool, chạy test suite, build code) -> BẮT BUỘC gia hạn thêm timer 90s. CHỈ gọi `manage_subagents(Action='kill')` khi subagent bị kẹt loop, đơ không sinh output hoặc chờ input ảo.
 
 ---
 
