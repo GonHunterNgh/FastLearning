@@ -45,6 +45,8 @@ services:
         value: mailto:admin@quizfast.app
     # Audio cache (cache/audio) vẫn nằm trên disk ephemeral ở gói Free — chấp nhận trade-off:
     # redeploy hiếm, chi phí Azure tái tạo mỗi lần rất nhỏ, KHÔNG thêm TTL/xóa cache (AGENTS.md 2.5).
+    # Warm audio sau deploy (off-peak): python backend/tools/warm_audio_cache.py en-GB-SoniaNeural
+    # Giám sát disk audio: sh backend/tools/disk_alert.sh (cảnh báo khi >400MB)
     # Muốn giữ cache qua redeploy: nâng instance có trả phí rồi gắn disk và đặt env:
     #   disk:
     #     name: quizfast-data
