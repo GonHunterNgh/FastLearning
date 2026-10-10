@@ -1,5 +1,4 @@
 import time
-import asyncio
 import ipaddress
 from collections import defaultdict
 from functools import wraps

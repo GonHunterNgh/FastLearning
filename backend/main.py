@@ -11,10 +11,9 @@ from pydantic import BaseModel, Field
 from typing import Optional, List
 
 import config
-from database import engine, Base, SessionLocal, get_db
+from database import engine, Base, SessionLocal
 from models import User
-from auth import hash_password, verify_password, get_current_approved_user
-import models
+from auth import hash_password, get_current_approved_user
 from routes import auth_routes, sync_routes, feedback_routes, schedule_routes, push_routes, admin_disk
 from services.tts_service import TTSService, aclose_shared_http_client
 from services.ai_service import AIService

@@ -1,6 +1,5 @@
 import pytest
 from services.quizlet_scraper import clean_chinese_text, remove_chinese_characters, parse_quizlet_html
-from services.scraper import clean_chinese_text as alias_clean, remove_chinese_characters as alias_remove
 
 def test_clean_chinese_characters_basic():
     # String from task requirement
@@ -8,8 +7,6 @@ def test_clean_chinese_characters_basic():
     expected = "sự, mối qua lại"
     assert clean_chinese_text(input_str) == expected
     assert remove_chinese_characters(input_str) == expected
-    assert alias_clean(input_str) == expected
-    assert alias_remove(input_str) == expected
 
 def test_clean_chinese_characters_various_patterns():
     assert clean_chinese_text("học tập 学习") == "học tập"

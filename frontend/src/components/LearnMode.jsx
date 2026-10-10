@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { parseCardTerm } from '../services/termParser';
 import { playAudio, fetchBatchPhonetics, translateExample } from '../services/api';
+import { audioPrefetchManager } from '../services/audioPrefetchManager';
 import {
   getDueCards,
   calculateNextReviewIPU,
@@ -161,12 +162,20 @@ function LearnMode({
 
       if (newCards.length > 0) {
         const initializedNew = newCards.map((c) => initCardSRS(c, todayStr));
-        setInitialQueueCount((prev) => prev + initializedNew.length);
         return [...updatedQueue, ...initializedNew];
       }
       return updatedQueue;
     });
+
+    if (newCards.length > 0) {
+      setInitialQueueCount((prev) => prev + newCards.length);
+    }
   }, [set?.cards, todayStr]);
+
+  // Prefetch: nạp deck Học vào manager 1 lần khi đổi bộ (key theo set.id, không theo object identity)
+  useEffect(() => {
+    audioPrefetchManager.setCards(initializedCards);
+  }, [set?.id]);
 
   // Handle Escape key to exit Focus Mode
   useEffect(() => {
@@ -830,10 +839,11 @@ function LearnMode({
     prevShowingEnglishRef.current = false;
   };
 
-  // Progress percentage
+  // Progress percentage (unique: mỗi thẻ tính 1 lần, không nhân đôi thẻ học lại)
+  const reviewedUnique = Math.max(0, initialQueueCount - reviewQueue.length);
   const progressPercent = Math.min(
     100,
-    Math.round((reviewedCount / Math.max(1, initialQueueCount)) * 100)
+    Math.round((reviewedUnique / Math.max(1, initialQueueCount)) * 100)
   );
 
   // Stage display info (simplified)

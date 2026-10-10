@@ -72,8 +72,12 @@ export default function SpellingMode({
   const [attemptedFirstTimeSet, setAttemptedFirstTimeSet] = useState(new Set());
   const [isFinished, setIsFinished] = useState(false);
 
-  // Sync queue when effectiveDeck changes
+  // Sync queue when deck identity changes (string key — không reset theo object identity)
+  const deckKey = `${effectiveDeck?.id || 'none'}-${effectiveCards.length}-${selectedDeckSource}`;
+  const prevDeckKeyRef = useRef('');
   useEffect(() => {
+    if (prevDeckKeyRef.current === deckKey) return;
+    prevDeckKeyRef.current = deckKey;
     setQueue([...effectiveCards]);
     setInitialTotal(effectiveCards.length);
     setCurrentIndex(0);
@@ -84,7 +88,7 @@ export default function SpellingMode({
     setFirstTryCorrectCount(0);
     setAttemptedFirstTimeSet(new Set());
     setIsFinished(false);
-  }, [effectiveDeck]);
+  }, [deckKey]);
 
   // Prefetch: nạp deck Chính tả vào manager (cửa sổ 10 từ) khi đổi deck
   useEffect(() => {
