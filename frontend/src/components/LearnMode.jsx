@@ -870,7 +870,7 @@ function LearnMode({
           </button>
 
           <div className="zen-focus-counter">
-            <span>{Math.min(reviewedCount + 1, set?.cards?.length || 1)} / {set?.cards?.length || 1}</span>
+            <span>{reviewQueue.length > 0 ? Math.min(reviewedUnique + 1, initialQueueCount || 1) : initialQueueCount || 0} / {initialQueueCount || set?.cards?.length || 1}</span>
           </div>
 
           <div style={{ width: 44 }} />
