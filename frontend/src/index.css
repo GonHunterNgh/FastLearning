@@ -8173,5 +8173,6 @@ select:focus {
 [data-theme="light"] .mode-dropdown-menu { background: #ffffff; border-color: var(--border-color); box-shadow: 0 12px 32px rgba(0,0,0,.18); backdrop-filter: none; -webkit-backdrop-filter: none; }
 [data-theme="light"] .btn-spelling-hint { color: var(--amber); border-color: rgba(183,121,31,.45); background: var(--amber-soft); }
 [data-theme="light"] .btn-spelling-hint:hover:not(:disabled) { border-color: var(--amber); background: rgba(183,121,31,.18); }
-[data-theme="light"] .mode-tab-btn.has-due:not(.active) { color: var(--amber); background: var(--amber-soft); border: 1px solid rgba(183,121,31,.45); }
+[data-theme="light"] .mode-tab-btn.has-due:not(.active) { color: var(--amber); background: var(--amber-soft); border: 1px solid rgba(0,0,0,.6); }
+[data-theme="light"] .mode-tab-dropdown-btn.active { border: 1px solid rgba(0,0,0,.6); }
 
