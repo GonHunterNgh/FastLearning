@@ -63,6 +63,7 @@ export default function SpellingMode({
   // Evaluation states: 'answering' | 'correct' | 'wrong' | 'retry_wrong'
   const [evalState, setEvalState] = useState('answering');
   const [diffTokens, setDiffTokens] = useState([]);
+  const [showAnswer, setShowAnswer] = useState(false);
 
   // Audio playing indicator
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
@@ -86,6 +87,7 @@ export default function SpellingMode({
     setHintLevel(0);
     setEvalState('answering');
     setDiffTokens([]);
+    setShowAnswer(false);
     setFirstTryCorrectCount(0);
     setAttemptedFirstTimeSet(new Set());
     setIsFinished(false);
@@ -145,6 +147,7 @@ export default function SpellingMode({
       setHintLevel(0);
       setEvalState('answering');
       setDiffTokens([]);
+      setShowAnswer(false);
 
       handleSpeak(targetWord);
 
@@ -214,6 +217,10 @@ export default function SpellingMode({
         const diff = diffSpelling(userInput, targetWord);
         setDiffTokens(diff);
         setEvalState('wrong');
+        setShowAnswer(false);
+        // Sai thì tự lộ chữ sai đầu tiên, khỏi cần bấm gợi ý
+        const firstWrong = diff.findIndex((t) => t.status !== 'correct');
+        if (firstWrong >= 0) setHintLevel(Math.min(targetWord.length, firstWrong + 1));
 
         // Re-queue this card at the end of queue for reinforcement
         setQueue((prevQueue) => [...prevQueue, currentCard]);
@@ -226,13 +233,6 @@ export default function SpellingMode({
   const handleUseHint = useCallback(() => {
     if (!targetWord) return;
     setHintLevel((prev) => Math.min(targetWord.length - 1, prev + 1));
-    if (inputRef.current) inputRef.current.focus();
-  }, [targetWord]);
-
-  // Hint: lộ toàn bộ đáp án
-  const handleRevealAll = useCallback(() => {
-    if (!targetWord) return;
-    setHintLevel(targetWord.length);
     if (inputRef.current) inputRef.current.focus();
   }, [targetWord]);
 
@@ -580,16 +580,6 @@ export default function SpellingMode({
               <Lightbulb size={14} />
               <span>Gợi ý chữ cái</span>
             </button>
-            <button
-              type="button"
-              className="btn-spelling-hint"
-              onClick={handleRevealAll}
-              disabled={evalState !== 'answering'}
-              title="Lộ toàn bộ đáp án"
-            >
-              <Eye size={14} />
-              <span>Lộ đáp án</span>
-            </button>
 
             <span className="spelling-enter-hint">Nhấn <strong>Enter</strong> để kiểm tra</span>
           </div>
@@ -651,7 +641,18 @@ export default function SpellingMode({
               </div>
             </div>
 
-            {/* Expected Answer */}
+            {/* Expected Answer: giấu sau box, bấm mới lộ */}
+            {!showAnswer ? (
+              <button
+                type="button"
+                className="spelling-reveal-box"
+                onClick={() => setShowAnswer(true)}
+                title="Xem đáp án đúng"
+              >
+                <Eye size={16} />
+                <span>Xem đáp án</span>
+              </button>
+            ) : (
             <div className="spelling-expected-box">
               <span>Đáp án đúng:</span>
               <strong className="expected-word">{targetWord}</strong>
@@ -666,6 +667,7 @@ export default function SpellingMode({
                 <Volume2 size={16} />
               </button>
             </div>
+            )}
           </div>
         )}
       </div>

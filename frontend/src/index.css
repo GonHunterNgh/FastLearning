@@ -8176,3 +8176,8 @@ select:focus {
 [data-theme="light"] .mode-tab-btn.has-due:not(.active) { color: var(--amber); background: var(--amber-soft); border: 1px solid rgba(0,0,0,.6); }
 [data-theme="light"] .mode-tab-dropdown-btn.active { border: 1px solid rgba(0,0,0,.6); }
 
+/* Box xem đáp án (spelling wrong): bấm mới lộ */
+.spelling-reveal-box { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 12px; padding: 12px; border-radius: 12px; border: 2px dashed rgba(255,205,31,.5); background: rgba(255,205,31,.08); color: #ffcd1f; font-size: 14px; font-weight: 700; cursor: pointer; font-family: inherit; }
+.spelling-reveal-box:hover { background: rgba(255,205,31,.16); }
+[data-theme="light"] .spelling-reveal-box { color: var(--amber); border-color: rgba(183,121,31,.55); background: var(--amber-soft); }
+
