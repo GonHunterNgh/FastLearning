@@ -235,17 +235,16 @@
 
 ---
 
-### 2.19. Mô Hình Kết Hợp: Antigravity Coder & Local Thinking Tester (LM Studio)
-- **Bối cảnh**: Tách bạch tuyệt đối giữa người lập trình (Coder) và người kiểm thử độc lập (Tester). Thay vì phụ thuộc vào cloud hay tự mình vừa đá bóng vừa thổi còi, hệ thống kết hợp trực tiếp với Local Thinking Model chạy trên LM Studio.
-- **Phân định vai trò**:
-  1. 👑 **Antigravity Coder (Lead Builder)**:
-     - Lập kế hoạch, đọc kỹ code xung quanh và CodeGraph trước khi sửa.
-     - Thực hiện surgical diff (chỉ sửa tối thiểu những dòng cần thiết, tuân thủ Ponytail).
-  2. 🛡️ **Dedicated Tester (Local Thinking Model: `mellum2.1-12b-a2.5b-thinking-mlx` tại `http://127.0.0.1:1234`)**:
-     - Hoạt động độc lập qua script `python3 ~/.gemini/config/skills/opencode-tester/scripts/lmstudio_tester.py`.
-     - Sau khi Antigravity sửa code: Tự động chạy review `git diff`, kiểm tra edge cases, lỗ hổng logic, bảo mật và thẩm định kết quả test commands (`pytest`).
-     - Chỉ khi Tester trả về `"status": "PASSED"`, Antigravity mới được đánh dấu hoàn thành và push nhánh `develop`.
-- **Lợi ích**: 100% offline, 0đ chi phí token, bảo mật source code cục bộ, tận dụng chuỗi suy luận sâu (reasoning tokens) của model 12B Thinking trên Apple Silicon.
+### 2.19. Mô Hình Kết Hợp 4 Trụ Cột: Coder, Reviewer, Memory & Tester Chính
+- **Bối cảnh**: Tách bạch tuyệt đối các vai trò trong chu trình phát triển phần mềm, không dẫm chân lên nhau:
+  1. 👑 **Lead Developer / Coder (Antigravity)**: Lập kế hoạch, đọc kỹ code/CodeGraph, trực tiếp viết và sửa code (surgical diff, ponytail).
+  2. 🛡️ **Architecture & Fresh-Eyes Reviewer (OpenCode)**: Đảm nhận Co-Thinking phản biện Pre-Mortem và Cold Code Review ở Phase P6.
+  3. 🧠 **Persistent Memory (claude-mem MCP)**: Đồng bộ context, observations và memory xuyên suốt các phiên làm việc của Antigravity và OpenCode.
+  4. 🧪 **Tester Chính (Primary QA Gatekeeper — LM Studio Mellum 2.1 Thinking tại `http://127.0.0.1:1234`)**:
+     - Phụ trách toàn quyền kiểm thử tự động, thẩm định `git diff`, bắt lỗi biên, và phân tích output của test suites (`pytest`, `npm test`).
+     - Script vận hành: `python3 ~/.gemini/config/skills/opencode-tester/scripts/lmstudio_tester.py` hoặc `./backend/tools/run_tester.sh`.
+     - Quy tắc nghiệm thu: Chỉ khi Tester chính trả về `"status": "PASSED"`, Antigravity mới được đánh dấu hoàn thành và push code lên nhánh `develop`.
+- **Lợi ích**: 100% offline cho khâu test, 0đ chi phí token, bảo mật source code cục bộ, suy luận logic sâu qua reasoning tokens của model 12B Thinking trên Apple Silicon.
 
 ---
 
