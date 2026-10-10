@@ -33,6 +33,7 @@ export default function Header({
   onLogout,
   onOpenFeedback,
   onOpenAnalytics,
+  onOpenLibrary = () => {},
 }) {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
@@ -93,7 +94,7 @@ export default function Header({
     <header className="app-header">
       <div className="header-container">
         <div className="header-left">
-          <div className="logo-brand">
+          <div className="logo-brand" onClick={onOpenLibrary} style={{ cursor: 'pointer' }}>
             <img src="/logo.png" alt="QuizFast Logo" className="logo-icon-img" />
             <span>QuizFast</span>
           </div>
@@ -762,7 +763,7 @@ export default function Header({
         <div className="mobile-drawer-overlay" onClick={() => setIsDrawerOpen(false)}>
           <div className="mobile-drawer-content" onClick={(e) => e.stopPropagation()}>
             <div className="mobile-drawer-header">
-              <div className="logo-brand">
+          <div className="logo-brand" onClick={onOpenLibrary} style={{ cursor: 'pointer' }}>
                 <img src="/logo.png" alt="QuizFast Logo" className="logo-icon-img" />
                 <span>QuizFast</span>
               </div>

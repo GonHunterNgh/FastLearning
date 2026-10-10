@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import Header from './components/Header';
+import LibraryHome from './components/LibraryHome';
 import LearnMode from './components/LearnMode';
 import ModeNavigation from './components/ModeNavigation';
 import MatchMode from './components/MatchMode';
@@ -67,6 +68,7 @@ export default function App() {
   const [appSettings, setAppSettings] = useState(() => getAppSettings());
   const [folders, setFolders] = useState(() => getFolders());
   const [activeFolderId, setActiveFolderId] = useState(null);
+  const [showLibrary, setShowLibrary] = useState(true);
 
   const setsRef = useRef(sets);
   useEffect(() => {
@@ -553,6 +555,7 @@ export default function App() {
   const handleSelectSet = useCallback((id, preserveMode = false) => {
     setActiveId(id);
     setActiveSetId(id);
+    setShowLibrary(false);
     if (!preserveMode) {
       setActiveMode('learn');
       setActiveStudyMode('learn');
@@ -1126,6 +1129,7 @@ export default function App() {
       setActiveStudyMode('flashcards');
       setActiveMode('flashcards');
     }
+    setShowLibrary(false);
     setActiveImportJob(null);
     setActiveBatchJob(null);
   };
@@ -1218,6 +1222,7 @@ export default function App() {
       setActiveId(targetSetId);
       setActiveSetId(targetSetId);
     }
+    setShowLibrary(false);
     setActiveMode('due');
     setActiveStudyMode('due');
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
@@ -1235,6 +1240,7 @@ export default function App() {
         sets={filteredSets}
         activeSetId={activeSet?.id}
         onSelectSet={handleSelectSet}
+        onOpenLibrary={() => setShowLibrary(true)}
         onOpenCreateSet={handleOpenCreateSet}
         onOpenImport={handleOpenImport}
         onOpenSettings={() => setIsSettingsOpen(true)}
@@ -1485,6 +1491,19 @@ export default function App() {
             </div>
 
             {/* Mode Navigation Tabs (Học & Ôn tập / Ghép thẻ / Chính tả) */}
+            {showLibrary ? (
+              <LibraryHome
+                folders={folders}
+                sets={sets}
+                activeSetId={activeSet?.id}
+                activeFolderId={activeFolderId}
+                onOpenSet={(id) => handleSelectSet(id)}
+                onOpenFolder={setActiveFolderId}
+                onClearFolderFilter={() => setActiveFolderId(null)}
+                onManageFolders={() => setIsFolderModalOpen(true)}
+              />
+            ) : (
+            <>
             <ModeNavigation
               activeMode={activeMode}
               onSelectMode={handleSelectMode}
@@ -1539,6 +1558,8 @@ export default function App() {
                 recentLearnedCards={recentLearnedCards}
                 onSaveRecentLearned={handleSaveRecentLearned}
               />
+            )}
+            </>
             )}
           </>
         )}
