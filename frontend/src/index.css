@@ -2472,13 +2472,7 @@ select:focus {
 }
 
 .mode-tab-divider {
-  width: 1px;
-  height: 16px;
-  background: var(--border-color);
-  margin: 0 2px;
-  flex-shrink: 0;
-  opacity: 0.8;
-  transition: opacity 0.2s ease;
+  display: none;
 }
 
 .mode-tab-btn.active + .mode-tab-divider,
