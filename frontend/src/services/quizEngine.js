@@ -101,8 +101,9 @@ export function generateQuiz(cards = [], options = {}) {
 
       const distractorDefs = [];
       for (const other of shuffledOthers) {
-        if (!distractorDefs.includes(other.definition.trim())) {
-          distractorDefs.push(other.definition.trim());
+        const t = other.definition.trim();
+        if (!distractorDefs.some((d) => d.text === t)) {
+          distractorDefs.push({ text: t, cardId: other.id });
         }
         if (distractorDefs.length >= 3) break;
       }
@@ -111,17 +112,18 @@ export function generateQuiz(cards = [], options = {}) {
       let fallbackIdx = 0;
       while (distractorDefs.length < 3 && fallbackIdx < FALLBACK_DISTRACTORS.length) {
         const candidate = FALLBACK_DISTRACTORS[fallbackIdx++];
-        if (candidate !== correctDef && !distractorDefs.includes(candidate)) {
-          distractorDefs.push(candidate);
+        if (candidate !== correctDef && !distractorDefs.some((d) => d.text === candidate)) {
+          distractorDefs.push({ text: candidate, cardId: null });
         }
       }
 
       const allOptions = shuffleArray([
-        { id: `opt_${i}_correct`, text: correctDef, isCorrect: true },
-        ...distractorDefs.slice(0, 3).map((text, idx) => ({
+        { id: `opt_${i}_correct`, text: correctDef, isCorrect: true, cardId: card.id },
+        ...distractorDefs.slice(0, 3).map((d, idx) => ({
           id: `opt_${i}_dist_${idx}`,
-          text,
+          text: d.text,
           isCorrect: false,
+          cardId: d.cardId,
         })),
       ]);
 
@@ -139,14 +141,18 @@ export function generateQuiz(cards = [], options = {}) {
       // 2. ĐÚNG / SAI: 50% Đúng, 50% tráo định nghĩa khác
       const isStatementTrue = Math.random() < 0.5;
       let displayedDefinition = card.definition.trim();
+      let displayedCardId = card.id;
 
       if (!isStatementTrue) {
         const otherCards = validCards.filter((c) => c.id !== card.id && c.definition.trim() !== card.definition.trim());
         if (otherCards.length > 0) {
-          displayedDefinition = otherCards[Math.floor(Math.random() * otherCards.length)].definition.trim();
+          const picked = otherCards[Math.floor(Math.random() * otherCards.length)];
+          displayedDefinition = picked.definition.trim();
+          displayedCardId = picked.id;
         } else {
           // Fallback distractor definition
           displayedDefinition = FALLBACK_DISTRACTORS[i % FALLBACK_DISTRACTORS.length];
+          displayedCardId = null;
         }
       }
 
@@ -157,6 +163,7 @@ export function generateQuiz(cards = [], options = {}) {
         headword,
         prompt: headword,
         displayedDefinition,
+        displayedCardId,
         isStatementTrue,
         subPrompt: `Định nghĩa dưới đây có đúng với từ "${headword}" không?`,
         correctAnswer: isStatementTrue ? 'Đúng' : 'Sai',
@@ -186,12 +193,12 @@ export function generateQuiz(cards = [], options = {}) {
       // Tạo 4 phương án từ vựng (1 đúng + 3 nhiễu)
       const otherWords = validCards
         .filter((c) => c.id !== card.id)
-        .map((c) => getTargetSpellingWord(c.term) || cleanTextForTTS(c.term))
-        .filter((w) => w && w.toLowerCase() !== headword.toLowerCase());
+        .map((c) => ({ text: getTargetSpellingWord(c.term) || cleanTextForTTS(c.term), cardId: c.id }))
+        .filter((w) => w.text && w.text.toLowerCase() !== headword.toLowerCase());
 
       const distractorWords = [];
       for (const w of shuffleArray(otherWords)) {
-        if (!distractorWords.includes(w)) {
+        if (!distractorWords.some((d) => d.text === w.text)) {
           distractorWords.push(w);
         }
         if (distractorWords.length >= 3) break;
@@ -200,17 +207,18 @@ export function generateQuiz(cards = [], options = {}) {
       let fbWordIdx = 0;
       while (distractorWords.length < 3 && fbWordIdx < FALLBACK_WORD_DISTRACTORS.length) {
         const cand = FALLBACK_WORD_DISTRACTORS[fbWordIdx++];
-        if (cand.toLowerCase() !== headword.toLowerCase() && !distractorWords.includes(cand)) {
-          distractorWords.push(cand);
+        if (cand.toLowerCase() !== headword.toLowerCase() && !distractorWords.some((d) => d.text === cand)) {
+          distractorWords.push({ text: cand, cardId: null });
         }
       }
 
       const wordOptions = shuffleArray([
-        { id: `opt_${i}_correct_word`, text: headword, isCorrect: true },
-        ...distractorWords.slice(0, 3).map((text, idx) => ({
+        { id: `opt_${i}_correct_word`, text: headword, isCorrect: true, cardId: card.id },
+        ...distractorWords.slice(0, 3).map((w, idx) => ({
           id: `opt_${i}_dist_word_${idx}`,
-          text,
+          text: w.text,
           isCorrect: false,
+          cardId: w.cardId,
         })),
       ]);
 
@@ -274,6 +282,54 @@ export function checkAnswer(question, answer) {
     isCorrect,
     correctAnswer: String(correctAnswer),
   };
+}
+
+/**
+ * Tìm thẻ theo id trong deck (để tra nghĩa/từ của đáp án nhiễu).
+ */
+export function findCardById(cards = [], id) {
+  if (!id) return null;
+  return (Array.isArray(cards) ? cards : []).find((c) => c && c.id === id) || null;
+}
+
+function ownerHeadword(owner) {
+  if (!owner) return '';
+  return getTargetSpellingWord(owner.term) || cleanTextForTTS(owner.term);
+}
+
+/**
+ * Giải thích 1 câu sai: đáp án người dùng thuộc về từ nào + lý do trực tiếp.
+ * Dùng chung cho giải thích ngay lúc sai và màn hình xem lại cuối bài.
+ * @returns {{ userAns, correctAns, userExtra, tfNote, reason }}
+ */
+export function explainWrongAnswer(question = {}, userAnswer = '', cards = []) {
+  const q = question || {};
+  const userAns = String(userAnswer ?? '');
+  const correctAns = String(q.correctAnswer ?? '');
+  const myCardId = q.card && q.card.id;
+  let userExtra = '';
+  let tfNote = '';
+
+  if (q.type === 'multiple_choice' || q.type === 'fill_blank') {
+    const opt = (q.options || []).find((o) => String(o.text) === userAns);
+    const owner = findCardById(cards, opt && opt.cardId);
+    if (owner && owner.id !== myCardId) {
+      userExtra =
+        q.type === 'multiple_choice'
+          ? ` (= từ "${ownerHeadword(owner)}")`
+          : ` (nghĩa: "${owner.definition}")`;
+    }
+  } else if (q.type === 'true_false') {
+    const owner = findCardById(cards, q.displayedCardId);
+    if (owner && owner.id !== myCardId) {
+      tfNote = `Định nghĩa trên là của từ "${ownerHeadword(owner)}", không phải "${q.headword}".`;
+    }
+  }
+
+  const meaning = (q.card && q.card.definition) || '';
+  const showMeaning = meaning && meaning !== correctAns ? ` (nghĩa: ${meaning})` : '';
+  const reason = `Vì sao sai: bạn chọn ${userAns || '(Bỏ trống)'}, đáp án là ${correctAns}${showMeaning}`;
+  return { userAns, correctAns, userExtra, tfNote, reason };
 }
 
 /**

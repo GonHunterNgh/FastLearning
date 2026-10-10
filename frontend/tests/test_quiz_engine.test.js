@@ -4,6 +4,7 @@ import {
   generateQuiz,
   checkAnswer,
   evaluateQuizResults,
+  explainWrongAnswer,
 } from '../src/services/quizEngine.js';
 
 const mockCards = [
@@ -246,4 +247,51 @@ test('TDD: evaluateQuizResults grades accurately and assigns correct ranks', () 
   assert.equal(res4.correctCount, 4);
   assert.equal(res4.percentage, 40);
   assert.equal(res4.rank, 'Cần cố gắng');
+});
+
+test('TDD: distractor options carry cardId for meaning lookup', () => {
+  const quiz = generateQuiz(mockCards, { count: 5, includeTypes: ['multiple_choice'] });
+  assert.equal(quiz.length, 5);
+  for (const q of quiz) {
+    assert.equal(q.options.length, 4);
+    for (const o of q.options) {
+      if (o.isCorrect) {
+        assert.equal(o.cardId, q.card.id);
+      } else if (o.cardId) {
+        assert.ok(mockCards.some((c) => c.id === o.cardId));
+      }
+    }
+  }
+});
+
+test('TDD: true_false tracks displayedDefinition owner card', () => {
+  const quiz = generateQuiz(mockCards, { count: 10, includeTypes: ['true_false'] });
+  for (const q of quiz) {
+    assert.ok('displayedCardId' in q);
+    if (!q.isStatementTrue && q.displayedCardId) {
+      assert.ok(mockCards.some((c) => c.id === q.displayedCardId));
+    }
+  }
+});
+
+test('TDD: explainWrongAnswer annotates wrong choice with owner meaning', () => {
+  const quiz = generateQuiz(mockCards, { count: 5, includeTypes: ['multiple_choice'] });
+  const q = quiz[0];
+  const wrong = q.options.find((o) => !o.isCorrect && o.cardId);
+  assert.ok(wrong, 'needs a card-backed distractor');
+  const info = explainWrongAnswer(q, wrong.text, mockCards);
+  assert.ok(info.userExtra.length > 0, 'wrong definition must map to its headword');
+
+  const tfq = {
+    type: 'true_false',
+    card: mockCards[0],
+    headword: 'abandon',
+    displayedDefinition: mockCards[1].definition,
+    displayedCardId: 'c2',
+    isStatementTrue: false,
+    correctAnswer: 'Sai',
+    options: [{ text: 'Đúng' }, { text: 'Sai' }],
+  };
+  const tfInfo = explainWrongAnswer(tfq, 'Đúng', mockCards);
+  assert.ok(tfInfo.tfNote.includes('collaborate'), 'false statement must name owner word');
 });

@@ -15,7 +15,7 @@ import {
   FileQuestion,
   ChevronRight,
 } from 'lucide-react';
-import { generateQuiz, checkAnswer, evaluateQuizResults } from '../services/quizEngine';
+import { generateQuiz, checkAnswer, evaluateQuizResults, explainWrongAnswer } from '../services/quizEngine';
 import { playAudio } from '../services/api';
 import { getTargetSpellingWord, diffSpelling } from '../services/spellingEngine';
 import { cleanTextForTTS } from '../services/termParser';
@@ -111,6 +111,18 @@ export default function QuizMode({
   }, []);
 
   const currentQuestion = questions[currentIndex] || null;
+
+  // Giải thích ngay lúc sai (dùng chung helper với màn xem lại cuối bài)
+  const selectedAnswerValue = selectedOption
+    ? (selectedOption.text !== undefined ? selectedOption.text : selectedOption.value)
+    : null;
+  const checkedWrongInfo =
+    answerState === 'checked' &&
+    selectedAnswerValue != null &&
+    currentQuestion &&
+    !checkAnswer(currentQuestion, selectedAnswerValue).isCorrect
+      ? explainWrongAnswer(currentQuestion, selectedAnswerValue, effectiveCards)
+      : null;
 
   // Phát âm Azure TTS
   const handleSpeak = useCallback(async (text) => {
@@ -328,10 +340,9 @@ export default function QuizMode({
                     const q = item.question || {};
                     const headword = q.headword || getTargetSpellingWord(q.card?.term || '') || q.prompt;
                     const ipa = q.card?.ipa || '';
-                    const userAns = String(item.userAnswer || '(Bỏ trống)');
-                    const correctAns = String(item.correctAnswer ?? '');
-                    const meaning = q.card?.definition || '';
-                    const showMeaning = meaning && meaning !== correctAns ? ` (nghĩa: ${meaning})` : '';
+                    const wrongInfo = explainWrongAnswer(q, item.userAnswer, effectiveCards);
+                    const userAns = wrongInfo.userAns || '(Bỏ trống)';
+                    const correctAns = wrongInfo.correctAns;
                     const spellingDiff =
                       q.type === 'fill_blank' ? diffSpelling(userAns, correctAns) : null;
                     return (
@@ -373,18 +384,19 @@ export default function QuizMode({
                       {q.type === 'true_false' && q.displayedDefinition && (
                         <div style={{ fontSize: 13, color: '#4255ff', fontWeight: 600, marginBottom: 6 }}>
                           👉 {q.displayedDefinition}
+                          {wrongInfo.tfNote ? ` ${wrongInfo.tfNote}` : ''}
                         </div>
                       )}
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
                         <div style={{ color: '#ff725b' }}>
-                          ✖ Câu trả lời của bạn: <strong>{userAns}</strong>
+                          ✖ Câu trả lời của bạn: <strong>{userAns}{wrongInfo.userExtra}</strong>
                         </div>
                         <div style={{ color: '#23c289' }}>
                           ✔ Đáp án chính xác: <strong>{correctAns}</strong>
                         </div>
                         <div style={{ color: 'var(--text-secondary)' }}>
-                          Vì sao sai: bạn chọn {userAns}, đáp án là {correctAns}{showMeaning}
+                          {wrongInfo.reason}
                         </div>
                         {spellingDiff && (
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 2, marginTop: 2 }} title="So sánh từng ký tự">
@@ -672,6 +684,33 @@ export default function QuizMode({
               );
             })}
           </div>
+
+          {/* Giải thích ngay lúc trả lời sai */}
+          {checkedWrongInfo && (
+            <div
+              style={{
+                marginTop: 14,
+                padding: '12px 16px',
+                borderRadius: 10,
+                border: '1px solid rgba(255, 114, 91, 0.4)',
+                background: 'rgba(255, 114, 91, 0.08)',
+                fontSize: 13,
+                lineHeight: 1.5,
+                color: 'var(--text-primary)',
+                animation: 'fadeIn 0.2s ease',
+              }}
+            >
+              <div style={{ fontWeight: 700, color: '#ff725b', marginBottom: 4 }}>
+                ⚠ Sai rồi — lý do trực tiếp:
+              </div>
+              <div>{checkedWrongInfo.reason}{checkedWrongInfo.userExtra}</div>
+              {checkedWrongInfo.tfNote && (
+                <div style={{ marginTop: 4, color: '#4255ff', fontWeight: 600 }}>
+                  👉 {checkedWrongInfo.tfNote}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Action Row after answering */}
           {answerState === 'checked' && (
