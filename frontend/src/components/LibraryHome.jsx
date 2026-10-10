@@ -311,6 +311,7 @@ export default function LibraryHome({
                 <div className="lib-set-title">{s.title}</div>
                 <div className="lib-set-meta">{s.cards?.length || 0} thẻ</div>
               </div>
+              <div className="lib-row-actions">
               {activeFolder && (
                 <button
                   type="button"
@@ -337,6 +338,7 @@ export default function LibraryHome({
                 <Play size={13} />
                 <span>Học</span>
               </button>
+              </div>
             </div>
           ))}
         </div>
