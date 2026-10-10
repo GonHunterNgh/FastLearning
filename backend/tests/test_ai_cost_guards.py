@@ -157,7 +157,7 @@ class _FakeAsyncClient:
     async def __aexit__(self, *exc):
         return False
 
-    async def post(self, url, headers=None, json=None):
+    async def post(self, url, headers=None, json=None, timeout=None):
         _FakeAsyncClient.captured_payloads.append(dict(json))
         return _FakeResponse()
 
@@ -165,7 +165,7 @@ class _FakeAsyncClient:
 def test_enrich_words_sends_bounded_max_tokens(monkeypatch):
     """Payload AI cho enrich phải có max_tokens, scale theo số từ, trần 4000."""
     _FakeAsyncClient.captured_payloads.clear()
-    monkeypatch.setattr("services.ai_service.httpx.AsyncClient", _FakeAsyncClient)
+    monkeypatch.setattr("services.ai_service.get_shared_http_client", lambda: _FakeAsyncClient())
 
     from services.ai_service import AIService
 
@@ -197,7 +197,7 @@ def test_suggest_result_cached_across_calls(monkeypatch):
 
     ai_response_cache.clear()
     _FakeAsyncClient.captured_payloads.clear()
-    monkeypatch.setattr("services.ai_service.httpx.AsyncClient", _FakeAsyncClient)
+    monkeypatch.setattr("services.ai_service.get_shared_http_client", lambda: _FakeAsyncClient())
 
     service = AIService(api_key="test-key")
     first = asyncio.run(service.suggest_word_details("dog"))
@@ -216,7 +216,7 @@ def test_enrich_result_cached_by_normalized_word_batch(monkeypatch):
 
     ai_response_cache.clear()
     _FakeAsyncClient.captured_payloads.clear()
-    monkeypatch.setattr("services.ai_service.httpx.AsyncClient", _FakeAsyncClient)
+    monkeypatch.setattr("services.ai_service.get_shared_http_client", lambda: _FakeAsyncClient())
 
     service = AIService(api_key="test-key")
     first = asyncio.run(service.enrich_words(["Cat", "dog"]))
