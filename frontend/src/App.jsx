@@ -1497,7 +1497,7 @@ export default function App() {
                 sets={sets}
                 activeSetId={activeSet?.id}
                 activeFolderId={activeFolderId}
-                onOpenSet={(id) => handleSelectSet(id)}
+                onOpenSet={(id) => { setActiveFolderId(null); handleSelectSet(id); }}
                 onOpenFolder={setActiveFolderId}
                 onClearFolderFilter={() => setActiveFolderId(null)}
                 onManageFolders={() => setIsFolderModalOpen(true)}
