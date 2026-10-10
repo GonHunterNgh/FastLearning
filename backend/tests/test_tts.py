@@ -88,4 +88,18 @@ def test_pos_full_words_stripped_for_tts():
     assert clean_text_for_tts("word (informal)") == "word"
     assert clean_text_for_tts("so good") == "so good"
 
+def test_ssml_parity_with_cache_key_for_dirty_pos():
+    from services.tts_service import clean_text_for_tts, normalize_for_cache
+    for dirty, expect in [
+        ("conversion (noun)", "conversion"),
+        ("run (informal)", "run"),
+        ("hello [adj]", "hello"),
+        ("at present (phr v)", "at present"),
+        ("abandon (v)", "abandon"),
+    ]:
+        assert clean_text_for_tts(dirty) == expect
+        # key của dirty phải bằng key của text sạch (không fork key)
+        assert normalize_for_cache(f"{clean_text_for_tts(dirty)}_0%_0%", "en-GB-SoniaNeural") == \
+               normalize_for_cache(f"{expect}_0%_0%", "en-GB-SoniaNeural")
+
 

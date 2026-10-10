@@ -178,9 +178,8 @@ class TTSService:
             raise ValueError("Azure Speech Key is not configured.")
 
         async def _fetch_from_azure() -> bytes:
-            clean_text = re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F]", "", text.strip())
-            clean_text = clean_text.replace("‘", "'").replace("’", "'").replace("“", '"').replace("”", '"')
-            clean_text = re.sub(r"\s*\((n|v|adj|adv|a|prep|conj|interj)\)\s*", " ", clean_text, flags=re.IGNORECASE)
+            clean_text = clean_text_for_tts(text.strip())
+            clean_text = re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F]", "", clean_text)
             clean_text = re.sub(r"\s+", " ", clean_text).strip()
             escaped_text = html.escape(clean_text)
             ssml = (
