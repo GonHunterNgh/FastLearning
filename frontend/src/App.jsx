@@ -5,7 +5,7 @@ import ModeNavigation from './components/ModeNavigation';
 import MatchMode from './components/MatchMode';
 import SpellingMode from './components/SpellingMode';
 import QuizMode from './components/QuizMode';
-import { getQuizletImportStatus, cancelQuizletImport, fetchTodaySchedules, scrapeQuizlet, fetchBatchPhonetics } from './services/api';
+import { getQuizletImportStatus, cancelQuizletImport, fetchTodaySchedules, enqueueQuizletImport, pollQuizletImportUntilDone, fetchBatchPhonetics } from './services/api';
 import {
   getSets,
   saveSets,
@@ -931,7 +931,8 @@ export default function App() {
       }
 
       try {
-        const scraped = await scrapeQuizlet(item.quizletUrl, abortController.signal);
+        const enq = await enqueueQuizletImport(item.quizletUrl, autoGenerateIpa, selectedFolderId || null, abortController.signal);
+        const scraped = await pollQuizletImportUntilDone(enq.job_id, { signal: abortController.signal });
         if (scraped && scraped.terms && scraped.terms.length > 0) {
           let cards = scraped.terms.map((t, cIdx) => {
             const parsed = parseCardTerm(t.term);

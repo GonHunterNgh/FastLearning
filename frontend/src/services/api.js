@@ -455,6 +455,22 @@ export async function getQuizletImportStatus(jobId, signal = null) {
   return await response.json();
 }
 
+// Poll queue job tới terminal, trả về job.result ({title, count, terms}).
+export async function pollQuizletImportUntilDone(jobId, { signal = null, intervalMs = 1500, timeoutMs = 120000 } = {}) {
+  const started = Date.now();
+  for (;;) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const st = await getQuizletImportStatus(jobId, signal);
+    if (st.status === 'completed') return st.result || {};
+    if (st.status === 'failed' || st.status === 'cancelled') throw new Error(st.error || 'Nhập Quizlet thất bại.');
+    if (Date.now() - started > timeoutMs) throw new Error('Hết thời gian chờ Quizlet.');
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(resolve, intervalMs);
+      signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')); }, { once: true });
+    });
+  }
+}
+
 export async function cancelQuizletImport(jobId) {
   try {
     const response = await fetch(`/api/import-quizlet/cancel/${jobId}`, {

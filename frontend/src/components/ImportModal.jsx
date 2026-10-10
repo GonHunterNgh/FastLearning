@@ -20,8 +20,8 @@ import {
   Rocket,
 } from 'lucide-react';
 import {
-  scrapeQuizlet,
   enqueueQuizletImport,
+  pollQuizletImportUntilDone,
   fetchBatchPhonetics,
   parseGoogleSheet,
 } from '../services/api';
@@ -413,7 +413,8 @@ export default function ImportModal({
         });
 
         try {
-          const scraped = await scrapeQuizlet(item.quizletUrl);
+          const enq = await enqueueQuizletImport(item.quizletUrl, autoGenerateIpa, selectedFolderId || null);
+          const scraped = await pollQuizletImportUntilDone(enq.job_id);
           if (scraped && scraped.terms && scraped.terms.length > 0) {
             let cards = scraped.terms.map((t, cIdx) => ({
               id: 'c-' + Date.now() + '-' + i + '-' + cIdx,
