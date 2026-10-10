@@ -1534,7 +1534,7 @@ export default function App() {
             </div>
 
             {/* Mode Navigation Tabs (Học & Ôn tập / Ghép thẻ / Chính tả) */}
-            {showLibrary ? (
+            {showLibrary || (activeFolderId && filteredSets.length === 0) ? (
               <LibraryHome
                 folders={folders}
                 sets={sets}
