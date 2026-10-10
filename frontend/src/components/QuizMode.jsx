@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { generateQuiz, checkAnswer, evaluateQuizResults } from '../services/quizEngine';
 import { playAudio } from '../services/api';
-import { getTargetSpellingWord } from '../services/spellingEngine';
+import { getTargetSpellingWord, diffSpelling } from '../services/spellingEngine';
 import { cleanTextForTTS } from '../services/termParser';
 import { audioPrefetchManager } from '../services/audioPrefetchManager';
 import { toast } from '../services/toast';
@@ -324,7 +324,17 @@ export default function QuizMode({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {quizResults.details
                   .filter((d) => !d.isCorrect)
-                  .map((item, idx) => (
+                  .map((item, idx) => {
+                    const q = item.question || {};
+                    const headword = q.headword || getTargetSpellingWord(q.card?.term || '') || q.prompt;
+                    const ipa = q.card?.ipa || '';
+                    const userAns = String(item.userAnswer ?? '(Bỏ trống)');
+                    const correctAns = String(item.correctAnswer ?? '');
+                    const meaning = q.card?.definition || '';
+                    const showMeaning = meaning && meaning !== correctAns ? ` (nghĩa: ${meaning})` : '';
+                    const spellingDiff =
+                      q.type === 'fill_blank' ? diffSpelling(userAns, correctAns) : null;
+                    return (
                     <div
                       key={idx}
                       style={{
@@ -336,7 +346,7 @@ export default function QuizMode({
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                         <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
-                          {item.question.headword || item.question.prompt}
+                          {q.headword || q.prompt}
                         </span>
                         <span
                           style={{
@@ -348,28 +358,74 @@ export default function QuizMode({
                             fontWeight: 600,
                           }}
                         >
-                          {item.question.type === 'multiple_choice'
+                          {q.type === 'multiple_choice'
                             ? 'Trắc nghiệm'
-                            : item.question.type === 'true_false'
+                            : q.type === 'true_false'
                             ? 'Đúng / Sai'
                             : 'Điền từ'}
                         </span>
                       </div>
 
                       <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 6 }}>
-                        {item.question.subPrompt}
+                        {q.subPrompt}
                       </div>
+
+                      {q.type === 'true_false' && q.displayedDefinition && (
+                        <div style={{ fontSize: 13, color: '#4255ff', fontWeight: 600, marginBottom: 6 }}>
+                          👉 {q.displayedDefinition}
+                        </div>
+                      )}
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
                         <div style={{ color: '#ff725b' }}>
-                          ✖ Câu trả lời của bạn: <strong>{String(item.userAnswer || '(Bỏ trống)')}</strong>
+                          ✖ Câu trả lời của bạn: <strong>{userAns}</strong>
                         </div>
                         <div style={{ color: '#23c289' }}>
-                          ✔ Đáp án chính xác: <strong>{String(item.correctAnswer)}</strong>
+                          ✔ Đáp án chính xác: <strong>{correctAns}</strong>
+                        </div>
+                        <div style={{ color: 'var(--text-secondary)' }}>
+                          Vì sao sai: bạn chọn {userAns}, đáp án là {correctAns}{showMeaning}
+                        </div>
+                        {spellingDiff && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 2, marginTop: 2 }} title="So sánh từng ký tự">
+                            {spellingDiff.map((t, ti) => (
+                              <span
+                                key={ti}
+                                style={{
+                                  padding: '0 3px',
+                                  borderRadius: 4,
+                                  background:
+                                    t.status === 'correct'
+                                      ? 'rgba(35, 194, 137, 0.2)'
+                                      : 'rgba(255, 114, 91, 0.2)',
+                                  color: t.status === 'correct' ? '#23c289' : '#ff725b',
+                                  textDecoration: t.status === 'correct' ? 'none' : 'underline',
+                                }}
+                              >
+                                {t.status === 'missing' ? `_${t.expected}` : t.char || t.expected}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                          {ipa && (
+                            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{ipa}</span>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => handleSpeak(headword)}
+                            title="Nghe lại phát âm từ này"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', fontSize: 12 }}
+                          >
+                            <span>🔊</span>
+                            <span>Nghe lại</span>
+                          </button>
                         </div>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
               </div>
             </div>
           )}
@@ -431,6 +487,19 @@ export default function QuizMode({
                 📚 {s.title}
               </option>
             ))}
+        </select>
+        {/* Số câu hỏi — gắn state questionCountChoice có sẵn */}
+        <select
+          value={questionCountChoice}
+          onChange={(e) => setQuestionCountChoice(Number(e.target.value))}
+          title="Chọn số câu hỏi"
+          style={{ maxWidth: 150, fontSize: 12, padding: '4px 10px' }}
+          className="lobby-deck-select"
+        >
+          <option value={5}>5 câu</option>
+          <option value={10}>10 câu</option>
+          <option value={20}>20 câu</option>
+          <option value={effectiveCards.length}>Tất cả ({effectiveCards.length})</option>
         </select>
       </div>
 
@@ -507,7 +576,7 @@ export default function QuizMode({
               className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
               onClick={(e) => {
                 e.stopPropagation();
-                handleSpeak(currentQuestion.headword || currentQuestion.prompt);
+                handleSpeak(currentQuestion.headword);
               }}
               onTouchStart={(e) => e.stopPropagation()}
               title="Phát âm tiếng Anh chuẩn Azure TTS"

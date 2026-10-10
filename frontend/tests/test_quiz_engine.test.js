@@ -171,6 +171,27 @@ test('TDD: checkAnswer correctly parses true/false across boolean and string inp
   assert.equal(checkAnswer(tfFalseQuestion, 'Đúng').isCorrect, false);
 });
 
+test('TDD: generateQuiz pages without repeat when count exceeds deck size', () => {
+  const tinyCards = [
+    { id: 't1', term: 'explore (v)', definition: 'khám phá' },
+    { id: 't2', term: 'innovate (v)', definition: 'đổi mới sáng tạo' },
+  ];
+
+  const quiz = generateQuiz(tinyCards, { count: 6, includeTypes: ['multiple_choice'] });
+  assert.equal(quiz.length, 6);
+
+  // Mỗi trang đủ deck (2 câu) phải phủ đủ 2 thẻ, không lặp trong trang
+  for (let start = 0; start < 6; start += 2) {
+    const pageIds = quiz.slice(start, start + 2).map((q) => q.card.id);
+    assert.equal(new Set(pageIds).size, 2, `Page starting at ${start} must cover both cards without repeat`);
+  }
+
+  // Không lặp thẻ liên tiếp ở biên trang
+  for (let i = 1; i < quiz.length; i++) {
+    assert.notEqual(quiz[i].card.id, quiz[i - 1].card.id, `No immediate repeat at index ${i}`);
+  }
+});
+
 test('TDD: evaluateQuizResults grades accurately and assigns correct ranks', () => {
   const questions = [
     { id: 'q_1', type: 'multiple_choice', correctAnswer: 'A' },

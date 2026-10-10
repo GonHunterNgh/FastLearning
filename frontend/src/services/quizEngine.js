@@ -71,11 +71,25 @@ export function generateQuiz(cards = [], options = {}) {
   if (validCards.length === 0) return [];
 
   const questions = [];
-  const shuffledCards = shuffleArray(validCards);
+
+  // Paging: mỗi trang deck trộn lại để tránh lặp thứ tự khi count > len,
+  // và tránh lặp thẻ liên tiếp ở biên trang.
+  let pageCards = [];
+  const nextPage = () => {
+    pageCards = shuffleArray(validCards);
+    if (questions.length > 0 && pageCards.length > 1) {
+      const lastCardId = questions[questions.length - 1].card?.id;
+      if (lastCardId != null && pageCards[0]?.id === lastCardId) {
+        [pageCards[0], pageCards[1]] = [pageCards[1], pageCards[0]];
+      }
+    }
+  };
+  nextPage();
 
   for (let i = 0; i < count; i++) {
-    // Luân phiên chọn thẻ từ danh sách đã trộn
-    const card = shuffledCards[i % shuffledCards.length];
+    if (i > 0 && i % validCards.length === 0) nextPage();
+    // Lấy thẻ theo vị trí trang đã trộn (paging, không lặp trong trang)
+    const card = pageCards[i % pageCards.length];
     const headword = getTargetSpellingWord(card.term) || cleanTextForTTS(card.term);
     const targetType = includeTypes[i % includeTypes.length];
 
