@@ -10,7 +10,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import User, StudySet, UserActivityLog
+from models import User, StudySet, UserActivityLog, PushSubscription
 from auth import get_admin_user, decode_access_token, security
 from services.activity_service import get_user_activity_summary, calculate_user_streak
 
@@ -137,8 +137,8 @@ def aggregate_student_reports(
     """
     start_date, end_date, today_str = compute_date_range(period, date_param, month_param, year_param)
 
-    # 1. Truy vấn danh sách học viên
-    query = db.query(User).filter(User.role != "admin")
+    # 1. Truy vấn danh sách người dùng (bao gồm học viên và admin)
+    query = db.query(User)
     if class_name and class_name != "all":
         query = query.filter(User.class_name == class_name)
     users = query.all()
@@ -253,12 +253,19 @@ def aggregate_student_reports(
         else:
             retention_rate = 0.0
 
+        # Kiểm tra thiết bị nhận thông báo đẩy Web Push
+        push_devices = db.query(PushSubscription).filter(PushSubscription.user_id == u.id).count()
+        has_push = bool(push_devices > 0)
+
         student_records.append({
             "id": u.id,
             "username": u.username,
             "full_name": u.full_name or u.username,
-            "class_name": getattr(u, "class_name", "Lớp A") or "Lớp A",
+            "role": u.role or "user",
+            "class_name": getattr(u, "class_name", None) or ("Quản trị viên" if u.role == "admin" else "Lớp A"),
             "is_approved": u.is_approved,
+            "has_push": has_push,
+            "push_devices": push_devices,
             "cards_studied": cards_studied,
             "reviews_count": reviews_count,
             "correct_count": act_summary["correct_count"],
@@ -408,8 +415,9 @@ def export_reports_csv(
 
     writer.writerow([
         "Hạng",
-        "Tên học viên",
+        "Họ và tên",
         "Tên đăng nhập",
+        "Vai trò",
         "Lớp",
         "Số từ học trong kỳ",
         "Số lượt ôn",
@@ -434,6 +442,7 @@ def export_reports_csv(
             s["rank"],
             s["full_name"],
             s["username"],
+            "Quản trị viên" if s.get("role") == "admin" else "Học viên",
             s["class_name"],
             s["cards_studied"],
             s["reviews_count"],

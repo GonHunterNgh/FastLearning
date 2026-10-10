@@ -34,6 +34,7 @@ import {
   Download,
   Search,
   Zap,
+  BellRing,
 } from 'lucide-react';
 import {
   fetchAllUsers,
@@ -59,6 +60,8 @@ import {
   seedMockSchedules,
   clearAllSchedules,
   sendDueReminders,
+  sendStudentReminder,
+  sendBroadcastReminder,
 } from '../services/api';
 import { toast } from '../services/toast';
 import { useConfirm } from './ConfirmProvider';
@@ -146,6 +149,66 @@ export default function AdminWorkspace({
   const [reportSortBy, setReportSortBy] = useState('cards_studied');
   const [reportSortOrder, setReportSortOrder] = useState('desc');
   const [selectedStudentProfile, setSelectedStudentProfile] = useState(null);
+
+  // Reminder Modal States
+  const [studentToRemind, setStudentToRemind] = useState(null);
+  const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
+  const [remindTitle, setRemindTitle] = useState('');
+  const [remindBody, setRemindBody] = useState('');
+  const [isSubmittingReminder, setIsSubmittingReminder] = useState(false);
+
+  const handleOpenStudentReminder = (student) => {
+    setStudentToRemind(student);
+    setRemindTitle(`Học xíu nè ${student.full_name || student.username}! 🌟`);
+    setRemindBody(`Đừng quên dành 3 phút ôn bài hôm nay để giữ vững chuỗi học tập nhé! 🔥📚`);
+  };
+
+  const handleSendStudentReminder = async (e) => {
+    if (e) e.preventDefault();
+    if (!studentToRemind) return;
+    setIsSubmittingReminder(true);
+    try {
+      const res = await sendStudentReminder({
+        userId: studentToRemind.id,
+        title: remindTitle.trim(),
+        body: remindBody.trim(),
+      });
+      toast(res.message || 'Đã gửi thông báo nhắc nhở thành công!', {
+        type: res.has_subscription ? 'success' : 'warning',
+      });
+      setStudentToRemind(null);
+    } catch (err) {
+      toast(err.message || 'Lỗi khi gửi thông báo nhắc học.', { type: 'error' });
+    } finally {
+      setIsSubmittingReminder(false);
+    }
+  };
+
+  const handleOpenBroadcastModal = () => {
+    setIsBroadcastModalOpen(true);
+    setRemindTitle('Nhắc nhở học tập: Ôn bài thôi bạn ơi! 🔥');
+    setRemindBody('Hôm nay bạn đã ôn từ vựng chưa? Dành 3 phút lướt bài để giữ vững chuỗi phong độ nhé! ✨📚');
+  };
+
+  const handleSendBroadcastReminder = async (e) => {
+    if (e) e.preventDefault();
+    setIsSubmittingReminder(true);
+    try {
+      const res = await sendBroadcastReminder({
+        title: remindTitle.trim(),
+        body: remindBody.trim(),
+        targetClass: reportClassFilter,
+      });
+      toast(res.message || 'Đã gửi thông báo đến toàn bộ học viên!', {
+        type: res.queued_devices > 0 ? 'success' : 'warning',
+      });
+      setIsBroadcastModalOpen(false);
+    } catch (err) {
+      toast(err.message || 'Lỗi khi gửi thông báo toàn bộ.', { type: 'error' });
+    } finally {
+      setIsSubmittingReminder(false);
+    }
+  };
 
   const studentSets = useMemo(() => {
     if (!selectedStudentProfile) return [];
@@ -1636,6 +1699,17 @@ export default function AdminWorkspace({
                 <div className="filter-actions-right">
                   <button
                     type="button"
+                    className="btn btn-secondary btn-broadcast-remind"
+                    onClick={handleOpenBroadcastModal}
+                    title="Gửi thông báo đẩy nhắc học đến toàn bộ học viên"
+                    style={{ color: '#f59e0b', borderColor: '#f59e0b40', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  >
+                    <BellRing size={15} />
+                    <span>Nhắc học toàn bộ</span>
+                  </button>
+
+                  <button
+                    type="button"
                     className="btn btn-secondary"
                     onClick={loadReports}
                     disabled={isReportsLoading}
@@ -1759,8 +1833,13 @@ export default function AdminWorkspace({
                               <span className="sched-class-badge">{student.class_name || 'Lớp A'}</span>
                             </div>
 
-                            <div className="podium-user-name">
-                              {student.full_name}
+                            <div className="podium-user-name" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <span>{student.full_name}</span>
+                              {student.role === 'admin' && (
+                                <span style={{ background: '#7c3aed', color: '#fff', fontSize: 10, padding: '1px 6px', borderRadius: 4, fontWeight: 700 }}>
+                                  Admin
+                                </span>
+                              )}
                             </div>
                             <div className="podium-user-handle">
                               @{student.username}
@@ -1790,7 +1869,7 @@ export default function AdminWorkspace({
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
                     <h3 style={{ fontSize: 16, fontWeight: 700, margin: 0, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
                       <Users size={18} color="#4255ff" />
-                      <span>Chi Tiết Toàn Bộ Học Viên ({reportData.students?.length || 0})</span>
+                      <span>Chi Tiết Toàn Bộ Người Dùng ({reportData.students?.length || 0})</span>
                     </h3>
                     <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                       Chu kỳ: {reportData.summary?.start_date || 'Toàn bộ'} {reportData.summary?.end_date ? `→ ${reportData.summary.end_date}` : ''}
@@ -1803,7 +1882,7 @@ export default function AdminWorkspace({
                         <thead>
                           <tr>
                             <th style={{ width: 60, textAlign: 'center' }}>Hạng</th>
-                            <th>Học viên</th>
+                            <th>Người dùng</th>
                             <th>Từ đã học</th>
                             <th>Đã thuộc (SRS)</th>
                             <th>Bộ từ</th>
@@ -1822,8 +1901,13 @@ export default function AdminWorkspace({
                                 </span>
                               </td>
                               <td>
-                                <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                                  {st.full_name}
+                                <div style={{ fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                                  <span>{st.full_name}</span>
+                                  {st.role === 'admin' && (
+                                    <span style={{ background: '#7c3aed', color: '#fff', fontSize: 10, padding: '1px 6px', borderRadius: 4, fontWeight: 700 }}>
+                                      Admin
+                                    </span>
+                                  )}
                                 </div>
                                 <div style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
                                   <span>@{st.username}</span>
@@ -1884,14 +1968,29 @@ export default function AdminWorkspace({
                                 </span>
                               </td>
                               <td style={{ textAlign: 'center' }}>
-                                <button
-                                  type="button"
-                                  className="btn btn-sm btn-secondary"
-                                  onClick={() => setSelectedStudentProfile(st)}
-                                  title="Xem hồ sơ học tập và các bộ từ"
-                                >
-                                  <span>Chi tiết</span>
-                                </button>
+                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-secondary"
+                                    onClick={() => setSelectedStudentProfile(st)}
+                                    title="Xem hồ sơ học tập và các bộ từ"
+                                    style={{ padding: '4px 8px', fontSize: 11 }}
+                                  >
+                                    <span>Chi tiết</span>
+                                  </button>
+                                  {st.role !== 'admin' && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm btn-secondary"
+                                      onClick={() => handleOpenStudentReminder(st)}
+                                      title={st.has_push ? `Gửi thông báo nhắc học đến ${st.full_name || st.username} (Đã bật thông báo 📱)` : `Gửi thông báo nhắc học đến ${st.full_name || st.username} (Chưa bật thông báo)`}
+                                      style={{ padding: '4px 8px', fontSize: 11, color: '#f59e0b', borderColor: '#f59e0b40', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                                    >
+                                      <Bell size={12} />
+                                      <span>Nhắc học</span>
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -2047,6 +2146,253 @@ export default function AdminWorkspace({
                       Đóng
                     </button>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {/* Modal Nhắc Nhở Riêng Học Viên */}
+            {studentToRemind && (
+              <div
+                className="modal-backdrop"
+                style={{
+                  position: 'fixed',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  backgroundColor: 'rgba(0, 0, 0, 0.7)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  zIndex: 1300,
+                  padding: 16,
+                }}
+                onClick={() => !isSubmittingReminder && setStudentToRemind(null)}
+              >
+                <div
+                  className="modal-content"
+                  style={{
+                    backgroundColor: 'var(--bg-surface, #1e1e38)',
+                    borderRadius: 12,
+                    maxWidth: 520,
+                    width: '100%',
+                    border: '1px solid var(--border-color, #2e3856)',
+                    boxShadow: '0 20px 40px rgba(0,0,0,0.4)',
+                    overflow: 'hidden',
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="modal-header" style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Bell size={18} color="#f59e0b" />
+                      <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>
+                        Gửi Nhắc Nhở: {studentToRemind.full_name || studentToRemind.username}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      onClick={() => setStudentToRemind(null)}
+                      disabled={isSubmittingReminder}
+                      style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: 16 }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleSendStudentReminder}>
+                    <div style={{ padding: 20 }}>
+                      <div style={{ marginBottom: 14, padding: '10px 14px', borderRadius: 8, background: studentToRemind.has_push ? 'rgba(16, 185, 129, 0.1)' : 'rgba(234, 179, 8, 0.1)', border: `1px solid ${studentToRemind.has_push ? '#10b98140' : '#eab30840'}`, fontSize: 13, display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span>{studentToRemind.has_push ? '📱' : '🔕'}</span>
+                        <span style={{ color: studentToRemind.has_push ? '#10b981' : '#eab308' }}>
+                          {studentToRemind.has_push
+                            ? `Học viên đã bật thông báo (${studentToRemind.push_devices || 1} thiết bị). Thông báo sẽ xuất hiện ngay trên màn hình!`
+                            : 'Học viên chưa bật thông báo đẩy trên trình duyệt. Lời nhắc sẽ sẵn sàng ngay khi học viên kích hoạt lại.'}
+                        </span>
+                      </div>
+
+                      <div style={{ marginBottom: 14 }}>
+                        <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                          Tiêu đề thông báo
+                        </label>
+                        <input
+                          type="text"
+                          className="form-input"
+                          style={{ width: '100%' }}
+                          value={remindTitle}
+                          onChange={(e) => setRemindTitle(e.target.value)}
+                          placeholder="Nhập tiêu đề..."
+                          required
+                          disabled={isSubmittingReminder}
+                        />
+                      </div>
+
+                      <div style={{ marginBottom: 8 }}>
+                        <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                          Nội dung lời nhắc
+                        </label>
+                        <textarea
+                          className="form-input"
+                          style={{ width: '100%', minHeight: 80, resize: 'vertical' }}
+                          value={remindBody}
+                          onChange={(e) => setRemindBody(e.target.value)}
+                          placeholder="Nhập nội dung nhắc nhở..."
+                          required
+                          disabled={isSubmittingReminder}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => setStudentToRemind(null)}
+                        disabled={isSubmittingReminder}
+                      >
+                        Hủy
+                      </button>
+                      <button
+                        type="submit"
+                        className="btn btn-primary"
+                        disabled={isSubmittingReminder}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#f59e0b', borderColor: '#f59e0b' }}
+                      >
+                        {isSubmittingReminder ? (
+                          <>
+                            <RefreshCw size={14} className="spin-icon" />
+                            <span>Đang gửi...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Bell size={14} />
+                            <span>Gửi nhắc nhở</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            )}
+
+            {/* Modal Nhắc Nhở Toàn Bộ Học Viên */}
+            {isBroadcastModalOpen && (
+              <div
+                className="modal-backdrop"
+                style={{
+                  position: 'fixed',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  backgroundColor: 'rgba(0, 0, 0, 0.7)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  zIndex: 1300,
+                  padding: 16,
+                }}
+                onClick={() => !isSubmittingReminder && setIsBroadcastModalOpen(false)}
+              >
+                <div
+                  className="modal-content"
+                  style={{
+                    backgroundColor: 'var(--bg-surface, #1e1e38)',
+                    borderRadius: 12,
+                    maxWidth: 540,
+                    width: '100%',
+                    border: '1px solid var(--border-color, #2e3856)',
+                    boxShadow: '0 20px 40px rgba(0,0,0,0.4)',
+                    overflow: 'hidden',
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="modal-header" style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <BellRing size={18} color="#f59e0b" />
+                      <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>
+                        Gửi Nhắc Nhở Học Tập Toàn Bộ
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      onClick={() => setIsBroadcastModalOpen(false)}
+                      disabled={isSubmittingReminder}
+                      style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: 16 }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleSendBroadcastReminder}>
+                    <div style={{ padding: 20 }}>
+                      <div style={{ marginBottom: 14, padding: '10px 14px', borderRadius: 8, background: 'rgba(66, 85, 255, 0.1)', border: '1px solid #4255ff40', fontSize: 13, color: 'var(--text-primary)' }}>
+                        📢 <strong>Phạm vi gửi:</strong> {reportClassFilter === 'all' ? 'Toàn bộ học viên trong trung tâm' : `Chỉ học viên thuộc ${reportClassFilter}`}.
+                      </div>
+
+                      <div style={{ marginBottom: 14 }}>
+                        <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                          Tiêu đề thông báo
+                        </label>
+                        <input
+                          type="text"
+                          className="form-input"
+                          style={{ width: '100%' }}
+                          value={remindTitle}
+                          onChange={(e) => setRemindTitle(e.target.value)}
+                          placeholder="Nhập tiêu đề..."
+                          required
+                          disabled={isSubmittingReminder}
+                        />
+                      </div>
+
+                      <div style={{ marginBottom: 8 }}>
+                        <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                          Nội dung lời nhắc
+                        </label>
+                        <textarea
+                          className="form-input"
+                          style={{ width: '100%', minHeight: 85, resize: 'vertical' }}
+                          value={remindBody}
+                          onChange={(e) => setRemindBody(e.target.value)}
+                          placeholder="Nhập nội dung nhắc nhở..."
+                          required
+                          disabled={isSubmittingReminder}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => setIsBroadcastModalOpen(false)}
+                        disabled={isSubmittingReminder}
+                      >
+                        Hủy
+                      </button>
+                      <button
+                        type="submit"
+                        className="btn btn-primary"
+                        disabled={isSubmittingReminder}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#f59e0b', borderColor: '#f59e0b' }}
+                      >
+                        {isSubmittingReminder ? (
+                          <>
+                            <RefreshCw size={14} className="spin-icon" />
+                            <span>Đang kích hoạt gửi...</span>
+                          </>
+                        ) : (
+                          <>
+                            <BellRing size={14} />
+                            <span>Gửi tới tất cả học viên</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </form>
                 </div>
               </div>
             )}

@@ -128,6 +128,11 @@ def test_admin_reports_endpoint(test_data):
     assert stu1["tts_count"] >= 10
     assert stu1["ai_count"] >= 2
 
+    # Check admin is included in students/users list
+    admin_user = next((s for s in data["students"] if s["username"] == "test_rep_admin"), None)
+    assert admin_user is not None
+    assert admin_user["role"] == "admin"
+
     # 2. Non-admin request -> 403 Forbidden
     resp_unauth = client.get(
         "/api/admin/reports/learning",

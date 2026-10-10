@@ -782,6 +782,52 @@ export async function sendDueReminders() {
   return await res.json();
 }
 
+export async function sendStudentReminder({ userId, title, body }) {
+  const token = localStorage.getItem('quizfast_token_v1');
+  const res = await fetch('/api/push/send-student-reminder', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      user_id: userId,
+      title: title || undefined,
+      body: body || undefined,
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Lỗi gửi nhắc nhở học viên (${res.status})`);
+  }
+
+  return await res.json();
+}
+
+export async function sendBroadcastReminder({ title, body, targetClass = 'all' }) {
+  const token = localStorage.getItem('quizfast_token_v1');
+  const res = await fetch('/api/push/send-broadcast-reminder', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      title: title || undefined,
+      body: body || undefined,
+      target_class: targetClass,
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Lỗi gửi thông báo toàn bộ (${res.status})`);
+  }
+
+  return await res.json();
+}
+
 export async function updateUserReminderTime(reminderTime) {
   const token = localStorage.getItem('quizfast_token_v1');
   const res = await fetch('/api/auth/reminder-time', {

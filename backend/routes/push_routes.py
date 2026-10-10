@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from database import get_db
 from models import User, PushSubscription
-from auth import get_optional_user, get_current_approved_user
+from auth import get_optional_user, get_current_approved_user, get_admin_user
 import config
 
 logger = logging.getLogger("push_notification")
@@ -292,4 +292,125 @@ def send_due_reminders(
         "status": "ok",
         "message": f"Đã xếp hàng gửi nhắc nhở siêu dễ thương tới {notified_count} thiết bị của học viên!",
         "queued_devices": notified_count,
+    }
+
+
+class StudentReminderRequest(BaseModel):
+    user_id: int = Field(..., description="Target student user ID")
+    title: Optional[str] = Field(None, description="Custom title, or default if empty")
+    body: Optional[str] = Field(None, description="Custom message, or default if empty")
+    url: Optional[str] = Field("/", description="Target URL")
+
+
+class BroadcastReminderRequest(BaseModel):
+    title: Optional[str] = Field(None, description="Tiêu đề thông báo")
+    body: Optional[str] = Field(None, description="Nội dung nhắc nhở")
+    target_class: Optional[str] = Field("all", description="Lớp mục tiêu hoặc all")
+    url: Optional[str] = Field("/", description="Đường dẫn")
+
+
+@router.post("/send-student-reminder")
+def send_student_reminder(
+    payload: StudentReminderRequest,
+    background: BackgroundTasks,
+    current_user: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Admin gửi thông báo đẩy nhắc nhở riêng cho 1 học viên cụ thể."""
+    target_user = db.query(User).filter(User.id == payload.user_id).first()
+    if not target_user:
+        raise HTTPException(status_code=404, detail="Không tìm thấy học viên này.")
+
+    subs = db.query(PushSubscription).filter(PushSubscription.user_id == target_user.id).all()
+
+    default_title = f"Học xíu nè {target_user.full_name or target_user.username}! 🌟"
+    default_body = "Đừng quên dành 3 phút ôn bài hôm nay để giữ vững chuỗi học tập nhé! 🔥📚"
+
+    notification_payload = {
+        "title": payload.title.strip() if (payload.title and payload.title.strip()) else default_title,
+        "body": payload.body.strip() if (payload.body and payload.body.strip()) else default_body,
+        "url": payload.url or "/",
+        "tag": f"student-remind-{target_user.id}",
+        "icon": "/logo-192.png",
+        "badge": "/logo-192.png",
+    }
+
+    queued_count = 0
+    for s in subs:
+        sub_info = {
+            "endpoint": s.endpoint,
+            "keys": {
+                "p256dh": s.p256dh,
+                "auth": s.auth,
+            }
+        }
+        background.add_task(_send_and_prune, s.id, sub_info, notification_payload)
+        queued_count += 1
+
+    return {
+        "status": "ok",
+        "user_id": target_user.id,
+        "username": target_user.username,
+        "full_name": target_user.full_name,
+        "has_subscription": len(subs) > 0,
+        "queued_devices": queued_count,
+        "message": (
+            f"Đã gửi nhắc nhở tới {queued_count} thiết bị của {target_user.full_name or target_user.username}!"
+            if queued_count > 0
+            else f"Học viên {target_user.full_name or target_user.username} chưa đăng ký nhận thông báo đẩy trên thiết bị trình duyệt."
+        )
+    }
+
+
+@router.post("/send-broadcast-reminder")
+def send_broadcast_reminder(
+    payload: BroadcastReminderRequest,
+    background: BackgroundTasks,
+    current_user: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Admin gửi thông báo nhắc học đến toàn bộ học viên (hoặc theo lớp)."""
+    query = db.query(PushSubscription).join(User, PushSubscription.user_id == User.id)
+    if payload.target_class and payload.target_class != "all":
+        query = query.filter(User.class_name == payload.target_class)
+    else:
+        query = query.filter(User.role != "admin")
+
+    subs = query.all()
+
+    default_title = "Nhắc nhở học tập: Ôn bài thôi bạn ơi! 🔥"
+    default_body = "Hôm nay bạn đã ôn từ vựng chưa? Dành 3 phút lướt bài để giữ vững chuỗi phong độ nhé! ✨📚"
+
+    notification_payload = {
+        "title": payload.title.strip() if (payload.title and payload.title.strip()) else default_title,
+        "body": payload.body.strip() if (payload.body and payload.body.strip()) else default_body,
+        "url": payload.url or "/",
+        "tag": "broadcast-study-reminder",
+        "icon": "/logo-192.png",
+        "badge": "/logo-192.png",
+    }
+
+    queued_count = 0
+    for s in subs:
+        sub_info = {
+            "endpoint": s.endpoint,
+            "keys": {
+                "p256dh": s.p256dh,
+                "auth": s.auth,
+            }
+        }
+        background.add_task(_send_and_prune, s.id, sub_info, notification_payload)
+        queued_count += 1
+
+    total_students = db.query(User).filter(User.role != "admin").count()
+
+    return {
+        "status": "ok",
+        "total_students": total_students,
+        "queued_devices": queued_count,
+        "message": (
+            f"Đã xếp hàng gửi thông báo nhắc học đến {queued_count} thiết bị của học viên!"
+            if queued_count > 0
+            else "Hiện chưa có thiết bị học viên nào bật thông báo đẩy trên trình duyệt."
+        )
     }
