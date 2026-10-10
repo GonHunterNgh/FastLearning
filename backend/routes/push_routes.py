@@ -2,7 +2,7 @@ import base64
 import json
 import logging
 from typing import Optional, Dict, Any
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from database import get_db
@@ -116,6 +116,7 @@ def send_web_push(subscription_info: Dict[str, Any], payload_data: Dict[str, Any
 @router.post("/broadcast")
 def broadcast_notification(
     payload: PushMessageRequest,
+    background: BackgroundTasks,
     current_user: User = Depends(get_current_approved_user),
     db: Session = Depends(get_db),
 ):
@@ -149,21 +150,12 @@ def broadcast_notification(
                 "auth": s.auth,
             }
         }
-        result = send_web_push(sub_info, notification_payload)
-        if result == "ok":
-            success_count += 1
-        elif result == "expired":
-            db.delete(s)
-            expired_count += 1
-        else:
-            fail_count += 1
-
-    if expired_count:
-        db.commit()
+        background.add_task(send_web_push, sub_info, notification_payload)
 
     return {
         "status": "ok",
         "total_targets": len(subs),
+        "queued": len(subs),
         "success": success_count,
         "failed": fail_count,
         "expired_cleaned": expired_count,
@@ -171,6 +163,7 @@ def broadcast_notification(
 
 @router.post("/send-due-reminders")
 def send_due_reminders(
+    background: BackgroundTasks,
     current_user: User = Depends(get_current_approved_user),
     db: Session = Depends(get_db),
 ):
@@ -278,16 +271,11 @@ def send_due_reminders(
                         "auth": s.auth,
                     }
                 }
-                result = send_web_push(sub_info, payload)
-                if result == "ok":
-                    notified_count += 1
-                elif result == "expired":
-                    db.delete(s)
-
-    db.commit()
+                background.add_task(send_web_push, sub_info, payload)
+                notified_count += 1
 
     return {
         "status": "ok",
-        "message": f"Đã gửi nhắc nhở siêu dễ thương tới {notified_count} thiết bị của học viên!",
+        "message": f"Đã xếp hàng gửi nhắc nhở siêu dễ thương tới {notified_count} thiết bị của học viên!",
         "notified_devices": notified_count,
     }

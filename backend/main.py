@@ -15,10 +15,9 @@ from database import engine, Base, SessionLocal, get_db
 from models import User
 from auth import hash_password, verify_password, get_current_approved_user
 import models
-from routes import auth_routes, sync_routes, feedback_routes, schedule_routes, push_routes
+from routes import auth_routes, sync_routes, feedback_routes, schedule_routes, push_routes, admin_disk
 from services.tts_service import TTSService, aclose_shared_http_client
 from services.ai_service import AIService
-from services.quizlet_scraper import scrape_quizlet_url, QuizletBlockedException
 from services.phonetics_service import get_word_ipa, get_batch_ipa
 from middleware.rate_limiter import check_tts_rate_limit, rate_limit
 
@@ -183,6 +182,13 @@ async def lifespan(app: FastAPI):
             conn.commit()
     except Exception:
         pass
+    try:
+        from sqlalchemy import text
+        with engine.connect() as conn:
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_reminder_time ON users (reminder_time)"))
+            conn.commit()
+    except Exception:
+        pass
     # 2. Seed default admin user (bcrypt hashed)
     seed_admin_user()
     # 3. Start daily background tasks
@@ -206,6 +212,7 @@ app.include_router(sync_routes.router)
 app.include_router(feedback_routes.router)
 app.include_router(schedule_routes.router)
 app.include_router(push_routes.router)
+app.include_router(admin_disk.router)
 
 # Enable CORS for frontend with secure origin whitelist + development/production
 cors_origins_env = os.getenv("CORS_ORIGINS", "").strip()
@@ -481,15 +488,9 @@ async def translate_example_sentence(req: TranslateExampleRequest, request: Requ
 @rate_limit(max_requests=15, window_seconds=60, endpoint_name="scrape_quizlet", bypass_authenticated=True)
 async def scrape_quizlet(req: ScrapeQuizletRequest, request: Request):
     try:
-        result = await scrape_quizlet_url(req.url)
-        return {
-            "success": True,
-            "title": result.title,
-            "count": result.count,
-            "terms": result.terms,
-        }
-    except QuizletBlockedException as e:
-        raise HTTPException(status_code=403, detail=str(e))
+        from services.import_queue import import_queue_manager
+        job_info = await import_queue_manager.enqueue(url=req.url)
+        return {"success": True, **job_info}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -544,6 +545,8 @@ class PhoneticsBatchRequest(BaseModel):
 
 @app.post("/api/phonetics/batch")
 async def get_phonetics_batch(req: PhoneticsBatchRequest):
+    if len(req.terms) > 50:
+        raise HTTPException(status_code=400, detail="Tối đa 50 từ mỗi lần tra phiên âm.")
     return {"success": True, "phonetics": get_batch_ipa(req.terms)}
 
 @app.get("/api/phonetics")

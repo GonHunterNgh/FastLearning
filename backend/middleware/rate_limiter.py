@@ -135,8 +135,15 @@ def rate_limit(max_requests: int, window_seconds: int = 60, endpoint_name: str =
                         break
             
             if request:
-                # 🟢 Nếu là người dùng đã đăng nhập hợp lệ -> Miễn trừ hoàn toàn
+                # 🟢 Đăng nhập rồi vẫn quota 60/phút (chống token rò rỉ bị lạm dụng)
                 if bypass_authenticated and is_authenticated(request):
+                    ip = limiter.get_client_ip(request)
+                    if limiter.is_rate_limited(f"auth:{ip}:{endpoint_name or request.url.path}", 60, 60):
+                        raise HTTPException(
+                            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                            detail="Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.",
+                            headers={"Retry-After": str(window_seconds)},
+                        )
                     return await func(*args, **kwargs)
 
                 # 🔴 Nếu là người lạ / chưa đăng nhập -> Áp dụng Rate Limit nghiêm ngặt theo IP
@@ -161,8 +168,15 @@ def rate_limit(max_requests: int, window_seconds: int = 60, endpoint_name: str =
                         break
             
             if request:
-                # 🟢 Nếu là người dùng đã đăng nhập hợp lệ -> Miễn trừ hoàn toàn
+                # 🟢 Đăng nhập rồi vẫn quota 60/phút (chống token rò rỉ bị lạm dụng)
                 if bypass_authenticated and is_authenticated(request):
+                    ip = limiter.get_client_ip(request)
+                    if limiter.is_rate_limited(f"auth:{ip}:{endpoint_name or request.url.path}", 60, 60):
+                        raise HTTPException(
+                            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                            detail="Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.",
+                            headers={"Retry-After": str(window_seconds)},
+                        )
                     return func(*args, **kwargs)
 
                 # 🔴 Nếu là người lạ / chưa đăng nhập -> Áp dụng Rate Limit nghiêm ngặt theo IP

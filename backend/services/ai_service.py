@@ -2,10 +2,10 @@ import json
 import re
 from typing import List, Dict, Any, Optional
 from collections import OrderedDict
-import httpx
 
 import config
 from services.phonetics_service import get_word_ipa
+from services.tts_service import get_shared_http_client
 
 
 class _ResponseLRUCache:
@@ -145,13 +145,13 @@ class AIService:
                     "max_tokens": max_tokens,
                 }
                 url = f"{config.GROQ_BASE_URL}/chat/completions"
-                async with httpx.AsyncClient(timeout=30.0) as client:
-                    response = await client.post(url, headers=headers, json=payload)
-                    if response.status_code == 200:
-                        content = response.json()["choices"][0]["message"]["content"]
-                        result = parse_ai_json_response(content)
-                        ai_response_cache.set(cache_key, result)
-                        return result
+                client = get_shared_http_client()
+                response = await client.post(url, headers=headers, json=payload, timeout=30.0)
+                if response.status_code == 200:
+                    content = response.json()["choices"][0]["message"]["content"]
+                    result = parse_ai_json_response(content)
+                    ai_response_cache.set(cache_key, result)
+                    return result
             except Exception as e:
                 print(f"Groq enrich_words error: {e}")
 
@@ -169,26 +169,26 @@ class AIService:
         }
 
         url = f"{self.base_url}/chat/completions"
-        async with httpx.AsyncClient(timeout=45.0) as client:
-            try:
-                response = await client.post(url, headers=headers, json=payload)
-            except Exception as e:
-                raise RuntimeError(f"Lỗi kết nối tới AI ({self.base_url}): {str(e)}")
+        client = get_shared_http_client()
+        try:
+            response = await client.post(url, headers=headers, json=payload, timeout=45.0)
+        except Exception as e:
+            raise RuntimeError(f"Lỗi kết nối tới AI ({self.base_url}): {str(e)}")
 
-            if response.status_code != 200:
-                raise RuntimeError(
-                    f"AI API lỗi ({response.status_code}): {response.text}"
-                )
+        if response.status_code != 200:
+            raise RuntimeError(
+                f"AI API lỗi ({response.status_code}): {response.text}"
+            )
 
-            data = response.json()
-            try:
-                content = data["choices"][0]["message"]["content"]
-            except (KeyError, IndexError):
-                raise RuntimeError(f"Định dạng phản hồi không hợp lệ từ AI: {data}")
+        data = response.json()
+        try:
+            content = data["choices"][0]["message"]["content"]
+        except (KeyError, IndexError):
+            raise RuntimeError(f"Định dạng phản hồi không hợp lệ từ AI: {data}")
 
-            result = parse_ai_json_response(content)
-            ai_response_cache.set(cache_key, result)
-            return result
+        result = parse_ai_json_response(content)
+        ai_response_cache.set(cache_key, result)
+        return result
 
     async def suggest_word_details(
         self,
@@ -242,10 +242,9 @@ class AIService:
                     "temperature": 0.2,
                     "max_tokens": 450,
                 }
-                async with httpx.AsyncClient(timeout=8.0) as client:
-                    resp = await client.post(groq_url, headers=headers, json=payload)
-                    if resp.status_code == 200:
-                        content = resp.json()["choices"][0]["message"]["content"]
+                resp = await get_shared_http_client().post(groq_url, headers=headers, json=payload, timeout=8.0)
+                if resp.status_code == 200:
+                    content = resp.json()["choices"][0]["message"]["content"]
             except Exception as e:
                 print(f"Groq API call warning: {e}")
 
@@ -263,10 +262,9 @@ class AIService:
                     "temperature": 0.2,
                     "max_tokens": 450,
                 }
-                async with httpx.AsyncClient(timeout=12.0) as client:
-                    resp = await client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload)
-                    if resp.status_code == 200:
-                        content = resp.json()["choices"][0]["message"]["content"]
+                resp = await get_shared_http_client().post(f"{self.base_url}/chat/completions", headers=headers, json=payload, timeout=12.0)
+                if resp.status_code == 200:
+                    content = resp.json()["choices"][0]["message"]["content"]
             except Exception as e:
                 print(f"OpenCode Zen fallback warning: {e}")
 
@@ -375,10 +373,9 @@ class AIService:
                     "temperature": 0.2,
                     "max_tokens": 500,
                 }
-                async with httpx.AsyncClient(timeout=10.0) as client:
-                    resp = await client.post(groq_url, headers=headers, json=payload)
-                    if resp.status_code == 200:
-                        content = resp.json()["choices"][0]["message"]["content"]
+                resp = await get_shared_http_client().post(groq_url, headers=headers, json=payload, timeout=10.0)
+                if resp.status_code == 200:
+                    content = resp.json()["choices"][0]["message"]["content"]
             except Exception as e:
                 print(f"Groq generate_sense_examples warning: {e}")
 
@@ -396,10 +393,9 @@ class AIService:
                     "temperature": 0.3,
                     "max_tokens": 500,
                 }
-                async with httpx.AsyncClient(timeout=15.0) as client:
-                    resp = await client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload)
-                    if resp.status_code == 200:
-                        content = resp.json()["choices"][0]["message"]["content"]
+                resp = await get_shared_http_client().post(f"{self.base_url}/chat/completions", headers=headers, json=payload, timeout=15.0)
+                if resp.status_code == 200:
+                    content = resp.json()["choices"][0]["message"]["content"]
             except Exception as e:
                 print(f"OpenCode Zen fallback warning: {e}")
 

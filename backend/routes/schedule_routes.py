@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
@@ -94,6 +94,7 @@ def get_admin_schedules(
 @router.post("/admin/schedules")
 def create_schedule(
     req: CreateScheduleRequest,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     admin: User = Depends(get_admin_user),
 ):
@@ -146,7 +147,7 @@ def create_schedule(
                     "auth": s.auth,
                 }
             }
-            send_web_push(sub_info, notification_payload)
+            background.add_task(send_web_push, sub_info, notification_payload)
     except Exception as e:
         # Non-blocking if push service fails
         pass

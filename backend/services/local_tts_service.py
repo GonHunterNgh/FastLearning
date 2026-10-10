@@ -117,10 +117,13 @@ class LocalTTSService:
             kw["speed"] = _rate_to_speed(rate)  # MLX: rate chua ho tro, van giu trong key
         with _lock:  # generate khong thread-safe
             audio = model.generate(**kw)[0]
+        import os
         import soundfile as sf
 
-        # Ghi thang mp3 (libsndfile >= 1.1 encode duoc) -> key + MIME giong Azure, route cu khoi doi.
-        sf.write(str(f), audio, model.sampling_rate, format="MP3", bitrate_mode="VARIABLE")
+        # Ghi mp3 qua file tạm + os.replace (atomic): process chết giữa chừng không để lại mp3 cụt.
+        tmp = f.parent / f"{f.name}.{os.getpid()}.tmp"
+        sf.write(str(tmp), audio, model.sampling_rate, format="MP3", bitrate_mode="VARIABLE")
+        os.replace(tmp, f)
         return f.read_bytes(), False
 
     async def prefetch_words(self, words: List[str], voice: str = "en-GB-SoniaNeural",

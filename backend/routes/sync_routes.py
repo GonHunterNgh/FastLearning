@@ -328,7 +328,7 @@ def get_all_system_sets(
     limit = max(1, min(limit, 500))
     offset = max(0, offset)
     # 1. Quét tất cả study_sets từ tất cả người dùng trong database
-    all_db_sets = db.query(StudySet).order_by(StudySet.created_at.desc()).all()
+    all_db_sets = db.query(StudySet).order_by(StudySet.created_at.desc()).offset(offset).limit(limit).all()
     seen_ids = set()
     seen_titles = set()
     results = []
@@ -357,7 +357,7 @@ def get_all_system_sets(
 
     # 2. Quét tiếp các bộ đã lưu trong quizlet_cache nếu chưa có trong results
     try:
-        all_cached = db.query(QuizletCache).order_by(QuizletCache.created_at.desc()).all()
+        all_cached = db.query(QuizletCache).order_by(QuizletCache.created_at.desc()).offset(offset).limit(limit).all()
         for c in all_cached:
             if c.title.strip().lower() in seen_titles:
                 continue

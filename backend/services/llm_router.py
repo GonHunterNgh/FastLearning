@@ -3,9 +3,9 @@ import time
 import re
 import logging
 from typing import List, Dict, Optional, Any
-import httpx
 
 import config
+from services.tts_service import get_shared_http_client
 
 logger = logging.getLogger(__name__)
 
@@ -80,16 +80,15 @@ class LLMRouter:
                     "max_tokens": 150,
                 }
                 groq_base = getattr(config, "GROQ_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
-                async with httpx.AsyncClient(timeout=8.0) as client:
-                    resp = await client.post(f"{groq_base}/chat/completions", headers=headers, json=payload)
-                    if resp.status_code == 200:
-                        content = resp.json()["choices"][0]["message"]["content"].strip()
-                        # Strip outer quotes if any
-                        content = re.sub(r'^["\']|["\']$', '', content).strip()
-                        if content:
-                            return content
-                    elif resp.status_code == 429:
-                        self.mark_key_cooldown(active_key, cooldown_seconds=60)
+                resp = await get_shared_http_client().post(f"{groq_base}/chat/completions", headers=headers, json=payload, timeout=8.0)
+                if resp.status_code == 200:
+                    content = resp.json()["choices"][0]["message"]["content"].strip()
+                    # Strip outer quotes if any
+                    content = re.sub(r'^["\']|["\']$', '', content).strip()
+                    if content:
+                        return content
+                elif resp.status_code == 429:
+                    self.mark_key_cooldown(active_key, cooldown_seconds=60)
             except Exception as e:
                 logger.warning(f"Groq translation error: {e}")
 
@@ -106,16 +105,15 @@ class LLMRouter:
             gtx_headers = {
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
             }
-            async with httpx.AsyncClient(timeout=6.0, headers=gtx_headers) as client:
-                resp = await client.get(url, params=params)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    # data format: [[["bản dịch", "bản gốc", null, null, 10]], ...]
-                    if data and isinstance(data, list) and len(data) > 0 and isinstance(data[0], list):
-                        parts = [seg[0] for seg in data[0] if seg and len(seg) > 0 and seg[0]]
-                        translated = "".join(parts).strip()
-                        if translated:
-                            return translated
+            resp = await get_shared_http_client().get(url, params=params, headers=gtx_headers, timeout=6.0)
+            if resp.status_code == 200:
+                data = resp.json()
+                # data format: [[["bản dịch", "bản gốc", null, null, 10]], ...]
+                if data and isinstance(data, list) and len(data) > 0 and isinstance(data[0], list):
+                    parts = [seg[0] for seg in data[0] if seg and len(seg) > 0 and seg[0]]
+                    translated = "".join(parts).strip()
+                    if translated:
+                        return translated
         except Exception as e:
             logger.warning(f"Google translate fallback error: {e}")
 
@@ -160,15 +158,14 @@ class LLMRouter:
                         "temperature": temperature,
                         "max_tokens": max_tokens,
                     }
-                    async with httpx.AsyncClient(timeout=10.0) as client:
-                        resp = await client.post(f"{groq_base}/chat/completions", headers=headers, json=payload)
-                        if resp.status_code == 200:
-                            content = resp.json()["choices"][0]["message"]["content"]
-                            if content:
-                                return content
-                        elif resp.status_code == 429:
-                            self.mark_key_cooldown(key, cooldown_seconds=60)
-                            break  # Try next key
+                    resp = await get_shared_http_client().post(f"{groq_base}/chat/completions", headers=headers, json=payload, timeout=10.0)
+                    if resp.status_code == 200:
+                        content = resp.json()["choices"][0]["message"]["content"]
+                        if content:
+                            return content
+                    elif resp.status_code == 429:
+                        self.mark_key_cooldown(key, cooldown_seconds=60)
+                        break  # Try next key
                 except Exception as e:
                     logger.warning(f"Groq generation failed ({g_model}): {e}")
 
@@ -189,12 +186,11 @@ class LLMRouter:
                         "temperature": temperature,
                         "max_tokens": max_tokens,
                     }
-                    async with httpx.AsyncClient(timeout=15.0) as client:
-                        resp = await client.post(f"{ollama_base}/chat/completions", headers=headers, json=payload)
-                        if resp.status_code == 200:
-                            content = resp.json()["choices"][0]["message"]["content"]
-                            if content:
-                                return content
+                    resp = await get_shared_http_client().post(f"{ollama_base}/chat/completions", headers=headers, json=payload, timeout=15.0)
+                    if resp.status_code == 200:
+                        content = resp.json()["choices"][0]["message"]["content"]
+                        if content:
+                            return content
                 except Exception as e:
                     logger.warning(f"Ollama Cloud generation failed ({o_model}): {e}")
 
@@ -213,12 +209,11 @@ class LLMRouter:
                     "temperature": temperature,
                     "max_tokens": max_tokens,
                 }
-                async with httpx.AsyncClient(timeout=15.0) as client:
-                    resp = await client.post(f"{openrouter_base}/chat/completions", headers=headers, json=payload)
-                    if resp.status_code == 200:
-                        content = resp.json()["choices"][0]["message"]["content"]
-                        if content:
-                            return content
+                resp = await get_shared_http_client().post(f"{openrouter_base}/chat/completions", headers=headers, json=payload, timeout=15.0)
+                if resp.status_code == 200:
+                    content = resp.json()["choices"][0]["message"]["content"]
+                    if content:
+                        return content
             except Exception as e:
                 logger.warning(f"OpenRouter generation failed: {e}")
 
