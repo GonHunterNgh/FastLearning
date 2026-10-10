@@ -311,12 +311,17 @@ async def get_config():
 
 @app.post("/api/tts")
 async def text_to_speech(req: TTSRequest, request: Request):
+    if not req.text or not req.text.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Văn bản phát âm không được để trống.",
+        )
     if len(req.text.strip()) > 300:
         raise HTTPException(
             status_code=400,
             detail="Văn bản phát âm không được vượt quá 300 ký tự.",
         )
-    # Rate limit TRƯỚC cả cache-hit: nghe lại từ cũ cũng tốn lượt (guest 10/phút, user 30/phút,
+    # Rate limit TRƯỚC cả cache-hit: nghe lại từ cũ cũng tốn lượt (guest 10/phút, user 45/phút,
     # admin miễn). Chặn bot replay 1 từ vô hạn để né limit.
     check_tts_rate_limit(request)
     try:

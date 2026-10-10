@@ -20,6 +20,7 @@
 | **Phase 8** | **IPU Center LMS: 60fps Flip, Class Tracker & Audio Warmer** | ✅ **HOÀN THÀNH** | Khắc phục 100% lag lật thẻ 60fps/120fps, SQLite WAL mode chịu tải 500 học viên, CLI làm nóng 100% audio cache, Dashboard Giám Sát Tiến Độ Lớp Học IPU |
 | **Phase 9** | **Quizlet Async Import Queue & Background Processing** | ✅ **HOÀN THÀNH** | Hàng đợi không đồng bộ FIFO, Concurrency = 1, Ước tính ETA, Nút Trở về trang chủ chạy ngầm, Floating Mini Pill & Toast thông báo "Học ngay" |
 | **Phase 10** | **2-in-1 Bug Report & User Feedback + DevTools/Brute-Force Hardening** | ✅ **HOÀN THÀNH** | Nút báo lỗi nhanh 1-chạm trên Flashcard kèm ID/Thuật ngữ, Nút góp ý trên Header, Quản lý feedback trong AdminModal, Triệt tiêu nguy cơ leo quyền DevTools F12, Chống Brute-force/DDoS đăng nhập (Khóa tài khoản 15p sau 5 lần thử sai) |
+| **Phase 11** | **Audit TTS SSML Parity, BYOK Namespace & Cost Hardening** | ✅ **HOÀN THÀNH** | Đồng bộ 100% SSML với clean text chống poison cache, tách BYOK cache theo hash key (giữ 240 files cũ), timeout 45s import worker, nâng quota học viên lên 45 req/phút kèm Retry-After |
 
 
 ---

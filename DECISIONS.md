@@ -159,4 +159,22 @@
      - Tạo và đẩy toàn bộ thay đổi lên nhánh `development` trên GitHub (`origin/development`) để kiểm thử cô lập mà không ảnh hưởng nhánh `main`.
 - **Hệ quả**: Học viên vào học ngay đúng bài được giao mà không cần tìm kiếm; giáo viên phân bổ lịch linh hoạt; việc kiểm thử lịch học diễn ra tức thì với 1 click mock seeder và time-travel simulator; bảo mật và cách ly dữ liệu học sinh/khách được đảm bảo 100%.
 
+---
+
+## ADR-012: SSML Parity, BYOK Cache Namespace, Scraper Timeout & Tinh Chỉnh Quota Học Viên
+- **Ngày quyết định**: 2026-10-10
+- **Bối cảnh**:
+  1. Phát hiện lỗi lệch SSML generation trong `_fetch_from_azure()` so với `normalize_for_cache()`, khiến các từ có `(noun)`, `(informal)`, `[adj]` sinh SSML thô và poison cache vĩnh viễn, làm Azure phát âm sai và gọi API tốn phí lặp lại.
+  2. Tính năng BYOK (người dùng tự nhập Speech Key) nếu dùng chung cache folder và key với server key sẽ tạo lỗ hổng chia sẻ cache không mong muốn hoặc ghi đè cache.
+  3. Quota học viên cũ (30 từ/phút) đôi khi bị kích hoạt 429 giả khi học sinh lướt nhanh trên desktop/mobile; thông báo 429 thiếu header `Retry-After`.
+  4. Quá trình cào Quizlet có thể treo worker nếu Cloudflare block sâu hoặc mạng chậm.
+- **Quyết định**:
+  1. **SSML Parity**: Đồng bộ 100% SSML đi qua `clean_text_for_tts()`, loại bỏ control chars ngay trong hàm clean, kiểm tra từ chối sớm text rỗng hoặc chỉ chứa tag POS trước khi gọi Azure.
+  2. **BYOK Cache Namespace**: Thêm hậu tố `key_hash` (12 ký tự sha256) vào cache key khi dùng custom speech key; giữ nguyên 100% hash của server key (`SPEECH_KEY`) để bảo vệ 240 files cache sẵn có.
+  3. **Quota Học Viên 45 req/min**: Nâng giới hạn người dùng đăng nhập lên 45 từ/phút (khách giữ 10 từ/phút). Bổ sung header `Retry-After: 30` (user) và `Retry-After: 60` (guest).
+  4. **Scraper Worker Timeout**: Bọc `scrape_quizlet_url` trong `asyncio.wait_for(..., timeout=45)`. Khi quá hạn tự giải phóng worker loop phục vụ job kế tiếp.
+  5. **Mô hình Vận hành**: Chuyển sang mô hình Antigravity Direct Coder & Self-Reviewer, gỡ bỏ hoàn toàn phụ thuộc Grok CLI và OpenCode CLI.
+- **Hệ quả**: Triệt tiêu 100% nguy cơ poison audio cache; bảo toàn 240 files cache cũ mà vẫn cách ly an toàn cho BYOK; hàng đợi cào dữ liệu không bao giờ bị nghẽn; trải nghiệm học viên mượt mà không bị 429 giả.
+
+
 

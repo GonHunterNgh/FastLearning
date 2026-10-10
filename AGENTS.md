@@ -60,13 +60,15 @@
 
 ---
 
-### 2.5. Cơ chế Two-Tier Audio Cache
+### 2.5. Cơ chế Two-Tier Audio Cache & Quota Bảo Vệ
 - **Bối cảnh**: Azure TTS tính phí theo ký tự và có độ trễ mạng khi phát lại từ vừa học.
-- **CẤM**: Không gọi lại API TTS nếu từ đó đã được phát trong phiên học hoặc đã có trong cache disk. Không gửi `card.term` thô lên prefetch (gây lệch key với playAudio). Không thiết lập vòng dọn dẹp cache TTL (làm mất audio vĩnh viễn đã trả phí).
+- **CẤM**: Không gọi lại API TTS nếu từ đó đã được phát trong phiên học hoặc đã có trong cache disk. Không gửi `card.term` thô lên prefetch (gây lệch key với playAudio). Không thiết lập vòng dọn dẹp cache TTL (làm mất audio vĩnh viễn đã trả phí). Không dùng regex POS riêng trong SSML khác với cache key.
 - **ĐÚNG**:
   - Tier 1 (Client): `Map<cacheKey, blobUrl>` (giới hạn LRU 60 phần tử) trong `frontend/src/services/api.js` cho phép replay tức thì (0ms).
   - Tier 2 (Server): `cache/audio/<md5(voice:rate:text)>.mp3` trên server. Nếu file đã tồn tại, trả về ngay `FileResponse` với MIME `audio/mpeg` không gọi Azure Speech API.
-  - **Key equality rule**: Text gửi lên `/api/tts/prefetch` và text mà `playAudio` phát BẮT BUỘC đi qua cùng helper `buildPrefetchWords()` trong `frontend/src/services/prefetchWords.js`. Không bao giờ gửi `card.term` thô (2 tầng key sẽ lệch nhau).
+  - **Key equality rule & SSML Parity**: Text gửi lên `/api/tts/prefetch`, text mà `playAudio` phát, và text tạo SSML BẮT BUỘC đi qua cùng helper `clean_text_for_tts()` / `buildPrefetchWords()`. Triệt tiêu hoàn toàn control-char và khoảng trắng thừa để key trùng 100% với SSML (chống poison cache vĩnh viễn).
+  - **BYOK Namespace**: Custom `speech_key` BẮT BUỘC gắn hậu tố `key_hash` (12 ký tự sha256) vào cache key để tách biệt không gian cache; Server key giữ nguyên hash cũ 100% để bảo toàn toàn bộ files có sẵn.
+  - **Quota Rate Limit**: 45 từ/phút đối với người dùng đăng nhập (`user:{id}:tts`), 10 từ/phút đối với khách (`guest:{ip}:tts`), admin miễn trừ. Trả về header chuẩn `Retry-After`. Từ chối sớm văn bản rỗng hoặc chỉ chứa tag POS.
   - **Không có TTL**: Cache `cache/audio/` giữ vĩnh viễn, endpoint `/api/tts/clean-cache` và vòng dọn 15 ngày đã bị xoá — không tái thêm bất kỳ đường xoá cache nào.
   - **Atomic Write**: Mọi file audio ghi đĩa phải dùng `atomic_write_bytes` (ghi ra `.tmp` rồi `os.replace`) để tránh tình trạng đứt mạng/sập process để lại file mp3 cụt.
 
@@ -233,19 +235,16 @@
 
 ---
 
-### 2.19. Mô Hình Phân Quyền Vận Hành: Giám Đốc Antigravity + Dev Grok + QA OpenCode (Tri-Party Workflow)
-- **Bối cảnh**: Để tối ưu chi phí token, tăng tốc độ viết code, và đảm bảo an toàn bảo mật 100% không bị rò rỉ mã nguồn nhạy cảm trong khi vẫn cung cấp đủ ngữ cảnh kiến trúc cho lập trình viên.
-- **Quy tắc 3 bên bắt buộc**:
-  1. 👑 **Giám Đốc / Orchestrator (Antigravity)**:
-     - Lập toàn bộ Kế hoạch (Plan), thiết kế kiến trúc, trích xuất ngữ cảnh liên kết Frontend & Backend qua CodeGraph (`codegraph explore` / `context`).
-     - Chuẩn bị Sanitized Workspace: Chỉ cấp các file liên quan cần thiết, tự động lọc sạch và mask 100% các bí mật (`.env`, auth tokens, API keys, credentials).
-  2. 💻 **Lập Trình Viên 100% (Grok Dev Worker)**:
-     - **100% mã nguồn thực thi** được ủy quyền cho Grok CLI trong Sandbox cô lập: `~/.gemini/config/skills/grok-isolated-coder/scripts/grok_sandbox.py`.
-     - Grok nhận được: (1) File đích cần sửa, (2) Bản đồ kiến trúc CodeGraph (hàm, type, call paths), (3) Các file phụ trợ đã được lọc sạch bí mật.
-     - **CẤM** chạy Grok trực tiếp trong root repo để tránh quét bừa bãi; Tự động hủy sạch `/tmp` và xóa session Grok ngay sau khi hoàn thành.
-  3. 🛡️ **Kiểm Thử & Đảm Bảo Chất Lượng (QA Engine - OpenCode & Dual-Grok Test)**:
-     - **Mặc định**: OpenCode đóng vai trò Red Team QA độc lập (0đ chi phí context chính), rà soát `git diff`, cú pháp, edge cases.
-     - **Tác vụ test phức tạp / Logic thuật toán sâu**: Antigravity ủy quyền thêm cho Grok trong Sandbox viết test suite riêng biệt (`test_*.py`) để chạy thử nghiệm, sau đó chuyển cho OpenCode và Antigravity đối soát chéo trước khi merge vào repo chính.
+### 2.19. Mô Hình Trực Tiếp: Antigravity Coder & Self-Reviewer Mode
+- **Bối cảnh**: Grok và OpenCode CLI đã được gỡ bỏ khỏi luồng thực thi (tiết kiệm token và loại bỏ phụ thuộc công cụ ngoài). Antigravity đảm nhiệm trọn vẹn cả 2 vai trò: lập trình viên trực tiếp (Direct Coder) và kiểm duyệt viên độc lập (Self-Reviewer).
+- **Quy tắc thực thi**:
+  1. 👑 **Antigravity Coder**:
+     - Lập kế hoạch, đọc kỹ code xung quanh và CodeGraph trước khi sửa.
+     - Thực hiện surgical diff (chỉ sửa tối thiểu những dòng cần thiết, không sinh boilerplate).
+  2. 🛡️ **Tự Kiểm Duyệt & Verification (Self-Review Gate)**:
+     - Tự động chạy test suite cục bộ (`backend/venv/bin/pytest`) trước và sau khi sửa.
+     - Tự soi `git diff` toàn diện để bắt lỗi bảo mật, memory/cost leak và edge cases.
+     - Gom các thay đổi thành commit logic, không commit/push lắt nhắt khi chưa qua kiểm thử đầy đủ.
 
 
 ---

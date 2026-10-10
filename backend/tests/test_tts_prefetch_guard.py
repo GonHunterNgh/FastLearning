@@ -99,18 +99,19 @@ def test_prefetch_user_đăng_nhập_bị_miễn_rate_limit():
 
 
 def test_tts_429_copy_regression():
-    # Guest spam 10 lần -> lần 11 phải 429 và có chữ "10 từ/phút"
+    # Guest spam 10 lần -> lần 11 phải 429 và có chữ "10 từ/phút" và "45 từ/phút"
     for _ in range(10):
         client.post("/api/tts", json={"text": "hello"}, headers={"X-Forwarded-For": "203.0.113.99"})
     r = client.post("/api/tts", json={"text": "hello"}, headers={"X-Forwarded-For": "203.0.113.99"})
     assert r.status_code == 429
     assert "10 từ/phút" in r.json()["detail"]
+    assert "45 từ/phút" in r.json()["detail"]
     assert r.headers.get("Retry-After") == "60"
 
-    # User spam 30 lần -> lần 31 phải 429 và có chữ "30 giây"
+    # User spam 45 lần -> lần 46 phải 429 và có chữ "30 giây"
     token = create_access_token({"sub": "user_copy_test", "username": "user1", "role": "user"})
     auth_headers = {"Authorization": f"Bearer {token}", "X-Forwarded-For": "203.0.113.100"}
-    for _ in range(30):
+    for _ in range(45):
         client.post("/api/tts", json={"text": "hello"}, headers=auth_headers)
     r2 = client.post("/api/tts", json={"text": "hello"}, headers=auth_headers)
     assert r2.status_code == 429

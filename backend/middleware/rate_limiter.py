@@ -220,7 +220,7 @@ def check_tts_rate_limit(request: Request):
             return
         user_id = payload.get("sub")
         if user_id:
-            if limiter.is_rate_limited(f"user:{user_id}:tts", 30, 60):
+            if limiter.is_rate_limited(f"user:{user_id}:tts", 45, 60):
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                     detail="Bạn đang học rất nhanh! Vui lòng nghỉ ngơi 30 giây rồi tiếp tục nghe phát âm nhé.",
@@ -232,6 +232,6 @@ def check_tts_rate_limit(request: Request):
     if limiter.is_rate_limited(f"guest:{ip}:tts", 10, 60):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Bạn đã đạt giới hạn nghe của khách (10 từ/phút). Vui lòng đăng nhập để nghe 30 từ/phút.",
+            detail="Bạn đã đạt giới hạn nghe của khách (10 từ/phút). Vui lòng đăng nhập để nghe 45 từ/phút.",
             headers={"Retry-After": "60"},
         )

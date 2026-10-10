@@ -53,6 +53,7 @@ def clean_text_for_tts(text: str) -> str:
     # Catch-all như frontend: ngoặc còn sót (vd "(informal)") cũng không được đọc
     t = re.sub(r"\([^)]*\)", " ", t)
     t = re.sub(r"\[[^\]]*\]", " ", t)
+    t = re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F]", "", t)
     t = re.sub(r"\s+", " ", t).strip()
     return t
 
@@ -149,9 +150,12 @@ class TTSService:
         pitch: str = "0%",
     ) -> Optional[Path]:
         clean_voice, clean_rate, clean_pitch = validate_ssml_params(voice, rate, pitch)
+        cleaned = clean_text_for_tts(text)
+        if not cleaned:
+            return None
         # Pre-strip POS BEFORE appending rate/pitch: "abandon (v)_0%_0%" would
         # otherwise leave a stray space ("abandon _0%_0%") and fork the key.
-        cache_key = normalize_for_cache(f"{clean_text_for_tts(text)}_{clean_rate}_{clean_pitch}", clean_voice, self._key_hash)
+        cache_key = normalize_for_cache(f"{cleaned}_{clean_rate}_{clean_pitch}", clean_voice, self._key_hash)
         cache_file = self.cache_dir / f"{cache_key}.mp3"
         if cache_file.exists():
             return cache_file
@@ -170,7 +174,10 @@ class TTSService:
         Cache file được giữ vĩnh viễn, không có TTL.
         """
         voice, rate, pitch = validate_ssml_params(voice, rate, pitch)
-        cache_key = normalize_for_cache(f"{clean_text_for_tts(text)}_{rate}_{pitch}", voice, self._key_hash)
+        cleaned = clean_text_for_tts(text)
+        if not cleaned:
+            raise ValueError("Văn bản phát âm không hợp lệ hoặc chỉ chứa ký hiệu loại từ.")
+        cache_key = normalize_for_cache(f"{cleaned}_{rate}_{pitch}", voice, self._key_hash)
         cache_file = self.cache_dir / f"{cache_key}.mp3"
 
         if cache_file.exists():
@@ -185,10 +192,7 @@ class TTSService:
             raise ValueError("Azure Speech Key is not configured.")
 
         async def _fetch_from_azure() -> bytes:
-            clean_text = clean_text_for_tts(text.strip())
-            clean_text = re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F]", "", clean_text)
-            clean_text = re.sub(r"\s+", " ", clean_text).strip()
-            escaped_text = html.escape(clean_text)
+            escaped_text = html.escape(cleaned)
             ssml = (
                 f"<speak version='1.0' xml:lang='en-US'>"
                 f"<voice xml:lang='en-US' xml:gender='Female' name='{voice}'>"

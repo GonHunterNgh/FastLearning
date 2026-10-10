@@ -117,4 +117,14 @@ def test_byok_cache_namespaced_server_key_unchanged():
     svc_explicit = TTSService(speech_key=config.SPEECH_KEY, speech_region=config.SPEECH_REGION)
     assert svc_explicit._key_hash == ""
 
+@pytest.mark.asyncio
+async def test_synthesize_speech_rejects_empty_or_pos_only(tmp_path):
+    service = TTSService(cache_dir=tmp_path)
+    with pytest.raises(ValueError, match="không hợp lệ"):
+        await service.synthesize_speech("   ")
+    with pytest.raises(ValueError, match="không hợp lệ"):
+        await service.synthesize_speech("(n)")
+    with pytest.raises(ValueError, match="không hợp lệ"):
+        await service.synthesize_speech("[adj]")
+
 
