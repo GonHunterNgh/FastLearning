@@ -7,25 +7,26 @@ import { dirname, join } from 'node:path';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-test('FolderModal: source code provides All Sets view with count, search and delete confirmation', () => {
-  const modalSource = readFileSync(join(__dirname, '../src/components/FolderModal.jsx'), 'utf8');
+test('LibraryHome: source code provides All Sets view with count, search and delete confirmation', () => {
+  const librarySource = readFileSync(join(__dirname, '../src/components/LibraryHome.jsx'), 'utf8');
 
   // Must accept onDeleteSet prop
-  assert.ok(modalSource.includes('onDeleteSet'), 'FolderModal must accept onDeleteSet prop');
+  assert.ok(librarySource.includes('onDeleteSet'), 'LibraryHome must accept onDeleteSet prop');
 
-  // Must render All Sets when no folder is selected (selectedFolderId === null)
-  assert.ok(modalSource.includes('Tất cả học phần ({sets.length})'), 'Must show All Sets title with total count');
-  assert.ok(modalSource.includes('selectedFolderId === null'), 'Must highlight All Sets when selectedFolderId is null');
+  // Must render All Sets when no folder is selected (!activeFolderId)
+  assert.ok(librarySource.includes('Tất cả học phần'), 'Must show All Sets title');
+  assert.ok(librarySource.includes('{sets.length} bộ'), 'Must show total count');
+  assert.ok(librarySource.includes('!activeFolderId'), 'Must highlight All Sets when no folder is selected');
 
-  // Must have search bar filtering through all sets
-  assert.ok(modalSource.includes('Tìm kiếm trong ${sets.length} bộ từ') || modalSource.includes('Tìm kiếm trong'), 'Must have search bar');
+  // Must have search bar filtering through sets
+  assert.ok(librarySource.includes('placeholder="Tìm kiếm học phần..."'), 'Must have search bar');
 
   // Must have permanent delete button with Trash2 icon
-  assert.ok(modalSource.includes('handleDeleteSetClick'), 'Must have handleDeleteSetClick handler');
-  assert.ok(modalSource.includes('handleRemoveFromFolderClick'), 'Must have handleRemoveFromFolderClick handler with confirmation');
+  assert.ok(librarySource.includes('Trash2'), 'Must have Trash2 icon for deletion');
+  assert.ok(librarySource.includes('onDeleteSet(s.id)'), 'Must call onDeleteSet with set id');
 
-  // Must confirm when removing from folder
-  assert.ok(modalSource.includes('Gỡ khỏi thư mục'), 'Must show confirmation dialog when unlinking from folder');
+  // Must have unlink / remove from folder action
+  assert.ok(librarySource.includes('title="Gỡ khỏi thư mục"'), 'Must have action to remove set from folder');
 });
 
 test('App.jsx: handleDeleteSet asks confirmation before deleting any set', () => {
@@ -40,8 +41,8 @@ test('App.jsx: handleDeleteSet asks confirmation before deleting any set', () =>
   // Must remove deleted setId from all folders
   assert.ok(appSource.includes('f.setIds.filter((id) => id !== targetSet.id)'), 'Must clean up folder assignments when set is deleted');
 
-  // Must pass onDeleteSet={handleDeleteSet} to FolderModal
-  assert.ok(appSource.includes('onDeleteSet={handleDeleteSet}'), 'Must pass onDeleteSet to FolderModal');
+  // Must pass onDeleteSet={handleDeleteSet} to LibraryHome
+  assert.ok(appSource.includes('onDeleteSet={handleDeleteSet}'), 'Must pass onDeleteSet to LibraryHome');
 });
 
 test('Set deletion logic cleans up both sets and folders properly', () => {

@@ -59,33 +59,29 @@ test('releaseScrollLock thừa không làm count âm', () => {
 test('modal CSS guards: overlay có overflow-y auto và margin auto trên dialog chống clip top', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
-  const p = (rel) => {
-    const stripped = rel.replace(/^frontend\//, '');
-    if (fs.existsSync(path.resolve(stripped))) return path.resolve(stripped);
-    if (fs.existsSync(path.resolve('frontend', stripped))) return path.resolve('frontend', stripped);
-    return path.resolve(rel);
+  const srcPath = (rel) => {
+    const clean = rel.replace(/^frontend\//, '');
+    const fromRoot = path.resolve('frontend', clean);
+    return fs.existsSync(fromRoot) ? fromRoot : path.resolve(clean);
   };
-  const css = fs.readFileSync(p('frontend/src/index.css'), 'utf8');
+  const css = fs.readFileSync(srcPath('src/index.css'), 'utf8');
   assert.match(css, /\.modal-overlay\s*\{[^}]*overflow-y:\s*auto/s, '.modal-overlay phải có overflow-y: auto');
   assert.match(css, /\.modal-dialog\s*\{[^}]*margin:\s*auto/s, '.modal-dialog phải có margin: auto');
-  assert.match(css, /\.folder-modal-dialog\s*\{[^}]*max-height:\s*min\(84vh,\s*calc\(100vh\s*-\s*48px\)\)/s, '.folder-modal-dialog phải có max-height an toàn');
-  assert.match(css, /\.folder-modal-dialog\s*\{[^}]*margin:\s*auto/s, '.folder-modal-dialog phải có margin: auto');
-  assert.match(css, /\.folder-modal-dialog\s+\.modal-header\s*\{[^}]*flex-shrink:\s*0\s*!important/s, '.folder-modal-dialog .modal-header phải có flex-shrink: 0 !important');
-  assert.match(css, /\.folder-modal-footer\s*\{[^}]*flex-shrink:\s*0\s*!important/s, '.folder-modal-footer phải có flex-shrink: 0 !important');
+  assert.match(css, /\.modal-dialog\s*\{[^}]*max-height:\s*calc\(100vh\s*-\s*48px\)/s, '.modal-dialog phải có max-height an toàn');
 });
 
-test('FolderModal.jsx cấu trúc semantic và header chuẩn', async () => {
+test('LibraryHome.jsx cấu trúc semantic và quản lý thư mục chuẩn', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
-  const p = (rel) => {
-    const stripped = rel.replace(/^frontend\//, '');
-    if (fs.existsSync(path.resolve(stripped))) return path.resolve(stripped);
-    if (fs.existsSync(path.resolve('frontend', stripped))) return path.resolve('frontend', stripped);
-    return path.resolve(rel);
+  const srcPath = (rel) => {
+    const clean = rel.replace(/^frontend\//, '');
+    const fromRoot = path.resolve('frontend', clean);
+    return fs.existsSync(fromRoot) ? fromRoot : path.resolve(clean);
   };
-  const jsx = fs.readFileSync(p('frontend/src/components/FolderModal.jsx'), 'utf8');
-  assert.match(jsx, /className="[^"]*modal-header[^"]*"/, 'phải có className modal-header');
-  assert.match(jsx, /role="dialog"/, 'phải có role="dialog"');
-  assert.match(jsx, /aria-modal="true"/, 'phải có aria-modal="true"');
+  const jsx = fs.readFileSync(srcPath('src/components/LibraryHome.jsx'), 'utf8');
+  assert.match(jsx, /className="[^"]*lib-home[^"]*"/, 'phải có className lib-home');
+  assert.match(jsx, /className="[^"]*lib-folder-grid[^"]*"/, 'phải có className lib-folder-grid');
+  assert.match(jsx, /className="[^"]*lib-section-title[^"]*"/, 'phải có className lib-section-title');
+  assert.match(jsx, /lib-folder-tile/, 'phải có thẻ thư mục lib-folder-tile');
 });
 

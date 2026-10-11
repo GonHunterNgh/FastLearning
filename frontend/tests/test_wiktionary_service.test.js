@@ -1,5 +1,98 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+
+const MOCK_WIKTIONARY_DATA = {
+  abandon: {
+    extract: `== Tiếng Anh ==
+=== Cách phát âm ===
+IPA: /əˈbæn.dən/
+=== Động từ ===
+* Từ bỏ, bỏ rơi.
+— abandon hope — từ bỏ hy vọng
+=== Danh từ ===
+* Sự buông thả.`,
+  },
+  mentor: {
+    extract: `== Tiếng Anh ==
+=== Cách phát âm ===
+IPA: /ˈmɛn.tɔː/
+=== Danh từ ===
+* Người thầy thông thái, người cố vấn đáng tin cậy.`,
+  },
+  riverside: {
+    extract: `== Tiếng Anh ==
+=== Cách phát âm ===
+IPA: /ˈrɪv.ə.saɪd/
+=== Danh từ ===
+* Bờ sông.`,
+  },
+};
+
+const originalFetch = globalThis.fetch;
+globalThis.fetch = async (url) => {
+  const urlStr = String(url);
+  if (urlStr.includes('vi.wiktionary.org')) {
+    const urlObj = new URL(urlStr);
+    const title = (urlObj.searchParams.get('titles') || '').toLowerCase();
+    const entry = MOCK_WIKTIONARY_DATA[title];
+    if (entry) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          query: {
+            pages: {
+              12345: {
+                pageid: 12345,
+                title,
+                extract: entry.extract,
+              },
+            },
+          },
+        }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        query: {
+          pages: {
+            '-1': {
+              missing: '',
+              title,
+            },
+          },
+        },
+      }),
+    };
+  }
+
+  if (urlStr.includes('api.dictionaryapi.dev')) {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [
+        {
+          meanings: [
+            {
+              definitions: [
+                {
+                  definition: 'sample definition',
+                  example: 'Sample sentence example.',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  if (originalFetch) return originalFetch(url);
+  return { ok: false, status: 404, json: async () => ({}) };
+};
+
 import { lookupWiktionary } from '../src/services/wiktionaryService.js';
 
 test('lookupWiktionary: trả về null với từ rỗng hoặc khoảng trắng', async () => {

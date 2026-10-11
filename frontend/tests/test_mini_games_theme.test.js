@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const p = (rel) => {
-  const fromRoot = path.resolve('frontend', rel);
-  if (fs.existsSync(fromRoot)) return fromRoot;
-  return path.resolve(rel.replace(/^frontend\//, ''));
+const srcPath = (rel) => {
+  const clean = rel.replace(/^frontend\//, '');
+  const fromRoot = path.resolve('frontend', clean);
+  return fs.existsSync(fromRoot) ? fromRoot : path.resolve(clean);
 };
 
 test('Mini games (Match, Spelling, Quiz) do not have invisible white text in light mode and support correct status colors', () => {
-  const css = fs.readFileSync(p('frontend/src/index.css'), 'utf8');
+  const css = fs.readFileSync(srcPath('src/index.css'), 'utf8');
 
   // Kiểm tra rule light theme cho MatchMode tiles
   assert.match(css, /\[data-theme=["']light["']\]\s*\.match-tile-word\s*\{[^}]*color:\s*var\(--text-primary\)/, 'Match tile word must be visible text in light mode');
@@ -23,8 +23,8 @@ test('Mini games (Match, Spelling, Quiz) do not have invisible white text in lig
   assert.match(css, /\[data-theme=["']light["']\]\s*\.quiz-question-box/, 'Quiz question box must have light theme style');
 
   // Progress gradient xanh cũ phải bị thay bằng biến theme
-  for (const f of ['frontend/src/components/QuizMode.jsx', 'frontend/src/components/SpellingMode.jsx']) {
-    const src = fs.readFileSync(p(f), 'utf8');
+  for (const f of ['src/components/QuizMode.jsx', 'src/components/SpellingMode.jsx']) {
+    const src = fs.readFileSync(srcPath(f), 'utf8');
     assert.doesNotMatch(src, /linear-gradient\(90deg,\s*#(?:4255ff|23c289)/, `${f} must not use old blue/green progress gradient`);
   }
 });

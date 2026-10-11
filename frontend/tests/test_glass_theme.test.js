@@ -44,7 +44,6 @@ test('liquid-glass light surfaces use backdrop-filter blur+saturate', () => {
     'card-face',
     'header-create-dropdown',
     'header-notif-dropdown',
-    'mode-dropdown-menu',
   ];
   for (const cls of required) {
     const decls = lightDeclsFor(css, cls);

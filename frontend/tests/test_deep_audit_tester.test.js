@@ -38,7 +38,7 @@ import {
 
 test('DEEP AUDIT [SRS SM-2]: Boundary conditions and floor limits', () => {
   // 1. Kiểm tra EaseFactor floor (sàn tối thiểu 1.30 không bao giờ bị tụt lùi)
-  let card = initCardSRS({ id: 'c-stress' });
+  let card = initCardSRS({ id: 'c-stress' }, '2026-09-19');
   for (let i = 0; i < 20; i++) {
     const next = calculateNextReview(card.srs, 0, '2026-09-19'); // Rating 0 liên tục
     card.srs = next;
@@ -48,7 +48,7 @@ test('DEEP AUDIT [SRS SM-2]: Boundary conditions and floor limits', () => {
   }
 
   // 2. Kiểm tra chu kỳ tăng trưởng liên tục qua các ngày không bị tràn số hoặc NaN
-  let growingCard = initCardSRS({ id: 'c-growth' });
+  let growingCard = initCardSRS({ id: 'c-growth' }, '2026-10-01');
   for (let i = 1; i <= 10; i++) {
     const simDate = `2026-10-${String(i * 3).padStart(2, '0')}`;
     const next = calculateNextReview(growingCard.srs, 2, simDate); // Rating 2 (Good/Thuộc) qua các ngày

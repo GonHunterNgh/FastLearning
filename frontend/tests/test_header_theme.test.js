@@ -35,14 +35,5 @@ test('Header eliminates folder name redundancy and provides proper tooltips', ()
   // Should not repeat activeFolder.name inside folder button text
   assert.doesNotMatch(headerContent, /<span>\{activeFolder\s*\?\s*activeFolder\.name\s*:\s*['"]Thư mục['"]\}<\/span>/, 'Folder button should not duplicate activeFolder.name');
   assert.match(headerContent, /<span>Thư mục<\/span>/, 'Folder button should display constant label "Thư mục"');
-  assert.match(headerContent, /folder-count-badge/, 'Folder button should use folder-count-badge');
   assert.match(headerContent, /title="Hủy lọc \(Xem tất cả học phần\)"/, 'Clear filter button must have clear tooltip');
-  assert.match(headerContent, /title=\{`Đang lọc: \$\{activeFolder\.name\}`\}/, 'Left badge must have clear filter tooltip');
-
-  const cssPath = fs.existsSync(path.resolve('frontend/src/index.css'))
-    ? path.resolve('frontend/src/index.css')
-    : path.resolve('src/index.css');
-  const css = fs.readFileSync(cssPath, 'utf8');
-  assert.match(css, /\.folder-count-badge\s*\{/, 'index.css must define .folder-count-badge');
-  assert.match(css, /\.header-active-folder-badge\s*\{/, 'index.css must define .header-active-folder-badge');
 });

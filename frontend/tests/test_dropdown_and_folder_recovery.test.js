@@ -45,15 +45,16 @@ test('App.jsx: batch import accumulates setsRef.current preventing stale closure
   assert.match(content, /syncUserData\(setsRef\.current, foldersRef\.current/, 'Must sync final accumulated setsRef at batch completion');
 });
 
-test('FolderModal.jsx: sidebar set count strictly reflects valid available sets & App self-heals orphans', () => {
-  const folderModalPath = srcPath('src/components/FolderModal.jsx');
-  const content = fs.readFileSync(folderModalPath, 'utf8');
+test('LibraryHome.jsx: folder set count strictly reflects valid available sets & App self-heals orphans', () => {
+  const libraryPath = srcPath('src/components/LibraryHome.jsx');
+  const content = fs.readFileSync(libraryPath, 'utf8');
 
-  // Must filter setCount against available sets
-  assert.match(content, /\(f\.setIds \|\| \[\]\)\.filter\(\(id\) => sets\.some/, 'Sidebar count must strictly filter by available sets in sets array');
-  // Lẽ ra banner recovery ở đây, nhưng kiến trúc hiện tại App tự chữa liên kết gãy
-  // im lặng (xem LESSONS Folder/Silent Self-heal) — FolderModal không còn giữ rác UI đó.
+  // Must filter folder count against available sets
+  assert.match(content, /sets\.filter\(\(s\)\s*=>\s*ids\.has\(s\.id\)\)/, 'Folder count must strictly filter by available sets in sets array');
+  assert.match(content, /folderCount\(f\)/, 'Tile must render computed folderCount');
+
+  // App self-heals broken references silently
   const appPath = srcPath('src/App.jsx');
   const appContent = fs.readFileSync(appPath, 'utf8');
-  assert.match(appContent, /f\.setIds\.filter\(\(id\) => liveIds\.has\(id\)\)/, 'App must silently filter orphaned setIds against live sets');
+  assert.match(appContent, /f\.setIds\.filter\(\(id\)\s*=>\s*liveIds\.has\(id\)\)/, 'App must silently filter orphaned setIds against live sets');
 });
