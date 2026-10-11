@@ -1,13 +1,11 @@
-import { parseCardTerm } from './termParser.js';
+import { parseCardTerm, cleanTextForTTS } from './termParser.js';
 
 /**
  * Trả về danh sách chuỗi sẽ gửi lên /api/tts/prefetch cho MỘT thẻ.
  *
  * BẮT BUỘC trùng với text mà playAudio thật sự phát:
  * - mặt trước phát parsed.cleanWord (LearnMode.jsx)
- * Chỉ prefetch cleanWord để key equality prefetch==play (không đốt tiền x2).
- * Nếu lệch thì cache key phía server (md5 của text) sẽ khác nhau và
- * toàn bộ file prefetch thành rác (xem báo cáo audit BUG-1).
+ * - câu ví dụ phát cleanTextForTTS(example)
  */
 export function buildPrefetchWords(card) {
   if (!card || typeof card.term !== 'string' || !card.term.trim()) return [];
@@ -18,6 +16,15 @@ export function buildPrefetchWords(card) {
     if (v && !out.includes(v)) out.push(v);
   };
   push(parsed.cleanWord);
+
+  const rawExamples = [parsed.exampleText, card.example];
+  for (const ex of rawExamples) {
+    if (ex && typeof ex === 'string') {
+      const cleanEx = cleanTextForTTS(ex);
+      if (cleanEx) push(cleanEx);
+    }
+  }
+
   return out;
 }
 

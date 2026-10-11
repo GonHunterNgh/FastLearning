@@ -76,3 +76,48 @@ test('gọi 2 lần liên tiếp -> 2 request, không đụng đ.cards hay curre
   assert.equal(st.cardCount, 2);
   assert.equal(st.currentIndex, 0);
 });
+
+test('prewarmAudio kích hoạt resume và silent buffer khi có AudioContext', async () => {
+  let resumed = false;
+  let bufferCreated = false;
+  let sourceStarted = false;
+
+  class MockAudioContext {
+    constructor() {
+      this.state = 'suspended';
+      this.sampleRate = 44100;
+      this.destination = {};
+    }
+    async resume() {
+      resumed = true;
+      this.state = 'running';
+    }
+    createBuffer(channels, length, rate) {
+      bufferCreated = true;
+      return { channels, length, rate };
+    }
+    createBufferSource() {
+      return {
+        buffer: null,
+        connect: () => {},
+        start: () => {
+          sourceStarted = true;
+        },
+      };
+    }
+  }
+
+  globalThis.window = {
+    AudioContext: MockAudioContext,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+
+  const { prewarmAudio } = await import('../src/services/api.js');
+  const ctx = prewarmAudio();
+  assert.ok(ctx);
+  assert.equal(resumed, true);
+  assert.equal(bufferCreated, true);
+  assert.equal(sourceStarted, true);
+});
+

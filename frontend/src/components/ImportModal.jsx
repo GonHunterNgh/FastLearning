@@ -139,14 +139,43 @@ export default function ImportModal({
   const progressTimerRef = useRef(null);
   const tipTimerRef = useRef(null);
 
+  const isMountedRef = useRef(true);
+  const hasClosedRef = useRef(false);
+
   // Clean up timers on unmount or modal close
   useEffect(() => {
+    isMountedRef.current = true;
+    hasClosedRef.current = false;
     return () => {
+      isMountedRef.current = false;
+      hasClosedRef.current = true;
       if (progressTimerRef.current) clearInterval(progressTimerRef.current);
       if (tipTimerRef.current) clearInterval(tipTimerRef.current);
       if (abortControllerRef.current) abortControllerRef.current.abort();
     };
   }, []);
+
+  // Watch activeImportJob lifecycle (queued/processing -> completed/failed)
+  useEffect(() => {
+    if (!activeImportJob) return;
+
+    if (activeImportJob.status === 'completed') {
+      setIsLoading(false);
+      const timer = setTimeout(() => {
+        if (isMountedRef.current && !hasClosedRef.current && typeof onClose === 'function') {
+          hasClosedRef.current = true;
+          onClose();
+        }
+      }, 900);
+      return () => clearTimeout(timer);
+    }
+
+    if (activeImportJob.status === 'failed') {
+      setIsLoading(false);
+      stopImportProgress();
+      setErrorMsg(activeImportJob.error || 'Cào học phần thất bại. Vui lòng kiểm tra lại link hoặc dùng tab Dán danh sách từ.');
+    }
+  }, [activeImportJob?.status, activeImportJob?.error, onClose]);
 
   const startImportProgressAnimation = (initialMsg = 'Đang mở sách và tìm kiếm từ vựng...') => {
     setIsLoading(true);
@@ -258,6 +287,8 @@ export default function ImportModal({
         autoGenerateIpa,
         selectedFolderId || null
       );
+
+      setIsLoading(false);
 
       if (onStartImportJob) {
         onStartImportJob({
@@ -485,6 +516,14 @@ export default function ImportModal({
 
   const previewCards = parseImportText(rawText, termSeparator, cardSeparator);
 
+  const isJobRunning = Boolean(activeImportJob && (activeImportJob.status === 'queued' || activeImportJob.status === 'processing'));
+  const isJobCompleted = Boolean(activeImportJob && activeImportJob.status === 'completed');
+  const showTheater = Boolean(isLoading || isJobRunning || isJobCompleted);
+  const displayPercent = isJobCompleted
+    ? 100
+    : (activeImportJob?.progress_percent != null
+        ? activeImportJob.progress_percent
+        : importPercent);
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -534,13 +573,17 @@ export default function ImportModal({
 
 
         <div className="modal-body">
-          {(isLoading || (activeImportJob && (activeImportJob.status === 'queued' || activeImportJob.status === 'processing'))) ? (
+          {showTheater ? (
             <div className="import-theater-container">
               {/* Queue Status Banner with Position & ETA Badges */}
               {activeImportJob && (
                 <div className="queue-status-banner">
                   <div className="queue-badge-row">
-                    {activeImportJob.position === 0 ? (
+                    {isJobCompleted ? (
+                      <span className="queue-badge queue-badge-processing" style={{ background: '#10b981', color: '#fff' }}>
+                        <CheckCircle2 size={14} /> Hoàn tất 100%
+                      </span>
+                    ) : activeImportJob.position === 0 ? (
                       <span className="queue-badge queue-badge-processing">
                         <Sparkles size={14} className="spin-animate" /> ⚡ Đang xử lý
                       </span>
@@ -549,9 +592,11 @@ export default function ImportModal({
                         <ListOrdered size={14} /> Hàng đợi: Vị trí #{activeImportJob.position}
                       </span>
                     )}
-                    <span className="queue-badge queue-badge-eta">
-                      <Clock size={14} /> Dự kiến: ~{activeImportJob.eta_seconds || 8}s
-                    </span>
+                    {!isJobCompleted && (
+                      <span className="queue-badge queue-badge-eta">
+                        <Clock size={14} /> Dự kiến: ~{activeImportJob.eta_seconds || 8}s
+                      </span>
+                    )}
                   </div>
                 </div>
               )}
@@ -567,14 +612,18 @@ export default function ImportModal({
 
               {/* Header Title & Learner-Friendly Status */}
               <h3 className="import-theater-title">
-                {activeImportJob?.position > 0
-                  ? 'Đang trong hàng đợi xử lý Quizlet'
-                  : 'Đang chuẩn bị bộ thẻ học cho bạn'}
+                {isJobCompleted
+                  ? '🎉 Nhập học phần thành công!'
+                  : (activeImportJob?.position > 0
+                      ? 'Đang trong hàng đợi xử lý Quizlet'
+                      : 'Đang chuẩn bị bộ thẻ học cho bạn')}
               </h3>
               <div className="import-theater-status-box">
                 <span className="import-theater-status-dot"></span>
                 <p className="import-theater-status-text">
-                  {activeImportJob?.progress_msg || importStatusText}
+                  {isJobCompleted
+                    ? 'Đang hoàn tất và mở bộ thẻ mới...'
+                    : (activeImportJob?.progress_msg || importStatusText)}
                 </p>
               </div>
 
@@ -582,16 +631,16 @@ export default function ImportModal({
               <div className="import-theater-progress-card">
                 <div className="import-theater-progress-header">
                   <span className="import-theater-progress-label">
-                    {activeImportJob?.position > 0 ? 'Đang xếp hàng chờ đến lượt' : 'Tiến trình nạp bài'}
+                    {activeImportJob?.position > 0 && !isJobCompleted ? 'Đang xếp hàng chờ đến lượt' : 'Tiến trình nạp bài'}
                   </span>
                   <span className="import-theater-percent-badge">
-                    {activeImportJob?.position > 0 ? `Vị trí #${activeImportJob.position}` : `${importPercent}%`}
+                    {activeImportJob?.position > 0 && !isJobCompleted ? `Vị trí #${activeImportJob.position}` : `${displayPercent}%`}
                   </span>
                 </div>
                 <div className="import-theater-bar-bg">
                   <div
-                    className={`import-theater-bar-fill ${activeImportJob?.position > 0 ? 'queue-waiting-bar' : ''}`}
-                    style={{ width: activeImportJob?.position > 0 ? '100%' : `${importPercent}%` }}
+                    className={`import-theater-bar-fill ${activeImportJob?.position > 0 && !isJobCompleted ? 'queue-waiting-bar' : ''}`}
+                    style={{ width: activeImportJob?.position > 0 && !isJobCompleted ? '100%' : `${displayPercent}%` }}
                   >
                     <div className="import-theater-bar-shimmer"></div>
                   </div>

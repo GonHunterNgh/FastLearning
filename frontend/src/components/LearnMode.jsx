@@ -24,7 +24,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { parseCardTerm } from '../services/termParser';
-import { playAudio, fetchBatchPhonetics, translateExample } from '../services/api';
+import { playAudio, fetchBatchPhonetics, translateExample, prewarmAudio } from '../services/api';
 import { audioPrefetchManager } from '../services/audioPrefetchManager';
 import {
   getDueCards,
@@ -38,6 +38,67 @@ import TermsList from './TermsList';
 import { recordStudyActivity } from '../services/streakService';
 import { toast } from '../services/toast';
 import { useModalGuards } from '../hooks/useModalGuards';
+import {
+  saveSessionProgress,
+  getSessionProgress,
+  clearSessionProgress,
+} from '../services/storage';
+
+// Pure helper to compute initial queue taking saved session progress into account
+function computeInitialSessionQueue(scope, cardsList, dueList, currentSetId) {
+  const safeCards = Array.isArray(cardsList) ? cardsList.filter((c) => Boolean(c && c.id)) : [];
+  const safeDue = Array.isArray(dueList) ? dueList.filter((c) => Boolean(c && c.id)) : [];
+
+  const baseList = scope === 'due'
+    ? (safeDue.length > 0 ? [...safeDue] : [...safeCards])
+    : [...safeCards];
+
+  const totalCards = baseList.length;
+
+  if (!currentSetId || (typeof currentSetId !== 'string' && typeof currentSetId !== 'number')) {
+    return { queue: baseList, initialCount: totalCards, reviewed: 0 };
+  }
+
+  const saved = currentSetId ? getSessionProgress(currentSetId) : null;
+  if (
+    saved &&
+    typeof saved === 'object' &&
+    (!saved.scope || saved.scope === scope) &&
+    Array.isArray(saved.remainingCardIds) &&
+    saved.remainingCardIds.length > 0
+  ) {
+    const cardMap = new Map(safeCards.map((c) => [String(c.id), c]));
+    const seenRestoredIds = new Set();
+    const restored = [];
+    for (const rawId of saved.remainingCardIds) {
+      if (rawId === null || rawId === undefined) continue;
+      const strId = String(rawId).trim();
+      if (!strId || seenRestoredIds.has(strId)) continue;
+      const card = cardMap.get(strId);
+      if (card && card.id) {
+        seenRestoredIds.add(strId);
+        restored.push(card);
+      }
+    }
+
+    if (restored.length > 0) {
+      const initialCount = totalCards;
+      const validStudiedCount = Array.isArray(saved.studiedCardIds)
+        ? saved.studiedCardIds.filter((id) => cardMap.has(String(id))).length
+        : 0;
+      const reviewed = validStudiedCount > 0
+        ? validStudiedCount
+        : Math.max(0, initialCount - restored.length);
+      return {
+        queue: restored,
+        initialCount,
+        reviewed,
+      };
+    }
+  }
+
+  return { queue: baseList, initialCount: totalCards, reviewed: 0 };
+}
 
 function LearnMode({
   set,
@@ -94,16 +155,13 @@ function LearnMode({
     });
   }, [initializedCards, set?.cards]);
 
-  // Session queue of cards to study: based on initialScope
-  const [reviewQueue, setReviewQueue] = useState(() => {
-    if (initialScope === 'due') {
-      return dueCardsList.length > 0 ? [...dueCardsList] : [...initializedCards];
-    }
-    return [...initializedCards];
-  });
-
-  const [initialQueueCount, setInitialQueueCount] = useState(() => reviewQueue.length);
-  const [reviewedCount, setReviewedCount] = useState(0);
+  // Session queue of cards to study: based on initialScope and saved session progress
+  const [sessionInit] = useState(() =>
+    computeInitialSessionQueue(initialScope, initializedCards, dueCardsList, set?.id)
+  );
+  const [reviewQueue, setReviewQueue] = useState(sessionInit.queue);
+  const [initialQueueCount, setInitialQueueCount] = useState(sessionInit.initialCount);
+  const [reviewedCount, setReviewedCount] = useState(sessionInit.reviewed);
   const [isFlipped, setIsFlipped] = useState(false);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [audioError, setAudioError] = useState(null);
@@ -115,6 +173,8 @@ function LearnMode({
   const [swipeDirection, setSwipeDirection] = useState(null);
 
   const prevSetIdRef = useRef(set?.id);
+  const prevScopeRef = useRef(initialScope);
+  const hasInitializedDeckRef = useRef(Boolean(set?.cards && set.cards.length > 0));
   const prevCardIdRef = useRef(null);
   const prevShowingEnglishRef = useRef(false);
   const relearnFlagsRef = useRef(new Map()); // cardId -> count of consecutive correct passes (0 or 1)
@@ -122,27 +182,41 @@ function LearnMode({
   const weakCardIdsRef = useRef(new Set()); // cardId set of words marked as weak/unknown during session
   const reviewQueueLengthRef = useRef(0); // perf: avoid reviewQueue.length in handleRate deps
   const lastRatedCardRef = useRef(null); // guard chống double-fire: cùng 1 object thẻ (chưa kịp re-render) thì bỏ qua lần 2
-  // Sync when set or initialScope changes
+
+  // Sync when set or initialScope changes, or when cards load for active set
   useEffect(() => {
-    if (set?.id !== prevSetIdRef.current) {
+    const isNewSet = set?.id !== prevSetIdRef.current;
+    const isNewScope = initialScope !== prevScopeRef.current;
+    const isFirstCardLoad = !hasInitializedDeckRef.current && Boolean(set?.cards && set.cards.length > 0);
+
+    if (isNewSet || isNewScope || isFirstCardLoad) {
       prevSetIdRef.current = set?.id;
+      prevScopeRef.current = initialScope;
+      if (set?.cards && set.cards.length > 0) {
+        hasInitializedDeckRef.current = true;
+      }
       knownSetCardIdsRef.current = new Set(set?.cards?.map((c) => c.id) || []);
       weakCardIdsRef.current.clear();
       relearnFlagsRef.current.clear();
       lastRatedCardRef.current = null;
-      const initial = initialScope === 'due'
-        ? (dueCardsList.length > 0 ? [...dueCardsList] : [...initializedCards])
-        : [...initializedCards];
+      
+      const { queue, initialCount, reviewed } = computeInitialSessionQueue(
+        initialScope,
+        initializedCards,
+        dueCardsList,
+        set?.id
+      );
+
       setStudyScope(initialScope);
       setSessionLearnedCards([]);
-      setReviewQueue(initial);
-      setInitialQueueCount(initial.length);
-      setReviewedCount(0);
+      setReviewQueue(queue);
+      setInitialQueueCount(initialCount);
+      setReviewedCount(reviewed);
       setIsFlipped(false);
       prevCardIdRef.current = null;
       prevShowingEnglishRef.current = false;
     }
-  }, [set?.id, initializedCards, initialScope, dueCardsList]);
+  }, [set?.id, set?.cards, initialScope, initializedCards, dueCardsList]);
 
   // Sync reviewQueue cards with set.cards updates (new cards addition, edits, deletions, IPA)
   useEffect(() => {
@@ -434,6 +508,11 @@ function LearnMode({
 
   // Flip card
   const handleFlip = useCallback(() => {
+    try {
+      prewarmAudio();
+    } catch {
+      // Non-blocking: audio prewarm failure never stops user card flipping
+    }
     setIsFlipped((prev) => !prev);
   }, []);
 
@@ -445,6 +524,23 @@ function LearnMode({
     });
     setIsFlipped(false);
   }, []);
+
+  // Restart session from scratch
+  const handleRestartSession = useCallback(() => {
+    if (!set?.id) return;
+    clearSessionProgress(set.id);
+    weakCardIdsRef.current.clear();
+    relearnFlagsRef.current.clear();
+    lastRatedCardRef.current = null;
+    const baseList = studyScope === 'due'
+      ? (dueCardsList.length > 0 ? [...dueCardsList] : [...initializedCards])
+      : [...initializedCards];
+    setReviewQueue(baseList);
+    setInitialQueueCount(baseList.length);
+    setReviewedCount(0);
+    setIsFlipped(false);
+    toast('Đã làm mới phiên học từ đầu', { type: 'info' });
+  }, [set?.id, studyScope, dueCardsList, initializedCards]);
 
   // Toggle star handler with instant local queue sync
   const handleToggleCardStar = useCallback(
@@ -468,6 +564,11 @@ function LearnMode({
   reviewQueueLengthRef.current = reviewQueue.length;
   const handleRate = useCallback(
     (isKnown) => {
+      try {
+        prewarmAudio();
+      } catch {
+        // Non-blocking: audio prewarm failure never stops study session
+      }
       if (!currentCard || !set) return;
 
       // Chặn double-fire: click đúp / giữ phím / swipe+click gọi 2 lần trước khi
@@ -519,79 +620,85 @@ function LearnMode({
       prevShowingEnglishRef.current = false;
 
       // Two-Flag Relearning Queue Management:
+      const willReinsert = !isKnown || (hasFlag && currentFlags === 0);
       if (!isKnown) {
         // ❌ CHƯA THUỘC: Đánh dấu từ yếu và đặt cờ = 0 (reset cờ nếu đã có 1)
         weakCardIdsRef.current.add(currentCard.id);
         relearnFlagsRef.current.set(currentCard.id, 0);
-        const recycledCard = { ...currentCard, srs: nextSRS, relearnProgress: 0 };
-
-        setReviewQueue((prevQueue) => {
-          const nextQ = prevQueue.slice(1);
-          if (nextQ.length === 0) {
-            return [recycledCard];
-          }
-          // Random offset between 2 and 10 (bounded by queue length, per AGENTS.md 2.14)
-          const minOffset = Math.min(2, nextQ.length);
-          const maxOffset = Math.min(10, nextQ.length);
-          const randomOffset = Math.floor(Math.random() * (maxOffset - minOffset + 1)) + minOffset;
-
-          nextQ.splice(randomOffset, 0, recycledCard);
-          return nextQ;
-        });
+      } else if (hasFlag && currentFlags === 0) {
+        // ✅ THUỘC lần 1 sau khi từng chưa thuộc: Tăng lên 1 cờ, chèn lại củng cố
+        relearnFlagsRef.current.set(currentCard.id, 1);
       } else {
-        // ✅ THUỘC:
-        if (hasFlag && currentFlags === 0) {
-          // Lần 1 thuộc sau khi từng bị chưa thuộc: Tăng lên 1 cờ, CHƯA XÓA KHỎI HÀNG ĐỢI!
-          relearnFlagsRef.current.set(currentCard.id, 1);
-          const recycledCard = { ...currentCard, srs: nextSRS, relearnProgress: 1 };
+        // ✅ THUỘC thành thạo: 2 cờ liên tiếp hoặc thuộc ngay từ đầu
+        if (hasFlag) {
+          relearnFlagsRef.current.delete(currentCard.id);
+        }
+        setSessionLearnedCards((prev) => {
+          if (prev.some((c) => c.id === currentCard.id)) return prev;
+          const updated = [...prev, currentCard];
+          if (onSaveRecentLearned) onSaveRecentLearned(updated);
+          return updated;
+        });
+      }
 
-          setReviewQueue((prevQueue) => {
-            const nextQ = prevQueue.slice(1);
-            if (nextQ.length === 0) {
-              return [recycledCard];
-            }
-            // Random offset between 2 and 10 (bounded by queue length)
+      // Đảm bảo SRS luôn là object hợp lệ, phòng hộ null/undefined
+      const safeSRS = (nextSRS && typeof nextSRS === 'object')
+        ? nextSRS
+        : (currentCard.srs && typeof currentCard.srs === 'object')
+          ? currentCard.srs
+          : {};
+
+      setReviewQueue((prevQueue) => {
+        const nextQ = prevQueue.slice(1);
+        let cardToReinsert = null;
+        if (!isKnown) {
+          cardToReinsert = { ...currentCard, srs: safeSRS, relearnProgress: 0 };
+        } else if (hasFlag && currentFlags === 0) {
+          cardToReinsert = { ...currentCard, srs: safeSRS, relearnProgress: 1 };
+        }
+
+        if (cardToReinsert) {
+          if (nextQ.length === 0) {
+            nextQ.push(cardToReinsert);
+          } else {
             const minOffset = Math.min(2, nextQ.length);
             const maxOffset = Math.min(10, nextQ.length);
             const randomOffset = Math.floor(Math.random() * (maxOffset - minOffset + 1)) + minOffset;
-
-            nextQ.splice(randomOffset, 0, recycledCard);
-            return nextQ;
-          });
-        } else {
-          // Đã đạt 2 cờ liên tiếp HOẶC thuộc ngay từ đầu không cần củng cố:
-          if (hasFlag) {
-            relearnFlagsRef.current.delete(currentCard.id);
-          }
-          // GIỮ nguyên weakCardIdsRef khi thuộc: chỉ cần từng bấm "Chưa thuộc"
-          // trong phiên là từ đó nằm trong danh sách học lại từ yếu (user yêu cầu).
-          // (Xóa ở đây từng khiến nút "còn yếu" không bao giờ hiện vì cuối phiên set luôn rỗng.)
-
-          setSessionLearnedCards((prev) => {
-            if (prev.some((c) => c.id === currentCard.id)) return prev;
-            const updated = [...prev, currentCard];
-            if (onSaveRecentLearned) {
-              onSaveRecentLearned(updated);
-            }
-            return updated;
-          });
-          setReviewQueue((prevQueue) => prevQueue.slice(1));
-
-          // Check if finished
-          if (reviewQueueLengthRef.current <= 1) {
-            try {
-              confetti({
-                particleCount: 80,
-                spread: 80,
-                ticks: 60,
-                origin: { y: 0.6 },
-              });
-            } catch (e) {}
+            nextQ.splice(randomOffset, 0, cardToReinsert);
           }
         }
+
+        if (set?.id) {
+          if (nextQ.length === 0) {
+            clearSessionProgress(set.id);
+          } else {
+            const studiedIds = !willReinsert
+              ? Array.from(new Set([...(sessionLearnedCards || []).map((c) => c.id), currentCard.id]))
+              : (sessionLearnedCards || []).map((c) => c.id);
+            saveSessionProgress(set.id, {
+              remainingCardIds: nextQ.map((c) => c.id),
+              studiedCardIds: studiedIds,
+              scope: studyScope,
+              date: todayStr,
+            });
+          }
+        }
+        return nextQ;
+      });
+
+      // Check if finished
+      if (!willReinsert && reviewQueueLengthRef.current <= 1) {
+        try {
+          confetti({
+            particleCount: 80,
+            spread: 80,
+            ticks: 60,
+            origin: { y: 0.6 },
+          });
+        } catch (e) {}
       }
     },
-    [currentCard, set, sets, todayStr, onUpdateSets, onSaveRecentLearned]
+    [currentCard, set, sets, todayStr, studyScope, onUpdateSets, onSaveRecentLearned]
   );
 
   // Mobile Real-time Touch Drag & Swipe (Swipe Right -> Thuộc, Swipe Left -> Chưa thuộc)
@@ -1716,6 +1823,18 @@ function LearnMode({
                 <Shuffle size={14} />
                 <span>Xáo trộn</span>
               </button>
+
+              {(reviewedCount > 0 || reviewQueue.length < initialQueueCount) && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleRestartSession}
+                  title="Bỏ qua tiến trình dở dang, học lại từ đầu toàn bộ thẻ"
+                >
+                  <RotateCcw size={14} />
+                  <span>Học lại từ đầu</span>
+                </button>
+              )}
 
               <button
                 type="button"

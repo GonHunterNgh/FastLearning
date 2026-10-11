@@ -372,3 +372,137 @@ export function saveRecentLearnedCards(cards) {
     console.error('Error saving recent learned cards to localStorage', e);
   }
 }
+
+const STORAGE_KEY_SESSION_PROGRESS = 'quizfast_session_progress_v1';
+const SESSION_PROGRESS_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 ngày TTL
+
+export function getSessionProgress(setId) {
+  if (!setId || (typeof setId !== 'string' && typeof setId !== 'number') || typeof localStorage === 'undefined') return null;
+  const key = String(setId).trim();
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_SESSION_PROGRESS);
+    if (!raw) return null;
+    let all = null;
+    try {
+      all = JSON.parse(raw);
+    } catch {
+      try {
+        localStorage.removeItem(STORAGE_KEY_SESSION_PROGRESS);
+      } catch {}
+      return null;
+    }
+    if (!all || typeof all !== 'object') return null;
+    const progress = all[key];
+    if (!progress || typeof progress !== 'object') return null;
+    if (!Array.isArray(progress.remainingCardIds)) return null;
+    const sanitizedRemaining = progress.remainingCardIds
+      .filter((id) => id !== null && id !== undefined && String(id).trim().length > 0)
+      .map((id) => String(id).trim());
+    if (sanitizedRemaining.length === 0) return null;
+    progress.remainingCardIds = sanitizedRemaining;
+
+    // Cho phép học tiếp qua nửa đêm, chỉ tự động dọn dẹp nếu phiên quá 7 ngày không động tới
+    const age = Date.now() - (progress.updatedAt || 0);
+    if (age > SESSION_PROGRESS_MAX_AGE_MS) {
+      delete all[key];
+      try {
+        localStorage.setItem(STORAGE_KEY_SESSION_PROGRESS, JSON.stringify(all));
+      } catch {}
+      return null;
+    }
+    return progress;
+  } catch (e) {
+    console.error('Error getting session progress', e);
+    return null;
+  }
+}
+
+export function saveSessionProgress(setId, options = {}) {
+  if (!setId || (typeof setId !== 'string' && typeof setId !== 'number') || typeof localStorage === 'undefined') return;
+  const key = String(setId).trim();
+  if (!key) return;
+  const { remainingCardIds = [], studiedCardIds = [], scope = 'all', date = null } = options || {};
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_SESSION_PROGRESS);
+    let all = {};
+    if (raw) {
+      try {
+        all = JSON.parse(raw) || {};
+      } catch {
+        all = {};
+      }
+    }
+    const todayStr = new Date().toISOString().split('T')[0];
+    const today = (typeof date === 'string' && date.trim()) ? date.trim() : todayStr;
+    const isExplicitPastDate = Boolean(typeof date === 'string' && date.trim() && date.trim() < todayStr);
+    let pastTimestamp = Date.now();
+    if (isExplicitPastDate) {
+      const parsedTime = new Date(date).getTime();
+      if (!Number.isNaN(parsedTime)) {
+        pastTimestamp = parsedTime;
+      }
+    }
+    const cleanRemaining = Array.isArray(remainingCardIds)
+      ? remainingCardIds
+          .filter((id) => id !== null && id !== undefined && String(id).trim().length > 0)
+          .map((id) => String(id).trim())
+      : [];
+    const cleanStudied = Array.isArray(studiedCardIds)
+      ? studiedCardIds
+          .filter((id) => id !== null && id !== undefined && String(id).trim().length > 0)
+          .map((id) => String(id).trim())
+      : [];
+
+    all[key] = {
+      remainingCardIds: cleanRemaining,
+      studiedCardIds: cleanStudied,
+      scope,
+      date: today,
+      updatedAt: pastTimestamp,
+    };
+    try {
+      localStorage.setItem(STORAGE_KEY_SESSION_PROGRESS, JSON.stringify(all));
+    } catch (quotaErr) {
+      console.warn('Quota exceeded saving session progress, pruning stale sets:', quotaErr);
+      try {
+        // Cắt tỉa giữ duy nhất set hiện tại
+        localStorage.setItem(STORAGE_KEY_SESSION_PROGRESS, JSON.stringify({ [key]: all[key] }));
+      } catch (secondErr) {
+        // Phòng hộ tối đa: nếu vẫn tràn, xóa key để giải phóng bộ nhớ
+        try {
+          localStorage.removeItem(STORAGE_KEY_SESSION_PROGRESS);
+        } catch {}
+      }
+    }
+  } catch (e) {
+    console.error('Error saving session progress', e);
+  }
+}
+
+export function clearSessionProgress(setId) {
+  if (!setId || (typeof setId !== 'string' && typeof setId !== 'number') || typeof localStorage === 'undefined') return;
+  const key = String(setId).trim();
+  if (!key) return;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_SESSION_PROGRESS);
+    if (!raw) return;
+    let all = null;
+    try {
+      all = JSON.parse(raw);
+    } catch {
+      try {
+        localStorage.removeItem(STORAGE_KEY_SESSION_PROGRESS);
+      } catch {}
+      return;
+    }
+    if (all && all[key]) {
+      delete all[key];
+      try {
+        localStorage.setItem(STORAGE_KEY_SESSION_PROGRESS, JSON.stringify(all));
+      } catch {}
+    }
+  } catch (e) {
+    console.error('Error clearing session progress', e);
+  }
+}

@@ -8,7 +8,9 @@ const MAX_AUDIO_BLOB_CACHE_SIZE = 60;
 // Cached decoded AudioBuffers for Web Audio API instant playback (LRU, max 60)
 const MAX_AUDIO_BUFFER_CACHE_SIZE = 60;
 
-// Flag registry tracking which audio keys have already been prefetched/cached
+// Registry tracking which audio keys have already requested server-side prefetch (/api/tts/prefetch)
+const serverPrefetchedKeys = new Set();
+// Flag registry tracking which audio keys have already been prefetched/cached into RAM
 const prefetchedCacheKeys = new Set();
 
 // Memo response AI: gõ pause rồi quay lại từ cũ / bộ từ cũ không gọi API thêm lần nữa
@@ -67,21 +69,54 @@ export function getOrCreateAudioContext() {
   return globalAudioContext;
 }
 
+/**
+ * Pre-warm và unlock AudioContext cho iOS Safari & Chrome Mobile.
+ * Khi user tương tác hoặc gọi chủ động, resume ctx và phát 1 silent buffer cực ngắn (1 sample)
+ * để Web Audio chuyển và giữ trạng thái 'running'.
+ */
+export function prewarmAudio() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) return null;
+
+    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      ctx.resume().catch((err) => {
+        console.warn('AudioContext resume failed in prewarm:', err);
+      });
+    }
+
+    // Phát 1 silent buffer cực ngắn (1 sample tại sampleRate hoặc 22050) để iOS Safari giữ kênh âm thanh ở running
+    if (typeof ctx.createBuffer === 'function' && typeof ctx.createBufferSource === 'function') {
+      const buffer = ctx.createBuffer(1, 1, ctx.sampleRate || 22050);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      source.start(0);
+    }
+    return ctx;
+  } catch (err) {
+    console.warn('Audio prewarm silent buffer failed:', err);
+    return null;
+  }
+}
+
 // User-gesture auto-unlocker for iOS Safari & macOS Safari
 if (typeof window !== 'undefined') {
   const unlockAudio = () => {
     try {
-      const ctx = getOrCreateAudioContext();
-      if (ctx && ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
+      prewarmAudio();
     } catch (e) {}
-    window.removeEventListener('click', unlockAudio, true);
-    window.removeEventListener('touchstart', unlockAudio, true);
-    window.removeEventListener('keydown', unlockAudio, true);
+    if (globalAudioContext && globalAudioContext.state === 'running') {
+      window.removeEventListener('click', unlockAudio, true);
+      window.removeEventListener('touchstart', unlockAudio, true);
+      window.removeEventListener('touchend', unlockAudio, true);
+      window.removeEventListener('keydown', unlockAudio, true);
+    }
   };
   window.addEventListener('click', unlockAudio, true);
   window.addEventListener('touchstart', unlockAudio, true);
+  window.addEventListener('touchend', unlockAudio, true);
   window.addEventListener('keydown', unlockAudio, true);
 }
 
@@ -238,7 +273,7 @@ export async function playAudio(rawText, customOptions = {}) {
     } catch (e) {}
   }
   if (audioCtx && audioCtx.state === 'running' && audioBufferCache.has(cacheKey)) {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       try {
         const source = audioCtx.createBufferSource();
         source.buffer = audioBufferCache.get(cacheKey);
@@ -251,14 +286,16 @@ export async function playAudio(rawText, customOptions = {}) {
         source.start(0);
       } catch (err) {
         console.warn('Web Audio playback failed, falling back to HTML5 audio:', err);
-        if (audioUrl) fallbackHTML5Play(audioUrl).then(resolve);
-        else resolve();
+        if (audioUrl) {
+          fallbackHTML5Play(audioUrl).then(resolve).catch(reject);
+        } else {
+          reject(err);
+        }
       }
     });
   }
 
-  // 5. Fallback to standard HTML5 Audio (entry chỉ-buffer mà resume thất bại thì im lặng:
-  // trường hợp này trước đây HTML5 autoplay cũng bị browser chặn nên vốn đã im lặng)
+  // 5. Fallback to standard HTML5 Audio
   if (!audioUrl) return;
   return fallbackHTML5Play(audioUrl);
 }
@@ -273,14 +310,15 @@ function fallbackHTML5Play(audioUrl) {
       resolve();
     };
     audio.onerror = (e) => {
+      console.error('HTML5 Audio playback error event:', e);
       if (currentAudioElement === audio) currentAudioElement = null;
-      reject(e);
+      reject(new Error('HTML5 Audio failed to load media source'));
     };
 
     audio.play().catch((err) => {
-      console.warn('Audio play was interrupted or disallowed by browser:', err);
+      console.error('HTML5 Audio play() rejected by browser policy or interruption:', err);
       if (currentAudioElement === audio) currentAudioElement = null;
-      resolve();
+      reject(err);
     });
   });
 }
@@ -288,83 +326,118 @@ function fallbackHTML5Play(audioUrl) {
 export async function prefetchAudioBatch(rawWords, customOptions = {}) {
   if (!Array.isArray(rawWords) || rawWords.length === 0) return;
 
+  prewarmAudio();
+
   const settings = getAppSettings();
   const voice = customOptions.voice || settings.speechVoice || 'en-GB-SoniaNeural';
   const rate = customOptions.rate || settings.speechRate || '0%';
 
-  // Clean words and filter out words that are ALREADY cached or prefetched in this session
-  const wordsToFetch = rawWords
-    .map((w) => cleanTextForTTS(w))
-    .filter((w) => {
-      if (!w || !w.trim()) return false;
-      const key = `${w.trim().toLowerCase()}__${voice}__${rate}`;
-      return !prefetchedCacheKeys.has(key) && !audioBlobCache.has(key);
-    });
+  // 1. Chuẩn hóa danh sách từ đầu vào, loại bỏ từ rỗng và trùng lặp trong batch
+  const candidateItems = [];
+  const seenKeys = new Set();
 
-  // If all words are already prefetched/cached, DO NOT make any redundant network call!
-  if (wordsToFetch.length === 0) {
-    return;
+  for (const raw of rawWords) {
+    const text = cleanTextForTTS(raw);
+    if (!text || !text.trim()) continue;
+    const cleanStr = text.trim();
+    const key = `${cleanStr.toLowerCase()}__${voice}__${rate}`;
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      candidateItems.push({ text: cleanStr, key });
+    }
   }
 
-  // Mark all candidate words in flag registry immediately to prevent concurrent duplicate calls
-  wordsToFetch.forEach((w) => {
-    prefetchedCacheKeys.add(`${w.trim().toLowerCase()}__${voice}__${rate}`);
-  });
+  if (candidateItems.length === 0) return;
 
-  try {
-    // 1. Trigger background prefetch into backend disk cache
+  // Đánh dấu ngay vào prefetchedCacheKeys để chống gửi trùng lặp giữa các lượt gọi liên tiếp
+  candidateItems.forEach((item) => prefetchedCacheKeys.add(item.key));
+
+  // 2. Tách biệt server prefetch: chỉ gọi POST /api/tts/prefetch cho các từ CHƯA từng prefetch trên backend
+  const serverWordsToFetch = candidateItems.filter(
+    (item) => !serverPrefetchedKeys.has(item.key)
+  );
+
+  if (serverWordsToFetch.length > 0) {
+    // Đánh dấu serverPrefetchedKeys ngay để chống gửi trùng lặp concurrent
+    serverWordsToFetch.forEach((item) => serverPrefetchedKeys.add(item.key));
+
     const prefetchPayload = {
-      words: wordsToFetch,
+      words: serverWordsToFetch.map((item) => item.text),
       voice,
       rate,
     };
     if (settings.speechKey) prefetchPayload.speech_key = settings.speechKey;
     if (settings.speechRegion) prefetchPayload.speech_region = settings.speechRegion;
 
-    const res = await fetch('/api/tts/prefetch', {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify(prefetchPayload),
-    });
-    if (!res.ok) throw new Error(`Prefetch failed with status ${res.status}`);
-
-    // 2. Also prefetch first 3 words directly into frontend RAM blob cache
-    const headWords = wordsToFetch.slice(0, 3);
-    for (const w of headWords) {
-      const cacheKey = `${w.trim().toLowerCase()}__${voice}__${rate}`;
-      if (!audioBlobCache.has(cacheKey) && !inFlightAudioPromises.has(cacheKey)) {
-        const itemPayload = { text: w, voice, rate };
-        if (settings.speechKey) itemPayload.speech_key = settings.speechKey;
-        if (settings.speechRegion) itemPayload.speech_region = settings.speechRegion;
-
-        const fetchPromise = fetch('/api/tts', {
-          method: 'POST',
-          headers: authHeaders(),
-          body: JSON.stringify(itemPayload),
-        })
-          .then((res) => (res.ok ? res.blob() : null))
-          .then((blob) => {
-            if (blob) {
-              const url = URL.createObjectURL(blob);
-              setAudioBlobCache(cacheKey, url);
-              return url;
-            }
-            return null;
-          })
-          .catch(() => null)
-          .finally(() => {
-            inFlightAudioPromises.delete(cacheKey);
-          });
-
-        inFlightAudioPromises.set(cacheKey, fetchPromise);
+    try {
+      const res = await fetch('/api/tts/prefetch', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(prefetchPayload),
+      });
+      if (!res.ok) {
+        throw new Error(`Prefetch failed with status ${res.status}`);
       }
+    } catch (err) {
+      // Rollback mark server prefetch khi thất bại để lần gọi sau có thể gửi lại
+      serverWordsToFetch.forEach((item) => serverPrefetchedKeys.delete(item.key));
+      toast('Không tải trước được âm thanh — sẽ tự thử lại khi bạn học từ này.', {
+        type: 'info',
+        key: 'prefetch',
+      });
+      return;
     }
-  } catch (err) {
-    // Rollback mark để lần gọi sau gửi lại được đúng các từ này (BUG-4)
-    wordsToFetch.forEach((w) => {
-      prefetchedCacheKeys.delete(`${w.trim().toLowerCase()}__${voice}__${rate}`);
-    });
-    toast('Không tải trước được âm thanh — sẽ tự thử lại khi bạn học từ này.', { type: 'info', key: 'prefetch' });
+  }
+
+  // 3. Nạp vào RAM (audioBlobCache và audioBufferCache) cho tối đa 10 từ của cửa sổ trượt
+  const windowWords = candidateItems.slice(0, 10);
+  const audioCtx = getOrCreateAudioContext();
+
+  for (const item of windowWords) {
+    const cacheKey = item.key;
+    const inRam = audioBlobCache.has(cacheKey) || (audioCtx && audioBufferCache.has(cacheKey));
+    if (!inRam && !inFlightAudioPromises.has(cacheKey)) {
+      const itemPayload = { text: item.text, voice, rate };
+      if (settings.speechKey) itemPayload.speech_key = settings.speechKey;
+      if (settings.speechRegion) itemPayload.speech_region = settings.speechRegion;
+
+      const fetchPromise = (async () => {
+        try {
+          const res = await fetch('/api/tts', {
+            method: 'POST',
+            headers: authHeaders(),
+            body: JSON.stringify(itemPayload),
+          });
+          if (!res.ok) return null;
+
+          const arrayBuffer = await res.arrayBuffer();
+
+          // Giải mã vào AudioBuffer nếu AudioContext khả dụng
+          if (audioCtx) {
+            try {
+              const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+              audioBufferCache.set(cacheKey, decoded);
+            } catch (decodeErr) {
+              console.warn('AudioContext decodeAudioData in prefetch error:', decodeErr);
+            }
+          }
+
+          // Luôn lưu vào audioBlobCache để sẵn sàng phát qua HTML5 audio hoặc Web Audio
+          const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
+          const url = URL.createObjectURL(blob);
+          setAudioBlobCache(cacheKey, url);
+          prefetchedCacheKeys.add(cacheKey);
+          return url;
+        } catch (e) {
+          console.warn('Prefetch item RAM load failed:', e);
+          return null;
+        } finally {
+          inFlightAudioPromises.delete(cacheKey);
+        }
+      })();
+
+      inFlightAudioPromises.set(cacheKey, fetchPromise);
+    }
   }
 }
 

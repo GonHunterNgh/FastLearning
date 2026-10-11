@@ -188,6 +188,7 @@ async function executeCloudSync(payload) {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
+      keepalive: true,
       body: JSON.stringify({
         sets: delta.sets,
         folders: delta.folders,
