@@ -176,5 +176,20 @@
   5. **Mô hình Vận hành**: Chuyển sang mô hình Antigravity Direct Coder & Self-Reviewer, gỡ bỏ hoàn toàn phụ thuộc Grok CLI và OpenCode CLI.
 - **Hệ quả**: Triệt tiêu 100% nguy cơ poison audio cache; bảo toàn 240 files cache cũ mà vẫn cách ly an toàn cho BYOK; hàng đợi cào dữ liệu không bao giờ bị nghẽn; trải nghiệm học viên mượt mà không bị 429 giả.
 
+---
+
+## ADR-013: Mở Khóa Mobile Audio Autoplay, Sliding Prefetch & Phục Hồi Tiến Trình Học F5
+- **Ngày quyết định**: 2026-10-11
+- **Bối cảnh**:
+  1. Người học trên điện thoại (iOS Safari/Chrome) học đến từ thứ 4 bị câm âm thanh hoàn toàn cả từ chính lẫn ví dụ do cơ chế Autoplay Policy chặn gọi fetch bất đồng bộ khi rớt transient user activation.
+  2. Người học học dở 10 từ rồi reload trang (F5) hoặc đổi thiết bị bị bắt học lại từ đầu (deterministically từ thẻ số 1 `a while`), làm mất tiến trình và gây ức chế.
+- **Quyết định**:
+  1. **Tách Biệt Server Prefetch & RAM Prefetch**: Tách riêng key prefetch backend và prefetch RAM. Dùng sliding window 10 từ lưu sẵn AudioBuffer/AudioBlob trên RAM để phát lại 0ms.
+  2. **Prewarm Audio trên Mobile**: Thêm hàm `prewarmAudio()` phát 1 silent buffer 1-sample mỗi khi người dùng chạm, lật thẻ hoặc đánh giá để giữ `AudioContext` luôn ở trạng thái `'running'`.
+  3. **Lưu Vết Session Progress**: Bổ sung `saveSessionProgress` và `getSessionProgress` trong `storage.js` với TTL 7 ngày, lưu `remainingCardIds`, `studiedCardIds`, `scope`, và ngày học. Chuẩn hóa ID bằng `Set` deduplicate. Thêm nút "Học lại từ đầu" để người dùng chủ động reset khi cần.
+  4. **Kiểm Thử Nghiệm Thu**: Sử dụng OpenCode Tester Full (`hermes/muse/muse-spark-1.3:free`) kết hợp bộ test tự động (`node --test`, `pytest`) để nghiệm thu pass 100% trước khi đẩy lên `develop`.
+- **Hệ quả**: Âm thanh phát mượt mà liên tục trên điện thoại không bao giờ bị ngắt quãng; người học F5 hoặc chuyển tab không bị mất tiến trình; hệ thống test vận hành nhanh gấp 10 lần.
+
+
 
 

@@ -250,16 +250,38 @@
 
 ---
 
+### 2.20. Cơ Chế Lưu Trữ & Phục Hồi Phiên Học Dở Dang (Session Progress Persistence & F5 Resilience)
+- **Bối cảnh & Triệu chứng**: Người học đang học dở 10/30 từ, khi vô tình F5, reload trang hoặc chuyển tab điện thoại, ứng dụng bắt học lại từ đầu (deterministically từ thẻ 1 `a while`), gây ức chế.
+- **CẤM**: KHÔNG để `reviewQueue` hoàn toàn là state tạm thời trong RAM mà không có cơ chế persistence; KHÔNG lưu ID thẻ dạng hỗn hợp (vừa number vừa string) gây lệch map lookup; KHÔNG ép nạp lại phiên cũ nếu người dùng chuyển đổi scope (`due` sang `all`).
+- **ĐÚNG**:
+  - Tích hợp `saveSessionProgress(setId, { remainingCardIds, studiedCardIds, scope, date })` và `getSessionProgress(setId)` trong `storage.js` với TTL 7 ngày.
+  - Chuẩn hóa 100% ID thẻ thành chuỗi cắt khoảng trắng `String(id).trim()`. Lọc khử trùng lặp (deduplicate) bằng `Set` ở cả chiều lưu và chiều nạp.
+  - Luôn lưu `scope: studyScope` và kiểm tra `(!saved.scope || saved.scope === scope)` trước khi nạp lại.
+  - Bổ sung nút **[ 🔄 Học lại từ đầu ]** khi phát hiện phiên dở dang (`reviewedCount > 0 || reviewQueue.length < initialQueueCount`) để người học chủ động làm mới khi cần.
+
+---
+
+### 2.21. Tối Ưu Tốc Độ Kiểm Thử Red-Team: OpenCode Verification vs Local Thinking
+- **Bối cảnh & Triệu chứng**: Local Tester sử dụng LLM tư duy (Thinking model 12B) offline trên máy người dùng, sinh hàng ngàn tokens Chain-of-Thought mỗi lần chạy (90s - 150s/lượt). Nếu gọi Local Tester lặp đi lặp lại sau mỗi chỉnh sửa nhỏ, thời gian chờ sẽ kéo dài hàng giờ và ngốn 100% tài nguyên CPU/RAM máy.
+- **CẤM**: KHÔNG gọi Local Tester lặp đi lặp lại liên tục cho từng mẩu diff nhỏ (diff hunks); KHÔNG phụ thuộc vào việc Tester "đoán mò" diff khi thiếu ngữ cảnh file.
+- **ĐÚNG**:
+  - **OpenCode Tester Full (Mặc định)**: Sử dụng làm Tester chính cho việc kiểm thử tự động, sinh test case và chạy test runner thực tế (`opencode_bridge.py --mode test`). Tốc độ phản hồi cực nhanh (5 - 15s), kiểm chứng trực tiếp trên lệnh chạy test (`subprocess.run`), 0đ token context chính.
+  - **Local Tester Thinking (Khi được yêu cầu)**: Chỉ kích hoạt khi User ra chỉ thị rõ ràng ("test bằng local"). Khi dùng Local Tester, Lead Developer BẮT BUỘC phải hoàn thiện dứt điểm toàn bộ file, chạy qua test suite nội bộ trước, sau đó mới gọi Local Tester 1 lần duy nhất để tổng duyệt.
+
+---
+
 ## 3. Lệnh vận hành & Kiểm thử (Verification Commands)
 
 | Tác vụ | Lệnh thực thi |
 |---|---|
 | Chạy toàn bộ hệ thống | `./run.sh` |
 | Chạy unit test Backend | `backend/venv/bin/pytest backend/tests -v` |
+| Chạy unit test Frontend | `node --test frontend/tests/audioPrefetchManager.test.js frontend/tests/prefetchWords.test.js frontend/tests/test_session_progress.test.js frontend/tests/test_srs_engine.test.js` |
 | Kiểm thử Scraper Quizlet | `backend/venv/bin/pytest backend/tests/test_scraper.py -v` |
 | Kiểm thử TTS & Cache | `backend/venv/bin/pytest backend/tests/test_tts.py -v` |
 | Kiểm thử UI Playwright | `backend/venv/bin/python backend/tests/test_ui_playwright.py` |
 | Build kiểm tra Frontend | `npm run build --prefix frontend` |
+| Chạy OpenCode Tester Full | `python3 ~/.gemini/config/skills/opencode-bridge/scripts/opencode_bridge.py --mode test --files <files> --test-cmd "<command>"` |
 | Chạy QA Tester (LM Studio) | `./backend/tools/run_tester.sh --mode diff` |
 | Chạy Test Suite qua QA Tester | `./backend/tools/run_tester.sh --mode test --test-cmd "backend/venv/bin/pytest backend/tests/test_tts.py -q"` |
 
