@@ -285,4 +285,12 @@
 | Chạy QA Tester (LM Studio) | `./backend/tools/run_tester.sh --mode diff` |
 | Chạy Test Suite qua QA Tester | `./backend/tools/run_tester.sh --mode test --test-cmd "backend/venv/bin/pytest backend/tests/test_tts.py -q"` |
 
+---
 
+## 4. Agent Skills & Domain Layout
+
+### Issue Tracker
+- Local Markdown issues & specs tracked in `.scratch/`. Chi tiết tại [issue-tracker.md](file:///Users/nguyenthoai/opencode/test/docs/agents/issue-tracker.md).
+
+### Domain Docs
+- Single-context domain layout: [GLOSSARY.md](file:///Users/nguyenthoai/opencode/test/GLOSSARY.md) tại root và các quyết định kiến trúc tại [docs/adr/](file:///Users/nguyenthoai/opencode/test/docs/adr/). Chi tiết tại [domain.md](file:///Users/nguyenthoai/opencode/test/docs/agents/domain.md).

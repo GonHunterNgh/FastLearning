@@ -31,3 +31,11 @@ stop.sh
 PLAN.md
 DUAL_BRAIN_EXCHANGE_LOG.md
 OPENCODE_QA_REPORT.md
+
+# Agent Domain Docs & ADR
+!docs/
+docs/*
+!docs/agents/
+!docs/agents/**
+!docs/adr/
+!docs/adr/**
