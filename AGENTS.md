@@ -235,19 +235,18 @@
 
 ---
 
-### 2.19. Mô Hình Kết Hợp 4 Trụ Cột: Coder, Reviewer, Memory & Tester Chính
+### 2.19. Mô Hình Kết Hợp 4 Trụ Cột: Coder, Reviewer, Memory & Dual-Tier Tester
 - **Bối cảnh**: Tách bạch tuyệt đối các vai trò trong chu trình phát triển phần mềm, không dẫm chân lên nhau:
   1. 👑 **Lead Developer / Coder (Antigravity)**: Lập kế hoạch, đọc kỹ code/CodeGraph, trực tiếp viết và sửa code (surgical diff, ponytail).
   2. 🛡️ **Architecture & Fresh-Eyes Reviewer (OpenCode)**: Đảm nhận Co-Thinking phản biện Pre-Mortem và Cold Code Review ở Phase P6.
   3. 🧠 **Persistent Memory (claude-mem MCP)**: Đồng bộ context, observations và memory xuyên suốt các phiên làm việc của Antigravity và OpenCode.
-  4. 🧪 **Tester Chính (Primary QA Gatekeeper — LM Studio Mellum 2.1 Thinking tại `http://127.0.0.1:1234`)**:
-     - Phụ trách toàn quyền kiểm thử tự động, thẩm định `git diff`, bắt lỗi biên, và phân tích output của test suites (`pytest`, `npm test`).
-     - Script vận hành: `python3 ~/.gemini/config/skills/opencode-tester/scripts/lmstudio_tester.py` hoặc `./backend/tools/run_tester.sh`.
-     - Quy tắc nghiệm thu: Chỉ khi Tester chính trả về `"status": "PASSED"`, Antigravity mới được đánh dấu hoàn thành và push code lên nhánh `develop`.
-- **Lợi ích**: 100% offline cho khâu test, 0đ chi phí token, bảo mật source code cục bộ, suy luận logic sâu qua reasoning tokens của model 12B Thinking trên Apple Silicon.
+  4. 🧪 **QA Tester Architecture (OpenCode Full & Local Thinking)**:
+     - **Mặc định (Default - Khi User không nói gì)**: Sử dụng **OpenCode Tester Full** (chạy qua OpenCode Bridge `opencode_bridge.py`), thẩm định tính đúng đắn và sinh test case với chi phí 0đ.
+     - **Khi User chỉ định "test bằng local" / "local tester"**: Kích hoạt **Local Tester (LM Studio Mellum 2.1 Thinking tại `http://127.0.0.1:1234`)** chạy qua `lmstudio_tester.py` để suy luận logic sâu và kiểm thử 100% offline.
+     - **Quy tắc nghiệm thu**: Chỉ khi Tester trả về `"status": "PASSED"`, Antigravity mới được đánh dấu hoàn thành và push code lên nhánh `develop`.
 - **Quy tắc phân luồng kiểm thử theo phạm vi (Tiered Testing Directive - 2026-10-11)**:
   1. ⚡ **Frontend / UI / CSS / Trải nghiệm người dùng**: Antigravity tự kiểm thử trực tiếp (Fast Lane: chạy node test, lint, vite build) trong vài giây để tối ưu tốc độ phản hồi cao nhất, không cần chờ tester bên ngoài.
-  2. 🛡️ **Backend / Logic cốt lõi / API tốn phí (TTS, AI) / Quyền hạn & Dữ liệu**: BẮT BUỘC có sự can thiệp kiểm thử độc lập từ bên ngoài (Primary QA Gatekeeper: LM Studio Mellum 2.1 hoặc OpenCode Tester) để thẩm định git diff, bắt lỗi biên và tránh điểm mù "vừa đá bóng vừa thổi còi".
+  2. 🛡️ **Backend / Logic cốt lõi / API tốn phí (TTS, AI) / Quyền hạn & Dữ liệu**: BẮT BUỘC có sự can thiệp kiểm thử độc lập từ Tester (mặc định OpenCode Tester Full, hoặc Local Tester khi được yêu cầu) để thẩm định git diff, bắt lỗi biên và tránh điểm mù.
 
 ---
 
