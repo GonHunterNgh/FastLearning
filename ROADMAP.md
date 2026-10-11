@@ -281,3 +281,32 @@
 - Gõ đúng 1 từ + Enter → tra nghĩa 1 + ví dụ từ Cambridge/Oxford API, dịch ví dụ bằng Google dịch, tự nhảy focus tới ô ví dụ kèm vài lựa chọn rồi mới dịch.
 - Nhập 2+ từ (có space/`_`/`-`) → Cambridge không hỗ trợ → hiện nút Gợi ý AI (Groq) thay vì từ điển.
 - Nỗi lo tiếng Việt: làm sao auto-fill hết nghĩa tiếng Việt sau khi nhập — cần chốt nguồn nghĩa (Groq suggest hay Google dịch definition EN→VI) trước khi viết plan chi tiết.
+
+---
+
+### ✅ Phase 12: Chịu tải ~300 user đồng thời, giữ free 100% (plan chốt 2026-10-12, chưa làm — chờ rảnh)
+- **Mục tiêu**: 300 user cùng lúc mượt mà, tổng chi phí 0đ. Số đo baseline: RAM boot ~97MB (trống ~415MB), 50 req đồng thời static hết 0.02s, audio cache 240 file × 55KB.
+- **Nguyên tắc**: chặn 90% request trước khi chạm Render 0.1 CPU. Frontend gọi API bằng URL tương đối cùng origin → KHÔNG tách Pages (đỡ refactor), đặt Cloudflare proxy trước Render là xong.
+- **NON-goals**: không thêm worker, không nâng paid, không trigger scrape đồng bộ từ request user.
+
+- [ ] **Task 12.1 — Tune uvicorn (5 phút, code)**
+  - `backend/requirements.txt` thêm `uvloop`, `httptools`.
+  - `render.yaml` startCommand thêm `--loop uvloop --http httptools --limit-concurrency 300 --timeout-keep-alive 10` (quá tải trả 503 nhanh thay vì nghẽn cả đám).
+  - Verify (Class C — thêm dependency → full suite 1 lần): `pytest backend/tests -q` + boot local curl `/api/config` 200. Rollback: xóa flags.
+
+- [ ] **Task 12.2 — Cloudflare proxy trước Render (dashboard-only, 0 dòng code)**
+  - Domain về nameserver Cloudflare → DNS CNAME orange-cloud tới `quizfast.onrender.com`, SSL Full (Strict).
+  - Cache Rules (free có 10, dùng 2): (1) `*domain*/api/tts*` Edge TTL 1 tháng (backend đã trả `Cache-Control: public, max-age=31536000`); (2) `*domain*/assets/*` Edge TTL 1 tháng.
+  - KHÔNG sửa CORS (frontend + API cùng domain qua proxy).
+  - Verify: `curl -I https://domain/api/tts` lần 2 ra `cf-cache-status: HIT`; F12 check mp3 load từ edge. Rollback: tắt proxy (grey cloud).
+
+- [ ] **Task 12.3 — UptimeRobot keep-awake (5 phút, free)**
+  - Monitor HTTPS `https://domain/api/config` mỗi 5 phút + alert khi down. Verify: Render logs hết dòng sleep. Giới hạn biết trước: Render free 750h/tháng đủ 24/7; bandwidth 100GB ≈ 1.8M file mp3 — không chạm tới.
+
+- [ ] **Task 12.4 — Guest dùng TTS local, Azure chỉ cho user login (task code riêng, optional)**
+  - Frontend: guest chưa login dùng `SpeechSynthesis` browser (0đ Azure, 0 request Render); user login giữ Azure + cache như cũ (`backend/services/local_tts_service.py` đã có sẵn để đối chiếu).
+  - Verify: guest học 10 từ → Azure dashboard 0 call mới; user login vẫn `X-Audio-Cached` bình thường.
+
+- [ ] **Task 12.5 — Kỷ luật deploy (quy trình, không code)**
+  - Deploy giờ thấp điểm + chạy ngay `python backend/tools/warm_audio_cache.py en-GB-SoniaNeural` (disk ephemeral mất 13MB cache mỗi redeploy → không warm là 300 user dồn gọi Azure cùng lúc).
+- **Giới hạn nói thẳng**: 300 user nghe từ đã cache → qua (CDN gánh). 300 user bấm từ mới cùng 1 giây → không free nào qua được (semaphore Azure 2 concurrent xếp hàng) — xử lý bằng warm cache trước giờ học, không bằng infra.
