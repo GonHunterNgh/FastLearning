@@ -49,3 +49,20 @@ VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "BG5taCzeV2UBWJrMiLH-chdI-cbzfT
 VAPID_PRIVATE_KEY_B64 = os.getenv("VAPID_PRIVATE_KEY_B64", "")
 VAPID_CLAIMS_SUB = os.getenv("VAPID_CLAIMS_SUB", "mailto:admin@quizfast.app")
 
+# JWT Secret Key for HMAC-SHA256 (minimum 32 bytes / 256 bits entropy)
+DEFAULT_JWT_SECRET = "quizfast-secret-key-2026-super-secure-production"
+JWT_SECRET = os.getenv("JWT_SECRET", DEFAULT_JWT_SECRET)
+if JWT_SECRET == DEFAULT_JWT_SECRET and (os.getenv("RENDER") or os.getenv("ENVIRONMENT") == "production"):
+    raise RuntimeError(
+        "JWT_SECRET chưa được cấu hình trên môi trường production. "
+        "Chạy với SECRET_KEY mặc định cho phép giả mạo session admin — "
+        "hãy đặt biến môi trường JWT_SECRET rồi khởi động lại. "
+        "(Local dev không có RENDER/ENVIRONMENT=production vẫn chạy bình thường.)"
+    )
+if len(JWT_SECRET.encode("utf-8")) < 32:
+    raise ValueError(
+        f"JWT_SECRET phải có độ dài tối thiểu 32 bytes (256 bits) cho thuật toán HS256. "
+        f"Độ dài hiện tại: {len(JWT_SECRET.encode('utf-8'))} bytes."
+    )
+
+

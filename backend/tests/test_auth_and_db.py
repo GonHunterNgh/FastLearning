@@ -139,3 +139,41 @@ def test_auth_full_flow():
     assert stu["class_name"] == "IELTS 6.5-K12"
     assert stu["username"] == "student_an"
     assert stu["total_cards"] == 1
+
+
+def test_jwt_secret_minimum_length():
+    """
+    Step 1: Kiểm tra độ dài khóa JWT_SECRET tối thiểu 32 bytes (256 bits cho HS256),
+    đáp ứng chuẩn RFC 7518 Section 3.2 và triệt tiêu InsecureKeyLengthWarning.
+    """
+    import auth
+    assert len(auth.SECRET_KEY.encode("utf-8")) >= 32, (
+        f"SECRET_KEY phải có độ dài tối thiểu 32 bytes cho HS256, hiện tại {len(auth.SECRET_KEY.encode('utf-8'))}"
+    )
+
+
+def test_jwt_secret_rejects_under_32_bytes(monkeypatch):
+    """
+    auth.py phải từ chối (ValueError) nếu JWT_SECRET ngắn hơn 32 bytes.
+    """
+    import importlib
+    import auth
+
+    monkeypatch.setenv("JWT_SECRET", "short-insecure-key")
+    with pytest.raises(ValueError, match="độ dài tối thiểu 32 bytes"):
+        importlib.reload(auth)
+
+    # Khôi phục an toàn
+    monkeypatch.setenv("JWT_SECRET", "test-restore-secret-key-32bytes-entropy-secure-2026")
+    importlib.reload(auth)
+    assert len(auth.SECRET_KEY.encode("utf-8")) >= 32
+
+
+def test_config_jwt_secret():
+    """
+    backend/config.py phải cấu hình JWT_SECRET chuẩn tối thiểu 32 bytes.
+    """
+    import config
+    assert hasattr(config, "JWT_SECRET")
+    assert len(config.JWT_SECRET.encode("utf-8")) >= 32
+

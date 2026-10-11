@@ -29,6 +29,12 @@ if SECRET_KEY == DEFAULT_SECRET_KEY and (os.getenv("RENDER") or os.getenv("ENVIR
         "(Local dev không có RENDER/ENVIRONMENT=production vẫn chạy bình thường.)"
     )
 
+if len(SECRET_KEY.encode("utf-8")) < 32:
+    raise ValueError(
+        f"JWT_SECRET phải có độ dài tối thiểu 32 bytes (256 bits) cho thuật toán {ALGORITHM}. "
+        f"Độ dài hiện tại: {len(SECRET_KEY.encode('utf-8'))} bytes."
+    )
+
 security = HTTPBearer(auto_error=False)
 
 def hash_password(password: str) -> str:

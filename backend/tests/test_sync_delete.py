@@ -233,7 +233,7 @@ def test_secret_key_production_warning(monkeypatch):
         importlib.reload(auth)
 
     # Khôi phục module auth cho các test chạy sau (reload dở để lại module hỏng)
-    monkeypatch.setenv("JWT_SECRET", "test-restore-secret-key")
+    monkeypatch.setenv("JWT_SECRET", "test-restore-secret-key-32bytes-entropy-secure-2026")
     monkeypatch.setenv("RENDER", "")
     monkeypatch.setenv("ENVIRONMENT", "")
     importlib.reload(auth)
