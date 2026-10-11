@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { parseCardTerm } from '../services/termParser';
 import { playAudio, fetchBatchPhonetics, translateExample, prewarmAudio } from '../services/api';
-import { audioPrefetchManager } from '../services/audioPrefetchManager';
+import { audioEngine } from '../services/audioEngine';
 import {
   getDueCards,
   calculateNextReviewIPU,
@@ -246,9 +246,9 @@ function LearnMode({
     }
   }, [set?.cards, todayStr]);
 
-  // Prefetch: nạp deck Học vào manager 1 lần khi đổi bộ (key theo set.id, không theo object identity)
+  // Prefetch: nạp deck Học vào engine 1 lần khi đổi bộ (key theo set.id, không theo object identity)
   useEffect(() => {
-    audioPrefetchManager.setCards(initializedCards);
+    audioEngine.setCards(initializedCards);
   }, [set?.id]);
 
   // Handle Escape key to exit Focus Mode
