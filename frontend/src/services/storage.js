@@ -1,9 +1,162 @@
+import { toast } from './toast.js';
+
 const STORAGE_KEY_SETS = 'quizlet_jenny_sets_v1';
 const STORAGE_KEY_ACTIVE = 'quizlet_jenny_active_set_id_v1';
 const STORAGE_KEY_SETTINGS = 'quizlet_jenny_settings_v1';
 const STORAGE_KEY_STUDY_MODE = 'quizlet_study_mode_v1';
 const STORAGE_KEY_FOLDERS = 'quizlet_folders_v1';
 const STORAGE_KEY_HELP_SEEN = 'quizfast_help_seen_v1';
+const STORAGE_KEY_RECENT_LEARNED = 'quizlet_recent_learned_cards_v1';
+const STORAGE_KEY_SESSION_PROGRESS = 'quizfast_session_progress_v1';
+
+export const AUXILIARY_CACHE_KEYS = [
+  'quizfast_search_cache',
+  'quizfast_ai_cache',
+  'quizfast_ai_memo',
+  'quizfast_recent_searches',
+  'quizlet_recent_learned_cards_v1',
+];
+
+export const AUXILIARY_CACHE_PREFIXES = [
+  'quizfast_search_',
+  'quizfast_ai_',
+  'quizfast_cache_',
+];
+
+export function isQuotaExceededError(e) {
+  if (!e) return false;
+  return (
+    e.name === 'QuotaExceededError' ||
+    e.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    e.code === 22 ||
+    e.code === 1014 ||
+    e.number === -2147024882 ||
+    (typeof e.message === 'string' && /quota/i.test(e.message))
+  );
+}
+
+export function purgeAuxiliaryCaches() {
+  if (typeof localStorage === 'undefined') return 0;
+  let purgedCount = 0;
+  const criticalKeys = new Set([
+    STORAGE_KEY_SETS,
+    STORAGE_KEY_FOLDERS,
+    STORAGE_KEY_SETTINGS,
+    STORAGE_KEY_ACTIVE,
+    'quizfast_user_v1',
+    'quizfast_token_v1',
+  ]);
+
+  try {
+    // 1. Purge known exact auxiliary keys
+    for (const key of AUXILIARY_CACHE_KEYS) {
+      try {
+        if (localStorage.getItem(key) !== null) {
+          localStorage.removeItem(key);
+          purgedCount++;
+        }
+      } catch {}
+    }
+
+    // 2. Scan localStorage for auxiliary prefixes if supported
+    if (typeof localStorage.length === 'number' && typeof localStorage.key === 'function') {
+      const keysToRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && !criticalKeys.has(k) && AUXILIARY_CACHE_PREFIXES.some((prefix) => k.startsWith(prefix))) {
+          keysToRemove.push(k);
+        }
+      }
+      for (const k of keysToRemove) {
+        try {
+          localStorage.removeItem(k);
+          purgedCount++;
+        } catch {}
+      }
+    }
+  } catch (err) {
+    console.warn('[Storage] Error during emergency cache purge:', err);
+  }
+
+  return purgedCount;
+}
+
+export function safeSetItem(key, value) {
+  if (typeof localStorage === 'undefined') {
+    return false;
+  }
+
+  let serialized;
+  if (typeof value === 'string') {
+    serialized = value;
+  } else {
+    try {
+      serialized = JSON.stringify(value);
+    } catch (err) {
+      console.error(`[Storage] Failed to stringify value for key "${key}":`, err);
+      return false;
+    }
+  }
+
+  // Attempt 1: Standard save
+  try {
+    localStorage.setItem(key, serialized);
+    return true;
+  } catch (err) {
+    if (!isQuotaExceededError(err)) {
+      console.error(`[Storage] Non-quota error saving "${key}":`, err);
+      return false;
+    }
+
+    console.warn(`[Storage] QuotaExceededError encountered while saving "${key}". Initiating emergency purge...`);
+
+    // Emergency Cache Purging: Clear auxiliary caches
+    purgeAuxiliaryCaches();
+
+    // Attempt 2: Retry after clearing auxiliary caches
+    try {
+      localStorage.setItem(key, serialized);
+      console.info(`[Storage] Emergency purge successful. Key "${key}" saved.`);
+      return true;
+    } catch (secondErr) {
+      if (!isQuotaExceededError(secondErr)) {
+        console.error(`[Storage] Non-quota error on retry for "${key}":`, secondErr);
+        return false;
+      }
+
+      // Escalation Level 2: If key is critical (sets or folders), prune non-essential session progress
+      if (key === STORAGE_KEY_SETS || key === STORAGE_KEY_FOLDERS) {
+        try {
+          localStorage.removeItem(STORAGE_KEY_SESSION_PROGRESS);
+        } catch {}
+
+        try {
+          localStorage.setItem(key, serialized);
+          console.info(`[Storage] Critical save succeeded after session progress purge for "${key}".`);
+          return true;
+        } catch {}
+      }
+
+      // Quota is completely full: Gracefully notify without crashing React
+      console.error(`[Storage] LocalStorage quota completely exhausted. Could not save "${key}".`, secondErr);
+
+      try {
+        toast('Bộ nhớ trình duyệt đã đầy (5MB). Vui lòng dọn dẹp để không mất dữ liệu.', {
+          type: 'error',
+          key: 'storage_quota_exceeded',
+        });
+      } catch {}
+
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        try {
+          window.dispatchEvent(new CustomEvent('storage-quota-exceeded', { detail: { key } }));
+        } catch {}
+      }
+
+      return false;
+    }
+  }
+}
 
 export function hasSeenHelp() {
   try {
@@ -15,7 +168,7 @@ export function hasSeenHelp() {
 
 export function markHelpSeen() {
   try {
-    localStorage.setItem(STORAGE_KEY_HELP_SEEN, 'true');
+    safeSetItem(STORAGE_KEY_HELP_SEEN, 'true');
   } catch {
     // localStorage blocked -> bỏ qua, lần sau help hiện lại cũng không sao
   }
@@ -120,9 +273,10 @@ function json_safe_parse(str) {
 
 export function saveSets(sets) {
   try {
-    localStorage.setItem(STORAGE_KEY_SETS, JSON.stringify(sets));
+    return safeSetItem(STORAGE_KEY_SETS, sets);
   } catch (e) {
     console.error('Error saving sets to localStorage', e);
+    return false;
   }
 }
 
@@ -172,7 +326,12 @@ export function getActiveSetId() {
 }
 
 export function setActiveSetId(id) {
-  localStorage.setItem(STORAGE_KEY_ACTIVE, id);
+  try {
+    return safeSetItem(STORAGE_KEY_ACTIVE, id);
+  } catch (e) {
+    console.error('Error saving active set id', e);
+    return false;
+  }
 }
 
 export function getAppSettings() {
@@ -212,7 +371,12 @@ export function getAppSettings() {
 }
 
 export function saveAppSettings(settings) {
-  localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
+  try {
+    return safeSetItem(STORAGE_KEY_SETTINGS, settings);
+  } catch (e) {
+    console.error('Error saving settings to localStorage', e);
+    return false;
+  }
 }
 
 export function getActiveStudyMode() {
@@ -230,10 +394,12 @@ export function getActiveStudyMode() {
 export function setActiveStudyMode(mode) {
   try {
     if (['due', 'learn', 'match', 'spelling'].includes(mode)) {
-      localStorage.setItem(STORAGE_KEY_STUDY_MODE, mode);
+      return safeSetItem(STORAGE_KEY_STUDY_MODE, mode);
     }
+    return false;
   } catch (e) {
     console.error('Error saving study mode', e);
+    return false;
   }
 }
 
@@ -343,13 +509,12 @@ export function getFolders() {
 
 export function saveFolders(folders) {
   try {
-    localStorage.setItem(STORAGE_KEY_FOLDERS, JSON.stringify(folders));
+    return safeSetItem(STORAGE_KEY_FOLDERS, folders);
   } catch (e) {
     console.error('Error saving folders to localStorage', e);
+    return false;
   }
 }
-
-const STORAGE_KEY_RECENT_LEARNED = 'quizlet_recent_learned_cards_v1';
 
 export function getRecentLearnedCards() {
   try {
@@ -365,15 +530,15 @@ export function getRecentLearnedCards() {
 
 export function saveRecentLearnedCards(cards) {
   try {
-    if (!Array.isArray(cards)) return;
+    if (!Array.isArray(cards)) return false;
     const capped = cards.slice(0, 60);
-    localStorage.setItem(STORAGE_KEY_RECENT_LEARNED, JSON.stringify(capped));
+    return safeSetItem(STORAGE_KEY_RECENT_LEARNED, capped);
   } catch (e) {
     console.error('Error saving recent learned cards to localStorage', e);
+    return false;
   }
 }
 
-const STORAGE_KEY_SESSION_PROGRESS = 'quizfast_session_progress_v1';
 const SESSION_PROGRESS_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 ngày TTL
 
 export function getSessionProgress(setId) {
