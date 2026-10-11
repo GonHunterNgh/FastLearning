@@ -190,6 +190,16 @@
   4. **Kiểm Thử Nghiệm Thu**: Sử dụng OpenCode Tester Full (`hermes/muse/muse-spark-1.3:free`) kết hợp bộ test tự động (`node --test`, `pytest`) để nghiệm thu pass 100% trước khi đẩy lên `develop`.
 - **Hệ quả**: Âm thanh phát mượt mà liên tục trên điện thoại không bao giờ bị ngắt quãng; người học F5 hoặc chuyển tab không bị mất tiến trình; hệ thống test vận hành nhanh gấp 10 lần.
 
+## ADR-014: Chuẩn Hoá Motion Theo motion-design & Giữ touch-action pan-y
+- **Ngày quyết định**: 2026-10-12
+- **Bối cảnh**: Animation thẻ rời rạc (lật dùng ease-out, exit bay 0.28s nhưng JS swap ở 220ms nên bị cắt cụt, thẻ mới hiện ra không có entrance, nút press scale-up ngược lý thuyết, thiếu reduced-motion cho thẻ).
+- **Quyết định**:
+  1. Lật thẻ giữ 300ms, easing chuyển sang MD3 Standard `(0.2, 0, 0, 1)` (on-screen motion).
+  2. Swipe exit rút về 0.2s + MD3 Accelerate `(0.3, 0, 1, 1)`, hoàn tất trước JS swap 220ms; thẻ mới vào có `card-enter` (scale 0.96→1 + fade, 0.25s Decelerate) qua `key={currentCard.id}`.
+  3. Nút press scale-down (0.96) thay vì scale-up; thêm `.flashcard-inner`/swipe/enter vào `prefers-reduced-motion`.
+  4. AGENTS.md §2.7 sửa `touch-action: none !important` thành `pan-y` — `none` giết cuộn dọc native trên mobile (thẻ 440px che gần hết viewport); directional-lock trong `LearnMode.jsx` đã preventDefault riêng chiều ngang.
+- **Hệ quả**: Cảm giác vuốt/lật liền mạch, đúng timing motion-design; không đụng logic JS ngoài 1 prop `key`; diff thuần CSS Class A.
+
 
 
 

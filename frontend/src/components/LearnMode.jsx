@@ -1245,7 +1245,8 @@ function LearnMode({
             onTouchEnd={handleTouchEnd}
           >
             <div
-              className={`flashcard-inner ${isFlipped ? 'is-flipped' : ''} ${isDragging && dragOffset !== 0 ? 'is-dragging' : ''} ${swipeDirection ? `swipe-fly-${swipeDirection}` : ''} ${dragOffset > 15 ? 'swipe-tint-right' : dragOffset < -15 ? 'swipe-tint-left' : ''}`}
+              key={currentCard?.id}
+              className={`flashcard-inner card-enter ${isFlipped ? 'is-flipped' : ''} ${isDragging && dragOffset !== 0 ? 'is-dragging' : ''} ${swipeDirection ? `swipe-fly-${swipeDirection}` : ''} ${dragOffset > 15 ? 'swipe-tint-right' : dragOffset < -15 ? 'swipe-tint-left' : ''}`}
               style={{
                 transform: swipeDirection
                   ? undefined

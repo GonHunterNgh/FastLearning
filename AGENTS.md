@@ -91,7 +91,7 @@
 - **CẤM**: KHÔNG dùng đơn vị `vw` vượt quá `100vw` trong CSS animation thẻ trên mobile; KHÔNG bỏ lơ sự kiện `touchmove` mặc định của trình duyệt.
 - **ĐÚNG**:
   - Dùng `%` tương đối (`105%`) để thẻ bay ra ngoài nhưng bị giới hạn hoàn toàn trong container.
-  - Đặt `overflow-x: clip; touch-action: none !important;` trên `.card-perspective-box` và `.card-face`.
+  - Đặt `overflow-x: clip;` trên `.card-perspective-box`; giữ `touch-action: pan-y` (KHÔNG đổi thành `none` — `none` giết cuộn dọc native trên mobile vì thẻ cao 440px che gần hết viewport).
   - Gắn listener `touchmove` non-passive trên DOM element với `e.preventDefault()` để khóa hoàn toàn cuộn trang trong lúc vuốt thẻ.
 
 ---
