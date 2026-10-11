@@ -17,4 +17,33 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('lucide-react')) {
+              return 'vendor-icons';
+            }
+            if (id.includes('canvas-confetti')) {
+              return 'vendor-canvas';
+            }
+            if (
+              id.includes('/react/') ||
+              id.includes('/react-dom/') ||
+              id.includes('/scheduler/') ||
+              id.endsWith('/react/index.js') ||
+              id.includes('react')
+            ) {
+              return 'vendor-react';
+            }
+            return 'vendor';
+          }
+          if (id.includes('commonVocab')) {
+            return 'data-vocab';
+          }
+        },
+      },
+    },
+  },
 });
