@@ -1,0 +1,119 @@
+import re
+from typing import Optional, List
+from fastapi import APIRouter, HTTPException, Request, Depends
+from pydantic import BaseModel, Field
+
+from models import User
+from auth import get_current_approved_user
+from services.ai_service import AIService
+from middleware.rate_limiter import rate_limit
+
+router = APIRouter(tags=["AI"])
+
+ai_service = AIService()
+
+class EnrichRequest(BaseModel):
+    words: List[str] = Field(..., min_length=1, max_length=50, description="List of English words to enrich (max 50 words)")
+    api_key: Optional[str] = Field(None, description="Optional override API key")
+    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
+    model: Optional[str] = Field(None, description="Model name, e.g. llama-3.3-70b-versatile or zen-default")
+
+class SuggestWordRequest(BaseModel):
+    word: str = Field(..., min_length=1, max_length=100, description="Word to suggest details for (1-100 chars)")
+    api_key: Optional[str] = Field(None, description="Optional override API key")
+    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
+
+class TranslateExampleRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=1000, description="English example sentence to translate")
+    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
+
+class SenseItem(BaseModel):
+    id: Optional[str] = Field(None, description="Sense ID")
+    pos: Optional[str] = Field(None, description="Part of speech")
+    definition: str = Field(..., description="Vietnamese definition")
+
+class SenseExamplesRequest(BaseModel):
+    word: str = Field(..., min_length=1, max_length=100, description="Target word")
+    senses: List[SenseItem] = Field(..., min_length=1, max_length=10, description="List of senses")
+    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
+    api_key: Optional[str] = Field(None, description="Optional override API key")
+
+@router.post("/api/ai/enrich")
+@rate_limit(max_requests=10, window_seconds=60, endpoint_name="ai_enrich", bypass_authenticated=False)
+async def enrich_vocabulary(
+    req: EnrichRequest,
+    request: Request,
+    current_user: User = Depends(get_current_approved_user),
+):
+    try:
+        results = await ai_service.enrich_words(
+            words=req.words,
+            api_key=req.api_key,
+            model=req.model,
+            groq_api_key=req.groq_api_key,
+        )
+        return {"success": True, "cards": results}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/api/ai/suggest")
+@rate_limit(max_requests=30, window_seconds=60, endpoint_name="ai_suggest", bypass_authenticated=True)
+async def suggest_word(req: SuggestWordRequest, request: Request):
+    try:
+        suggestion = await ai_service.suggest_word_details(
+            word=req.word,
+            groq_api_key=req.groq_api_key,
+            api_key=req.api_key,
+        )
+        return {"success": True, "suggestion": suggestion}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/api/ai/sense-examples")
+@rate_limit(max_requests=30, window_seconds=60, endpoint_name="sense_examples", bypass_authenticated=True)
+async def generate_sense_examples_route(req: SenseExamplesRequest, request: Request):
+    try:
+        senses_dict = [{"id": s.id, "pos": s.pos, "definition": s.definition} for s in req.senses]
+        examples = await ai_service.generate_sense_examples(
+            word=req.word,
+            senses=senses_dict,
+            groq_api_key=req.groq_api_key,
+            api_key=req.api_key,
+        )
+        return {"success": True, "examples": examples}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/api/ai/translate-example")
+@rate_limit(max_requests=60, window_seconds=3600, endpoint_name="translate_example", bypass_authenticated=True)
+async def translate_example_sentence(req: TranslateExampleRequest, request: Request):
+    raw_text = req.text.strip()
+    if not raw_text:
+        raise HTTPException(status_code=400, detail="Vui lòng cung cấp câu ví dụ cần dịch.")
+
+    # Strip term / POS header if user sent whole card term
+    clean_sentence = raw_text
+    if "\n" in raw_text:
+        lines = [l.strip() for l in raw_text.splitlines() if l.strip()]
+        clean_sentence = " ".join(lines[1:]) if len(lines) > 1 else lines[0]
+
+    # Strip any dangling (v), (n) tags
+    clean_sentence = re.sub(r"\s*\([^)]*\)", "", clean_sentence).strip()
+    if not clean_sentence:
+        raise HTTPException(status_code=400, detail="Không tìm thấy câu ví dụ hợp lệ sau khi làm sạch.")
+
+    from services.llm_router import llm_router
+    translated = await llm_router.translate_text(
+        text=clean_sentence,
+        source_lang="en",
+        target_lang="vi",
+        custom_key=req.groq_api_key
+    )
+
+    return {
+        "success": True,
+        "original_text": clean_sentence,
+        "translated_text": translated,
+    }

@@ -1,27 +1,31 @@
 import os
-import re
 import secrets
 import asyncio
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, BackgroundTasks, Response, Request, Depends
+from fastapi import FastAPI, HTTPException, Response, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
-from typing import Optional, List
 
 import config
 from database import engine, Base, SessionLocal
 from models import User
-from auth import hash_password, get_current_approved_user
-from routes import auth_routes, sync_routes, feedback_routes, schedule_routes, push_routes, admin_disk, report_routes
-from services.tts_service import TTSService, aclose_shared_http_client
-from services.ai_service import AIService
-from services.phonetics_service import get_word_ipa, get_batch_ipa
-from middleware.rate_limiter import check_tts_rate_limit, rate_limit
-
-tts_service = TTSService()
-ai_service = AIService()
+from auth import hash_password
+from routes import (
+    auth_routes,
+    sync_routes,
+    feedback_routes,
+    schedule_routes,
+    push_routes,
+    admin_disk,
+    report_routes,
+    tts_routes,
+    ai_routes,
+    import_routes,
+)
+from routes.tts_routes import tts_service
+from routes.ai_routes import ai_service
+from services.tts_service import aclose_shared_http_client
 
 def seed_admin_user():
     """Tự động tạo tài khoản Admin mặc định (mã hóa bcrypt một chiều không thể giải mã) nếu chưa tồn tại."""
@@ -210,7 +214,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Include Auth, Sync, Feedback, Schedule & Push Routers
+# Include Routers
 app.include_router(auth_routes.router)
 app.include_router(sync_routes.router)
 app.include_router(feedback_routes.router)
@@ -218,6 +222,9 @@ app.include_router(schedule_routes.router)
 app.include_router(push_routes.router)
 app.include_router(admin_disk.router)
 app.include_router(report_routes.router)
+app.include_router(tts_routes.router)
+app.include_router(ai_routes.router)
+app.include_router(import_routes.router)
 
 # Enable CORS for frontend with secure origin whitelist + development/production
 cors_origins_env = os.getenv("CORS_ORIGINS", "").strip()
@@ -251,45 +258,6 @@ async def limit_payload_size(request: Request, call_next):
             pass
     return await call_next(request)
 
-
-
-class TTSRequest(BaseModel):
-    text: str = Field(..., min_length=1, max_length=500, description="Text to pronounce (max 500 chars)")
-    voice: Optional[str] = Field("en-GB-SoniaNeural", description="Azure Voice name")
-    rate: Optional[str] = Field("0%", description="Speech rate adjust, e.g. -10% or 0%")
-    pitch: Optional[str] = Field("0%", description="Pitch adjustment")
-    speech_key: Optional[str] = Field(None, description="Optional override speech key")
-    speech_region: Optional[str] = Field(None, description="Optional override speech region")
-
-class EnrichRequest(BaseModel):
-    words: List[str] = Field(..., min_length=1, max_length=50, description="List of English words to enrich (max 50 words)")
-    api_key: Optional[str] = Field(None, description="Optional override API key")
-    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
-    model: Optional[str] = Field(None, description="Model name, e.g. llama-3.3-70b-versatile or zen-default")
-
-class SuggestWordRequest(BaseModel):
-    word: str = Field(..., min_length=1, max_length=100, description="Word to suggest details for (1-100 chars)")
-    api_key: Optional[str] = Field(None, description="Optional override API key")
-    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
-
-class TranslateExampleRequest(BaseModel):
-    text: str = Field(..., min_length=1, max_length=1000, description="English example sentence to translate")
-    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
-
-class SenseItem(BaseModel):
-    id: Optional[str] = Field(None, description="Sense ID")
-    pos: Optional[str] = Field(None, description="Part of speech")
-    definition: str = Field(..., description="Vietnamese definition")
-
-class SenseExamplesRequest(BaseModel):
-    word: str = Field(..., min_length=1, max_length=100, description="Target word")
-    senses: List[SenseItem] = Field(..., min_length=1, max_length=10, description="List of senses")
-    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
-    api_key: Optional[str] = Field(None, description="Optional override API key")
-
-class ScrapeQuizletRequest(BaseModel):
-    url: str = Field(..., min_length=5, description="Quizlet study set URL")
-
 @app.get("/api/health")
 async def health():
     return {
@@ -308,275 +276,6 @@ async def get_config():
         "opencode_key_set": bool(config.OPENCODE_API_KEY),
     }
 
-
-
-@app.post("/api/tts")
-async def text_to_speech(req: TTSRequest, request: Request):
-    if not req.text or not req.text.strip():
-        raise HTTPException(
-            status_code=400,
-            detail="Văn bản phát âm không được để trống.",
-        )
-    if len(req.text.strip()) > 300:
-        raise HTTPException(
-            status_code=400,
-            detail="Văn bản phát âm không được vượt quá 300 ký tự.",
-        )
-    # Rate limit TRƯỚC cả cache-hit: nghe lại từ cũ cũng tốn lượt (guest 10/phút, user 45/phút,
-    # admin miễn). Chặn bot replay 1 từ vô hạn để né limit.
-    check_tts_rate_limit(request)
-    try:
-        service = tts_service
-        if req.speech_key or req.speech_region:
-            service = TTSService(
-                speech_key=req.speech_key or config.SPEECH_KEY,
-                speech_region=req.speech_region or config.SPEECH_REGION,
-            )
-
-        voice = req.voice or "en-GB-SoniaNeural"
-        rate = req.rate or "0%"
-        pitch = req.pitch or "0%"
-
-        # Check if file exists in cache first to serve FileResponse (zero Python RAM overhead via kernel sendfile)
-        cached_file = service.get_cached_file(text=req.text, voice=voice, rate=rate, pitch=pitch)
-        if cached_file:
-            return FileResponse(
-                path=cached_file,
-                media_type="audio/mpeg",
-                headers={
-                    "X-Audio-Cached": "true",
-                    "Cache-Control": "public, max-age=31536000",
-                },
-            )
-
-        audio_bytes, is_cached = await service.synthesize_speech(
-            text=req.text,
-            voice=voice,
-            rate=rate,
-            pitch=pitch,
-        )
-
-        return Response(
-            content=audio_bytes,
-            media_type="audio/mpeg",
-            headers={
-                "X-Audio-Cached": "true" if is_cached else "false",
-                "Cache-Control": "public, max-age=31536000",
-            },
-        )
-    except HTTPException:
-        raise
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-class PrefetchRequest(BaseModel):
-    words: List[str] = Field(..., min_length=1, max_length=30, description="List of terms to prefetch audio for (max 30 = 10 cards x 3 strings)")
-    voice: Optional[str] = Field("en-GB-SoniaNeural", description="Azure Voice name")
-    rate: Optional[str] = Field("0%", description="Speech rate adjust")
-    pitch: Optional[str] = Field("0%", description="Pitch adjustment")
-    speech_key: Optional[str] = Field(None, description="Azure Speech API key")
-    speech_region: Optional[str] = Field(None, description="Azure Speech Region")
-
-@app.post("/api/tts/prefetch")
-@rate_limit(max_requests=20, window_seconds=60, endpoint_name="tts_prefetch", bypass_authenticated=True)
-async def prefetch_audio(req: PrefetchRequest, request: Request, background_tasks: BackgroundTasks):
-    """
-    Kích hoạt tải âm thầm toàn bộ file audio vào cache ổ cứng dưới nền.
-    Không bắt đăng nhập (giữ trải nghiệm khách), nhưng có rate limit cho MỌI người
-    và chặn văn bản quá dài để không lọt lỗ chống đốt tiền Azure.
-    """
-    for word in req.words:
-        if len(word.strip()) > 300:
-            raise HTTPException(
-                status_code=400,
-                detail="Từng từ vựng prefetch không được vượt quá 300 ký tự.",
-            )
-
-    target_service = tts_service
-    if req.speech_key or req.speech_region:
-        target_service = TTSService(
-            speech_key=req.speech_key or config.SPEECH_KEY,
-            speech_region=req.speech_region or config.SPEECH_REGION,
-        )
-
-    background_tasks.add_task(
-        target_service.prefetch_words,
-        words=req.words,
-        voice=req.voice or "en-GB-SoniaNeural",
-        rate=req.rate or "0%",
-        pitch=req.pitch or "0%",
-    )
-    return {
-        "status": "prefetching_started",
-        "word_count": len(req.words),
-        "message": "Đang tải âm thầm file âm thanh vào cache ổ cứng",
-    }
-
-@app.post("/api/ai/enrich")
-@rate_limit(max_requests=10, window_seconds=60, endpoint_name="ai_enrich", bypass_authenticated=False)
-async def enrich_vocabulary(
-    req: EnrichRequest,
-    request: Request,
-    current_user: User = Depends(get_current_approved_user),
-):
-    try:
-        results = await ai_service.enrich_words(
-            words=req.words,
-            api_key=req.api_key,
-            model=req.model,
-            groq_api_key=req.groq_api_key,
-        )
-        return {"success": True, "cards": results}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-@app.post("/api/ai/suggest")
-@rate_limit(max_requests=30, window_seconds=60, endpoint_name="ai_suggest", bypass_authenticated=True)
-async def suggest_word(req: SuggestWordRequest, request: Request):
-    try:
-        suggestion = await ai_service.suggest_word_details(
-            word=req.word,
-            groq_api_key=req.groq_api_key,
-            api_key=req.api_key,
-        )
-        return {"success": True, "suggestion": suggestion}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-@app.post("/api/ai/sense-examples")
-@rate_limit(max_requests=30, window_seconds=60, endpoint_name="sense_examples", bypass_authenticated=True)
-async def generate_sense_examples_route(req: SenseExamplesRequest, request: Request):
-    try:
-        senses_dict = [{"id": s.id, "pos": s.pos, "definition": s.definition} for s in req.senses]
-        examples = await ai_service.generate_sense_examples(
-            word=req.word,
-            senses=senses_dict,
-            groq_api_key=req.groq_api_key,
-            api_key=req.api_key,
-        )
-        return {"success": True, "examples": examples}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-@app.post("/api/ai/translate-example")
-@rate_limit(max_requests=60, window_seconds=3600, endpoint_name="translate_example", bypass_authenticated=True)
-async def translate_example_sentence(req: TranslateExampleRequest, request: Request):
-    raw_text = req.text.strip()
-    if not raw_text:
-        raise HTTPException(status_code=400, detail="Vui lòng cung cấp câu ví dụ cần dịch.")
-
-    # Strip term / POS header if user sent whole card term
-    clean_sentence = raw_text
-    if "\n" in raw_text:
-        lines = [l.strip() for l in raw_text.splitlines() if l.strip()]
-        clean_sentence = " ".join(lines[1:]) if len(lines) > 1 else lines[0]
-
-    # Strip any dangling (v), (n) tags
-    clean_sentence = re.sub(r"\s*\([^)]*\)", "", clean_sentence).strip()
-    if not clean_sentence:
-        raise HTTPException(status_code=400, detail="Không tìm thấy câu ví dụ hợp lệ sau khi làm sạch.")
-
-    from services.llm_router import llm_router
-    translated = await llm_router.translate_text(
-        text=clean_sentence,
-        source_lang="en",
-        target_lang="vi",
-        custom_key=req.groq_api_key
-    )
-
-    return {
-        "success": True,
-        "original_text": clean_sentence,
-        "translated_text": translated,
-    }
-
-@app.post("/api/scrape-quizlet")
-@rate_limit(max_requests=15, window_seconds=60, endpoint_name="scrape_quizlet", bypass_authenticated=True)
-async def scrape_quizlet(req: ScrapeQuizletRequest, request: Request):
-    try:
-        from services.import_queue import import_queue_manager
-        job_info = await import_queue_manager.enqueue(url=req.url)
-        return {"success": True, **job_info}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-class EnqueueImportRequest(BaseModel):
-    url: str = Field(..., min_length=10, description="Quizlet set URL")
-    folder_id: Optional[str] = Field(None, description="Optional target folder ID")
-    auto_ipa: bool = Field(True, description="Whether to automatically generate IPA")
-
-@app.post("/api/import-quizlet/enqueue")
-@rate_limit(max_requests=20, window_seconds=60, endpoint_name="import_quizlet_enqueue", bypass_authenticated=True)
-async def enqueue_quizlet_import(req: EnqueueImportRequest, request: Request):
-    try:
-        from services.import_queue import import_queue_manager
-        job_info = await import_queue_manager.enqueue(
-            url=req.url,
-            folder_id=req.folder_id,
-            auto_ipa=req.auto_ipa,
-        )
-        return {
-            "success": True,
-            **job_info,
-        }
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-@app.get("/api/import-quizlet/status/{job_id}")
-async def get_quizlet_import_status(job_id: str):
-    from services.import_queue import import_queue_manager
-    status = import_queue_manager.get_status(job_id)
-    if not status:
-        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình import này.")
-    return {
-        "success": True,
-        **status,
-    }
-
-@app.post("/api/import-quizlet/cancel/{job_id}")
-async def cancel_quizlet_import(job_id: str):
-    from services.import_queue import import_queue_manager
-    cancelled = await import_queue_manager.cancel(job_id)
-    return {
-        "success": cancelled,
-        "message": "Đã hủy tiến trình thành công." if cancelled else "Không thể hủy (tiến trình đã bắt đầu hoặc đã hoàn thành).",
-    }
-
-class PhoneticsBatchRequest(BaseModel):
-    terms: List[str] = Field(..., description="List of terms to get IPA transcription for")
-
-@app.post("/api/phonetics/batch")
-async def get_phonetics_batch(req: PhoneticsBatchRequest):
-    if len(req.terms) > 50:
-        raise HTTPException(status_code=400, detail="Tối đa 50 từ mỗi lần tra phiên âm.")
-    return {"success": True, "phonetics": get_batch_ipa(req.terms)}
-
-@app.get("/api/phonetics")
-async def get_single_phonetic(word: str):
-    return {"word": word, "ipa": get_word_ipa(word)}
-
-from services.sheet_service import parse_google_sheet_url
-
-class ParseGoogleSheetRequest(BaseModel):
-    url: str = Field(..., min_length=10, description="Google Sheet public URL")
-
-@app.post("/api/parse-google-sheet")
-async def parse_google_sheet(req: ParseGoogleSheetRequest):
-    try:
-        data = await parse_google_sheet_url(req.url)
-        return data
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
 
 # Gộp landing + app thành 1 web: GET / trả landing, app SPA phục vụ tại /home
 # (/app cũ redirect sang /home để tương thích link cũ)

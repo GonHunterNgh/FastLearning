@@ -80,12 +80,12 @@ def test_tts_rate_limit_authenticated_user_30_per_min(monkeypatch):
 
     headers = {"Authorization": f"Bearer {token}"}
 
-    # Gọi 30 lần thành công
-    for i in range(30):
+    # Gọi 45 lần thành công (quota 45 từ/phút theo AGENTS.md rule 2.5)
+    for i in range(45):
         res = client.post("/api/tts", json={"text": f"word test {i}"}, headers=headers)
         assert res.status_code == 200, f"Request {i} failed with {res.status_code}: {res.text}"
 
-    # Lần thứ 31 phải bị 429 Too Many Requests
-    res31 = client.post("/api/tts", json={"text": "word test 31"}, headers=headers)
-    assert res31.status_code == 429
-    assert "30 giây" in res31.json()["detail"] or "quá nhiều" in res31.json()["detail"]
+    # Lần thứ 46 phải bị 429 Too Many Requests
+    res46 = client.post("/api/tts", json={"text": "word test 46"}, headers=headers)
+    assert res46.status_code == 429
+    assert "30 giây" in res46.json()["detail"] or "quá nhiều" in res46.json()["detail"]
