@@ -36,19 +36,21 @@ async def warm_cache_for_all_sets(voice: str = "en-GB-SoniaNeural"):
                 continue
             try:
                 cards = json.loads(s.cards) if isinstance(s.cards, str) else s.cards
-                for c in cards:
-                    term = c.get("term", "").strip()
-                    if term:
-                        clean_term = clean_text_for_tts(term)
-                        if clean_term and clean_term not in all_terms:
-                            all_terms.append(clean_term)
+                if isinstance(cards, list):
+                    for c in cards:
+                        if isinstance(c, dict):
+                            term = c.get("term", "").strip()
+                            if term:
+                                clean_term = clean_text_for_tts(term)
+                                if clean_term and clean_term not in all_terms:
+                                    all_terms.append(clean_term)
             except Exception as e:
                 print(f"⚠️ Lỗi đọc học phần '{s.title}': {e}")
 
         print(f"📊 Tổng số từ vựng cần nạp âm thanh: {len(all_terms)} từ.")
         if not all_terms:
             print("ℹ️ Không có từ vựng nào cần nạp. Kết thúc.")
-            return
+            return {"total": 0, "cached": 0, "synthesized": 0, "errors": 0}
 
         service = TTSService()
         print(f"🎙️ Giọng đọc cấu hình: {voice}")
@@ -69,9 +71,15 @@ async def warm_cache_for_all_sets(voice: str = "en-GB-SoniaNeural"):
         print(f"   • Số lỗi: {res['errors']}")
         print(f"   • Thư mục lưu trữ: {service.cache_dir}")
         print("=" * 65)
+        return res
 
     finally:
         db.close()
+        try:
+            from services.tts_service import aclose_shared_http_client
+            await aclose_shared_http_client()
+        except Exception:
+            pass
 
 if __name__ == "__main__":
     target_voice = sys.argv[1] if len(sys.argv) > 1 else "en-GB-SoniaNeural"

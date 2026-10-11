@@ -7,6 +7,10 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+import logging
+from pathlib import Path
+from typing import Optional, Union, Dict, Any
+
 import config
 from database import engine, Base, SessionLocal
 from models import User
@@ -26,6 +30,54 @@ from routes import (
 from routes.tts_routes import tts_service
 from routes.ai_routes import ai_service
 from services.tts_service import aclose_shared_http_client
+
+logger = logging.getLogger("quizfast.startup")
+
+def check_audio_cache_telemetry(target_dir: Optional[Union[str, Path]] = None) -> Dict[str, Any]:
+    """
+    Kiểm tra số lượng file mp3 trong audio cache khi server khởi động.
+    Ghi log info/warning về trạng thái cache để chủ động phòng tránh rủi ro
+    mất ephemeral disk trên Render free tier làm nghẽn quota Azure TTS.
+    """
+    target = Path(target_dir) if target_dir is not None else getattr(config, "AUDIO_CACHE_DIR", None)
+    audio_count = 0
+    dir_exists = False
+
+    if target:
+        path = Path(target)
+        if path.exists() and path.is_dir():
+            dir_exists = True
+            try:
+                audio_count = sum(1 for f in path.iterdir() if f.is_file() and f.suffix.lower() == ".mp3")
+            except Exception as e:
+                logger.warning(f"⚠️ [Startup Cache] Lỗi khi quét thư mục audio cache '{path}': {e}")
+        else:
+            dir_exists = False
+
+    info_msg = (
+        f"🎙️ [Startup Cache] Thư mục audio cache: '{target}' (tồn tại={dir_exists}) "
+        f"— Đang lưu trữ {audio_count} file MP3."
+    )
+    logger.info(info_msg)
+    print(info_msg)
+
+    if audio_count < 10:
+        warning_msg = (
+            f"⚠️ [Startup Cache Cảnh Báo] Số lượng file audio cache hiện tại rất thấp ({audio_count} < 10 file). "
+            f"Trên môi trường ephemeral như Render Free Tier, mỗi lần reboot đĩa cục bộ có thể bị xoá trắng. "
+            f"Khuyến nghị: Chạy 'python backend/tools/warm_audio_cache.py' để pre-cache âm thanh, "
+            f"tránh nghẽn quota Azure TTS và giảm độ trễ khi có 50+ người học truy cập đồng thời."
+        )
+        logger.warning(warning_msg)
+        print(warning_msg)
+
+    return {
+        "cache_dir": str(target) if target else None,
+        "exists": dir_exists,
+        "count": audio_count,
+        "warning": audio_count < 10,
+    }
+
 
 def seed_admin_user():
     """Tự động tạo tài khoản Admin mặc định (mã hóa bcrypt một chiều không thể giải mã) nếu chưa tồn tại."""
@@ -169,6 +221,8 @@ async def lifespan(app: FastAPI):
     # 0. Fail-fast: không cho production chạy với SQLite ephemeral (mất dữ liệu mỗi redeploy)
     from database import ensure_durable_storage
     ensure_durable_storage()
+    # 0.1. Kiểm tra telemetry audio cache & cảnh báo cold-start trên Render ephemeral storage
+    check_audio_cache_telemetry()
     # 1. Initialize database tables
     Base.metadata.create_all(bind=engine)
     try:
