@@ -192,3 +192,143 @@ test('play tự động resume AudioContext khi bị suspended', async () => {
   assert.equal(resumed, true);
 });
 
+test('visibilitychange tự động resume AudioContext khi visible hoặc xử lý trạng thái interrupted trên iOS', async () => {
+  let resumeCalls = 0;
+  class MockInterruptedAudioCtx {
+    constructor() {
+      this.state = 'interrupted';
+    }
+    async resume() {
+      resumeCalls++;
+      this.state = 'running';
+    }
+  }
+
+  const listeners = {};
+  const mockDoc = {
+    visibilityState: 'hidden',
+    addEventListener: (evt, fn) => { listeners[evt] = fn; },
+    removeEventListener: (evt, fn) => { delete listeners[evt]; },
+  };
+
+  const originalDoc = globalThis.document;
+  globalThis.document = mockDoc;
+
+  try {
+    const engine = new AudioEngine({ AudioContextClass: MockInterruptedAudioCtx });
+    engine.getOrCreateAudioContext();
+    assert.equal(engine.audioCtx.state, 'interrupted');
+
+    // Khi app còn đang hidden -> không gọi resume
+    if (listeners['visibilitychange']) listeners['visibilitychange']();
+    assert.equal(resumeCalls, 0);
+
+    // Khi tab/app trở lại visible -> tự động gọi resume để hồi phục audio channel
+    mockDoc.visibilityState = 'visible';
+    if (listeners['visibilitychange']) listeners['visibilitychange']();
+    await new Promise((r) => setTimeout(r, 10));
+
+    assert.equal(resumeCalls, 1);
+    assert.equal(engine.audioCtx.state, 'running');
+    assert.equal(engine.getState().needsResumeOnUserGesture, false);
+  } finally {
+    globalThis.document = originalDoc;
+  }
+});
+
+test('visibilitychange đánh dấu needsResumeOnUserGesture = true nếu resume() bị chặn khi không có user gesture', async () => {
+  class MockBlockedAudioCtx {
+    constructor() {
+      this.state = 'suspended';
+    }
+    async resume() {
+      const err = new Error('Autoplay blocked without gesture');
+      err.name = 'NotAllowedError';
+      throw err;
+    }
+  }
+
+  const listeners = {};
+  const mockDoc = {
+    visibilityState: 'visible',
+    addEventListener: (evt, fn) => { listeners[evt] = fn; },
+    removeEventListener: (evt, fn) => { delete listeners[evt]; },
+  };
+
+  const originalDoc = globalThis.document;
+  globalThis.document = mockDoc;
+
+  try {
+    const engine = new AudioEngine({ AudioContextClass: MockBlockedAudioCtx });
+    engine.getOrCreateAudioContext();
+
+    if (listeners['visibilitychange']) listeners['visibilitychange']();
+    await new Promise((r) => setTimeout(r, 10));
+
+    assert.equal(engine.getState().needsResumeOnUserGesture, true);
+  } finally {
+    globalThis.document = originalDoc;
+  }
+});
+
+test('play() xử lý mượt mà NotAllowedError do autoplay policy mà không quăng unhandled rejection', async () => {
+  const originalAudio = globalThis.Audio;
+  class MockBlockedAudio {
+    constructor(src) {
+      this.src = src;
+    }
+    async play() {
+      const err = new Error("play() failed because the user didn't interact with the document first.");
+      err.name = 'NotAllowedError';
+      throw err;
+    }
+    pause() {}
+  }
+  globalThis.Audio = MockBlockedAudio;
+
+  try {
+    const engine = new AudioEngine();
+    const key = engine.getCacheKey('graceful');
+    engine.blobCache.set(key, 'blob:http://localhost/mock-graceful');
+
+    let errorThrown = null;
+    try {
+      await engine.play('graceful');
+    } catch (err) {
+      errorThrown = err;
+    }
+
+    assert.equal(errorThrown, null, 'play() phải bắt NotAllowedError và không quăng unhandled error');
+    assert.equal(engine.getState().needsResumeOnUserGesture, true);
+    assert.equal(engine.currentAudioElement, null);
+  } finally {
+    globalThis.Audio = originalAudio;
+  }
+});
+
+test('play() xử lý an toàn khi AudioContext.resume() ném NotAllowedError', async () => {
+  class MockNotAllowedAudioCtx {
+    constructor() {
+      this.state = 'suspended';
+    }
+    async resume() {
+      const err = new Error('User gesture required');
+      err.name = 'NotAllowedError';
+      throw err;
+    }
+  }
+
+  const engine = new AudioEngine({ AudioContextClass: MockNotAllowedAudioCtx });
+  const key = engine.getCacheKey('test-word');
+  engine.blobCache.set(key, 'blob:http://localhost/test-audio');
+  engine.audioBufferCache.set(key, { dummy: true });
+  let errorThrown = null;
+  try {
+    await engine.play('test-word');
+  } catch (err) {
+    errorThrown = err;
+  }
+  assert.equal(errorThrown, null, 'Không được quăng unhandled error khi resume bị NotAllowedError');
+  assert.equal(engine.getState().needsResumeOnUserGesture, true);
+});
+

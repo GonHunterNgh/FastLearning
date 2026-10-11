@@ -48,13 +48,72 @@ export class AudioEngine {
     this.isTrialMode = false;
     this.trialBaseIndex = 0;
 
-    // Gắn listener auto-unlock khi ở trên browser
+    this.needsResumeOnUserGesture = false;
+    this._autoUnlockBound = false;
+    this._visibilityHandlerBound = false;
+
+    // Gắn listener auto-unlock & visibility lifecycle khi ở trên browser
     if (typeof window !== 'undefined') {
       this.initAutoUnlock();
     }
+    if (typeof document !== 'undefined') {
+      this.initVisibilityHandler();
+    }
   }
 
-  // --- 1. WebAudio Lifecycle & Prewarm ---
+  // --- 1. WebAudio Lifecycle, Visibility & Prewarm ---
+
+  initVisibilityHandler() {
+    if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+    if (this._visibilityHandlerBound) return;
+    this._visibilityHandlerBound = true;
+
+    this.handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        this.handleAppBecameVisible();
+      }
+    };
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+  }
+
+  handleAppBecameVisible() {
+    if (!this.audioCtx) return;
+    if (this.audioCtx.state === 'suspended' || this.audioCtx.state === 'interrupted') {
+      if (typeof this.audioCtx.resume === 'function') {
+        try {
+          const res = this.audioCtx.resume();
+          if (res && typeof res.then === 'function') {
+            res.then(() => {
+              this.needsResumeOnUserGesture = false;
+            }).catch((err) => {
+              this.needsResumeOnUserGesture = true;
+              this.initAutoUnlock();
+            });
+          } else {
+            this.needsResumeOnUserGesture = false;
+          }
+        } catch (_) {
+          this.needsResumeOnUserGesture = true;
+          this.initAutoUnlock();
+        }
+      } else {
+        this.needsResumeOnUserGesture = true;
+      }
+    }
+  }
+
+  isNotAllowedError(err) {
+    if (!err) return false;
+    if (err.name === 'NotAllowedError' || err.name === 'AbortError') return true;
+    const msg = typeof err.message === 'string' ? err.message : String(err);
+    return (
+      msg.includes('NotAllowedError') ||
+      msg.includes('user gesture') ||
+      msg.includes('not allowed to play') ||
+      msg.includes('autoplay') ||
+      msg.includes('interrupted by a call to pause')
+    );
+  }
 
   getOrCreateAudioContext() {
     if (this.audioCtx) return this.audioCtx;
@@ -66,9 +125,21 @@ export class AudioEngine {
     if (AudioCtx) {
       try {
         this.audioCtx = new AudioCtx();
+        if (typeof this.audioCtx.addEventListener === 'function') {
+          this.audioCtx.addEventListener('statechange', () => {
+            if (this.audioCtx.state === 'interrupted' || this.audioCtx.state === 'suspended') {
+              this.needsResumeOnUserGesture = true;
+            } else if (this.audioCtx.state === 'running') {
+              this.needsResumeOnUserGesture = false;
+            }
+          });
+        }
       } catch (e) {
         console.warn('AudioContext creation failed:', e);
       }
+    }
+    if (!this._visibilityHandlerBound && typeof document !== 'undefined') {
+      this.initVisibilityHandler();
     }
     return this.audioCtx;
   }
@@ -78,9 +149,14 @@ export class AudioEngine {
       const ctx = this.getOrCreateAudioContext();
       if (!ctx) return null;
 
-      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
-        ctx.resume().catch((err) => {
+      if ((ctx.state === 'suspended' || ctx.state === 'interrupted') && typeof ctx.resume === 'function') {
+        ctx.resume().then(() => {
+          this.needsResumeOnUserGesture = false;
+        }).catch((err) => {
           console.warn('AudioContext resume failed in prewarm:', err);
+          if (this.isNotAllowedError(err)) {
+            this.needsResumeOnUserGesture = true;
+          }
         });
       }
 
@@ -101,6 +177,9 @@ export class AudioEngine {
 
   initAutoUnlock() {
     if (typeof window === 'undefined') return;
+    if (this._autoUnlockBound) return;
+    this._autoUnlockBound = true;
+
     const unlock = () => {
       try {
         this.prewarm();
@@ -110,6 +189,7 @@ export class AudioEngine {
         window.removeEventListener('touchstart', unlock, true);
         window.removeEventListener('touchend', unlock, true);
         window.removeEventListener('keydown', unlock, true);
+        this._autoUnlockBound = false;
       }
     };
     window.addEventListener('click', unlock, true);
@@ -325,6 +405,20 @@ export class AudioEngine {
   }
 
   async play(cardOrText, customOptions = {}) {
+    try {
+      return await this._playInternal(cardOrText, customOptions);
+    } catch (err) {
+      if (this.isNotAllowedError(err)) {
+        console.warn('AudioEngine: Playback blocked by browser autoplay policy (NotAllowedError):', err);
+        this.needsResumeOnUserGesture = true;
+        this.initAutoUnlock();
+        return;
+      }
+      throw err;
+    }
+  }
+
+  async _playInternal(cardOrText, customOptions = {}) {
     let rawText = '';
     if (typeof cardOrText === 'string') {
       rawText = cardOrText;
@@ -337,11 +431,17 @@ export class AudioEngine {
     if (!text || !text.trim()) return;
 
     const audioCtx = this.getOrCreateAudioContext();
-    // Tự động kích hoạt resume nếu context bị suspended (do autoplay policy hoặc màn hình tắt)
-    if (audioCtx && audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
+    // Tự động kích hoạt resume nếu context bị suspended hoặc interrupted (do autoplay policy hoặc màn hình tắt/khóa)
+    if (audioCtx && (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted' || this.needsResumeOnUserGesture) && typeof audioCtx.resume === 'function') {
       try {
         await audioCtx.resume();
-      } catch (_) {}
+        this.needsResumeOnUserGesture = false;
+      } catch (resumeErr) {
+        if (this.isNotAllowedError(resumeErr)) {
+          this.needsResumeOnUserGesture = true;
+          this.initAutoUnlock();
+        }
+      }
     }
 
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
@@ -449,7 +549,13 @@ export class AudioEngine {
     if (audioCtx && audioCtx.state !== 'running' && this.audioBufferCache.has(cacheKey)) {
       try {
         await audioCtx.resume();
-      } catch (_) {}
+        this.needsResumeOnUserGesture = false;
+      } catch (err) {
+        if (this.isNotAllowedError(err)) {
+          this.needsResumeOnUserGesture = true;
+          this.initAutoUnlock();
+        }
+      }
     }
 
     if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(cacheKey)) {
@@ -471,7 +577,15 @@ export class AudioEngine {
         } catch (err) {
           if (this.currentPlaybackResolve === resolve) this.currentPlaybackResolve = null;
           if (audioUrl) {
-            this.fallbackHTML5Play(audioUrl).then(resolve).catch(reject);
+            this.fallbackHTML5Play(audioUrl).then(resolve).catch((err2) => {
+              if (this.isNotAllowedError(err2)) {
+                this.needsResumeOnUserGesture = true;
+                this.initAutoUnlock();
+                resolve();
+              } else {
+                reject(err2);
+              }
+            });
           } else {
             resolve();
           }
@@ -510,6 +624,13 @@ export class AudioEngine {
         if (this.currentAudioElement === audio) this.currentAudioElement = null;
         if (this.currentPlaybackResolve === resolve) {
           this.currentPlaybackResolve = null;
+          if (this.isNotAllowedError(err)) {
+            console.warn('AudioEngine: HTML5 play() blocked by autoplay policy:', err);
+            this.needsResumeOnUserGesture = true;
+            this.initAutoUnlock();
+            resolve();
+            return;
+          }
           reject(err);
         }
       });
@@ -529,6 +650,8 @@ export class AudioEngine {
       isTrialMode: this.isTrialMode,
       trialBaseIndex: this.trialBaseIndex,
       cardCount: this.cards.length,
+      needsResumeOnUserGesture: !!this.needsResumeOnUserGesture,
+      audioState: this.audioCtx ? this.audioCtx.state : 'uninitialized',
     };
   }
 }
