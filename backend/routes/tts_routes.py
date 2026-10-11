@@ -4,7 +4,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import config
-from services.tts_service import TTSService
+from services.tts_service import TTSService, clean_text_for_tts
 from middleware.rate_limiter import check_tts_rate_limit, rate_limit
 
 router = APIRouter(tags=["TTS"])
@@ -39,6 +39,12 @@ async def text_to_speech(req: TTSRequest, request: Request):
             status_code=400,
             detail="Văn bản phát âm không được vượt quá 300 ký tự.",
         )
+    cleaned_input = clean_text_for_tts(req.text)
+    if not cleaned_input:
+        raise HTTPException(
+            status_code=400,
+            detail="Văn bản phát âm không hợp lệ hoặc chỉ chứa ký hiệu loại từ.",
+        )
     # Rate limit TRƯỚC cả cache-hit: nghe lại từ cũ cũng tốn lượt (guest 10/phút, user 45/phút,
     # admin miễn). Chặn bot replay 1 từ vô hạn để né limit.
     check_tts_rate_limit(request)
@@ -55,7 +61,7 @@ async def text_to_speech(req: TTSRequest, request: Request):
         pitch = req.pitch or "0%"
 
         # Check if file exists in cache first to serve FileResponse (zero Python RAM overhead via kernel sendfile)
-        cached_file = service.get_cached_file(text=req.text, voice=voice, rate=rate, pitch=pitch)
+        cached_file = service.get_cached_file(text=cleaned_input, voice=voice, rate=rate, pitch=pitch)
         if cached_file:
             return FileResponse(
                 path=cached_file,
@@ -67,7 +73,7 @@ async def text_to_speech(req: TTSRequest, request: Request):
             )
 
         audio_bytes, is_cached = await service.synthesize_speech(
-            text=req.text,
+            text=cleaned_input,
             voice=voice,
             rate=rate,
             pitch=pitch,
@@ -96,12 +102,23 @@ async def prefetch_audio(req: PrefetchRequest, request: Request, background_task
     Không bắt đăng nhập (giữ trải nghiệm khách), nhưng có rate limit cho MỌI người
     và chặn văn bản quá dài để không lọt lỗ chống đốt tiền Azure.
     """
+    valid_words = []
     for word in req.words:
         if len(word.strip()) > 300:
             raise HTTPException(
                 status_code=400,
                 detail="Từng từ vựng prefetch không được vượt quá 300 ký tự.",
             )
+        cleaned = clean_text_for_tts(word)
+        if cleaned:
+            valid_words.append(cleaned)
+
+    if not valid_words:
+        return {
+            "status": "prefetching_started",
+            "word_count": 0,
+            "message": "Không có từ vựng cần tải trước",
+        }
 
     target_service = tts_service
     if req.speech_key or req.speech_region:
@@ -112,13 +129,13 @@ async def prefetch_audio(req: PrefetchRequest, request: Request, background_task
 
     background_tasks.add_task(
         target_service.prefetch_words,
-        words=req.words,
+        words=valid_words,
         voice=req.voice or "en-GB-SoniaNeural",
         rate=req.rate or "0%",
         pitch=req.pitch or "0%",
     )
     return {
         "status": "prefetching_started",
-        "word_count": len(req.words),
+        "word_count": len(valid_words),
         "message": "Đang tải âm thầm file âm thanh vào cache ổ cứng",
     }

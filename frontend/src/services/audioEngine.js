@@ -23,7 +23,7 @@ export class AudioEngine {
       }
     });
 
-    this.audioBufferCache = new Map();
+    this.audioBufferCache = createLruCache(this.maxCacheSize);
     this.inFlightAudioPromises = new Map();
     this.prefetchedCacheKeys = new Set();
     this.serverPrefetchedKeys = new Set();
@@ -36,6 +36,7 @@ export class AudioEngine {
     this.audioCtx = null;
     this.currentSourceNode = null;
     this.currentAudioElement = null;
+    this.currentPlaybackResolve = null;
 
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
     this.activeVoice = settings.speechVoice || 'en-GB-SoniaNeural';
@@ -302,6 +303,11 @@ export class AudioEngine {
   // --- 5. Playback Subsystem ---
 
   stop() {
+    if (this.currentPlaybackResolve) {
+      const res = this.currentPlaybackResolve;
+      this.currentPlaybackResolve = null;
+      res();
+    }
     if (this.currentSourceNode) {
       try {
         this.currentSourceNode.stop();
@@ -331,6 +337,13 @@ export class AudioEngine {
     if (!text || !text.trim()) return;
 
     const audioCtx = this.getOrCreateAudioContext();
+    // Tự động kích hoạt resume nếu context bị suspended (do autoplay policy hoặc màn hình tắt)
+    if (audioCtx && audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
+      try {
+        await audioCtx.resume();
+      } catch (_) {}
+    }
+
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
     const voice = customOptions.voice || settings.speechVoice || this.activeVoice;
     const rate = customOptions.rate || settings.speechRate || this.activeRate;
@@ -346,13 +359,18 @@ export class AudioEngine {
           source.buffer = this.audioBufferCache.get(cacheKey);
           source.connect(audioCtx.destination);
           this.currentSourceNode = source;
+          this.currentPlaybackResolve = resolve;
           source.onended = () => {
             if (this.currentSourceNode === source) this.currentSourceNode = null;
-            resolve();
+            if (this.currentPlaybackResolve === resolve) {
+              this.currentPlaybackResolve = null;
+              resolve();
+            }
           };
           source.start(0);
         } catch (err) {
           console.warn('WebAudio buffer playback failed, falling back:', err);
+          if (this.currentPlaybackResolve === resolve) this.currentPlaybackResolve = null;
           resolve();
         }
       });
@@ -399,24 +417,21 @@ export class AudioEngine {
 
         const arrayBuffer = await response.arrayBuffer();
 
-        let decodedOk = false;
         if (audioCtx && typeof audioCtx.decodeAudioData === 'function') {
           try {
             const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
             this.audioBufferCache.set(cacheKey, decoded);
-            decodedOk = true;
           } catch (decodeErr) {
             console.warn('AudioContext decodeAudioData error:', decodeErr);
           }
         }
 
+        // Luôn lưu Blob URL vào LRU cache để bảo đảm HTML5 fallback không bao giờ bị hụt URL
         let createdUrl = null;
-        if (!decodedOk || !audioCtx || audioCtx.state !== 'running') {
-          if (typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
-            const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
-            createdUrl = URL.createObjectURL(blob);
-            this.blobCache.set(cacheKey, createdUrl);
-          }
+        if (typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+          const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
+          createdUrl = URL.createObjectURL(blob);
+          this.blobCache.set(cacheKey, createdUrl);
         }
         this.prefetchedCacheKeys.add(cacheKey);
         return createdUrl;
@@ -444,12 +459,17 @@ export class AudioEngine {
           source.buffer = this.audioBufferCache.get(cacheKey);
           source.connect(audioCtx.destination);
           this.currentSourceNode = source;
+          this.currentPlaybackResolve = resolve;
           source.onended = () => {
             if (this.currentSourceNode === source) this.currentSourceNode = null;
-            resolve();
+            if (this.currentPlaybackResolve === resolve) {
+              this.currentPlaybackResolve = null;
+              resolve();
+            }
           };
           source.start(0);
         } catch (err) {
+          if (this.currentPlaybackResolve === resolve) this.currentPlaybackResolve = null;
           if (audioUrl) {
             this.fallbackHTML5Play(audioUrl).then(resolve).catch(reject);
           } else {
@@ -469,19 +489,29 @@ export class AudioEngine {
     return new Promise((resolve, reject) => {
       const audio = new Audio(audioUrl);
       this.currentAudioElement = audio;
+      this.currentPlaybackResolve = resolve;
 
       audio.onended = () => {
         if (this.currentAudioElement === audio) this.currentAudioElement = null;
-        resolve();
+        if (this.currentPlaybackResolve === resolve) {
+          this.currentPlaybackResolve = null;
+          resolve();
+        }
       };
       audio.onerror = (e) => {
         if (this.currentAudioElement === audio) this.currentAudioElement = null;
-        reject(new Error('HTML5 Audio failed to load media source'));
+        if (this.currentPlaybackResolve === resolve) {
+          this.currentPlaybackResolve = null;
+          reject(new Error('HTML5 Audio failed to load media source'));
+        }
       };
 
       audio.play().catch((err) => {
         if (this.currentAudioElement === audio) this.currentAudioElement = null;
-        reject(err);
+        if (this.currentPlaybackResolve === resolve) {
+          this.currentPlaybackResolve = null;
+          reject(err);
+        }
       });
     });
   }
@@ -493,6 +523,7 @@ export class AudioEngine {
       activeVoice: this.activeVoice,
       activeRate: this.activeRate,
       cacheSize: this.blobCache.size,
+      bufferCacheSize: this.audioBufferCache.size,
       maxCacheSize: this.maxCacheSize,
       currentIndex: this.currentIndex,
       isTrialMode: this.isTrialMode,

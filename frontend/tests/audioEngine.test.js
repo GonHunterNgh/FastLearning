@@ -124,3 +124,71 @@ test('play với text rỗng không gọi fetch', async () => {
   await engine.play('(n)'); // Chỉ chứa POS tag
   assert.equal(called, false);
 });
+
+test('audioBufferCache giới hạn bởi maxCacheSize và không phình RAM', () => {
+  const engine = new AudioEngine({ maxCacheSize: 3 });
+  assert.equal(engine.getState().bufferCacheSize, 0);
+
+  engine.audioBufferCache.set('key1', { pcm: 1 });
+  engine.audioBufferCache.set('key2', { pcm: 2 });
+  engine.audioBufferCache.set('key3', { pcm: 3 });
+  assert.equal(engine.getState().bufferCacheSize, 3);
+
+  // Thêm key thứ 4 phải loại bỏ key1 cũ nhất
+  engine.audioBufferCache.set('key4', { pcm: 4 });
+  assert.equal(engine.getState().bufferCacheSize, 3);
+  assert.equal(engine.audioBufferCache.has('key1'), false);
+  assert.equal(engine.audioBufferCache.has('key4'), true);
+});
+
+test('stop unblock pending playback promise sạch sẽ không bị treo', async () => {
+  const engine = new AudioEngine();
+  let resolved = false;
+
+  // Giả lập playback đang chờ
+  const pendingPromise = new Promise((resolve) => {
+    engine.currentPlaybackResolve = () => {
+      resolved = true;
+      resolve();
+    };
+  });
+
+  engine.stop();
+  await pendingPromise;
+  assert.equal(resolved, true);
+  assert.equal(engine.currentPlaybackResolve, null);
+});
+
+test('play tự động resume AudioContext khi bị suspended', async () => {
+  let resumed = false;
+  class MockSuspendedAudioCtx {
+    constructor() {
+      this.state = 'suspended';
+    }
+    async resume() {
+      resumed = true;
+      this.state = 'running';
+    }
+    createBufferSource() {
+      return {
+        buffer: null,
+        connect: () => {},
+        start: () => {},
+        onended: null,
+      };
+    }
+  }
+
+  const engine = new AudioEngine({ AudioContextClass: MockSuspendedAudioCtx });
+  engine.audioBufferCache.set(engine.getCacheKey('hello'), { dummy: true });
+
+  const playPromise = engine.play('hello');
+  // Giả lập onended kích hoạt
+  setTimeout(() => {
+    if (engine.currentPlaybackResolve) engine.currentPlaybackResolve();
+  }, 10);
+  await playPromise;
+
+  assert.equal(resumed, true);
+});
+

@@ -127,4 +127,28 @@ async def test_synthesize_speech_rejects_empty_or_pos_only(tmp_path):
     with pytest.raises(ValueError, match="không hợp lệ"):
         await service.synthesize_speech("[adj]")
 
+def test_clean_text_parity_features():
+    # CJK Chinese characters stripped
+    assert clean_text_for_tts("hello 你好 world") == "hello world"
+    # Unclosed parentheses / brackets stripped at end of string
+    assert clean_text_for_tts("abandon (v") == "abandon"
+    assert clean_text_for_tts("adapt [adj") == "adapt"
+    # POS suffixes stripped
+    assert clean_text_for_tts("abandon - v") == "abandon"
+    assert clean_text_for_tts("abandon: n.") == "abandon"
+    assert clean_text_for_tts("adapt, adj") == "adapt"
+    # Smart quotes normalized
+    assert clean_text_for_tts("“wonderful” day") == '"wonderful" day'
+    assert clean_text_for_tts("don’t stop") == "don't stop"
+    # Study symbols stripped
+    assert clean_text_for_tts("play ~ guitar") == "play guitar"
+
+@pytest.mark.asyncio
+async def test_prefetch_skips_empty_cleaned_terms(tmp_path):
+    service = TTSService(cache_dir=tmp_path)
+    res = await service.prefetch_words(["(v)", "  ", "[n]"], voice="en-US-JennyNeural")
+    assert res["total"] == 3
+    assert res["synthesized"] == 0
+    assert res["errors"] == 0
+
 

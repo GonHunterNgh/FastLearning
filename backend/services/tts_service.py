@@ -44,7 +44,12 @@ def clean_text_for_tts(text: str) -> str:
     """Strip POS tags like (n)/(v)/(noun)/(verb) so Azure never reads them aloud."""
     if not text:
         return ""
-    t = POS_TAG_PATTERN.sub(" ", text)
+    # Normalize smart quotes & apostrophes: ‘ ’ -> ' and “ ” -> "
+    t = text.replace("‘", "'").replace("’", "'").replace("“", '"').replace("”", '"')
+    # Strip Chinese Hanzi characters & CJK symbols from TTS text
+    t = re.sub(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]", "", t)
+    # Strip POS tags
+    t = POS_TAG_PATTERN.sub(" ", t)
     # Expand dictionary abbreviations so Azure reads full words (never bare "so": real word)
     t = re.sub(r"\bs\.o\.?", "someone", t, flags=re.IGNORECASE)
     t = re.sub(r"\bs\.t\.?", "something", t, flags=re.IGNORECASE)
@@ -53,6 +58,13 @@ def clean_text_for_tts(text: str) -> str:
     # Catch-all như frontend: ngoặc còn sót (vd "(informal)") cũng không được đọc
     t = re.sub(r"\([^)]*\)", " ", t)
     t = re.sub(r"\[[^\]]*\]", " ", t)
+    # Strip unclosed parentheses and brackets at end of string: e.g. "abandon (v", "adapt [adj"
+    t = re.sub(r"\s*\([a-zA-Z0-9\s.,\-_/]*$", "", t)
+    t = re.sub(r"\s*\[[a-zA-Z0-9\s.,\-_/]*$", "", t)
+    # Strip hyphen/colon/comma POS suffixes: e.g. "abandon - v", "abandon, n.", "adapt: v"
+    t = re.sub(r"\s*[-:,/]\s*(?:n|v|adj|adv|prep|conj|pron|phr\s*v|idiom)\.?\s*$", "", t, flags=re.IGNORECASE)
+    # Strip study symbols like ~
+    t = t.replace("~", "")
     t = re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F]", "", t)
     t = re.sub(r"\s+", " ", t).strip()
     return t
@@ -248,7 +260,7 @@ class TTSService:
 
         async def _process_word(w: str):
             nonlocal synthesized_count, cached_count
-            clean = w.strip()
+            clean = clean_text_for_tts(w)
             if not clean:
                 return
 
