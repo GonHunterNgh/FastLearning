@@ -65,10 +65,18 @@ async def text_to_speech(req: TTSRequest, request: Request):
         rate = req.rate or "0%"
         pitch = req.pitch or "0%"
 
-        # Tầng 1: Disk Cache (Hỗ trợ cả Azure key cũ và Render Farm key mới)
+        # Tầng 1: Disk Cache (Hỗ trợ cả voice yêu cầu lẫn bản Azure Sonia có sẵn)
         key = cache_key_for(cleaned_input, voice, rate, pitch)
         farm_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
         cached_file = farm_disk_file if farm_disk_file.exists() else service.get_cached_file(text=cleaned_input, voice=voice, rate=rate, pitch=pitch)
+        # Nếu chưa có bản local, tái sử dụng ngay bản Azure Sonia nếu đã có sẵn trên disk:
+        if not cached_file and is_local_voice(voice):
+            cached_file = service.get_cached_file(text=cleaned_input, voice=AZURE_FALLBACK_VOICE, rate=rate, pitch=pitch)
+            if not cached_file:
+                azure_farm_disk = disk_path(Path(config.AUDIO_CACHE_DIR), cache_key_for(cleaned_input, AZURE_FALLBACK_VOICE, rate, pitch))
+                if azure_farm_disk.exists():
+                    cached_file = azure_farm_disk
+
         if cached_file:
             return FileResponse(
                 path=cached_file,
@@ -85,6 +93,22 @@ async def text_to_speech(req: TTSRequest, request: Request):
             # Key nhất quán với render_queue / AudioCache
             key = cache_key_for(cleaned_input, voice, rate, pitch)
             db_bytes = lookup_db(db, key)
+            # Nếu chưa có bản local, kiểm tra xem DB đã có bản Azure Sonia chưa:
+            if not db_bytes and is_local_voice(voice):
+                azure_key = cache_key_for(cleaned_input, AZURE_FALLBACK_VOICE, rate, pitch)
+                db_bytes = lookup_db(db, azure_key)
+                if db_bytes:
+                    target_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), azure_key)
+                    atomic_write_bytes(target_disk_file, db_bytes)
+                    return Response(
+                        content=db_bytes,
+                        media_type="audio/mpeg",
+                        headers={
+                            "X-Audio-Cached": "true",
+                            "Cache-Control": "public, max-age=31536000",
+                        },
+                    )
+
             if db_bytes:
                 # Ghi ra disk cache để lần sau serve qua FileResponse tức thì
                 target_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)

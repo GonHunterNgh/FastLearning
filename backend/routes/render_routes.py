@@ -18,7 +18,7 @@ from database import get_db
 from middleware.rate_limiter import rate_limit
 from models import User
 from services.audio_serve import disk_path
-from services.render_queue import enqueue_texts, enqueue_words, save_audio
+from services.render_queue import enqueue_texts, enqueue_words, has_audio_available, save_audio
 from services.tts_service import atomic_write_bytes, validate_ssml_params
 
 router = APIRouter(prefix="/api/render", tags=["render"])
@@ -72,6 +72,10 @@ def pending_jobs(limit: int = 10, db: Session = Depends(get_db),
             .limit(limit).all())
     out = []
     for j in jobs:
+        # Neu tu nay da co audio san (disk hoac DB, ke ca ban Azure) -> danh dau done luon, khong render lai!
+        if has_audio_available(db, j.text, j.voice, j.rate, j.pitch):
+            j.status, j.updated_at = "done", now
+            continue
         j.status, j.attempts, j.updated_at = "processing", j.attempts + 1, now
         out.append({
             "cache_key": j.cache_key,
