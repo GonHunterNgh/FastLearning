@@ -447,16 +447,26 @@ export default function App() {
     setShowLibrary(true);
   };
 
-  const handleToggleSetInFolder = useCallback((folderId, setId) => {
+  const handleToggleSetInFolder = useCallback(async (folderId, setId) => {
     const target = foldersRef.current.find((f) => f.id === folderId);
     if (!target) return;
     const has = (target.setIds || []).includes(setId);
+    if (has) {
+      const targetSet = setsRef.current.find((s) => s.id === setId);
+      const setName = targetSet?.title || 'bộ từ này';
+      const ok = await confirmDialog({
+        title: 'Gỡ khỏi thư mục',
+        message: `Bạn có chắc muốn gỡ "${setName}" khỏi thư mục "${target.name}" không?\n(Bộ từ vẫn được giữ nguyên trong thư viện của bạn).`,
+        confirmLabel: 'Gỡ',
+      });
+      if (!ok) return;
+    }
     updateFolders(
       has
         ? removeSetFromFolder(foldersRef.current, folderId, setId)
         : assignSetToFolder(foldersRef.current, folderId, setId)
     );
-  }, [updateFolders]);
+  }, [updateFolders, confirmDialog]);
 
   const handleCreateFolder = useCallback((name) => {
     if (!name || !name.trim()) return;
