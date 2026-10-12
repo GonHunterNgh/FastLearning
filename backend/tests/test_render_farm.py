@@ -14,7 +14,7 @@ from database import Base, SessionLocal, engine
 import models
 from main import app
 from services.audio_serve import disk_path
-from services.render_queue import clean_for_tts, enqueue_texts, enqueue_words, cache_key_for
+from services.render_queue import clean_for_tts, extract_tts_texts, parse_card_term, enqueue_texts, enqueue_words, cache_key_for
 
 Base.metadata.create_all(bind=engine)
 client = TestClient(app)
@@ -100,6 +100,23 @@ def test_clean_for_tts():
     assert clean_for_tts("resilient (adj)") == "resilient"
     assert clean_for_tts("rapidly (adv)") == "rapidly"
     assert clean_for_tts("take care of (phr v)") == "take care of"
+    # Parity voi frontend cleanTextForTTS: chi lay dong dau, vi du render rieng
+    assert clean_for_tts("underwater (Adj)\nThe scuba diver explored the sea.") == "underwater"
+    assert clean_for_tts("bizarre (adj) The man was wearing a bizarre outfit.") == "bizarre"
+    assert clean_for_tts("at present At present, we don't have rooms.") == "at present"
+    assert clean_for_tts("rear adj., n.") == "rear adj."
+    assert clean_for_tts("cue n.") == "cue n."
+
+
+def test_extract_tts_texts_splits_word_and_example():
+    assert extract_tts_texts("bizarre (adj) The man was wearing a bizarre outfit.") == [
+        "bizarre", "The man was wearing a bizarre outfit."]
+    assert extract_tts_texts("underwater (Adj)\nThe scuba diver explored the sea.") == [
+        "underwater", "The scuba diver explored the sea."]
+    assert extract_tts_texts("altogether") == ["altogether"]
+    assert extract_tts_texts("") == []
+    # example field rieng duoc uu tien hon dong dinh kem
+    assert extract_tts_texts("niche n.", "She found her niche.") == ["niche n.", "She found her niche."]
 
 
 def test_enqueue_words_and_texts():

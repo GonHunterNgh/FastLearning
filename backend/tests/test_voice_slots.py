@@ -30,7 +30,7 @@ def test_voice_helper_functions():
     assert is_local_voice("en-GB-SoniaNeural") is False
 
     assert "british accent" in get_voice_instruct("local-nu-anh-nhe")
-    assert "high pitch" in get_voice_instruct("local-nu-my-tre")
+    assert "moderate pitch" in get_voice_instruct("local-nu-my-tre")
     assert "teenager" in get_voice_instruct("local-nam-my-teen")
 
 

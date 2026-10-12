@@ -16,9 +16,11 @@ VOICE_SLOTS = [
     },
     {
         "id": "local-nu-my-tre",
-        "label": "Giọng 2 (Nữ Mỹ trẻ)",
+        "label": "Giọng 2 (Nữ Mỹ)",
         "kind": "local",
-        "instruct": "female, young adult, high pitch, american accent",
+        # young adult + tu ngan = rush/collapse (0.40s cho 4 am tiet);
+        # middle-aged noi cham tu nhien hon (0.87s) ma van giu chat nu My.
+        "instruct": "female, middle-aged, moderate pitch, american accent",
     },
     {
         "id": "local-nam-my-teen",

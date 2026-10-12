@@ -22,12 +22,46 @@ _POS_PATTERNS = [
 _CJK = "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef"
 
 
-def clean_for_tts(text: str) -> str:
-    if not text:
-        return ""
-    t = text.strip()
+# Port 1-1 frontend parseCardTerm (termParser.js): tach headword / cau vi du.
+_POS_INLINE_RE = re.compile(
+    r"^([a-zA-Z0-9\s\-']+\s*\([a-zA-Z\s,./]+\))\s+([A-Z][^.?!]*[.?!]?.*)$")
+_SENTENCE_RE = re.compile(
+    r"^([a-zA-Z0-9\s\-']+?)\s+([A-Z][a-zA-Z0-9\s\-',;:\"'()\u2019\u201c\u201d]+[.?!]['\"\u201d\u2019]?)$")
+
+
+def parse_card_term(raw) -> tuple:
+    """Port frontend parseCardTerm. Tra ve (headword_line, example)."""
+    if not raw or not isinstance(raw, str):
+        return ("", "")
+    t = re.sub(r"<br\s*/?>", "\n", raw, flags=re.IGNORECASE)
+    t = re.sub(r"</?(?:div|p)[^>]*>", "\n", t, flags=re.IGNORECASE).strip()
+    if "\n" in t:
+        lines = [x.strip() for x in re.split(r"\r?\n", t) if x.strip()]
+        return (lines[0] if lines else "", " ".join(lines[1:]))
+    primary, example = t, ""
+    m = _POS_INLINE_RE.match(primary)
+    if m:
+        return (m.group(1).strip(), m.group(2).strip())
+    words = primary.split()
+    for ln in range(1, min(5, len(words) // 2) + 1):
+        if " ".join(words[:ln]).lower() == " ".join(words[ln:ln * 2]).lower():
+            return (" ".join(words[:ln]), " ".join(words[ln:]))
+    m = _SENTENCE_RE.match(primary)
+    if m:
+        tw, sw = m.group(1).strip().split(), m.group(2).strip().split()
+        if 1 <= len(tw) <= 5 and len(sw) >= 3:
+            return (m.group(1).strip(), m.group(2).strip())
+    return (primary, "")
+
+
+def _strip_pipeline(t: str) -> str:
     for p in _POS_PATTERNS:
         t = re.sub(p, "", t, flags=re.IGNORECASE)
+    # Mirror frontend cleanTextForTTS: mo rong viet tat tu dien
+    t = re.sub(r"\bs\.o\.?", "someone", t, flags=re.IGNORECASE)
+    t = re.sub(r"\bs\.t\.?", "something", t, flags=re.IGNORECASE)
+    t = re.sub(r"\bsth\b\.?", "something", t, flags=re.IGNORECASE)
+    t = re.sub(r"\bsb\b\.?", "somebody", t, flags=re.IGNORECASE)
     t = re.sub(r"\([^)]*\)", "", t)
     t = re.sub(r"\[[^\]]*\]", "", t)
     t = re.sub(r"\s*\([a-zA-Z0-9\s.,\-_/]*$", "", t)
@@ -37,6 +71,29 @@ def clean_for_tts(text: str) -> str:
     t = t.replace("\u2018", "'").replace("\u2019", "'").replace("\u201c", '"').replace("\u201d", '"')
     t = re.sub(f"[{_CJK}]", "", t)
     return re.sub(r"\s+", " ", t).strip()
+
+
+def clean_for_tts(text: str) -> str:
+    """Headword only (khop key playAudio). Vi du render thanh audio rieng."""
+    if not text:
+        return ""
+    head, _ = parse_card_term(text)
+    return _strip_pipeline(head.strip())
+
+
+def extract_tts_texts(term: str, example_field: str = "") -> list:
+    """Mirror frontend extractWords: [headword, ...vi du] de render rieng."""
+    out = []
+    head, inline_ex = parse_card_term(term or "")
+    h = _strip_pipeline(head.strip())
+    if h and h not in out:
+        out.append(h)
+    ex_raw = (example_field or "").strip() or inline_ex
+    if ex_raw:
+        e = _strip_pipeline(ex_raw.strip())
+        if e and e not in out:
+            out.append(e)
+    return out
 
 
 from pathlib import Path

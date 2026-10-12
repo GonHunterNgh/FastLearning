@@ -30,7 +30,7 @@ except ImportError:
     def get_voice_instruct(voice: str) -> str:
         mapping = {
             "local-nu-anh-nhe": "female, young adult, moderate pitch, british accent",
-            "local-nu-my-tre": "female, young adult, high pitch, american accent",
+            "local-nu-my-tre": "female, middle-aged, moderate pitch, american accent",
             "local-nam-my-teen": "male, teenager, high pitch, american accent",
             "en-GB-SoniaNeural": "female, young adult, moderate pitch, british accent",
         }
@@ -108,7 +108,17 @@ def fetch_pending_jobs(session: requests.Session, server_url: str, token: str, l
     return []
 
 
-def render_audio(model, text: str, voice: str) -> bytes:
+def _speech_activity(audio) -> float:
+    """Ty le khung hinh co tieng noi ( CNRS>0.02). File go ~0.2, noi that ~0.7+."""
+    import numpy as _np
+    a = _np.abs(_np.asarray(audio, dtype=float)).ravel()
+    if a.size == 0:
+        return 0.0
+    frames = _np.array_split(a, min(50, a.size))
+    return float(sum(f.mean() > 0.02 for f in frames) / len(frames))
+
+
+def render_audio(model, text: str, voice: str, attempts: int = 3) -> bytes:
     instruct = get_voice_instruct(voice)
     kw = {
         "text": text,
@@ -117,7 +127,29 @@ def render_audio(model, text: str, voice: str) -> bytes:
     if instruct:
         kw["instruct"] = instruct
 
-    audio = model.generate(**kw)[0]
+    best, best_score = None, -1.0
+    for _ in range(max(1, attempts)):
+        audio = model.generate(**kw)[0]
+        try:
+            score = _speech_activity(audio)
+        except ImportError:
+            score = 1.0  # khong co numpy thi tin model
+        if score > best_score:
+            best, best_score = audio, score
+        if best_score >= 0.5:
+            break
+    # Nguong 0.3: tu ngan chuan (0.4-0.6) qua, tieng go (~0.2) rot.
+    if best_score < 0.3:
+        raise ValueError(f"audio degenerate (activity={best_score:.2f}), bo qua upload")
+    audio = best
+    # Peak-normalize: stochastic energy luc to luc nho -> dua ve muc nghe on dinh.
+    try:
+        import numpy as _np
+        peak = float(_np.abs(audio).max())
+        if peak > 1e-6:
+            audio = (audio / peak * 0.95).astype(audio.dtype)
+    except ImportError:
+        pass
     buf = io.BytesIO()
     sf.write(buf, audio, model.sampling_rate, format="MP3")
     return buf.getvalue()
