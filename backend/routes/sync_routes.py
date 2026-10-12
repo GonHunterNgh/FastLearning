@@ -7,8 +7,28 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import User, StudySet, Folder, QuizletCache
 from auth import get_current_approved_user, get_admin_user
+from services.render_queue import enqueue_words
+from services.voice_slots import DEFAULT_VOICE
 
 router = APIRouter(prefix="/api/sync", tags=["Sync"])
+
+
+def _enqueue_set_words(db: Session, sets_data: List[Dict[str, Any]]) -> None:
+    """Tự động enqueue các từ vựng mới khi lưu bộ từ vựng vào render queue."""
+    try:
+        words = []
+        for s in sets_data:
+            cards = s.get("cards", [])
+            for c in cards:
+                if isinstance(c, dict):
+                    term = c.get("term", "").strip()
+                    if term:
+                        words.append(term)
+        if words:
+            enqueue_words(db, words, DEFAULT_VOICE, "0%", "0%")
+    except Exception as e:
+        # Non-fatal để không làm vỡ tiến trình sync
+        print(f"Non-fatal error in _enqueue_set_words: {e}")
 
 class SyncDataRequest(BaseModel):
     sets: List[Dict[str, Any]] = Field(default_factory=list)
@@ -173,6 +193,9 @@ def save_user_data(
             except Exception as e:
                 print(f"Error registering QuizletCache: {e}")
 
+    # Tự động enqueue các từ vựng mới vào hang doi render Mac
+    _enqueue_set_words(db, payload.sets)
+
     return {
         "success": True,
         "sets_count": len(payload.sets),
@@ -313,6 +336,9 @@ def save_user_data_delta(
                 print(f"Error registering QuizletCache in delta: {e}")
 
     db.commit()
+
+    # Tự động enqueue các từ vựng mới vào hang doi render Mac
+    _enqueue_set_words(db, payload.sets)
 
     return {
         "success": True,

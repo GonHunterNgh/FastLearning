@@ -338,7 +338,7 @@ export function getAppSettings() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_SETTINGS);
     const defaults = {
-      speechVoice: 'en-GB-SoniaNeural',
+      speechVoice: 'local-nu-anh-nhe',
       speechRate: '0%',
       speechKey: '',
       speechRegion: 'southeastasia',
@@ -356,7 +356,7 @@ export function getAppSettings() {
     return parsed;
   } catch (e) {
     return {
-      speechVoice: 'en-GB-SoniaNeural',
+      speechVoice: 'local-nu-anh-nhe',
       speechRate: '0%',
       speechKey: '',
       speechRegion: 'southeastasia',

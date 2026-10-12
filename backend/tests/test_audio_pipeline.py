@@ -1,0 +1,242 @@
+import os
+import sys
+from pathlib import Path
+import pytest
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import config
+from auth import create_access_token, hash_password
+from database import Base, SessionLocal, engine
+import models
+from main import app
+from services.audio_serve import disk_path
+from services.render_queue import cache_key_for, lookup_db, save_audio
+from services.voice_slots import DEFAULT_VOICE, AZURE_FALLBACK_VOICE
+from services.tts_service import atomic_write_bytes
+
+Base.metadata.create_all(bind=engine)
+client = TestClient(app)
+
+
+def _db():
+    return SessionLocal()
+
+
+@pytest.fixture
+def auth_user():
+    db = _db()
+    try:
+        user = db.query(models.User).filter(models.User.username == "audio_pipeline_user").first()
+        if not user:
+            user = models.User(
+                username="audio_pipeline_user",
+                full_name="Audio User",
+                hashed_password=hash_password("userpass123"),
+                role="user",
+                is_approved=True,
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+        token = create_access_token({"sub": str(user.id), "username": user.username, "role": "user"})
+        return {"user_id": user.id, "token": token}
+    finally:
+        db.close()
+
+
+def test_audio_pipeline_disk_cache_hit(tmp_path, monkeypatch):
+    """Tầng 1: Disk Cache hit -> Trả FileResponse với header X-Audio-Cached: true"""
+    word = "diskcachetestword"
+    voice = DEFAULT_VOICE
+    rate = "0%"
+    pitch = "0%"
+
+    key = cache_key_for(word, voice, rate, pitch)
+    disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
+    disk_file.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(disk_file, b"\xff\xf3mockdiskcontent")
+
+    try:
+        resp = client.post("/api/tts", json={"text": word, "voice": voice, "rate": rate, "pitch": pitch})
+        assert resp.status_code == 200
+        assert resp.headers.get("X-Audio-Cached") == "true"
+        assert resp.content == b"\xff\xf3mockdiskcontent"
+    finally:
+        if disk_file.exists():
+            disk_file.unlink()
+
+
+def test_audio_pipeline_db_cache_hit(tmp_path):
+    """Tầng 2: Database Cache hit -> Ghi ra disk và trả Response với X-Audio-Cached: true"""
+    word = "dbcachetestword"
+    voice = DEFAULT_VOICE
+    rate = "0%"
+    pitch = "0%"
+
+    key = cache_key_for(word, voice, rate, pitch)
+    disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
+    if disk_file.exists():
+        disk_file.unlink()
+
+    db = _db()
+    try:
+        save_audio(db, key, word, voice, rate, pitch, b"\xff\xf3mockdbcontent", origin="local")
+    finally:
+        db.close()
+
+    try:
+        resp = client.post("/api/tts", json={"text": word, "voice": voice, "rate": rate, "pitch": pitch})
+        assert resp.status_code == 200
+        assert resp.headers.get("X-Audio-Cached") == "true"
+        assert resp.content == b"\xff\xf3mockdbcontent"
+        # Đã được ghi ra disk để lần sau hit tầng 1
+        assert disk_file.exists()
+        assert disk_file.read_bytes() == b"\xff\xf3mockdbcontent"
+    finally:
+        if disk_file.exists():
+            disk_file.unlink()
+        db = _db()
+        try:
+            db.query(models.AudioCache).filter(models.AudioCache.cache_key == key).delete()
+            db.commit()
+        finally:
+            db.close()
+
+
+def test_audio_pipeline_local_voice_cache_miss_enqueues_and_azure_fallback(monkeypatch):
+    """Tầng 3: Cache Miss với local voice -> Enqueue RenderJob và fallback Azure tức thì"""
+    word = "fallbacktestword"
+    voice = DEFAULT_VOICE
+    rate = "0%"
+    pitch = "0%"
+
+    key = cache_key_for(word, voice, rate, pitch)
+    disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
+    if disk_file.exists():
+        disk_file.unlink()
+
+    db = _db()
+    try:
+        db.query(models.RenderJob).filter(models.RenderJob.cache_key == key).delete()
+        db.query(models.AudioCache).filter(models.AudioCache.cache_key == key).delete()
+        db.commit()
+    finally:
+        db.close()
+
+    # Mock synthesize_speech của Azure
+    async def mock_synthesize(self, text, voice=AZURE_FALLBACK_VOICE, rate="0%", pitch="0%"):
+        assert voice == AZURE_FALLBACK_VOICE
+        return b"\xff\xf3mockazurefallback", False
+
+    from services.tts_service import TTSService
+    monkeypatch.setattr(TTSService, "synthesize_speech", mock_synthesize)
+
+    try:
+        resp = client.post("/api/tts", json={"text": word, "voice": voice, "rate": rate, "pitch": pitch})
+        assert resp.status_code == 200
+        assert resp.headers.get("X-Voice-Fallback") == "true"
+        assert resp.headers.get("X-Audio-Cached") == "false"
+        assert resp.content == b"\xff\xf3mockazurefallback"
+
+        # Kiểm tra RenderJob đã được tự động enqueue trong DB
+        db = _db()
+        try:
+            job = db.get(models.RenderJob, key)
+            assert job is not None
+            assert job.text == word
+            assert job.voice == voice
+            assert job.status == "pending"
+        finally:
+            db.close()
+    finally:
+        db = _db()
+        try:
+            db.query(models.RenderJob).filter(models.RenderJob.cache_key == key).delete()
+            db.commit()
+        finally:
+            db.close()
+
+
+def test_sync_data_auto_enqueues_set_words(auth_user):
+    """Khi người dùng đồng bộ (sync data hoặc sync delta), các từ vựng mới tự động được enqueue vào RenderJob"""
+    headers = {"Authorization": f"Bearer {auth_user['token']}"}
+
+    term1 = "synctestword1 (v)"
+    term2 = "synctestword2"
+    clean_term1 = "synctestword1"
+
+    key1 = cache_key_for(clean_term1, DEFAULT_VOICE, "0%", "0%")
+    key2 = cache_key_for(term2, DEFAULT_VOICE, "0%", "0%")
+
+    db = _db()
+    try:
+        db.query(models.RenderJob).filter(models.RenderJob.cache_key.in_([key1, key2])).delete()
+        db.commit()
+    finally:
+        db.close()
+
+    payload = {
+        "sets": [
+            {
+                "id": "set_sync_audio_test",
+                "title": "Audio Sync Test Set",
+                "cards": [
+                    {"term": term1, "definition": "Test def 1"},
+                    {"term": term2, "definition": "Test def 2"},
+                ],
+            }
+        ],
+        "folders": [],
+    }
+
+    # Test POST /api/sync/data
+    resp = client.post("/api/sync/data", json=payload, headers=headers)
+    assert resp.status_code == 200
+
+    db = _db()
+    try:
+        job1 = db.get(models.RenderJob, key1)
+        job2 = db.get(models.RenderJob, key2)
+        assert job1 is not None
+        assert job1.text == clean_term1  # Đã được làm sạch POS
+        assert job2 is not None
+        assert job2.text == term2
+    finally:
+        db.query(models.RenderJob).filter(models.RenderJob.cache_key.in_([key1, key2])).delete()
+        db.query(models.StudySet).filter(models.StudySet.id == "set_sync_audio_test").delete()
+        db.commit()
+        db.close()
+
+    # Test POST /api/sync/delta
+    term_delta = "syncdeltatestword (n)"
+    clean_term_delta = "syncdeltatestword"
+    key_delta = cache_key_for(clean_term_delta, DEFAULT_VOICE, "0%", "0%")
+
+    payload_delta = {
+        "sets": [
+            {
+                "id": "set_sync_delta_audio_test",
+                "title": "Audio Delta Test Set",
+                "cards": [
+                    {"term": term_delta, "definition": "Delta def"},
+                ],
+            }
+        ],
+        "folders": [],
+    }
+
+    resp = client.post("/api/sync/delta", json=payload_delta, headers=headers)
+    assert resp.status_code == 200
+
+    db = _db()
+    try:
+        job_delta = db.get(models.RenderJob, key_delta)
+        assert job_delta is not None
+        assert job_delta.text == clean_term_delta
+    finally:
+        db.query(models.RenderJob).filter(models.RenderJob.cache_key == key_delta).delete()
+        db.query(models.StudySet).filter(models.StudySet.id == "set_sync_delta_audio_test").delete()
+        db.commit()
+        db.close()

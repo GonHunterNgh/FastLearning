@@ -214,15 +214,17 @@ export default function SettingsModal({
                 <label className="form-label" style={{ fontSize: 12 }}>Giọng đọc</label>
                 <select
                   className="form-input"
-                  value={settings.speechVoice || 'en-GB-SoniaNeural'}
+                  value={settings.speechVoice || 'local-nu-anh-nhe'}
                   onChange={(e) => handleChange('speechVoice', e.target.value)}
                   style={{ fontSize: 13, padding: '6px 10px' }}
                 >
-                  <option value="en-GB-SoniaNeural">Giọng 1 (Nữ Anh)</option>
-                  <option value="en-GB-RyanNeural">Giọng 2 (Nam Anh)</option>
-                  <option value="en-US-Nova:DragonHDLatestNeural">Giọng 3 (Nữ Mỹ)</option>
-                  <option value="en-US-ChristopherNeural">Giọng 4 (Nam Mỹ)</option>
+                  <option value="local-nu-anh-nhe">Giọng 1 (Nữ Anh nhẹ, Mặc định)</option>
+                  <option value="local-nu-my-tre">Giọng 2 (Nữ Mỹ trẻ)</option>
+                  <option value="local-nam-my-teen">Giọng 3 (Nam Mỹ teen)</option>
                 </select>
+                <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 4 }}>
+                  ✨ Giọng do máy của bạn tự sản xuất (Azure dự phòng khi máy tắt)
+                </div>
               </div>
 
               <div className="form-group" style={{ gap: 4 }}>

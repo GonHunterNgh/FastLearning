@@ -1,10 +1,15 @@
+from pathlib import Path
 from typing import Optional, List
 from fastapi import APIRouter, HTTPException, BackgroundTasks, Response, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import config
-from services.tts_service import TTSService, clean_text_for_tts
+from database import SessionLocal
+from services.tts_service import TTSService, clean_text_for_tts, get_audio_cache_key, atomic_write_bytes
+from services.render_queue import lookup_db, save_audio, enqueue_texts, cache_key_for
+from services.voice_slots import is_local_voice, AZURE_FALLBACK_VOICE, DEFAULT_VOICE
+from services.audio_serve import disk_path
 from middleware.rate_limiter import check_tts_rate_limit, rate_limit
 
 router = APIRouter(tags=["TTS"])
@@ -13,7 +18,7 @@ tts_service = TTSService()
 
 class TTSRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=500, description="Text to pronounce (max 500 chars)")
-    voice: Optional[str] = Field("en-GB-SoniaNeural", description="Azure Voice name")
+    voice: Optional[str] = Field(DEFAULT_VOICE, description="Voice name (local or Azure)")
     rate: Optional[str] = Field("0%", description="Speech rate adjust, e.g. -10% or 0%")
     pitch: Optional[str] = Field("0%", description="Pitch adjustment")
     speech_key: Optional[str] = Field(None, description="Optional override speech key")
@@ -21,7 +26,7 @@ class TTSRequest(BaseModel):
 
 class PrefetchRequest(BaseModel):
     words: List[str] = Field(..., min_length=1, max_length=30, description="List of terms to prefetch audio for (max 30 = 10 cards x 3 strings)")
-    voice: Optional[str] = Field("en-GB-SoniaNeural", description="Azure Voice name")
+    voice: Optional[str] = Field(DEFAULT_VOICE, description="Voice name (local or Azure)")
     rate: Optional[str] = Field("0%", description="Speech rate adjust")
     pitch: Optional[str] = Field("0%", description="Pitch adjustment")
     speech_key: Optional[str] = Field(None, description="Azure Speech API key")
@@ -56,12 +61,14 @@ async def text_to_speech(req: TTSRequest, request: Request):
                 speech_region=req.speech_region or config.SPEECH_REGION,
             )
 
-        voice = req.voice or "en-GB-SoniaNeural"
+        voice = req.voice or DEFAULT_VOICE
         rate = req.rate or "0%"
         pitch = req.pitch or "0%"
 
-        # Check if file exists in cache first to serve FileResponse (zero Python RAM overhead via kernel sendfile)
-        cached_file = service.get_cached_file(text=cleaned_input, voice=voice, rate=rate, pitch=pitch)
+        # Tầng 1: Disk Cache (Hỗ trợ cả Azure key cũ và Render Farm key mới)
+        key = cache_key_for(cleaned_input, voice, rate, pitch)
+        farm_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
+        cached_file = farm_disk_file if farm_disk_file.exists() else service.get_cached_file(text=cleaned_input, voice=voice, rate=rate, pitch=pitch)
         if cached_file:
             return FileResponse(
                 path=cached_file,
@@ -72,6 +79,50 @@ async def text_to_speech(req: TTSRequest, request: Request):
                 },
             )
 
+        # Tầng 2: Database Cache
+        db = SessionLocal()
+        try:
+            # Key nhất quán với render_queue / AudioCache
+            key = cache_key_for(cleaned_input, voice, rate, pitch)
+            db_bytes = lookup_db(db, key)
+            if db_bytes:
+                # Ghi ra disk cache để lần sau serve qua FileResponse tức thì
+                target_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
+                atomic_write_bytes(target_disk_file, db_bytes)
+                return Response(
+                    content=db_bytes,
+                    media_type="audio/mpeg",
+                    headers={
+                        "X-Audio-Cached": "true",
+                        "Cache-Control": "public, max-age=31536000",
+                    },
+                )
+
+            # Tầng 3: Cache Miss
+            if is_local_voice(voice):
+                # Enqueue từ vào RenderJob cho máy Mac worker render khi online
+                enqueue_texts(db, [cleaned_input], voice, rate, pitch)
+
+                # Azure Fallback tức thì: gọi synthesize_speech với AZURE_FALLBACK_VOICE
+                audio_bytes, _ = await service.synthesize_speech(
+                    text=cleaned_input,
+                    voice=AZURE_FALLBACK_VOICE,
+                    rate=rate,
+                    pitch=pitch,
+                )
+                return Response(
+                    content=audio_bytes,
+                    media_type="audio/mpeg",
+                    headers={
+                        "X-Voice-Fallback": "true",
+                        "X-Audio-Cached": "false",
+                        "Cache-Control": "public, max-age=31536000",
+                    },
+                )
+        finally:
+            db.close()
+
+        # Không phải local voice (ví dụ Azure Sonia): gọi Azure synthesize như bình thường, lưu cache
         audio_bytes, is_cached = await service.synthesize_speech(
             text=cleaned_input,
             voice=voice,

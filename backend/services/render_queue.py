@@ -1,0 +1,98 @@
+"""Hang doi render Mac: enqueue + lookup/save audio dung chung server/worker."""
+
+import re
+from typing import List, Optional
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+import models
+from services.tts_service import get_audio_cache_key
+
+# Port 1-1 tu cleanTextForTTS (frontend/src/services/termParser.js) de key
+# enqueue KHOP key playAudio. KHONG dung clean_text_for_tts cua warm_audio_cache
+# (regex [nva] cua no an chu cai trong tu, vd "abandon" -> "b do").
+_POS_PATTERNS = [
+    r"\((?:n|n\.|noun)\)", r"\((?:v|v\.|verb)\)",
+    r"\((?:adj|adj\.|a|adjective)\)", r"\((?:adv|adv\.|adverb)\)",
+    r"\((?:prep|prep\.|preposition)\)", r"\((?:conj|conj\.|conjunction)\)",
+    r"\((?:pron|pron\.|pronoun)\)", r"\((?:phr\s*v|phrasal\s*verb)\)",
+    r"\((?:idiom)\)", r"\((?:n[,\/]\s*v|v[,\/]\s*n|noun[,\/]\s*verb|verb[,\/]\s*noun)\)",
+]
+_CJK = "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef"
+
+
+def clean_for_tts(text: str) -> str:
+    if not text:
+        return ""
+    t = text.strip()
+    for p in _POS_PATTERNS:
+        t = re.sub(p, "", t, flags=re.IGNORECASE)
+    t = re.sub(r"\([^)]*\)", "", t)
+    t = re.sub(r"\[[^\]]*\]", "", t)
+    t = re.sub(r"\s*\([a-zA-Z0-9\s.,\-_/]*$", "", t)
+    t = re.sub(r"\s*\[[a-zA-Z0-9\s.,\-_/]*$", "", t)
+    t = re.sub(r"\s*[-:,/]\s*(?:n|v|adj|adv|prep|conj|pron|phr\s*v|idiom)\.?\s*$", "", t, flags=re.IGNORECASE)
+    t = t.replace("~", "")
+    t = t.replace("\u2018", "'").replace("\u2019", "'").replace("\u201c", '"').replace("\u201d", '"')
+    t = re.sub(f"[{_CJK}]", "", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def cache_key_for(text: str, voice: str, rate: str = "0%", pitch: str = "0%") -> str:
+    return get_audio_cache_key(f"{text}_{rate}_{pitch}", voice)
+
+
+def enqueue_texts(db: Session, texts: List[str], voice: str,
+                  rate: str = "0%", pitch: str = "0%") -> int:
+    """Xep hang cac text chua co job. Idempotent theo PK. Tra ve so job moi."""
+    queued = 0
+    for raw in texts:
+        text = (raw or "").strip()
+        if not text or len(text) > 300:
+            continue
+        key = cache_key_for(text, voice, rate, pitch)
+        if db.get(models.RenderJob, key) is not None:
+            continue
+        db.add(models.RenderJob(cache_key=key, text=text, voice=voice, rate=rate, pitch=pitch))
+        try:
+            db.commit()
+            queued += 1
+        except IntegrityError:  # dua job cung key (worker/server chay song song)
+            db.rollback()
+    return queued
+
+
+def enqueue_words(db: Session, words: List[str], voice: str,
+                  rate: str = "0%", pitch: str = "0%") -> int:
+    """Clean cac tu roi dua vao hang doi render."""
+    cleaned_words = [clean_for_tts(w) for w in words]
+    return enqueue_texts(db, cleaned_words, voice, rate, pitch)
+
+
+def is_free_ready(db: Session, cache_key: str) -> bool:
+    """True neu key da co ban free/local (job done hoac origin local/free)."""
+    job = db.get(models.RenderJob, cache_key)
+    if job is not None and job.status == "done":
+        return True
+    row = db.get(models.AudioCache, cache_key)
+    return row is not None and row.origin in ("local", "free")
+
+
+def lookup_db(db: Session, cache_key: str) -> Optional[bytes]:
+    row = db.get(models.AudioCache, cache_key)
+    return row.mp3 if row is not None else None
+
+
+def save_audio(db: Session, cache_key: str, text: str, voice: str,
+               rate: str, pitch: str, mp3: bytes, origin: str = "local") -> None:
+    row = db.get(models.AudioCache, cache_key)
+    if row is None:
+        db.add(models.AudioCache(cache_key=cache_key, text=text, voice=voice,
+                                 rate=rate, pitch=pitch, mp3=mp3, origin=origin))
+    else:
+        row.mp3, row.origin = mp3, origin
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
