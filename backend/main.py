@@ -26,7 +26,6 @@ from routes import (
     tts_routes,
     ai_routes,
     import_routes,
-    render_routes,
 )
 from routes.tts_routes import tts_service
 from routes.ai_routes import ai_service
@@ -285,7 +284,6 @@ app.include_router(report_routes.router)
 app.include_router(tts_routes.router)
 app.include_router(ai_routes.router)
 app.include_router(import_routes.router)
-app.include_router(render_routes.router)
 
 # Enable CORS for frontend with secure origin whitelist + development/production
 cors_origins_env = os.getenv("CORS_ORIGINS", "").strip()

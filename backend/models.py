@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, ForeignKey, LargeBinary
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, ForeignKey
 from sqlalchemy.orm import relationship
 from database import Base
 
@@ -54,31 +54,6 @@ class QuizletCache(Base):
     quizlet_id = Column(String(50), primary_key=True, index=True)
     title = Column(String(255), nullable=False)
     terms = Column(Text, nullable=False) # JSON string of terms
-    created_at = Column(DateTime, default=utcnow)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
-
-class AudioCache(Base):
-    __tablename__ = "audio_cache"
-
-    cache_key = Column(String(32), primary_key=True, index=True) # md5(text_voice_rate_pitch)
-    voice = Column(String(100), nullable=False)
-    text = Column(Text, nullable=False)
-    rate = Column(String(10), nullable=False, default="0%")
-    pitch = Column(String(10), nullable=False, default="0%")
-    mp3 = Column(LargeBinary, nullable=False)
-    origin = Column(String(10), nullable=False, default="local") # "local" | "azure"
-    created_at = Column(DateTime, default=utcnow)
-
-class RenderJob(Base):
-    __tablename__ = "render_jobs"
-
-    cache_key = Column(String(32), primary_key=True, index=True)
-    text = Column(Text, nullable=False)
-    voice = Column(String(100), nullable=False)
-    rate = Column(String(10), nullable=False, default="0%")
-    pitch = Column(String(10), nullable=False, default="0%")
-    status = Column(String(20), nullable=False, default="pending") # "pending" | "processing" | "done" | "failed"
-    attempts = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
