@@ -312,16 +312,6 @@ export default function LibraryHome({
                 <div className="lib-set-meta">{s.cards?.length || 0} thẻ</div>
               </div>
               <div className="lib-row-actions">
-              {activeFolder && (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm lib-icon-btn"
-                  title="Gỡ khỏi thư mục"
-                  onClick={() => onToggleSetInFolder && onToggleSetInFolder(activeFolder.id, s.id)}
-                >
-                  <X size={14} />
-                </button>
-              )}
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
