@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2, Zap, Languages } from 'lucide-react';
 import { playAudio, fetchBatchPhonetics, suggestWord, translateExample, generateSenseExamples } from '../services/api';
-import { parseCardTerm } from '../services/termParser';
+import { parseCardTerm, parseDefinitionContent } from '../services/termParser';
 import { getAppSettings } from '../services/storage';
 import { findExistingExamples } from '../services/exampleMatcher';
 import { toast } from '../services/toast';
@@ -967,18 +967,27 @@ function TermsList({
           }
 
           const parsed = parseCardTerm(card.term);
+          const parsedDef = parseDefinitionContent(card.definition, card.term);
+          const displayWord = parsed.cleanWord || card.term;
+          const displayPos = parsed.pos || parsedDef.pos;
+          const displayDef = parsedDef.cleanDef || card.definition;
+          const displayExample = card.example || parsed.exampleText || parsedDef.exampleText;
+          const displayExampleVi = card.example_vi || parsedDef.exampleVi;
+
           const rowIpa = (() => {
-            if (!card.ipa) return '';
-            const rawIpa = card.ipa.trim();
-            if (parsed.exampleText && parsed.cleanWord) {
-              const cleanWordCount = parsed.cleanWord.trim().split(/\s+/).length;
-              const inner = rawIpa.replace(/^\/|\/$/g, '').trim();
-              const ipaWords = inner.split(/\s+/);
-              if (ipaWords.length > cleanWordCount * 2) {
-                return `/${ipaWords.slice(0, cleanWordCount).join(' ')}/`;
+            if (card.ipa) {
+              const rawIpa = card.ipa.trim();
+              if (parsed.exampleText && parsed.cleanWord) {
+                const cleanWordCount = parsed.cleanWord.trim().split(/\s+/).length;
+                const inner = rawIpa.replace(/^\/|\/$/g, '').trim();
+                const ipaWords = inner.split(/\s+/);
+                if (ipaWords.length > cleanWordCount * 2) {
+                  return `/${ipaWords.slice(0, cleanWordCount).join(' ')}/`;
+                }
               }
+              return rawIpa;
             }
-            return rawIpa;
+            return parsedDef.ipa || '';
           })();
           return (
             <div key={card.id} className="term-card-row">
@@ -996,17 +1005,17 @@ function TermsList({
                   <button
                     className={`btn btn-icon btn-audio ${playingId === card.id ? 'playing' : ''}`}
                     style={{ width: 34, height: 34, flexShrink: 0 }}
-                    onClick={() => handlePlayWord(card.id, parsed.cleanWord || card.term)}
+                    onClick={() => handlePlayWord(card.id, displayWord)}
                     title="Phát âm từ vựng"
                   >
                     <Volume2 size={16} />
                   </button>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span className="term-word-title">{parsed.cleanWord || card.term}</span>
-                    {parsed.pos && (
+                    <span className="term-word-title">{displayWord}</span>
+                    {displayPos && (
                       <span className="pos-pill-badge" style={{ padding: '2px 8px', fontSize: 11 }}>
-                        <span className="pos-tag">({parsed.pos.tag})</span>
-                        <span className="pos-label-vi">{parsed.pos.label}</span>
+                        <span className="pos-tag">({displayPos.tag})</span>
+                        <span className="pos-label-vi">{displayPos.label}</span>
                       </span>
                     )}
                   </div>
@@ -1032,26 +1041,34 @@ function TermsList({
 
             {/* Mid: Definition + Example (Exact 1 instance) */}
             <div className="term-col-mid">
-              <div className="term-definition">{card.definition}</div>
-              {(card.example || parsed.exampleText) ? (
+              <div className="term-definition">
+                {displayDef}
+                {parsedDef.pos && !parsed.pos && (
+                  <span className="pos-pill-badge" style={{ marginLeft: 6, padding: '2px 8px', fontSize: 11 }}>
+                    <span className="pos-tag">({parsedDef.pos.tag})</span>
+                    <span className="pos-label-vi">{parsedDef.pos.label}</span>
+                  </span>
+                )}
+              </div>
+              {displayExample ? (
                 <div className="term-example-small" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <span>"{card.example || parsed.exampleText}"</span>
+                  <span>"{displayExample}"</span>
                   <button
                     type="button"
                     className="btn btn-icon btn-ghost"
                     style={{ padding: 2, width: 22, height: 22, minWidth: 22, borderRadius: '50%', color: '#7282ff' }}
-                    onClick={() => handlePlayWord(card.id, card.example || parsed.exampleText)}
+                    onClick={() => handlePlayWord(card.id, displayExample)}
                     title="Nghe đọc câu ví dụ"
                   >
                     <Volume2 size={13} />
                   </button>
-                  {card.example_vi ? (
-                    <span style={{ color: 'var(--text-secondary)' }}> — {card.example_vi}</span>
+                  {displayExampleVi ? (
+                    <span style={{ color: 'var(--text-secondary)' }}> — {displayExampleVi}</span>
                   ) : (
                     <button
                       type="button"
                       className="btn-translate-example"
-                      onClick={() => handleTranslateRowExample(card, card.example || parsed.exampleText)}
+                      onClick={() => handleTranslateRowExample(card, displayExample)}
                       disabled={translatingCardId === card.id}
                       style={{ marginLeft: 4 }}
                       title="Dịch câu ví dụ sang tiếng Việt"

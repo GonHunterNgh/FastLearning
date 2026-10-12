@@ -158,3 +158,35 @@ def test_incomplete_cache_guard_and_purge():
     assert del_res.status_code == 200
     assert del_res.json()["deleted_count"] == 1
     assert get_cached_quizlet_set(qid) is None
+
+def test_decompose_definition_and_create_parsed_term():
+    from services.quizlet_scraper import decompose_definition, create_parsed_term
+
+    # Case 1: Standard card with POS, IPA, example
+    raw_defn = "một (art) /ə/ hoặc /eɪ/, /ən/ | Ví dụ: A mouse is eating an apple."
+    res = create_parsed_term("a/an", raw_defn)
+    assert res is not None
+    assert res["term"] == "a/an"
+    assert res["definition"] == "một"
+    assert res["pos"] == "art"
+    assert "/ə/" in res["ipa"]
+    assert res["example"] == "A mouse is eating an apple."
+
+    # Case 2: Card with translation following example
+    raw_defn2 = "về (prep) /əˈbaʊt/ | Ví dụ: Tell me about your job. Kể cho tôi về công việc"
+    res2 = create_parsed_term("about", raw_defn2)
+    assert res2 is not None
+    assert res2["definition"] == "về"
+    assert res2["pos"] == "prep"
+    assert res2["example"] == "Tell me about your job."
+    assert "Kể cho tôi" in res2["example_vi"]
+
+    # Case 3: Embedded sentence without "| Ví dụ:" delimiter
+    raw_defn3 = "đánh; đấm; đập The ball hit the window. Quả bóng đập vào cửa (v) /hɪt/"
+    res3 = create_parsed_term("hit", raw_defn3)
+    assert res3 is not None
+    assert res3["definition"] == "đánh; đấm; đập"
+    assert res3["pos"] == "v"
+    assert res3["example"] == "The ball hit the window."
+    assert "Quả bóng" in res3["example_vi"]
+

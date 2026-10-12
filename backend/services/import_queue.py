@@ -6,7 +6,7 @@ from services.quizlet_scraper import scrape_quizlet_url, validate_quizlet_url, e
 from services.phonetics_service import get_batch_ipa
 
 AVERAGE_JOB_DURATION_SEC = 8
-IMPORT_JOB_TIMEOUT_SEC = 45
+IMPORT_JOB_TIMEOUT_SEC = 75
 
 class ImportJob:
     def __init__(self, job_id: str, url: str, folder_id: Optional[str] = None, auto_ipa: bool = True, bypass_cache: bool = False):
@@ -96,7 +96,16 @@ class ImportQueueManager:
 
         if job.status == "processing":
             elapsed = time.time() - (job.started_at or time.time())
-            remaining = max(1, int(AVERAGE_JOB_DURATION_SEC - elapsed))
+            # Multi-tier dynamic ETA:
+            # Stage 1: Quick scrape or cache hit (< 12s)
+            # Stage 2: ScraperAPI fallback / large set parsing (12s - 35s)
+            # Hard ceiling: IMPORT_JOB_TIMEOUT_SEC (75s)
+            if elapsed < 12:
+                remaining = max(3, int(16 - elapsed))
+            elif elapsed < 35:
+                remaining = max(3, int(42 - elapsed))
+            else:
+                remaining = max(1, int(IMPORT_JOB_TIMEOUT_SEC - elapsed))
             return 0, remaining
 
         if job.status == "queued":

@@ -1,4 +1,11 @@
 const POS_MAP = [
+  { pattern: /\((?:n[,\/]\s*v|v[,\/]\s*n|noun[,\/]\s*verb|verb[,\/]\s*noun)\)/i, tag: 'n, v', label: 'danh / động từ', full: 'noun & verb' },
+  { pattern: /\((?:prep[,\/]\s*adv|adv[,\/]\s*prep)\)/i, tag: 'prep, adv', label: 'giới / trạng từ', full: 'preposition & adverb' },
+  { pattern: /\((?:art|mạo từ)\)/i, tag: 'art', label: 'mạo từ', full: 'article' },
+  { pattern: /\((?:det|từ hạn định)\)/i, tag: 'det', label: 'từ hạn định', full: 'determiner' },
+  { pattern: /\((?:mod|modal)\)/i, tag: 'mod', label: 'động từ khuyết thiếu', full: 'modal verb' },
+  { pattern: /\((?:num|số từ)\)/i, tag: 'num', label: 'số từ', full: 'number' },
+  { pattern: /\((?:ord|số thứ tự)\)/i, tag: 'ord', label: 'số thứ tự', full: 'ordinal number' },
   { pattern: /\((?:n|n\.|noun)\)/i, tag: 'n', label: 'danh từ', full: 'noun' },
   { pattern: /\((?:v|v\.|verb)\)/i, tag: 'v', label: 'động từ', full: 'verb' },
   { pattern: /\((?:adj|adj\.|a|adjective)\)/i, tag: 'adj', label: 'tính từ', full: 'adjective' },
@@ -8,7 +15,6 @@ const POS_MAP = [
   { pattern: /\((?:pron|pron\.|pronoun)\)/i, tag: 'pron', label: 'đại từ', full: 'pronoun' },
   { pattern: /\((?:phr\s*v|phrasal\s*verb)\)/i, tag: 'phr v', label: 'cụm động từ', full: 'phrasal verb' },
   { pattern: /\((?:idiom)\)/i, tag: 'idiom', label: 'thành ngữ', full: 'idiom' },
-  { pattern: /\((?:n[,\/]\s*v|v[,\/]\s*n|noun[,\/]\s*verb|verb[,\/]\s*noun)\)/i, tag: 'n, v', label: 'danh / động từ', full: 'noun & verb' },
 ];
 
 /**
@@ -160,6 +166,82 @@ export function removeChineseCharacters(text) {
   cleaned = cleaned.replace(/\s+/g, ' ').trim();
   cleaned = cleaned.replace(/^[,\s]+/, '').replace(/[,\s]+$/, '');
   return cleaned;
+}
+
+export function parseDefinitionContent(rawDef, term = '') {
+  if (!rawDef || typeof rawDef !== 'string') {
+    return { cleanDef: '', pos: null, ipa: null, exampleText: '', exampleVi: '' };
+  }
+
+  let text = rawDef.trim();
+
+  // 1. Extract POS
+  let extractedPos = null;
+  for (const item of POS_MAP) {
+    const m = text.match(item.pattern);
+    if (m) {
+      extractedPos = { tag: item.tag, label: item.label, full: item.full };
+      text = text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length);
+      break;
+    }
+  }
+
+  // 2. Extract IPA: /.../ or /.../ hoặc /.../
+  let extractedIpa = null;
+  const ipaMatch = text.match(/\/(?:[^\/]+)\/(?:\s*(?:hoặc|or|,)\s*\/(?:[^\/]+)\/)*/);
+  if (ipaMatch) {
+    extractedIpa = ipaMatch[0].trim();
+    text = text.slice(0, ipaMatch.index) + ' ' + text.slice(ipaMatch.index + ipaMatch[0].length);
+  }
+
+  // 3. Check for example split
+  let exEn = '';
+  let exVi = '';
+  let cleanDef = '';
+
+  const parts = text.split(/\|\s*v[íi]\s*dụ\s*:\s*|v[íi]\s*dụ\s*:\s*|\|\s*example\s*:\s*/i);
+  if (parts.length > 1) {
+    const leftPart = parts[0].trim();
+    const rawEx = parts[1].trim();
+    const leftCleaned = leftPart.replace(/\s+/g, ' ').replace(/^[;,|\-\s]+|[;,|\-\s]+$/g, '');
+
+    const enSentMatch = rawEx.match(/([A-Z0-9"'“‘].*?[.?!]['"”’]?)/);
+    if (!leftCleaned && enSentMatch) {
+      const enStart = enSentMatch.index;
+      cleanDef = rawEx.slice(0, enStart).trim().replace(/^[;,|\-\s…]+|[;,|\-\s…]+$/g, '');
+      exEn = enSentMatch[1].trim();
+      exVi = rawEx.slice(enStart + enSentMatch[0].length).trim();
+    } else if (enSentMatch) {
+      cleanDef = leftCleaned;
+      exEn = enSentMatch[1].trim();
+      exVi = rawEx.slice(enSentMatch.index + enSentMatch[0].length).trim();
+    } else {
+      cleanDef = leftCleaned;
+      exEn = rawEx;
+    }
+  } else {
+    const enSentMatch = text.match(/([A-Z][a-zA-Z0-9\s,;'\-_!?–—"'’“”]+\b[.?!]['"”’]?)/);
+    if (enSentMatch) {
+      cleanDef = text.slice(0, enSentMatch.index).trim().replace(/^[;,|\-\s]+|[;,|\-\s]+$/g, '');
+      exEn = enSentMatch[1].trim();
+      exVi = text.slice(enSentMatch.index + enSentMatch[0].length).trim();
+    } else {
+      cleanDef = text.trim().replace(/^[;,|\-\s]+|[;,|\-\s]+$/g, '');
+    }
+  }
+
+  cleanDef = cleanDef.replace(/\s+/g, ' ').replace(/^[;,|\-\s]+|[;,|\-\s]+$/g, '');
+  if (!cleanDef && term) {
+    cleanDef = term;
+  }
+
+  return {
+    cleanDef,
+    pos: extractedPos,
+    ipa: extractedIpa,
+    exampleText: exEn,
+    exampleVi: exVi,
+  };
 }
 
 export const cleanChineseText = removeChineseCharacters;

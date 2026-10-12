@@ -128,6 +128,133 @@ def split_term_and_example(raw_word: str) -> tuple[str, str]:
 
     return norm, ""
 
+SCRAPER_POS_MAP = [
+    (r"\((?:art|mạo từ)\)", "art", "mạo từ", "article"),
+    (r"\((?:det|từ hạn định)\)", "det", "từ hạn định", "determiner"),
+    (r"\((?:mod|modal)\)", "mod", "động từ khuyết thiếu", "modal verb"),
+    (r"\((?:num|số từ)\)", "num", "số từ", "number"),
+    (r"\((?:ord|số thứ tự)\)", "ord", "số thứ tự", "ordinal number"),
+    (r"\((?:n[,\/]\s*v|v[,\/]\s*n)\)", "n, v", "danh / động từ", "noun & verb"),
+    (r"\((?:prep[,\/]\s*adv|adv[,\/]\s*prep)\)", "prep, adv", "giới / trạng từ", "preposition & adverb"),
+    (r"\((?:n|n\.|noun)\)", "n", "danh từ", "noun"),
+    (r"\((?:v|v\.|verb)\)", "v", "động từ", "verb"),
+    (r"\((?:adj|adj\.|a|adjective)\)", "adj", "tính từ", "adjective"),
+    (r"\((?:adv|adv\.|adverb)\)", "adv", "trạng từ", "adverb"),
+    (r"\((?:prep|prep\.|preposition)\)", "prep", "giới từ", "preposition"),
+    (r"\((?:conj|conj\.|conjunction)\)", "conj", "liên từ", "conjunction"),
+    (r"\((?:pron|pron\.|pronoun)\)", "pron", "đại từ", "pronoun"),
+    (r"\((?:phr\s*v|phrasal\s*verb)\)", "phr v", "cụm động từ", "phrasal verb"),
+    (r"\((?:idiom)\)", "idiom", "thành ngữ", "idiom"),
+]
+
+def decompose_definition(defn: str, term: str = "") -> dict:
+    """
+    Decomposes an embedded definition string into:
+    - clean definition (meaning in Vietnamese)
+    - POS tag (e.g. art, v, n, adj)
+    - IPA transcription (e.g. /ə/ hoặc /eɪ/)
+    - example sentence (English)
+    - example translation (Vietnamese if available)
+    """
+    if not defn or not isinstance(defn, str):
+        return {"definition": "", "pos": None, "ipa": None, "example": "", "example_vi": ""}
+
+    text = defn.strip()
+
+    # 1. Extract POS
+    extracted_pos = None
+    for pattern, tag, label, full in SCRAPER_POS_MAP:
+        m = re.search(pattern, text, flags=re.IGNORECASE)
+        if m:
+            extracted_pos = {"tag": tag, "label": label, "full": full}
+            text = text[:m.start()] + " " + text[m.end():]
+            break
+
+    # 2. Extract IPA: /.../ or /.../ hoặc /.../
+    extracted_ipa = None
+    ipa_match = re.search(r"/(?:[^/]+)/(?:\s*(?:hoặc|or|,)\s*/(?:[^/]+)/)*", text)
+    if ipa_match:
+        extracted_ipa = ipa_match.group(0).strip()
+        text = text[:ipa_match.start()] + " " + text[ipa_match.end():]
+
+    # 3. Check for example split (support Ví dụ:, VD:, Ex:, Example:, e.g.:)
+    ex_en = ""
+    ex_vi = ""
+    clean_def = ""
+
+    parts = re.split(
+        r"\|\s*v[íi]\s*dụ\s*:\s*|v[íi]\s*dụ\s*:\s*|\|\s*vd\s*:\s*|vd\s*:\s*|\|\s*ex(?:ample)?\s*:\s*|ex(?:ample)?\s*:\s*|\|\s*e\.?g\.?\s*:\s*",
+        text,
+        maxsplit=1,
+        flags=re.IGNORECASE
+    )
+    if len(parts) > 1:
+        left_part = parts[0].strip()
+        raw_ex = parts[1].strip()
+        left_cleaned = re.sub(r"\s+", " ", left_part).strip(" ;,|-")
+
+        en_sent_match = re.search(r"([A-Z0-9\"'\u201c\u2018].*?[.?!]['\"”’]?)", raw_ex)
+        if not left_cleaned and en_sent_match:
+            en_start = en_sent_match.start()
+            clean_def = raw_ex[:en_start].strip(" ;,|-…")
+            ex_en = en_sent_match.group(1).strip()
+            ex_vi = raw_ex[en_sent_match.end():].strip()
+        elif en_sent_match:
+            clean_def = left_cleaned
+            ex_en = en_sent_match.group(1).strip()
+            ex_vi = raw_ex[en_sent_match.end():].strip()
+        else:
+            clean_def = left_cleaned
+            ex_en = raw_ex
+    else:
+        en_sent_match = re.search(r"([A-Z][a-zA-Z0-9\s,;'\-_!?–—\"'’“”]+\b[.?!]['\"”’]?)", text)
+        if en_sent_match:
+            clean_def = text[:en_sent_match.start()].strip(" ;,|-")
+            ex_en = en_sent_match.group(1).strip()
+            ex_vi = text[en_sent_match.end():].strip()
+        else:
+            clean_def = text.strip(" ;,|-")
+
+    clean_def = re.sub(r"\s+", " ", clean_def).strip(" ;,|-")
+    if not clean_def and term:
+        clean_def = term
+
+    return {
+        "definition": clean_def,
+        "pos": extracted_pos,
+        "ipa": extracted_ipa,
+        "example": ex_en,
+        "example_vi": ex_vi
+    }
+
+def create_parsed_term(raw_word: str, raw_defn: str) -> Optional[dict]:
+    if not raw_word or not raw_defn:
+        return None
+    c_word = clean_chinese_text(str(raw_word).strip())
+    c_defn = clean_chinese_text(str(raw_defn).strip())
+    if not c_word or not c_defn:
+        return None
+
+    head_word, ex_text = split_term_and_example(c_word)
+    d = decompose_definition(c_defn, head_word)
+    term_obj = {
+        "term": head_word,
+        "definition": d["definition"] or c_defn,
+    }
+    if d["example"]:
+        term_obj["example"] = d["example"]
+    elif ex_text:
+        term_obj["example"] = ex_text
+
+    if d["example_vi"]:
+        term_obj["example_vi"] = d["example_vi"]
+    if d["pos"]:
+        term_obj["pos"] = d["pos"]["tag"]
+    if d["ipa"]:
+        term_obj["ipa"] = d["ipa"]
+
+    return term_obj
+
 remove_chinese_characters = clean_chinese_text
 
 def _enrich_terms_with_ipa(terms: List[Dict[str, str]]) -> List[Dict[str, str]]:
@@ -201,13 +328,8 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
                             elif side.get("label") == "definition":
                                 defn = media[0]["plainText"]
                     if word and defn:
-                        c_word = clean_chinese_text(word.strip())
-                        c_defn = clean_chinese_text(defn.strip())
-                        if c_word and c_defn:
-                            head_word, ex_text = split_term_and_example(c_word)
-                            term_obj = {"term": head_word, "definition": c_defn}
-                            if ex_text:
-                                term_obj["example"] = ex_text
+                        term_obj = create_parsed_term(word, defn)
+                        if term_obj:
                             terms.append(term_obj)
 
                 # Check if full terms list is in pageProps.terms (e.g. from /print endpoint or direct SSR payload)
@@ -218,13 +340,8 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
                         word = t.get("word") or t.get("term")
                         definition = t.get("definition") or t.get("answer")
                         if word and definition:
-                            c_word = clean_chinese_text(str(word).strip())
-                            c_defn = clean_chinese_text(str(definition).strip())
-                            if c_word and c_defn:
-                                head_word, ex_text = split_term_and_example(c_word)
-                                term_obj = {"term": head_word, "definition": c_defn}
-                                if ex_text:
-                                    term_obj["example"] = ex_text
+                            term_obj = create_parsed_term(word, definition)
+                            if term_obj:
                                 parsed_direct.append(term_obj)
                     if parsed_direct:
                         terms = parsed_direct
@@ -242,13 +359,8 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
                     word = t.get("word") or t.get("term") or t.get("question")
                     definition = t.get("definition") or t.get("answer")
                     if word and definition:
-                        c_word = clean_chinese_text(str(word).strip())
-                        c_defn = clean_chinese_text(str(definition).strip())
-                        if c_word and c_defn:
-                            head_word, ex_text = split_term_and_example(c_word)
-                            term_obj = {"term": head_word, "definition": c_defn}
-                            if ex_text:
-                                term_obj["example"] = ex_text
+                        term_obj = create_parsed_term(word, definition)
+                        if term_obj:
                             terms.append(term_obj)
         except Exception:
             pass
@@ -274,13 +386,8 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
                         word = part.get("text") or part.get("word") or part.get("name")
                         definition = part.get("definition") or part.get("text")
                         if word and definition and word != definition:
-                            c_word = clean_chinese_text(str(word).strip())
-                            c_defn = clean_chinese_text(str(definition).strip())
-                            if c_word and c_defn:
-                                head_word, ex_text = split_term_and_example(c_word)
-                                term_obj = {"term": head_word, "definition": c_defn}
-                                if ex_text:
-                                    term_obj["example"] = ex_text
+                            term_obj = create_parsed_term(word, definition)
+                            if term_obj:
                                 terms.append(term_obj)
         except Exception:
             continue
@@ -298,13 +405,8 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
         clean_word = html.unescape(re.sub(r"<[^>]+>", "", word_html).strip())
         clean_def = html.unescape(re.sub(r"<[^>]+>", "", def_html).strip())
         if clean_word and clean_def:
-            c_word = clean_chinese_text(clean_word)
-            c_defn = clean_chinese_text(clean_def)
-            if c_word and c_defn:
-                head_word, ex_text = split_term_and_example(c_word)
-                term_obj = {"term": head_word, "definition": c_defn}
-                if ex_text:
-                    term_obj["example"] = ex_text
+            term_obj = create_parsed_term(clean_word, clean_def)
+            if term_obj:
                 terms.append(term_obj)
 
     return QuizletScrapeResult(title=title, terms=_enrich_terms_with_ipa(terms))
@@ -350,8 +452,8 @@ async def _fetch_html_playwright(url: str) -> str:
             Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
         ''')
         try:
-            await page.goto(safe_url, wait_until='domcontentloaded', timeout=20000)
-            await asyncio.sleep(2)
+            await page.goto(safe_url, wait_until='domcontentloaded', timeout=15000)
+            await asyncio.sleep(1)
             return await page.content()
         finally:
             await browser.close()
@@ -552,3 +654,77 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
     raise QuizletBlockedException(
         "Quizlet yêu cầu xác thực bot hoặc học phần bị khóa. Vui lòng dùng tab 'Dán text Quizlet' (Trên Quizlet bấm '...' -> 'Xuất/Export' -> Copy text) để nhập ngay tức thì!"
     )
+
+def normalize_all_cached_and_saved_sets():
+    """
+    Normalizes existing QuizletCache and StudySet cards so definitions containing
+    POS tags, IPA, and examples (e.g. '| Ví dụ: ...') are cleanly decomposed into
+    distinct fields: definition, pos, ipa, example, example_vi.
+    """
+    from database import SessionLocal
+    from models import QuizletCache, StudySet
+    db = SessionLocal()
+    try:
+        # 1. Normalize QuizletCache
+        caches = db.query(QuizletCache).all()
+        for c in caches:
+            if not c.terms:
+                continue
+            try:
+                raw_terms = json.loads(c.terms)
+                updated = False
+                new_terms = []
+                for t in raw_terms:
+                    raw_defn = t.get("definition", "")
+                    if "|" in raw_defn or "ví dụ" in raw_defn.lower() or "/ " in raw_defn:
+                        decomp = create_parsed_term(t.get("term", ""), raw_defn)
+                        if decomp:
+                            if t.get("ipa") and not decomp.get("ipa"):
+                                decomp["ipa"] = t["ipa"]
+                            new_terms.append(decomp)
+                            updated = True
+                            continue
+                    new_terms.append(t)
+                if updated:
+                    c.terms = json.dumps(new_terms, ensure_ascii=False)
+            except Exception as err:
+                print(f"Error normalizing QuizletCache {c.quizlet_id}: {err}")
+
+        # 2. Normalize StudySet
+        study_sets = db.query(StudySet).all()
+        for s in study_sets:
+            if not s.cards:
+                continue
+            try:
+                raw_cards = json.loads(s.cards) if isinstance(s.cards, str) else s.cards
+                updated = False
+                new_cards = []
+                for c in raw_cards:
+                    raw_defn = c.get("definition", "")
+                    if "|" in raw_defn or "ví dụ" in raw_defn.lower():
+                        decomp = create_parsed_term(c.get("term", ""), raw_defn)
+                        if decomp:
+                            c["definition"] = decomp["definition"]
+                            if decomp.get("example") and not c.get("example"):
+                                c["example"] = decomp["example"]
+                            if decomp.get("example_vi") and not c.get("example_vi"):
+                                c["example_vi"] = decomp["example_vi"]
+                            if decomp.get("pos") and not c.get("pos"):
+                                c["pos"] = decomp["pos"]
+                            if decomp.get("ipa") and not c.get("ipa"):
+                                c["ipa"] = decomp["ipa"]
+                            updated = True
+                    new_cards.append(c)
+                if updated:
+                    s.cards = json.dumps(new_cards, ensure_ascii=False)
+            except Exception as err:
+                print(f"Error normalizing StudySet {s.id}: {err}")
+
+        db.commit()
+        print("✨ [Data Normalization] Đã chuẩn hóa toàn bộ các bộ từ vựng trong database.")
+    except Exception as e:
+        db.rollback()
+        print(f"Lỗi khi chuẩn hóa bộ từ: {e}")
+    finally:
+        db.close()
+

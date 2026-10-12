@@ -253,6 +253,11 @@ async def lifespan(app: FastAPI):
         pass
     # 2. Seed default admin user (bcrypt hashed)
     seed_admin_user()
+    try:
+        from services.quizlet_scraper import normalize_all_cached_and_saved_sets
+        normalize_all_cached_and_saved_sets()
+    except Exception as e:
+        print(f"Lỗi chuẩn hóa dữ liệu khi khởi động: {e}")
     # 3. Start daily background tasks
     reminders_task = asyncio.create_task(periodic_due_reminders_worker())
     # 4. Start Quizlet import queue worker (Concurrency = 1)

@@ -23,7 +23,7 @@ import {
   Languages,
   Loader2,
 } from 'lucide-react';
-import { parseCardTerm } from '../services/termParser';
+import { parseCardTerm, parseDefinitionContent } from '../services/termParser';
 import { playAudio, fetchBatchPhonetics, translateExample, prewarmAudio } from '../services/api';
 import { audioEngine } from '../services/audioEngine';
 import {
@@ -192,19 +192,31 @@ function LearnMode({
     () => currentCard ? parseCardTerm(currentCard.term) : null,
     [currentCard?.term]
   );
+  const parsedBack = useMemo(
+    () => currentCard ? parseDefinitionContent(currentCard.definition, currentCard.term) : null,
+    [currentCard?.definition, currentCard?.term]
+  );
+  const effectiveWord = parsedFront?.cleanWord || currentCard?.term || '';
+  const effectivePos = parsedFront?.pos || parsedBack?.pos;
+  const effectiveDefinition = parsedBack?.cleanDef || currentCard?.definition || '';
+  const effectiveExample = currentCard?.example || parsedFront?.exampleText || parsedBack?.exampleText || '';
+  const effectiveExampleVi = currentCard?.example_vi || parsedBack?.exampleVi || '';
+
   const displayIpa = useMemo(() => {
-    if (!currentCard?.ipa) return '';
-    const rawIpa = currentCard.ipa.trim();
-    if (parsedFront?.exampleText && parsedFront?.cleanWord) {
-      const cleanWordCount = parsedFront.cleanWord.trim().split(/\s+/).length;
-      const inner = rawIpa.replace(/^\/|\/$/g, '').trim();
-      const ipaWords = inner.split(/\s+/);
-      if (ipaWords.length > cleanWordCount * 2) {
-        return `/${ipaWords.slice(0, cleanWordCount).join(' ')}/`;
+    if (currentCard?.ipa) {
+      const rawIpa = currentCard.ipa.trim();
+      if (parsedFront?.exampleText && parsedFront?.cleanWord) {
+        const cleanWordCount = parsedFront.cleanWord.trim().split(/\s+/).length;
+        const inner = rawIpa.replace(/^\/|\/$/g, '').trim();
+        const ipaWords = inner.split(/\s+/);
+        if (ipaWords.length > cleanWordCount * 2) {
+          return `/${ipaWords.slice(0, cleanWordCount).join(' ')}/`;
+        }
       }
+      return rawIpa;
     }
-    return rawIpa;
-  }, [currentCard?.ipa, parsedFront?.cleanWord, parsedFront?.exampleText]);
+    return parsedBack?.ipa || '';
+  }, [currentCard?.ipa, parsedFront?.cleanWord, parsedFront?.exampleText, parsedBack?.ipa]);
   const isCurrentStarred = Boolean(currentCard?.isStarred);
 
   // Deck statistics
@@ -1107,11 +1119,11 @@ function LearnMode({
                   ) : (
                     <div className="card-term-container">
                       <div className="card-main-word-row">
-                        <span className="card-main-word">{parsedFront?.cleanWord || currentCard.term}</span>
-                        {parsedFront?.pos && (
-                          <span className="pos-pill-badge" title={parsedFront.pos.full}>
-                            <span className="pos-tag">({parsedFront.pos.tag})</span>
-                            <span className="pos-label-vi">{parsedFront.pos.label}</span>
+                        <span className="card-main-word">{effectiveWord}</span>
+                        {effectivePos && (
+                          <span className="pos-pill-badge" title={effectivePos.full}>
+                            <span className="pos-tag">({effectivePos.tag})</span>
+                            <span className="pos-label-vi">{effectivePos.label}</span>
                           </span>
                         )}
                       </div>
@@ -1136,30 +1148,30 @@ function LearnMode({
                       )}
 
                       {/* English example on front if present */}
-                      {(parsedFront?.exampleText || currentCard.example) && (
+                      {effectiveExample && (
                         <div className="card-example-box" style={{ marginTop: 14 }}>
                           <div className="example-en">
-                            <span>"{parsedFront?.exampleText || currentCard.example}"</span>
+                            <span>"{effectiveExample}"</span>
                             <button
                               type="button"
                               className="btn btn-icon btn-ghost"
                               style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
-                              onClick={(e) => handleSpeak(parsedFront?.exampleText || currentCard.example, e)}
+                              onClick={(e) => handleSpeak(effectiveExample, e)}
                               title="Nghe ví dụ (E)"
                             >
                               <Volume2 size={16} />
                             </button>
                           </div>
-                          {currentCard.example_vi ? (
+                          {effectiveExampleVi ? (
                             <div className="example-vi" style={{ marginTop: 4, color: '#939bb4', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
-                              {currentCard.example_vi}
+                              {effectiveExampleVi}
                             </div>
                           ) : (
                             <button
                               type="button"
                               className="btn-translate-example"
                               style={{ marginTop: 4, alignSelf: 'flex-start' }}
-                              onClick={(e) => handleTranslateCardExample(currentCard, e, parsedFront?.exampleText || currentCard.example)}
+                              onClick={(e) => handleTranslateCardExample(currentCard, e, effectiveExample)}
                               onTouchStart={(e) => e.stopPropagation()}
                               disabled={translatingCardId === currentCard.id}
                               title="Dịch câu ví dụ sang tiếng Việt"
@@ -1290,41 +1302,41 @@ function LearnMode({
                   {isDefinitionFirst ? (
                     <div className="card-term-container">
                       <div className="card-main-word-row">
-                        <span className="card-main-word">{parsedFront?.cleanWord || currentCard.term}</span>
-                        {parsedFront?.pos && (
-                          <span className="pos-pill-badge" title={parsedFront.pos.full}>
-                            <span className="pos-tag">({parsedFront.pos.tag})</span>
-                            <span className="pos-label-vi">{parsedFront.pos.label}</span>
+                        <span className="card-main-word">{effectiveWord}</span>
+                        {effectivePos && (
+                          <span className="pos-pill-badge" title={effectivePos.full}>
+                            <span className="pos-tag">({effectivePos.tag})</span>
+                            <span className="pos-label-vi">{effectivePos.label}</span>
                           </span>
                         )}
                       </div>
 
                       {displayIpa && <div className="card-ipa-text">{displayIpa}</div>}
 
-                      {(parsedFront?.exampleText || currentCard.example) && (
+                      {effectiveExample && (
                         <div className="card-example-box" style={{ marginTop: 12 }}>
                           <div className="example-en">
-                            <span>"{parsedFront?.exampleText || currentCard.example}"</span>
+                            <span>"{effectiveExample}"</span>
                             <button
                               type="button"
                               className="btn btn-icon btn-ghost"
                               style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
-                              onClick={(e) => handleSpeak(parsedFront?.exampleText || currentCard.example, e)}
+                              onClick={(e) => handleSpeak(effectiveExample, e)}
                               title="Nghe ví dụ (E)"
                             >
                               <Volume2 size={16} />
                             </button>
                           </div>
-                          {currentCard.example_vi ? (
+                          {effectiveExampleVi ? (
                             <div className="example-vi" style={{ marginTop: 4, color: '#939bb4', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
-                              {currentCard.example_vi}
+                              {effectiveExampleVi}
                             </div>
                           ) : (
                             <button
                               type="button"
                               className="btn-translate-example"
                               style={{ marginTop: 4, alignSelf: 'flex-start' }}
-                              onClick={(e) => handleTranslateCardExample(currentCard, e, parsedFront?.exampleText || currentCard.example)}
+                              onClick={(e) => handleTranslateCardExample(currentCard, e, effectiveExample)}
                               onTouchStart={(e) => e.stopPropagation()}
                               disabled={translatingCardId === currentCard.id}
                               title="Dịch câu ví dụ sang tiếng Việt"
@@ -1359,32 +1371,40 @@ function LearnMode({
                           />
                         </div>
                       )}
-                      <div className="card-def-text">{currentCard.definition}</div>
+                      <div className="card-def-text">
+                        {effectiveDefinition}
+                        {effectivePos && !parsedFront?.pos && (
+                          <span className="pos-pill-badge" style={{ marginLeft: 8, verticalAlign: 'middle' }} title={effectivePos.full}>
+                            <span className="pos-tag">({effectivePos.tag})</span>
+                            <span className="pos-label-vi">{effectivePos.label}</span>
+                          </span>
+                        )}
+                      </div>
 
-                      {(currentCard.example || parsedFront?.exampleText) && (
+                      {effectiveExample && (
                         <div className="card-example-box">
                           <div className="example-en">
-                            <span>"{currentCard.example || parsedFront?.exampleText}"</span>
+                            <span>"{effectiveExample}"</span>
                             <button
                               type="button"
                               className="btn btn-icon btn-ghost"
                               style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
-                              onClick={(e) => handleSpeak(currentCard.example || parsedFront?.exampleText, e)}
+                              onClick={(e) => handleSpeak(effectiveExample, e)}
                               title="Nghe ví dụ (E)"
                             >
                               <Volume2 size={16} />
                             </button>
                           </div>
-                          {currentCard.example_vi ? (
+                          {effectiveExampleVi ? (
                             <div className="example-vi" style={{ marginTop: 4, color: '#939bb4', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
-                              {currentCard.example_vi}
+                              {effectiveExampleVi}
                             </div>
                           ) : (
                             <button
                               type="button"
                               className="btn-translate-example"
                               style={{ marginTop: 4, alignSelf: 'flex-start' }}
-                              onClick={(e) => handleTranslateCardExample(currentCard, e, currentCard.example || parsedFront?.exampleText)}
+                              onClick={(e) => handleTranslateCardExample(currentCard, e, effectiveExample)}
                               onTouchStart={(e) => e.stopPropagation()}
                               disabled={translatingCardId === currentCard.id}
                               title="Dịch câu ví dụ sang tiếng Việt"

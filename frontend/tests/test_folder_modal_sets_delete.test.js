@@ -25,8 +25,8 @@ test('LibraryHome: source code provides All Sets view with count, search and del
   assert.ok(librarySource.includes('Trash2'), 'Must have Trash2 icon for deletion');
   assert.ok(librarySource.includes('onDeleteSet(s.id)'), 'Must call onDeleteSet with set id');
 
-  // Must have unlink / remove from folder action
-  assert.ok(librarySource.includes('title="Gỡ khỏi thư mục"'), 'Must have action to remove set from folder');
+  // Must have permanent delete action
+  assert.ok(librarySource.includes('title="Xóa bộ này vĩnh viễn"'), 'Must have action to delete set permanently');
 });
 
 test('App.jsx: handleDeleteSet asks confirmation before deleting any set', () => {
