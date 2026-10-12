@@ -49,10 +49,15 @@ class AdminResetPasswordRequest(BaseModel):
 @rate_limit(max_requests=5, window_seconds=60, endpoint_name="auth_register", bypass_authenticated=False)
 def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, request: Request, db: Session = Depends(get_db)):
     clean_username = req.username.strip().lower()
-    if not re.match(r"^[a-zA-Z0-9_.-]+$", clean_username):
+    if len(clean_username) < 3:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Tên đăng nhập chỉ được chứa chữ cái, số, dấu chấm, gạch dưới.",
+            detail="Tên đăng nhập phải có ít nhất 3 ký tự.",
+        )
+    if " " in clean_username or not re.match(r"^[a-zA-Z0-9_.-]+$", clean_username):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tên đăng nhập viết liền không dấu, không chứa khoảng trắng (chỉ gồm chữ cái, số, dấu chấm '.', gạch dưới '_').",
         )
     
     existing = db.query(User).filter(User.username == clean_username).first()

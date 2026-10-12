@@ -68,9 +68,29 @@ export default function AuthModal({
       return;
     }
 
-    if (!username.trim() || !password.trim()) {
+    const cleanUser = username.trim();
+    if (!cleanUser || !password.trim()) {
       setErrorMsg('Vui lòng điền đầy đủ tên đăng nhập và mật khẩu.');
       return;
+    }
+
+    if (mode === 'register') {
+      if (cleanUser.length < 3) {
+        setErrorMsg('Tên đăng nhập phải có từ 3 ký tự trở lên.');
+        return;
+      }
+      if (/\s/.test(cleanUser)) {
+        setErrorMsg('Tên đăng nhập viết liền không dấu, không chứa khoảng trắng (Ví dụ: thoai_nguyen).');
+        return;
+      }
+      if (!/^[a-zA-Z0-9_.-]+$/.test(cleanUser)) {
+        setErrorMsg('Tên đăng nhập chỉ được chứa chữ cái tiếng Anh, số, dấu chấm (.) và gạch dưới (_).');
+        return;
+      }
+      if (password.length < 6) {
+        setErrorMsg('Mật khẩu phải có từ 6 ký tự trở lên.');
+        return;
+      }
     }
 
     setIsLoading(true);
@@ -429,12 +449,17 @@ export default function AuthModal({
               <input
                 type="text"
                 className="form-input"
-                placeholder="Ví dụ: thoai_nguyen"
+                placeholder={mode === 'register' ? "Ví dụ: thoai_nguyen (tối thiểu 3 ký tự, không dấu)" : "Tên đăng nhập"}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 disabled={isLoading}
                 autoFocus
               />
+              {mode === 'register' && (
+                <div style={{ fontSize: '11px', color: '#939bb4', marginTop: '4px' }}>
+                  Viết liền không dấu, không chứa khoảng trắng (tối thiểu 3 ký tự).
+                </div>
+              )}
             </div>
 
             {mode !== 'forgot' && (
