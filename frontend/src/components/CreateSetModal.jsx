@@ -12,6 +12,7 @@ import {
   Folder,
   Volume2,
   Zap,
+  FileText,
 } from 'lucide-react';
 import { suggestWord, playAudio, fetchBatchPhonetics, generateSenseExamples } from '../services/api';
 import { getAppSettings } from '../services/storage';
@@ -54,6 +55,27 @@ function createEmptyCard(idx) {
   };
 }
 
+export const DRAFT_STORAGE_KEY = 'quizfast_create_set_draft_v1';
+
+export function getSavedDraft() {
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data) return null;
+    const hasTitle = Boolean(data.title && data.title.trim());
+    const hasCards = Array.isArray(data.cards) && data.cards.some(
+      (c) => (c.term && c.term.trim()) || (c.definition && c.definition.trim())
+    );
+    if (hasTitle || hasCards) {
+      return data;
+    }
+    return null;
+  } catch (e) {
+    return null;
+  }
+}
+
 export default function CreateSetModal({
   isOpen,
   onClose,
@@ -66,26 +88,108 @@ export default function CreateSetModal({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [selectedFolderId, setSelectedFolderId] = useState(activeFolderId || '');
-
-  React.useEffect(() => {
-    if (isOpen) {
-      setSelectedFolderId(activeFolderId || '');
-      setTitle('');
-      setDescription('');
-      setCards([createEmptyCard(1)]);
-      setErrorMsg('');
-      setTitleError(false);
-      setErrorCardId(null);
-    }
-  }, [isOpen, activeFolderId]);
-
-  const [cards, setCards] = useState([
-    createEmptyCard(1),
-  ]);
+  const [cards, setCards] = useState([createEmptyCard(1)]);
+  const [showDraftRecovery, setShowDraftRecovery] = useState(false);
+  const [draftPrompt, setDraftPrompt] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [titleError, setTitleError] = useState(false);
   const [errorCardId, setErrorCardId] = useState(null);
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setSelectedFolderId(activeFolderId || '');
+      setErrorMsg('');
+      setTitleError(false);
+      setErrorCardId(null);
+
+      const savedDraft = getSavedDraft();
+      if (savedDraft) {
+        setDraftPrompt(savedDraft);
+        setShowDraftRecovery(true);
+      } else {
+        setDraftPrompt(null);
+        setShowDraftRecovery(false);
+        setTitle('');
+        setDescription('');
+        setCards([createEmptyCard(1)]);
+      }
+    }
+  }, [isOpen, activeFolderId]);
+
+  const handleResumeDraft = () => {
+    if (!draftPrompt) return;
+    setTitle(draftPrompt.title || '');
+    setDescription(draftPrompt.description || '');
+    if (draftPrompt.selectedFolderId) {
+      setSelectedFolderId(draftPrompt.selectedFolderId);
+    }
+    if (Array.isArray(draftPrompt.cards) && draftPrompt.cards.length > 0) {
+      const restored = draftPrompt.cards.map((c, i) => ({
+        ...createEmptyCard(i + 1),
+        ...c,
+        id: c.id || ('card-' + Date.now() + '-' + i),
+      }));
+      setCards(ensureTrailingEmptyCard(restored));
+    }
+    setShowDraftRecovery(false);
+    toast('Đã khôi phục bộ từ đang soạn thảo dở', { type: 'success', key: 'draft-resumed' });
+  };
+
+  const handleDiscardDraft = () => {
+    try {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch (e) {}
+    setShowDraftRecovery(false);
+    setDraftPrompt(null);
+    setTitle('');
+    setDescription('');
+    setCards([createEmptyCard(1)]);
+    toast('Đã xóa bản nháp cũ', { type: 'info', key: 'draft-discarded' });
+  };
+
+  // Auto-save draft when editing
+  React.useEffect(() => {
+    if (!isOpen || showDraftRecovery) return;
+
+    const hasTitle = Boolean(title && title.trim());
+    const validCards = cards.filter(
+      (c) => (c.term && c.term.trim()) || (c.definition && c.definition.trim())
+    );
+
+    if (!hasTitle && validCards.length === 0) {
+      try {
+        localStorage.removeItem(DRAFT_STORAGE_KEY);
+      } catch (e) {}
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      try {
+        localStorage.setItem(
+          DRAFT_STORAGE_KEY,
+          JSON.stringify({
+            title,
+            description,
+            selectedFolderId,
+            cards: cards
+              .filter((c, idx) => (c.term && c.term.trim()) || (c.definition && c.definition.trim()) || idx === cards.length - 1)
+              .map((c) => ({
+                id: c.id,
+                term: c.term || '',
+                pos: c.pos || 'n',
+                ipa: c.ipa || '',
+                definition: c.definition || '',
+                example: c.example || '',
+                example_vi: c.example_vi || '',
+              })),
+            updatedAt: Date.now(),
+          })
+        );
+      } catch (e) {}
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [title, description, selectedFolderId, cards, isOpen, showDraftRecovery]);
 
   useModalGuards(isOpen, onClose);
 
@@ -435,6 +539,9 @@ export default function CreateSetModal({
       };
 
       onSaveSet(newSet, selectedFolderId || null);
+      try {
+        localStorage.removeItem(DRAFT_STORAGE_KEY);
+      } catch (e) {}
       onClose();
     } catch (err) {
       console.error('Save set error:', err);
@@ -490,6 +597,42 @@ export default function CreateSetModal({
         <div
           className="modal-body create-set-modal-body"
         >
+          {showDraftRecovery && draftPrompt && (
+            <div className="create-set-draft-banner">
+              <div className="draft-banner-content">
+                <div className="draft-banner-icon-box">
+                  <FileText size={18} />
+                </div>
+                <div className="draft-banner-text-box">
+                  <div className="draft-banner-title">
+                    Bạn có muốn tiếp tục bộ từ còn dở không?
+                  </div>
+                  <div className="draft-banner-desc">
+                    Phát hiện bản nháp chưa lưu: <strong>{draftPrompt.title || '(Chưa đặt tên)'}</strong> ({
+                      (draftPrompt.cards || []).filter((c) => (c.term && c.term.trim()) || (c.definition && c.definition.trim())).length
+                    } thẻ có nội dung).
+                  </div>
+                </div>
+              </div>
+              <div className="draft-banner-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleDiscardDraft}
+                >
+                  Xóa bản nháp cũ
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={handleResumeDraft}
+                >
+                  Tiếp tục nhập
+                </button>
+              </div>
+            </div>
+          )}
+
           {errorMsg && (
             <div
               style={{

@@ -8348,3 +8348,91 @@ select:focus {
   .lib-action-bar .btn { flex: 1 1 auto; justify-content: center; }
 }
 
+/* ============================================================
+   Create Set Modal — Unfinished Set Draft Recovery Banner
+   ============================================================ */
+.create-set-draft-banner {
+  background: linear-gradient(135deg, rgba(66, 85, 255, 0.15) 0%, rgba(14, 165, 233, 0.1) 100%);
+  border: 1px solid rgba(66, 85, 255, 0.35);
+  border-radius: 12px;
+  padding: 14px 18px;
+  margin-bottom: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  animation: fadeIn 0.25s ease;
+}
+
+[data-theme="light"] .create-set-draft-banner {
+  background: linear-gradient(135deg, #eff6ff 0%, #e0f2fe 100%);
+  border-color: #93c5fd;
+  box-shadow: 0 4px 16px rgba(59, 130, 246, 0.08);
+}
+
+.draft-banner-content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+
+.draft-banner-icon-box {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(66, 85, 255, 0.2);
+  border: 1px solid rgba(66, 85, 255, 0.4);
+  color: var(--accent-blue);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+[data-theme="light"] .draft-banner-icon-box {
+  background: #dbeafe;
+  border-color: #bfdbfe;
+  color: #2563eb;
+}
+
+.draft-banner-text-box {
+  flex: 1;
+  min-width: 0;
+}
+
+.draft-banner-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 3px;
+}
+
+.draft-banner-desc {
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.draft-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .create-set-draft-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 12px 14px;
+  }
+
+  .draft-banner-actions {
+    justify-content: flex-end;
+  }
+}
+
+
