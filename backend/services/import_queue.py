@@ -195,7 +195,11 @@ class ImportQueueManager:
                         except Exception as ipa_err:
                             print(f"[ImportQueue] Lỗi gán IPA tự động: {ipa_err}")
 
-                job.progress_msg = "Hoàn tất nhập học phần!"
+                job.progress_msg = (
+                    f"Nhận được {len(cards_terms)}/{result.total_declared} từ (Quizlet giới hạn xem trước). Hãy dùng Dán text để lấy đủ!"
+                    if result.is_truncated
+                    else "Hoàn tất nhập học phần!"
+                )
                 job.progress_percent = 100
                 job.status = "completed"
                 job.completed_at = time.time()
@@ -205,8 +209,10 @@ class ImportQueueManager:
                     "terms": cards_terms,
                     "quizlet_id": quizlet_id or "",
                     "folder_id": job.folder_id,
+                    "is_truncated": result.is_truncated,
+                    "total_declared": result.total_declared,
                 }
-                print(f"✅ [ImportQueue] Job {job_id} hoàn tất: {result.title} ({len(cards_terms)} từ).")
+                print(f"✅ [ImportQueue] Job {job_id} hoàn tất: {result.title} ({len(cards_terms)} từ). Truncated: {result.is_truncated}")
 
             except Exception as e:
                 job.status = "failed"

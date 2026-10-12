@@ -8,6 +8,8 @@ import ipaddress
 import asyncio
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional
+from dotenv import load_dotenv
+load_dotenv()
 from services.phonetics_service import get_word_ipa
 
 def validate_quizlet_url(url: str) -> str:
@@ -51,10 +53,15 @@ def validate_quizlet_url(url: str) -> str:
 class QuizletScrapeResult:
     title: str
     terms: List[Dict[str, str]] = field(default_factory=list)
+    total_declared: Optional[int] = None
 
     @property
     def count(self) -> int:
         return len(self.terms)
+
+    @property
+    def is_truncated(self) -> bool:
+        return bool(self.total_declared and self.total_declared > len(self.terms))
 
 class QuizletBlockedException(Exception):
     """Raised when Quizlet blocks automated requests with Cloudflare or 403"""
@@ -148,6 +155,8 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
         if raw_title:
             title = raw_title.strip()
 
+    total_declared: Optional[int] = None
+
     # 1. Try __NEXT_DATA__ (primary Quizlet SSR state)
     next_data_match = re.search(
         r'<script[^>]+id=["\']__NEXT_DATA__["\'][^>]*>(.*?)</script>',
@@ -165,6 +174,17 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
             redux_raw = page_props.get("dehydratedReduxStateKey")
             if redux_raw:
                 redux = json.loads(redux_raw) if isinstance(redux_raw, str) else redux_raw
+                
+                # Check declared total terms from set metadata or pagingMeta
+                sp = redux.get("setPage", {})
+                if isinstance(sp, dict):
+                    set_meta = sp.get("set", {})
+                    if isinstance(set_meta, dict) and set_meta.get("numTerms"):
+                        total_declared = int(set_meta["numTerms"])
+                    paging_meta = sp.get("pagingMeta", {})
+                    if isinstance(paging_meta, dict) and paging_meta.get("total") and not total_declared:
+                        total_declared = int(paging_meta["total"])
+
                 studiable_items = (
                     redux.get("studyModesCommon", {})
                     .get("studiableData", {})
@@ -190,11 +210,32 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
                                 term_obj["example"] = ex_text
                             terms.append(term_obj)
 
+                # Check if full terms list is in pageProps.terms (e.g. from /print endpoint or direct SSR payload)
+                direct_terms = page_props.get("terms")
+                if isinstance(direct_terms, list) and len(direct_terms) > len(terms):
+                    parsed_direct = []
+                    for t in direct_terms:
+                        word = t.get("word") or t.get("term")
+                        definition = t.get("definition") or t.get("answer")
+                        if word and definition:
+                            c_word = clean_chinese_text(str(word).strip())
+                            c_defn = clean_chinese_text(str(definition).strip())
+                            if c_word and c_defn:
+                                head_word, ex_text = split_term_and_example(c_word)
+                                term_obj = {"term": head_word, "definition": c_defn}
+                                if ex_text:
+                                    term_obj["example"] = ex_text
+                                parsed_direct.append(term_obj)
+                    if parsed_direct:
+                        terms = parsed_direct
+
             if not terms:
                 # Fallback to direct set / cards props in pageProps
                 set_data = page_props.get("set") or page_props.get("studyable") or {}
                 if set_data.get("title") and (not title or title == "Quizlet Study Set"):
                     title = set_data.get("title")
+                if set_data.get("numTerms") and not total_declared:
+                    total_declared = int(set_data["numTerms"])
 
                 raw_terms = set_data.get("terms") or set_data.get("cards") or []
                 for t in raw_terms:
@@ -213,7 +254,7 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
             pass
 
     if terms:
-        return QuizletScrapeResult(title=title, terms=_enrich_terms_with_ipa(terms))
+        return QuizletScrapeResult(title=title, terms=_enrich_terms_with_ipa(terms), total_declared=total_declared)
 
     # 2. Try application/ld+json
     ld_json_matches = re.findall(
@@ -315,14 +356,44 @@ async def _fetch_html_playwright(url: str) -> str:
         finally:
             await browser.close()
 
-def _fetch_via_scraperapi(url: str, api_key: str) -> str:
-    scraper_url = f"https://api.scraperapi.com?api_key={api_key.strip()}&url={urllib.parse.quote(url)}"
+def get_scraper_api_keys() -> List[str]:
+    """Retrieves list of ScraperAPI keys from SCRAPER_API_KEYS or SCRAPER_API_KEY env vars."""
+    keys_str = os.getenv("SCRAPER_API_KEYS", "").strip()
+    if keys_str:
+        return [k.strip() for k in keys_str.split(",") if k.strip()]
+    single_key = os.getenv("SCRAPER_API_KEY", "").strip()
+    return [single_key] if single_key else []
+
+def _fetch_via_scraperapi(url: str, api_keys: Optional[List[str]] = None) -> str:
+    keys = api_keys if api_keys is not None else get_scraper_api_keys()
+    if not keys:
+        raise ValueError("Chưa cấu hình SCRAPER_API_KEYS hoặc SCRAPER_API_KEY trong .env")
+
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     }
-    req = urllib.request.Request(scraper_url, headers=headers)
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return resp.read().decode("utf-8")
+
+    last_err: Optional[Exception] = None
+    for idx, key in enumerate(keys):
+        try:
+            scraper_url = f"https://api.scraperapi.com?api_key={key.strip()}&url={urllib.parse.quote(url)}"
+            req = urllib.request.Request(scraper_url, headers=headers)
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                print(f"⚡ [ScraperAPI] Request thành công với key #{idx + 1} ({key[:6]}...)")
+                return resp.read().decode("utf-8")
+        except urllib.error.HTTPError as e:
+            last_err = e
+            # 403 / 429 = out of credits / rate limit -> rotate to next key
+            if e.code in (403, 429):
+                print(f"⚠️ [ScraperAPI] Key #{idx + 1} ({key[:6]}...) chạm limit (HTTP {e.code}). Chuyển sang key tiếp theo...")
+                continue
+            raise
+        except Exception as e:
+            last_err = e
+            print(f"⚠️ [ScraperAPI] Key #{idx + 1} ({key[:6]}...) gặp lỗi: {e}. Thử key tiếp theo...")
+            continue
+
+    raise RuntimeError(f"Tất cả các key ScraperAPI đều thất bại hoặc hết credit: {last_err}")
 
 def extract_quizlet_id(url: str) -> Optional[str]:
     match = re.search(r"quizlet\.com/(?:[a-zA-Z]{2}/)?(\d+)", url)
@@ -370,6 +441,11 @@ def get_cached_quizlet_set(quizlet_id: str) -> Optional[QuizletScrapeResult]:
     return None
 
 def save_cached_quizlet_set(quizlet_id: str, result: QuizletScrapeResult):
+    # INCOMPLETE CACHE GUARD: Never cache truncated sets (e.g. 100/1000 terms)
+    if result.is_truncated:
+        print(f"🛡️ [Cache Guard] KHÔNG lưu học phần ID {quizlet_id} vào cache vì bị cắt cụt ({len(result.terms)}/{result.total_declared} từ).")
+        return
+
     try:
         from database import SessionLocal
         from models import QuizletCache
@@ -404,21 +480,7 @@ async def scrape_quizlet_url(url: str) -> QuizletScrapeResult:
             print(f"⚡ [Global Cache] Trả về ngay lập tức học phần ID {quizlet_id} ({len(cached_result.terms)} từ) không cần cào mạng!")
             return cached_result
 
-    scraper_key = os.getenv("SCRAPER_API_KEY", "").strip()
-
-    # 1. Primary for Cloud / Production: Use ScraperAPI if configured (100% bypass Cloudflare & PerimeterX)
-    if scraper_key:
-        try:
-            html_content = await asyncio.to_thread(_fetch_via_scraperapi, safe_url, scraper_key)
-            result = parse_quizlet_html(html_content)
-            if result.terms:
-                if quizlet_id:
-                    await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)
-                return result
-        except Exception as e:
-            print(f"ScraperAPI fetch failed: {e}")
-
-    # 2. Try fast direct request (works on residential IPs if not blocked)
+    # 1. Primary Free: Fast direct request (works on residential IPs or unblocked links for 0đ)
     try:
         html_content = await asyncio.to_thread(_fetch_html_sync, safe_url)
         result = parse_quizlet_html(html_content)
@@ -429,7 +491,7 @@ async def scrape_quizlet_url(url: str) -> QuizletScrapeResult:
     except Exception:
         pass
 
-    # 3. Fallback: Use Playwright Chromium with anti-detection args
+    # 2. Secondary Free: Playwright Chromium with anti-detection args (0đ)
     try:
         html_content = await _fetch_html_playwright(safe_url)
         result = parse_quizlet_html(html_content)
@@ -437,18 +499,36 @@ async def scrape_quizlet_url(url: str) -> QuizletScrapeResult:
             if quizlet_id:
                 await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)
             return result
-    except Exception as e:
-        err_msg = str(e)
-        if "Executable doesn't exist" in err_msg or "playwright install" in err_msg:
-            reason = "Máy chủ chưa cài trình duyệt (cần cấu hình SCRAPER_API_KEY)"
-        elif "Timeout" in err_msg or "timed out" in err_msg.lower():
-            reason = "Quá thời gian kết nối tới Quizlet"
-        else:
-            reason = "Quizlet yêu cầu xác thực bot"
-        raise QuizletBlockedException(
-            f"Không thể cào tự động ({reason}). Vui lòng dùng tab 'Dán text Quizlet' để nhập ngay!"
-        )
+    except Exception:
+        pass
 
-    raise ValueError(
-        "Không tìm thấy thẻ từ vựng nào trong link này (có thể do học phần để chế độ riêng tư). Hãy dùng tab 'Dán text Quizlet' nhé!"
+    # 3. Last Resort Fallback: Use ScraperAPI if configured (only when step 1 & 2 are blocked)
+    scraper_keys = get_scraper_api_keys()
+    if scraper_keys:
+        try:
+            print(f"🛡️ [Scraper Fallback] Kích hoạt ScraperAPI fallback với {len(scraper_keys)} keys...")
+            # Secret Trick: Quizlet's /print endpoint returns 100% of all cards (up to 1000+) in pageProps.terms
+            # without 100-card pagination truncation!
+            target_scrape_url = f"https://quizlet.com/{quizlet_id}/print" if quizlet_id else safe_url
+            try:
+                html_content = await asyncio.to_thread(_fetch_via_scraperapi, target_scrape_url, scraper_keys)
+                result = parse_quizlet_html(html_content)
+                if result.terms:
+                    if quizlet_id:
+                        await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)
+                    return result
+            except Exception as print_err:
+                print(f"ScraperAPI /print attempt failed: {print_err}, trying standard URL...")
+                html_content = await asyncio.to_thread(_fetch_via_scraperapi, safe_url, scraper_keys)
+                result = parse_quizlet_html(html_content)
+                if result.terms:
+                    if quizlet_id:
+                        await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)
+                    return result
+        except Exception as e:
+            print(f"ScraperAPI fallback failed: {e}")
+
+    # If all tiers failed, raise informative exception
+    raise QuizletBlockedException(
+        "Quizlet yêu cầu xác thực bot hoặc học phần bị khóa. Vui lòng dùng tab 'Dán text Quizlet' (Trên Quizlet bấm '...' -> 'Xuất/Export' -> Copy text) để nhập ngay tức thì!"
     )
