@@ -39,43 +39,17 @@ def clean_for_tts(text: str) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
-from pathlib import Path
-import config
-from services.voice_slots import AZURE_FALLBACK_VOICE
-
-
 def cache_key_for(text: str, voice: str, rate: str = "0%", pitch: str = "0%") -> str:
     return get_audio_cache_key(f"{text}_{rate}_{pitch}", voice)
 
 
-def has_audio_available(db: Session, text: str, voice: str, rate: str = "0%", pitch: str = "0%") -> bool:
-    """True neu tu nay da co audio san (o disk hoac DB), bao gom ca ban Azure da co."""
-    # 1. Kiem tra key cua voice yeu cau (local hoac azure)
-    key_requested = cache_key_for(text, voice, rate, pitch)
-    disk_file = Path(config.AUDIO_CACHE_DIR) / f"{key_requested}.mp3"
-    if disk_file.exists() or db.get(models.AudioCache, key_requested) is not None:
-        return True
-
-    # 2. Kiem tra key cua ban Azure Sonia fallback da co san truoc day
-    if voice != AZURE_FALLBACK_VOICE:
-        azure_key = cache_key_for(text, AZURE_FALLBACK_VOICE, rate, pitch)
-        azure_disk_file = Path(config.AUDIO_CACHE_DIR) / f"{azure_key}.mp3"
-        if azure_disk_file.exists() or db.get(models.AudioCache, azure_key) is not None:
-            return True
-
-    return False
-
-
 def enqueue_texts(db: Session, texts: List[str], voice: str,
                   rate: str = "0%", pitch: str = "0%") -> int:
-    """Xep hang cac text chua co job va chua co audio san. Idempotent theo PK. Tra ve so job moi."""
+    """Xep hang cac text chua co job. Idempotent theo PK. Tra ve so job moi."""
     queued = 0
     for raw in texts:
         text = (raw or "").strip()
         if not text or len(text) > 300:
-            continue
-        # Neu da co san audio (ke ca giong Azure truoc do) -> bo qua, khong can render lai!
-        if has_audio_available(db, text, voice, rate, pitch):
             continue
         key = cache_key_for(text, voice, rate, pitch)
         if db.get(models.RenderJob, key) is not None:

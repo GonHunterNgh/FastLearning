@@ -240,39 +240,3 @@ def test_sync_data_auto_enqueues_set_words(auth_user):
         db.query(models.StudySet).filter(models.StudySet.id == "set_sync_delta_audio_test").delete()
         db.commit()
         db.close()
-
-
-def test_existing_azure_audio_is_reused_and_not_enqueued():
-    """Từ đã có sẵn audio Azure -> tái sử dụng luôn, không enqueue RenderJob"""
-    word = "alreadyazureword"
-    voice = DEFAULT_VOICE  # local-nu-anh-nhe
-    azure_voice = AZURE_FALLBACK_VOICE  # en-GB-SoniaNeural
-
-    azure_key = cache_key_for(word, azure_voice, "0%", "0%")
-    local_key = cache_key_for(word, voice, "0%", "0%")
-
-    azure_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), azure_key)
-    atomic_write_bytes(azure_disk_file, b"\xff\xf3mockazurecontent")
-
-    db = _db()
-    try:
-        # Xóa job nếu có từ trước
-        db.query(models.RenderJob).filter(models.RenderJob.cache_key.in_([local_key, azure_key])).delete()
-        db.commit()
-
-        # Gọi API TTS với local voice
-        resp = client.post("/api/tts", json={"text": word, "voice": voice})
-        assert resp.status_code == 200
-        # Trả về audio Azure đã có sẵn mà không cần gọi network hay render lại
-        assert resp.content == b"\xff\xf3mockazurecontent"
-        assert resp.headers.get("X-Audio-Cached") == "true"
-
-        # Kiểm tra tuyệt đối KHÔNG bị enqueue vào RenderJob
-        assert db.get(models.RenderJob, local_key) is None
-    finally:
-        if azure_disk_file.exists():
-            azure_disk_file.unlink()
-        db.query(models.RenderJob).filter(models.RenderJob.cache_key.in_([local_key, azure_key])).delete()
-        db.commit()
-        db.close()
-

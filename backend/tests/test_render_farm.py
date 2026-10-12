@@ -8,12 +8,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pytest
 from fastapi.testclient import TestClient
 
-import config
 from auth import create_access_token, hash_password
 from database import Base, SessionLocal, engine
 import models
 from main import app
-from services.audio_serve import disk_path
 from services.render_queue import clean_for_tts, enqueue_texts, enqueue_words, cache_key_for
 
 Base.metadata.create_all(bind=engine)
@@ -130,15 +128,9 @@ def test_heartbeat_and_status(admin_user):
 
 
 def test_enqueue_pending_upload_flow(admin_user):
-    flow_key = cache_key_for("renderflowword", "local-nu-anh-nhe")
-    disk_f = disk_path(Path(config.AUDIO_CACHE_DIR), flow_key)
-    if disk_f.exists():
-        disk_f.unlink()
-
     db = _db()
     try:
         db.query(models.RenderJob).filter(models.RenderJob.text == "renderflowword").delete()
-        db.query(models.AudioCache).filter(models.AudioCache.text == "renderflowword").delete()
         db.commit()
     finally:
         db.close()
