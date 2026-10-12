@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 import config
 import models
-from auth import get_admin_user, get_current_approved_user
+from auth import get_admin_user
 from database import get_db
 from middleware.rate_limiter import rate_limit
 from models import User
@@ -51,7 +51,7 @@ def _is_mp3(data: bytes) -> bool:
 @router.post("/enqueue")
 @rate_limit(max_requests=20, window_seconds=60, endpoint_name="render_enqueue", bypass_authenticated=False)
 def enqueue_jobs(req: EnqueueRequest, request: Request,
-                 user: User = Depends(get_current_approved_user),
+                 user: User = Depends(get_admin_user),
                  db: Session = Depends(get_db)):
     try:
         voice, rate, pitch = validate_ssml_params(req.voice, req.rate, req.pitch)

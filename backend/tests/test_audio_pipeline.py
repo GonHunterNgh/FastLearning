@@ -46,6 +46,10 @@ def auth_user():
         db.close()
 
 
+def _admin_headers():
+    return {"Authorization": f"Bearer {create_access_token({'sub': '1', 'username': 'admin', 'role': 'admin'})}"}
+
+
 def test_audio_pipeline_disk_cache_hit(tmp_path, monkeypatch):
     """Tầng 1: Disk Cache hit -> Trả FileResponse với header X-Audio-Cached: true"""
     word = "diskcachetestword"
@@ -59,7 +63,7 @@ def test_audio_pipeline_disk_cache_hit(tmp_path, monkeypatch):
     atomic_write_bytes(disk_file, b"\xff\xf3mockdiskcontent")
 
     try:
-        resp = client.post("/api/tts", json={"text": word, "voice": voice, "rate": rate, "pitch": pitch})
+        resp = client.post("/api/tts", json={"text": word, "voice": voice, "rate": rate, "pitch": pitch}, headers=_admin_headers())
         assert resp.status_code == 200
         assert resp.headers.get("X-Audio-Cached") == "true"
         assert resp.content == b"\xff\xf3mockdiskcontent"
@@ -87,7 +91,7 @@ def test_audio_pipeline_db_cache_hit(tmp_path):
         db.close()
 
     try:
-        resp = client.post("/api/tts", json={"text": word, "voice": voice, "rate": rate, "pitch": pitch})
+        resp = client.post("/api/tts", json={"text": word, "voice": voice, "rate": rate, "pitch": pitch}, headers=_admin_headers())
         assert resp.status_code == 200
         assert resp.headers.get("X-Audio-Cached") == "true"
         assert resp.content == b"\xff\xf3mockdbcontent"
@@ -134,7 +138,7 @@ def test_audio_pipeline_local_voice_cache_miss_enqueues_and_azure_fallback(monke
     monkeypatch.setattr(TTSService, "synthesize_speech", mock_synthesize)
 
     try:
-        resp = client.post("/api/tts", json={"text": word, "voice": voice, "rate": rate, "pitch": pitch})
+        resp = client.post("/api/tts", json={"text": word, "voice": voice, "rate": rate, "pitch": pitch}, headers=_admin_headers())
         assert resp.status_code == 200
         assert resp.headers.get("X-Voice-Fallback") == "true"
         assert resp.headers.get("X-Audio-Cached") == "false"
@@ -160,8 +164,10 @@ def test_audio_pipeline_local_voice_cache_miss_enqueues_and_azure_fallback(monke
 
 
 def test_sync_data_auto_enqueues_set_words(auth_user):
-    """Khi người dùng đồng bộ (sync data hoặc sync delta), các từ vựng mới tự động được enqueue vào RenderJob"""
-    headers = {"Authorization": f"Bearer {auth_user['token']}"}
+    """Khi ADMIN đồng bộ, các từ vựng mới tự động được enqueue vào RenderJob.
+    User thường sync thì KHÔNG enqueue (giọng local tạm chỉ phục vụ admin)."""
+    admin_headers = _admin_headers()
+    user_headers = {"Authorization": f"Bearer {auth_user['token']}"}
 
     term1 = "synctestword1 (v)"
     term2 = "synctestword2"
@@ -191,8 +197,8 @@ def test_sync_data_auto_enqueues_set_words(auth_user):
         "folders": [],
     }
 
-    # Test POST /api/sync/data
-    resp = client.post("/api/sync/data", json=payload, headers=headers)
+    # Test POST /api/sync/data (admin -> enqueue)
+    resp = client.post("/api/sync/data", json=payload, headers=admin_headers)
     assert resp.status_code == 200
 
     db = _db()
@@ -227,7 +233,7 @@ def test_sync_data_auto_enqueues_set_words(auth_user):
         "folders": [],
     }
 
-    resp = client.post("/api/sync/delta", json=payload_delta, headers=headers)
+    resp = client.post("/api/sync/delta", json=payload_delta, headers=admin_headers)
     assert resp.status_code == 200
 
     db = _db()
@@ -276,3 +282,37 @@ def test_existing_azure_audio_is_reused_and_not_enqueued():
         db.commit()
         db.close()
 
+
+
+def test_non_admin_forced_to_azure_voice(auth_user):
+    """User thường xin giọng local -> bị ép về Azure Sonia; admin vẫn nghe local.
+    Sync của user thường cũng không enqueue job local."""
+    word = "admingateword"
+    local_key = cache_key_for(word, DEFAULT_VOICE, "0%", "0%")
+    azure_key = cache_key_for(word, AZURE_FALLBACK_VOICE, "0%", "0%")
+    local_file = disk_path(Path(config.AUDIO_CACHE_DIR), local_key)
+    azure_file = disk_path(Path(config.AUDIO_CACHE_DIR), azure_key)
+    atomic_write_bytes(local_file, b"\xff\xf3mocklocalonly")
+    atomic_write_bytes(azure_file, b"\xff\xf3mockazureonly")
+    try:
+        user_headers = {"Authorization": f"Bearer {auth_user['token']}"}
+        r_user = client.post("/api/tts", json={"text": word, "voice": DEFAULT_VOICE}, headers=user_headers)
+        assert r_user.status_code == 200
+        assert r_user.content == b"\xff\xf3mockazureonly"
+        r_admin = client.post("/api/tts", json={"text": word, "voice": DEFAULT_VOICE}, headers=_admin_headers())
+        assert r_admin.status_code == 200
+        assert r_admin.content == b"\xff\xf3mocklocalonly"
+
+        from routes.sync_routes import _enqueue_set_words
+        db = _db()
+        try:
+            n = _enqueue_set_words(db, [{"cards": [{"term": "gateusersyncword"}]}], is_admin=False)
+            assert db.get(models.RenderJob, cache_key_for("gateusersyncword", DEFAULT_VOICE, "0%", "0%")) is None
+        finally:
+            db.query(models.RenderJob).filter(models.RenderJob.text == "gateusersyncword").delete()
+            db.commit()
+            db.close()
+    finally:
+        for f in (local_file, azure_file):
+            if f.exists():
+                f.unlink()

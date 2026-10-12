@@ -13,8 +13,11 @@ from services.voice_slots import DEFAULT_VOICE
 router = APIRouter(prefix="/api/sync", tags=["Sync"])
 
 
-def _enqueue_set_words(db: Session, sets_data: List[Dict[str, Any]]) -> None:
-    """Tự động enqueue các từ vựng mới khi lưu bộ từ vựng vào render queue."""
+def _enqueue_set_words(db: Session, sets_data: List[Dict[str, Any]], is_admin: bool = False) -> None:
+    """Tự động enqueue các từ vựng mới khi lưu bộ từ vựng vào render queue.
+    Tam thoi chi enqueue cho admin (test giong local), user thuong nghe Azure."""
+    if not is_admin:
+        return
     try:
         words = []
         for s in sets_data:
@@ -194,7 +197,7 @@ def save_user_data(
                 print(f"Error registering QuizletCache: {e}")
 
     # Tự động enqueue các từ vựng mới vào hang doi render Mac
-    _enqueue_set_words(db, payload.sets)
+    _enqueue_set_words(db, payload.sets, is_admin=(current_user.role == "admin"))
 
     return {
         "success": True,
@@ -338,7 +341,7 @@ def save_user_data_delta(
     db.commit()
 
     # Tự động enqueue các từ vựng mới vào hang doi render Mac
-    _enqueue_set_words(db, payload.sets)
+    _enqueue_set_words(db, payload.sets, is_admin=(current_user.role == "admin"))
 
     return {
         "success": True,
