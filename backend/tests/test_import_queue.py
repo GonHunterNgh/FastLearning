@@ -128,7 +128,7 @@ async def test_import_job_timeout_releases_worker(monkeypatch):
     queue_mgr = ImportQueueManager()
     queue_mgr.start_worker()
 
-    async def _slow_scrape(url):
+    async def _slow_scrape(url, *args, **kwargs):
         await asyncio.sleep(1.0)
         return QuizletScrapeResult(title="Slow", terms=[{"term": "a", "definition": "b"}])
 
@@ -138,7 +138,7 @@ async def test_import_job_timeout_releases_worker(monkeypatch):
     )
 
     call_count = 0
-    async def _mock_scrape(url):
+    async def _mock_scrape(url, *args, **kwargs):
         nonlocal call_count
         call_count += 1
         if call_count == 1:

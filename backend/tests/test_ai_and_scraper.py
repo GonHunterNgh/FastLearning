@@ -113,3 +113,48 @@ async def test_generate_sense_examples_mock():
         assert data["examples"][0]["id"] == "s1"
         assert "en" in data["examples"][0]
         assert "vi" in data["examples"][0]
+
+def test_incomplete_cache_guard_and_purge():
+    from main import app
+    from fastapi.testclient import TestClient
+    from services.quizlet_scraper import QuizletScrapeResult, save_cached_quizlet_set, get_cached_quizlet_set
+    from database import SessionLocal
+    from models import QuizletCache
+
+    client = TestClient(app)
+    qid = "999999999"
+
+    # Clean up first
+    db = SessionLocal()
+    try:
+        db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).delete()
+        db.commit()
+    finally:
+        db.close()
+
+    # 1. Guard against truncated set
+    truncated_res = QuizletScrapeResult(
+        title="1000 Từ Vựng Cốt Lõi",
+        terms=[{"term": f"word_{i}", "definition": f"def_{i}"} for i in range(100)],
+        total_declared=1000
+    )
+    save_cached_quizlet_set(qid, truncated_res)
+    # Should NOT be in cache
+    assert get_cached_quizlet_set(qid) is None
+
+    # 2. Complete set can be saved
+    full_res = QuizletScrapeResult(
+        title="1000 Từ Vựng Cốt Lõi",
+        terms=[{"term": f"word_{i}", "definition": f"def_{i}"} for i in range(100)],
+        total_declared=100
+    )
+    save_cached_quizlet_set(qid, full_res)
+    cached = get_cached_quizlet_set(qid)
+    assert cached is not None
+    assert len(cached.terms) == 100
+
+    # 3. Purge endpoint deletes it
+    del_res = client.delete(f"/api/import-quizlet/cache/{qid}")
+    assert del_res.status_code == 200
+    assert del_res.json()["deleted_count"] == 1
+    assert get_cached_quizlet_set(qid) is None

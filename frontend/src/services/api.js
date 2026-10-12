@@ -73,7 +73,7 @@ export async function enrichWords(words, customApiKey = null, customModel = null
   return cards;
 }
 
-export async function enqueueQuizletImport(url, autoIpa = true, folderId = null, signal = null) {
+export async function enqueueQuizletImport(url, autoIpa = true, folderId = null, signal = null, bypassCache = false) {
   const response = await fetch('/api/import-quizlet/enqueue', {
     method: 'POST',
     headers: {
@@ -83,6 +83,7 @@ export async function enqueueQuizletImport(url, autoIpa = true, folderId = null,
       url,
       auto_ipa: Boolean(autoIpa),
       folder_id: folderId || null,
+      bypass_cache: Boolean(bypassCache),
     }),
     signal,
   });

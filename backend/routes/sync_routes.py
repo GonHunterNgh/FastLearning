@@ -153,8 +153,15 @@ def save_user_data(
                 ]
                 if terms_clean:
                     if cached_entry:
-                        cached_entry.title = s_data.get("title", cached_entry.title)
-                        cached_entry.terms = json.dumps(terms_clean, ensure_ascii=False)
+                        old_terms_count = 0
+                        try:
+                            old_terms_count = len(json.loads(cached_entry.terms)) if cached_entry.terms else 0
+                        except Exception:
+                            pass
+                        # Never downgrade a 1000-term cache with a 100-term set
+                        if len(terms_clean) >= old_terms_count:
+                            cached_entry.title = s_data.get("title", cached_entry.title)
+                            cached_entry.terms = json.dumps(terms_clean, ensure_ascii=False)
                     else:
                         new_cache = QuizletCache(
                             quizlet_id=qid,
@@ -288,8 +295,14 @@ def save_user_data_delta(
                 ]
                 if terms_clean:
                     if cached_entry:
-                        cached_entry.title = s_data.get("title", cached_entry.title)
-                        cached_entry.terms = json.dumps(terms_clean, ensure_ascii=False)
+                        old_terms_count = 0
+                        try:
+                            old_terms_count = len(json.loads(cached_entry.terms)) if cached_entry.terms else 0
+                        except Exception:
+                            pass
+                        if len(terms_clean) >= old_terms_count:
+                            cached_entry.title = s_data.get("title", cached_entry.title)
+                            cached_entry.terms = json.dumps(terms_clean, ensure_ascii=False)
                     else:
                         db.add(QuizletCache(
                             quizlet_id=qid,

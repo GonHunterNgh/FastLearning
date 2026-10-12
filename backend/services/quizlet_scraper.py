@@ -428,7 +428,15 @@ def get_cached_quizlet_set(quizlet_id: str) -> Optional[QuizletScrapeResult]:
                     {"term": c.get("term", ""), "definition": c.get("definition", ""), "ipa": c.get("ipa", "")}
                     for c in cards if c.get("term") and c.get("definition")
                 ]
-                if terms:
+                has_larger_number = False
+                for match in re.finditer(r'\b([1-9]\d{2,})\b', candidate.title or ""):
+                    try:
+                        if int(match.group(1)) > len(terms):
+                            has_larger_number = True
+                            break
+                    except ValueError:
+                        pass
+                if terms and not (len(terms) <= 100 and (has_larger_number or "1000" in (candidate.title or ""))):
                     result = QuizletScrapeResult(title=candidate.title, terms=terms)
                     # Automatically index into QuizletCache for future instant lookups
                     save_cached_quizlet_set(quizlet_id, result)
@@ -469,16 +477,28 @@ def save_cached_quizlet_set(quizlet_id: str, result: QuizletScrapeResult):
     except Exception as e:
         print(f"Lỗi khi ghi cache Quizlet: {e}")
 
-async def scrape_quizlet_url(url: str) -> QuizletScrapeResult:
+async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletScrapeResult:
     safe_url = validate_quizlet_url(url)
     quizlet_id = extract_quizlet_id(safe_url)
 
     # 0. Check Global Cache: Clone immediately if anyone already imported this set (0ms, 0 credits)
-    if quizlet_id:
+    if quizlet_id and not force_refetch:
         cached_result = await asyncio.to_thread(get_cached_quizlet_set, quizlet_id)
         if cached_result and cached_result.terms:
-            print(f"⚡ [Global Cache] Trả về ngay lập tức học phần ID {quizlet_id} ({len(cached_result.terms)} từ) không cần cào mạng!")
-            return cached_result
+            # If the cached set has only <= 100 terms while the set name suggests more or declared more, bypass!
+            has_larger_number = False
+            for match in re.finditer(r'\b([1-9]\d{2,})\b', cached_result.title or ""):
+                try:
+                    if int(match.group(1)) > len(cached_result.terms):
+                        has_larger_number = True
+                        break
+                except ValueError:
+                    pass
+            if len(cached_result.terms) <= 100 and (has_larger_number or "1000" in (cached_result.title or "")):
+                print(f"⚠️ [Global Cache] Bỏ qua cache cũ bị cụt ({len(cached_result.terms)} từ, tiêu đề '{cached_result.title}') của học phần {quizlet_id}. Bắt đầu cào lại đầy đủ...")
+            else:
+                print(f"⚡ [Global Cache] Trả về ngay lập tức học phần ID {quizlet_id} ({len(cached_result.terms)} từ) không cần cào mạng!")
+                return cached_result
 
     # 1. Primary Free: Fast direct request (works on residential IPs or unblocked links for 0đ)
     try:

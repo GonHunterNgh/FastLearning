@@ -9,11 +9,12 @@ AVERAGE_JOB_DURATION_SEC = 8
 IMPORT_JOB_TIMEOUT_SEC = 45
 
 class ImportJob:
-    def __init__(self, job_id: str, url: str, folder_id: Optional[str] = None, auto_ipa: bool = True):
+    def __init__(self, job_id: str, url: str, folder_id: Optional[str] = None, auto_ipa: bool = True, bypass_cache: bool = False):
         self.job_id: str = job_id
         self.url: str = url
         self.folder_id: Optional[str] = folder_id
         self.auto_ipa: bool = auto_ipa
+        self.bypass_cache: bool = bypass_cache
         self.status: str = "queued"  # queued | processing | completed | failed | cancelled
         self.progress_msg: str = "Đang chờ đến lượt trong hàng đợi..."
         self.progress_percent: int = 5
@@ -68,11 +69,11 @@ class ImportQueueManager:
             self._worker_task = None
             print("🛑 [ImportQueue] Đã dừng tiến trình hàng đợi ngầm.")
 
-    async def enqueue(self, url: str, folder_id: Optional[str] = None, auto_ipa: bool = True) -> Dict[str, Any]:
+    async def enqueue(self, url: str, folder_id: Optional[str] = None, auto_ipa: bool = True, bypass_cache: bool = False) -> Dict[str, Any]:
         # Validate URL immediately before queueing
         safe_url = validate_quizlet_url(url)
         job_id = f"job-{uuid.uuid4().hex[:12]}"
-        job = ImportJob(job_id=job_id, url=safe_url, folder_id=folder_id, auto_ipa=auto_ipa)
+        job = ImportJob(job_id=job_id, url=safe_url, folder_id=folder_id, auto_ipa=auto_ipa, bypass_cache=bypass_cache)
 
         async with self._lock:
             # Clean up ancient jobs (> 1 hour old)
@@ -172,7 +173,10 @@ class ImportQueueManager:
                 
                 # Step 1: Scrape Quizlet
                 try:
-                    result = await asyncio.wait_for(scrape_quizlet_url(safe_url), timeout=IMPORT_JOB_TIMEOUT_SEC)
+                    result = await asyncio.wait_for(
+                        scrape_quizlet_url(safe_url, force_refetch=job.bypass_cache),
+                        timeout=IMPORT_JOB_TIMEOUT_SEC
+                    )
                 except (asyncio.TimeoutError, TimeoutError):
                     raise ValueError("Quá 45s chưa cào xong, thử lại hoặc dùng tab Dán text.")
 

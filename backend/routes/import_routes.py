@@ -16,6 +16,7 @@ class EnqueueImportRequest(BaseModel):
     url: str = Field(..., min_length=10, description="Quizlet set URL")
     folder_id: Optional[str] = Field(None, description="Optional target folder ID")
     auto_ipa: bool = Field(True, description="Whether to automatically generate IPA")
+    bypass_cache: bool = Field(False, description="Whether to force refetch without using cached result")
 
 class PhoneticsBatchRequest(BaseModel):
     terms: List[str] = Field(..., description="List of terms to get IPA transcription for")
@@ -42,6 +43,7 @@ async def enqueue_quizlet_import(req: EnqueueImportRequest, request: Request):
             url=req.url,
             folder_id=req.folder_id,
             auto_ipa=req.auto_ipa,
+            bypass_cache=req.bypass_cache,
         )
         return {
             "success": True,
@@ -51,6 +53,19 @@ async def enqueue_quizlet_import(req: EnqueueImportRequest, request: Request):
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@router.delete("/api/import-quizlet/cache/{quizlet_id}")
+async def purge_quizlet_cache(quizlet_id: str):
+    """Purges a specific Quizlet set from QuizletCache table."""
+    from database import SessionLocal
+    from models import QuizletCache
+    db = SessionLocal()
+    try:
+        deleted = db.query(QuizletCache).filter(QuizletCache.quizlet_id == quizlet_id).delete()
+        db.commit()
+        return {"success": True, "deleted_count": deleted}
+    finally:
+        db.close()
 
 @router.get("/api/import-quizlet/status/{job_id}")
 async def get_quizlet_import_status(job_id: str):
