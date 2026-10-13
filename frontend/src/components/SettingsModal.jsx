@@ -218,11 +218,14 @@ export default function SettingsModal({
                   onChange={(e) => handleChange('speechVoice', e.target.value)}
                   style={{ fontSize: 13, padding: '6px 10px' }}
                 >
-                  <option value="en-GB-SoniaNeural">Giọng 1 (Nữ Anh)</option>
-                  <option value="en-GB-RyanNeural">Giọng 2 (Nam Anh)</option>
-                  <option value="en-US-Nova:DragonHDLatestNeural">Giọng 3 (Nữ Mỹ)</option>
-                  <option value="en-US-ChristopherNeural">Giọng 4 (Nam Mỹ)</option>
+                  <option value="en-GB-SoniaNeural">Giọng 1 (Nữ Anh - Chuẩn RP, Mặc định)</option>
+                  <option value="en-GB-RyanNeural">Giọng 2 (Nam Anh - Rõ âm)</option>
+                  <option value="en-US-Nova:DragonHDLatestNeural">Giọng 3 (Nữ Mỹ - DragonHD cao cấp)</option>
+                  <option value="en-US-ChristopherNeural">Giọng 4 (Nam Mỹ - Trầm ấm)</option>
                 </select>
+                <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 4 }}>
+                  ✨ Giọng Azure Neural cao cấp, phát âm tự nhiên
+                </div>
               </div>
 
               <div className="form-group" style={{ gap: 4 }}>

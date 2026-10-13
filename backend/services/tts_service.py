@@ -9,17 +9,33 @@ import httpx
 
 import config
 
+DEFAULT_AZURE_VOICE = "en-GB-SoniaNeural"
 VOICE_REGEX = re.compile(r"^[a-zA-Z0-9\-_:]+$")
 RATE_REGEX = re.compile(r"^[+-]?\d{1,3}%$")
 PITCH_REGEX = re.compile(r"^[+-]?\d{1,3}%$")
+AZURE_VOICE_FORMAT_REGEX = re.compile(r"^[a-z]{2,3}-[A-Z]{2,4}-[a-zA-Z0-9:]+$")
+
+def is_valid_azure_voice(voice: str) -> bool:
+    """Kiểm tra xem voice có phải là tên giọng Azure Speech hợp lệ không."""
+    if not voice or not isinstance(voice, str):
+        return False
+    clean_voice = voice.strip()
+    if clean_voice.startswith("local-"):
+        return False
+    if not VOICE_REGEX.match(clean_voice):
+        return False
+    return bool(AZURE_VOICE_FORMAT_REGEX.match(clean_voice))
+
+def sanitize_azure_voice(voice: str) -> str:
+    """Chuyển đổi an toàn về giọng Azure mặc định nếu voice không hợp lệ (ví dụ local-* hoặc chuỗi lạ)."""
+    if is_valid_azure_voice(voice):
+        return voice.strip()
+    return DEFAULT_AZURE_VOICE
 
 def validate_ssml_params(voice: str, rate: str = "0%", pitch: str = "0%") -> Tuple[str, str, str]:
-    clean_voice = (voice or "").strip()
+    clean_voice = sanitize_azure_voice(voice)
     clean_rate = (rate or "0%").strip()
     clean_pitch = (pitch or "0%").strip()
-
-    if not clean_voice or not VOICE_REGEX.match(clean_voice):
-        raise ValueError("Giọng đọc không hợp lệ. Chỉ chấp nhận ký tự chữ, số, dấu gạch nối và hai chấm.")
 
     if not RATE_REGEX.match(clean_rate):
         raise ValueError("Tốc độ đọc không hợp lệ. Ví dụ hợp lệ: -10%, 0%, +15%.")
@@ -28,6 +44,7 @@ def validate_ssml_params(voice: str, rate: str = "0%", pitch: str = "0%") -> Tup
         raise ValueError("Cao độ giọng không hợp lệ. Ví dụ hợp lệ: -5%, 0%, +10%.")
 
     return clean_voice, clean_rate, clean_pitch
+
 
 # 1 pattern POS duy nhất cho mọi đường key/speak (mirror POS_MAP frontend):
 # (n)/(noun), (v)/(verb), (adj)/(adjective), (adv)/(adverb), (prep), (conj),
