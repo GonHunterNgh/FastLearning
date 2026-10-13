@@ -338,7 +338,7 @@ export function getAppSettings() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_SETTINGS);
     const defaults = {
-      speechVoice: 'local-nu-anh-nhe',
+      speechVoice: 'en-GB-SoniaNeural',
       speechRate: '0%',
       speechKey: '',
       speechRegion: 'southeastasia',
@@ -353,10 +353,26 @@ export function getAppSettings() {
     if (!parsed.groqApiKey && parsed.opencodeApiKey) {
       parsed.groqApiKey = parsed.opencodeApiKey;
     }
+
+    // Auto-migrate: nếu voice cũ là local-* mà người dùng không phải admin thì ép về en-GB-SoniaNeural
+    if (parsed.speechVoice && String(parsed.speechVoice).startsWith('local-')) {
+      let isAdmin = false;
+      try {
+        const userStr = typeof localStorage !== 'undefined' ? localStorage.getItem('quizfast_user_v1') : null;
+        isAdmin = userStr ? JSON.parse(userStr)?.role === 'admin' : false;
+      } catch (_) {}
+      if (!isAdmin) {
+        parsed.speechVoice = 'en-GB-SoniaNeural';
+        try {
+          safeSetItem(STORAGE_KEY_SETTINGS, parsed);
+        } catch (_) {}
+      }
+    }
+
     return parsed;
   } catch (e) {
     return {
-      speechVoice: 'local-nu-anh-nhe',
+      speechVoice: 'en-GB-SoniaNeural',
       speechRate: '0%',
       speechKey: '',
       speechRegion: 'southeastasia',

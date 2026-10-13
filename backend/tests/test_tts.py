@@ -152,3 +152,30 @@ async def test_prefetch_skips_empty_cleaned_terms(tmp_path):
     assert res["errors"] == 0
 
 
+def test_azure_voice_sanitization_and_fallback():
+    from services.tts_service import is_valid_azure_voice, sanitize_azure_voice, validate_ssml_params, DEFAULT_AZURE_VOICE
+
+    assert is_valid_azure_voice("en-GB-SoniaNeural") is True
+    assert is_valid_azure_voice("en-US-ChristopherNeural") is True
+    assert is_valid_azure_voice("en-US-Nova:DragonHDLatestNeural") is True
+    assert is_valid_azure_voice("en-GB-RyanNeural") is True
+
+    # Giọng local hoặc giọng rác bắt buộc là False
+    assert is_valid_azure_voice("local-nu-anh-nhe") is False
+    assert is_valid_azure_voice("local-nu-my-tre") is False
+    assert is_valid_azure_voice("local-nam-my-teen") is False
+    assert is_valid_azure_voice("random_voice") is False
+    assert is_valid_azure_voice("") is False
+    assert is_valid_azure_voice(None) is False
+
+    # sanitize_azure_voice phải tự động map về default voice
+    assert sanitize_azure_voice("local-nu-anh-nhe") == DEFAULT_AZURE_VOICE
+    assert sanitize_azure_voice("random_voice") == DEFAULT_AZURE_VOICE
+    assert sanitize_azure_voice("en-GB-SoniaNeural") == "en-GB-SoniaNeural"
+
+    # validate_ssml_params phải sanitize sạch voice
+    voice, rate, pitch = validate_ssml_params("local-nu-anh-nhe", "0%", "0%")
+    assert voice == DEFAULT_AZURE_VOICE
+
+
+
