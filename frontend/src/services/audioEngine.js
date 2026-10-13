@@ -1,6 +1,7 @@
 import { createLruCache } from './lruCache.js';
 import { parseCardTerm, cleanTextForTTS } from './termParser.js';
 import { getAppSettings } from './storage.js';
+import { kokoroClient, DEFAULT_KOKORO_VOICE } from './kokoroClient.js';
 
 /**
  * Deep AudioEngine Module
@@ -259,6 +260,19 @@ export class AudioEngine {
     this.prewarm();
 
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+    if (settings.useLocalKokoroTTS) {
+      const kokoroVoice = customOptions.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+      const cleanWords = [];
+      for (const raw of rawWords) {
+        const text = cleanTextForTTS(raw);
+        if (text && text.trim()) cleanWords.push(text.trim());
+      }
+      if (cleanWords.length > 0) {
+        kokoroClient.prefetchWords(cleanWords, kokoroVoice).catch(() => {});
+      }
+      return;
+    }
+
     const voice = customOptions.voice || settings.speechVoice || this.activeVoice;
     const rate = customOptions.rate || settings.speechRate || this.activeRate;
 
@@ -445,7 +459,9 @@ export class AudioEngine {
     }
 
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
-    const voice = customOptions.voice || settings.speechVoice || this.activeVoice;
+    const useKokoro = Boolean(settings.useLocalKokoroTTS);
+    const kokoroVoice = customOptions.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+    const voice = useKokoro ? kokoroVoice : (customOptions.voice || settings.speechVoice || this.activeVoice);
     const rate = customOptions.rate || settings.speechRate || this.activeRate;
     const cacheKey = this.getCacheKey(text, voice, rate);
 
@@ -487,9 +503,35 @@ export class AudioEngine {
       }
     }
 
-    // 3. Nếu chưa có trong cache -> gọi API /api/tts
+    // 3. Nếu chưa có trong cache -> ưu tiên Kokoro trên máy, fallback API /api/tts
     if (!audioUrl) {
       const fetchPromise = (async () => {
+        if (useKokoro) {
+          try {
+            const blob = await kokoroClient.synthesize(text, kokoroVoice);
+            const arrayBuffer = await blob.arrayBuffer();
+
+            if (audioCtx && typeof audioCtx.decodeAudioData === 'function') {
+              try {
+                const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+                this.audioBufferCache.set(cacheKey, decoded);
+              } catch (decodeErr) {
+                console.warn('AudioContext decodeAudioData error on Kokoro blob:', decodeErr);
+              }
+            }
+
+            let createdUrl = null;
+            if (typeof URL !== 'undefined') {
+              createdUrl = URL.createObjectURL(blob);
+              this.blobCache.set(cacheKey, createdUrl);
+            }
+            this.prefetchedCacheKeys.add(cacheKey);
+            return createdUrl;
+          } catch (kokoroErr) {
+            console.warn('Kokoro local synthesis failed, falling back to server TTS:', kokoroErr);
+          }
+        }
+
         const payload = {
           text: text.trim(),
           voice,

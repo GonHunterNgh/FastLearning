@@ -140,7 +140,70 @@ export const QUICK_TRIAL_SET = [
   }
 ];
 
-export const GUEST_TWO_SETS = QUICK_TRIAL_SET;
+export const KOKORO_TRIAL_SET = {
+  id: "set-kokoro-trial",
+  title: "⚡ Thử nghiệm Kokoro Offline (100% Chưa Cache)",
+  description: "Bộ từ vựng hoàn toàn mới, chưa từng có trên server hay máy để kiểm tra phát âm on-device & prefetch thông minh.",
+  createdAt: "2026-10-13T18:00:00.000Z",
+  cards: [
+    {
+      id: "c-kokoro-1",
+      term: "serendipity (n)",
+      ipa: "/ˌser.ənˈdɪp.ə.t̬i/",
+      definition: "sự tình cờ may mắn",
+      example: "Finding that book was pure serendipity.",
+      example_vi: "Tìm thấy cuốn sách đó là một sự tình cờ hoàn toàn may mắn.",
+      isStarred: false,
+    },
+    {
+      id: "c-kokoro-2",
+      term: "ephemeral (adj)",
+      ipa: "/ɪˈfem.ər.əl/",
+      definition: "phù du, sớm nở tối tàn",
+      example: "Fame in the internet age can be ephemeral.",
+      example_vi: "Sự nổi tiếng trong thời đại internet có thể rất phù du.",
+      isStarred: false,
+    },
+    {
+      id: "c-kokoro-3",
+      term: "ubiquitous (adj)",
+      ipa: "/juːˈbɪk.wə.t̬əs/",
+      definition: "phổ biến khắp nơi, đâu đâu cũng thấy",
+      example: "Smartphones have become ubiquitous in daily life.",
+      example_vi: "Điện thoại thông minh đã trở nên phổ biến khắp mọi nơi.",
+      isStarred: false,
+    },
+    {
+      id: "c-kokoro-4",
+      term: "mellifluous (adj)",
+      ipa: "/melˈɪf.lu.əs/",
+      definition: "ngọt ngào, êm tai (giọng nói, âm nhạc)",
+      example: "She spoke in a gentle, mellifluous voice.",
+      example_vi: "Cô ấy nói bằng một giọng nhẹ nhàng và vô cùng êm tai.",
+      isStarred: false,
+    },
+    {
+      id: "c-kokoro-5",
+      term: "petrichor (n)",
+      ipa: "/ˈpet.rɪ.kɔːr/",
+      definition: "mùi hương đất dịu mát sau cơn mưa",
+      example: "I love the refreshing smell of petrichor.",
+      example_vi: "Tôi thích mùi hương dịu mát của đất trời sau cơn mưa.",
+      isStarred: false,
+    },
+    {
+      id: "c-kokoro-6",
+      term: "solitude (n)",
+      ipa: "/ˈsɑː.lə.tuːd/",
+      definition: "sự thanh tịnh một mình, nơi tĩnh lặng",
+      example: "He enjoyed the peaceful solitude of the mountains.",
+      example_vi: "Anh ấy tận hưởng sự thanh tịnh yên bình của núi rừng.",
+      isStarred: false,
+    },
+  ],
+};
+
+export const GUEST_TWO_SETS = [...QUICK_TRIAL_SET, KOKORO_TRIAL_SET];
 
 /**
  * Toàn bộ các bộ từ mẫu trên bản local/test (dành cho Admin/Tester)

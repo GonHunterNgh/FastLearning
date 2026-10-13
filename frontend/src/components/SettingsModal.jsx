@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { getAppSettings, saveAppSettings } from '../services/storage';
 import { playAudio, updateUserReminderTime } from '../services/api';
+import { KOKORO_VOICES, DEFAULT_KOKORO_VOICE, kokoroClient } from '../services/kokoroClient';
 import {
   exportToAnkiTSV,
   exportToCSV,
@@ -100,6 +101,59 @@ export default function SettingsModal({
       setPushMsg(`❌ ${err.message || 'Không bật được nhắc học.'}`);
     } finally {
       setIsPushSubscribing(false);
+    }
+  };
+
+  const [kokoroState, setKokoroState] = useState(() => ({
+    status: kokoroClient.status,
+    progress: kokoroClient.progress,
+    error: kokoroClient.error,
+  }));
+  const [kokoroStats, setKokoroStats] = useState(null);
+
+  useEffect(() => {
+    const unsub = kokoroClient.subscribe(setKokoroState);
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      kokoroClient.getStats().then(setKokoroStats).catch(() => {});
+    }
+  }, [isOpen]);
+
+  const handleTestKokoroVoice = async () => {
+    setIsTestingAudio(true);
+    try {
+      const voice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+      const text = "Welcome to QuizFast! Let's practice English.";
+      const blob = await kokoroClient.synthesize(text, voice);
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.onended = () => {
+        setIsTestingAudio(false);
+        URL.revokeObjectURL(url);
+      };
+      audio.onerror = () => {
+        setIsTestingAudio(false);
+        URL.revokeObjectURL(url);
+      };
+      await audio.play();
+      kokoroClient.getStats().then(setKokoroStats).catch(() => {});
+    } catch (err) {
+      setIsTestingAudio(false);
+      toast('Lỗi khi nghe thử giọng offline: ' + (err.message || String(err)), 'error');
+    }
+  };
+
+  const handleClearKokoroCache = async () => {
+    try {
+      await kokoroClient.clearCache();
+      const stats = await kokoroClient.getStats();
+      setKokoroStats(stats);
+      toast('Đã dọn sạch bộ nhớ đệm âm thanh offline', 'success');
+    } catch (e) {
+      toast('Không thể dọn bộ nhớ đệm', 'error');
     }
   };
 
@@ -219,60 +273,153 @@ export default function SettingsModal({
               1. Âm thanh
             </h3>
 
-            <div className="settings-dual-grid" style={{ marginBottom: 10 }}>
-              <div className="form-group" style={{ gap: 4 }}>
-                <label className="form-label" style={{ fontSize: 12 }}>Giọng đọc</label>
-                <select
-                  className="form-input"
-                  value={settings.speechVoice || 'en-GB-SoniaNeural'}
-                  onChange={(e) => handleChange('speechVoice', e.target.value)}
-                  style={{ fontSize: 13, padding: '6px 10px' }}
-                >
-                  <option value="en-GB-SoniaNeural">Giọng 1 (Nữ Anh - Chuẩn RP, Mặc định)</option>
-                  <option value="en-GB-RyanNeural">Giọng 2 (Nam Anh - Rõ âm)</option>
-                  <option value="en-US-Nova:DragonHDLatestNeural">Giọng 3 (Nữ Mỹ - DragonHD cao cấp)</option>
-                  <option value="en-US-ChristopherNeural">Giọng 4 (Nam Mỹ - Trầm ấm)</option>
-                  {isAdmin && (
-                    <optgroup label="✨ Giọng Local (Thử nghiệm Admin)">
-                      <option value="local-nu-anh-nhe">Local: Nữ Anh nhẹ</option>
-                      <option value="local-nu-my-tre">Local: Nữ Mỹ trẻ</option>
-                      <option value="local-nam-my-teen">Local: Nam Mỹ teen</option>
-                    </optgroup>
+            {/* Toggle Chế độ Giọng Offline AI (Kokoro-82M) */}
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '10px 12px',
+              background: 'var(--bg-secondary)',
+              borderRadius: 'var(--radius-sm, 6px)',
+              marginBottom: 12,
+              border: settings.useLocalKokoroTTS ? '1px solid #3b82f6' : '1px solid var(--border-color)'
+            }}>
+              <div style={{ flex: 1, paddingRight: 10 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span>⚡ Giọng Offline AI trên máy (Kokoro 82M)</span>
+                  {settings.useLocalKokoroTTS && (
+                    <span style={{ fontSize: 10, background: '#22c55e', color: '#fff', padding: '1px 6px', borderRadius: 10, fontWeight: 700 }}>BẬT</span>
                   )}
-                </select>
-                <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 4 }}>
-                  {isAdmin ? '✨ Chế độ Admin: Hỗ trợ thử nghiệm cả giọng Azure và Local' : '✨ Giọng Azure Neural cao cấp, phát âm tự nhiên'}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 2 }}>
+                  Xử lý trực tiếp trên trình duyệt, miễn phí vĩnh viễn, tự động tải trước từ vựng.
                 </div>
               </div>
-
-              <div className="form-group" style={{ gap: 4 }}>
-                <label className="form-label" style={{ fontSize: 12 }}>Tốc độ</label>
-                <select
-                  className="form-input"
-                  value={settings.speechRate || '0%'}
-                  onChange={(e) => handleChange('speechRate', e.target.value)}
-                  style={{ fontSize: 13, padding: '6px 10px' }}
-                >
-                  <option value="-20%">0.8x (Chậm)</option>
-                  <option value="-10%">0.9x</option>
-                  <option value="0%">1.0x (Chuẩn)</option>
-                  <option value="+10%">1.1x</option>
-                  <option value="+20%">1.2x (Nhanh)</option>
-                </select>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
                 type="button"
-                className="btn btn-secondary"
-                style={{ fontSize: 12, padding: '6px 14px' }}
-                onClick={handleTestVoice}
-                disabled={isTestingAudio}
+                role="switch"
+                aria-checked={Boolean(settings.useLocalKokoroTTS)}
+                aria-label="Bật giọng Offline AI"
+                onClick={() => handleChange('useLocalKokoroTTS', !settings.useLocalKokoroTTS)}
+                style={{
+                  flexShrink: 0,
+                  width: 46,
+                  height: 26,
+                  borderRadius: 13,
+                  border: 'none',
+                  cursor: 'pointer',
+                  padding: 3,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: settings.useLocalKokoroTTS ? 'flex-end' : 'flex-start',
+                  background: settings.useLocalKokoroTTS ? '#22c55e' : 'rgba(148,163,184,0.35)',
+                  transition: 'background 0.2s',
+                }}
               >
-                <span>{isTestingAudio ? 'Đang đọc...' : 'Nghe thử'}</span>
+                <span style={{ width: 20, height: 20, borderRadius: '50%', background: '#fff' }} />
               </button>
             </div>
+
+            {settings.useLocalKokoroTTS ? (
+              <div>
+                <div className="form-group" style={{ gap: 4, marginBottom: 10 }}>
+                  <label className="form-label" style={{ fontSize: 12 }}>Chọn giọng Kokoro AI</label>
+                  <select
+                    className="form-input"
+                    value={settings.kokoroVoice || DEFAULT_KOKORO_VOICE}
+                    onChange={(e) => handleChange('kokoroVoice', e.target.value)}
+                    style={{ fontSize: 13, padding: '6px 10px' }}
+                  >
+                    {KOKORO_VOICES.map((v) => (
+                      <option key={v.id} value={v.id}>{v.label}</option>
+                    ))}
+                  </select>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 4 }}>
+                    {kokoroState.status === 'loading'
+                      ? '⏳ Đang tải model về máy (lần đầu)...'
+                      : '✨ Chuẩn studio tự nhiên, không tốn quota cloud.'}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 12, paddingTop: 10, borderTop: '1px dashed var(--border-color)' }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                    💾 Đã lưu: <strong>{kokoroStats?.count || 0}</strong> từ (~{Math.round((kokoroStats?.estimatedBytes || 0) / 1024)} KB)
+                    {kokoroStats?.isPersisted ? ' • Trường tồn' : ''}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {(kokoroStats?.count || 0) > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ fontSize: 11, padding: '4px 8px', color: '#ef4444' }}
+                        onClick={handleClearKokoroCache}
+                      >
+                        Dọn cache
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ fontSize: 12, padding: '6px 14px' }}
+                      onClick={handleTestKokoroVoice}
+                      disabled={isTestingAudio}
+                    >
+                      <span>{isTestingAudio ? 'Đang phát...' : '▶ Nghe thử'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <div className="settings-dual-grid" style={{ marginBottom: 10 }}>
+                  <div className="form-group" style={{ gap: 4 }}>
+                    <label className="form-label" style={{ fontSize: 12 }}>Giọng đọc (Azure Cloud)</label>
+                    <select
+                      className="form-input"
+                      value={settings.speechVoice || 'en-GB-SoniaNeural'}
+                      onChange={(e) => handleChange('speechVoice', e.target.value)}
+                      style={{ fontSize: 13, padding: '6px 10px' }}
+                    >
+                      <option value="en-GB-SoniaNeural">Giọng 1 (Nữ Anh - Chuẩn RP, Mặc định)</option>
+                      <option value="en-GB-RyanNeural">Giọng 2 (Nam Anh - Rõ âm)</option>
+                      <option value="en-US-Nova:DragonHDLatestNeural">Giọng 3 (Nữ Mỹ - DragonHD cao cấp)</option>
+                      <option value="en-US-ChristopherNeural">Giọng 4 (Nam Mỹ - Trầm ấm)</option>
+                    </select>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 4 }}>
+                      ✨ Giọng Azure Neural cao cấp, phát âm chuẩn native
+                    </div>
+                  </div>
+
+                  <div className="form-group" style={{ gap: 4 }}>
+                    <label className="form-label" style={{ fontSize: 12 }}>Tốc độ</label>
+                    <select
+                      className="form-input"
+                      value={settings.speechRate || '0%'}
+                      onChange={(e) => handleChange('speechRate', e.target.value)}
+                      style={{ fontSize: 13, padding: '6px 10px' }}
+                    >
+                      <option value="-20%">0.8x (Chậm)</option>
+                      <option value="-10%">0.9x</option>
+                      <option value="0%">1.0x (Chuẩn)</option>
+                      <option value="+10%">1.1x</option>
+                      <option value="+20%">1.2x (Nhanh)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ fontSize: 12, padding: '6px 14px' }}
+                    onClick={handleTestVoice}
+                    disabled={isTestingAudio}
+                  >
+                    <span>{isTestingAudio ? 'Đang đọc...' : 'Nghe thử'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 2. Mặt thẻ hiển thị */}
