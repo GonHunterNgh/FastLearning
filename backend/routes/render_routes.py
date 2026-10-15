@@ -1,4 +1,4 @@
-"""Hang doi render cho Mac worker: enqueue -> pending -> upload -> status."""
+"""Hang doi render cho Mac worker: enqueue -> pending -> upload/fail -> status."""
 
 import base64
 import binascii
@@ -18,7 +18,14 @@ from database import get_db
 from middleware.rate_limiter import rate_limit
 from models import User
 from services.audio_serve import disk_path
-from services.render_queue import enqueue_texts, enqueue_words, has_audio_available, save_audio
+from services.render_queue import (
+    enqueue_texts,
+    enqueue_words,
+    fail_job,
+    has_audio_available,
+    recover_stale_jobs,
+    save_audio,
+)
 from services.tts_service import atomic_write_bytes, validate_ssml_params
 
 router = APIRouter(prefix="/api/render", tags=["render"])
@@ -42,6 +49,11 @@ class UploadRequest(BaseModel):
     mp3_base64: str = Field(..., min_length=100)
 
 
+class FailJobRequest(BaseModel):
+    cache_key: str = Field(..., min_length=32, max_length=32)
+    reason: str = Field(default="", max_length=300)
+
+
 def _is_mp3(data: bytes) -> bool:
     if data.startswith(b"ID3"):
         return True
@@ -57,7 +69,8 @@ def enqueue_jobs(req: EnqueueRequest, request: Request,
         voice, rate, pitch = validate_ssml_params(req.voice, req.rate, req.pitch)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    queued = enqueue_texts(db, req.words, voice, rate, pitch)
+    clean_voice = req.voice.strip() if req.voice and req.voice.strip().startswith("local-") else voice
+    queued = enqueue_texts(db, req.words, clean_voice, rate, pitch)
     return {"queued": queued}
 
 
@@ -65,6 +78,7 @@ def enqueue_jobs(req: EnqueueRequest, request: Request,
 def pending_jobs(limit: int = 10, db: Session = Depends(get_db),
                  admin: User = Depends(get_admin_user)):
     limit = max(1, min(limit, 50))
+    recover_stale_jobs(db)
     now = datetime.now(timezone.utc)
     jobs = (db.query(models.RenderJob)
             .filter(models.RenderJob.status == "pending")
@@ -76,7 +90,7 @@ def pending_jobs(limit: int = 10, db: Session = Depends(get_db),
         if has_audio_available(db, j.text, j.voice, j.rate, j.pitch):
             j.status, j.updated_at = "done", now
             continue
-        j.status, j.attempts, j.updated_at = "processing", j.attempts + 1, now
+        j.status, j.attempts, j.updated_at = "processing", (j.attempts or 0) + 1, now
         out.append({
             "cache_key": j.cache_key,
             "text": j.text,
@@ -109,6 +123,15 @@ def upload_render(req: UploadRequest, db: Session = Depends(get_db),
     return {"ok": True, "cache_key": req.cache_key}
 
 
+@router.post("/fail")
+def fail_render_job(req: FailJobRequest, db: Session = Depends(get_db),
+                    admin: User = Depends(get_admin_user)):
+    new_status = fail_job(db, req.cache_key, req.reason)
+    if new_status is None:
+        raise HTTPException(status_code=404, detail="Khong tim thay job.")
+    return {"ok": True, "cache_key": req.cache_key, "status": new_status}
+
+
 @router.post("/heartbeat")
 def worker_heartbeat(admin: User = Depends(get_admin_user)):
     global _worker_last_seen
@@ -118,5 +141,7 @@ def worker_heartbeat(admin: User = Depends(get_admin_user)):
 
 @router.get("/status")
 def worker_status(db: Session = Depends(get_db)):
+    recover_stale_jobs(db)
     pending = db.query(models.RenderJob).filter(models.RenderJob.status == "pending").count()
-    return {"mac_online": is_mac_online(), "pending_jobs": pending}
+    processing = db.query(models.RenderJob).filter(models.RenderJob.status == "processing").count()
+    return {"mac_online": is_mac_online(), "pending_jobs": pending, "processing_jobs": processing}

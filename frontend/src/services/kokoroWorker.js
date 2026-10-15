@@ -36,7 +36,7 @@ async function getTTS(progressCallback) {
 }
 
 self.onmessage = async (e) => {
-  const { id, type, text, voice } = e.data || {};
+  const { id, type, text, voice, speed } = e.data || {};
 
   if (type === 'ping') {
     self.postMessage({ id, type: 'pong' });
@@ -58,8 +58,10 @@ self.onmessage = async (e) => {
   if (type === 'generate') {
     try {
       const tts = await getTTS();
+      const numericSpeed = typeof speed === 'number' && Number.isFinite(speed) ? speed : 1.0;
       const audio = await tts.generate(text, {
         voice: voice || 'bf_emma',
+        speed: numericSpeed,
       });
       const blob = audio.toBlob();
       self.postMessage({ id, type: 'generate_done', blob });

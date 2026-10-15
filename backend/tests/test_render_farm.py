@@ -1,6 +1,7 @@
 import base64
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -14,7 +15,16 @@ from database import Base, SessionLocal, engine
 import models
 from main import app
 from services.audio_serve import disk_path
-from services.render_queue import clean_for_tts, extract_tts_texts, parse_card_term, enqueue_texts, enqueue_words, cache_key_for
+from services.render_queue import (
+    clean_for_tts,
+    extract_tts_texts,
+    parse_card_term,
+    enqueue_texts,
+    enqueue_words,
+    cache_key_for,
+    recover_stale_jobs,
+    prune_audio_cache_if_needed,
+)
 
 Base.metadata.create_all(bind=engine)
 client = TestClient(app)
@@ -100,7 +110,6 @@ def test_clean_for_tts():
     assert clean_for_tts("resilient (adj)") == "resilient"
     assert clean_for_tts("rapidly (adv)") == "rapidly"
     assert clean_for_tts("take care of (phr v)") == "take care of"
-    # Parity voi frontend cleanTextForTTS: chi lay dong dau, vi du render rieng
     assert clean_for_tts("underwater (Adj)\nThe scuba diver explored the sea.") == "underwater"
     assert clean_for_tts("bizarre (adj) The man was wearing a bizarre outfit.") == "bizarre"
     assert clean_for_tts("at present At present, we don't have rooms.") == "at present"
@@ -115,7 +124,6 @@ def test_extract_tts_texts_splits_word_and_example():
         "underwater", "The scuba diver explored the sea."]
     assert extract_tts_texts("altogether") == ["altogether"]
     assert extract_tts_texts("") == []
-    # example field rieng duoc uu tien hon dong dinh kem
     assert extract_tts_texts("niche n.", "She found her niche.") == ["niche n.", "She found her niche."]
 
 
@@ -126,7 +134,6 @@ def test_enqueue_words_and_texts():
         db.commit()
         q1 = enqueue_words(db, ["enqword1 (v)", "enqword2 (n)"], "local-nu-anh-nhe")
         assert q1 == 2
-        # Idempotent
         q2 = enqueue_words(db, ["enqword1 (v)"], "local-nu-anh-nhe")
         assert q2 == 0
     finally:
@@ -144,13 +151,15 @@ def test_heartbeat_and_status(admin_user):
     data = s.json()
     assert data["mac_online"] is True
     assert "pending_jobs" in data
+    assert "processing_jobs" in data
 
 
 def test_enqueue_pending_upload_flow(admin_user):
-    flow_key = cache_key_for("renderflowword", "local-nu-anh-nhe")
-    disk_f = disk_path(Path(config.AUDIO_CACHE_DIR), flow_key)
-    if disk_f.exists():
-        disk_f.unlink()
+    for v in ("local-nu-anh-nhe", "en-GB-SoniaNeural"):
+        fk = cache_key_for("renderflowword", v)
+        df = disk_path(Path(config.AUDIO_CACHE_DIR), fk)
+        if df.exists():
+            df.unlink()
 
     db = _db()
     try:
@@ -161,26 +170,22 @@ def test_enqueue_pending_upload_flow(admin_user):
         db.close()
 
     h = {"Authorization": f"Bearer {admin_user['token']}"}
-    # 1. Enqueue
     r = client.post("/api/render/enqueue", json={"words": ["renderflowword"], "voice": "local-nu-anh-nhe"}, headers=h)
     assert r.status_code == 200
     assert r.json()["queued"] >= 1
 
-    # 2. Get Pending (limit 50 để bắt trúng job vừa enqueue kể cả khi DB có các job test khác)
     p = client.get("/api/render/pending?limit=50", headers=h)
     assert p.status_code == 200
     items = [j for j in p.json() if j["text"] == "renderflowword"]
     assert len(items) == 1
     key = items[0]["cache_key"]
 
-    # 3. Upload rendered MP3
     fake_mp3 = b"\xff\xf3fake" + b"\x00" * 150
     mp3_b64 = base64.b64encode(fake_mp3).decode("utf-8")
     u = client.post("/api/render/upload", json={"cache_key": key, "mp3_base64": mp3_b64}, headers=h)
     assert u.status_code == 200
     assert u.json()["ok"] is True
 
-    # 4. Verify in DB
     db = _db()
     try:
         job = db.get(models.RenderJob, key)
@@ -193,10 +198,90 @@ def test_enqueue_pending_upload_flow(admin_user):
         db.close()
 
 
+def test_stale_processing_job_recovery_and_fail_endpoint(admin_user):
+    """Kiểm tra cơ chế giải cứu job bị kẹt ở processing và endpoint /api/render/fail."""
+    h = {"Authorization": f"Bearer {admin_user['token']}"}
+    stale_key = "a" * 32
+    degen_key = "b" * 32
+
+    db = _db()
+    try:
+        db.query(models.RenderJob).filter(models.RenderJob.cache_key.in_([stale_key, degen_key])).delete()
+        db.commit()
+        old_time = datetime.now(timezone.utc) - timedelta(minutes=10)
+        db.add(models.RenderJob(
+            cache_key=stale_key,
+            text="staleword",
+            voice="local-nu-anh-nhe",
+            status="processing",
+            attempts=1,
+            updated_at=old_time,
+        ))
+        db.add(models.RenderJob(
+            cache_key=degen_key,
+            text="degenword",
+            voice="local-nu-anh-nhe",
+            status="processing",
+            attempts=1,
+            updated_at=datetime.now(timezone.utc),
+        ))
+        db.commit()
+
+        # 1. Gọi recover_stale_jobs -> job bị kẹt > 5 phút phải được đưa về pending
+        recovered = recover_stale_jobs(db, stale_seconds=300)
+        assert recovered >= 1
+        db.refresh(db.get(models.RenderJob, stale_key))
+        assert db.get(models.RenderJob, stale_key).status == "pending"
+
+        # 2. Gọi /api/render/fail với lỗi degenerate -> đánh dấu failed ngay, không kẹt processing
+        res_fail = client.post(
+            "/api/render/fail",
+            json={"cache_key": degen_key, "reason": "audio degenerate (activity=0.12), bo qua upload"},
+            headers=h,
+        )
+        assert res_fail.status_code == 200
+        assert res_fail.json()["status"] == "failed"
+    finally:
+        db.query(models.RenderJob).filter(models.RenderJob.cache_key.in_([stale_key, degen_key])).delete()
+        db.commit()
+        db.close()
+
+
+def test_audio_cache_db_pruning():
+    """Kiểm tra cơ chế giới hạn số bản ghi AudioCache chống tràn 500MB DB."""
+    db = _db()
+    keys = [f"prune_test_key_{i:017d}" for i in range(5)]
+    try:
+        db.query(models.AudioCache).filter(models.AudioCache.cache_key.in_(keys)).delete()
+        db.commit()
+        base_t = datetime.now(timezone.utc) - timedelta(days=10)
+        for i, k in enumerate(keys):
+            db.add(models.AudioCache(
+                cache_key=k,
+                voice="en-GB-SoniaNeural",
+                text=f"word_{i}",
+                rate="0%",
+                pitch="0%",
+                mp3=b"\xff\xf3fake",
+                origin="local",
+                created_at=base_t + timedelta(seconds=i),
+            ))
+        db.commit()
+        total_now = db.query(models.AudioCache).count()
+        if total_now > 2:
+            deleted = prune_audio_cache_if_needed(db, max_rows=total_now - 2)
+            assert deleted == 2
+    finally:
+        db.query(models.AudioCache).filter(models.AudioCache.cache_key.in_(keys)).delete()
+        db.commit()
+        db.close()
+
+
 def test_render_endpoints_auth_guard(auth_user):
     user_header = {"Authorization": f"Bearer {auth_user['token']}"}
     assert client.get("/api/render/pending", headers=user_header).status_code == 403
     assert client.post("/api/render/upload", json={"cache_key": "x" * 32, "mp3_base64": "eA==" * 30}, headers=user_header).status_code == 403
+    assert client.post("/api/render/fail", json={"cache_key": "x" * 32, "reason": "err"}, headers=user_header).status_code == 403
     assert client.post("/api/render/heartbeat", headers=user_header).status_code == 403
 
     assert client.get("/api/render/pending").status_code in (401, 403)

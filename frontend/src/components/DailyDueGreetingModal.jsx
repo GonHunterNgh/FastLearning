@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   BookOpen,
   Sparkles,
+  Zap,
 } from 'lucide-react';
 import {
   isNotificationSupported,
@@ -31,6 +32,7 @@ export default function DailyDueGreetingModal({
   streakData = { currentStreak: 0, bestStreak: 0 },
   totalSetsCount = 0,
   onStartSetDue,
+  onStartGlobalDue,
 }) {
   const [notificationState, setNotificationState] = useState(() => getNotificationPermission());
   const [isRequestingNotif, setIsRequestingNotif] = useState(false);
@@ -57,8 +59,6 @@ export default function DailyDueGreetingModal({
           overflow: 'hidden',
         }}
       >
-
-
         <div style={{ padding: '24px 22px 20px' }}>
           {/* Close button */}
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: -10, marginRight: -10 }}>
@@ -137,6 +137,30 @@ export default function DailyDueGreetingModal({
               </div>
             </div>
           </div>
+
+          {/* Global Due Deck CTA when multiple sets have due cards */}
+          {dueSets.length > 1 && onStartGlobalDue && (
+            <div style={{ marginBottom: 14 }}>
+              <button
+                type="button"
+                className="btn btn-primary daily-featured-btn"
+                style={{
+                  width: '100%',
+                  background: 'linear-gradient(135deg, #4255ff, #7c3aed)',
+                  padding: '13px 16px',
+                  fontSize: 14,
+                  fontWeight: 700,
+                }}
+                onClick={() => {
+                  onClose();
+                  onStartGlobalDue();
+                }}
+              >
+                <Zap size={17} />
+                <span>⚡ Ôn gộp tất cả từ đến hạn hôm nay ({totalDueCount} từ)</span>
+              </button>
+            </div>
+          )}
 
           {/* Featured Top Set Card */}
           {topDueSet && (
@@ -266,14 +290,33 @@ export default function DailyDueGreetingModal({
                   border: 'none',
                   color: '#7282ff',
                   fontWeight: 700,
-                  textDecoration: 'underline',
                   cursor: 'pointer',
                   padding: 0,
+                  textDecoration: 'underline',
                   fontSize: 12,
                 }}
               >
-                {isRequestingNotif ? 'Đang cấp quyền...' : 'Bật thông báo'}
+                {isRequestingNotif ? 'Đang bật...' : 'Bật thông báo'}
               </button>
+            </div>
+          )}
+
+          {isNotificationSupported() && isMobileDevice() && notificationState === 'granted' && (
+            <div
+              style={{
+                marginTop: 14,
+                paddingTop: 12,
+                borderTop: '1px solid rgba(255, 255, 255, 0.06)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                fontSize: 11,
+                color: '#23c289',
+              }}
+            >
+              <CheckCircle2 size={13} />
+              <span>Đã bật thông báo nhắc học tập trên trình duyệt</span>
             </div>
           )}
         </div>

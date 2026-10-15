@@ -174,3 +174,23 @@ test('TDD: getSRSStats computes breakdown of IPU deck states', () => {
   assert.equal(stats.learningCount, 3, 'Cards 2, 3, 4');
   assert.equal(stats.masteredCount, 1, 'Card 5');
 });
+
+
+test('TDD: getSRSStats stage3PlusCount does not double-count stage >= 5 and getGlobalDueCards attaches originSetTitle', async () => {
+  const { getGlobalDueCards } = await import('../src/services/srsEngine.js');
+  const today = '2026-09-19';
+  const cards = [
+    { id: 'c3', term: 't3', srs: { stage: 3, dueDate: today, state: 'learning' } },
+    { id: 'c4', term: 't4', srs: { stage: 4, dueDate: today, state: 'learning' } },
+    { id: 'c5', term: 't5', srs: { stage: 5, dueDate: today, state: 'mastered' } },
+  ];
+  const stats = getSRSStats(cards, today);
+  assert.equal(stats.stage5Count, 1);
+  assert.equal(stats.masteredCount, 1);
+  assert.equal(stats.stage3PlusCount, 3, 'stage 3 + stage 4 + stage 5+ must equal 3 without double counting');
+
+  const globalDue = getGlobalDueCards([{ id: 'set-a', title: 'Bộ A', cards }], today);
+  assert.equal(globalDue.length, 3);
+  assert.equal(globalDue[0].originSetId, 'set-a');
+  assert.equal(globalDue[0].originSetTitle, 'Bộ A');
+});

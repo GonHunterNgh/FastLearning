@@ -54,12 +54,13 @@ def test_data():
         db.commit()
         db.refresh(student2)
 
-    # 3. Sets for student1
+    # 3. Sets for student1 (stage >= 5 is mastered, stage 3 is learning)
     cards_data = [
-        {"term": "cat", "definition": "con mèo", "srs": {"stage": 3, "lastReviewedDate": "2026-10-10", "totalReviews": 4}},
+        {"term": "cat", "definition": "con mèo", "srs": {"stage": 5, "lastReviewedDate": "2026-10-10", "totalReviews": 6}},
+        {"term": "tiger", "definition": "con hổ", "srs": {"stage": 3, "lastReviewedDate": "2026-10-10", "totalReviews": 3}},
         {"term": "dog", "definition": "con chó", "srs": {"stage": 1, "lastReviewedDate": "2026-10-10", "totalReviews": 1}},
     ]
-    st1 = db.query(StudySet).filter(StudySet.id == "set_rep_1").first()
+    st1 = db.query(StudySet).filter(StudySet.id == "set_rep_1", StudySet.user_id == student1.id).first()
     if not st1:
         st1 = StudySet(
             id="set_rep_1",
@@ -68,7 +69,9 @@ def test_data():
             cards=json.dumps(cards_data),
         )
         db.add(st1)
-        db.commit()
+    else:
+        st1.cards = json.dumps(cards_data)
+    db.commit()
 
     # 4. Activity Log for student1
     log1 = db.query(UserActivityLog).filter(
@@ -120,11 +123,12 @@ def test_admin_reports_endpoint(test_data):
     assert data["summary"]["total_students"] >= 2
     assert len(data["leaderboard"]) <= 3
 
-    # Check top student
+    # Check top student: stage 5 = mastered (1), stage 3 + stage 1 = learning (2)
     stu1 = next((s for s in data["students"] if s["username"] == "test_rep_student1"), None)
     assert stu1 is not None
     assert stu1["cards_studied"] >= 20
-    assert stu1["mastered"] >= 1
+    assert stu1["mastered"] == 1
+    assert stu1["learning"] == 2
     assert stu1["tts_count"] >= 10
     assert stu1["ai_count"] >= 2
 
@@ -144,7 +148,6 @@ def test_admin_reports_filters(test_data):
     client = TestClient(app)
     admin_token = test_data["admin_token"]
 
-    # Filter by class_name
     resp_class = client.get(
         "/api/admin/reports/learning?class_name=Lớp A",
         headers={"Authorization": f"Bearer {admin_token}"}
@@ -153,7 +156,6 @@ def test_admin_reports_filters(test_data):
     students_a = resp_class.json()["students"]
     assert all(s["class_name"] == "Lớp A" for s in students_a)
 
-    # Filter by search
     resp_search = client.get(
         "/api/admin/reports/learning?search=Nguyễn",
         headers={"Authorization": f"Bearer {admin_token}"}
@@ -162,7 +164,6 @@ def test_admin_reports_filters(test_data):
     students_search = resp_search.json()["students"]
     assert any("Nguyễn" in s["full_name"] for s in students_search)
 
-    # Filter by periods
     for p in ["today", "week", "month", "year", "all"]:
         r = client.get(
             f"/api/admin/reports/learning?period={p}&date=2026-10-10",
@@ -175,7 +176,6 @@ def test_admin_reports_export_csv(test_data):
     admin_token = test_data["admin_token"]
     student_token = test_data["student_token"]
 
-    # 1. Export with Authorization header
     resp_header = client.get(
         "/api/admin/reports/export-csv?period=today&date=2026-10-10",
         headers={"Authorization": f"Bearer {admin_token}"}
@@ -185,25 +185,23 @@ def test_admin_reports_export_csv(test_data):
     assert "Hạng" in resp_header.text
     assert "test_rep_student1" in resp_header.text
 
-    # 2. Export with ?token= query parameter (for direct browser downloads)
     resp_query = client.get(
         f"/api/admin/reports/export-csv?period=today&date=2026-10-10&token={admin_token}"
     )
     assert resp_query.status_code == 200
     assert "text/csv" in resp_query.headers["content-type"]
 
-    # 3. Non-admin forbidden
     resp_forbid = client.get(
         f"/api/admin/reports/export-csv?token={student_token}"
     )
     assert resp_forbid.status_code == 403
 
-def test_admin_class_progress_includes_streak(test_data):
+def test_admin_class_progress_includes_streak_and_mastered_parity(test_data):
     client = TestClient(app)
     admin_token = test_data["admin_token"]
     
     resp = client.get(
-        "/api/admin/class-progress",
+        "/api/admin/class-progress?date=2026-10-10",
         headers={"Authorization": f"Bearer {admin_token}"}
     )
     assert resp.status_code == 200
@@ -212,5 +210,6 @@ def test_admin_class_progress_includes_streak(test_data):
     stu1 = next((s for s in data["students"] if s["username"] == "test_rep_student1"), None)
     assert stu1 is not None
     assert "streak" in stu1
-    assert stu1["streak"] >= 0
-
+    assert stu1["streak"] >= 1
+    assert stu1["mastered_cards"] == 1
+    assert stu1["has_studied_today"] is True

@@ -109,3 +109,13 @@
 - [2026-10-12] [TTS/Admin Rate Exemption] Burst 15 req `/api/tts` bang admin token tren prod: 10x200 + 5x429 (guest bucket), trong khi local chay cung code cho 15/15 -> Nghi prod dang chay ban cu (stale deploy), kiem tra lai sau redeploy.
 - [2026-10-12] [RenderFarm/Stochastic TTS Quality] OmniVoice MLX ra ngau nhien moi lan generate: cung tu/instruct luc 0.17 luc 0.05; nguong mean co dinh tren 1 mau loai nham ca ban tot -> Best-of-3 giu ban activity cao nhat (ty le khung co tieng >0.02 phai >=0.5), rot thi khong upload de app fallback Azure thay vi phat tieng go. High pitch + tu ngan de collapse -> doi instruct my-tre sang moderate pitch.
 - [2026-10-12] [RenderFarm/Voice Pace] Instruct `young adult + high pitch` noi cuc nhanh voi tu ngan (0.40s/4 am tiet, co khi collapse tieng go); doi sang `middle-aged + moderate pitch` cham ve 0.87s tu nhien. Nguong activity 0.5 loai nham tu ngan chuan (0.4-0.6) -> ha ve 0.3 (go ~0.2 van rot).
+
+
+## L21 — Thông báo nhắc học trên điện thoại ngày nào cũng giống hệt nhau (Static Worker Payload)
+- **Triệu chứng**: Học viên nhận Web Push trên điện thoại mỗi ngày lúc đến giờ hẹn (`reminder_time`), nhưng tiêu đề và nội dung ngày nào cũng y hệt nhau (*"Bạn ơi hôm nay chưa vào học nè! 🌸 — Hôm nay bạn có X bộ từ (Y từ vựng)..."*), kể cả khi đã học trong ngày hoặc có từ mới chạm mốc ôn.
+- **Nguyên nhân gốc**:
+  1. Hàm `_due_reminder_tick_sync()` trong `backend/main.py` (background worker thực sự chạy mỗi 60s) bị gán cứng 1 chuỗi `title` và `body` tĩnh, không dùng `daypart_for_hour()` hay kho câu nhắc đa dạng của `push_routes.py`.
+  2. Logic đếm chỉ cộng gộp tổng `dueDate <= today_str` trên toàn bộ các bộ từ cũ mà không trích xuất tên bộ từ ưu tiên (`top_set_title`), không lấy mẫu từ vựng đến hạn xoay vòng theo ngày (`sample_terms`), và không kiểm tra số từ học viên đã ôn trong ngày (`studied_today_count`).
+- **Quy tắc phòng tránh**:
+  - Mọi đường gửi nhắc học tự động (`_due_reminder_tick_sync`) và thủ công (`send_due_reminders`) phải dùng chung một builder `build_daily_due_notification_payload()` trong `backend/routes/push_routes.py`.
+  - Nội dung push phải xoay vòng theo `day_seed` (ngày thực tế + `user_id`), nêu đích danh tên bộ từ ưu tiên + 2–3 từ vựng mẫu đến hạn trong ngày, và đổi sang thông điệp khích lệ nếu học viên đã học một phần trong ngày (`studied_today_count > 0`).

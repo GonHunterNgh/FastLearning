@@ -33,9 +33,10 @@ import {
   fetchUserData,
   fetchSharedSet,
   fetchAllUsers,
+  checkApprovalStatus,
 } from './services/auth';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
-import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary } from './services/srsEngine';
+import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary, getGlobalDueCards } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder, createFolder, updateFolder, deleteFolder, removeSetFromFolder } from './services/exportFolderEngine';
 import { parseCardTerm } from './services/termParser';
@@ -127,6 +128,53 @@ export default function App() {
       sessionStorage.removeItem('quizfast_pending_banner_dismissed');
     } catch {}
   };
+
+  const [isCheckingApproval, setIsCheckingApproval] = useState(false);
+
+  const handleCheckPendingApproval = useCallback(async (silent = false) => {
+    if (!pendingUser?.username || currentUserRef.current) return;
+    if (!silent) setIsCheckingApproval(true);
+    try {
+      const status = await checkApprovalStatus(pendingUser.username);
+      if (status && status.is_approved) {
+        sessionStorage.removeItem('quizfast_pending_user');
+        sessionStorage.removeItem('quizfast_pending_banner_dismissed');
+        const approvedUsername = pendingUser.username;
+        setPendingUser(null);
+        toast(`🎉 Tài khoản @${approvedUsername} đã được duyệt! Vui lòng đăng nhập để bắt đầu.`, {
+          type: 'success',
+          key: 'approved-ready',
+        });
+        setAuthInitialMode('login');
+        setAuthNotice(`🎉 Tài khoản @${approvedUsername} của bạn đã được Quản trị viên kích hoạt! Vui lòng nhập mật khẩu để vào học ngay.`);
+        setIsAuthOpen(true);
+      } else if (!silent) {
+        toast('Tài khoản của bạn vẫn đang chờ Quản trị viên phê duyệt.', {
+          type: 'info',
+          key: 'approval-pending',
+        });
+      }
+    } catch {
+      if (!silent) {
+        toast('Không thể kiểm tra trạng thái duyệt lúc này. Vui lòng thử lại sau.', {
+          type: 'error',
+          key: 'approval-err',
+        });
+      }
+    } finally {
+      if (!silent) setIsCheckingApproval(false);
+    }
+  }, [pendingUser]);
+
+  // Tự động kiểm tra nhẹ khi học viên quay lại tab
+  useEffect(() => {
+    if (!pendingUser?.username || currentUser) return;
+    const onFocus = () => {
+      handleCheckPendingApproval(true);
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [pendingUser?.username, currentUser, handleCheckPendingApproval]);
 
   const handleDismissPendingBanner = () => {
     setIsPendingBannerDismissed(true);
@@ -546,13 +594,43 @@ export default function App() {
     return folders.find((f) => f.id === activeFolderId) || null;
   }, [folders, activeFolderId]);
 
-  // Active study set
+  const globalDueSessionCardsRef = useRef([]);
+
+  // Active study set (supports '__global_due__' virtual deck across all sets)
   const activeSet = useMemo(() => {
+    if (activeSetId === '__global_due__') {
+      const today = getTodayDateString();
+      const setMap = new Map(sets.map((s) => [s.id, s]));
+      let cards = [];
+      if (globalDueSessionCardsRef.current.length > 0) {
+        cards = globalDueSessionCardsRef.current
+          .map((ref) => {
+            const originSet = setMap.get(ref.originSetId);
+            const liveCard = originSet?.cards?.find((c) => c.id === ref.id);
+            if (!liveCard) return null;
+            return {
+              ...liveCard,
+              originSetId: ref.originSetId,
+              originSetTitle: ref.originSetTitle || originSet?.title || '',
+            };
+          })
+          .filter(Boolean);
+      }
+      if (cards.length === 0) {
+        cards = getGlobalDueCards(sets, today);
+      }
+      return {
+        id: '__global_due__',
+        title: '⚡ Ôn gộp tất cả từ đến hạn hôm nay',
+        description: 'Gộp toàn bộ từ vựng đến hạn hôm nay từ các học phần của bạn',
+        cards,
+      };
+    }
     return filteredSets.find((s) => s.id === activeSetId) || filteredSets[0] || null;
-  }, [filteredSets, activeSetId]);
+  }, [filteredSets, activeSetId, sets]);
 
   const handleShareSet = useCallback(() => {
-    if (!activeSet) return;
+    if (!activeSet || activeSet.id === '__global_due__') return;
     const shareUrl = `${window.location.origin}/?share_set=${encodeURIComponent(activeSet.id)}`;
     const fallback = () => toast(`Không sao chép được tự động — hãy copy thủ công: ${shareUrl}`, {
       type: 'info',
@@ -570,6 +648,7 @@ export default function App() {
 
   // Auto-sync activeSetId when filteredSets changes so selection is never orphaned
   useEffect(() => {
+    if (activeSetId === '__global_due__') return;
     if (filteredSets.length > 0) {
       const isCurrentInFiltered = filteredSets.some((s) => s.id === activeSetId);
       if (!isCurrentInFiltered) {
@@ -648,11 +727,12 @@ export default function App() {
   // Update a single card's IPA on-demand
   const handleUpdateCardIpa = useCallback((cardId, ipa) => {
     if (!activeSet) return;
-    const updatedCards = activeSet.cards.map((c) =>
-      c.id === cardId ? { ...c, ipa } : c
-    );
+    const targetCard = activeSet.cards?.find((c) => c.id === cardId);
+    const targetSetId = targetCard?.originSetId || activeSet.id;
     const updatedSets = sets.map((s) =>
-      s.id === activeSet.id ? { ...s, cards: updatedCards } : s
+      s.id === targetSetId
+        ? { ...s, cards: (s.cards || []).map((c) => (c.id === cardId ? { ...c, ipa } : c)) }
+        : s
     );
     updateSets(updatedSets);
   }, [activeSet, sets, updateSets]);
@@ -681,26 +761,30 @@ export default function App() {
 
   const handleToggleStar = useCallback((cardId) => {
     if (!activeSet) return;
-    const updatedCards = activeSet.cards.map((c) =>
-      c.id === cardId ? { ...c, isStarred: !c.isStarred } : c
-    );
+    const targetCard = activeSet.cards?.find((c) => c.id === cardId);
+    const targetSetId = targetCard?.originSetId || activeSet.id;
     const updatedSets = sets.map((s) =>
-      s.id === activeSet.id ? { ...s, cards: updatedCards } : s
+      s.id === targetSetId
+        ? { ...s, cards: (s.cards || []).map((c) => (c.id === cardId ? { ...c, isStarred: !c.isStarred } : c)) }
+        : s
     );
     updateSets(updatedSets);
   }, [activeSet, sets, updateSets]);
 
   const handleDeleteCard = useCallback((cardId) => {
     if (!activeSet) return;
-    const updatedCards = activeSet.cards.filter((c) => c.id !== cardId);
+    const targetCard = activeSet.cards?.find((c) => c.id === cardId);
+    const targetSetId = targetCard?.originSetId || activeSet.id;
     const updatedSets = sets.map((s) =>
-      s.id === activeSet.id ? { ...s, cards: updatedCards } : s
+      s.id === targetSetId
+        ? { ...s, cards: (s.cards || []).filter((c) => c.id !== cardId) }
+        : s
     );
     updateSets(updatedSets);
   }, [activeSet, sets, updateSets]);
 
   const handleAddCard = useCallback((newCard) => {
-    if (!activeSet) return;
+    if (!activeSet || activeSet.id === '__global_due__') return;
     const updatedCards = [...activeSet.cards, newCard];
     const updatedSets = sets.map((s) =>
       s.id === activeSet.id ? { ...s, cards: updatedCards } : s
@@ -710,11 +794,11 @@ export default function App() {
 
   const handleUpdateCard = useCallback((updatedCard) => {
     if (!activeSet || !updatedCard) return;
-    const updatedCards = activeSet.cards.map((c) =>
-      c.id === updatedCard.id ? { ...c, ...updatedCard } : c
-    );
+    const targetSetId = updatedCard.originSetId || activeSet.id;
     const updatedSets = sets.map((s) =>
-      s.id === activeSet.id ? { ...s, cards: updatedCards } : s
+      s.id === targetSetId
+        ? { ...s, cards: (s.cards || []).map((c) => (c.id === updatedCard.id ? { ...c, ...updatedCard } : c)) }
+        : s
     );
     updateSets(updatedSets);
   }, [activeSet, sets, updateSets]);
@@ -1242,6 +1326,7 @@ export default function App() {
   // Active set due cards count
   const activeSetDueCards = useMemo(() => {
     if (!activeSet || !Array.isArray(activeSet.cards)) return [];
+    if (activeSet.id === '__global_due__') return activeSet.cards;
     return getDueCards(activeSet.cards, todayStr);
   }, [activeSet, todayStr]);
 
@@ -1253,6 +1338,9 @@ export default function App() {
   }, [activeSetDueCards, activeSet]);
 
   const effectiveSetForLearn = useMemo(() => {
+    if (activeSet?.id === '__global_due__') {
+      return activeSet;
+    }
     if (activeMode === 'due' && activeSet) {
       return {
         ...activeSet,
@@ -1273,6 +1361,25 @@ export default function App() {
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
     setIsDailyGreetingOpen(false);
   }, [activeSetId]);
+
+  const handleStartGlobalDue = useCallback(() => {
+    const dueCards = getGlobalDueCards(setsRef.current, todayStr);
+    if (dueCards.length === 0) {
+      toast('Hôm nay không còn từ vựng nào đến hạn cần ôn!', { type: 'info' });
+      return;
+    }
+    globalDueSessionCardsRef.current = dueCards.map((c) => ({
+      id: c.id,
+      originSetId: c.originSetId,
+      originSetTitle: c.originSetTitle,
+    }));
+    setActiveId('__global_due__');
+    setShowLibrary(false);
+    setActiveMode('due');
+    setActiveStudyMode('due');
+    sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+    setIsDailyGreetingOpen(false);
+  }, [todayStr]);
 
   const handleCloseDailyGreeting = () => {
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
@@ -1301,10 +1408,12 @@ export default function App() {
         streakCount={streakData.currentStreak}
         dueSets={dueSets}
         topDueSet={topDueSet}
+        totalDueCount={totalDueCards}
         todaySchedules={todaySchedules}
         simulatedDate={simulatedDate}
         onSetSimulatedDate={handleSetSimulatedDate}
         onStartSetDue={handleStartSetDue}
+        onStartGlobalDue={handleStartGlobalDue}
         onOpenDailyDueModal={() => setIsDailyGreetingOpen(true)}
         onOpenAuth={() => {
           setAuthNotice('');
@@ -1369,7 +1478,18 @@ export default function App() {
                       Để bảo vệ chất lượng dữ liệu, quyền tạo bộ từ &amp; AI sẽ tự động mở khóa sau khi Admin duyệt. Trong lúc chờ, bạn có thể <strong>học và luyện tập tự do toàn bộ các bộ từ mẫu bên dưới</strong> với âm thanh Azure TTS chuẩn native!
                     </p>
                   </div>
-                  <div className="pending-banner-actions">
+                  <div className="pending-banner-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-secondary"
+                      onClick={() => handleCheckPendingApproval(false)}
+                      disabled={isCheckingApproval}
+                      title="Kiểm tra xem giáo viên đã duyệt tài khoản của bạn chưa"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                    >
+                      <RefreshCw size={14} className={isCheckingApproval ? 'spin-icon' : ''} />
+                      <span>{isCheckingApproval ? 'Đang kiểm tra...' : '🔄 Kiểm tra trạng thái duyệt'}</span>
+                    </button>
                     <button
                       type="button"
                       className="btn btn-sm btn-primary pending-action-explore-btn"
@@ -1613,6 +1733,7 @@ export default function App() {
               streakData={streakData}
               totalSetsCount={sets.length}
               onStartSetDue={handleStartSetDue}
+              onStartGlobalDue={handleStartGlobalDue}
             />
           </Suspense>
         )}

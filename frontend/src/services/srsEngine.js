@@ -70,7 +70,7 @@ export function initCardSRS(card, todayStr = getTodayDateString()) {
  */
 export function isCardDue(card, todayStr = getTodayDateString()) {
   if (!card || !card.srs || !card.srs.dueDate) {
-    return true; // Thẻ chưa có SRS được coi là thẻ mới cần học
+    return true;
   }
   return card.srs.dueDate <= todayStr;
 }
@@ -84,9 +84,6 @@ export function getDueCards(cards = [], todayStr = getTodayDateString()) {
 
 /**
  * Tính toán trạng thái SRS kế tiếp theo lộ trình IPU Spaced Repetition.
- * @param {Object} currentSRS - { stage, dueDate, lastAdvancedDate, lastReviewedDate, state }
- * @param {boolean} isKnown - true: Thuộc, false: Chưa thuộc
- * @param {string} todayStr - Ngày hiện tại 'YYYY-MM-DD'
  */
 export function calculateNextReviewIPU(currentSRS, isKnown, todayStr = getTodayDateString()) {
   const currentStage = currentSRS?.stage ?? 0;
@@ -94,8 +91,6 @@ export function calculateNextReviewIPU(currentSRS, isKnown, todayStr = getTodayD
   const lastAdvancedDate = currentSRS?.lastAdvancedDate || null;
 
   if (!isKnown) {
-    // ❌ CHƯA THUỘC: KHÔNG GIẢM CẤP ĐỘ!
-    // Giữ nguyên stage, dueDate vẫn là hôm nay để luyện trong phiên, ghi nhận lastReviewedDate
     return {
       ...currentSRS,
       stage: currentStage,
@@ -107,10 +102,6 @@ export function calculateNextReviewIPU(currentSRS, isKnown, todayStr = getTodayD
     };
   }
 
-  // ✅ THUỘC: Kiểm tra điều kiện thăng cấp (Anti-farming lock)
-  // Chỉ thăng cấp khi:
-  // 1. Chưa từng thăng cấp trong ngày hôm nay (lastAdvancedDate !== todayStr)
-  // 2. Hôm nay đã đến hoặc quá ngày dueDate (todayStr >= currentDueDate)
   const canAdvance = (!lastAdvancedDate || lastAdvancedDate !== todayStr) && (todayStr >= currentDueDate);
 
   if (canAdvance) {
@@ -130,7 +121,6 @@ export function calculateNextReviewIPU(currentSRS, isKnown, todayStr = getTodayD
     };
   }
 
-  // Đã thăng cấp hôm nay hoặc chưa tới hạn: KHÔNG TĂNG TRÙNG LẶP!
   return {
     ...currentSRS,
     stage: currentStage,
@@ -160,6 +150,8 @@ export function getIPUIntervalPreview(currentSRS, todayStr = getTodayDateString(
 
 /**
  * Tính toán thống kê tình trạng học tập của toàn bộ bộ thẻ theo chuẩn IPU.
+ * Lưu ý: stage5Count và masteredCount cùng đếm stage >= 5 (giữ stage5Count tương thích ngược,
+ * bổ sung stage3PlusCount để giao diện hiển thị tổng Lần 3+ mà không bị cộng đúp).
  */
 export function getSRSStats(cards = [], todayStr = getTodayDateString()) {
   let dueCount = 0;
@@ -208,6 +200,7 @@ export function getSRSStats(cards = [], todayStr = getTodayDateString()) {
     stage3Count,
     stage4Count,
     stage5Count,
+    stage3PlusCount: stage3Count + stage4Count + masteredCount,
   };
 }
 
@@ -227,6 +220,7 @@ export function calculateNextReview(currentSRS, rating, todayStr = getTodayDateS
 
 /**
  * Lấy tất cả các từ đến hạn hôm nay trên toàn bộ các học phần của người dùng
+ * Gắn kèm originSetId / originSetTitle để chế độ Ôn gộp tất cả (Global Due Deck) cập nhật SRS về đúng học phần gốc.
  */
 export function getGlobalDueCards(sets = [], todayStr = getTodayDateString()) {
   const dueCards = [];
@@ -240,6 +234,8 @@ export function getGlobalDueCards(sets = [], todayStr = getTodayDateString()) {
           ...initialized,
           setId: s.id,
           setTitle: s.title,
+          originSetId: s.id,
+          originSetTitle: s.title,
         });
       }
     }
@@ -249,7 +245,6 @@ export function getGlobalDueCards(sets = [], todayStr = getTodayDateString()) {
 
 /**
  * Tổng hợp và xếp hạng các học phần có từ vựng đến hạn hôm nay theo Độ Khẩn Cấp SRS (Urgency Score).
- * Bộ nào có từ quá hạn lâu nhất sẽ xếp lên đầu (topDueSet).
  */
 export function getSetsWithDueSummary(sets = [], todayStr = getTodayDateString()) {
   if (!Array.isArray(sets)) {
@@ -285,7 +280,6 @@ export function getSetsWithDueSummary(sets = [], todayStr = getTodayDateString()
 
     if (dueCards.length > 0) {
       totalDueCards += dueCards.length;
-      // Trọng số: Ngày quá hạn nhân 100 + số lượng thẻ đến hạn
       const urgencyScore = oldestOverdueDays * 100 + dueCards.length;
 
       dueSets.push({
@@ -300,7 +294,6 @@ export function getSetsWithDueSummary(sets = [], todayStr = getTodayDateString()
     }
   }
 
-  // Sắp xếp giảm dần theo urgencyScore (độ khẩn cấp cao nhất lên đầu)
   dueSets.sort((a, b) => b.urgencyScore - a.urgencyScore);
 
   return {

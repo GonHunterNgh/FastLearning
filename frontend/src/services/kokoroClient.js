@@ -4,8 +4,8 @@
  * Client Bridge kết nối giao diện React với Kokoro Web Worker & Local Storage:
  * 1. Quản lý trạng thái khởi tạo model: idle -> loading (kèm % tiến trình) -> ready -> error.
  * 2. Kết hợp với localAudioStorage: Trước khi gen từ mới, kiểm tra IndexedDB trước.
- * 3. Hỗ trợ hàng đợi yêu cầu (Request Queue) và cơ chế tải trước (Smart Prefetch).
- * 4. Fallback in-thread an toàn nếu Web Worker bị chặn môi trường.
+ * 3. Hỗ trợ hàng đợi yêu cầu (Request Queue), tham số tốc độ đọc (speed) và tải trước (Smart Prefetch).
+ * 4. Bảo vệ dữ liệu di động (Data-Saver / 4G): Cảnh báo dung lượng ~80MB và chặn tải ngầm ngoài ý muốn khi bật tiết kiệm dữ liệu.
  */
 
 import { getLocalAudio, saveLocalAudio, requestPersistentStorage, getLocalAudioStats, clearLocalAudioCache } from './localAudioStorage.js';
@@ -18,6 +18,30 @@ export const KOKORO_VOICES = [
 ];
 
 export const DEFAULT_KOKORO_VOICE = 'bf_emma';
+export const KOKORO_MODEL_SIZE_MB = 80;
+export const KOKORO_CONFIRM_STORAGE_KEY = 'quizfast_kokoro_80mb_confirmed_v1';
+
+/**
+ * Chuyển đổi chuỗi tốc độ (예: '-20%', '0%', '+20%') hoặc số sang hệ số speed chuẩn (0.5 -> 2.0)
+ */
+export function rateToKokoroSpeed(rateOrSpeed = '0%') {
+  if (typeof rateOrSpeed === 'number' && Number.isFinite(rateOrSpeed)) {
+    return Math.min(2.0, Math.max(0.5, Number(rateOrSpeed.toFixed(2))));
+  }
+  if (typeof rateOrSpeed === 'string') {
+    const trimmed = rateOrSpeed.trim();
+    const pctMatch = trimmed.match(/^([+-]?\d+(?:\.\d+)?)%$/);
+    if (pctMatch) {
+      const pct = parseFloat(pctMatch[1]);
+      return Math.min(2.0, Math.max(0.5, Number((1 + pct / 100).toFixed(2))));
+    }
+    const num = parseFloat(trimmed);
+    if (Number.isFinite(num) && num > 0) {
+      return Math.min(2.0, Math.max(0.5, Number(num.toFixed(2))));
+    }
+  }
+  return 1.0;
+}
 
 class KokoroClient {
   constructor() {
@@ -38,6 +62,39 @@ class KokoroClient {
       typeof window !== 'undefined' &&
       typeof WebAssembly !== 'undefined'
     );
+  }
+
+  /**
+   * Phát hiện chế độ tiết kiệm dữ liệu (Data Saver) hoặc kết nối di động (3G/4G/Cellular)
+   */
+  isDataSaverOrMetered() {
+    if (typeof navigator === 'undefined') return false;
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (!conn) return false;
+    if (conn.saveData === true) return true;
+    if (conn.type === 'cellular') return true;
+    if (['slow-2g', '2g', '3g'].includes(conn.effectiveType)) return true;
+    return false;
+  }
+
+  hasConfirmedModelDownload() {
+    try {
+      if (typeof localStorage === 'undefined') return false;
+      return localStorage.getItem(KOKORO_CONFIRM_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  }
+
+  setModelDownloadConfirmed(confirmed = true) {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      if (confirmed) {
+        localStorage.setItem(KOKORO_CONFIRM_STORAGE_KEY, 'true');
+      } else {
+        localStorage.removeItem(KOKORO_CONFIRM_STORAGE_KEY);
+      }
+    } catch {}
   }
 
   subscribe(callback) {
@@ -87,6 +144,7 @@ class KokoroClient {
           this.status = 'ready';
           this.progress = null;
           this.error = null;
+          this.setModelDownloadConfirmed(true);
           this._notify();
           const req = this.pendingRequests.get(id);
           if (req) {
@@ -188,6 +246,7 @@ class KokoroClient {
       await this._getInThreadInstance();
       this.status = 'ready';
       this.progress = null;
+      this.setModelDownloadConfirmed(true);
       this._notify();
       return true;
     } catch (err) {
@@ -198,20 +257,30 @@ class KokoroClient {
     }
   }
 
+  _buildCacheKey(cleanWord, selectedVoice, numericSpeed) {
+    const lower = cleanWord.toLowerCase();
+    if (numericSpeed === 1.0) {
+      return `kokoro:${selectedVoice}:${lower}`;
+    }
+    return `kokoro:${selectedVoice}:${numericSpeed}:${lower}`;
+  }
+
   /**
    * Sinh giọng đọc cho một từ hoặc câu
    * @param {string} text - Từ cần đọc
    * @param {string} voice - ID giọng (bf_emma, af_heart, ...)
+   * @param {string|number} rateOrSpeed - Tốc độ đọc ('-20%', '0%', '+20%' hoặc 0.8..1.2)
    * @returns {Promise<Blob>}
    */
-  async synthesize(text, voice = DEFAULT_KOKORO_VOICE) {
+  async synthesize(text, voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%') {
     const cleanWord = (text || '').trim();
     if (!cleanWord) {
       throw new Error('Văn bản rỗng');
     }
 
     const selectedVoice = voice || DEFAULT_KOKORO_VOICE;
-    const cacheKey = `kokoro:${selectedVoice}:${cleanWord.toLowerCase()}`;
+    const numericSpeed = rateToKokoroSpeed(rateOrSpeed);
+    const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, numericSpeed);
 
     // 1. Kiểm tra IndexedDB xem máy người dùng đã có sẵn file audio này chưa (0ms)
     const cachedBlob = await getLocalAudio(cacheKey);
@@ -235,12 +304,16 @@ class KokoroClient {
           type: 'generate',
           text: cleanWord,
           voice: selectedVoice,
+          speed: numericSpeed,
         });
       });
     } else {
       // In-thread fallback
       const tts = await this._getInThreadInstance();
-      const audio = await tts.generate(cleanWord, { voice: selectedVoice });
+      const audio = await tts.generate(cleanWord, {
+        voice: selectedVoice,
+        speed: numericSpeed,
+      });
       blob = audio.toBlob();
     }
 
@@ -251,22 +324,33 @@ class KokoroClient {
   }
 
   /**
-   * Dự đoán thông minh: Nạp trước âm thanh của danh sách từ vào IndexedDB trong nền
-   * @param {string[]} words - Danh sách từ cần nạp trước (ví dụ 2-3 từ tiếp theo)
+   * Dự đoán thông minh: Nạp trước âm thanh của danh sách từ vào IndexedDB trong nền.
+   * Bảo vệ thiết bị di động: Không tự động tải model ~80MB trong nền nếu người dùng đang bật tiết kiệm dữ liệu (saveData/4G)
+   * và model chưa được nạp sẵn.
+   * @param {string[]} words - Danh sách từ cần nạp trước
    * @param {string} voice - ID giọng
+   * @param {string|number} rateOrSpeed - Tốc độ đọc
    */
-  async prefetchWords(words, voice = DEFAULT_KOKORO_VOICE) {
+  async prefetchWords(words, voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%') {
     if (!Array.isArray(words) || words.length === 0) return;
+
+    // Nếu model chưa tải xong mà người dùng đang ở chế độ tiết kiệm dữ liệu / mạng di động chưa xác nhận -> bỏ qua prefetch ngầm
+    if (this.status !== 'ready' && this.isDataSaverOrMetered() && !this.hasConfirmedModelDownload()) {
+      return;
+    }
+
+    const selectedVoice = voice || DEFAULT_KOKORO_VOICE;
+    const numericSpeed = rateToKokoroSpeed(rateOrSpeed);
 
     for (const w of words) {
       const cleanWord = (w || '').trim();
       if (!cleanWord) continue;
-      const cacheKey = `kokoro:${voice}:${cleanWord.toLowerCase()}`;
+      const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, numericSpeed);
       
       // Bỏ qua nếu IndexedDB đã có
       const existing = await getLocalAudio(cacheKey);
-      if (!existing && !this._prefetchQueue.some(item => item.cacheKey === cacheKey)) {
-        this._prefetchQueue.push({ word: cleanWord, voice, cacheKey });
+      if (!existing && !this._prefetchQueue.some((item) => item.cacheKey === cacheKey)) {
+        this._prefetchQueue.push({ word: cleanWord, voice: selectedVoice, speed: numericSpeed, cacheKey });
       }
     }
 
@@ -281,7 +365,7 @@ class KokoroClient {
       while (this._prefetchQueue.length > 0) {
         const item = this._prefetchQueue.shift();
         try {
-          await this.synthesize(item.word, item.voice);
+          await this.synthesize(item.word, item.voice, item.speed);
         } catch (err) {
           console.warn(`Smart prefetch failed for "${item.word}":`, err);
         }

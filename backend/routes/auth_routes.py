@@ -1,12 +1,16 @@
 import re
 import json
+import time
+import math
+from collections import defaultdict
 from typing import Optional, List, Dict
 from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Query, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from database import get_db
-from models import User, StudySet, Folder
+from models import User, StudySet, Folder, UserActivityLog
 from middleware.rate_limiter import rate_limit, limiter
 from services.email_service import (
     send_new_user_notification_sync,
@@ -67,8 +71,6 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
             detail="Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên khác.",
         )
 
-    # First registered user automatically becomes Admin and is auto-approved.
-    # A valid invite code also auto-approves, but only the first user is admin.
     import config
     user_count = db.query(User).count()
     is_first_user = (user_count == 0)
@@ -88,7 +90,6 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
     db.refresh(new_user)
 
     if is_approved:
-        # First user can immediately get token
         token = create_access_token({"sub": str(new_user.id), "username": new_user.username, "role": new_user.role})
         return {
             "success": True,
@@ -124,10 +125,6 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
                 "is_approved": new_user.is_approved,
             },
         }
-
-import time
-import math
-from collections import defaultdict
 
 # Account Lockout Protection (Max 5 consecutive failed attempts -> 15 min lock)
 _failed_login_attempts: Dict[str, List[float]] = defaultdict(list)
@@ -216,6 +213,20 @@ def get_me(current_user: User = Depends(get_current_user)):
         "created_at": current_user.created_at.isoformat() if current_user.created_at else "",
     }
 
+@router.get("/auth/approval-status")
+@rate_limit(max_requests=10, window_seconds=60, endpoint_name="auth_approval_status", bypass_authenticated=False)
+def check_approval_status(
+    request: Request,
+    username: str = Query(..., min_length=1, max_length=50),
+    db: Session = Depends(get_db),
+):
+    """Kiểm tra nhanh trạng thái phê duyệt tài khoản (có rate-limit, không lộ exists/full_name)."""
+    clean_username = username.strip().lower()
+    user = db.query(User).filter(User.username == clean_username).first()
+    return {
+        "is_approved": bool(user and user.is_approved),
+    }
+
 class UpdateReminderTimeRequest(BaseModel):
     reminder_time: str = Field(..., pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 
@@ -239,9 +250,13 @@ def update_reminder_time(
 @router.get("/admin/users")
 def get_all_users(admin: User = Depends(get_admin_user), db: Session = Depends(get_db)):
     users = db.query(User).order_by(User.created_at.desc()).all()
+    counts_by_user = dict(
+        db.query(StudySet.user_id, func.count(StudySet.id))
+        .group_by(StudySet.user_id)
+        .all()
+    )
     results = []
     for u in users:
-        sets_count = db.query(StudySet).filter(StudySet.user_id == u.id).count()
         results.append({
             "id": u.id,
             "username": u.username,
@@ -249,7 +264,7 @@ def get_all_users(admin: User = Depends(get_admin_user), db: Session = Depends(g
             "role": u.role,
             "is_approved": u.is_approved,
             "created_at": u.created_at.isoformat() if u.created_at else "",
-            "sets_count": sets_count,
+            "sets_count": int(counts_by_user.get(u.id, 0)),
         })
     return {"users": results}
 
@@ -308,7 +323,6 @@ def forgot_password(req: ForgotPasswordRequest, background_tasks: BackgroundTask
     clean_username = req.username.strip().lower()
     user = db.query(User).filter(User.username == clean_username).first()
     
-    # Nếu user tồn tại và không trong cooldown 5 phút (300s) -> Gửi email cho Admin
     if user and not limiter.check_email_cooldown(clean_username, cooldown_seconds=300):
         background_tasks.add_task(
             send_password_reset_request_notification_sync,
@@ -467,17 +481,23 @@ class UpdateClassRequest(BaseModel):
 @router.get("/admin/class-progress")
 def get_class_progress(
     class_name: Optional[str] = None,
+    date: Optional[str] = None,
     admin: User = Depends(get_admin_user),
     db: Session = Depends(get_db),
 ):
-    from datetime import datetime, timezone
+    from datetime import datetime, timezone, timedelta
+    from services.activity_service import compute_streak_from_dates, parse_ref_date
+
     query = db.query(User).filter(User.role != "admin")
     if class_name and class_name != "all":
         query = query.filter(User.class_name == class_name)
-    
+
     users = query.all()
-    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    
+    # Đồng bộ múi giờ Việt Nam (UTC+7) với toàn hệ thống (khắc phục lệch 00:00-07:00 sáng)
+    vn_tz = timezone(timedelta(hours=7))
+    today_str = (date[:10] if (date and len(date) >= 10) else datetime.now(vn_tz).strftime("%Y-%m-%d"))
+    ref_dt = parse_ref_date(today_str)
+
     classes_list = set()
     all_users_all_classes = db.query(User.class_name).distinct().all()
     for row in all_users_all_classes:
@@ -486,38 +506,91 @@ def get_class_progress(
     if not classes_list:
         classes_list = {"Lớp A", "Lớp B"}
 
+    # Batch query StudySet và UserActivityLog (WHERE user_id IN (...)) chống N+1 query
+    user_ids = [u.id for u in users]
+    sets_by_user: Dict[int, list] = defaultdict(list)
+    active_dates_by_user: Dict[int, set] = defaultdict(set)
+    studied_today_from_log: Dict[int, int] = defaultdict(int)
+
+    if user_ids:
+        all_sets = db.query(StudySet.user_id, StudySet.cards).filter(StudySet.user_id.in_(user_ids)).all()
+        for uid, cards_raw in all_sets:
+            sets_by_user[uid].append(cards_raw)
+
+        all_logs = (
+            db.query(
+                UserActivityLog.user_id,
+                UserActivityLog.activity_date,
+                UserActivityLog.cards_studied,
+                UserActivityLog.reviews_count,
+                UserActivityLog.study_seconds,
+                UserActivityLog.tts_count,
+                UserActivityLog.ai_count,
+            )
+            .filter(UserActivityLog.user_id.in_(user_ids))
+            .all()
+        )
+        for uid, d_str, c_studied, rev_cnt, sec, tts_cnt, ai_cnt in all_logs:
+            if not d_str:
+                continue
+            has_act = any((val or 0) > 0 for val in (c_studied, rev_cnt, sec, tts_cnt, ai_cnt))
+            if has_act:
+                try:
+                    dt_obj = datetime.strptime(d_str[:10], "%Y-%m-%d").date()
+                    if dt_obj <= ref_dt:
+                        active_dates_by_user[uid].add(dt_obj)
+                except Exception:
+                    pass
+            if d_str == today_str and ((c_studied or 0) > 0 or (rev_cnt or 0) > 0):
+                studied_today_from_log[uid] += int(c_studied or rev_cnt or 0)
+
     results = []
     for u in users:
-        sets = db.query(StudySet).filter(StudySet.user_id == u.id).all()
+        user_sets = sets_by_user.get(u.id, [])
         total_cards = 0
         mastered_cards = 0
         due_today_count = 0
         studied_today_count = 0
-        
-        for s in sets:
-            if not s.cards:
+        active_dates = set(active_dates_by_user.get(u.id, set()))
+
+        for cards_raw in user_sets:
+            if not cards_raw:
                 continue
             try:
-                cards = json.loads(s.cards) if isinstance(s.cards, str) else s.cards
+                cards = json.loads(cards_raw) if isinstance(cards_raw, str) else cards_raw
+                if not isinstance(cards, list):
+                    continue
                 for c in cards:
+                    if not isinstance(c, dict):
+                        continue
                     total_cards += 1
                     srs = c.get("srs", {})
+                    if not isinstance(srs, dict):
+                        srs = {}
                     stage = srs.get("stage", 0)
-                    if stage >= 3:
+                    # Đồng bộ 100% chuẩn Thành thạo (Mastered) với Frontend: stage >= 5
+                    if stage >= 5:
                         mastered_cards += 1
-                    
+
                     last_reviewed = srs.get("lastReviewedDate", "")
-                    if last_reviewed == today_str:
-                        studied_today_count += 1
-                        
+                    if last_reviewed and isinstance(last_reviewed, str):
+                        if last_reviewed[:10] == today_str:
+                            studied_today_count += 1
+                        try:
+                            dt_obj = datetime.strptime(last_reviewed[:10], "%Y-%m-%d").date()
+                            if dt_obj <= ref_dt:
+                                active_dates.add(dt_obj)
+                        except Exception:
+                            pass
+
                     due_date = srs.get("dueDate", "")
                     if due_date and due_date <= today_str:
                         due_today_count += 1
             except Exception:
                 pass
 
-        from services.activity_service import calculate_user_streak
-        streak = calculate_user_streak(db, u.id, today_str)
+        studied_today_count = max(studied_today_count, studied_today_from_log.get(u.id, 0))
+        streak = compute_streak_from_dates(active_dates, ref_dt)
 
         results.append({
             "id": u.id,
@@ -530,11 +603,11 @@ def get_class_progress(
             "studied_today_count": studied_today_count,
             "due_today_count": due_today_count,
             "has_studied_today": studied_today_count > 0,
-            "sets_count": len(sets),
+            "sets_count": len(user_sets),
             "streak": streak,
             "created_at": u.created_at.strftime("%Y-%m-%d") if u.created_at else "",
         })
-        
+
     return {
         "classes": sorted(list(classes_list)),
         "students": results,
@@ -559,4 +632,3 @@ def update_user_class(
     user.class_name = req.class_name.strip()
     db.commit()
     return {"success": True, "message": f"Đã chuyển học viên {user.username} sang {user.class_name}."}
-

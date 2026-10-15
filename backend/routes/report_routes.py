@@ -2,17 +2,24 @@ import io
 import csv
 import json
 import calendar
+from collections import defaultdict
 from datetime import datetime, date, timedelta, timezone
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Set
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Header, Response, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from database import get_db
 from models import User, StudySet, UserActivityLog, PushSubscription
 from auth import get_admin_user, decode_access_token, security
-from services.activity_service import get_user_activity_summary, calculate_user_streak
+from services.activity_service import (
+    get_user_activity_summary,
+    calculate_user_streak,
+    compute_streak_from_dates,
+    parse_ref_date,
+)
 
 router = APIRouter(prefix="/api/admin/reports", tags=["Admin Reports"])
 
@@ -133,24 +140,90 @@ def aggregate_student_reports(
 ):
     """
     Thuật toán tổng hợp 2 tầng (UserActivityLog + StudySet.cards SRS):
-    Thống kê tiến độ học tập, tiêu thụ tài nguyên và xếp hạng học viên.
+    Gom toàn bộ dữ liệu bằng truy vấn batch (WHERE user_id IN (...)) chống N+1 query.
+    Đồng bộ ngưỡng Mastered: stage >= 5 (khớp 100% với Frontend srsEngine.js).
     """
     start_date, end_date, today_str = compute_date_range(period, date_param, month_param, year_param)
+    ref_dt = parse_ref_date(today_str)
 
     # 1. Truy vấn danh sách người dùng (bao gồm học viên và admin)
     query = db.query(User)
     if class_name and class_name != "all":
         query = query.filter(User.class_name == class_name)
     users = query.all()
+    user_ids = [u.id for u in users]
+
+    # 2. Batch query toàn bộ StudySet, UserActivityLog và PushSubscription (3 câu query thay vì 4*N)
+    sets_by_user: Dict[int, List[StudySet]] = defaultdict(list)
+    logs_by_user: Dict[int, List[UserActivityLog]] = defaultdict(list)
+    push_counts_by_user: Dict[int, int] = {}
+
+    if user_ids:
+        all_sets = db.query(StudySet).filter(StudySet.user_id.in_(user_ids)).all()
+        for s in all_sets:
+            sets_by_user[s.user_id].append(s)
+
+        all_logs = db.query(UserActivityLog).filter(UserActivityLog.user_id.in_(user_ids)).all()
+        for lg in all_logs:
+            logs_by_user[lg.user_id].append(lg)
+
+        push_counts_by_user = dict(
+            db.query(PushSubscription.user_id, func.count(PushSubscription.id))
+            .filter(PushSubscription.user_id.in_(user_ids))
+            .group_by(PushSubscription.user_id)
+            .all()
+        )
 
     student_records = []
 
     for u in users:
-        # A. Tầng 1: Nhật ký học tập UserActivityLog
-        act_summary = get_user_activity_summary(db, u.id, start_date=start_date, end_date=end_date)
+        user_logs = logs_by_user.get(u.id, [])
+        # A. Tầng 1: Nhật ký học tập UserActivityLog (lọc trong RAM từ batch)
+        act_cards = 0
+        act_reviews = 0
+        act_correct = 0
+        act_incorrect = 0
+        act_tts = 0
+        act_ai = 0
+        act_seconds = 0
+        act_days = 0
+        active_date_objs: Set[date] = set()
+        latest_reviewed_date = None
+
+        for lg in user_logs:
+            d_str = lg.activity_date or ""
+            if d_str:
+                if not latest_reviewed_date or d_str > latest_reviewed_date:
+                    latest_reviewed_date = d_str
+                has_any = any(
+                    (val or 0) > 0
+                    for val in (lg.cards_studied, lg.reviews_count, lg.study_seconds, lg.tts_count, lg.ai_count)
+                )
+                if has_any:
+                    try:
+                        dt_obj = datetime.strptime(d_str[:10], "%Y-%m-%d").date()
+                        if dt_obj <= ref_dt:
+                            active_date_objs.add(dt_obj)
+                    except Exception:
+                        pass
+
+            in_period = True
+            if start_date and d_str < start_date:
+                in_period = False
+            if end_date and d_str > end_date:
+                in_period = False
+            if in_period:
+                act_cards += int(lg.cards_studied or 0)
+                act_reviews += int(lg.reviews_count or 0)
+                act_correct += int(lg.correct_count or 0)
+                act_incorrect += int(lg.incorrect_count or 0)
+                act_tts += int(lg.tts_count or 0)
+                act_ai += int(lg.ai_count or 0)
+                act_seconds += int(lg.study_seconds or 0)
+                act_days += 1
 
         # B. Tầng 2: Phân tích StudySet.cards SRS
-        sets = db.query(StudySet).filter(StudySet.user_id == u.id).all()
+        sets = sets_by_user.get(u.id, [])
         sets_count = len(sets)
         total_cards = 0
         mastered = 0
@@ -160,7 +233,6 @@ def aggregate_student_reports(
         storage_bytes = 0
         cards_reviewed_in_period = 0
         fallback_reviews_in_period = 0
-        latest_reviewed_date = None
 
         for s in sets:
             if not s.cards:
@@ -179,9 +251,10 @@ def aggregate_student_reports(
                         if not isinstance(srs, dict):
                             srs = {}
                         stage = srs.get("stage", 0)
-                        if stage >= 3:
+                        # Đồng bộ chuẩn Thành thạo (Mastered) với Frontend: stage >= 5
+                        if stage >= 5:
                             mastered += 1
-                        elif stage in (1, 2):
+                        elif 1 <= stage < 5:
                             learning += 1
                         else:
                             new_cards += 1
@@ -194,8 +267,13 @@ def aggregate_student_reports(
                         if last_reviewed and isinstance(last_reviewed, str):
                             if not latest_reviewed_date or last_reviewed > latest_reviewed_date:
                                 latest_reviewed_date = last_reviewed
+                            try:
+                                dt_obj = datetime.strptime(last_reviewed[:10], "%Y-%m-%d").date()
+                                if dt_obj <= ref_dt:
+                                    active_date_objs.add(dt_obj)
+                            except Exception:
+                                pass
 
-                            # Kiểm tra xem có nằm trong chu kỳ đang lọc không
                             in_period = True
                             if start_date and last_reviewed < start_date:
                                 in_period = False
@@ -209,25 +287,17 @@ def aggregate_student_reports(
                 logging.getLogger("quizfast.reports").warning(f"Error parsing cards JSON for set {s.id}: {e}")
 
         # C. Kế thừa fallback thông minh: Lấy giá trị lớn nhất giữa UserActivityLog và thẻ StudySet
-        cards_studied = max(act_summary["cards_studied"], cards_reviewed_in_period)
-        reviews_count = max(act_summary["reviews_count"], fallback_reviews_in_period)
+        cards_studied = max(act_cards, cards_reviewed_in_period)
+        reviews_count = max(act_reviews, fallback_reviews_in_period)
 
         # D. Tài nguyên Azure TTS, AI và DB
-        tts_count = act_summary["tts_count"]
-        tts_characters = tts_count * 15 # Ước tính 15 ký tự/từ vựng phát âm
-        ai_count = act_summary["ai_count"]
+        tts_count = act_tts
+        tts_characters = tts_count * 15
+        ai_count = act_ai
         storage_kb = round(storage_bytes / 1024, 2)
 
-        # E. Streak & Trạng thái chuyên cần
-        streak = calculate_user_streak(db, u.id, today_str)
-
-        # Xác định ngày hoạt động gần nhất
-        last_log = db.query(UserActivityLog.activity_date).filter(
-            UserActivityLog.user_id == u.id
-        ).order_by(UserActivityLog.activity_date.desc()).first()
-        if last_log and last_log[0]:
-            if not latest_reviewed_date or last_log[0] > latest_reviewed_date:
-                latest_reviewed_date = last_log[0]
+        # E. Streak & Trạng thái chuyên cần (tính trong RAM từ active_date_objs)
+        streak = compute_streak_from_dates(active_date_objs, ref_dt)
 
         status_val = "inactive"
         if latest_reviewed_date:
@@ -245,16 +315,15 @@ def aggregate_student_reports(
                 status_val = "inactive"
 
         # F. Tỷ lệ nhớ/thuộc bài
-        total_answers = act_summary["correct_count"] + act_summary["incorrect_count"]
+        total_answers = act_correct + act_incorrect
         if total_answers > 0:
-            retention_rate = round((act_summary["correct_count"] / total_answers) * 100, 1)
+            retention_rate = round((act_correct / total_answers) * 100, 1)
         elif total_cards > 0:
             retention_rate = round((mastered / total_cards) * 100, 1)
         else:
             retention_rate = 0.0
 
-        # Kiểm tra thiết bị nhận thông báo đẩy Web Push
-        push_devices = db.query(PushSubscription).filter(PushSubscription.user_id == u.id).count()
+        push_devices = int(push_counts_by_user.get(u.id, 0))
         has_push = bool(push_devices > 0)
 
         student_records.append({
@@ -268,10 +337,10 @@ def aggregate_student_reports(
             "push_devices": push_devices,
             "cards_studied": cards_studied,
             "reviews_count": reviews_count,
-            "correct_count": act_summary["correct_count"],
-            "incorrect_count": act_summary["incorrect_count"],
-            "study_seconds": act_summary["study_seconds"],
-            "active_days": act_summary["active_days"],
+            "correct_count": act_correct,
+            "incorrect_count": act_incorrect,
+            "study_seconds": act_seconds,
+            "active_days": act_days,
             "mastered": mastered,
             "learning": learning,
             "new_cards": new_cards,
@@ -289,7 +358,7 @@ def aggregate_student_reports(
             "last_active": latest_reviewed_date or "",
         })
 
-    # 2. Tìm kiếm theo tên / username
+    # 3. Tìm kiếm theo tên / username
     if search and search.strip():
         term = search.strip().lower()
         student_records = [
@@ -297,7 +366,7 @@ def aggregate_student_reports(
             if term in s["username"].lower() or term in s["full_name"].lower()
         ]
 
-    # 3. Sắp xếp đa tiêu chí
+    # 4. Sắp xếp đa tiêu chí
     sort_field = sort_by or "cards_studied"
     is_desc = (sort_order or "desc").lower() != "asc"
     valid_sort_keys = [
@@ -309,14 +378,14 @@ def aggregate_student_reports(
 
     student_records.sort(key=lambda x: x.get(sort_field, 0), reverse=is_desc)
 
-    # 4. Gán thứ hạng Rank (1, 2, 3...)
+    # 5. Gán thứ hạng Rank (1, 2, 3...)
     for rank_idx, record in enumerate(student_records, 1):
         record["rank"] = rank_idx
 
-    # 5. Leaderboard Top 3
+    # 6. Leaderboard Top 3
     leaderboard = student_records[:3]
 
-    # 6. Summary toàn hệ thống
+    # 7. Summary toàn hệ thống
     total_students = len(student_records)
     total_cards_studied = sum(s["cards_studied"] for s in student_records)
     total_mastered = sum(s["mastered"] for s in student_records)

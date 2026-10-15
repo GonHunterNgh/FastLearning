@@ -172,6 +172,18 @@ def upload_job_audio(session: requests.Session, server_url: str, token: str, cac
     return False
 
 
+def report_job_failed(session: requests.Session, server_url: str, token: str, cache_key: str, reason: str = "") -> bool:
+    try:
+        url = f"{server_url.rstrip('/')}/api/render/fail"
+        headers = {"Authorization": f"Bearer {token}"}
+        payload = {"cache_key": cache_key, "reason": (reason or "")[:300]}
+        resp = session.post(url, json=payload, headers=headers, timeout=10)
+        return resp.status_code == 200
+    except Exception as e:
+        print(f"⚠️ Khong the bao loi job {cache_key}: {e}")
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(description="OmniVoice MLX Mac Worker")
     parser.add_argument("--server", default=os.environ.get("SERVER_URL", "http://localhost:8000"), help="Server base URL")
@@ -228,8 +240,10 @@ def main():
                         print("✅ Thanh cong!")
                     else:
                         print("❌ Upload that bai.")
+                        report_job_failed(session, server_url, token, cache_key, "upload_failed")
                 except Exception as e:
                     print(f"❌ Loi khi render: {e}")
+                    report_job_failed(session, server_url, token, cache_key, str(e))
 
         if args.once:
             print("🏁 Che do --once hoan tat. Thoat.")

@@ -86,16 +86,6 @@ def clean_text_for_tts(text: str) -> str:
     t = re.sub(r"\s+", " ", t).strip()
     return t
 
-def normalize_for_cache(text: str, voice: str, key_hash: str = "") -> str:
-    t = (text or "").lower().strip()
-    t = POS_TAG_PATTERN.sub(" ", t)
-    t = re.sub(r"\s+", " ", t).strip()
-    base = f"{voice}:{t}"
-    if key_hash:
-        base = f"{voice}:{t}:{key_hash}"
-    return hashlib.md5(base.encode()).hexdigest()
-# ponytail: lower+collapse, upgrade khi cần rate/pitch trong key
-
 def normalize_text_for_cache(text: str) -> str:
     if not text:
         return ""
@@ -107,7 +97,20 @@ def normalize_text_for_cache(text: str) -> str:
     t = re.sub(r"\s+", " ", t).strip()
     return t.lower()
 
+def normalize_for_cache(text: str, voice: str, key_hash: str = "") -> str:
+    t = normalize_text_for_cache(text)
+    base = f"{voice}:{t}"
+    if key_hash:
+        base = f"{voice}:{t}:{key_hash}"
+    return hashlib.md5(base.encode("utf-8")).hexdigest()
+# ponytail: lower+collapse, upgrade khi cần rate/pitch trong key
+
 def get_audio_cache_key(text: str, voice: str) -> str:
+    """Chuẩn hóa tạo mã băm MD5 đồng nhất 100% giữa TTSService và RenderQueue."""
+    return normalize_for_cache(text, voice)
+
+def get_legacy_audio_cache_key(text: str, voice: str) -> str:
+    """Mã băm ngược cũ ({normalized}_{voice}) dùng làm fallback đọc file cũ nếu có."""
     normalized = normalize_text_for_cache(text)
     raw = f"{normalized}_{voice}"
     return hashlib.md5(raw.encode("utf-8")).hexdigest()

@@ -4,6 +4,7 @@ import {
   Search, Pencil, Trash2, Check, X,
 } from 'lucide-react';
 import { useConfirm } from './ConfirmProvider';
+import { getSRSStats, getTodayDateString } from '../services/srsEngine';
 
 export default function LibraryHome({
   folders = [], sets = [], activeSetId,
@@ -18,7 +19,10 @@ export default function LibraryHome({
   const [editName, setEditName] = useState('');
   const [showPicker, setShowPicker] = useState(false);
   const [query, setQuery] = useState('');
+  const [mainSearchQuery, setMainSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'due' | 'unlearned'
   const { confirmDialog } = useConfirm();
+  const todayStr = useMemo(() => getTodayDateString(), []);
 
   const activeFolder = folders.find((f) => f.id === activeFolderId) || null;
 
@@ -33,6 +37,37 @@ export default function LibraryHome({
     const ids = new Set(activeFolder.setIds || []);
     return sets.filter((s) => ids.has(s.id));
   }, [sets, activeFolder]);
+
+  const setStatsMap = useMemo(() => {
+    const map = new Map();
+    for (const s of visibleSets) {
+      const cards = Array.isArray(s.cards) ? s.cards : [];
+      const stats = getSRSStats(cards, todayStr);
+      const isUnlearned = cards.length === 0 || stats.stage0Count === cards.length || stats.stage0Count > 0;
+      map.set(s.id, {
+        dueCount: stats.dueCount || 0,
+        stage0Count: stats.stage0Count || 0,
+        isDue: (stats.dueCount || 0) > 0,
+        isUnlearned,
+      });
+    }
+    return map;
+  }, [visibleSets, todayStr]);
+
+  const filteredMainSets = useMemo(() => {
+    const q = mainSearchQuery.trim().toLowerCase();
+    return visibleSets.filter((s) => {
+      if (q) {
+        const titleMatch = s.title && s.title.toLowerCase().includes(q);
+        const descMatch = s.description && s.description.toLowerCase().includes(q);
+        if (!titleMatch && !descMatch) return false;
+      }
+      const st = setStatsMap.get(s.id);
+      if (statusFilter === 'due') return Boolean(st?.isDue);
+      if (statusFilter === 'unlearned') return Boolean(st?.isUnlearned);
+      return true;
+    });
+  }, [visibleSets, mainSearchQuery, statusFilter, setStatsMap]);
 
   const folderCount = (f) => {
     const ids = new Set(f.setIds || []);
@@ -283,6 +318,79 @@ export default function LibraryHome({
       <div className="lib-section-title">
         {activeFolder ? `Học phần trong thư mục (${visibleSets.length})` : `Học phần (${visibleSets.length})`}
       </div>
+
+      {visibleSets.length > 0 && (
+        <div
+          className="lib-search-filter-bar"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 10,
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 14,
+          }}
+        >
+          <div style={{ position: 'relative', flex: '1 1 240px', minWidth: 200 }}>
+            <Search
+              size={15}
+              color="#939bb4"
+              style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)' }}
+            />
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Tìm nhanh học phần theo tên..."
+              value={mainSearchQuery}
+              onChange={(e) => setMainSearchQuery(e.target.value)}
+              style={{ paddingLeft: 34, paddingRight: mainSearchQuery ? 30 : 12, fontSize: 14, height: 38 }}
+            />
+            {mainSearchQuery && (
+              <button
+                type="button"
+                onClick={() => setMainSearchQuery('')}
+                title="Xóa tìm kiếm"
+                style={{
+                  position: 'absolute',
+                  right: 8,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#939bb4',
+                  cursor: 'pointer',
+                  padding: 2,
+                  display: 'flex',
+                }}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="group" aria-label="Bộ lọc trạng thái học phần">
+            {[
+              { key: 'all', label: 'Tất cả' },
+              { key: 'due', label: 'Cần ôn hôm nay' },
+              { key: 'unlearned', label: 'Chưa học' },
+            ].map((tab) => {
+              const active = statusFilter === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  className={`btn btn-sm ${active ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setStatusFilter(tab.key)}
+                  style={{ fontSize: 12, padding: '6px 12px', borderRadius: 999 }}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {visibleSets.length === 0 ? (
         <div className="lib-empty-box">
           <div className="lib-empty-text">
@@ -303,34 +411,67 @@ export default function LibraryHome({
             </div>
           )}
         </div>
+      ) : filteredMainSets.length === 0 ? (
+        <div className="lib-empty-box">
+          <div className="lib-empty-text">
+            Không tìm thấy học phần nào khớp bộ lọc hiện tại.
+          </div>
+          <div className="lib-action-bar" style={{ justifyContent: 'center', marginTop: 8 }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setMainSearchQuery('');
+                setStatusFilter('all');
+              }}
+            >
+              Xóa bộ lọc
+            </button>
+          </div>
+        </div>
       ) : (
         <div className="lib-set-list">
-          {visibleSets.map((s) => (
-            <div key={s.id} className="lib-set-row">
-              <div className="lib-set-info">
-                <div className="lib-set-title">{s.title}</div>
-                <div className="lib-set-meta">{s.cards?.length || 0} thẻ</div>
+          {filteredMainSets.map((s) => {
+            const st = setStatsMap.get(s.id);
+            return (
+              <div key={s.id} className="lib-set-row">
+                <div className="lib-set-info">
+                  <div className="lib-set-title">{s.title}</div>
+                  <div className="lib-set-meta" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span>{s.cards?.length || 0} thẻ</span>
+                    {st?.dueCount > 0 && (
+                      <span style={{ color: '#ff725b', fontWeight: 600, fontSize: 11 }}>
+                        • {st.dueCount} cần ôn hôm nay
+                      </span>
+                    )}
+                    {st?.stage0Count > 0 && (
+                      <span style={{ color: '#939bb4', fontSize: 11 }}>
+                        • {st.stage0Count} từ mới
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="lib-row-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => onOpenSet && onOpenSet(s.id)}
+                  >
+                    <Play size={13} />
+                    <span>Học</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm lib-icon-btn lib-danger"
+                    title="Xóa bộ này vĩnh viễn"
+                    onClick={() => onDeleteSet && onDeleteSet(s.id)}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
               </div>
-              <div className="lib-row-actions">
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => onOpenSet && onOpenSet(s.id)}
-              >
-                <Play size={13} />
-                <span>Học</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm lib-icon-btn lib-danger"
-                title="Xóa bộ này vĩnh viễn"
-                onClick={() => onDeleteSet && onDeleteSet(s.id)}
-              >
-                <Trash2 size={14} />
-              </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

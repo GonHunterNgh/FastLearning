@@ -40,10 +40,18 @@ export function sendLocalNotification(title, options = {}) {
   }
 }
 
-export function sendDailyDueReminder(dueCount) {
+export function sendDailyDueReminder(dueCount, topSetTitle = '') {
   if (dueCount <= 0) return;
-  sendLocalNotification('🔥 QuizFast: Đã đến giờ ôn từ vựng!', {
-    body: `Hôm nay bạn có ${dueCount} từ vựng cần ôn tập để củng cố trí nhớ dài hạn. Nhấp để học ngay!`,
-    tag: 'quizfast-daily-due',
+  const now = new Date();
+  const daySeed = now.getDate() + now.getMonth() * 31;
+  const titles = [
+    '🔥 QuizFast: Đã đến giờ ôn từ vựng hôm nay!',
+    '⚡ QuizFast: Dành 3 phút giữ chuỗi Streak nào!',
+    '🌟 QuizFast: Từ vựng hôm nay đã sẵn sàng!',
+  ];
+  const setHint = topSetTitle ? ` (ưu tiên bộ "${topSetTitle}")` : '';
+  sendLocalNotification(titles[daySeed % titles.length], {
+    body: `Hôm nay bạn có ${dueCount} từ vựng cần ôn tập${setHint} để nhớ sâu dài hạn. Nhấp để vào học ngay!`,
+    tag: `quizfast-daily-due-${now.toISOString().slice(0, 10)}`,
   });
 }

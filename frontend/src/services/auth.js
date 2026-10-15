@@ -470,3 +470,14 @@ export function getExportReportCsvUrl(params = {}) {
   return `/api/admin/reports/export-csv?${query}`;
 }
 
+export async function checkApprovalStatus(username) {
+  const clean = (username || '').trim();
+  if (!clean) return { exists: false, is_approved: false };
+  const res = await fetch(`/api/auth/approval-status?username=${encodeURIComponent(clean)}`);
+  if (!res.ok) {
+    throw new Error(`Không thể kiểm tra trạng thái duyệt (${res.status})`);
+  }
+  return await res.json();
+}
+
+

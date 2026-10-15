@@ -76,6 +76,190 @@ def daypart_for_hour(vn_hour: int) -> str:
     return "evening"
 
 
+CUTE_TITLES_BY_DAYPART = {
+    "morning": [
+        "Chào buổi sáng, nạp từ mới thui! ☀️",
+        "Sáng học 3 phút, nhớ sâu cả ngày ✨",
+        "Khởi động não buổi sáng cùng QuizFast nè! 🌸",
+        "Bình minh ơi, lướt nhẹ vài thẻ từ nha! 🌅",
+        "Cà phê sáng + 5 phút ôn từ = Đỉnh chóp! ☕📚",
+    ],
+    "noon": [
+        "Nghỉ trưa lướt vài từ cho vui nè! 🍱",
+        "Giờ nghỉ trưa ôn nhẹ 2 phút thui 💖",
+        "Trưa rảnh tay, nạp từ rảnh não 🌤️",
+        "Giải lao buổi trưa, ghé thăm từ vựng xíu nha! 🥗✨",
+        "Nạp năng lượng buổi trưa với vài thẻ từ nào! ⚡",
+    ],
+    "afternoon": [
+        "Chiều rùi, ôn bài giữ nhịp thui! 🚀",
+        "Chớp mắt cái tới giờ ôn từ buổi chiều nè! 🌟",
+        "Chiều học nhẹ nhàng, tối nhớ siêu lâu 📚",
+        "Trà chiều đã có, vào lướt từ vựng thui! 🧋✨",
+        "Dành 3 phút buổi chiều củng cố trí nhớ nha! 🎯",
+    ],
+    "evening": [
+        "Tối nay ôn từ xong ngủ siêu ngon 🌙",
+        "Học xíu buổi tối, mai giỏi hơn hôm nay! 🥺✨",
+        "Giữ chuỗi Streak rực lửa trước khi ngủ nè! 🔥",
+        "Khép lại ngày mới bằng vài thẻ từ quen thuộc nha! 💫",
+        "Tối rảnh rỗi, vào gặt trọn bộ từ đến hạn thui! 🦉📚",
+    ],
+}
+
+
+def _clean_headword(raw_term: str) -> str:
+    """Lấy từ vựng gốc ngắn gọn (bỏ phần từ loại '(n)', câu ví dụ xuống dòng) để đưa vào thông báo."""
+    if not raw_term or not isinstance(raw_term, str):
+        return ""
+    first_line = raw_term.strip().splitlines()[0].strip()
+    if " (" in first_line:
+        first_line = first_line.split(" (", 1)[0].strip()
+    return first_line[:28]
+
+
+def build_daily_due_notification_payload(
+    user_sets: list,
+    today_str: str,
+    vn_hour: int,
+    user_id: int = 0,
+    studied_today_extra: int = 0,
+) -> Optional[Dict[str, Any]]:
+    """
+    Tổng hợp dữ liệu thực tế của học viên trong ngày (số từ đến hạn, số từ mới chạm mốc hôm nay,
+    tên bộ từ ưu tiên, 2-3 từ vựng mẫu xoay vòng theo ngày, số từ đã học hôm nay)
+    để sinh thông báo đẩy khác biệt mỗi ngày.
+    """
+    from datetime import datetime
+
+    due_cards_count = 0
+    due_sets_count = 0
+    fresh_due_today_count = 0
+    studied_today_count = 0
+    set_summaries = []
+    all_due_terms = []
+
+    for item in user_sets:
+        if isinstance(item, tuple) and len(item) >= 2:
+            set_title, cards_raw = item[0] or "Học phần", item[1]
+        elif isinstance(item, dict):
+            set_title, cards_raw = item.get("title") or "Học phần", item.get("cards")
+        else:
+            set_title = getattr(item, "title", None) or "Học phần"
+            cards_raw = getattr(item, "cards", None)
+
+        if not cards_raw:
+            continue
+        try:
+            cards = json.loads(cards_raw) if isinstance(cards_raw, str) else cards_raw
+            if not isinstance(cards, list):
+                continue
+        except Exception:
+            continue
+
+        set_due = 0
+        set_fresh_today = 0
+        set_terms = []
+        for c in cards:
+            if not isinstance(c, dict):
+                continue
+            srs = c.get("srs", {})
+            if not isinstance(srs, dict):
+                srs = {}
+            last_rev = srs.get("lastReviewedDate", "")
+            if isinstance(last_rev, str) and last_rev[:10] == today_str:
+                studied_today_count += 1
+
+            due_date = srs.get("dueDate", "")
+            if due_date and due_date <= today_str:
+                due_cards_count += 1
+                set_due += 1
+                if due_date == today_str:
+                    fresh_due_today_count += 1
+                    set_fresh_today += 1
+                hw = _clean_headword(c.get("term", ""))
+                if hw and hw not in all_due_terms:
+                    all_due_terms.append(hw)
+                    set_terms.append(hw)
+
+        if set_due > 0:
+            due_sets_count += 1
+            set_summaries.append((set_fresh_today, set_due, set_title, set_terms))
+
+    if due_cards_count <= 0:
+        return None
+
+    studied_today_count = max(studied_today_count, int(studied_today_extra or 0))
+
+    # Chọn bộ từ ưu tiên nhất hôm nay (ưu tiên bộ có từ vừa chạm mốc dueDate == today_str, sau đó tới số từ due nhiều nhất)
+    set_summaries.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    top_set_title = set_summaries[0][2] if set_summaries else "Học phần của bạn"
+
+    # Tạo seed xoay vòng theo ngày thực tế + user_id để mỗi ngày tự động đổi mẫu câu & đổi từ vựng gợi ý
+    try:
+        day_ordinal = datetime.strptime(today_str[:10], "%Y-%m-%d").toordinal()
+    except Exception:
+        day_ordinal = sum(ord(ch) for ch in today_str)
+    day_seed = day_ordinal + int(user_id or 0) * 7
+
+    # Chọn tối đa 3 từ vựng đến hạn xoay vòng theo ngày để người học thấy ngay từ cần ôn hôm nay
+    sample_terms = []
+    if all_due_terms:
+        start_idx = day_seed % len(all_due_terms)
+        rotated_terms = all_due_terms[start_idx:] + all_due_terms[:start_idx]
+        sample_terms = rotated_terms[:3]
+    words_preview = ", ".join(f"'{w}'" for w in sample_terms)
+    words_hint = f" (gồm {words_preview}...)" if words_preview else ""
+
+    daypart = daypart_for_hour(vn_hour)
+    titles_pool = CUTE_TITLES_BY_DAYPART.get(daypart, CUTE_TITLES_BY_DAYPART["evening"])
+
+    if studied_today_count > 0:
+        progress_titles = [
+            f"Hôm nay bạn đã thuộc {studied_today_count} từ rùi, cố nốt xíu nè! 🔥",
+            f"Giữ đà đỉnh quá ({studied_today_count} từ đã xong hôm nay)! ⚡",
+            f"Sắp về đích ngày {today_str[8:10]}/{today_str[5:7]} rùi ({studied_today_count} từ đã ôn)! 🌟",
+        ]
+        title = progress_titles[day_seed % len(progress_titles)]
+        body = (
+            f"Bạn đã hoàn thành {studied_today_count} từ hôm nay! "
+            f"Chỉ còn {due_cards_count} từ ở '{top_set_title}'{words_hint} đang chờ bạn chốt hạ thui nè! 💪✨"
+        )
+    else:
+        title = titles_pool[day_seed % len(titles_pool)]
+        if due_sets_count == 1 and due_cards_count == 1:
+            body = f"Hôm nay bộ '{top_set_title}' chỉ còn đúng 1 từ{words_hint} cần ôn thui, vào lướt 10 giây là xong ngay! ⚡"
+        elif due_sets_count == 1:
+            single_set_bodies = [
+                f"Bộ '{top_set_title}' có {due_cards_count} từ vựng{words_hint} đến lịch ôn hôm nay. Vào lướt 2 phút là thuộc làu nè! 🥰",
+                f"Đừng quên {due_cards_count} từ trong bộ '{top_set_title}'{words_hint} đang đợi bạn củng cố trí nhớ hôm nay nha! 📚✨",
+                f"Điểm danh ngày mới cùng bộ '{top_set_title}': {due_cards_count} từ{words_hint} đã sẵn sàng để bạn chinh phục! 🚀",
+            ]
+            body = single_set_bodies[day_seed % len(single_set_bodies)]
+        else:
+            fresh_note = (
+                f" (trong đó {fresh_due_today_count} từ vừa chạm mốc ôn mới hôm nay)"
+                if fresh_due_today_count > 0 and fresh_due_today_count < due_cards_count
+                else ""
+            )
+            multi_set_bodies = [
+                f"Tâm điểm hôm nay: bộ '{top_set_title}' và {due_sets_count - 1} bộ khác có {due_cards_count} từ cần ôn{fresh_note}{words_hint}. Vào ôn gộp 1 phiên là gọn sạch! ⚡",
+                f"Có {due_cards_count} từ vựng{words_hint} tại '{top_set_title}' (+{due_sets_count - 1} bộ) đang xếp hàng đợi bạn nè{fresh_note}. Lướt 3 phút giữ chuỗi nha! 🔥",
+                f"Não bộ đang độ nhạy nhất đó! Ghé xử lý {due_cards_count} từ đến hạn ở '{top_set_title}' & {due_sets_count - 1} bộ khác{words_hint} thui bạn iu! 🥑📚",
+                f"Nhắc nhẹ ngày {today_str[8:10]}/{today_str[5:7]}: '{top_set_title}' cùng {due_sets_count - 1} bộ có {due_cards_count} từ đến kỳ lặp lại ngắt quãng{words_hint}! 🌟",
+            ]
+            body = multi_set_bodies[day_seed % len(multi_set_bodies)]
+
+    return {
+        "title": title,
+        "body": body,
+        "url": "/",
+        "tag": f"due-reminder-{today_str}",
+        "icon": "/logo-192.png",
+        "badge": "/logo-192.png",
+    }
+
+
 def send_web_push(subscription_info: Dict[str, Any], payload_data: Dict[str, Any]) -> str:
     """Send web push notification using pywebpush.
 
@@ -190,8 +374,10 @@ def send_due_reminders(
     if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền kích hoạt gửi nhắc học hàng loạt.")
 
-    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    vn_hour = (datetime.now(timezone.utc).hour + 7) % 24
+    from datetime import timedelta
+    vn_now = datetime.now(timezone(timedelta(hours=7)))
+    today_str = vn_now.strftime("%Y-%m-%d")
+    vn_hour = vn_now.hour
     daypart = daypart_for_hour(vn_hour)
 
     CUTE_TITLES = {
@@ -231,50 +417,27 @@ def send_due_reminders(
     users = db.query(User).filter(User.role != "admin").all()
     notified_count = 0
 
+    from collections import defaultdict
+    user_ids = [u.id for u in users]
+    sets_by_user = defaultdict(list)
+    subs_by_user = defaultdict(list)
+    if user_ids:
+        for uid, s_title, cards_raw in db.query(StudySet.user_id, StudySet.title, StudySet.cards).filter(StudySet.user_id.in_(user_ids)).all():
+            sets_by_user[uid].append((s_title, cards_raw))
+        for sub in db.query(PushSubscription).filter(PushSubscription.user_id.in_(user_ids)).all():
+            subs_by_user[sub.user_id].append(sub)
+
     for u in users:
-        sets = db.query(StudySet).filter(StudySet.user_id == u.id).all()
-        due_cards_count = 0
-        due_sets_count = 0
-
-        for s in sets:
-            if not s.cards:
-                continue
-            try:
-                cards = json.loads(s.cards) if isinstance(s.cards, str) else s.cards
-                set_due = False
-                for c in cards:
-                    srs = c.get("srs", {})
-                    due_date = srs.get("dueDate", "")
-                    if due_date and due_date <= today_str:
-                        due_cards_count += 1
-                        set_due = True
-                if set_due:
-                    due_sets_count += 1
-            except Exception:
-                pass
-
-        # If user has 0 cards due today (already finished or none due), skip sending!
-        if due_cards_count > 0:
-            user_subs = db.query(PushSubscription).filter(PushSubscription.user_id == u.id).all()
-            if not user_subs:
-                continue
-
-            title = random.choice(CUTE_TITLES[daypart])
-            if due_sets_count == 1 and due_cards_count == 1:
-                body = "Còn đúng 1 từ thui là xong hôm nay rùi, vào lướt 10 giây nè! ⚡"
-            elif due_sets_count == 1:
-                body = f"Hôm nay bạn có 1 bộ từ ({due_cards_count} từ vựng) đang đợi bạn nè. Vào lướt xíu là xong ngay thui hà! 🥰"
-            else:
-                body = random.choice(CUTE_BODIES).format(count=due_cards_count)
-
-            payload = {
-                "title": title,
-                "body": body,
-                "url": "/",
-                "tag": f"due-reminder-{today_str}",
-                "icon": "/logo-192.png",
-                "badge": "/logo-192.png",
-            }
+        user_subs = subs_by_user.get(u.id, [])
+        if not user_subs:
+            continue
+        payload = build_daily_due_notification_payload(
+            sets_by_user.get(u.id, []),
+            today_str=today_str,
+            vn_hour=vn_hour,
+            user_id=u.id,
+        )
+        if payload is not None:
 
             for s in user_subs:
                 sub_info = {

@@ -124,61 +124,58 @@ def _due_reminder_tick_sync(now=None):
     """
     Một lượt quét nhắc ôn tập (sync, blocking) — CHỈ được gọi qua asyncio.to_thread.
     Quét user có reminder_time trùng phút hiện tại (UTC+7) và có từ vựng tới hạn,
-    gửi web push cho từng subscription.
+    gom truy vấn StudySet & PushSubscription theo batch (WHERE user_id IN (...)) chống N+1 query.
     """
+    from collections import defaultdict
     from datetime import datetime, timezone, timedelta
     from database import SessionLocal
-    from models import User, StudySet, PushSubscription
-    from routes.push_routes import send_web_push
-    import json
+    from models import User, StudySet, PushSubscription, UserActivityLog
+    from routes.push_routes import send_web_push, build_daily_due_notification_payload
 
     vn_now = now or datetime.now(timezone(timedelta(hours=7)))
     now_time_str = vn_now.strftime("%H:%M")
     today_str = vn_now.strftime("%Y-%m-%d")
+    vn_hour = vn_now.hour
 
     db = SessionLocal()
     try:
         users = db.query(User).filter(User.reminder_time == now_time_str, User.role != "admin").all()
+        if not users:
+            return
+
+        user_ids = [u.id for u in users]
+        sets_by_user = defaultdict(list)
+        for uid, s_title, cards_raw in db.query(StudySet.user_id, StudySet.title, StudySet.cards).filter(StudySet.user_id.in_(user_ids)).all():
+            sets_by_user[uid].append((s_title, cards_raw))
+
+        studied_today_by_user = defaultdict(int)
+        for uid, c_studied, rev_cnt in (
+            db.query(UserActivityLog.user_id, UserActivityLog.cards_studied, UserActivityLog.reviews_count)
+            .filter(UserActivityLog.user_id.in_(user_ids), UserActivityLog.activity_date == today_str)
+            .all()
+        ):
+            studied_today_by_user[uid] += int(c_studied or rev_cnt or 0)
+
+        subs_by_user = defaultdict(list)
+        for sub in db.query(PushSubscription).filter(PushSubscription.user_id.in_(user_ids)).all():
+            subs_by_user[sub.user_id].append(sub)
+
+        expired_sub_ids = []
+
         for u in users:
-            sets = db.query(StudySet).filter(StudySet.user_id == u.id).all()
-            due_cards_count = 0
-            due_sets_count = 0
-            for s in sets:
-                if not s.cards:
-                    continue
-                try:
-                    cards = json.loads(s.cards) if isinstance(s.cards, str) else s.cards
-                    set_due = False
-                    for c in cards:
-                        srs = c.get("srs", {})
-                        due_date = srs.get("dueDate", "")
-                        if due_date and due_date <= today_str:
-                            due_cards_count += 1
-                            set_due = True
-                    if set_due:
-                        due_sets_count += 1
-                except Exception:
-                    pass
+            user_subs = subs_by_user.get(u.id, [])
+            if not user_subs:
+                continue
 
-            if due_cards_count > 0:
-                user_subs = db.query(PushSubscription).filter(PushSubscription.user_id == u.id).all()
-                if not user_subs:
-                    continue
+            payload = build_daily_due_notification_payload(
+                sets_by_user.get(u.id, []),
+                today_str=today_str,
+                vn_hour=vn_hour,
+                user_id=u.id,
+                studied_today_extra=studied_today_by_user.get(u.id, 0),
+            )
 
-                title = "Bạn ơi hôm nay chưa vào học nè! 🌸"
-                if due_sets_count == 1:
-                    body = f"Hôm nay bạn có 1 bộ từ ({due_cards_count} từ vựng) đang đợi bạn nè. Vào lướt xíu là xong ngay thui hà! 🥰"
-                else:
-                    body = f"Hôm nay bạn có {due_sets_count} bộ từ ({due_cards_count} từ vựng) cần hoàn thành nè, vào học xíu nha bạn iu! 🌸✨"
-
-                payload = {
-                    "title": title,
-                    "body": body,
-                    "url": "/",
-                    "tag": f"due-reminder-{today_str}",
-                    "icon": "/logo192.png",
-                    "badge": "/logo192.png",
-                }
+            if payload is not None:
 
                 for s in user_subs:
                     sub_info = {
@@ -190,10 +187,11 @@ def _due_reminder_tick_sync(now=None):
                     }
                     status = send_web_push(sub_info, payload)
                     if status == "expired":
-                        row = db.query(PushSubscription).filter(PushSubscription.id == s.id).first()
-                        if row is not None:
-                            db.delete(row)
-                            db.commit()
+                        expired_sub_ids.append(s.id)
+
+        if expired_sub_ids:
+            db.query(PushSubscription).filter(PushSubscription.id.in_(expired_sub_ids)).delete(synchronize_session=False)
+            db.commit()
     finally:
         db.close()
 
@@ -219,12 +217,9 @@ async def periodic_due_reminders_worker():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # 0. Fail-fast: không cho production chạy với SQLite ephemeral (mất dữ liệu mỗi redeploy)
     from database import ensure_durable_storage
     ensure_durable_storage()
-    # 0.1. Kiểm tra telemetry audio cache & cảnh báo cold-start trên Render ephemeral storage
     check_audio_cache_telemetry()
-    # 1. Initialize database tables
     Base.metadata.create_all(bind=engine)
     try:
         from database import ensure_composite_pk
@@ -252,16 +247,13 @@ async def lifespan(app: FastAPI):
             conn.commit()
     except Exception:
         pass
-    # 2. Seed default admin user (bcrypt hashed)
     seed_admin_user()
     try:
         from services.quizlet_scraper import normalize_all_cached_and_saved_sets
         normalize_all_cached_and_saved_sets()
     except Exception as e:
         print(f"Lỗi chuẩn hóa dữ liệu khi khởi động: {e}")
-    # 3. Start daily background tasks
     reminders_task = asyncio.create_task(periodic_due_reminders_worker())
-    # 4. Start Quizlet import queue worker (Concurrency = 1)
     from services.import_queue import import_queue_manager
     import_queue_manager.start_worker()
     yield
@@ -287,7 +279,6 @@ app.include_router(ai_routes.router)
 app.include_router(import_routes.router)
 app.include_router(render_routes.router)
 
-# Enable CORS for frontend with secure origin whitelist + development/production
 cors_origins_env = os.getenv("CORS_ORIGINS", "").strip()
 allowed_origins = [o.strip() for o in cors_origins_env.split(",") if o.strip()] if cors_origins_env else [
     "http://localhost:5173",
@@ -306,7 +297,6 @@ app.add_middleware(
 
 @app.middleware("http")
 async def limit_payload_size(request: Request, call_next):
-    # Reject requests with Content-Length > 2MB (2 * 1024 * 1024 bytes)
     content_length = request.headers.get("content-length")
     if content_length:
         try:
@@ -338,8 +328,6 @@ async def get_config():
     }
 
 
-# Gộp landing + app thành 1 web: GET / trả landing, app SPA phục vụ tại /home
-# (/app cũ redirect sang /home để tương thích link cũ)
 frontend_dist = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend", "dist")
 if os.path.isdir(frontend_dist):
     @app.get("/")
@@ -351,7 +339,6 @@ if os.path.isdir(frontend_dist):
 
     @app.get("/landing-quizfast-public.html")
     async def hide_landing_file():
-        # Ẩn URL file .html thô: trang chủ duy nhất là /, app là /home
         return RedirectResponse(url="/", status_code=301)
 
     @app.get("/home")
@@ -396,9 +383,4 @@ if os.path.isdir(frontend_dist):
         return Response(status_code=404)
 
     app.mount("/home", StaticFiles(directory=frontend_dist, html=True), name="home")
-
-    # Static còn lại ở root cho landing/crawler/PWA (audio demo, og-cover, fonts,
-    # sw.js, manifest...). Đặt CUỐI để không nuốt /api/*, /home/* và GET / ở trên.
     app.mount("/", StaticFiles(directory=frontend_dist, html=True), name="static")
-
-

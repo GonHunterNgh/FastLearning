@@ -13,6 +13,9 @@ import {
 
 /**
  * Pure Study Session State Machine & Controller
+ * Hỗ trợ:
+ * - Cơ chế 2 Cờ (Two-Flag Relearning): Thẻ từng bấm "Chưa thuộc" phải được bấm "Thuộc" 2 lần liên tiếp (masteryFlags: 2/2) mới hoàn thành phiên.
+ * - Hoàn tác (Undo): Khôi phục trạng thái trước khi đánh giá thẻ vừa rồi (kể cả hoàn tác SRS trong sets).
  */
 export class StudySession {
   constructor(options = {}) {
@@ -28,6 +31,8 @@ export class StudySession {
     this.isFlipped = false;
     this.learnedIds = new Set();
     this.forgottenIds = new Set();
+    this.masteryFlagsById = new Map();
+    this.historyStack = [];
     this.sessionLearnedCards = [];
     this.reviewedCount = 0;
     this.listeners = new Set();
@@ -119,6 +124,10 @@ export class StudySession {
     return this.activeQueue.length === 0;
   }
 
+  get canUndo() {
+    return this.historyStack.length > 0;
+  }
+
   get progressPercentage() {
     if (this.totalCards <= 0) return 100;
     return Math.min(100, Math.round((this.learnedIds.size / this.totalCards) * 100));
@@ -146,6 +155,18 @@ export class StudySession {
     return this.isFlipped;
   }
 
+  _reinsertCard(queue, cardToReinsert) {
+    if (queue.length === 0) {
+      queue.push(cardToReinsert);
+      return;
+    }
+    const minOffset = Math.min(2, queue.length);
+    const maxOffset = Math.min(10, queue.length);
+    const randomOffset =
+      Math.floor(Math.random() * (maxOffset - minOffset + 1)) + minOffset;
+    queue.splice(randomOffset, 0, cardToReinsert);
+  }
+
   recordAnswer(isKnown) {
     if (!this.currentCard) return;
     const card = this.currentCard;
@@ -154,15 +175,39 @@ export class StudySession {
     if (this.lastRatedCard === card) return;
     this.lastRatedCard = card;
 
+    // Lưu snapshot phục vụ nút Hoàn tác (Undo)
+    this.historyStack.push({
+      activeQueue: this.activeQueue.map((c) => ({
+        ...c,
+        srs: c.srs ? { ...c.srs } : undefined,
+      })),
+      learnedIds: new Set(this.learnedIds),
+      forgottenIds: new Set(this.forgottenIds),
+      masteryFlagsById: new Map(this.masteryFlagsById),
+      sessionLearnedCards: this.sessionLearnedCards.map((c) => ({ ...c })),
+      reviewedCount: this.reviewedCount,
+      cardId: card.id,
+      originSetId: card.originSetId || card.setId || this.setId,
+      previousSRS: card.srs ? { ...card.srs } : null,
+    });
+    if (this.historyStack.length > 20) {
+      this.historyStack.shift();
+    }
+
     this.reviewedCount += 1;
     this.isFlipped = false;
 
-    // Tính toán SRS (khi Chưa thuộc -> giữ nguyên cấp độ SRS)
-    const nextSRS = calculateNextReviewIPU(card.srs, isKnown, this.todayStr);
+    const wasForgotten = this.forgottenIds.has(card.id);
+    const prevFlags = this.masteryFlagsById.get(card.id) ?? card.masteryFlags ?? 0;
+
+    // Nếu là thẻ đang học lại (wasForgotten) và mới bấm Thuộc lần 1 (prevFlags < 1),
+    // chưa nâng cấp SRS lên ngày mới cho tới khi hoàn thành cờ thứ 2 (hoặc vẫn tính SRS ở lần hoàn tất).
+    const shouldAdvanceSRS = Boolean(isKnown) && (!wasForgotten || prevFlags + 1 >= 2);
+    const nextSRS = calculateNextReviewIPU(card.srs, shouldAdvanceSRS, this.todayStr);
 
     // Cập nhật sets nếu có callback onUpdateSets và sets
     if (this.onUpdateSets && Array.isArray(this.sets)) {
-      const targetSetId = card.originSetId || this.setId;
+      const targetSetId = card.originSetId || card.setId || this.setId;
       const updatedSets = this.sets.map((s) => {
         if (s.id !== targetSetId) return s;
         const updatedCards = s.cards.map((c) =>
@@ -170,34 +215,47 @@ export class StudySession {
         );
         return { ...s, cards: updatedCards };
       });
+      this.sets = updatedSets;
       this.onUpdateSets(updatedSets);
     }
 
     const nextQ = this.activeQueue.slice(1);
 
     if (isKnown) {
-      this.learnedIds.add(card.id);
-      if (!this.sessionLearnedCards.some((c) => c.id === card.id)) {
-        this.sessionLearnedCards.push({ ...card, srs: nextSRS });
-        if (this.onSaveRecentLearned) {
-          this.onSaveRecentLearned([...this.sessionLearnedCards]);
+      if (wasForgotten) {
+        // Cơ chế 2 Cờ (Two-Flag Relearning): Thẻ từng quên phải bấm Thuộc 2 lần liên tiếp (2/2)
+        const nextFlags = prevFlags + 1;
+        this.masteryFlagsById.set(card.id, nextFlags);
+
+        if (nextFlags < 2) {
+          // Mới đạt 1/2 cờ -> chèn lại vào hàng đợi sau 2-10 vị trí để kiểm tra lần 2
+          const cardToReinsert = { ...card, srs: nextSRS, masteryFlags: nextFlags };
+          this._reinsertCard(nextQ, cardToReinsert);
+        } else {
+          // Đạt 2/2 cờ -> hoàn thành thẻ trong phiên (vẫn giữ id trong forgottenIds để hiện nút "Học lại các từ còn yếu" cuối phiên)
+          this.learnedIds.add(card.id);
+          if (!this.sessionLearnedCards.some((c) => c.id === card.id)) {
+            this.sessionLearnedCards.push({ ...card, srs: nextSRS, masteryFlags: 2 });
+            if (this.onSaveRecentLearned) {
+              this.onSaveRecentLearned([...this.sessionLearnedCards]);
+            }
+          }
+        }
+      } else {
+        this.learnedIds.add(card.id);
+        if (!this.sessionLearnedCards.some((c) => c.id === card.id)) {
+          this.sessionLearnedCards.push({ ...card, srs: nextSRS });
+          if (this.onSaveRecentLearned) {
+            this.onSaveRecentLearned([...this.sessionLearnedCards]);
+          }
         }
       }
     } else {
-      // ❌ Chưa thuộc: giữ nguyên cấp độ SRS, đánh dấu forgottenIds
+      // ❌ Chưa thuộc: giữ nguyên cấp độ SRS, đánh dấu forgottenIds và reset cờ về 0/2
       this.forgottenIds.add(card.id);
-      const cardToReinsert = { ...card, srs: nextSRS };
-
-      // AGENTS.md 2.14: chèn lại thẻ vào vị trí từ 2 đến 10 vị trí tiếp theo trong activeQueue
-      if (nextQ.length === 0) {
-        nextQ.push(cardToReinsert);
-      } else {
-        const minOffset = Math.min(2, nextQ.length);
-        const maxOffset = Math.min(10, nextQ.length);
-        const randomOffset =
-          Math.floor(Math.random() * (maxOffset - minOffset + 1)) + minOffset;
-        nextQ.splice(randomOffset, 0, cardToReinsert);
-      }
+      this.masteryFlagsById.set(card.id, 0);
+      const cardToReinsert = { ...card, srs: nextSRS, masteryFlags: 0 };
+      this._reinsertCard(nextQ, cardToReinsert);
     }
 
     this.activeQueue = nextQ;
@@ -223,12 +281,61 @@ export class StudySession {
     this.notify();
   }
 
+  undoLastAnswer() {
+    if (this.historyStack.length === 0) return null;
+    const snapshot = this.historyStack.pop();
+
+    this.activeQueue = snapshot.activeQueue;
+    this.learnedIds = snapshot.learnedIds;
+    this.forgottenIds = snapshot.forgottenIds;
+    this.masteryFlagsById = snapshot.masteryFlagsById;
+    this.sessionLearnedCards = snapshot.sessionLearnedCards;
+    this.reviewedCount = snapshot.reviewedCount;
+    this.isFlipped = false;
+    this.lastRatedCard = null;
+
+    if (this.onUpdateSets && Array.isArray(this.sets) && snapshot.previousSRS) {
+      const targetSetId = snapshot.originSetId || this.setId;
+      const updatedSets = this.sets.map((s) => {
+        if (s.id !== targetSetId) return s;
+        const updatedCards = s.cards.map((c) =>
+          c.id === snapshot.cardId ? { ...c, srs: snapshot.previousSRS } : c
+        );
+        return { ...s, cards: updatedCards };
+      });
+      this.sets = updatedSets;
+      this.onUpdateSets(updatedSets);
+    }
+
+    if (this.onSaveRecentLearned) {
+      this.onSaveRecentLearned([...this.sessionLearnedCards]);
+    }
+
+    if (this.setId) {
+      if (this.activeQueue.length === 0) {
+        clearSessionProgress(this.setId);
+      } else {
+        saveSessionProgress(this.setId, {
+          remainingCardIds: this.activeQueue.map((c) => c.id),
+          studiedCardIds: Array.from(this.learnedIds),
+          scope: this.scope,
+          date: this.todayStr,
+        });
+      }
+    }
+
+    this.notify();
+    return this.currentCard;
+  }
+
   resetSession() {
     if (this.setId) {
       clearSessionProgress(this.setId);
     }
     this.forgottenIds.clear();
     this.learnedIds.clear();
+    this.masteryFlagsById.clear();
+    this.historyStack = [];
     this.sessionLearnedCards = [];
     this.reviewedCount = 0;
     this.isFlipped = false;
@@ -276,7 +383,7 @@ export class StudySession {
 
     this.activeQueue = this.activeQueue
       .filter((c) => cardMap.has(c.id))
-      .map((c) => ({ ...c, ...cardMap.get(c.id) }));
+      .map((c) => ({ ...c, ...cardMap.get(c.id), masteryFlags: c.masteryFlags }));
 
     if (newCards.length > 0) {
       const initializedNew = newCards.map((c) => initCardSRS(c, this.todayStr));
@@ -333,6 +440,9 @@ function createSessionView(session) {
     get isFinished() {
       return session.isFinished;
     },
+    get canUndo() {
+      return session.canUndo;
+    },
     get sessionStats() {
       return session.sessionStats;
     },
@@ -356,6 +466,7 @@ function createSessionView(session) {
     },
     flip: () => session.flip(),
     recordAnswer: (isKnown) => session.recordAnswer(isKnown),
+    undoLastAnswer: () => session.undoLastAnswer(),
     resetSession: () => session.resetSession(),
     setStudyScope: (scope) => session.setStudyScope(scope),
     shuffle: () => session.shuffle(),
@@ -424,7 +535,6 @@ export function useStudySession(arg1, arg2) {
     prevSetIdRef.current = currentSetId;
     prevScopeRef.current = currentScope;
   } else {
-    // Luôn giữ các options callback / metadata mới nhất
     sessionRef.current.onUpdateSets = options.onUpdateSets || null;
     sessionRef.current.sets = options.sets || null;
     sessionRef.current.onSaveRecentLearned = options.onSaveRecentLearned || null;

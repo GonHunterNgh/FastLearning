@@ -1,13 +1,21 @@
 """Hang doi render Mac: enqueue + lookup/save audio dung chung server/worker."""
 
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 import re
 from typing import List, Optional
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+import config
 import models
-from services.tts_service import get_audio_cache_key
+from services.tts_service import get_legacy_audio_cache_key, normalize_for_cache
+from services.voice_slots import AZURE_FALLBACK_VOICE
+
+STALE_PROCESSING_SECONDS = 300
+MAX_RENDER_ATTEMPTS = 3
+MAX_DB_AUDIO_CACHE_ROWS = 500
 
 # Port 1-1 tu cleanTextForTTS (frontend/src/services/termParser.js) de key
 # enqueue KHOP key playAudio. KHONG dung clean_text_for_tts cua warm_audio_cache
@@ -96,31 +104,76 @@ def extract_tts_texts(term: str, example_field: str = "") -> list:
     return out
 
 
-from pathlib import Path
-import config
-from services.voice_slots import AZURE_FALLBACK_VOICE
-
-
 def cache_key_for(text: str, voice: str, rate: str = "0%", pitch: str = "0%") -> str:
-    return get_audio_cache_key(f"{text}_{rate}_{pitch}", voice)
+    """Tao ma bam MD5 dong nhat 100% voi TTSService.synthesize_speech (f'{voice}:{t}')."""
+    cleaned = clean_for_tts(text) or (text or "").strip()
+    return normalize_for_cache(f"{cleaned}_{rate}_{pitch}", voice)
+
+
+def _key_exists_on_disk_or_db(db: Session, key: str) -> bool:
+    disk_file = Path(config.AUDIO_CACHE_DIR) / f"{key}.mp3"
+    return disk_file.exists() or db.get(models.AudioCache, key) is not None
 
 
 def has_audio_available(db: Session, text: str, voice: str, rate: str = "0%", pitch: str = "0%") -> bool:
     """True neu tu nay da co audio san (o disk hoac DB), bao gom ca ban Azure da co."""
     # 1. Kiem tra key cua voice yeu cau (local hoac azure)
     key_requested = cache_key_for(text, voice, rate, pitch)
-    disk_file = Path(config.AUDIO_CACHE_DIR) / f"{key_requested}.mp3"
-    if disk_file.exists() or db.get(models.AudioCache, key_requested) is not None:
+    if _key_exists_on_disk_or_db(db, key_requested):
         return True
 
     # 2. Kiem tra key cua ban Azure Sonia fallback da co san truoc day
     if voice != AZURE_FALLBACK_VOICE:
         azure_key = cache_key_for(text, AZURE_FALLBACK_VOICE, rate, pitch)
-        azure_disk_file = Path(config.AUDIO_CACHE_DIR) / f"{azure_key}.mp3"
-        if azure_disk_file.exists() or db.get(models.AudioCache, azure_key) is not None:
+        if _key_exists_on_disk_or_db(db, azure_key):
             return True
 
     return False
+
+
+def recover_stale_jobs(db: Session, stale_seconds: int = STALE_PROCESSING_SECONDS) -> int:
+    """Thu hoi cac job bi ket o trang thai processing qua thoi gian quy dinh."""
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(seconds=stale_seconds)
+    stale_jobs = (
+        db.query(models.RenderJob)
+        .filter(models.RenderJob.status == "processing")
+        .all()
+    )
+    recovered = 0
+    for job in stale_jobs:
+        updated = job.updated_at
+        if updated is not None and updated.tzinfo is None:
+            updated = updated.replace(tzinfo=timezone.utc)
+        if updated is None or updated <= cutoff:
+            if (job.attempts or 0) >= MAX_RENDER_ATTEMPTS:
+                job.status = "failed"
+            else:
+                job.status = "pending"
+            job.updated_at = now
+            recovered += 1
+    if recovered > 0:
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+    return recovered
+
+
+def fail_job(db: Session, cache_key: str, reason: str = "") -> Optional[str]:
+    """Xu ly khi worker bao loi render: dua ve failed neu qua so lan hoac audio degenerate, nguoc lai tra ve pending."""
+    job = db.get(models.RenderJob, cache_key)
+    if job is None or job.status == "done":
+        return None
+    now = datetime.now(timezone.utc)
+    is_degenerate = "degenerate" in (reason or "").lower()
+    if is_degenerate or (job.attempts or 0) >= MAX_RENDER_ATTEMPTS:
+        job.status = "failed"
+    else:
+        job.status = "pending"
+    job.updated_at = now
+    db.commit()
+    return job.status
 
 
 def enqueue_texts(db: Session, texts: List[str], voice: str,
@@ -167,6 +220,30 @@ def lookup_db(db: Session, cache_key: str) -> Optional[bytes]:
     return row.mp3 if row is not None else None
 
 
+def prune_audio_cache_if_needed(db: Session, max_rows: int = MAX_DB_AUDIO_CACHE_ROWS) -> int:
+    """Gioi han so ban ghi nhi phan MP3 trong bang audio_cache de tranh tran 500MB DB."""
+    total = db.query(models.AudioCache).count()
+    if total <= max_rows:
+        return 0
+    excess = total - max_rows
+    oldest_keys = [
+        r[0]
+        for r in db.query(models.AudioCache.cache_key)
+        .order_by(models.AudioCache.created_at.asc())
+        .limit(excess)
+        .all()
+    ]
+    if not oldest_keys:
+        return 0
+    deleted = (
+        db.query(models.AudioCache)
+        .filter(models.AudioCache.cache_key.in_(oldest_keys))
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    return deleted
+
+
 def save_audio(db: Session, cache_key: str, text: str, voice: str,
                rate: str, pitch: str, mp3: bytes, origin: str = "local") -> None:
     row = db.get(models.AudioCache, cache_key)
@@ -177,5 +254,6 @@ def save_audio(db: Session, cache_key: str, text: str, voice: str,
         row.mp3, row.origin = mp3, origin
     try:
         db.commit()
+        prune_audio_cache_if_needed(db)
     except IntegrityError:
         db.rollback()
