@@ -41,6 +41,9 @@ export class AudioEngine {
     this.isTrialMode = false;
     this.trialBaseIndex = 0;
 
+    this._lastUseKokoro = Boolean(settings.useLocalKokoroTTS);
+    this._lastKokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+
     this.needsResumeOnUserGesture = false;
     this._autoUnlockBound = false;
     this._visibilityHandlerBound = false;
@@ -261,29 +264,7 @@ export class AudioEngine {
         if (text && text.trim()) cleanWords.push(text.trim());
       }
       if (cleanWords.length > 0) {
-        // Tải ngầm Kokoro vào IndexedDB kèm nạp trước AudioBuffer vào RAM cho các từ đầu tiên
-        (async () => {
-          try {
-            await kokoroClient.prefetchWords(cleanWords, kokoroVoice, kokoroRate);
-            const audioCtx = this.getOrCreateAudioContext();
-            for (const word of cleanWords.slice(0, 3)) {
-              const cacheKey = this.getCacheKey(word, kokoroVoice, kokoroRate);
-              if (!this.audioBufferCache.has(cacheKey)) {
-                const blob = await kokoroClient.synthesize(word, kokoroVoice, kokoroRate, true);
-                if (blob && !this.blobCache.get(cacheKey) && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-                  this.blobCache.set(cacheKey, URL.createObjectURL(blob));
-                }
-                if (blob && audioCtx && typeof audioCtx.decodeAudioData === 'function') {
-                  try {
-                    const ab = await blob.arrayBuffer();
-                    const decoded = await audioCtx.decodeAudioData(ab.slice(0));
-                    this.audioBufferCache.set(cacheKey, decoded);
-                  } catch (_) {}
-                }
-              }
-            }
-          } catch (_) {}
-        })();
+        kokoroClient.prefetchWords(cleanWords, kokoroVoice, kokoroRate).catch(() => {});
       }
       return;
     }
@@ -384,8 +365,10 @@ export class AudioEngine {
     const kokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
 
     const voiceChanged = Boolean(cleanVoice && cleanVoice !== this.activeVoice);
-    const kokoroChanged = this._lastUseKokoro !== undefined && (
-      useKokoro !== this._lastUseKokoro || (useKokoro && kokoroVoice !== this._lastKokoroVoice)
+    const lastUseKokoro = this._lastUseKokoro ?? false;
+    const lastKokoroVoice = this._lastKokoroVoice || DEFAULT_KOKORO_VOICE;
+    const kokoroChanged = (
+      useKokoro !== lastUseKokoro || (useKokoro && kokoroVoice !== lastKokoroVoice)
     );
 
     if (!voiceChanged && !kokoroChanged && !this.isTrialMode) return;
