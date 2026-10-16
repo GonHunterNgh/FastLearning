@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 import config
 from services.tts_service import TTSService, clean_text_for_tts
+from services.voice_slots import is_local_voice, AZURE_FALLBACK_VOICE
 from middleware.rate_limiter import check_tts_rate_limit, rate_limit
 
 router = APIRouter(tags=["TTS"])

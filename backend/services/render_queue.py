@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 import config
 import models
-from services.tts_service import get_legacy_audio_cache_key, normalize_for_cache
+from services.tts_service import get_legacy_audio_cache_key, normalize_for_cache, clean_text_for_tts
 from services.voice_slots import AZURE_FALLBACK_VOICE
 
 STALE_PROCESSING_SECONDS = 300
@@ -106,13 +106,19 @@ def extract_tts_texts(term: str, example_field: str = "") -> list:
 
 def cache_key_for(text: str, voice: str, rate: str = "0%", pitch: str = "0%") -> str:
     """Tao ma bam MD5 dong nhat 100% voi TTSService.synthesize_speech (f'{voice}:{t}')."""
-    cleaned = clean_for_tts(text) or (text or "").strip()
+    cleaned = clean_text_for_tts(text) or (text or "").strip()
     return normalize_for_cache(f"{cleaned}_{rate}_{pitch}", voice)
 
 
 def _key_exists_on_disk_or_db(db: Session, key: str) -> bool:
     disk_file = Path(config.AUDIO_CACHE_DIR) / f"{key}.mp3"
     return disk_file.exists() or db.get(models.AudioCache, key) is not None
+
+
+def has_voice_audio_exact(db: Session, text: str, voice: str, rate: str = "0%", pitch: str = "0%") -> bool:
+    """True CHỈ KHI chính giọng đọc này đã có audio trên disk hoặc DB (không tính fallback)."""
+    key_requested = cache_key_for(text, voice, rate, pitch)
+    return _key_exists_on_disk_or_db(db, key_requested)
 
 
 def has_audio_available(db: Session, text: str, voice: str, rate: str = "0%", pitch: str = "0%") -> bool:
@@ -129,6 +135,7 @@ def has_audio_available(db: Session, text: str, voice: str, rate: str = "0%", pi
             return True
 
     return False
+
 
 
 def recover_stale_jobs(db: Session, stale_seconds: int = STALE_PROCESSING_SECONDS) -> int:
@@ -184,8 +191,8 @@ def enqueue_texts(db: Session, texts: List[str], voice: str,
         text = (raw or "").strip()
         if not text or len(text) > 300:
             continue
-        # Neu da co san audio (ke ca giong Azure truoc do) -> bo qua, khong can render lai!
-        if has_audio_available(db, text, voice, rate, pitch):
+        # Nếu đã có sẵn audio của chính giọng này -> bỏ qua, không cần render lại
+        if has_voice_audio_exact(db, text, voice, rate, pitch):
             continue
         key = cache_key_for(text, voice, rate, pitch)
         if db.get(models.RenderJob, key) is not None:
@@ -202,7 +209,7 @@ def enqueue_texts(db: Session, texts: List[str], voice: str,
 def enqueue_words(db: Session, words: List[str], voice: str,
                   rate: str = "0%", pitch: str = "0%") -> int:
     """Clean cac tu roi dua vao hang doi render."""
-    cleaned_words = [clean_for_tts(w) for w in words]
+    cleaned_words = [clean_text_for_tts(w) for w in words]
     return enqueue_texts(db, cleaned_words, voice, rate, pitch)
 
 

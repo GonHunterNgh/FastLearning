@@ -304,6 +304,7 @@ def save_user_data_delta(
 
     # Đăng ký QuizletCache cho set trong delta — GIỮ hành vi của POST /data nhưng
     # KHÔNG commit ở đây để bảo đảm đúng 1 commit cho cả request
+    seen_qids = set()
     for s_data in payload.sets:
         qid = s_data.get("quizlet_id")
         desc = s_data.get("description", "")
@@ -312,6 +313,9 @@ def save_user_data_delta(
             if m:
                 qid = m.group(1)
         if qid:
+            if qid in seen_qids:
+                continue
+            seen_qids.add(qid)
             try:
                 cached_entry = db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first()
                 cards_list = s_data.get("cards", [])
