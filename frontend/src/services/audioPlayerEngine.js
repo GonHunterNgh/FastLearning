@@ -1,6 +1,5 @@
 import { playAudio, stopAudio } from './api.js';
-import { getTargetSpellingWord } from './spellingEngine.js';
-import { cleanTextForTTS } from './termParser.js';
+import { parseCardTerm, cleanTextForTTS, cleanExampleForTTS } from './termParser.js';
 
 /**
  * Trích xuất câu ví dụ từ card hoặc term
@@ -8,13 +7,11 @@ import { cleanTextForTTS } from './termParser.js';
 export function getCardExampleSentence(card) {
   if (!card) return '';
   if (card.example && card.example.trim()) {
-    return cleanTextForTTS(card.example.trim());
+    return cleanExampleForTTS(card.example.trim());
   }
-  if (card.term && card.term.includes('\n')) {
-    const lines = card.term.split('\n').map((l) => l.trim()).filter(Boolean);
-    if (lines.length > 1) {
-      return cleanTextForTTS(lines.slice(1).join(' '));
-    }
+  const parsed = parseCardTerm(card.term || '');
+  if (parsed.exampleText) {
+    return cleanExampleForTTS(parsed.exampleText);
   }
   return '';
 }
@@ -24,7 +21,8 @@ export function getCardExampleSentence(card) {
  */
 export function getCardHeadword(card) {
   if (!card) return '';
-  return getTargetSpellingWord(card.term) || cleanTextForTTS(card.term);
+  const parsed = parseCardTerm(card.term || '');
+  return cleanTextForTTS(parsed.cleanWord || parsed.original || '');
 }
 
 class AudioPlayerEngine {

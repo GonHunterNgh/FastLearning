@@ -1,5 +1,5 @@
 import { createLruCache } from './lruCache.js';
-import { parseCardTerm, cleanTextForTTS } from './termParser.js';
+import { parseCardTerm, cleanTextForTTS, cleanExampleForTTS } from './termParser.js';
 import { getAppSettings } from './storage.js';
 import { kokoroClient, DEFAULT_KOKORO_VOICE } from './kokoroClient.js';
 
@@ -218,7 +218,7 @@ export class AudioEngine {
     const rawExamples = [parsed.exampleText, typeof card === 'object' ? card.example : null];
     for (const ex of rawExamples) {
       if (ex && typeof ex === 'string') {
-        const cleanEx = cleanTextForTTS(ex);
+        const cleanEx = cleanExampleForTTS(ex);
         if (cleanEx) push(cleanEx);
       }
     }

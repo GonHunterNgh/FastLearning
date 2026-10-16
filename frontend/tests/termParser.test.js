@@ -1,6 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCardTerm } from '../src/services/termParser.js';
+import { parseCardTerm, cleanTextForTTS, cleanExampleForTTS } from '../src/services/termParser.js';
+import { getCardHeadword, getCardExampleSentence } from '../src/services/audioPlayerEngine.js';
+
+test('TDD: cleanExampleForTTS preserves multi-line example sentences without dropping line 2', () => {
+  const multiLine = 'The first line of example.\nThe second line of example.';
+  const cleaned = cleanExampleForTTS(multiLine);
+  assert.equal(cleaned, 'The first line of example. The second line of example.');
+});
+
+test('TDD: audioPlayerEngine separates headword and inline example correctly', () => {
+  const card = { term: 'conversion (n) The conversion of sunlight into electricity.', definition: 'sự chuyển đổi' };
+  assert.equal(getCardHeadword(card), 'conversion');
+  assert.equal(getCardExampleSentence(card), 'The conversion of sunlight into electricity.');
+});
+
+test('TDD: audioPlayerEngine preserves multi-line card.example in getCardExampleSentence', () => {
+  const card = { term: 'abandon', example: 'Line 1 of sentence.\nLine 2 of sentence.' };
+  assert.equal(getCardExampleSentence(card), 'Line 1 of sentence. Line 2 of sentence.');
+});
+
 
 test('TDD: inline term có POS tách đúng headword + câu ví dụ', () => {
   const r1 = parseCardTerm('conversion (n) The conversion of sunlight into energy is how solar panels work.');

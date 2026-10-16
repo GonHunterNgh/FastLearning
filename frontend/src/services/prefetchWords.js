@@ -1,11 +1,11 @@
-import { parseCardTerm, cleanTextForTTS } from './termParser.js';
+import { parseCardTerm, cleanExampleForTTS } from './termParser.js';
 
 /**
  * Trả về danh sách chuỗi sẽ gửi lên /api/tts/prefetch cho MỘT thẻ.
  *
  * BẮT BUỘC trùng với text mà playAudio thật sự phát:
  * - mặt trước phát parsed.cleanWord (LearnMode.jsx)
- * - câu ví dụ phát cleanTextForTTS(example)
+ * - câu ví dụ phát cleanExampleForTTS(example)
  */
 export function buildPrefetchWords(card) {
   if (!card || typeof card.term !== 'string' || !card.term.trim()) return [];
@@ -20,7 +20,7 @@ export function buildPrefetchWords(card) {
   const rawExamples = [parsed.exampleText, card.example];
   for (const ex of rawExamples) {
     if (ex && typeof ex === 'string') {
-      const cleanEx = cleanTextForTTS(ex);
+      const cleanEx = cleanExampleForTTS(ex);
       if (cleanEx) push(cleanEx);
     }
   }

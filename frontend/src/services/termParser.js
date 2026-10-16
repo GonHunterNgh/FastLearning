@@ -109,13 +109,15 @@ export function parseCardTerm(rawTerm) {
 /**
  * Cleans string before sending to Azure TTS so it doesn't read out "(n)" or "(v)"
  */
-export function cleanTextForTTS(text) {
+export function cleanTextForTTS(text, options = {}) {
   if (!text) return '';
   let cleaned = text.trim();
 
-  // If text contains newlines or HTML breaks, take only the headword/first line
+  // If text contains newlines or HTML breaks
   cleaned = cleaned.replace(/<br\s*\/?>/gi, '\n');
-  if (cleaned.includes('\n')) {
+  if (options.preserveNewlines) {
+    cleaned = cleaned.replace(/\r?\n+/g, ' ');
+  } else if (cleaned.includes('\n')) {
     cleaned = cleaned.split(/\r?\n/)[0].trim();
   }
 
@@ -153,6 +155,13 @@ export function cleanTextForTTS(text) {
   // Clean extra spaces and punctuation left over
   cleaned = cleaned.replace(/\s+/g, ' ').trim();
   return cleaned;
+}
+
+/**
+ * Cleans example sentence for TTS while preserving multi-line sentences
+ */
+export function cleanExampleForTTS(text) {
+  return cleanTextForTTS(text, { preserveNewlines: true });
 }
 
 /**
