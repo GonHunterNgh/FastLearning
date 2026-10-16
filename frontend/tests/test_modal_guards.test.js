@@ -85,3 +85,18 @@ test('LibraryHome.jsx cấu trúc semantic và quản lý thư mục chuẩn', a
   assert.match(jsx, /lib-folder-tile/, 'phải có thẻ thư mục lib-folder-tile');
 });
 
+test('SettingsModal.jsx có cơ chế dọn dẹp âm thanh (stopAudio) khi đóng modal hoặc đổi giọng thử', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const srcPath = (rel) => {
+    const clean = rel.replace(/^frontend\//, '');
+    const fromRoot = path.resolve('frontend', clean);
+    return fs.existsSync(fromRoot) ? fromRoot : path.resolve(clean);
+  };
+  const jsx = fs.readFileSync(srcPath('src/components/SettingsModal.jsx'), 'utf8');
+  assert.match(jsx, /import\s*\{[^}]*stopAudio[^}]*\}\s*from\s*['"]\.\.\/services\/api['"]/, 'SettingsModal phải import stopAudio từ services/api');
+  assert.match(jsx, /stopAllTestingAudio\s*=\s*\(\)\s*=>/, 'SettingsModal phải có helper stopAllTestingAudio');
+  assert.match(jsx, /kokoroAudioRef/, 'SettingsModal phải có ref quản lý audio Kokoro offline');
+  assert.match(jsx, /stopAudio\(\)/, 'SettingsModal phải gọi stopAudio');
+});
+

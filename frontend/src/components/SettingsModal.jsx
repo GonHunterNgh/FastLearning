@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { getAppSettings, saveAppSettings } from '../services/storage';
-import { playAudio, updateUserReminderTime } from '../services/api';
+import { playAudio, stopAudio, updateUserReminderTime } from '../services/api';
 import {
   KOKORO_VOICES,
   DEFAULT_KOKORO_VOICE,
@@ -38,6 +38,8 @@ export default function SettingsModal({
   const [exportTargetSetId, setExportTargetSetId] = useState(activeSetId || sets[0]?.id || '');
   const [isTestingAudio, setIsTestingAudio] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const kokoroAudioRef = useRef(null);
+  const kokoroUrlRef = useRef(null);
   const [pushStatus, setPushStatus] = useState(() => getNotificationPermissionState());
   const [isPushSubscribing, setIsPushSubscribing] = useState(false);
   const [pushMsg, setPushMsg] = useState('');
@@ -139,28 +141,66 @@ export default function SettingsModal({
     handleChange('useLocalKokoroTTS', nextVal);
   };
 
+  const stopAllTestingAudio = () => {
+    stopAudio();
+    if (kokoroAudioRef.current) {
+      try {
+        kokoroAudioRef.current.pause();
+        kokoroAudioRef.current.currentTime = 0;
+        kokoroAudioRef.current.src = '';
+      } catch (_) {}
+      kokoroAudioRef.current = null;
+    }
+    if (kokoroUrlRef.current) {
+      try {
+        URL.revokeObjectURL(kokoroUrlRef.current);
+      } catch (_) {}
+      kokoroUrlRef.current = null;
+    }
+    setIsTestingAudio(false);
+  };
+
+  const handleModalClose = () => {
+    stopAllTestingAudio();
+    onClose();
+  };
+
+  useEffect(() => {
+    return () => {
+      stopAllTestingAudio();
+    };
+  }, [isOpen]);
+
   const handleTestKokoroVoice = async () => {
+    stopAllTestingAudio();
     setIsTestingAudio(true);
+    let blobUrl = null;
     try {
       kokoroClient.setModelDownloadConfirmed(true);
       const voice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
       const rate = settings.speechRate || '0%';
       const text = "Welcome to QuizFast! Let's practice English.";
       const blob = await kokoroClient.synthesize(text, voice, rate);
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
+      blobUrl = URL.createObjectURL(blob);
+      kokoroUrlRef.current = blobUrl;
+      const audio = new Audio(blobUrl);
+      kokoroAudioRef.current = audio;
       audio.onended = () => {
         setIsTestingAudio(false);
-        URL.revokeObjectURL(url);
+        kokoroAudioRef.current = null;
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
       };
       audio.onerror = () => {
         setIsTestingAudio(false);
-        URL.revokeObjectURL(url);
+        kokoroAudioRef.current = null;
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
       };
       await audio.play();
       kokoroClient.getStats().then(setKokoroStats).catch(() => {});
     } catch (err) {
       setIsTestingAudio(false);
+      kokoroAudioRef.current = null;
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
       toast('Lỗi khi nghe thử giọng offline: ' + (err.message || String(err)), { type: 'error' });
     }
   };
@@ -176,7 +216,7 @@ export default function SettingsModal({
     }
   };
 
-  useModalGuards(isOpen, onClose);
+  useModalGuards(isOpen, handleModalClose);
 
   if (!isOpen) return null;
 
@@ -194,11 +234,12 @@ export default function SettingsModal({
     }
     setSavedSuccess(true);
     setTimeout(() => {
-      onClose();
+      handleModalClose();
     }, 600);
   };
 
   const handleTestVoice = async () => {
+    stopAllTestingAudio();
     setIsTestingAudio(true);
     try {
       await playAudio('Hello, welcome to FastLearning!', {
@@ -265,7 +306,7 @@ export default function SettingsModal({
           onRestoreSets(backupData.sets);
         }
         toast(`Đã khôi phục thành công ${backupData.sets.length} học phần!`, { type: 'success' });
-        onClose();
+        handleModalClose();
       } catch (err) {
         toast('Không thể đọc file: ' + err.message, { type: 'error' });
       }
@@ -274,11 +315,11 @@ export default function SettingsModal({
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" onClick={handleModalClose}>
       <div className="modal-dialog settings-modal-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header settings-modal-header">
           <h2 className="modal-title">Cài đặt</h2>
-          <button className="btn btn-icon btn-ghost" onClick={onClose} title="Đóng (Esc)">
+          <button className="btn btn-icon btn-ghost" onClick={handleModalClose} title="Đóng (Esc)">
             <X size={18} />
           </button>
         </div>
@@ -635,7 +676,7 @@ export default function SettingsModal({
         </div>
 
         <div className="modal-footer" style={{ padding: '12px 20px' }}>
-          <button className="btn btn-ghost" onClick={onClose}>
+          <button className="btn btn-ghost" onClick={handleModalClose}>
             Đóng
           </button>
           <button className="btn btn-primary" onClick={handleSave}>
