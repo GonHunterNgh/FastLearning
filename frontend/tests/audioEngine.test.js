@@ -50,10 +50,13 @@ test('prefetchCardsNow gửi đúng request tới /api/tts/prefetch', async () =
   const cards = [{ term: 'galaxy (n)\nThe Milky Way is a galaxy.' }];
   await engine.prefetchCardsNow(cards);
 
-  assert.equal(fetchCalls.length, 1);
-  assert.equal(fetchCalls[0].url, '/api/tts/prefetch');
-  assert.deepEqual(fetchCalls[0].body.words, ['galaxy', 'The Milky Way is a galaxy.']);
-  assert.equal(fetchCalls[0].body.voice, engine.getVoice());
+  const prefetchReq = fetchCalls.find((c) => c.url === '/api/tts/prefetch');
+  assert.ok(prefetchReq, 'Phải có request tới /api/tts/prefetch');
+  assert.deepEqual(prefetchReq.body.words, ['galaxy', 'The Milky Way is a galaxy.']);
+  assert.equal(prefetchReq.body.voice, engine.getVoice());
+
+  const prewarmReqs = fetchCalls.filter((c) => c.url === '/api/tts');
+  assert.equal(prewarmReqs.length, 2, 'Phải có 2 request prewarm blob tới /api/tts');
 });
 
 test('onCardChange trượt cửa sổ 10 từ và thoát trial mode sau 2 thẻ', async () => {
@@ -342,4 +345,32 @@ test('AudioEngine refreshes active voice and window prefetch on onVoiceChange', 
   assert.equal(engine.activeVoice, 'local-nu-my-tre');
   assert.equal(engine.serverPrefetchedKeys.has('old_key_1'), false);
 });
+
+test('prewarmWindowBlobs pre-fetches blobs for immediate items without blocking', async () => {
+  const fetchCalls = [];
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, opts = {}) => {
+      fetchCalls.push({ url, body: opts.body ? JSON.parse(opts.body) : null });
+      return {
+        ok: true,
+        blob: async () => ({ size: 100 }),
+      };
+    };
+
+    const engine = new AudioEngine();
+    const items = [
+      { text: 'hello', key: 'key_hello' },
+      { text: 'world', key: 'key_world' },
+    ];
+    await engine.prewarmWindowBlobs(items, 'local-nu-anh-nhe', '0%');
+    assert.equal(fetchCalls.length, 2);
+    assert.equal(fetchCalls[0].url, '/api/tts');
+    assert.equal(fetchCalls[0].body.text, 'hello');
+    assert.equal(fetchCalls[1].body.text, 'world');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 

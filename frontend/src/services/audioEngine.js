@@ -308,6 +308,50 @@ export class AudioEngine {
         console.warn('AudioEngine prefetchAudioBatch failed:', e);
       }
     }
+
+    this.prewarmWindowBlobs(candidateItems, voice, rate);
+  }
+
+  async prewarmWindowBlobs(items, voice, rate) {
+    if (!Array.isArray(items) || items.length === 0) return;
+    const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+    const headers = { 'Content-Type': 'application/json' };
+    if (typeof localStorage !== 'undefined') {
+      const token = localStorage.getItem('quizfast_token_v1');
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const immediateItems = items.slice(0, 3);
+    for (const item of immediateItems) {
+      if (this.blobCache.has(item.key) || this.inFlightAudioPromises.has(item.key)) continue;
+
+      const payload = { text: item.text, voice, rate };
+      if (settings.speechKey) payload.speech_key = settings.speechKey;
+      if (settings.speechRegion) payload.speech_region = settings.speechRegion;
+
+      const fetchPromise = (async () => {
+        try {
+          const res = await fetch('/api/tts', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(payload),
+          });
+          if (!res.ok) return null;
+          const blob = await res.blob();
+          if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+            const url = URL.createObjectURL(blob);
+            this.blobCache.set(item.key, url);
+            return url;
+          }
+          return null;
+        } catch (_) {
+          return null;
+        } finally {
+          this.inFlightAudioPromises.delete(item.key);
+        }
+      })();
+      this.inFlightAudioPromises.set(item.key, fetchPromise);
+    }
   }
 
   async prefetchCardsNow(cards, voice = this.activeVoice) {

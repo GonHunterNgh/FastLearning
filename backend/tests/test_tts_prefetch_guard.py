@@ -26,12 +26,20 @@ def reset_limiter():
 
 
 @pytest.fixture(autouse=True)
-def fake_azure(monkeypatch):
-    """Không bao giờ chạm Azure thật trong test."""
+def fake_azure(monkeypatch, tmp_path):
+    """Không bao giờ chạm Azure thật trong test, dùng isolated cache dir."""
+    import config
+    monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(tts_service, "cache_dir", tmp_path)
+
     async def _fake_prefetch(words, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
         return {"total": len(words), "cached": len(words), "synthesized": 0, "errors": 0}
 
+    async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
+        return b"fake_mp3_audio", False
+
     monkeypatch.setattr(tts_service, "prefetch_words", _fake_prefetch)
+    monkeypatch.setattr(tts_service, "synthesize_speech", _fake_synthesize)
 
 
 def test_prefetch_vẫn_cho_khách_dùng():
@@ -98,22 +106,46 @@ def test_prefetch_user_đăng_nhập_bị_miễn_rate_limit():
         assert res.status_code == 200, f"Request {i + 1} không được 429: {res.status_code}"
 
 
-def test_tts_429_copy_regression():
-    # Guest spam 10 lần -> lần 11 phải 429 và có chữ "10 từ/phút" và "45 từ/phút"
-    for _ in range(10):
-        client.post("/api/tts", json={"text": "hello"}, headers={"X-Forwarded-For": "203.0.113.99"})
-    r = client.post("/api/tts", json={"text": "hello"}, headers={"X-Forwarded-For": "203.0.113.99"})
+def test_tts_429_copy_regression(tmp_path, monkeypatch):
+    import config
+    monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
+
+    # Guest spam 10 từ chưa có trong cache -> lần 11 phải 429 và có chữ "10 từ/phút" và "45 từ/phút"
+    for i in range(10):
+        client.post("/api/tts", json={"text": f"uncached_word_{i}"}, headers={"X-Forwarded-For": "203.0.113.99"})
+    r = client.post("/api/tts", json={"text": "uncached_word_overflow"}, headers={"X-Forwarded-For": "203.0.113.99"})
     assert r.status_code == 429
     assert "10 từ/phút" in r.json()["detail"]
     assert "45 từ/phút" in r.json()["detail"]
     assert r.headers.get("Retry-After") == "60"
 
-    # User spam 45 lần -> lần 46 phải 429 và có chữ "30 giây"
+    # User spam 45 từ chưa có trong cache -> lần 46 phải 429 và có chữ "30 giây"
     token = create_access_token({"sub": "user_copy_test", "username": "user1", "role": "user"})
     auth_headers = {"Authorization": f"Bearer {token}", "X-Forwarded-For": "203.0.113.100"}
-    for _ in range(45):
-        client.post("/api/tts", json={"text": "hello"}, headers=auth_headers)
-    r2 = client.post("/api/tts", json={"text": "hello"}, headers=auth_headers)
+    for i in range(45):
+        client.post("/api/tts", json={"text": f"user_uncached_{i}"}, headers=auth_headers)
+    r2 = client.post("/api/tts", json={"text": "user_uncached_overflow"}, headers=auth_headers)
     assert r2.status_code == 429
     assert "30 giây" in r2.json()["detail"]
     assert r2.headers.get("Retry-After") == "30"
+
+
+def test_cached_audio_hit_not_blocked_by_guest_synthesis_rate_limit(tmp_path, monkeypatch):
+    import config
+    from services.render_queue import cache_key_for
+    monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
+
+    # Tạo sẵn file mp3 trên đĩa
+    key = cache_key_for("hello", "en-GB-SoniaNeural")
+    (tmp_path / f"{key}.mp3").write_bytes(b"hello audio")
+
+    # Giả lập khách nghe 15 lần liên tục (vượt quá 10 req/phút của quota Azure)
+    for i in range(15):
+        resp = client.post(
+            "/api/tts",
+            json={"text": "hello", "voice": "en-GB-SoniaNeural"},
+            headers={"X-Forwarded-For": "203.0.113.205"},
+        )
+        assert resp.status_code == 200, f"Request {i+1} bị chặn {resp.status_code}: {resp.text}"
+        assert resp.headers.get("X-Audio-Cached") == "true"
+

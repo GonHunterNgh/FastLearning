@@ -199,7 +199,7 @@ def check_tts_rate_limit(request: Request):
     """
     Giới hạn nghe phát âm TTS:
     - admin: miễn trừ
-    - user đã đăng nhập: 30 request / 60s theo user_id
+    - user đã đăng nhập: 45 request / 60s theo user_id
     - khách (không có token): 10 request / 60s theo IP
     """
     auth_header = request.headers.get("authorization", "")
@@ -235,3 +235,30 @@ def check_tts_rate_limit(request: Request):
             detail="Bạn đã đạt giới hạn nghe của khách (10 từ/phút). Vui lòng đăng nhập để nghe 45 từ/phút.",
             headers={"Retry-After": "60"},
         )
+
+
+def check_cached_playback_rate_limit(request: Request):
+    """
+    Giới hạn phát lại âm thanh ĐÃ CÓ TRONG CACHE (không tốn chi phí Azure):
+    - Admin: miễn trừ
+    - Mọi user / khách: 120 request / 60s theo IP để chống DDOS / spam crawler bot
+    """
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.startswith("Bearer "):
+        token = auth_header[7:].strip()
+        try:
+            from auth import decode_access_token
+            payload = decode_access_token(token)
+            if isinstance(payload, dict) and payload.get("role") == "admin":
+                return
+        except Exception:
+            pass
+
+    ip = limiter.get_client_ip(request)
+    if limiter.is_rate_limited(f"cached_playback:{ip}", 120, 60):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Bạn gửi yêu cầu nghe phát âm quá nhanh. Vui lòng thử lại sau giây lát.",
+            headers={"Retry-After": "10"},
+        )
+

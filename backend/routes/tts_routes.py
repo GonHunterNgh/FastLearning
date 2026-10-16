@@ -10,7 +10,7 @@ from services.tts_service import TTSService, clean_text_for_tts, get_audio_cache
 from services.render_queue import lookup_db, save_audio, enqueue_texts, cache_key_for
 from services.voice_slots import is_local_voice, AZURE_FALLBACK_VOICE, DEFAULT_VOICE
 from services.audio_serve import disk_path
-from middleware.rate_limiter import check_tts_rate_limit, rate_limit
+from middleware.rate_limiter import check_tts_rate_limit, check_cached_playback_rate_limit, rate_limit
 
 router = APIRouter(tags=["TTS"])
 
@@ -64,9 +64,9 @@ async def text_to_speech(req: TTSRequest, request: Request):
             status_code=400,
             detail="Văn bản phát âm không hợp lệ hoặc chỉ chứa ký hiệu loại từ.",
         )
-    # Rate limit TRƯỚC cả cache-hit: nghe lại từ cũ cũng tốn lượt (guest 10/phút, user 45/phút,
-    # admin miễn). Chặn bot replay 1 từ vô hạn để né limit.
-    check_tts_rate_limit(request)
+    # Tầng phân loại Rate Limit:
+    # - Cache Hit: check_cached_playback_rate_limit (120 req/phút theo IP chống spam bot)
+    # - Cache Miss: check_tts_rate_limit (khách 10/phút, user 45/phút bảo vệ quota Azure)
     try:
         service = tts_service
         if req.speech_key or req.speech_region:
@@ -86,6 +86,7 @@ async def text_to_speech(req: TTSRequest, request: Request):
         cached_file = farm_disk_file if farm_disk_file.exists() else service.get_cached_file(text=cleaned_input, voice=voice, rate=rate, pitch=pitch)
 
         if cached_file:
+            check_cached_playback_rate_limit(request)
             return FileResponse(
                 path=cached_file,
                 media_type="audio/mpeg",
@@ -102,6 +103,7 @@ async def text_to_speech(req: TTSRequest, request: Request):
             key = cache_key_for(cleaned_input, voice, rate, pitch)
             db_bytes = lookup_db(db, key)
             if db_bytes:
+                check_cached_playback_rate_limit(request)
                 target_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
                 atomic_write_bytes(target_disk_file, db_bytes)
                 return Response(
@@ -124,6 +126,7 @@ async def text_to_speech(req: TTSRequest, request: Request):
                 cached_azure = azure_disk_file if azure_disk_file.exists() else service.get_cached_file(text=cleaned_input, voice=AZURE_FALLBACK_VOICE, rate=rate, pitch=pitch)
 
                 if cached_azure:
+                    check_cached_playback_rate_limit(request)
                     return FileResponse(
                         path=cached_azure,
                         media_type="audio/mpeg",
@@ -136,6 +139,7 @@ async def text_to_speech(req: TTSRequest, request: Request):
 
                 azure_db_bytes = lookup_db(db, azure_key)
                 if azure_db_bytes:
+                    check_cached_playback_rate_limit(request)
                     target_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), azure_key)
                     atomic_write_bytes(target_disk_file, azure_db_bytes)
                     return Response(
@@ -148,7 +152,8 @@ async def text_to_speech(req: TTSRequest, request: Request):
                         },
                     )
 
-                # Nếu cả bản Sonia cũng chưa có: gọi Azure synthesize Sonia fallback tức thì
+                # Nếu cả bản Sonia cũng chưa có: kiểm tra quota Azure trước khi synthesize
+                check_tts_rate_limit(request)
                 audio_bytes, _ = await service.synthesize_speech(
                     text=cleaned_input,
                     voice=AZURE_FALLBACK_VOICE,
@@ -167,7 +172,8 @@ async def text_to_speech(req: TTSRequest, request: Request):
         finally:
             db.close()
 
-        # Không phải local voice (ví dụ Azure Sonia): gọi Azure synthesize như bình thường, lưu cache
+        # Không phải local voice (ví dụ Azure Sonia): kiểm tra quota Azure trước khi synthesize
+        check_tts_rate_limit(request)
         audio_bytes, is_cached = await service.synthesize_speech(
             text=cleaned_input,
             voice=voice,
