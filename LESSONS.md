@@ -17,6 +17,7 @@
 - [2026-10-12] [TTS/RAM Leak & Hanging Stop Promise] `audioBufferCache` dùng Map không giới hạn gây rò rỉ RAM uncompressed PCM trên mobile; khi `stop()` được gọi lúc HTML5 audio đang chạy, `audio.onended` không kích hoạt làm Promise treo vĩnh viễn; và backend `clean_text_for_tts` thiếu đồng bộ smart quotes/unclosed parens với frontend -> Chuyển `audioBufferCache` sang `createLruCache(60)`; lưu `currentPlaybackResolve` để `stop()` unblock ngay lập tức; đồng bộ toàn bộ logic làm sạch ký tự SSML giữa backend và frontend; luôn lưu Blob URL vào `blobCache` làm fallback an toàn; auto-resume AudioContext bị suspended khi play.
 - [2026-10-13] [TTS/Voice Fallback Guard] Trình duyệt người dùng lưu `speechVoice` local cũ (`local-*`) sau khi revert tính năng local voices trên `main`, khiến backend gửi `<voice name="local-...">` sang Azure gây lỗi 400 Bad Request và 500 server error -> Bổ sung 2 tầng phòng thủ: (1) Backend `tts_service.py` có `sanitize_azure_voice()` tự động fallback về `DEFAULT_AZURE_VOICE = "en-GB-SoniaNeural"` cho mọi voice không thuộc định dạng Azure hợp lệ; (2) Frontend `storage.js` tự động sanitize/migrate `speechVoice: local-*` về `en-GB-SoniaNeural` khi người dùng không phải admin.
 - [2026-10-16] [TTS/Missing Import NameError] Guard is_local_voice trên main gọi hàm nhưng thiếu import từ services.voice_slots gây NameError 500 khi thử giọng/nghe thẻ -> Luôn import is_local_voice, AZURE_FALLBACK_VOICE từ services.voice_slots và bổ sung test regression test_tts_route_voice_fallback_no_name_error.
+- [2026-10-16] [TTS/Kokoro Thermal & Prefetch Sync] Prefetch 10 cards liên tục với pause 50ms trên WASM gây 98% CPU load và 90°C; thiếu inFlightPromises gây duplicate synthesis; lệch reviewQueue làm prefetch sai thẻ; không nạp AudioBuffer vào RAM làm bấm loa bị trễ -> Thêm WebGPU auto-detect + requestAdapter probe, nâng thermal throttle lên 1000ms, thu hẹp window 3 thẻ, lưu inFlightPromises map và decode thẳng AudioBuffer vào WebAudio cache.
 
 
 ## Frontend UI/UX & Vite Compiler
@@ -119,5 +120,9 @@
   1. Hàm `_due_reminder_tick_sync()` trong `backend/main.py` (background worker thực sự chạy mỗi 60s) bị gán cứng 1 chuỗi `title` và `body` tĩnh, không dùng `daypart_for_hour()` hay kho câu nhắc đa dạng của `push_routes.py`.
   2. Logic đếm chỉ cộng gộp tổng `dueDate <= today_str` trên toàn bộ các bộ từ cũ mà không trích xuất tên bộ từ ưu tiên (`top_set_title`), không lấy mẫu từ vựng đến hạn xoay vòng theo ngày (`sample_terms`), và không kiểm tra số từ học viên đã ôn trong ngày (`studied_today_count`).
 - **Quy tắc phòng tránh**:
-  - Mọi đường gửi nhắc học tự động (`_due_reminder_tick_sync`) và thủ công (`send_due_reminders`) phải dùng chung một builder `build_daily_due_notification_payload()` trong `backend/routes/push_routes.py`.
+- Mọi đường gửi nhắc học tự động (`_due_reminder_tick_sync`) và thủ công (`send_due_reminders`) phải dùng chung một builder `build_daily_due_notification_payload()` trong `backend/routes/push_routes.py`.
   - Nội dung push phải xoay vòng theo `day_seed` (ngày thực tế + `user_id`), nêu đích danh tên bộ từ ưu tiên + 2–3 từ vựng mẫu đến hạn trong ngày, và đổi sang thông điệp khích lệ nếu học viên đã học một phần trong ngày (`studied_today_count > 0`).
+
+## Auth, Security & Architecture (2026-10-16)
+- [2026-10-16] [Auth & Models] Thiếu cascade delete-orphan trên quan hệ 1-N non-nullable (UserActivityLog, PushSubscription, Feedback) gây IntegrityError 500 khi xóa User cha; và unescaped user-input trong HTMLResponse/Email gây stored/reflected XSS -> Luôn khai báo cascade="all, delete-orphan" trên User relationship và bọc html.escape() mọi input từ người dùng khi nội suy HTML hoặc gửi Email.
+

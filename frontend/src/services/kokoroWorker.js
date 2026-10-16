@@ -7,6 +7,7 @@
 
 let ttsInstance = null;
 let initPromise = null;
+let currentDevice = 'wasm';
 
 async function getTTS(progressCallback) {
   if (ttsInstance) return ttsInstance;
@@ -15,9 +16,33 @@ async function getTTS(progressCallback) {
   initPromise = (async () => {
     try {
       const { KokoroTTS } = await import('kokoro-js');
-      // Dùng bản lượng tử hoá INT8 (q8) siêu nhẹ (~80MB), vừa nhẹ vừa giữ chất lượng Studio
+
+      const hasWebGPU = typeof navigator !== 'undefined' && Boolean(navigator.gpu);
+      if (hasWebGPU) {
+        try {
+          const adapter = await navigator.gpu.requestAdapter();
+          if (!adapter) throw new Error('No WebGPU adapter available');
+          const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
+            dtype: 'fp32',
+            device: 'webgpu',
+            progress_callback: (info) => {
+              if (typeof progressCallback === 'function') {
+                progressCallback(info);
+              }
+            },
+          });
+          ttsInstance = tts;
+          currentDevice = 'webgpu';
+          return tts;
+        } catch (gpuErr) {
+          console.warn('WebGPU init failed, falling back to WASM q8:', gpuErr);
+        }
+      }
+
+      // Fallback WASM q8
       const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
         dtype: 'q8',
+        device: 'wasm',
         progress_callback: (info) => {
           if (typeof progressCallback === 'function') {
             progressCallback(info);
@@ -25,6 +50,7 @@ async function getTTS(progressCallback) {
         },
       });
       ttsInstance = tts;
+      currentDevice = 'wasm';
       return tts;
     } catch (err) {
       initPromise = null;
@@ -48,7 +74,7 @@ self.onmessage = async (e) => {
       await getTTS((progress) => {
         self.postMessage({ id, type: 'progress', progress });
       });
-      self.postMessage({ id, type: 'init_done' });
+      self.postMessage({ id, type: 'init_done', device: currentDevice });
     } catch (err) {
       self.postMessage({ id, type: 'error', error: err?.message || String(err) });
     }
