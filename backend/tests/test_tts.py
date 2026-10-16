@@ -205,3 +205,20 @@ def test_azure_voice_sanitization_and_fallback():
 
     voice, rate, pitch = validate_ssml_params("local-nu-anh-nhe", "0%", "0%")
     assert voice == DEFAULT_AZURE_VOICE
+
+
+def test_split_brain_cache_key_parity_on_sentences_with_mid_capitals():
+    from services.render_queue import cache_key_for
+    from services.tts_service import clean_text_for_tts, normalize_for_cache
+
+    test_sentences = [
+        "at first He did not know.",
+        "in London, John met his friend.",
+        "for example, Many people agree.",
+    ]
+    for s in test_sentences:
+        render_key = cache_key_for(s, "en-GB-SoniaNeural")
+        cleaned_tts = clean_text_for_tts(s)
+        service_key = normalize_for_cache(f"{cleaned_tts}_0%_0%", "en-GB-SoniaNeural")
+        assert render_key == service_key, f"Lệch cache key cho câu: '{s}': {render_key} != {service_key}"
+

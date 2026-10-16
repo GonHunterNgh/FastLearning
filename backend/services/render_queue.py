@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 import config
 import models
-from services.tts_service import get_legacy_audio_cache_key, normalize_for_cache
+from services.tts_service import get_legacy_audio_cache_key, normalize_for_cache, clean_text_for_tts
 from services.voice_slots import AZURE_FALLBACK_VOICE
 
 STALE_PROCESSING_SECONDS = 300
@@ -106,7 +106,7 @@ def extract_tts_texts(term: str, example_field: str = "") -> list:
 
 def cache_key_for(text: str, voice: str, rate: str = "0%", pitch: str = "0%") -> str:
     """Tao ma bam MD5 dong nhat 100% voi TTSService.synthesize_speech (f'{voice}:{t}')."""
-    cleaned = clean_for_tts(text) or (text or "").strip()
+    cleaned = clean_text_for_tts(text) or (text or "").strip()
     return normalize_for_cache(f"{cleaned}_{rate}_{pitch}", voice)
 
 
@@ -209,7 +209,7 @@ def enqueue_texts(db: Session, texts: List[str], voice: str,
 def enqueue_words(db: Session, words: List[str], voice: str,
                   rate: str = "0%", pitch: str = "0%") -> int:
     """Clean cac tu roi dua vao hang doi render."""
-    cleaned_words = [clean_for_tts(w) for w in words]
+    cleaned_words = [clean_text_for_tts(w) for w in words]
     return enqueue_texts(db, cleaned_words, voice, rate, pitch)
 
 
