@@ -240,7 +240,7 @@ export default function App() {
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      const shareId = params.get('share_set') || params.get('set');
+      const shareId = params.get('share_set') || params.get('set') || params.get('set_id');
       if (!shareId) return;
 
       const existing = sets.find((s) => s.id === shareId);
@@ -705,8 +705,8 @@ export default function App() {
   // When user saves settings, update state and notify prefetch manager if voice changed
   const handleSaveSettings = (newSettings) => {
     setAppSettings(newSettings);
-    if (newSettings?.speechVoice) {
-      audioPrefetchManager.onVoiceChange(newSettings.speechVoice, currentCardIndex);
+    if (newSettings) {
+      audioPrefetchManager.onVoiceChange(newSettings.speechVoice, currentCardIndex, newSettings);
     }
   };
 
@@ -723,10 +723,10 @@ export default function App() {
     setRecentLearnedCards(cards);
   }, []);
 
-  // Smart audio prefetch: initialize 10-word sliding window for the active set
-  // (Chỉ khi LearnMode đang render; Match/Spelling/Quiz tự nạp deck của chính nó)
+  // Smart audio prefetch: initialize sliding window for the active set
+  // (LearnMode tự nạp reviewQueue thực tế của chính nó; Match/Spelling/Quiz tự nạp deck của chính nó)
   useEffect(() => {
-    if (activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz') return;
+    if (activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz' || activeMode === 'learn') return;
     if (!activeSet || !Array.isArray(activeSet.cards) || activeSet.cards.length === 0) return;
     setCurrentCardIndex(0);
     audioPrefetchManager.setCards(activeSet.cards);

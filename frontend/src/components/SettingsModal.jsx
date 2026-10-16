@@ -120,11 +120,8 @@ export default function SettingsModal({
     const nextVal = !settings.useLocalKokoroTTS;
     if (nextVal && kokoroState.status !== 'ready' && !kokoroClient.hasConfirmedModelDownload()) {
       const isMetered = kokoroClient.isDataSaverOrMetered();
-      if (isMetered && typeof window !== 'undefined' && typeof window.confirm === 'function') {
-        const ok = window.confirm(
-          `Lưu ý: Giọng Offline AI (Kokoro) cần tải mô hình khoảng ~${KOKORO_MODEL_SIZE_MB}MB trong lần đầu tiên. Thiết bị của bạn đang bật Tiết kiệm dữ liệu hoặc dùng mạng di động. Bạn có muốn tiếp tục bật trên kết nối hiện tại không? (Khuyên dùng Wi-Fi)`
-        );
-        if (!ok) return;
+      if (isMetered) {
+        toast(`Lưu ý: Giọng Offline AI (Kokoro) cần tải ~${KOKORO_MODEL_SIZE_MB}MB lần đầu (khuyên dùng Wi-Fi).`, { type: 'info' });
       }
       kokoroClient.setModelDownloadConfirmed(true);
     }
