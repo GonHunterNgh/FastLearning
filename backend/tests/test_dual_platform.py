@@ -4,7 +4,7 @@ from playwright.sync_api import sync_playwright
 from helpers_seed import seed_help_seen
 
 def test_dual_platform():
-    artifact_dir = Path("/Users/nguyenthoai/.gemini/antigravity-ide/brain/da3eb78a-2c83-41ea-941b-c129b473b1d4")
+    artifact_dir = Path(__file__).resolve().parent.parent.parent / 'reports' / 'artifacts'
     artifact_dir.mkdir(parents=True, exist_ok=True)
 
     shot_desktop_import = artifact_dir / "dual_01_import_loading_desktop.png"

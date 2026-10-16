@@ -11,6 +11,20 @@ router = APIRouter(tags=["TTS"])
 
 tts_service = TTSService()
 
+
+def _request_is_admin(request: Request) -> bool:
+    """Tam thoi: giong local chi phuc vu admin (test), con lai ep ve Azure."""
+    auth_header = request.headers.get("authorization", "")
+    token = auth_header[7:].strip() if auth_header.startswith("Bearer ") else ""
+    if not token:
+        return False
+    try:
+        from auth import decode_access_token
+        payload = decode_access_token(token)
+    except Exception:
+        return False
+    return isinstance(payload, dict) and payload.get("role") == "admin"
+
 class TTSRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=500, description="Text to pronounce (max 500 chars)")
     voice: Optional[str] = Field("en-GB-SoniaNeural", description="Azure Voice name")
@@ -59,6 +73,8 @@ async def text_to_speech(req: TTSRequest, request: Request):
         voice = req.voice or "en-GB-SoniaNeural"
         rate = req.rate or "0%"
         pitch = req.pitch or "0%"
+        if is_local_voice(voice) and not _request_is_admin(request):
+            voice = AZURE_FALLBACK_VOICE
 
         # Check if file exists in cache first to serve FileResponse (zero Python RAM overhead via kernel sendfile)
         cached_file = service.get_cached_file(text=cleaned_input, voice=voice, rate=rate, pitch=pitch)
@@ -127,10 +143,13 @@ async def prefetch_audio(req: PrefetchRequest, request: Request, background_task
             speech_region=req.speech_region or config.SPEECH_REGION,
         )
 
+    prefetch_voice = req.voice or "en-GB-SoniaNeural"
+    if is_local_voice(prefetch_voice) and not _request_is_admin(request):
+        prefetch_voice = AZURE_FALLBACK_VOICE
     background_tasks.add_task(
         target_service.prefetch_words,
         words=valid_words,
-        voice=req.voice or "en-GB-SoniaNeural",
+        voice=prefetch_voice,
         rate=req.rate or "0%",
         pitch=req.pitch or "0%",
     )

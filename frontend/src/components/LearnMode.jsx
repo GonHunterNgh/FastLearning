@@ -122,6 +122,8 @@ function LearnMode({
     isFlipped,
     flip: sessionFlip,
     recordAnswer: sessionRecordAnswer,
+    undoLastAnswer: sessionUndoLastAnswer,
+    canUndo,
     resetSession: sessionResetSession,
     progressPercentage: progressPercent,
     isFinished,
@@ -174,12 +176,19 @@ function LearnMode({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFocusMode]);
 
-  // Current active card in queue, merged with liveCardData from set.cards for instant reactivity (IPA, stars, edits)
+  // Current active card in queue, merged with liveCardData (hỗ trợ cả bộ gộp __global_due__)
   const rawCurrentCard = reviewQueue[0] || null;
-  const liveCardData = useMemo(
-    () => set?.cards?.find((c) => c.id === rawCurrentCard?.id) ?? null,
-    [set?.cards, rawCurrentCard?.id]
-  );
+  const liveCardData = useMemo(() => {
+    if (!rawCurrentCard) return null;
+    if (set?.id === '__global_due__' && Array.isArray(sets)) {
+      const originSet = sets.find((s) => s.id === rawCurrentCard.originSetId);
+      if (originSet && Array.isArray(originSet.cards)) {
+        const found = originSet.cards.find((c) => c.id === rawCurrentCard.id);
+        if (found) return found;
+      }
+    }
+    return set?.cards?.find((c) => c.id === rawCurrentCard.id) ?? null;
+  }, [set?.id, set?.cards, sets, rawCurrentCard]);
   const currentCard = useMemo(() => {
     if (!rawCurrentCard) return null;
     return {
@@ -453,6 +462,12 @@ function LearnMode({
     [onToggleStar, toggleStarInSession]
   );
 
+  // Chống cộng đúp số thẻ học trong ngày khi người dùng bấm Thuộc -> Hoàn tác -> Thuộc lại
+  const recordedActivityCardIdsRef = useRef(new Set());
+  useEffect(() => {
+    recordedActivityCardIdsRef.current = new Set();
+  }, [set?.id]);
+
   // Rate card: isKnown = true (Thuộc) or false (Chưa thuộc)
   const handleRate = useCallback(
     (isKnown) => {
@@ -461,13 +476,21 @@ function LearnMode({
       } catch {
         // Non-blocking: audio prewarm failure never stops study session
       }
-      if (isKnown) {
+      if (isKnown && currentCard?.id && !recordedActivityCardIdsRef.current.has(currentCard.id)) {
+        recordedActivityCardIdsRef.current.add(currentCard.id);
         recordStudyActivity(1);
       }
       sessionRecordAnswer(isKnown);
     },
-    [sessionRecordAnswer]
+    [sessionRecordAnswer, currentCard?.id]
   );
+
+  // Undo last rated card (Ctrl+Z / button)
+  const handleUndo = useCallback(() => {
+    if (sessionUndoLastAnswer && sessionUndoLastAnswer()) {
+      toast('↩ Đã hoàn tác thẻ vừa chấm', { type: 'info', key: 'undo-card', duration: 2000 });
+    }
+  }, [sessionUndoLastAnswer]);
 
   // Mobile Real-time Touch Drag & Swipe (Swipe Right -> Thuộc, Swipe Left -> Chưa thuộc)
   const touchStartXRef = useRef(null);
@@ -588,6 +611,14 @@ function LearnMode({
         return;
       }
 
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
+        if (canUndo) {
+          e.preventDefault();
+          handleUndo();
+        }
+        return;
+      }
+
       if (reviewQueue.length === 0) {
         if (e.code === 'Space' || e.key === 'r' || e.key === 'R') {
           e.preventDefault();
@@ -632,7 +663,7 @@ function LearnMode({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleFlip, handleRate, handleSpeak, parsedFront, currentCard, isDefinitionFirst, isFlipped, handleToggleCardStar]);
+  }, [handleFlip, handleRate, handleUndo, canUndo, handleSpeak, parsedFront, currentCard, isDefinitionFirst, isFlipped, handleToggleCardStar, reviewQueue.length, forgottenIds.size, handleStudyWeakCards, handleStudyAllCards, editingCard]);
 
   // Ponytail: đưa user tới form "Thêm từ" có sẵn của TermsList bên dưới
   // (LearnMode không có prop mở ImportModal nên nút Import chỉ dẫn về thư viện qua text).
@@ -792,12 +823,23 @@ function LearnMode({
               </div>
               <div className="srs-stat-pill">
                 <span className="pill-label">Lần 3+ (Thành thạo)</span>
-                <span className="pill-val text-success">{(srsStats.stage3Count || 0) + (srsStats.stage4Count || 0) + (srsStats.stage5Count || 0) + (srsStats.masteredCount || 0)} từ</span>
+                <span className="pill-val text-success">{(srsStats.stage3Count || 0) + (srsStats.stage4Count || 0) + (srsStats.masteredCount || 0)} từ</span>
               </div>
             </div>
 
             {/* Học lại (phạm vi: chỉ bộ đang học) — đặt trên danh sách bộ đến hạn để khỏi cuộn */}
             <div className="resume-actions" style={{ marginTop: 24, display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+              {canUndo && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleUndo}
+                  title="Hoàn tác thẻ vừa chấm cuối cùng (Ctrl+Z)"
+                >
+                  <RotateCcw size={16} />
+                  <span>↩ Hoàn tác thẻ vừa chấm</span>
+                </button>
+              )}
               {forgottenIds.size > 0 && (
                 <button
                   type="button"
@@ -1492,6 +1534,8 @@ function LearnMode({
               <span>•</span>
               <span><kbd className="kbd">S</kbd> Nghe</span>
               <span>•</span>
+              <span><kbd className="kbd">Ctrl+Z</kbd> Hoàn tác</span>
+              <span>•</span>
               <span><kbd className="kbd">X</kbd> Gắn sao</span>
             </div>
           </div>
@@ -1508,6 +1552,18 @@ function LearnMode({
                 flexWrap: 'wrap',
               }}
             >
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleUndo}
+                disabled={!canUndo}
+                title="Hoàn tác thẻ vừa vuốt/chấm trước đó (Ctrl+Z)"
+                style={{ opacity: canUndo ? 1 : 0.45 }}
+              >
+                <RotateCcw size={14} />
+                <span>↩ Hoàn tác</span>
+              </button>
+
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"

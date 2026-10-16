@@ -184,3 +184,49 @@ test('useStudySession: Quản lý phiên học tự do vs Ôn hạn hôm nay (is
   assert.equal(freeSession.isDailyDueMode, false);
   assert.equal(freeSession.totalCards, 2, 'Học tự do bao gồm tất cả các thẻ');
 });
+
+
+test('useStudySession: Two-Flag Relearning (thẻ bấm Chưa thuộc phải bấm Thuộc 2 lần mới rời hàng đợi) & Hoàn tác (undoLastAnswer)', () => {
+  const session = useStudySession({
+    set: { id: 'set-2flag', title: 'Bộ 2 Cờ' },
+    cards: [
+      { id: 'w1', term: 'abandon', definition: 'từ bỏ' },
+      { id: 'w2', term: 'resilient', definition: 'kiên cường' },
+    ],
+    initialScope: 'all',
+    todayStr: '2026-10-15',
+  });
+
+  // Lần gặp đầu tiên: bấm Chưa thuộc (false) cho w1 -> w1 vào forgottenIds và xếp lại cuối hàng đợi
+  session.recordAnswer(false);
+  assert.equal(session.forgottenIds.has('w1'), true);
+  assert.equal(session.learnedIds.has('w1'), false);
+  assert.equal(session.currentCard.id, 'w2');
+
+  // Chấm Thuộc cho w2 -> w2 thuộc ngay vì chưa từng quên
+  session.recordAnswer(true);
+  assert.equal(session.learnedIds.has('w2'), true);
+  assert.equal(session.currentCard.id, 'w1');
+
+  // Gặp lại w1 lần 1: bấm Thuộc (true) -> mới đạt 1/2 cờ (masteryFlags = 1), CHƯA được vào learnedIds!
+  session.recordAnswer(true);
+  assert.equal(session.learnedIds.has('w1'), false, 'Thẻ từng quên mới bấm Thuộc 1 lần chưa được thoát hàng đợi');
+  assert.equal(session.isFinished, false);
+  assert.equal(session.currentCard.id, 'w1');
+  assert.equal(session.currentCard.masteryFlags, 1);
+
+  // Test Undo: hoàn tác lại bước vừa bấm Thuộc lần 1 của w1
+  assert.equal(session.canUndo, true);
+  const undone = session.undoLastAnswer();
+  assert.ok(undone);
+  assert.equal(undone.id, 'w1');
+  assert.equal(session.currentCard.id, 'w1');
+  assert.equal(session.currentCard.masteryFlags || 0, 0);
+
+  // Bấm Thuộc 2 lần liên tiếp cho w1 -> đạt 2/2 cờ -> hoàn thành phiên!
+  session.recordAnswer(true);
+  assert.equal(session.learnedIds.has('w1'), false);
+  session.recordAnswer(true);
+  assert.equal(session.learnedIds.has('w1'), true, 'Đạt đủ 2 cờ liên tiếp -> vào learnedIds');
+  assert.equal(session.isFinished, true);
+});

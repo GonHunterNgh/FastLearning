@@ -3,6 +3,12 @@ import { X } from 'lucide-react';
 import { getAppSettings, saveAppSettings } from '../services/storage';
 import { playAudio, updateUserReminderTime } from '../services/api';
 import {
+  KOKORO_VOICES,
+  DEFAULT_KOKORO_VOICE,
+  KOKORO_MODEL_SIZE_MB,
+  kokoroClient,
+} from '../services/kokoroClient';
+import {
   exportToAnkiTSV,
   exportToCSV,
   exportToJSON,
@@ -12,7 +18,6 @@ import {
 import {
   requestAndSubscribePush,
   getNotificationPermissionState,
-  isPushNotificationSupported,
 } from '../services/pushNotification';
 import { toast } from '../services/toast';
 import { useModalGuards } from '../hooks/useModalGuards';
@@ -93,6 +98,76 @@ export default function SettingsModal({
     }
   };
 
+  const [kokoroState, setKokoroState] = useState(() => ({
+    status: kokoroClient.status,
+    progress: kokoroClient.progress,
+    error: kokoroClient.error,
+  }));
+  const [kokoroStats, setKokoroStats] = useState(null);
+
+  useEffect(() => {
+    const unsub = kokoroClient.subscribe(setKokoroState);
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      kokoroClient.getStats().then(setKokoroStats).catch(() => {});
+    }
+  }, [isOpen]);
+
+  const handleToggleKokoro = () => {
+    const nextVal = !settings.useLocalKokoroTTS;
+    if (nextVal && kokoroState.status !== 'ready' && !kokoroClient.hasConfirmedModelDownload()) {
+      const isMetered = kokoroClient.isDataSaverOrMetered();
+      if (isMetered && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+        const ok = window.confirm(
+          `Lưu ý: Giọng Offline AI (Kokoro) cần tải mô hình khoảng ~${KOKORO_MODEL_SIZE_MB}MB trong lần đầu tiên. Thiết bị của bạn đang bật Tiết kiệm dữ liệu hoặc dùng mạng di động. Bạn có muốn tiếp tục bật trên kết nối hiện tại không? (Khuyên dùng Wi-Fi)`
+        );
+        if (!ok) return;
+      }
+      kokoroClient.setModelDownloadConfirmed(true);
+    }
+    handleChange('useLocalKokoroTTS', nextVal);
+  };
+
+  const handleTestKokoroVoice = async () => {
+    setIsTestingAudio(true);
+    try {
+      kokoroClient.setModelDownloadConfirmed(true);
+      const voice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+      const rate = settings.speechRate || '0%';
+      const text = "Welcome to QuizFast! Let's practice English.";
+      const blob = await kokoroClient.synthesize(text, voice, rate);
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.onended = () => {
+        setIsTestingAudio(false);
+        URL.revokeObjectURL(url);
+      };
+      audio.onerror = () => {
+        setIsTestingAudio(false);
+        URL.revokeObjectURL(url);
+      };
+      await audio.play();
+      kokoroClient.getStats().then(setKokoroStats).catch(() => {});
+    } catch (err) {
+      setIsTestingAudio(false);
+      toast('Lỗi khi nghe thử giọng offline: ' + (err.message || String(err)), { type: 'error' });
+    }
+  };
+
+  const handleClearKokoroCache = async () => {
+    try {
+      await kokoroClient.clearCache();
+      const stats = await kokoroClient.getStats();
+      setKokoroStats(stats);
+      toast('Đã dọn sạch bộ nhớ đệm âm thanh offline', { type: 'success' });
+    } catch {
+      toast('Không thể dọn bộ nhớ đệm', { type: 'error' });
+    }
+  };
+
   useModalGuards(isOpen, onClose);
 
   if (!isOpen) return null;
@@ -126,10 +201,8 @@ export default function SettingsModal({
     }
   };
 
-  // Selected set for Anki / CSV export
   const selectedExportSet = sets.find((s) => s.id === exportTargetSetId) || sets[0];
 
-  // Export Anki TSV
   const handleExportAnki = () => {
     if (!selectedExportSet) {
       toast('Chưa chọn học phần để xuất!', { type: 'error' });
@@ -140,7 +213,6 @@ export default function SettingsModal({
     triggerBrowserDownload(`${safeName}_anki.txt`, tsv, 'text/tab-separated-values;charset=utf-8');
   };
 
-  // Export CSV (Excel / Sheets)
   const handleExportCSV = () => {
     if (!selectedExportSet) {
       toast('Chưa chọn học phần để xuất!', { type: 'error' });
@@ -151,14 +223,12 @@ export default function SettingsModal({
     triggerBrowserDownload(`${safeName}_spreadsheet.csv`, csv, 'text/csv;charset=utf-8');
   };
 
-  // Export Full JSON Backup
   const handleExportFullJSON = () => {
     const jsonStr = exportToJSON(sets, folders, settings);
     const dateStr = new Date().toISOString().slice(0, 10);
     triggerBrowserDownload(`fastlearning_full_backup_${dateStr}.json`, jsonStr, 'application/json;charset=utf-8');
   };
 
-  // Import JSON Backup (supports both legacy sets array & rich v1.0 backup)
   const handleImportJson = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -209,53 +279,180 @@ export default function SettingsModal({
               1. Âm thanh
             </h3>
 
-            <div className="settings-dual-grid" style={{ marginBottom: 10 }}>
-              <div className="form-group" style={{ gap: 4 }}>
-                <label className="form-label" style={{ fontSize: 12 }}>Giọng đọc</label>
-                <select
-                  className="form-input"
-                  value={settings.speechVoice || 'en-GB-SoniaNeural'}
-                  onChange={(e) => handleChange('speechVoice', e.target.value)}
-                  style={{ fontSize: 13, padding: '6px 10px' }}
-                >
-                  <option value="en-GB-SoniaNeural">Giọng 1 (Nữ Anh - Chuẩn RP, Mặc định)</option>
-                  <option value="en-GB-RyanNeural">Giọng 2 (Nam Anh - Rõ âm)</option>
-                  <option value="en-US-Nova:DragonHDLatestNeural">Giọng 3 (Nữ Mỹ - DragonHD cao cấp)</option>
-                  <option value="en-US-ChristopherNeural">Giọng 4 (Nam Mỹ - Trầm ấm)</option>
-                </select>
-                <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 4 }}>
-                  ✨ Giọng Azure Neural cao cấp, phát âm tự nhiên
+            {/* Toggle Chế độ Giọng Offline AI (Kokoro-82M) */}
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '10px 12px',
+              background: 'var(--bg-secondary)',
+              borderRadius: 'var(--radius-sm, 6px)',
+              marginBottom: 12,
+              border: settings.useLocalKokoroTTS ? '1px solid #3b82f6' : '1px solid var(--border-color)'
+            }}>
+              <div style={{ flex: 1, paddingRight: 10 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span>⚡ Giọng Offline AI trên máy (Kokoro 82M)</span>
+                  <span style={{ fontSize: 10, background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', padding: '1px 6px', borderRadius: 8, fontWeight: 600 }}>
+                    ~{KOKORO_MODEL_SIZE_MB}MB lần đầu
+                  </span>
+                  {settings.useLocalKokoroTTS && (
+                    <span style={{ fontSize: 10, background: '#22c55e', color: '#fff', padding: '1px 6px', borderRadius: 10, fontWeight: 700 }}>BẬT</span>
+                  )}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 2 }}>
+                  Xử lý trực tiếp trên trình duyệt, miễn phí vĩnh viễn. Lần đầu tải model ~{KOKORO_MODEL_SIZE_MB}MB (khuyên dùng Wi-Fi).
                 </div>
               </div>
-
-              <div className="form-group" style={{ gap: 4 }}>
-                <label className="form-label" style={{ fontSize: 12 }}>Tốc độ</label>
-                <select
-                  className="form-input"
-                  value={settings.speechRate || '0%'}
-                  onChange={(e) => handleChange('speechRate', e.target.value)}
-                  style={{ fontSize: 13, padding: '6px 10px' }}
-                >
-                  <option value="-20%">0.8x (Chậm)</option>
-                  <option value="-10%">0.9x</option>
-                  <option value="0%">1.0x (Chuẩn)</option>
-                  <option value="+10%">1.1x</option>
-                  <option value="+20%">1.2x (Nhanh)</option>
-                </select>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
                 type="button"
-                className="btn btn-secondary"
-                style={{ fontSize: 12, padding: '6px 14px' }}
-                onClick={handleTestVoice}
-                disabled={isTestingAudio}
+                role="switch"
+                aria-checked={Boolean(settings.useLocalKokoroTTS)}
+                aria-label="Bật giọng Offline AI"
+                onClick={handleToggleKokoro}
+                style={{
+                  flexShrink: 0,
+                  width: 46,
+                  height: 26,
+                  borderRadius: 13,
+                  border: 'none',
+                  cursor: 'pointer',
+                  padding: 3,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: settings.useLocalKokoroTTS ? 'flex-end' : 'flex-start',
+                  background: settings.useLocalKokoroTTS ? '#22c55e' : 'rgba(148,163,184,0.35)',
+                  transition: 'background 0.2s',
+                }}
               >
-                <span>{isTestingAudio ? 'Đang đọc...' : 'Nghe thử'}</span>
+                <span style={{ width: 20, height: 20, borderRadius: '50%', background: '#fff' }} />
               </button>
             </div>
+
+            {settings.useLocalKokoroTTS ? (
+              <div>
+                <div className="settings-dual-grid" style={{ marginBottom: 10 }}>
+                  <div className="form-group" style={{ gap: 4 }}>
+                    <label className="form-label" style={{ fontSize: 12 }}>Chọn giọng Kokoro AI</label>
+                    <select
+                      className="form-input"
+                      value={settings.kokoroVoice || DEFAULT_KOKORO_VOICE}
+                      onChange={(e) => handleChange('kokoroVoice', e.target.value)}
+                      style={{ fontSize: 13, padding: '6px 10px' }}
+                    >
+                      {KOKORO_VOICES.map((v) => (
+                        <option key={v.id} value={v.id}>{v.label}</option>
+                      ))}
+                    </select>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 4 }}>
+                      {kokoroState.status === 'loading'
+                        ? '⏳ Đang tải model ~80MB về máy (lần đầu)...'
+                        : '✨ Chuẩn studio tự nhiên, không tốn quota cloud.'}
+                    </div>
+                  </div>
+
+                  <div className="form-group" style={{ gap: 4 }}>
+                    <label className="form-label" style={{ fontSize: 12 }}>Tốc độ</label>
+                    <select
+                      className="form-input"
+                      value={settings.speechRate || '0%'}
+                      onChange={(e) => handleChange('speechRate', e.target.value)}
+                      style={{ fontSize: 13, padding: '6px 10px' }}
+                    >
+                      <option value="-20%">0.8x (Chậm)</option>
+                      <option value="-10%">0.9x</option>
+                      <option value="0%">1.0x (Chuẩn)</option>
+                      <option value="+10%">1.1x</option>
+                      <option value="+20%">1.2x (Nhanh)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {kokoroClient.isDataSaverOrMetered() && kokoroState.status !== 'ready' && (
+                  <div style={{ fontSize: 11, padding: '6px 10px', borderRadius: 6, marginBottom: 8, background: 'rgba(245, 158, 11, 0.12)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.25)' }}>
+                    📶 Đang dùng mạng di động / Tiết kiệm dữ liệu: Đã tạm dừng tự động tải model ~{KOKORO_MODEL_SIZE_MB}MB trong nền. Bấm <strong>Nghe thử</strong> nếu bạn muốn tải ngay.
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 12, paddingTop: 10, borderTop: '1px dashed var(--border-color)' }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                    💾 Đã lưu: <strong>{kokoroStats?.count || 0}</strong> từ (~{Math.round((kokoroStats?.estimatedBytes || 0) / 1024)} KB)
+                    {kokoroStats?.isPersisted ? ' • Trường tồn' : ''}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {(kokoroStats?.count || 0) > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ fontSize: 11, padding: '4px 8px', color: '#ef4444' }}
+                        onClick={handleClearKokoroCache}
+                      >
+                        Dọn cache
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ fontSize: 12, padding: '6px 14px' }}
+                      onClick={handleTestKokoroVoice}
+                      disabled={isTestingAudio}
+                    >
+                      <span>{isTestingAudio ? 'Đang phát...' : '▶ Nghe thử'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <div className="settings-dual-grid" style={{ marginBottom: 10 }}>
+                  <div className="form-group" style={{ gap: 4 }}>
+                    <label className="form-label" style={{ fontSize: 12 }}>Giọng đọc (Azure Cloud)</label>
+                    <select
+                      className="form-input"
+                      value={settings.speechVoice || 'en-GB-SoniaNeural'}
+                      onChange={(e) => handleChange('speechVoice', e.target.value)}
+                      style={{ fontSize: 13, padding: '6px 10px' }}
+                    >
+                      <option value="en-GB-SoniaNeural">Giọng 1 (Nữ Anh - Chuẩn RP, Mặc định)</option>
+                      <option value="en-GB-RyanNeural">Giọng 2 (Nam Anh - Rõ âm)</option>
+                      <option value="en-US-Nova:DragonHDLatestNeural">Giọng 3 (Nữ Mỹ - DragonHD cao cấp)</option>
+                      <option value="en-US-ChristopherNeural">Giọng 4 (Nam Mỹ - Trầm ấm)</option>
+                    </select>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 4 }}>
+                      ✨ Giọng Azure Neural cao cấp, phát âm chuẩn native
+                    </div>
+                  </div>
+
+                  <div className="form-group" style={{ gap: 4 }}>
+                    <label className="form-label" style={{ fontSize: 12 }}>Tốc độ</label>
+                    <select
+                      className="form-input"
+                      value={settings.speechRate || '0%'}
+                      onChange={(e) => handleChange('speechRate', e.target.value)}
+                      style={{ fontSize: 13, padding: '6px 10px' }}
+                    >
+                      <option value="-20%">0.8x (Chậm)</option>
+                      <option value="-10%">0.9x</option>
+                      <option value="0%">1.0x (Chuẩn)</option>
+                      <option value="+10%">1.1x</option>
+                      <option value="+20%">1.2x (Nhanh)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ fontSize: 12, padding: '6px 14px' }}
+                    onClick={handleTestVoice}
+                    disabled={isTestingAudio}
+                  >
+                    <span>{isTestingAudio ? 'Đang đọc...' : 'Nghe thử'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 2. Mặt thẻ hiển thị */}
@@ -283,7 +480,6 @@ export default function SettingsModal({
               3. Xuất & Sao lưu
             </h3>
 
-            {/* Set selection for export */}
             <div className="form-group" style={{ marginBottom: 8, gap: 4 }}>
               <label className="form-label" style={{ fontSize: 11 }}>
                 Bộ từ:
@@ -302,7 +498,6 @@ export default function SettingsModal({
               </select>
             </div>
 
-            {/* Set-specific Export Options */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
               <button
                 type="button"
@@ -325,7 +520,6 @@ export default function SettingsModal({
               </button>
             </div>
 
-            {/* Full System Backup & Restore */}
             <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 8 }}>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button
@@ -353,81 +547,80 @@ export default function SettingsModal({
             </div>
           </div>
 
-            {/* 4. Nhắc học mỗi ngày — chỉ hiện trên điện thoại */}
-            <div className="push-mobile-only" style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', marginTop: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
-                    🔔 Nhắc học mỗi ngày
-                  </div>
-                  <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
-                    Tới giờ học, app tự nhắc trên điện thoại.
-                  </div>
+          {/* 4. Nhắc học mỗi ngày */}
+          <div className="push-mobile-only" style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', marginTop: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
+                  🔔 Nhắc học mỗi ngày
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={pushStatus === 'granted'}
-                  aria-label="Bật nhắc học"
-                  onClick={(e) => { e.stopPropagation(); handleEnablePush(); }}
-                  onTouchStart={(e) => e.stopPropagation()}
-                  disabled={isPushSubscribing}
-                  style={{
-                    flexShrink: 0,
-                    width: 46,
-                    height: 26,
-                    borderRadius: 13,
-                    border: 'none',
-                    cursor: 'pointer',
-                    padding: 3,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: pushStatus === 'granted' ? 'flex-end' : 'flex-start',
-                    background: pushStatus === 'granted' ? '#22c55e' : 'rgba(148,163,184,0.35)',
-                    opacity: isPushSubscribing ? 0.6 : 1,
-                  }}
-                >
-                  <span style={{ width: 20, height: 20, borderRadius: '50%', background: '#fff' }} />
-                </button>
+                <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
+                  Tới giờ học, app tự nhắc trên điện thoại.
+                </div>
               </div>
-
-              {pushMsg && (
-                <div style={{ fontSize: 12, padding: '6px 10px', borderRadius: 6, marginTop: 8, background: 'rgba(66, 85, 255, 0.12)', color: '#7282ff' }}>
-                  {pushMsg}
-                </div>
-              )}
-
-              {pushStatus === 'granted' && (
-                <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                    <div>
-                      <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
-                        ⏰ Giờ nhắc <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-secondary)' }}>(24 giờ)</span>
-                      </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                        Đang nhắc lúc <strong style={{ color: 'var(--text-primary)' }}>{reminderTime}</strong> mỗi ngày
-                      </div>
-                    </div>
-                    <input
-                      type="time"
-                      value={reminderTime}
-                      onChange={handleReminderTimeChange}
-                      style={{
-                        width: '110px',
-                        padding: '5px 8px',
-                        fontSize: '13px',
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'var(--bg-secondary)',
-                        color: 'var(--text-primary)',
-                        border: '1px solid var(--border-color)',
-                        textAlign: 'center',
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={pushStatus === 'granted'}
+                aria-label="Bật nhắc học"
+                onClick={(e) => { e.stopPropagation(); handleEnablePush(); }}
+                onTouchStart={(e) => e.stopPropagation()}
+                disabled={isPushSubscribing}
+                style={{
+                  flexShrink: 0,
+                  width: 46,
+                  height: 26,
+                  borderRadius: 13,
+                  border: 'none',
+                  cursor: 'pointer',
+                  padding: 3,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: pushStatus === 'granted' ? 'flex-end' : 'flex-start',
+                  background: pushStatus === 'granted' ? '#22c55e' : 'rgba(148,163,184,0.35)',
+                  opacity: isPushSubscribing ? 0.6 : 1,
+                }}
+              >
+                <span style={{ width: 20, height: 20, borderRadius: '50%', background: '#fff' }} />
+              </button>
             </div>
 
+            {pushMsg && (
+              <div style={{ fontSize: 12, padding: '6px 10px', borderRadius: 6, marginTop: 8, background: 'rgba(66, 85, 255, 0.12)', color: '#7282ff' }}>
+                {pushMsg}
+              </div>
+            )}
+
+            {pushStatus === 'granted' && (
+              <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
+                      ⏰ Giờ nhắc <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-secondary)' }}>(24 giờ)</span>
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                      Đang nhắc lúc <strong style={{ color: 'var(--text-primary)' }}>{reminderTime}</strong> mỗi ngày
+                    </div>
+                  </div>
+                  <input
+                    type="time"
+                    value={reminderTime}
+                    onChange={handleReminderTimeChange}
+                    style={{
+                      width: '110px',
+                      padding: '5px 8px',
+                      fontSize: '13px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-secondary)',
+                      color: 'var(--text-primary)',
+                      border: '1px solid var(--border-color)',
+                      textAlign: 'center',
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="modal-footer" style={{ padding: '12px 20px' }}>

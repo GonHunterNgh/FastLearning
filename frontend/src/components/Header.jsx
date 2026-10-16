@@ -21,10 +21,12 @@ export default function Header({
   streakCount = 0,
   dueSets = [],
   topDueSet = null,
+  totalDueCount = 0,
   todaySchedules = [],
   simulatedDate = '',
   onSetSimulatedDate,
   onStartSetDue,
+  onStartGlobalDue,
   onOpenDailyDueModal,
   onOpenAuth,
   onOpenAdmin,
@@ -477,6 +479,29 @@ export default function Header({
                         </div>
                       ) : (
                         <>
+                          {dueSets.length > 1 && onStartGlobalDue && (
+                            <div style={{ marginBottom: 10 }}>
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm notif-top-action-btn"
+                                style={{
+                                  width: '100%',
+                                  justifyContent: 'center',
+                                  background: 'linear-gradient(135deg, #4255ff, #7c3aed)',
+                                  fontWeight: 700,
+                                  padding: '9px 12px',
+                                }}
+                                onClick={() => {
+                                  setIsNotifOpen(false);
+                                  onStartGlobalDue();
+                                }}
+                              >
+                                <Zap size={14} />
+                                <span>⚡ Ôn gộp tất cả từ đến hạn hôm nay ({totalDueCount || dueSets.reduce((sum, s) => sum + (s.dueCount || 0), 0)} từ)</span>
+                              </button>
+                            </div>
+                          )}
+
                           {/* Top priority due set */}
                           {topDueSet && (
                             <div className="notif-top-set-item">

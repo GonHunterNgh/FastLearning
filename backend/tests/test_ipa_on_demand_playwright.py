@@ -1,9 +1,10 @@
+from pathlib import Path
 import os
 import pytest
 from playwright.sync_api import sync_playwright
 from helpers_seed import seed_help_seen
 
-ARTIFACT_DIR = "/Users/nguyenthoai/.gemini/antigravity-ide/brain/2eacdbc7-a096-4a0b-af64-1b071ec48e4d"
+ARTIFACT_DIR = Path(__file__).resolve().parent.parent.parent / 'reports' / 'artifacts'
 
 def test_ipa_import_checkbox_and_on_demand_creation():
     with sync_playwright() as p:

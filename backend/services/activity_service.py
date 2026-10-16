@@ -1,6 +1,6 @@
 import json
 from datetime import datetime, date, timedelta, timezone
-from typing import Optional, Dict, Any, Union
+from typing import Optional, Dict, Any, Union, Set
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from models import UserActivityLog, StudySet
@@ -18,7 +18,6 @@ def record_activity(
     study_seconds: int = 0,
 ) -> UserActivityLog:
     """Ghi nhận hoặc cộng dồn nhật ký học tập & tiêu thụ tài nguyên của user theo ngày."""
-    # Validate and normalize date_str (YYYY-MM-DD)
     if not date_str or not isinstance(date_str, str):
         date_str = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
     else:
@@ -96,6 +95,44 @@ def get_user_activity_summary(
     }
 
 
+def parse_ref_date(reference_date: Optional[Union[str, date, datetime]] = None) -> date:
+    if reference_date:
+        if isinstance(reference_date, str):
+            try:
+                return datetime.strptime(reference_date[:10], "%Y-%m-%d").date()
+            except Exception:
+                return datetime.now(timezone(timedelta(hours=7))).date()
+        elif isinstance(reference_date, datetime):
+            return reference_date.date()
+        elif isinstance(reference_date, date):
+            return reference_date
+    return datetime.now(timezone(timedelta(hours=7))).date()
+
+
+def compute_streak_from_dates(active_date_objs: Set[date], ref_dt: date) -> int:
+    """Tính chuỗi ngày liên tục từ tập hợp các ngày hoạt động (O(streak) trong RAM, 0 query DB)."""
+    if not active_date_objs:
+        return 0
+    filtered = {d for d in active_date_objs if d <= ref_dt}
+    if not filtered:
+        return 0
+    if ref_dt in filtered:
+        current = ref_dt
+        streak = 0
+        while current in filtered:
+            streak += 1
+            current -= timedelta(days=1)
+        return streak
+    elif (ref_dt - timedelta(days=1)) in filtered:
+        current = ref_dt - timedelta(days=1)
+        streak = 0
+        while current in filtered:
+            streak += 1
+            current -= timedelta(days=1)
+        return streak
+    return 0
+
+
 def calculate_user_streak(
     db: Session,
     user_id: int,
@@ -106,22 +143,8 @@ def calculate_user_streak(
     1. UserActivityLog (có học thẻ, review, nghe loa hoặc học time)
     2. StudySet cards (lastReviewedDate trong SRS cards)
     """
-    if reference_date:
-        if isinstance(reference_date, str):
-            try:
-                ref_dt = datetime.strptime(reference_date[:10], "%Y-%m-%d").date()
-            except Exception:
-                ref_dt = datetime.now(timezone(timedelta(hours=7))).date()
-        elif isinstance(reference_date, datetime):
-            ref_dt = reference_date.date()
-        elif isinstance(reference_date, date):
-            ref_dt = reference_date
-        else:
-            ref_dt = datetime.now(timezone(timedelta(hours=7))).date()
-    else:
-        ref_dt = datetime.now(timezone(timedelta(hours=7))).date()
-
-    active_date_objs = set()
+    ref_dt = parse_ref_date(reference_date)
+    active_date_objs: Set[date] = set()
 
     # 1. Đọc từ UserActivityLog
     logs = db.query(UserActivityLog.activity_date).filter(
@@ -166,24 +189,4 @@ def calculate_user_streak(
         except Exception:
             pass
 
-    if not active_date_objs:
-        return 0
-
-    # Nếu hôm nay đã học -> tính chuỗi liên tục lùi từ hôm nay
-    if ref_dt in active_date_objs:
-        current = ref_dt
-        streak = 0
-        while current in active_date_objs:
-            streak += 1
-            current -= timedelta(days=1)
-        return streak
-    # Nếu hôm nay chưa học, nhưng hôm qua đã học -> streak được bảo lưu tính từ hôm qua
-    elif (ref_dt - timedelta(days=1)) in active_date_objs:
-        current = ref_dt - timedelta(days=1)
-        streak = 0
-        while current in active_date_objs:
-            streak += 1
-            current -= timedelta(days=1)
-        return streak
-    else:
-        return 0
+    return compute_streak_from_dates(active_date_objs, ref_dt)

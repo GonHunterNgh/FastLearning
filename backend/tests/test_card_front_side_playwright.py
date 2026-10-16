@@ -4,7 +4,7 @@ from playwright.sync_api import sync_playwright
 from helpers_seed import seed_help_seen
 
 def test_card_front_side_selection():
-    artifact_dir = Path("/Users/nguyenthoai/.gemini/antigravity-ide/brain/2eacdbc7-a096-4a0b-af64-1b071ec48e4d")
+    artifact_dir = Path(__file__).resolve().parent.parent.parent / 'reports' / 'artifacts'
     screenshot_vi_front = artifact_dir / "quizlet_vietnamese_front_mode.png"
     screenshot_settings = artifact_dir / "quizlet_settings_front_side.png"
     screenshot_en_front = artifact_dir / "quizlet_english_front_mode.png"

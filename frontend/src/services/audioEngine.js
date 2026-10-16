@@ -1,16 +1,10 @@
 import { createLruCache } from './lruCache.js';
 import { parseCardTerm, cleanTextForTTS } from './termParser.js';
 import { getAppSettings } from './storage.js';
+import { kokoroClient, DEFAULT_KOKORO_VOICE } from './kokoroClient.js';
 
 /**
  * Deep AudioEngine Module
- * 
- * Hợp nhất toàn bộ các tầng xử lý âm thanh:
- * 1. WebAudio Context lifecycle, resume & silent buffer prewarm cho iOS Safari.
- * 2. Tier-1 LRU Blob Cache (tối đa 60 items) + in-memory AudioBuffer decode cache.
- * 3. Chống gửi request trùng lặp concurrent (in-flight request deduplication).
- * 4. Tự động làm sạch POS tag & bảo đảm SSML Parity.
- * 5. Cơ chế tải trước trượt (10-word sliding window) & thử giọng đọc (3-word trial mode).
  */
 export class AudioEngine {
   constructor(options = {}) {
@@ -42,7 +36,6 @@ export class AudioEngine {
     this.activeVoice = settings.speechVoice || 'en-GB-SoniaNeural';
     this.activeRate = settings.speechRate || '0%';
 
-    // Sliding window state
     this.cards = [];
     this.currentIndex = 0;
     this.isTrialMode = false;
@@ -52,7 +45,6 @@ export class AudioEngine {
     this._autoUnlockBound = false;
     this._visibilityHandlerBound = false;
 
-    // Gắn listener auto-unlock & visibility lifecycle khi ở trên browser
     if (typeof window !== 'undefined') {
       this.initAutoUnlock();
     }
@@ -60,8 +52,6 @@ export class AudioEngine {
       this.initVisibilityHandler();
     }
   }
-
-  // --- 1. WebAudio Lifecycle, Visibility & Prewarm ---
 
   initVisibilityHandler() {
     if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
@@ -85,7 +75,7 @@ export class AudioEngine {
           if (res && typeof res.then === 'function') {
             res.then(() => {
               this.needsResumeOnUserGesture = false;
-            }).catch((err) => {
+            }).catch(() => {
               this.needsResumeOnUserGesture = true;
               this.initAutoUnlock();
             });
@@ -160,7 +150,6 @@ export class AudioEngine {
         });
       }
 
-      // Phát silent buffer cực ngắn (1 sample) để iOS Safari giữ kênh WebAudio running
       if (typeof ctx.createBuffer === 'function' && typeof ctx.createBufferSource === 'function') {
         const buffer = ctx.createBuffer(1, 1, ctx.sampleRate || 22050);
         const source = ctx.createBufferSource();
@@ -198,8 +187,6 @@ export class AudioEngine {
     window.addEventListener('keydown', unlock, true);
   }
 
-  // --- 2. Voice & Cache Key Helpers ---
-
   setVoice(voice) {
     if (typeof voice === 'string' && voice.trim()) {
       this.activeVoice = voice.trim();
@@ -214,8 +201,6 @@ export class AudioEngine {
     const cleanStr = (text || '').trim().toLowerCase();
     return `${cleanStr}__${voice}__${rate}`;
   }
-
-  // --- 3. Text & Card Extraction ---
 
   extractWords(card) {
     if (!card) return [];
@@ -251,14 +236,26 @@ export class AudioEngine {
     return out;
   }
 
-  // --- 4. Prefetch Subsystem ---
-
   async prefetchAudioBatch(rawWords, customOptions = {}) {
     if (!Array.isArray(rawWords) || rawWords.length === 0) return;
 
     this.prewarm();
 
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+    if (settings.useLocalKokoroTTS) {
+      const kokoroVoice = customOptions.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+      const kokoroRate = customOptions.rate || settings.speechRate || this.activeRate;
+      const cleanWords = [];
+      for (const raw of rawWords) {
+        const text = cleanTextForTTS(raw);
+        if (text && text.trim()) cleanWords.push(text.trim());
+      }
+      if (cleanWords.length > 0) {
+        kokoroClient.prefetchWords(cleanWords, kokoroVoice, kokoroRate).catch(() => {});
+      }
+      return;
+    }
+
     const voice = customOptions.voice || settings.speechVoice || this.activeVoice;
     const rate = customOptions.rate || settings.speechRate || this.activeRate;
 
@@ -380,8 +377,6 @@ export class AudioEngine {
     this.prefetchCardsNow(trialCards, this.activeVoice);
   }
 
-  // --- 5. Playback Subsystem ---
-
   stop() {
     if (this.currentPlaybackResolve) {
       const res = this.currentPlaybackResolve;
@@ -431,7 +426,6 @@ export class AudioEngine {
     if (!text || !text.trim()) return;
 
     const audioCtx = this.getOrCreateAudioContext();
-    // Tự động kích hoạt resume nếu context bị suspended hoặc interrupted (do autoplay policy hoặc màn hình tắt/khóa)
     if (audioCtx && (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted' || this.needsResumeOnUserGesture) && typeof audioCtx.resume === 'function') {
       try {
         await audioCtx.resume();
@@ -445,13 +439,15 @@ export class AudioEngine {
     }
 
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
-    const voice = customOptions.voice || settings.speechVoice || this.activeVoice;
+    const useKokoro = Boolean(settings.useLocalKokoroTTS);
+    const kokoroVoice = customOptions.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+    const azureVoice = customOptions.voice || settings.speechVoice || this.activeVoice || 'en-GB-SoniaNeural';
+    const voice = useKokoro ? kokoroVoice : azureVoice;
     const rate = customOptions.rate || settings.speechRate || this.activeRate;
     const cacheKey = this.getCacheKey(text, voice, rate);
 
     this.stop();
 
-    // 1. Kiểm tra AudioBuffer giải mã sẵn trong memory cho WebAudio phát 0ms
     if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(cacheKey)) {
       return new Promise((resolve) => {
         try {
@@ -478,7 +474,6 @@ export class AudioEngine {
 
     let audioUrl = this.blobCache.get(cacheKey);
 
-    // 2. Chống lặp request concurrent nếu đang fetch dở
     if (!audioUrl && this.inFlightAudioPromises.has(cacheKey)) {
       try {
         audioUrl = await this.inFlightAudioPromises.get(cacheKey);
@@ -487,12 +482,37 @@ export class AudioEngine {
       }
     }
 
-    // 3. Nếu chưa có trong cache -> gọi API /api/tts
     if (!audioUrl) {
       const fetchPromise = (async () => {
+        if (useKokoro) {
+          try {
+            const blob = await kokoroClient.synthesize(text, kokoroVoice, rate);
+            const arrayBuffer = await blob.arrayBuffer();
+
+            if (audioCtx && typeof audioCtx.decodeAudioData === 'function') {
+              try {
+                const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+                this.audioBufferCache.set(cacheKey, decoded);
+              } catch (decodeErr) {
+                console.warn('AudioContext decodeAudioData error on Kokoro blob:', decodeErr);
+              }
+            }
+
+            let createdUrl = null;
+            if (typeof URL !== 'undefined') {
+              createdUrl = URL.createObjectURL(blob);
+              this.blobCache.set(cacheKey, createdUrl);
+            }
+            this.prefetchedCacheKeys.add(cacheKey);
+            return createdUrl;
+          } catch (kokoroErr) {
+            console.warn('Kokoro local synthesis failed, falling back to server TTS:', kokoroErr);
+          }
+        }
+
         const payload = {
           text: text.trim(),
-          voice,
+          voice: azureVoice,
           rate,
         };
         if (settings.speechKey) payload.speech_key = settings.speechKey;
@@ -526,7 +546,6 @@ export class AudioEngine {
           }
         }
 
-        // Luôn lưu Blob URL vào LRU cache để bảo đảm HTML5 fallback không bao giờ bị hụt URL
         let createdUrl = null;
         if (typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
           const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
@@ -545,7 +564,6 @@ export class AudioEngine {
       }
     }
 
-    // 4. Ưu tiên Web Audio nếu buffer đã sẵn sàng
     if (audioCtx && audioCtx.state !== 'running' && this.audioBufferCache.has(cacheKey)) {
       try {
         await audioCtx.resume();
@@ -593,7 +611,6 @@ export class AudioEngine {
       });
     }
 
-    // 5. Fallback HTML5 Audio Element
     if (!audioUrl) return;
     return this.fallbackHTML5Play(audioUrl);
   }
@@ -612,7 +629,7 @@ export class AudioEngine {
           resolve();
         }
       };
-      audio.onerror = (e) => {
+      audio.onerror = () => {
         if (this.currentAudioElement === audio) this.currentAudioElement = null;
         if (this.currentPlaybackResolve === resolve) {
           this.currentPlaybackResolve = null;
@@ -636,8 +653,6 @@ export class AudioEngine {
       });
     });
   }
-
-  // --- 6. State Snapshot ---
 
   getState() {
     return {

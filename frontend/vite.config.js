@@ -4,6 +4,9 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   base: './',
   plugins: [react()],
+  worker: {
+    format: 'es',
+  },
   define: {
     __BUILD_ID__: JSON.stringify(Date.now().toString(36)),
   },

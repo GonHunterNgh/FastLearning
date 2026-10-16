@@ -33,7 +33,11 @@ def sanitize_azure_voice(voice: str) -> str:
     return DEFAULT_AZURE_VOICE
 
 def validate_ssml_params(voice: str, rate: str = "0%", pitch: str = "0%") -> Tuple[str, str, str]:
-    clean_voice = sanitize_azure_voice(voice)
+    raw_voice = (voice or "").strip()
+    if not raw_voice or not VOICE_REGEX.match(raw_voice):
+        raise ValueError("Giọng đọc không hợp lệ. Chỉ chấp nhận ký tự chữ, số, dấu gạch nối và hai chấm.")
+
+    clean_voice = sanitize_azure_voice(raw_voice)
     clean_rate = (rate or "0%").strip()
     clean_pitch = (pitch or "0%").strip()
 
@@ -86,16 +90,6 @@ def clean_text_for_tts(text: str) -> str:
     t = re.sub(r"\s+", " ", t).strip()
     return t
 
-def normalize_for_cache(text: str, voice: str, key_hash: str = "") -> str:
-    t = (text or "").lower().strip()
-    t = POS_TAG_PATTERN.sub(" ", t)
-    t = re.sub(r"\s+", " ", t).strip()
-    base = f"{voice}:{t}"
-    if key_hash:
-        base = f"{voice}:{t}:{key_hash}"
-    return hashlib.md5(base.encode()).hexdigest()
-# ponytail: lower+collapse, upgrade khi cần rate/pitch trong key
-
 def normalize_text_for_cache(text: str) -> str:
     if not text:
         return ""
@@ -107,7 +101,20 @@ def normalize_text_for_cache(text: str) -> str:
     t = re.sub(r"\s+", " ", t).strip()
     return t.lower()
 
+def normalize_for_cache(text: str, voice: str, key_hash: str = "") -> str:
+    t = normalize_text_for_cache(text)
+    base = f"{voice}:{t}"
+    if key_hash:
+        base = f"{voice}:{t}:{key_hash}"
+    return hashlib.md5(base.encode("utf-8")).hexdigest()
+# ponytail: lower+collapse, upgrade khi cần rate/pitch trong key
+
 def get_audio_cache_key(text: str, voice: str) -> str:
+    """Chuẩn hóa tạo mã băm MD5 đồng nhất 100% giữa TTSService và RenderQueue."""
+    return normalize_for_cache(text, voice)
+
+def get_legacy_audio_cache_key(text: str, voice: str) -> str:
+    """Mã băm ngược cũ ({normalized}_{voice}) dùng làm fallback đọc file cũ nếu có."""
     normalized = normalize_text_for_cache(text)
     raw = f"{normalized}_{voice}"
     return hashlib.md5(raw.encode("utf-8")).hexdigest()
