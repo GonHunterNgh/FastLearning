@@ -286,3 +286,38 @@ def test_render_endpoints_auth_guard(auth_user):
 
     assert client.get("/api/render/pending").status_code in (401, 403)
     assert client.post("/api/render/upload", json={"cache_key": "x" * 32, "mp3_base64": "eA==" * 30}).status_code in (401, 403)
+
+
+def test_local_voice_job_not_marked_done_when_only_fallback_sonia_exists(admin_user, tmp_path, monkeypatch):
+    import config
+    from services.render_queue import enqueue_texts, AZURE_FALLBACK_VOICE, cache_key_for
+    monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
+
+    db = _db()
+    test_word = "apple_render_starvation_test"
+    sonia_key = cache_key_for(test_word, AZURE_FALLBACK_VOICE)
+    local_key = cache_key_for(test_word, "local-nam-my-teen")
+
+    try:
+        # Giả lập đã có file Sonia trên đĩa
+        (tmp_path / f"{sonia_key}.mp3").write_bytes(b"sonia audio")
+
+        # Enqueue giọng local
+        enqueue_texts(db, [test_word], "local-nam-my-teen")
+
+        # Worker (admin) gọi lấy pending jobs
+        h = {"Authorization": f"Bearer {admin_user['token']}"}
+        res = client.get("/api/render/pending?limit=10", headers=h)
+        assert res.status_code == 200
+        jobs = res.json()
+
+        # Job local PHẢI được giao cho worker (status = processing), KHÔNG ĐƯỢC tự đánh dấu done!
+        matched = [j for j in jobs if j.get("cache_key") == local_key]
+        assert len(matched) == 1
+        assert matched[0]["voice"] == "local-nam-my-teen"
+        assert matched[0]["text"] == test_word
+    finally:
+        db.query(models.RenderJob).filter(models.RenderJob.cache_key == local_key).delete()
+        db.commit()
+        db.close()
+

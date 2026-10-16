@@ -22,7 +22,7 @@ from services.render_queue import (
     enqueue_texts,
     enqueue_words,
     fail_job,
-    has_audio_available,
+    has_voice_audio_exact,
     recover_stale_jobs,
     save_audio,
 )
@@ -86,8 +86,8 @@ def pending_jobs(limit: int = 10, db: Session = Depends(get_db),
             .limit(limit).all())
     out = []
     for j in jobs:
-        # Neu tu nay da co audio san (disk hoac DB, ke ca ban Azure) -> danh dau done luon, khong render lai!
-        if has_audio_available(db, j.text, j.voice, j.rate, j.pitch):
+        # CHỈ đánh dấu done nếu CHÍNH GIỌNG NÀY đã có audio trên disk/DB (không tính fallback Sonia)
+        if has_voice_audio_exact(db, j.text, j.voice, j.rate, j.pitch):
             j.status, j.updated_at = "done", now
             continue
         j.status, j.attempts, j.updated_at = "processing", (j.attempts or 0) + 1, now

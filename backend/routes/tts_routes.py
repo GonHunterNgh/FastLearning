@@ -78,20 +78,12 @@ async def text_to_speech(req: TTSRequest, request: Request):
         voice = req.voice or DEFAULT_VOICE
         rate = req.rate or "0%"
         pitch = req.pitch or "0%"
-        if is_local_voice(voice) and not _request_is_admin(request):
-            voice = AZURE_FALLBACK_VOICE
 
-        # Tầng 1: Disk Cache (Hỗ trợ cả voice yêu cầu lẫn bản Azure Sonia có sẵn)
+        # Tầng 1: Disk Cache
+        # 1.1: Kiểm tra xem chính voice yêu cầu đã có trên đĩa chưa
         key = cache_key_for(cleaned_input, voice, rate, pitch)
         farm_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
         cached_file = farm_disk_file if farm_disk_file.exists() else service.get_cached_file(text=cleaned_input, voice=voice, rate=rate, pitch=pitch)
-        # Nếu chưa có bản local, tái sử dụng ngay bản Azure Sonia nếu đã có sẵn trên disk:
-        if not cached_file and is_local_voice(voice):
-            cached_file = service.get_cached_file(text=cleaned_input, voice=AZURE_FALLBACK_VOICE, rate=rate, pitch=pitch)
-            if not cached_file:
-                azure_farm_disk = disk_path(Path(config.AUDIO_CACHE_DIR), cache_key_for(cleaned_input, AZURE_FALLBACK_VOICE, rate, pitch))
-                if azure_farm_disk.exists():
-                    cached_file = azure_farm_disk
 
         if cached_file:
             return FileResponse(
@@ -103,30 +95,13 @@ async def text_to_speech(req: TTSRequest, request: Request):
                 },
             )
 
-        # Tầng 2: Database Cache
+        # Tầng 2: Database Cache & Enqueueing
         db = SessionLocal()
         try:
-            # Key nhất quán với render_queue / AudioCache
+            # 2.1: Kiểm tra chính voice yêu cầu trong DB
             key = cache_key_for(cleaned_input, voice, rate, pitch)
             db_bytes = lookup_db(db, key)
-            # Nếu chưa có bản local, kiểm tra xem DB đã có bản Azure Sonia chưa:
-            if not db_bytes and is_local_voice(voice):
-                azure_key = cache_key_for(cleaned_input, AZURE_FALLBACK_VOICE, rate, pitch)
-                db_bytes = lookup_db(db, azure_key)
-                if db_bytes:
-                    target_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), azure_key)
-                    atomic_write_bytes(target_disk_file, db_bytes)
-                    return Response(
-                        content=db_bytes,
-                        media_type="audio/mpeg",
-                        headers={
-                            "X-Audio-Cached": "true",
-                            "Cache-Control": "public, max-age=31536000",
-                        },
-                    )
-
             if db_bytes:
-                # Ghi ra disk cache để lần sau serve qua FileResponse tức thì
                 target_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
                 atomic_write_bytes(target_disk_file, db_bytes)
                 return Response(
@@ -138,12 +113,42 @@ async def text_to_speech(req: TTSRequest, request: Request):
                     },
                 )
 
-            # Tầng 3: Cache Miss
+            # Tầng 3: Cache Miss cho Voice yêu cầu
             if is_local_voice(voice):
-                # Enqueue từ vào RenderJob cho máy Mac worker render khi online
+                # LUÔN enqueue từ vào RenderJob cho máy Mac worker render khi chưa có audio của giọng local!
                 enqueue_texts(db, [cleaned_input], voice, rate, pitch)
 
-                # Azure Fallback tức thì: gọi synthesize_speech với AZURE_FALLBACK_VOICE
+                # Kiểm tra xem bản Azure Sonia fallback đã có trên disk hoặc DB chưa:
+                azure_key = cache_key_for(cleaned_input, AZURE_FALLBACK_VOICE, rate, pitch)
+                azure_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), azure_key)
+                cached_azure = azure_disk_file if azure_disk_file.exists() else service.get_cached_file(text=cleaned_input, voice=AZURE_FALLBACK_VOICE, rate=rate, pitch=pitch)
+
+                if cached_azure:
+                    return FileResponse(
+                        path=cached_azure,
+                        media_type="audio/mpeg",
+                        headers={
+                            "X-Audio-Cached": "true",
+                            "X-Voice-Fallback": "true",
+                            "Cache-Control": "public, max-age=31536000",
+                        },
+                    )
+
+                azure_db_bytes = lookup_db(db, azure_key)
+                if azure_db_bytes:
+                    target_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), azure_key)
+                    atomic_write_bytes(target_disk_file, azure_db_bytes)
+                    return Response(
+                        content=azure_db_bytes,
+                        media_type="audio/mpeg",
+                        headers={
+                            "X-Audio-Cached": "true",
+                            "X-Voice-Fallback": "true",
+                            "Cache-Control": "public, max-age=31536000",
+                        },
+                    )
+
+                # Nếu cả bản Sonia cũng chưa có: gọi Azure synthesize Sonia fallback tức thì
                 audio_bytes, _ = await service.synthesize_speech(
                     text=cleaned_input,
                     voice=AZURE_FALLBACK_VOICE,
@@ -219,7 +224,13 @@ async def prefetch_audio(req: PrefetchRequest, request: Request, background_task
         )
 
     prefetch_voice = req.voice or "en-GB-SoniaNeural"
-    if is_local_voice(prefetch_voice) and not _request_is_admin(request):
+    if is_local_voice(prefetch_voice):
+        # Enqueue các từ local voice vào RenderJob cho máy Mac worker render
+        db = SessionLocal()
+        try:
+            enqueue_texts(db, valid_words, prefetch_voice, req.rate or "0%", req.pitch or "0%")
+        finally:
+            db.close()
         prefetch_voice = AZURE_FALLBACK_VOICE
     background_tasks.add_task(
         target_service.prefetch_words,

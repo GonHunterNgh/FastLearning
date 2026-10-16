@@ -115,6 +115,12 @@ def _key_exists_on_disk_or_db(db: Session, key: str) -> bool:
     return disk_file.exists() or db.get(models.AudioCache, key) is not None
 
 
+def has_voice_audio_exact(db: Session, text: str, voice: str, rate: str = "0%", pitch: str = "0%") -> bool:
+    """True CHỈ KHI chính giọng đọc này đã có audio trên disk hoặc DB (không tính fallback)."""
+    key_requested = cache_key_for(text, voice, rate, pitch)
+    return _key_exists_on_disk_or_db(db, key_requested)
+
+
 def has_audio_available(db: Session, text: str, voice: str, rate: str = "0%", pitch: str = "0%") -> bool:
     """True neu tu nay da co audio san (o disk hoac DB), bao gom ca ban Azure da co."""
     # 1. Kiem tra key cua voice yeu cau (local hoac azure)
@@ -129,6 +135,7 @@ def has_audio_available(db: Session, text: str, voice: str, rate: str = "0%", pi
             return True
 
     return False
+
 
 
 def recover_stale_jobs(db: Session, stale_seconds: int = STALE_PROCESSING_SECONDS) -> int:
@@ -184,8 +191,8 @@ def enqueue_texts(db: Session, texts: List[str], voice: str,
         text = (raw or "").strip()
         if not text or len(text) > 300:
             continue
-        # Neu da co san audio (ke ca giong Azure truoc do) -> bo qua, khong can render lai!
-        if has_audio_available(db, text, voice, rate, pitch):
+        # Nếu đã có sẵn audio của chính giọng này -> bỏ qua, không cần render lại
+        if has_voice_audio_exact(db, text, voice, rate, pitch):
             continue
         key = cache_key_for(text, voice, rate, pitch)
         if db.get(models.RenderJob, key) is not None:
