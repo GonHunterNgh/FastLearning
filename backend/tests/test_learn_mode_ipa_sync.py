@@ -1,9 +1,10 @@
+from pathlib import Path
 import os
 import pytest
 from playwright.sync_api import sync_playwright
 from helpers_seed import seed_help_seen, seed_help_seen_now
 
-ARTIFACT_DIR = "/Users/nguyenthoai/.gemini/antigravity-ide/brain/da3eb78a-2c83-41ea-941b-c129b473b1d4"
+ARTIFACT_DIR = Path(__file__).resolve().parent.parent.parent / 'reports' / 'artifacts'
 
 def test_learn_mode_ipa_sync_between_terms_list_and_study_frame():
     with sync_playwright() as p:

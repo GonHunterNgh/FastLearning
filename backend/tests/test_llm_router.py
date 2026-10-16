@@ -23,7 +23,23 @@ def test_llm_router_cooldown_on_429():
     assert router.get_next_groq_key() == "key2"
 
 @pytest.mark.asyncio
-async def test_llm_router_translate_google_fallback():
+async def test_llm_router_translate_google_fallback(monkeypatch):
+    import httpx
+    
+    class MockResp:
+        def __init__(self, data):
+            self._data = data
+            self.status_code = 200
+        def json(self):
+            return self._data
+            
+    async def mock_get(self, url, *args, **kwargs):
+        if "translate.googleapis.com" in str(url):
+            return MockResp([[["Kiến thức là sức mạnh.", "Knowledge is power.", None, None]]])
+        return MockResp([])
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", mock_get)
+
     # With no groq keys, router directly falls back to Google Translate GTX endpoint
     router = LLMRouter(groq_keys=[])
     translated = await router.translate_text("Knowledge is power.", target_lang="vi")

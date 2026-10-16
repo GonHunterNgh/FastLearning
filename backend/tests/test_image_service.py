@@ -8,7 +8,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from services.image_service import search_contextual_images
 
 @pytest.mark.asyncio
-async def test_search_contextual_images_returns_valid_https_urls():
+async def test_search_contextual_images_returns_valid_https_urls(monkeypatch):
+    sample_html = '''
+    <div class="imgpt">
+        <a class="iusc" m="{&quot;murl&quot;:&quot;https://images.unsplash.com/photo-1543466835-00a7907e9de1?w=800&quot;}"></a>
+        <a class="iusc" m="{&quot;murl&quot;:&quot;https://images.unsplash.com/photo-1583511655857-d19b40a7a54e?w=800&quot;}"></a>
+        <a class="iusc" m="{&quot;murl&quot;:&quot;https://images.unsplash.com/photo-1537151608828-ea2b11777ee8?w=800&quot;}"></a>
+    </div>
+    '''
+    class MockResp:
+        def read(self):
+            return sample_html.encode("utf-8")
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+
+    import urllib.request
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *args, **kwargs: MockResp())
+
     images = await search_contextual_images("dog", max_results=3)
     assert isinstance(images, list)
     assert len(images) > 0

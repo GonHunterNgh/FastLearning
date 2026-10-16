@@ -14,7 +14,12 @@ def test_translate_example_empty_text():
     res = client.post("/api/ai/translate-example", json={"text": ""})
     assert res.status_code in (400, 422)
 
-def test_translate_example_valid_sentence():
+def test_translate_example_valid_sentence(monkeypatch):
+    import services.llm_router as lr
+    async def mock_translate(*args, **kwargs):
+        return "Họ lên đường khám phá các vùng đất chưa được biết đến của thế giới."
+    monkeypatch.setattr(lr.llm_router, "translate_text", mock_translate)
+
     sentence = "They set out to explore the unknown regions of the world."
     res = client.post("/api/ai/translate-example", json={"text": sentence})
     assert res.status_code == 200
@@ -26,7 +31,12 @@ def test_translate_example_valid_sentence():
     text_vi = data["translated_text"].lower()
     assert "khám phá" in text_vi or "vùng đất" in text_vi or "thế giới" in text_vi
 
-def test_translate_example_strips_pos_tags():
+def test_translate_example_strips_pos_tags(monkeypatch):
+    import services.llm_router as lr
+    async def mock_translate(*args, **kwargs):
+        return "Bộ phim này được chuyển thể từ một cuốn tiểu thuyết nổi tiếng."
+    monkeypatch.setattr(lr.llm_router, "translate_text", mock_translate)
+
     sentence = "adapt (v)\nThis movie was adapted from a famous novel."
     res = client.post("/api/ai/translate-example", json={"text": sentence})
     assert res.status_code == 200

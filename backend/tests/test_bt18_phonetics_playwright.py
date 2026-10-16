@@ -4,7 +4,7 @@ from playwright.sync_api import sync_playwright
 from helpers_seed import seed_help_seen
 
 def test_bt18_phonetics_display():
-    artifact_dir = Path("/Users/nguyenthoai/.gemini/antigravity-ide/brain/2eacdbc7-a096-4a0b-af64-1b071ec48e4d")
+    artifact_dir = Path(__file__).resolve().parent.parent.parent / 'reports' / 'artifacts'
     screenshot_path = artifact_dir / "quizlet_bt18_ipa_display.png"
     screenshot_list_path = artifact_dir / "quizlet_bt18_terms_list_ipa.png"
 

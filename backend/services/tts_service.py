@@ -33,7 +33,11 @@ def sanitize_azure_voice(voice: str) -> str:
     return DEFAULT_AZURE_VOICE
 
 def validate_ssml_params(voice: str, rate: str = "0%", pitch: str = "0%") -> Tuple[str, str, str]:
-    clean_voice = sanitize_azure_voice(voice)
+    raw_voice = (voice or "").strip()
+    if not raw_voice or not VOICE_REGEX.match(raw_voice):
+        raise ValueError("Giọng đọc không hợp lệ. Chỉ chấp nhận ký tự chữ, số, dấu gạch nối và hai chấm.")
+
+    clean_voice = sanitize_azure_voice(raw_voice)
     clean_rate = (rate or "0%").strip()
     clean_pitch = (pitch or "0%").strip()
 

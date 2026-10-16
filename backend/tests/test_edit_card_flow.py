@@ -1,9 +1,10 @@
+from pathlib import Path
 import os
 import pytest
 from playwright.sync_api import sync_playwright
 from helpers_seed import seed_help_seen
 
-ARTIFACT_DIR = "/Users/nguyenthoai/.gemini/antigravity-ide/brain/da3eb78a-2c83-41ea-941b-c129b473b1d4"
+ARTIFACT_DIR = Path(__file__).resolve().parent.parent.parent / 'reports' / 'artifacts'
 
 def test_no_example_set_and_full_card_edit_flow():
     with sync_playwright() as p:
