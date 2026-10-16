@@ -188,8 +188,9 @@ def test_azure_voice_sanitization_and_fallback():
 
     assert is_valid_azure_voice("en-GB-SoniaNeural") is True
     assert is_valid_azure_voice("en-US-ChristopherNeural") is True
-    assert is_valid_azure_voice("en-US-Nova:DragonHDLatestNeural") is True
     assert is_valid_azure_voice("en-GB-RyanNeural") is True
+    assert is_valid_azure_voice("en-US-Nova:DragonHDLatestNeural", allow_custom_key=False) is False
+    assert is_valid_azure_voice("en-US-Nova:DragonHDLatestNeural", allow_custom_key=True) is True
 
     assert is_valid_azure_voice("local-nu-anh-nhe") is False
     assert is_valid_azure_voice("local-nu-my-tre") is False

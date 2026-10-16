@@ -40,3 +40,13 @@ def test_fallback_rule():
     assert fallback_voice("en-GB-SoniaNeural") == "en-GB-SoniaNeural"
     assert is_free_only("local-nam-my-teen") is True
     assert is_free_only("en-GB-SoniaNeural") is False
+
+
+def test_dragon_hd_blocked_on_server_key():
+    from services.tts_service import is_valid_azure_voice, sanitize_azure_voice
+    # DragonHD phải bị từ chối nếu dùng key mặc định của server (đắt gấp nhiều lần)
+    assert is_valid_azure_voice("en-US-Nova:DragonHDLatestNeural", allow_custom_key=False) is False
+    assert sanitize_azure_voice("en-US-Nova:DragonHDLatestNeural", allow_custom_key=False) == "en-GB-SoniaNeural"
+    # Chỉ cho phép nếu người dùng tự cung cấp custom key (BYOK)
+    assert is_valid_azure_voice("en-US-Nova:DragonHDLatestNeural", allow_custom_key=True) is True
+

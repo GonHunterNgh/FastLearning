@@ -21,6 +21,7 @@ import {
 } from '../services/pushNotification';
 import { toast } from '../services/toast';
 import { useModalGuards } from '../hooks/useModalGuards';
+import { useConfirm } from './ConfirmProvider';
 
 export default function SettingsModal({
   isOpen,
@@ -116,14 +117,20 @@ export default function SettingsModal({
     }
   }, [isOpen]);
 
-  const handleToggleKokoro = () => {
+  const { confirmDialog } = useConfirm();
+
+  const handleToggleKokoro = async () => {
     const nextVal = !settings.useLocalKokoroTTS;
     if (nextVal && kokoroState.status !== 'ready' && !kokoroClient.hasConfirmedModelDownload()) {
       const isMetered = kokoroClient.isDataSaverOrMetered();
-      if (isMetered && typeof window !== 'undefined' && typeof window.confirm === 'function') {
-        const ok = window.confirm(
-          `Lưu ý: Giọng Offline AI (Kokoro) cần tải mô hình khoảng ~${KOKORO_MODEL_SIZE_MB}MB trong lần đầu tiên. Thiết bị của bạn đang bật Tiết kiệm dữ liệu hoặc dùng mạng di động. Bạn có muốn tiếp tục bật trên kết nối hiện tại không? (Khuyên dùng Wi-Fi)`
-        );
+      if (isMetered && typeof confirmDialog === 'function') {
+        const ok = await confirmDialog({
+          title: 'Tải mô hình Kokoro AI',
+          message: `Lưu ý: Giọng Offline AI (Kokoro) cần tải mô hình khoảng ~${KOKORO_MODEL_SIZE_MB}MB trong lần đầu tiên. Thiết bị của bạn đang bật Tiết kiệm dữ liệu hoặc dùng mạng di động. Bạn có muốn tiếp tục bật trên kết nối hiện tại không? (Khuyên dùng Wi-Fi)`,
+          confirmLabel: 'Tiếp tục bật',
+          cancelLabel: 'Để sau',
+          danger: false,
+        });
         if (!ok) return;
       }
       kokoroClient.setModelDownloadConfirmed(true);
@@ -406,20 +413,20 @@ export default function SettingsModal({
               <div>
                 <div className="settings-dual-grid" style={{ marginBottom: 10 }}>
                   <div className="form-group" style={{ gap: 4 }}>
-                    <label className="form-label" style={{ fontSize: 12 }}>Giọng đọc (Azure Cloud)</label>
+                    <label className="form-label" style={{ fontSize: 12 }}>Giọng đọc máy chủ</label>
                     <select
                       className="form-input"
-                      value={settings.speechVoice || 'en-GB-SoniaNeural'}
+                      value={settings.speechVoice || 'local-nu-anh-nhe'}
                       onChange={(e) => handleChange('speechVoice', e.target.value)}
                       style={{ fontSize: 13, padding: '6px 10px' }}
                     >
-                      <option value="en-GB-SoniaNeural">Giọng 1 (Nữ Anh - Chuẩn RP, Mặc định)</option>
-                      <option value="en-GB-RyanNeural">Giọng 2 (Nam Anh - Rõ âm)</option>
-                      <option value="en-US-Nova:DragonHDLatestNeural">Giọng 3 (Nữ Mỹ - DragonHD cao cấp)</option>
-                      <option value="en-US-ChristopherNeural">Giọng 4 (Nam Mỹ - Trầm ấm)</option>
+                      <option value="local-nu-anh-nhe">Giọng 1 (Nữ Anh nhẹ - Mặc định)</option>
+                      <option value="local-nu-my-tre">Giọng 2 (Nữ Mỹ)</option>
+                      <option value="local-nam-my-teen">Giọng 3 (Nam Mỹ teen)</option>
+                      <option value="en-GB-SoniaNeural">Azure Nữ Anh (Chuẩn RP, Fallback)</option>
                     </select>
                     <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 4 }}>
-                      ✨ Giọng Azure Neural cao cấp, phát âm chuẩn native
+                      ✨ 3 giọng Local phòng thu + 1 giọng Azure Cloud chuẩn native
                     </div>
                   </div>
 
