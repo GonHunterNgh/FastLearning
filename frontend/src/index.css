@@ -1084,6 +1084,25 @@ body {
   animation: swipeFlyLeft 0.2s cubic-bezier(0.3, 0, 1, 1) forwards !important;
 }
 
+/* Flipped swipe animations - preserve rotateY(180deg) on back face */
+@keyframes swipeFlyRightFlipped {
+  0% { transform: translateX(0) rotateY(180deg) rotate(0deg); opacity: 1; }
+  100% { transform: translateX(105%) rotateY(180deg) rotate(16deg); opacity: 0; }
+}
+
+@keyframes swipeFlyLeftFlipped {
+  0% { transform: translateX(0) rotateY(180deg) rotate(0deg); opacity: 1; }
+  100% { transform: translateX(-105%) rotateY(180deg) rotate(-16deg); opacity: 0; }
+}
+
+.is-flipped.swipe-fly-right {
+  animation: swipeFlyRightFlipped 0.2s cubic-bezier(0.3, 0, 1, 1) forwards !important;
+}
+
+.is-flipped.swipe-fly-left {
+  animation: swipeFlyLeftFlipped 0.2s cubic-bezier(0.3, 0, 1, 1) forwards !important;
+}
+
 /* Card entrance: pairs the swipe exit (scale + fade, MD3 Decelerate) */
 @keyframes cardEnter {
   0% { transform: scale(0.96); opacity: 0; }

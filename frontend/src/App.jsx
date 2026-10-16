@@ -1263,8 +1263,8 @@ export default function App() {
   const handleLearnNowImported = (setId) => {
     if (setId) {
       handleSelectSet(setId);
-      setActiveStudyMode('flashcards');
-      setActiveMode('flashcards');
+      setActiveStudyMode('due');
+      setActiveMode('due');
     }
     setShowLibrary(false);
     setActiveImportJob(null);
@@ -1295,7 +1295,7 @@ export default function App() {
     }
   };
 
-  const todayStr = useMemo(() => getTodayDateString(), []);
+  const todayStr = useMemo(() => simulatedDate || getTodayDateString(), [simulatedDate]);
 
   // Group and rank all sets with due cards by SRS urgency
   const dueSummary = useMemo(() => {
@@ -1344,19 +1344,6 @@ export default function App() {
       totalCards: activeSet?.cards?.length || 0,
     };
   }, [activeSetDueCards, activeSet]);
-
-  const effectiveSetForLearn = useMemo(() => {
-    if (activeSet?.id === '__global_due__') {
-      return activeSet;
-    }
-    if (activeMode === 'due' && activeSet) {
-      return {
-        ...activeSet,
-        cards: activeSetDueCards.length > 0 ? activeSetDueCards : (activeSet.cards || []),
-      };
-    }
-    return activeSet;
-  }, [activeMode, activeSet, activeSetDueCards]);
 
   const handleStartSetDue = useCallback((targetSetId) => {
     if (targetSetId && targetSetId !== activeSetId) {
@@ -1654,9 +1641,10 @@ export default function App() {
               />
             ) : (
               <LearnMode
-                key={`${effectiveSetForLearn?.id || 'set'}-${activeMode}`}
-                set={effectiveSetForLearn}
+                key={`${activeSet?.id || 'set'}-${activeMode}`}
+                set={activeSet}
                 sets={sets}
+                todayStr={todayStr}
                 initialScope={activeMode === 'due' ? 'due' : 'all'}
                 onSelectSet={handleSelectSet}
                 onStartSetDue={handleStartSetDue}

@@ -119,3 +119,16 @@
 - **Quy tắc phòng tránh**:
   - Mọi đường gửi nhắc học tự động (`_due_reminder_tick_sync`) và thủ công (`send_due_reminders`) phải dùng chung một builder `build_daily_due_notification_payload()` trong `backend/routes/push_routes.py`.
   - Nội dung push phải xoay vòng theo `day_seed` (ngày thực tế + `user_id`), nêu đích danh tên bộ từ ưu tiên + 2–3 từ vựng mẫu đến hạn trong ngày, và đổi sang thông điệp khích lệ nếu học viên đã học một phần trong ngày (`studied_today_count > 0`).
+
+## L22 — Mất full thẻ khi "Học lại toàn bộ" & Lệch góc lật thẻ khi vuốt mặt sau (Module 3 Polish)
+- **Triệu chứng**:
+  1. Khi kết thúc phiên học thẻ đến hạn và bấm "Học lại toàn bộ", học sinh chỉ được học lại đúng số thẻ đến hạn (ví dụ 3 thẻ) thay vì nạp lại toàn bộ 30 thẻ của học phần.
+  2. Bấm nút loa hoặc dịch câu ví dụ trên thẻ làm thẻ bị lật hoặc kéo lệch; khi thẻ đang ở mặt sau mà vuốt thì thẻ bị giật lật ngược về mặt trước trong 200ms trước khi bay đi.
+  3. F5 trang làm mất trạng thái Two-Flag Relearning và danh sách từ còn yếu.
+- **Nguyên nhân gốc**:
+  1. `App.jsx` gán đè `cards: activeSetDueCards` vào `effectiveSetForLearn`, khiến `LearnMode` và `useStudySession` chỉ nhận được mảng con bị cắt cụt.
+  2. Nút loa câu ví dụ thiếu `onTouchStart={(e) => e.stopPropagation()}`; `@keyframes swipeFly*` ghi đè `transform` làm mất `rotateY(180deg)` của class `.is-flipped`.
+  3. `saveSessionProgress` chỉ lưu `remainingCardIds` và `studiedCardIds`, bỏ quên `forgottenCardIds` và `masteryFlagsById`.
+- **Quy tắc phòng tránh**:
+  - `App.jsx` luôn truyền nguyên vẹn `activeSet` cho `LearnMode` (vì `useStudySession` đã tự lọc `scope: 'due'`); khi gọi `studyAll()`, scope chuyển sang `'all'` sẽ tự nạp lại 100% full cards.
+  - Mọi nút con bên trong thẻ Flashcard bắt buộc có cả `onClick` và `onTouchStart` chặn lan truyền; các animation swipe trên thẻ lật phải có keyframe riêng (`swipeFly*Flipped`) giữ góc `rotateY(180deg)`.

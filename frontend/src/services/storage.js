@@ -400,7 +400,7 @@ export function saveAppSettings(settings) {
 export function getActiveStudyMode() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY_STUDY_MODE);
-    if (['match', 'spelling'].includes(saved)) {
+    if (['match', 'spelling', 'quiz', 'learn'].includes(saved)) {
       return saved;
     }
     return 'due';
@@ -411,7 +411,7 @@ export function getActiveStudyMode() {
 
 export function setActiveStudyMode(mode) {
   try {
-    if (['due', 'learn', 'match', 'spelling'].includes(mode)) {
+    if (['due', 'learn', 'match', 'spelling', 'quiz'].includes(mode)) {
       return safeSetItem(STORAGE_KEY_STUDY_MODE, mode);
     }
     return false;

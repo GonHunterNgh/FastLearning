@@ -55,7 +55,7 @@ function LearnMode({
   onDeleteCard,
   onAddCard,
   onUpdateCard,
-  onOpenSettings,
+  todayStr: propTodayStr,
   recentLearnedCards = [],
   onSaveRecentLearned,
   onStartSetDue,
@@ -63,16 +63,23 @@ function LearnMode({
   onOpenHandsFree,
 }) {
   const isDefinitionFirst = cardFrontSide === 'definition';
-  const [todayStr, setTodayStr] = useState(() => getTodayDateString());
+  const [todayStr, setTodayStr] = useState(() => propTodayStr || getTodayDateString());
 
-  // Tự động làm mới ngày khi ứng dụng chạy qua nửa đêm
   useEffect(() => {
+    if (propTodayStr) {
+      setTodayStr(propTodayStr);
+    }
+  }, [propTodayStr]);
+
+  // Tự động làm mới ngày khi ứng dụng chạy qua nửa đêm (khi không giả lập ngày)
+  useEffect(() => {
+    if (propTodayStr) return;
     const interval = setInterval(() => {
       const nowStr = getTodayDateString();
       setTodayStr((prev) => (prev !== nowStr ? nowStr : prev));
     }, 60000);
     return () => clearInterval(interval);
-  }, []);
+  }, [propTodayStr]);
 
   const [isFocusMode, setIsFocusMode] = useState(false);
 
@@ -1123,6 +1130,7 @@ function LearnMode({
                               className="btn btn-icon btn-ghost"
                               style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
                               onClick={(e) => handleSpeak(currentCard.example, e)}
+                              onTouchStart={(e) => e.stopPropagation()}
                               title="Nghe ví dụ (E)"
                             >
                               <Volume2 size={16} />
@@ -1199,6 +1207,7 @@ function LearnMode({
                               className="btn btn-icon btn-ghost"
                               style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
                               onClick={(e) => handleSpeak(effectiveExample, e)}
+                              onTouchStart={(e) => e.stopPropagation()}
                               title="Nghe ví dụ (E)"
                             >
                               <Volume2 size={16} />
@@ -1364,6 +1373,7 @@ function LearnMode({
                               className="btn btn-icon btn-ghost"
                               style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
                               onClick={(e) => handleSpeak(effectiveExample, e)}
+                              onTouchStart={(e) => e.stopPropagation()}
                               title="Nghe ví dụ (E)"
                             >
                               <Volume2 size={16} />
@@ -1432,6 +1442,7 @@ function LearnMode({
                               className="btn btn-icon btn-ghost"
                               style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
                               onClick={(e) => handleSpeak(effectiveExample, e)}
+                              onTouchStart={(e) => e.stopPropagation()}
                               title="Nghe ví dụ (E)"
                             >
                               <Volume2 size={16} />

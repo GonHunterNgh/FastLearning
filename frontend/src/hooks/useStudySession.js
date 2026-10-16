@@ -96,12 +96,25 @@ export class StudySession {
         }
 
         if (restored.length > 0) {
-          this.activeQueue = restored;
           if (Array.isArray(saved.studiedCardIds)) {
             saved.studiedCardIds.forEach((id) => {
               if (id) this.learnedIds.add(String(id).trim());
             });
           }
+          if (Array.isArray(saved.forgottenCardIds)) {
+            saved.forgottenCardIds.forEach((id) => {
+              if (id) this.forgottenIds.add(String(id).trim());
+            });
+          }
+          if (saved.masteryFlagsById && typeof saved.masteryFlagsById === 'object') {
+            Object.entries(saved.masteryFlagsById).forEach(([id, flags]) => {
+              this.masteryFlagsById.set(id, Number(flags));
+            });
+          }
+          this.activeQueue = restored.map((card) => {
+            const savedFlags = this.masteryFlagsById.get(card.id);
+            return savedFlags !== undefined ? { ...card, masteryFlags: savedFlags } : card;
+          });
           this.totalCards = baseList.length || (this.learnedIds.size + this.activeQueue.length);
           this.reviewedCount = this.learnedIds.size;
           return;
@@ -268,6 +281,8 @@ export class StudySession {
         saveSessionProgress(this.setId, {
           remainingCardIds: nextQ.map((c) => c.id),
           studiedCardIds: Array.from(this.learnedIds),
+          forgottenCardIds: Array.from(this.forgottenIds),
+          masteryFlagsById: Object.fromEntries(this.masteryFlagsById),
           scope: this.scope,
           date: this.todayStr,
         });
@@ -318,6 +333,8 @@ export class StudySession {
         saveSessionProgress(this.setId, {
           remainingCardIds: this.activeQueue.map((c) => c.id),
           studiedCardIds: Array.from(this.learnedIds),
+          forgottenCardIds: Array.from(this.forgottenIds),
+          masteryFlagsById: Object.fromEntries(this.masteryFlagsById),
           scope: this.scope,
           date: this.todayStr,
         });
