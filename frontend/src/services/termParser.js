@@ -109,14 +109,18 @@ export function parseCardTerm(rawTerm) {
 /**
  * Cleans string before sending to Azure TTS so it doesn't read out "(n)" or "(v)"
  */
-export function cleanTextForTTS(text) {
+export function cleanTextForTTS(text, options = {}) {
   if (!text) return '';
   let cleaned = text.trim();
 
-  // If text contains newlines or HTML breaks, take only the headword/first line
+  // If text contains newlines or HTML breaks, take only the headword/first line unless preserveNewlines is set
   cleaned = cleaned.replace(/<br\s*\/?>/gi, '\n');
   if (cleaned.includes('\n')) {
-    cleaned = cleaned.split(/\r?\n/)[0].trim();
+    if (options && options.preserveNewlines) {
+      cleaned = cleaned.replace(/\r?\n+/g, ' ').trim();
+    } else {
+      cleaned = cleaned.split(/\r?\n/)[0].trim();
+    }
   }
 
   // Strip POS like (n), (v), (adj), (noun), (verb)...
@@ -247,4 +251,6 @@ export function parseDefinitionContent(rawDef, term = '') {
 export const cleanChineseText = removeChineseCharacters;
 
 export const parseCardContent = parseCardTerm;
+
+export const cleanExampleForTTS = (text) => cleanTextForTTS(text, { preserveNewlines: true });
 

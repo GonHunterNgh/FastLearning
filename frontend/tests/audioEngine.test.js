@@ -332,3 +332,30 @@ test('play() xử lý an toàn khi AudioContext.resume() ném NotAllowedError', 
   assert.equal(engine.getState().needsResumeOnUserGesture, true);
 });
 
+test('AudioEngine.extractWords bóc tách được exampleText từ định nghĩa (definition)', () => {
+  const engine = new AudioEngine();
+  const card = {
+    term: 'serendipity (n)',
+    definition: 'Sự tình cờ may mắn | Ví dụ: Finding this book was pure serendipity.'
+  };
+  const words = engine.extractWords(card);
+  assert.ok(words.includes('serendipity'), 'Phải trích xuất được cleanWord');
+  assert.ok(
+    words.some((w) => w.includes('Finding this book was pure serendipity')),
+    'Phải trích xuất được câu ví dụ từ definition'
+  );
+});
+
+test('AudioEngine.extractWords giữ trọn vẹn câu ví dụ nhiều dòng không bị cắt cụt', () => {
+  const engine = new AudioEngine();
+  const card = {
+    term: 'persuade',
+    example: 'He persuaded her to go.\nThey had a great time together.'
+  };
+  const words = engine.extractWords(card);
+  assert.ok(
+    words.some((w) => w.includes('He persuaded her to go.') && w.includes('They had a great time together.')),
+    'Ví dụ nhiều dòng phải được ghép thành 1 câu đầy đủ'
+  );
+});
+
