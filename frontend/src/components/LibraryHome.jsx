@@ -11,12 +11,14 @@ export default function LibraryHome({
   activeFolderId, onOpenSet, onOpenFolder,
   onClearFolderFilter, onToggleSetInFolder,
   onCreateFolder, onRenameFolder, onDeleteFolder,
-  onDeleteSet, onCreateSet, onOpenImport,
+  onDeleteSet, onRenameSet, onCreateSet, onOpenImport,
 }) {
   const [isCreating, setIsCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState('');
+  const [editingSetId, setEditingSetId] = useState(null);
+  const [editSetTitle, setEditSetTitle] = useState('');
   const [showPicker, setShowPicker] = useState(false);
   const [query, setQuery] = useState('');
   const [mainSearchQuery, setMainSearchQuery] = useState('');
@@ -30,6 +32,7 @@ export default function LibraryHome({
     setShowPicker(false);
     setQuery('');
     setEditingId(null);
+    setEditingSetId(null);
   }, [activeFolderId]);
 
   const visibleSets = useMemo(() => {
@@ -95,6 +98,13 @@ export default function LibraryHome({
     if (!editName.trim() || !onRenameFolder || !editingId) return;
     onRenameFolder(editingId, editName.trim());
     setEditingId(null);
+  };
+
+  const submitRenameSet = (e) => {
+    if (e) e.preventDefault();
+    if (!editSetTitle.trim() || !onRenameSet || !editingSetId) return;
+    onRenameSet(editingSetId, editSetTitle.trim());
+    setEditingSetId(null);
   };
 
   const handleDeleteFolder = async (f) => {
@@ -433,42 +443,90 @@ export default function LibraryHome({
         <div className="lib-set-list">
           {filteredMainSets.map((s) => {
             const st = setStatsMap.get(s.id);
+            const isEditing = editingSetId === s.id;
             return (
               <div key={s.id} className="lib-set-row">
-                <div className="lib-set-info">
-                  <div className="lib-set-title">{s.title}</div>
-                  <div className="lib-set-meta" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span>{s.cards?.length || 0} thẻ</span>
-                    {st?.dueCount > 0 && (
-                      <span style={{ color: '#ff725b', fontWeight: 600, fontSize: 11 }}>
-                        • {st.dueCount} cần ôn hôm nay
-                      </span>
-                    )}
-                    {st?.stage0Count > 0 && (
-                      <span style={{ color: '#939bb4', fontSize: 11 }}>
-                        • {st.stage0Count} từ mới
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="lib-row-actions">
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => onOpenSet && onOpenSet(s.id)}
-                  >
-                    <Play size={13} />
-                    <span>Học</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm lib-icon-btn lib-danger"
-                    title="Xóa bộ này vĩnh viễn"
-                    onClick={() => onDeleteSet && onDeleteSet(s.id)}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
+                {isEditing ? (
+                  <form onSubmit={submitRenameSet} className="lib-inline-form" style={{ flex: 1, width: '100%' }}>
+                    <input
+                      type="text"
+                      className="form-input"
+                      value={editSetTitle}
+                      onChange={(e) => setEditSetTitle(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') setEditingSetId(null);
+                      }}
+                      autoFocus
+                      placeholder="Nhập tên học phần..."
+                      style={{ height: 34, fontSize: 14 }}
+                    />
+                    <button
+                      type="submit"
+                      className="btn btn-primary btn-sm"
+                      disabled={!editSetTitle.trim()}
+                      title="Lưu tên học phần"
+                    >
+                      <Check size={14} />
+                      <span>Lưu</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setEditingSetId(null)}
+                      title="Hủy"
+                    >
+                      <X size={14} />
+                    </button>
+                  </form>
+                ) : (
+                  <>
+                    <div className="lib-set-info">
+                      <div className="lib-set-title">{s.title}</div>
+                      <div className="lib-set-meta" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span>{s.cards?.length || 0} thẻ</span>
+                        {st?.dueCount > 0 && (
+                          <span style={{ color: '#ff725b', fontWeight: 600, fontSize: 11 }}>
+                            • {st.dueCount} cần ôn hôm nay
+                          </span>
+                        )}
+                        {st?.stage0Count > 0 && (
+                          <span style={{ color: '#939bb4', fontSize: 11 }}>
+                            • {st.stage0Count} từ mới
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="lib-row-actions">
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => onOpenSet && onOpenSet(s.id)}
+                      >
+                        <Play size={13} />
+                        <span>Học</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm lib-icon-btn"
+                        title="Đổi tên học phần"
+                        onClick={() => {
+                          setEditingSetId(s.id);
+                          setEditSetTitle(s.title);
+                        }}
+                      >
+                        <Pencil size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm lib-icon-btn lib-danger"
+                        title="Xóa bộ này vĩnh viễn"
+                        onClick={() => onDeleteSet && onDeleteSet(s.id)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             );
           })}

@@ -69,3 +69,38 @@ test('Set deletion logic cleans up both sets and folders properly', () => {
   assert.deepEqual(updatedFolders[0].setIds, ['set-1']);
   assert.deepEqual(updatedFolders[1].setIds, ['set-3']);
 });
+
+test('LibraryHome: provides rename button (Pencil) and inline form for study sets', () => {
+  const librarySource = readFileSync(join(__dirname, '../src/components/LibraryHome.jsx'), 'utf8');
+
+  // Must accept onRenameSet prop
+  assert.ok(librarySource.includes('onRenameSet'), 'LibraryHome must accept onRenameSet prop');
+
+  // Must have Pencil icon button for renaming set
+  assert.ok(librarySource.includes('title="Đổi tên học phần"'), 'Must have rename button for set');
+  assert.ok(librarySource.includes('submitRenameSet'), 'Must have submitRenameSet handler');
+  assert.ok(librarySource.includes('editingSetId'), 'Must maintain editingSetId state');
+});
+
+test('App.jsx: implements handleRenameSet and passes onRenameSet to LibraryHome', () => {
+  const appSource = readFileSync(join(__dirname, '../src/App.jsx'), 'utf8');
+
+  // Must have handleRenameSet
+  assert.ok(appSource.includes('const handleRenameSet = useCallback((setId, newTitle) =>'), 'Must define handleRenameSet');
+  assert.ok(appSource.includes('onRenameSet={handleRenameSet}'), 'Must pass onRenameSet to LibraryHome');
+});
+
+test('Set rename logic updates target set title cleanly', () => {
+  const sets = [
+    { id: 'set-1', title: 'IELTS Band 7', cards: [{ id: 'c1', term: 'resilient' }] },
+    { id: 'set-2', title: 'TOEIC 900', cards: [{ id: 'c2', term: 'acquire' }] },
+  ];
+
+  const targetId = 'set-2';
+  const newTitle = 'TOEIC 990 Target';
+  const updated = sets.map((s) => (s.id === targetId ? { ...s, title: newTitle.trim() } : s));
+
+  assert.equal(updated.find((s) => s.id === 'set-2').title, 'TOEIC 990 Target');
+  assert.equal(updated.find((s) => s.id === 'set-1').title, 'IELTS Band 7');
+  assert.equal(updated.find((s) => s.id === 'set-2').cards.length, 1);
+});

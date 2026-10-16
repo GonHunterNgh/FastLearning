@@ -529,6 +529,14 @@ export default function App() {
     updateFolders(updateFolder(foldersRef.current, folderId, { name: name.trim() }));
   }, [updateFolders]);
 
+  const handleRenameSet = useCallback((setId, newTitle) => {
+    if (!newTitle || !newTitle.trim()) return;
+    const trimmed = newTitle.trim();
+    const updated = setsRef.current.map((s) => (s.id === setId ? { ...s, title: trimmed } : s));
+    updateSets(updated);
+    toast(`Đã đổi tên học phần thành "${trimmed}"`, { type: 'success' });
+  }, [updateSets]);
+
   const handleDeleteFolder = useCallback((folderId) => {
     updateFolders(deleteFolder(foldersRef.current, folderId));
     if (activeFolderId === folderId) setActiveFolderId(null);
@@ -1606,6 +1614,7 @@ export default function App() {
                 onRenameFolder={handleRenameFolder}
                 onDeleteFolder={handleDeleteFolder}
                 onDeleteSet={handleDeleteSet}
+                onRenameSet={handleRenameSet}
                 onCreateSet={handleOpenCreateSet}
                 onOpenImport={handleOpenImport}
               />
