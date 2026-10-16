@@ -1,6 +1,7 @@
 # ARCHITECTURE.md — System Architecture, Directory Map & Feature Reference
 
 > **Tài liệu tham chiếu chuẩn duy nhất về Kiến trúc hệ thống, Bản đồ thư mục & Danh mục tính năng của QuizFast (FastLearning).**
+> 🧭 **Bản đồ phân rã Module & Bắt bệnh Logic (FE ⟷ BE)**: [`MODULES.md`](file:///Users/nguyenthoai/opencode/test/MODULES.md)
 > 📖 **Xem tài liệu chi tiết đầy đủ tại:** [`docs/MASTER_DOCS.md`](file:///Users/nguyenthoai/opencode/test/docs/MASTER_DOCS.md)
 > Cập nhật: Tháng 10/2026 (Dự án quy mô đầy đủ Backend FastAPI + Frontend React/Vite + SQLite/PostgreSQL + Azure TTS + LLM AI).
 
