@@ -22,6 +22,7 @@ import {
 import { toast } from '../services/toast';
 import { useModalGuards } from '../hooks/useModalGuards';
 import { useConfirm } from './ConfirmProvider';
+import { audioEngine } from '../services/audioEngine';
 
 export default function SettingsModal({
   isOpen,
@@ -185,6 +186,9 @@ export default function SettingsModal({
 
   const handleSave = () => {
     saveAppSettings(settings);
+    if (settings.speechVoice) {
+      audioEngine.onVoiceChange(settings.speechVoice);
+    }
     if (onSaveSettings) {
       onSaveSettings(settings);
     }

@@ -367,7 +367,7 @@ export function getAppSettings() {
     return parsed;
   } catch (e) {
     return {
-      speechVoice: 'en-GB-SoniaNeural',
+      speechVoice: 'local-nu-anh-nhe',
       speechRate: '0%',
       speechKey: '',
       speechRegion: 'southeastasia',

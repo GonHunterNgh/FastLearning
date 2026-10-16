@@ -332,3 +332,14 @@ test('play() xử lý an toàn khi AudioContext.resume() ném NotAllowedError', 
   assert.equal(engine.getState().needsResumeOnUserGesture, true);
 });
 
+test('AudioEngine refreshes active voice and window prefetch on onVoiceChange', () => {
+  const engine = new AudioEngine();
+  engine.setCards([{ term: 'cat' }, { term: 'dog' }]);
+  assert.equal(engine.activeVoice, 'local-nu-anh-nhe');
+
+  engine.serverPrefetchedKeys.add('old_key_1');
+  engine.onVoiceChange('local-nu-my-tre');
+  assert.equal(engine.activeVoice, 'local-nu-my-tre');
+  assert.equal(engine.serverPrefetchedKeys.has('old_key_1'), false);
+});
+

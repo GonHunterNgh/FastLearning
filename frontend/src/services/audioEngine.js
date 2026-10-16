@@ -33,7 +33,7 @@ export class AudioEngine {
     this.currentPlaybackResolve = null;
 
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
-    this.activeVoice = settings.speechVoice || 'en-GB-SoniaNeural';
+    this.activeVoice = settings.speechVoice || 'local-nu-anh-nhe';
     this.activeRate = settings.speechRate || '0%';
 
     this.cards = [];
@@ -358,6 +358,7 @@ export class AudioEngine {
     this.currentIndex = targetIndex;
     this.isTrialMode = true;
     this.trialBaseIndex = targetIndex;
+    this.serverPrefetchedKeys.clear();
     this.prefetchTrialWindow();
   }
 
@@ -367,6 +368,8 @@ export class AudioEngine {
 
   prefetchCurrentWindow() {
     if (!this.cards || this.cards.length === 0) return;
+    const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+    this.activeVoice = settings.speechVoice || this.activeVoice;
     const windowCards = this.cards.slice(this.currentIndex, this.currentIndex + 10);
     this.prefetchCardsNow(windowCards, this.activeVoice);
   }
@@ -441,7 +444,7 @@ export class AudioEngine {
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
     const useKokoro = Boolean(settings.useLocalKokoroTTS);
     const kokoroVoice = customOptions.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
-    const azureVoice = customOptions.voice || settings.speechVoice || this.activeVoice || 'en-GB-SoniaNeural';
+    const azureVoice = customOptions.voice || settings.speechVoice || this.activeVoice || 'local-nu-anh-nhe';
     const voice = useKokoro ? kokoroVoice : azureVoice;
     const rate = customOptions.rate || settings.speechRate || this.activeRate;
     const cacheKey = this.getCacheKey(text, voice, rate);
