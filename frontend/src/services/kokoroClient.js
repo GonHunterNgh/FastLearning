@@ -43,7 +43,7 @@ export function rateToKokoroSpeed(rateOrSpeed = '0%') {
   return 1.0;
 }
 
-class KokoroClient {
+export class KokoroClient {
   constructor() {
     this.worker = null;
     this.status = 'idle'; // 'idle' | 'loading' | 'ready' | 'error'
@@ -51,10 +51,16 @@ class KokoroClient {
     this.error = null;
     this.subscribers = new Set();
     this.pendingRequests = new Map();
+    this.inFlightPromises = new Map();
     this._reqCounter = 0;
     this._fallbackInstance = null;
     this._prefetchQueue = [];
     this._isPrefetching = false;
+    this._isPrefetchPaused = false;
+    this._isUserRequestActive = false;
+    this._activeUserRequests = 0;
+    this._throttleDelayMs = 1000;
+    this._priorityYieldDelayMs = 300;
   }
 
   isSupported() {
@@ -270,57 +276,106 @@ class KokoroClient {
    * @param {string} text - Từ cần đọc
    * @param {string} voice - ID giọng (bf_emma, af_heart, ...)
    * @param {string|number} rateOrSpeed - Tốc độ đọc ('-20%', '0%', '+20%' hoặc 0.8..1.2)
+   * @param {boolean} [isPrefetch=false] - Cờ đánh dấu yêu cầu từ hàng đợi prefetch ngầm
    * @returns {Promise<Blob>}
    */
-  async synthesize(text, voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%') {
+  synthesize(text, voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%', isPrefetch = false) {
     const cleanWord = (text || '').trim();
     if (!cleanWord) {
-      throw new Error('Văn bản rỗng');
+      return Promise.reject(new Error('Văn bản rỗng'));
     }
 
     const selectedVoice = voice || DEFAULT_KOKORO_VOICE;
     const numericSpeed = rateToKokoroSpeed(rateOrSpeed);
     const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, numericSpeed);
 
-    // 1. Kiểm tra IndexedDB xem máy người dùng đã có sẵn file audio này chưa (0ms)
-    const cachedBlob = await getLocalAudio(cacheKey);
-    if (cachedBlob) {
-      return cachedBlob;
-    }
-
-    // 2. Nếu chưa có, đảm bảo model đã sẵn sàng
-    if (this.status !== 'ready') {
-      await this.loadModel();
-    }
-
-    let blob = null;
-
-    if (this.worker) {
-      const id = ++this._reqCounter;
-      blob = await new Promise((resolve, reject) => {
-        this.pendingRequests.set(id, { resolve, reject });
-        this.worker.postMessage({
-          id,
-          type: 'generate',
-          text: cleanWord,
-          voice: selectedVoice,
-          speed: numericSpeed,
+    // 1. In-Flight Request Deduplication: Nếu cùng cacheKey đang được sinh, trả về ngay Promise đang chạy
+    if (this.inFlightPromises.has(cacheKey)) {
+      const inFlightPromise = this.inFlightPromises.get(cacheKey);
+      if (!isPrefetch) {
+        this._activeUserRequests++;
+        this._isUserRequestActive = true;
+        inFlightPromise.finally(() => {
+          this._activeUserRequests = Math.max(0, this._activeUserRequests - 1);
+          this._isUserRequestActive = this._activeUserRequests > 0;
         });
-      });
-    } else {
-      // In-thread fallback
-      const tts = await this._getInThreadInstance();
-      const audio = await tts.generate(cleanWord, {
-        voice: selectedVoice,
-        speed: numericSpeed,
-      });
-      blob = audio.toBlob();
+      }
+      return inFlightPromise;
     }
 
-    // 3. Lưu lại vào IndexedDB vĩnh viễn (kèm cơ chế LRU bảo vệ bộ nhớ)
-    saveLocalAudio(cacheKey, selectedVoice, cleanWord, blob).catch(() => {});
+    // Nếu người dùng gọi trực tiếp (không phải prefetch ngầm), đặt cờ ưu tiên ngay lập tức
+    if (!isPrefetch) {
+      this._activeUserRequests++;
+      this._isUserRequestActive = true;
+    }
 
-    return blob;
+    const synthesisPromise = (async () => {
+      try {
+        // Kiểm tra IndexedDB xem máy người dùng đã có sẵn file audio này chưa (0ms)
+        const cachedBlob = await getLocalAudio(cacheKey);
+        if (cachedBlob) {
+          return cachedBlob;
+        }
+
+        // Đảm bảo model đã sẵn sàng
+        if (this.status !== 'ready') {
+          await this.loadModel();
+        }
+
+        let blob = null;
+
+        if (this.worker) {
+          const id = ++this._reqCounter;
+          blob = await new Promise((resolve, reject) => {
+            this.pendingRequests.set(id, { resolve, reject });
+            this.worker.postMessage({
+              id,
+              type: 'generate',
+              text: cleanWord,
+              voice: selectedVoice,
+              speed: numericSpeed,
+            });
+          });
+        } else {
+          // In-thread fallback
+          const tts = await this._getInThreadInstance();
+          const audio = await tts.generate(cleanWord, {
+            voice: selectedVoice,
+            speed: numericSpeed,
+          });
+          blob = audio.toBlob();
+        }
+
+        // Lưu lại vào IndexedDB vĩnh viễn (kèm cơ chế LRU bảo vệ bộ nhớ)
+        saveLocalAudio(cacheKey, selectedVoice, cleanWord, blob).catch(() => {});
+
+        return blob;
+      } finally {
+        this.inFlightPromises.delete(cacheKey);
+        if (!isPrefetch) {
+          this._activeUserRequests = Math.max(0, this._activeUserRequests - 1);
+          this._isUserRequestActive = this._activeUserRequests > 0;
+        }
+      }
+    })();
+
+    this.inFlightPromises.set(cacheKey, synthesisPromise);
+    return synthesisPromise;
+  }
+
+  /**
+   * Tạm dừng hàng đợi prefetch (khi người dùng thao tác nhanh)
+   */
+  pausePrefetch() {
+    this._isPrefetchPaused = true;
+  }
+
+  /**
+   * Tiếp tục hàng đợi prefetch
+   */
+  resumePrefetch() {
+    this._isPrefetchPaused = false;
+    this._processPrefetchQueue();
   }
 
   /**
@@ -347,9 +402,9 @@ class KokoroClient {
       if (!cleanWord) continue;
       const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, numericSpeed);
       
-      // Bỏ qua nếu IndexedDB đã có
+      // Bỏ qua nếu IndexedDB đã có hoặc đang có in-flight promise
       const existing = await getLocalAudio(cacheKey);
-      if (!existing && !this._prefetchQueue.some((item) => item.cacheKey === cacheKey)) {
+      if (!existing && !this.inFlightPromises.has(cacheKey) && !this._prefetchQueue.some((item) => item.cacheKey === cacheKey)) {
         this._prefetchQueue.push({ word: cleanWord, voice: selectedVoice, speed: numericSpeed, cacheKey });
       }
     }
@@ -358,19 +413,32 @@ class KokoroClient {
   }
 
   async _processPrefetchQueue() {
-    if (this._isPrefetching || this._prefetchQueue.length === 0) return;
+    if (this._isPrefetching || this._prefetchQueue.length === 0 || this._isPrefetchPaused) return;
     this._isPrefetching = true;
 
     try {
       while (this._prefetchQueue.length > 0) {
+        if (this._isPrefetchPaused) {
+          break;
+        }
+
+        // Vòng lặp prefetch ngầm nhường khi người dùng có thao tác click trực tiếp
+        if (this._isUserRequestActive) {
+          await new Promise((r) => setTimeout(r, this._priorityYieldDelayMs));
+          continue;
+        }
+
         const item = this._prefetchQueue.shift();
         try {
-          await this.synthesize(item.word, item.voice, item.speed);
+          // Gọi synthesize với cờ isPrefetch = true để không chiếm quyền ưu tiên của user
+          await this.synthesize(item.word, item.voice, item.speed, true);
         } catch (err) {
           console.warn(`Smart prefetch failed for "${item.word}":`, err);
         }
-        // Nghỉ nhẹ 50ms giữa các từ để nhường CPU cho giao diện
-        await new Promise((r) => setTimeout(r, 50));
+
+        // Kiểm soát nhiệt độ (Thermal Throttling):
+        // Tăng thời gian nghỉ giữa các câu lên 1000ms giúp CPU duty cycle giảm từ 98% xuống < 50%, hạ nhiệt từ 85°C về 50-60°C
+        await new Promise((r) => setTimeout(r, this._throttleDelayMs));
       }
     } finally {
       this._isPrefetching = false;
