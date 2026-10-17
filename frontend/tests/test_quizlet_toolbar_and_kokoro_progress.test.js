@@ -40,7 +40,7 @@ test('LearnMode.jsx & SettingsModal.jsx: Dải phím tắt đã được xóa kh
   assert.match(settingsContent, /Thuộc/, 'Cẩm nang phím tắt có Thuộc');
 });
 
-test('SettingsModal.jsx: Thanh tiến trình % tải Kokoro và badge Đã sẵn sàng ngoại tuyến', () => {
+test('SettingsModal.jsx: Thanh tiến trình % tải Kokoro, badge Đã sẵn sàng ngoại tuyến, loại bỏ nút on/off và nút thừa', () => {
   // Khi loading hiển thị nhãn Đang tải gói AI ngoại tuyến: {kokoroPercent}%
   assert.match(settingsContent, /kokoroState\.status === 'loading'/, 'Phải kiểm tra trạng thái loading của Kokoro');
   assert.match(settingsContent, /kokoroPercent\s*=\s*typeof kokoroState\.progress\?\.progress/, 'Phải định nghĩa biến làm tròn kokoroPercent');
@@ -52,19 +52,16 @@ test('SettingsModal.jsx: Thanh tiến trình % tải Kokoro và badge Đã sẵn
   // Dung lượng hiển thị không còn hardcode ~42 MB mà dùng KOKORO_MODEL_SIZE_MB
   assert.doesNotMatch(settingsContent, /~42 MB/, 'Không còn hardcode ~42 MB');
   assert.match(settingsContent, /~\$\{KOKORO_MODEL_SIZE_MB\} MB/, 'SettingsModal phải dùng KOKORO_MODEL_SIZE_MB');
-  assert.match(settingsContent, /handleDeleteKokoroModel/, 'SettingsModal phải có handler xóa model');
-  assert.match(settingsContent, /Xóa model/, 'SettingsModal phải có nút Xóa model');
+
+  // Đã xóa nút switch on/off, chỉ giữ lại chọn giọng cho người học
+  assert.doesNotMatch(settingsContent, /Bật giọng Đọc AI Ngoại Tuyến/, 'Đã xóa nút switch bật/tắt giọng đọc');
+  assert.doesNotMatch(settingsContent, />Xóa model</, 'Đã xóa nút Xóa model gây thừa thãi cho người học');
+  assert.doesNotMatch(settingsContent, />Dọn cache</, 'Đã xóa nút Dọn cache gây thừa thãi cho người học');
+  assert.match(settingsContent, /handleChange\('kokoroVoice'/, 'Chỉ giữ lại dropdown chọn giọng');
 
   // Khi ready hiển thị badge xanh Đã sẵn sàng ngoại tuyến
   assert.match(settingsContent, /kokoroState\.status === 'ready'/, 'Phải kiểm tra trạng thái ready');
   assert.match(settingsContent, /Đã sẵn sàng ngoại tuyến/, 'Hiển thị badge Đã sẵn sàng ngoại tuyến khi ready');
-
-  // Khi toggle Kokoro phải có xác nhận confirmDialog và gọi loadModel()
-  assert.match(settingsContent, /handleToggleKokoro[\s\S]*?confirmDialog\(\{[\s\S]*?Tải gói mô hình AI/, 'Bật Kokoro khi chưa ready phải hỏi confirmDialog');
-  assert.match(settingsContent, /handleToggleKokoro[\s\S]*?kokoroClient\.loadModel\(\)/, 'Bật Kokoro khi confirmed phải gọi kokoroClient.loadModel()');
-
-  // Khi xóa model phải tự động tắt toggle useLocalKokoroTTS
-  assert.match(settingsContent, /handleDeleteKokoroModel[\s\S]*?handleChange\('useLocalKokoroTTS',\s*false\)/, 'Xóa model phải tự động tắt toggle useLocalKokoroTTS');
 });
 
 test('LearnMode.jsx: Nút Hoàn tác (RotateCcw) nằm ở quizlet-ctrl-left (bên trái nút Chưa thuộc) chống dính nút trên mobile', () => {

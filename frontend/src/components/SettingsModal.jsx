@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { getAppSettings, saveAppSettings } from '../services/storage';
-import { playAudio, stopAudio, updateUserReminderTime } from '../services/api';
+import { stopAudio, updateUserReminderTime } from '../services/api';
 import {
   KOKORO_VOICES,
   DEFAULT_KOKORO_VOICE,
@@ -23,7 +23,6 @@ import {
 } from '../services/pushNotification';
 import { toast } from '../services/toast';
 import { useModalGuards } from '../hooks/useModalGuards';
-import { useConfirm } from './ConfirmProvider';
 import { audioEngine } from '../services/audioEngine';
 
 export default function SettingsModal({
@@ -51,7 +50,6 @@ export default function SettingsModal({
   const kokoroAudioRef = useRef(null);
   const previewAudioRef = kokoroAudioRef;
   const kokoroUrlRef = useRef(null);
-  const isTogglingKokoroRef = useRef(false);
   const [pushStatus, setPushStatus] = useState(() => getNotificationPermissionState());
   const [isPushSubscribing, setIsPushSubscribing] = useState(false);
   const [pushMsg, setPushMsg] = useState('');
@@ -122,7 +120,6 @@ export default function SettingsModal({
     progress: kokoroClient.progress,
     error: kokoroClient.error,
   }));
-  const [kokoroStats, setKokoroStats] = useState(null);
   const kokoroPercent = typeof kokoroState.progress?.progress === 'number' && Number.isFinite(kokoroState.progress.progress)
     ? Math.min(100, Math.max(0, Math.round(kokoroState.progress.progress)))
     : 0;
@@ -131,48 +128,6 @@ export default function SettingsModal({
     const unsub = kokoroClient.subscribe(setKokoroState);
     return unsub;
   }, []);
-
-  useEffect(() => {
-    if (isOpen) {
-      kokoroClient.getStats().then(setKokoroStats).catch(() => {});
-    }
-  }, [isOpen]);
-
-  const { confirmDialog } = useConfirm();
-
-  const handleToggleKokoro = async () => {
-    if (isTogglingKokoroRef.current) return;
-    isTogglingKokoroRef.current = true;
-    try {
-      const nextVal = !settings.useLocalKokoroTTS;
-      if (nextVal) {
-        if (kokoroState.status !== 'ready') {
-          const hasConfirmed = kokoroClient.hasConfirmedModelDownload();
-          if (!hasConfirmed) {
-            const isMetered = kokoroClient.isDataSaverOrMetered();
-            const confirmed = await confirmDialog({
-              title: `Tải gói mô hình AI (~${KOKORO_MODEL_SIZE_MB} MB)?`,
-              message: `Để sử dụng giọng đọc tự nhiên ngoại tuyến chuẩn phòng thu, thiết bị sẽ tải gói mô hình AI (~${KOKORO_MODEL_SIZE_MB} MB). ${isMetered ? 'Bạn đang kết nối mạng di động, nên chuyển sang Wi-Fi để tiết kiệm dung lượng.' : 'Bạn nên kết nối Wi-Fi ổn định trong khi tải.'}`,
-              confirmText: 'Tải mô hình ngay',
-              cancelText: 'Hủy',
-              confirmVariant: 'primary',
-            });
-            if (!confirmed) return;
-            kokoroClient.setModelDownloadConfirmed(true);
-          }
-
-          handleChange('useLocalKokoroTTS', true);
-          kokoroClient.loadModel().catch((err) => {
-            toast('Tải mô hình thất bại: ' + (err?.message || String(err)), { type: 'error' });
-          });
-          return;
-        }
-      }
-      handleChange('useLocalKokoroTTS', nextVal);
-    } finally {
-      isTogglingKokoroRef.current = false;
-    }
-  };
 
   const stopAllTestingAudio = () => {
     stopAudio();
@@ -248,34 +203,6 @@ export default function SettingsModal({
     }
   };
 
-  const handleClearKokoroCache = async () => {
-    try {
-      await kokoroClient.clearCache();
-      const stats = await kokoroClient.getStats();
-      setKokoroStats(stats);
-      toast('Đã dọn sạch bộ nhớ đệm âm thanh offline', { type: 'success' });
-    } catch {
-      toast('Không thể dọn bộ nhớ đệm', { type: 'error' });
-    }
-  };
-
-  const handleDeleteKokoroModel = async () => {
-    const confirmed = await confirmDialog({
-      title: 'Xóa gói mô hình AI?',
-      message: `Gói mô hình AI (~${KOKORO_MODEL_SIZE_MB} MB) sẽ được xóa khỏi bộ nhớ trình duyệt để giải phóng dung lượng. Âm thanh các từ bạn đã học vẫn được giữ nguyên vẹn.`,
-      confirmText: 'Xóa mô hình',
-      confirmVariant: 'danger',
-    });
-    if (!confirmed) return;
-    try {
-      await kokoroClient.deleteModelCache();
-      handleChange('useLocalKokoroTTS', false);
-      toast('Đã xóa mô hình AI và tắt giọng đọc tự nhiên', { type: 'success' });
-    } catch {
-      toast('Không thể xóa mô hình', { type: 'error' });
-    }
-  };
-
   useModalGuards(isOpen, handleModalClose);
 
   if (!isOpen) return null;
@@ -287,7 +214,7 @@ export default function SettingsModal({
   const handleSave = () => {
     saveAppSettings(settings);
     if (settings.speechVoice) {
-      audioEngine.onVoiceChange(settings.speechVoice);
+      audioEngine.onVoiceChange(settings.speechVoice, undefined, settings);
     }
     if (onSaveSettings) {
       onSaveSettings(settings);
@@ -296,21 +223,6 @@ export default function SettingsModal({
     setTimeout(() => {
       handleModalClose();
     }, 600);
-  };
-
-  const handleTestVoice = async () => {
-    stopAllTestingAudio();
-    setIsTestingAudio(true);
-    try {
-      await playAudio('Hello, welcome to FastLearning!', {
-        voice: settings.speechVoice,
-        rate: settings.speechRate,
-      });
-    } catch (e) {
-      toast('Lỗi thử giọng đọc: ' + e.message, { type: 'error' });
-    } finally {
-      setIsTestingAudio(false);
-    }
   };
 
   const selectedExportSet = sets.find((s) => s.id === exportTargetSetId) || sets[0];
@@ -385,281 +297,123 @@ export default function SettingsModal({
         </div>
 
         <div className="modal-body settings-modal-body">
-          {/* 1. Âm thanh */}
+          {/* 1. Giọng đọc */}
           <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-            <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>
-              1. Âm thanh
-            </h3>
-
-            {/* Toggle Chế độ Giọng Đọc AI Tự Nhiên */}
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '10px 12px',
-              background: 'var(--bg-secondary)',
-              borderRadius: 'var(--radius-sm, 6px)',
-              marginBottom: 12,
-              border: settings.useLocalKokoroTTS ? '1px solid #3b82f6' : '1px solid var(--border-color)'
-            }}>
-              <div style={{ flex: 1, paddingRight: 10 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <span>⚡ Giọng Đọc AI Tự Nhiên (Ngoại Tuyến)</span>
-                  <span style={{ fontSize: 10, background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', padding: '1px 6px', borderRadius: 8, fontWeight: 600 }}>
-                    Tải 1 lần dùng mãi
-                  </span>
-                  {settings.useLocalKokoroTTS && (
-                    <span style={{ fontSize: 10, background: '#22c55e', color: '#fff', padding: '1px 6px', borderRadius: 10, fontWeight: 700 }}>BẬT</span>
-                  )}
-                  {settings.useLocalKokoroTTS && kokoroState.status === 'ready' && (
-                    <span
-                      className="badge-kokoro-ready"
-                      style={{
-                        fontSize: 10,
-                        background: '#10b981',
-                        color: '#fff',
-                        padding: '1px 8px',
-                        borderRadius: 10,
-                        fontWeight: 600,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                      }}
-                    >
-                      ✓ Đã sẵn sàng ngoại tuyến
-                    </span>
-                  )}
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 2 }}>
-                  Xử lý trực tiếp trên thiết bị, không cần mạng, hoàn toàn riêng tư. Lần đầu cần tải gói dữ liệu giọng đọc (khuyên dùng Wi-Fi).
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={Boolean(settings.useLocalKokoroTTS)}
-                aria-label="Bật giọng Đọc AI Ngoại Tuyến"
-                onClick={handleToggleKokoro}
-                style={{
-                  flexShrink: 0,
-                  width: 46,
-                  height: 26,
-                  borderRadius: 13,
-                  border: 'none',
-                  cursor: 'pointer',
-                  padding: 3,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: settings.useLocalKokoroTTS ? 'flex-end' : 'flex-start',
-                  background: settings.useLocalKokoroTTS ? '#22c55e' : 'rgba(148,163,184,0.35)',
-                  transition: 'background 0.2s',
-                }}
-              >
-                <span style={{ width: 20, height: 20, borderRadius: '50%', background: '#fff' }} />
-              </button>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+                1. Giọng đọc
+              </h3>
+              {kokoroState.status === 'ready' && (
+                <span
+                  className="badge-kokoro-ready"
+                  style={{
+                    fontSize: 11,
+                    color: '#10b981',
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10b981' }} />
+                  Đã sẵn sàng ngoại tuyến
+                </span>
+              )}
             </div>
 
-            {settings.useLocalKokoroTTS ? (
-              <div>
-                {/* Visual progress bar when loading model */}
-                {kokoroState.status === 'loading' && (
+            {/* Visual progress bar when loading model */}
+            {kokoroState.status === 'loading' && (
+              <div
+                className="kokoro-progress-card"
+                style={{
+                  background: 'rgba(59, 130, 246, 0.08)',
+                  border: '1px solid rgba(59, 130, 246, 0.3)',
+                  borderRadius: 'var(--radius-sm, 6px)',
+                  padding: '8px 12px',
+                  marginBottom: 10,
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: 'var(--text-primary)',
+                    marginBottom: 6,
+                  }}
+                >
+                  <span>Đang tải gói AI ngoại tuyến: {kokoroPercent}%</span>
+                  <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                    ~${KOKORO_MODEL_SIZE_MB} MB
+                  </span>
+                </div>
+                <div
+                  style={{
+                    width: '100%',
+                    height: 6,
+                    background: 'rgba(148, 163, 184, 0.25)',
+                    borderRadius: 3,
+                    overflow: 'hidden',
+                  }}
+                >
                   <div
-                    className="kokoro-progress-card"
                     style={{
-                      background: 'rgba(59, 130, 246, 0.08)',
-                      border: '1px solid rgba(59, 130, 246, 0.3)',
-                      borderRadius: 'var(--radius-sm, 6px)',
-                      padding: '10px 12px',
-                      marginBottom: 12,
+                      width: `${kokoroPercent}%`,
+                      height: '100%',
+                      background: 'linear-gradient(90deg, #3b82f6, #10b981)',
+                      borderRadius: 3,
+                      transition: 'width 0.25s ease',
                     }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        fontSize: 12,
-                        fontWeight: 600,
-                        color: 'var(--text-primary)',
-                        marginBottom: 6,
-                      }}
-                    >
-                      <span>Đang tải gói AI ngoại tuyến: {kokoroPercent}%</span>
-                      <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                        {kokoroState.progress?.loaded && kokoroState.progress?.total
-                          ? `${(kokoroState.progress.loaded / (1024 * 1024)).toFixed(1)} / ${(kokoroState.progress.total / (1024 * 1024)).toFixed(1)} MB`
-                          : `~${KOKORO_MODEL_SIZE_MB} MB`}
-                      </span>
-                    </div>
-                    <div
-                      style={{
-                        width: '100%',
-                        height: 8,
-                        background: 'rgba(148, 163, 184, 0.25)',
-                        borderRadius: 4,
-                        overflow: 'hidden',
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: `${kokoroPercent}%`,
-                          height: '100%',
-                          background: 'linear-gradient(90deg, #3b82f6, #10b981)',
-                          borderRadius: 4,
-                          transition: 'width 0.25s ease',
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <div className="settings-dual-grid" style={{ marginBottom: 10 }}>
-                  <div className="form-group" style={{ gap: 4 }}>
-                    <label className="form-label" style={{ fontSize: 12 }}>Chọn giọng đọc AI</label>
-                    <select
-                      className="form-input"
-                      value={settings.kokoroVoice || DEFAULT_KOKORO_VOICE}
-                      onChange={(e) => handleChange('kokoroVoice', e.target.value)}
-                      style={{ fontSize: 13, padding: '6px 10px' }}
-                    >
-                      {KOKORO_VOICES.map((v) => (
-                        <option key={v.id} value={v.id}>{v.label}</option>
-                      ))}
-                    </select>
-                    <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 4 }}>
-                      {kokoroState.status === 'loading' ? (
-                        '⏳ Đang thiết lập gói giọng đọc AI (lần đầu)...'
-                      ) : kokoroState.status === 'ready' ? (
-                        <span style={{ color: '#10b981', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10b981' }} />
-                          Đã sẵn sàng ngoại tuyến
-                        </span>
-                      ) : (
-                        '✨ Âm thanh tự nhiên chuẩn phòng thu, hoạt động ngoại tuyến.'
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="form-group" style={{ gap: 4 }}>
-                    <label className="form-label" style={{ fontSize: 12 }}>Tốc độ</label>
-                    <select
-                      className="form-input"
-                      value={settings.speechRate || '0%'}
-                      onChange={(e) => handleChange('speechRate', e.target.value)}
-                      style={{ fontSize: 13, padding: '6px 10px' }}
-                    >
-                      <option value="-20%">0.8x (Chậm)</option>
-                      <option value="-10%">0.9x</option>
-                      <option value="0%">1.0x (Chuẩn)</option>
-                      <option value="+10%">1.1x</option>
-                      <option value="+20%">1.2x (Nhanh)</option>
-                    </select>
-                  </div>
-                </div>
-
-                {kokoroClient.isDataSaverOrMetered() && kokoroState.status !== 'ready' && (
-                  <div style={{ fontSize: 11, padding: '6px 10px', borderRadius: 6, marginBottom: 8, background: 'rgba(245, 158, 11, 0.12)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.25)' }}>
-                    📶 Đang dùng mạng di động: Tạm dừng tải gói dữ liệu giọng đọc trong nền để tiết kiệm dung lượng. Bật Wi-Fi hoặc dùng bình thường khi cần.
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 12, paddingTop: 10, borderTop: '1px dashed var(--border-color)' }}>
-                  <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                    💾 Đã lưu: <strong>{kokoroStats?.count || 0}</strong> từ (~{Math.round((kokoroStats?.estimatedBytes || 0) / 1024)} KB)
-                    {kokoroStats?.isPersisted ? ' • Trường tồn' : ''}
-                  </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    {(kokoroStats?.count || 0) > 0 && (
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        style={{ fontSize: 11, padding: '4px 8px', color: '#ef4444' }}
-                        onClick={handleClearKokoroCache}
-                        title="Xóa âm thanh các từ đã lưu ngoại tuyến trong máy"
-                      >
-                        Dọn cache
-                      </button>
-                    )}
-                    {(kokoroState.status === 'ready' || kokoroClient.hasConfirmedModelDownload()) && kokoroState.status !== 'loading' && (
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        style={{ fontSize: 11, padding: '4px 8px', color: '#f59e0b' }}
-                        onClick={handleDeleteKokoroModel}
-                        title="Xóa file mô hình AI ngoại tuyến để giải phóng ~290MB bộ nhớ máy"
-                      >
-                        Xóa model
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      style={{ fontSize: 12, padding: '6px 14px' }}
-                      onClick={handleTestKokoroVoice}
-                      disabled={isTestingAudio}
-                    >
-                      <span>{isTestingAudio ? 'Đang phát...' : '▶ Nghe thử'}</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div>
-                <div className="settings-dual-grid" style={{ marginBottom: 10 }}>
-                  <div className="form-group" style={{ gap: 4 }}>
-                    <label className="form-label" style={{ fontSize: 12 }}>Giọng đọc đám mây (Azure)</label>
-                    <div
-                      className="form-input"
-                      style={{
-                        fontSize: 13,
-                        padding: '6px 10px',
-                        background: 'var(--bg-secondary)',
-                        color: 'var(--text-primary)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        cursor: 'default',
-                        userSelect: 'none',
-                      }}
-                    >
-                      <span style={{ fontWeight: 600 }}>Azure Nữ Anh (Chuẩn RP)</span>
-                      <span style={{ fontSize: 10, background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', padding: '1px 6px', borderRadius: 8, fontWeight: 600 }}>Mặc định</span>
-                    </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 4 }}>
-                      ✨ Giọng đọc đám mây chuẩn phòng thu bản xứ Anh - Anh (RP)
-                    </div>
-                  </div>
-
-                  <div className="form-group" style={{ gap: 4 }}>
-                    <label className="form-label" style={{ fontSize: 12 }}>Tốc độ</label>
-                    <select
-                      className="form-input"
-                      value={settings.speechRate || '0%'}
-                      onChange={(e) => handleChange('speechRate', e.target.value)}
-                      style={{ fontSize: 13, padding: '6px 10px' }}
-                    >
-                      <option value="-20%">0.8x (Chậm)</option>
-                      <option value="-10%">0.9x</option>
-                      <option value="0%">1.0x (Chuẩn)</option>
-                      <option value="+10%">1.1x</option>
-                      <option value="+20%">1.2x (Nhanh)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    style={{ fontSize: 12, padding: '6px 14px' }}
-                    onClick={handleTestVoice}
-                    disabled={isTestingAudio}
-                  >
-                    <span>{isTestingAudio ? 'Đang đọc...' : 'Nghe thử'}</span>
-                  </button>
+                  />
                 </div>
               </div>
             )}
+
+            <div className="settings-dual-grid" style={{ marginBottom: 10 }}>
+              <div className="form-group" style={{ gap: 4 }}>
+                <label className="form-label" style={{ fontSize: 12 }}>Chọn giọng</label>
+                <select
+                  className="form-input"
+                  value={settings.kokoroVoice || DEFAULT_KOKORO_VOICE}
+                  onChange={(e) => handleChange('kokoroVoice', e.target.value)}
+                  style={{ fontSize: 13, padding: '7px 10px' }}
+                >
+                  {KOKORO_VOICES.map((v) => (
+                    <option key={v.id} value={v.id}>{v.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="form-group" style={{ gap: 4 }}>
+                <label className="form-label" style={{ fontSize: 12 }}>Tốc độ</label>
+                <select
+                  className="form-input"
+                  value={settings.speechRate || '0%'}
+                  onChange={(e) => handleChange('speechRate', e.target.value)}
+                  style={{ fontSize: 13, padding: '7px 10px' }}
+                >
+                  <option value="-20%">0.8x (Chậm)</option>
+                  <option value="-10%">0.9x</option>
+                  <option value="0%">1.0x (Chuẩn)</option>
+                  <option value="+10%">1.1x</option>
+                  <option value="+20%">1.2x (Nhanh)</option>
+                </select>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ fontSize: 12, padding: '6px 14px' }}
+                onClick={handleTestKokoroVoice}
+                disabled={isTestingAudio}
+              >
+                <span>{isTestingAudio ? 'Đang phát...' : '▶ Nghe thử'}</span>
+              </button>
+            </div>
           </div>
 
           {/* 2. Mặt thẻ hiển thị */}
