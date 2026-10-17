@@ -1,11 +1,13 @@
 from typing import Optional, List
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from middleware.rate_limiter import rate_limit
 from services.import_queue import import_queue_manager
 from services.phonetics_service import get_word_ipa, get_batch_ipa
 from services.sheet_service import parse_google_sheet_url
+from auth import get_admin_user
+from models import User
 
 router = APIRouter(tags=["Import & Scraper"])
 
@@ -55,7 +57,7 @@ async def enqueue_quizlet_import(req: EnqueueImportRequest, request: Request):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/api/import-quizlet/cache/{quizlet_id}")
-async def purge_quizlet_cache(quizlet_id: str):
+async def purge_quizlet_cache(quizlet_id: str, admin: User = Depends(get_admin_user)):
     """Purges a specific Quizlet set from QuizletCache table."""
     from database import SessionLocal
     from models import QuizletCache

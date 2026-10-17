@@ -22,6 +22,9 @@ class User(Base):
 
     sets = relationship("StudySet", back_populates="owner", cascade="all, delete-orphan")
     folders = relationship("Folder", back_populates="owner", cascade="all, delete-orphan")
+    activity_logs = relationship("UserActivityLog", back_populates="user", cascade="all, delete-orphan")
+    push_subscriptions = relationship("PushSubscription", back_populates="user", cascade="all, delete-orphan")
+    feedbacks = relationship("Feedback", back_populates="user", cascade="all, delete-orphan")
 
 class StudySet(Base):
     __tablename__ = "study_sets"
@@ -96,7 +99,7 @@ class Feedback(Base):
     status = Column(String(20), nullable=False, default="open") # "open" | "resolved"
     created_at = Column(DateTime, default=utcnow)
 
-    user = relationship("User", backref="feedbacks")
+    user = relationship("User", back_populates="feedbacks")
 
 class StudySchedule(Base):
     __tablename__ = "study_schedules"
@@ -123,7 +126,7 @@ class PushSubscription(Base):
     user_agent = Column(String(255), nullable=True, default="")
     created_at = Column(DateTime, default=utcnow)
 
-    user = relationship("User", backref="push_subscriptions")
+    user = relationship("User", back_populates="push_subscriptions")
 
 class UserActivityLog(Base):
     __tablename__ = "user_activity_logs"
@@ -141,7 +144,7 @@ class UserActivityLog(Base):
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
-    user = relationship("User", backref="activity_logs")
+    user = relationship("User", back_populates="activity_logs")
 
 
 

@@ -1,4 +1,5 @@
 import { getAppSettings } from './storage.js';
+import { clearAuthSession } from './auth.js';
 import { createLruCache } from './lruCache.js';
 import { toast } from './toast.js';
 import { audioEngine } from './audioEngine.js';
@@ -10,13 +11,23 @@ const enrichWordsMemo = createLruCache(50);
 const AI_MEMO_SEP = String.fromCharCode(0);
 
 // Gắn Bearer token (nếu người dùng đã đăng nhập) cho các request API
-function authHeaders() {
-  const headers = { 'Content-Type': 'application/json' };
+export function authHeaders(includeJson = true) {
+  const headers = includeJson ? { 'Content-Type': 'application/json' } : {};
   if (typeof localStorage !== 'undefined') {
     const token = localStorage.getItem('quizfast_token_v1');
     if (token) headers['Authorization'] = `Bearer ${token}`;
   }
   return headers;
+}
+
+export function handleUnauthorized(res) {
+  if (res && res.status === 401) {
+    clearAuthSession();
+    toast('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', {
+      type: 'error',
+      key: 'auth-expired',
+    });
+  }
 }
 
 // Re-export backward-compatible audio operations delegated to deep AudioEngine
@@ -245,17 +256,12 @@ export async function parseGoogleSheet(url) {
 }
 
 export async function submitFeedback(payload) {
-  const token = localStorage.getItem('quizfast_token_v1');
-  const headers = { 'Content-Type': 'application/json' };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
   const res = await fetch('/api/feedback', {
     method: 'POST',
-    headers,
+    headers: authHeaders(),
     body: JSON.stringify(payload),
   });
+  handleUnauthorized(res);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -266,13 +272,11 @@ export async function submitFeedback(payload) {
 }
 
 export async function fetchAdminFeedbacks(statusFilter = '') {
-  const token = localStorage.getItem('quizfast_token_v1');
   const url = statusFilter ? `/api/admin/feedbacks?status_filter=${statusFilter}` : '/api/admin/feedbacks';
   const res = await fetch(url, {
-    headers: {
-      'Authorization': `Bearer ${token}`,
-    },
+    headers: authHeaders(false),
   });
+  handleUnauthorized(res);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -283,15 +287,12 @@ export async function fetchAdminFeedbacks(statusFilter = '') {
 }
 
 export async function updateAdminFeedbackStatus(feedbackId, newStatus) {
-  const token = localStorage.getItem('quizfast_token_v1');
   const res = await fetch(`/api/admin/feedbacks/${feedbackId}/status`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
-    },
+    headers: authHeaders(),
     body: JSON.stringify({ status: newStatus }),
   });
+  handleUnauthorized(res);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -302,13 +303,11 @@ export async function updateAdminFeedbackStatus(feedbackId, newStatus) {
 }
 
 export async function deleteAdminFeedback(feedbackId) {
-  const token = localStorage.getItem('quizfast_token_v1');
   const res = await fetch(`/api/admin/feedbacks/${feedbackId}`, {
     method: 'DELETE',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-    },
+    headers: authHeaders(false),
   });
+  handleUnauthorized(res);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -321,17 +320,13 @@ export async function deleteAdminFeedback(feedbackId) {
 // ================= STUDY SCHEDULE APIS =================
 
 export async function fetchTodaySchedules(simulatedDate = null) {
-  const token = localStorage.getItem('quizfast_token_v1');
   let url = '/api/schedules/today';
   if (simulatedDate) {
     url += `?date=${encodeURIComponent(simulatedDate)}`;
   }
-  const headers = {};
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
 
-  const res = await fetch(url, { headers });
+  const res = await fetch(url, { headers: authHeaders(false) });
+  handleUnauthorized(res);
   if (!res.ok) {
     return [];
   }
@@ -339,16 +334,14 @@ export async function fetchTodaySchedules(simulatedDate = null) {
 }
 
 export async function fetchAdminSchedules(classFilter = '') {
-  const token = localStorage.getItem('quizfast_token_v1');
   let url = '/api/admin/schedules';
   if (classFilter && classFilter !== 'all') {
     url += `?class_filter=${encodeURIComponent(classFilter)}`;
   }
   const res = await fetch(url, {
-    headers: {
-      'Authorization': `Bearer ${token}`,
-    },
+    headers: authHeaders(false),
   });
+  handleUnauthorized(res);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -359,13 +352,9 @@ export async function fetchAdminSchedules(classFilter = '') {
 }
 
 export async function createAdminSchedule({ setId, setTitle, className, scheduledDate, note }) {
-  const token = localStorage.getItem('quizfast_token_v1');
   const res = await fetch('/api/admin/schedules', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
-    },
+    headers: authHeaders(),
     body: JSON.stringify({
       set_id: setId,
       set_title: setTitle,
@@ -374,6 +363,7 @@ export async function createAdminSchedule({ setId, setTitle, className, schedule
       note,
     }),
   });
+  handleUnauthorized(res);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -384,13 +374,11 @@ export async function createAdminSchedule({ setId, setTitle, className, schedule
 }
 
 export async function deleteAdminSchedule(scheduleId) {
-  const token = localStorage.getItem('quizfast_token_v1');
   const res = await fetch(`/api/admin/schedules/${scheduleId}`, {
     method: 'DELETE',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-    },
+    headers: authHeaders(false),
   });
+  handleUnauthorized(res);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -401,17 +389,15 @@ export async function deleteAdminSchedule(scheduleId) {
 }
 
 export async function seedMockSchedules(baseDate = null) {
-  const token = localStorage.getItem('quizfast_token_v1');
   let url = '/api/admin/schedules/mock-seed';
   if (baseDate) {
     url += `?base_date=${encodeURIComponent(baseDate)}`;
   }
   const res = await fetch(url, {
     method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-    },
+    headers: authHeaders(false),
   });
+  handleUnauthorized(res);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -422,13 +408,11 @@ export async function seedMockSchedules(baseDate = null) {
 }
 
 export async function clearAllSchedules() {
-  const token = localStorage.getItem('quizfast_token_v1');
   const res = await fetch('/api/admin/schedules-clear-all', {
     method: 'DELETE',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-    },
+    headers: authHeaders(false),
   });
+  handleUnauthorized(res);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -439,13 +423,11 @@ export async function clearAllSchedules() {
 }
 
 export async function sendDueReminders() {
-  const token = localStorage.getItem('quizfast_token_v1');
   const res = await fetch('/api/push/send-due-reminders', {
     method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-    },
+    headers: authHeaders(false),
   });
+  handleUnauthorized(res);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -456,19 +438,16 @@ export async function sendDueReminders() {
 }
 
 export async function sendStudentReminder({ userId, title, body }) {
-  const token = localStorage.getItem('quizfast_token_v1');
   const res = await fetch('/api/push/send-student-reminder', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
-    },
+    headers: authHeaders(),
     body: JSON.stringify({
       user_id: userId,
       title: title || undefined,
       body: body || undefined,
     }),
   });
+  handleUnauthorized(res);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -479,19 +458,16 @@ export async function sendStudentReminder({ userId, title, body }) {
 }
 
 export async function sendBroadcastReminder({ title, body, targetClass = 'all' }) {
-  const token = localStorage.getItem('quizfast_token_v1');
   const res = await fetch('/api/push/send-broadcast-reminder', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
-    },
+    headers: authHeaders(),
     body: JSON.stringify({
       title: title || undefined,
       body: body || undefined,
       target_class: targetClass,
     }),
   });
+  handleUnauthorized(res);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -502,15 +478,12 @@ export async function sendBroadcastReminder({ title, body, targetClass = 'all' }
 }
 
 export async function updateUserReminderTime(reminderTime) {
-  const token = localStorage.getItem('quizfast_token_v1');
   const res = await fetch('/api/auth/reminder-time', {
     method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
-    },
+    headers: authHeaders(),
     body: JSON.stringify({ reminder_time: reminderTime }),
   });
+  handleUnauthorized(res);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -533,18 +506,15 @@ export async function translateExample(text, customApiKey = null) {
     settings.groqApiKey ||
     null;
 
-  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('quizfast_token_v1') : null;
-  const headers = { 'Content-Type': 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-
   const res = await fetch('/api/ai/translate-example', {
     method: 'POST',
-    headers,
+    headers: authHeaders(),
     body: JSON.stringify({
       text: clean,
       groq_api_key: groqKey,
     }),
   });
+  handleUnauthorized(res);
 
   if (!res.ok) {
     const errData = await res.json().catch(() => ({}));
@@ -568,12 +538,9 @@ export async function syncStudyActivity({
   const token = typeof localStorage !== 'undefined' ? localStorage.getItem('quizfast_token_v1') : null;
   if (!token) return;
   try {
-    await fetch('/api/sync/activity', {
+    const res = await fetch('/api/sync/activity', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
+      headers: authHeaders(),
       body: JSON.stringify({
         date,
         cards_studied,

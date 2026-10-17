@@ -7,7 +7,7 @@ import config
 from auth import get_admin_user
 from models import User
 
-router = APIRouter(prefix="/admin", tags=["admin"])
+router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 
 @router.get("/disk")
