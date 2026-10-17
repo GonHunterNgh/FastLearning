@@ -90,3 +90,21 @@ test('index.css: CSS cho .srs-round-btn, .quizlet-control-bar, dark/light mode v
   // Mobile responsive
   assert.match(cssContent, /@media\s*\(max-width:\s*(?:768|640|600)px\)[\s\S]*?\.quizlet-control-bar/, 'Có responsive cho mobile');
 });
+
+test('App.jsx & LearnMode.jsx: Khi chọn bộ từ trên điện thoại, tự động cuộn lên đầu trang (focus vào thẻ từ vựng)', () => {
+  const appContent = fs.readFileSync(path.join(ROOT, 'src/App.jsx'), 'utf8');
+
+  // App.jsx phải có scrollToTop helper
+  assert.match(appContent, /const scrollToTop = useCallback/, 'App.jsx phải có scrollToTop helper');
+
+  // Từng handler riêng biệt phải có lệnh gọi scrollToTop trong thân hàm
+  assert.match(appContent, /handleSelectMode = useCallback\([^)]*\)\s*=>\s*\{[\s\S]*?scrollToTop\(\);[\s\S]*?\}, \[scrollToTop\]/, 'handleSelectMode phải gọi scrollToTop()');
+  assert.match(appContent, /handleSelectSet = useCallback\([^)]*\)\s*=>\s*\{[\s\S]*?scrollToTop\(\);[\s\S]*?\}, \[scrollToTop\]/, 'handleSelectSet phải gọi scrollToTop()');
+  assert.match(appContent, /handleStartSetDue = useCallback\([^)]*\)\s*=>\s*\{[\s\S]*?scrollToTop\(\);[\s\S]*?\}, \[activeSetId, scrollToTop\]/, 'handleStartSetDue phải gọi scrollToTop()');
+  assert.match(appContent, /handleStartGlobalDue = useCallback\([^)]*\)\s*=>\s*\{[\s\S]*?scrollToTop\(\);[\s\S]*?\}, \[todayStr, scrollToTop\]/, 'handleStartGlobalDue phải gọi scrollToTop()');
+
+  // LearnMode.jsx phải có hook cuộn trang khi mount hoặc đổi bộ từ
+  assert.match(learnContent, /window\.scrollTo\(\{\s*top:\s*0,\s*left:\s*0,\s*behavior:\s*'instant'\s*\}\)/, 'LearnMode phải gọi window.scrollTo top 0');
+  assert.match(learnContent, /requestAnimationFrame\(\(\)\s*=>\s*\{[\s\S]*?window\.scrollTo/, 'LearnMode phải dùng requestAnimationFrame chống reflow mobile');
+});
+

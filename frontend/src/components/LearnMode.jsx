@@ -176,6 +176,30 @@ function LearnMode({
     }
   }, [set?.id, reviewQueue.length > 0 ? reviewQueue[0]?.id : null]);
 
+  // Đảm bảo khi mở học phần hoặc đổi bộ từ trên điện thoại, trang luôn cuộn lên đầu (focus vào thẻ từ vựng)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    } catch (_) {
+      window.scrollTo(0, 0);
+    }
+    if (document.documentElement) document.documentElement.scrollTop = 0;
+    if (document.body) document.body.scrollTop = 0;
+
+    const rafId = requestAnimationFrame(() => {
+      try {
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      } catch (_) {
+        window.scrollTo(0, 0);
+      }
+      if (document.documentElement) document.documentElement.scrollTop = 0;
+      if (document.body) document.body.scrollTop = 0;
+    });
+
+    return () => cancelAnimationFrame(rafId);
+  }, [set?.id]);
+
   // Handle Escape key to exit Focus Mode
   useEffect(() => {
     if (!isFocusMode) return;

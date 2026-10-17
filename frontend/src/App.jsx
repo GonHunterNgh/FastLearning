@@ -701,11 +701,24 @@ export default function App() {
   // Student keeps their last active set (no auto-forcing activeSetId when new schedule arrives)
   // The new schedule is prominently announced via Notification Bell and can be opened with 1 click.
 
+  // Helper cuộn màn hình lên đầu trang (chống lỗi trôi vị trí trên mobile khi mở học phần)
+  const scrollToTop = useCallback((behavior = 'instant') => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior });
+    } catch (_) {
+      window.scrollTo(0, 0);
+    }
+    if (document.documentElement) document.documentElement.scrollTop = 0;
+    if (document.body) document.body.scrollTop = 0;
+  }, []);
+
   // Switch study mode and persist to localStorage
   const handleSelectMode = useCallback((mode) => {
     setActiveMode(mode);
     setActiveStudyMode(mode);
-  }, []);
+    scrollToTop();
+  }, [scrollToTop]);
 
   // Switch set (optional preserveMode boolean)
   const handleSelectSet = useCallback((id, preserveMode = false) => {
@@ -716,7 +729,8 @@ export default function App() {
       setActiveMode('learn');
       setActiveStudyMode('learn');
     }
-  }, []);
+    scrollToTop();
+  }, [scrollToTop]);
 
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
 
@@ -1394,7 +1408,8 @@ export default function App() {
     setActiveStudyMode('due');
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
     setIsDailyGreetingOpen(false);
-  }, [activeSetId]);
+    scrollToTop();
+  }, [activeSetId, scrollToTop]);
 
   const handleStartGlobalDue = useCallback(() => {
     const dueCards = getGlobalDueCards(setsRef.current, todayStr);
@@ -1413,7 +1428,8 @@ export default function App() {
     setActiveStudyMode('due');
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
     setIsDailyGreetingOpen(false);
-  }, [todayStr]);
+    scrollToTop();
+  }, [todayStr, scrollToTop]);
 
   const handleCloseDailyGreeting = () => {
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
@@ -1426,7 +1442,7 @@ export default function App() {
         sets={filteredSets}
         activeSetId={activeSet?.id}
         onSelectSet={handleSelectSet}
-        onOpenLibrary={() => setShowLibrary(true)}
+        onOpenLibrary={() => { setShowLibrary(true); scrollToTop(); }}
         onOpenCreateSet={handleOpenCreateSet}
         onOpenImport={handleOpenImport}
         onOpenSettings={() => setIsSettingsOpen(true)}
@@ -1650,7 +1666,7 @@ export default function App() {
               activeMode={activeMode}
               onSelectMode={handleSelectMode}
               srsStats={activeSetSRSStats}
-              onBackToLibrary={() => setShowLibrary(true)}
+              onBackToLibrary={() => { setShowLibrary(true); scrollToTop(); }}
             />
 
             {/* Conditional Study Mode Views */}
