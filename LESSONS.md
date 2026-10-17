@@ -144,3 +144,8 @@
 
 
 
+- [2026-10-17] [Push/Notify Admin Filter] Lọc User.role != 'admin' ở 2 nơi chặn 100% ứng viên khi admin là user thật -> Dùng điều kiện nghiệp vụ (reminder_time IS NOT NULL và có push_subscriptions), 1 hàm truy vấn select_reminder_candidates dùng chung, cấm nhân bản query lọc role.
+- [2026-10-17] [Push/SRS Semantics Mismatch] Backend coi srs=None hoặc thiếu dueDate là "không due", frontend coi là "due" -> Dùng 1 helper is_card_due dùng chung kiểm tra str(due)[:10] <= today_str và coi srs=None là thẻ mới đến hạn, tránh lệch trạng thái giữa 2 phía.
+- [2026-10-17] [Push/Worker Clock Drift] while True: tick; sleep(60) gây drift cộng dồn và nhảy cóc phút -> Căn nhịp ngủ đến giây 0 của phút kế tiếp (nxt.replace(second=0, microsecond=0)), guard last_minute để chống quét trùng.
+- [2026-10-17] [Push/Worker Error Handling] except Exception: pass nuốt lỗi push worker -> logger.exception theo từng user độc lập kèm rollback, không bare except, không bọc CancelledError để cho phép graceful shutdown.
+- [2026-10-17] [Push/Payload Matrix & Idempotency] return None khi due<=0 hủy thông báo ngay cả khi đã học xong trong ngày -> Xây dựng ma trận payload 4 trạng thái (nhắc ôn / hoàn thành giữ streak / set rỗng), claim nguyên tử last_reminder_sent_date đảm bảo tối đa 1 push/ngày.

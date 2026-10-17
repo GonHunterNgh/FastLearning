@@ -118,6 +118,15 @@ def _clean_headword(raw_term: str) -> str:
     return first_line[:28]
 
 
+def is_card_due(srs: Any, today_str: str) -> bool:
+    if not srs or not isinstance(srs, dict):
+        return True
+    due = srs.get("dueDate")
+    if not due:
+        return True
+    return str(due)[:10] <= today_str
+
+
 def build_daily_due_notification_payload(
     user_sets: list,
     today_str: str,
@@ -163,18 +172,17 @@ def build_daily_due_notification_payload(
         for c in cards:
             if not isinstance(c, dict):
                 continue
-            srs = c.get("srs", {})
-            if not isinstance(srs, dict):
-                srs = {}
-            last_rev = srs.get("lastReviewedDate", "")
-            if isinstance(last_rev, str) and last_rev[:10] == today_str:
-                studied_today_count += 1
+            srs = c.get("srs")
+            if isinstance(srs, dict):
+                last_rev = srs.get("lastReviewedDate", "")
+                if isinstance(last_rev, str) and last_rev[:10] == today_str:
+                    studied_today_count += 1
 
-            due_date = srs.get("dueDate", "")
-            if due_date and due_date <= today_str:
+            if is_card_due(srs, today_str):
                 due_cards_count += 1
                 set_due += 1
-                if due_date == today_str:
+                due_date = srs.get("dueDate") if isinstance(srs, dict) else None
+                if due_date and str(due_date)[:10] == today_str:
                     fresh_due_today_count += 1
                     set_fresh_today += 1
                 hw = _clean_headword(c.get("term", ""))
@@ -186,10 +194,21 @@ def build_daily_due_notification_payload(
             due_sets_count += 1
             set_summaries.append((set_fresh_today, set_due, set_title, set_terms))
 
-    if due_cards_count <= 0:
-        return None
-
     studied_today_count = max(studied_today_count, int(studied_today_extra or 0))
+
+    if due_cards_count == 0 and studied_today_count > 0:
+        return {
+            "title": f"Tuyệt vời! Bạn đã hoàn thành {studied_today_count} từ hôm nay 🎉",
+            "body": "Bạn đã giữ vững chuỗi học tập hôm nay. Nghỉ ngơi thật tốt để mai tiếp tục nhé! 🌟",
+            "url": "/",
+            "tag": "quizfast-streak-done",
+            "icon": "/logo192.png",
+            "badge": "/logo192.png",
+        }
+
+    if due_cards_count <= 0 and studied_today_count <= 0:
+        logger.info(f"User {user_id}: Không có từ cần ôn và chưa học từ nào hôm nay (nothing_due/empty_set).")
+        return None
 
     # Chọn bộ từ ưu tiên nhất hôm nay (ưu tiên bộ có từ vừa chạm mốc dueDate == today_str, sau đó tới số từ due nhiều nhất)
     set_summaries.sort(key=lambda x: (x[0], x[1]), reverse=True)
@@ -358,7 +377,7 @@ def broadcast_notification(
         "queued": len(subs),
     }
 
-def select_reminder_candidates(db: Session, hhmm: Optional[str] = None):
+def select_reminder_candidates(db: Session, hhmm: Optional[str] = None) -> list[User]:
     """
     Truy vấn người học có reminder_time khớp hhmm và có ít nhất 1 thiết bị đăng ký nhận push.
     Không loại trừ theo role (admin cũng là người học).
