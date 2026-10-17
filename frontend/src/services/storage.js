@@ -338,7 +338,7 @@ export function getAppSettings() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_SETTINGS);
     const defaults = {
-      speechVoice: 'local-nu-anh-nhe',
+      speechVoice: 'en-GB-SoniaNeural',
       speechRate: '0%',
       speechKey: '',
       speechRegion: 'southeastasia',
@@ -356,9 +356,9 @@ export function getAppSettings() {
       parsed.groqApiKey = parsed.opencodeApiKey;
     }
 
-    // Auto-migrate: nếu voice cũ là DragonHD (không còn hỗ trợ server key), chuyển về giọng mặc định
-    if (parsed.speechVoice === 'en-US-Nova:DragonHDLatestNeural') {
-      parsed.speechVoice = 'local-nu-anh-nhe';
+    // Khóa duy nhất giọng Azure: mọi cấu hình cũ đều chuẩn hóa về en-GB-SoniaNeural
+    if (parsed.speechVoice !== 'en-GB-SoniaNeural') {
+      parsed.speechVoice = 'en-GB-SoniaNeural';
       try {
         safeSetItem(STORAGE_KEY_SETTINGS, parsed);
       } catch (_) {}
@@ -367,7 +367,7 @@ export function getAppSettings() {
     return parsed;
   } catch (e) {
     return {
-      speechVoice: 'local-nu-anh-nhe',
+      speechVoice: 'en-GB-SoniaNeural',
       speechRate: '0%',
       speechKey: '',
       speechRegion: 'southeastasia',
@@ -383,7 +383,11 @@ export function getAppSettings() {
 
 export function saveAppSettings(settings) {
   try {
-    return safeSetItem(STORAGE_KEY_SETTINGS, settings);
+    const toSave = {
+      ...settings,
+      speechVoice: 'en-GB-SoniaNeural',
+    };
+    return safeSetItem(STORAGE_KEY_SETTINGS, toSave);
   } catch (e) {
     console.error('Error saving settings to localStorage', e);
     return false;
