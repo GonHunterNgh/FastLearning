@@ -38,7 +38,7 @@ test('kokoroClient: prefetchWords handles empty array gracefully without error',
 
 test('kokoroClient: rateToKokoroSpeed converts percentage rate strings to numeric speed multipliers', async () => {
   const { rateToKokoroSpeed, KOKORO_MODEL_SIZE_MB } = await import('../src/services/kokoroClient.js');
-  assert.equal(KOKORO_MODEL_SIZE_MB, 88);
+  assert.equal(KOKORO_MODEL_SIZE_MB, 290);
   assert.equal(rateToKokoroSpeed('0%'), 1.0);
   assert.equal(rateToKokoroSpeed('-15%'), 0.85);
   assert.equal(rateToKokoroSpeed('-25%'), 0.75);
@@ -203,4 +203,36 @@ test('kokoroClient: clearPrefetchQueue empties the prefetch queue immediately', 
   client.clearPrefetchQueue();
   assert.equal(client._prefetchQueue.length, 0, 'clearPrefetchQueue must empty queue');
 });
+
+test('kokoroClient: deleteModelCache unloads, resets status, clears confirmation and deletes matching caches', async () => {
+  const client = new KokoroClient();
+  client.status = 'ready';
+  client.progress = { progress: 100 };
+  client.setModelDownloadConfirmed(true);
+
+  let unloadCalled = false;
+  client.unload = () => { unloadCalled = true; };
+
+  const deletedCaches = [];
+  globalThis.caches = {
+    keys: async () => ['transformers-cache', 'kokoro-voices', 'other-app-cache'],
+    delete: async (name) => {
+      deletedCaches.push(name);
+      return true;
+    },
+  };
+
+  try {
+    const result = await client.deleteModelCache();
+    assert.equal(unloadCalled, true, 'deleteModelCache must invoke unload');
+    assert.equal(client.status, 'idle', 'status must be reset to idle');
+    assert.equal(client.progress, null, 'progress must be reset to null');
+    assert.equal(client.hasConfirmedModelDownload(), false, 'must clear confirmed flag');
+    assert.deepEqual(deletedCaches, ['transformers-cache', 'kokoro-voices'], 'only matching caches deleted');
+    assert.equal(result, true);
+  } finally {
+    delete globalThis.caches;
+  }
+});
+
 

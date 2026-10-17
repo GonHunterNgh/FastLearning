@@ -52,6 +52,8 @@ test('SettingsModal.jsx: Thanh tiến trình % tải Kokoro và badge Đã sẵn
   // Dung lượng hiển thị không còn hardcode ~42 MB mà dùng KOKORO_MODEL_SIZE_MB
   assert.doesNotMatch(settingsContent, /~42 MB/, 'Không còn hardcode ~42 MB');
   assert.match(settingsContent, /~\$\{KOKORO_MODEL_SIZE_MB\} MB/, 'SettingsModal phải dùng KOKORO_MODEL_SIZE_MB');
+  assert.match(settingsContent, /handleDeleteKokoroModel/, 'SettingsModal phải có handler xóa model');
+  assert.match(settingsContent, /Xóa model/, 'SettingsModal phải có nút Xóa model');
 
   // Khi ready hiển thị badge xanh Đã sẵn sàng ngoại tuyến
   assert.match(settingsContent, /kokoroState\.status === 'ready'/, 'Phải kiểm tra trạng thái ready');

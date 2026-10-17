@@ -11,7 +11,7 @@
 const DB_NAME = 'quizfast_local_tts_v1';
 const DB_VERSION = 1;
 const STORE_NAME = 'audio_cache';
-export const MAX_LOCAL_AUDIO_ITEMS = 300;
+export const MAX_LOCAL_AUDIO_ITEMS = 3000;
 
 let dbPromise = null;
 

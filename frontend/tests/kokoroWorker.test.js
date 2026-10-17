@@ -36,8 +36,8 @@ test('kokoroWorker: kiểm tra mã nguồn có kiểm tra WebGPU và fallback WA
     'Worker phải duy trì cấu hình dự phòng WASM'
   );
   assert.ok(
-    content.includes('q8'),
-    'Worker phải duy trì cấu hình dtype q8 để tối ưu RAM và chống văng tab'
+    content.includes('q4'),
+    'Worker phải duy trì cấu hình dtype q4 cho mobile và WASM'
   );
 
   // Kiểm tra cấu hình an toàn numThreads khi không isolated

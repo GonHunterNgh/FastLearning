@@ -19,6 +19,6 @@ test('localAudioStorage: hasLocalAudio returns false safely when indexedDB is un
   assert.equal(resNonExistent, false);
 });
 
-test('localAudioStorage: exports MAX_LOCAL_AUDIO_ITEMS as 300', () => {
-  assert.equal(MAX_LOCAL_AUDIO_ITEMS, 300);
+test('localAudioStorage: exports MAX_LOCAL_AUDIO_ITEMS as 3000', () => {
+  assert.equal(MAX_LOCAL_AUDIO_ITEMS, 3000);
 });

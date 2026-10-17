@@ -18,7 +18,7 @@ export const KOKORO_VOICES = [
 ];
 
 export const DEFAULT_KOKORO_VOICE = 'bf_emma';
-export const KOKORO_MODEL_SIZE_MB = 88;
+export const KOKORO_MODEL_SIZE_MB = 290;
 export const KOKORO_CONFIRM_STORAGE_KEY = 'quizfast_kokoro_80mb_confirmed_v1';
 
 /**
@@ -229,7 +229,7 @@ export class KokoroClient {
     if (this._fallbackInstance) return this._fallbackInstance;
     const { KokoroTTS } = await import('kokoro-js');
     this._fallbackInstance = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
-      dtype: 'q8',
+      dtype: 'q4',
       progress_callback: (p) => {
         this.progress = p;
         this._notify();
@@ -532,6 +532,30 @@ export class KokoroClient {
 
   async clearCache() {
     return clearLocalAudioCache();
+  }
+
+  /**
+   * Xóa vĩnh viễn file mô hình AI trong Cache Storage của trình duyệt và thu hồi RAM
+   */
+  async deleteModelCache() {
+    this.unload();
+    this.status = 'idle';
+    this.progress = null;
+    this.setModelDownloadConfirmed(false);
+    this._notify();
+    let deletedAny = false;
+    if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
+      try {
+        const keys = await caches.keys();
+        for (const key of keys) {
+          if (/transformers|kokoro/i.test(key)) {
+            const res = await caches.delete(key);
+            if (res) deletedAny = true;
+          }
+        }
+      } catch (_) {}
+    }
+    return deletedAny;
   }
 }
 

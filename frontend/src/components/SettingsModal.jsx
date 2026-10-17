@@ -226,6 +226,22 @@ export default function SettingsModal({
     }
   };
 
+  const handleDeleteKokoroModel = async () => {
+    const confirmed = await confirmDialog({
+      title: 'Xóa gói mô hình AI?',
+      message: 'Gói mô hình AI (~290 MB) sẽ được xóa khỏi bộ nhớ trình duyệt để giải phóng dung lượng. Âm thanh các từ bạn đã học vẫn được giữ nguyên vẹn.',
+      confirmText: 'Xóa mô hình',
+      confirmVariant: 'danger',
+    });
+    if (!confirmed) return;
+    try {
+      await kokoroClient.deleteModelCache();
+      toast('Đã xóa mô hình AI và giải phóng ~290MB bộ nhớ', { type: 'success' });
+    } catch {
+      toast('Không thể xóa mô hình', { type: 'error' });
+    }
+  };
+
   useModalGuards(isOpen, handleModalClose);
 
   if (!isOpen) return null;
@@ -525,8 +541,20 @@ export default function SettingsModal({
                         className="btn btn-ghost"
                         style={{ fontSize: 11, padding: '4px 8px', color: '#ef4444' }}
                         onClick={handleClearKokoroCache}
+                        title="Xóa âm thanh các từ đã lưu ngoại tuyến trong máy"
                       >
                         Dọn cache
+                      </button>
+                    )}
+                    {(kokoroState.status === 'ready' || kokoroClient.hasConfirmedModelDownload()) && kokoroState.status !== 'loading' && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ fontSize: 11, padding: '4px 8px', color: '#f59e0b' }}
+                        onClick={handleDeleteKokoroModel}
+                        title="Xóa file mô hình AI ngoại tuyến để giải phóng ~290MB bộ nhớ máy"
+                      >
+                        Xóa model
                       </button>
                     )}
                     <button
