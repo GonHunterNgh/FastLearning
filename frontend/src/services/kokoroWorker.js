@@ -41,11 +41,10 @@ function resetIdleTimer() {
 
 async function configureWasmThreads() {
   try {
-    const isIsolated = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined';
+    const isIsolated = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated === true && typeof SharedArrayBuffer !== 'undefined';
     const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
-    // Khi trình duyệt đã bật Cross-Origin Isolation (COOP/COEP), chia tải ra tối đa 4 luồng
-    // Khi chưa isolated (e.g. Safari không có SharedArrayBuffer), giữ an toàn ở 1 luồng
-    const targetThreads = isIsolated ? Math.min(4, Math.max(1, Math.floor(cores / 2))) : 1;
+    // Đảm bảo khi crossOriginIsolated là false (đặc biệt trên mobile), cấu hình an toàn numThreads = 1 để không bị crash Web Worker
+    const targetThreads = (!isMobile && isIsolated) ? Math.min(4, Math.max(1, Math.floor(cores / 2))) : 1;
 
     const { env } = await import('@huggingface/transformers');
     if (env && env.backends && env.backends.onnx && env.backends.onnx.wasm) {
@@ -100,36 +99,21 @@ async function getTTS(progressCallback) {
           currentDevice = 'webgpu';
           return tts;
         } catch (gpuErr) {
-          console.warn('WebGPU init failed, falling back to WASM q8:', gpuErr);
+          console.warn('WebGPU init failed, falling back to WASM Q4:', gpuErr);
         }
       }
 
-      // Mặc định WASM Q4 trên Desktop: Tối ưu dung lượng tải (~42MB thay vì 80MB) và tốc độ nhanh hơn
-      let tts;
-      try {
-        tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
-          dtype: 'q4',
-          device: 'wasm',
-          progress_callback: (info) => {
-            if (typeof progressCallback === 'function') {
-              progressCallback(info);
-            }
-          },
-        });
-        currentDevice = 'wasm_q4';
-      } catch (q4Err) {
-        console.warn('Desktop WASM Q4 failed, falling back to q8:', q4Err);
-        tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
-          dtype: 'q8',
-          device: 'wasm',
-          progress_callback: (info) => {
-            if (typeof progressCallback === 'function') {
-              progressCallback(info);
-            }
-          },
-        });
-        currentDevice = 'wasm_q8';
-      }
+      // Mặc định WASM Q4 trên Desktop: Tối ưu dung lượng tải (~42MB) và tốc độ nhanh hơn
+      const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
+        dtype: 'q4',
+        device: 'wasm',
+        progress_callback: (info) => {
+          if (typeof progressCallback === 'function') {
+            progressCallback(info);
+          }
+        },
+      });
+      currentDevice = 'wasm_q4';
       ttsInstance = tts;
       return tts;
     } catch (err) {

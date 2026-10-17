@@ -21,7 +21,7 @@ test('kokoroWorker: mã nguồn hợp lệ không bị lỗi cú pháp', () => {
   }, 'Mã nguồn kokoroWorker.js phải hợp lệ về cú pháp');
 });
 
-test('kokoroWorker: kiểm tra mã nguồn có kiểm tra WebGPU và fallback WASM q8', () => {
+test('kokoroWorker: kiểm tra mã nguồn có kiểm tra WebGPU và fallback WASM q4', () => {
   const content = fs.readFileSync(workerPath, 'utf8');
 
   // Phải kiểm tra navigator.gpu hoặc khả năng WebGPU
@@ -30,14 +30,24 @@ test('kokoroWorker: kiểm tra mã nguồn có kiểm tra WebGPU và fallback WA
     'Worker phải có logic nhận diện WebGPU qua navigator.gpu hoặc webgpu'
   );
 
-  // Phải có fallback về wasm và q8
+  // Phải có fallback về wasm và q4
   assert.ok(
     content.includes('wasm'),
     'Worker phải duy trì cấu hình dự phòng WASM'
   );
   assert.ok(
-    content.includes('q8'),
-    'Worker phải duy trì cấu hình dự phòng dtype q8'
+    content.includes('q4'),
+    'Worker phải duy trì cấu hình dtype q4'
+  );
+  assert.ok(
+    !content.includes('q8'),
+    'Worker không được chứa bất kỳ logic hoặc cấu hình q8 nào'
+  );
+
+  // Kiểm tra cấu hình an toàn numThreads khi không isolated
+  assert.ok(
+    content.includes('numThreads'),
+    'Worker phải cấu hình an toàn numThreads cho ONNX WASM'
   );
 
   // Kiểm tra reset initPromise khi lỗi

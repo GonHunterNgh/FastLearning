@@ -756,6 +756,16 @@ export default function App() {
     audioPrefetchManager.setCards(activeSet.cards);
   }, [activeSet?.id, activeMode]);
 
+  // Preload first 2 headwords of active set and top 2 recent sets for instant audio experience
+  useEffect(() => {
+    if (!Array.isArray(sets) || sets.length === 0) return;
+    const timer = setTimeout(() => {
+      audioPrefetchManager.prefetchRecentSets(sets, activeSet?.id, 2);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [sets, activeSet?.id]);
+
+
   // Update a single card's IPA on-demand
   const handleUpdateCardIpa = useCallback((cardId, ipa) => {
     if (!activeSet) return;

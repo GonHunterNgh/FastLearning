@@ -358,6 +358,24 @@ export default function SettingsModal({
                   {settings.useLocalKokoroTTS && (
                     <span style={{ fontSize: 10, background: '#22c55e', color: '#fff', padding: '1px 6px', borderRadius: 10, fontWeight: 700 }}>BẬT</span>
                   )}
+                  {settings.useLocalKokoroTTS && kokoroState.status === 'ready' && (
+                    <span
+                      className="badge-kokoro-ready"
+                      style={{
+                        fontSize: 10,
+                        background: '#10b981',
+                        color: '#fff',
+                        padding: '1px 8px',
+                        borderRadius: 10,
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
+                      ✓ Đã sẵn sàng ngoại tuyến
+                    </span>
+                  )}
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 2 }}>
                   Xử lý trực tiếp trên thiết bị, không cần mạng, hoàn toàn riêng tư. Lần đầu cần tải gói dữ liệu giọng đọc (khuyên dùng Wi-Fi).
@@ -390,6 +408,58 @@ export default function SettingsModal({
 
             {settings.useLocalKokoroTTS ? (
               <div>
+                {/* Visual progress bar when loading model */}
+                {kokoroState.status === 'loading' && (
+                  <div
+                    className="kokoro-progress-card"
+                    style={{
+                      background: 'rgba(59, 130, 246, 0.08)',
+                      border: '1px solid rgba(59, 130, 246, 0.3)',
+                      borderRadius: 'var(--radius-sm, 6px)',
+                      padding: '10px 12px',
+                      marginBottom: 12,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        color: 'var(--text-primary)',
+                        marginBottom: 6,
+                      }}
+                    >
+                      <span>Đang tải gói AI ngoại tuyến: {kokoroState.progress?.progress || 0}%</span>
+                      <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                        {kokoroState.progress?.loaded && kokoroState.progress?.total
+                          ? `${(kokoroState.progress.loaded / (1024 * 1024)).toFixed(1)} / ${(kokoroState.progress.total / (1024 * 1024)).toFixed(1)} MB`
+                          : '~42 MB'}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        width: '100%',
+                        height: 8,
+                        background: 'rgba(148, 163, 184, 0.25)',
+                        borderRadius: 4,
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${Math.min(100, Math.max(0, kokoroState.progress?.progress || 0))}%`,
+                          height: '100%',
+                          background: 'linear-gradient(90deg, #3b82f6, #10b981)',
+                          borderRadius: 4,
+                          transition: 'width 0.25s ease',
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
                 <div className="settings-dual-grid" style={{ marginBottom: 10 }}>
                   <div className="form-group" style={{ gap: 4 }}>
                     <label className="form-label" style={{ fontSize: 12 }}>Chọn giọng đọc AI</label>
@@ -404,9 +474,16 @@ export default function SettingsModal({
                       ))}
                     </select>
                     <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 4 }}>
-                      {kokoroState.status === 'loading'
-                        ? '⏳ Đang thiết lập gói giọng đọc AI (lần đầu)...'
-                        : '✨ Âm thanh tự nhiên chuẩn phòng thu, hoạt động ngoại tuyến.'}
+                      {kokoroState.status === 'loading' ? (
+                        '⏳ Đang thiết lập gói giọng đọc AI (lần đầu)...'
+                      ) : kokoroState.status === 'ready' ? (
+                        <span style={{ color: '#10b981', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10b981' }} />
+                          Đã sẵn sàng ngoại tuyến
+                        </span>
+                      ) : (
+                        '✨ Âm thanh tự nhiên chuẩn phòng thu, hoạt động ngoại tuyến.'
+                      )}
                     </div>
                   </div>
 

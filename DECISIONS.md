@@ -200,6 +200,17 @@
   4. AGENTS.md §2.7 sửa `touch-action: none !important` thành `pan-y` — `none` giết cuộn dọc native trên mobile (thẻ 440px che gần hết viewport); directional-lock trong `LearnMode.jsx` đã preventDefault riêng chiều ngang.
 - **Hệ quả**: Cảm giác vuốt/lật liền mạch, đúng timing motion-design; không đụng logic JS ngoài 1 prop `key`; diff thuần CSS Class A.
 
-
-
-
+## ADR-015: Chuẩn Hóa Kokoro TTS Q4 Toàn Diện, Decoupled Instant Emit, Priority Queue & Toolbar Flashcard Chuẩn Quizlet
+- **Ngày quyết định**: 2026-10-17
+- **Bối cảnh**:
+  1. Mô hình Q8 (~80MB) quá nặng gây tràn RAM và crash trên thiết bị di động, đồng thời cơ chế prefetch cũ nạp cả từ chính và câu ví dụ cùng lúc (3 thẻ = 6 mục) làm nghẽn worker, khiến người dùng phải chờ toàn bộ batch xong mới nghe được từ đầu tiên.
+  2. Safari trên iOS tự động chặn phát âm thanh bất đồng bộ nếu không có user gesture priming kịp thời.
+  3. Giao diện điều khiển thẻ cần tinh giản, chuẩn hóa theo bố cục Quizlet (nút Chưa thuộc / Thuộc dạng tròn, counter ở giữa, cụm tiện ích bên phải, nút hoàn tác trên cả thanh công cụ và thanh tiêu đề thẻ, loại bỏ nút cài đặt và switch tiến độ gây rối).
+- **Quyết định**:
+  1. **Q4 Toàn Diện & Loại Bỏ Q8**: Cả `main` và `develop` chuẩn hóa dùng duy nhất bản Q4 INT4 (~42MB, ~150MB RAM), loại bỏ hoàn toàn mã nguồn và fallback Q8. Giữ nguyên 4 file âm thanh mẫu tĩnh phục vụ nghe thử tức thì.
+  2. **Decoupled Per-Word Instant Emit**: Worker tổng hợp xong từ nào thì lập tức xuất audio từ đó qua listener, ghi ngay vào IndexedDB và RAM cache, cho phép phát ngay 0ms mà không gom batch.
+  3. **Priority Queue**: Hàng đợi ưu tiên tổng hợp toàn bộ từ vựng chính trước, sau đó mới tổng hợp các câu ví dụ.
+  4. **Mobile Audio Priming**: Tự động mở khóa WebAudio và HTML5 audio bằng silent pulse ngay khi người dùng chạm màn hình, kèm fast-path khi AudioContext đã running.
+  5. **Preload Recent Sets**: Tự động nạp trước 2 từ đầu của học phần hiện tại và 2 học phần gần nhất sau 600ms idle.
+  6. **Quizlet Control Bar**: Tái cấu trúc toolbar LearnMode với cụm giữa gồm nút tròn đỏ `[ ✕ ]`, bộ đếm `1 / N`, nút tròn xanh `[ ✓ ]`; cụm phải gồm Hoàn tác `[ ↩ ]`, Xáo trộn `[ 🔀 ]`, Toàn màn hình `[ ⛶ ]`; nút Hoàn tác tích hợp trực tiếp trên `card-header-bar`.
+- **Hệ quả**: Bấm loa phát âm thanh tức thì 0ms, không còn hiện tượng giật chờ batch; thiết bị di động nghe mượt mà không crash; giao diện học tập tập trung, trực quan và chuyên nghiệp.

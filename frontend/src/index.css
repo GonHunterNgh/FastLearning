@@ -235,6 +235,47 @@
   box-shadow: 0 6px 16px rgba(30, 132, 73, 0.2);
 }
 
+[data-theme="light"] .srs-round-btn.btn-again {
+  border-color: rgba(220, 38, 38, 0.45);
+  background: #fff5f5;
+  color: #dc2626;
+}
+
+[data-theme="light"] .srs-round-btn.btn-again:hover:not(:disabled) {
+  background: #fee2e2;
+  border-color: #dc2626;
+  box-shadow: 0 4px 14px rgba(220, 38, 38, 0.25);
+}
+
+[data-theme="light"] .srs-round-btn.btn-good {
+  border-color: rgba(22, 163, 74, 0.45);
+  background: #f0fdf4;
+  color: #16a34a;
+}
+
+[data-theme="light"] .srs-round-btn.btn-good:hover:not(:disabled) {
+  background: #dcfce7;
+  border-color: #16a34a;
+  box-shadow: 0 4px 14px rgba(22, 163, 74, 0.25);
+}
+
+[data-theme="light"] .quizlet-counter {
+  color: #1e293b;
+}
+
+[data-theme="light"] .quizlet-action-round-btn {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #64748b;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+[data-theme="light"] .quizlet-action-round-btn:hover:not(:disabled) {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: var(--accent-blue, #3b82f6);
+}
+
 [data-theme="light"] .term-ipa-badge {
   color: var(--red);
   background: var(--red-soft);
@@ -3485,6 +3526,188 @@ select:focus {
   50% { opacity: 1; }
 }
 
+/* Quizlet Control Bar & Round SRS Buttons */
+.quizlet-control-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  max-width: 680px;
+  margin: 16px auto 6px auto;
+  padding: 0 16px;
+  box-sizing: border-box;
+}
+
+.quizlet-ctrl-side {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.quizlet-ctrl-left {
+  justify-content: flex-start;
+}
+
+.quizlet-ctrl-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  flex-shrink: 0;
+}
+
+.quizlet-ctrl-right {
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* Round SRS Buttons (Red [✕] & Green [✓]) - 46px */
+.srs-round-btn {
+  width: 46px;
+  height: 46px;
+  min-width: 46px;
+  min-height: 46px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border: 2px solid transparent;
+  outline: none;
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  background: transparent;
+  transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s, background-color 0.2s, border-color 0.2s;
+}
+
+.srs-round-btn:hover:not(:disabled) {
+  transform: scale(1.08);
+}
+
+.srs-round-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.srs-round-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Ripple click effect */
+.srs-round-btn::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.3s ease-out, opacity 0.3s ease-out;
+}
+
+.srs-round-btn:active::after {
+  transform: translate(-50%, -50%) scale(1.6);
+  opacity: 0.25;
+}
+
+/* Dark mode (default) styles for round buttons */
+.srs-round-btn.btn-again {
+  border-color: rgba(255, 77, 79, 0.55);
+  background: rgba(255, 77, 79, 0.08);
+  color: #ff4d4f;
+}
+
+.srs-round-btn.btn-again:hover:not(:disabled) {
+  background: rgba(255, 77, 79, 0.18);
+  border-color: #ff4d4f;
+  box-shadow: 0 0 16px rgba(255, 77, 79, 0.35);
+}
+
+.srs-round-btn.btn-again::after {
+  background: #ff4d4f;
+}
+
+.srs-round-btn.btn-good {
+  border-color: rgba(35, 194, 137, 0.55);
+  background: rgba(35, 194, 137, 0.08);
+  color: #23c289;
+}
+
+.srs-round-btn.btn-good:hover:not(:disabled) {
+  background: rgba(35, 194, 137, 0.18);
+  border-color: #23c289;
+  box-shadow: 0 0 16px rgba(35, 194, 137, 0.35);
+}
+
+.srs-round-btn.btn-good::after {
+  background: #23c289;
+}
+
+/* Quizlet counter: 1 / 30 */
+.quizlet-counter {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  min-width: 64px;
+  text-align: center;
+  letter-spacing: 0.5px;
+  user-select: none;
+}
+
+/* Action round buttons on right cluster (Undo, Shuffle, Focus) */
+.quizlet-action-round-btn {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  transition: transform 0.15s, color 0.15s, background-color 0.15s, border-color 0.15s, box-shadow 0.15s;
+  user-select: none;
+}
+
+.quizlet-action-round-btn:hover:not(:disabled) {
+  transform: scale(1.08);
+  color: var(--text-primary);
+  background: var(--bg-card-hover, rgba(255, 255, 255, 0.08));
+  border-color: var(--accent-blue, #4255ff);
+}
+
+.quizlet-action-round-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.quizlet-action-round-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.btn-card-undo {
+  color: var(--text-secondary);
+  transition: all 0.2s ease;
+}
+
+.btn-card-undo:hover:not(:disabled) {
+  color: var(--text-primary);
+  transform: rotate(-25deg);
+}
+
+.btn-card-undo:disabled {
+  opacity: 0.35 !important;
+  cursor: not-allowed !important;
+}
+
 /* Completion Screen */
 .srs-complete-card {
   background: var(--bg-card);
@@ -4614,6 +4837,39 @@ select:focus {
   /* SRS Action Buttons */
   .srs-action-bar-wrapper {
     margin-top: 12px !important;
+  }
+
+  /* Quizlet Control Bar on Mobile */
+  .quizlet-control-bar {
+    padding: 0 4px !important;
+    margin: 8px auto 4px auto !important;
+  }
+
+  .quizlet-ctrl-center {
+    gap: 12px !important;
+  }
+
+  .srs-round-btn {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+
+  .quizlet-counter {
+    font-size: 14px !important;
+    min-width: 48px !important;
+  }
+
+  .quizlet-ctrl-right {
+    gap: 6px !important;
+  }
+
+  .quizlet-action-round-btn {
+    width: 36px !important;
+    height: 36px !important;
+    min-width: 36px !important;
+    min-height: 36px !important;
   }
 
   .srs-rating-buttons-grid {

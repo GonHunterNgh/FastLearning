@@ -1054,6 +1054,34 @@ function LearnMode({
 
                     <button
                       type="button"
+                      className="btn btn-icon btn-ghost btn-card-undo"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleUndo();
+                      }}
+                      onTouchStart={(e) => e.stopPropagation()}
+                      disabled={!canUndo}
+                      title="Hoàn tác thẻ vừa chấm (Ctrl+Z)"
+                      style={{ opacity: canUndo ? 1 : 0.4 }}
+                    >
+                      <RotateCcw size={16} />
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
+                      onClick={(e) => handleToggleCardStar(currentCard.id, e)}
+                      title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}
+                    >
+                      <Star
+                        size={22}
+                        fill={isCurrentStarred ? '#ffcd1f' : 'none'}
+                        color={isCurrentStarred ? '#ffcd1f' : 'currentColor'}
+                      />
+                    </button>
+
+                    <button
+                      type="button"
                       className="btn btn-icon btn-ghost btn-card-edit-top"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -1082,19 +1110,6 @@ function LearnMode({
                       title="Báo lỗi thẻ này (phát âm, nghĩa, chính tả)"
                     >
                       <Flag size={18} />
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
-                      onClick={(e) => handleToggleCardStar(currentCard.id, e)}
-                      title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}
-                    >
-                      <Star
-                        size={22}
-                        fill={isCurrentStarred ? '#ffcd1f' : 'none'}
-                        color={isCurrentStarred ? '#ffcd1f' : 'currentColor'}
-                      />
                     </button>
 
                     {!isFocusMode && (
@@ -1301,6 +1316,34 @@ function LearnMode({
 
                     <button
                       type="button"
+                      className="btn btn-icon btn-ghost btn-card-undo"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleUndo();
+                      }}
+                      onTouchStart={(e) => e.stopPropagation()}
+                      disabled={!canUndo}
+                      title="Hoàn tác thẻ vừa chấm (Ctrl+Z)"
+                      style={{ opacity: canUndo ? 1 : 0.4 }}
+                    >
+                      <RotateCcw size={16} />
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
+                      onClick={(e) => handleToggleCardStar(currentCard.id, e)}
+                      title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}
+                    >
+                      <Star
+                        size={22}
+                        fill={isCurrentStarred ? '#ffcd1f' : 'none'}
+                        color={isCurrentStarred ? '#ffcd1f' : 'currentColor'}
+                      />
+                    </button>
+
+                    <button
+                      type="button"
                       className="btn btn-icon btn-ghost btn-card-edit-top"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -1329,19 +1372,6 @@ function LearnMode({
                       title="Báo lỗi thẻ này (phát âm, nghĩa, chính tả)"
                     >
                       <Flag size={18} />
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
-                      onClick={(e) => handleToggleCardStar(currentCard.id, e)}
-                      title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}
-                    >
-                      <Star
-                        size={22}
-                        fill={isCurrentStarred ? '#ffcd1f' : 'none'}
-                        color={isCurrentStarred ? '#ffcd1f' : 'currentColor'}
-                      />
                     </button>
 
                     {!isFocusMode && (
@@ -1495,70 +1525,83 @@ function LearnMode({
             </div>
           </div>
 
-          {/* 2 IPU Spaced Repetition Evaluation Buttons */}
-          <div className="srs-action-bar-wrapper" style={{ marginTop: 18 }}>
-            <div
-              className="srs-rating-buttons-grid"
-              style={{
-                gridTemplateColumns: '1fr 1fr',
-                maxWidth: 540,
-                margin: '0 auto',
-                gap: 16,
-              }}
-            >
-              {/* Button 1: CHƯA THUỘC (Phím 1) */}
-              <button
-                type="button"
-                className="srs-btn srs-btn-again"
-                onClick={() => handleRate(false)}
-                title="Chưa thuộc từ này, giữ nguyên cấp độ và ôn lại cuối phiên (Phím 1)"
-                style={{ padding: '16px 12px' }}
-              >
-                <span className="srs-btn-title">
-                  Chưa thuộc
-                </span>
-                <span className="srs-hotkey-badge">1</span>
-              </button>
+          {/* Quizlet Control Bar */}
+          <div className="srs-action-bar-wrapper">
+            <div className="quizlet-control-bar">
+              {/* Bên trái: Để trống / giữ nhịp cân bằng (KHÔNG có switch "Theo dõi tiến độ") */}
+              <div className="quizlet-ctrl-side quizlet-ctrl-left" />
 
-              {/* Button 2: THUỘC (Phím 2) */}
-              <button
-                type="button"
-                className="srs-btn srs-btn-good"
-                onClick={() => handleRate(true)}
-                title="Thuộc từ này, lần ôn sau lùi xa dần theo lịch 1→2→4→7→14→28 ngày (Phím 2)"
-                style={{ padding: '16px 12px' }}
-              >
-                <span className="srs-btn-title">
-                  Thuộc
-                </span>
-                <span className="srs-hotkey-badge">2</span>
-              </button>
+              {/* Cụm giữa: Nút tròn đỏ [ ✕ ], Bộ đếm, Nút tròn xanh [ ✓ ] */}
+              <div className="quizlet-ctrl-center">
+                <button
+                  type="button"
+                  className="srs-round-btn btn-again"
+                  onClick={() => handleRate(false)}
+                  title="Chưa thuộc (1 / ←)"
+                  aria-label="Chưa thuộc (1 / ←)"
+                >
+                  <X size={22} strokeWidth={2.5} />
+                </button>
+
+                <div className="quizlet-counter">
+                  {currentIndex + 1} / {totalCards || 1}
+                </div>
+
+                <button
+                  type="button"
+                  className="srs-round-btn btn-good"
+                  onClick={() => handleRate(true)}
+                  title="Thuộc (2 / →)"
+                  aria-label="Thuộc (2 / →)"
+                >
+                  <Check size={22} strokeWidth={2.5} />
+                </button>
+              </div>
+
+              {/* Cụm bên phải: Hoàn tác, Xáo trộn, Toàn màn hình */}
+              <div className="quizlet-ctrl-side quizlet-ctrl-right">
+                <button
+                  type="button"
+                  className="quizlet-action-round-btn"
+                  onClick={handleUndo}
+                  disabled={!canUndo}
+                  title="Hoàn tác (Ctrl+Z)"
+                  aria-label="Hoàn tác (Ctrl+Z)"
+                >
+                  <RotateCcw size={18} />
+                </button>
+
+                <button
+                  type="button"
+                  className="quizlet-action-round-btn"
+                  onClick={handleShuffle}
+                  title="Xáo trộn thứ tự thẻ"
+                  aria-label="Xáo trộn thứ tự thẻ"
+                >
+                  <Shuffle size={18} />
+                </button>
+
+                <button
+                  type="button"
+                  className="quizlet-action-round-btn"
+                  onClick={() => setIsFocusMode(true)}
+                  title="Toàn màn hình / Chế độ tập trung"
+                  aria-label="Toàn màn hình / Chế độ tập trung"
+                >
+                  <Maximize2 size={18} />
+                </button>
+              </div>
             </div>
 
-            {/* Desktop Keyboard shortcuts hint bar */}
-            <div
-              className="keyboard-shortcuts-hint"
-              style={{
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center',
-                gap: 14,
-                marginTop: 14,
-                fontSize: 12,
-                color: 'var(--text-secondary)',
-              }}
-            >
+            {/* Dải phím tắt gợi ý phía dưới: Giữ thanh gợi ý nhỏ gọn gàng */}
+            <div className="keyboard-shortcuts-hint">
+              <span>⌨ Phím tắt: <kbd className="kbd">Space</kbd> Lật thẻ</span>
+              <span>•</span>
               <span><kbd className="kbd">←</kbd> / <kbd className="kbd">1</kbd> Chưa thuộc</span>
               <span>•</span>
               <span><kbd className="kbd">→</kbd> / <kbd className="kbd">2</kbd> Thuộc</span>
               <span>•</span>
-              <span><kbd className="kbd">Space</kbd> Lật thẻ</span>
-              <span>•</span>
-              <span><kbd className="kbd">S</kbd> Nghe</span>
-              <span>•</span>
               <span><kbd className="kbd">Ctrl+Z</kbd> Hoàn tác</span>
-              <span>•</span>
-              <span><kbd className="kbd">X</kbd> Gắn sao</span>
             </div>
           </div>
 
@@ -1569,43 +1612,11 @@ function LearnMode({
               style={{
                 display: 'flex',
                 justifyContent: 'center',
-                gap: 12,
-                marginTop: 16,
+                gap: 10,
+                marginTop: 10,
                 flexWrap: 'wrap',
               }}
             >
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={handleUndo}
-                disabled={!canUndo}
-                title="Hoàn tác thẻ vừa vuốt/chấm trước đó (Ctrl+Z)"
-                style={{ opacity: canUndo ? 1 : 0.45 }}
-              >
-                <RotateCcw size={14} />
-                <span>↩ Hoàn tác</span>
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setIsFocusMode(true)}
-                title="Mở chế độ học tập trung không phân tâm"
-              >
-                <Maximize2 size={14} />
-                <span>Chế độ tập trung</span>
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={handleShuffle}
-                title="Xáo trộn thứ tự các thẻ trong phiên học"
-              >
-                <Shuffle size={14} />
-                <span>Xáo trộn</span>
-              </button>
-
               {(reviewedCount > 0 || reviewQueue.length < initialQueueCount) && (
                 <button
                   type="button"

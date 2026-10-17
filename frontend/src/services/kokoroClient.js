@@ -18,7 +18,7 @@ export const KOKORO_VOICES = [
 ];
 
 export const DEFAULT_KOKORO_VOICE = 'bf_emma';
-export const KOKORO_MODEL_SIZE_MB = 80;
+export const KOKORO_MODEL_SIZE_MB = 42;
 export const KOKORO_CONFIRM_STORAGE_KEY = 'quizfast_kokoro_80mb_confirmed_v1';
 
 /**
@@ -50,6 +50,7 @@ export class KokoroClient {
     this.progress = null; // { progress, loaded, total }
     this.error = null;
     this.subscribers = new Set();
+    this.wordSubscribers = new Set();
     this.pendingRequests = new Map();
     this.inFlightPromises = new Map();
     this._reqCounter = 0;
@@ -65,6 +66,27 @@ export class KokoroClient {
     );
     this._throttleDelayMs = isMobile ? 1200 : 1000;
     this._priorityYieldDelayMs = 300;
+  }
+
+  addWordListener(callback) {
+    if (typeof callback === 'function') {
+      this.wordSubscribers.add(callback);
+      return () => this.wordSubscribers.delete(callback);
+    }
+    return () => {};
+  }
+
+  _emitWordSynthesized(data) {
+    if (typeof this.onWordSynthesized === 'function') {
+      try {
+        this.onWordSynthesized(data);
+      } catch (_) {}
+    }
+    for (const cb of this.wordSubscribers) {
+      try {
+        cb(data);
+      } catch (_) {}
+    }
   }
 
   isSupported() {
@@ -206,24 +228,13 @@ export class KokoroClient {
   async _getInThreadInstance() {
     if (this._fallbackInstance) return this._fallbackInstance;
     const { KokoroTTS } = await import('kokoro-js');
-    try {
-      this._fallbackInstance = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
-        dtype: 'q4',
-        progress_callback: (p) => {
-          this.progress = p;
-          this._notify();
-        },
-      });
-    } catch (q4Err) {
-      console.warn('In-thread Q4 failed, falling back to q8:', q4Err);
-      this._fallbackInstance = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
-        dtype: 'q8',
-        progress_callback: (p) => {
-          this.progress = p;
-          this._notify();
-        },
-      });
-    }
+    this._fallbackInstance = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
+      dtype: 'q4',
+      progress_callback: (p) => {
+        this.progress = p;
+        this._notify();
+      },
+    });
     return this._fallbackInstance;
   }
 
@@ -338,6 +349,12 @@ export class KokoroClient {
     if (!isPrefetch) {
       this._activeUserRequests++;
       this._isUserRequestActive = true;
+
+      // Preemption: Nếu từ này đang nằm chờ trong hàng đợi prefetch ngầm, gỡ ra để ưu tiên sinh ngay lập tức
+      const queueIdx = this._prefetchQueue.findIndex((item) => item.cacheKey === cacheKey);
+      if (queueIdx !== -1) {
+        this._prefetchQueue.splice(queueIdx, 1);
+      }
     }
 
     const synthesisPromise = (async () => {
@@ -345,6 +362,7 @@ export class KokoroClient {
         // Kiểm tra IndexedDB xem máy người dùng đã có sẵn file audio này chưa (0ms)
         const cachedBlob = await getLocalAudio(cacheKey);
         if (cachedBlob) {
+          this._emitWordSynthesized({ word: cleanWord, voice: selectedVoice, blob: cachedBlob, cacheKey });
           return cachedBlob;
         }
 
@@ -379,6 +397,7 @@ export class KokoroClient {
 
         // Lưu lại vào IndexedDB vĩnh viễn (kèm cơ chế LRU bảo vệ bộ nhớ)
         saveLocalAudio(cacheKey, selectedVoice, cleanWord, blob).catch(() => {});
+        this._emitWordSynthesized({ word: cleanWord, voice: selectedVoice, blob, cacheKey });
 
         return blob;
       } finally {
@@ -418,13 +437,13 @@ export class KokoroClient {
 
   /**
    * Dự đoán thông minh: Nạp trước âm thanh của danh sách từ vào IndexedDB trong nền.
-   * Bảo vệ thiết bị di động: Không tự động tải model ~80MB trong nền nếu người dùng đang bật tiết kiệm dữ liệu (saveData/4G)
-   * và model chưa được nạp sẵn.
+   * Hỗ trợ Priority Queue: Headwords được nạp trước, Examples nạp sau.
    * @param {string[]} words - Danh sách từ cần nạp trước
    * @param {string} voice - ID giọng
    * @param {string|number} rateOrSpeed - Tốc độ đọc
+   * @param {object} [options={}] - { isHeadword: boolean }
    */
-  async prefetchWords(words, voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%') {
+  async prefetchWords(words, voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%', options = {}) {
     if (!Array.isArray(words) || words.length === 0) return;
 
     // Nếu model chưa tải xong mà người dùng đang ở chế độ tiết kiệm dữ liệu / mạng di động chưa xác nhận -> bỏ qua prefetch ngầm
@@ -434,6 +453,7 @@ export class KokoroClient {
 
     const selectedVoice = voice || DEFAULT_KOKORO_VOICE;
     const numericSpeed = rateToKokoroSpeed(rateOrSpeed);
+    const isHeadword = options.isHeadword ?? true;
 
     for (const w of words) {
       const cleanWord = (w || '').trim();
@@ -443,11 +463,34 @@ export class KokoroClient {
       // Bỏ qua nếu IndexedDB đã có (kiểm tra readonly cực nhanh, không ghi đĩa) hoặc đang in-flight
       const existing = await hasLocalAudio(cacheKey);
       if (!existing && !this.inFlightPromises.has(cacheKey) && !this._prefetchQueue.some((item) => item.cacheKey === cacheKey)) {
-        this._prefetchQueue.push({ word: cleanWord, voice: selectedVoice, speed: numericSpeed, cacheKey });
+        const queueItem = { word: cleanWord, voice: selectedVoice, speed: numericSpeed, cacheKey, isHeadword };
+        if (isHeadword) {
+          // Priority Queue: đưa từ chính lên trước tất cả các câu ví dụ đang đợi trong queue
+          const firstExIdx = this._prefetchQueue.findIndex((item) => !item.isHeadword);
+          if (firstExIdx !== -1) {
+            this._prefetchQueue.splice(firstExIdx, 0, queueItem);
+          } else {
+            this._prefetchQueue.push(queueItem);
+          }
+        } else {
+          this._prefetchQueue.push(queueItem);
+        }
       }
     }
 
     this._processPrefetchQueue();
+  }
+
+  /**
+   * Nạp trước phân cấp ưu tiên: nạp toàn bộ Headwords trước, sau đó nạp Examples
+   */
+  async prefetchWordsPriority(headwords = [], examples = [], voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%') {
+    if (Array.isArray(headwords) && headwords.length > 0) {
+      await this.prefetchWords(headwords, voice, rateOrSpeed, { isHeadword: true });
+    }
+    if (Array.isArray(examples) && examples.length > 0) {
+      await this.prefetchWords(examples, voice, rateOrSpeed, { isHeadword: false });
+    }
   }
 
   async _processPrefetchQueue() {

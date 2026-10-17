@@ -382,4 +382,222 @@ test('AudioEngine.setCards dọn sạch hàng đợi prefetch của kokoroClient
   assert.equal(kokoroClient._prefetchQueue.length, 0, 'Phải dọn sạch prefetch queue cũ khi setCards mới');
 });
 
+test('Priority Queue: Cửa sổ 3 thẻ nạp TẤT CẢ 3 từ chính (headwords) trước, sau đó mới nạp 3 câu ví dụ (examples)', async () => {
+  const { kokoroClient } = await import('../src/services/kokoroClient.js');
+  kokoroClient.clearPrefetchQueue();
+  kokoroClient.pausePrefetch();
+
+  const originalStatus = kokoroClient.status;
+  kokoroClient.status = 'ready';
+
+  const originalGetItem = localStorage.getItem;
+  localStorage.getItem = (k) => {
+    if (k === 'quizlet_jenny_settings_v1') {
+      return JSON.stringify({
+        useLocalKokoroTTS: true,
+        kokoroVoice: 'bf_emma',
+        speechRate: '0%',
+      });
+    }
+    return originalGetItem ? originalGetItem(k) : null;
+  };
+
+  try {
+    const engine = new AudioEngine();
+    const cards = [
+      { term: 'cardOne (n)\nExample for card one.' },
+      { term: 'cardTwo (v)', example: 'Example for card two.' },
+      { term: 'cardThree (adj)', definition: 'Nghĩa | Ví dụ: Example for card three.' },
+    ];
+
+    await engine.prefetchCardsNow(cards);
+
+    // Kiểm tra các item trong prefetch queue
+    const queuedWords = kokoroClient._prefetchQueue.map((item) => item.word);
+    assert.deepEqual(queuedWords, [
+      'cardOne',
+      'cardTwo',
+      'cardThree',
+      'Example for card one.',
+      'Example for card two.',
+      'Example for card three.',
+    ], 'Tất cả 3 từ chính phải đứng trước toàn bộ 3 câu ví dụ');
+
+    assert.equal(kokoroClient._prefetchQueue[0].isHeadword, true);
+    assert.equal(kokoroClient._prefetchQueue[1].isHeadword, true);
+    assert.equal(kokoroClient._prefetchQueue[2].isHeadword, true);
+    assert.equal(kokoroClient._prefetchQueue[3].isHeadword, false);
+    assert.equal(kokoroClient._prefetchQueue[4].isHeadword, false);
+    assert.equal(kokoroClient._prefetchQueue[5].isHeadword, false);
+  } finally {
+    localStorage.getItem = originalGetItem;
+    kokoroClient.status = originalStatus;
+    kokoroClient.clearPrefetchQueue();
+    kokoroClient.resumePrefetch();
+  }
+});
+
+test('Decoupled per-word instant emit: Khi 1 từ sinh xong, lập tức giải mã AudioBuffer và đưa vào audioBufferCache/blobCache', async () => {
+  class MockAudioContext {
+    constructor() {
+      this.state = 'running';
+      this.destination = {};
+    }
+    async decodeAudioData(ab) {
+      return { decoded: true, byteLength: ab.byteLength };
+    }
+    createBufferSource() {
+      return { buffer: null, connect: () => {}, start: () => {}, onended: null };
+    }
+  }
+
+  const engine = new AudioEngine({ AudioContextClass: MockAudioContext });
+  const mockBlob = new Blob(['mock-audio-pcm-data'], { type: 'audio/wav' });
+
+  // Ingest 1 từ đơn lẻ
+  const blobUrl = await engine.ingestAudioBlob('instantWord', 'bf_emma', mockBlob, true);
+  const cacheKey = 'kokoro:bf_emma:instantword';
+
+  assert.ok(blobUrl, 'Phải tạo blob URL');
+  assert.equal(engine.blobCache.has(cacheKey), true, 'Phải lưu vào blobCache');
+  assert.equal(engine.audioBufferCache.has(cacheKey), true, 'Phải giải mã AudioBuffer ngay lập tức vào audioBufferCache');
+  assert.equal(engine.audioBufferCache.get(cacheKey).decoded, true);
+});
+
+test('Preemption & In-flight Sharing: Bấm play từ đang nằm trong prefetch queue sẽ gỡ khỏi queue và ưu tiên gen trước', async () => {
+  const { kokoroClient } = await import('../src/services/kokoroClient.js');
+  kokoroClient.status = 'ready';
+  kokoroClient.clearPrefetchQueue();
+
+  const mockBlob = new Blob(['audio-data'], { type: 'audio/wav' });
+  const generatedOrder = [];
+
+  kokoroClient.worker = {
+    postMessage(msg) {
+      setTimeout(() => {
+        generatedOrder.push(msg.text);
+        const req = kokoroClient.pendingRequests.get(msg.id);
+        if (req) {
+          kokoroClient.pendingRequests.delete(msg.id);
+          req.resolve(mockBlob);
+        }
+      }, 10);
+    },
+  };
+
+  // Nạp 2 từ vào prefetch queue
+  kokoroClient._prefetchQueue.push(
+    { word: 'queuedFirst', voice: 'bf_emma', speed: 1.0, cacheKey: 'kokoro:bf_emma:queuedfirst', isHeadword: true },
+    { word: 'queuedSecond', voice: 'bf_emma', speed: 1.0, cacheKey: 'kokoro:bf_emma:queuedsecond', isHeadword: true }
+  );
+
+  // Người dùng bấm play trực tiếp vào queuedSecond (đang chờ trong queue)
+  const userPlayPromise = kokoroClient.synthesize('queuedSecond', 'bf_emma', '0%', false);
+
+  // queuedSecond phải bị gỡ khỏi queue ngay lập tức (preemption)
+  assert.equal(
+    kokoroClient._prefetchQueue.some((item) => item.word === 'queuedSecond'),
+    false,
+    'queuedSecond phải bị gỡ khỏi prefetch queue khi người dùng gọi trực tiếp'
+  );
+
+  // Đồng thời nếu gọi lại lần nữa trong lúc đang chạy, phải trả về cùng Promise (in-flight sharing)
+  const duplicateCallPromise = kokoroClient.synthesize('queuedSecond', 'bf_emma', '0%', false);
+  assert.strictEqual(userPlayPromise, duplicateCallPromise, 'Phải dùng chung Promise đang chạy');
+
+  await userPlayPromise;
+  assert.equal(generatedOrder[0], 'queuedSecond');
+});
+
+test('prefetchRecentSets nạp đúng 2 từ chính đầu tiên của activeSet và top 2 bộ gần nhất', async () => {
+  const engine = new AudioEngine();
+  const prefetchCalls = [];
+  engine.prefetchAudioBatch = async (words, opts) => {
+    prefetchCalls.push({ words, opts });
+  };
+
+  const sets = [
+    {
+      id: 'set1',
+      title: 'Active Deck',
+      cards: [
+        { term: 'actOne (n)\nAct one example.' },
+        { term: 'actTwo (v)\nAct two example.' },
+        { term: 'actThree (adj)' },
+      ],
+    },
+    {
+      id: 'set2',
+      title: 'Recent Deck 1',
+      cards: [
+        { term: 'recOne (n)\nRec one example.' },
+        { term: 'recTwo (v)' },
+        { term: 'recThree (adj)' },
+      ],
+    },
+    {
+      id: 'set3',
+      title: 'Recent Deck 2',
+      cards: [
+        { term: 'thirdOne (n)' },
+        { term: 'thirdTwo (v)' },
+      ],
+    },
+    {
+      id: 'set4',
+      title: 'Ignored Deck',
+      cards: [{ term: 'ignored' }],
+    },
+  ];
+
+  await engine.prefetchRecentSets(sets, 'set1', 2);
+
+  assert.equal(prefetchCalls.length, 1);
+  assert.deepEqual(prefetchCalls[0].words, [
+    'actOne',
+    'actTwo',
+    'recOne',
+    'recTwo',
+    'thirdOne',
+    'thirdTwo',
+  ], 'Chỉ nạp tối đa 2 từ chính đầu tiên của activeSet và 2 bộ gần nhất');
+  assert.equal(prefetchCalls[0].opts.headwordCount, 6);
+});
+
+test('Mobile audio priming: primeMobileAudio kích hoạt silent pulse và resume AudioContext', () => {
+  let resumed = false;
+  let bufferSourceStarted = false;
+
+  class MockMobileAudioContext {
+    constructor() {
+      this.state = 'suspended';
+      this.sampleRate = 44100;
+      this.destination = {};
+    }
+    async resume() {
+      resumed = true;
+      this.state = 'running';
+    }
+    createBuffer() {
+      return {};
+    }
+    createBufferSource() {
+      return {
+        buffer: null,
+        connect: () => {},
+        start: () => {
+          bufferSourceStarted = true;
+        },
+      };
+    }
+  }
+
+  const engine = new AudioEngine({ AudioContextClass: MockMobileAudioContext });
+  engine.primeMobileAudio();
+
+  assert.equal(resumed, true, 'AudioContext phải được resume khi prime');
+  assert.equal(bufferSourceStarted, true, 'BufferSource rỗng phải được start để giữ user gesture token');
+});
+
+
 
