@@ -51,7 +51,14 @@ def test_tts_ssml_param_validation():
     assert rate == "0%"
     assert pitch == "0%"
 
-    voice, rate, pitch = validate_ssml_params("en-US-Nova:DragonHDLatestNeural", "-10%", "+5%")
+    # Default server key: DragonHD bị chặn và fallback về Sonia
+    voice, rate, pitch = validate_ssml_params("en-US-Nova:DragonHDLatestNeural", "-10%", "+5%", allow_custom_key=False)
+    assert voice == "en-GB-SoniaNeural"
+    assert rate == "-10%"
+    assert pitch == "+5%"
+
+    # BYOK (Custom key): DragonHD được phép hoạt động
+    voice, rate, pitch = validate_ssml_params("en-US-Nova:DragonHDLatestNeural", "-10%", "+5%", allow_custom_key=True)
     assert voice == "en-US-Nova:DragonHDLatestNeural"
     assert rate == "-10%"
     assert pitch == "+5%"

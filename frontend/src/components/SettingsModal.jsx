@@ -449,6 +449,7 @@ export default function SettingsModal({
             ) : (
               <div>
                 <div className="settings-dual-grid" style={{ marginBottom: 10 }}>
+                  <div className="form-group" style={{ gap: 4 }}>
                     <label className="form-label" style={{ fontSize: 12 }}>Giọng đọc đám mây (Azure)</label>
                     <div
                       className="form-input"

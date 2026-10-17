@@ -153,8 +153,10 @@ def test_incomplete_cache_guard_and_purge():
     assert cached is not None
     assert len(cached.terms) == 100
 
-    # 3. Purge endpoint deletes it
-    del_res = client.delete(f"/api/import-quizlet/cache/{qid}")
+    # 3. Purge endpoint deletes it (requires admin token)
+    from auth import create_access_token
+    admin_token = create_access_token({"sub": "1", "username": "admin_test", "role": "admin"})
+    del_res = client.delete(f"/api/import-quizlet/cache/{qid}", headers={"Authorization": f"Bearer {admin_token}"})
     assert del_res.status_code == 200
     assert del_res.json()["deleted_count"] == 1
     assert get_cached_quizlet_set(qid) is None

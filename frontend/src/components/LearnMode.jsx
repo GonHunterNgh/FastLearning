@@ -61,7 +61,6 @@ function LearnMode({
   onStartSetDue,
   onOpenFeedback,
   onOpenHandsFree,
-  onOpenSettings,
 }) {
   const isDefinitionFirst = cardFrontSide === 'definition';
   const [todayStr, setTodayStr] = useState(() => getTodayDateString());

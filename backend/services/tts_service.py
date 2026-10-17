@@ -15,7 +15,13 @@ RATE_REGEX = re.compile(r"^[+-]?\d{1,3}%$")
 PITCH_REGEX = re.compile(r"^[+-]?\d{1,3}%$")
 AZURE_VOICE_FORMAT_REGEX = re.compile(r"^[a-z]{2,3}-[A-Z]{2,4}-[a-zA-Z0-9:]+$")
 
-def is_valid_azure_voice(voice: str) -> bool:
+ALLOWED_SERVER_AZURE_VOICES = {
+    "en-GB-SoniaNeural",
+    "en-GB-RyanNeural",
+    "en-US-ChristopherNeural",
+}
+
+def is_valid_azure_voice(voice: str, allow_custom_key: bool = False) -> bool:
     """Kiểm tra xem voice có phải là tên giọng Azure Speech hợp lệ không."""
     if not voice or not isinstance(voice, str):
         return False
@@ -24,20 +30,22 @@ def is_valid_azure_voice(voice: str) -> bool:
         return False
     if not VOICE_REGEX.match(clean_voice):
         return False
+    if not allow_custom_key and clean_voice not in ALLOWED_SERVER_AZURE_VOICES:
+        return False
     return bool(AZURE_VOICE_FORMAT_REGEX.match(clean_voice))
 
-def sanitize_azure_voice(voice: str) -> str:
+def sanitize_azure_voice(voice: str, allow_custom_key: bool = False) -> str:
     """Chuyển đổi an toàn về giọng Azure mặc định nếu voice không hợp lệ (ví dụ local-* hoặc chuỗi lạ)."""
-    if is_valid_azure_voice(voice):
+    if is_valid_azure_voice(voice, allow_custom_key=allow_custom_key):
         return voice.strip()
     return DEFAULT_AZURE_VOICE
 
-def validate_ssml_params(voice: str, rate: str = "0%", pitch: str = "0%") -> Tuple[str, str, str]:
+def validate_ssml_params(voice: str, rate: str = "0%", pitch: str = "0%", allow_custom_key: bool = False) -> Tuple[str, str, str]:
     raw_voice = (voice or "").strip()
     if not raw_voice or not VOICE_REGEX.match(raw_voice):
         raise ValueError("Giọng đọc không hợp lệ. Chỉ chấp nhận ký tự chữ, số, dấu gạch nối và hai chấm.")
 
-    clean_voice = sanitize_azure_voice(raw_voice)
+    clean_voice = sanitize_azure_voice(raw_voice, allow_custom_key=allow_custom_key)
     clean_rate = (rate or "0%").strip()
     clean_pitch = (pitch or "0%").strip()
 
@@ -187,7 +195,7 @@ class TTSService:
         rate: str = "0%",
         pitch: str = "0%",
     ) -> Optional[Path]:
-        clean_voice, clean_rate, clean_pitch = validate_ssml_params(voice, rate, pitch)
+        clean_voice, clean_rate, clean_pitch = validate_ssml_params(voice, rate, pitch, allow_custom_key=bool(self._key_hash))
         cleaned = clean_text_for_tts(text)
         if not cleaned:
             return None
@@ -211,7 +219,7 @@ class TTSService:
         Returns a tuple of (audio_bytes, is_from_cache).
         Cache file được giữ vĩnh viễn, không có TTL.
         """
-        voice, rate, pitch = validate_ssml_params(voice, rate, pitch)
+        voice, rate, pitch = validate_ssml_params(voice, rate, pitch, allow_custom_key=bool(self._key_hash))
         cleaned = clean_text_for_tts(text)
         if not cleaned:
             raise ValueError("Văn bản phát âm không hợp lệ hoặc chỉ chứa ký hiệu loại từ.")

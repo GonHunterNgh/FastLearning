@@ -71,19 +71,28 @@ def test_authenticated_user_bypasses_rate_limit():
         # Không bao giờ bị 429
         assert res.status_code != 429
 
-def test_anonymous_tts_rate_limited():
-    """Người lạ không có token gọi /api/tts bị chặn ở lần thứ 11."""
-    for _ in range(10):
+def test_anonymous_tts_rate_limited(tmp_path, monkeypatch):
+    """Người lạ không có token gọi /api/tts bị chặn ở lần thứ 11 khi tổng hợp từ mới (cache miss)."""
+    import config
+    from routes.tts_routes import tts_service
+    monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(tts_service, "cache_dir", tmp_path)
+
+    async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
+        return b"fake_mp3_audio", False
+    monkeypatch.setattr(tts_service, "synthesize_speech", _fake_synthesize)
+
+    for i in range(10):
         res = client.post(
             "/api/tts",
-            json={"text": "hello", "voice": "en-GB-SoniaNeural"},
+            json={"text": f"hello_uncached_{i}", "voice": "en-GB-SoniaNeural"},
             headers={"X-Forwarded-For": "203.0.113.99"}
         )
         assert res.status_code != 429
 
     blocked = client.post(
         "/api/tts",
-        json={"text": "hello", "voice": "en-GB-SoniaNeural"},
+        json={"text": "hello_uncached_overflow", "voice": "en-GB-SoniaNeural"},
         headers={"X-Forwarded-For": "203.0.113.99"}
     )
     assert blocked.status_code == 429

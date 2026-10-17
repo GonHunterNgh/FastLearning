@@ -10,6 +10,8 @@ from auth import get_current_approved_user, get_admin_user, get_optional_user
 
 router = APIRouter(prefix="/api", tags=["schedules"])
 
+VN_TZ = timezone(timedelta(hours=7))
+
 class CreateScheduleRequest(BaseModel):
     set_id: str
     set_title: str
@@ -42,7 +44,7 @@ def get_today_schedules(
     if not user or not user.is_approved:
         return []
 
-    target_date = date.strip() if (date and date.strip()) else datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    target_date = date.strip() if (date and date.strip()) else datetime.now(VN_TZ).strftime("%Y-%m-%d")
     user_class = user.class_name or "Lớp A"
 
     query = db.query(StudySchedule).filter(
@@ -207,9 +209,9 @@ def seed_mock_schedules(
         if base_date:
             now = datetime.strptime(base_date.strip(), "%Y-%m-%d")
         else:
-            now = datetime.now(timezone.utc)
+            now = datetime.now(VN_TZ)
     except Exception:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(VN_TZ)
 
     # Dọn sạch các lịch trùng base_date nếu có
     # Hoặc thêm mới một tuần học mẫu
