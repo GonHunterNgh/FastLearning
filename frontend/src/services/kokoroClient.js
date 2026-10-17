@@ -20,6 +20,10 @@ export const KOKORO_VOICES = [
 export const DEFAULT_KOKORO_VOICE = 'bf_emma';
 export const KOKORO_MODEL_SIZE_MB = 290;
 export const KOKORO_CONFIRM_STORAGE_KEY = 'quizfast_kokoro_q4_confirmed_v2';
+export const LEGACY_KOKORO_CONFIRM_KEYS = [
+  'quizfast_kokoro_80mb_confirmed_v1',
+  'quizfast_kokoro_confirmed_v1',
+];
 
 /**
  * Chuyển đổi chuỗi tốc độ (예: '-20%', '0%', '+20%') hoặc số sang hệ số speed chuẩn (0.5 -> 2.0)
@@ -43,6 +47,61 @@ export function rateToKokoroSpeed(rateOrSpeed = '0%') {
   return 1.0;
 }
 
+/**
+ * Tải trước các file binary giọng đọc Kokoro vào cache 'kokoro-voices' từ origin nội bộ
+ * Tránh hoàn toàn việc bị nghẽn mạng hoặc phụ thuộc Hugging Face khi phát âm.
+ */
+export async function precacheKokoroVoices() {
+  if (typeof caches === 'undefined') return;
+  try {
+    const cache = await caches.open('kokoro-voices');
+    const voiceIds = ['bf_emma', 'bm_george', 'af_heart', 'am_adam'];
+    const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || '/';
+    const cleanBase = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
+
+    await Promise.all(
+      voiceIds.map(async (v) => {
+        const hfUrl = `https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/${v}.bin`;
+        try {
+          const matched = await cache.match(hfUrl);
+          if (matched) return;
+        } catch (_) {}
+
+        // 1. Thử fetch từ file tĩnh nội bộ /voices/${v}.bin (0ms, không phụ thuộc mạng ngoài)
+        try {
+          const localRes = await fetch(`${cleanBase}/voices/${v}.bin`);
+          if (localRes.ok) {
+            const buf = await localRes.arrayBuffer();
+            await cache.put(
+              hfUrl,
+              new Response(buf, {
+                headers: { 'Content-Type': 'application/octet-stream' },
+              })
+            );
+            return;
+          }
+        } catch (_) {}
+
+        // 2. Dự phòng nạp từ Hugging Face
+        try {
+          const hfRes = await fetch(hfUrl);
+          if (hfRes.ok) {
+            const buf = await hfRes.arrayBuffer();
+            await cache.put(
+              hfUrl,
+              new Response(buf, {
+                headers: { 'Content-Type': 'application/octet-stream' },
+              })
+            );
+          }
+        } catch (_) {}
+      })
+    );
+  } catch (e) {
+    console.warn('precacheKokoroVoices error:', e);
+  }
+}
+
 export class KokoroClient {
   constructor() {
     this.worker = null;
@@ -51,6 +110,7 @@ export class KokoroClient {
     this.error = null;
     this.subscribers = new Set();
     this.wordSubscribers = new Set();
+    this.drainSubscribers = new Set();
     this.pendingRequests = new Map();
     this.inFlightPromises = new Map();
     this._reqCounter = 0;
@@ -74,6 +134,22 @@ export class KokoroClient {
       return () => this.wordSubscribers.delete(callback);
     }
     return () => {};
+  }
+
+  addDrainListener(callback) {
+    if (typeof callback === 'function') {
+      this.drainSubscribers.add(callback);
+      return () => this.drainSubscribers.delete(callback);
+    }
+    return () => {};
+  }
+
+  _emitQueueDrained() {
+    for (const cb of this.drainSubscribers) {
+      try {
+        cb();
+      } catch (_) {}
+    }
   }
 
   _emitWordSynthesized(data) {
@@ -112,7 +188,18 @@ export class KokoroClient {
   hasConfirmedModelDownload() {
     try {
       if (typeof localStorage === 'undefined') return false;
-      return localStorage.getItem(KOKORO_CONFIRM_STORAGE_KEY) === 'true';
+      if (localStorage.getItem(KOKORO_CONFIRM_STORAGE_KEY) === 'true') {
+        return true;
+      }
+      for (const legacyKey of LEGACY_KOKORO_CONFIRM_KEYS) {
+        if (localStorage.getItem(legacyKey) === 'true') {
+          try {
+            localStorage.setItem(KOKORO_CONFIRM_STORAGE_KEY, 'true');
+          } catch (_) {}
+          return true;
+        }
+      }
+      return false;
     } catch {
       return false;
     }
@@ -125,7 +212,9 @@ export class KokoroClient {
         localStorage.setItem(KOKORO_CONFIRM_STORAGE_KEY, 'true');
       } else {
         localStorage.removeItem(KOKORO_CONFIRM_STORAGE_KEY);
-        localStorage.removeItem('quizfast_kokoro_80mb_confirmed_v1');
+        for (const legacyKey of LEGACY_KOKORO_CONFIRM_KEYS) {
+          localStorage.removeItem(legacyKey);
+        }
       }
     } catch {}
   }
@@ -178,6 +267,7 @@ export class KokoroClient {
           this.progress = null;
           this.error = null;
           this.setModelDownloadConfirmed(true);
+          precacheKokoroVoices().catch(() => {});
           this._notify();
           const req = this.pendingRequests.get(id);
           if (req) {
@@ -212,6 +302,12 @@ export class KokoroClient {
 
       this.worker.onerror = (err) => {
         console.warn('Kokoro worker uncaught error, will fallback to in-thread:', err);
+        for (const [, req] of this.pendingRequests.entries()) {
+          try {
+            req.reject(new Error((err && err.message) || 'Kokoro worker error'));
+          } catch (_) {}
+        }
+        this.pendingRequests.clear();
         this.worker = null;
       };
 
@@ -537,6 +633,9 @@ export class KokoroClient {
       }
     } finally {
       this._isPrefetching = false;
+      if (this._prefetchQueue.length === 0 && !this._isPrefetchPaused) {
+        this._emitQueueDrained();
+      }
     }
   }
 

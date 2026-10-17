@@ -235,4 +235,48 @@ test('kokoroClient: deleteModelCache unloads, resets status, clears confirmation
   }
 });
 
+test('kokoroClient: hasConfirmedModelDownload auto-migrates legacy confirmation keys from previous mobile versions', () => {
+  const client = new KokoroClient();
+  const mockStorage = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => mockStorage.get(k) ?? null,
+    setItem: (k, v) => mockStorage.set(k, String(v)),
+    removeItem: (k) => mockStorage.delete(k),
+  };
+
+  try {
+    // Scenario 1: No keys present
+    assert.equal(client.hasConfirmedModelDownload(), false);
+
+    // Scenario 2: User had confirmed on older mobile version (quizfast_kokoro_80mb_confirmed_v1)
+    mockStorage.set('quizfast_kokoro_80mb_confirmed_v1', 'true');
+    assert.equal(client.hasConfirmedModelDownload(), true, 'Phải nhận diện key cũ v1');
+    assert.equal(mockStorage.get('quizfast_kokoro_q4_confirmed_v2'), 'true', 'Phải tự động migrate sang v2');
+
+    // Scenario 3: setModelDownloadConfirmed(false) clears all keys
+    client.setModelDownloadConfirmed(false);
+    assert.equal(client.hasConfirmedModelDownload(), false);
+    assert.equal(mockStorage.has('quizfast_kokoro_80mb_confirmed_v1'), false);
+    assert.equal(mockStorage.has('quizfast_kokoro_q4_confirmed_v2'), false);
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
+
+test('kokoroClient: addDrainListener fires when prefetch queue becomes empty', () => {
+  const client = new KokoroClient();
+  let drainedFired = false;
+  const unsub = client.addDrainListener(() => {
+    drainedFired = true;
+  });
+
+  client._emitQueueDrained();
+  assert.equal(drainedFired, true);
+
+  drainedFired = false;
+  unsub();
+  client._emitQueueDrained();
+  assert.equal(drainedFired, false, 'Unsubscribe must remove listener');
+});
+
 

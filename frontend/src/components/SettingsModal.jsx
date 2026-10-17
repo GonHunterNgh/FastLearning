@@ -135,17 +135,20 @@ export default function SettingsModal({
       const nextVal = !settings.useLocalKokoroTTS;
       if (nextVal) {
         if (kokoroState.status !== 'ready') {
-          const isMetered = kokoroClient.isDataSaverOrMetered();
-          const confirmed = await confirmDialog({
-            title: `Tải gói mô hình AI (~${KOKORO_MODEL_SIZE_MB} MB)?`,
-            message: `Để sử dụng giọng đọc tự nhiên ngoại tuyến chuẩn phòng thu, thiết bị sẽ tải gói mô hình AI (~${KOKORO_MODEL_SIZE_MB} MB). ${isMetered ? 'Bạn đang kết nối mạng di động, nên chuyển sang Wi-Fi để tiết kiệm dung lượng.' : 'Bạn nên kết nối Wi-Fi ổn định trong khi tải.'}`,
-            confirmText: 'Tải mô hình ngay',
-            cancelText: 'Hủy',
-            confirmVariant: 'primary',
-          });
-          if (!confirmed) return;
+          const hasConfirmed = kokoroClient.hasConfirmedModelDownload();
+          if (!hasConfirmed) {
+            const isMetered = kokoroClient.isDataSaverOrMetered();
+            const confirmed = await confirmDialog({
+              title: `Tải gói mô hình AI (~${KOKORO_MODEL_SIZE_MB} MB)?`,
+              message: `Để sử dụng giọng đọc tự nhiên ngoại tuyến chuẩn phòng thu, thiết bị sẽ tải gói mô hình AI (~${KOKORO_MODEL_SIZE_MB} MB). ${isMetered ? 'Bạn đang kết nối mạng di động, nên chuyển sang Wi-Fi để tiết kiệm dung lượng.' : 'Bạn nên kết nối Wi-Fi ổn định trong khi tải.'}`,
+              confirmText: 'Tải mô hình ngay',
+              cancelText: 'Hủy',
+              confirmVariant: 'primary',
+            });
+            if (!confirmed) return;
+            kokoroClient.setModelDownloadConfirmed(true);
+          }
 
-          kokoroClient.setModelDownloadConfirmed(true);
           handleChange('useLocalKokoroTTS', true);
           kokoroClient.loadModel().catch((err) => {
             toast('Tải mô hình thất bại: ' + (err?.message || String(err)), { type: 'error' });

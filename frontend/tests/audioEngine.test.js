@@ -11,6 +11,7 @@ Object.defineProperty(globalThis, 'localStorage', {
 });
 
 const { AudioEngine, audioEngine } = await import('../src/services/audioEngine.js');
+const { kokoroClient } = await import('../src/services/kokoroClient.js');
 
 test('AudioEngine khởi tạo với giọng mặc định và cache LRU 60 phần tử', () => {
   const engine = new AudioEngine();
@@ -597,6 +598,55 @@ test('Mobile audio priming: primeMobileAudio kích hoạt silent pulse và resum
 
   assert.equal(resumed, true, 'AudioContext phải được resume khi prime');
   assert.equal(bufferSourceStarted, true, 'BufferSource rỗng phải được start để giữ user gesture token');
+});
+
+test('Kokoro TTS prefetch: ưu tiên 3 từ vựng trước, 3 câu ví dụ sau, và khi hoàn tất tự động nạp thẻ thứ 4', async () => {
+  const engine = new AudioEngine();
+  const mockCards = [
+    { term: 'word1 (n)\nExample 1.' },
+    { term: 'word2 (v)\nExample 2.' },
+    { term: 'word3 (adj)\nExample 3.' },
+    { term: 'word4 (adv)\nExample 4.' },
+    { term: 'word5 (prep)\nExample 5.' },
+  ];
+
+  const prefetchCalls = [];
+  const origPrefetchPriority = kokoroClient.prefetchWordsPriority;
+  kokoroClient.prefetchWordsPriority = async (hw, ex, voice, rate) => {
+    prefetchCalls.push({ hw, ex });
+  };
+
+  const origGetItem = globalThis.localStorage.getItem;
+  globalThis.localStorage.getItem = (key) => {
+    if (key === 'quizlet_jenny_settings_v1') {
+      return JSON.stringify({ useLocalKokoroTTS: true, speechVoice: 'bf_emma' });
+    }
+    return origGetItem ? origGetItem(key) : null;
+  };
+
+  try {
+    engine.cards = mockCards;
+    engine.currentIndex = 0;
+    engine.prefetchCurrentWindow();
+
+    // Lần 1: Cửa sổ 3 thẻ đầu tiên (word1, word2, word3)
+    assert.equal(prefetchCalls.length, 1);
+    assert.deepEqual(prefetchCalls[0].hw, ['word1', 'word2', 'word3'], '3 từ vựng tiếp theo phải nạp trước');
+    assert.deepEqual(prefetchCalls[0].ex, ['Example 1.', 'Example 2.', 'Example 3.'], '3 câu ví dụ phải nạp sau');
+    assert.equal(engine.lookaheadIndex, 3, 'lookaheadIndex phải trỏ tới thẻ thứ 4');
+
+    // Giả lập khi hàng đợi prefetch rỗng (drained)
+    engine.handlePrefetchDrained();
+
+    // Lần 2: Tự động gối đầu nạp thẻ thứ 4 (word4)
+    assert.equal(prefetchCalls.length, 2);
+    assert.deepEqual(prefetchCalls[1].hw, ['word4'], 'Thẻ thứ 4: từ vựng nạp trước');
+    assert.deepEqual(prefetchCalls[1].ex, ['Example 4.'], 'Thẻ thứ 4: câu ví dụ nạp sau');
+    assert.equal(engine.lookaheadIndex, 4, 'lookaheadIndex tăng lên thẻ thứ 5');
+  } finally {
+    kokoroClient.prefetchWordsPriority = origPrefetchPriority;
+    globalThis.localStorage.getItem = origGetItem;
+  }
 });
 
 

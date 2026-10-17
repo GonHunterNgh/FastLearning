@@ -49,11 +49,19 @@ export class AudioEngine {
     this._autoUnlockBound = false;
     this._mobilePrimingBound = false;
     this._visibilityHandlerBound = false;
+    this.lookaheadIndex = null;
 
     // Lắng nghe từng từ được Kokoro sinh xong (Decoupled per-word instant emit)
     if (kokoroClient && typeof kokoroClient.addWordListener === 'function') {
       this._unsubKokoroWord = kokoroClient.addWordListener(({ word, voice, blob, cacheKey }) => {
         this.ingestAudioBlob(word, voice, blob, true, cacheKey).catch(() => {});
+      });
+    }
+
+    // Tự động gối đầu nạp tiếp từ thứ 4, thứ 5 khi hàng đợi prefetch đã rảnh (Greedy Auto-Chaining Lookahead)
+    if (kokoroClient && typeof kokoroClient.addDrainListener === 'function') {
+      this._unsubKokoroDrain = kokoroClient.addDrainListener(() => {
+        this.handlePrefetchDrained();
       });
     }
 
@@ -574,15 +582,11 @@ export class AudioEngine {
   prefetchCurrentWindow() {
     if (!this.cards || this.cards.length === 0) return;
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
-    const isMobile = typeof navigator !== 'undefined' && (
-      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-    );
-    const windowSize = settings.useLocalKokoroTTS ? (isMobile ? 2 : 3) : 10;
-    const options = (settings.useLocalKokoroTTS && isMobile)
-      ? { ...this.prefetchOptions, headwordsOnly: true }
-      : this.prefetchOptions;
+    // Khi dùng Kokoro TTS: luôn nạp trước 3 thẻ tiếp theo (ưu tiên 3 từ vựng trước, sau đó là 3 câu ví dụ)
+    const windowSize = settings.useLocalKokoroTTS ? 3 : 10;
+    const options = this.prefetchOptions;
     const windowCards = this.cards.slice(this.currentIndex, this.currentIndex + windowSize);
+    this.lookaheadIndex = this.currentIndex + windowSize;
     this.prefetchCardsNow(windowCards, this.activeVoice, options);
   }
 
@@ -595,7 +599,35 @@ export class AudioEngine {
     const windowSize = isMobile ? 2 : 3;
     const options = isMobile ? { ...this.prefetchOptions, headwordsOnly: true } : this.prefetchOptions;
     const trialCards = this.cards.slice(this.trialBaseIndex, this.trialBaseIndex + windowSize);
+    this.lookaheadIndex = this.trialBaseIndex + windowSize;
     this.prefetchCardsNow(trialCards, this.activeVoice, options);
+  }
+
+  /**
+   * Tự động gối đầu: khi hàng đợi prefetch đã hoàn thành hết (3 từ vựng + 3 câu ví dụ),
+   * tiếp tục sinh âm thanh cho thẻ thứ 4 (từ vựng + câu ví dụ), rồi thứ 5...
+   */
+  handlePrefetchDrained() {
+    const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+    if (!settings.useLocalKokoroTTS) return;
+    if (!this.cards || this.cards.length === 0) return;
+    if (typeof this.lookaheadIndex !== 'number') return;
+    if (this.lookaheadIndex >= this.cards.length) return;
+
+    const targetCard = this.cards[this.lookaheadIndex];
+    this.lookaheadIndex++;
+    if (!targetCard) return;
+
+    // Trích xuất từ vựng chính và câu ví dụ của thẻ thứ 4+
+    const hw = this.extractWords(targetCard, { headwordsOnly: true });
+    const all = this.extractWords(targetCard, {});
+    const ex = all.filter((w) => !hw.includes(w));
+
+    if (hw.length > 0 || ex.length > 0) {
+      const kokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+      const kokoroRate = settings.speechRate || this.activeRate;
+      kokoroClient.prefetchWordsPriority(hw, ex, kokoroVoice, kokoroRate).catch(() => {});
+    }
   }
 
   /**
