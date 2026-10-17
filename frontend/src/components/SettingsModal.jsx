@@ -42,6 +42,7 @@ export default function SettingsModal({
   const kokoroAudioRef = useRef(null);
   const previewAudioRef = kokoroAudioRef;
   const kokoroUrlRef = useRef(null);
+  const isTogglingKokoroRef = useRef(false);
   const [pushStatus, setPushStatus] = useState(() => getNotificationPermissionState());
   const [isPushSubscribing, setIsPushSubscribing] = useState(false);
   const [pushMsg, setPushMsg] = useState('');
@@ -128,17 +129,34 @@ export default function SettingsModal({
   const { confirmDialog } = useConfirm();
 
   const handleToggleKokoro = async () => {
-    const nextVal = !settings.useLocalKokoroTTS;
-    if (nextVal && kokoroState.status !== 'ready' && !kokoroClient.hasConfirmedModelDownload()) {
-      const isMetered = kokoroClient.isDataSaverOrMetered();
-      if (isMetered) {
-        toast('Lưu ý: Bạn đang dùng mạng di động. Gói giọng đọc AI tự nhiên sẽ cần tải lần đầu (khuyên dùng Wi-Fi).', { type: 'info' });
-      } else {
-        toast('Lưu ý: Giọng đọc AI tự nhiên cần tải gói dữ liệu giọng đọc lần đầu (khuyên dùng Wi-Fi).', { type: 'info' });
+    if (isTogglingKokoroRef.current) return;
+    isTogglingKokoroRef.current = true;
+    try {
+      const nextVal = !settings.useLocalKokoroTTS;
+      if (nextVal) {
+        if (kokoroState.status !== 'ready') {
+          const isMetered = kokoroClient.isDataSaverOrMetered();
+          const confirmed = await confirmDialog({
+            title: `Tải gói mô hình AI (~${KOKORO_MODEL_SIZE_MB} MB)?`,
+            message: `Để sử dụng giọng đọc tự nhiên ngoại tuyến chuẩn phòng thu, thiết bị sẽ tải gói mô hình AI (~${KOKORO_MODEL_SIZE_MB} MB). ${isMetered ? 'Bạn đang kết nối mạng di động, nên chuyển sang Wi-Fi để tiết kiệm dung lượng.' : 'Bạn nên kết nối Wi-Fi ổn định trong khi tải.'}`,
+            confirmText: 'Tải mô hình ngay',
+            cancelText: 'Hủy',
+            confirmVariant: 'primary',
+          });
+          if (!confirmed) return;
+
+          kokoroClient.setModelDownloadConfirmed(true);
+          handleChange('useLocalKokoroTTS', true);
+          kokoroClient.loadModel().catch((err) => {
+            toast('Tải mô hình thất bại: ' + (err?.message || String(err)), { type: 'error' });
+          });
+          return;
+        }
       }
-      kokoroClient.setModelDownloadConfirmed(true);
+      handleChange('useLocalKokoroTTS', nextVal);
+    } finally {
+      isTogglingKokoroRef.current = false;
     }
-    handleChange('useLocalKokoroTTS', nextVal);
   };
 
   const stopAllTestingAudio = () => {
@@ -229,14 +247,15 @@ export default function SettingsModal({
   const handleDeleteKokoroModel = async () => {
     const confirmed = await confirmDialog({
       title: 'Xóa gói mô hình AI?',
-      message: 'Gói mô hình AI (~290 MB) sẽ được xóa khỏi bộ nhớ trình duyệt để giải phóng dung lượng. Âm thanh các từ bạn đã học vẫn được giữ nguyên vẹn.',
+      message: `Gói mô hình AI (~${KOKORO_MODEL_SIZE_MB} MB) sẽ được xóa khỏi bộ nhớ trình duyệt để giải phóng dung lượng. Âm thanh các từ bạn đã học vẫn được giữ nguyên vẹn.`,
       confirmText: 'Xóa mô hình',
       confirmVariant: 'danger',
     });
     if (!confirmed) return;
     try {
       await kokoroClient.deleteModelCache();
-      toast('Đã xóa mô hình AI và giải phóng ~290MB bộ nhớ', { type: 'success' });
+      handleChange('useLocalKokoroTTS', false);
+      toast('Đã xóa mô hình AI và tắt giọng đọc tự nhiên', { type: 'success' });
     } catch {
       toast('Không thể xóa mô hình', { type: 'error' });
     }

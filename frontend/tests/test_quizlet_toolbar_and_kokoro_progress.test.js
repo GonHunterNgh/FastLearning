@@ -58,6 +58,13 @@ test('SettingsModal.jsx: Thanh tiến trình % tải Kokoro và badge Đã sẵn
   // Khi ready hiển thị badge xanh Đã sẵn sàng ngoại tuyến
   assert.match(settingsContent, /kokoroState\.status === 'ready'/, 'Phải kiểm tra trạng thái ready');
   assert.match(settingsContent, /Đã sẵn sàng ngoại tuyến/, 'Hiển thị badge Đã sẵn sàng ngoại tuyến khi ready');
+
+  // Khi toggle Kokoro phải có xác nhận confirmDialog và gọi loadModel()
+  assert.match(settingsContent, /handleToggleKokoro[\s\S]*?confirmDialog\(\{[\s\S]*?Tải gói mô hình AI/, 'Bật Kokoro khi chưa ready phải hỏi confirmDialog');
+  assert.match(settingsContent, /handleToggleKokoro[\s\S]*?kokoroClient\.loadModel\(\)/, 'Bật Kokoro khi confirmed phải gọi kokoroClient.loadModel()');
+
+  // Khi xóa model phải tự động tắt toggle useLocalKokoroTTS
+  assert.match(settingsContent, /handleDeleteKokoroModel[\s\S]*?handleChange\('useLocalKokoroTTS',\s*false\)/, 'Xóa model phải tự động tắt toggle useLocalKokoroTTS');
 });
 
 test('LearnMode.jsx: Nút Hoàn tác (RotateCcw) nằm ở quizlet-ctrl-left (bên trái nút Chưa thuộc) chống dính nút trên mobile', () => {

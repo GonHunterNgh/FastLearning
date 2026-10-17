@@ -19,7 +19,7 @@ export const KOKORO_VOICES = [
 
 export const DEFAULT_KOKORO_VOICE = 'bf_emma';
 export const KOKORO_MODEL_SIZE_MB = 290;
-export const KOKORO_CONFIRM_STORAGE_KEY = 'quizfast_kokoro_80mb_confirmed_v1';
+export const KOKORO_CONFIRM_STORAGE_KEY = 'quizfast_kokoro_q4_confirmed_v2';
 
 /**
  * Chuyển đổi chuỗi tốc độ (예: '-20%', '0%', '+20%') hoặc số sang hệ số speed chuẩn (0.5 -> 2.0)
@@ -125,6 +125,7 @@ export class KokoroClient {
         localStorage.setItem(KOKORO_CONFIRM_STORAGE_KEY, 'true');
       } else {
         localStorage.removeItem(KOKORO_CONFIRM_STORAGE_KEY);
+        localStorage.removeItem('quizfast_kokoro_80mb_confirmed_v1');
       }
     } catch {}
   }
@@ -242,10 +243,22 @@ export class KokoroClient {
    * Giải phóng bộ nhớ RAM của model
    */
   unload() {
+    this.status = 'idle';
+    this.progress = null;
+
+    for (const [, req] of this.pendingRequests.entries()) {
+      try {
+        req.reject(new Error('Model unloaded'));
+      } catch (_) {}
+    }
+    this.pendingRequests.clear();
+
     if (this.worker) {
       try {
         this.worker.postMessage({ type: 'unload' });
+        this.worker.terminate();
       } catch (_) {}
+      this.worker = null;
     }
     if (this._fallbackInstance) {
       try {
@@ -255,6 +268,7 @@ export class KokoroClient {
       } catch (_) {}
       this._fallbackInstance = null;
     }
+    this._notify();
   }
 
   /**
@@ -544,14 +558,22 @@ export class KokoroClient {
     this.setModelDownloadConfirmed(false);
     this._notify();
     let deletedAny = false;
-    if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
+    if (typeof caches !== 'undefined') {
       try {
-        const keys = await caches.keys();
-        for (const key of keys) {
-          if (/transformers|kokoro/i.test(key)) {
-            const res = await caches.delete(key);
-            if (res) deletedAny = true;
+        const toDelete = new Set(['transformers-cache', 'kokoro-voices']);
+        if (typeof caches.keys === 'function') {
+          const keys = await caches.keys();
+          for (const key of keys) {
+            if (/transformers|kokoro|onnx/i.test(key)) {
+              toDelete.add(key);
+            }
           }
+        }
+        for (const name of toDelete) {
+          try {
+            const res = await caches.delete(name);
+            if (res) deletedAny = true;
+          } catch (_) {}
         }
       } catch (_) {}
     }
