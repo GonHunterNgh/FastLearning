@@ -433,7 +433,7 @@ function LearnMode({
     if (!currentCard) return;
     const parsed = parseCardTerm(currentCard.term);
     setEditWord(parsed.cleanWord || currentCard.term);
-    setEditPos(parsed.pos?.tag || '');
+    setEditPos(parsed.pos?.tag || resolvePos(currentCard.pos)?.tag || '');
     setEditDef(currentCard.definition || '');
     setEditIpa(currentCard.ipa || '');
     setEditExample(currentCard.example || parsed.exampleText || '');
@@ -453,6 +453,7 @@ function LearnMode({
     const updatedCard = {
       ...editingCard,
       term: finalTerm,
+      pos: pos || null,
       definition: editDef.trim(),
       ipa: editIpa.trim(),
       example: editExample.trim(),
