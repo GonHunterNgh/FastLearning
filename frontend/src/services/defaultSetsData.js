@@ -142,8 +142,8 @@ export const QUICK_TRIAL_SET = [
 
 export const KOKORO_TRIAL_SET = {
   id: "set-kokoro-trial",
-  title: "⚡ Thử nghiệm Kokoro Offline (100% Chưa Cache)",
-  description: "Bộ từ vựng hoàn toàn mới, chưa từng có trên server hay máy để kiểm tra phát âm on-device & prefetch thông minh.",
+  title: "⚡ Thử nghiệm Giọng Đọc AI Tự Nhiên (100% Chưa Cache)",
+  description: "Bộ từ vựng hoàn toàn mới, chưa từng có trên máy để kiểm tra phát âm on-device & nạp trước thông minh.",
   createdAt: "2026-10-13T18:00:00.000Z",
   cards: [
     {

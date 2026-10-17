@@ -27,6 +27,8 @@ artifacts/
 run.sh
 start.sh
 stop.sh
+audio_samples_preview/
+reports/
 
 # AI planning & exchange logs
 PLAN.md

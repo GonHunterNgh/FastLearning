@@ -140,26 +140,41 @@ export class AudioEngine {
   prewarm() {
     try {
       const ctx = this.getOrCreateAudioContext();
-      if (!ctx) return null;
+      if (ctx) {
+        if ((ctx.state === 'suspended' || ctx.state === 'interrupted') && typeof ctx.resume === 'function') {
+          ctx.resume().then(() => {
+            this.needsResumeOnUserGesture = false;
+          }).catch((err) => {
+            console.warn('AudioContext resume failed in prewarm:', err);
+            if (this.isNotAllowedError(err)) {
+              this.needsResumeOnUserGesture = true;
+            }
+          });
+        }
 
-      if ((ctx.state === 'suspended' || ctx.state === 'interrupted') && typeof ctx.resume === 'function') {
-        ctx.resume().then(() => {
-          this.needsResumeOnUserGesture = false;
-        }).catch((err) => {
-          console.warn('AudioContext resume failed in prewarm:', err);
-          if (this.isNotAllowedError(err)) {
-            this.needsResumeOnUserGesture = true;
-          }
-        });
+        if (typeof ctx.createBuffer === 'function' && typeof ctx.createBufferSource === 'function') {
+          const buffer = ctx.createBuffer(1, 1, ctx.sampleRate || 22050);
+          const source = ctx.createBufferSource();
+          source.buffer = buffer;
+          source.connect(ctx.destination);
+          source.start(0);
+        }
       }
 
-      if (typeof ctx.createBuffer === 'function' && typeof ctx.createBufferSource === 'function') {
-        const buffer = ctx.createBuffer(1, 1, ctx.sampleRate || 22050);
-        const source = ctx.createBufferSource();
-        source.buffer = buffer;
-        source.connect(ctx.destination);
-        source.start(0);
+      // Mở khóa phiên phát âm thanh HTML5 đồng thời trên Mobile (iOS Safari / Android)
+      if (typeof Audio !== 'undefined') {
+        if (!this._dummyAudio) {
+          this._dummyAudio = new Audio();
+          this._dummyAudio.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+        }
+        const playPromise = this._dummyAudio.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise.then(() => {
+            if (this._dummyAudio) this._dummyAudio.pause();
+          }).catch(() => {});
+        }
       }
+
       return ctx;
     } catch (err) {
       console.warn('Audio prewarm silent buffer failed:', err);
@@ -406,15 +421,28 @@ export class AudioEngine {
   prefetchCurrentWindow() {
     if (!this.cards || this.cards.length === 0) return;
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
-    const windowSize = settings.useLocalKokoroTTS ? 3 : 10;
+    const isMobile = typeof navigator !== 'undefined' && (
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    );
+    const windowSize = settings.useLocalKokoroTTS ? (isMobile ? 2 : 3) : 10;
+    const options = (settings.useLocalKokoroTTS && isMobile)
+      ? { ...this.prefetchOptions, headwordsOnly: true }
+      : this.prefetchOptions;
     const windowCards = this.cards.slice(this.currentIndex, this.currentIndex + windowSize);
-    this.prefetchCardsNow(windowCards, this.activeVoice, this.prefetchOptions);
+    this.prefetchCardsNow(windowCards, this.activeVoice, options);
   }
 
   prefetchTrialWindow() {
     if (!this.cards || this.cards.length === 0) return;
-    const trialCards = this.cards.slice(this.trialBaseIndex, this.trialBaseIndex + 3);
-    this.prefetchCardsNow(trialCards, this.activeVoice, this.prefetchOptions);
+    const isMobile = typeof navigator !== 'undefined' && (
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    );
+    const windowSize = isMobile ? 2 : 3;
+    const options = isMobile ? { ...this.prefetchOptions, headwordsOnly: true } : this.prefetchOptions;
+    const trialCards = this.cards.slice(this.trialBaseIndex, this.trialBaseIndex + windowSize);
+    this.prefetchCardsNow(trialCards, this.activeVoice, options);
   }
 
   stop() {

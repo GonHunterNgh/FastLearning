@@ -59,7 +59,11 @@ export class KokoroClient {
     this._isPrefetchPaused = false;
     this._isUserRequestActive = false;
     this._activeUserRequests = 0;
-    this._throttleDelayMs = 1000;
+    const isMobile = typeof navigator !== 'undefined' && (
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    );
+    this._throttleDelayMs = isMobile ? 1200 : 1000;
     this._priorityYieldDelayMs = 300;
   }
 
@@ -202,14 +206,37 @@ export class KokoroClient {
   async _getInThreadInstance() {
     if (this._fallbackInstance) return this._fallbackInstance;
     const { KokoroTTS } = await import('kokoro-js');
+    const isMobile = typeof navigator !== 'undefined' && (
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    );
     this._fallbackInstance = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
-      dtype: 'q8',
+      dtype: isMobile ? 'q4' : 'q8',
       progress_callback: (p) => {
         this.progress = p;
         this._notify();
       },
     });
     return this._fallbackInstance;
+  }
+
+  /**
+   * Giải phóng bộ nhớ RAM của model
+   */
+  unload() {
+    if (this.worker) {
+      try {
+        this.worker.postMessage({ type: 'unload' });
+      } catch (_) {}
+    }
+    if (this._fallbackInstance) {
+      try {
+        if (typeof this._fallbackInstance.dispose === 'function') {
+          this._fallbackInstance.dispose();
+        }
+      } catch (_) {}
+      this._fallbackInstance = null;
+    }
   }
 
   /**
