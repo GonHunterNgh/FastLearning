@@ -64,8 +64,10 @@ def validate_ssml_params(voice: str, rate: str = "0%", pitch: str = "0%", allow_
 POS_TAG_PATTERN = re.compile(
     r"\s*\((?:n(?:\.|oun)?|v(?:\.|erb)?|a(?:dj(?:\.|ective)?)?|adv(?:\.|erb)?|"
     r"prep(?:\.|osition)?|conj(?:\.|unction)?|pron(?:\.|oun)?|interj(?:\.|ection)?|"
-    r"phr\s*v|phrasal\s*verb|idiom|"
-    r"n[,\/]\s*v|v[,\/]\s*n|noun[,\/]\s*verb|verb[,\/]\s*noun)\)\s*",
+    r"art(?:icle)?|det(?:erminer)?|mod(?:al)?|num(?:ber)?|ord(?:inal)?|"
+    r"phr\s*v|phrasal\s*verb|idiom|phrase|"
+    r"n[,\/]\s*v|v[,\/]\s*n|noun[,\/]\s*verb|verb[,\/]\s*noun|"
+    r"prep[,\/]\s*adv|adv[,\/]\s*prep)\)\s*",
     re.IGNORECASE,
 )
 

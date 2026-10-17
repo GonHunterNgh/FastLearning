@@ -62,6 +62,37 @@ export async function requestPersistentStorage() {
 }
 
 /**
+ * Kiểm tra nhanh xem key đã có trong IndexedDB chưa mà KHÔNG mở transaction readwrite
+ * @param {string} key - Ví dụ: "kokoro:bf_emma:abandon"
+ * @returns {Promise<boolean>}
+ */
+export async function hasLocalAudio(key) {
+  if (!key) return false;
+  const db = await openLocalAudioDb();
+  if (!db) return false;
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.count ? store.count(key) : store.getKey(key);
+
+      req.onsuccess = () => {
+        if (typeof req.result === 'number') {
+          resolve(req.result > 0);
+        } else {
+          resolve(req.result !== undefined);
+        }
+      };
+
+      req.onerror = () => resolve(false);
+    } catch (_) {
+      resolve(false);
+    }
+  });
+}
+
+/**
  * Lấy audio blob từ IndexedDB theo cache key
  * @param {string} key - Ví dụ: "kokoro:bf_emma:abandon"
  * @returns {Promise<Blob|null>}

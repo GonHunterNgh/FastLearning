@@ -41,7 +41,7 @@ def get_today_schedules(
     phù hợp với lớp của học viên.
     Khách vãng lai (user is None) sẽ nhận danh sách rỗng (khách chỉ xem bộ từ mặc định).
     """
-    if not user:
+    if not user or not user.is_approved:
         return []
 
     target_date = date.strip() if (date and date.strip()) else datetime.now(VN_TZ).strftime("%Y-%m-%d")
@@ -135,7 +135,7 @@ def create_schedule(
         notification_payload = {
             "title": f"✨ Bạn ơi, giáo viên vừa giao bài mới nè! 💌",
             "body": f"Bộ từ '{schedule.set_title}' đang đợi bạn khám phá á. {schedule.note or 'Vào luyện xíu là thuộc ngay thui nè bạn ei!'} 🥰",
-            "url": f"/?set_id={schedule.set_id}",
+            "url": f"/?share_set={schedule.set_id}",
             "tag": f"schedule-{schedule.id}",
             "icon": "/logo192.png",
             "badge": "/logo192.png",

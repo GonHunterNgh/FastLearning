@@ -46,6 +46,7 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
 
   const handleSaveTime = async () => {
     setIsWorking(true);
+    setErrMsg('');
     try {
       await updateUserReminderTime(reminderTime);
       try {
@@ -53,9 +54,12 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
         u.reminder_time = reminderTime;
         localStorage.setItem('quizfast_user_v1', JSON.stringify(u));
       } catch {}
-    } catch {}
-    setIsWorking(false);
-    if (onDone) onDone();
+      if (onDone) onDone();
+    } catch (err) {
+      setErrMsg(err.message || 'Không lưu được giờ nhắc học. Vui lòng thử lại.');
+    } finally {
+      setIsWorking(false);
+    }
   };
 
   return (

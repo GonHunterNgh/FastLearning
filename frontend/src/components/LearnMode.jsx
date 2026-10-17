@@ -166,10 +166,14 @@ function LearnMode({
   const prevCardIdRef = useRef(null);
   const prevShowingEnglishRef = useRef(false);
 
-  // Prefetch: nạp deck Học vào engine 1 lần khi đổi bộ (key theo set.id, không theo object identity)
+  // Prefetch: nạp reviewQueue thực tế vào engine khi bắt đầu hoặc khi hàng đợi thay đổi
   useEffect(() => {
-    audioEngine.setCards(initializedCards);
-  }, [set?.id]);
+    if (reviewQueue && reviewQueue.length > 0) {
+      audioEngine.setCards(reviewQueue);
+    } else if (initializedCards && initializedCards.length > 0) {
+      audioEngine.setCards(initializedCards);
+    }
+  }, [set?.id, reviewQueue.length > 0 ? reviewQueue[0]?.id : null]);
 
   // Handle Escape key to exit Focus Mode
   useEffect(() => {
@@ -267,13 +271,19 @@ function LearnMode({
     };
   }, [currentCard, todayStr]);
 
-  // Notify parent of card change
+  // Notify parent and audioEngine of card change
   useEffect(() => {
-    if (onCardChange && currentCard) {
-      const fullCards = set?.cards || [];
-      const idx = fullCards.findIndex((c) => c.id === currentCard.id);
-      if (idx !== -1) {
-        onCardChange(idx);
+    if (currentCard) {
+      const queueIdx = Array.isArray(reviewQueue) ? reviewQueue.findIndex((c) => c.id === currentCard.id) : -1;
+      const effectiveIndex = queueIdx !== -1 ? queueIdx : 0;
+      audioEngine.onCardChange(effectiveIndex);
+
+      if (onCardChange) {
+        const fullCards = set?.cards || [];
+        const idx = fullCards.findIndex((c) => c.id === currentCard.id);
+        if (idx !== -1) {
+          onCardChange(idx);
+        }
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

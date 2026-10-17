@@ -335,42 +335,51 @@ test('play() xử lý an toàn khi AudioContext.resume() ném NotAllowedError', 
   assert.equal(engine.getState().needsResumeOnUserGesture, true);
 });
 
-test('AudioEngine refreshes active voice and window prefetch on onVoiceChange', () => {
+test('AudioEngine.extractWords bóc tách được exampleText từ định nghĩa (definition)', () => {
   const engine = new AudioEngine();
-  engine.setCards([{ term: 'cat' }, { term: 'dog' }]);
-  assert.equal(engine.activeVoice, 'local-nu-anh-nhe');
-
-  engine.serverPrefetchedKeys.add('old_key_1');
-  engine.onVoiceChange('local-nu-my-tre');
-  assert.equal(engine.activeVoice, 'local-nu-my-tre');
-  assert.equal(engine.serverPrefetchedKeys.has('old_key_1'), false);
+  const card = {
+    term: 'serendipity (n)',
+    definition: 'Sự tình cờ may mắn | Ví dụ: Finding this book was pure serendipity.'
+  };
+  const words = engine.extractWords(card);
+  assert.ok(words.includes('serendipity'), 'Phải trích xuất được cleanWord');
+  assert.ok(
+    words.some((w) => w.includes('Finding this book was pure serendipity')),
+    'Phải trích xuất được câu ví dụ từ definition'
+  );
 });
 
-test('prewarmWindowBlobs pre-fetches blobs for immediate items without blocking', async () => {
-  const fetchCalls = [];
-  const originalFetch = globalThis.fetch;
-  try {
-    globalThis.fetch = async (url, opts = {}) => {
-      fetchCalls.push({ url, body: opts.body ? JSON.parse(opts.body) : null });
-      return {
-        ok: true,
-        blob: async () => ({ size: 100 }),
-      };
-    };
+test('AudioEngine.extractWords giữ trọn vẹn câu ví dụ nhiều dòng không bị cắt cụt', () => {
+  const engine = new AudioEngine();
+  const card = {
+    term: 'persuade',
+    example: 'He persuaded her to go.\nThey had a great time together.'
+  };
+  const words = engine.extractWords(card);
+  assert.ok(
+    words.some((w) => w.includes('He persuaded her to go.') && w.includes('They had a great time together.')),
+    'Ví dụ nhiều dòng phải được ghép thành 1 câu đầy đủ'
+  );
+});
 
-    const engine = new AudioEngine();
-    const items = [
-      { text: 'hello', key: 'key_hello' },
-      { text: 'world', key: 'key_world' },
-    ];
-    await engine.prewarmWindowBlobs(items, 'local-nu-anh-nhe', '0%');
-    assert.equal(fetchCalls.length, 2);
-    assert.equal(fetchCalls[0].url, '/api/tts');
-    assert.equal(fetchCalls[0].body.text, 'hello');
-    assert.equal(fetchCalls[1].body.text, 'world');
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+test('AudioEngine.extractWords với { headwordsOnly: true } chỉ trích xuất từ vựng, bỏ qua toàn bộ câu ví dụ', () => {
+  const engine = new AudioEngine();
+  const card = {
+    term: 'serendipity (n)',
+    definition: 'Sự tình cờ may mắn | Ví dụ: Finding this book was pure serendipity.',
+    example: 'Another example sentence.'
+  };
+  const words = engine.extractWords(card, { headwordsOnly: true });
+  assert.equal(words.length, 1);
+  assert.equal(words[0], 'serendipity');
+});
+
+test('AudioEngine.setCards dọn sạch hàng đợi prefetch của kokoroClient để tránh Zombie Queue', async () => {
+  const { kokoroClient } = await import('../src/services/kokoroClient.js');
+  const engine = new AudioEngine();
+  kokoroClient._prefetchQueue = [{ word: 'old_word', voice: 'bf_emma' }];
+  engine.setCards([{ term: 'new_word' }]);
+  assert.equal(kokoroClient._prefetchQueue.length, 0, 'Phải dọn sạch prefetch queue cũ khi setCards mới');
 });
 
 

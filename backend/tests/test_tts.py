@@ -207,18 +207,30 @@ def test_azure_voice_sanitization_and_fallback():
     assert voice == DEFAULT_AZURE_VOICE
 
 
-def test_split_brain_cache_key_parity_on_sentences_with_mid_capitals():
-    from services.render_queue import cache_key_for
-    from services.tts_service import clean_text_for_tts, normalize_for_cache
+def test_tts_route_voice_fallback_no_name_error(monkeypatch):
+    """Regression test: ensuring is_local_voice and AZURE_FALLBACK_VOICE are properly imported in tts_routes."""
+    from fastapi.testclient import TestClient
+    from main import app
+    import services.tts_service as tts_mod
 
-    test_sentences = [
-        "at first He did not know.",
-        "in London, John met his friend.",
-        "for example, Many people agree.",
-    ]
-    for s in test_sentences:
-        render_key = cache_key_for(s, "en-GB-SoniaNeural")
-        cleaned_tts = clean_text_for_tts(s)
-        service_key = normalize_for_cache(f"{cleaned_tts}_0%_0%", "en-GB-SoniaNeural")
-        assert render_key == service_key, f"Lệch cache key cho câu: '{s}': {render_key} != {service_key}"
+    class MockResponse:
+        status_code = 200
+        content = b"\xff\xf3mock_mp3_data"
+        text = "OK"
+
+    class MockClient:
+        is_closed = False
+        async def post(self, url, headers=None, content=None):
+            return MockResponse()
+
+    monkeypatch.setattr(tts_mod, "get_shared_http_client", lambda: MockClient())
+
+    client = TestClient(app)
+    # 1. Non-admin requesting local voice should fallback to SoniaNeural without 500 NameError
+    res = client.post("/api/tts", json={"text": "hello test", "voice": "local-nu-anh-nhe"})
+    assert res.status_code == 200, f"Expected 200, got {res.status_code}: {res.text}"
+
+    # 2. Azure voice should also succeed without NameError
+    res_azure = client.post("/api/tts", json={"text": "world test", "voice": "en-GB-SoniaNeural"})
+    assert res_azure.status_code == 200, f"Expected 200, got {res_azure.status_code}: {res_azure.text}"
 

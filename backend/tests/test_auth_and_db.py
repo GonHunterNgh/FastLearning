@@ -177,3 +177,160 @@ def test_config_jwt_secret():
     assert hasattr(config, "JWT_SECRET")
     assert len(config.JWT_SECRET.encode("utf-8")) >= 32
 
+
+def test_delete_user_with_activity_logs_cascade():
+    """Xóa user đã có UserActivityLog không được sập 500 mà phải cascade delete thành công."""
+    from database import SessionLocal
+    from auth import create_access_token
+    db = SessionLocal()
+    try:
+        # Clean up if existed
+        old_user = db.query(models.User).filter(models.User.username == "cascade_test_user").first()
+        if old_user:
+            db.delete(old_user)
+            db.commit()
+
+        user = models.User(
+            username="cascade_test_user",
+            hashed_password="pw",
+            role="user",
+            is_approved=True,
+            full_name="Cascade Test",
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+        log = models.UserActivityLog(
+            user_id=user.id,
+            activity_date="2026-10-16",
+            cards_studied=5,
+        )
+        sub = models.PushSubscription(
+            user_id=user.id,
+            endpoint=f"https://push.example.com/{user.id}",
+            p256dh="key",
+            auth="auth",
+        )
+        fb = models.Feedback(
+            user_id=user.id,
+            message="Test feedback",
+        )
+        db.add_all([log, sub, fb])
+        db.commit()
+
+        # Get admin token
+        admin = db.query(models.User).filter(models.User.role == "admin").first()
+        token = create_access_token({"sub": str(admin.id), "username": admin.username, "role": admin.role})
+
+        # Delete user via admin API
+        res = client.delete(f"/api/admin/users/{user.id}", headers={"Authorization": f"Bearer {token}"})
+        assert res.status_code == 200, res.text
+
+        # Verify cascade deleted
+        assert db.query(models.User).filter(models.User.id == user.id).first() is None
+        assert db.query(models.UserActivityLog).filter(models.UserActivityLog.user_id == user.id).first() is None
+        assert db.query(models.PushSubscription).filter(models.PushSubscription.user_id == user.id).first() is None
+        assert db.query(models.Feedback).filter(models.Feedback.user_id == user.id).first() is None
+    finally:
+        db.close()
+
+
+def test_approve_by_token_escapes_xss():
+    """Kiểm tra HTMLResponse của approve-by-token escape HTML trong full_name."""
+    from database import SessionLocal
+    from routes.auth_routes import create_approval_token
+    db = SessionLocal()
+    try:
+        # Clean up if existed
+        old_user = db.query(models.User).filter(models.User.username == "xss_user").first()
+        if old_user:
+            db.delete(old_user)
+            db.commit()
+
+        user = models.User(
+            username="xss_user",
+            hashed_password="pw",
+            full_name='<img src=x onerror="alert(1)">',
+            role="user",
+            is_approved=False,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+        token = create_approval_token(user.id, user.username)
+        res = client.get(f"/api/admin/approve-by-token?token={token}")
+        assert res.status_code == 200
+        assert '<img src=x onerror="alert(1)">' not in res.text
+        assert '&lt;img src=x' in res.text
+    finally:
+        db.close()
+
+
+def test_purge_quizlet_cache_requires_admin():
+    """Chỉ Admin mới có quyền xóa cache Quizlet."""
+    from database import SessionLocal
+    from auth import create_access_token
+    db = SessionLocal()
+    try:
+        # 1. Không có token -> 401
+        res = client.delete("/api/import-quizlet/cache/test_set_123")
+        assert res.status_code in (401, 403), res.text
+
+        # 2. Token user thường -> 403
+        user = models.User(username="regular_import_user", hashed_password="pw", role="user", is_approved=True)
+        # Clean up if existed
+        old_u = db.query(models.User).filter(models.User.username == "regular_import_user").first()
+        if old_u:
+            db.delete(old_u)
+            db.commit()
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+        user_token = create_access_token({"sub": str(user.id), "username": user.username, "role": user.role})
+        res_user = client.delete(
+            "/api/import-quizlet/cache/test_set_123",
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+        assert res_user.status_code == 403
+
+        # 3. Token admin -> 200
+        admin = db.query(models.User).filter(models.User.role == "admin").first()
+        admin_token = create_access_token({"sub": str(admin.id), "username": admin.username, "role": admin.role})
+        res_admin = client.delete(
+            "/api/import-quizlet/cache/test_set_123",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        assert res_admin.status_code == 200
+        assert res_admin.json()["success"] is True
+    finally:
+        db.close()
+
+
+def test_get_today_schedules_unapproved_user_returns_empty():
+    """Học viên chưa được duyệt (is_approved=False) không xem được bài giao hôm nay."""
+    from database import SessionLocal
+    from auth import create_access_token
+    db = SessionLocal()
+    try:
+        old_u = db.query(models.User).filter(models.User.username == "unapproved_sched_user").first()
+        if old_u:
+            db.delete(old_u)
+            db.commit()
+
+        user = models.User(username="unapproved_sched_user", hashed_password="pw", role="user", is_approved=False)
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+        user_token = create_access_token({"sub": str(user.id), "username": user.username, "role": user.role})
+        res = client.get("/api/schedules/today", headers={"Authorization": f"Bearer {user_token}"})
+        assert res.status_code == 200
+        assert res.json() == []
+    finally:
+        db.close()
+
+
+

@@ -22,12 +22,13 @@ logs/
 .codegraph/
 .test_artifacts/
 artifacts/
-audio_samples_preview/
 
 # Local runner & helper scripts
 run.sh
 start.sh
 stop.sh
+audio_samples_preview/
+reports/
 
 # AI planning & exchange logs
 PLAN.md

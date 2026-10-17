@@ -98,6 +98,9 @@ export function parseCardTerm(rawTerm) {
     }
   }
 
+  // Strip phonetic transcription enclosed in slashes: e.g. "/ˌser.ənˈdɪp.ə.ti/"
+  cleanWord = cleanWord.replace(/\/[^\/\n]+\//g, '').replace(/\s+/g, ' ').trim();
+
   return {
     original: rawTerm.trim(),
     cleanWord,
@@ -113,12 +116,14 @@ export function cleanTextForTTS(text, options = {}) {
   if (!text) return '';
   let cleaned = text.trim();
 
-  // If text contains newlines or HTML breaks
+  // If text contains newlines or HTML breaks, take only the headword/first line unless preserveNewlines is set
   cleaned = cleaned.replace(/<br\s*\/?>/gi, '\n');
-  if (options.preserveNewlines) {
-    cleaned = cleaned.replace(/\r?\n+/g, ' ');
-  } else if (cleaned.includes('\n')) {
-    cleaned = cleaned.split(/\r?\n/)[0].trim();
+  if (cleaned.includes('\n')) {
+    if (options && options.preserveNewlines) {
+      cleaned = cleaned.replace(/\r?\n+/g, ' ').trim();
+    } else {
+      cleaned = cleaned.split(/\r?\n/)[0].trim();
+    }
   }
 
   // Strip POS like (n), (v), (adj), (noun), (verb)...
@@ -128,6 +133,9 @@ export function cleanTextForTTS(text, options = {}) {
 
   // Strip closed parentheses and brackets
   cleaned = cleaned.replace(/\([^)]*\)/g, '').replace(/\[[^\]]*\]/g, '');
+
+  // Strip phonetic transcription enclosed in slashes: e.g. "/ˌser.ənˈdɪp.ə.ti/"
+  cleaned = cleaned.replace(/\/[^\/\n]+\//g, '');
 
   // Strip unclosed parentheses and brackets at end of string: e.g. "abandon (v", "adapt [adj"
   cleaned = cleaned.replace(/\s*\([a-zA-Z0-9\s.,\-_/]*$/, '').replace(/\s*\[[a-zA-Z0-9\s.,\-_/]*$/, '');
@@ -256,4 +264,6 @@ export function parseDefinitionContent(rawDef, term = '') {
 export const cleanChineseText = removeChineseCharacters;
 
 export const parseCardContent = parseCardTerm;
+
+export const cleanExampleForTTS = (text) => cleanTextForTTS(text, { preserveNewlines: true });
 

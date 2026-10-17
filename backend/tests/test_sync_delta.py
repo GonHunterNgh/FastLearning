@@ -345,3 +345,33 @@ def test_delta_lỗi_giữa_chừng_không_commit_nửa_transaction(auth_user, m
     finally:
         db.close()
 
+
+def test_delta_duplicate_qid_does_not_crash(auth_user):
+    """Multiple sets with the same quizlet_id within one delta request must not raise IntegrityError on commit."""
+    headers = _headers(auth_user)
+    delta = {
+        "sets": [
+            {
+                "id": "set-q-clone-1",
+                "title": "Clone 1",
+                "description": "Tải từ Quizlet [quizlet:888999]",
+                "cards": [{"term": "cat", "definition": "con mèo"}],
+            },
+            {
+                "id": "set-q-clone-2",
+                "title": "Clone 2",
+                "description": "Tải từ Quizlet [quizlet:888999]",
+                "cards": [{"term": "dog", "definition": "con chó"}],
+            },
+        ],
+        "folders": [],
+        "deleted_set_ids": [],
+        "deleted_folder_ids": [],
+    }
+    res = client.post("/api/sync/delta", json=delta, headers=headers)
+    assert res.status_code == 200, f"Expected 200, got {res.status_code}: {res.text}"
+    body = res.json()
+    assert body["success"] is True
+    assert body["sets_count"] == 2
+
+

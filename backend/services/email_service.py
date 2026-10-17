@@ -1,4 +1,5 @@
 import os
+import html
 import smtplib
 import asyncio
 from email.mime.text import MIMEText
@@ -99,6 +100,8 @@ def send_new_user_notification_sync(username: str, full_name: str, created_at: d
         return False
 
     created_time_str = (created_at or datetime.now()).strftime("%H:%M:%S ngày %d/%m/%Y")
+    safe_username = html.escape(username or "")
+    safe_full_name = html.escape(full_name or username or "")
     subject = f"🔔 [QuizFast] Có thành viên mới đăng ký: @{username}"
 
     app_base_url = (os.getenv("APP_URL") or os.getenv("RENDER_EXTERNAL_URL") or "https://fastlearning.onrender.com").rstrip("/")
@@ -147,11 +150,11 @@ def send_new_user_notification_sync(username: str, full_name: str, created_at: d
     <div class="info-card">
       <div class="info-row">
         <span class="info-label">Tên đăng nhập:</span>
-        <span class="info-value">@{username}</span>
+        <span class="info-value">@{safe_username}</span>
       </div>
       <div class="info-row">
         <span class="info-label">Họ và tên:</span>
-        <span class="info-value">{full_name or username}</span>
+        <span class="info-value">{safe_full_name}</span>
       </div>
       <div class="info-row">
         <span class="info-label">Thời gian:</span>
@@ -271,6 +274,8 @@ def send_password_reset_request_notification_sync(username: str, full_name: str,
         return False
 
     time_str = (created_at or datetime.now()).strftime("%H:%M:%S ngày %d/%m/%Y")
+    safe_username = html.escape(username or "")
+    safe_full_name = html.escape(full_name or username or "")
     subject = f"🔑 [QuizFast] Yêu cầu cấp lại mật khẩu: @{username}"
 
     html_content = f"""<!DOCTYPE html>
@@ -302,11 +307,11 @@ def send_password_reset_request_notification_sync(username: str, full_name: str,
     <div class="info-card">
       <div class="info-row">
         <span class="info-label">Tên đăng nhập:</span>
-        <span class="info-value">@{username}</span>
+        <span class="info-value">@{safe_username}</span>
       </div>
       <div class="info-row">
         <span class="info-label">Họ và tên:</span>
-        <span class="info-value">{full_name or username}</span>
+        <span class="info-value">{safe_full_name}</span>
       </div>
       <div class="info-row">
         <span class="info-label">Thời gian yêu cầu:</span>
@@ -322,7 +327,7 @@ def send_password_reset_request_notification_sync(username: str, full_name: str,
       <strong>👉 Hướng dẫn Quản trị viên xử lý:</strong><br>
       1. Đăng nhập vào tài khoản <strong>admin</strong> trên web QuizFast.<br>
       2. Mở mục <strong>"Quản trị"</strong> trên thanh menu.<br>
-      3. Tại danh sách thành viên, bấm vào biểu tượng chìa khóa <strong>🔑 (Cấp lại mật khẩu)</strong> cạnh tên học viên <strong>@{username}</strong>.<br>
+      3. Tại danh sách thành viên, bấm vào biểu tượng chìa khóa <strong>🔑 (Cấp lại mật khẩu)</strong> cạnh tên học viên <strong>@{safe_username}</strong>.<br>
       4. Hệ thống sẽ cấp lại mật khẩu mặc định (ví dụ: <code>123456</code>) hoặc bạn có thể nhập mật khẩu mới tùy ý để gửi lại cho học viên.
     </div>
 

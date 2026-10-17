@@ -144,7 +144,7 @@ export default function AuthModal({
         if (onRegisterPending) {
           onRegisterPending(pendingInfo);
         }
-        setPendingNotice('Tài khoản của bạn đang chờ Quản trị viên kích hoạt. Bạn hoàn toàn có thể đóng cửa sổ này để trải nghiệm các bộ từ vựng mẫu có sẵn bên dưới!');
+        setMode('pending_notice');
       } else {
         setErrorMsg(err.message || 'Đã có lỗi xảy ra. Vui lòng thử lại.');
       }
@@ -289,6 +289,7 @@ export default function AuthModal({
               onClick={() => {
                 setMode('login');
                 setErrorMsg('');
+                setPendingNotice('');
                 setSuccessMsg('');
               }}
             >
@@ -301,6 +302,7 @@ export default function AuthModal({
               onClick={() => {
                 setMode('register');
                 setErrorMsg('');
+                setPendingNotice('');
                 setSuccessMsg('');
               }}
             >
@@ -449,11 +451,12 @@ export default function AuthModal({
               <input
                 type="text"
                 className="form-input"
+                autoComplete="username"
                 placeholder={mode === 'register' ? "Ví dụ: thoai_nguyen (tối thiểu 3 ký tự, không dấu)" : "Tên đăng nhập"}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 disabled={isLoading}
-                autoFocus
+                autoFocus={typeof window !== 'undefined' && window.innerWidth > 768}
               />
               {mode === 'register' && (
                 <div style={{ fontSize: '11px', color: '#939bb4', marginTop: '4px' }}>
@@ -491,6 +494,7 @@ export default function AuthModal({
                 <input
                   type="password"
                   className="form-input"
+                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                   placeholder="Tối thiểu 6 ký tự"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -529,7 +533,11 @@ export default function AuthModal({
             <button type="button" className="btn btn-ghost" onClick={onClose} disabled={isLoading}>
               Đóng
             </button>
-            <button type="submit" className="btn btn-primary" disabled={isLoading}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={isLoading || (mode === 'forgot' && !!successMsg)}
+            >
               {isLoading ? (
                 <>
                   <Loader2 size={16} className="animate-spin" />

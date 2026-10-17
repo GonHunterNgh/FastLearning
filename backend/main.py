@@ -309,6 +309,13 @@ async def limit_payload_size(request: Request, call_next):
             pass
     return await call_next(request)
 
+@app.middleware("http")
+async def add_security_and_isolation_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    response.headers["Cross-Origin-Embedder-Policy"] = "credentialless"
+    return response
+
 @app.get("/api/health")
 async def health():
     return {

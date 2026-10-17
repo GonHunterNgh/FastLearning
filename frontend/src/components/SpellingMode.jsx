@@ -93,9 +93,9 @@ export default function SpellingMode({
     setIsFinished(false);
   }, [deckKey]);
 
-  // Prefetch: nạp deck Chính tả vào manager (cửa sổ 10 từ) khi đổi deck
+  // Prefetch: nạp deck Chính tả vào manager (chỉ nạp headwords để tránh tốn 70% CPU cho ví dụ không dùng đến)
   useEffect(() => {
-    audioPrefetchManager.setCards(effectiveCards);
+    audioPrefetchManager.setCards(effectiveCards, { headwordsOnly: true });
   }, [deckKey]);
 
   // Prefetch: trượt cửa sổ theo tiến trình gõ (index của queue = index của deck)

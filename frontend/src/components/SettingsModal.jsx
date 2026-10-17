@@ -7,6 +7,7 @@ import {
   DEFAULT_KOKORO_VOICE,
   KOKORO_MODEL_SIZE_MB,
   kokoroClient,
+  rateToKokoroSpeed,
 } from '../services/kokoroClient';
 import {
   exportToAnkiTSV,
@@ -126,82 +127,83 @@ export default function SettingsModal({
     const nextVal = !settings.useLocalKokoroTTS;
     if (nextVal && kokoroState.status !== 'ready' && !kokoroClient.hasConfirmedModelDownload()) {
       const isMetered = kokoroClient.isDataSaverOrMetered();
-      if (isMetered && typeof confirmDialog === 'function') {
-        const ok = await confirmDialog({
-          title: 'Tải mô hình Kokoro AI',
-          message: `Lưu ý: Giọng Offline AI (Kokoro) cần tải mô hình khoảng ~${KOKORO_MODEL_SIZE_MB}MB trong lần đầu tiên. Thiết bị của bạn đang bật Tiết kiệm dữ liệu hoặc dùng mạng di động. Bạn có muốn tiếp tục bật trên kết nối hiện tại không? (Khuyên dùng Wi-Fi)`,
-          confirmLabel: 'Tiếp tục bật',
-          cancelLabel: 'Để sau',
-          danger: false,
-        });
-        if (!ok) return;
+      if (isMetered) {
+        toast('Lưu ý: Bạn đang dùng mạng di động. Gói giọng đọc AI tự nhiên sẽ cần tải lần đầu (khuyên dùng Wi-Fi).', { type: 'info' });
+      } else {
+        toast('Lưu ý: Giọng đọc AI tự nhiên cần tải gói dữ liệu giọng đọc lần đầu (khuyên dùng Wi-Fi).', { type: 'info' });
       }
       kokoroClient.setModelDownloadConfirmed(true);
     }
     handleChange('useLocalKokoroTTS', nextVal);
   };
 
-  const stopAllTestingAudio = () => {
-    stopAudio();
-    if (kokoroAudioRef.current) {
-      try {
-        kokoroAudioRef.current.pause();
-        kokoroAudioRef.current.currentTime = 0;
-        kokoroAudioRef.current.src = '';
-      } catch (_) {}
-      kokoroAudioRef.current = null;
-    }
-    if (kokoroUrlRef.current) {
-      try {
-        URL.revokeObjectURL(kokoroUrlRef.current);
-      } catch (_) {}
-      kokoroUrlRef.current = null;
-    }
-    setIsTestingAudio(false);
-  };
-
-  const handleModalClose = () => {
-    stopAllTestingAudio();
-    onClose();
-  };
+  const previewAudioRef = useRef(null);
 
   useEffect(() => {
     return () => {
-      stopAllTestingAudio();
+      if (previewAudioRef.current) {
+        try {
+          previewAudioRef.current.pause();
+        } catch (_) {}
+        previewAudioRef.current = null;
+      }
     };
-  }, [isOpen]);
+  }, []);
 
   const handleTestKokoroVoice = async () => {
-    stopAllTestingAudio();
+    if (isTestingAudio) return;
+
+    if (previewAudioRef.current) {
+      try {
+        previewAudioRef.current.pause();
+      } catch (_) {}
+      previewAudioRef.current = null;
+    }
+
     setIsTestingAudio(true);
-    let blobUrl = null;
+    let hasHandledError = false;
+    const handleError = (msg) => {
+      if (hasHandledError) return;
+      hasHandledError = true;
+      setIsTestingAudio(false);
+      toast(msg, { type: 'error' });
+    };
+
     try {
-      kokoroClient.setModelDownloadConfirmed(true);
       const voice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
-      const rate = settings.speechRate || '0%';
-      const text = "Welcome to QuizFast! Let's practice English.";
-      const blob = await kokoroClient.synthesize(text, voice, rate);
-      blobUrl = URL.createObjectURL(blob);
-      kokoroUrlRef.current = blobUrl;
-      const audio = new Audio(blobUrl);
-      kokoroAudioRef.current = audio;
+      const speed = rateToKokoroSpeed(settings.speechRate || '0%');
+      const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || '/';
+      const cleanBase = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
+      const previewUrl = `${cleanBase}/audio/previews/${voice}.wav`;
+      const audio = new Audio(previewUrl);
+      previewAudioRef.current = audio;
+
+      if (typeof audio.preservesPitch !== 'undefined') {
+        audio.preservesPitch = true;
+      } else if (typeof audio.webkitPreservesPitch !== 'undefined') {
+        audio.webkitPreservesPitch = true;
+      }
+
+      if (speed && speed !== 1.0 && typeof audio.playbackRate === 'number') {
+        try {
+          audio.playbackRate = speed;
+        } catch (_) {}
+      }
+
       audio.onended = () => {
         setIsTestingAudio(false);
-        kokoroAudioRef.current = null;
-        if (blobUrl) URL.revokeObjectURL(blobUrl);
+        previewAudioRef.current = null;
       };
       audio.onerror = () => {
-        setIsTestingAudio(false);
-        kokoroAudioRef.current = null;
-        if (blobUrl) URL.revokeObjectURL(blobUrl);
+        handleError('Không thể tải file nghe thử');
       };
       await audio.play();
-      kokoroClient.getStats().then(setKokoroStats).catch(() => {});
     } catch (err) {
-      setIsTestingAudio(false);
-      kokoroAudioRef.current = null;
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
-      toast('Lỗi khi nghe thử giọng offline: ' + (err.message || String(err)), { type: 'error' });
+      if (err?.name === 'AbortError') {
+        setIsTestingAudio(false);
+        return;
+      }
+      handleError('Lỗi khi nghe thử giọng: ' + (err.message || String(err)));
     }
   };
 
@@ -331,7 +333,7 @@ export default function SettingsModal({
               1. Âm thanh
             </h3>
 
-            {/* Toggle Chế độ Giọng Offline AI (Kokoro-82M) */}
+            {/* Toggle Chế độ Giọng Đọc AI Tự Nhiên */}
             <div style={{
               display: 'flex',
               alignItems: 'center',
@@ -344,23 +346,23 @@ export default function SettingsModal({
             }}>
               <div style={{ flex: 1, paddingRight: 10 }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <span>⚡ Giọng Offline AI trên máy (Kokoro 82M)</span>
+                  <span>⚡ Giọng Đọc AI Tự Nhiên (Ngoại Tuyến)</span>
                   <span style={{ fontSize: 10, background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', padding: '1px 6px', borderRadius: 8, fontWeight: 600 }}>
-                    ~{KOKORO_MODEL_SIZE_MB}MB lần đầu
+                    Tải 1 lần dùng mãi
                   </span>
                   {settings.useLocalKokoroTTS && (
                     <span style={{ fontSize: 10, background: '#22c55e', color: '#fff', padding: '1px 6px', borderRadius: 10, fontWeight: 700 }}>BẬT</span>
                   )}
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 2 }}>
-                  Xử lý trực tiếp trên trình duyệt, miễn phí vĩnh viễn. Lần đầu tải model ~{KOKORO_MODEL_SIZE_MB}MB (khuyên dùng Wi-Fi).
+                  Xử lý trực tiếp trên thiết bị, không cần mạng, hoàn toàn riêng tư. Lần đầu cần tải gói dữ liệu giọng đọc (khuyên dùng Wi-Fi).
                 </div>
               </div>
               <button
                 type="button"
                 role="switch"
                 aria-checked={Boolean(settings.useLocalKokoroTTS)}
-                aria-label="Bật giọng Offline AI"
+                aria-label="Bật giọng Đọc AI Ngoại Tuyến"
                 onClick={handleToggleKokoro}
                 style={{
                   flexShrink: 0,
@@ -385,7 +387,7 @@ export default function SettingsModal({
               <div>
                 <div className="settings-dual-grid" style={{ marginBottom: 10 }}>
                   <div className="form-group" style={{ gap: 4 }}>
-                    <label className="form-label" style={{ fontSize: 12 }}>Chọn giọng Kokoro AI</label>
+                    <label className="form-label" style={{ fontSize: 12 }}>Chọn giọng đọc AI</label>
                     <select
                       className="form-input"
                       value={settings.kokoroVoice || DEFAULT_KOKORO_VOICE}
@@ -398,8 +400,8 @@ export default function SettingsModal({
                     </select>
                     <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 4 }}>
                       {kokoroState.status === 'loading'
-                        ? '⏳ Đang tải model ~80MB về máy (lần đầu)...'
-                        : '✨ Chuẩn studio tự nhiên, không tốn quota cloud.'}
+                        ? '⏳ Đang thiết lập gói giọng đọc AI (lần đầu)...'
+                        : '✨ Âm thanh tự nhiên chuẩn phòng thu, hoạt động ngoại tuyến.'}
                     </div>
                   </div>
 
@@ -422,7 +424,7 @@ export default function SettingsModal({
 
                 {kokoroClient.isDataSaverOrMetered() && kokoroState.status !== 'ready' && (
                   <div style={{ fontSize: 11, padding: '6px 10px', borderRadius: 6, marginBottom: 8, background: 'rgba(245, 158, 11, 0.12)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.25)' }}>
-                    📶 Đang dùng mạng di động / Tiết kiệm dữ liệu: Đã tạm dừng tự động tải model ~{KOKORO_MODEL_SIZE_MB}MB trong nền. Bấm <strong>Nghe thử</strong> nếu bạn muốn tải ngay.
+                    📶 Đang dùng mạng di động: Tạm dừng tải gói dữ liệu giọng đọc trong nền để tiết kiệm dung lượng. Bật Wi-Fi hoặc dùng bình thường khi cần.
                   </div>
                 )}
 

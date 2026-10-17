@@ -255,8 +255,8 @@ def build_daily_due_notification_payload(
         "body": body,
         "url": "/",
         "tag": f"due-reminder-{today_str}",
-        "icon": "/logo-192.png",
-        "badge": "/logo-192.png",
+        "icon": "/logo192.png",
+        "badge": "/logo192.png",
     }
 
 
@@ -337,8 +337,8 @@ def broadcast_notification(
         "body": payload.body,
         "url": payload.url or "/",
         "tag": payload.tag or "quizfast-notif",
-        "icon": "/logo-192.png",
-        "badge": "/logo-192.png",
+        "icon": "/logo192.png",
+        "badge": "/logo192.png",
     }
 
     for s in subs:
@@ -494,8 +494,8 @@ def send_student_reminder(
         "body": payload.body.strip() if (payload.body and payload.body.strip()) else default_body,
         "url": payload.url or "/",
         "tag": f"student-remind-{target_user.id}",
-        "icon": "/logo-192.png",
-        "badge": "/logo-192.png",
+        "icon": "/logo192.png",
+        "badge": "/logo192.png",
     }
 
     queued_count = 0
@@ -549,8 +549,8 @@ def send_broadcast_reminder(
         "body": payload.body.strip() if (payload.body and payload.body.strip()) else default_body,
         "url": payload.url or "/",
         "tag": "broadcast-study-reminder",
-        "icon": "/logo-192.png",
-        "badge": "/logo-192.png",
+        "icon": "/logo192.png",
+        "badge": "/logo192.png",
     }
 
     queued_count = 0

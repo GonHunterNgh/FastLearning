@@ -1,4 +1,5 @@
 import re
+import html
 import json
 import time
 import math
@@ -94,7 +95,11 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
         return {
             "success": True,
             "is_approved": True,
-            "message": "Đăng ký thành công! Bạn là Quản trị viên đầu tiên của hệ thống.",
+            "message": (
+                "Đăng ký thành công! Bạn là Quản trị viên đầu tiên của hệ thống."
+                if is_first_user
+                else "Đăng ký thành công! Tài khoản của bạn đã được kích hoạt ngay bằng mã mời."
+            ),
             "access_token": token,
             "token_type": "bearer",
             "user": {
@@ -103,6 +108,8 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
                 "full_name": new_user.full_name,
                 "role": new_user.role,
                 "is_approved": new_user.is_approved,
+                "class_name": new_user.class_name,
+                "reminder_time": new_user.reminder_time or "20:00",
             },
         }
     else:
@@ -123,6 +130,8 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
                 "full_name": new_user.full_name,
                 "role": new_user.role,
                 "is_approved": new_user.is_approved,
+                "class_name": new_user.class_name,
+                "reminder_time": new_user.reminder_time or "20:00",
             },
         }
 
@@ -140,6 +149,19 @@ def reset_lockout_state():
 def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     clean_username = req.username.strip().lower()
     now = time.time()
+
+    # Periodic cleanup of expired lockout timestamps to prevent unbounded memory growth
+    if len(_failed_login_attempts) > 200:
+        cutoff_sweep = now - 900
+        for k in list(_failed_login_attempts.keys()):
+            kept = [t for t in _failed_login_attempts[k] if t > cutoff_sweep]
+            if kept:
+                _failed_login_attempts[k] = kept
+            else:
+                _failed_login_attempts.pop(k, None)
+        for k, until in list(_account_lockout_until.items()):
+            if until <= now:
+                _account_lockout_until.pop(k, None)
 
     # 1. Check if account is temporarily locked
     lock_until = _account_lockout_until.get(clean_username, 0)
@@ -381,7 +403,9 @@ def admin_reset_user_password(
     }
 
 @router.get("/admin/approve-by-token", response_class=HTMLResponse)
+@rate_limit(max_requests=15, window_seconds=60, endpoint_name="approve_by_token", bypass_authenticated=False)
 def approve_user_by_token(
+    request: Request,
     token: str = Query(..., description="JWT token phê duyệt được gửi qua email"),
     db: Session = Depends(get_db),
 ):
@@ -417,7 +441,7 @@ def approve_user_by_token(
 
     user_id = int(payload["sub"])
     user = db.query(User).filter(User.id == user_id).first()
-    if not user:
+    if not user or (payload.get("username") and payload.get("username") != user.username):
         return HTMLResponse(
             content="""<!DOCTYPE html>
 <html lang="vi">
@@ -444,6 +468,9 @@ def approve_user_by_token(
     user.is_approved = True
     db.commit()
 
+    safe_username = html.escape(user.username or "")
+    safe_full_name = html.escape(user.full_name or user.username or "")
+
     return HTMLResponse(
         content=f"""<!DOCTYPE html>
 <html lang="vi">
@@ -466,7 +493,7 @@ def approve_user_by_token(
   <div class="card">
     <div class="icon">✓</div>
     <h1>Phê duyệt thành công!</h1>
-    <div class="user-pill">@{user.username} • {user.full_name or user.username}</div>
+    <div class="user-pill">@{safe_username} • {safe_full_name}</div>
     <p>Tài khoản học viên đã được kích hoạt thành công. Người dùng hiện có thể đăng nhập vào QuizFast và học từ vựng ngay bây giờ.</p>
     <a href="/" class="btn">Mở ứng dụng QuizFast</a>
   </div>

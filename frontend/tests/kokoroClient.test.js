@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   kokoroClient,
+  KokoroClient,
   KOKORO_VOICES,
   DEFAULT_KOKORO_VOICE,
 } from '../src/services/kokoroClient.js';
@@ -35,7 +36,6 @@ test('kokoroClient: prefetchWords handles empty array gracefully without error',
   assert.equal(kokoroClient.status, 'idle');
 });
 
-
 test('kokoroClient: rateToKokoroSpeed converts percentage rate strings to numeric speed multipliers', async () => {
   const { rateToKokoroSpeed, KOKORO_MODEL_SIZE_MB } = await import('../src/services/kokoroClient.js');
   assert.equal(KOKORO_MODEL_SIZE_MB, 80);
@@ -45,3 +45,162 @@ test('kokoroClient: rateToKokoroSpeed converts percentage rate strings to numeri
   assert.equal(rateToKokoroSpeed('+10%'), 1.1);
   assert.equal(rateToKokoroSpeed(1.2), 1.2);
 });
+
+test('kokoroClient: has 1000ms thermal throttle delay by default and supports pausePrefetch / resumePrefetch', () => {
+  const client = new KokoroClient();
+  assert.equal(client._throttleDelayMs, 1000, 'Mặc định nghỉ 1000ms giữa các câu prefetch để hạ nhiệt CPU');
+  assert.equal(client._isPrefetchPaused, false);
+
+  client.pausePrefetch();
+  assert.equal(client._isPrefetchPaused, true);
+
+  client.resumePrefetch();
+  assert.equal(client._isPrefetchPaused, false);
+});
+
+test('kokoroClient: deduplicates in-flight synthesis requests for the same text and voice', async () => {
+  const client = new KokoroClient();
+  client.status = 'ready';
+
+  const mockBlob = new Blob(['sample-audio-data'], { type: 'audio/wav' });
+  const postMessages = [];
+
+  // Mock Web Worker
+  client.worker = {
+    postMessage(msg) {
+      postMessages.push(msg);
+      // Giả lập worker xử lý bất đồng bộ
+      setTimeout(() => {
+        const req = client.pendingRequests.get(msg.id);
+        if (req) {
+          client.pendingRequests.delete(msg.id);
+          req.resolve(mockBlob);
+        }
+      }, 20);
+    },
+  };
+
+  const p1 = client.synthesize('serendipity', 'bf_emma', '0%');
+  const p2 = client.synthesize('serendipity', 'bf_emma', '0%');
+
+  // Cả 2 lần gọi đồng thời phải trả về cùng một Promise instance
+  assert.strictEqual(p1, p2, 'Các cuộc gọi đồng thời cho cùng một từ phải dùng chung Promise');
+
+  const cacheKey = 'kokoro:bf_emma:serendipity';
+  assert.ok(client.inFlightPromises.has(cacheKey), 'inFlightPromises phải giữ cacheKey khi đang xử lý');
+
+  const [res1, res2] = await Promise.all([p1, p2]);
+  assert.strictEqual(res1, mockBlob);
+  assert.strictEqual(res2, mockBlob);
+
+  // Chỉ được gửi 1 postMessage duy nhất tới worker dù có 2 cuộc gọi đồng thời
+  assert.equal(postMessages.length, 1, 'Chỉ gửi duy nhất 1 yêu cầu tới Web Worker');
+
+  // Sau khi hoàn thành, cacheKey phải bị xóa khỏi inFlightPromises
+  assert.equal(client.inFlightPromises.has(cacheKey), false, 'inFlightPromises phải dọn sạch sau khi hoàn tất');
+});
+
+test('kokoroClient: user synthesis pauses prefetch queue and takes priority', async () => {
+  const client = new KokoroClient();
+  client.status = 'ready';
+  client._throttleDelayMs = 10;
+  client._priorityYieldDelayMs = 20;
+
+  const mockBlob = new Blob(['audio'], { type: 'audio/wav' });
+  const executedOrder = [];
+
+  client.worker = {
+    postMessage(msg) {
+      setTimeout(() => {
+        executedOrder.push(msg.text);
+        const req = client.pendingRequests.get(msg.id);
+        if (req) {
+          client.pendingRequests.delete(msg.id);
+          req.resolve(mockBlob);
+        }
+      }, 40);
+    },
+  };
+
+  // 1. Thao tác click trực tiếp của người dùng
+  const userPromise = client.synthesize('userClickedWord', 'bf_emma', '0%');
+  assert.equal(client._isUserRequestActive, true, '_isUserRequestActive phải là true khi user gọi');
+
+  // 2. Cho vào hàng đợi prefetch ngầm
+  client._prefetchQueue.push({
+    word: 'prefetchWord',
+    voice: 'bf_emma',
+    speed: 1.0,
+    cacheKey: 'kokoro:bf_emma:prefetchWord',
+  });
+
+  const prefetchPromise = client._processPrefetchQueue();
+
+  const userRes = await userPromise;
+  assert.ok(userRes);
+  assert.equal(client._isUserRequestActive, false, '_isUserRequestActive phải trả về false sau khi user request xong');
+
+  await prefetchPromise;
+  assert.deepEqual(executedOrder, ['userClickedWord', 'prefetchWord'], 'User click phải chạy trước prefetch');
+});
+
+test('kokoroClient: pausePrefetch stops prefetch execution and resumePrefetch restarts it', async () => {
+  const client = new KokoroClient();
+  client.status = 'ready';
+  client._throttleDelayMs = 5;
+
+  const mockBlob = new Blob(['audio'], { type: 'audio/wav' });
+  const processed = [];
+
+  client.worker = {
+    postMessage(msg) {
+      processed.push(msg.text);
+      const req = client.pendingRequests.get(msg.id);
+      if (req) {
+        client.pendingRequests.delete(msg.id);
+        req.resolve(mockBlob);
+      }
+    },
+  };
+
+  client.pausePrefetch();
+
+  client._prefetchQueue.push(
+    { word: 'word1', voice: 'bf_emma', speed: 1.0, cacheKey: 'kokoro:bf_emma:word1' },
+    { word: 'word2', voice: 'bf_emma', speed: 1.0, cacheKey: 'kokoro:bf_emma:word2' }
+  );
+
+  await client._processPrefetchQueue();
+  assert.equal(processed.length, 0, 'Không xử lý tác vụ nào khi prefetch đang tạm dừng');
+  assert.equal(client._prefetchQueue.length, 2, 'Các item vẫn còn nguyên trong hàng đợi');
+
+  client.resumePrefetch();
+
+  while (client._prefetchQueue.length > 0 || client._isPrefetching) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+
+  assert.equal(processed.length, 2, 'Cả 2 từ phải được xử lý sau khi resume');
+  assert.deepEqual(processed, ['word1', 'word2']);
+});
+
+test('kokoroClient: _buildCacheKey produces unified key independent of speed', () => {
+  const client = new KokoroClient();
+  const k1 = client._buildCacheKey('Hello', 'bf_emma', 1.0);
+  const k2 = client._buildCacheKey('Hello', 'bf_emma', 0.8);
+  const k3 = client._buildCacheKey('Hello', 'bf_emma', 1.2);
+  assert.equal(k1, 'kokoro:bf_emma:hello');
+  assert.equal(k2, 'kokoro:bf_emma:hello', 'Cache key must be identical across speeds');
+  assert.equal(k3, 'kokoro:bf_emma:hello', 'Cache key must be identical across speeds');
+});
+
+test('kokoroClient: clearPrefetchQueue empties the prefetch queue immediately', () => {
+  const client = new KokoroClient();
+  client._prefetchQueue.push({ word: 'abandon', voice: 'bf_emma', cacheKey: 'kokoro:bf_emma:abandon' });
+  client._prefetchQueue.push({ word: 'ability', voice: 'bf_emma', cacheKey: 'kokoro:bf_emma:ability' });
+  assert.equal(client._prefetchQueue.length, 2);
+
+  client.clearPrefetchQueue();
+  assert.equal(client._prefetchQueue.length, 0, 'clearPrefetchQueue must empty queue');
+});
+
