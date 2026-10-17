@@ -358,6 +358,16 @@ def broadcast_notification(
         "queued": len(subs),
     }
 
+def select_reminder_candidates(db: Session, hhmm: Optional[str] = None):
+    """
+    Truy vấn người học có reminder_time khớp hhmm và có ít nhất 1 thiết bị đăng ký nhận push.
+    Không loại trừ theo role (admin cũng là người học).
+    """
+    query = db.query(User).filter(User.push_subscriptions.any())
+    if hhmm is not None:
+        query = query.filter(User.reminder_time == hhmm)
+    return query.all()
+
 @router.post("/send-due-reminders")
 def send_due_reminders(
     background: BackgroundTasks,
@@ -414,7 +424,7 @@ def send_due_reminders(
         "Bạn iu ơi, {count} từ hôm nay xong là ngủ ngon lắm á! 🌙✨",
     ]
 
-    users = db.query(User).filter(User.role != "admin").all()
+    users = select_reminder_candidates(db)
     notified_count = 0
 
     from collections import defaultdict

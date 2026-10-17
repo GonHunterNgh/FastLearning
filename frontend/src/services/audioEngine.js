@@ -34,7 +34,7 @@ export class AudioEngine {
     this.currentPlaybackResolve = null;
 
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
-    this.activeVoice = settings.speechVoice || 'local-nu-anh-nhe';
+    this.activeVoice = settings.speechVoice || 'en-GB-SoniaNeural';
     this.activeRate = settings.speechRate || '0%';
 
     this.cards = [];
@@ -930,7 +930,7 @@ export class AudioEngine {
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
     const useKokoro = Boolean(settings.useLocalKokoroTTS);
     const kokoroVoice = customOptions.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
-    const azureVoice = customOptions.voice || settings.speechVoice || this.activeVoice || 'local-nu-anh-nhe';
+    const azureVoice = customOptions.voice || settings.speechVoice || this.activeVoice || 'en-GB-SoniaNeural';
     const voice = useKokoro ? kokoroVoice : azureVoice;
     const rate = customOptions.rate || settings.speechRate || this.activeRate;
     const numericSpeed = rateToKokoroSpeed(rate);

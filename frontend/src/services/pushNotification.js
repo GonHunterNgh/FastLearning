@@ -109,6 +109,52 @@ export async function requestAndSubscribePush() {
   return true;
 }
 
+export async function ensurePushSubscription(userId) {
+  if (!isPushNotificationSupported()) return null;
+  if (getNotificationPermissionState() !== 'granted') return null;
+
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const res = await fetch('/api/push/public-key');
+    if (!res.ok) return null;
+    const { publicKey } = await res.json();
+    const convertedVapidKey = urlBase64ToUint8Array(publicKey);
+
+    let subscription = await registration.pushManager.getSubscription();
+    const existingKey = subscription?.options?.applicationServerKey
+      ? new Uint8Array(subscription.options.applicationServerKey)
+      : null;
+    if (subscription && !bytesEqual(existingKey, convertedVapidKey)) {
+      try { await subscription.unsubscribe(); } catch {}
+      subscription = null;
+    }
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: convertedVapidKey,
+      });
+    }
+
+    const subJson = subscription.toJSON();
+    const token = getAuthToken();
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    await fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        endpoint: subJson.endpoint,
+        keys: subJson.keys,
+      }),
+    });
+    return subscription;
+  } catch (err) {
+    console.warn('ensurePushSubscription failed:', err);
+    return null;
+  }
+}
+
 export function isIOSDevice() {
   if (typeof window === 'undefined' || !window.navigator) return false;
   const ua = window.navigator.userAgent || '';

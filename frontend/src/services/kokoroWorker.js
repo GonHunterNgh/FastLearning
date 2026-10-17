@@ -199,7 +199,7 @@ self.onmessage = async (e) => {
       const tts = await getTTS();
       const numericSpeed = typeof speed === 'number' && Number.isFinite(speed) ? speed : 1.0;
       const audio = await tts.generate(text, {
-        voice: voice || 'bf_emma',
+        voice: voice || 'af_heart',
         speed: numericSpeed,
       });
       const blob = audio.toBlob();

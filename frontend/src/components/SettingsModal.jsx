@@ -19,6 +19,7 @@ import {
 import {
   requestAndSubscribePush,
   getNotificationPermissionState,
+  ensurePushSubscription,
 } from '../services/pushNotification';
 import { toast } from '../services/toast';
 import { useModalGuards } from '../hooks/useModalGuards';
@@ -34,7 +35,15 @@ export default function SettingsModal({
   onRestoreBackup,
   onRestoreSets,
   onSaveSettings,
+  currentUser: propUser,
 }) {
+  const currentUser = propUser || (() => {
+    try {
+      return JSON.parse(localStorage.getItem('quizfast_user_v1') || '{}');
+    } catch {
+      return null;
+    }
+  })();
   const [settings, setSettings] = useState(getAppSettings());
   const [exportTargetSetId, setExportTargetSetId] = useState(activeSetId || sets[0]?.id || '');
   const [isTestingAudio, setIsTestingAudio] = useState(false);
@@ -81,6 +90,9 @@ export default function SettingsModal({
         u.reminder_time = val;
         localStorage.setItem('quizfast_user_v1', JSON.stringify(u));
       } catch {}
+      if (pushStatus === 'granted') {
+        ensurePushSubscription(currentUser?.id).catch((err) => console.warn(err));
+      }
       setPushMsg(`✅ Đã lưu giờ nhắc học: ${val}`);
     } catch (err) {
       console.warn('Could not sync reminder time:', err);

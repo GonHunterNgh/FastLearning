@@ -45,8 +45,14 @@ import ErrorBoundary from './components/ErrorBoundary';
 import ToastStack from './components/ToastStack';
 import HelpModal from './components/HelpModal';
 import { useConfirm } from './components/ConfirmProvider';
-import { toast } from './services/toast';
-import { hasCompletedPushOnboarding, markPushOnboardingDone, isMobileDevice } from './services/pushNotification';
+import {
+  hasCompletedPushOnboarding,
+  markPushOnboardingDone,
+  isMobileDevice,
+  ensurePushSubscription,
+  getNotificationPermissionState,
+  isPushNotificationSupported,
+} from './services/pushNotification';
 
 const AdminModal = React.lazy(() => import('./components/AdminModal'));
 const AdminWorkspace = React.lazy(() => import('./components/AdminWorkspace'));
@@ -55,6 +61,7 @@ const DailyDueGreetingModal = React.lazy(() => import('./components/DailyDueGree
 const ReminderOnboardingModal = React.lazy(() => import('./components/ReminderOnboardingModal'));
 const CreateSetModal = React.lazy(() => import('./components/CreateSetModal'));
 const SettingsModal = React.lazy(() => import('./components/SettingsModal'));
+const VoiceOnboardingModal = React.lazy(() => import('./components/VoiceOnboardingModal'));
 const AuthModal = React.lazy(() => import('./components/AuthModal'));
 const FeedbackModal = React.lazy(() => import('./components/FeedbackModal'));
 const HandsFreeAudioModal = React.lazy(() => import('./components/HandsFreeAudioModal'));
@@ -107,6 +114,13 @@ export default function App() {
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
   const [isPushOnboardOpen, setIsPushOnboardOpen] = useState(false);
+  const [isVoiceOnboardOpen, setIsVoiceOnboardOpen] = useState(() => {
+    try {
+      return !localStorage.getItem('quizfast_user_voice_selected');
+    } catch (_) {
+      return false;
+    }
+  });
   const currentUserRef = useRef(currentUser);
   useEffect(() => {
     currentUserRef.current = currentUser;
@@ -489,6 +503,9 @@ export default function App() {
     }
     setCurrentUser(user);
     setAuthNotice('');
+    if (isPushNotificationSupported() && getNotificationPermissionState() === 'granted') {
+      ensurePushSubscription(user?.id).catch((err) => console.warn(err));
+    }
   };
 
   const handleLogout = () => {
@@ -1812,6 +1829,7 @@ export default function App() {
               sets={sets}
               activeSetId={activeSet?.id}
               folders={folders}
+              currentUser={currentUser}
               onRestoreBackup={handleRestoreBackup}
               onRestoreSets={handleRestoreSets}
               onSaveSettings={handleSaveSettings}
@@ -1836,6 +1854,15 @@ export default function App() {
         )}
 
         <HelpModal isOpen={isHelpOpen} onClose={handleCloseHelp} />
+
+        {isVoiceOnboardOpen && (
+          <Suspense fallback={null}>
+            <VoiceOnboardingModal
+              isOpen={isVoiceOnboardOpen}
+              onClose={() => setIsVoiceOnboardOpen(false)}
+            />
+          </Suspense>
+        )}
 
         {isPushOnboardOpen && currentUser && (
           <Suspense fallback={null}>

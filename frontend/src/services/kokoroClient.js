@@ -9,21 +9,46 @@
  */
 
 import { getLocalAudio, hasLocalAudio, saveLocalAudio, requestPersistentStorage, getLocalAudioStats, clearLocalAudioCache } from './localAudioStorage.js';
+import { downloadModelParallel, isModelCached } from './parallelModelDownloader.js';
 
 export const KOKORO_VOICES = [
-  { id: 'bf_emma', label: '🇬🇧 Emma (Nữ Anh - Thanh lịch)', lang: 'en-gb', gender: 'female' },
-  { id: 'bm_george', label: '🇬🇧 George (Nam Anh - Trầm ấm)', lang: 'en-gb', gender: 'male' },
   { id: 'af_heart', label: '🇺🇸 Heart (Nữ Mỹ - Chuẩn Studio)', lang: 'en-us', gender: 'female' },
   { id: 'am_adam', label: '🇺🇸 Adam (Nam Mỹ - Rõ âm)', lang: 'en-us', gender: 'male' },
+  { id: 'bf_emma', label: '🇬🇧 Emma (Nữ Anh - Thanh lịch)', lang: 'en-gb', gender: 'female' },
+  { id: 'bm_george', label: '🇬🇧 George (Nam Anh - Trầm ấm)', lang: 'en-gb', gender: 'male' },
 ];
 
-export const DEFAULT_KOKORO_VOICE = 'bf_emma';
+export const DEFAULT_KOKORO_VOICE = 'af_heart';
 export const KOKORO_MODEL_SIZE_MB = 290;
 export const KOKORO_CONFIRM_STORAGE_KEY = 'quizfast_kokoro_q4_confirmed_v2';
 export const LEGACY_KOKORO_CONFIRM_KEYS = [
   'quizfast_kokoro_80mb_confirmed_v1',
   'quizfast_kokoro_confirmed_v1',
 ];
+
+export const CRASH_COUNT_KEY = 'quizfast_kokoro_crash_count';
+
+export function getKokoroCrashCount() {
+  try {
+    return parseInt(localStorage.getItem(CRASH_COUNT_KEY) || '0', 10);
+  } catch (_) {
+    return 0;
+  }
+}
+
+export function incrementKokoroCrashCount() {
+  try {
+    const cnt = getKokoroCrashCount() + 1;
+    localStorage.setItem(CRASH_COUNT_KEY, String(cnt));
+    return cnt;
+  } catch (_) {
+    return 0;
+  }
+}
+
+export function isKokoroAutoDisabled() {
+  return getKokoroCrashCount() >= 2;
+}
 
 /**
  * Chuyển đổi chuỗi tốc độ (예: '-20%', '0%', '+20%') hoặc số sang hệ số speed chuẩn (0.5 -> 2.0)
@@ -55,7 +80,7 @@ export async function precacheKokoroVoices() {
   if (typeof caches === 'undefined') return;
   try {
     const cache = await caches.open('kokoro-voices');
-    const voiceIds = ['bf_emma', 'bm_george', 'af_heart', 'am_adam'];
+    const voiceIds = ['af_heart', 'am_adam', 'bf_emma', 'bm_george'];
     const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || '/';
     const cleanBase = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
 
@@ -302,6 +327,7 @@ export class KokoroClient {
 
       this.worker.onerror = (err) => {
         console.warn('Kokoro worker uncaught error, will fallback to in-thread:', err);
+        incrementKokoroCrashCount();
         for (const [, req] of this.pendingRequests.entries()) {
           try {
             req.reject(new Error((err && err.message) || 'Kokoro worker error'));
@@ -371,6 +397,13 @@ export class KokoroClient {
    * Tải trước model nếu chưa sẵn sàng
    */
   async loadModel() {
+    if (isKokoroAutoDisabled()) {
+      this.status = 'error';
+      this.error = 'Thiết bị tự động vô hiệu hóa Kokoro để bảo vệ RAM.';
+      this._notify();
+      return false;
+    }
+
     if (this.status === 'ready') return true;
     if (this.status === 'loading') {
       return new Promise((resolve, reject) => {
@@ -389,6 +422,21 @@ export class KokoroClient {
     this.status = 'loading';
     this.error = null;
     this._notify();
+
+    // 1. Kiểm tra Cache Storage, nếu chưa có thì tải song song đa luồng ngầm
+    try {
+      const cached = await isModelCached();
+      if (!cached) {
+        await downloadModelParallel({
+          onProgress: (p) => {
+            this.progress = { progress: p.percent, loaded: p.loaded, total: p.total };
+            this._notify();
+          },
+        }).catch((e) => {
+          console.warn('Parallel download error, falling back to direct worker fetch:', e);
+        });
+      }
+    } catch (_) {}
 
     // Xin cấp quyền persistent storage một lần khi người dùng bắt đầu dùng Kokoro
     requestPersistentStorage().catch(() => {});

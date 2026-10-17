@@ -349,7 +349,7 @@ export function getAppSettings() {
       autoPlayAudio: false,
       cardFrontSide: 'term', // 'term': Tiếng Anh trước, 'definition': Tiếng Việt trước
       useLocalKokoroTTS: false,
-      kokoroVoice: 'bf_emma',
+      kokoroVoice: 'af_heart',
     };
     const parsed = raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
     if (!parsed.groqApiKey && parsed.opencodeApiKey) {
@@ -377,6 +377,8 @@ export function getAppSettings() {
       opencodeModel: 'zen-default',
       autoPlayAudio: false,
       cardFrontSide: 'term',
+      useLocalKokoroTTS: false,
+      kokoroVoice: 'af_heart',
     };
   }
 }

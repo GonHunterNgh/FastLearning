@@ -8,7 +8,7 @@ import {
 } from '../src/services/kokoroClient.js';
 
 test('kokoroClient: defines curated voices and default voice', () => {
-  assert.equal(DEFAULT_KOKORO_VOICE, 'bf_emma');
+  assert.equal(DEFAULT_KOKORO_VOICE, 'af_heart');
   assert.ok(Array.isArray(KOKORO_VOICES));
   assert.equal(KOKORO_VOICES.length, 4);
 

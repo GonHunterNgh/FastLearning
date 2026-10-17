@@ -19,6 +19,7 @@ ALLOWED_SERVER_AZURE_VOICES = {
     "en-GB-SoniaNeural",
     "en-GB-RyanNeural",
     "en-US-ChristopherNeural",
+    "en-US-JennyNeural",
 }
 
 def is_valid_azure_voice(voice: str, allow_custom_key: bool = False) -> bool:

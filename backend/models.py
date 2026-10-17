@@ -18,6 +18,7 @@ class User(Base):
     is_approved = Column(Boolean, nullable=False, default=False)
     class_name = Column(String(50), nullable=True, default="Lớp A")
     reminder_time = Column(String(10), nullable=True, default="20:00") # "HH:MM", default 20:00
+    last_reminder_sent_date = Column(String(10), nullable=True) # "YYYY-MM-DD"
     created_at = Column(DateTime, default=utcnow)
 
     sets = relationship("StudySet", back_populates="owner", cascade="all, delete-orphan")
