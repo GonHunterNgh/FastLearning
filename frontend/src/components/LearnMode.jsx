@@ -1054,21 +1054,6 @@ function LearnMode({
 
                     <button
                       type="button"
-                      className="btn btn-icon btn-ghost btn-card-undo"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleUndo();
-                      }}
-                      onTouchStart={(e) => e.stopPropagation()}
-                      disabled={!canUndo}
-                      title="Hoàn tác thẻ vừa chấm (Ctrl+Z)"
-                      style={{ opacity: canUndo ? 1 : 0.4 }}
-                    >
-                      <RotateCcw size={16} />
-                    </button>
-
-                    <button
-                      type="button"
                       className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
                       onClick={(e) => handleToggleCardStar(currentCard.id, e)}
                       title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}
@@ -1111,20 +1096,6 @@ function LearnMode({
                     >
                       <Flag size={18} />
                     </button>
-
-                    {!isFocusMode && (
-                      <button
-                        type="button"
-                        className="btn btn-icon btn-focus-trigger"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setIsFocusMode(true);
-                        }}
-                        title="Toàn màn hình"
-                      >
-                        <Maximize2 size={20} />
-                      </button>
-                    )}
                   </div>
                 </div>
 
@@ -1316,21 +1287,6 @@ function LearnMode({
 
                     <button
                       type="button"
-                      className="btn btn-icon btn-ghost btn-card-undo"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleUndo();
-                      }}
-                      onTouchStart={(e) => e.stopPropagation()}
-                      disabled={!canUndo}
-                      title="Hoàn tác thẻ vừa chấm (Ctrl+Z)"
-                      style={{ opacity: canUndo ? 1 : 0.4 }}
-                    >
-                      <RotateCcw size={16} />
-                    </button>
-
-                    <button
-                      type="button"
                       className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
                       onClick={(e) => handleToggleCardStar(currentCard.id, e)}
                       title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}
@@ -1373,20 +1329,6 @@ function LearnMode({
                     >
                       <Flag size={18} />
                     </button>
-
-                    {!isFocusMode && (
-                      <button
-                        type="button"
-                        className="btn btn-icon btn-focus-trigger"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setIsFocusMode(true);
-                        }}
-                        title="Toàn màn hình"
-                      >
-                        <Maximize2 size={20} />
-                      </button>
-                    )}
                   </div>
                 </div>
 
@@ -1591,17 +1533,6 @@ function LearnMode({
                   <Maximize2 size={18} />
                 </button>
               </div>
-            </div>
-
-            {/* Dải phím tắt gợi ý phía dưới: Giữ thanh gợi ý nhỏ gọn gàng */}
-            <div className="keyboard-shortcuts-hint">
-              <span>⌨ Phím tắt: <kbd className="kbd">Space</kbd> Lật thẻ</span>
-              <span>•</span>
-              <span><kbd className="kbd">←</kbd> / <kbd className="kbd">1</kbd> Chưa thuộc</span>
-              <span>•</span>
-              <span><kbd className="kbd">→</kbd> / <kbd className="kbd">2</kbd> Thuộc</span>
-              <span>•</span>
-              <span><kbd className="kbd">Ctrl+Z</kbd> Hoàn tác</span>
             </div>
           </div>
 

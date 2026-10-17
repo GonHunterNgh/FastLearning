@@ -689,12 +689,61 @@ export default function SettingsModal({
             </div>
           </div>
 
-          {/* 4. Nhắc học mỗi ngày */}
+          {/* 4. Cẩm nang phím tắt */}
+          <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', marginTop: 10 }}>
+            <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>⌨</span> 4. Cẩm nang phím tắt
+            </h3>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px 16px', fontSize: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid var(--border-color)' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Lật thẻ</span>
+                <span><kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>Space</kbd></span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid var(--border-color)' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Chưa thuộc</span>
+                <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                  <kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>1</kbd>
+                  <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>hoặc</span>
+                  <kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>←</kbd>
+                </span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid var(--border-color)' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Thuộc</span>
+                <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                  <kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>2</kbd>
+                  <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>hoặc</span>
+                  <kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>→</kbd>
+                </span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid var(--border-color)' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Hoàn tác</span>
+                <span><kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>Ctrl+Z</kbd></span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid var(--border-color)' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Nghe phát âm từ</span>
+                <span><kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>S</kbd></span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid var(--border-color)' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Nghe câu ví dụ</span>
+                <span><kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>E</kbd></span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid var(--border-color)' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Đánh dấu sao</span>
+                <span><kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>X</kbd></span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid var(--border-color)' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Toàn màn hình</span>
+                <span><kbd className="kbd" style={{ padding: '2px 6px', fontSize: 11, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 4 }}>F</kbd></span>
+              </div>
+            </div>
+          </div>
+
+          {/* 5. Nhắc học mỗi ngày */}
           <div className="push-mobile-only" style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', marginTop: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
               <div>
                 <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
-                  🔔 Nhắc học mỗi ngày
+                  🔔 5. Nhắc học mỗi ngày
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
                   Tới giờ học, app tự nhắc trên điện thoại.

@@ -11,43 +11,33 @@ const learnContent = fs.readFileSync(path.join(ROOT, 'src/components/LearnMode.j
 const settingsContent = fs.readFileSync(path.join(ROOT, 'src/components/SettingsModal.jsx'), 'utf8');
 const cssContent = fs.readFileSync(path.join(ROOT, 'src/index.css'), 'utf8');
 
-test('LearnMode.jsx: card-header-bar trên cả 2 mặt thẻ có nút Hoàn tác bên cạnh Loa và Sao', () => {
-  // Mặt trước và mặt sau đều có nút hoàn tác btn-card-undo
-  const undoMatches = learnContent.match(/btn-card-undo/g);
-  assert.ok(undoMatches && undoMatches.length >= 2, 'Cả mặt trước và mặt sau đều phải có nút btn-card-undo');
+test('LearnMode.jsx: card-header-bar trên cả 2 mặt thẻ chỉ để sao, edit, phát âm và cờ (không bị trùng lặp nút Hoàn tác/Toàn màn hình)', () => {
+  // Tìm khối card-header-bar
+  const headerBars = learnContent.match(/<div className="card-header-bar"[\s\S]*?<\/div>\s*<\/div>/g);
+  assert.ok(headerBars && headerBars.length >= 2, 'Cả mặt trước và mặt sau đều phải có card-header-bar');
 
-  // Kiểm tra thuộc tính của nút hoàn tác trên card-header-bar
-  assert.match(learnContent, /title="Hoàn tác thẻ vừa chấm \(Ctrl\+Z\)"/, 'Nút hoàn tác trên thẻ phải có tooltip đúng');
-  assert.match(learnContent, /disabled=\{!canUndo\}/, 'Nút hoàn tác phải disable khi !canUndo');
-  assert.match(learnContent, /<RotateCcw size=\{16\}/, 'Icon hoàn tác trên thẻ phải có size 16');
+  headerBars.forEach((bar) => {
+    // Chỉ có: Phát âm (btn-audio / Volume2), Sao (btn-star), Sửa (btn-card-edit-top), Cờ (btn-card-flag)
+    assert.match(bar, /btn-star/, 'Phải có nút sao');
+    assert.match(bar, /btn-card-edit-top/, 'Phải có nút sửa nhanh');
+    assert.match(bar, /btn-card-flag/, 'Phải có nút cờ báo lỗi');
+
+    // Tuyệt đối KHÔNG trùng lặp nút Hoàn tác hay Toàn màn hình bên trong thẻ (đã có ở toolbar bên dưới)
+    assert.doesNotMatch(bar, /btn-card-undo/, 'Tuyệt đối không có nút Hoàn tác trùng lặp bên trong thẻ');
+    assert.doesNotMatch(bar, /btn-focus-trigger/, 'Tuyệt đối không có nút Toàn màn hình trùng lặp bên trong thẻ');
+  });
 });
 
-test('LearnMode.jsx: Thanh điều khiển dưới thẻ chuẩn Quizlet', () => {
-  // Container quizlet-control-bar
-  assert.match(learnContent, /className="quizlet-control-bar"/, 'Phải có container quizlet-control-bar');
-  assert.match(learnContent, /className="quizlet-ctrl-side quizlet-ctrl-left"/, 'Bên trái phải để trống giữ nhịp cân bằng');
+test('LearnMode.jsx & SettingsModal.jsx: Dải phím tắt đã được xóa khỏi LearnMode và chuyển vào SettingsModal mục Cẩm nang phím tắt', () => {
+  // Dải phím tắt gợi ý phía dưới thẻ đã được xóa sạch theo yêu cầu
+  assert.doesNotMatch(learnContent, /keyboard-shortcuts-hint/, 'Không còn dải keyboard-shortcuts-hint dưới thẻ trong LearnMode');
 
-  // Cụm giữa: nút đỏ X, counter, nút xanh Check
-  assert.match(learnContent, /className="srs-round-btn btn-again"/, 'Nút đỏ Chưa thuộc tròn srs-round-btn btn-again');
-  assert.match(learnContent, /title="Chưa thuộc \(1 \/ ←\)"/, 'Nút Chưa thuộc có title hotkey');
-  assert.match(learnContent, /className="quizlet-counter"/, 'Bộ đếm quizlet-counter');
-  assert.match(learnContent, /\{currentIndex \+ 1\} \/ \{totalCards/, 'Bộ đếm hiển thị currentIndex + 1 / totalCards');
-  assert.match(learnContent, /className="srs-round-btn btn-good"/, 'Nút xanh Thuộc tròn srs-round-btn btn-good');
-  assert.match(learnContent, /title="Thuộc \(2 \/ →\)"/, 'Nút Thuộc có title hotkey');
-
-  // Cụm bên phải: Hoàn tác, Xáo trộn, Toàn màn hình
-  assert.match(learnContent, /className="quizlet-ctrl-side quizlet-ctrl-right"/, 'Cụm bên phải quizlet-ctrl-right');
-  assert.match(learnContent, /title="Hoàn tác \(Ctrl\+Z\)"/, 'Nút Hoàn tác cụm phải');
-  assert.match(learnContent, /title="Xáo trộn thứ tự thẻ"/, 'Nút Xáo trộn cụm phải');
-  assert.match(learnContent, /title="Toàn màn hình \/ Chế độ tập trung"/, 'Nút Toàn màn hình cụm phải');
-
-  // TUYỆT ĐỐI KHÔNG có nút Cài đặt ở thanh quizlet-control-bar
-  const quizletBarMatch = learnContent.match(/<div className="quizlet-control-bar">[\s\S]*?<\/div>\s*<\/div>/);
-  assert.ok(quizletBarMatch, 'Tìm thấy khối quizlet-control-bar');
-  assert.doesNotMatch(quizletBarMatch[0], /Cài đặt|Settings|btn-settings/, 'Tuyệt đối không có nút Cài đặt ở quizlet-control-bar');
-
-  // Dải phím tắt gợi ý phía dưới gọn gàng
-  assert.match(learnContent, /keyboard-shortcuts-hint[\s\S]*?⌨ Phím tắt:[\s\S]*?Lật thẻ[\s\S]*?Chưa thuộc[\s\S]*?Thuộc[\s\S]*?Hoàn tác/, 'Dải phím tắt gợi ý chuẩn');
+  // Mục Cẩm nang phím tắt đã được đưa vào SettingsModal
+  assert.match(settingsContent, /Cẩm nang phím tắt/, 'SettingsModal phải có mục Cẩm nang phím tắt');
+  assert.match(settingsContent, /Space/, 'Cẩm nang phím tắt có Space Lật thẻ');
+  assert.match(settingsContent, /Ctrl\+Z/, 'Cẩm nang phím tắt có Ctrl+Z Hoàn tác');
+  assert.match(settingsContent, /Chưa thuộc/, 'Cẩm nang phím tắt có Chưa thuộc');
+  assert.match(settingsContent, /Thuộc/, 'Cẩm nang phím tắt có Thuộc');
 });
 
 test('SettingsModal.jsx: Thanh tiến trình % tải Kokoro và badge Đã sẵn sàng ngoại tuyến', () => {
