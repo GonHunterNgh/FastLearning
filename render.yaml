@@ -22,7 +22,8 @@ services:
         # Mật khẩu khởi tạo tài khoản admin lần đầu (Task L1) — đặt bí mật trong Dashboard
         sync: false
       - key: JWT_SECRET
-        generateValue: true
+        # Khóa JWT bí mật cố định (giữ nguyên trong Render Dashboard, không tự đổi làm mất session mỗi lần deploy)
+        sync: false
       - key: BREVO_API_KEY
         sync: false
       - key: MAIL_FROM
