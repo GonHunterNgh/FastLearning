@@ -13,7 +13,6 @@ export default function Header({
   folders = [],
   activeFolderId = null,
   onOpenFolders,
-  onClearFolderFilter,
   theme = 'dark',
   onToggleTheme,
   user = null,
@@ -183,19 +182,6 @@ export default function Header({
                       <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
                         Thư mục này chưa có học phần nào.
                       </p>
-                      {activeFolder && onClearFolderFilter && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          style={{ marginTop: 8, fontSize: 12, width: '100%' }}
-                          onClick={() => {
-                            onClearFolderFilter();
-                            setIsSetSelectorOpen(false);
-                          }}
-                        >
-                          Xem tất cả học phần
-                        </button>
-                      )}
                     </div>
                   ) : dropdownFilteredSets.length === 0 ? (
                     <div style={{ padding: '12px', textAlign: 'center', fontSize: 12, color: 'var(--text-secondary)' }}>
@@ -315,37 +301,11 @@ export default function Header({
                   display: 'flex',
                   alignItems: 'center',
                   gap: 6,
-                  borderTopRightRadius: activeFolder ? 0 : undefined,
-                  borderBottomRightRadius: activeFolder ? 0 : undefined,
                 }}
               >
                 <Folder size={17} color={activeFolder ? (activeFolder.color || 'var(--accent-blue)') : '#939bb4'} />
                 <span>Thư mục</span>
               </button>
-              {activeFolder && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (onClearFolderFilter) onClearFolderFilter();
-                  }}
-                  title="Hủy lọc (Xem tất cả học phần)"
-                  style={{
-                    padding: '0 8px',
-                    borderLeft: 'none',
-                    borderTopLeftRadius: 0,
-                    borderBottomLeftRadius: 0,
-                    color: '#ff725b',
-                    height: 38,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <X size={14} />
-                </button>
-              )}
             </div>
 
             {/* Unified Create / Import Dropdown */}

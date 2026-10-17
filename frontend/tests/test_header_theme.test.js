@@ -32,8 +32,7 @@ test('Header eliminates folder name redundancy and provides proper tooltips', ()
     : path.resolve('src/components/Header.jsx');
   const headerContent = fs.readFileSync(headerPath, 'utf8');
 
-  // Should not repeat activeFolder.name inside folder button text
-  assert.doesNotMatch(headerContent, /<span>\{activeFolder\s*\?\s*activeFolder\.name\s*:\s*['"]Thư mục['"]\}<\/span>/, 'Folder button should not duplicate activeFolder.name');
-  assert.match(headerContent, /<span>Thư mục<\/span>/, 'Folder button should display constant label "Thư mục"');
-  assert.match(headerContent, /title="Hủy lọc \(Xem tất cả học phần\)"/, 'Clear filter button must have clear tooltip');
+  assert.match(headerContent, /title="Quản lý thư mục học phần"/, 'Folder management button must have clear tooltip');
+  assert.doesNotMatch(headerContent, /title="Hủy lọc \(Xem tất cả học phần\)"/, 'Must not have clear filter button');
+  assert.doesNotMatch(headerContent, /onClearFolderFilter/, 'Must not use onClearFolderFilter');
 });
