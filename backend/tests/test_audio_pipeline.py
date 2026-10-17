@@ -298,7 +298,7 @@ def test_non_admin_forced_to_azure_voice(auth_user):
         user_headers = {"Authorization": f"Bearer {auth_user['token']}"}
         r_user = client.post("/api/tts", json={"text": word, "voice": DEFAULT_VOICE}, headers=user_headers)
         assert r_user.status_code == 200
-        assert r_user.content == b"\xff\xf3mocklocalonly"
+        assert r_user.content == b"\xff\xf3mockazureonly"
         r_admin = client.post("/api/tts", json={"text": word, "voice": DEFAULT_VOICE}, headers=_admin_headers())
         assert r_admin.status_code == 200
         assert r_admin.content == b"\xff\xf3mocklocalonly"

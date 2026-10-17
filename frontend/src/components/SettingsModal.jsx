@@ -40,6 +40,7 @@ export default function SettingsModal({
   const [isTestingAudio, setIsTestingAudio] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const kokoroAudioRef = useRef(null);
+  const previewAudioRef = kokoroAudioRef;
   const kokoroUrlRef = useRef(null);
   const [pushStatus, setPushStatus] = useState(() => getNotificationPermissionState());
   const [isPushSubscribing, setIsPushSubscribing] = useState(false);
@@ -136,9 +137,6 @@ export default function SettingsModal({
     }
     handleChange('useLocalKokoroTTS', nextVal);
   };
-
-  const kokoroAudioRef = useRef(null);
-  const previewAudioRef = kokoroAudioRef;
 
   const stopAllTestingAudio = () => {
     stopAudio();

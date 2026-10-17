@@ -1,12 +1,16 @@
+from pathlib import Path
 from typing import Optional, List
 from fastapi import APIRouter, HTTPException, BackgroundTasks, Response, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import config
-from services.tts_service import TTSService, clean_text_for_tts
-from services.voice_slots import is_local_voice, AZURE_FALLBACK_VOICE
-from middleware.rate_limiter import check_tts_rate_limit, rate_limit
+from database import SessionLocal
+from services.tts_service import TTSService, clean_text_for_tts, atomic_write_bytes
+from services.voice_slots import is_local_voice, AZURE_FALLBACK_VOICE, DEFAULT_VOICE
+from services.render_queue import lookup_db, save_audio, enqueue_texts, cache_key_for
+from services.audio_serve import disk_path
+from middleware.rate_limiter import check_tts_rate_limit, rate_limit, check_cached_playback_rate_limit
 
 router = APIRouter(tags=["TTS"])
 
@@ -60,9 +64,6 @@ async def text_to_speech(req: TTSRequest, request: Request):
             status_code=400,
             detail="Văn bản phát âm không hợp lệ hoặc chỉ chứa ký hiệu loại từ.",
         )
-    # Tầng phân loại Rate Limit:
-    # - Cache Hit: check_cached_playback_rate_limit (120 req/phút theo IP chống spam bot)
-    # - Cache Miss: check_tts_rate_limit (khách 10/phút, user 45/phút bảo vệ quota Azure)
     try:
         service = tts_service
         if req.speech_key or req.speech_region:
@@ -71,16 +72,20 @@ async def text_to_speech(req: TTSRequest, request: Request):
                 speech_region=req.speech_region or config.SPEECH_REGION,
             )
 
-        voice = req.voice or "en-GB-SoniaNeural"
+        voice = req.voice or DEFAULT_VOICE
         rate = req.rate or "0%"
         pitch = req.pitch or "0%"
+        if is_local_voice(voice) and not _request_is_admin(request):
+            voice = AZURE_FALLBACK_VOICE
 
-        # Check if file exists in cache first to serve FileResponse (zero Python RAM overhead via kernel sendfile)
-        cached_file = service.get_cached_file(text=cleaned_input, voice=voice, rate=rate, pitch=pitch)
-        if cached_file:
+        key = cache_key_for(cleaned_input, voice, rate, pitch)
+        farm_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
+
+        # Tầng 1: Disk Cache
+        if farm_disk_file.exists():
             check_cached_playback_rate_limit(request)
             return FileResponse(
-                path=cached_file,
+                path=farm_disk_file,
                 media_type="audio/mpeg",
                 headers={
                     "X-Audio-Cached": "true",
@@ -88,6 +93,102 @@ async def text_to_speech(req: TTSRequest, request: Request):
                 },
             )
 
+        if not is_local_voice(voice):
+            cached_file = service.get_cached_file(text=cleaned_input, voice=voice, rate=rate, pitch=pitch)
+            if cached_file:
+                check_cached_playback_rate_limit(request)
+                return FileResponse(
+                    path=cached_file,
+                    media_type="audio/mpeg",
+                    headers={
+                        "X-Audio-Cached": "true",
+                        "Cache-Control": "public, max-age=31536000",
+                    },
+                )
+
+        # Tầng 2: Database Cache
+        db = SessionLocal()
+        try:
+            db_bytes = lookup_db(db, key)
+            if db_bytes:
+                # Ghi ra disk cache để lần sau serve qua FileResponse tức thì
+                atomic_write_bytes(farm_disk_file, db_bytes)
+                check_cached_playback_rate_limit(request)
+                return Response(
+                    content=db_bytes,
+                    media_type="audio/mpeg",
+                    headers={
+                        "X-Audio-Cached": "true",
+                        "Cache-Control": "public, max-age=31536000",
+                    },
+                )
+
+            # Tầng 3: Cache Miss
+            if is_local_voice(voice):
+                # Kiểm tra xem đã có bản Azure fallback trên disk chưa để tái sử dụng
+                azure_key = cache_key_for(cleaned_input, AZURE_FALLBACK_VOICE, rate, pitch)
+                azure_farm_disk = disk_path(Path(config.AUDIO_CACHE_DIR), azure_key)
+                if azure_farm_disk.exists():
+                    check_cached_playback_rate_limit(request)
+                    return FileResponse(
+                        path=azure_farm_disk,
+                        media_type="audio/mpeg",
+                        headers={
+                            "X-Audio-Cached": "true",
+                            "Cache-Control": "public, max-age=31536000",
+                        },
+                    )
+
+                azure_cached_file = service.get_cached_file(text=cleaned_input, voice=AZURE_FALLBACK_VOICE, rate=rate, pitch=pitch)
+                if azure_cached_file:
+                    check_cached_playback_rate_limit(request)
+                    return FileResponse(
+                        path=azure_cached_file,
+                        media_type="audio/mpeg",
+                        headers={
+                            "X-Audio-Cached": "true",
+                            "Cache-Control": "public, max-age=31536000",
+                        },
+                    )
+
+                azure_db_bytes = lookup_db(db, azure_key)
+                if azure_db_bytes:
+                    atomic_write_bytes(azure_farm_disk, azure_db_bytes)
+                    check_cached_playback_rate_limit(request)
+                    return Response(
+                        content=azure_db_bytes,
+                        media_type="audio/mpeg",
+                        headers={
+                            "X-Audio-Cached": "true",
+                            "Cache-Control": "public, max-age=31536000",
+                        },
+                    )
+
+                # Chưa có bất kỳ bản cache nào -> Enqueue từ vào RenderJob cho máy Mac worker render khi online
+                enqueue_texts(db, [cleaned_input], voice, rate, pitch)
+
+                # Azure Fallback tức thì: gọi synthesize_speech với AZURE_FALLBACK_VOICE
+                check_tts_rate_limit(request)
+                audio_bytes, _ = await service.synthesize_speech(
+                    text=cleaned_input,
+                    voice=AZURE_FALLBACK_VOICE,
+                    rate=rate,
+                    pitch=pitch,
+                )
+                return Response(
+                    content=audio_bytes,
+                    media_type="audio/mpeg",
+                    headers={
+                        "X-Voice-Fallback": "true",
+                        "X-Audio-Cached": "false",
+                        "Cache-Control": "public, max-age=31536000",
+                    },
+                )
+        finally:
+            db.close()
+
+        # Cache Miss cho Azure voice (ví dụ Azure Sonia): kiểm tra quota Azure synthesize
+        check_tts_rate_limit(request)
         audio_bytes, is_cached = await service.synthesize_speech(
             text=cleaned_input,
             voice=voice,
