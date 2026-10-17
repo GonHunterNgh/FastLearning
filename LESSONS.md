@@ -128,4 +128,4 @@
 
 ## Auth, Security & Architecture (2026-10-16)
 - [2026-10-16] [Auth & Models] Thiếu cascade delete-orphan trên quan hệ 1-N non-nullable (UserActivityLog, PushSubscription, Feedback) gây IntegrityError 500 khi xóa User cha; và unescaped user-input trong HTMLResponse/Email gây stored/reflected XSS -> Luôn khai báo cascade="all, delete-orphan" trên User relationship và bọc html.escape() mọi input từ người dùng khi nội suy HTML hoặc gửi Email.
-
+- [2026-10-17] [Sync/Fetch keepalive 64KB & F5 Overwrite] Gắn cứng keepalive: true trong fetch('/api/sync/delta') khiến payload >64KB (như import 20+ bộ Quizlet) bị trình duyệt Chromium/WebKit từ chối (TypeError: Failed to fetch / ERR_QUOTA_EXCEEDED) -> Chỉ bật keepalive khi unload + payload < 60KB; chunk delta.sets thành các đợt 5 bộ; và merge an toàn local + cloud sets trong fetchUserData() để không bao giờ ghi đè mất dữ liệu local chưa sync.

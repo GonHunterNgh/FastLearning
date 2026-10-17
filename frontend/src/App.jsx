@@ -342,25 +342,49 @@ export default function App() {
       .then((cloudData) => {
         const cloudSets = cloudData && Array.isArray(cloudData.sets) ? cloudData.sets : null;
         const cloudFolders = cloudData && Array.isArray(cloudData.folders) ? cloudData.folders : [];
-        // Chỉ ghi đè máy khi server CÓ dữ liệu, hoặc máy cũng đang trống.
-        // Server trống + máy có dữ liệu (user mới / chưa từng sync): ĐẨY MÁY LÊN,
-        // tuyệt đối không setSets([]) — ghi đè ở đây từng xóa trắng bộ từ của user.
-        if (cloudSets && (cloudSets.length > 0 || sets.length === 0)) {
-          setSets(cloudSets);
-          saveSets(cloudSets);
-          if (Array.isArray(cloudData.folders)) {
-            setFolders(cloudData.folders);
-            saveFolders(cloudData.folders);
+        const currentLocalSets = setsRef.current || sets || [];
+        const currentLocalFolders = foldersRef.current || folders || [];
+
+        if (cloudSets && (cloudSets.length > 0 || currentLocalSets.length === 0)) {
+          // BẢO VỆ DỮ LIỆU LOCAL: Nếu máy đang có học phần/thư mục chưa kịp lên cloud (do sync fail/offline),
+          // BẮT BUỘC gộp (merge) thay vì ghi đè làm mất sạch của user!
+          const cloudSetIds = new Set(cloudSets.map((s) => s.id));
+          const guestSetIds = new Set(DEFAULT_GUEST_SETS.map((s) => s.id));
+          const localOnlySets = currentLocalSets.filter((s) => s && s.id && !cloudSetIds.has(s.id) && !guestSetIds.has(s.id));
+          const mergedSets = [...cloudSets, ...localOnlySets];
+
+          // Giữ lại thư mục local chưa có trên server
+          const cloudFolderIds = new Set(cloudFolders.map((f) => f.id));
+          const localOnlyFolders = currentLocalFolders.filter((f) => f && f.id && !cloudFolderIds.has(f.id));
+          // Gộp setIds của các thư mục cùng ID
+          const mergedFolders = cloudFolders.map((cf) => {
+            const matchingLocal = currentLocalFolders.find((lf) => lf.id === cf.id);
+            if (!matchingLocal || !Array.isArray(matchingLocal.setIds)) return cf;
+            const combinedSetIds = Array.from(new Set([...(cf.setIds || []), ...matchingLocal.setIds]));
+            return { ...cf, setIds: combinedSetIds };
+          }).concat(localOnlyFolders);
+
+          setsRef.current = mergedSets;
+          setSets(mergedSets);
+          saveSets(mergedSets);
+
+          foldersRef.current = mergedFolders;
+          setFolders(mergedFolders);
+          saveFolders(mergedFolders);
+
+          // Nếu phát hiện có dữ liệu local chưa lên server, kích hoạt đồng bộ ngay phần còn thiếu
+          if (localOnlySets.length > 0 || localOnlyFolders.length > 0) {
+            syncUserData(mergedSets, mergedFolders);
           }
         } else {
-          // Giữ lại thư mục trên server nếu máy chưa có (tránh delta xóa nhầm phía server)
-          const effectiveFolders = folders.length > 0 ? folders : cloudFolders;
-          if (effectiveFolders !== folders) {
+          // Server trống + máy có dữ liệu: giữ nguyên máy và đẩy lên server
+          const effectiveFolders = currentLocalFolders.length > 0 ? currentLocalFolders : cloudFolders;
+          if (effectiveFolders !== currentLocalFolders) {
+            foldersRef.current = effectiveFolders;
             setFolders(effectiveFolders);
             saveFolders(effectiveFolders);
           }
-          // First time cloud sync for this user: upload local sets to server
-          syncUserData(sets, effectiveFolders);
+          syncUserData(currentLocalSets, effectiveFolders);
         }
       })
       .catch(() => {
@@ -1133,6 +1157,11 @@ export default function App() {
             setFolders(updatedFolders);
             saveFolders(updatedFolders);
             setActiveFolderId(selectedFolderId);
+          }
+
+          // Đồng bộ cuốn chiếu từng bộ mới lên cloud ngay khi tải xong
+          if (currentUserRef.current) {
+            syncUserData(updatedSets, foldersRef.current);
           }
 
           completed.push({

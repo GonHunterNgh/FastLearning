@@ -115,3 +115,37 @@ test('TDD: sync fail -> KHÔNG commit snapshot -> lần sau gửi lại đúng s
   await syncUserData([changedA2], [], { immediate: true });
   assert.equal(deltaCalls().length, beforeClean, 'ok:true đã commit -> state giữ nguyên không delta nào');
 });
+
+test('TDD: payload lớn (> 5 sets) được chunk thành từng đợt 5 sets và không có keepalive vô điều kiện', async () => {
+  const recordedCalls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    recordedCalls.push({ url, options });
+    return { ok: true, status: 200, json: async () => ({ success: true }) };
+  };
+
+  const twelveSets = Array.from({ length: 12 }, (_, i) => ({
+    id: `set-bulk-${i}`,
+    title: `Bộ bulk ${i}`,
+    description: '',
+    createdAt: '2026-10-17T00:00:00.000Z',
+    cards: [{ id: `card-${i}`, term: `term-${i}`, definition: `def-${i}` }],
+  }));
+
+  await syncUserData(twelveSets, [{ id: 'f-1', name: 'Folder 1', setIds: ['set-bulk-0'] }], { immediate: true });
+
+  assert.equal(recordedCalls.length, 3, '12 bộ được chia thành 3 đợt (5 + 5 + 2)');
+
+  const chunk1 = JSON.parse(recordedCalls[0].options.body);
+  assert.equal(chunk1.sets.length, 5);
+  assert.equal(chunk1.folders.length, 0, 'Các đợt đầu không gửi folders');
+  assert.equal(recordedCalls[0].options.keepalive, undefined, 'Đồng bộ thường TUYỆT ĐỐI không bật keepalive');
+
+  const chunk2 = JSON.parse(recordedCalls[1].options.body);
+  assert.equal(chunk2.sets.length, 5);
+  assert.equal(chunk2.folders.length, 0);
+
+  const chunk3 = JSON.parse(recordedCalls[2].options.body);
+  assert.equal(chunk3.sets.length, 2);
+  assert.equal(chunk3.folders.length, 1, 'Đợt cuối cùng mới gửi kèm folders');
+});
+

@@ -169,7 +169,7 @@ let syncSnapshot = snapshotFromCloudData(null);
 // KHÔNG gán vào pendingSyncPayload (finally đang resend → sẽ thành vòng retry vô hạn).
 let lastFailedPayload = null;
 
-async function executeCloudSync(payload) {
+async function executeCloudSync(payload, options = {}) {
   const token = getAuthToken();
   if (!token || !payload) return;
   isSyncInProgress = true;
@@ -182,32 +182,80 @@ async function executeCloudSync(payload) {
     const delta = buildSyncDelta(syncSnapshot, payload.sets, payload.folders);
     // State không đổi so với server -> đừng gửi request thừa
     if (!delta.changed) return;
-    const res = await fetch('/api/sync/delta', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      keepalive: true,
-      body: JSON.stringify({
+
+    const CHUNK_SIZE = 5;
+    const setsToSync = delta.sets;
+    const totalSets = setsToSync.length;
+
+    if (totalSets <= CHUNK_SIZE) {
+      const bodyStr = JSON.stringify({
         sets: delta.sets,
         folders: delta.folders,
         deleted_set_ids: delta.deleted_set_ids,
         deleted_folder_ids: delta.deleted_folder_ids,
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    httpStatus = res.status;
-    if (res.ok) {
-      // Chỉ commit snapshot khi server xác nhận — sync fail thì lần sync sau
-      // tự phát hiện lại phần dirty so với snapshot cũ.
-      syncSnapshot = delta.snapshot;
+      });
+      // Trình duyệt (Chrome/Edge/Safari) giới hạn fetch keepalive tối đa 64 KiB (65,536 bytes).
+      // Chỉ bật keepalive khi có cờ isUnload VÀ body < 60KB để không bao giờ bị lỗi quota.
+      const useKeepalive = Boolean(options?.isUnload && bodyStr.length < 60000);
+      const res = await fetch('/api/sync/delta', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        ...(useKeepalive ? { keepalive: true } : {}),
+        body: bodyStr,
+      });
+      const data = await res.json().catch(() => ({}));
+      httpStatus = res.status;
+      if (res.ok) {
+        // Chỉ commit snapshot khi server xác nhận — sync fail thì lần sync sau
+        // tự phát hiện lại phần dirty so với snapshot cũ.
+        syncSnapshot = delta.snapshot;
+      } else {
+        console.warn('Cloud sync rejected:', res.status);
+        throw new Error(`HTTP ${res.status}`);
+      }
     } else {
-      console.warn('Cloud sync rejected:', res.status);
-      throw new Error(`HTTP ${res.status}`);
+      // Chunking nhiều bộ từ: chia nhỏ 5 bộ/lần gửi để không nghẽn mạng và không vượt trần payload
+      for (let i = 0; i < totalSets; i += CHUNK_SIZE) {
+        const chunkSets = setsToSync.slice(i, i + CHUNK_SIZE);
+        const isLastChunk = i + CHUNK_SIZE >= totalSets;
+        const bodyStr = JSON.stringify({
+          sets: chunkSets,
+          folders: isLastChunk ? delta.folders : [],
+          deleted_set_ids: isLastChunk ? delta.deleted_set_ids : [],
+          deleted_folder_ids: isLastChunk ? delta.deleted_folder_ids : [],
+        });
+        const res = await fetch('/api/sync/delta', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: bodyStr,
+        });
+        httpStatus = res.status;
+        if (!res.ok) {
+          console.warn('Cloud sync chunk rejected:', res.status);
+          throw new Error(`HTTP ${res.status}`);
+        }
+        // Commit từng phần đã xác nhận vào snapshot để nếu rớt mạng giữa chừng không gửi lại phần đã sync
+        for (const s of chunkSets) {
+          if (s && s.id && delta.snapshot.sets[s.id]) {
+            syncSnapshot.sets[s.id] = delta.snapshot.sets[s.id];
+          }
+        }
+        if (isLastChunk) {
+          syncSnapshot.folders = delta.snapshot.folders;
+          for (const id of delta.deleted_set_ids) delete syncSnapshot.sets[id];
+          for (const id of delta.deleted_folder_ids) delete syncSnapshot.folders[id];
+        }
+      }
     }
+
     lastFailedPayload = null;
-    return data;
+    return { success: true };
   } catch (err) {
     console.warn('Cloud sync background error:', err);
     lastFailedPayload = payload;
@@ -239,7 +287,7 @@ async function executeCloudSync(payload) {
     if (pendingSyncPayload) {
       const next = pendingSyncPayload;
       pendingSyncPayload = null;
-      executeCloudSync(next);
+      executeCloudSync(next, options);
     }
   }
 }
@@ -256,7 +304,7 @@ export function syncUserData(sets, folders, options = {}) {
     }
     const toSend = pendingSyncPayload;
     pendingSyncPayload = null;
-    return executeCloudSync(toSend);
+    return executeCloudSync(toSend, options);
   }
 
   if (syncDebounceTimer) {
@@ -268,12 +316,12 @@ export function syncUserData(sets, folders, options = {}) {
     if (!isSyncInProgress && pendingSyncPayload) {
       const toSend = pendingSyncPayload;
       pendingSyncPayload = null;
-      executeCloudSync(toSend);
+      executeCloudSync(toSend, options);
     }
   }, 800);
 }
 
-export async function flushSyncUserData() {
+export async function flushSyncUserData(options = {}) {
   if (syncDebounceTimer) {
     clearTimeout(syncDebounceTimer);
     syncDebounceTimer = null;
@@ -281,17 +329,17 @@ export async function flushSyncUserData() {
   if (pendingSyncPayload) {
     const toSend = pendingSyncPayload;
     pendingSyncPayload = null;
-    return await executeCloudSync(toSend);
+    return await executeCloudSync(toSend, options);
   }
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', () => {
-    flushSyncUserData();
+    flushSyncUserData({ isUnload: true });
   });
   window.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
-      flushSyncUserData();
+      flushSyncUserData({ isUnload: true });
     }
   });
 }
