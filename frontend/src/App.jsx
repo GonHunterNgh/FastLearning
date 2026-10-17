@@ -223,7 +223,12 @@ export default function App() {
   const [pendingUsersCount, setPendingUsersCount] = useState(0);
   const [recentLearnedCards, setRecentLearnedCards] = useState(() => getRecentLearnedCards());
   const [theme, setTheme] = useState(() => {
-    return localStorage.getItem('fastlearning_theme') || 'dark';
+    const stored = localStorage.getItem('fastlearning_theme');
+    if (!stored || stored === 'dark') {
+      try { localStorage.setItem('fastlearning_theme', 'light'); } catch {}
+      return 'light';
+    }
+    return stored;
   });
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isDailyGreetingOpen, setIsDailyGreetingOpen] = useState(() => {

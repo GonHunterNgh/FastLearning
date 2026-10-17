@@ -155,15 +155,15 @@
 [data-theme="light"] .card-face {
   background: rgba(255, 255, 255, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.6);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 4px 22px rgba(0, 0, 0, 0.05);
+  border-radius: 20px;
+  box-shadow: 0 8px 28px -4px rgba(26, 42, 58, 0.07), 0 2px 8px -2px rgba(26, 42, 58, 0.04);
   backdrop-filter: blur(14px) saturate(160%);
   -webkit-backdrop-filter: blur(14px) saturate(160%);
 }
 
 [data-theme="light"] .card-face:hover {
   border-color: var(--border-active);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 12px 36px -4px rgba(26, 42, 58, 0.1), 0 4px 12px -2px rgba(26, 42, 58, 0.06);
 }
 
 [data-theme="light"] .card-face.card-back {
@@ -174,27 +174,36 @@
 
 [data-theme="light"] .card-front-sentence,
 [data-theme="light"] .card-example-box {
-  background: #fafbfc;
+  background: #ffffff;
   border: 1px solid var(--border-color);
+  border-left: 3.5px solid var(--accent-red);
+  border-radius: 12px;
   color: var(--text-secondary);
+  box-shadow: 0 1px 4px rgba(26, 42, 58, 0.03);
 }
 
 /* Câu dịch tiếng Việt dùng màu chữ chính để đủ tương phản, dễ đọc dấu */
 [data-theme="light"] .example-vi {
   color: #334155;
+  font-size: 13.5px;
 }
 
 [data-theme="light"] .card-ipa-text {
   background: var(--red-soft);
-  border-color: rgba(192, 57, 43, 0.22);
+  border: 1px solid rgba(192, 57, 43, 0.22);
   color: var(--red);
   box-shadow: none;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 3px 12px;
 }
 
 [data-theme="light"] .pos-pill-badge {
-  background: rgba(100, 116, 139, 0.1);
-  border-color: rgba(100, 116, 139, 0.22);
+  background: rgba(100, 116, 139, 0.08);
+  border: 1px solid rgba(100, 116, 139, 0.2);
   color: #475569;
+  border-radius: 999px;
+  font-weight: 600;
 }
 
 [data-theme="light"] .pos-tag {
@@ -321,6 +330,7 @@
   border-bottom: 1px solid rgba(255, 255, 255, 0.6);
   backdrop-filter: blur(14px) saturate(160%);
   -webkit-backdrop-filter: blur(14px) saturate(160%);
+  box-shadow: 0 1px 3px 0 rgba(26, 42, 58, 0.04);
 }
 
 [data-theme="light"] .logo-icon {
@@ -332,16 +342,19 @@
 [data-theme="light"] .mode-tabs-container {
   background: rgba(255, 255, 255, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.6);
-  border-radius: 12px;
-  padding: 4px;
+  border-radius: 14px;
+  padding: 5px;
   backdrop-filter: blur(14px) saturate(160%);
   -webkit-backdrop-filter: blur(14px) saturate(160%);
+  box-shadow: 0 2px 10px rgba(26, 42, 58, 0.04);
 }
 
 [data-theme="light"] .mode-tab-btn {
   color: var(--text-secondary);
   font-weight: 700;
-  border-radius: 8px;
+  border-radius: 10px;
+  padding: 8px 14px;
+  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 [data-theme="light"] .mode-tab-btn:hover {
@@ -352,7 +365,7 @@
 [data-theme="light"] .mode-tab-btn.active {
   background: var(--accent-red);
   color: #ffffff;
-  box-shadow: 0 2px 10px rgba(192, 57, 43, 0.35);
+  box-shadow: 0 3px 12px rgba(192, 57, 43, 0.3);
 }
 
 [data-theme="light"] .mode-badge {
@@ -372,9 +385,10 @@
 [data-theme="light"] .header-notif-dropdown {
   background: rgba(255, 255, 255, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.6);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 12px 36px -4px rgba(26, 42, 58, 0.12), 0 4px 12px -2px rgba(26, 42, 58, 0.04);
   backdrop-filter: blur(14px) saturate(160%);
   -webkit-backdrop-filter: blur(14px) saturate(160%);
+  border-radius: 16px;
 }
 
 /* Dropdown thông báo: nền đặc cho dễ đọc, không lộ chữ bên dưới */
@@ -8762,6 +8776,64 @@ select:focus {
 .lib-check-row.assigned .lib-check-box { background: #4255ff; border-color: #4255ff; }
 .lib-check-text { display: flex; flex-direction: column; min-width: 0; }
 .lib-empty-box { display: flex; flex-direction: column; gap: 10px; }
+
+/* Library Home — Light Mode Polish */
+[data-theme="light"] .lib-folder-tile {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+[data-theme="light"] .lib-folder-tile:hover {
+  border-color: var(--accent-red);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
+}
+[data-theme="light"] .lib-folder-tile.selected {
+  border-color: var(--accent-red);
+  background: var(--red-soft);
+  box-shadow: 0 0 0 1.5px var(--accent-red);
+}
+[data-theme="light"] .lib-set-row {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  padding: 14px 18px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+[data-theme="light"] .lib-set-row:hover {
+  border-color: var(--border-active);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.05);
+}
+[data-theme="light"] .lib-continue-card {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+[data-theme="light"] .lib-picker {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+}
+[data-theme="light"] .lib-check-row {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+}
+[data-theme="light"] .lib-check-row.assigned {
+  background: var(--red-soft);
+  border-color: var(--accent-red);
+}
+[data-theme="light"] .lib-check-row.assigned .lib-check-box {
+  background: var(--accent-red);
+  border-color: var(--accent-red);
+}
+
 @media (max-width: 768px) {
   .lib-folder-grid { grid-template-columns: 1fr 1fr; }
   .lib-continue-card { flex-direction: column; align-items: stretch; }

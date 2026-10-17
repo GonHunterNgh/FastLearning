@@ -13,7 +13,7 @@ export default function Header({
   folders = [],
   activeFolderId = null,
   onOpenFolders,
-  theme = 'dark',
+  theme = 'light',
   onToggleTheme,
   user = null,
   pendingUsersCount = 0,

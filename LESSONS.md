@@ -3,7 +3,9 @@
 > Format: `- [YYYY-MM-DD] [Scope/Module] Root Cause -> Fix & Prevention`
 > Rule: Check this file before making changes in these areas. Never repeat the same mistake.
 
-## Quizlet Scraping & Network
+## Multi-Agent & Tri-Brain Orchestration
+- [2026-10-17] [Multi-Agent/Tri-Brain] Giao tiếp CLI tuần tự gây trễ 116s và cắt vụn context prompt -> Xây dựng Tri-Brain Command Center dùng Python stdlib ThreadingHTTPServer + SSE streaming và AppleScript Desktop Bridge (Gemini.app, ChatGPT.app, Claude MCP) cho phản hồi tức thì 0đ API cost.
+
 - [2026-09-10] [Scraper/Cloudflare] `httpx` and Playwright headless Chromium triggered Cloudflare Bot Management / Turnstile (403 Forbidden & TLS JA3/JA4 fingerprinting) -> Dùng Python standard library `urllib.request.Request` với iOS Mobile User-Agent (`Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)... Quizlet/8.28`) chạy qua `asyncio.to_thread`. Cloudflare whitelist native mobile traffic mà không yêu cầu challenge JS.
 - [2026-09-10] [Scraper/Redux] DOM query `.SetPageTerms-terms` thất bại vì Quizlet là client-side Next.js hydrate -> Parse `<script id="__NEXT_DATA__">` trích xuất `pageProps.dehydratedReduxStateKey -> studyModesCommon.studiableData.studiableItems`. Luôn có fallback tìm trong chuỗi JSON nếu structure schema bị thay đổi.
 
@@ -25,6 +27,7 @@
 
 
 ## Frontend UI/UX & Vite Compiler
+- [2026-10-17] [Frontend/Light Theme Default & Polish] App mặc định load dark mode làm trải nghiệm người dùng tối tăm; các thẻ library và card-face thiếu bóng đổ và tương phản -> Chuyển default theme sang light trên App.jsx, Header.jsx và index.html; nâng cấp CSS micro-interactions, elevation shadow và card radius 20px.
 - [2026-09-10] [Frontend/Vite esbuild] Ký tự `->` đặt thẳng trong JSX gây crash `Unexpected token` khi build/hydrate -> CẤM viết `->` trực tiếp trong text JSX; BẮT BUỘC dùng unicode arrow `→` hoặc HTML entity `&gt;`.
 - [2026-09-10] [Frontend/Card Typography] Thẻ Flashcard bị dính liền từ vựng và câu ví dụ thành một dòng dài không phân cách -> Bổ sung `white-space: pre-line`, tạo `termParser.js` tách riêng Headword (chữ to), Badge loại từ (pill nhỏ bên cạnh/dưới), và Example sentences (chữ phụ xuống dòng).
 - [2026-09-10] [Frontend/Layout] Thanh navigation thẻ flashcard đặt nhầm phím tắt `[Space] Lật thẻ` vào giữa làm lệch các nút điều hướng Left/Right -> Tách riêng thanh phím tắt (Keyboard shortcuts bar) xuống cạnh dưới độc lập, giữ nguyên cụm điều hướng chính (Prev, Counter, Play Audio, Flip, Next) thẳng hàng và cân đối chuẩn Quizlet.
