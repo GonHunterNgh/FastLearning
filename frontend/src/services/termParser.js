@@ -265,5 +265,3 @@ export const cleanChineseText = removeChineseCharacters;
 
 export const parseCardContent = parseCardTerm;
 
-export const cleanExampleForTTS = (text) => cleanTextForTTS(text, { preserveNewlines: true });
-

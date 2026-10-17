@@ -206,17 +206,24 @@ export class KokoroClient {
   async _getInThreadInstance() {
     if (this._fallbackInstance) return this._fallbackInstance;
     const { KokoroTTS } = await import('kokoro-js');
-    const isMobile = typeof navigator !== 'undefined' && (
-      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-    );
-    this._fallbackInstance = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
-      dtype: isMobile ? 'q4' : 'q8',
-      progress_callback: (p) => {
-        this.progress = p;
-        this._notify();
-      },
-    });
+    try {
+      this._fallbackInstance = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
+        dtype: 'q4',
+        progress_callback: (p) => {
+          this.progress = p;
+          this._notify();
+        },
+      });
+    } catch (q4Err) {
+      console.warn('In-thread Q4 failed, falling back to q8:', q4Err);
+      this._fallbackInstance = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
+        dtype: 'q8',
+        progress_callback: (p) => {
+          this.progress = p;
+          this._notify();
+        },
+      });
+    }
     return this._fallbackInstance;
   }
 

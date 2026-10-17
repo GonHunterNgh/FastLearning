@@ -1,5 +1,5 @@
 import { playAudio, stopAudio } from './api.js';
-import { parseCardTerm, cleanTextForTTS } from './termParser.js';
+import { parseCardTerm, cleanTextForTTS, cleanExampleForTTS } from './termParser.js';
 import { getTargetSpellingWord } from './spellingEngine.js';
 import { audioEngine } from './audioEngine.js';
 

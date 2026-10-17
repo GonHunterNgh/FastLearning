@@ -137,28 +137,35 @@ export default function SettingsModal({
     handleChange('useLocalKokoroTTS', nextVal);
   };
 
-  const previewAudioRef = useRef(null);
+  const kokoroAudioRef = useRef(null);
+  const previewAudioRef = kokoroAudioRef;
+
+  const stopAllTestingAudio = () => {
+    stopAudio();
+    if (kokoroAudioRef.current) {
+      try {
+        kokoroAudioRef.current.pause();
+        kokoroAudioRef.current.currentTime = 0;
+      } catch (_) {}
+      kokoroAudioRef.current = null;
+    }
+    setIsTestingAudio(false);
+  };
+
+  const handleModalClose = () => {
+    stopAllTestingAudio();
+    onClose();
+  };
 
   useEffect(() => {
     return () => {
-      if (previewAudioRef.current) {
-        try {
-          previewAudioRef.current.pause();
-        } catch (_) {}
-        previewAudioRef.current = null;
-      }
+      stopAllTestingAudio();
     };
-  }, []);
+  }, [isOpen]);
 
   const handleTestKokoroVoice = async () => {
     if (isTestingAudio) return;
-
-    if (previewAudioRef.current) {
-      try {
-        previewAudioRef.current.pause();
-      } catch (_) {}
-      previewAudioRef.current = null;
-    }
+    stopAllTestingAudio();
 
     setIsTestingAudio(true);
     let hasHandledError = false;

@@ -104,18 +104,33 @@ async function getTTS(progressCallback) {
         }
       }
 
-      // Fallback WASM q8 trên desktop (Commit 2 sẽ chuyển sang q4 mặc định)
-      const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
-        dtype: 'q8',
-        device: 'wasm',
-        progress_callback: (info) => {
-          if (typeof progressCallback === 'function') {
-            progressCallback(info);
-          }
-        },
-      });
+      // Mặc định WASM Q4 trên Desktop: Tối ưu dung lượng tải (~42MB thay vì 80MB) và tốc độ nhanh hơn
+      let tts;
+      try {
+        tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
+          dtype: 'q4',
+          device: 'wasm',
+          progress_callback: (info) => {
+            if (typeof progressCallback === 'function') {
+              progressCallback(info);
+            }
+          },
+        });
+        currentDevice = 'wasm_q4';
+      } catch (q4Err) {
+        console.warn('Desktop WASM Q4 failed, falling back to q8:', q4Err);
+        tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
+          dtype: 'q8',
+          device: 'wasm',
+          progress_callback: (info) => {
+            if (typeof progressCallback === 'function') {
+              progressCallback(info);
+            }
+          },
+        });
+        currentDevice = 'wasm_q8';
+      }
       ttsInstance = tts;
-      currentDevice = 'wasm';
       return tts;
     } catch (err) {
       initPromise = null;
