@@ -449,21 +449,26 @@ export default function SettingsModal({
             ) : (
               <div>
                 <div className="settings-dual-grid" style={{ marginBottom: 10 }}>
-                  <div className="form-group" style={{ gap: 4 }}>
-                    <label className="form-label" style={{ fontSize: 12 }}>Giọng đọc (Azure Cloud)</label>
-                    <select
+                    <label className="form-label" style={{ fontSize: 12 }}>Giọng đọc đám mây (Azure)</label>
+                    <div
                       className="form-input"
-                      value={settings.speechVoice || 'en-GB-SoniaNeural'}
-                      onChange={(e) => handleChange('speechVoice', e.target.value)}
-                      style={{ fontSize: 13, padding: '6px 10px' }}
+                      style={{
+                        fontSize: 13,
+                        padding: '6px 10px',
+                        background: 'var(--bg-secondary)',
+                        color: 'var(--text-primary)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        cursor: 'default',
+                        userSelect: 'none',
+                      }}
                     >
-                      <option value="en-GB-SoniaNeural">Giọng 1 (Nữ Anh - Chuẩn RP, Mặc định)</option>
-                      <option value="en-GB-RyanNeural">Giọng 2 (Nam Anh - Rõ âm)</option>
-                      <option value="en-US-Nova:DragonHDLatestNeural">Giọng 3 (Nữ Mỹ - DragonHD cao cấp)</option>
-                      <option value="en-US-ChristopherNeural">Giọng 4 (Nam Mỹ - Trầm ấm)</option>
-                    </select>
+                      <span style={{ fontWeight: 600 }}>Azure Nữ Anh (Chuẩn RP)</span>
+                      <span style={{ fontSize: 10, background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', padding: '1px 6px', borderRadius: 8, fontWeight: 600 }}>Mặc định</span>
+                    </div>
                     <div style={{ fontSize: 11, color: 'var(--text-secondary, #939bb4)', marginTop: 4 }}>
-                      ✨ Giọng Azure Neural cao cấp, phát âm chuẩn native
+                      ✨ Giọng đọc đám mây chuẩn phòng thu bản xứ Anh - Anh (RP)
                     </div>
                   </div>
 

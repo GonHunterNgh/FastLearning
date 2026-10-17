@@ -356,19 +356,12 @@ export function getAppSettings() {
       parsed.groqApiKey = parsed.opencodeApiKey;
     }
 
-    // Auto-migrate: nếu voice cũ là local-* mà người dùng không phải admin thì ép về en-GB-SoniaNeural
-    if (parsed.speechVoice && String(parsed.speechVoice).startsWith('local-')) {
-      let isAdmin = false;
+    // Khóa duy nhất giọng Azure: mọi cấu hình cũ đều chuẩn hóa về en-GB-SoniaNeural
+    if (parsed.speechVoice !== 'en-GB-SoniaNeural') {
+      parsed.speechVoice = 'en-GB-SoniaNeural';
       try {
-        const userStr = typeof localStorage !== 'undefined' ? localStorage.getItem('quizfast_user_v1') : null;
-        isAdmin = userStr ? JSON.parse(userStr)?.role === 'admin' : false;
+        safeSetItem(STORAGE_KEY_SETTINGS, parsed);
       } catch (_) {}
-      if (!isAdmin) {
-        parsed.speechVoice = 'en-GB-SoniaNeural';
-        try {
-          safeSetItem(STORAGE_KEY_SETTINGS, parsed);
-        } catch (_) {}
-      }
     }
 
     return parsed;
@@ -390,7 +383,11 @@ export function getAppSettings() {
 
 export function saveAppSettings(settings) {
   try {
-    return safeSetItem(STORAGE_KEY_SETTINGS, settings);
+    const toSave = {
+      ...settings,
+      speechVoice: 'en-GB-SoniaNeural',
+    };
+    return safeSetItem(STORAGE_KEY_SETTINGS, toSave);
   } catch (e) {
     console.error('Error saving settings to localStorage', e);
     return false;
