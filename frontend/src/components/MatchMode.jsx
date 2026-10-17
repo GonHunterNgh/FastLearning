@@ -11,7 +11,7 @@ import {
   AlertCircle,
   Sparkles,
 } from 'lucide-react';
-import { parseCardTerm } from '../services/termParser';
+import { parseCardTerm, resolvePos, sanitizeDisplayIpa } from '../services/termParser';
 import { playAudio } from '../services/api';
 import { audioPrefetchManager } from '../services/audioPrefetchManager';
 import {
@@ -490,13 +490,13 @@ export default function MatchMode({
               {tile.type === 'term' ? (
                 <div className="match-tile-content">
                   <span className="match-tile-word">{parsed?.cleanWord || tile.text}</span>
-                  {parsed?.pos && (
+                  {(parsed?.pos || resolvePos(tile.pos)) && (
                     <span className="pos-pill-badge" style={{ fontSize: 10, padding: '2px 6px', marginTop: 4 }}>
-                      <span className="pos-tag">({parsed.pos.tag})</span>
-                      <span className="pos-label-vi">{parsed.pos.label}</span>
+                      <span className="pos-tag">({(parsed?.pos || resolvePos(tile.pos)).tag})</span>
+                      <span className="pos-label-vi">{(parsed?.pos || resolvePos(tile.pos)).label}</span>
                     </span>
                   )}
-                  {tile.ipa && <span className="match-tile-ipa">{tile.ipa}</span>}
+                  {tile.ipa && <span className="match-tile-ipa">{sanitizeDisplayIpa(tile.ipa, parsed?.cleanWord || tile.text)}</span>}
                 </div>
               ) : (
                 <div className="match-tile-content">

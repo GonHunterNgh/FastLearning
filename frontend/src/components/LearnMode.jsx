@@ -23,7 +23,7 @@ import {
   Languages,
   Loader2,
 } from 'lucide-react';
-import { parseCardTerm, parseDefinitionContent } from '../services/termParser';
+import { parseCardTerm, parseDefinitionContent, resolvePos, sanitizeDisplayIpa } from '../services/termParser';
 import { playAudio, fetchBatchPhonetics, translateExample, prewarmAudio } from '../services/api';
 import { audioEngine } from '../services/audioEngine';
 import {
@@ -242,26 +242,15 @@ function LearnMode({
     [currentCard?.definition, currentCard?.term]
   );
   const effectiveWord = parsedFront?.cleanWord || currentCard?.term || '';
-  const effectivePos = parsedFront?.pos || parsedBack?.pos;
+  const effectivePos = parsedFront?.pos || parsedBack?.pos || resolvePos(currentCard?.pos);
   const effectiveDefinition = parsedBack?.cleanDef || currentCard?.definition || '';
   const effectiveExample = currentCard?.example || parsedFront?.exampleText || parsedBack?.exampleText || '';
   const effectiveExampleVi = currentCard?.example_vi || parsedBack?.exampleVi || '';
 
   const displayIpa = useMemo(() => {
-    if (currentCard?.ipa) {
-      const rawIpa = currentCard.ipa.trim();
-      if (parsedFront?.exampleText && parsedFront?.cleanWord) {
-        const cleanWordCount = parsedFront.cleanWord.trim().split(/\s+/).length;
-        const inner = rawIpa.replace(/^\/|\/$/g, '').trim();
-        const ipaWords = inner.split(/\s+/);
-        if (ipaWords.length > cleanWordCount * 2) {
-          return `/${ipaWords.slice(0, cleanWordCount).join(' ')}/`;
-        }
-      }
-      return rawIpa;
-    }
-    return parsedBack?.ipa || '';
-  }, [currentCard?.ipa, parsedFront?.cleanWord, parsedFront?.exampleText, parsedBack?.ipa]);
+    const rawIpa = currentCard?.ipa || parsedBack?.ipa || '';
+    return sanitizeDisplayIpa(rawIpa, effectiveWord);
+  }, [currentCard?.ipa, parsedBack?.ipa, effectiveWord]);
   const isCurrentStarred = Boolean(currentCard?.isStarred);
 
   // Deck statistics
@@ -444,7 +433,7 @@ function LearnMode({
     if (!currentCard) return;
     const parsed = parseCardTerm(currentCard.term);
     setEditWord(parsed.cleanWord || currentCard.term);
-    setEditPos(parsed.pos?.tag || '');
+    setEditPos(parsed.pos?.tag || resolvePos(currentCard.pos)?.tag || '');
     setEditDef(currentCard.definition || '');
     setEditIpa(currentCard.ipa || '');
     setEditExample(currentCard.example || parsed.exampleText || '');
@@ -464,6 +453,7 @@ function LearnMode({
     const updatedCard = {
       ...editingCard,
       term: finalTerm,
+      pos: pos || null,
       definition: editDef.trim(),
       ipa: editIpa.trim(),
       example: editExample.trim(),

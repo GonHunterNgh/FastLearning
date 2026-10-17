@@ -38,15 +38,21 @@ import {
 import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary, getGlobalDueCards } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
-import { assignSetToFolder, createFolder, updateFolder, deleteFolder, removeSetFromFolder } from './services/exportFolderEngine';
+import { assignSetToFolder, createFolder, updateFolder, deleteFolder, removeSetFromFolder, migrateAndEnsureFolders, deleteFolderSafe } from './services/exportFolderEngine';
 import { parseCardTerm } from './services/termParser';
 import { Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2 } from 'lucide-react';
 import ErrorBoundary from './components/ErrorBoundary';
 import ToastStack from './components/ToastStack';
 import HelpModal from './components/HelpModal';
 import { useConfirm } from './components/ConfirmProvider';
-import { toast } from './services/toast';
-import { hasCompletedPushOnboarding, markPushOnboardingDone, isMobileDevice } from './services/pushNotification';
+import {
+  hasCompletedPushOnboarding,
+  markPushOnboardingDone,
+  isMobileDevice,
+  ensurePushSubscription,
+  getNotificationPermissionState,
+  isPushNotificationSupported,
+} from './services/pushNotification';
 
 const AdminModal = React.lazy(() => import('./components/AdminModal'));
 const AdminWorkspace = React.lazy(() => import('./components/AdminWorkspace'));
@@ -55,6 +61,7 @@ const DailyDueGreetingModal = React.lazy(() => import('./components/DailyDueGree
 const ReminderOnboardingModal = React.lazy(() => import('./components/ReminderOnboardingModal'));
 const CreateSetModal = React.lazy(() => import('./components/CreateSetModal'));
 const SettingsModal = React.lazy(() => import('./components/SettingsModal'));
+const VoiceOnboardingModal = React.lazy(() => import('./components/VoiceOnboardingModal'));
 const AuthModal = React.lazy(() => import('./components/AuthModal'));
 const FeedbackModal = React.lazy(() => import('./components/FeedbackModal'));
 const HandsFreeAudioModal = React.lazy(() => import('./components/HandsFreeAudioModal'));
@@ -66,8 +73,17 @@ export default function App() {
   const [activeSetId, setActiveId] = useState(() => getActiveSetId());
   const [activeMode, setActiveMode] = useState(() => getActiveStudyMode());
   const [appSettings, setAppSettings] = useState(() => getAppSettings());
-  const [folders, setFolders] = useState(() => getFolders());
-  const [activeFolderId, setActiveFolderId] = useState(null);
+  const [folders, setFolders] = useState(() => {
+    const loaded = getFolders();
+    const initialSets = getSets();
+    return migrateAndEnsureFolders(initialSets, loaded);
+  });
+  const [activeFolderId, setActiveFolderId] = useState(() => {
+    const loaded = getFolders();
+    const initialSets = getSets();
+    const migrated = migrateAndEnsureFolders(initialSets, loaded);
+    return migrated[0]?.id || null;
+  });
   const [showLibrary, setShowLibrary] = useState(true);
 
   const setsRef = useRef(sets);
@@ -79,6 +95,14 @@ export default function App() {
   useEffect(() => {
     foldersRef.current = folders;
   }, [folders]);
+
+  // Luôn duy trì activeFolderId hợp lệ: nếu activeFolderId là null nhưng folders.length > 0, tự động set về folders[0].id
+  useEffect(() => {
+    if (!folders || folders.length === 0) return;
+    if (!activeFolderId || !folders.some((f) => f.id === activeFolderId)) {
+      setActiveFolderId(folders[0].id);
+    }
+  }, [folders, activeFolderId]);
   const [isCreateSetOpen, setIsCreateSetOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -90,6 +114,13 @@ export default function App() {
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
   const [isPushOnboardOpen, setIsPushOnboardOpen] = useState(false);
+  const [isVoiceOnboardOpen, setIsVoiceOnboardOpen] = useState(() => {
+    try {
+      return !localStorage.getItem('quizfast_user_voice_selected');
+    } catch (_) {
+      return false;
+    }
+  });
   const currentUserRef = useRef(currentUser);
   useEffect(() => {
     currentUserRef.current = currentUser;
@@ -192,7 +223,12 @@ export default function App() {
   const [pendingUsersCount, setPendingUsersCount] = useState(0);
   const [recentLearnedCards, setRecentLearnedCards] = useState(() => getRecentLearnedCards());
   const [theme, setTheme] = useState(() => {
-    return localStorage.getItem('fastlearning_theme') || 'dark';
+    const stored = localStorage.getItem('fastlearning_theme');
+    if (!stored || stored === 'dark') {
+      try { localStorage.setItem('fastlearning_theme', 'light'); } catch {}
+      return 'light';
+    }
+    return stored;
   });
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isDailyGreetingOpen, setIsDailyGreetingOpen] = useState(() => {
@@ -357,12 +393,14 @@ export default function App() {
           const cloudFolderIds = new Set(cloudFolders.map((f) => f.id));
           const localOnlyFolders = currentLocalFolders.filter((f) => f && f.id && !cloudFolderIds.has(f.id));
           // Gộp setIds của các thư mục cùng ID
-          const mergedFolders = cloudFolders.map((cf) => {
+          const rawMergedFolders = cloudFolders.map((cf) => {
             const matchingLocal = currentLocalFolders.find((lf) => lf.id === cf.id);
             if (!matchingLocal || !Array.isArray(matchingLocal.setIds)) return cf;
             const combinedSetIds = Array.from(new Set([...(cf.setIds || []), ...matchingLocal.setIds]));
             return { ...cf, setIds: combinedSetIds };
           }).concat(localOnlyFolders);
+
+          const mergedFolders = migrateAndEnsureFolders(mergedSets, rawMergedFolders);
 
           setsRef.current = mergedSets;
           setSets(mergedSets);
@@ -373,12 +411,12 @@ export default function App() {
           saveFolders(mergedFolders);
 
           // Nếu phát hiện có dữ liệu local chưa lên server, kích hoạt đồng bộ ngay phần còn thiếu
-          if (localOnlySets.length > 0 || localOnlyFolders.length > 0) {
+          if (localOnlySets.length > 0 || localOnlyFolders.length > 0 || mergedFolders.length !== rawMergedFolders.length) {
             syncUserData(mergedSets, mergedFolders);
           }
         } else {
           // Server trống + máy có dữ liệu: giữ nguyên máy và đẩy lên server
-          const effectiveFolders = currentLocalFolders.length > 0 ? currentLocalFolders : cloudFolders;
+          const effectiveFolders = migrateAndEnsureFolders(currentLocalSets, currentLocalFolders.length > 0 ? currentLocalFolders : cloudFolders);
           if (effectiveFolders !== currentLocalFolders) {
             foldersRef.current = effectiveFolders;
             setFolders(effectiveFolders);
@@ -459,8 +497,20 @@ export default function App() {
     sessionStorage.removeItem('quizfast_pending_user');
     sessionStorage.removeItem('quizfast_pending_banner_dismissed');
     setPendingUser(null);
+    const currentSets = setsRef.current || getSets();
+    const currentFolders = foldersRef.current || getFolders();
+    const migrated = migrateAndEnsureFolders(currentSets, currentFolders);
+    foldersRef.current = migrated;
+    setFolders(migrated);
+    saveFolders(migrated);
+    if (!activeFolderId || !migrated.some((f) => f.id === activeFolderId)) {
+      setActiveFolderId(migrated[0]?.id || null);
+    }
     setCurrentUser(user);
     setAuthNotice('');
+    if (isPushNotificationSupported() && getNotificationPermissionState() === 'granted') {
+      ensurePushSubscription(user?.id).catch((err) => console.warn(err));
+    }
   };
 
   const handleLogout = () => {
@@ -469,15 +519,20 @@ export default function App() {
     setCurrentUser(null);
     setPendingUsersCount(0);
     // Reset guest view to 6 trial demo words
+    const guestFolders = [{
+      id: 'folder-demo',
+      name: 'Thư mục Demo',
+      color: '#7282ff',
+      setIds: DEFAULT_GUEST_SETS.map((s) => s.id),
+      createdAt: new Date().toISOString(),
+    }];
     setSets(DEFAULT_GUEST_SETS);
     setActiveId(DEFAULT_GUEST_SETS[0].id);
     setActiveSetId(DEFAULT_GUEST_SETS[0].id);
     saveSets(DEFAULT_GUEST_SETS);
-    // Xóa folders local: nếu không, account đăng nhập kế tiếp trên cùng trình duyệt
-    // sẽ thừa hưởng folders (kèm setIds gãy) của account cũ và sync ngược lên server nó.
-    setFolders([]);
-    saveFolders([]);
-    setActiveFolderId(null);
+    setFolders(guestFolders);
+    saveFolders(guestFolders);
+    setActiveFolderId('folder-demo');
     // Đăng xuất là ra thẳng trang giới thiệu (production "/" = landing;
     // dev "/" chính là app nên chỉ reload lại chế độ khách, không hại gì).
     window.location.href = '/';
@@ -512,10 +567,7 @@ export default function App() {
   };
 
   const handleOpenFolders = () => {
-    // Nút "Thư mục" trên header: mở giao diện duyệt/chọn kiểu explorer (màn Thư viện),
-    // không mở modal quản lý. Quản lý CRUD vẫn nằm ở nút "Quản lý" trong Thư viện.
-    // Duyệt không cần đăng nhập (khách vẫn thấy bộ demo).
-    setActiveFolderId(null);
+    // Nút "Thư mục" trên header: mở giao diện duyệt/chọn kiểu explorer (màn Thư viện)
     setShowLibrary(true);
   };
 
@@ -562,8 +614,11 @@ export default function App() {
   }, [updateSets]);
 
   const handleDeleteFolder = useCallback((folderId) => {
-    updateFolders(deleteFolder(foldersRef.current, folderId));
-    if (activeFolderId === folderId) setActiveFolderId(null);
+    const updated = deleteFolderSafe(foldersRef.current, folderId);
+    updateFolders(updated);
+    if (activeFolderId === folderId) {
+      setActiveFolderId(updated[0]?.id || null);
+    }
   }, [updateFolders, activeFolderId]);
 
 
@@ -770,13 +825,23 @@ export default function App() {
     audioPrefetchManager.setCards(activeSet.cards);
   }, [activeSet?.id, activeMode]);
 
-  // Preload first 2 headwords of active set and top 2 recent sets for instant audio experience
+  // Preload first 2 headwords of active set and top 2 recent sets for instant audio experience (Library mode only)
   useEffect(() => {
+    if (activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz' || activeMode === 'learn' || activeMode === 'due') {
+      return;
+    }
     if (!Array.isArray(sets) || sets.length === 0) return;
     const timer = setTimeout(() => {
       audioPrefetchManager.prefetchRecentSets(sets, activeSet?.id, 2);
     }, 600);
     return () => clearTimeout(timer);
+  }, [sets, activeSet?.id, activeMode]);
+
+  // Synchronize full sets and activeSet to audioEngine for Cross-Deck Cascade Ripple lookahead
+  useEffect(() => {
+    if (typeof audioPrefetchManager.setAllSets === 'function') {
+      audioPrefetchManager.setAllSets(sets, activeSet?.id);
+    }
   }, [sets, activeSet?.id]);
 
 
@@ -1372,12 +1437,12 @@ export default function App() {
   };
 
   // Onboarding: mở HelpModal 1 lần đầu tiên (L16) — đặt sau khi dueSets tồn tại
-  const greetingVisible = Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0);
+  const greetingVisible = Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0 && !isVoiceOnboardOpen);
   useEffect(() => {
     if (isHelpOpen || hasSeenHelp()) return;
-    if (greetingVisible) return; // chờ đóng greeting trước (nếu có)
+    if (greetingVisible || isVoiceOnboardOpen) return; // chờ đóng modal trước
     setIsHelpOpen(true);
-  }, [greetingVisible, isHelpOpen]);
+  }, [greetingVisible, isHelpOpen, isVoiceOnboardOpen]);
 
   const handleCloseHelp = () => {
     setIsHelpOpen(false);
@@ -1450,7 +1515,6 @@ export default function App() {
         folders={folders}
         activeFolderId={activeFolderId}
         onOpenFolders={handleOpenFolders}
-        onClearFolderFilter={() => setActiveFolderId(null)}
         theme={theme}
         onToggleTheme={handleToggleTheme}
         user={currentUser}
@@ -1648,9 +1712,12 @@ export default function App() {
                 sets={sets}
                 activeSetId={activeSet?.id}
                 activeFolderId={activeFolderId}
-                onOpenSet={(id) => { setActiveFolderId(null); handleSelectSet(id); }}
+                onOpenSet={(id) => {
+                  const targetFolder = folders.find((f) => (f.setIds || []).includes(id));
+                  if (targetFolder) setActiveFolderId(targetFolder.id);
+                  handleSelectSet(id);
+                }}
                 onOpenFolder={setActiveFolderId}
-                onClearFolderFilter={() => setActiveFolderId(null)}
                 onToggleSetInFolder={handleToggleSetInFolder}
                 onCreateFolder={handleCreateFolder}
                 onRenameFolder={handleRenameFolder}
@@ -1767,6 +1834,7 @@ export default function App() {
               sets={sets}
               activeSetId={activeSet?.id}
               folders={folders}
+              currentUser={currentUser}
               onRestoreBackup={handleRestoreBackup}
               onRestoreSets={handleRestoreSets}
               onSaveSettings={handleSaveSettings}
@@ -1791,6 +1859,15 @@ export default function App() {
         )}
 
         <HelpModal isOpen={isHelpOpen} onClose={handleCloseHelp} />
+
+        {isVoiceOnboardOpen && (
+          <Suspense fallback={null}>
+            <VoiceOnboardingModal
+              isOpen={isVoiceOnboardOpen}
+              onClose={() => setIsVoiceOnboardOpen(false)}
+            />
+          </Suspense>
+        )}
 
         {isPushOnboardOpen && currentUser && (
           <Suspense fallback={null}>

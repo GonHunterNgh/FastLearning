@@ -108,7 +108,21 @@ def split_term_and_example(raw_word: str) -> tuple[str, str]:
         if lines:
             return lines[0], ""
 
-    # 2. Check for repeated phrase at start of sentence:
+    # 2. Check for inline example enclosed in quotes e.g. balance (n) "I checked my bank balance online."
+    quote_match = re.search(r'[\"“\u201c](.+?)[\"”\u201d]?', norm)
+    if quote_match and len(quote_match.group(1).strip().split()) >= 3:
+        head_part = norm[:quote_match.start()].strip()
+        ex_part = quote_match.group(1).strip()
+        if head_part:
+            return head_part, ex_part
+
+    # 3. Check for term with POS followed by capitalized sentence:
+    # e.g. "balance (n) I checked my bank balance online."
+    pos_sent_match = re.match(r"^([a-zA-Z0-9\s\-']+\s*\([a-zA-Z\s,./-]+\))\s+([A-Z][a-zA-Z0-9\s\-',;:\"]+[.?!]['\"]?)$", norm)
+    if pos_sent_match:
+        return pos_sent_match.group(1).strip(), pos_sent_match.group(2).strip()
+
+    # 4. Check for repeated phrase at start of sentence:
     # e.g. "at present At present, we don't have any available rooms."
     words = norm.split()
     for wlen in range(1, min(6, len(words) // 2 + 1)):
@@ -117,7 +131,7 @@ def split_term_and_example(raw_word: str) -> tuple[str, str]:
         if p1.lower() == p2.lower():
             return p1, " ".join(words[wlen:])
 
-    # 3. Check for term without POS followed by a capitalized sentence ending with punctuation:
+    # 5. Check for term without POS followed by a capitalized sentence ending with punctuation:
     # e.g. "at all He didn't help me at all."
     m = re.match(r"^([a-zA-Z0-9\s\-']+?)\s+([A-Z][a-zA-Z0-9\s\-',;:\"]+[.?!]['\"]?)$", norm)
     if m:
@@ -402,8 +416,8 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
         re.DOTALL
     )
     for word_html, def_html in regex_terms:
-        clean_word = html.unescape(re.sub(r"<[^>]+>", "", word_html).strip())
-        clean_def = html.unescape(re.sub(r"<[^>]+>", "", def_html).strip())
+        clean_word = html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", word_html, flags=re.IGNORECASE)).strip())
+        clean_def = html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", def_html, flags=re.IGNORECASE)).strip())
         if clean_word and clean_def:
             term_obj = create_parsed_term(clean_word, clean_def)
             if term_obj:

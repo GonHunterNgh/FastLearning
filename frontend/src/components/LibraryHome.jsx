@@ -26,7 +26,7 @@ export default function LibraryHome({
   const { confirmDialog } = useConfirm();
   const todayStr = useMemo(() => getTodayDateString(), []);
 
-  const activeFolder = folders.find((f) => f.id === activeFolderId) || null;
+  const activeFolder = folders.find((f) => f.id === activeFolderId) || folders[0] || null;
 
   useEffect(() => {
     setShowPicker(false);
@@ -171,29 +171,40 @@ export default function LibraryHome({
         </form>
       )}
 
-      <div className="lib-folder-grid">
-        <button
-          type="button"
-          className={`lib-folder-tile${!activeFolderId ? ' selected' : ''}`}
-          onClick={() => onClearFolderFilter && onClearFolderFilter()}
-        >
-          <Folder size={18} />
-          <span className="lib-folder-name">Tất cả học phần</span>
-          <span className="lib-folder-count">{sets.length} bộ</span>
-        </button>
-        {folders.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            className={`lib-folder-tile${f.id === activeFolderId ? ' selected' : ''}`}
-            onClick={() => onOpenFolder && onOpenFolder(f.id)}
-          >
-            <span className="lib-folder-dot" style={{ background: f.color || 'var(--accent-blue)' }} />
-            <span className="lib-folder-name">{f.name}</span>
-            <span className="lib-folder-count">{folderCount(f)} bộ</span>
-          </button>
-        ))}
-      </div>
+      {folders.length === 0 ? (
+        <div className="lib-empty-box" style={{ margin: '12px 0 24px' }}>
+          <div className="lib-empty-text">
+            Bạn chưa có thư mục nào. Hãy tạo thư mục đầu tiên để bắt đầu thêm học phần!
+          </div>
+          {!isCreating && (
+            <div className="lib-action-bar" style={{ justifyContent: 'center', marginTop: 10 }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setIsCreating(true)}
+              >
+                <Plus size={14} />
+                <span>Tạo thư mục đầu tiên</span>
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="lib-folder-grid">
+          {folders.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              className={`lib-folder-tile${f.id === (activeFolder?.id || activeFolderId) ? ' selected' : ''}`}
+              onClick={() => onOpenFolder && onOpenFolder(f.id)}
+            >
+              <span className="lib-folder-dot" style={{ background: f.color || 'var(--accent-blue)' }} />
+              <span className="lib-folder-name">{f.name}</span>
+              <span className="lib-folder-count">{folderCount(f)} bộ</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {activeFolder && (
         <div className="lib-folder-head">
@@ -326,7 +337,7 @@ export default function LibraryHome({
       )}
 
       <div className="lib-section-title">
-        {activeFolder ? `Học phần trong thư mục (${visibleSets.length})` : `Học phần (${visibleSets.length})`}
+        {activeFolder ? `Học phần trong "${activeFolder.name}" (${visibleSets.length})` : 'Học phần'}
       </div>
 
       {visibleSets.length > 0 && (

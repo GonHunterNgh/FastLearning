@@ -7,16 +7,29 @@ import { dirname, join } from 'node:path';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-test('LibraryHome: source code provides All Sets view with count, search and delete confirmation', () => {
+test('LibraryHome: renders folders without All Sets tile, supports search, rename and delete set', () => {
   const librarySource = readFileSync(join(__dirname, '../src/components/LibraryHome.jsx'), 'utf8');
 
   // Must accept onDeleteSet prop
   assert.ok(librarySource.includes('onDeleteSet'), 'LibraryHome must accept onDeleteSet prop');
 
-  // Must render All Sets when no folder is selected (!activeFolderId)
-  assert.ok(librarySource.includes('Tất cả học phần'), 'Must show All Sets title');
-  assert.ok(librarySource.includes('{sets.length} bộ'), 'Must show total count');
-  assert.ok(librarySource.includes('!activeFolderId'), 'Must highlight All Sets when no folder is selected');
+  // Must NOT render All Sets tile anymore
+  assert.ok(!librarySource.includes('lib-folder-name">Tất cả học phần<'), 'Must not render All Sets tile');
+
+  // Must render folders via folders.map
+  assert.ok(librarySource.includes('folders.map'), 'Must render folder list');
+
+  // Fallback to folders[0] when no active folder
+  assert.ok(
+    librarySource.includes('folders.find') && librarySource.includes('folders[0]'),
+    'Must fallback to folders[0] when activeFolderId not specified or not found'
+  );
+
+  // Must have banner when folders.length === 0
+  assert.ok(
+    librarySource.includes('Bạn chưa có thư mục nào. Hãy tạo thư mục đầu tiên để bắt đầu thêm học phần!'),
+    'Must show friendly banner when no folders exist'
+  );
 
   // Must have search bar filtering through sets
   assert.ok(librarySource.includes('placeholder="Tìm kiếm học phần..."'), 'Must have search bar');

@@ -34,13 +34,21 @@ export class AudioEngine {
     this.currentPlaybackResolve = null;
 
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
-    this.activeVoice = settings.speechVoice || 'local-nu-anh-nhe';
+    this.activeVoice = settings.speechVoice || 'en-GB-SoniaNeural';
     this.activeRate = settings.speechRate || '0%';
 
     this.cards = [];
     this.currentIndex = 0;
     this.isTrialMode = false;
     this.trialBaseIndex = 0;
+
+    this.allSets = [];
+    this.activeSetId = null;
+    this._cascadePhase = 'idle';
+    this._cascadeNextSets = [];
+    this._cascadeDeepSetIndex = 0;
+    this._cascadeDeepCardIndex = 0;
+    this._cascadeGen = 0;
 
     this._lastUseKokoro = Boolean(settings.useLocalKokoroTTS);
     this._lastKokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
@@ -49,11 +57,19 @@ export class AudioEngine {
     this._autoUnlockBound = false;
     this._mobilePrimingBound = false;
     this._visibilityHandlerBound = false;
+    this.lookaheadIndex = null;
 
     // Lắng nghe từng từ được Kokoro sinh xong (Decoupled per-word instant emit)
     if (kokoroClient && typeof kokoroClient.addWordListener === 'function') {
       this._unsubKokoroWord = kokoroClient.addWordListener(({ word, voice, blob, cacheKey }) => {
         this.ingestAudioBlob(word, voice, blob, true, cacheKey).catch(() => {});
+      });
+    }
+
+    // Tự động gối đầu nạp tiếp từ thứ 4, thứ 5 khi hàng đợi prefetch đã rảnh (Greedy Auto-Chaining Lookahead)
+    if (kokoroClient && typeof kokoroClient.addDrainListener === 'function') {
+      this._unsubKokoroDrain = kokoroClient.addDrainListener(() => {
+        this.handlePrefetchDrained();
       });
     }
 
@@ -501,10 +517,28 @@ export class AudioEngine {
     return this.prefetchAudioBatch(words, { voice });
   }
 
+  setAllSets(sets, activeSetId = null) {
+    this.allSets = Array.isArray(sets) ? sets : [];
+    const nextId = activeSetId ?? null;
+    if (this.activeSetId !== nextId) {
+      this._cascadeGen++;
+      this._cascadePhase = 'idle';
+      this._cascadeNextSets = [];
+      this._cascadeDeepSetIndex = 0;
+      this._cascadeDeepCardIndex = 0;
+      this.activeSetId = nextId;
+    }
+  }
+
   setCards(cards, options = {}) {
     if (kokoroClient && typeof kokoroClient.clearPrefetchQueue === 'function') {
       kokoroClient.clearPrefetchQueue();
     }
+    this._cascadeGen++;
+    this._cascadePhase = 'idle';
+    this._cascadeNextSets = [];
+    this._cascadeDeepSetIndex = 0;
+    this._cascadeDeepCardIndex = 0;
     this.prefetchOptions = options;
     this.cards = Array.isArray(cards) ? cards : [];
     this.currentIndex = 0;
@@ -574,15 +608,11 @@ export class AudioEngine {
   prefetchCurrentWindow() {
     if (!this.cards || this.cards.length === 0) return;
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
-    const isMobile = typeof navigator !== 'undefined' && (
-      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-    );
-    const windowSize = settings.useLocalKokoroTTS ? (isMobile ? 2 : 3) : 10;
-    const options = (settings.useLocalKokoroTTS && isMobile)
-      ? { ...this.prefetchOptions, headwordsOnly: true }
-      : this.prefetchOptions;
+    // Khi dùng Kokoro TTS: luôn nạp trước 3 thẻ tiếp theo (ưu tiên 3 từ vựng trước, sau đó là 3 câu ví dụ)
+    const windowSize = settings.useLocalKokoroTTS ? 3 : 10;
+    const options = this.prefetchOptions;
     const windowCards = this.cards.slice(this.currentIndex, this.currentIndex + windowSize);
+    this.lookaheadIndex = this.currentIndex + windowSize;
     this.prefetchCardsNow(windowCards, this.activeVoice, options);
   }
 
@@ -595,7 +625,154 @@ export class AudioEngine {
     const windowSize = isMobile ? 2 : 3;
     const options = isMobile ? { ...this.prefetchOptions, headwordsOnly: true } : this.prefetchOptions;
     const trialCards = this.cards.slice(this.trialBaseIndex, this.trialBaseIndex + windowSize);
+    this.lookaheadIndex = this.trialBaseIndex + windowSize;
     this.prefetchCardsNow(trialCards, this.activeVoice, options);
+  }
+
+  /**
+   * Tự động gối đầu: khi hàng đợi prefetch đã hoàn thành hết (3 từ vựng + 3 câu ví dụ),
+   * tiếp tục sinh âm thanh cho thẻ thứ 4 (từ vựng + câu ví dụ), rồi thứ 5...
+   * Khi hoàn tất 100% bộ hiện tại: tự động kích hoạt Cross-Deck Cascade Ripple.
+   */
+  handlePrefetchDrained() {
+    const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+    if (!settings.useLocalKokoroTTS) return;
+    if (!this.cards || this.cards.length === 0) return;
+    if (typeof this.lookaheadIndex !== 'number') return;
+
+    if (this.lookaheadIndex < this.cards.length) {
+      const targetCard = this.cards[this.lookaheadIndex];
+      this.lookaheadIndex++;
+      if (!targetCard) return;
+
+      // Trích xuất từ vựng chính và câu ví dụ của thẻ thứ 4+
+      const hw = this.extractWords(targetCard, { headwordsOnly: true });
+      const all = this.extractWords(targetCard, {});
+      const ex = all.filter((w) => !hw.includes(w));
+
+      if (hw.length > 0 || ex.length > 0) {
+        const kokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+        const kokoroRate = settings.speechRate || this.activeRate;
+        kokoroClient.prefetchWordsPriority(hw, ex, kokoroVoice, kokoroRate, { urgency: 'low' }).catch(() => {});
+      }
+      return;
+    }
+
+    // Khi đã nạp hết 100% bộ hiện tại: chuyển sang tải lan liên bộ (Cross-Deck Cascade Ripple)
+    this.startCrossDeckCascade();
+  }
+
+  /**
+   * Thuật toán Tải Lan Liên Bộ (Cross-Deck Cascade Ripple):
+   * Tầng 1 (Shallow): Nạp trước Top 3 từ chính + 3 câu ví dụ của tối đa 4 bộ kế tiếp (bộ 17, 18, 19, 20...)
+   * Tầng 2 (Deep): Quét sâu từ thứ 4 trở đi của bộ 17 cho tới khi xong, rồi sang bộ 18...
+   */
+  async startCrossDeckCascade() {
+    const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+    if (!settings.useLocalKokoroTTS) return;
+    if (!Array.isArray(this.allSets) || this.allSets.length === 0) return;
+
+    // Chặn tải lan sang các bộ khác khi đang trong các mini-game (Match, Spelling, Quiz)
+    if (['match', 'spelling', 'quiz'].includes(this.prefetchOptions?.activeMode)) {
+      return;
+    }
+
+    const gen = this._cascadeGen;
+
+    // Tìm các bộ kế tiếp bộ hiện tại
+    if (this._cascadePhase === 'idle') {
+      const currentIdx = this.allSets.findIndex((s) =>
+        s && (
+          (this.activeSetId != null && (s.id === this.activeSetId || String(s.id) === String(this.activeSetId))) ||
+          (this.cards.length > 0 && s.cards === this.cards)
+        )
+      );
+
+      let nextSets = [];
+      if (currentIdx !== -1) {
+        nextSets = this.allSets.slice(currentIdx + 1);
+      } else {
+        nextSets = this.allSets.filter((s) =>
+          s && s.cards !== this.cards && (this.activeSetId == null || (s.id !== this.activeSetId && String(s.id) !== String(this.activeSetId)))
+        );
+      }
+
+      // Giới hạn ripple ở tối đa 4 bộ kế tiếp (tránh tràn tài nguyên khi user có 50+ bộ)
+      nextSets = nextSets.slice(0, 4);
+
+      if (nextSets.length === 0) {
+        this._cascadePhase = 'done';
+        return;
+      }
+
+      this._cascadeNextSets = nextSets;
+      this._cascadePhase = 'shallow';
+
+      // Giai đoạn 1: Shallow Ripple - Nạp Top 3 từ chính + ví dụ của từng bộ kế tiếp
+      const shallowHw = [];
+      const shallowEx = [];
+      for (const set of nextSets) {
+        if (!set || !Array.isArray(set.cards)) continue;
+        const topCards = set.cards.slice(0, 3);
+        for (const card of topCards) {
+          const hw = this.extractWords(card, { headwordsOnly: true });
+          const all = this.extractWords(card, {});
+          const ex = all.filter((w) => !hw.includes(w));
+          for (const w of hw) {
+            if (!shallowHw.includes(w)) shallowHw.push(w);
+          }
+          for (const w of ex) {
+            if (!shallowHw.includes(w) && !shallowEx.includes(w)) shallowEx.push(w);
+          }
+        }
+      }
+
+      this._cascadePhase = 'deep';
+      this._cascadeDeepSetIndex = 0;
+      this._cascadeDeepCardIndex = 3;
+
+      if (shallowHw.length > 0 || shallowEx.length > 0) {
+        const kokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+        const kokoroRate = settings.speechRate || this.activeRate;
+        const enqueued = await kokoroClient.prefetchWordsPriority(shallowHw, shallowEx, kokoroVoice, kokoroRate, { urgency: 'low' }).catch(() => 0);
+        if (gen !== this._cascadeGen) return;
+        if (enqueued > 0) return;
+      }
+    }
+
+    // Giai đoạn 2: Deep Ripple - Quét sâu từ thứ 4 trở đi của từng bộ kế tiếp
+    if (this._cascadePhase === 'deep') {
+      while (this._cascadeDeepSetIndex < this._cascadeNextSets.length) {
+        const targetSet = this._cascadeNextSets[this._cascadeDeepSetIndex];
+        if (!targetSet || !Array.isArray(targetSet.cards) || this._cascadeDeepCardIndex >= targetSet.cards.length) {
+          this._cascadeDeepSetIndex++;
+          this._cascadeDeepCardIndex = 3;
+          continue;
+        }
+
+        const deepCard = targetSet.cards[this._cascadeDeepCardIndex];
+        this._cascadeDeepCardIndex++;
+        if (!deepCard) continue;
+
+        const hw = this.extractWords(deepCard, { headwordsOnly: true });
+        const all = this.extractWords(deepCard, {});
+        const ex = all.filter((w) => !hw.includes(w));
+
+        if (hw.length > 0 || ex.length > 0) {
+          const kokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+          const kokoroRate = settings.speechRate || this.activeRate;
+          const enqueued = await kokoroClient.prefetchWordsPriority(hw, ex, kokoroVoice, kokoroRate, { urgency: 'low' }).catch(() => 0);
+          if (gen !== this._cascadeGen) return;
+          // Nếu thẻ này thực sự đưa từ mới vào queue, dừng vòng lặp chờ worker tổng hợp xong
+          if (enqueued > 0) {
+            return;
+          }
+          // Nếu thẻ này đã có sẵn trong IndexedDB cache (enqueued === 0), tiếp tục duyệt sang thẻ kế tiếp!
+        }
+      }
+
+      this._cascadePhase = 'done';
+    }
   }
 
   /**
@@ -753,7 +930,7 @@ export class AudioEngine {
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
     const useKokoro = Boolean(settings.useLocalKokoroTTS);
     const kokoroVoice = customOptions.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
-    const azureVoice = customOptions.voice || settings.speechVoice || this.activeVoice || 'local-nu-anh-nhe';
+    const azureVoice = customOptions.voice || settings.speechVoice || this.activeVoice || 'en-GB-SoniaNeural';
     const voice = useKokoro ? kokoroVoice : azureVoice;
     const rate = customOptions.rate || settings.speechRate || this.activeRate;
     const numericSpeed = rateToKokoroSpeed(rate);
@@ -968,6 +1145,7 @@ export class AudioEngine {
       cardCount: this.cards.length,
       needsResumeOnUserGesture: !!this.needsResumeOnUserGesture,
       audioState: this.audioCtx ? this.audioCtx.state : 'uninitialized',
+      cascadePhase: this._cascadePhase,
     };
   }
 }

@@ -28,13 +28,13 @@ test('Root main.jsx wraps App inside ErrorBoundary', () => {
   assert.match(content, /<ErrorBoundary>[\s\S]*?<App\s*\/>[\s\S]*?<\/ErrorBoundary>/, 'App must be wrapped in ErrorBoundary');
 });
 
-test('SettingsModal locks Azure voice to Sonia and removes voice selector dropdown', () => {
+test('SettingsModal keeps server voice locked and provides kokoroVoice selector', () => {
   const settingsModalPath = getFilePath('src/components/SettingsModal.jsx');
   const content = fs.readFileSync(settingsModalPath, 'utf8');
 
   // Must not have dropdown selector for speechVoice
   assert.doesNotMatch(content, /<select[^>]*speechVoice/, 'SettingsModal must not allow user to select different server speechVoice');
-  assert.match(content, /Azure Nữ Anh \(Chuẩn RP\)/, 'SettingsModal must display locked Azure Sonia RP voice');
+  assert.match(content, /handleChange\('kokoroVoice'/, 'SettingsModal cho phép chọn giọng đọc AI tự nhiên');
 });
 
 test('storage.js enforces en-GB-SoniaNeural as default and migrates all old voice settings', () => {

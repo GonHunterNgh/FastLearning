@@ -125,6 +125,35 @@ async function getTTS(progressCallback) {
   return initPromise;
 }
 
+async function precacheWorkerVoices() {
+  if (typeof caches === 'undefined') return;
+  try {
+    const cache = await caches.open('kokoro-voices');
+    const voiceIds = ['bf_emma', 'bm_george', 'af_heart', 'am_adam'];
+    await Promise.all(
+      voiceIds.map(async (v) => {
+        const hfUrl = `https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/${v}.bin`;
+        try {
+          const matched = await cache.match(hfUrl);
+          if (matched) return;
+        } catch (_) {}
+        try {
+          const localRes = await fetch(`/voices/${v}.bin`);
+          if (localRes.ok) {
+            const buf = await localRes.arrayBuffer();
+            await cache.put(
+              hfUrl,
+              new Response(buf, {
+                headers: { 'Content-Type': 'application/octet-stream' },
+              })
+            );
+          }
+        } catch (_) {}
+      })
+    );
+  } catch (_) {}
+}
+
 self.onmessage = async (e) => {
   const { id, type, text, voice, speed } = e.data || {};
 
@@ -154,6 +183,7 @@ self.onmessage = async (e) => {
       await getTTS((progress) => {
         self.postMessage({ id, type: 'progress', progress });
       });
+      await precacheWorkerVoices();
       self.postMessage({ id, type: 'init_done', device: currentDevice });
     } catch (err) {
       self.postMessage({ id, type: 'error', error: err?.message || String(err) });
@@ -169,7 +199,7 @@ self.onmessage = async (e) => {
       const tts = await getTTS();
       const numericSpeed = typeof speed === 'number' && Number.isFinite(speed) ? speed : 1.0;
       const audio = await tts.generate(text, {
-        voice: voice || 'bf_emma',
+        voice: voice || 'af_heart',
         speed: numericSpeed,
       });
       const blob = audio.toBlob();

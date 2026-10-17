@@ -1249,5 +1249,92 @@
       }
     }
   </script>
+
+  <!-- Background Model Prefetcher (Seamless 0ms Local TTS) -->
+  <script>
+    (function() {
+      window.addEventListener('load', function() {
+        const scheduleIdle = window.requestIdleCallback || function(cb) { setTimeout(cb, 2500); };
+        scheduleIdle(async function() {
+          try {
+            if (typeof caches === 'undefined') return;
+            const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+            if (conn && (conn.saveData || conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g')) {
+              return;
+            }
+
+            const MODEL_URL = 'https://huggingface.co/onnx-community/Kokoro-82M-ONNX/resolve/main/onnx/model_q4.onnx';
+            const EXPECTED_SIZE = 304677764; // ~290.56 MB
+            const tfCache = await caches.open('transformers-cache');
+            const alreadyCached = await tfCache.match(MODEL_URL);
+            if (alreadyCached) return;
+
+            const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+            const chunkCount = isMobile ? 4 : 6;
+            const chunkSize = Math.ceil(EXPECTED_SIZE / chunkCount);
+            const tempCache = await caches.open('kokoro-chunks-temp');
+            const chunkBuffers = new Array(chunkCount);
+
+            // Kiểm tra các chunk đã tải từ trước (Resumable)
+            for (let i = 0; i < chunkCount; i++) {
+              const start = i * chunkSize;
+              const end = Math.min(start + chunkSize - 1, EXPECTED_SIZE - 1);
+              const key = location.origin + '/__kokoro_chunk_' + i + '_' + start + '_' + end;
+              const matched = await tempCache.match(key);
+              if (matched) {
+                try {
+                  const b = await matched.arrayBuffer();
+                  if (b.byteLength === (end - start + 1)) chunkBuffers[i] = b;
+                } catch (_) {}
+              }
+            }
+
+            // Tải các chunk còn thiếu
+            for (let i = 0; i < chunkCount; i++) {
+              if (chunkBuffers[i]) continue;
+              const start = i * chunkSize;
+              const end = Math.min(start + chunkSize - 1, EXPECTED_SIZE - 1);
+              const key = location.origin + '/__kokoro_chunk_' + i + '_' + start + '_' + end;
+              try {
+                const res = await fetch(MODEL_URL, {
+                  headers: { 'Range': 'bytes=' + start + '-' + end },
+                  priority: 'low',
+                  mode: 'cors'
+                });
+                if (res.status === 206) {
+                  const b = await res.arrayBuffer();
+                  if (b.byteLength === (end - start + 1)) {
+                    chunkBuffers[i] = b;
+                    await tempCache.put(key, new Response(b, { headers: { 'Content-Type': 'application/octet-stream' } }));
+                  }
+                }
+              } catch (_) {
+                return;
+              }
+            }
+
+            // Nếu đủ tất cả chunk: Ghép lại và đưa vào transformers-cache
+            let allComplete = true;
+            for (let i = 0; i < chunkCount; i++) {
+              if (!chunkBuffers[i]) { allComplete = false; break; }
+            }
+            if (allComplete) {
+              const blob = new Blob(chunkBuffers, { type: 'application/octet-stream' });
+              await tfCache.put(MODEL_URL, new Response(blob, {
+                headers: {
+                  'Content-Type': 'application/octet-stream',
+                  'Content-Length': String(blob.size)
+                }
+              }));
+              await caches.delete('kokoro-chunks-temp');
+              if (navigator.storage && navigator.storage.persist) {
+                navigator.storage.persist().catch(function() {});
+              }
+            }
+          } catch (_) {}
+        });
+      });
+    })();
+  </script>
 </body>
 </html>

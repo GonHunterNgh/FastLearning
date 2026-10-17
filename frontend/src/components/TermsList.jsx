@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2, Zap, Languages } from 'lucide-react';
 import { playAudio, fetchBatchPhonetics, suggestWord, translateExample, generateSenseExamples } from '../services/api';
-import { parseCardTerm, parseDefinitionContent } from '../services/termParser';
+import { parseCardTerm, parseDefinitionContent, resolvePos, sanitizeDisplayIpa } from '../services/termParser';
 import { getAppSettings } from '../services/storage';
 import { findExistingExamples } from '../services/exampleMatcher';
 import { toast } from '../services/toast';
@@ -17,6 +17,7 @@ const POS_OPTIONS = [
   { tag: 'adv', label: 'trạng từ' },
   { tag: 'phr v', label: 'cụm ĐT' },
   { tag: 'idiom', label: 'thành ngữ' },
+  { tag: 'prep', label: 'giới từ' },
 ];
 
 const normalizeSearchText = (s) => (s || '').trim().toLowerCase().normalize('NFC');
@@ -49,6 +50,7 @@ function TermsList({
   // New card inline form state
   const [isAddingNew, setIsAddingNew] = useState(false);
   const [newTerm, setNewTerm] = useState('');
+  const [newPos, setNewPos] = useState('');
   const [newDef, setNewDef] = useState('');
   const [newIpa, setNewIpa] = useState('');
   const [newExample, setNewExample] = useState('');
@@ -69,8 +71,8 @@ function TermsList({
     if (!isAddingNew || !newTerm.trim() || newTerm.trim().length < 2) return [];
     const cleanWord = newTerm.split('\n')[0].replace(/\([^)]*\)/g, '').trim();
     if (!cleanWord || cleanWord.length < 2) return [];
-    return findExistingExamples(cleanWord);
-  }, [newTerm, isAddingNew]);
+    return findExistingExamples(cleanWord, null, newPos);
+  }, [newTerm, newPos, isAddingNew]);
 
   const { confirmDialog } = useConfirm();
 
@@ -100,8 +102,13 @@ function TermsList({
         setSenses(wData.senses || []);
         if (!newDef.trim() && wData.primarySense) {
           setNewDef(wData.primarySense.definition || '');
+          if (!newPos && wData.primarySense.pos) {
+            setNewPos(wData.primarySense.pos);
+          }
           setNewExample(wData.primarySense.example || '');
           setSelectedSenseId(wData.primarySense.id || '');
+        } else if (!newPos && wData.primarySense?.pos) {
+          setNewPos(wData.primarySense.pos);
         } else {
           setSelectedSenseId('');
         }
@@ -143,6 +150,9 @@ function TermsList({
   const handleSelectSense = (sense) => {
     if (!sense) return;
     setNewDef(sense.definition || '');
+    if (sense.pos) {
+      setNewPos(sense.pos);
+    }
     if (sense.example) {
       setNewExample(sense.example);
     }
@@ -182,6 +192,9 @@ function TermsList({
       ? `${suggestion.term} (${suggestion.pos})\n${suggestion.example}`
       : `${suggestion.term}\n${suggestion.example}`;
     setNewTerm(formattedTerm);
+    if (suggestion.pos) {
+      setNewPos(suggestion.pos);
+    }
     setNewDef(suggestion.definition || newDef);
     setNewIpa(suggestion.ipa || newIpa);
     if (suggestion.example) setNewExample(suggestion.example);
@@ -253,15 +266,21 @@ function TermsList({
     e.preventDefault();
     if (!newTerm.trim() || !newDef.trim()) return;
 
-    const cleanWord = newTerm.split('\n')[0].replace(/\([^)]*\)/g, '').trim();
+    const lines = newTerm.trim().split(/\r?\n/);
+    const rawHead = lines[0] || '';
+    const cleanWord = rawHead.replace(/\([^)]*\)/g, '').trim();
     if (cleanWord) {
       saveCustomWord(cleanWord);
     }
 
+    const finalHead = newPos ? `${cleanWord} (${newPos})` : rawHead;
+    const finalTerm = lines.length > 1 ? `${finalHead}\n${lines.slice(1).join('\n')}` : finalHead;
+
     if (onAddCard) {
       onAddCard({
         id: 'c-' + Date.now(),
-        term: newTerm.trim(),
+        term: finalTerm,
+        pos: newPos || null,
         ipa: newIpa.trim(),
         definition: newDef.trim(),
         example: newExample.trim(),
@@ -271,6 +290,7 @@ function TermsList({
     }
 
     setNewTerm('');
+    setNewPos('');
     setNewDef('');
     setNewIpa('');
     setNewExample('');
@@ -283,6 +303,7 @@ function TermsList({
 
   const handleCancelNew = () => {
     setNewTerm('');
+    setNewPos('');
     setNewDef('');
     setNewIpa('');
     setNewExample('');
@@ -297,7 +318,7 @@ function TermsList({
     setEditingCardId(card.id);
     const parsed = parseCardTerm(card.term);
     setEditWord(parsed.cleanWord || card.term);
-    setEditPos(parsed.pos?.tag || '');
+    setEditPos(parsed.pos?.tag || resolvePos(card.pos)?.tag || '');
     setEditDef(card.definition || '');
     setEditIpa(card.ipa || '');
     setEditExample(card.example || parsed.exampleText || '');
@@ -316,6 +337,7 @@ function TermsList({
       onUpdateCard({
         id: editingCardId,
         term: finalTerm,
+        pos: editPos || null,
         definition: editDef.trim(),
         ipa: editIpa.trim(),
         example: editExample.trim(),
@@ -445,12 +467,33 @@ function TermsList({
         >
           <div className="terms-add-form-grid">
             <div className="form-group">
-              <label className="form-label">Từ tiếng Anh (*)</label>
+              <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>Từ tiếng Anh (*)</span>
+                {newPos && (
+                  <span className="pos-pill-badge" style={{ fontSize: 11, padding: '1px 6px' }}>
+                    <span className="pos-tag">({newPos})</span>
+                  </span>
+                )}
+              </label>
               <TermAutocompleteInput
                 value={newTerm}
-                onChange={(val) => setNewTerm(val)}
+                onChange={(val) => {
+                  const parsed = parseCardTerm(val);
+                  if (parsed.pos) {
+                    setNewTerm(parsed.cleanWord);
+                    setNewPos(parsed.pos.tag);
+                  } else {
+                    setNewTerm(val);
+                  }
+                }}
                 onSelectWord={(word) => {
-                  setNewTerm(word);
+                  const parsed = parseCardTerm(word);
+                  if (parsed.pos) {
+                    setNewTerm(parsed.cleanWord);
+                    setNewPos(parsed.pos.tag);
+                  } else {
+                    setNewTerm(word);
+                  }
                   handleTermBlurOrSelect(word);
                 }}
                 onBlur={() => handleTermBlurOrSelect(newTerm)}
@@ -469,6 +512,56 @@ function TermsList({
                 value={newIpa}
                 onChange={(e) => setNewIpa(e.target.value)}
               />
+            </div>
+          </div>
+
+          {/* Quick POS Selector Pills */}
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label" style={{ marginBottom: 4, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span>Loại từ (Part of Speech)</span>
+              {newPos && (
+                <button
+                  type="button"
+                  onClick={() => setNewPos('')}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: 'var(--text-secondary)',
+                    fontSize: 11,
+                    cursor: 'pointer',
+                    textDecoration: 'underline',
+                    padding: 0,
+                  }}
+                >
+                  Bỏ chọn ({newPos})
+                </button>
+              )}
+            </label>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              {POS_OPTIONS.map((p) => {
+                const isSelected = newPos === p.tag;
+                return (
+                  <button
+                    key={p.tag}
+                    type="button"
+                    onClick={() => setNewPos(isSelected ? '' : p.tag)}
+                    style={{
+                      background: isSelected ? 'var(--accent-blue)' : 'var(--bg-card)',
+                      color: isSelected ? '#ffffff' : 'var(--text-secondary)',
+                      border: `1px solid ${isSelected ? 'var(--accent-blue)' : 'var(--border-subtle)'}`,
+                      borderRadius: 6,
+                      padding: '4px 10px',
+                      fontSize: 12,
+                      fontWeight: isSelected ? 700 : 500,
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                    }}
+                    title={`Chọn loại từ (${p.tag}) - ${p.label}`}
+                  >
+                    <strong>({p.tag})</strong> {p.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -969,26 +1062,12 @@ function TermsList({
           const parsed = parseCardTerm(card.term);
           const parsedDef = parseDefinitionContent(card.definition, card.term);
           const displayWord = parsed.cleanWord || card.term;
-          const displayPos = parsed.pos || parsedDef.pos;
+          const displayPos = parsed.pos || parsedDef.pos || resolvePos(card.pos);
           const displayDef = parsedDef.cleanDef || card.definition;
           const displayExample = card.example || parsed.exampleText || parsedDef.exampleText;
           const displayExampleVi = card.example_vi || parsedDef.exampleVi;
 
-          const rowIpa = (() => {
-            if (card.ipa) {
-              const rawIpa = card.ipa.trim();
-              if (parsed.exampleText && parsed.cleanWord) {
-                const cleanWordCount = parsed.cleanWord.trim().split(/\s+/).length;
-                const inner = rawIpa.replace(/^\/|\/$/g, '').trim();
-                const ipaWords = inner.split(/\s+/);
-                if (ipaWords.length > cleanWordCount * 2) {
-                  return `/${ipaWords.slice(0, cleanWordCount).join(' ')}/`;
-                }
-              }
-              return rawIpa;
-            }
-            return parsedDef.ipa || '';
-          })();
+          const rowIpa = sanitizeDisplayIpa(card.ipa || parsedDef.ipa || '', displayWord);
           return (
             <div key={card.id} className="term-card-row">
               {/* Left: Term + POS + IPA + Audio */}

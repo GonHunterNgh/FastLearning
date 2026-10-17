@@ -1,0 +1,294 @@
+import pytest
+import json
+from routes.push_routes import is_card_due, build_daily_due_notification_payload
+
+
+class TestIsCardDue:
+    """Test suite cho hàm is_card_due phản chiếu chuẩn xác logic SRS."""
+
+    def test_srs_is_none_treated_as_due(self):
+        # Thẻ mới chưa từng học (srs=None) coi như đến hạn
+        assert is_card_due(None, "2026-10-17") is True
+
+    def test_srs_is_empty_dict_treated_as_due(self):
+        assert is_card_due({}, "2026-10-17") is True
+
+    def test_srs_has_none_due_date_treated_as_due(self):
+        assert is_card_due({"dueDate": None}, "2026-10-17") is True
+
+    def test_srs_has_empty_due_date_treated_as_due(self):
+        assert is_card_due({"dueDate": ""}, "2026-10-17") is True
+
+    def test_srs_overdue_card(self):
+        # dueDate hôm qua -> đến hạn
+        assert is_card_due({"dueDate": "2026-10-16"}, "2026-10-17") is True
+
+    def test_srs_due_today(self):
+        # dueDate đúng hôm nay -> đến hạn
+        assert is_card_due({"dueDate": "2026-10-17"}, "2026-10-17") is True
+
+    def test_srs_due_future(self):
+        # dueDate ngày mai -> chưa đến hạn
+        assert is_card_due({"dueDate": "2026-10-18"}, "2026-10-17") is False
+
+    def test_srs_due_iso_timestamp_normalized(self):
+        # dueDate định dạng ISO timestamp (e.g. 2026-10-17T08:30:00Z)
+        assert is_card_due({"dueDate": "2026-10-17T08:30:00Z"}, "2026-10-17") is True
+        assert is_card_due({"dueDate": "2026-10-18T00:00:00Z"}, "2026-10-17") is False
+
+    def test_srs_invalid_type_fallback(self):
+        # Non-dict inputs
+        assert is_card_due("not-a-dict", "2026-10-17") is True
+        assert is_card_due(12345, "2026-10-17") is True
+
+
+class TestBuildDailyDueNotificationPayload:
+    """Test suite cho hàm build_daily_due_notification_payload và ma trận payload."""
+
+    def test_new_cards_srs_none_generates_due_payload(self):
+        """User có thẻ mới với srs=None (chưa học) -> phải sinh payload nhắc ôn."""
+        user_sets = [
+            (
+                "3000 Oxford Words",
+                json.dumps([
+                    {"term": "abandon (v)", "definition": "từ bỏ", "srs": None},
+                    {"term": "ability", "definition": "khả năng", "srs": None},
+                ]),
+            )
+        ]
+        payload = build_daily_due_notification_payload(
+            user_sets=user_sets,
+            today_str="2026-10-17",
+            vn_hour=20,
+            user_id=1,
+        )
+        assert payload is not None
+        assert payload["tag"] == "due-reminder-2026-10-17"
+        assert payload["url"] == "/"
+        assert "abandon" in payload["body"] or "3000 Oxford Words" in payload["body"]
+
+    def test_overdue_and_due_today_cards(self):
+        """Thẻ có dueDate <= today -> sinh payload nhắc học."""
+        user_sets = [
+            {
+                "title": "IELTS Vocab",
+                "cards": [
+                    {"term": "lucid", "srs": {"dueDate": "2026-10-15"}},
+                    {"term": "meticulous", "srs": {"dueDate": "2026-10-17"}},
+                ],
+            }
+        ]
+        payload = build_daily_due_notification_payload(
+            user_sets=user_sets,
+            today_str="2026-10-17",
+            vn_hour=8,
+            user_id=2,
+        )
+        assert payload is not None
+        assert payload["tag"] == "due-reminder-2026-10-17"
+        assert "IELTS Vocab" in payload["body"]
+
+    def test_all_cards_in_future_and_none_studied_returns_none(self):
+        """Tất cả thẻ đều có dueDate tương lai, chưa học từ nào hôm nay -> return None."""
+        user_sets = [
+            (
+                "Basic English",
+                json.dumps([
+                    {"term": "apple", "srs": {"dueDate": "2026-10-25"}},
+                    {"term": "banana", "srs": {"dueDate": "2026-10-28"}},
+                ]),
+            )
+        ]
+        payload = build_daily_due_notification_payload(
+            user_sets=user_sets,
+            today_str="2026-10-17",
+            vn_hour=20,
+            user_id=1,
+        )
+        assert payload is None
+
+    def test_empty_set_returns_none(self):
+        """Set rỗng không có thẻ nào -> return None."""
+        user_sets = [("Empty Set", "[]")]
+        payload = build_daily_due_notification_payload(
+            user_sets=user_sets,
+            today_str="2026-10-17",
+            vn_hour=20,
+            user_id=1,
+        )
+        assert payload is None
+
+    def test_due_zero_but_studied_today_returns_streak_payload(self):
+        """Học viên đã hoàn thành hết từ trong ngày (due=0) nhưng có studied_today > 0 -> payload streak."""
+        user_sets = [
+            (
+                "TOEIC 900",
+                json.dumps([
+                    {
+                        "term": "contract",
+                        "srs": {
+                            "dueDate": "2026-10-20",
+                            "lastReviewedDate": "2026-10-17T09:00:00Z",
+                        },
+                    },
+                    {
+                        "term": "negotiate",
+                        "srs": {
+                            "dueDate": "2026-10-22",
+                            "lastReviewedDate": "2026-10-17T09:05:00Z",
+                        },
+                    },
+                ]),
+            )
+        ]
+        payload = build_daily_due_notification_payload(
+            user_sets=user_sets,
+            today_str="2026-10-17",
+            vn_hour=21,
+            user_id=1,
+        )
+        assert payload is not None
+        assert payload["tag"] == "quizfast-streak-done"
+        assert "Tuyệt vời! Bạn đã hoàn thành 2 từ hôm nay 🎉" in payload["title"]
+        assert "Bạn đã giữ vững chuỗi học tập hôm nay" in payload["body"]
+        assert payload["url"] == "/"
+
+    def test_due_zero_with_studied_today_extra_returns_streak_payload(self):
+        """Học viên có studied_today_extra từ ActivityLog khi set cards không ghi lastReviewedDate."""
+        user_sets = [
+            (
+                "Empty Due Set",
+                json.dumps([
+                    {"term": "cat", "srs": {"dueDate": "2026-10-25"}},
+                ]),
+            )
+        ]
+        payload = build_daily_due_notification_payload(
+            user_sets=user_sets,
+            today_str="2026-10-17",
+            vn_hour=21,
+            user_id=1,
+            studied_today_extra=15,
+        )
+        assert payload is not None
+        assert payload["tag"] == "quizfast-streak-done"
+        assert "15 từ hôm nay" in payload["title"]
+
+    def test_mixed_due_and_studied_today(self):
+        """Vừa có từ đã học hôm nay vừa còn từ đến hạn -> payload nhắc học kèm đếm tiến độ."""
+        user_sets = [
+            (
+                "Daily English",
+                json.dumps([
+                    {
+                        "term": "morning",
+                        "srs": {
+                            "dueDate": "2026-10-25",
+                            "lastReviewedDate": "2026-10-17",
+                        },
+                    },
+                    {
+                        "term": "evening",
+                        "srs": {
+                            "dueDate": "2026-10-17",
+                        },
+                    },
+                ]),
+            )
+        ]
+        payload = build_daily_due_notification_payload(
+            user_sets=user_sets,
+            today_str="2026-10-17",
+            vn_hour=20,
+            user_id=1,
+        )
+        assert payload is not None
+        assert payload["tag"] == "due-reminder-2026-10-17"
+        assert "1 từ hôm nay" in payload["body"]
+        assert "Chỉ còn 1 từ ở 'Daily English'" in payload["body"]
+
+
+class TestSelectReminderCandidates:
+    """Test suite cho hàm select_reminder_candidates (bỏ lọc admin, lọc theo reminder_time & push_subscriptions)."""
+
+    def test_admin_with_subscription_is_included(self):
+        from database import SessionLocal
+        from models import User, PushSubscription
+        from routes.push_routes import select_reminder_candidates
+
+        db = SessionLocal()
+        try:
+            # Dọn dữ liệu test cũ
+            db.query(PushSubscription).filter(PushSubscription.endpoint.like("%test-cand-%")).delete()
+            db.query(User).filter(User.username.in_(["cand_admin", "cand_user", "cand_no_sub"])).delete()
+            db.commit()
+
+            admin = User(
+                username="cand_admin",
+                full_name="Admin Learner",
+                hashed_password="hash",
+                role="admin",
+                is_approved=True,
+                reminder_time="08:00",
+            )
+            user = User(
+                username="cand_user",
+                full_name="User Learner",
+                hashed_password="hash",
+                role="user",
+                is_approved=True,
+                reminder_time="08:00",
+            )
+            no_sub_user = User(
+                username="cand_no_sub",
+                full_name="No Sub",
+                hashed_password="hash",
+                role="user",
+                is_approved=True,
+                reminder_time="08:00",
+            )
+            db.add_all([admin, user, no_sub_user])
+            db.commit()
+
+            # Thêm subscription cho admin và user
+            sub_admin = PushSubscription(
+                user_id=admin.id,
+                endpoint="https://push.example.com/test-cand-admin",
+                p256dh="key1",
+                auth="auth1",
+            )
+            sub_user = PushSubscription(
+                user_id=user.id,
+                endpoint="https://push.example.com/test-cand-user",
+                p256dh="key2",
+                auth="auth2",
+            )
+            db.add_all([sub_admin, sub_user])
+            db.commit()
+
+            # Quét lúc 08:00 -> Cả admin và user phải có mặt (admin KHÔNG bị loại trừ)
+            candidates_0800 = select_reminder_candidates(db, "08:00")
+            candidate_ids = [c.id for c in candidates_0800]
+            assert admin.id in candidate_ids, "Admin có subscription phải được chọn nhận nhắc học"
+            assert user.id in candidate_ids
+            assert no_sub_user.id not in candidate_ids, "User không có subscription không được chọn"
+
+            # Quét lúc 09:00 -> Không khớp reminder_time
+            candidates_0900 = select_reminder_candidates(db, "09:00")
+            candidate_0900_ids = [c.id for c in candidates_0900]
+            assert admin.id not in candidate_0900_ids
+            assert user.id not in candidate_0900_ids
+
+            # Quét không truyền hhmm -> Lấy tất cả user có subscription
+            all_subs = select_reminder_candidates(db)
+            all_sub_ids = [c.id for c in all_subs]
+            assert admin.id in all_sub_ids
+            assert user.id in all_sub_ids
+            assert no_sub_user.id not in all_sub_ids
+
+        finally:
+            db.query(PushSubscription).filter(PushSubscription.endpoint.like("%test-cand-%")).delete()
+            db.query(User).filter(User.username.in_(["cand_admin", "cand_user", "cand_no_sub"])).delete()
+            db.commit()
+            db.close()
+

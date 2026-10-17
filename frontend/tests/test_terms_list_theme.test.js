@@ -15,3 +15,12 @@ test('TermsList and Autocomplete dropdown use semantic theme variables', () => {
   const css = fs.readFileSync(path.join(ROOT, 'src/index.css'), 'utf8');
   assert.match(css, /\[data-theme=["']light["']\]\s*\.term-card-row/, 'Must define light theme for .term-card-row');
 });
+
+test('TermsList provides POS (Part of Speech) selection pills and state for adding new words', () => {
+  const termsListContent = fs.readFileSync(path.join(ROOT, 'src/components/TermsList.jsx'), 'utf8');
+  assert.match(termsListContent, /newPos,\s*setNewPos/, 'Must maintain newPos state');
+  assert.match(termsListContent, /Loại từ \(Part of Speech\)/, 'Must display POS selector label in add form');
+  assert.match(termsListContent, /POS_OPTIONS\.map/, 'Must render POS pills for quick selection');
+  assert.match(termsListContent, /pos:\s*newPos\s*\|\|\s*null/, 'Must save pos attribute when creating new card');
+});
+

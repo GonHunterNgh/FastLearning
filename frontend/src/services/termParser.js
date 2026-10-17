@@ -43,15 +43,21 @@ export function parseCardTerm(rawTerm) {
     primary = lines[0] || '';
     exampleText = lines.slice(1).join(' ');
   } else {
-    // 2. Check if a single line contains word + POS followed by a capitalized sentence
-    // e.g., "conversion (n) The conversion of sunlight into energy is how solar panels work."
-    const posInlineMatch = primary.match(
-      /^([a-zA-Z0-9\s\-']+\s*\([a-zA-Z\s,./]+\))\s+([A-Z][^.?!]*[.?!]?.*)$/
-    );
-    if (posInlineMatch) {
-      primary = posInlineMatch[1].trim();
-      exampleText = posInlineMatch[2].trim();
+    // 2. Check for quote-enclosed example sentence: e.g. 'balance (n) "I checked my bank balance online."'
+    const quoteMatch = primary.match(/^(.+?)\s+["“\u201c](.+?)["”\u201d]?$/);
+    if (quoteMatch && quoteMatch[2].trim().split(/\s+/).length >= 3) {
+      primary = quoteMatch[1].trim();
+      exampleText = quoteMatch[2].trim();
     } else {
+      // 3. Check if a single line contains word + POS followed by a capitalized sentence
+      // e.g., "conversion (n) The conversion of sunlight into energy is how solar panels work."
+      const posInlineMatch = primary.match(
+        /^([a-zA-Z0-9\s\-']+\s*\([a-zA-Z\s,./]+\))\s+([A-Z][^.?!]*[.?!]?.*)$/
+      );
+      if (posInlineMatch) {
+        primary = posInlineMatch[1].trim();
+        exampleText = posInlineMatch[2].trim();
+      } else {
       // 3. Check for repeated phrase at start of sentence (phrase can be multi-word, e.g. "at present"):
       // e.g., "at present At present, we don't have any available rooms."
       const words = primary.split(/\s+/);
@@ -85,6 +91,7 @@ export function parseCardTerm(rawTerm) {
       }
     }
   }
+}
 
   // 5. Extract Part of Speech (POS) from primary
   let pos = null;
@@ -264,4 +271,61 @@ export function parseDefinitionContent(rawDef, term = '') {
 export const cleanChineseText = removeChineseCharacters;
 
 export const parseCardContent = parseCardTerm;
+
+/**
+ * Normalizes a raw POS tag/string (e.g. 'n', 'v', 'adj', '(n)') into a structured POS object
+ * { tag: 'n', label: 'danh từ', full: 'noun' } for badge display across all study modes.
+ */
+export function resolvePos(posInput) {
+  if (!posInput) return null;
+  if (typeof posInput === 'object' && posInput.tag) {
+    return posInput;
+  }
+  if (typeof posInput !== 'string') return null;
+  const clean = posInput.trim().toLowerCase().replace(/[()]/g, '');
+  if (!clean || clean === 'other' || clean === 'khác') return null;
+
+  // Direct match in POS_MAP tags or labels
+  const found = POS_MAP.find(
+    (item) => item.tag.toLowerCase() === clean || item.label.toLowerCase() === clean
+  );
+  if (found) {
+    return { tag: found.tag, label: found.label, full: found.full };
+  }
+
+  // Regex pattern match e.g. "(n)" or "noun"
+  const parenStr = `(${clean})`;
+  const match = POS_MAP.find((item) => item.pattern.test(parenStr) || item.pattern.test(`(${posInput.trim()})`));
+  if (match) {
+    return { tag: match.tag, label: match.label, full: match.full };
+  }
+
+  return { tag: clean, label: clean, full: clean };
+}
+
+/**
+ * Sanitizes an IPA transcription string so it never contains full sentences.
+ * If the IPA string contains more words than the target headword, it slices
+ * down to the exact number of words in the headword.
+ */
+export function sanitizeDisplayIpa(rawIpa, word) {
+  if (!rawIpa || typeof rawIpa !== 'string') return '';
+  const trimmed = rawIpa.trim();
+  if (!trimmed) return '';
+  if (!word || typeof word !== 'string') return trimmed;
+
+  const cleanWord = word.split(/\r?\n/)[0].replace(/\([^)]*\)/g, '').trim();
+  if (!cleanWord) return trimmed;
+  const wordTokens = cleanWord.split(/\s+/).filter(Boolean);
+  if (wordTokens.length === 0) return trimmed;
+
+  const inner = trimmed.replace(/^\/|\/$/g, '').trim();
+  const ipaWords = inner.split(/\s+/).filter(Boolean);
+
+  // If IPA has strictly more words than the headword, take only the headword's IPA count
+  if (ipaWords.length > wordTokens.length) {
+    return `/${ipaWords.slice(0, wordTokens.length).join(' ')}/`;
+  }
+  return trimmed;
+}
 

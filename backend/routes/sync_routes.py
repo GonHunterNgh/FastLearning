@@ -39,6 +39,11 @@ class SyncDataRequest(BaseModel):
     deleted_set_ids: List[str] = Field(default_factory=list)
     deleted_folder_ids: List[str] = Field(default_factory=list)
 
+DEFAULT_FOLDER_NAME = "Thư mục mặc định"
+DEMO_FOLDER_NAME = "Thư mục Demo"
+DEMO_SET_IDS = {"set-guest-trial", "set-guest-fun-daily"}
+
+
 @router.get("/data")
 def get_user_data(
     current_user: User = Depends(get_current_approved_user),
@@ -73,6 +78,97 @@ def get_user_data(
             "color": f.color or "#4255ff",
             "setIds": set_ids,
         })
+
+    # Auto-migration: đảm bảo mọi học phần của user đều thuộc về ít nhất một folder
+    assigned_set_ids = set()
+    for f in formatted_folders:
+        for sid in f.get("setIds", []):
+            assigned_set_ids.add(str(sid))
+
+    unassigned_demo_ids = []
+    unassigned_user_ids = []
+    for s in formatted_sets:
+        sid = str(s["id"])
+        if sid not in assigned_set_ids:
+            if sid in DEMO_SET_IDS:
+                unassigned_demo_ids.append(sid)
+            else:
+                unassigned_user_ids.append(sid)
+
+    db_changed = False
+
+    if unassigned_demo_ids:
+        demo_folder = next(
+            (f for f in db_folders if f.id == f"folder-demo-{current_user.id}" or f.id == "folder-demo" or "demo" in f.name.lower()),
+            None
+        )
+        if demo_folder:
+            try:
+                curr_ids = json.loads(demo_folder.set_ids) if demo_folder.set_ids else []
+            except Exception:
+                curr_ids = []
+            merged = list(dict.fromkeys(curr_ids + unassigned_demo_ids))
+            demo_folder.set_ids = json.dumps(merged, ensure_ascii=False)
+            db_changed = True
+            for ff in formatted_folders:
+                if ff["id"] == demo_folder.id:
+                    ff["setIds"] = merged
+                    break
+        else:
+            demo_id = f"folder-demo-{current_user.id}"
+            new_demo = Folder(
+                id=demo_id,
+                user_id=current_user.id,
+                name=DEMO_FOLDER_NAME,
+                color="#7282ff",
+                set_ids=json.dumps(unassigned_demo_ids, ensure_ascii=False),
+            )
+            db.add(new_demo)
+            db_changed = True
+            formatted_folders.append({
+                "id": demo_id,
+                "name": DEMO_FOLDER_NAME,
+                "color": "#7282ff",
+                "setIds": unassigned_demo_ids,
+            })
+
+    if unassigned_user_ids:
+        default_folder = next(
+            (f for f in db_folders if f.id == f"folder-default-{current_user.id}" or f.id == "folder-default" or f.name == DEFAULT_FOLDER_NAME),
+            None
+        )
+        if default_folder:
+            try:
+                curr_ids = json.loads(default_folder.set_ids) if default_folder.set_ids else []
+            except Exception:
+                curr_ids = []
+            merged = list(dict.fromkeys(curr_ids + unassigned_user_ids))
+            default_folder.set_ids = json.dumps(merged, ensure_ascii=False)
+            db_changed = True
+            for ff in formatted_folders:
+                if ff["id"] == default_folder.id:
+                    ff["setIds"] = merged
+                    break
+        else:
+            default_id = f"folder-default-{current_user.id}"
+            new_default = Folder(
+                id=default_id,
+                user_id=current_user.id,
+                name=DEFAULT_FOLDER_NAME,
+                color="#4255ff",
+                set_ids=json.dumps(unassigned_user_ids, ensure_ascii=False),
+            )
+            db.add(new_default)
+            db_changed = True
+            formatted_folders.insert(0, {
+                "id": default_id,
+                "name": DEFAULT_FOLDER_NAME,
+                "color": "#4255ff",
+                "setIds": unassigned_user_ids,
+            })
+
+    if db_changed:
+        db.commit()
 
     return {
         "sets": formatted_sets,

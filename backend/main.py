@@ -1,6 +1,7 @@
 import os
 import secrets
 import asyncio
+from datetime import datetime, timezone, timedelta
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Response, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
@@ -127,10 +128,13 @@ def _due_reminder_tick_sync(now=None):
     gom truy vấn StudySet & PushSubscription theo batch (WHERE user_id IN (...)) chống N+1 query.
     """
     from collections import defaultdict
-    from datetime import datetime, timezone, timedelta
     from database import SessionLocal
     from models import User, StudySet, PushSubscription, UserActivityLog
-    from routes.push_routes import send_web_push, build_daily_due_notification_payload
+    from routes.push_routes import (
+        send_web_push,
+        build_daily_due_notification_payload,
+        select_reminder_candidates,
+    )
 
     vn_now = now or datetime.now(timezone(timedelta(hours=7)))
     now_time_str = vn_now.strftime("%H:%M")
@@ -139,7 +143,7 @@ def _due_reminder_tick_sync(now=None):
 
     db = SessionLocal()
     try:
-        users = db.query(User).filter(User.reminder_time == now_time_str, User.role != "admin").all()
+        users = select_reminder_candidates(db, now_time_str)
         if not users:
             return
 
@@ -163,35 +167,51 @@ def _due_reminder_tick_sync(now=None):
         expired_sub_ids = []
 
         for u in users:
-            user_subs = subs_by_user.get(u.id, [])
-            if not user_subs:
-                continue
+            try:
+                if u.last_reminder_sent_date == today_str:
+                    continue
 
-            payload = build_daily_due_notification_payload(
-                sets_by_user.get(u.id, []),
-                today_str=today_str,
-                vn_hour=vn_hour,
-                user_id=u.id,
-                studied_today_extra=studied_today_by_user.get(u.id, 0),
-            )
+                user_subs = subs_by_user.get(u.id, [])
+                if not user_subs:
+                    continue
 
-            if payload is not None:
+                payload = build_daily_due_notification_payload(
+                    sets_by_user.get(u.id, []),
+                    today_str=today_str,
+                    vn_hour=vn_hour,
+                    user_id=u.id,
+                    studied_today_extra=studied_today_by_user.get(u.id, 0),
+                )
 
-                for s in user_subs:
-                    sub_info = {
-                        "endpoint": s.endpoint,
-                        "keys": {
-                            "p256dh": s.p256dh,
-                            "auth": s.auth,
+                if payload is not None:
+                    user_sent = False
+                    for s in user_subs:
+                        sub_info = {
+                            "endpoint": s.endpoint,
+                            "keys": {
+                                "p256dh": s.p256dh,
+                                "auth": s.auth,
+                            }
                         }
-                    }
-                    status = send_web_push(sub_info, payload)
-                    if status == "expired":
-                        expired_sub_ids.append(s.id)
+                        status = send_web_push(sub_info, payload)
+                        if status == "ok" or status is True:
+                            user_sent = True
+                        elif status == "expired":
+                            expired_sub_ids.append(s.id)
+
+                    if user_sent:
+                        u.last_reminder_sent_date = today_str
+                        db.commit()
+            except Exception as err:
+                db.rollback()
+                logger.exception(f"Lỗi gửi nhắc học cho user {u.id}: {err}")
 
         if expired_sub_ids:
-            db.query(PushSubscription).filter(PushSubscription.id.in_(expired_sub_ids)).delete(synchronize_session=False)
-            db.commit()
+            try:
+                db.query(PushSubscription).filter(PushSubscription.id.in_(expired_sub_ids)).delete(synchronize_session=False)
+                db.commit()
+            except Exception as e:
+                logger.warning(f"Lỗi dọn dẹp subscription hết hạn: {e}")
     finally:
         db.close()
 
@@ -203,17 +223,30 @@ async def run_due_reminder_tick(now=None) -> None:
 
 async def periodic_due_reminders_worker():
     """
-    Background worker: mỗi 60s gọi một lượt quét nhắc ôn tập.
-    Toàn bộ công việc blocking nằm trong thread (run_due_reminder_tick).
+    Background worker: căn nhịp giây 0 của phút kế tiếp, gọi run_due_reminder_tick.
+    Chống trôi giây, chống nhảy cóc phút, và ghi nhớ last_minute tránh quét trùng.
     """
+    last_minute = None
     while True:
         try:
-            await asyncio.sleep(60)
-            await run_due_reminder_tick()
+            now = datetime.now(timezone(timedelta(hours=7)))
+            # Tính thời gian ngủ tới giây :00 của phút kế tiếp
+            nxt = (now + timedelta(minutes=1)).replace(second=0, microsecond=0)
+            sleep_secs = max(1.0, (nxt - now).total_seconds())
+            await asyncio.sleep(sleep_secs)
+
+            now = datetime.now(timezone(timedelta(hours=7)))
+            minute_key = now.strftime("%Y-%m-%d %H:%M")
+            if minute_key == last_minute:
+                continue
+            last_minute = minute_key
+
+            await run_due_reminder_tick(now)
         except asyncio.CancelledError:
             break
-        except Exception:
-            pass
+        except Exception as e:
+            logger.exception(f"Lỗi trong vòng lặp periodic_due_reminders_worker: {e}")
+            await asyncio.sleep(5)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -244,6 +277,13 @@ async def lifespan(app: FastAPI):
         from sqlalchemy import text
         with engine.connect() as conn:
             conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_reminder_time ON users (reminder_time)"))
+            conn.commit()
+    except Exception:
+        pass
+    try:
+        from sqlalchemy import text
+        with engine.connect() as conn:
+            conn.execute(text("ALTER TABLE users ADD COLUMN last_reminder_sent_date VARCHAR(10)"))
             conn.commit()
     except Exception:
         pass

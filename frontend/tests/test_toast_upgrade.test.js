@@ -98,3 +98,29 @@ test('ToastStack.jsx: role status/alert + aria-live + nút đóng aria-label ti�
   assert.ok(jsx.includes('Đóng thông báo'), 'nút đóng thiếu aria-label tiếng Việt');
   assert.ok(jsx.includes('aria-atomic'), 'thiếu aria-atomic cho thông báo đầy đủ');
 });
+
+test('index.css: .toast-stack và .bg-import-container nằm ở top-right (desktop) và top-center (mobile)', () => {
+  const css = readFileSync(join(root, 'src/index.css'), 'utf8');
+  // 1. Desktop: top-right
+  assert.match(css, /\.toast-stack\s*\{[^}]*top:\s*24px/s, 'desktop: .toast-stack phải có top: 24px');
+  assert.match(css, /\.toast-stack\s*\{[^}]*right:\s*24px/s, 'desktop: .toast-stack phải có right: 24px');
+  assert.match(css, /\.bg-import-container\s*\{[^}]*top:\s*24px/s, 'desktop: .bg-import-container phải có top: 24px');
+  assert.match(css, /\.bg-import-container\s*\{[^}]*right:\s*24px/s, 'desktop: .bg-import-container phải có right: 24px');
+
+  // 2. Mobile: top + align-items: center
+  assert.match(css, /@media\s*\(max-width:\s*768px\)\s*\{[^}]*\.toast-stack\s*\{[^}]*top:\s*calc\(12px\s*\+\s*env\(safe-area-inset-top/s, 'mobile: .toast-stack phải có top với safe-area-inset-top');
+  assert.match(css, /@media\s*\(max-width:\s*768px\)\s*\{[^}]*\.toast-stack\s*\{[^}]*align-items:\s*center/s, 'mobile: .toast-stack phải căn giữa (align-items: center)');
+  assert.match(css, /@media\s*\(max-width:\s*768px\)\s*\{[^}]*\.bg-import-container\s*\{[^}]*top:\s*calc\(12px\s*\+\s*env\(safe-area-inset-top/s, 'mobile: .bg-import-container phải có top với safe-area-inset-top');
+  assert.match(css, /@media\s*\(max-width:\s*768px\)\s*\{[^}]*\.bg-import-container\s*\{[^}]*align-items:\s*center/s, 'mobile: .bg-import-container phải căn giữa (align-items: center)');
+});
+
+test('index.css: hỗ trợ theme light và dark cho toast và bg-import', () => {
+  const css = readFileSync(join(root, 'src/index.css'), 'utf8');
+  assert.ok(css.includes('[data-theme="light"] .toast-item'), 'thiếu style light theme cho .toast-item');
+  assert.ok(css.includes('[data-theme="light"] .toast-success'), 'thiếu style light theme cho .toast-success');
+  assert.ok(css.includes('[data-theme="light"] .toast-error'), 'thiếu style light theme cho .toast-error');
+  assert.ok(css.includes('[data-theme="light"] .toast-info'), 'thiếu style light theme cho .toast-info');
+  assert.ok(css.includes('[data-theme="light"] .bg-import-pill'), 'thiếu style light theme cho .bg-import-pill');
+  assert.ok(css.includes('[data-theme="light"] .bg-import-toast'), 'thiếu style light theme cho .bg-import-toast');
+});
+

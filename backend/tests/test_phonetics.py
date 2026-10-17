@@ -36,3 +36,10 @@ def test_phonetics_service_full_pos_tags():
     assert get_word_ipa("abandon (noun)") == "/əˈbændən/"
     assert get_word_ipa("concentrate (verb)") == "/ˈkɑnsənˌtreɪt/"
     assert get_word_ipa("extraordinary (adjective)") == "/ˌɛkstrəˈɔrdəˌnɛri/"
+
+def test_phonetics_service_with_inline_quotes_example():
+    assert get_word_ipa('balance (n) "I checked my bank balance online."') == "/ˈbæləns/"
+
+def test_phonetics_service_with_inline_unquoted_sentence_after_pos():
+    assert get_word_ipa('balance (n) I checked my bank balance online.') == "/ˈbæləns/"
+

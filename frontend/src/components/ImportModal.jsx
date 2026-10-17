@@ -76,16 +76,22 @@ export default function ImportModal({
 }) {
   const [activeTab, setActiveTab] = useState('scrape'); // 'scrape' | 'text' | 'ai' | 'sheet'
   const [setTitle, setSetTitle] = useState('');
-  const [selectedFolderId, setSelectedFolderId] = useState(activeFolderId || '');
+  const [selectedFolderId, setSelectedFolderId] = useState(activeFolderId || folders[0]?.id || '');
 
   // Đếm live: chỉ tính bộ từ còn tồn tại, tránh hiện số ảo từ setIds gãy
   const liveSetIds = React.useMemo(() => new Set((sets || []).map((s) => s.id)), [sets]);
 
   React.useEffect(() => {
     if (isOpen) {
-      setSelectedFolderId(activeFolderId || '');
+      setSelectedFolderId(activeFolderId || folders[0]?.id || '');
     }
-  }, [isOpen, activeFolderId]);
+  }, [isOpen, activeFolderId, folders]);
+
+  React.useEffect(() => {
+    if (isOpen && !selectedFolderId && folders.length > 0) {
+      setSelectedFolderId(activeFolderId || folders[0]?.id || '');
+    }
+  }, [isOpen, folders, activeFolderId, selectedFolderId]);
   const [setDescription, setSetDescription] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -238,6 +244,11 @@ export default function ImportModal({
 
   // Tab 1 Scrape Action (with FIFO Queue & Concurrency = 1)
   const handleScrapeQuizlet = async () => {
+    if (!selectedFolderId) {
+      setErrorMsg('Vui lòng chọn hoặc tạo một thư mục lưu trữ cho học phần.');
+      return;
+    }
+
     if (!quizletUrl.trim()) {
       setErrorMsg('Vui lòng nhập link học phần Quizlet.');
       return;
@@ -308,6 +319,11 @@ export default function ImportModal({
 
   // Tab 2 Text Export Action
   const handleImportText = async () => {
+    if (!selectedFolderId) {
+      setErrorMsg('Vui lòng chọn hoặc tạo một thư mục lưu trữ cho học phần.');
+      return;
+    }
+
     setErrorMsg('');
     const parsed = parseImportText(rawText, termSeparator, cardSeparator);
     if (parsed.length === 0) {
@@ -404,6 +420,11 @@ export default function ImportModal({
 
   // Tab 4 Batch Import Action
   const handleBatchImportSheet = async () => {
+    if (!selectedFolderId) {
+      setErrorMsg('Vui lòng chọn hoặc tạo một thư mục lưu trữ cho học phần.');
+      return;
+    }
+
     if (!sheetData || !sheetData.items) return;
     const itemsToImport = sheetData.items.filter((it) => selectedSheetItemIds.has(it.id));
     if (itemsToImport.length === 0) {
@@ -729,7 +750,7 @@ export default function ImportModal({
             <div className="form-group" style={{ margin: 0 }}>
               <label className="form-label import-meta-label">
                 <Folder size={15} style={{ color: '#4255ff', flexShrink: 0 }} />
-                <span>Thư mục lưu trữ</span>
+                <span>Thư mục lưu trữ <span style={{ color: '#ef4444' }}>*</span></span>
               </label>
               <select
                 className="form-input"
@@ -737,7 +758,6 @@ export default function ImportModal({
                 onChange={(e) => setSelectedFolderId(e.target.value)}
                 style={{ cursor: 'pointer' }}
               >
-                <option value="">Toàn bộ (Mặc định)</option>
                 {folders.map((f) => (
                   <option key={f.id} value={f.id}>
                     📁 {f.name} ({(f.setIds || []).filter((id) => liveSetIds.has(id)).length} học phần)

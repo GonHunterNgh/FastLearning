@@ -13,7 +13,7 @@ import {
   HelpCircle,
   Eye,
 } from 'lucide-react';
-import { parseCardTerm } from '../services/termParser';
+import { parseCardTerm, resolvePos } from '../services/termParser';
 import { playAudio } from '../services/api';
 import { audioPrefetchManager } from '../services/audioPrefetchManager';
 import { toast } from '../services/toast';
@@ -522,11 +522,11 @@ export default function SpellingMode({
             {currentCard?.definition}
           </div>
 
-          {parsed?.pos && (
+          {(parsed?.pos || resolvePos(currentCard?.pos)) && (
             <div style={{ marginTop: 6 }}>
-              <span className="pos-pill-badge" title={parsed.pos.full}>
-                <span className="pos-tag">({parsed.pos.tag})</span>
-                <span className="pos-label-vi">{parsed.pos.label}</span>
+              <span className="pos-pill-badge" title={(parsed?.pos || resolvePos(currentCard?.pos)).full}>
+                <span className="pos-tag">({(parsed?.pos || resolvePos(currentCard?.pos)).tag})</span>
+                <span className="pos-label-vi">{(parsed?.pos || resolvePos(currentCard?.pos)).label}</span>
               </span>
             </div>
           )}

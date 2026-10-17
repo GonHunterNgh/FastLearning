@@ -207,7 +207,7 @@
   2. Safari trên iOS tự động chặn phát âm thanh bất đồng bộ nếu không có user gesture priming kịp thời.
   3. Giao diện điều khiển thẻ cần tinh giản, chuẩn hóa theo bố cục Quizlet (nút Chưa thuộc / Thuộc dạng tròn, counter ở giữa, cụm tiện ích bên phải, nút hoàn tác trên cả thanh công cụ và thanh tiêu đề thẻ, loại bỏ nút cài đặt và switch tiến độ gây rối).
 - **Quyết định**:
-  1. **Q4 Toàn Diện & Loại Bỏ Q8**: Cả `main` và `develop` chuẩn hóa dùng duy nhất bản Q4 INT4 (~42MB, ~150MB RAM), loại bỏ hoàn toàn mã nguồn và fallback Q8. Giữ nguyên 4 file âm thanh mẫu tĩnh phục vụ nghe thử tức thì.
+  1. **Q4 Toàn Diện & Loại Bỏ Q8**: Cả `main` và `develop` chuẩn hóa dùng duy nhất bản Q4 INT4 (~290MB onnx, ~180MB RAM), loại bỏ hoàn toàn mã nguồn và fallback Q8. Giữ nguyên 4 file âm thanh mẫu tĩnh phục vụ nghe thử tức thì.
   2. **Decoupled Per-Word Instant Emit**: Worker tổng hợp xong từ nào thì lập tức xuất audio từ đó qua listener, ghi ngay vào IndexedDB và RAM cache, cho phép phát ngay 0ms mà không gom batch.
   3. **Priority Queue**: Hàng đợi ưu tiên tổng hợp toàn bộ từ vựng chính trước, sau đó mới tổng hợp các câu ví dụ.
   4. **Mobile Audio Priming**: Tự động mở khóa WebAudio và HTML5 audio bằng silent pulse ngay khi người dùng chạm màn hình, kèm fast-path khi AudioContext đã running.

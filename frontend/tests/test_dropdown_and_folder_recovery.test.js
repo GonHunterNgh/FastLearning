@@ -21,8 +21,9 @@ test('Header.jsx: uses custom accessible dropdown for study sets instead of nati
   // Must render dropdown popover with role="listbox"
   assert.match(content, /className="set-select-dropdown"/, 'Should render set-select-dropdown container');
   assert.match(content, /role="listbox"/, 'Dropdown must have accessible role="listbox"');
-  // Must handle empty state with option to view all sets
-  assert.match(content, /onClearFolderFilter/, 'Must provide action to clear folder filter on empty state');
+  // Must handle empty state with message when folder is empty
+  assert.match(content, /Thư mục này chưa có học phần nào\./, 'Must display empty folder message');
+  assert.doesNotMatch(content, /onClearFolderFilter/, 'Must not offer action to clear folder filter');
 });
 
 test('Header.jsx: sets dropdown provides search filtering and quick actions', () => {

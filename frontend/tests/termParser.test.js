@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCardTerm, cleanTextForTTS, cleanExampleForTTS } from '../src/services/termParser.js';
+import { parseCardTerm, cleanTextForTTS, cleanExampleForTTS, resolvePos, sanitizeDisplayIpa } from '../src/services/termParser.js';
 import { getCardHeadword, getCardExampleSentence } from '../src/services/audioPlayerEngine.js';
 
 test('TDD: cleanExampleForTTS preserves multi-line example sentences without dropping line 2', () => {
@@ -71,3 +71,34 @@ test('TDD: cụm từ 2 từ kèm câu ví dụ viết liền không POS (Bug Im
   assert.equal(r2.exampleText, "At present, we don't have any available rooms.");
 });
 
+test('TDD: resolvePos chuẩn hóa các định dạng card.pos', () => {
+  assert.deepEqual(resolvePos('n'), { tag: 'n', label: 'danh từ', full: 'noun' });
+  assert.deepEqual(resolvePos('v'), { tag: 'v', label: 'động từ', full: 'verb' });
+  assert.deepEqual(resolvePos('(adj)'), { tag: 'adj', label: 'tính từ', full: 'adjective' });
+  assert.deepEqual(resolvePos('danh từ'), { tag: 'n', label: 'danh từ', full: 'noun' });
+  assert.equal(resolvePos(''), null);
+  assert.equal(resolvePos(null), null);
+  assert.equal(resolvePos(undefined), null);
+});
+
+test('TDD: sanitizeDisplayIpa cắt bỏ IPA câu ví dụ bị leak', () => {
+  // Case 1: 1 từ đơn với IPA nguyên cả câu ví dụ
+  const bloatedIpa = "/'bæləns aɪ tʃɛkt maɪ bæŋk 'bæləns 'ɔn,laɪn/";
+  const cleaned = sanitizeDisplayIpa(bloatedIpa, 'balance');
+  assert.equal(cleaned, "/'bæləns/");
+
+  // Case 2: Cụm từ nhiều từ hợp lệ không bị cắt oan
+  const phraseIpa = '/teɪk ɔf/';
+  assert.equal(sanitizeDisplayIpa(phraseIpa, 'take off'), '/teɪk ɔf/');
+
+  // Case 3: Rỗng hoặc không có rawIpa
+  assert.equal(sanitizeDisplayIpa('', 'test'), '');
+  assert.equal(sanitizeDisplayIpa(null, 'test'), '');
+});
+
+test('TDD: parseCardTerm bóc tách ví dụ trong dấu ngoặc kép', () => {
+  const r = parseCardTerm('balance (n) "I checked my bank balance online."');
+  assert.equal(r.cleanWord, 'balance');
+  assert.equal(r.pos?.tag, 'n');
+  assert.equal(r.exampleText, 'I checked my bank balance online.');
+});
