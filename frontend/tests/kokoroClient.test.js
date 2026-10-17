@@ -279,4 +279,88 @@ test('kokoroClient: addDrainListener fires when prefetch queue becomes empty', (
   assert.equal(drainedFired, false, 'Unsubscribe must remove listener');
 });
 
+test('kokoroClient: urgency priority queue orders high > medium > low headwords > examples', async () => {
+  const client = new KokoroClient();
+  client.status = 'ready';
+  client.pausePrefetch();
+
+  // Thêm ví dụ low trước
+  client._prefetchQueue.push({
+    word: 'example1',
+    voice: 'bf_emma',
+    speed: 1.0,
+    cacheKey: 'kokoro:bf_emma:example1',
+    isHeadword: false,
+    urgency: 'low',
+  });
+
+  // Giả lập push các từ với urgency khác nhau
+  const words = [
+    { word: 'word_high', urgency: 'high' },
+    { word: 'word_med', urgency: 'medium' },
+    { word: 'word_low', urgency: 'low' },
+  ];
+
+  await client.prefetchWords(words, 'bf_emma', '0%', { isHeadword: true });
+
+  const queueWords = client._prefetchQueue.map((item) => item.word);
+  assert.deepEqual(
+    queueWords,
+    ['word_high', 'word_med', 'word_low', 'example1'],
+    'Hàng đợi phải được sắp xếp theo độ khẩn cấp: high > medium > low > example'
+  );
+});
+
+test('kokoroClient: adaptive throttling executes high urgency with 0ms delay', async () => {
+  const client = new KokoroClient();
+  client.status = 'ready';
+  client._throttleDelayMs = 500; // Delay mặc định lớn
+
+  const mockBlob = new Blob(['audio'], { type: 'audio/wav' });
+  const processedTimestamps = [];
+
+  client.worker = {
+    postMessage(msg) {
+      processedTimestamps.push({ text: msg.text, time: Date.now() });
+      const req = client.pendingRequests.get(msg.id);
+      if (req) {
+        client.pendingRequests.delete(msg.id);
+        req.resolve(mockBlob);
+      }
+    },
+  };
+
+  client._prefetchQueue.push(
+    { word: 'card1_next', voice: 'bf_emma', speed: 1.0, cacheKey: 'kokoro:bf_emma:card1_next', urgency: 'high', isHeadword: true },
+    { word: 'card2_next', voice: 'bf_emma', speed: 1.0, cacheKey: 'kokoro:bf_emma:card2_next', urgency: 'high', isHeadword: true }
+  );
+
+  const start = Date.now();
+  await client._processPrefetchQueue();
+  const totalDuration = Date.now() - start;
+
+  assert.equal(processedTimestamps.length, 2);
+  assert.equal(processedTimestamps[0].text, 'card1_next');
+  assert.equal(processedTimestamps[1].text, 'card2_next');
+  // High urgency has 0ms delay, so both should finish almost immediately (< 80ms)
+  assert.ok(totalDuration < 150, `Thời gian xử lý high urgency (${totalDuration}ms) phải < 150ms vì throttleDelay = 0ms`);
+});
+
+test('kokoroClient: positional urgency ensures the first uncached word gets high urgency (0ms delay)', async () => {
+  const client = new KokoroClient();
+  client.status = 'ready';
+  client.pausePrefetch();
+
+  // prefetch 3 words
+  await client.prefetchWords(['word_a', 'word_b', 'word_c'], 'bf_emma', '0%', { isHeadword: true });
+
+  assert.equal(client._prefetchQueue.length, 3);
+  assert.equal(client._prefetchQueue[0].word, 'word_a');
+  assert.equal(client._prefetchQueue[0].urgency, 'high', 'Từ chưa cache đầu tiên phải có urgency high');
+  assert.equal(client._prefetchQueue[1].word, 'word_b');
+  assert.equal(client._prefetchQueue[1].urgency, 'medium', 'Từ kế tiếp phải có urgency medium');
+  assert.equal(client._prefetchQueue[2].word, 'word_c');
+  assert.equal(client._prefetchQueue[2].urgency, 'low', 'Từ thứ 3+ phải có urgency low');
+});
+
 

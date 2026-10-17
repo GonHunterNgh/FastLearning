@@ -564,43 +564,68 @@ export class KokoroClient {
     const selectedVoice = voice || DEFAULT_KOKORO_VOICE;
     const numericSpeed = rateToKokoroSpeed(rateOrSpeed);
     const isHeadword = options.isHeadword ?? true;
+    let enqueuedCount = 0;
+    let enqueuedHeadwordCount = 0;
 
-    for (const w of words) {
-      const cleanWord = (w || '').trim();
+    for (let i = 0; i < words.length; i++) {
+      const itemWord = words[i];
+      const cleanWord = (typeof itemWord === 'object' && itemWord !== null ? itemWord.word || itemWord.text : itemWord || '').trim();
       if (!cleanWord) continue;
       const cacheKey = this._buildCacheKey(cleanWord, selectedVoice);
       
       // Bỏ qua nếu IndexedDB đã có (kiểm tra readonly cực nhanh, không ghi đĩa) hoặc đang in-flight
       const existing = await hasLocalAudio(cacheKey);
       if (!existing && !this.inFlightPromises.has(cacheKey) && !this._prefetchQueue.some((item) => item.cacheKey === cacheKey)) {
-        const queueItem = { word: cleanWord, voice: selectedVoice, speed: numericSpeed, cacheKey, isHeadword };
-        if (isHeadword) {
-          // Priority Queue: đưa từ chính lên trước tất cả các câu ví dụ đang đợi trong queue
-          const firstExIdx = this._prefetchQueue.findIndex((item) => !item.isHeadword);
-          if (firstExIdx !== -1) {
-            this._prefetchQueue.splice(firstExIdx, 0, queueItem);
-          } else {
-            this._prefetchQueue.push(queueItem);
-          }
+        // Positional urgency dựa trên số lượng từ thực tế cần nạp (enqueuedHeadwordCount), không dùng i thô
+        // để từ kế tiếp chưa cache luôn nhận được 0ms delay!
+        const itemUrgency = (typeof itemWord === 'object' && itemWord !== null && itemWord.urgency)
+          || options.urgency
+          || (isHeadword ? (enqueuedHeadwordCount === 0 ? 'high' : enqueuedHeadwordCount === 1 ? 'medium' : 'low') : 'low');
+
+        if (isHeadword) enqueuedHeadwordCount++;
+
+        const queueItem = {
+          word: cleanWord,
+          voice: selectedVoice,
+          speed: numericSpeed,
+          cacheKey,
+          isHeadword,
+          urgency: itemUrgency,
+        };
+
+        const getUrgencyWeight = (it) => {
+          if (it.urgency === 'high') return 3;
+          if (it.urgency === 'medium') return 2;
+          return it.isHeadword ? 1 : 0;
+        };
+
+        const itemWeight = getUrgencyWeight(queueItem);
+        const lowerIdx = this._prefetchQueue.findIndex((it) => getUrgencyWeight(it) < itemWeight);
+        if (lowerIdx !== -1) {
+          this._prefetchQueue.splice(lowerIdx, 0, queueItem);
         } else {
           this._prefetchQueue.push(queueItem);
         }
+        enqueuedCount++;
       }
     }
 
     this._processPrefetchQueue();
+    return enqueuedCount;
   }
 
   /**
    * Nạp trước phân cấp ưu tiên: nạp toàn bộ Headwords trước, sau đó nạp Examples
    */
-  async prefetchWordsPriority(headwords = [], examples = [], voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%') {
+  async prefetchWordsPriority(headwords = [], examples = [], voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%', options = {}) {
+    let totalEnqueued = 0;
     if (Array.isArray(headwords) && headwords.length > 0) {
-      await this.prefetchWords(headwords, voice, rateOrSpeed, { isHeadword: true });
+      totalEnqueued += await this.prefetchWords(headwords, voice, rateOrSpeed, { isHeadword: true, ...options });
     }
     if (Array.isArray(examples) && examples.length > 0) {
-      await this.prefetchWords(examples, voice, rateOrSpeed, { isHeadword: false });
+      totalEnqueued += await this.prefetchWords(examples, voice, rateOrSpeed, { isHeadword: false, urgency: options.exampleUrgency || 'low' });
     }
+    return totalEnqueued;
   }
 
   async _processPrefetchQueue() {
@@ -627,9 +652,21 @@ export class KokoroClient {
           console.warn(`Smart prefetch failed for "${item.word}":`, err);
         }
 
-        // Kiểm soát nhiệt độ (Thermal Throttling):
-        // Tăng thời gian nghỉ giữa các câu lên 1000ms giúp CPU duty cycle giảm từ 98% xuống < 50%, hạ nhiệt từ 85°C về 50-60°C
-        await new Promise((r) => setTimeout(r, this._throttleDelayMs));
+        // Adaptive Throttling:
+        // - high urgency (thẻ kế tiếp N+1): 0ms delay (sinh tức thì liên tiếp)
+        // - medium urgency (thẻ N+2): 200ms delay
+        // - low urgency (ví dụ, thẻ 4+, nền): _throttleDelayMs (1000ms desktop / 1200ms mobile) để giữ mát thiết bị
+        let delayMs = this._throttleDelayMs;
+        if (item.urgency === 'high') {
+          delayMs = 0;
+        } else if (item.urgency === 'medium') {
+          delayMs = 200;
+        } else if (item.urgency === 'low') {
+          delayMs = this._throttleDelayMs;
+        }
+
+        // Luôn yield macrotask (kể cả delayMs = 0) để browser kịp paint giữa các item
+        await new Promise((r) => setTimeout(r, delayMs));
       }
     } finally {
       this._isPrefetching = false;
