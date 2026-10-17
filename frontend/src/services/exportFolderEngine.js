@@ -45,6 +45,123 @@ export function removeSetFromFolder(folders = [], folderId, setId) {
   });
 }
 
+export const DEFAULT_FOLDER_ID = 'folder-default';
+export const DEFAULT_FOLDER_NAME = 'Thư mục mặc định';
+export const DEMO_FOLDER_ID = 'folder-demo';
+export const DEMO_FOLDER_NAME = 'Thư mục Demo';
+export const DEMO_SET_IDS = ['set-guest-trial', 'set-guest-fun-daily'];
+
+export function migrateAndEnsureFolders(sets = [], folders = []) {
+  if (!Array.isArray(sets)) return Array.isArray(folders) ? folders : [];
+  let nextFolders = Array.isArray(folders) ? [...folders] : [];
+  const liveSetIds = new Set(sets.map((s) => s.id));
+
+  // 1. Dọn dẹp setIds không tồn tại trong sets (self-healing)
+  nextFolders = nextFolders.map((f) => ({
+    ...f,
+    setIds: Array.isArray(f.setIds) ? f.setIds.filter((id) => liveSetIds.has(id)) : [],
+  }));
+
+  // 2. Tìm các set đã được gán vào ít nhất một thư mục
+  const assignedSetIds = new Set();
+  for (const f of nextFolders) {
+    for (const id of f.setIds || []) {
+      assignedSetIds.add(id);
+    }
+  }
+
+  // 3. Phân loại các set chưa được gán vào thư mục nào
+  const unassignedDemoSetIds = [];
+  const unassignedUserSetIds = [];
+
+  for (const s of sets) {
+    if (!assignedSetIds.has(s.id)) {
+      if (DEMO_SET_IDS.includes(s.id)) {
+        unassignedDemoSetIds.push(s.id);
+      } else {
+        unassignedUserSetIds.push(s.id);
+      }
+    }
+  }
+
+  // 4. Nếu có demo sets chưa gán -> gom vào Thư mục Demo
+  if (unassignedDemoSetIds.length > 0) {
+    let demoFolder = nextFolders.find(
+      (f) => f.id === DEMO_FOLDER_ID || (f.name && f.name.toLowerCase().includes('demo'))
+    );
+    if (demoFolder) {
+      const mergedIds = Array.from(new Set([...(demoFolder.setIds || []), ...unassignedDemoSetIds]));
+      nextFolders = nextFolders.map((f) => (f.id === demoFolder.id ? { ...f, setIds: mergedIds } : f));
+    } else {
+      nextFolders.push({
+        id: DEMO_FOLDER_ID,
+        name: DEMO_FOLDER_NAME,
+        color: '#7282ff',
+        setIds: unassignedDemoSetIds,
+        createdAt: new Date().toISOString(),
+      });
+    }
+  }
+
+  // 5. Nếu có user sets chưa gán -> gom vào Thư mục mặc định
+  if (unassignedUserSetIds.length > 0) {
+    let defaultFolder = nextFolders.find(
+      (f) => f.id === DEFAULT_FOLDER_ID || f.name === DEFAULT_FOLDER_NAME
+    );
+    if (defaultFolder) {
+      const mergedIds = Array.from(new Set([...(defaultFolder.setIds || []), ...unassignedUserSetIds]));
+      nextFolders = nextFolders.map((f) => (f.id === defaultFolder.id ? { ...f, setIds: mergedIds } : f));
+    } else {
+      nextFolders.unshift({
+        id: DEFAULT_FOLDER_ID,
+        name: DEFAULT_FOLDER_NAME,
+        color: '#4255ff',
+        setIds: unassignedUserSetIds,
+        createdAt: new Date().toISOString(),
+      });
+    }
+  }
+
+  return nextFolders;
+}
+
+export function deleteFolderSafe(folders = [], folderId) {
+  if (!Array.isArray(folders)) return [];
+  const target = folders.find((f) => f.id === folderId);
+  if (!target) return folders;
+
+  const remainingFolders = folders.filter((f) => f.id !== folderId);
+  const otherSetIds = new Set();
+  for (const f of remainingFolders) {
+    for (const id of f.setIds || []) {
+      otherSetIds.add(id);
+    }
+  }
+
+  const orphanedSetIds = (target.setIds || []).filter((id) => !otherSetIds.has(id));
+  if (orphanedSetIds.length === 0) {
+    return remainingFolders;
+  }
+
+  let defaultFolder = remainingFolders.find(
+    (f) => f.id === DEFAULT_FOLDER_ID || f.name === DEFAULT_FOLDER_NAME
+  );
+  if (defaultFolder) {
+    const updatedSetIds = Array.from(new Set([...(defaultFolder.setIds || []), ...orphanedSetIds]));
+    return remainingFolders.map((f) => (f.id === defaultFolder.id ? { ...f, setIds: updatedSetIds } : f));
+  } else {
+    const newDefaultFolder = {
+      id: DEFAULT_FOLDER_ID,
+      name: DEFAULT_FOLDER_NAME,
+      color: '#4255ff',
+      setIds: orphanedSetIds,
+      createdAt: new Date().toISOString(),
+    };
+    return [newDefaultFolder, ...remainingFolders];
+  }
+}
+
+
 /**
  * 2. XUẤT DỮ LIỆU ANKI TSV (Tab-Separated Values)
  * Tương thích 100% với tính năng Import của Anki Desktop & AnkiMobile
