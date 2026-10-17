@@ -84,10 +84,12 @@ export default function CreateSetModal({
   folders = [],
   sets = [],
   activeFolderId = null,
+  onCreateFolder,
 }) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [selectedFolderId, setSelectedFolderId] = useState(activeFolderId || '');
+  const [selectedFolderId, setSelectedFolderId] = useState(activeFolderId || folders[0]?.id || '');
+  const [newFolderName, setNewFolderName] = useState('');
   const [cards, setCards] = useState([createEmptyCard(1)]);
   const [showDraftRecovery, setShowDraftRecovery] = useState(false);
   const [draftPrompt, setDraftPrompt] = useState(null);
@@ -98,7 +100,8 @@ export default function CreateSetModal({
 
   React.useEffect(() => {
     if (isOpen) {
-      setSelectedFolderId(activeFolderId || '');
+      setSelectedFolderId(activeFolderId || folders[0]?.id || '');
+      setNewFolderName('');
       setErrorMsg('');
       setTitleError(false);
       setErrorCardId(null);
@@ -115,7 +118,13 @@ export default function CreateSetModal({
         setCards([createEmptyCard(1)]);
       }
     }
-  }, [isOpen, activeFolderId]);
+  }, [isOpen, activeFolderId, folders]);
+
+  React.useEffect(() => {
+    if (isOpen && !selectedFolderId && folders.length > 0) {
+      setSelectedFolderId(activeFolderId || folders[0]?.id || '');
+    }
+  }, [isOpen, folders, activeFolderId, selectedFolderId]);
 
   const handleResumeDraft = () => {
     if (!draftPrompt) return;
@@ -205,6 +214,26 @@ export default function CreateSetModal({
       return [...cardList, createEmptyCard(cardList.length + 1)];
     }
     return cardList;
+  };
+
+  // Quick create folder when folders is empty
+  const handleQuickCreateFolder = () => {
+    const trimmed = newFolderName.trim();
+    if (!trimmed) {
+      setErrorMsg('Vui lòng nhập tên thư mục mới.');
+      return;
+    }
+    if (typeof onCreateFolder === 'function') {
+      const res = onCreateFolder(trimmed);
+      if (res && res.id) {
+        setSelectedFolderId(res.id);
+      }
+    } else {
+      const newFolderId = `folder-${Date.now()}`;
+      setSelectedFolderId(newFolderId);
+    }
+    setNewFolderName('');
+    setErrorMsg('');
   };
 
   // Add new card
@@ -498,6 +527,11 @@ export default function CreateSetModal({
       return;
     }
 
+    if (!selectedFolderId) {
+      setErrorMsg('Vui lòng chọn hoặc tạo một thư mục để lưu học phần này.');
+      return;
+    }
+
     const validCards = cards.filter(
       (c) => c.term.trim() && c.definition.trim()
     );
@@ -738,30 +772,67 @@ export default function CreateSetModal({
                 }}
               >
                 <Folder size={14} style={{ color: '#4255ff' }} />
-                <span>Thư mục (Tùy chọn)</span>
+                <span>Thư mục lưu trữ <span style={{ color: '#ef4444' }}>*</span></span>
               </label>
-              <select
-                className="input-field"
-                value={selectedFolderId}
-                onChange={(e) => setSelectedFolderId(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '10px 12px',
-                  background: 'var(--bg-secondary)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: 6,
-                  color: 'var(--text-primary)',
-                  fontSize: 14,
-                  cursor: 'pointer',
-                }}
-              >
-                <option value="">Không chọn thư mục (Tất cả)</option>
-                {folders.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    📁 {f.name} ({(f.setIds || []).filter((id) => liveSetIds.has(id)).length} học phần)
-                  </option>
-                ))}
-              </select>
+              {folders.length === 0 ? (
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    type="text"
+                    className="input-field"
+                    placeholder="Nhập tên thư mục mới..."
+                    value={newFolderName}
+                    onChange={(e) => {
+                      setNewFolderName(e.target.value);
+                      if (errorMsg) setErrorMsg('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleQuickCreateFolder();
+                      }
+                    }}
+                    style={{
+                      flex: 1,
+                      padding: '10px 12px',
+                      background: 'var(--bg-secondary)',
+                      border: '1px solid var(--border-color)',
+                      borderRadius: 6,
+                      color: 'var(--text-primary)',
+                      fontSize: 14,
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={handleQuickCreateFolder}
+                    style={{ whiteSpace: 'nowrap', fontSize: 13, padding: '0 12px' }}
+                  >
+                    Tạo thư mục
+                  </button>
+                </div>
+              ) : (
+                <select
+                  className="input-field"
+                  value={selectedFolderId}
+                  onChange={(e) => setSelectedFolderId(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '10px 12px',
+                    background: 'var(--bg-secondary)',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 6,
+                    color: 'var(--text-primary)',
+                    fontSize: 14,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {folders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      📁 {f.name} ({(f.setIds || []).filter((id) => liveSetIds.has(id)).length} học phần)
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 
