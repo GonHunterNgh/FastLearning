@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2, Zap, Languages } from 'lucide-react';
 import { playAudio, fetchBatchPhonetics, suggestWord, translateExample, generateSenseExamples } from '../services/api';
-import { parseCardTerm, parseDefinitionContent } from '../services/termParser';
+import { parseCardTerm, parseDefinitionContent, resolvePos, sanitizeDisplayIpa } from '../services/termParser';
 import { getAppSettings } from '../services/storage';
 import { findExistingExamples } from '../services/exampleMatcher';
 import { toast } from '../services/toast';
@@ -969,26 +969,12 @@ function TermsList({
           const parsed = parseCardTerm(card.term);
           const parsedDef = parseDefinitionContent(card.definition, card.term);
           const displayWord = parsed.cleanWord || card.term;
-          const displayPos = parsed.pos || parsedDef.pos;
+          const displayPos = parsed.pos || parsedDef.pos || resolvePos(card.pos);
           const displayDef = parsedDef.cleanDef || card.definition;
           const displayExample = card.example || parsed.exampleText || parsedDef.exampleText;
           const displayExampleVi = card.example_vi || parsedDef.exampleVi;
 
-          const rowIpa = (() => {
-            if (card.ipa) {
-              const rawIpa = card.ipa.trim();
-              if (parsed.exampleText && parsed.cleanWord) {
-                const cleanWordCount = parsed.cleanWord.trim().split(/\s+/).length;
-                const inner = rawIpa.replace(/^\/|\/$/g, '').trim();
-                const ipaWords = inner.split(/\s+/);
-                if (ipaWords.length > cleanWordCount * 2) {
-                  return `/${ipaWords.slice(0, cleanWordCount).join(' ')}/`;
-                }
-              }
-              return rawIpa;
-            }
-            return parsedDef.ipa || '';
-          })();
+          const rowIpa = sanitizeDisplayIpa(card.ipa || parsedDef.ipa || '', displayWord);
           return (
             <div key={card.id} className="term-card-row">
               {/* Left: Term + POS + IPA + Audio */}

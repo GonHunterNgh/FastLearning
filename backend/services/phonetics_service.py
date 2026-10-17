@@ -27,6 +27,15 @@ def clean_term_for_phonetics(raw_term: str) -> str:
     # 1. Take primary line before newline
     primary = raw_term.split("\n")[0].strip()
     
+    # 1b. Strip inline example sentences in quotes (e.g. balance (n) "I checked...")
+    if any(q in primary for q in ['"', '“', '”', '‘', '’']):
+        primary = re.split(r'["“”‘’]', primary)[0].strip()
+
+    # 1c. If POS in parentheses is followed by sentence text (e.g. "balance (n) I checked my bank balance..."), strip text after POS
+    m_pos = re.search(r'\s*\((?:n|v|adj|adv|prep|conj|pron|phr(?:\s*v)?|idiom|noun|verb|adjective|adverb)[^\)]*\)', primary, flags=re.IGNORECASE)
+    if m_pos and len(primary) > m_pos.end():
+        primary = primary[:m_pos.end()].strip()
+
     # 2. Remove parenthetical notes e.g. (v), (adj - đứng trước n), (phrasal v)
     primary = re.sub(r"\([^)]*\)", "", primary).strip()
     

@@ -42,6 +42,7 @@ export function generateMatchTiles(cards = [], pairCount = 6) {
       type: 'term',
       text: card.term,
       ipa: card.ipa || '',
+      pos: card.pos || null,
     });
 
     // Ô Định nghĩa tiếng Việt
