@@ -1437,12 +1437,12 @@ export default function App() {
   };
 
   // Onboarding: mở HelpModal 1 lần đầu tiên (L16) — đặt sau khi dueSets tồn tại
-  const greetingVisible = Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0);
+  const greetingVisible = Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0 && !isVoiceOnboardOpen);
   useEffect(() => {
     if (isHelpOpen || hasSeenHelp()) return;
-    if (greetingVisible) return; // chờ đóng greeting trước (nếu có)
+    if (greetingVisible || isVoiceOnboardOpen) return; // chờ đóng modal trước
     setIsHelpOpen(true);
-  }, [greetingVisible, isHelpOpen]);
+  }, [greetingVisible, isHelpOpen, isVoiceOnboardOpen]);
 
   const handleCloseHelp = () => {
     setIsHelpOpen(false);

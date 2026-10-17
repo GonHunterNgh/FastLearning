@@ -77,8 +77,9 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
         position: 'fixed',
         inset: 0,
         zIndex: 99999,
-        background: 'rgba(0, 0, 0, 0.65)',
-        backdropFilter: 'blur(6px)',
+        background: 'rgba(15, 23, 42, 0.45)',
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -87,14 +88,14 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
     >
       <div
         style={{
-          background: 'var(--bg-card, #1a1b26)',
-          border: '1px solid var(--border-subtle, rgba(255, 255, 255, 0.1))',
-          borderRadius: '16px',
+          background: 'var(--bg-card, #ffffff)',
+          border: '1px solid var(--border-color, #e2e8f0)',
+          borderRadius: '20px',
           width: '100%',
-          maxWidth: '480px',
-          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.5)',
+          maxWidth: '460px',
+          boxShadow: '0 25px 60px -15px rgba(15, 23, 42, 0.2), 0 10px 20px -5px rgba(15, 23, 42, 0.08)',
           overflow: 'hidden',
-          color: 'var(--text-main, #ffffff)',
+          color: 'var(--text-primary, #0f172a)',
           animation: 'fadeIn 0.25s ease-out',
         }}
       >
@@ -105,20 +106,20 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
-              width: '44px',
-              height: '44px',
+              width: '48px',
+              height: '48px',
               borderRadius: '50%',
-              background: 'linear-gradient(135deg, rgba(66, 153, 225, 0.2), rgba(159, 122, 234, 0.2))',
-              color: '#63b3ed',
+              background: 'rgba(66, 85, 255, 0.1)',
+              color: '#4255ff',
               marginBottom: '12px',
             }}
           >
             <Sparkles size={24} />
           </div>
-          <h2 style={{ fontSize: '18px', fontWeight: '700', margin: '0 0 6px' }}>
+          <h2 style={{ fontSize: '19px', fontWeight: '800', margin: '0 0 6px', color: 'var(--text-primary, #0f172a)' }}>
             Chọn Giọng Đọc Đồng Hành
           </h2>
-          <p style={{ fontSize: '13px', color: 'var(--text-muted, #a0aec0)', margin: 0, lineHeight: 1.4 }}>
+          <p style={{ fontSize: '13.5px', color: 'var(--text-secondary, #64748b)', margin: 0, lineHeight: 1.5 }}>
             Bấm <strong>Nghe thử</strong> để chọn giọng phát âm bạn yêu thích nhất (có thể đổi lại bất cứ lúc nào trong Cài đặt).
           </p>
         </div>
@@ -138,40 +139,50 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   padding: '12px 14px',
-                  borderRadius: '10px',
+                  borderRadius: '12px',
                   background: isSelected
-                    ? 'rgba(66, 153, 225, 0.15)'
-                    : 'rgba(255, 255, 255, 0.03)',
+                    ? 'rgba(66, 85, 255, 0.06)'
+                    : 'var(--bg-card, #ffffff)',
                   border: isSelected
-                    ? '1.5px solid #4299e1'
-                    : '1px solid var(--border-subtle, rgba(255, 255, 255, 0.08))',
+                    ? '2px solid #4255ff'
+                    : '1px solid var(--border-color, #e2e8f0)',
+                  boxShadow: isSelected
+                    ? '0 2px 8px rgba(66, 85, 255, 0.12)'
+                    : '0 1px 3px rgba(0, 0, 0, 0.03)',
                   cursor: 'pointer',
                   transition: 'all 0.15s ease',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                   <div
                     style={{
                       width: '20px',
                       height: '20px',
                       borderRadius: '50%',
-                      border: isSelected ? '5px solid #4299e1' : '2px solid #718096',
-                      background: isSelected ? '#ffffff' : 'transparent',
+                      border: isSelected ? '6px solid #4255ff' : '2px solid var(--border-color, #cbd5e1)',
+                      background: '#ffffff',
                       boxSizing: 'border-box',
+                      flexShrink: 0,
                     }}
                   />
                   <div>
-                    <div style={{ fontSize: '14px', fontWeight: '600' }}>
+                    <div style={{ fontSize: '14.5px', fontWeight: '700', color: 'var(--text-primary, #0f172a)' }}>
                       {v.label}
                     </div>
                     {v.id === DEFAULT_KOKORO_VOICE && (
                       <span
                         style={{
                           fontSize: '11px',
-                          color: '#48bb78',
-                          fontWeight: '600',
+                          color: '#16a34a',
+                          background: '#f0fdf4',
+                          border: '1px solid #bbf7d0',
+                          fontWeight: '700',
                           textTransform: 'uppercase',
-                          letterSpacing: '0.5px',
+                          letterSpacing: '0.4px',
+                          padding: '2px 7px',
+                          borderRadius: '6px',
+                          display: 'inline-block',
+                          marginTop: '3px',
                         }}
                       >
                         ★ Đề xuất cho bạn
@@ -188,15 +199,16 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
                     display: 'flex',
                     alignItems: 'center',
                     gap: '6px',
-                    padding: '6px 12px',
+                    padding: '7px 13px',
                     borderRadius: '8px',
-                    background: isPlaying ? '#4299e1' : 'rgba(255, 255, 255, 0.08)',
-                    color: '#ffffff',
-                    border: 'none',
-                    fontSize: '12px',
+                    background: isPlaying ? '#4255ff' : 'rgba(66, 85, 255, 0.08)',
+                    color: isPlaying ? '#ffffff' : '#4255ff',
+                    border: isPlaying ? 'none' : '1px solid rgba(66, 85, 255, 0.22)',
+                    fontSize: '12.5px',
                     fontWeight: '600',
                     cursor: 'pointer',
-                    transition: 'background 0.15s ease',
+                    transition: 'all 0.15s ease',
+                    flexShrink: 0,
                   }}
                 >
                   <Volume2 size={15} style={{ animation: isPlaying ? 'pulse 1s infinite' : 'none' }} />
@@ -211,7 +223,7 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
         <div
           style={{
             padding: '14px 20px 20px',
-            borderTop: '1px solid var(--border-subtle, rgba(255, 255, 255, 0.08))',
+            borderTop: '1px solid var(--border-color, #e2e8f0)',
             display: 'flex',
             justifyContent: 'flex-end',
           }}
@@ -221,9 +233,9 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
             onClick={handleConfirm}
             style={{
               width: '100%',
-              padding: '12px 20px',
-              borderRadius: '10px',
-              background: 'linear-gradient(135deg, #3182ce, #63b3ed)',
+              padding: '13px 20px',
+              borderRadius: '12px',
+              background: 'linear-gradient(135deg, #4255ff 0%, #3142e6 100%)',
               color: '#ffffff',
               border: 'none',
               fontSize: '15px',
@@ -233,7 +245,8 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
               alignItems: 'center',
               justifyContent: 'center',
               gap: '8px',
-              boxShadow: '0 4px 14px rgba(66, 153, 225, 0.4)',
+              boxShadow: '0 4px 14px rgba(66, 85, 255, 0.35)',
+              transition: 'all 0.15s ease',
             }}
           >
             <Check size={18} />
