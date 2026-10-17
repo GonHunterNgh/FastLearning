@@ -110,6 +110,9 @@ export default function SettingsModal({
     error: kokoroClient.error,
   }));
   const [kokoroStats, setKokoroStats] = useState(null);
+  const kokoroPercent = typeof kokoroState.progress?.progress === 'number' && Number.isFinite(kokoroState.progress.progress)
+    ? Math.min(100, Math.max(0, Math.round(kokoroState.progress.progress)))
+    : 0;
 
   useEffect(() => {
     const unsub = kokoroClient.subscribe(setKokoroState);
@@ -431,11 +434,11 @@ export default function SettingsModal({
                         marginBottom: 6,
                       }}
                     >
-                      <span>Đang tải gói AI ngoại tuyến: {kokoroState.progress?.progress || 0}%</span>
+                      <span>Đang tải gói AI ngoại tuyến: {kokoroPercent}%</span>
                       <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
                         {kokoroState.progress?.loaded && kokoroState.progress?.total
                           ? `${(kokoroState.progress.loaded / (1024 * 1024)).toFixed(1)} / ${(kokoroState.progress.total / (1024 * 1024)).toFixed(1)} MB`
-                          : '~42 MB'}
+                          : `~${KOKORO_MODEL_SIZE_MB} MB`}
                       </span>
                     </div>
                     <div
@@ -449,7 +452,7 @@ export default function SettingsModal({
                     >
                       <div
                         style={{
-                          width: `${Math.min(100, Math.max(0, kokoroState.progress?.progress || 0))}%`,
+                          width: `${kokoroPercent}%`,
                           height: '100%',
                           background: 'linear-gradient(90deg, #3b82f6, #10b981)',
                           borderRadius: 4,

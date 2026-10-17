@@ -38,7 +38,7 @@ test('kokoroClient: prefetchWords handles empty array gracefully without error',
 
 test('kokoroClient: rateToKokoroSpeed converts percentage rate strings to numeric speed multipliers', async () => {
   const { rateToKokoroSpeed, KOKORO_MODEL_SIZE_MB } = await import('../src/services/kokoroClient.js');
-  assert.equal(KOKORO_MODEL_SIZE_MB, 42);
+  assert.equal(KOKORO_MODEL_SIZE_MB, 88);
   assert.equal(rateToKokoroSpeed('0%'), 1.0);
   assert.equal(rateToKokoroSpeed('-15%'), 0.85);
   assert.equal(rateToKokoroSpeed('-25%'), 0.75);

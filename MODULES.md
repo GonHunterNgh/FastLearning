@@ -2,7 +2,8 @@
 
 > **Tài liệu Single Source of Truth phân rã kiến trúc liên kết Frontend & Backend của QuizFast (FastLearning).**  
 > Đối chiếu chuẩn xác 100% với mã nguồn thực tế: ORM Models, API Routes, Services, Audio Engine & Trình kiểm thử.  
-> Mục đích: Giúp AI Agent và Lập trình viên định vị mã nguồn tức thì, hiểu luồng dữ liệu hai chiều (FE ⟷ BE), và **quét lỗi / bắt mạch khoanh vùng sự cố** không lệch một dòng code nào.
+> Mục đích: Giúp AI Agent và Lập trình viên định vị mã nguồn tức thì, hiểu luồng dữ liệu hai chiều (FE ⟷ BE), và **quét lỗi / bắt mạch khoanh vùng sự cố** không lệch một dòng code nào.  
+> 🎯 **Kho Prompt Review Code Mù Chuyên Biệt**: Xem ngay tại [`module.md`](./module.md).
 
 ---
 

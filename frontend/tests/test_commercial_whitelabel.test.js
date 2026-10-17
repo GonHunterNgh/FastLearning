@@ -65,11 +65,11 @@ test('commercial: SettingsModal.jsx plays instant preview audio with speed, pitc
   assert.ok(content.includes('import.meta.env.BASE_URL'), 'Must resolve BASE_URL for subpath deployments');
 });
 
-test('commercial: kokoroWorker enforces Q4 for mobile and implements 3-minute idle RAM unload', () => {
+test('commercial: kokoroWorker enforces Q8 for mobile and implements 3-minute idle RAM unload', () => {
   const workerPath = path.resolve(__dirname, '../src/services/kokoroWorker.js');
   const content = fs.readFileSync(workerPath, 'utf8');
 
-  assert.ok(content.includes('dtype: \'q4\''), 'Must use Q4 INT4 quantization for mobile devices');
+  assert.ok(content.includes("dtype: 'q8'"), 'Must use Q8 quantization for mobile devices');
   assert.ok(content.includes('IDLE_UNLOAD_MS'), 'Must define idle unload threshold (3 minutes)');
   assert.ok(content.includes('ttsInstance = null'), 'Must nullify instance on idle unload to reclaim memory');
   assert.ok(content.includes('MacIntel') && content.includes('maxTouchPoints'), 'Must support iPadOS touch detection');

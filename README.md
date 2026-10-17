@@ -12,6 +12,7 @@ app_port: 7860
 > **Ứng dụng học từ vựng tiếng Anh hiện đại với trải nghiệm chuẩn Quizlet Dark/Light Mode, phát âm chuẩn bản xứ cùng Microsoft Azure Speech TTS, thuật toán IPU Spaced Repetition và hệ thống xác thực nội bộ.**
 >
 > 🧭 **Bản đồ phân rã Module & Bắt bệnh Logic**: Xem chi tiết tại [`MODULES.md`](./MODULES.md)  
+> 🛡️ **Kho Prompt Review Code Mù (Blind Code Review)**: Xem chi tiết tại [`module.md`](./module.md)  
 > 📖 **Kiến trúc & Tiêu chuẩn hệ thống**: Xem chi tiết tại [`ARCHITECTURE.md`](./ARCHITECTURE.md) và [`AGENTS.md`](./AGENTS.md)
 
 ![FastLearning Preview](https://img.shields.io/badge/Status-Production%20Ready-success?style=for-the-badge)

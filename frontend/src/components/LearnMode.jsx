@@ -1470,8 +1470,19 @@ function LearnMode({
           {/* Quizlet Control Bar */}
           <div className="srs-action-bar-wrapper">
             <div className="quizlet-control-bar">
-              {/* Bên trái: Để trống / giữ nhịp cân bằng (KHÔNG có switch "Theo dõi tiến độ") */}
-              <div className="quizlet-ctrl-side quizlet-ctrl-left" />
+              {/* Bên trái: Nút Hoàn tác (nằm bên trái nút [ ✕ Chưa thuộc ]) */}
+              <div className="quizlet-ctrl-side quizlet-ctrl-left">
+                <button
+                  type="button"
+                  className="quizlet-action-round-btn btn-card-undo"
+                  onClick={handleUndo}
+                  disabled={!canUndo}
+                  title="Hoàn tác (Ctrl+Z)"
+                  aria-label="Hoàn tác (Ctrl+Z)"
+                >
+                  <RotateCcw size={18} />
+                </button>
+              </div>
 
               {/* Cụm giữa: Nút tròn đỏ [ ✕ ], Bộ đếm, Nút tròn xanh [ ✓ ] */}
               <div className="quizlet-ctrl-center">
@@ -1500,19 +1511,8 @@ function LearnMode({
                 </button>
               </div>
 
-              {/* Cụm bên phải: Hoàn tác, Xáo trộn, Toàn màn hình */}
+              {/* Cụm bên phải: Xáo trộn, Toàn màn hình */}
               <div className="quizlet-ctrl-side quizlet-ctrl-right">
-                <button
-                  type="button"
-                  className="quizlet-action-round-btn"
-                  onClick={handleUndo}
-                  disabled={!canUndo}
-                  title="Hoàn tác (Ctrl+Z)"
-                  aria-label="Hoàn tác (Ctrl+Z)"
-                >
-                  <RotateCcw size={18} />
-                </button>
-
                 <button
                   type="button"
                   className="quizlet-action-round-btn"

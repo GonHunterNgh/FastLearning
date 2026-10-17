@@ -64,10 +64,10 @@ async function getTTS(progressCallback) {
       await configureWasmThreads();
       const { KokoroTTS } = await import('kokoro-js');
 
-      // Trên thiết bị di động: Luôn dùng Q4 (INT4) ~42MB, ~150MB RAM để tránh văng RAM và quá nhiệt
+      // Trên thiết bị di động: Dùng Q8 (INT8) ~88MB, ~250MB RAM để tiết kiệm 70% bộ nhớ, chống văng RAM và ổn định tối đa
       if (isMobile) {
         const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
-          dtype: 'q4',
+          dtype: 'q8',
           device: 'wasm',
           progress_callback: (info) => {
             if (typeof progressCallback === 'function') {
@@ -76,7 +76,7 @@ async function getTTS(progressCallback) {
           },
         });
         ttsInstance = tts;
-        currentDevice = 'wasm_q4';
+        currentDevice = 'wasm_q8';
         return tts;
       }
 
@@ -99,13 +99,13 @@ async function getTTS(progressCallback) {
           currentDevice = 'webgpu';
           return tts;
         } catch (gpuErr) {
-          console.warn('WebGPU init failed, falling back to WASM Q4:', gpuErr);
+          console.warn('WebGPU init failed, falling back to WASM Q8:', gpuErr);
         }
       }
 
-      // Mặc định WASM Q4 trên Desktop: Tối ưu dung lượng tải (~42MB) và tốc độ nhanh hơn
+      // Mặc định WASM Q8 trên Desktop (fallback khi không có WebGPU): Tối ưu tải (~88MB) và nhẹ RAM
       const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
-        dtype: 'q4',
+        dtype: 'q8',
         device: 'wasm',
         progress_callback: (info) => {
           if (typeof progressCallback === 'function') {
@@ -113,7 +113,7 @@ async function getTTS(progressCallback) {
           }
         },
       });
-      currentDevice = 'wasm_q4';
+      currentDevice = 'wasm_q8';
       ttsInstance = tts;
       return tts;
     } catch (err) {

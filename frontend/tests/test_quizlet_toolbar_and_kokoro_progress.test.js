@@ -41,16 +41,28 @@ test('LearnMode.jsx & SettingsModal.jsx: Dải phím tắt đã được xóa kh
 });
 
 test('SettingsModal.jsx: Thanh tiến trình % tải Kokoro và badge Đã sẵn sàng ngoại tuyến', () => {
-  // Khi loading hiển thị nhãn Đang tải gói AI ngoại tuyến: {kokoroState.progress?.progress || 0}%
+  // Khi loading hiển thị nhãn Đang tải gói AI ngoại tuyến: {kokoroPercent}%
   assert.match(settingsContent, /kokoroState\.status === 'loading'/, 'Phải kiểm tra trạng thái loading của Kokoro');
-  assert.match(settingsContent, /Đang tải gói AI ngoại tuyến: \{kokoroState\.progress\?\.progress \|\| 0\}%/, 'Nhãn % tiến trình tải Kokoro');
+  assert.match(settingsContent, /kokoroPercent\s*=\s*typeof kokoroState\.progress\?\.progress/, 'Phải định nghĩa biến làm tròn kokoroPercent');
+  assert.match(settingsContent, /Đang tải gói AI ngoại tuyến: \{kokoroPercent\}%/, 'Nhãn % tiến trình tải Kokoro đã được làm tròn');
 
-  // Có thanh progress bar hiển thị trực quan
-  assert.match(settingsContent, /width:\s*`\$\{Math\.min\(100,\s*Math\.max\(0,\s*kokoroState\.progress\?\.progress/, 'Thanh progress bar tính % đúng');
+  // Có thanh progress bar hiển thị trực quan dùng kokoroPercent
+  assert.match(settingsContent, /width:\s*`\$\{kokoroPercent\}%`/, 'Thanh progress bar tính % đúng theo kokoroPercent');
+
+  // Dung lượng hiển thị không còn hardcode ~42 MB mà dùng KOKORO_MODEL_SIZE_MB
+  assert.doesNotMatch(settingsContent, /~42 MB/, 'Không còn hardcode ~42 MB');
+  assert.match(settingsContent, /~\$\{KOKORO_MODEL_SIZE_MB\} MB/, 'SettingsModal phải dùng KOKORO_MODEL_SIZE_MB');
 
   // Khi ready hiển thị badge xanh Đã sẵn sàng ngoại tuyến
   assert.match(settingsContent, /kokoroState\.status === 'ready'/, 'Phải kiểm tra trạng thái ready');
   assert.match(settingsContent, /Đã sẵn sàng ngoại tuyến/, 'Hiển thị badge Đã sẵn sàng ngoại tuyến khi ready');
+});
+
+test('LearnMode.jsx: Nút Hoàn tác (RotateCcw) nằm ở quizlet-ctrl-left (bên trái nút Chưa thuộc) chống dính nút trên mobile', () => {
+  // Nút RotateCcw nằm bên trong khối quizlet-ctrl-left
+  assert.match(learnContent, /<div className="quizlet-ctrl-side quizlet-ctrl-left">\s*<button[^>]*btn-card-undo[^>]*>[\s\S]*?<RotateCcw/s, 'Nút Hoàn tác phải nằm ở cụm quizlet-ctrl-left');
+  // Cụm quizlet-ctrl-right chỉ chứa Shuffle và Maximize2
+  assert.match(learnContent, /<div className="quizlet-ctrl-side quizlet-ctrl-right">\s*<button[^>]*handleShuffle[\s\S]*?<Maximize2/s, 'Cụm bên phải chỉ còn Shuffle và Maximize2');
 });
 
 test('index.css: CSS cho .srs-round-btn, .quizlet-control-bar, dark/light mode và responsive', () => {

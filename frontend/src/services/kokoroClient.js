@@ -18,7 +18,7 @@ export const KOKORO_VOICES = [
 ];
 
 export const DEFAULT_KOKORO_VOICE = 'bf_emma';
-export const KOKORO_MODEL_SIZE_MB = 42;
+export const KOKORO_MODEL_SIZE_MB = 88;
 export const KOKORO_CONFIRM_STORAGE_KEY = 'quizfast_kokoro_80mb_confirmed_v1';
 
 /**
@@ -229,7 +229,7 @@ export class KokoroClient {
     if (this._fallbackInstance) return this._fallbackInstance;
     const { KokoroTTS } = await import('kokoro-js');
     this._fallbackInstance = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
-      dtype: 'q4',
+      dtype: 'q8',
       progress_callback: (p) => {
         this.progress = p;
         this._notify();

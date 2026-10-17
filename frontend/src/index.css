@@ -3547,6 +3547,7 @@ select:focus {
 
 .quizlet-ctrl-left {
   justify-content: flex-start;
+  gap: 10px;
 }
 
 .quizlet-ctrl-center {
@@ -4843,6 +4844,11 @@ select:focus {
   .quizlet-control-bar {
     padding: 0 4px !important;
     margin: 8px auto 4px auto !important;
+  }
+
+  .quizlet-ctrl-left {
+    justify-content: flex-start !important;
+    gap: 6px !important;
   }
 
   .quizlet-ctrl-center {
