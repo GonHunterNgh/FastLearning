@@ -98,6 +98,9 @@ export function parseCardTerm(rawTerm) {
     }
   }
 
+  // Strip phonetic transcription enclosed in slashes: e.g. "/ˌser.ənˈdɪp.ə.ti/"
+  cleanWord = cleanWord.replace(/\/[^\/\n]+\//g, '').replace(/\s+/g, ' ').trim();
+
   return {
     original: rawTerm.trim(),
     cleanWord,
@@ -130,6 +133,9 @@ export function cleanTextForTTS(text, options = {}) {
 
   // Strip closed parentheses and brackets
   cleaned = cleaned.replace(/\([^)]*\)/g, '').replace(/\[[^\]]*\]/g, '');
+
+  // Strip phonetic transcription enclosed in slashes: e.g. "/ˌser.ənˈdɪp.ə.ti/"
+  cleaned = cleaned.replace(/\/[^\/\n]+\//g, '');
 
   // Strip unclosed parentheses and brackets at end of string: e.g. "abandon (v", "adapt [adj"
   cleaned = cleaned.replace(/\s*\([a-zA-Z0-9\s.,\-_/]*$/, '').replace(/\s*\[[a-zA-Z0-9\s.,\-_/]*$/, '');

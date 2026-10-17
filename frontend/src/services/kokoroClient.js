@@ -8,7 +8,7 @@
  * 4. Bảo vệ dữ liệu di động (Data-Saver / 4G): Cảnh báo dung lượng ~80MB và chặn tải ngầm ngoài ý muốn khi bật tiết kiệm dữ liệu.
  */
 
-import { getLocalAudio, saveLocalAudio, requestPersistentStorage, getLocalAudioStats, clearLocalAudioCache } from './localAudioStorage.js';
+import { getLocalAudio, hasLocalAudio, saveLocalAudio, requestPersistentStorage, getLocalAudioStats, clearLocalAudioCache } from './localAudioStorage.js';
 
 export const KOKORO_VOICES = [
   { id: 'bf_emma', label: '🇬🇧 Emma (Nữ Anh - Thanh lịch)', lang: 'en-gb', gender: 'female' },
@@ -263,12 +263,9 @@ export class KokoroClient {
     }
   }
 
-  _buildCacheKey(cleanWord, selectedVoice, numericSpeed) {
-    const lower = cleanWord.toLowerCase();
-    if (numericSpeed === 1.0) {
-      return `kokoro:${selectedVoice}:${lower}`;
-    }
-    return `kokoro:${selectedVoice}:${numericSpeed}:${lower}`;
+  _buildCacheKey(cleanWord, selectedVoice) {
+    const lower = (cleanWord || '').trim().toLowerCase();
+    return `kokoro:${selectedVoice}:${lower}`;
   }
 
   /**
@@ -287,7 +284,7 @@ export class KokoroClient {
 
     const selectedVoice = voice || DEFAULT_KOKORO_VOICE;
     const numericSpeed = rateToKokoroSpeed(rateOrSpeed);
-    const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, numericSpeed);
+    const cacheKey = this._buildCacheKey(cleanWord, selectedVoice);
 
     // 1. In-Flight Request Deduplication: Nếu cùng cacheKey đang được sinh, trả về ngay Promise đang chạy
     if (this.inFlightPromises.has(cacheKey)) {
@@ -379,6 +376,13 @@ export class KokoroClient {
   }
 
   /**
+   * Xoá sạch toàn bộ hàng đợi prefetch (triệt tiêu Zombie Queue khi đổi bộ từ hoặc tắt Kokoro)
+   */
+  clearPrefetchQueue() {
+    this._prefetchQueue = [];
+  }
+
+  /**
    * Dự đoán thông minh: Nạp trước âm thanh của danh sách từ vào IndexedDB trong nền.
    * Bảo vệ thiết bị di động: Không tự động tải model ~80MB trong nền nếu người dùng đang bật tiết kiệm dữ liệu (saveData/4G)
    * và model chưa được nạp sẵn.
@@ -400,10 +404,10 @@ export class KokoroClient {
     for (const w of words) {
       const cleanWord = (w || '').trim();
       if (!cleanWord) continue;
-      const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, numericSpeed);
+      const cacheKey = this._buildCacheKey(cleanWord, selectedVoice);
       
-      // Bỏ qua nếu IndexedDB đã có hoặc đang có in-flight promise
-      const existing = await getLocalAudio(cacheKey);
+      // Bỏ qua nếu IndexedDB đã có (kiểm tra readonly cực nhanh, không ghi đĩa) hoặc đang in-flight
+      const existing = await hasLocalAudio(cacheKey);
       if (!existing && !this.inFlightPromises.has(cacheKey) && !this._prefetchQueue.some((item) => item.cacheKey === cacheKey)) {
         this._prefetchQueue.push({ word: cleanWord, voice: selectedVoice, speed: numericSpeed, cacheKey });
       }

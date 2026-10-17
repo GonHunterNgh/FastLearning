@@ -359,3 +359,24 @@ test('AudioEngine.extractWords giữ trọn vẹn câu ví dụ nhiều dòng kh
   );
 });
 
+test('AudioEngine.extractWords với { headwordsOnly: true } chỉ trích xuất từ vựng, bỏ qua toàn bộ câu ví dụ', () => {
+  const engine = new AudioEngine();
+  const card = {
+    term: 'serendipity (n)',
+    definition: 'Sự tình cờ may mắn | Ví dụ: Finding this book was pure serendipity.',
+    example: 'Another example sentence.'
+  };
+  const words = engine.extractWords(card, { headwordsOnly: true });
+  assert.equal(words.length, 1);
+  assert.equal(words[0], 'serendipity');
+});
+
+test('AudioEngine.setCards dọn sạch hàng đợi prefetch của kokoroClient để tránh Zombie Queue', async () => {
+  const { kokoroClient } = await import('../src/services/kokoroClient.js');
+  const engine = new AudioEngine();
+  kokoroClient._prefetchQueue = [{ word: 'old_word', voice: 'bf_emma' }];
+  engine.setCards([{ term: 'new_word' }]);
+  assert.equal(kokoroClient._prefetchQueue.length, 0, 'Phải dọn sạch prefetch queue cũ khi setCards mới');
+});
+
+

@@ -1,7 +1,7 @@
 import { createLruCache } from './lruCache.js';
 import { parseCardTerm, parseDefinitionContent, cleanTextForTTS, cleanExampleForTTS } from './termParser.js';
 import { getAppSettings } from './storage.js';
-import { kokoroClient, DEFAULT_KOKORO_VOICE } from './kokoroClient.js';
+import { kokoroClient, DEFAULT_KOKORO_VOICE, rateToKokoroSpeed } from './kokoroClient.js';
 
 /**
  * Deep AudioEngine Module
@@ -205,7 +205,7 @@ export class AudioEngine {
     return `${cleanStr}__${voice}__${rate}`;
   }
 
-  extractWords(card) {
+  extractWords(card, options = {}) {
     if (!card) return [];
     const term = typeof card === 'string' ? card : card.term;
     if (!term || typeof term !== 'string' || !term.trim()) return [];
@@ -217,6 +217,10 @@ export class AudioEngine {
       if (v && !out.includes(v)) out.push(v);
     };
     if (parsed.cleanWord) push(parsed.cleanWord);
+
+    if (options && options.headwordsOnly) {
+      return out;
+    }
 
     let defExample = null;
     if (typeof card === 'object' && card.definition) {
@@ -238,11 +242,11 @@ export class AudioEngine {
     return out;
   }
 
-  extractWordsForCards(cards) {
+  extractWordsForCards(cards, options = {}) {
     const out = [];
     if (!Array.isArray(cards)) return out;
     for (const card of cards) {
-      for (const word of this.extractWords(card)) {
+      for (const word of this.extractWords(card, options)) {
         if (!out.includes(word)) out.push(word);
       }
     }
@@ -323,14 +327,18 @@ export class AudioEngine {
     }
   }
 
-  async prefetchCardsNow(cards, voice = this.activeVoice) {
+  async prefetchCardsNow(cards, voice = this.activeVoice, options = this.prefetchOptions) {
     if (!Array.isArray(cards) || cards.length === 0) return;
-    const words = this.extractWordsForCards(cards);
+    const words = this.extractWordsForCards(cards, options);
     if (words.length === 0) return;
     return this.prefetchAudioBatch(words, { voice });
   }
 
-  setCards(cards) {
+  setCards(cards, options = {}) {
+    if (kokoroClient && typeof kokoroClient.clearPrefetchQueue === 'function') {
+      kokoroClient.clearPrefetchQueue();
+    }
+    this.prefetchOptions = options;
     this.cards = Array.isArray(cards) ? cards : [];
     this.currentIndex = 0;
     this.isTrialMode = false;
@@ -371,6 +379,10 @@ export class AudioEngine {
       useKokoro !== lastUseKokoro || (useKokoro && kokoroVoice !== lastKokoroVoice)
     );
 
+    if (kokoroChanged && kokoroClient && typeof kokoroClient.clearPrefetchQueue === 'function') {
+      kokoroClient.clearPrefetchQueue();
+    }
+
     if (!voiceChanged && !kokoroChanged && !this.isTrialMode) return;
 
     if (cleanVoice) this.activeVoice = cleanVoice;
@@ -396,13 +408,13 @@ export class AudioEngine {
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
     const windowSize = settings.useLocalKokoroTTS ? 3 : 10;
     const windowCards = this.cards.slice(this.currentIndex, this.currentIndex + windowSize);
-    this.prefetchCardsNow(windowCards, this.activeVoice);
+    this.prefetchCardsNow(windowCards, this.activeVoice, this.prefetchOptions);
   }
 
   prefetchTrialWindow() {
     if (!this.cards || this.cards.length === 0) return;
     const trialCards = this.cards.slice(this.trialBaseIndex, this.trialBaseIndex + 3);
-    this.prefetchCardsNow(trialCards, this.activeVoice);
+    this.prefetchCardsNow(trialCards, this.activeVoice, this.prefetchOptions);
   }
 
   stop() {
@@ -472,7 +484,10 @@ export class AudioEngine {
     const azureVoice = customOptions.voice || settings.speechVoice || this.activeVoice || 'en-GB-SoniaNeural';
     const voice = useKokoro ? kokoroVoice : azureVoice;
     const rate = customOptions.rate || settings.speechRate || this.activeRate;
-    const cacheKey = this.getCacheKey(text, voice, rate);
+    const numericSpeed = rateToKokoroSpeed(rate);
+    const cacheKey = useKokoro
+      ? `kokoro:${kokoroVoice}:${text.trim().toLowerCase()}`
+      : this.getCacheKey(text, voice, rate);
 
     this.stop();
 
@@ -481,6 +496,11 @@ export class AudioEngine {
         try {
           const source = audioCtx.createBufferSource();
           source.buffer = this.audioBufferCache.get(cacheKey);
+          if (useKokoro && source.playbackRate) {
+            try {
+              source.playbackRate.value = numericSpeed;
+            } catch (_) {}
+          }
           source.connect(audioCtx.destination);
           this.currentSourceNode = source;
           this.currentPlaybackResolve = resolve;
@@ -609,6 +629,11 @@ export class AudioEngine {
         try {
           const source = audioCtx.createBufferSource();
           source.buffer = this.audioBufferCache.get(cacheKey);
+          if (useKokoro && source.playbackRate) {
+            try {
+              source.playbackRate.value = numericSpeed;
+            } catch (_) {}
+          }
           source.connect(audioCtx.destination);
           this.currentSourceNode = source;
           this.currentPlaybackResolve = resolve;
@@ -623,7 +648,7 @@ export class AudioEngine {
         } catch (err) {
           if (this.currentPlaybackResolve === resolve) this.currentPlaybackResolve = null;
           if (audioUrl) {
-            this.fallbackHTML5Play(audioUrl).then(resolve).catch((err2) => {
+            this.fallbackHTML5Play(audioUrl, useKokoro ? numericSpeed : 1.0).then(resolve).catch((err2) => {
               if (this.isNotAllowedError(err2)) {
                 this.needsResumeOnUserGesture = true;
                 this.initAutoUnlock();
@@ -640,13 +665,23 @@ export class AudioEngine {
     }
 
     if (!audioUrl) return;
-    return this.fallbackHTML5Play(audioUrl);
+    return this.fallbackHTML5Play(audioUrl, useKokoro ? numericSpeed : 1.0);
   }
 
-  fallbackHTML5Play(audioUrl) {
+  fallbackHTML5Play(audioUrl, playbackSpeed = 1.0) {
     if (typeof Audio === 'undefined') return Promise.resolve();
     return new Promise((resolve, reject) => {
       const audio = new Audio(audioUrl);
+      if (typeof audio.preservesPitch !== 'undefined') {
+        audio.preservesPitch = true;
+      } else if (typeof audio.webkitPreservesPitch !== 'undefined') {
+        audio.webkitPreservesPitch = true;
+      }
+      if (playbackSpeed && playbackSpeed !== 1.0 && typeof audio.playbackRate === 'number') {
+        try {
+          audio.playbackRate = playbackSpeed;
+        } catch (_) {}
+      }
       this.currentAudioElement = audio;
       this.currentPlaybackResolve = resolve;
 

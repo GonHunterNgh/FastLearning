@@ -1,6 +1,7 @@
 import { playAudio, stopAudio } from './api.js';
+import { parseCardTerm, cleanTextForTTS } from './termParser.js';
 import { getTargetSpellingWord } from './spellingEngine.js';
-import { cleanTextForTTS } from './termParser.js';
+import { audioEngine } from './audioEngine.js';
 
 /**
  * Trích xuất câu ví dụ từ card hoặc term
@@ -24,10 +25,13 @@ export function getCardExampleSentence(card) {
  */
 export function getCardHeadword(card) {
   if (!card) return '';
-  return getTargetSpellingWord(card.term) || cleanTextForTTS(card.term);
+  const term = typeof card === 'string' ? card : card.term;
+  if (!term) return '';
+  const parsed = parseCardTerm(term);
+  return parsed.cleanWord || getTargetSpellingWord(term) || cleanTextForTTS(term);
 }
 
-class AudioPlayerEngine {
+export class AudioPlayerEngine {
   constructor() {
     this.cards = [];
     this.currentIndex = 0;
@@ -242,6 +246,12 @@ class AudioPlayerEngine {
     const card = this.cards[index];
     const headword = getCardHeadword(card);
     const example = getCardExampleSentence(card);
+
+    // Lookahead Prefetch: Nạp trước thẻ kế tiếp (index + 1) trong khi thẻ hiện tại đang phát và nghỉ
+    const nextCard = this.cards[index + 1];
+    if (nextCard && audioEngine && typeof audioEngine.prefetchCardsNow === 'function') {
+      audioEngine.prefetchCardsNow([nextCard]).catch(() => {});
+    }
 
     // 1. PHÁT HEADWORD
     if (headword) {

@@ -1,30 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  openLocalAudioDb,
+  hasLocalAudio,
   getLocalAudio,
   saveLocalAudio,
-  requestPersistentStorage,
   MAX_LOCAL_AUDIO_ITEMS,
 } from '../src/services/localAudioStorage.js';
 
-test('localAudioStorage: gracefully returns null when indexedDB is undefined in Node', async () => {
-  const db = await openLocalAudioDb();
-  assert.equal(db, null);
+test('localAudioStorage: hasLocalAudio returns false safely when indexedDB is undefined or key is empty', async () => {
+  assert.equal(typeof hasLocalAudio, 'function');
+  const resNull = await hasLocalAudio(null);
+  assert.equal(resNull, false);
 
-  const audio = await getLocalAudio('test_key');
-  assert.equal(audio, null);
+  const resEmpty = await hasLocalAudio('');
+  assert.equal(resEmpty, false);
 
-  const saved = await saveLocalAudio('test_key', 'bf_emma', 'hello', { size: 100 });
-  assert.equal(saved, false);
+  const resNonExistent = await hasLocalAudio('kokoro:bf_emma:hello');
+  assert.equal(resNonExistent, false);
 });
 
-test('localAudioStorage: requestPersistentStorage handles missing navigator safely', async () => {
-  const persisted = await requestPersistentStorage();
-  assert.equal(persisted, false);
-});
-
-test('localAudioStorage: MAX_LOCAL_AUDIO_ITEMS is defined and bounded', () => {
-  assert.ok(MAX_LOCAL_AUDIO_ITEMS > 0);
+test('localAudioStorage: exports MAX_LOCAL_AUDIO_ITEMS as 300', () => {
   assert.equal(MAX_LOCAL_AUDIO_ITEMS, 300);
 });

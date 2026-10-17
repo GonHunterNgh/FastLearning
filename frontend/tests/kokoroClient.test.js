@@ -183,3 +183,24 @@ test('kokoroClient: pausePrefetch stops prefetch execution and resumePrefetch re
   assert.equal(processed.length, 2, 'Cả 2 từ phải được xử lý sau khi resume');
   assert.deepEqual(processed, ['word1', 'word2']);
 });
+
+test('kokoroClient: _buildCacheKey produces unified key independent of speed', () => {
+  const client = new KokoroClient();
+  const k1 = client._buildCacheKey('Hello', 'bf_emma', 1.0);
+  const k2 = client._buildCacheKey('Hello', 'bf_emma', 0.8);
+  const k3 = client._buildCacheKey('Hello', 'bf_emma', 1.2);
+  assert.equal(k1, 'kokoro:bf_emma:hello');
+  assert.equal(k2, 'kokoro:bf_emma:hello', 'Cache key must be identical across speeds');
+  assert.equal(k3, 'kokoro:bf_emma:hello', 'Cache key must be identical across speeds');
+});
+
+test('kokoroClient: clearPrefetchQueue empties the prefetch queue immediately', () => {
+  const client = new KokoroClient();
+  client._prefetchQueue.push({ word: 'abandon', voice: 'bf_emma', cacheKey: 'kokoro:bf_emma:abandon' });
+  client._prefetchQueue.push({ word: 'ability', voice: 'bf_emma', cacheKey: 'kokoro:bf_emma:ability' });
+  assert.equal(client._prefetchQueue.length, 2);
+
+  client.clearPrefetchQueue();
+  assert.equal(client._prefetchQueue.length, 0, 'clearPrefetchQueue must empty queue');
+});
+

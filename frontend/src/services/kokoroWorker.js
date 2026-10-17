@@ -9,12 +9,30 @@ let ttsInstance = null;
 let initPromise = null;
 let currentDevice = 'wasm';
 
+async function configureWasmThreads() {
+  try {
+    const isIsolated = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined';
+    const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
+    // Khi trình duyệt đã bật Cross-Origin Isolation (COOP/COEP), chia tải ra tối đa 4 luồng
+    // Khi chưa isolated (e.g. Safari không có SharedArrayBuffer), giữ an toàn ở 1 luồng
+    const targetThreads = isIsolated ? Math.min(4, Math.max(1, Math.floor(cores / 2))) : 1;
+
+    const { env } = await import('@huggingface/transformers');
+    if (env && env.backends && env.backends.onnx && env.backends.onnx.wasm) {
+      env.backends.onnx.wasm.numThreads = targetThreads;
+    }
+  } catch (e) {
+    console.warn('Unable to configure ONNX wasm threads:', e);
+  }
+}
+
 async function getTTS(progressCallback) {
   if (ttsInstance) return ttsInstance;
   if (initPromise) return initPromise;
 
   initPromise = (async () => {
     try {
+      await configureWasmThreads();
       const { KokoroTTS } = await import('kokoro-js');
 
       const hasWebGPU = typeof navigator !== 'undefined' && Boolean(navigator.gpu);
