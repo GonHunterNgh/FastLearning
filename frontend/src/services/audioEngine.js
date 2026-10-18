@@ -7,6 +7,7 @@ import { saveLocalAudio } from './localAudioStorage.js';
 /**
  * Deep AudioEngine Module
  */
+// ponytail: refactor when >1200 lines
 export class AudioEngine {
   constructor(options = {}) {
     this.maxCacheSize = options.maxCacheSize || 60;
@@ -814,7 +815,7 @@ export class AudioEngine {
    */
   async ingestAudioBlob(text, voice, blob, isKokoro = true, explicitCacheKey = null) {
     if (!blob) return null;
-    const cleanStr = cleanTextForTTS(text, { preserveNewlines: true }) || (text || '').trim();
+    const cleanStr = cleanTextForTTS(text) || (text || '').trim();
     const cacheKey = explicitCacheKey || (
       isKokoro
         ? `kokoro:${voice || DEFAULT_KOKORO_VOICE}:${cleanStr.toLowerCase()}`
