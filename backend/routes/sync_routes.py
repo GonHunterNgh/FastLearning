@@ -2,7 +2,7 @@ import json
 import re
 from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, validator
 from sqlalchemy.orm import Session
 from database import get_db
 from models import User, StudySet, Folder, QuizletCache, DeletedSet
@@ -38,6 +38,13 @@ class SyncDataRequest(BaseModel):
     folders: List[Dict[str, Any]] = Field(default_factory=list)
     deleted_set_ids: List[str] = Field(default_factory=list)
     deleted_folder_ids: List[str] = Field(default_factory=list)
+
+    @validator("sets")
+    def _limit_sets_size(cls, v):
+        import json
+        if len(json.dumps(v, ensure_ascii=False)) > 2_000_000:
+            raise ValueError("Payload quá lớn (tối đa 2MB).")
+        return v
 
 DEFAULT_FOLDER_NAME = "Thư mục mặc định"
 DEMO_FOLDER_NAME = "Thư mục Demo"
@@ -229,6 +236,13 @@ class SyncDeltaRequest(BaseModel):
     # Id là chuỗi (như POST /data): client phát 'set-' + Date.now(), PK String(100)
     deleted_set_ids: List[str] = Field(default_factory=list)
     deleted_folder_ids: List[str] = Field(default_factory=list)
+
+    @validator("sets")
+    def _limit_sets_size(cls, v):
+        import json
+        if len(json.dumps(v, ensure_ascii=False)) > 2_000_000:
+            raise ValueError("Payload quá lớn (tối đa 2MB).")
+        return v
 
 @router.post("/delta")
 def save_user_data_delta(
