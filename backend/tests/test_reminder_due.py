@@ -88,8 +88,8 @@ class TestBuildDailyDueNotificationPayload:
         assert payload["tag"] == "due-reminder-2026-10-17"
         assert "IELTS Vocab" in payload["body"]
 
-    def test_all_cards_in_future_and_none_studied_returns_none(self):
-        """Tất cả thẻ đều có dueDate tương lai, chưa học từ nào hôm nay -> return None."""
+    def test_all_cards_in_future_and_none_studied_returns_motivational_payload(self):
+        """Tất cả thẻ đều có dueDate tương lai, chưa học từ nào hôm nay -> vẫn sinh payload động viên học tập."""
         user_sets = [
             (
                 "Basic English",
@@ -105,10 +105,14 @@ class TestBuildDailyDueNotificationPayload:
             vn_hour=20,
             user_id=1,
         )
-        assert payload is None
+        assert payload is not None
+        assert payload["tag"] == "due-reminder-2026-10-17"
+        assert payload["url"] == "/"
+        assert len(payload["title"]) > 0
+        assert len(payload["body"]) > 0
 
-    def test_empty_set_returns_none(self):
-        """Set rỗng không có thẻ nào -> return None."""
+    def test_empty_set_returns_motivational_payload(self):
+        """Set rỗng không có thẻ nào -> vẫn sinh payload động viên giữ lửa học tập."""
         user_sets = [("Empty Set", "[]")]
         payload = build_daily_due_notification_payload(
             user_sets=user_sets,
@@ -116,7 +120,11 @@ class TestBuildDailyDueNotificationPayload:
             vn_hour=20,
             user_id=1,
         )
-        assert payload is None
+        assert payload is not None
+        assert payload["tag"] == "due-reminder-2026-10-17"
+        assert payload["url"] == "/"
+        assert len(payload["title"]) > 0
+        assert len(payload["body"]) > 0
 
     def test_due_zero_but_studied_today_returns_streak_payload(self):
         """Học viên đã hoàn thành hết từ trong ngày (due=0) nhưng có studied_today > 0 -> payload streak."""
@@ -330,27 +338,37 @@ class TestSelectReminderCandidates:
             token = create_access_token({"sub": str(u.id), "username": u.username, "role": "user", "tv": u.token_version or 0})
             client = TestClient(app)
 
-            # 1. Đặt 3 khung giờ/ngày hợp lệ (sắp xếp tự động)
+            # 1. Đặt 3 khung giờ riêng/ngày hợp lệ (sắp xếp tự động, không trùng giờ hệ thống)
             res_ok = client.put(
                 "/api/auth/reminder-time",
-                json={"reminder_times": ["20:00", "08:00", "12:30"]},
+                json={"reminder_times": ["21:00", "08:00", "15:00"]},
                 headers={"Authorization": f"Bearer {token}"},
             )
             assert res_ok.status_code == 200
             data_ok = res_ok.json()
-            assert data_ok["reminder_times"] == ["08:00", "12:30", "20:00"]
+            assert data_ok["reminder_times"] == ["08:00", "15:00", "21:00"]
             assert data_ok["reminder_time"] == "08:00"
 
-            # 2. Đặt quá 3 khung giờ/ngày -> bị chặn 400 Bad Request
+            # 2. Đặt khung giờ trùng với 3 giờ cố định hệ thống (07:59, 12:29, 20:29) -> bị chặn 400
+            for fixed_slot in ("07:59", "12:29", "20:29"):
+                res_fixed = client.put(
+                    "/api/auth/reminder-time",
+                    json={"reminder_times": [fixed_slot]},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                assert res_fixed.status_code == 400
+                assert "cố định mặc định của hệ thống" in res_fixed.json()["detail"]
+
+            # 3. Đặt quá 3 khung giờ riêng -> bị chặn 400 Bad Request
             res_over = client.put(
                 "/api/auth/reminder-time",
-                json={"reminder_times": ["07:00", "12:00", "17:00", "21:00"]},
+                json={"reminder_times": ["07:00", "12:00", "17:00", "22:00"]},
                 headers={"Authorization": f"Bearer {token}"},
             )
             assert res_over.status_code == 400
             assert "tối đa 3" in res_over.json()["detail"]
 
-            # 3. Đặt giờ trùng lặp -> bị chặn 400 Bad Request
+            # 4. Đặt giờ trùng lặp -> bị chặn 400 Bad Request
             res_dup = client.put(
                 "/api/auth/reminder-time",
                 json={"reminder_times": ["08:00", "08:00"]},
@@ -358,11 +376,16 @@ class TestSelectReminderCandidates:
             )
             assert res_dup.status_code == 400
 
-            # 4. Kiểm tra select_reminder_candidates khớp cả 3 khung giờ trong ngày
+            # 5. Kiểm tra select_reminder_candidates khớp cả 3 khung giờ cố định hệ thống
             db.expire_all()
-            for slot in ("08:00", "12:30", "20:00"):
+            for sys_slot in ("07:59", "12:29", "20:29"):
+                cands_sys = select_reminder_candidates(db, sys_slot)
+                assert any(c.id == u.id for c in cands_sys), f"Mọi user có subscription phải được chọn ở giờ cố định {sys_slot}"
+
+            # 6. Kiểm tra select_reminder_candidates khớp cả 3 khung giờ riêng
+            for slot in ("08:00", "15:00", "21:00"):
                 cands = select_reminder_candidates(db, slot)
-                assert any(c.id == u.id for c in cands), f"User phải được chọn ở khung giờ {slot}"
+                assert any(c.id == u.id for c in cands), f"User phải được chọn ở khung giờ riêng {slot}"
 
             cands_miss = select_reminder_candidates(db, "09:15")
             assert not any(c.id == u.id for c in cands_miss)

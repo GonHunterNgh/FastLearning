@@ -269,28 +269,29 @@ def check_approval_status(
         "is_approved": bool(user and user.is_approved),
     }
 
-MAX_DAILY_REMINDERS = 3
+SYSTEM_FIXED_REMINDER_TIMES = ["07:59", "12:29", "20:29"]
+MAX_USER_CUSTOM_REMINDERS = 3
 _HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 
 def get_user_reminder_times_list(user: User) -> List[str]:
-    """Trả về danh sách tối đa 3 khung giờ nhắc học hợp lệ (HH:MM) của người dùng."""
+    """Trả về danh sách tối đa 3 khung giờ nhắc học tùy chỉnh riêng hợp lệ (HH:MM) của người dùng."""
     raw_multi = getattr(user, "reminder_times", None)
     raw_single = getattr(user, "reminder_time", None)
     if raw_multi:
-        slots = [s.strip() for s in str(raw_multi).split(",") if _HHMM_RE.match(s.strip())]
+        slots = [s.strip() for s in str(raw_multi).split(",") if _HHMM_RE.match(s.strip()) and s.strip() not in SYSTEM_FIXED_REMINDER_TIMES]
         if slots:
-            if raw_single and _HHMM_RE.match(str(raw_single).strip()) and str(raw_single).strip() not in slots:
+            if raw_single and _HHMM_RE.match(str(raw_single).strip()) and str(raw_single).strip() not in slots and str(raw_single).strip() not in SYSTEM_FIXED_REMINDER_TIMES:
                 return [str(raw_single).strip()]
-            return slots[:MAX_DAILY_REMINDERS]
+            return slots[:MAX_USER_CUSTOM_REMINDERS]
     if raw_single:
-        slots = [s.strip() for s in str(raw_single).split(",") if _HHMM_RE.match(s.strip())]
+        slots = [s.strip() for s in str(raw_single).split(",") if _HHMM_RE.match(s.strip()) and s.strip() not in SYSTEM_FIXED_REMINDER_TIMES]
         if slots:
-            return slots[:MAX_DAILY_REMINDERS]
-    return ["20:00"]
+            return slots[:MAX_USER_CUSTOM_REMINDERS]
+    return ["21:00"]
 
 class UpdateReminderTimeRequest(BaseModel):
     reminder_time: Optional[str] = Field(None, description="Giờ nhắc đơn HH:MM hoặc danh sách ngăn cách dấu phẩy")
-    reminder_times: Optional[List[str]] = Field(None, description="Danh sách tối đa 3 khung giờ HH:MM trong ngày")
+    reminder_times: Optional[List[str]] = Field(None, description="Danh sách tối đa 3 khung giờ riêng HH:MM trong ngày")
 
 @router.put("/auth/reminder-time")
 def update_reminder_time(
@@ -310,10 +311,10 @@ def update_reminder_time(
             detail="Vui lòng chọn ít nhất 1 khung giờ nhắc học (HH:MM).",
         )
 
-    if len(raw_items) > MAX_DAILY_REMINDERS:
+    if len(raw_items) > MAX_USER_CUSTOM_REMINDERS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Bạn chỉ được đặt tối đa {MAX_DAILY_REMINDERS} thông báo mỗi ngày.",
+            detail=f"Bạn chỉ được đặt tối đa {MAX_USER_CUSTOM_REMINDERS} khung giờ riêng mỗi ngày.",
         )
 
     cleaned: List[str] = []
@@ -321,7 +322,12 @@ def update_reminder_time(
         if not _HHMM_RE.match(item):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Khung giờ '{item}' không hợp lệ (định dạng 24 giờ HH:MM, ví dụ 08:00 hoặc 20:00).",
+                detail=f"Khung giờ '{item}' không hợp lệ (định dạng 24 giờ HH:MM, ví dụ 08:00 hoặc 21:00).",
+            )
+        if item in SYSTEM_FIXED_REMINDER_TIMES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Khung giờ '{item}' đã là khung giờ cố định mặc định của hệ thống ({', '.join(SYSTEM_FIXED_REMINDER_TIMES)}). Vui lòng chọn khung giờ riêng khác.",
             )
         if item in cleaned:
             raise HTTPException(
@@ -340,7 +346,7 @@ def update_reminder_time(
         "status": "ok",
         "reminder_time": current_user.reminder_time,
         "reminder_times": cleaned,
-        "message": f"Đã lưu giờ nhắc học mỗi ngày ({len(cleaned)}/{MAX_DAILY_REMINDERS}): {joined_display}",
+        "message": f"Đã lưu giờ nhắc học riêng ({len(cleaned)}/{MAX_USER_CUSTOM_REMINDERS}): {joined_display}",
     }
 
 # --- ADMIN ENDPOINTS ---
