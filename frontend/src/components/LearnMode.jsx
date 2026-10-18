@@ -577,7 +577,7 @@ function LearnMode({
 
     el.addEventListener('touchmove', onNativeTouchMove, { passive: false });
     return () => el.removeEventListener('touchmove', onNativeTouchMove);
-  }, []);
+  }, [reviewQueue.length]);
 
   const handleTouchEnd = () => {
     if (touchStartXRef.current === null) return;
@@ -1058,6 +1058,7 @@ function LearnMode({
                         type="button"
                         className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
                         onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
+                        onTouchStart={(e) => e.stopPropagation()}
                         title="Nghe phát âm (S)"
                       >
                         <Volume2 size={22} />
@@ -1291,6 +1292,7 @@ function LearnMode({
                         type="button"
                         className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
                         onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
+                        onTouchStart={(e) => e.stopPropagation()}
                         title="Nghe phát âm (S)"
                       >
                         <Volume2 size={22} />
