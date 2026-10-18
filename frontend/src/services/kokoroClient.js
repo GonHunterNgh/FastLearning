@@ -540,7 +540,7 @@ export class KokoroClient {
               type: 'generate',
               text: cleanWord,
               voice: selectedVoice,
-              speed: numericSpeed,
+              speed: 1.0,
             });
           });
         } else {
@@ -548,7 +548,7 @@ export class KokoroClient {
           const tts = await this._getInThreadInstance();
           const audio = await tts.generate(cleanWord, {
             voice: selectedVoice,
-            speed: numericSpeed,
+            speed: 1.0,
           });
           blob = audio.toBlob();
         }
@@ -595,67 +595,104 @@ export class KokoroClient {
 
   /**
    * Dự đoán thông minh: Nạp trước âm thanh của danh sách từ vào IndexedDB trong nền.
-   * Hỗ trợ Priority Queue: Headwords được nạp trước, Examples nạp sau.
-   * @param {string[]} words - Danh sách từ cần nạp trước
+   * Ưu tiên chính yếu theo từng thẻ: Từ 1 -> Ví dụ 1 -> Từ 2 -> Ví dụ 2 -> ...
+   * @param {Array<string|object>} words - Danh sách từ/câu cần nạp trước
    * @param {string} voice - ID giọng
    * @param {string|number} rateOrSpeed - Tốc độ đọc
-   * @param {object} [options={}] - { isHeadword: boolean }
+   * @param {object} [options={}] - { isHeadword: boolean, reprioritizeWindow: boolean }
    */
   async prefetchWords(words, voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%', options = {}) {
-    if (!Array.isArray(words) || words.length === 0) return;
+    if (!Array.isArray(words) || words.length === 0) return 0;
 
     // Nếu model chưa tải xong mà người dùng đang ở chế độ tiết kiệm dữ liệu / mạng di động chưa xác nhận -> bỏ qua prefetch ngầm
     if (this.status !== 'ready' && this.isDataSaverOrMetered() && !this.hasConfirmedModelDownload()) {
-      return;
+      return 0;
     }
 
     const selectedVoice = voice || DEFAULT_KOKORO_VOICE;
     const numericSpeed = rateToKokoroSpeed(rateOrSpeed);
-    const isHeadword = options.isHeadword ?? true;
+    const defaultIsHeadword = options.isHeadword ?? true;
     let enqueuedCount = 0;
     let enqueuedHeadwordCount = 0;
+    const uncachedCardRanks = new Map();
+
+    // Khi trượt cửa sổ sang thẻ mới, hạ cấp các mục cũ trong hàng đợi xuống 'low' để nhường quyền ưu tiên cho thẻ đang mở
+    if (options.reprioritizeWindow && this._prefetchQueue.length > 0) {
+      for (const existingItem of this._prefetchQueue) {
+        existingItem.urgency = 'low';
+      }
+    }
+
+    const getUrgencyWeight = (it) => {
+      if (it.urgency === 'high') return 3;
+      if (it.urgency === 'medium') return 2;
+      if (it.urgency === 'low' && it.cardIndex !== undefined) return 1;
+      return it.isHeadword ? 1 : 0;
+    };
 
     for (let i = 0; i < words.length; i++) {
       const itemWord = words[i];
       const cleanWord = (typeof itemWord === 'object' && itemWord !== null ? itemWord.word || itemWord.text : itemWord || '').trim();
       if (!cleanWord) continue;
       const cacheKey = this._buildCacheKey(cleanWord, selectedVoice);
-      
+      const isHeadword = (typeof itemWord === 'object' && itemWord !== null && typeof itemWord.isHeadword === 'boolean')
+        ? itemWord.isHeadword
+        : defaultIsHeadword;
+      const cardIndex = (typeof itemWord === 'object' && itemWord !== null && typeof itemWord.cardIndex === 'number')
+        ? itemWord.cardIndex
+        : undefined;
+
       // Bỏ qua nếu IndexedDB đã có (kiểm tra readonly cực nhanh, không ghi đĩa) hoặc đang in-flight
       const existing = await hasLocalAudio(cacheKey);
-      if (!existing && !this.inFlightPromises.has(cacheKey) && !this._prefetchQueue.some((item) => item.cacheKey === cacheKey)) {
-        // Positional urgency dựa trên số lượng từ thực tế cần nạp (enqueuedHeadwordCount), không dùng i thô
-        // để từ kế tiếp chưa cache luôn nhận được 0ms delay!
-        const itemUrgency = (typeof itemWord === 'object' && itemWord !== null && itemWord.urgency)
-          || options.urgency
-          || (isHeadword ? (enqueuedHeadwordCount === 0 ? 'high' : enqueuedHeadwordCount === 1 ? 'medium' : 'low') : 'low');
-
-        if (isHeadword) enqueuedHeadwordCount++;
-
-        const queueItem = {
-          word: cleanWord,
-          voice: selectedVoice,
-          speed: numericSpeed,
-          cacheKey,
-          isHeadword,
-          urgency: itemUrgency,
-        };
-
-        const getUrgencyWeight = (it) => {
-          if (it.urgency === 'high') return 3;
-          if (it.urgency === 'medium') return 2;
-          return it.isHeadword ? 1 : 0;
-        };
-
-        const itemWeight = getUrgencyWeight(queueItem);
-        const lowerIdx = this._prefetchQueue.findIndex((it) => getUrgencyWeight(it) < itemWeight);
-        if (lowerIdx !== -1) {
-          this._prefetchQueue.splice(lowerIdx, 0, queueItem);
-        } else {
-          this._prefetchQueue.push(queueItem);
-        }
-        enqueuedCount++;
+      if (existing || this.inFlightPromises.has(cacheKey)) {
+        continue;
       }
+
+      let itemUrgency;
+      if (typeof itemWord === 'object' && itemWord !== null && itemWord.urgency) {
+        itemUrgency = itemWord.urgency;
+      } else if (options.urgency) {
+        itemUrgency = options.urgency;
+      } else if (cardIndex !== undefined) {
+        if (!uncachedCardRanks.has(cardIndex)) {
+          uncachedCardRanks.set(cardIndex, uncachedCardRanks.size);
+        }
+        const cardRank = uncachedCardRanks.get(cardIndex);
+        itemUrgency = cardRank === 0 ? 'high' : cardRank === 1 ? 'medium' : 'low';
+      } else {
+        itemUrgency = isHeadword
+          ? (enqueuedHeadwordCount === 0 ? 'high' : enqueuedHeadwordCount === 1 ? 'medium' : 'low')
+          : 'low';
+        if (isHeadword) enqueuedHeadwordCount++;
+      }
+
+      const existingQueueIdx = this._prefetchQueue.findIndex((item) => item.cacheKey === cacheKey);
+      if (existingQueueIdx !== -1) {
+        if (options.reprioritizeWindow) {
+          this._prefetchQueue.splice(existingQueueIdx, 1);
+        } else {
+          continue;
+        }
+      }
+
+      const queueItem = {
+        word: cleanWord,
+        voice: selectedVoice,
+        speed: numericSpeed,
+        cacheKey,
+        isHeadword,
+        cardIndex,
+        urgency: itemUrgency,
+      };
+
+      const itemWeight = getUrgencyWeight(queueItem);
+      const lowerIdx = this._prefetchQueue.findIndex((it) => getUrgencyWeight(it) < itemWeight);
+      if (lowerIdx !== -1) {
+        this._prefetchQueue.splice(lowerIdx, 0, queueItem);
+      } else {
+        this._prefetchQueue.push(queueItem);
+      }
+      enqueuedCount++;
     }
 
     this._processPrefetchQueue();
@@ -663,17 +700,65 @@ export class KokoroClient {
   }
 
   /**
-   * Nạp trước phân cấp ưu tiên: nạp toàn bộ Headwords trước, sau đó nạp Examples
+   * Nạp trước theo thứ tự ưu tiên chính yếu: Từ 1 -> Ví dụ 1 -> Từ 2 -> Ví dụ 2 -> ...
+   * Hoàn tất trọn vẹn Từ + Ví dụ của thẻ hiện tại rồi mới bước sang thẻ kế tiếp.
    */
   async prefetchWordsPriority(headwords = [], examples = [], voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%', options = {}) {
-    let totalEnqueued = 0;
-    if (Array.isArray(headwords) && headwords.length > 0) {
-      totalEnqueued += await this.prefetchWords(headwords, voice, rateOrSpeed, { isHeadword: true, ...options });
+    const pairedItems = [];
+
+    if (Array.isArray(options.cardPairs) && options.cardPairs.length > 0) {
+      for (let cardIdx = 0; cardIdx < options.cardPairs.length; cardIdx++) {
+        const pair = options.cardPairs[cardIdx];
+        if (!pair) continue;
+        const hws = Array.isArray(pair.headwords) ? pair.headwords : [];
+        const exs = Array.isArray(pair.examples) ? pair.examples : [];
+        for (const hw of hws) {
+          if (hw && String(hw).trim()) {
+            pairedItems.push({
+              word: String(hw).trim(),
+              isHeadword: true,
+              cardIndex: cardIdx,
+              urgency: options.urgency,
+            });
+          }
+        }
+        for (const ex of exs) {
+          if (ex && String(ex).trim()) {
+            pairedItems.push({
+              word: String(ex).trim(),
+              isHeadword: false,
+              cardIndex: cardIdx,
+              urgency: options.urgency || options.exampleUrgency,
+            });
+          }
+        }
+      }
+    } else {
+      const hws = Array.isArray(headwords) ? headwords : [];
+      const exs = Array.isArray(examples) ? examples : [];
+      const maxLen = Math.max(hws.length, exs.length);
+      for (let i = 0; i < maxLen; i++) {
+        if (i < hws.length && hws[i] && String(hws[i]).trim()) {
+          pairedItems.push({
+            word: String(hws[i]).trim(),
+            isHeadword: true,
+            cardIndex: i,
+            urgency: options.urgency,
+          });
+        }
+        if (i < exs.length && exs[i] && String(exs[i]).trim()) {
+          pairedItems.push({
+            word: String(exs[i]).trim(),
+            isHeadword: false,
+            cardIndex: i,
+            urgency: options.urgency || options.exampleUrgency,
+          });
+        }
+      }
     }
-    if (Array.isArray(examples) && examples.length > 0) {
-      totalEnqueued += await this.prefetchWords(examples, voice, rateOrSpeed, { isHeadword: false, urgency: options.exampleUrgency || 'low' });
-    }
-    return totalEnqueued;
+
+    if (pairedItems.length === 0) return 0;
+    return this.prefetchWords(pairedItems, voice, rateOrSpeed, options);
   }
 
   async _processPrefetchQueue() {

@@ -383,7 +383,7 @@ test('AudioEngine.setCards dọn sạch hàng đợi prefetch của kokoroClient
   assert.equal(kokoroClient._prefetchQueue.length, 0, 'Phải dọn sạch prefetch queue cũ khi setCards mới');
 });
 
-test('Priority Queue: Cửa sổ 3 thẻ nạp TẤT CẢ 3 từ chính (headwords) trước, sau đó mới nạp 3 câu ví dụ (examples)', async () => {
+test('Priority Queue: Cửa sổ 3 thẻ ưu tiên nạp từng thẻ trọn vẹn (Từ 1 -> Ví dụ 1 -> Từ 2 -> Ví dụ 2 -> Từ 3 -> Ví dụ 3)', async () => {
   const { kokoroClient } = await import('../src/services/kokoroClient.js');
   kokoroClient.clearPrefetchQueue();
   kokoroClient.pausePrefetch();
@@ -413,23 +413,29 @@ test('Priority Queue: Cửa sổ 3 thẻ nạp TẤT CẢ 3 từ chính (headwor
 
     await engine.prefetchCardsNow(cards);
 
-    // Kiểm tra các item trong prefetch queue
+    // Kiểm tra các item trong prefetch queue: Từ 1 -> Ví dụ 1 -> Từ 2 -> Ví dụ 2 -> Từ 3 -> Ví dụ 3
     const queuedWords = kokoroClient._prefetchQueue.map((item) => item.word);
     assert.deepEqual(queuedWords, [
       'cardOne',
-      'cardTwo',
-      'cardThree',
       'Example for card one.',
+      'cardTwo',
       'Example for card two.',
+      'cardThree',
       'Example for card three.',
-    ], 'Tất cả 3 từ chính phải đứng trước toàn bộ 3 câu ví dụ');
+    ], 'Phải ưu tiên tải Từ -> Ví dụ của từng thẻ trước khi qua từ kế tiếp');
 
     assert.equal(kokoroClient._prefetchQueue[0].isHeadword, true);
-    assert.equal(kokoroClient._prefetchQueue[1].isHeadword, true);
+    assert.equal(kokoroClient._prefetchQueue[0].urgency, 'high');
+    assert.equal(kokoroClient._prefetchQueue[1].isHeadword, false);
+    assert.equal(kokoroClient._prefetchQueue[1].urgency, 'high');
     assert.equal(kokoroClient._prefetchQueue[2].isHeadword, true);
+    assert.equal(kokoroClient._prefetchQueue[2].urgency, 'medium');
     assert.equal(kokoroClient._prefetchQueue[3].isHeadword, false);
-    assert.equal(kokoroClient._prefetchQueue[4].isHeadword, false);
+    assert.equal(kokoroClient._prefetchQueue[3].urgency, 'medium');
+    assert.equal(kokoroClient._prefetchQueue[4].isHeadword, true);
+    assert.equal(kokoroClient._prefetchQueue[4].urgency, 'low');
     assert.equal(kokoroClient._prefetchQueue[5].isHeadword, false);
+    assert.equal(kokoroClient._prefetchQueue[5].urgency, 'low');
   } finally {
     localStorage.getItem = originalGetItem;
     kokoroClient.status = originalStatus;

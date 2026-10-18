@@ -23,7 +23,13 @@ self.addEventListener('install', (event) => {
   );
 });
 
-// Activate: Clean up old versions and claim clients
+const PRESERVED_CACHES = new Set([
+  'transformers-cache',
+  'kokoro-voices',
+  'kokoro-chunks-temp',
+]);
+
+// Activate: Clean up old versions and claim clients (giữ nguyên model AI & giọng đọc local qua các bản deploy mới)
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
@@ -32,7 +38,7 @@ self.addEventListener('activate', (event) => {
       .then((cacheNames) => {
         return Promise.all(
           cacheNames.map((name) => {
-            if (name !== CACHE_NAME) {
+            if (name !== CACHE_NAME && !PRESERVED_CACHES.has(name)) {
               return caches.delete(name);
             }
             return null;

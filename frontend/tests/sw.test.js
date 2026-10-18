@@ -92,12 +92,16 @@ test('TDD: precache list đúng shell prod, KHÔNG chứa /src/* dev path', asyn
   assert.ok(!assets.includes('/src/index.css'));
 });
 
-test('TDD: activate xoá cache version cũ, giữ cache version hiện tại', async () => {
+test('TDD: activate xoá cache version cũ, giữ cache version hiện tại và giữ nguyên transformers-cache / kokoro-voices khi deploy mới', async () => {
   const { listeners, cacheStores } = loadServiceWorker({ search: '?v=v2' });
   cacheStores['quizfast-v1'] = new Map();
+  cacheStores['transformers-cache'] = new Map([['model', { ok: true }]]);
+  cacheStores['kokoro-voices'] = new Map([['voice', { ok: true }]]);
   await runWaitUntil(listeners.activate);
   assert.ok(!cacheStores['quizfast-v1'], 'Cache cũ phải bị xoá');
   assert.ok(cacheStores['quizfast-v2'], 'Cache version hiện tại phải giữ');
+  assert.ok(cacheStores['transformers-cache'], 'Model AI 290MB trong transformers-cache phải được giữ nguyên qua bản deploy mới');
+  assert.ok(cacheStores['kokoro-voices'], 'Giọng đọc trong kokoro-voices phải được giữ nguyên qua bản deploy mới');
 });
 
 test('TDD: GET /api/* KHÔNG được respondWith (không cache, không can thiệp)', () => {

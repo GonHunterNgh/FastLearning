@@ -167,14 +167,15 @@ function LearnMode({
   const prevCardIdRef = useRef(null);
   const prevShowingEnglishRef = useRef(false);
 
-  // Prefetch: nạp reviewQueue thực tế vào engine khi bắt đầu hoặc khi hàng đợi thay đổi
+  // Prefetch: nạp danh sách thẻ vào engine khi mở học phần hoặc khi đổi phạm vi lọc (scope)
   useEffect(() => {
     if (reviewQueue && reviewQueue.length > 0) {
-      audioEngine.setCards(reviewQueue);
+      audioEngine.setCards(studyScope === 'all' && initializedCards.length > 0 ? initializedCards : reviewQueue);
     } else if (initializedCards && initializedCards.length > 0) {
       audioEngine.setCards(initializedCards);
     }
-  }, [set?.id, reviewQueue.length > 0 ? reviewQueue[0]?.id : null]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [set?.id, studyScope]);
 
   // Đảm bảo khi mở học phần hoặc đổi bộ từ trên điện thoại, trang luôn cuộn lên đầu (focus vào thẻ từ vựng)
   useEffect(() => {
@@ -285,19 +286,16 @@ function LearnMode({
     };
   }, [currentCard, todayStr]);
 
-  // Notify parent and audioEngine of card change
+  // Notify parent and audioEngine of card change (kèm reviewQueue thực tế để prefetch đúng thứ tự thẻ sắp học)
   useEffect(() => {
     if (currentCard) {
-      const queueIdx = Array.isArray(reviewQueue) ? reviewQueue.findIndex((c) => c.id === currentCard.id) : -1;
-      const effectiveIndex = queueIdx !== -1 ? queueIdx : 0;
-      audioEngine.onCardChange(effectiveIndex);
+      const fullCards = set?.cards || [];
+      const idx = fullCards.findIndex((c) => c.id === currentCard.id);
+      const effectiveIndex = idx !== -1 ? idx : currentIndex;
+      audioEngine.onCardChange(effectiveIndex, reviewQueue);
 
-      if (onCardChange) {
-        const fullCards = set?.cards || [];
-        const idx = fullCards.findIndex((c) => c.id === currentCard.id);
-        if (idx !== -1) {
-          onCardChange(idx);
-        }
+      if (onCardChange && idx !== -1) {
+        onCardChange(idx);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
