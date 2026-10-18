@@ -19,8 +19,10 @@ class User(Base):
     token_version = Column(Integer, default=0, nullable=False)
     must_change_password = Column(Boolean, nullable=False, default=False)
     class_name = Column(String(50), nullable=True, default="Lớp A")
-    reminder_time = Column(String(10), nullable=True, default="20:00") # "HH:MM", default 20:00
+    reminder_time = Column(String(10), nullable=True, default="20:00") # "HH:MM", default 20:00 (primary/first slot)
+    reminder_times = Column(String(32), nullable=True, default=None) # "HH:MM,HH:MM,HH:MM" (up to 3 slots/day)
     last_reminder_sent_date = Column(String(10), nullable=True) # "YYYY-MM-DD"
+    last_reminder_sent_slots = Column(String(64), nullable=True) # "YYYY-MM-DD|HH:MM,HH:MM"
     created_at = Column(DateTime, default=utcnow)
 
     sets = relationship("StudySet", back_populates="owner", cascade="all, delete-orphan")

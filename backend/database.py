@@ -133,7 +133,9 @@ def apply_schema_migrations(target_engine=None) -> None:
         "users": [
             ("class_name", "VARCHAR(50) DEFAULT 'Lớp A'"),
             ("reminder_time", "VARCHAR(10) DEFAULT '20:00'"),
+            ("reminder_times", "VARCHAR(32)"),
             ("last_reminder_sent_date", "VARCHAR(10)"),
+            ("last_reminder_sent_slots", "VARCHAR(64)"),
             ("token_version", "INTEGER DEFAULT 0"),
             ("must_change_password", "BOOLEAN DEFAULT FALSE"),
         ],
@@ -172,4 +174,11 @@ def apply_schema_migrations(target_engine=None) -> None:
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_reminder_time ON users (reminder_time)"))
         except Exception as ex:
             logger.warning("Lỗi tạo index ix_users_reminder_time: %s", ex)
+
+
+try:
+    apply_schema_migrations(engine)
+except Exception:
+    pass
+
 

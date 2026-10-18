@@ -6,10 +6,10 @@
 ---
 
 ## 1. Project Overview & Tech Stack
-- **Mục tiêu**: Ứng dụng học từ vựng tiếng Anh giao diện chuẩn 100% Quizlet, tích hợp Azure Speech TTS phát âm chuẩn native và OpenCode Zen AI tự động sinh định nghĩa + ví dụ.
-- **Backend**: Python 3.12+ / FastAPI / Uvicorn / `urllib` (scraper) / `httpx` (TTS REST client).
-- **Frontend**: React 18 / Vite / Vanilla CSS (Dark mode Quizlet tokens: `#0a092d`, `#2e3856`, `#4255ff`).
-- **Cache**: Local disk cache (`cache/audio/<md5>.mp3`) + Frontend in-memory Blob URL cache.
+- **Mục tiêu**: Ứng dụng học từ vựng tiếng Anh giao diện chuẩn 100% Quizlet, kiến trúc Thư mục dẫn đầu (Folder-First), tích hợp bộ phát âm đa tầng (Kokoro On-Device TTS Primary 290MB INT4 ONNX Web Worker + Azure Speech TTS fallback Sonia) và OpenCode Zen AI tự động sinh định nghĩa + ví dụ.
+- **Backend**: Python 3.12+ / FastAPI / Uvicorn / `urllib` (scraper) / `httpx` (TTS REST client) / `playwright` (Chromium anti-bot fallback).
+- **Frontend**: React 18 / Vite / Vanilla CSS (Light theme mặc định chuẩn Quizlet kết hợp Dark mode tokens qua CSS variables).
+- **Audio & Cache**: In-browser Kokoro ONNX Web Worker (~290MB Q4) + IndexedDB `localAudioStorage.js` (LRU eviction) + Local disk cache (`cache/audio/<md5>.mp3`) + Frontend in-memory Blob/PCM cache.
 
 ---
 
@@ -37,14 +37,13 @@
 
 ---
 
-### 2.3. Danh sách Giọng đọc Tiếng Anh (Voice Selection)
-- **Bối cảnh**: Azure TTS có hàng chục giọng đọc, nhưng đa số giọng cũ nghe đều đều như robot. Người dùng yêu cầu chọn lọc 4 giọng đọc xuất sắc nhất để học tiếng Anh dễ nghe nhất.
-- **CẤM**: Không hiển thị dropdown dài hàng chục giọng tiếng khác hoặc giọng robot chất lượng thấp.
-- **ĐÚNG**: Cố định 4 giọng đọc chất lượng cao:
-  1. `en-US-Nova:DragonHDLatestNeural` (US Nữ - DragonHD cao cấp, ngữ điệu tự nhiên)
-  2. `en-US-ChristopherNeural` (US Nam - Trầm ấm, phát âm cực rõ)
-  3. `en-GB-SoniaNeural` (UK Nữ - Chuẩn Received Pronunciation, thanh lịch)
-  4. `en-GB-RyanNeural` (UK Nam - Rõ từng âm tiết)
+### 2.3. Danh sách Giọng đọc Tiếng Anh & Kokoro On-Device Primary
+- **Bối cảnh**: Hệ thống ưu tiên giải pháp On-Device TTS (Kokoro v1.0 INT4 ONNX Web Worker ~290MB) để đạt 0đ chi phí cloud và phản hồi 0ms. Khi Kokoro chưa tải xong hoặc client không hỗ trợ Web Worker/Wasm, hệ thống tự động fallback sang Azure TTS.
+- **CẤM**: Không hiển thị dropdown dài hàng chục giọng tiếng khác hoặc giọng robot chất lượng thấp; không gọi Azure nếu Kokoro đã có sẵn trong IndexedDB hoặc RAM buffer.
+- **ĐÚNG**: 
+  - Primary: Kokoro On-Device TTS (`kokoroWorker.js` chạy ngầm, xuất audio decoupled per-word, ưu tiên cặp từ-nghĩa trước ví dụ).
+  - Azure Fallback: Giọng đọc đơn vị duy nhất `en-GB-SoniaNeural` (Received Pronunciation thanh lịch, độ rõ cực cao).
+  - Local Server Voices: 3 giọng phụ (`local-nu-anh-nhe` mặc định, `local-nu-my-tre`, `local-nam-my-teen`).
 
 ---
 
@@ -270,15 +269,56 @@
 
 ---
 
+### 2.22. Kiến Trúc Thư Mục Dẫn Đầu & Xóa An Toàn (Folder-First Architecture & Safe Folder Deletion)
+- **Bối cảnh & Triệu chứng**: Trước đây có ô gốc "All Sets" khiến người dùng lẫn lộn giữa thư mục và toàn bộ học phần; khi xóa một thư mục có thể làm mồ côi (orphan) hoặc mất vĩnh viễn các bộ từ bên trong.
+- **CẤM**: KHÔNG tái tạo lại ô root "All Sets"; KHÔNG xóa cascade các học phần con khi xóa thư mục mà không có sự đồng ý của người dùng; KHÔNG xóa dữ liệu mà không có cơ chế hoàn tác (Undo).
+- **ĐÚNG**:
+  - Kiến trúc Folder-First: Mọi học phần đều thuộc về một thư mục cụ thể; hiển thị danh sách thư mục trực quan (`LibraryHome.jsx`, `FolderModal.jsx`).
+  - Khi xóa một thư mục: Tự động di chuyển toàn bộ học phần con sang thư mục mặc định (`defaultFolder`) và hiển thị thông báo Toast có nút **[ Hoàn tác (Undo) ]**.
+  - Kiểm tra tính toàn vẹn: Không để sót bất kỳ học phần nào mồ côi không có thư mục cha.
+
+---
+
+### 2.23. Đường Ống Âm Thanh Kokoro On-Device & Hàng Đợi Ưu Tiên (On-Device Kokoro Pipeline & Priority Queue)
+- **Bối cảnh & Triệu chứng**: Nạp hàng loạt cả từ chính và câu ví dụ cùng lúc khiến Web Worker bị quá tải, gây nghẽn hàng đợi phát âm và tăng đột biến dung lượng RAM.
+- **CẤM**: KHÔNG gom toàn bộ từ và ví dụ vào một batch đơn lẻ; KHÔNG gọi API đám mây khi file âm thanh đã có trong IndexedDB hoặc bộ đệm RAM.
+- **ĐÚNG**:
+  - Chuẩn hóa dùng Kokoro Q4 INT4 (~290MB onnx) qua Web Worker (`kokoroWorker.js`).
+  - Hàng đợi ưu tiên (Priority Queue): Tổng hợp và phát âm cặp từ vựng chính trước, sau đó mới tổng hợp các câu ví dụ phụ.
+  - Bộ nhớ cục bộ IndexedDB (`localAudioStorage.js`) có cơ chế tự động dọn dẹp LRU eviction khi vượt quá giới hạn dung lượng.
+  - Bật audio priming ngay từ cử chỉ chạm màn hình đầu tiên để vượt qua rào cản Safari/iOS Autoplay policy.
+
+---
+
+### 2.24. Chặn SSRF Trong Nhập Dữ Liệu Google Sheets (SSRF Guard & Host Allowlist)
+- **Bối cảnh & Triệu chứng**: Người dùng có thể nhập URL tùy ý vào bộ nhập Google Sheets (`POST /api/parse-google-sheet`), có nguy cơ trỏ tới loopback (`127.0.0.1`), metadata cloud (`169.254.169.254`) hoặc mạng nội bộ.
+- **CẤM**: KHÔNG gửi HTTP request tới bất kỳ host nào nằm ngoài domain Google Sheets chính thức.
+- **ĐÚNG**:
+  - BẮT BUỘC kiểm tra host của URL trong `backend/services/sheet_service.py`: chỉ cho phép `docs.google.com` hoặc `sheets.googleapis.com`.
+  - Từ chối ngay lập tức mã 400 Bad Request nếu URL chứa IP nội bộ, loopback hoặc scheme không phải HTTPS.
+
+---
+
+### 2.25. Thu Hồi Token Xác Thực & Chống Admin Tự Khóa (Token Revocation & Admin Self-Lockout Guard)
+- **Bối cảnh & Triệu chứng**: Khi người dùng đăng xuất, JWT token vẫn còn hạn sử dụng có thể bị kẻ gian dùng lại nếu bị đánh cắp; Admin có thể vô tình bấm hạ quyền hoặc xóa chính tài khoản của mình gây tê liệt quyền quản trị hệ thống.
+- **CẤM**: KHÔNG để JWT token tiếp tục hợp lệ sau khi người dùng bấm Đăng xuất; KHÔNG cho phép Admin tự thu hồi quyền, tự hạ vai trò hoặc tự xóa tài khoản của chính mình.
+- **ĐÚNG**:
+  - Bổ sung `revoke_token(token)` và `is_token_revoked(token)` với in-memory set trong `backend/auth.py`, tự động dọn các token đã hết hạn (`clean_expired_revoked_tokens`).
+  - Endpoint `POST /api/auth/logout` đưa token vào blacklist ngay lập tức.
+  - Mọi thao tác admin (`revoke`, `toggle-role`, `delete`) BẮT BUỘC kiểm tra `user_id != current_user.id`, nếu vi phạm trả về 400 Bad Request.
+
+---
+
 ## 3. Lệnh vận hành & Kiểm thử (Verification Commands)
 
 | Tác vụ | Lệnh thực thi |
 |---|---|
 | Chạy toàn bộ hệ thống | `./run.sh` |
 | Chạy unit test Backend | `backend/venv/bin/pytest backend/tests -v` |
-| Chạy unit test Frontend | `node --test frontend/tests/audioPrefetchManager.test.js frontend/tests/prefetchWords.test.js frontend/tests/test_session_progress.test.js frontend/tests/test_srs_engine.test.js` |
-| Kiểm thử Scraper Quizlet | `backend/venv/bin/pytest backend/tests/test_scraper.py -v` |
-| Kiểm thử TTS & Cache | `backend/venv/bin/pytest backend/tests/test_tts.py -v` |
+| Chạy unit test Frontend | `node --test frontend/tests/*.test.js` |
+| Kiểm thử Scraper Quizlet | `backend/venv/bin/pytest backend/tests/test_scraper.py backend/tests/test_ai_and_scraper.py -v` |
+| Kiểm thử TTS & Cache | `backend/venv/bin/pytest backend/tests/test_tts.py backend/tests/test_audio_pipeline.py -v` |
+| Kiểm thử Auth & Admin Kick Guard | `backend/tests/test_admin_kick.py backend/tests/test_auth_and_db.py -v` |
 | Kiểm thử UI Playwright | `backend/venv/bin/python backend/tests/test_ui_playwright.py` |
 | Build kiểm tra Frontend | `npm run build --prefix frontend` |
 | Chạy OpenCode Tester Full | `python3 ~/.gemini/config/skills/opencode-bridge/scripts/opencode_bridge.py --mode test --files <files> --test-cmd "<command>"` |

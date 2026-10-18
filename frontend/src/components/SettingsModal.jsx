@@ -50,17 +50,41 @@ export default function SettingsModal({
   const kokoroAudioRef = useRef(null);
   const previewAudioRef = kokoroAudioRef;
   const kokoroUrlRef = useRef(null);
+  const MAX_DAILY_REMINDERS = 3;
+  const parseStoredReminderTimes = () => {
+    try {
+      const user = JSON.parse(localStorage.getItem('quizfast_user_v1') || '{}');
+      const appCfg = getAppSettings();
+      if (Array.isArray(user.reminder_times) && user.reminder_times.length > 0) {
+        return user.reminder_times.slice(0, MAX_DAILY_REMINDERS);
+      }
+      if (typeof user.reminder_times === 'string' && user.reminder_times.trim()) {
+        return user.reminder_times.split(',').map((s) => s.trim()).filter(Boolean).slice(0, MAX_DAILY_REMINDERS);
+      }
+      if (Array.isArray(appCfg.reminderTimes) && appCfg.reminderTimes.length > 0) {
+        return appCfg.reminderTimes.slice(0, MAX_DAILY_REMINDERS);
+      }
+      const single = user.reminder_time || appCfg.reminderTime || '20:00';
+      return String(single).split(',').map((s) => s.trim()).filter(Boolean).slice(0, MAX_DAILY_REMINDERS);
+    } catch {
+      return ['20:00'];
+    }
+  };
+
+  const getDaypartLabel = (hhmm) => {
+    const hour = parseInt(String(hhmm || '20:00').split(':')[0], 10);
+    if (Number.isNaN(hour)) return '🌙 Buổi tối';
+    if (hour < 11) return '🌅 Buổi sáng';
+    if (hour < 14) return '🍱 Buổi trưa';
+    if (hour < 18) return '🌤️ Buổi chiều';
+    return '🌙 Buổi tối';
+  };
+
   const [pushStatus, setPushStatus] = useState(() => getNotificationPermissionState());
   const [isPushSubscribing, setIsPushSubscribing] = useState(false);
   const [pushMsg, setPushMsg] = useState('');
-  const [reminderTime, setReminderTime] = useState(() => {
-    try {
-      const user = JSON.parse(localStorage.getItem('quizfast_user_v1') || '{}');
-      return user.reminder_time || getAppSettings().reminderTime || '20:00';
-    } catch {
-      return '20:00';
-    }
-  });
+  const [reminderTimes, setReminderTimes] = useState(() => parseStoredReminderTimes());
+  const reminderTime = reminderTimes[0] || '20:00';
 
   useEffect(() => {
     if (isOpen) {
@@ -68,33 +92,60 @@ export default function SettingsModal({
       setSavedSuccess(false);
       setPushStatus(getNotificationPermissionState());
       setPushMsg('');
-      try {
-        const user = JSON.parse(localStorage.getItem('quizfast_user_v1') || '{}');
-        if (user.reminder_time) {
-          setReminderTime(user.reminder_time);
-        }
-      } catch {}
+      setReminderTimes(parseStoredReminderTimes());
     }
   }, [isOpen]);
 
-  const handleReminderTimeChange = async (e) => {
-    const val = e.target.value;
-    setReminderTime(val);
-    handleChange('reminderTime', val);
+  const syncReminderTimes = async (nextTimes) => {
+    const cleaned = Array.from(new Set(nextTimes.map((t) => String(t).trim()).filter(Boolean))).slice(0, MAX_DAILY_REMINDERS);
+    if (cleaned.length === 0) return;
+    setReminderTimes(cleaned);
+    handleChange('reminderTime', cleaned[0]);
+    handleChange('reminderTimes', cleaned);
     try {
-      await updateUserReminderTime(val);
+      const res = await updateUserReminderTime(cleaned);
+      const savedList = Array.isArray(res?.reminder_times) && res.reminder_times.length > 0 ? res.reminder_times : cleaned;
+      setReminderTimes(savedList);
       try {
         const u = JSON.parse(localStorage.getItem('quizfast_user_v1') || '{}');
-        u.reminder_time = val;
+        u.reminder_time = savedList[0];
+        u.reminder_times = savedList;
         localStorage.setItem('quizfast_user_v1', JSON.stringify(u));
       } catch {}
       if (pushStatus === 'granted') {
         ensurePushSubscription(currentUser?.id).catch((err) => console.warn(err));
       }
-      setPushMsg(`✅ Đã lưu giờ nhắc học: ${val}`);
+      setPushMsg(`✅ Đã lưu giờ nhắc học (${savedList.length}/${MAX_DAILY_REMINDERS}): ${savedList.join(', ')}`);
     } catch (err) {
-      console.warn('Could not sync reminder time:', err);
+      setPushMsg(`❌ ${err.message || 'Không lưu được giờ nhắc học.'}`);
+      console.warn('Could not sync reminder times:', err);
     }
+  };
+
+  const handleSlotTimeChange = async (index, val) => {
+    if (!val) return;
+    if (reminderTimes.some((t, idx) => idx !== index && t === val)) {
+      setPushMsg(`⚠️ Khung giờ ${val} đã có sẵn. Vui lòng chọn giờ khác.`);
+      return;
+    }
+    const next = reminderTimes.map((t, idx) => (idx === index ? val : t));
+    await syncReminderTimes(next);
+  };
+
+  const handleAddReminderSlot = async () => {
+    if (reminderTimes.length >= MAX_DAILY_REMINDERS) {
+      setPushMsg(`⚠️ Bạn chỉ được đặt tối đa ${MAX_DAILY_REMINDERS} thông báo 1 ngày.`);
+      return;
+    }
+    const candidates = ['08:00', '12:30', '20:00', '21:00', '07:30', '18:00'];
+    const nextSlot = candidates.find((c) => !reminderTimes.includes(c)) || '09:00';
+    await syncReminderTimes([...reminderTimes, nextSlot]);
+  };
+
+  const handleRemoveReminderSlot = async (index) => {
+    if (reminderTimes.length <= 1) return;
+    const next = reminderTimes.filter((_, idx) => idx !== index);
+    await syncReminderTimes(next);
   };
 
   const handleEnablePush = async () => {
@@ -606,31 +657,94 @@ export default function SettingsModal({
 
             {pushStatus === 'granted' && (
               <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
                   <div>
                     <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
                       ⏰ Giờ nhắc <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-secondary)' }}>(24 giờ)</span>
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                      Đang nhắc lúc <strong style={{ color: 'var(--text-primary)' }}>{reminderTime}</strong> mỗi ngày
+                      Đang nhắc lúc <strong style={{ color: 'var(--text-primary)' }}>{reminderTimes.join(', ')}</strong> mỗi ngày
                     </div>
                   </div>
-                  <input
-                    type="time"
-                    value={reminderTime}
-                    onChange={handleReminderTimeChange}
-                    style={{
-                      width: '110px',
-                      padding: '5px 8px',
-                      fontSize: '13px',
-                      borderRadius: 'var(--radius-sm)',
-                      background: 'var(--bg-secondary)',
-                      color: 'var(--text-primary)',
-                      border: '1px solid var(--border-color)',
-                      textAlign: 'center',
-                    }}
-                  />
+                  <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: 'rgba(66, 85, 255, 0.12)', color: '#7282ff', flexShrink: 0 }}>
+                    {reminderTimes.length}/{MAX_DAILY_REMINDERS} lần/ngày
+                  </span>
                 </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {reminderTimes.map((slotTime, idx) => (
+                    <div
+                      key={`${idx}-${slotTime}`}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '6px 10px',
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'var(--bg-secondary)',
+                        border: '1px solid var(--border-color)',
+                      }}
+                    >
+                      <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)' }}>
+                        Lần {idx + 1} <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-secondary)' }}>• {getDaypartLabel(slotTime)}</span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <input
+                          type="time"
+                          value={slotTime}
+                          aria-label={`Giờ nhắc lần ${idx + 1}`}
+                          onChange={(e) => handleSlotTimeChange(idx, e.target.value)}
+                          style={{
+                            width: '106px',
+                            padding: '4px 6px',
+                            fontSize: '13px',
+                            fontWeight: 600,
+                            borderRadius: 'var(--radius-sm)',
+                            background: 'var(--bg-primary)',
+                            color: 'var(--text-primary)',
+                            border: '1px solid var(--border-color)',
+                            textAlign: 'center',
+                          }}
+                        />
+                        {reminderTimes.length > 1 && (
+                          <button
+                            type="button"
+                            className="btn btn-icon btn-ghost"
+                            onClick={() => handleRemoveReminderSlot(idx)}
+                            title="Xóa khung giờ này"
+                            aria-label={`Xóa giờ nhắc lần ${idx + 1}`}
+                            style={{ width: 26, height: 26, padding: 0, fontSize: 13, color: 'var(--text-secondary)' }}
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {reminderTimes.length < MAX_DAILY_REMINDERS ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={handleAddReminderSlot}
+                    style={{
+                      width: '100%',
+                      marginTop: 8,
+                      padding: '7px 10px',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      borderStyle: 'dashed',
+                    }}
+                  >
+                    + Thêm giờ nhắc ({reminderTimes.length}/{MAX_DAILY_REMINDERS} lần/ngày)
+                  </button>
+                ) : (
+                  <div style={{ marginTop: 8, fontSize: 11, color: 'var(--text-secondary)', textAlign: 'center' }}>
+                    Đã đạt tối đa {MAX_DAILY_REMINDERS} thông báo 1 ngày.
+                  </div>
+                )}
               </div>
             )}
           </div>

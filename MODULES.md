@@ -14,14 +14,14 @@ graph TD
     User([Người dùng / Học viên / Admin]) --> FE_App[Frontend React 18: App.jsx]
 
     subgraph Module_Map [Phân Hệ Chức Năng 2 Chiều FE ⟷ BE]
-        M1["🔐 M1: Auth & User RBAC<br/>(Đăng nhập, Duyệt TV, 1-Click Email Link, Lớp học)"]
-        M2["📚 M2: Vocabulary & Scraper Pipeline<br/>(Sets JSON, Folders, Cào Quizlet/Sheet, Cloud Delta Sync)"]
-        M3["🧠 M3: Study Engine & SRS<br/>(Lật thẻ 3D, Spaced Repetition SM-2, Lịch học Lớp)"]
-        M4["🔊 M4: Audio & TTS Engine<br/>(Kokoro Local ONNX, 3 Giọng Local + Azure Fallback, 2-Tier Cache, Render Farm)"]
-        M5["🎮 M5: Interactive Mini-Games<br/>(Ghép thẻ Match, Chính tả Spelling, Trắc nghiệm Quiz)"]
-        M6["🤖 M6: AI Enrich & Phonetics<br/>(LLM Router, Offline 3000 Vocab, CMUdict IPA, Song ngữ)"]
-        M7["🔔 M7: Notification & Streaks<br/>(Web Push VAPID, Daily Streaks, UserActivityLog, Background Cron 60s)"]
-        M8["⚙️ M8: Admin & Operations<br/>(Workspace, Quản trị thành viên, Feedback, Disk Usage, Render Queue)"]
+        M1["🔐 M1: Auth & User RBAC<br/>(JWT, Token Revocation, Dict Payload, Phê duyệt 1-Click Email, Phân lớp)"]
+        M2["📚 M2: Vocabulary & Scraper Pipeline<br/>(Folder-First, Composite PK, Tombstone Delta Sync, Sheet SSRF Guard)"]
+        M3["🧠 M3: Study Engine & SRS<br/>(Thẻ 3D Flip, Two-Flag Retry Cap, IPU Spaced Repetition, F5 Session Persistence)"]
+        M4["🔊 M4: Audio & TTS Engine<br/>(Kokoro On-Device Q4 290MB Primary, Word-Example Pairs, Azure Fallback Sonia, Eviction)"]
+        M5["🎮 M5: Interactive Mini-Games<br/>(Ghép thẻ Match Dedup, Chính tả Spelling chuẩn hoá dấu câu, Trắc nghiệm Quiz Min-4 Thẻ)"]
+        M6["🤖 M6: AI Enrich & Phonetics<br/>(LLM Router Cost Guard, Markdown-Resistant JSON Parse, Prompt Injection Delimiters, CMUdict in-memory)"]
+        M7["🔔 M7: Notification & Streaks<br/>(Web Push VAPID, Non-blocking Worker 60s, GMT+7 Streaks & 30-Day Heatmap, Dead Sub Prune)"]
+        M8["⚙️ M8: Admin & Operations<br/>(Workspace, Quản trị user chống self-demote, Feedback Stored XSS Escaping, Disk 60s Cache)"]
     end
 
     FE_App --> M1
@@ -52,22 +52,23 @@ graph TD
 ### 🔐 MODULE 1: Authentication, Authorization & User Profile (Xác Thực & Phân Quyền)
 
 #### 1. Mục đích & Phạm vi nghiệp vụ
-Quản lý danh tính người dùng qua JWT bearer token, mật khẩu mã hoá Bcrypt một chiều; Cơ chế đăng ký xét duyệt (`is_approved = False`), phê duyệt 1-click qua email của Quản trị viên (Brevo SMTP); Phân quyền vai trò (`role = "admin"` | `"user"`), phân lớp học viên (`class_name`), cài đặt giờ nhắc học cá nhân (`reminder_time`).
+Quản lý danh tính người dùng qua JWT bearer token (hỗ trợ cả payload string và dict, kiểm tra `token.get("sub")`), mật khẩu mã hoá Bcrypt một chiều; Cơ chế đăng ký xét duyệt (`is_approved = False`), phê duyệt 1-click qua email của Quản trị viên (Brevo SMTP); Phân quyền vai trò (`role = "admin"` | `"user"`), phân lớp học viên (`class_name`), cài đặt giờ nhắc học cá nhân (`reminder_time`); Cơ chế thu hồi token (Token Revocation / Blacklist trên bộ nhớ với cơ chế tự động dọn dẹp expired token); Chống Admin tự hạ quyền hoặc tự xóa chính mình (Self-lockout guard).
 
 #### 2. Thành phần mã nguồn liên kết
 | Tầng (Layer) | File & Đường dẫn | Trách nhiệm thực tế trong code |
 | :--- | :--- | :--- |
 | **Frontend UI** | [`frontend/src/components/AuthModal.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/AuthModal.jsx) | Modal Đăng nhập / Đăng ký (nhập username, password, full_name, invite_code) / Quên mật khẩu |
-| **Frontend State** | [`frontend/src/services/auth.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/auth.js) | Hàm `login()`, `register()`, `checkApprovalStatus()`, `forgotPassword()`, `getAuthToken()`, `getCurrentUser()`, `setAuthSession()`, `clearAuthSession()` |
+| **Frontend State** | [`frontend/src/services/auth.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/auth.js) | Hàm `login()`, `logout()`, `register()`, `checkApprovalStatus()`, `forgotPassword()`, `getAuthToken()`, `getCurrentUser()`, `setAuthSession()`, `clearAuthSession()` |
 | **Frontend Storage** | `localStorage`: `quizfast_user_v1`, `quizfast_token_v1`<br/>`sessionStorage`: `quizfast_pending_user`, `quizfast_pending_banner_dismissed`, `quizfast_guest_banner_dismissed` | Lưu trữ phiên đăng nhập và trạng thái chờ duyệt |
 | **Backend Router** | [`backend/routes/auth_routes.py`](file:///Users/nguyenthoai/opencode/test/backend/routes/auth_routes.py) | Endpoints auth & admin users |
-| **Backend Core** | [`backend/auth.py`](file:///Users/nguyenthoai/opencode/test/backend/auth.py) | Hàm `hash_password`, `verify_password`, `create_access_token`, `create_approval_token`, `decode_approval_token`, dependency `get_current_user`, `get_current_approved_user`, `get_admin_user` |
+| **Backend Core** | [`backend/auth.py`](file:///Users/nguyenthoai/opencode/test/backend/auth.py) | Hàm `hash_password`, `verify_password`, `create_access_token`, `revoke_token`, `is_token_revoked`, `clean_expired_revoked_tokens`, `create_approval_token`, `decode_approval_token`, dependency `get_current_user`, `get_current_approved_user`, `get_admin_user` |
 | **Backend Service**| [`backend/services/email_service.py`](file:///Users/nguyenthoai/opencode/test/backend/services/email_service.py) | `send_new_user_notification_sync`, `send_password_reset_request_notification_sync` gửi thông báo tới email Admin qua Brevo SMTP |
 | **Database Model** | Model `User` trong [`backend/models.py`](file:///Users/nguyenthoai/opencode/test/backend/models.py) | Bảng `users`: `id`, `username`, `hashed_password`, `full_name`, `role` (`"admin"`\|`"user"`), `is_approved` (Boolean), `class_name` (mặc định `"Lớp A"`), `reminder_time` (mặc định `"20:00"`), `created_at` |
 
 #### 3. Danh sách Endpoints thực tế
 - `POST /api/auth/register`: Đăng ký tài khoản mới (`username`, `password`, `full_name`, `invite_code`). Nếu có invite_code hợp lệ có thể tự duyệt, ngược lại `is_approved = False` và bắn email thông báo cho Admin.
 - `POST /api/auth/login`: Xác thực đăng nhập trả về `access_token` và `user`. Bị chặn 403 nếu `is_approved == False`.
+- `POST /api/auth/logout`: Đăng xuất và đưa Bearer token hiện tại vào blacklist thu hồi (Token Revocation).
 - `GET /api/auth/me`: Lấy thông tin user hiện tại qua Bearer token.
 - `GET /api/auth/approval-status?username=...`: Khách/Học viên kiểm tra tài khoản đã được duyệt hay chưa.
 - `PUT /api/auth/reminder-time`: Cập nhật giờ hẹn nhận thông báo ôn tập (HH:MM).
@@ -78,12 +79,12 @@ Quản lý danh tính người dùng qua JWT bearer token, mật khẩu mã hoá
 * **Triệu chứng 1**: Học viên đăng ký xong báo thành công nhưng không đăng nhập được.
   * *Bản chất*: Tài khoản mới mặc định `is_approved = False`. `POST /api/auth/login` sẽ trả về lỗi `403 Forbidden` yêu cầu đợi duyệt.
   * *Soi ngay*: Bảng `users` trong database, kiểm tra cột `is_approved`. Hoặc check email admin xem có nhận được link duyệt từ `email_service.py` không.
-* **Triệu chứng 2**: Gọi API báo `401 Unauthorized` liên tục dù đã đăng nhập.
-  * *Nguyên nhân*: Token trong `localStorage` hết hạn hoặc hàm `authHeaders()` trong `frontend/src/services/api.js` / `auth.js` chưa đính kèm `Bearer <token>`.
-  * *Soi ngay*: F12 Application $\rightarrow$ Local Storage $\rightarrow$ `quizfast_token_v1` và console log `auth.py`.
+* **Triệu chứng 2**: Gọi API báo `401 Unauthorized` liên tục dù vừa mới đăng nhập.
+  * *Nguyên nhân*: Token trong `localStorage` bị thu hồi (đã gọi logout) hoặc payload JWT format bị lệch (`dict` vs `str` subject).
+  * *Soi ngay*: F12 Application $\rightarrow$ Local Storage $\rightarrow$ `quizfast_token_v1` và console log `auth.py` (`is_token_revoked`).
 * **Bộ test kiểm chứng**:
   ```bash
-  pytest backend/tests/test_auth_and_db.py backend/tests/test_email_approval_and_password.py backend/tests/test_email_notification.py -v
+  pytest backend/tests/test_auth_and_db.py backend/tests/test_email_approval_and_password.py backend/tests/test_email_notification.py backend/tests/test_admin_kick.py -v
   ```
 
 ---
@@ -91,15 +92,15 @@ Quản lý danh tính người dùng qua JWT bearer token, mật khẩu mã hoá
 ### 📚 MODULE 2: Vocabulary Sets, Folders & Import/Export Pipeline (Quản Lý Thẻ & Cào Dữ Liệu)
 
 #### 1. Mục đích & Phạm vi nghiệp vụ
-Quản lý cây thư mục và danh sách bộ thẻ; Thẻ học lưu trữ dưới dạng mảng JSON bên trong cột `cards` của bảng `study_sets`; Khóa chính phức hợp Composite Primary Key `(id, user_id)` bảo vệ quyền riêng tư; Cào dữ liệu Quizlet đa tầng (thử `urllib` $\rightarrow$ fallback Chromium Playwright anti-detection trích xuất script `__NEXT_DATA__`); Đồng bộ đám mây hai chiều (Cloud Sync) theo cơ chế snapshot delta.
+Kiến trúc Thư mục dẫn đầu (Folder-First Architecture): Mọi học phần đều thuộc về một thư mục, loại bỏ ô gốc "All Sets" gây nhầm lẫn; Xóa thư mục an toàn bằng cách chuyển các học phần con sang thư mục mặc định kèm thông báo Toast có nút Hoàn tác (Undo); Thẻ học lưu trữ dưới dạng mảng JSON bên trong cột `cards` của bảng `study_sets`; Khóa chính phức hợp Composite Primary Key `(id, user_id)` bảo vệ quyền riêng tư; Cào dữ liệu Quizlet đa tầng (thử `urllib` $\rightarrow$ fallback Chromium Playwright anti-detection trích xuất script `__NEXT_DATA__`, tự giải phóng browser an toàn trong `finally`); Nhập Google Sheets có bộ lọc bảo vệ chống SSRF (chỉ chấp nhận domain `docs.google.com`); Giới hạn hàng đợi cào ngầm theo từng người gọi (Per-caller import concurrency cap); Đồng bộ đám mây hai chiều (Cloud Sync) theo cơ chế snapshot delta với tombstone (`deleted_set_ids`, `deleted_folder_ids`) chống hồi sinh học phần đã xóa.
 
 #### 2. Thành phần mã nguồn liên kết
 | Tầng (Layer) | File & Đường dẫn | Trách nhiệm thực tế trong code |
 | :--- | :--- | :--- |
-| **Frontend UI** | [`frontend/src/components/CreateSetModal.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/CreateSetModal.jsx)<br/>[`frontend/src/components/ImportModal.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/ImportModal.jsx)<br/>[`frontend/src/components/BackgroundImportWidget.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/BackgroundImportWidget.jsx)<br/>[`frontend/src/components/TermsList.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/TermsList.jsx)<br/>[`frontend/src/components/LibraryHome.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/LibraryHome.jsx) | Modal tạo/sửa bộ từ (auto-expanding card 1 thẻ khởi tạo); Modal nhập Quizlet / Sheets / Raw text; Widget polling tiến độ cào dữ liệu; Danh sách từ vựng & Trang thư viện |
-| **Frontend Logic** | [`frontend/src/services/storage.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/storage.js)<br/>[`frontend/src/services/importParser.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/importParser.js)<br/>[`frontend/src/services/exportFolderEngine.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/exportFolderEngine.js)<br/>[`frontend/src/services/syncDiff.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/syncDiff.js) | Quản lý Sets & Folders local; Parser text phân tách tab/newline; Xử lý phân bổ thư mục; Thuật toán `buildSyncDelta` so khớp dirty sets |
+| **Frontend UI** | [`frontend/src/components/CreateSetModal.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/CreateSetModal.jsx)<br/>[`frontend/src/components/ImportModal.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/ImportModal.jsx)<br/>[`frontend/src/components/FolderModal.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/FolderModal.jsx)<br/>[`frontend/src/components/BackgroundImportWidget.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/BackgroundImportWidget.jsx)<br/>[`frontend/src/components/TermsList.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/TermsList.jsx)<br/>[`frontend/src/components/LibraryHome.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/LibraryHome.jsx) | Modal tạo/sửa bộ từ (auto-expanding card 1 thẻ khởi tạo); Modal nhập Quizlet / Sheets / Raw text; Modal quản lý thư mục; Widget polling tiến độ cào dữ liệu; Danh sách từ vựng & Thư viện Folder-First |
+| **Frontend Logic** | [`frontend/src/services/storage.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/storage.js)<br/>[`frontend/src/services/importParser.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/importParser.js)<br/>[`frontend/src/services/exportFolderEngine.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/exportFolderEngine.js)<br/>[`frontend/src/services/syncDiff.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/syncDiff.js) | Quản lý Sets & Folders local; Parser text phân tách tab/newline; Xử lý xuất nhập phân bổ thư mục; Thuật toán `buildSyncDelta` so khớp dirty sets & tombstones |
 | **Backend Router** | [`backend/routes/sync_routes.py`](file:///Users/nguyenthoai/opencode/test/backend/routes/sync_routes.py)<br/>[`backend/routes/import_routes.py`](file:///Users/nguyenthoai/opencode/test/backend/routes/import_routes.py) | API đồng bộ đám mây và toàn bộ pipeline nhập liệu |
-| **Backend Services**| [`backend/services/quizlet_scraper.py`](file:///Users/nguyenthoai/opencode/test/backend/services/quizlet_scraper.py)<br/>[`backend/services/sheet_service.py`](file:///Users/nguyenthoai/opencode/test/backend/services/sheet_service.py)<br/>[`backend/services/import_queue.py`](file:///Users/nguyenthoai/opencode/test/backend/services/import_queue.py) | Scraper 2 tầng (urllib $\rightarrow$ Playwright Chromium headless cào thẻ `__NEXT_DATA__`); Parser tab Google Sheets; Hàng đợi `import_queue_manager` xử lý job ngầm |
+| **Backend Services**| [`backend/services/quizlet_scraper.py`](file:///Users/nguyenthoai/opencode/test/backend/services/quizlet_scraper.py)<br/>[`backend/services/sheet_service.py`](file:///Users/nguyenthoai/opencode/test/backend/services/sheet_service.py)<br/>[`backend/services/import_queue.py`](file:///Users/nguyenthoai/opencode/test/backend/services/import_queue.py) | Scraper 2 tầng (urllib $\rightarrow$ Playwright Chromium headless cào thẻ `__NEXT_DATA__` kèm safe browser close); Parser Google Sheets bảo vệ chống SSRF; Hàng đợi `import_queue_manager` xử lý job ngầm kèm giới hạn concurrency per-caller |
 | **Database Model** | `StudySet`, `Folder`, `QuizletCache` trong [`backend/models.py`](file:///Users/nguyenthoai/opencode/test/backend/models.py) | - `StudySet`: `(id, user_id)` PK, `title`, `description`, `cards` (Text JSON), `created_at`, `updated_at`<br/>- `Folder`: `(id, user_id)` PK, `name`, `color`, `set_ids` (Text JSON), `created_at`<br/>- `QuizletCache`: `quizlet_id` PK, `title`, `terms` (Text JSON) |
 
 #### 3. Danh sách Endpoints thực tế
@@ -113,18 +114,18 @@ Quản lý cây thư mục và danh sách bộ thẻ; Thẻ học lưu trữ dư
 - `GET /api/import-quizlet/status/{job_id}`: Polling tiến độ cào (`queued`, `processing`, `done`, `failed`).
 - `POST /api/import-quizlet/cancel/{job_id}`: Hủy job đang chạy.
 - `DELETE /api/import-quizlet/cache/{quizlet_id}`: Xóa cache cào của 1 link Quizlet.
-- `POST /api/parse-google-sheet`: Bóc tách bảng từ Google Sheet qua URL công khai.
+- `POST /api/parse-google-sheet`: Bóc tách bảng từ Google Sheet qua URL công khai (kiểm tra SSRF host hợp lệ).
 
 #### 4. Kỹ thuật bắt bệnh & phát hiện lỗi logic (Debug Matrix)
 * **Triệu chứng 1**: Nhập link Quizlet báo lỗi 403 Forbidden hoặc xoay vô hạn.
   * *Bản chất*: Cloudflare TLS JA3 chặn `urllib`. Cần kiểm tra xem Playwright đã cài đặt Chromium chưa (`playwright install chromium`) và cờ anti-detection trong `quizlet_scraper.py` có bị vô hiệu hóa không.
   * *Soi ngay*: `backend/services/quizlet_scraper.py` (hàm `scrape_quizlet_playwright`).
 * **Triệu chứng 2**: Xóa một học phần trên máy tính nhưng F5 hoặc mở điện thoại lên vẫn thấy set đó hồi sinh.
-  * *Bản chất*: Lỗi cơ chế Delta Sync không truyền danh sách `deleted_set_ids` lên endpoint `/api/sync/delta`.
+  * *Bản chất*: Lỗi cơ chế Delta Sync không truyền danh sách `deleted_set_ids` (tombstone) lên endpoint `/api/sync/delta`.
   * *Soi ngay*: `frontend/src/services/syncDiff.js` (hàm `buildSyncDelta`) và `backend/routes/sync_routes.py`.
 * **Bộ test kiểm chứng**:
   ```bash
-  pytest backend/tests/test_ai_and_scraper.py backend/tests/test_sync_delta.py backend/tests/test_sync_delete.py backend/tests/test_sync_non_destructive.py backend/tests/test_import_queue.py backend/tests/test_sheet_importer.py -v
+  pytest backend/tests/test_sync_delta.py backend/tests/test_sync_delete.py backend/tests/test_sync_non_destructive.py backend/tests/test_ai_and_scraper.py backend/tests/test_import_queue.py backend/tests/test_sheet_importer.py -v
   ```
 
 ---
@@ -132,13 +133,13 @@ Quản lý cây thư mục và danh sách bộ thẻ; Thẻ học lưu trữ dư
 ### 🧠 MODULE 3: Study Engine & Spaced Repetition (Thuật Toán Ôn Luyện & Trải Nghiệm Thẻ)
 
 #### 1. Mục đích & Phạm vi nghiệp vụ
-Điều khiển toàn bộ trải nghiệm học thẻ Flashcard: Lật 3D hai mặt; Thao tác vuốt cảm ứng trên di động (Mobile Swipe Gesture) chống tràn canvas và giữ nguyên mặt sau khi vuốt; Thuật toán lặp lại ngắt quãng IPU Spaced Repetition 6 cấp cố định (`calculateNextReviewIPU`: `1 → 2 → 4 → 7 → 14 → 28 ngày`, lưu `dueDate`); Cơ chế củng cố Hai Cờ (Two-Flag Relearning: thẻ bấm "Chưa thuộc" bắt buộc phải bấm "Thuộc" 2 lần liên tiếp `masteryFlags: 2/2` mới tốt nghiệp phiên học); Cơ chế F5 Session Persistence lưu và khôi phục bền vững `remainingCardIds`, `studiedCardIds`, `forgottenCardIds`, `masteryFlagsById`; Nút "Học lại toàn bộ" nạp lại 100% thẻ gốc của học phần; Quản lý lịch phân bổ học tập theo lớp học của Admin (`StudySchedule`) theo múi giờ Việt Nam (UTC+7).
+Điều khiển toàn bộ trải nghiệm học thẻ Flashcard: Lật 3D hai mặt; Thao tác vuốt cảm ứng trên di động (Mobile Swipe Gesture) chống tràn canvas và giữ nguyên mặt sau khi vuốt; Thuật toán lặp lại ngắt quãng IPU Spaced Repetition 6 cấp cố định (`calculateNextReviewIPU`: `1 → 2 → 4 → 7 → 14 → 28 ngày`, lưu `dueDate`); Cơ chế củng cố Hai Cờ (Two-Flag Relearning: thẻ bấm "Chưa thuộc" bắt buộc phải bấm "Thuộc" 2 lần liên tiếp `masteryFlags: 2/2` mới tốt nghiệp phiên học); Giới hạn số lần học lại Relearning Retry Cap (khống chế tối đa 3 lần học lại để chống kẹt vòng lặp vô tận khi học sinh chưa thuộc); Cơ chế F5 Session Persistence lưu và khôi phục bền vững `remainingCardIds`, `studiedCardIds`, `forgottenCardIds`, `masteryFlagsById` với TTL 7 ngày; Nút "Học lại toàn bộ" nạp lại 100% thẻ gốc của học phần; Quản lý lịch phân bổ học tập theo lớp học của Admin (`StudySchedule`) theo múi giờ Việt Nam (UTC+7).
 
 #### 2. Thành phần mã nguồn liên kết
 | Tầng (Layer) | File & Đường dẫn | Trách nhiệm thực tế trong code |
 | :--- | :--- | :--- |
-| **Frontend UI** | [`frontend/src/components/LearnMode.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/LearnMode.jsx)<br/>[`frontend/src/components/ModeNavigation.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/ModeNavigation.jsx)<br/>[`frontend/src/components/DailyDueGreetingModal.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/DailyDueGreetingModal.jsx) | Giao diện thẻ 3D lật mặt; Nút gắn sao; Quick Edit thẻ inline; Bóc tách loại từ badge `(v), (n)` và câu ví dụ pre-line; Chặn lan truyền `onTouchStart` trên loa và dịch câu ví dụ; Modal chào ngày mới |
-| **Frontend Hook & Engine** | [`frontend/src/hooks/useStudySession.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/hooks/useStudySession.js)<br/>[`frontend/src/services/srsEngine.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/srsEngine.js)<br/>[`frontend/src/services/termParser.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/termParser.js) | Quản lý hàng đợi phiên học, Two-Flag Relearning, chèn thẻ chưa thuộc lùi lại 2-10 vị trí; Thuật toán IPU tính `dueDate`, `stage` (1-6); Parser thẻ |
+| **Frontend UI** | [`frontend/src/components/LearnMode.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/LearnMode.jsx)<br/>[`frontend/src/components/ModeNavigation.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/ModeNavigation.jsx)<br/>[`frontend/src/components/DailyDueGreetingModal.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/DailyDueGreetingModal.jsx)<br/>[`frontend/src/components/TermsList.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/TermsList.jsx) | Giao diện thẻ 3D lật mặt; Nút gắn sao; Quick Edit thẻ inline; Bóc tách loại từ badge `(v), (n)` và câu ví dụ pre-line; Chặn lan truyền `onTouchStart` trên loa và dịch câu ví dụ; Modal chào ngày mới; Danh sách từ vựng chi tiết |
+| **Frontend Hook & Engine** | [`frontend/src/hooks/useStudySession.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/hooks/useStudySession.js)<br/>[`frontend/src/services/srsEngine.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/srsEngine.js)<br/>[`frontend/src/services/termParser.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/termParser.js) | Quản lý hàng đợi phiên học, Two-Flag Relearning, Relearning Retry Cap (<= 3), chèn thẻ chưa thuộc lùi lại 2-10 vị trí; Thuật toán IPU tính `dueDate`, `stage` (1-6); Parser thẻ |
 | **Backend Router** | [`backend/routes/schedule_routes.py`](file:///Users/nguyenthoai/opencode/test/backend/routes/schedule_routes.py) | API lịch phân bổ học tập cho học viên tính theo múi giờ Việt Nam (UTC+7, hỗ trợ query param `?date=YYYY-MM-DD` cho time-travel) |
 | **Database Model** | `StudySchedule` trong [`backend/models.py`](file:///Users/nguyenthoai/opencode/test/backend/models.py) | Bảng `study_schedules`: `id`, `set_id`, `set_title`, `class_name` (`"all"`\|`"Lớp A"`), `scheduled_date` (`"YYYY-MM-DD"`), `note`, `created_by`, `created_at` |
 
@@ -163,6 +164,7 @@ Quản lý cây thư mục và danh sách bộ thẻ; Thẻ học lưu trữ dư
 * **Bộ test kiểm chứng**:
   ```bash
   pytest backend/tests/test_study_schedules.py backend/tests/test_card_front_side_playwright.py backend/tests/test_learn_mode_ipa_sync.py backend/tests/test_edit_card_flow.py -v
+  node --test frontend/tests/test_session_progress.test.js frontend/tests/test_srs_engine.test.js
   ```
 
 ---
@@ -170,26 +172,27 @@ Quản lý cây thư mục và danh sách bộ thẻ; Thẻ học lưu trữ dư
 ### 🔊 MODULE 4: Audio Engine & Multi-Tier TTS (Âm Thanh Đa Tầng, Kokoro & Azure Fallback)
 
 #### 1. Mục đích & Phạm vi nghiệp vụ
-Chuyển đổi văn bản thẻ học thành giọng đọc bản xứ tự nhiên; Kiến trúc âm thanh đa tầng kết hợp: In-browser Kokoro TTS (ONNX Web Worker) + Bộ 3 giọng Local server + Giọng Azure Speech fallback (`en-GB-SoniaNeural`); Bộ đệm âm thanh 2 tầng (Client WebAudio/Blob LRU 60 + Server Disk Cache vĩnh viễn không TTL + SQLite `AudioCache`); Quota rate limit chống cạn kiệt tài khoản Azure (Guest 10 wpm, User 45 wpm, Admin miễn trừ); Hàng đợi Render Farm cho tác vụ tổng hợp âm thanh nền.
+Chuyển đổi văn bản thẻ học thành giọng đọc bản xứ tự nhiên; Kiến trúc âm thanh đa tầng kết hợp: In-browser Kokoro TTS (ONNX Web Worker INT4 ~290MB) làm engine phát âm chính (Primary, 0đ cloud cost), phát tức thì qua WebAudio/HTML5 Audio priming; Giọng Azure Speech fallback đơn vị duy nhất (`en-GB-SoniaNeural`) khi Kokoro chưa tải xong hoặc gặp lỗi; Bộ đệm âm thanh đa tầng (IndexedDB `localAudioStorage.js` có dọn rác LRU, In-memory Blob/PCM cache, và Server Disk Cache vĩnh viễn không TTL + SQLite `AudioCache`); Hàng đợi ưu tiên (Priority Queue) sinh từ vựng chính trước câu ví dụ; Quota rate limit chống cạn kiệt tài khoản Azure (Guest 10 wpm, User 45 wpm, Admin miễn trừ); Hàng đợi Render Farm cho tác vụ tổng hợp âm thanh nền.
 
 #### 2. Thành phần mã nguồn liên kết
 | Tầng (Layer) | File & Đường dẫn | Trách nhiệm thực tế trong code |
 | :--- | :--- | :--- |
 | **Frontend UI** | [`frontend/src/components/HandsFreeAudioModal.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/HandsFreeAudioModal.jsx) | Modal học rảnh tay tự động phát âm lần lượt từng từ và định nghĩa theo vòng lặp |
-| **Frontend Engine**| [`frontend/src/services/audioEngine.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/audioEngine.js)<br/>[`frontend/src/services/kokoroClient.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/kokoroClient.js)<br/>[`frontend/src/services/kokoroWorker.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/kokoroWorker.js)<br/>[`frontend/src/services/localAudioStorage.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/localAudioStorage.js)<br/>[`frontend/src/services/prefetchWords.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/prefetchWords.js)<br/>[`frontend/src/services/lruCache.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/lruCache.js) | Điều phối âm thanh; Quản lý `audioBufferCache` (PCM) và `blobCache` (LRU 60 Blob URL); Tổng hợp giọng Kokoro in-browser qua Web Worker; Tải trước audio thẻ kế tiếp trong background |
+| **Frontend Engine**| [`frontend/src/services/audioEngine.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/audioEngine.js)<br/>[`frontend/src/services/kokoroClient.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/kokoroClient.js)<br/>[`frontend/src/services/kokoroWorker.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/kokoroWorker.js)<br/>[`frontend/src/services/localAudioStorage.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/localAudioStorage.js)<br/>[`frontend/src/services/prefetchWords.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/prefetchWords.js)<br/>[`frontend/src/services/lruCache.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/lruCache.js) | Điều phối âm thanh; Quản lý `audioBufferCache` (PCM) và `blobCache` (LRU 60 Blob URL); Tổng hợp giọng Kokoro in-browser qua Web Worker ONNX Q4 290MB; Lưu trữ IndexedDB với LRU eviction; Tải trước audio thẻ kế tiếp theo hàng đợi ưu tiên |
 | **Backend Router** | [`backend/routes/tts_routes.py`](file:///Users/nguyenthoai/opencode/test/backend/routes/tts_routes.py)<br/>[`backend/routes/render_routes.py`](file:///Users/nguyenthoai/opencode/test/backend/routes/render_routes.py) | API: `POST /api/tts` (phát audio), `POST /api/tts/prefetch` (tải đệm trước hàng loạt), API hàng đợi render farm (`/api/render/*`) |
-| **Backend Services**| [`backend/services/tts_service.py`](file:///Users/nguyenthoai/opencode/test/backend/services/tts_service.py)<br/>[`backend/services/voice_slots.py`](file:///Users/nguyenthoai/opencode/test/backend/services/voice_slots.py)<br/>[`backend/services/render_queue.py`](file:///Users/nguyenthoai/opencode/test/backend/services/render_queue.py)<br/>[`backend/services/audio_serve.py`](file:///Users/nguyenthoai/opencode/test/backend/services/audio_serve.py)<br/>[`backend/services/local_tts_service.py`](file:///Users/nguyenthoai/opencode/test/backend/services/local_tts_service.py) | Xây dựng SSML chuẩn XML; Ghi đĩa atomic (`.tmp` $\rightarrow$ `.mp3`); Tra cứu DB `lookup_db`; Danh mục canonical 3 giọng local + 1 Azure fallback |
+| **Backend Services**| [`backend/services/tts_service.py`](file:///Users/nguyenthoai/opencode/test/backend/services/tts_service.py)<br/>[`backend/services/voice_slots.py`](file:///Users/nguyenthoai/opencode/test/backend/services/voice_slots.py)<br/>[`backend/services/render_queue.py`](file:///Users/nguyenthoai/opencode/test/backend/services/render_queue.py)<br/>[`backend/services/audio_serve.py`](file:///Users/nguyenthoai/opencode/test/backend/services/audio_serve.py)<br/>[`backend/services/local_tts_service.py`](file:///Users/nguyenthoai/opencode/test/backend/services/local_tts_service.py) | Xây dựng SSML chuẩn XML; Ghi đĩa atomic (`.tmp` $\rightarrow$ `.mp3`); Tra cứu DB `lookup_db`; Danh mục canonical 3 giọng local + 1 Azure fallback Sonia |
 | **Database & Cache**| `cache/audio/<md5>.mp3`<br/>Model `AudioCache`, `RenderJob` trong [`backend/models.py`](file:///Users/nguyenthoai/opencode/test/backend/models.py) | - Disk cache lưu vĩnh viễn không thời hạn (No TTL)<br/>- `AudioCache`: `cache_key` PK, `voice`, `text`, `rate`, `pitch`, `mp3` (LargeBinary), `origin`<br/>- `RenderJob`: `cache_key` PK, `text`, `voice`, `status`, `attempts` |
 
-#### 3. Bảng Giọng Đọc Canonical trong `voice_slots.py`
-1. `local-nu-anh-nhe`: Giọng 1 (Nữ Anh nhẹ - **Mặc định toàn hệ thống**, kind="local")
-2. `local-nu-my-tre`: Giọng 2 (Nữ Mỹ, kind="local")
-3. `local-nam-my-teen`: Giọng 3 (Nam Mỹ teen, kind="local")
-4. `en-GB-SoniaNeural`: Giọng Azure Fallback (Nữ Anh chuẩn - khi giọng local chưa kịp render, kind="azure")
+#### 3. Bảng Giọng Đọc Canonical trong `voice_slots.py` & Kokoro
+1. `kokoro-v1.0-onnx-q4`: Giọng đọc On-Device chính (Web Worker in-browser, không tốn cloud cost)
+2. `local-nu-anh-nhe`: Giọng Local 1 (Nữ Anh nhẹ, kind="local")
+3. `local-nu-my-tre`: Giọng Local 2 (Nữ Mỹ trẻ, kind="local")
+4. `local-nam-my-teen`: Giọng Local 3 (Nam Mỹ teen, kind="local")
+5. `en-GB-SoniaNeural`: Giọng Azure Fallback (Nữ Anh chuẩn - khi giọng local/kokoro chưa kịp tải, kind="azure")
 
 #### 4. Danh sách Endpoints thực tế
 - `POST /api/tts`: Phát âm văn bản (kiểm tra disk cache $\rightarrow$ DB cache $\rightarrow$ Azure fallback synthesize $\rightarrow$ ghi atomic vào cache).
-- `POST /api/tts/prefetch`: Tải trước audio hàng loạt (tối đa 30 từ/lần gọi) vào cache ổ cứng dưới nền.
+- `POST /api/tts/prefetch`: Tải trước audio hàng loạt (tối đa 30 từ/lần gọi) vào cache ổ cứng dưới nền kèm kiểm tra rate limit cho mọi caller.
 - `POST /api/render/enqueue`: Đưa danh sách từ cần sinh giọng local vào hàng đợi RenderJob.
 - `GET /api/render/pending`: Worker lấy danh sách job đang chờ xử lý.
 - `POST /api/render/upload`: Worker tải file MP3 đã render lên server để lưu vào `AudioCache` và ổ đĩa.
@@ -210,6 +213,7 @@ Chuyển đổi văn bản thẻ học thành giọng đọc bản xứ tự nhi
 * **Bộ test kiểm chứng**:
   ```bash
   pytest backend/tests/test_tts.py backend/tests/test_audio_pipeline.py backend/tests/test_tts_prefetch_guard.py backend/tests/test_voice_slots.py backend/tests/test_render_farm.py -v
+  node --test frontend/tests/audioPrefetchManager.test.js frontend/tests/prefetchWords.test.js
   ```
 
 ---
@@ -217,28 +221,36 @@ Chuyển đổi văn bản thẻ học thành giọng đọc bản xứ tự nhi
 ### 🎮 MODULE 5: Interactive Learning Mini-Games (Trò Chơi Tương Tác Củng Cố Từ Vựng)
 
 #### 1. Mục đích & Phạm vi nghiệp vụ
-Cung cấp các chế độ mini-game tương tác nhanh củng cố trí nhớ ngắn và dài hạn: Ghép thẻ nối cặp từ-nghĩa tính giây (Match Mode), Luyện gõ chính tả nghe âm thanh (Spelling Mode), và Kiểm tra trắc nghiệm 4 lựa chọn (Quiz Mode); Sảnh chờ Lobby tích hợp Deck Selector cho phép ôn bộ hiện tại, từ vừa học (`recentLearnedCards`), hoặc toàn bộ thư mục.
+Cung cấp các chế độ mini-game tương tác nhanh củng cố trí nhớ ngắn và dài hạn: Ghép thẻ nối cặp từ-nghĩa tính giây (Match Mode), Luyện gõ chính tả nghe âm thanh (Spelling Mode), và Kiểm tra trắc nghiệm 4 lựa chọn (Quiz Mode); Sảnh chờ Lobby tích hợp Deck Selector cho phép ôn bộ hiện tại, từ vừa học (`recentLearnedCards`), hoặc toàn bộ thư mục; Cơ chế lọc trùng lặp thẻ (Card Deduplication) và kiểm tra tối thiểu 4 thẻ (4-Card Guard) để chống treo vòng lặp vô tận khi bộ từ quá ngắn.
 
 #### 2. Thành phần mã nguồn liên kết
 | Tầng (Layer) | File & Đường dẫn | Trách nhiệm thực tế trong code |
 | :--- | :--- | :--- |
-| **Frontend UI** | [`frontend/src/components/MatchMode.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/MatchMode.jsx)<br/>[`frontend/src/components/SpellingMode.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/SpellingMode.jsx)<br/>[`frontend/src/components/QuizMode.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/QuizMode.jsx) | Giao diện lưới ô ghép cặp, hiệu ứng rung khi chọn sai; Giao diện gõ từ kèm phím nghe loa; Giao diện trắc nghiệm tính điểm |
-| **Frontend Engines**| [`frontend/src/services/matchEngine.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/matchEngine.js)<br/>[`frontend/src/services/spellingEngine.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/spellingEngine.js)<br/>[`frontend/src/services/quizEngine.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/quizEngine.js) | Sinh ma trận ô xáo trộn; Tính toán đồng hồ bấm giờ (timer); Chuẩn hoá chuỗi so khớp đáp án (bỏ khoảng trắng, không phân biệt hoa thường); Sinh 3 đáp án nhiễu logic |
+| **Frontend UI** | [`frontend/src/components/MatchMode.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/MatchMode.jsx)<br/>[`frontend/src/components/SpellingMode.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/SpellingMode.jsx)<br/>[`frontend/src/components/QuizMode.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/QuizMode.jsx) | Giao diện lưới ô ghép cặp, hiệu ứng rung khi chọn sai; Giao diện gõ từ kèm phím nghe loa; Giao diện trắc nghiệm tính điểm; Cảnh báo khi bộ thẻ dưới 4 từ |
+| **Frontend Engines**| [`frontend/src/services/matchEngine.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/matchEngine.js)<br/>[`frontend/src/services/spellingEngine.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/spellingEngine.js)<br/>[`frontend/src/services/quizEngine.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/quizEngine.js) | Sinh ma trận ô xáo trộn; Khử trùng lặp ID thẻ; Tính toán đồng hồ bấm giờ (timer); Chuẩn hoá chuỗi so khớp đáp án (bỏ khoảng trắng, chuẩn hoá dấu câu và dấu nháy); Sinh 3 đáp án nhiễu logic |
 
 #### 3. Kỹ thuật bắt bệnh & phát hiện lỗi logic (Debug Matrix)
 * **Triệu chứng 1**: Ô ghép thẻ chọn đúng nhưng hệ thống vẫn báo sai và rung đỏ.
   * *Nguyên nhân*: Định nghĩa chứa ký tự ẩn (newline `\n` hoặc khoảng trắng thừa ở cuối) khiến phép so sánh `id` hoặc chuỗi bị lệch.
   * *Soi ngay*: `frontend/src/services/matchEngine.js` (hàm kiểm tra `checkMatch(tile1, tile2)`).
 * **Triệu chứng 2**: Chế độ chính tả học sinh gõ đúng từ nhưng bị chấm sai.
-  * *Nguyên nhân*: Hàm đối chiếu chưa gọi `.trim().toLowerCase()` hoặc không loại bỏ dấu câu bao quanh từ.
+  * *Nguyên nhân*: Hàm đối chiếu chưa gọi `.trim().toLowerCase()` hoặc không loại bỏ dấu câu / dấu nháy bao quanh từ.
   * *Soi ngay*: `frontend/src/services/spellingEngine.js` (hàm `validateSpelling`).
+* **Triệu chứng 3**: Mini-game bị đơ hoặc xoay vô hạn khi mở bộ từ chỉ có 1-3 thẻ.
+  * *Nguyên nhân*: Thiếu 4-card guard, thuật toán sinh câu hỏi trắc nghiệm không đủ phương án nhiễu.
+  * *Soi ngay*: `frontend/src/services/quizEngine.js` và `frontend/src/components/QuizMode.jsx`.
+* **Bộ test kiểm chứng**:
+  ```bash
+  node --test frontend/tests/test_match_engine.test.js frontend/tests/test_spelling_engine.test.js
+  pytest backend/tests/test_ui_playwright.py -v
+  ```
 
 ---
 
 ### 🤖 MODULE 6: AI Generation & Linguistic Enrichment (Trợ Lý AI & Phiên Âm Ngữ Âm)
 
 #### 1. Mục đích & Phạm vi nghiệp vụ
-Sử dụng LLM (OpenCode Zen / Groq / OpenAI) qua LLM Router để tự động sinh định nghĩa, ví dụ ngữ cảnh song ngữ Anh-Việt; Tra cứu từ điển offline tức thì (3000+ từ vựng phổ biến trong `commonVocab.js`); Tự động sinh phiên âm quốc tế chuẩn IPA (International Phonetic Alphabet) qua CMU Pronouncing Dictionary (`phonetics_service.py`).
+Sử dụng LLM (OpenCode Zen / Groq / OpenAI) qua LLM Router để tự động sinh định nghĩa, ví dụ ngữ cảnh song ngữ Anh-Việt; Cơ chế phân tích cú pháp JSON linh hoạt (Markdown JSON resilience) bóc tách JSON an toàn khi model trả về markdown code fence; Phân tách delimiters để ngăn chặn Prompt Injection; Tra cứu từ điển offline tức thì (3000+ từ vựng phổ biến trong `commonVocab.js`); Tự động sinh phiên âm quốc tế chuẩn IPA (International Phonetic Alphabet) qua CMU Pronouncing Dictionary nạp 1 lần vào bộ nhớ (`phonetics_service.py`).
 
 #### 2. Thành phần mã nguồn liên kết
 | Tầng (Layer) | File & Đường dẫn | Trách nhiệm thực tế trong code |
@@ -246,7 +258,7 @@ Sử dụng LLM (OpenCode Zen / Groq / OpenAI) qua LLM Router để tự động
 | **Frontend UI** | [`frontend/src/components/TermAutocompleteInput.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/TermAutocompleteInput.jsx) | Ô nhập thông minh tự gợi ý từ vựng và tự điền khi người dùng đang gõ |
 | **Frontend Services**| [`frontend/src/services/dictionaryService.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/dictionaryService.js)<br/>[`frontend/src/services/wiktionaryService.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/wiktionaryService.js)<br/>[`frontend/src/services/commonVocab.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/commonVocab.js)<br/>[`frontend/src/services/exampleMatcher.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/exampleMatcher.js) | Kho 3000+ từ vựng offline; Tra cứu định nghĩa tức thì không tốn request mạng; Khớp ví dụ mẫu theo từ loại |
 | **Backend Router** | [`backend/routes/ai_routes.py`](file:///Users/nguyenthoai/opencode/test/backend/routes/ai_routes.py)<br/>[`backend/routes/import_routes.py`](file:///Users/nguyenthoai/opencode/test/backend/routes/import_routes.py) | Endpoints sinh nội dung AI và phiên âm IPA |
-| **Backend Services**| [`backend/services/ai_service.py`](file:///Users/nguyenthoai/opencode/test/backend/services/ai_service.py)<br/>[`backend/services/llm_router.py`](file:///Users/nguyenthoai/opencode/test/backend/services/llm_router.py)<br/>[`backend/services/phonetics_service.py`](file:///Users/nguyenthoai/opencode/test/backend/services/phonetics_service.py)<br/>[`backend/services/image_service.py`](file:///Users/nguyenthoai/opencode/test/backend/services/image_service.py) | Router chuyển mạch LLM; Cost Guard kiểm soát token; Tạo phiên âm IPA bằng CMUdict |
+| **Backend Services**| [`backend/services/ai_service.py`](file:///Users/nguyenthoai/opencode/test/backend/services/ai_service.py)<br/>[`backend/services/llm_router.py`](file:///Users/nguyenthoai/opencode/test/backend/services/llm_router.py)<br/>[`backend/services/phonetics_service.py`](file:///Users/nguyenthoai/opencode/test/backend/services/phonetics_service.py)<br/>[`backend/services/image_service.py`](file:///Users/nguyenthoai/opencode/test/backend/services/image_service.py) | Router chuyển mạch LLM; Cost Guard kiểm soát token; Cách ly delimiters chống Prompt Injection; Tạo phiên âm IPA bằng CMUdict in-memory |
 
 #### 3. Danh sách Endpoints thực tế
 - `POST /api/ai/enrich`: Sinh định nghĩa và câu ví dụ song ngữ cho danh sách từ vựng.
@@ -259,7 +271,7 @@ Sử dụng LLM (OpenCode Zen / Groq / OpenAI) qua LLM Router để tự động
 #### 4. Kỹ thuật bắt bệnh & phát hiện lỗi logic (Debug Matrix)
 * **Triệu chứng 1**: Bấm nút AI sinh ví dụ thì spinner quay mãi rồi báo lỗi 500 hoặc nội dung rỗng.
   * *Bản chất*: LLM trả về markdown bọc trong \`\`\`json\`\`\` khiến parser bị crash, hoặc API Key bị hết hạn/rate limit.
-  * *Soi ngay*: `backend/services/ai_service.py` (hàm bóc tách regex JSON) và `backend/.env`.
+  * *Soi ngay*: `backend/services/ai_service.py` (hàm bóc tách regex JSON an toàn) và `backend/.env`.
 * **Triệu chứng 2**: Thẻ hiển thị lỗi ký tự lạ ở phần phiên âm IPA.
   * *Bản chất*: Từ điển CMUdict không có từ đó (từ ghép hoặc từ mới) và hàm fallback chưa xử lý ký tự đặc biệt.
   * *Soi ngay*: `backend/services/phonetics_service.py`.
@@ -273,15 +285,15 @@ Sử dụng LLM (OpenCode Zen / Groq / OpenAI) qua LLM Router để tự động
 ### 🔔 MODULE 7: Push Notifications, Streaks & Activity Tracking (Thông Báo Nhắc Nhở & Điểm Danh)
 
 #### 1. Mục đích & Phạm vi nghiệp vụ
-Duy trì thói quen học tập hàng ngày qua Web Push API VAPID chuẩn; Worker chạy ngầm mỗi 60 giây trong `main.py` (`periodic_due_reminders_worker`) quét học viên có `reminder_time` trùng phút hiện tại và có thẻ tới hạn để bắn thông báo; Ghi nhận chuỗi ngày học liên tục (`calculateStreak`); Lưu vết hoạt động học tập (`UserActivityLog`) phục vụ báo cáo tiến độ.
+Duy trì thói quen học tập hàng ngày qua Web Push API VAPID chuẩn; Worker chạy ngầm mỗi 60 giây trong `main.py` (`periodic_due_reminders_worker`) quét học viên có `reminder_time` trùng phút hiện tại và có thẻ tới hạn để bắn thông báo; Chạy webpush bất đồng bộ qua `asyncio.to_thread` để không chặn Event Loop; Tự động dọn rác các subscription chết (`_send_and_prune` dọn 404/410 Gone); Ghi nhận chuỗi ngày học liên tục (`calculateStreak`) và biểu đồ hoạt động 30 ngày (30-day heatmap) theo múi giờ địa phương GMT+7; Lưu vết hoạt động học tập (`UserActivityLog`) phục vụ báo cáo tiến độ.
 
 #### 2. Thành phần mã nguồn liên kết
 | Tầng (Layer) | File & Đường dẫn | Trách nhiệm thực tế trong code |
 | :--- | :--- | :--- |
-| **Frontend UI** | [`frontend/src/components/ReminderOnboardingModal.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/ReminderOnboardingModal.jsx)<br/>[`frontend/src/components/AnalyticsModal.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/AnalyticsModal.jsx) | Modal xin quyền bật thông báo giờ học mỗi ngày; Modal hiển thị biểu đồ thống kê năng suất học tập |
-| **Frontend Services**| [`frontend/src/services/pushNotification.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/pushNotification.js)<br/>[`frontend/src/services/notificationService.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/notificationService.js)<br/>[`frontend/src/services/streakService.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/streakService.js)<br/>[`frontend/src/services/analyticsEngine.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/analyticsEngine.js) | Đăng ký Service Worker; Gửi subscription endpoint lên BE; Tính toán chuỗi ngày học (`currentStreak`, `longestStreak`); Ghi nhật ký học cục bộ |
+| **Frontend UI** | [`frontend/src/components/ReminderOnboardingModal.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/ReminderOnboardingModal.jsx)<br/>[`frontend/src/components/AnalyticsModal.jsx`](file:///Users/nguyenthoai/opencode/test/frontend/src/components/AnalyticsModal.jsx) | Modal xin quyền bật thông báo giờ học mỗi ngày; Modal hiển thị biểu đồ thống kê năng suất học tập và heatmap 30 ngày |
+| **Frontend Services**| [`frontend/src/services/pushNotification.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/pushNotification.js)<br/>[`frontend/src/services/notificationService.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/notificationService.js)<br/>[`frontend/src/services/streakService.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/streakService.js)<br/>[`frontend/src/services/analyticsEngine.js`](file:///Users/nguyenthoai/opencode/test/frontend/src/services/analyticsEngine.js) | Đăng ký Service Worker; Gửi subscription endpoint lên BE; Tính toán chuỗi ngày học (`currentStreak`, `longestStreak`) theo GMT+7; Ghi nhật ký học cục bộ |
 | **Backend Router** | [`backend/routes/push_routes.py`](file:///Users/nguyenthoai/opencode/test/backend/routes/push_routes.py)<br/>[`backend/routes/report_routes.py`](file:///Users/nguyenthoai/opencode/test/backend/routes/report_routes.py)<br/>[`backend/routes/sync_routes.py`](file:///Users/nguyenthoai/opencode/test/backend/routes/sync_routes.py) | API push notifications, báo cáo học tập và đồng bộ activity log |
-| **Backend Services**| [`backend/services/activity_service.py`](file:///Users/nguyenthoai/opencode/test/backend/services/activity_service.py)<br/>`backend/main.py` (`periodic_due_reminders_worker`) | Quản lý tiến trình gửi push định kỳ (Non-blocking worker trong asyncio.to_thread); Lưu vết và tổng hợp hoạt động học viên |
+| **Backend Services**| [`backend/services/activity_service.py`](file:///Users/nguyenthoai/opencode/test/backend/services/activity_service.py)<br/>`backend/main.py` (`periodic_due_reminders_worker`) | Quản lý tiến trình gửi push định kỳ (Non-blocking worker trong `asyncio.to_thread`); Dọn rác subscription lỗi; Lưu vết và tổng hợp hoạt động học viên |
 | **Database Model** | `PushSubscription`, `UserActivityLog` trong [`backend/models.py`](file:///Users/nguyenthoai/opencode/test/backend/models.py) | - `PushSubscription`: `id`, `user_id`, `endpoint` (Unique Text), `p256dh`, `auth`, `user_agent`, `created_at`<br/>- `UserActivityLog`: `id`, `user_id`, `activity_date` (`"YYYY-MM-DD"`), `cards_studied`, `reviews_count`, `correct_count`, `incorrect_count`, `study_seconds`, `tts_count`, `ai_count`, `created_at`, `updated_at` |
 
 #### 3. Danh sách Endpoints thực tế
@@ -312,7 +324,7 @@ Duy trì thói quen học tập hàng ngày qua Web Push API VAPID chuẩn; Work
 ### ⚙️ MODULE 8: Administration, System Operations & Feedback (Quản Trị Hệ Thống & Vận Hành)
 
 #### 1. Mục đích & Phạm vi nghiệp vụ
-Bảng điều khiển dành riêng cho Quản trị viên (Admin Workspace): Phê duyệt thành viên mới, thu hồi quyền, chuyển đổi vai trò (`toggle-role`), phân bổ học sinh vào lớp học (`class_name`), reset mật khẩu học viên; Giám sát dung lượng đĩa và bộ nhớ cache audio; Tiếp nhận và xử lý phản hồi báo lỗi từ người dùng (Feedback & Bug Report); Quản lý hàng đợi tổng hợp âm thanh (Render Farm).
+Bảng điều khiển dành riêng cho Quản trị viên (Admin Workspace): Phê duyệt thành viên mới, thu hồi quyền, chuyển đổi vai trò (`toggle-role`), phân bổ học sinh vào lớp học (`class_name`), reset mật khẩu học viên; Cơ chế chống Admin tự hạ quyền hoặc tự xóa chính mình (Self-lockout guard); Giám sát dung lượng đĩa và bộ nhớ cache audio với bộ đệm cache 60 giây (tránh đọc đĩa liên tục); Tiếp nhận và xử lý phản hồi báo lỗi từ người dùng (Feedback & Bug Report) có lọc escape HTML chống Stored XSS; Quản lý hàng đợi tổng hợp âm thanh (Render Farm).
 
 #### 2. Thành phần mã nguồn liên kết
 | Tầng (Layer) | File & Đường dẫn | Trách nhiệm thực tế trong code |
@@ -325,14 +337,14 @@ Bảng điều khiển dành riêng cho Quản trị viên (Admin Workspace): Ph
 #### 3. Danh sách Endpoints thực tế
 - `GET /api/admin/users`: Lấy danh sách toàn bộ người dùng kèm thông tin lớp, trạng thái duyệt `is_approved`, vai trò `role`.
 - `POST /api/admin/users/{user_id}/approve`: Duyệt tài khoản cho phép đăng nhập.
-- `POST /api/admin/users/{user_id}/revoke`: Thu hồi quyền truy cập của tài khoản.
-- `POST /api/admin/users/{user_id}/toggle-role`: Chuyển đổi giữa quyền `admin` và `user`.
+- `POST /api/admin/users/{user_id}/revoke`: Thu hồi quyền truy cập của tài khoản (chặn tự thu hồi chính mình).
+- `POST /api/admin/users/{user_id}/toggle-role`: Chuyển đổi giữa quyền `admin` và `user` (chặn tự hạ quyền chính mình).
 - `POST /api/admin/users/{user_id}/class`: Phân bổ học viên vào lớp học (`class_name`).
 - `POST /api/admin/users/{user_id}/reset-password`: Reset mật khẩu học viên về mật khẩu chỉ định (mặc định "123456").
-- `DELETE /api/admin/users/{user_id}`: Xoá vĩnh viễn tài khoản học viên và toàn bộ dữ liệu kèm theo (cascade).
+- `DELETE /api/admin/users/{user_id}`: Xoá vĩnh viễn tài khoản học viên và toàn bộ dữ liệu kèm theo (cascade, chặn tự xoá chính mình).
 - `GET /api/admin/class-progress?class_name=...`: Xem tiến độ học tập chi tiết của từng lớp.
-- `GET /admin/disk`: Kiểm tra số lượng file MP3 cache, dung lượng byte cache và dung lượng trống của ổ đĩa (Read-only, không xóa).
-- `POST /api/feedback`: Học viên gửi phản hồi góp ý hoặc báo lỗi thẻ.
+- `GET /admin/disk`: Kiểm tra số lượng file MP3 cache, dung lượng byte cache và dung lượng trống của ổ đĩa (Read-only, cache 60s).
+- `POST /api/feedback`: Học viên gửi phản hồi góp ý hoặc báo lỗi thẻ (bọc escape HTML).
 - `GET /api/admin/feedbacks`: Admin xem danh sách góp ý của học viên.
 - `POST /api/admin/feedbacks/{feedback_id}/status`: Đổi trạng thái feedback (`open` $\rightarrow$ `resolved`).
 - `DELETE /api/admin/feedbacks/{feedback_id}`: Xóa feedback.
@@ -390,13 +402,13 @@ flowchart TD
 
 | Module | Files Frontend Trọng Tâm | Files Backend Trọng Tâm | Test Command Trọng Tâm (Chạy Ngay) |
 | :--- | :--- | :--- | :--- |
-| **M1: Auth** | `AuthModal.jsx`, `services/auth.js` | `auth_routes.py`, `auth.py`, `models.py` (`User`), `email_service.py` | `pytest backend/tests/test_auth_and_db.py backend/tests/test_email_approval_and_password.py -v` |
-| **M2: Vocab & Scraper** | `CreateSetModal.jsx`, `ImportModal.jsx`, `TermsList.jsx`, `storage.js`, `syncDiff.js` | `sync_routes.py`, `import_routes.py`, `quizlet_scraper.py`, `models.py` (`StudySet`) | `pytest backend/tests/test_sync_delta.py backend/tests/test_sync_delete.py backend/tests/test_ai_and_scraper.py -v` |
-| **M3: Study & SRS** | `LearnMode.jsx`, `useStudySession.js`, `srsEngine.js`, `termParser.js` | `schedule_routes.py`, `models.py` (`StudySchedule`) | `pytest backend/tests/test_study_schedules.py backend/tests/test_card_front_side_playwright.py -v` |
-| **M4: Audio & TTS** | `audioEngine.js`, `kokoroClient.js`, `prefetchWords.js`, `HandsFreeAudioModal.jsx` | `tts_routes.py`, `tts_service.py`, `voice_slots.py`, `render_queue.py`, `render_routes.py` | `pytest backend/tests/test_tts.py backend/tests/test_audio_pipeline.py backend/tests/test_tts_prefetch_guard.py -v` |
-| **M5: Mini-Games** | `MatchMode.jsx`, `SpellingMode.jsx`, `QuizMode.jsx`, `matchEngine.js` | `models.py` (`StudySet`), Audio endpoints | `pytest backend/tests/test_ui_playwright.py -v` |
+| **M1: Auth** | `AuthModal.jsx`, `services/auth.js` | `auth_routes.py`, `auth.py`, `models.py` (`User`), `email_service.py` | `pytest backend/tests/test_auth_and_db.py backend/tests/test_email_approval_and_password.py backend/tests/test_admin_kick.py -v` |
+| **M2: Vocab & Scraper** | `CreateSetModal.jsx`, `ImportModal.jsx`, `FolderModal.jsx`, `TermsList.jsx`, `storage.js`, `syncDiff.js`, `exportFolderEngine.js` | `sync_routes.py`, `import_routes.py`, `quizlet_scraper.py`, `sheet_service.py`, `import_queue.py`, `models.py` (`StudySet`) | `pytest backend/tests/test_sync_delta.py backend/tests/test_sync_delete.py backend/tests/test_import_queue.py backend/tests/test_sheet_importer.py -v` |
+| **M3: Study & SRS** | `LearnMode.jsx`, `useStudySession.js`, `srsEngine.js`, `termParser.js`, `TermsList.jsx` | `schedule_routes.py`, `models.py` (`StudySchedule`) | `pytest backend/tests/test_study_schedules.py backend/tests/test_card_front_side_playwright.py -v`<br/>`node --test frontend/tests/test_session_progress.test.js frontend/tests/test_srs_engine.test.js` |
+| **M4: Audio & TTS** | `audioEngine.js`, `kokoroClient.js`, `kokoroWorker.js`, `localAudioStorage.js`, `prefetchWords.js`, `HandsFreeAudioModal.jsx` | `tts_routes.py`, `tts_service.py`, `voice_slots.py`, `render_queue.py`, `render_routes.py` | `pytest backend/tests/test_tts.py backend/tests/test_audio_pipeline.py backend/tests/test_tts_prefetch_guard.py -v`<br/>`node --test frontend/tests/audioPrefetchManager.test.js frontend/tests/prefetchWords.test.js` |
+| **M5: Mini-Games** | `MatchMode.jsx`, `SpellingMode.jsx`, `QuizMode.jsx`, `matchEngine.js`, `spellingEngine.js`, `quizEngine.js` | `models.py` (`StudySet`), Audio endpoints | `node --test frontend/tests/test_match_engine.test.js frontend/tests/test_spelling_engine.test.js`<br/>`pytest backend/tests/test_ui_playwright.py -v` |
 | **M6: AI & Phonetics** | `TermAutocompleteInput.jsx`, `dictionaryService.js`, `commonVocab.js` | `ai_routes.py`, `ai_service.py`, `phonetics_service.py`, `llm_router.py` | `pytest backend/tests/test_llm_router.py backend/tests/test_phonetics.py backend/tests/test_ai_cost_guards.py -v` |
-| **M7: Push & Streaks** | `pushNotification.js`, `streakService.js`, `AnalyticsModal.jsx` | `push_routes.py`, `activity_service.py`, `report_routes.py`, `models.py` (`UserActivityLog`) | `pytest backend/tests/test_push_routes.py backend/tests/test_activity_service.py backend/tests/test_report_routes.py -v` |
+| **M7: Push & Streaks** | `pushNotification.js`, `streakService.js`, `AnalyticsModal.jsx` | `push_routes.py`, `activity_service.py`, `report_routes.py`, `models.py` (`UserActivityLog`) | `pytest backend/tests/test_push_routes.py backend/tests/test_push_worker_nonblocking.py backend/tests/test_activity_service.py -v` |
 | **M8: Admin & Ops** | `AdminWorkspace.jsx`, `FeedbackModal.jsx`, `AdminModal.jsx` | `auth_routes.py` (admin), `admin_disk.py`, `feedback_routes.py`, `render_routes.py` | `pytest backend/tests/test_admin_seed.py backend/tests/test_admin_kick.py backend/tests/test_feedback_and_security.py -v` |
 
 ---

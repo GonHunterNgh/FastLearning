@@ -13,7 +13,7 @@ import {
   getNotificationPermission,
   requestNotificationPermission,
 } from '../services/notificationService';
-import { isMobileDevice } from '../services/pushNotification';
+import { isMobileDevice, requestAndSubscribePush } from '../services/pushNotification';
 import { useModalGuards } from '../hooks/useModalGuards';
 
 function getTimeGreeting() {
@@ -43,9 +43,15 @@ export default function DailyDueGreetingModal({
 
   const handleEnableNotification = async () => {
     setIsRequestingNotif(true);
-    const granted = await requestNotificationPermission();
-    setNotificationState(granted ? 'granted' : 'denied');
-    setIsRequestingNotif(false);
+    try {
+      await requestAndSubscribePush();
+      setNotificationState('granted');
+    } catch {
+      const granted = await requestNotificationPermission();
+      setNotificationState(granted ? 'granted' : 'denied');
+    } finally {
+      setIsRequestingNotif(false);
+    }
   };
 
   return (
