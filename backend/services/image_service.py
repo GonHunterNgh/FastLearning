@@ -1,8 +1,21 @@
 import re
+import ipaddress
 import urllib.request
 import urllib.parse
 import asyncio
 from typing import List
+
+def _is_private_host(host: str) -> bool:
+    if not host:
+        return True
+    host_lower = host.lower().strip()
+    if host_lower in ("localhost", "0.0.0.0"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host_lower)
+        return ip.is_private or ip.is_reserved or ip.is_loopback or ip.is_link_local
+    except ValueError:
+        return False
 
 def _fetch_bing_images_sync(query: str, max_results: int = 4) -> List[str]:
     cleaned = (query or "").strip()
@@ -31,10 +44,17 @@ def _fetch_bing_images_sync(query: str, max_results: int = 4) -> List[str]:
             seen = set()
             for u in raw_murls:
                 u_clean = u.strip()
-                # Security: Only allow https/http schemes, disallow javascript, data, or internal protocols
-                if not (u_clean.startswith("https://") or u_clean.startswith("http://")):
+                try:
+                    parsed = urllib.parse.urlparse(u_clean)
+                except Exception:
                     continue
-                if any(bad in u_clean.lower() for bad in ("javascript:", "data:", "localhost", "127.0.0.1")):
+                # Security: Only allow https/http schemes, reject private hosts & dangerous protocols
+                if parsed.scheme not in ("http", "https"):
+                    continue
+                host = parsed.hostname or ""
+                if not host or _is_private_host(host):
+                    continue
+                if any(bad in u_clean.lower() for bad in ("javascript:", "data:")):
                     continue
                 
                 if u_clean not in seen:

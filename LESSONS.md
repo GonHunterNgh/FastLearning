@@ -58,6 +58,7 @@
 - [2026-10-02] [Testing/OpenCode CLI Scope] Gửi prompt phân tích quá dài hoặc đa câu hỏi cho OpenCode CLI (`opencode/mimo-v2.6-flash-free`) gây treo process quá 120s -> Giữ đúng vai trò OpenCode thuần túy cho Testing / Red Team QA; prompt gửi sang OpenCode phải chia nhỏ (chunked), đơn nhiệm và có tiêu chí pass/fail nhị phân rõ ràng.
 
 ## AI Router & Translation
+- [2026-10-18] [AI/Phonetics & QA Watchdog] Diff quá lớn (~27k chars) gây HTTP 400 Context Length trên local LLM và prompt injection nếu nhúng trực tiếp chuỗi vào AI prompt -> Dùng json.dumps với chỉ thị DATA, nén diff -U1 trên các file đích khi gọi QA Tester, và đặt 90s Watchdog Liveness Guard để tự động bắt mạch, tránh treo tiến trình.
 - [2026-10-02] [AI Router/Google Translate GTX User-Agent] Endpoint GTX Google Translate công khai trả về lỗi 403 Forbidden hoặc chuỗi rỗng khi gọi bằng HTTP client mặc định (`httpx`) -> BẮT BUỘC cấu hình browser User-Agent chuẩn (`Mozilla/5.0 (Windows NT 10.0; Win64; x64)...`) trong request headers để đảm bảo tỷ lệ thành công 100%.
 - [2026-10-02] [Frontend/React TDZ in App.jsx] Khai báo hàm `handleShareSet` ở đầu file có chứa dependency `[activeSet]` trong khi biến `activeSet` được khai báo bằng `const` ở dòng 461 gây lỗi Temporal Dead Zone (`ReferenceError: Cannot access 'activeSet' before initialization`) làm sập toàn bộ mount React -> BẮT BUỘC đặt các hàm handler sử dụng state/derived state ở phía dưới dòng khai báo state tương ứng.
 

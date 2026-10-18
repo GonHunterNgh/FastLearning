@@ -42,7 +42,8 @@ class LLMRouter:
     def mark_key_cooldown(self, key: str, cooldown_seconds: int = 60):
         if key:
             self._cooldowns[key] = time.time() + cooldown_seconds
-            logger.warning(f"Groq API key {key[:8]}... put on cooldown for {cooldown_seconds}s")
+            key_index = self._keys.index(key) if key in self._keys else -1
+            logger.warning(f"Groq API key at index {key_index} put on cooldown for {cooldown_seconds}s")
 
     async def translate_text(
         self,

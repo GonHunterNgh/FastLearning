@@ -226,3 +226,13 @@ def test_enrich_result_cached_by_normalized_word_batch(monkeypatch):
     second = asyncio.run(service.enrich_words(["  cat ", "DOG"]))
     assert len(_FakeAsyncClient.captured_payloads) == posts_after_first
     assert [c["term"] for c in second] == [c["term"] for c in first]
+
+
+def test_ai_routes_generic_500_message(approved_user):
+    headers = {"Authorization": f"Bearer {approved_user['token']}"}
+    with patch("services.ai_service.AIService.enrich_words", side_effect=RuntimeError("Internal Secret DB leak")):
+        res = client.post("/api/ai/enrich", json={"words": ["cat"]}, headers=headers)
+        assert res.status_code == 500
+        assert res.json()["detail"] == "Lỗi xử lý, vui lòng thử lại."
+        assert "Internal Secret DB leak" not in res.text
+
