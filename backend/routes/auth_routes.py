@@ -1,4 +1,5 @@
 import re
+import secrets
 import html
 import json
 import time
@@ -50,6 +51,9 @@ class ForgotPasswordRequest(BaseModel):
 class AdminResetPasswordRequest(BaseModel):
     new_password: Optional[str] = Field("123456", min_length=6, max_length=100)
 
+class ApproveByTokenRequest(BaseModel):
+    token: str = Field(..., min_length=1)
+
 @router.post("/auth/register")
 @rate_limit(max_requests=5, window_seconds=60, endpoint_name="auth_register", bypass_authenticated=False)
 def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, request: Request, db: Session = Depends(get_db)):
@@ -73,25 +77,34 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
         )
 
     import config
-    user_count = db.query(User).count()
-    is_first_user = (user_count == 0)
+    from sqlalchemy.exc import IntegrityError
     has_valid_invite = bool(req.invite_code and req.invite_code.strip() == config.INVITE_CODE)
-    is_approved = True if (is_first_user or has_valid_invite) else False
-    role = "admin" if is_first_user else "user"
 
-    new_user = User(
-        username=clean_username,
-        hashed_password=hash_password(req.password),
-        full_name=req.full_name.strip() if req.full_name else clean_username,
-        role=role,
-        is_approved=is_approved,
-    )
-    db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
+    for _attempt in range(2):
+        try:
+            is_first_user = db.query(User).with_for_update().count() == 0
+            is_approved = True if (is_first_user or has_valid_invite) else False
+            role = "admin" if is_first_user else "user"
+
+            new_user = User(
+                username=clean_username,
+                hashed_password=hash_password(req.password),
+                full_name=req.full_name.strip() if req.full_name else clean_username,
+                role=role,
+                is_approved=is_approved,
+            )
+            db.add(new_user)
+            db.commit()
+            db.refresh(new_user)
+            break
+        except IntegrityError:
+            db.rollback()
+            if _attempt == 1:
+                raise
+            continue
 
     if is_approved:
-        token = create_access_token({"sub": str(new_user.id), "username": new_user.username, "role": new_user.role})
+        token = create_access_token({"sub": str(new_user.id), "username": new_user.username, "role": new_user.role, "tv": new_user.token_version or 0})
         return {
             "success": True,
             "is_approved": True,
@@ -163,8 +176,10 @@ def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db
             if until <= now:
                 _account_lockout_until.pop(k, None)
 
-    # 1. Check if account is temporarily locked
-    lock_until = _account_lockout_until.get(clean_username, 0)
+    # 1. Check if account is temporarily locked (keyed by ip + username)
+    client_ip = request.client.host if request.client else "unknown"
+    lock_key = (client_ip, clean_username)
+    lock_until = _account_lockout_until.get(lock_key, 0)
     if now < lock_until:
         remaining_secs = int(lock_until - now)
         remaining_mins = max(1, math.ceil(remaining_secs / 60))
@@ -179,27 +194,26 @@ def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db
     # 2. Check credentials
     if not user or not verify_password(req.password, user.hashed_password):
         cutoff = now - 900 # 15 minutes window
-        recent_fails = [t for t in _failed_login_attempts[clean_username] if t > cutoff]
+        recent_fails = [t for t in _failed_login_attempts.get(lock_key, []) if t > cutoff]
         recent_fails.append(now)
-        _failed_login_attempts[clean_username] = recent_fails
+        _failed_login_attempts[lock_key] = recent_fails
 
         if len(recent_fails) >= 5:
-            _account_lockout_until[clean_username] = now + 900 # Lock for 15 minutes
+            _account_lockout_until[lock_key] = now + 900 # Lock for 15 minutes
             raise HTTPException(
                 status_code=status.HTTP_423_LOCKED,
                 detail=f"Tài khoản '{clean_username}' đã bị tạm khóa 15 phút do nhập sai mật khẩu 5 lần liên tiếp.",
                 headers={"Retry-After": "900"},
             )
 
-        remaining_tries = 5 - len(recent_fails)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Tên đăng nhập hoặc mật khẩu không chính xác. (Còn {remaining_tries} lần thử trước khi khóa tài khoản)",
+            detail="Sai tên đăng nhập hoặc mật khẩu.",
         )
 
     # 3. Login success: clear counters
-    _failed_login_attempts.pop(clean_username, None)
-    _account_lockout_until.pop(clean_username, None)
+    _failed_login_attempts.pop(lock_key, None)
+    _account_lockout_until.pop(lock_key, None)
 
     if not user.is_approved:
         raise HTTPException(
@@ -207,7 +221,7 @@ def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db
             detail="Tài khoản của bạn đang chờ Quản trị viên phê duyệt. Vui lòng liên hệ Admin để được kích hoạt.",
         )
 
-    token = create_access_token({"sub": str(user.id), "username": user.username, "role": user.role})
+    token = create_access_token({"sub": str(user.id), "username": user.username, "role": user.role, "tv": user.token_version or 0})
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -308,8 +322,14 @@ def revoke_user(user_id: int, admin: User = Depends(get_admin_user), db: Session
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
-    
+
+    if user.role == "admin":
+        admin_count = db.query(User).filter(User.role == "admin").count()
+        if admin_count <= 1:
+            raise HTTPException(status_code=400, detail="Không thể thao tác admin cuối cùng.")
+
     user.is_approved = False
+    user.token_version = (user.token_version or 0) + 1
     db.commit()
     return {"success": True, "message": f"Đã thu hồi quyền truy cập của {user.username}."}
 
@@ -321,8 +341,14 @@ def toggle_user_role(user_id: int, admin: User = Depends(get_admin_user), db: Se
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
-    
+
+    if user.role == "admin":
+        admin_count = db.query(User).filter(User.role == "admin").count()
+        if admin_count <= 1:
+            raise HTTPException(status_code=400, detail="Không thể thao tác admin cuối cùng.")
+
     user.role = "admin" if user.role == "user" else "user"
+    user.token_version = (user.token_version or 0) + 1
     db.commit()
     return {"success": True, "new_role": user.role, "message": f"Đã đổi quyền của {user.username} thành {user.role}."}
 
@@ -334,8 +360,22 @@ def delete_user(user_id: int, admin: User = Depends(get_admin_user), db: Session
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
-    
+
+    if user.role == "admin":
+        admin_count = db.query(User).filter(User.role == "admin").count()
+        if admin_count <= 1:
+            raise HTTPException(status_code=400, detail="Không thể thao tác admin cuối cùng.")
+
+    # cascade cleanup
+    from models import StudySet, Folder, UserActivityLog, Feedback, PushSubscription
+    db.query(StudySet).filter(StudySet.user_id == user.id).delete(synchronize_session=False)
+    db.query(Folder).filter(Folder.user_id == user.id).delete(synchronize_session=False)
+    db.query(UserActivityLog).filter(UserActivityLog.user_id == user.id).delete(synchronize_session=False)
+    db.query(PushSubscription).filter(PushSubscription.user_id == user.id).delete(synchronize_session=False)
+    db.query(Feedback).filter(Feedback.user_id == user.id).delete(synchronize_session=False)
+
     db.delete(user)
+    user.token_version = (getattr(user, "token_version", 0) or 0) + 1
     db.commit()
     return {"success": True, "message": f"Đã xóa tài khoản {user.username}."}
 
@@ -343,6 +383,8 @@ def delete_user(user_id: int, admin: User = Depends(get_admin_user), db: Session
 @rate_limit(max_requests=3, window_seconds=60, endpoint_name="auth_forgot_password", bypass_authenticated=False)
 def forgot_password(req: ForgotPasswordRequest, background_tasks: BackgroundTasks, request: Request, db: Session = Depends(get_db)):
     clean_username = req.username.strip().lower()
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]+", clean_username):
+        raise HTTPException(status_code=400, detail="Tên đăng nhập không hợp lệ.")
     user = db.query(User).filter(User.username == clean_username).first()
     
     if user and not limiter.check_email_cooldown(clean_username, cooldown_seconds=300):
@@ -382,25 +424,28 @@ def admin_change_password(
 @router.post("/admin/users/{user_id}/reset-password")
 def admin_reset_user_password(
     user_id: int,
-    req: AdminResetPasswordRequest,
+    req: AdminResetPasswordRequest = None,
     admin: User = Depends(get_admin_user),
     db: Session = Depends(get_db),
 ):
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
-    
-    reset_pw = (req.new_password or "123456").strip()
-    if len(reset_pw) < 6:
-        raise HTTPException(status_code=400, detail="Mật khẩu mới phải có ít nhất 6 ký tự.")
-    
-    user.hashed_password = hash_password(reset_pw)
+
+    temp = secrets.token_urlsafe(8)
+    user.hashed_password = hash_password(temp)
+    user.token_version = (user.token_version or 0) + 1
+    user.must_change_password = True
     db.commit()
-    return {
-        "success": True,
-        "message": f"Đã đặt lại mật khẩu cho @{user.username} thành '{reset_pw}'.",
-        "new_password": reset_pw,
-    }
+
+    # email only, never response
+    try:
+        from services.email_service import send_password_reset_notice
+        send_password_reset_notice(user.email, temp)
+    except Exception:
+        pass
+
+    return {"success": True, "message": "Mật khẩu đã được đặt lại và gửi qua email."}
 
 @router.get("/admin/approve-by-token", response_class=HTMLResponse)
 @rate_limit(max_requests=15, window_seconds=60, endpoint_name="approve_by_token", bypass_authenticated=False)
@@ -501,6 +546,22 @@ def approve_user_by_token(
 </html>""",
         status_code=200,
     )
+
+@router.post("/admin/approve-by-token")
+def approve_user_by_token_post(req: ApproveByTokenRequest, db: Session = Depends(get_db)):
+    payload = decode_approval_token(req.token)
+    if not payload or "sub" not in payload:
+        raise HTTPException(status_code=400, detail="Liên kết không hợp lệ hoặc đã hết hạn.")
+    try:
+        user_id = int(payload["sub"])
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Liên kết không hợp lệ hoặc đã hết hạn.")
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user or (payload.get("username") and payload.get("username") != user.username):
+        raise HTTPException(status_code=404, detail="Người dùng không tồn tại.")
+    user.is_approved = True
+    db.commit()
+    return {"success": True, "message": "Phê duyệt thành công"}
 
 class UpdateClassRequest(BaseModel):
     class_name: str = Field(..., min_length=1, max_length=50)

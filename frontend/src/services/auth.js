@@ -514,8 +514,22 @@ export async function fetchAdminLearningReport(params = {}) {
 
 export function getExportReportCsvUrl(params = {}) {
   const token = getAuthToken();
-  const query = new URLSearchParams({ ...params, token }).toString();
-  return `/api/admin/reports/export-csv?${query}`;
+  const query = new URLSearchParams(params).toString();
+  return (async () => {
+    const res = await fetch(`/api/admin/reports/export-csv?${query}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error('Lỗi khi tải file CSV');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'report.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return url;
+  })();
 }
 
 export async function checkApprovalStatus(username) {

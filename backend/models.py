@@ -16,6 +16,8 @@ class User(Base):
     full_name = Column(String(100), nullable=False, default="")
     role = Column(String(20), nullable=False, default="user") # "admin" | "user"
     is_approved = Column(Boolean, nullable=False, default=False)
+    token_version = Column(Integer, default=0, nullable=False)
+    must_change_password = Column(Boolean, nullable=False, default=False)
     class_name = Column(String(50), nullable=True, default="Lớp A")
     reminder_time = Column(String(10), nullable=True, default="20:00") # "HH:MM", default 20:00
     last_reminder_sent_date = Column(String(10), nullable=True) # "YYYY-MM-DD"
