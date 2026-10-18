@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from database import get_db
 from models import User, StudySet, Folder, QuizletCache
-from auth import get_current_approved_user, get_admin_user
+from auth import get_current_approved_user, get_admin_user, get_optional_user
 from services.render_queue import enqueue_words
 from services.voice_slots import DEFAULT_VOICE
 
@@ -461,13 +461,16 @@ def get_all_system_sets(
 
 
 @router.get("/shared-set/{set_id}")
-def get_shared_set(set_id: str, db: Session = Depends(get_db)):
+def get_shared_set(set_id: str, db: Session = Depends(get_db), current_user: Optional[User] = Depends(get_optional_user)):
     """
     (CÔNG KHAI) Trả về đúng MỘT bộ từ theo id — dùng cho link chia sẻ ?share_set=.
     Khách chưa đăng nhập vẫn mở được link, nhưng không thể liệt kê library người khác.
     """
     s = db.query(StudySet).filter(StudySet.id == set_id).first()
     if s is not None:
+        if not getattr(s, "is_shared", False):
+            if current_user is None or current_user.id != s.user_id:
+                raise HTTPException(status_code=403, detail="Không có quyền truy cập.")
         try:
             cards = json.loads(s.cards) if s.cards else []
         except Exception:

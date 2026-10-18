@@ -37,6 +37,7 @@ class StudySet(Base):
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=True, default="")
     cards = Column(Text, nullable=False, default="[]") # JSON string of cards
+    is_shared = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
@@ -151,3 +152,11 @@ class UserActivityLog(Base):
 
 
 
+
+class DeletedSet(Base):
+    __tablename__ = "deleted_sets"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    set_id = Column(String(100), nullable=False, index=True)
+    deleted_at = Column(DateTime, default=utcnow)
