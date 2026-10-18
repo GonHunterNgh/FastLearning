@@ -155,7 +155,18 @@ def test_incomplete_cache_guard_and_purge():
 
     # 3. Purge endpoint deletes it (requires admin token)
     from auth import create_access_token
-    admin_token = create_access_token({"sub": "1", "username": "admin_test", "role": "admin"})
+    from models import User
+    db = SessionLocal()
+    try:
+        admin_user = db.query(User).filter(User.role == "admin", User.is_approved == True).first()
+        if not admin_user:
+            admin_user = User(username="admin_scraper_test", hashed_password="pw", role="admin", is_approved=True)
+            db.add(admin_user)
+            db.commit()
+            db.refresh(admin_user)
+        admin_token = create_access_token({"sub": str(admin_user.id), "username": admin_user.username, "role": "admin", "tv": admin_user.token_version or 0})
+    finally:
+        db.close()
     del_res = client.delete(f"/api/import-quizlet/cache/{qid}", headers={"Authorization": f"Bearer {admin_token}"})
     assert del_res.status_code == 200
     assert del_res.json()["deleted_count"] == 1

@@ -32,6 +32,7 @@ def auth_user():
         if user:
             db.query(models.StudySet).filter(models.StudySet.user_id == user.id).delete()
             db.query(models.Folder).filter(models.Folder.user_id == user.id).delete()
+            db.query(models.DeletedSet).filter(models.DeletedSet.user_id == user.id).delete()
             db.commit()
         else:
             user = models.User(
@@ -85,6 +86,7 @@ def privacy_users():
             title="Bộ chia sẻ thử",
             description="Dữ liệu test privacy",
             cards='[{"term": "shared", "definition": "chia sẻ"}]',
+            is_shared=True,
         ))
         db.commit()
 
