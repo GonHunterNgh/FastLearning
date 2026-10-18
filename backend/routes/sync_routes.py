@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from database import get_db
-from models import User, StudySet, Folder, QuizletCache
+from models import User, StudySet, Folder, QuizletCache, DeletedSet
 from auth import get_current_approved_user, get_admin_user, get_optional_user
 from services.render_queue import enqueue_words
 from services.voice_slots import DEFAULT_VOICE
@@ -51,6 +51,7 @@ def get_user_data(
 ):
     db_sets = db.query(StudySet).filter(StudySet.user_id == current_user.id).order_by(StudySet.created_at.desc()).all()
     db_folders = db.query(Folder).filter(Folder.user_id == current_user.id).all()
+    deleted_ids = [d.set_id for d in db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).all()]
 
     formatted_sets = []
     for s in db_sets:
@@ -85,6 +86,8 @@ def get_user_data(
     return {
         "sets": formatted_sets,
         "folders": formatted_folders,
+        "deleted_set_ids": deleted_ids,
+        "deleted_folder_ids": [],
     }
 
 @router.post("/data")
@@ -95,11 +98,14 @@ def save_user_data(
 ):
     # Upsert sets
     existing_sets = {s.id: s for s in db.query(StudySet).filter(StudySet.user_id == current_user.id).all()}
+    tombstone_ids = {d.set_id for d in db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).all()}
     payload_set_ids = set()
 
     for s_data in payload.sets:
         s_id = str(s_data.get("id"))
         if not s_id:
+            continue
+        if s_id in tombstone_ids:
             continue
         payload_set_ids.add(s_id)
         cards_json = json.dumps(s_data.get("cards", []), ensure_ascii=False)
@@ -130,6 +136,8 @@ def save_user_data(
         if s_obj is not None:
             db.delete(s_obj)
             deleted_sets_count += 1
+        if not db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id, DeletedSet.set_id == s_id).first():
+            db.add(DeletedSet(user_id=current_user.id, set_id=s_id))
 
     # Upsert folders
     existing_folders = {f.id: f for f in db.query(Folder).filter(Folder.user_id == current_user.id).all()}
@@ -249,9 +257,12 @@ def save_user_data_delta(
 
     sets_count = 0
     existing_sets = {s.id: s for s in db.query(StudySet).filter(StudySet.user_id == current_user.id).all()}
+    tombstone_ids = {d.set_id for d in db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).all()}
     for s_data in payload.sets:
         s_id = str(s_data.get("id"))
         if not s_id or s_id in target_deleted_set_ids:
+            continue
+        if s_id in tombstone_ids:
             continue
         sets_count += 1
         cards_json = json.dumps(s_data.get("cards", []), ensure_ascii=False)
@@ -278,6 +289,8 @@ def save_user_data_delta(
         if s_obj is not None:
             db.delete(s_obj)
             deleted_count += 1
+        if not db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id, DeletedSet.set_id == s_id).first():
+            db.add(DeletedSet(user_id=current_user.id, set_id=s_id))
 
     folders_count = 0
     existing_folders = {f.id: f for f in db.query(Folder).filter(Folder.user_id == current_user.id).all()}
