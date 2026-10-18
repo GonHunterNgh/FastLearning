@@ -32,7 +32,9 @@ export function formatDate(date) {
 }
 
 export function getTodayDateString() {
-  return formatDate(new Date());
+  const now = new Date();
+  const vn = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  return vn.toISOString().slice(0, 10);
 }
 
 export function parseDate(dateStr) {
