@@ -121,11 +121,38 @@ def seed_admin_user():
     finally:
         db.close()
 
+def _has_sent_slot_today(user: User, today_str: str, hhmm: str) -> bool:
+    """Kiểm tra xem khung giờ hhmm hôm nay đã được gửi thông báo cho user chưa (tối đa 3 lần/ngày)."""
+    raw_slots = getattr(user, "last_reminder_sent_slots", None)
+    if raw_slots and isinstance(raw_slots, str) and raw_slots.startswith(f"{today_str}|"):
+        sent_list = [s.strip() for s in raw_slots.split("|", 1)[1].split(",") if s.strip()]
+        if len(sent_list) >= 3 or hhmm in sent_list:
+            return True
+        return False
+    if user.last_reminder_sent_date == today_str and not raw_slots:
+        return True
+    return False
+
+
+def _record_sent_slot_today(user: User, today_str: str, hhmm: str) -> None:
+    """Ghi nhận khung giờ hhmm đã được gửi thành công trong ngày today_str."""
+    user.last_reminder_sent_date = today_str
+    raw_slots = getattr(user, "last_reminder_sent_slots", None)
+    sent_list = []
+    if raw_slots and isinstance(raw_slots, str) and raw_slots.startswith(f"{today_str}|"):
+        sent_list = [s.strip() for s in raw_slots.split("|", 1)[1].split(",") if s.strip()]
+    if hhmm not in sent_list:
+        sent_list.append(hhmm)
+    sent_list = sorted(sent_list)[:3]
+    user.last_reminder_sent_slots = f"{today_str}|{','.join(sent_list)}"
+
+
 def _due_reminder_tick_sync(now=None):
     """
     Một lượt quét nhắc ôn tập (sync, blocking) — CHỈ được gọi qua asyncio.to_thread.
-    Quét user có reminder_time trùng phút hiện tại (UTC+7) và có từ vựng tới hạn,
+    Quét user có reminder_time / reminder_times trùng phút hiện tại (UTC+7) và có từ vựng tới hạn,
     gom truy vấn StudySet & PushSubscription theo batch (WHERE user_id IN (...)) chống N+1 query.
+    Hỗ trợ tối đa 3 khung giờ nhắc học mỗi ngày trên mỗi tài khoản.
     """
     from collections import defaultdict
     from database import SessionLocal
@@ -168,7 +195,7 @@ def _due_reminder_tick_sync(now=None):
 
         for u in users:
             try:
-                if u.last_reminder_sent_date == today_str:
+                if _has_sent_slot_today(u, today_str, now_time_str):
                     continue
 
                 user_subs = subs_by_user.get(u.id, [])
@@ -200,7 +227,7 @@ def _due_reminder_tick_sync(now=None):
                             expired_sub_ids.append(s.id)
 
                     if user_sent:
-                        u.last_reminder_sent_date = today_str
+                        _record_sent_slot_today(u, today_str, now_time_str)
                         db.commit()
             except Exception as err:
                 db.rollback()

@@ -477,11 +477,21 @@ export async function sendBroadcastReminder({ title, body, targetClass = 'all' }
   return await res.json();
 }
 
-export async function updateUserReminderTime(reminderTime) {
+export async function updateUserReminderTime(reminderInput) {
+  const isList = Array.isArray(reminderInput);
+  const timesList = (isList
+    ? reminderInput.map((t) => String(t).trim())
+    : String(reminderInput || '20:00').split(',').map((t) => t.trim())
+  ).filter(Boolean).slice(0, 3);
+  const primaryTime = timesList[0] || '20:00';
+
   const res = await fetch('/api/auth/reminder-time', {
     method: 'PUT',
     headers: authHeaders(),
-    body: JSON.stringify({ reminder_time: reminderTime }),
+    body: JSON.stringify({
+      reminder_time: primaryTime,
+      reminder_times: timesList,
+    }),
   });
   handleUnauthorized(res);
 

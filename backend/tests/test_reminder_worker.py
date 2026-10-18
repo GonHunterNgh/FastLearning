@@ -157,3 +157,46 @@ async def test_worker_align_and_last_minute_dedup(monkeypatch):
 
     await periodic_due_reminders_worker()
     assert len(ticks_called) == 1, "Cùng một phút chỉ tick đúng 1 lần (last_minute dedup)"
+
+
+def test_tick_multi_slots_up_to_3_per_day(mock_db_with_users, monkeypatch):
+    """
+    User cài đặt 3 khung giờ (08:00, 12:30, 20:00) sẽ nhận đủ 3 thông báo ở 3 khung giờ đó
+    trong cùng một ngày, nhưng không bị gửi lặp lại trong cùng 1 khung giờ.
+    """
+    db = mock_db_with_users()
+    u1 = db.query(models.User).filter(models.User.username == "user_one").first()
+    u1.reminder_time = "08:00"
+    u1.reminder_times = "08:00,12:30,20:00"
+    db.commit()
+    db.close()
+
+    sent_log = []
+
+    def fake_send(sub_info, payload):
+        sent_log.append(sub_info["endpoint"])
+        return "ok"
+
+    monkeypatch.setattr("routes.push_routes.send_web_push", fake_send)
+
+    tz_vn = timezone(timedelta(hours=7))
+    t_morning = datetime(2026, 10, 17, 8, 0, tzinfo=tz_vn)
+    t_noon = datetime(2026, 10, 17, 12, 30, tzinfo=tz_vn)
+    t_evening = datetime(2026, 10, 17, 20, 0, tzinfo=tz_vn)
+
+    # Khung giờ 1 (08:00): chỉ u1 có lịch 08:00
+    _due_reminder_tick_sync(now=t_morning)
+    assert sent_log == ["https://push.example/sub-1"]
+
+    # Chạy lại ở 08:00 -> không gửi trùng
+    _due_reminder_tick_sync(now=t_morning)
+    assert len(sent_log) == 1
+
+    # Khung giờ 2 (12:30): u1 nhận thông báo lần 2 trong ngày
+    _due_reminder_tick_sync(now=t_noon)
+    assert len(sent_log) == 2
+
+    # Khung giờ 3 (20:00): cả u1 (lần 3) và u2 (lần 1) đều nhận thông báo
+    _due_reminder_tick_sync(now=t_evening)
+    assert len(sent_log) == 4
+

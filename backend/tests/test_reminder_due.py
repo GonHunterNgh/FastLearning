@@ -292,3 +292,84 @@ class TestSelectReminderCandidates:
             db.commit()
             db.close()
 
+    def test_multi_slot_reminder_candidates_and_max_3_validation(self):
+        from fastapi.testclient import TestClient
+        from main import app
+        from database import SessionLocal
+        from models import User, PushSubscription
+        from auth import create_access_token
+        from routes.push_routes import select_reminder_candidates
+
+        db = SessionLocal()
+        try:
+            db.query(PushSubscription).filter(PushSubscription.endpoint.like("%test-multi-%")).delete()
+            db.query(User).filter(User.username == "multi_slot_user").delete()
+            db.commit()
+
+            u = User(
+                username="multi_slot_user",
+                full_name="Multi Slot Learner",
+                hashed_password="hash",
+                role="user",
+                is_approved=True,
+                reminder_time="20:00",
+            )
+            db.add(u)
+            db.commit()
+            db.refresh(u)
+
+            sub = PushSubscription(
+                user_id=u.id,
+                endpoint="https://push.example.com/test-multi-user",
+                p256dh="key_m",
+                auth="auth_m",
+            )
+            db.add(sub)
+            db.commit()
+
+            token = create_access_token({"sub": str(u.id), "username": u.username, "role": "user", "tv": u.token_version or 0})
+            client = TestClient(app)
+
+            # 1. Đặt 3 khung giờ/ngày hợp lệ (sắp xếp tự động)
+            res_ok = client.put(
+                "/api/auth/reminder-time",
+                json={"reminder_times": ["20:00", "08:00", "12:30"]},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert res_ok.status_code == 200
+            data_ok = res_ok.json()
+            assert data_ok["reminder_times"] == ["08:00", "12:30", "20:00"]
+            assert data_ok["reminder_time"] == "08:00"
+
+            # 2. Đặt quá 3 khung giờ/ngày -> bị chặn 400 Bad Request
+            res_over = client.put(
+                "/api/auth/reminder-time",
+                json={"reminder_times": ["07:00", "12:00", "17:00", "21:00"]},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert res_over.status_code == 400
+            assert "tối đa 3" in res_over.json()["detail"]
+
+            # 3. Đặt giờ trùng lặp -> bị chặn 400 Bad Request
+            res_dup = client.put(
+                "/api/auth/reminder-time",
+                json={"reminder_times": ["08:00", "08:00"]},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert res_dup.status_code == 400
+
+            # 4. Kiểm tra select_reminder_candidates khớp cả 3 khung giờ trong ngày
+            db.expire_all()
+            for slot in ("08:00", "12:30", "20:00"):
+                cands = select_reminder_candidates(db, slot)
+                assert any(c.id == u.id for c in cands), f"User phải được chọn ở khung giờ {slot}"
+
+            cands_miss = select_reminder_candidates(db, "09:15")
+            assert not any(c.id == u.id for c in cands_miss)
+        finally:
+            db.query(PushSubscription).filter(PushSubscription.endpoint.like("%test-multi-%")).delete()
+            db.query(User).filter(User.username == "multi_slot_user").delete()
+            db.commit()
+            db.close()
+
+

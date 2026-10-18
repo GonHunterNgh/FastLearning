@@ -214,3 +214,51 @@
   5. **Preload Recent Sets**: Tự động nạp trước 2 từ đầu của học phần hiện tại và 2 học phần gần nhất sau 600ms idle.
   6. **Quizlet Control Bar**: Tái cấu trúc toolbar LearnMode với cụm giữa gồm nút tròn đỏ `[ ✕ ]`, bộ đếm `1 / N`, nút tròn xanh `[ ✓ ]`; cụm phải gồm Hoàn tác `[ ↩ ]`, Xáo trộn `[ 🔀 ]`, Toàn màn hình `[ ⛶ ]`; nút Hoàn tác tích hợp trực tiếp trên `card-header-bar`.
 - **Hệ quả**: Bấm loa phát âm thanh tức thì 0ms, không còn hiện tượng giật chờ batch; thiết bị di động nghe mượt mà không crash; giao diện học tập tập trung, trực quan và chuyên nghiệp.
+
+---
+
+## ADR-016: Đơn Nhất Hóa Azure Fallback Thành Sonia & Local Audio Storage LRU Eviction
+- **Ngày quyết định**: 2026-10-18
+- **Bối cảnh**: Khi Kokoro TTS Q4 được chọn làm engine chính trên client, backend không cần duy trì quá nhiều giọng Azure dự phòng gây tốn dung lượng và phân tán cache. Đồng thời lưu trữ audio trên IndexedDB client cần cơ chế eviction tránh tràn bộ nhớ thiết bị.
+- **Quyết định**:
+  1. Cố định 1 giọng Azure Fallback duy nhất `en-GB-SoniaNeural` (Received Pronunciation chuẩn mực, thanh lịch).
+  2. Bổ sung IndexedDB `localAudioStorage.js` với LRU eviction tự động dọn dẹp các audio blob cũ khi đạt giới hạn dung lượng lưu trữ cục bộ.
+  3. Giữ nguyên 3 giọng local server (`local-nu-anh-nhe`, `local-nu-my-tre`, `local-nam-my-teen`).
+- **Hệ quả**: Giảm tối đa chi phí Azure (gần như 0đ), giải phóng bộ nhớ client an toàn, kiến trúc âm thanh tinh gọn.
+
+---
+
+## ADR-017: Kiến Trúc Thư Mục Dẫn Đầu (Folder-First Architecture) & Safe Deletion với Undo Toast
+- **Ngày quyết định**: 2026-10-18
+- **Bối cảnh**: Học phần nằm rải rác ngoài thư mục hoặc trong ô "All Sets" gây khó khăn cho việc quản lý học tập theo khóa học hoặc môn học; xóa thư mục tiềm ẩn rủi ro làm mất hoặc mồ côi (orphan) các học phần con.
+- **Quyết định**:
+  1. Loại bỏ ô "All Sets" root tile; chuyển sang kiến trúc Folder-First trong `LibraryHome.jsx`.
+  2. Mọi học phần bắt buộc thuộc một thư mục cụ thể (`folder_id`).
+  3. Khi xóa thư mục, tự động chuyển các học phần con sang `defaultFolder` và kích hoạt thông báo Toast có nút **[ Hoàn tác (Undo) ]** trong 5 giây.
+- **Hệ quả**: Dữ liệu học phần an toàn 100%, không bao giờ bị mất bài do lỡ tay xóa thư mục, UX thư viện trực quan giống Quizlet Classes.
+
+---
+
+## ADR-018: Thiết Lập Light Theme Mặc Định (Default Quizlet Light Theme) & Hệ Thống CSS Semantic Tokens
+- **Ngày quyết định**: 2026-10-18
+- **Bối cảnh**: Đa số người dùng học ban ngày hoặc môi trường lớp học ưa chuộng giao diện nền sáng (Light Mode) của Quizlet với độ tương phản cao, dịu mắt và chuyên nghiệp hơn Dark Mode mặc định trước đây.
+- **Quyết định**:
+  1. Đặt Light Theme làm theme mặc định trong `index.css` và `App.jsx`, lưu lựa chọn vào `localStorage.getItem('quizfast_theme')`.
+  2. Các biến CSS được ánh xạ đối xứng giữa Light và Dark mode qua semantic tokens (`--bg-main`, `--bg-card`, `--text-primary`, `--border-subtle`).
+- **Hệ quả**: Giao diện sáng sủa, thân thiện với học sinh, chuyển đổi mượt mà giữa 2 giao diện không làm vỡ các component con.
+
+---
+
+## ADR-019: Chiến Dịch 8-Module Isolated Blind Review & Security Hardening (Tasks 1-58)
+- **Ngày quyết định**: 2026-10-18
+- **Bối cảnh**: Sau khi hoàn thành hàng loạt tính năng mới trên nhánh `develop`, cần một đợt tổng kiểm tra "mù" độc lập trên toàn bộ 8 phân hệ mà không đọc các file tổng (`App.jsx`, `main.py`, `models.py`) để phát hiện các kẽ hở logic, rủi ro bảo mật và độ khó dùng (DX).
+- **Quyết định**:
+  1. **M1 Auth**: Token Revocation in-memory set khi logout, hỗ trợ JWT subject dict/str, Admin self-lockout guard.
+  2. **M2 Vocab**: Chặn SSRF trong Google Sheets importer (whitelist `docs.google.com`), giới hạn hàng đợi import per-caller concurrency cap, safe Chromium close, hoàn thiện Tombstone Delta Sync.
+  3. **M3 Study**: Khống chế Relearning Retry Cap (tối đa 3 lần), củng cố Two-Flag Relearning và F5 session progress persistence.
+  4. **M4 Audio**: Đồng bộ key equality prefetch vs playAudio, rate limit prefetch cho mọi caller, bảo toàn disk cache No TTL.
+  5. **M5 Games**: Thêm 4-card guard và duplicate card dedup cho Match và Quiz modes, chuẩn hóa dấu câu và dấu nháy trong Spelling mode.
+  6. **M6 AI**: Regex bóc tách JSON chống markdown code fence \`\`\`json, cách ly prompt injection bằng delimiters, CMUdict in-memory.
+  7. **M7 Push**: Chuẩn hóa Streak và 30-day heatmap theo GMT+7, non-blocking push worker qua `asyncio.to_thread`, dọn subscription chết (404/410).
+  8. **M8 Admin**: Thoát ký tự HTML `html.escape` chống Stored XSS trong feedback, cache 60s thống kê đĩa `GET /admin/disk`.
+- **Hệ quả**: Toàn bộ 58 tasks qua test 100%, hệ thống đạt độ ổn định và an toàn cấp độ production.

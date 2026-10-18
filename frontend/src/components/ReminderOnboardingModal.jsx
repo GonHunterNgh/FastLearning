@@ -10,10 +10,11 @@ import { useModalGuards } from '../hooks/useModalGuards';
 // Wizard 3 bước gọn: cài app (chỉ khi mở trong tab Safari) -> bật nhắc học -> chọn giờ.
 // Chỉ hiện sau đăng nhập, 1 lần duy nhất mỗi account (flag ở App.jsx).
 export default function ReminderOnboardingModal({ isOpen, onDone }) {
+  const MAX_SLOTS = 3;
   const [step, setStep] = useState('enable');
   const [isWorking, setIsWorking] = useState(false);
   const [errMsg, setErrMsg] = useState('');
-  const [reminderTime, setReminderTime] = useState('20:00');
+  const [reminderTimes, setReminderTimes] = useState(['20:00']);
 
   useEffect(() => {
     if (isOpen) {
@@ -22,7 +23,11 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
       setIsWorking(false);
       try {
         const user = JSON.parse(localStorage.getItem('quizfast_user_v1') || '{}');
-        if (user.reminder_time) setReminderTime(user.reminder_time);
+        if (Array.isArray(user.reminder_times) && user.reminder_times.length > 0) {
+          setReminderTimes(user.reminder_times.slice(0, MAX_SLOTS));
+        } else if (user.reminder_time) {
+          setReminderTimes(String(user.reminder_time).split(',').map((s) => s.trim()).filter(Boolean).slice(0, MAX_SLOTS));
+        }
       } catch {}
     }
   }, [isOpen]);
@@ -44,14 +49,38 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
     }
   };
 
+  const handleSlotChange = (index, val) => {
+    if (!val) return;
+    setErrMsg('');
+    if (reminderTimes.some((t, i) => i !== index && t === val)) {
+      setErrMsg(`Khung giờ ${val} đã được chọn.`);
+      return;
+    }
+    setReminderTimes((prev) => prev.map((t, i) => (i === index ? val : t)));
+  };
+
+  const handleAddSlot = () => {
+    if (reminderTimes.length >= MAX_SLOTS) return;
+    const defaults = ['08:00', '12:30', '20:00', '21:00'];
+    const pick = defaults.find((d) => !reminderTimes.includes(d)) || '09:00';
+    setReminderTimes((prev) => [...prev, pick].slice(0, MAX_SLOTS));
+  };
+
+  const handleRemoveSlot = (index) => {
+    if (reminderTimes.length <= 1) return;
+    setReminderTimes((prev) => prev.filter((_, i) => i !== index));
+  };
+
   const handleSaveTime = async () => {
     setIsWorking(true);
     setErrMsg('');
     try {
-      await updateUserReminderTime(reminderTime);
+      const res = await updateUserReminderTime(reminderTimes);
+      const savedList = Array.isArray(res?.reminder_times) && res.reminder_times.length > 0 ? res.reminder_times : reminderTimes;
       try {
         const u = JSON.parse(localStorage.getItem('quizfast_user_v1') || '{}');
-        u.reminder_time = reminderTime;
+        u.reminder_time = savedList[0];
+        u.reminder_times = savedList;
         localStorage.setItem('quizfast_user_v1', JSON.stringify(u));
       } catch {}
       if (onDone) onDone();
@@ -143,27 +172,58 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
             <h2 style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 8px 0' }}>
               Mấy giờ nhắc bạn học?
             </h2>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 16px 0' }}>
-              App sẽ nhắc đúng giờ này mỗi ngày.
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 12px 0' }}>
+              App sẽ nhắc đúng giờ này mỗi ngày (tối đa {MAX_SLOTS} lần/ngày).
             </p>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, marginBottom: 16 }}>
-              <Clock size={18} color="#7282ff" />
-              <input
-                type="time"
-                value={reminderTime}
-                onChange={(e) => setReminderTime(e.target.value)}
-                style={{
-                  padding: '10px 14px',
-                  fontSize: 18,
-                  fontWeight: 700,
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-secondary)',
-                  color: 'var(--text-primary)',
-                  border: '1px solid var(--border-color)',
-                  textAlign: 'center',
-                }}
-              />
+            {errMsg && (
+              <p style={{ fontSize: 12, color: '#ef4444', margin: '0 0 10px 0' }}>{errMsg}</p>
+            )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+              {reminderTimes.map((tVal, idx) => (
+                <div key={`${idx}-${tVal}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                  <Clock size={17} color="#7282ff" />
+                  <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', minWidth: 46 }}>
+                    Lần {idx + 1}:
+                  </span>
+                  <input
+                    type="time"
+                    value={tVal}
+                    onChange={(e) => handleSlotChange(idx, e.target.value)}
+                    style={{
+                      padding: '8px 12px',
+                      fontSize: 16,
+                      fontWeight: 700,
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--bg-secondary)',
+                      color: 'var(--text-primary)',
+                      border: '1px solid var(--border-color)',
+                      textAlign: 'center',
+                    }}
+                  />
+                  {reminderTimes.length > 1 && (
+                    <button
+                      type="button"
+                      className="btn btn-icon btn-ghost"
+                      onClick={() => handleRemoveSlot(idx)}
+                      aria-label={`Xóa giờ nhắc ${idx + 1}`}
+                      style={{ width: 28, height: 28, padding: 0 }}
+                    >
+                      <X size={15} />
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
+            {reminderTimes.length < MAX_SLOTS && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleAddSlot}
+                style={{ width: '100%', padding: '8px', fontSize: 12, fontWeight: 700, marginBottom: 12, borderStyle: 'dashed' }}
+              >
+                + Thêm giờ nhắc ({reminderTimes.length}/{MAX_SLOTS})
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-primary"

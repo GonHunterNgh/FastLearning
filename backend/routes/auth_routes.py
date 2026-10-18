@@ -122,7 +122,8 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
                 "role": new_user.role,
                 "is_approved": new_user.is_approved,
                 "class_name": new_user.class_name,
-                "reminder_time": new_user.reminder_time or "20:00",
+                "reminder_time": get_user_reminder_times_list(new_user)[0],
+                "reminder_times": get_user_reminder_times_list(new_user),
             },
         }
     else:
@@ -144,7 +145,8 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
                 "role": new_user.role,
                 "is_approved": new_user.is_approved,
                 "class_name": new_user.class_name,
-                "reminder_time": new_user.reminder_time or "20:00",
+                "reminder_time": get_user_reminder_times_list(new_user)[0],
+                "reminder_times": get_user_reminder_times_list(new_user),
             },
         }
 
@@ -222,6 +224,7 @@ def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db
         )
 
     token = create_access_token({"sub": str(user.id), "username": user.username, "role": user.role, "tv": user.token_version or 0})
+    user_times = get_user_reminder_times_list(user)
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -232,12 +235,14 @@ def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db
             "role": user.role,
             "is_approved": user.is_approved,
             "class_name": user.class_name,
-            "reminder_time": user.reminder_time or "20:00",
+            "reminder_time": user_times[0],
+            "reminder_times": user_times,
         },
     }
 
 @router.get("/auth/me")
 def get_me(current_user: User = Depends(get_current_user)):
+    user_times = get_user_reminder_times_list(current_user)
     return {
         "id": current_user.id,
         "username": current_user.username,
@@ -245,7 +250,8 @@ def get_me(current_user: User = Depends(get_current_user)):
         "role": current_user.role,
         "is_approved": current_user.is_approved,
         "class_name": current_user.class_name,
-        "reminder_time": current_user.reminder_time or "20:00",
+        "reminder_time": user_times[0],
+        "reminder_times": user_times,
         "created_at": current_user.created_at.isoformat() if current_user.created_at else "",
     }
 
@@ -263,8 +269,28 @@ def check_approval_status(
         "is_approved": bool(user and user.is_approved),
     }
 
+MAX_DAILY_REMINDERS = 3
+_HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+
+def get_user_reminder_times_list(user: User) -> List[str]:
+    """Trả về danh sách tối đa 3 khung giờ nhắc học hợp lệ (HH:MM) của người dùng."""
+    raw_multi = getattr(user, "reminder_times", None)
+    raw_single = getattr(user, "reminder_time", None)
+    if raw_multi:
+        slots = [s.strip() for s in str(raw_multi).split(",") if _HHMM_RE.match(s.strip())]
+        if slots:
+            if raw_single and _HHMM_RE.match(str(raw_single).strip()) and str(raw_single).strip() not in slots:
+                return [str(raw_single).strip()]
+            return slots[:MAX_DAILY_REMINDERS]
+    if raw_single:
+        slots = [s.strip() for s in str(raw_single).split(",") if _HHMM_RE.match(s.strip())]
+        if slots:
+            return slots[:MAX_DAILY_REMINDERS]
+    return ["20:00"]
+
 class UpdateReminderTimeRequest(BaseModel):
-    reminder_time: str = Field(..., pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+    reminder_time: Optional[str] = Field(None, description="Giờ nhắc đơn HH:MM hoặc danh sách ngăn cách dấu phẩy")
+    reminder_times: Optional[List[str]] = Field(None, description="Danh sách tối đa 3 khung giờ HH:MM trong ngày")
 
 @router.put("/auth/reminder-time")
 def update_reminder_time(
@@ -272,13 +298,49 @@ def update_reminder_time(
     current_user: User = Depends(get_current_approved_user),
     db: Session = Depends(get_db),
 ):
-    current_user.reminder_time = req.reminder_time
+    raw_items: List[str] = []
+    if req.reminder_times is not None:
+        raw_items = [str(t).strip() for t in req.reminder_times if str(t).strip()]
+    elif req.reminder_time is not None:
+        raw_items = [s.strip() for s in str(req.reminder_time).split(",") if s.strip()]
+
+    if not raw_items:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Vui lòng chọn ít nhất 1 khung giờ nhắc học (HH:MM).",
+        )
+
+    if len(raw_items) > MAX_DAILY_REMINDERS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Bạn chỉ được đặt tối đa {MAX_DAILY_REMINDERS} thông báo mỗi ngày.",
+        )
+
+    cleaned: List[str] = []
+    for item in raw_items:
+        if not _HHMM_RE.match(item):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Khung giờ '{item}' không hợp lệ (định dạng 24 giờ HH:MM, ví dụ 08:00 hoặc 20:00).",
+            )
+        if item in cleaned:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Khung giờ {item} bị trùng lặp. Vui lòng chọn các khung giờ khác nhau.",
+            )
+        cleaned.append(item)
+
+    cleaned.sort()
+    current_user.reminder_time = cleaned[0]
+    current_user.reminder_times = ",".join(cleaned)
     db.commit()
     db.refresh(current_user)
+    joined_display = ", ".join(cleaned)
     return {
         "status": "ok",
         "reminder_time": current_user.reminder_time,
-        "message": f"Đã lưu giờ nhắc học mỗi ngày: {current_user.reminder_time}",
+        "reminder_times": cleaned,
+        "message": f"Đã lưu giờ nhắc học mỗi ngày ({len(cleaned)}/{MAX_DAILY_REMINDERS}): {joined_display}",
     }
 
 # --- ADMIN ENDPOINTS ---

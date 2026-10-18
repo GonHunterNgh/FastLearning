@@ -274,8 +274,8 @@ def build_daily_due_notification_payload(
         "body": body,
         "url": "/",
         "tag": f"due-reminder-{today_str}",
-        "icon": "/logo192.png",
-        "badge": "/logo192.png",
+        "icon": "/logo-192.png",
+        "badge": "/logo-192.png",
     }
 
 
@@ -361,8 +361,8 @@ def broadcast_notification(
         "body": payload.body,
         "url": payload.url or "/",
         "tag": payload.tag or "quizfast-notif",
-        "icon": "/logo192.png",
-        "badge": "/logo192.png",
+        "icon": "/logo-192.png",
+        "badge": "/logo-192.png",
     }
 
     for s in subs:
@@ -382,15 +382,44 @@ def broadcast_notification(
         "queued": len(subs),
     }
 
+MAX_DAILY_REMINDERS = 3
+
+
+def get_user_reminder_times(user: User) -> list[str]:
+    """Lấy danh sách tối đa 3 khung giờ nhắc học (HH:MM) của người dùng."""
+    raw_multi = getattr(user, "reminder_times", None)
+    raw_single = getattr(user, "reminder_time", None)
+    if raw_multi:
+        slots = [s.strip() for s in str(raw_multi).split(",") if s.strip()]
+        if slots:
+            if raw_single and str(raw_single).strip() and str(raw_single).strip() not in slots:
+                return [str(raw_single).strip()]
+            return slots[:MAX_DAILY_REMINDERS]
+    if raw_single:
+        slots = [s.strip() for s in str(raw_single).split(",") if s.strip()]
+        if slots:
+            return slots[:MAX_DAILY_REMINDERS]
+    return []
+
+
 def select_reminder_candidates(db: Session, hhmm: Optional[str] = None) -> list[User]:
     """
-    Truy vấn người học có reminder_time khớp hhmm và có ít nhất 1 thiết bị đăng ký nhận push.
+    Truy vấn người học có khung giờ nhắc (reminder_time hoặc reminder_times) khớp hhmm
+    và có ít nhất 1 thiết bị đăng ký nhận push.
     Không loại trừ theo role (admin cũng là người học).
     """
     query = db.query(User).filter(User.push_subscriptions.any())
-    if hhmm is not None:
-        query = query.filter(User.reminder_time == hhmm)
-    return query.all()
+    if hhmm is None:
+        return query.all()
+
+    from sqlalchemy import or_
+    candidates = query.filter(
+        or_(
+            User.reminder_time == hhmm,
+            User.reminder_times.contains(hhmm),
+        )
+    ).all()
+    return [u for u in candidates if hhmm in get_user_reminder_times(u)]
 
 @router.post("/send-due-reminders")
 def send_due_reminders(
@@ -528,8 +557,8 @@ def send_student_reminder(
         "body": payload.body.strip() if (payload.body and payload.body.strip()) else default_body,
         "url": payload.url or "/",
         "tag": f"student-remind-{target_user.id}",
-        "icon": "/logo192.png",
-        "badge": "/logo192.png",
+        "icon": "/logo-192.png",
+        "badge": "/logo-192.png",
     }
 
     queued_count = 0

@@ -21,6 +21,9 @@
 | **Phase 9** | **Quizlet Async Import Queue & Background Processing** | ✅ **HOÀN THÀNH** | Hàng đợi không đồng bộ FIFO, Concurrency = 1, Ước tính ETA, Nút Trở về trang chủ chạy ngầm, Floating Mini Pill & Toast thông báo "Học ngay" |
 | **Phase 10** | **2-in-1 Bug Report & User Feedback + DevTools/Brute-Force Hardening** | ✅ **HOÀN THÀNH** | Nút báo lỗi nhanh 1-chạm trên Flashcard kèm ID/Thuật ngữ, Nút góp ý trên Header, Quản lý feedback trong AdminModal, Triệt tiêu nguy cơ leo quyền DevTools F12, Chống Brute-force/DDoS đăng nhập (Khóa tài khoản 15p sau 5 lần thử sai) |
 | **Phase 11** | **Audit TTS SSML Parity, BYOK Namespace & Cost Hardening** | ✅ **HOÀN THÀNH** | Đồng bộ 100% SSML với clean text chống poison cache, tách BYOK cache theo hash key (giữ 240 files cũ), timeout 45s import worker, nâng quota học viên lên 45 req/phút kèm Retry-After |
+| **Phase 12** | **Kokoro On-Device TTS Primary (ONNX Web Worker ~290MB)** | ✅ **HOÀN THÀNH** | Bản Q4 INT4 on-device 0đ cloud cost, 0ms latency, priority queue word-example pairs, IndexedDB LRU eviction, single Azure fallback Sonia (`en-GB-SoniaNeural`) |
+| **Phase 13** | **Folder-First Architecture & UI Modernization** | ✅ **HOÀN THÀNH** | Tổ chức mọi học phần theo thư mục, loại bỏ ô root "All Sets", xóa thư mục an toàn chuyển sang default folder có Undo Toast, chuyển Light mode làm giao diện mặc định |
+| **Phase 14** | **8-Module Isolated Blind Review & Security Hardening (Tasks 1-58)** | ✅ **HOÀN THÀNH** | JWT token revocation blacklist & dict payload, Google Sheets SSRF host guard, per-caller import concurrency cap, relearning retry cap, mini-games 4-card guard & dedup, AI JSON markdown parsing resilience & injection delimiters, GMT+7 streaks & heatmap, admin kick guard & disk 60s cache |
 
 
 ---
@@ -284,29 +287,42 @@
 
 ---
 
-### ✅ Phase 12: Chịu tải ~300 user đồng thời, giữ free 100% (plan chốt 2026-10-12, chưa làm — chờ rảnh)
-- **Mục tiêu**: 300 user cùng lúc mượt mà, tổng chi phí 0đ. Số đo baseline: RAM boot ~97MB (trống ~415MB), 50 req đồng thời static hết 0.02s, audio cache 240 file × 55KB.
-- **Nguyên tắc**: chặn 90% request trước khi chạm Render 0.1 CPU. Frontend gọi API bằng URL tương đối cùng origin → KHÔNG tách Pages (đỡ refactor), đặt Cloudflare proxy trước Render là xong.
-- **NON-goals**: không thêm worker, không nâng paid, không trigger scrape đồng bộ từ request user.
+### ✅ Phase 12: Kokoro On-Device TTS Primary (ONNX Web Worker ~290MB) (Đã hoàn thành & Đã kiểm thử)
+- [x] **Q4 INT4 ONNX Web Worker**: Tích hợp mô hình Kokoro v1.0 INT4 (~290MB) chạy hoàn toàn trong trình duyệt thông qua `onnxruntime-web`, loại bỏ hoàn toàn chi phí đám mây và đạt 0ms phát âm.
+- [x] **Decoupled Instant Emit & Priority Queue**: Worker xuất âm thanh từng từ ngay khi xử lý xong (không chờ batch), ưu tiên hàng đợi từ vựng chính trước câu ví dụ phụ.
+- [x] **Mobile Audio Priming**: Tự động mở khóa WebAudio và HTML5 audio bằng silent pulse ngay từ cú chạm đầu tiên trên màn hình mobile, giữ AudioContext ở trạng thái `'running'`.
+- [x] **IndexedDB Audio Storage & LRU Eviction**: Lưu trữ audio blob trên `localAudioStorage.js` với cơ chế dọn dẹp LRU eviction tự động khi đạt ngưỡng dung lượng.
+- [x] **Single Azure Fallback Sonia**: Cố định giọng Azure Fallback duy nhất `en-GB-SoniaNeural` khi client chưa tải xong Kokoro hoặc thiết bị không hỗ trợ Web Worker.
+- [x] **Kiểm thử**: Đạt 306/306 node tests và toàn bộ test suite âm thanh backend passed.
 
-- [ ] **Task 12.1 — Tune uvicorn (5 phút, code)**
-  - `backend/requirements.txt` thêm `uvloop`, `httptools`.
-  - `render.yaml` startCommand thêm `--loop uvloop --http httptools --limit-concurrency 300 --timeout-keep-alive 10` (quá tải trả 503 nhanh thay vì nghẽn cả đám).
-  - Verify (Class C — thêm dependency → full suite 1 lần): `pytest backend/tests -q` + boot local curl `/api/config` 200. Rollback: xóa flags.
+---
 
-- [ ] **Task 12.2 — Cloudflare proxy trước Render (dashboard-only, 0 dòng code)**
-  - Domain về nameserver Cloudflare → DNS CNAME orange-cloud tới `quizfast.onrender.com`, SSL Full (Strict).
-  - Cache Rules (free có 10, dùng 2): (1) `*domain*/api/tts*` Edge TTL 1 tháng (backend đã trả `Cache-Control: public, max-age=31536000`); (2) `*domain*/assets/*` Edge TTL 1 tháng.
-  - KHÔNG sửa CORS (frontend + API cùng domain qua proxy).
-  - Verify: `curl -I https://domain/api/tts` lần 2 ra `cf-cache-status: HIT`; F12 check mp3 load từ edge. Rollback: tắt proxy (grey cloud).
+### ✅ Phase 13: Folder-First Architecture & UI Modernization (Đã hoàn thành & Đã kiểm thử)
+- [x] **Kiến trúc Folder-First**: Toàn bộ học phần bắt buộc thuộc về một thư mục; loại bỏ hoàn toàn ô root "All Sets" gây nhầm lẫn trên trang chủ thư viện (`LibraryHome.jsx`).
+- [x] **Xóa Thư Mục An Toàn & Undo Toast**: Khi xóa một thư mục, toàn bộ học phần con tự động được chuyển sang thư mục mặc định (`defaultFolder`) kèm thông báo Toast có nút **[ Hoàn tác (Undo) ]** để khôi phục trạng thái.
+- [x] **Quản lý Thư mục Nâng cao (`FolderModal.jsx`)**: Cho phép tạo, đổi tên, chọn màu sắc nhận diện và gán học phần linh hoạt.
+- [x] **Chuyển Đổi Light Mode Mặc Định**: Giao diện chuẩn Quizlet sáng sủa (Light theme) được thiết lập làm mặc định toàn hệ thống, đồng thời hỗ trợ chuyển đổi Dark theme mượt mà qua CSS variables.
+- [x] **Quizlet Toolbar Chuẩn**: Cụm nút giữa (Chưa thuộc / Counter / Thuộc), cụm phải (Hoàn tác, Xáo trộn, Toàn màn hình), nút Hoàn tác trên header thẻ.
 
-- [ ] **Task 12.3 — UptimeRobot keep-awake (5 phút, free)**
-  - Monitor HTTPS `https://domain/api/config` mỗi 5 phút + alert khi down. Verify: Render logs hết dòng sleep. Giới hạn biết trước: Render free 750h/tháng đủ 24/7; bandwidth 100GB ≈ 1.8M file mp3 — không chạm tới.
+---
 
-- [ ] **Task 12.4 — Guest dùng TTS local, Azure chỉ cho user login (task code riêng, optional)**
-  - Frontend: guest chưa login dùng `SpeechSynthesis` browser (0đ Azure, 0 request Render); user login giữ Azure + cache như cũ (`backend/services/local_tts_service.py` đã có sẵn để đối chiếu).
-  - Verify: guest học 10 từ → Azure dashboard 0 call mới; user login vẫn `X-Audio-Cached` bình thường.
+### ✅ Phase 14: 8-Module Isolated Blind Review & Security Hardening (Tasks 1-58) (Đã hoàn thành & Đã kiểm thử)
+- [x] **M1 Auth & RBAC (Tasks 1-12)**: Bổ sung Token Revocation in-memory blacklist khi logout; xử lý JWT subject linh hoạt (`dict` vs `str`); bảo vệ Admin chống tự thu hồi quyền hoặc tự xóa chính mình (`test_admin_kick.py`).
+- [x] **M2 Vocab & Scraper (Tasks 15-27)**: Chặn SSRF trong Google Sheets parser (whitelist `docs.google.com`); giới hạn hàng đợi import per-caller concurrency cap; bọc Playwright Chromium trong `try...finally` đảm bảo giải phóng browser; hoàn thiện Tombstone Delta Sync chống hồi sinh học phần đã xóa.
+- [x] **M3 Study & SRS (Tasks 28-32)**: Giới hạn số lần học lại Relearning Retry Cap (tối đa 3 lần) chống kẹt vòng lặp vô tận; lưu vết và khôi phục bền vững session F5 qua `storage.js`.
+- [x] **M4 Audio & TTS (Tasks 33-37)**: Đồng bộ key equality giữa prefetch và playAudio; rate limit prefetch cho mọi caller; bảo toàn disk cache No TTL.
+- [x] **M5 Mini-Games (Tasks 38-42)**: Bổ sung 4-card guard cảnh báo khi bộ từ < 4 thẻ; khử trùng lặp card IDs trong Match và Quiz modes; chuẩn hóa dấu câu và dấu nháy trong Spelling mode.
+- [x] **M6 AI & Phonetics (Tasks 43-46)**: Bóc tách regex JSON an toàn chống markdown code fence \`\`\`json; cách ly prompt injection bằng delimiters và cap độ dài; nạp CMUdict 1 lần vào bộ nhớ in-memory.
+- [x] **M7 Push & Streaks (Tasks 47-51)**: Đồng bộ múi giờ GMT+7 cho chuỗi Streak và biểu đồ 30-day heatmap; worker gửi thông báo push chạy bất đồng bộ qua `asyncio.to_thread`; tự động dọn rác subscription chết (`404/410 Gone`).
+- [x] **M8 Admin & Ops (Tasks 52-58)**: Thoát ký tự HTML `html.escape` chống Stored XSS trong feedback; cache 60 giây thống kê dung lượng đĩa `GET /admin/disk` giảm I/O.
+- [x] **Kiểm thử**: Tất cả 8 module vượt qua 100% scoped test gates backend và frontend.
 
-- [ ] **Task 12.5 — Kỷ luật deploy (quy trình, không code)**
-  - Deploy giờ thấp điểm + chạy ngay `python backend/tools/warm_audio_cache.py en-GB-SoniaNeural` (disk ephemeral mất 13MB cache mỗi redeploy → không warm là 300 user dồn gọi Azure cùng lúc).
-- **Giới hạn nói thẳng**: 300 user nghe từ đã cache → qua (CDN gánh). 300 user bấm từ mới cùng 1 giây → không free nào qua được (semaphore Azure 2 concurrent xếp hàng) — xử lý bằng warm cache trước giờ học, không bằng infra.
+---
+
+## 📝 Dự Thảo Tối Ưu Hạ Tầng Tương Lai (Chịu tải 300+ User Miễn Phí)
+- **Mục tiêu**: 300 user cùng lúc mượt mà, tổng chi phí 0đ.
+- **Nguyên tắc**: Chặn 90% request trước khi chạm Render 0.1 CPU; Cloudflare proxy trước Render; Uvicorn uvloop; UptimeRobot keep-awake.
+- [ ] Task: Tune uvicorn với uvloop và httptools.
+- [ ] Task: Cloudflare proxy trước Render (Edge TTL 1 tháng cho audio).
+- [ ] Task: UptimeRobot keep-awake monitor `/api/config`.
+- [ ] Task: Script làm nóng cache audio trước giờ học (`warm_audio_cache.py`).

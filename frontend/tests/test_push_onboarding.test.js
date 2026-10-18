@@ -67,3 +67,15 @@ test('sw + payload: icon thong bao dung logo nen toi', () => {
   assert.ok(sw.includes('/logo-192.png'), 'sw chưa đổi icon logo-192');
   assert.ok(!sw.includes("icon: data.icon || '/favicon.ico'"), 'sw còn fallback favicon cho icon');
 });
+
+test('Settings & Onboarding: ho tro them toi da 3 thong bao 1 ngay tren dien thoai', () => {
+  const settingsSrc = read('src/components/SettingsModal.jsx');
+  assert.ok(settingsSrc.includes('MAX_DAILY_REMINDERS = 3'), 'Settings chưa giới hạn tối đa 3 thông báo/ngày');
+  assert.ok(settingsSrc.includes('+ Thêm giờ nhắc'), 'Settings thiếu nút thêm giờ nhắc học');
+  assert.ok(settingsSrc.includes('handleAddReminderSlot'), 'Settings thiếu hàm thêm khung giờ nhắc');
+  assert.ok(settingsSrc.includes('handleRemoveReminderSlot'), 'Settings thiếu hàm xóa khung giờ nhắc');
+
+  const onboardSrc = read('src/components/ReminderOnboardingModal.jsx');
+  assert.ok(onboardSrc.includes('MAX_SLOTS = 3'), 'Onboarding chưa hỗ trợ tối đa 3 khung giờ');
+  assert.ok(onboardSrc.includes('+ Thêm giờ nhắc'), 'Onboarding thiếu nút thêm giờ nhắc');
+});
