@@ -21,8 +21,31 @@ FALLBACK_MODELS = [
     "poolside/laguna-xs-2.1:free"
 ]
 
-def run_hermes_cli(prompt: str, model: str = DEFAULT_MODEL, timeout: int = 30) -> str:
-    # 1. Fast path: Local LM Studio (Mellum 2.1 Thinking) - 100% offline, zero hang
+def run_hermes_cli(prompt: str, model: str = DEFAULT_MODEL, timeout: int = 50) -> tuple:
+    # 1. Primary path: Hermes CLI on Nous Portal (Prioritized)
+    if os.path.exists(HERMES_BIN):
+        models_to_try = [model]
+        for fb in FALLBACK_MODELS:
+            if fb not in models_to_try:
+                models_to_try.append(fb)
+
+        for target_model in models_to_try:
+            cmd = [HERMES_BIN, "-m", target_model, "--safe-mode", "-z", prompt]
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+                output = res.stdout.strip()
+                if res.returncode == 0 and output:
+                    err_indicators = ["Error from provider:", "APIError:", "RateLimitError:", "Fair-share limit reached", "AuthenticationError:"]
+                    if not any(err in output for err in err_indicators):
+                        return output, target_model
+                if res.stderr and not output:
+                    output = res.stderr.strip()
+            except subprocess.TimeoutExpired:
+                continue
+            except Exception:
+                continue
+
+    # 2. Fallback path: Local LM Studio (Mellum 2.1 Thinking) if Hermes CLI is unavailable
     try:
         import urllib.request
         req_data = json.dumps({
@@ -32,45 +55,18 @@ def run_hermes_cli(prompt: str, model: str = DEFAULT_MODEL, timeout: int = 30) -
             "max_tokens": 5000
         }).encode("utf-8")
         req = urllib.request.Request("http://127.0.0.1:1234/v1/chat/completions", data=req_data, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=75) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             msg = data["choices"][0]["message"]
             content = (msg.get("content") or "").strip()
             reasoning = (msg.get("reasoning_content") or "").strip()
-            # If model finished in reasoning or content, pick the most informative
-            if content and len(content) > 20:
-                return content
-            elif reasoning:
-                return (content + "\n\n" + reasoning).strip() if content else reasoning
+            res_text = (content + "\n\n" + reasoning).strip() if content and reasoning else (content or reasoning)
+            if res_text and len(res_text) > 20:
+                return res_text, "local/mellum2.1-thinking-mlx"
     except Exception:
         pass
 
-    # 2. Remote path: Hermes CLI on Nous Portal
-    if not os.path.exists(HERMES_BIN):
-        return "[Error]: Hermes CLI not found at " + HERMES_BIN
-
-    models_to_try = [model]
-    for fb in FALLBACK_MODELS:
-        if fb not in models_to_try:
-            models_to_try.append(fb)
-
-    for target_model in models_to_try:
-        cmd = [HERMES_BIN, "-m", target_model, "--safe-mode", "-z", prompt]
-        try:
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-            output = res.stdout.strip()
-            if res.returncode == 0 and output:
-                err_indicators = ["Error from provider:", "APIError:", "RateLimitError:", "Fair-share limit reached", "AuthenticationError:"]
-                if not any(err in output for err in err_indicators):
-                    return output
-            if res.stderr and not output:
-                output = res.stderr.strip()
-        except subprocess.TimeoutExpired:
-            continue
-        except Exception:
-            continue
-
-    return "[Error]: All Hermes tester models in fallback chain failed"
+    return "[Error]: All Hermes tester models in fallback chain failed", "none"
 
 def run_test_audit(
     target_files: list = None,
@@ -114,7 +110,7 @@ def run_test_audit(
     )
 
     full_prompt = "\n".join(prompt_parts)
-    review_output = run_hermes_cli(full_prompt)
+    review_output, model_used = run_hermes_cli(full_prompt)
 
     status = "PASSED" if "STATUS: PASSED" in review_output else ("FAILED" if "STATUS: FAILED" in review_output else ("VETO" if "STATUS: VETO" in review_output else "REVIEWED"))
 
@@ -123,7 +119,7 @@ def run_test_audit(
     report_content = f"""# 🛡️ Hermes QA Tester Audit Log
 
 - **Thời gian**: `{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}`
-- **Model**: `{DEFAULT_MODEL}`
+- **Model**: `{model_used}`
 - **Status**: `{status}`
 - **Test Command**: `{test_command or 'N/A'}`
 
@@ -141,7 +137,7 @@ def run_test_audit(
 
     return {
         "status": status,
-        "model": DEFAULT_MODEL,
+        "model": model_used,
         "review": review_output,
         "log_file": log_file
     }
