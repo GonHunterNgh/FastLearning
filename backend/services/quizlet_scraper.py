@@ -449,28 +449,30 @@ async def _fetch_html_playwright(url: str) -> str:
     safe_url = validate_quizlet_url(url)
     from playwright.async_api import async_playwright
     async with async_playwright() as p:
-        browser = await p.chromium.launch(
-            headless=True,
-            args=[
-                '--disable-blink-features=AutomationControlled',
-                '--no-sandbox',
-                '--disable-setuid-sandbox',
-            ]
-        )
-        context = await browser.new_context(
-            viewport={'width': 1280, 'height': 800},
-            locale='vi-VN',
-        )
-        page = await context.new_page()
-        await page.add_init_script('''
-            Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-        ''')
+        browser = None
         try:
+            browser = await p.chromium.launch(
+                headless=True,
+                args=[
+                    '--disable-blink-features=AutomationControlled',
+                    '--no-sandbox',
+                    '--disable-setuid-sandbox',
+                ]
+            )
+            context = await browser.new_context(
+                viewport={'width': 1280, 'height': 800},
+                locale='vi-VN',
+            )
+            page = await context.new_page()
+            await page.add_init_script('''
+                Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+            ''')
             await page.goto(safe_url, wait_until='domcontentloaded', timeout=15000)
             await asyncio.sleep(1)
             return await page.content()
         finally:
-            await browser.close()
+            if browser is not None:
+                await browser.close()
 
 def get_scraper_api_keys() -> List[str]:
     """Retrieves list of ScraperAPI keys from SCRAPER_API_KEYS or SCRAPER_API_KEY env vars."""
