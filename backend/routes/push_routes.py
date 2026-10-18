@@ -196,6 +196,13 @@ def build_daily_due_notification_payload(
 
     studied_today_count = max(studied_today_count, int(studied_today_extra or 0))
 
+    # Tạo seed xoay vòng theo ngày thực tế + user_id + vn_hour để mỗi ca nhắc tự động đổi mẫu câu
+    try:
+        day_ordinal = datetime.strptime(today_str[:10], "%Y-%m-%d").toordinal()
+    except Exception:
+        day_ordinal = sum(ord(ch) for ch in today_str)
+    day_seed = day_ordinal + int(user_id or 0) * 7 + int(vn_hour or 0) * 31
+
     if due_cards_count == 0 and studied_today_count > 0:
         return {
             "title": f"Tuyệt vời! Bạn đã hoàn thành {studied_today_count} từ hôm nay 🎉",
@@ -207,19 +214,29 @@ def build_daily_due_notification_payload(
         }
 
     if due_cards_count <= 0 and studied_today_count <= 0:
-        logger.info(f"User {user_id}: Không có từ cần ôn và chưa học từ nào hôm nay (nothing_due/empty_set).")
-        return None
+        daypart = daypart_for_hour(vn_hour)
+        titles_pool = CUTE_TITLES_BY_DAYPART.get(daypart, CUTE_TITLES_BY_DAYPART["evening"])
+        title = titles_pool[day_seed % len(titles_pool)]
+        motivational_bodies = [
+            "Dành 3 phút hôm nay lướt vài từ vựng để giữ chuỗi học tập rực lửa nhé! 🔥📚",
+            "Hôm nay bạn chưa có từ nào bị quá hạn! Vào học thêm từ mới hoặc củng cố bài cũ nha! 🌟",
+            "Một chút nỗ lực mỗi ngày sẽ tạo nên kết quả bất ngờ. Vào làm vài thẻ bài thui nào! ⚡🥰",
+            "Đừng để ngày trôi qua mà chưa nạp chút kiến thức mới nha bạn iu! Ghé QuizFast xíu nè! 🥑✨",
+            "Học 3 phút nhẹ nhàng, kiến thức nhớ lâu cả đời! Mở QuizFast ngay bạn ei! 🌸📖",
+        ]
+        body = motivational_bodies[day_seed % len(motivational_bodies)]
+        return {
+            "title": title,
+            "body": body,
+            "url": "/",
+            "tag": f"due-reminder-{today_str}",
+            "icon": "/logo-192.png",
+            "badge": "/logo-192.png",
+        }
 
     # Chọn bộ từ ưu tiên nhất hôm nay (ưu tiên bộ có từ vừa chạm mốc dueDate == today_str, sau đó tới số từ due nhiều nhất)
     set_summaries.sort(key=lambda x: (x[0], x[1]), reverse=True)
     top_set_title = set_summaries[0][2] if set_summaries else "Học phần của bạn"
-
-    # Tạo seed xoay vòng theo ngày thực tế + user_id để mỗi ngày tự động đổi mẫu câu & đổi từ vựng gợi ý
-    try:
-        day_ordinal = datetime.strptime(today_str[:10], "%Y-%m-%d").toordinal()
-    except Exception:
-        day_ordinal = sum(ord(ch) for ch in today_str)
-    day_seed = day_ordinal + int(user_id or 0) * 7
 
     # Chọn tối đa 3 từ vựng đến hạn xoay vòng theo ngày để người học thấy ngay từ cần ôn hôm nay
     sample_terms = []
@@ -382,34 +399,49 @@ def broadcast_notification(
         "queued": len(subs),
     }
 
-MAX_DAILY_REMINDERS = 3
+SYSTEM_FIXED_REMINDER_TIMES = ["07:59", "12:29", "20:29"]
+MAX_USER_CUSTOM_REMINDERS = 3
+MAX_TOTAL_DAILY_REMINDERS = 6
+
+
+def get_user_custom_reminder_times(user: User) -> list[str]:
+    """Lấy danh sách tối đa 3 khung giờ nhắc tùy chỉnh riêng của người dùng."""
+    raw_multi = getattr(user, "reminder_times", None)
+    raw_single = getattr(user, "reminder_time", None)
+    slots = []
+    if raw_multi:
+        slots = [s.strip() for s in str(raw_multi).split(",") if s.strip()]
+    elif raw_single:
+        slots = [s.strip() for s in str(raw_single).split(",") if s.strip()]
+    # Loại trừ các khung giờ trùng với giờ cố định của hệ thống
+    slots = [s for s in slots if s not in SYSTEM_FIXED_REMINDER_TIMES]
+    return slots[:MAX_USER_CUSTOM_REMINDERS]
 
 
 def get_user_reminder_times(user: User) -> list[str]:
-    """Lấy danh sách tối đa 3 khung giờ nhắc học (HH:MM) của người dùng."""
-    raw_multi = getattr(user, "reminder_times", None)
-    raw_single = getattr(user, "reminder_time", None)
-    if raw_multi:
-        slots = [s.strip() for s in str(raw_multi).split(",") if s.strip()]
-        if slots:
-            if raw_single and str(raw_single).strip() and str(raw_single).strip() not in slots:
-                return [str(raw_single).strip()]
-            return slots[:MAX_DAILY_REMINDERS]
-    if raw_single:
-        slots = [s.strip() for s in str(raw_single).split(",") if s.strip()]
-        if slots:
-            return slots[:MAX_DAILY_REMINDERS]
-    return []
+    """
+    Lấy toàn bộ danh sách khung giờ nhắc học hiệu lực của người dùng
+    (3 khung giờ cố định hệ thống + tối đa 3 khung giờ riêng = tối đa 6 lần/ngày).
+    """
+    custom = get_user_custom_reminder_times(user)
+    merged = sorted(list(set(SYSTEM_FIXED_REMINDER_TIMES + custom)))
+    return merged[:MAX_TOTAL_DAILY_REMINDERS]
 
 
 def select_reminder_candidates(db: Session, hhmm: Optional[str] = None) -> list[User]:
     """
-    Truy vấn người học có khung giờ nhắc (reminder_time hoặc reminder_times) khớp hhmm
-    và có ít nhất 1 thiết bị đăng ký nhận push.
-    Không loại trừ theo role (admin cũng là người học).
+    Truy vấn người học có khung giờ nhắc khớp hhmm và có ít nhất 1 thiết bị đăng ký nhận push:
+    - Nếu hhmm là một trong các giờ cố định của hệ thống (07:59, 12:29, 20:29):
+      TẤT CẢ người dùng đã bật push đều là ứng viên nhận thông báo (không phụ thuộc vào tiến độ học).
+    - Nếu hhmm là khung giờ tùy chỉnh khác:
+      Chỉ chọn các user có cài đặt hhmm trong danh sách khung giờ riêng của họ.
+    - Không loại trừ theo role (admin cũng là người học).
     """
     query = db.query(User).filter(User.push_subscriptions.any())
     if hhmm is None:
+        return query.all()
+
+    if hhmm in SYSTEM_FIXED_REMINDER_TIMES:
         return query.all()
 
     from sqlalchemy import or_
@@ -419,7 +451,7 @@ def select_reminder_candidates(db: Session, hhmm: Optional[str] = None) -> list[
             User.reminder_times.contains(hhmm),
         )
     ).all()
-    return [u for u in candidates if hhmm in get_user_reminder_times(u)]
+    return [u for u in candidates if hhmm in get_user_custom_reminder_times(u)]
 
 @router.post("/send-due-reminders")
 def send_due_reminders(

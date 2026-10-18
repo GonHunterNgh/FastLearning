@@ -121,12 +121,14 @@ def seed_admin_user():
     finally:
         db.close()
 
+MAX_TOTAL_DAILY_REMINDERS = 6
+
 def _has_sent_slot_today(user: User, today_str: str, hhmm: str) -> bool:
-    """Kiểm tra xem khung giờ hhmm hôm nay đã được gửi thông báo cho user chưa (tối đa 3 lần/ngày)."""
+    """Kiểm tra xem khung giờ hhmm hôm nay đã được gửi thông báo cho user chưa (tối đa 6 lần/ngày: 3 cố định + 3 tùy chỉnh)."""
     raw_slots = getattr(user, "last_reminder_sent_slots", None)
     if raw_slots and isinstance(raw_slots, str) and raw_slots.startswith(f"{today_str}|"):
         sent_list = [s.strip() for s in raw_slots.split("|", 1)[1].split(",") if s.strip()]
-        if len(sent_list) >= 3 or hhmm in sent_list:
+        if len(sent_list) >= MAX_TOTAL_DAILY_REMINDERS or hhmm in sent_list:
             return True
         return False
     if user.last_reminder_sent_date == today_str and not raw_slots:
@@ -135,7 +137,7 @@ def _has_sent_slot_today(user: User, today_str: str, hhmm: str) -> bool:
 
 
 def _record_sent_slot_today(user: User, today_str: str, hhmm: str) -> None:
-    """Ghi nhận khung giờ hhmm đã được gửi thành công trong ngày today_str."""
+    """Ghi nhận khung giờ hhmm đã được gửi thành công trong ngày today_str (tối đa 6 lần)."""
     user.last_reminder_sent_date = today_str
     raw_slots = getattr(user, "last_reminder_sent_slots", None)
     sent_list = []
@@ -143,16 +145,16 @@ def _record_sent_slot_today(user: User, today_str: str, hhmm: str) -> None:
         sent_list = [s.strip() for s in raw_slots.split("|", 1)[1].split(",") if s.strip()]
     if hhmm not in sent_list:
         sent_list.append(hhmm)
-    sent_list = sorted(sent_list)[:3]
+    sent_list = sorted(sent_list)[:MAX_TOTAL_DAILY_REMINDERS]
     user.last_reminder_sent_slots = f"{today_str}|{','.join(sent_list)}"
 
 
 def _due_reminder_tick_sync(now=None):
     """
     Một lượt quét nhắc ôn tập (sync, blocking) — CHỈ được gọi qua asyncio.to_thread.
-    Quét user có reminder_time / reminder_times trùng phút hiện tại (UTC+7) và có từ vựng tới hạn,
+    Quét user có reminder_time / reminder_times trùng phút hiện tại (UTC+7) hoặc đúng khung giờ cố định hệ thống,
     gom truy vấn StudySet & PushSubscription theo batch (WHERE user_id IN (...)) chống N+1 query.
-    Hỗ trợ tối đa 3 khung giờ nhắc học mỗi ngày trên mỗi tài khoản.
+    Hỗ trợ 3 khung giờ cố định của hệ thống + tối đa 3 khung giờ riêng của user (tổng cộng tối đa 6 lần/ngày).
     """
     from collections import defaultdict
     from database import SessionLocal

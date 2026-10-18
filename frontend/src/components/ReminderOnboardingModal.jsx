@@ -10,11 +10,12 @@ import { useModalGuards } from '../hooks/useModalGuards';
 // Wizard 3 bước gọn: cài app (chỉ khi mở trong tab Safari) -> bật nhắc học -> chọn giờ.
 // Chỉ hiện sau đăng nhập, 1 lần duy nhất mỗi account (flag ở App.jsx).
 export default function ReminderOnboardingModal({ isOpen, onDone }) {
+  const SYSTEM_FIXED_REMINDER_TIMES = ['07:59', '12:29', '20:29'];
   const MAX_SLOTS = 3;
   const [step, setStep] = useState('enable');
   const [isWorking, setIsWorking] = useState(false);
   const [errMsg, setErrMsg] = useState('');
-  const [reminderTimes, setReminderTimes] = useState(['20:00']);
+  const [reminderTimes, setReminderTimes] = useState(['21:00']);
 
   useEffect(() => {
     if (isOpen) {
@@ -24,9 +25,11 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
       try {
         const user = JSON.parse(localStorage.getItem('quizfast_user_v1') || '{}');
         if (Array.isArray(user.reminder_times) && user.reminder_times.length > 0) {
-          setReminderTimes(user.reminder_times.slice(0, MAX_SLOTS));
+          const valid = user.reminder_times.filter((t) => !SYSTEM_FIXED_REMINDER_TIMES.includes(t));
+          setReminderTimes(valid.length > 0 ? valid.slice(0, MAX_SLOTS) : ['21:00']);
         } else if (user.reminder_time) {
-          setReminderTimes(String(user.reminder_time).split(',').map((s) => s.trim()).filter(Boolean).slice(0, MAX_SLOTS));
+          const valid = String(user.reminder_time).split(',').map((s) => s.trim()).filter((t) => Boolean(t) && !SYSTEM_FIXED_REMINDER_TIMES.includes(t));
+          setReminderTimes(valid.length > 0 ? valid.slice(0, MAX_SLOTS) : ['21:00']);
         }
       } catch {}
     }
@@ -52,6 +55,10 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
   const handleSlotChange = (index, val) => {
     if (!val) return;
     setErrMsg('');
+    if (SYSTEM_FIXED_REMINDER_TIMES.includes(val)) {
+      setErrMsg(`Khung giờ ${val} đã là giờ mặc định cố định của hệ thống (${SYSTEM_FIXED_REMINDER_TIMES.join(', ')}). Vui lòng chọn giờ riêng khác.`);
+      return;
+    }
     if (reminderTimes.some((t, i) => i !== index && t === val)) {
       setErrMsg(`Khung giờ ${val} đã được chọn.`);
       return;
@@ -61,8 +68,8 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
 
   const handleAddSlot = () => {
     if (reminderTimes.length >= MAX_SLOTS) return;
-    const defaults = ['08:00', '12:30', '20:00', '21:00'];
-    const pick = defaults.find((d) => !reminderTimes.includes(d)) || '09:00';
+    const defaults = ['09:00', '15:00', '21:00', '06:30', '18:00', '22:00'];
+    const pick = defaults.find((d) => !reminderTimes.includes(d) && !SYSTEM_FIXED_REMINDER_TIMES.includes(d)) || '15:00';
     setReminderTimes((prev) => [...prev, pick].slice(0, MAX_SLOTS));
   };
 
@@ -172,8 +179,8 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
             <h2 style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 8px 0' }}>
               Mấy giờ nhắc bạn học?
             </h2>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 12px 0' }}>
-              App sẽ nhắc đúng giờ này mỗi ngày (tối đa {MAX_SLOTS} lần/ngày).
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 12px 0', lineHeight: 1.4 }}>
+              Hệ thống đã tự động nhắc 3 lần cố định (07:59, 12:29, 20:29). Bạn có thể thêm tối đa {MAX_SLOTS} khung giờ riêng (tổng tối đa 6 lần/ngày).
             </p>
             {errMsg && (
               <p style={{ fontSize: 12, color: '#ef4444', margin: '0 0 10px 0' }}>{errMsg}</p>
