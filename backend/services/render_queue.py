@@ -227,27 +227,68 @@ def lookup_db(db: Session, cache_key: str) -> Optional[bytes]:
     return row.mp3 if row is not None else None
 
 
-def prune_audio_cache_if_needed(db: Session, max_rows: int = MAX_DB_AUDIO_CACHE_ROWS) -> int:
-    """Gioi han so ban ghi nhi phan MP3 trong bang audio_cache de tranh tran 500MB DB."""
+def prune_audio_cache_if_needed(db: Session, max_rows: int = MAX_DB_AUDIO_CACHE_ROWS,
+                               max_disk_files: Optional[int] = None,
+                               max_disk_bytes: Optional[int] = None) -> int:
+    """Gioi han so ban ghi nhi phan MP3 trong bang audio_cache va file tren dia."""
+    import os
+    cache_dir = Path(config.AUDIO_CACHE_DIR)
+    deleted = 0
+
     total = db.query(models.AudioCache).count()
-    if total <= max_rows:
-        return 0
-    excess = total - max_rows
-    oldest_keys = [
-        r[0]
-        for r in db.query(models.AudioCache.cache_key)
-        .order_by(models.AudioCache.created_at.asc())
-        .limit(excess)
-        .all()
-    ]
-    if not oldest_keys:
-        return 0
-    deleted = (
-        db.query(models.AudioCache)
-        .filter(models.AudioCache.cache_key.in_(oldest_keys))
-        .delete(synchronize_session=False)
-    )
-    db.commit()
+    if total > max_rows:
+        excess = total - max_rows
+        oldest_keys = [
+            r[0]
+            for r in db.query(models.AudioCache.cache_key)
+            .order_by(models.AudioCache.created_at.asc())
+            .limit(excess)
+            .all()
+        ]
+        if oldest_keys:
+            for k in oldest_keys:
+                try:
+                    (cache_dir / f"{k}.mp3").unlink(missing_ok=True)
+                except Exception:
+                    pass
+            deleted = (
+                db.query(models.AudioCache)
+                .filter(models.AudioCache.cache_key.in_(oldest_keys))
+                .delete(synchronize_session=False)
+            )
+            db.commit()
+
+    # Disk eviction by count / size (only when explicitly requested)
+    if cache_dir.exists() and (max_disk_files is not None or max_disk_bytes is not None):
+        files = sorted(cache_dir.glob("*.mp3"), key=lambda p: p.stat().st_mtime)
+        file_limit = max_disk_files if max_disk_files is not None else len(files)
+        size_limit = max_disk_bytes
+        if size_limit is not None:
+            total_size = sum(p.stat().st_size for p in files)
+            while files and total_size > size_limit:
+                victim = files.pop(0)
+                try:
+                    total_size -= victim.stat().st_size
+                    victim.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                try:
+                    db.query(models.AudioCache).filter(models.AudioCache.cache_key == victim.stem).delete(synchronize_session=False)
+                    db.commit()
+                except Exception:
+                    db.rollback()
+        while len(files) > file_limit:
+            victim = files.pop(0)
+            try:
+                victim.unlink(missing_ok=True)
+            except Exception:
+                pass
+            try:
+                db.query(models.AudioCache).filter(models.AudioCache.cache_key == victim.stem).delete(synchronize_session=False)
+                db.commit()
+            except Exception:
+                db.rollback()
+
     return deleted
 
 
