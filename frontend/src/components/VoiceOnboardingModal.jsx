@@ -3,7 +3,6 @@ import { Volume2, Check, Sparkles } from 'lucide-react';
 import { KOKORO_VOICES, DEFAULT_KOKORO_VOICE, kokoroClient } from '../services/kokoroClient';
 import { getAppSettings, saveAppSettings } from '../services/storage';
 import { audioEngine } from '../services/audioEngine';
-import { downloadModelParallel, isModelCached } from '../services/parallelModelDownloader';
 
 export default function VoiceOnboardingModal({ isOpen, onClose }) {
   const [selectedVoice, setSelectedVoice] = useState(DEFAULT_KOKORO_VOICE);
@@ -61,12 +60,7 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
     } catch (_) {}
 
     // 3. Kích hoạt Worker nạp model ngầm từ cache (hoặc tải nếu chưa có)
-    isModelCached().then((cached) => {
-      if (!cached) {
-        downloadModelParallel().catch(() => {});
-      }
-      kokoroClient.loadModel().catch(() => {});
-    }).catch(() => {});
+    kokoroClient.loadModel().catch(() => {});
 
     onClose();
   };
