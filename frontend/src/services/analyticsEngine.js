@@ -100,10 +100,10 @@ export function getPersonalAnalytics(sets = [], streakData = null) {
   // Tỷ lệ ghi nhớ / thành thạo (% Mastery)
   const masteryPercentage = totalCards > 0 ? Math.round((masteredCount / totalCards) * 100) : 0;
 
-  // Lấy lịch sử 30 ngày gần nhất
+  // Lấy lịch sử 30 ngày gần nhất (neo theo ngày GMT+7)
   const storedHistory = getDailyActivityHistory();
   const todayStr = getTodayDateString();
-  const today = new Date();
+  const today = parseDate(todayStr);
 
   const activityLast30Days = [];
 

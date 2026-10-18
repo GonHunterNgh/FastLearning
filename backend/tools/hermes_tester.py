@@ -29,7 +29,7 @@ def run_hermes_cli(prompt: str, model: str = DEFAULT_MODEL, timeout: int = 30) -
             "model": "mellum2.1-12b-a2.5b-thinking-mlx",
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.1,
-            "max_tokens": 2500
+            "max_tokens": 5000
         }).encode("utf-8")
         req = urllib.request.Request("http://127.0.0.1:1234/v1/chat/completions", data=req_data, headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=75) as resp:
@@ -108,8 +108,9 @@ def run_test_audit(
 
     prompt_parts.append(
         "\nDeliver your QA evaluation directly:\n"
-        "1. List specific boundary/edge cases covered or needing attention for each criterion.\n"
-        "2. Provide your verdict: End your review with 'STATUS: PASSED' or 'STATUS: FAILED' followed by brief explanation."
+        "- Keep thinking brief (< 200 words).\n"
+        "- Verify boundary and edge cases for each criterion.\n"
+        "- Conclude with your explicit verdict line: 'STATUS: PASSED' or 'STATUS: FAILED' followed by brief explanation."
     )
 
     full_prompt = "\n".join(prompt_parts)

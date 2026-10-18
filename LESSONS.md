@@ -56,6 +56,7 @@
 ## Subagent Orchestration & OpenCode Testing
 - [2026-10-02] [Orchestration/Watchdog Timer Policy] Cắt subagent cứng nhắc đúng 60s làm gián đoạn các test suite hoặc build dài đang chạy bình thường -> Timer 60s chỉ là nhịp kiểm tra liveness (heartbeat). Nếu `manage_subagents(Action='list')` thấy `stateDetail` vẫn đang tiến triển (đang chạy tool, chạy test, build code) thì BẮT BUỘC gia hạn timer 60s; CHỈ kill khi phát hiện kẹt loop, đơ không ra output hoặc đợi user input ảo.
 - [2026-10-02] [Testing/OpenCode CLI Scope] Gửi prompt phân tích quá dài hoặc đa câu hỏi cho OpenCode CLI (`opencode/mimo-v2.6-flash-free`) gây treo process quá 120s -> Giữ đúng vai trò OpenCode thuần túy cho Testing / Red Team QA; prompt gửi sang OpenCode phải chia nhỏ (chunked), đơn nhiệm và có tiêu chí pass/fail nhị phân rõ ràng.
+- [2026-10-18] [Push/Streaks & Timezone Alignment] Streak và Heatmap dùng Date() local gây lệch lịch học so với server; subscription chết không được dọn dẹp đầy đủ khi gặp exception khác -> BẮT BUỘC dùng todayVN/yesterdayVN (GMT+7) cho streak và neo lịch Heatmap 30 ngày; _send_and_prune dọn sạch subscription trên mọi mã lỗi/exception.
 
 ## AI Router & Translation
 - [2026-10-18] [AI/Phonetics & QA Watchdog] Diff quá lớn (~27k chars) gây HTTP 400 Context Length trên local LLM và prompt injection nếu nhúng trực tiếp chuỗi vào AI prompt -> Dùng json.dumps với chỉ thị DATA, nén diff -U1 trên các file đích khi gọi QA Tester, và đặt 90s Watchdog Liveness Guard để tự động bắt mạch, tránh treo tiến trình.

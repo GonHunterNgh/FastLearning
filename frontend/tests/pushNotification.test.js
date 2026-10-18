@@ -90,3 +90,47 @@ test('sub cũ không có applicationServerKey -> coi như khác key, đăng ký 
   assert.equal(existingSub.unsubscribed, 1);
   assert.equal(calls.subscribed, 1);
 });
+
+test('requestAndSubscribePush retries on /api/push/subscribe transient failure', async () => {
+  const { calls } = setupBrowser({ existingKey: NEW_KEY });
+  let attempts = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (url === '/api/push/subscribe') {
+      attempts++;
+      if (attempts === 1) {
+        return { ok: false, status: 500 };
+      }
+      return { ok: true, status: 200 };
+    }
+    return originalFetch(url, opts);
+  };
+
+  const { requestAndSubscribePush } = await import('../src/services/pushNotification.js');
+  const ok = await requestAndSubscribePush();
+  assert.equal(ok, true);
+  assert.equal(attempts, 2);
+});
+
+test('requestAndSubscribePush throws after retries exhausted on persistent failure', async () => {
+  const { calls } = setupBrowser({ existingKey: NEW_KEY });
+  let attempts = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (url === '/api/push/subscribe') {
+      attempts++;
+      return { ok: false, status: 500 };
+    }
+    return originalFetch(url, opts);
+  };
+
+  const { requestAndSubscribePush } = await import('../src/services/pushNotification.js');
+  await assert.rejects(
+    async () => {
+      await requestAndSubscribePush();
+    },
+    /Đăng ký subscription với máy chủ thất bại/
+  );
+  assert.equal(attempts, 3); // initial + 2 retries
+});
+

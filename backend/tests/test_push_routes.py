@@ -108,3 +108,35 @@ def test_send_broadcast_reminder():
     assert data["status"] == "ok"
     assert "queued_devices" in data
 
+def test_send_and_prune_failure_gc(monkeypatch):
+    from database import SessionLocal
+    from models import PushSubscription
+    from routes.push_routes import _send_and_prune
+
+    db = SessionLocal()
+    sub = PushSubscription(
+        user_id=None,
+        endpoint="https://push.test/fail_gc",
+        p256dh="test_p256dh",
+        auth="test_auth",
+        user_agent="pytest",
+    )
+    db.add(sub)
+    db.commit()
+    db.refresh(sub)
+    sub_id = sub.id
+    db.close()
+
+    # Mock send_web_push returning failed
+    monkeypatch.setattr("routes.push_routes.send_web_push", lambda info, payload: "failed")
+
+    status = _send_and_prune(sub_id, {}, {})
+    assert status == "failed"
+
+    # Verify subscription is deleted
+    db = SessionLocal()
+    found = db.query(PushSubscription).filter(PushSubscription.id == sub_id).first()
+    db.close()
+    assert found is None
+
+

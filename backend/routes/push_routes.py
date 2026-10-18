@@ -317,11 +317,16 @@ def send_web_push(subscription_info: Dict[str, Any], payload_data: Dict[str, Any
         return "failed"
 
 def _send_and_prune(sub_id: int, subscription_info: Dict[str, Any], payload_data: Dict[str, Any]) -> str:
-    """Gửi push nền + tự xóa sub đã chết (404/410/lệch VAPID) để bảng không phình.
+    """Gửi push nền + tự xóa sub đã chết (404/410/lệch VAPID/lỗi không gửi được) để bảng không phình.
     Chạy trong BackgroundTasks với session riêng (không dùng session của request)."""
     from database import SessionLocal
-    status = send_web_push(subscription_info, payload_data)
-    if status == "expired":
+    try:
+        status = send_web_push(subscription_info, payload_data)
+    except Exception as e:
+        logger.warning(f"WebPush unexpected error in _send_and_prune: {e}")
+        status = "failed"
+
+    if status != "ok":
         db = SessionLocal()
         try:
             row = db.query(PushSubscription).filter(PushSubscription.id == sub_id).first()
