@@ -18,9 +18,24 @@ export function getTargetSpellingWord(term = '') {
  * So sánh chính tả giữa văn bản người dùng gõ và từ mục tiêu
  * Bỏ qua khoảng trắng thừa và không phân biệt chữ hoa / chữ thường.
  */
-export function checkSpelling(userInput, targetWord) {
+function normalizeSpelling(text = '') {
+  if (!text) return '';
+  return String(text)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
+export function checkSpelling(userInput, targetWord, strictOrOptions = false) {
   if (!userInput || !targetWord) return false;
-  return userInput.trim().toLowerCase() === targetWord.trim().toLowerCase();
+  const strict = strictOrOptions === true || (strictOrOptions && strictOrOptions.strict === true);
+  if (strict) {
+    return userInput.trim().toLowerCase() === targetWord.trim().toLowerCase();
+  }
+  return normalizeSpelling(userInput) === normalizeSpelling(targetWord);
 }
 
 /**
@@ -28,8 +43,8 @@ export function checkSpelling(userInput, targetWord) {
  * Phân loại: 'correct' (đúng), 'wrong' (sai ký tự), 'missing' (thiếu), 'extra' (thừa).
  */
 export function diffSpelling(userInput = '', targetWord = '') {
-  const user = (userInput || '').trim().toLowerCase();
-  const target = (targetWord || '').trim().toLowerCase();
+  const user = normalizeSpelling(userInput || '');
+  const target = normalizeSpelling(targetWord || '');
 
   const tokens = [];
   const minLen = Math.min(user.length, target.length);
