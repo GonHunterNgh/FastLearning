@@ -146,7 +146,7 @@ def test_heartbeat_and_status(admin_user):
     assert r.status_code == 200
     assert r.json() == {"ok": True}
 
-    s = client.get("/api/render/status")
+    s = client.get("/api/render/status", headers=h)
     assert s.status_code == 200
     data = s.json()
     assert data["mac_online"] is True

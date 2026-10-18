@@ -3,6 +3,7 @@ import csv
 import io
 import asyncio
 import urllib.request
+from urllib.parse import urlparse
 from typing import Dict, Any, List
 
 def _fetch_url_sync(url: str) -> str:
@@ -20,6 +21,9 @@ async def parse_google_sheet_url(sheet_url: str) -> Dict[str, Any]:
     Parses a public Google Spreadsheet URL, extracts all tabs,
     and searches for Quizlet study set links with lesson titles.
     """
+    parsed = urlparse(sheet_url)
+    if parsed.hostname not in ("docs.google.com", "sheets.google.com"):
+        raise ValueError("Link Google Sheet không hợp lệ. Chỉ chấp nhận link Google Sheets.")
     match = re.search(r'/spreadsheets/d/([a-zA-Z0-9-_]+)', sheet_url)
     if not match:
         raise ValueError("Link Google Sheet không hợp lệ. Định dạng chuẩn: https://docs.google.com/spreadsheets/d/<ID>/...")

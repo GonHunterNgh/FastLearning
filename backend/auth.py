@@ -16,18 +16,11 @@ import logging
 logger = logging.getLogger("auth_security")
 
 load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env")
-SECRET_KEY = os.getenv("JWT_SECRET", "quizfast-secret-key-2026-super-secure-production")
+SECRET_KEY = os.getenv("JWT_SECRET")
+if not SECRET_KEY:
+    raise RuntimeError("JWT_SECRET env var is required")
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_DAYS = 30
-
-DEFAULT_SECRET_KEY = "quizfast-secret-key-2026-super-secure-production"
-if SECRET_KEY == DEFAULT_SECRET_KEY and (os.getenv("RENDER") or os.getenv("ENVIRONMENT") == "production"):
-    raise RuntimeError(
-        "JWT_SECRET chưa được cấu hình trên môi trường production. "
-        "Chạy với SECRET_KEY mặc định cho phép giả mạo session admin — "
-        "hãy đặt biến môi trường JWT_SECRET rồi khởi động lại. "
-        "(Local dev không có RENDER/ENVIRONMENT=production vẫn chạy bình thường.)"
-    )
+ACCESS_TOKEN_EXPIRE_DAYS = 7
 
 if len(SECRET_KEY.encode("utf-8")) < 32:
     raise ValueError(
@@ -48,10 +41,23 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     except Exception:
         return False
 
-def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
-    to_encode = data.copy()
+def create_access_token(data_or_user_id=None, role: Optional[str] = None, token_version: int = 0, expires_delta: Optional[timedelta] = None, data: Optional[dict] = None) -> str:
+    if data is not None:
+        data_or_user_id = data
+    if isinstance(data_or_user_id, dict):
+        data = data_or_user_id
+        uid = data.get("sub", data.get("user_id"))
+        role = role if role is not None else data.get("role", "user")
+        token_version = data.get("tv", data.get("token_version", token_version))
+        to_encode = dict(data)
+    else:
+        uid = data_or_user_id
+        to_encode = {}
+    to_encode["sub"] = str(uid)
+    to_encode["role"] = role if role is not None else "user"
+    to_encode["tv"] = token_version if token_version is not None else 0
     expire = datetime.now(timezone.utc) + (expires_delta or timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS))
-    to_encode.update({"exp": expire})
+    to_encode["exp"] = expire
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
 
@@ -100,11 +106,25 @@ async def get_current_user(
         )
     
     user_id = payload.get("sub")
-    user = db.query(User).filter(User.id == int(user_id)).first()
-    if not user:
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Người dùng không tồn tại.",
+            detail="Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    user = db.query(User).filter(User.id == uid).first()
+    if not user or not user.is_approved:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Người dùng không tồn tại hoặc chưa được phê duyệt.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if payload.get("tv", 0) != (user.token_version or 0):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token revoked",
             headers={"WWW-Authenticate": "Bearer"},
         )
     return user
@@ -140,6 +160,15 @@ async def get_optional_user(
         if not payload or "sub" not in payload:
             return None
         user_id = payload.get("sub")
-        return db.query(User).filter(User.id == int(user_id)).first()
+        try:
+            uid = int(user_id)
+        except (TypeError, ValueError):
+            return None
+        user = db.query(User).filter(User.id == uid).first()
+        if not user:
+            return None
+        if payload.get("tv", 0) != (user.token_version or 0):
+            return None
+        return user
     except Exception:
         return None

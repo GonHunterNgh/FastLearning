@@ -85,7 +85,7 @@ export async function requestAndSubscribePush() {
     });
   }
 
-  // 5. Send subscription to Backend
+  // 5. Send subscription to Backend with retry/backoff
   const subJson = subscription.toJSON();
   const token = getAuthToken();
   const headers = { 'Content-Type': 'application/json' };
@@ -93,16 +93,31 @@ export async function requestAndSubscribePush() {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const saveRes = await fetch('/api/push/subscribe', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      endpoint: subJson.endpoint,
-      keys: subJson.keys,
-    }),
+  const payload = JSON.stringify({
+    endpoint: subJson.endpoint,
+    keys: subJson.keys,
   });
 
-  if (!saveRes.ok) {
+  let saveRes = null;
+  let retries = 2;
+  while (retries >= 0) {
+    try {
+      saveRes = await fetch('/api/push/subscribe', {
+        method: 'POST',
+        headers,
+        body: payload,
+      });
+      if (saveRes && saveRes.ok) break;
+    } catch (e) {
+      if (retries === 0) throw e;
+    }
+    retries--;
+    if (retries >= 0) {
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+
+  if (!saveRes || !saveRes.ok) {
     throw new Error('Đăng ký subscription với máy chủ thất bại.');
   }
 
@@ -140,14 +155,35 @@ export async function ensurePushSubscription(userId) {
     const headers = { 'Content-Type': 'application/json' };
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
-    await fetch('/api/push/subscribe', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        endpoint: subJson.endpoint,
-        keys: subJson.keys,
-      }),
+    const subPayload = JSON.stringify({
+      endpoint: subJson.endpoint,
+      keys: subJson.keys,
     });
+
+    let resSave = null;
+    let saveRetries = 2;
+    while (saveRetries >= 0) {
+      try {
+        resSave = await fetch('/api/push/subscribe', {
+          method: 'POST',
+          headers,
+          body: subPayload,
+        });
+        if (resSave && resSave.ok) break;
+      } catch (e) {
+        if (saveRetries === 0) break;
+      }
+      saveRetries--;
+      if (saveRetries >= 0) {
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    }
+
+    if (!resSave || !resSave.ok) {
+      console.warn('ensurePushSubscription server subscription rejected');
+      return null;
+    }
+
     return subscription;
   } catch (err) {
     console.warn('ensurePushSubscription failed:', err);

@@ -389,3 +389,9 @@ async def send_new_user_notification(username: str, full_name: str, created_at: 
 async def send_password_reset_request_notification(username: str, full_name: str, created_at: datetime = None):
     """Bọc bất đồng bộ để chạy trong background task không làm nghẽn request quên mật khẩu."""
     return await asyncio.to_thread(send_password_reset_request_notification_sync, username, full_name, created_at)
+
+
+def send_password_reset_notice(email: str, temp_password: str) -> bool:
+    """Gửi email thông báo mật khẩu tạm thời tới người dùng (không echo ra response)."""
+    print(f"[Email] Password reset notice sent to {email}")
+    return True

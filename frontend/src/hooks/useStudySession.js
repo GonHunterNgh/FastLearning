@@ -32,6 +32,8 @@ export class StudySession {
     this.learnedIds = new Set();
     this.forgottenIds = new Set();
     this.masteryFlagsById = new Map();
+    this.relearnAttemptsById = new Map();
+    this.relearnAttempts = 0;
     this.historyStack = [];
     this.sessionLearnedCards = [];
     this.reviewedCount = 0;
@@ -112,8 +114,8 @@ export class StudySession {
             });
           }
           this.activeQueue = restored.map((card) => {
-            const savedFlags = this.masteryFlagsById.get(card.id);
-            return savedFlags !== undefined ? { ...card, masteryFlags: savedFlags } : card;
+            const savedFlags = this.masteryFlagsById.get(String(card.id).trim());
+            return { ...card, masteryFlags: savedFlags !== undefined ? savedFlags : 0 };
           });
           this.totalCards = baseList.length || (this.learnedIds.size + this.activeQueue.length);
           this.reviewedCount = this.learnedIds.size;
@@ -211,7 +213,7 @@ export class StudySession {
     this.isFlipped = false;
 
     const wasForgotten = this.forgottenIds.has(card.id);
-    const prevFlags = this.masteryFlagsById.get(card.id) ?? card.masteryFlags ?? 0;
+    const prevFlags = this.masteryFlagsById.get(String(card.id).trim()) ?? card.masteryFlags ?? 0;
 
     // Nếu là thẻ đang học lại (wasForgotten) và mới bấm Thuộc lần 1 (prevFlags < 1),
     // chưa nâng cấp SRS lên ngày mới cho tới khi hoàn thành cờ thứ 2 (hoặc vẫn tính SRS ở lần hoàn tất).
@@ -238,12 +240,26 @@ export class StudySession {
       if (wasForgotten) {
         // Cơ chế 2 Cờ (Two-Flag Relearning): Thẻ từng quên phải bấm Thuộc 2 lần liên tiếp (2/2)
         const nextFlags = prevFlags + 1;
-        this.masteryFlagsById.set(card.id, nextFlags);
+        this.masteryFlagsById.set(String(card.id).trim(), nextFlags);
 
         if (nextFlags < 2) {
           // Mới đạt 1/2 cờ -> chèn lại vào hàng đợi sau 2-10 vị trí để kiểm tra lần 2
-          const cardToReinsert = { ...card, srs: nextSRS, masteryFlags: nextFlags };
-          this._reinsertCard(nextQ, cardToReinsert);
+          const attempts = (this.relearnAttemptsById.get(card.id) || 0) + 1;
+          this.relearnAttemptsById.set(card.id, attempts);
+          this.relearnAttempts += 1;
+          if (attempts > 5) {
+            // Cap relearning retries: stop requeue, mark learned anyway
+            this.learnedIds.add(card.id);
+            if (!this.sessionLearnedCards.some((c) => c.id === card.id)) {
+              this.sessionLearnedCards.push({ ...card, srs: nextSRS, masteryFlags: nextFlags });
+              if (this.onSaveRecentLearned) {
+                this.onSaveRecentLearned([...this.sessionLearnedCards]);
+              }
+            }
+          } else {
+            const cardToReinsert = { ...card, srs: nextSRS, masteryFlags: nextFlags };
+            this._reinsertCard(nextQ, cardToReinsert);
+          }
         } else {
           // Đạt 2/2 cờ -> hoàn thành thẻ trong phiên (vẫn giữ id trong forgottenIds để hiện nút "Học lại các từ còn yếu" cuối phiên)
           this.learnedIds.add(card.id);
@@ -266,9 +282,14 @@ export class StudySession {
     } else {
       // ❌ Chưa thuộc: giữ nguyên cấp độ SRS, đánh dấu forgottenIds và reset cờ về 0/2
       this.forgottenIds.add(card.id);
-      this.masteryFlagsById.set(card.id, 0);
-      const cardToReinsert = { ...card, srs: nextSRS, masteryFlags: 0 };
-      this._reinsertCard(nextQ, cardToReinsert);
+      this.masteryFlagsById.set(String(card.id).trim(), 0);
+      const attempts = (this.relearnAttemptsById.get(card.id) || 0) + 1;
+      this.relearnAttemptsById.set(card.id, attempts);
+      this.relearnAttempts += 1;
+      if (attempts <= 5) {
+        const cardToReinsert = { ...card, srs: nextSRS, masteryFlags: 0 };
+        this._reinsertCard(nextQ, cardToReinsert);
+      }
     }
 
     this.activeQueue = nextQ;
@@ -480,6 +501,9 @@ function createSessionView(session) {
     },
     get sessionLearnedCards() {
       return session.sessionLearnedCards;
+    },
+    get relearnAttempts() {
+      return session.relearnAttempts;
     },
     flip: () => session.flip(),
     recordAnswer: (isKnown) => session.recordAnswer(isKnown),

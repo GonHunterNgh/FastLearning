@@ -126,7 +126,7 @@ def test_account_lockout_after_5_failed_attempts():
             "password": "wrong_password"
         })
         assert resp.status_code == 401
-        assert f"Còn {5 - i} lần thử" in resp.json()["detail"]
+        assert resp.json()["detail"] == "Sai tên đăng nhập hoặc mật khẩu."
 
     # Attempt 5: Trigger Lockout -> 423 Locked
     resp5 = client.post("/api/auth/login", json={
@@ -152,3 +152,102 @@ def test_account_lockout_after_5_failed_attempts():
     })
     assert resp_success.status_code == 200
     assert "access_token" in resp_success.json()
+
+def test_feedback_html_escaping():
+    """Feedback message and title must be sanitized with html.escape."""
+    resp = client.post("/api/feedback", json={
+        "feedback_type": "general",
+        "card_term": '<b onmouseover="alert(1)">term</b>',
+        "set_title": '<script>alert("title")</script>',
+        "message": 'Hello <script>alert("xss")</script> & <b>bold</b>',
+    })
+    assert resp.status_code == 200
+    fb_id = resp.json()["id"]
+
+    db = SessionLocal()
+    try:
+        fb = db.query(Feedback).filter(Feedback.id == fb_id).first()
+        assert fb is not None
+        assert '<script>' not in fb.message
+        assert '&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;' in fb.message
+        assert '&lt;b' in fb.card_term
+        assert '<script>' not in fb.set_title
+    finally:
+        db.close()
+
+def test_render_status_guard_requires_admin():
+    """/api/render/status must be guarded with get_admin_user."""
+    # 1. No auth -> 401
+    resp_anon = client.get("/api/render/status")
+    assert resp_anon.status_code in (401, 403)
+
+    # 2. Student user -> 403
+    db = SessionLocal()
+    try:
+        student = db.query(User).filter(User.username == "student_render").first()
+        if not student:
+            student = User(username="student_render", hashed_password="pw", role="user", is_approved=True)
+            db.add(student)
+            db.commit()
+            db.refresh(student)
+        student_id = student.id
+    finally:
+        db.close()
+
+    from auth import create_access_token
+    student_token = create_access_token({"sub": str(student_id), "username": "student_render", "role": "user"})
+    resp_student = client.get("/api/render/status", headers={"Authorization": f"Bearer {student_token}"})
+    assert resp_student.status_code == 403
+
+    # 3. Admin user -> 200
+    admin_login = client.post("/api/auth/login", json={"username": "admin", "password": "123456789"})
+    admin_token = admin_login.json()["access_token"]
+    resp_admin = client.get("/api/render/status", headers={"Authorization": f"Bearer {admin_token}"})
+    assert resp_admin.status_code == 200
+    data = resp_admin.json()
+    assert "mac_online" in data
+    assert "pending_jobs" in data
+
+def test_admin_disk_endpoint_and_cache():
+    """/api/admin/disk must return disk stats and use 60s cache."""
+    admin_login = client.post("/api/auth/login", json={"username": "admin", "password": "123456789"})
+    admin_token = admin_login.json()["access_token"]
+
+    resp1 = client.get("/api/admin/disk", headers={"Authorization": f"Bearer {admin_token}"})
+    assert resp1.status_code == 200
+    data1 = resp1.json()
+    assert data1["success"] is True
+    assert "audio_files" in data1
+    assert "audio_bytes" in data1
+    assert "disk_total" in data1
+
+    # Second call uses cache
+    resp2 = client.get("/api/admin/disk", headers={"Authorization": f"Bearer {admin_token}"})
+    assert resp2.status_code == 200
+    assert resp2.json() == data1
+
+def test_last_admin_protection():
+    """Cannot delete, revoke, or toggle self or the last admin."""
+    admin_login = client.post("/api/auth/login", json={"username": "admin", "password": "123456789"})
+    admin_token = admin_login.json()["access_token"]
+
+    db = SessionLocal()
+    try:
+        admin = db.query(User).filter(User.username == "admin").first()
+        admin_id = admin.id
+    finally:
+        db.close()
+
+    # Self-protection guards preventing the logged-in admin from removing their own admin rights
+    res_del_self = client.delete(f"/api/admin/users/{admin_id}", headers={"Authorization": f"Bearer {admin_token}"})
+    assert res_del_self.status_code == 400
+    assert "Không thể tự xóa" in res_del_self.json()["detail"]
+
+    res_revoke_self = client.post(f"/api/admin/users/{admin_id}/revoke", headers={"Authorization": f"Bearer {admin_token}"})
+    assert res_revoke_self.status_code == 400
+    assert "Không thể tự thu hồi" in res_revoke_self.json()["detail"]
+
+    res_toggle_self = client.post(f"/api/admin/users/{admin_id}/toggle-role", headers={"Authorization": f"Bearer {admin_token}"})
+    assert res_toggle_self.status_code == 400
+    assert "Không thể tự thay đổi" in res_toggle_self.json()["detail"]
+

@@ -47,7 +47,24 @@ def auth_user():
 
 
 def _admin_headers():
-    return {"Authorization": f"Bearer {create_access_token({'sub': '1', 'username': 'admin', 'role': 'admin'})}"}
+    db = _db()
+    try:
+        admin = db.query(models.User).filter(models.User.role == "admin", models.User.is_approved == True).first()
+        if not admin:
+            admin = models.User(
+                username="audio_pipeline_admin",
+                full_name="Audio Admin",
+                hashed_password=hash_password("adminpass123"),
+                role="admin",
+                is_approved=True,
+            )
+            db.add(admin)
+            db.commit()
+            db.refresh(admin)
+        token = create_access_token({"sub": str(admin.id), "username": admin.username, "role": "admin", "tv": admin.token_version or 0})
+        return {"Authorization": f"Bearer {token}"}
+    finally:
+        db.close()
 
 
 def test_audio_pipeline_disk_cache_hit(tmp_path, monkeypatch):

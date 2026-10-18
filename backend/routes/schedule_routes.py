@@ -44,6 +44,12 @@ def get_today_schedules(
     if not user or not user.is_approved:
         return []
 
+    if date and date.strip():
+        try:
+            datetime.strptime(date.strip(), "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Ngày không hợp lệ (YYYY-MM-DD).")
+
     target_date = date.strip() if (date and date.strip()) else datetime.now(VN_TZ).strftime("%Y-%m-%d")
     user_class = user.class_name or "Lớp A"
 

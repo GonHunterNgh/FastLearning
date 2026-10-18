@@ -6,11 +6,13 @@ import {
 import { useConfirm } from './ConfirmProvider';
 import { getSRSStats, getTodayDateString } from '../services/srsEngine';
 
+import DeleteFolderModal from './DeleteFolderModal.jsx';
+
 export default function LibraryHome({
   folders = [], sets = [], activeSetId,
   activeFolderId, onOpenSet, onOpenFolder,
   onClearFolderFilter, onToggleSetInFolder,
-  onCreateFolder, onRenameFolder, onDeleteFolder,
+  onCreateFolder, onRenameFolder, onDeleteFolder, onMoveSets,
   onDeleteSet, onRenameSet, onCreateSet, onOpenImport,
 }) {
   const [isCreating, setIsCreating] = useState(false);
@@ -20,6 +22,7 @@ export default function LibraryHome({
   const [editingSetId, setEditingSetId] = useState(null);
   const [editSetTitle, setEditSetTitle] = useState('');
   const [showPicker, setShowPicker] = useState(false);
+  const [deleteFolderTarget, setDeleteFolderTarget] = useState(null);
   const [query, setQuery] = useState('');
   const [mainSearchQuery, setMainSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'due' | 'unlearned'
@@ -107,14 +110,8 @@ export default function LibraryHome({
     setEditingSetId(null);
   };
 
-  const handleDeleteFolder = async (f) => {
-    if (!onDeleteFolder) return;
-    const ok = await confirmDialog({
-      title: 'Xóa thư mục',
-      message: `Bạn có chắc muốn xóa thư mục "${f.name}" không? Các học phần bên trong sẽ không bị xóa.`,
-      confirmLabel: 'Xóa thư mục',
-    });
-    if (ok) onDeleteFolder(f.id);
+  const handleDeleteFolder = (f) => {
+    setDeleteFolderTarget(f);
   };
 
   return (
@@ -542,6 +539,26 @@ export default function LibraryHome({
             );
           })}
         </div>
+      )}
+
+  {deleteFolderTarget && (
+    <DeleteFolderModal
+      folder={folders.find((f) => f.id === deleteFolderTarget.id) || deleteFolderTarget}
+          sets={sets}
+          folders={folders}
+          onMoveSelected={(selectedIds, targetFolderId, sourceFolderId) => {
+            if (onMoveSets) onMoveSets(selectedIds, targetFolderId, sourceFolderId);
+          }}
+          onDeleteFolderKeepSets={(folderId) => {
+            if (onDeleteFolder) onDeleteFolder(folderId);
+            setDeleteFolderTarget(null);
+          }}
+          onDeleteFolderAndSets={(folderId) => {
+            if (onDeleteFolder) onDeleteFolder(folderId);
+            setDeleteFolderTarget(null);
+          }}
+          onClose={() => setDeleteFolderTarget(null)}
+        />
       )}
     </div>
   );

@@ -377,7 +377,10 @@ export default function SettingsModal({
                 <select
                   className="form-input"
                   value={settings.kokoroVoice || DEFAULT_KOKORO_VOICE}
-                  onChange={(e) => handleChange('kokoroVoice', e.target.value)}
+                  onChange={(e) => {
+                    handleChange('kokoroVoice', e.target.value);
+                    handleChange('useLocalKokoroTTS', true);
+                  }}
                   style={{ fontSize: 13, padding: '7px 10px' }}
                 >
                   {KOKORO_VOICES.map((v) => (

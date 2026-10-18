@@ -7,13 +7,12 @@ from datetime import datetime, date, timedelta, timezone
 from typing import Optional, List, Dict, Any, Set
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Header, Response, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from database import get_db
 from models import User, StudySet, UserActivityLog, PushSubscription
-from auth import get_admin_user, decode_access_token, security
+from auth import get_admin_user
 from services.activity_service import (
     get_user_activity_summary,
     calculate_user_streak,
@@ -22,46 +21,6 @@ from services.activity_service import (
 )
 
 router = APIRouter(prefix="/api/admin/reports", tags=["Admin Reports"])
-
-
-def get_admin_user_from_param_or_auth(
-    token: Optional[str] = Query(None),
-    auth: Optional[HTTPAuthorizationCredentials] = Depends(security),
-    db: Session = Depends(get_db),
-) -> User:
-    """Xác thực Admin từ Authorization header HOẶC query param token (dùng khi click link tải CSV)."""
-    raw_token = token
-    if not raw_token and auth and auth.credentials:
-        raw_token = auth.credentials
-
-    if not raw_token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Chưa đăng nhập. Vui lòng cung cấp access token hợp lệ.",
-        )
-
-    payload = decode_access_token(raw_token)
-    if not payload or "sub" not in payload:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
-        )
-
-    user_id = payload.get("sub")
-    user = db.query(User).filter(User.id == int(user_id)).first()
-    if not user or not user.is_approved:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Tài khoản không tồn tại hoặc chưa được phê duyệt.",
-        )
-
-    if user.role != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Chỉ Quản trị viên mới có quyền truy cập chức năng này.",
-        )
-
-    return user
 
 
 def compute_date_range(
@@ -456,12 +415,12 @@ def export_reports_csv(
     search: Optional[str] = Query(""),
     sort_by: Optional[str] = Query("cards_studied"),
     sort_order: Optional[str] = Query("desc"),
-    admin: User = Depends(get_admin_user_from_param_or_auth),
+    admin: User = Depends(get_admin_user),
     db: Session = Depends(get_db),
 ):
     """
     Xuất báo cáo tiến độ học tập sang file CSV UTF-8 with BOM (đọc font tiếng Việt chuẩn trong Excel).
-    Hỗ trợ xác thực qua token query parameter hoặc Authorization header.
+    Yêu cầu xác thực qua Authorization header (Bearer token).
     """
     report_data = aggregate_student_reports(
         db=db,

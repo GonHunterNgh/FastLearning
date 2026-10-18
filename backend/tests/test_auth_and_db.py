@@ -333,4 +333,25 @@ def test_get_today_schedules_unapproved_user_returns_empty():
         db.close()
 
 
+def test_apply_schema_migrations_idempotent():
+    """Hàm apply_schema_migrations tự động bổ sung cột và chạy lặp lại idempotent không gây lỗi."""
+    from database import apply_schema_migrations, engine
+    from sqlalchemy import inspect
+    # Chạy lần 1
+    apply_schema_migrations(engine)
+    # Chạy lần 2 (idempotent)
+    apply_schema_migrations(engine)
+
+    inspector = inspect(engine)
+    user_cols = {c["name"] for c in inspector.get_columns("users")}
+    assert "token_version" in user_cols
+    assert "must_change_password" in user_cols
+    assert "class_name" in user_cols
+    assert "reminder_time" in user_cols
+
+    set_cols = {c["name"] for c in inspector.get_columns("study_sets")}
+    assert "is_shared" in set_cols
+
+
+
 

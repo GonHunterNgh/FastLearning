@@ -1,5 +1,11 @@
 import re
-import eng_to_ipa as ipa
+
+def _ipa(word: str) -> str:
+    try:
+        import eng_to_ipa
+        return eng_to_ipa.convert(word)
+    except Exception:
+        return ""
 
 # British to American common normalization for IPA dictionary lookup
 BRITISH_TO_AMERICAN = [
@@ -69,7 +75,7 @@ def get_word_ipa(raw_term: str) -> str:
     try:
         words = cleaned.split()
         if len(words) == 1:
-            converted = ipa.convert(words[0]).replace("*", "").strip()
+            converted = _ipa(words[0]).replace("*", "").strip()
             if converted:
                 return f"/{converted}/"
             return ""
@@ -77,9 +83,9 @@ def get_word_ipa(raw_term: str) -> str:
         # Multi-word phrase: convert word by word to avoid whole-phrase failure
         converted_words = []
         for w in words:
-            res = ipa.convert(w)
+            res = _ipa(w)
             if res.endswith("*"):
-                res = ipa.convert(w.lower())
+                res = _ipa(w.lower())
             res = res.replace("*", "").strip()
             if res:
                 converted_words.append(res)

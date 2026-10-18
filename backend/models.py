@@ -16,6 +16,8 @@ class User(Base):
     full_name = Column(String(100), nullable=False, default="")
     role = Column(String(20), nullable=False, default="user") # "admin" | "user"
     is_approved = Column(Boolean, nullable=False, default=False)
+    token_version = Column(Integer, default=0, nullable=False)
+    must_change_password = Column(Boolean, nullable=False, default=False)
     class_name = Column(String(50), nullable=True, default="Lớp A")
     reminder_time = Column(String(10), nullable=True, default="20:00") # "HH:MM", default 20:00
     last_reminder_sent_date = Column(String(10), nullable=True) # "YYYY-MM-DD"
@@ -35,6 +37,7 @@ class StudySet(Base):
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=True, default="")
     cards = Column(Text, nullable=False, default="[]") # JSON string of cards
+    is_shared = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
@@ -149,3 +152,11 @@ class UserActivityLog(Base):
 
 
 
+
+class DeletedSet(Base):
+    __tablename__ = "deleted_sets"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    set_id = Column(String(100), nullable=False, index=True)
+    deleted_at = Column(DateTime, default=utcnow)

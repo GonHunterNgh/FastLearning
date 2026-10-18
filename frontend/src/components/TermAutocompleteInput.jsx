@@ -28,8 +28,9 @@ export default function TermAutocompleteInput({
   const internalRef = useRef(null);
   const inputRef = externalRef || internalRef;
   const containerRef = useRef(null);
+  const abortControllerRef = useRef(null);
 
-  // Close dropdown when clicking outside
+  // Close dropdown when clicking outside & cleanup in-flight fetch on unmount
   useEffect(() => {
     const handleOutsideClick = (e) => {
       if (containerRef.current && !containerRef.current.contains(e.target)) {
@@ -37,21 +38,35 @@ export default function TermAutocompleteInput({
       }
     };
     document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+    };
   }, []);
 
   const handleInputChange = async (e) => {
     const val = e.target.value;
     onChange?.(val);
 
+    // Abort previous in-flight request
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const ctrl = new AbortController();
+    abortControllerRef.current = ctrl;
+
     const clean = val.trim().toLowerCase();
     if (clean.length >= 2) {
       try {
-        const sugs = await getAutocompleteSuggestions(clean, 8);
+        const sugs = await getAutocompleteSuggestions(clean, 8, ctrl.signal);
+        if (ctrl.signal.aborted) return;
         setSuggestions(sugs || []);
         setIsOpen((sugs || []).length > 0);
         setActiveIndex(-1);
       } catch (err) {
+        if (err.name === 'AbortError') return;
         setSuggestions([]);
         setIsOpen(false);
       }

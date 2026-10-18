@@ -115,7 +115,7 @@ export default function AuthModal({
           // Normal user pending approval
           const pendingInfo = {
             username: data.user?.username || username.trim(),
-            full_name: data.user?.full_name || fullName.trim(),
+            full_name: data.user?.full_name || fullName.trim() || username.trim(),
             is_pending: true,
             registeredAt: new Date().toISOString(),
           };

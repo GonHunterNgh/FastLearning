@@ -449,28 +449,30 @@ async def _fetch_html_playwright(url: str) -> str:
     safe_url = validate_quizlet_url(url)
     from playwright.async_api import async_playwright
     async with async_playwright() as p:
-        browser = await p.chromium.launch(
-            headless=True,
-            args=[
-                '--disable-blink-features=AutomationControlled',
-                '--no-sandbox',
-                '--disable-setuid-sandbox',
-            ]
-        )
-        context = await browser.new_context(
-            viewport={'width': 1280, 'height': 800},
-            locale='vi-VN',
-        )
-        page = await context.new_page()
-        await page.add_init_script('''
-            Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-        ''')
+        browser = None
         try:
+            browser = await p.chromium.launch(
+                headless=True,
+                args=[
+                    '--disable-blink-features=AutomationControlled',
+                    '--no-sandbox',
+                    '--disable-setuid-sandbox',
+                ]
+            )
+            context = await browser.new_context(
+                viewport={'width': 1280, 'height': 800},
+                locale='vi-VN',
+            )
+            page = await context.new_page()
+            await page.add_init_script('''
+                Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+            ''')
             await page.goto(safe_url, wait_until='domcontentloaded', timeout=15000)
             await asyncio.sleep(1)
             return await page.content()
         finally:
-            await browser.close()
+            if browser is not None:
+                await browser.close()
 
 def get_scraper_api_keys() -> List[str]:
     """Retrieves list of ScraperAPI keys from SCRAPER_API_KEYS or SCRAPER_API_KEY env vars."""
@@ -528,36 +530,7 @@ def get_cached_quizlet_set(quizlet_id: str) -> Optional[QuizletScrapeResult]:
                 if terms:
                     return QuizletScrapeResult(title=cached.title, terms=terms)
 
-            # 2. Check StudySet across ALL users in the system (Cross-User Share)
-            candidate = (
-                db.query(StudySet)
-                .filter(
-                    (StudySet.id.like(f"%{quizlet_id}%"))
-                    | (StudySet.description.like(f"%[quizlet:{quizlet_id}]%"))
-                    | (StudySet.description.like(f"%{quizlet_id}%"))
-                )
-                .first()
-            )
-            if candidate and candidate.cards:
-                cards = json.loads(candidate.cards)
-                terms = [
-                    {"term": c.get("term", ""), "definition": c.get("definition", ""), "ipa": c.get("ipa", "")}
-                    for c in cards if c.get("term") and c.get("definition")
-                ]
-                has_larger_number = False
-                for match in re.finditer(r'\b([1-9]\d{2,})\b', candidate.title or ""):
-                    try:
-                        if int(match.group(1)) > len(terms):
-                            has_larger_number = True
-                            break
-                    except ValueError:
-                        pass
-                if terms and not (len(terms) <= 100 and (has_larger_number or "1000" in (candidate.title or ""))):
-                    result = QuizletScrapeResult(title=candidate.title, terms=terms)
-                    # Automatically index into QuizletCache for future instant lookups
-                    save_cached_quizlet_set(quizlet_id, result)
-                    print(f"⚡ [Cross-User Share] Đã tìm thấy học phần Quizlet ID {quizlet_id} ({len(terms)} từ) từ kho người dùng khác trong hệ thống!")
-                    return result
+            # Cross-user StudySet reuse disabled for privacy; only QuizletCache is shared.
         finally:
             db.close()
     except Exception as e:

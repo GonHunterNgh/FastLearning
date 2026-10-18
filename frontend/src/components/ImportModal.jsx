@@ -73,10 +73,12 @@ export default function ImportModal({
   onStartImportJob,
   onStartBatchImport,
   onCancelImportJob,
+  onCreateFolder,
 }) {
   const [activeTab, setActiveTab] = useState('scrape'); // 'scrape' | 'text' | 'ai' | 'sheet'
   const [setTitle, setSetTitle] = useState('');
   const [selectedFolderId, setSelectedFolderId] = useState(activeFolderId || folders[0]?.id || '');
+  const [newFolderName, setNewFolderName] = useState('');
 
   // Đếm live: chỉ tính bộ từ còn tồn tại, tránh hiện số ảo từ setIds gãy
   const liveSetIds = React.useMemo(() => new Set((sets || []).map((s) => s.id)), [sets]);
@@ -93,6 +95,14 @@ export default function ImportModal({
     }
   }, [isOpen, folders, activeFolderId, selectedFolderId]);
   const [setDescription, setSetDescription] = useState('');
+
+  const handleQuickCreateFolder = () => {
+    const trimmed = newFolderName.trim();
+    if (!trimmed || typeof onCreateFolder !== 'function') return;
+    const res = onCreateFolder(trimmed);
+    if (res && res.id) setSelectedFolderId(res.id);
+    setNewFolderName('');
+  };
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -752,18 +762,33 @@ export default function ImportModal({
                 <Folder size={15} style={{ color: '#4255ff', flexShrink: 0 }} />
                 <span>Thư mục lưu trữ <span style={{ color: '#ef4444' }}>*</span></span>
               </label>
-              <select
-                className="form-input"
-                value={selectedFolderId}
-                onChange={(e) => setSelectedFolderId(e.target.value)}
-                style={{ cursor: 'pointer' }}
-              >
-                {folders.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    📁 {f.name} ({(f.setIds || []).filter((id) => liveSetIds.has(id)).length} học phần)
-                  </option>
-                ))}
-              </select>
+               {folders.length === 0 ? (
+                 <div style={{ display: 'flex', gap: 8 }}>
+                   <input
+                     className="form-input"
+                     placeholder="Nhập tên thư mục mới..."
+                     value={newFolderName}
+                     onChange={(e) => setNewFolderName(e.target.value)}
+                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleQuickCreateFolder(); } }}
+                   />
+                   <button type="button" className="btn btn-secondary" onClick={handleQuickCreateFolder} style={{ whiteSpace: 'nowrap' }}>
+                     Tạo thư mục
+                   </button>
+                 </div>
+               ) : (
+                 <select
+                   className="form-input"
+                   value={selectedFolderId}
+                   onChange={(e) => setSelectedFolderId(e.target.value)}
+                   style={{ cursor: 'pointer' }}
+                 >
+                   {folders.map((f) => (
+                     <option key={f.id} value={f.id}>
+                       📁 {f.name} ({(f.setIds || []).filter((id) => liveSetIds.has(id)).length} học phần)
+                     </option>
+                   ))}
+                 </select>
+               )}
             </div>
           </div>
 

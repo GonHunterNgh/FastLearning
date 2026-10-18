@@ -255,38 +255,11 @@ async def lifespan(app: FastAPI):
     check_audio_cache_telemetry()
     Base.metadata.create_all(bind=engine)
     try:
-        from database import ensure_composite_pk
+        from database import ensure_composite_pk, apply_schema_migrations
         ensure_composite_pk()
-    except Exception:
-        pass
-    try:
-        from sqlalchemy import text
-        with engine.connect() as conn:
-            conn.execute(text("ALTER TABLE users ADD COLUMN class_name VARCHAR(50) DEFAULT 'Lớp A'"))
-            conn.commit()
-    except Exception:
-        pass
-    try:
-        from sqlalchemy import text
-        with engine.connect() as conn:
-            conn.execute(text("ALTER TABLE users ADD COLUMN reminder_time VARCHAR(10) DEFAULT '20:00'"))
-            conn.commit()
-    except Exception:
-        pass
-    try:
-        from sqlalchemy import text
-        with engine.connect() as conn:
-            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_reminder_time ON users (reminder_time)"))
-            conn.commit()
-    except Exception:
-        pass
-    try:
-        from sqlalchemy import text
-        with engine.connect() as conn:
-            conn.execute(text("ALTER TABLE users ADD COLUMN last_reminder_sent_date VARCHAR(10)"))
-            conn.commit()
-    except Exception:
-        pass
+        apply_schema_migrations()
+    except Exception as e:
+        logger.warning(f"Lỗi khi chạy migration lúc khởi động: {e}")
     seed_admin_user()
     try:
         from services.quizlet_scraper import normalize_all_cached_and_saved_sets

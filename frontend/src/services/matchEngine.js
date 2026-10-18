@@ -28,9 +28,19 @@ export function generateMatchTiles(cards = [], pairCount = 6) {
     return [];
   }
 
+  // Dedup card ids to avoid duplicate tiles for the same card
+  const seen = new Set();
+  const uniqueCards = cards.filter((c) => {
+    if (!c || seen.has(c.id)) return false;
+    seen.add(c.id);
+    return true;
+  });
+
+  if (uniqueCards.length === 0) return [];
+
   // Chọn ngẫu nhiên pairCount thẻ từ bộ từ
-  const shuffledCards = shuffleArray(cards);
-  const selectedCards = shuffledCards.slice(0, Math.min(cards.length, pairCount));
+  const shuffledCards = shuffleArray(uniqueCards);
+  const selectedCards = shuffledCards.slice(0, Math.min(uniqueCards.length, pairCount));
 
   const tiles = [];
 

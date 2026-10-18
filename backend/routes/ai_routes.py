@@ -1,4 +1,5 @@
 import re
+import logging
 from typing import Optional, List
 from fastapi import APIRouter, HTTPException, Request, Depends
 from pydantic import BaseModel, Field
@@ -7,6 +8,8 @@ from models import User
 from auth import get_current_approved_user
 from services.ai_service import AIService
 from middleware.rate_limiter import rate_limit
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["AI"])
 
@@ -54,7 +57,8 @@ async def enrich_vocabulary(
         )
         return {"success": True, "cards": results}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception(f"Lỗi enrich_vocabulary: {e}")
+        raise HTTPException(status_code=500, detail="Lỗi xử lý, vui lòng thử lại.")
 
 @router.post("/api/ai/suggest")
 @rate_limit(max_requests=30, window_seconds=60, endpoint_name="ai_suggest", bypass_authenticated=True)
@@ -69,7 +73,8 @@ async def suggest_word(req: SuggestWordRequest, request: Request):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception(f"Lỗi suggest_word: {e}")
+        raise HTTPException(status_code=500, detail="Lỗi xử lý, vui lòng thử lại.")
 
 @router.post("/api/ai/sense-examples")
 @rate_limit(max_requests=30, window_seconds=60, endpoint_name="sense_examples", bypass_authenticated=True)
@@ -84,7 +89,8 @@ async def generate_sense_examples_route(req: SenseExamplesRequest, request: Requ
         )
         return {"success": True, "examples": examples}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception(f"Lỗi generate_sense_examples: {e}")
+        raise HTTPException(status_code=500, detail="Lỗi xử lý, vui lòng thử lại.")
 
 @router.post("/api/ai/translate-example")
 @rate_limit(max_requests=60, window_seconds=3600, endpoint_name="translate_example", bypass_authenticated=True)

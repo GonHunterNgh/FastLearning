@@ -28,7 +28,7 @@ export function saveCustomWord(word) {
  * 2. Oxford 5000 / CEFR ~10,000 common words
  * 3. Fallback to Datamuse API if < 4 results
  */
-export async function getAutocompleteSuggestions(prefix, maxResults = 8) {
+export async function getAutocompleteSuggestions(prefix, maxResults = 8, signal = undefined) {
   if (!prefix || typeof prefix !== 'string') return [];
   const query = prefix.trim().toLowerCase();
   if (!query) return [];
@@ -67,7 +67,7 @@ export async function getAutocompleteSuggestions(prefix, maxResults = 8) {
   // 3. Fallback to Datamuse API if < 4 results
   if (results.length < 4) {
     try {
-      const resp = await fetch(`https://api.datamuse.com/sug?s=${encodeURIComponent(query)}`);
+      const resp = await fetch(`https://api.datamuse.com/sug?s=${encodeURIComponent(query)}`, { signal });
       if (resp.ok) {
         const data = await resp.json();
         if (Array.isArray(data)) {
@@ -82,6 +82,7 @@ export async function getAutocompleteSuggestions(prefix, maxResults = 8) {
         }
       }
     } catch (err) {
+      if (err.name === 'AbortError') throw err;
       console.warn('Datamuse suggestion fetch failed:', err);
     }
   }

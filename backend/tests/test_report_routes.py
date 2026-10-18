@@ -185,14 +185,16 @@ def test_admin_reports_export_csv(test_data):
     assert "Hạng" in resp_header.text
     assert "test_rep_student1" in resp_header.text
 
+    # Query param token is rejected without Authorization header
     resp_query = client.get(
         f"/api/admin/reports/export-csv?period=today&date=2026-10-10&token={admin_token}"
     )
-    assert resp_query.status_code == 200
-    assert "text/csv" in resp_query.headers["content-type"]
+    assert resp_query.status_code in (401, 403)
 
+    # Student Bearer token is forbidden
     resp_forbid = client.get(
-        f"/api/admin/reports/export-csv?token={student_token}"
+        "/api/admin/reports/export-csv",
+        headers={"Authorization": f"Bearer {student_token}"}
     )
     assert resp_forbid.status_code == 403
 

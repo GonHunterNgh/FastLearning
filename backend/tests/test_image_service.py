@@ -41,3 +41,29 @@ async def test_search_contextual_images_returns_valid_https_urls(monkeypatch):
 async def test_search_contextual_images_empty_query():
     images = await search_contextual_images("", max_results=3)
     assert images == []
+
+@pytest.mark.asyncio
+async def test_search_contextual_images_blocks_private_ips(monkeypatch):
+    sample_html = '''
+    <div class="imgpt">
+        <a class="iusc" m="{&quot;murl&quot;:&quot;http://127.0.0.1/secret.png&quot;}"></a>
+        <a class="iusc" m="{&quot;murl&quot;:&quot;https://192.168.1.1/admin.jpg&quot;}"></a>
+        <a class="iusc" m="{&quot;murl&quot;:&quot;http://10.0.0.5/internal.png&quot;}"></a>
+        <a class="iusc" m="{&quot;murl&quot;:&quot;http://localhost:8000/leak.jpg&quot;}"></a>
+        <a class="iusc" m="{&quot;murl&quot;:&quot;https://cdn.example.com/valid.jpg&quot;}"></a>
+    </div>
+    '''
+    class MockResp:
+        def read(self):
+            return sample_html.encode("utf-8")
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+
+    import urllib.request
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *args, **kwargs: MockResp())
+
+    images = await search_contextual_images("query", max_results=5)
+    assert images == ["https://cdn.example.com/valid.jpg"]
+

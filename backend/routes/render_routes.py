@@ -140,8 +140,12 @@ def worker_heartbeat(admin: User = Depends(get_admin_user)):
 
 
 @router.get("/status")
-def worker_status(db: Session = Depends(get_db)):
+def worker_status(
+    admin: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
     recover_stale_jobs(db)
     pending = db.query(models.RenderJob).filter(models.RenderJob.status == "pending").count()
     processing = db.query(models.RenderJob).filter(models.RenderJob.status == "processing").count()
     return {"mac_online": is_mac_online(), "pending_jobs": pending, "processing_jobs": processing}
+

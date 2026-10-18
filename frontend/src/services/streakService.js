@@ -1,5 +1,4 @@
-import { getTodayDateString } from './srsEngine';
-import { getCurrentUser } from './auth';
+import { getCurrentUser } from './auth.js';
 
 const STREAK_KEY_PREFIX = 'quizfast_streak_v1';
 
@@ -10,13 +9,12 @@ function streakKeyFor(userId) {
   return `${STREAK_KEY_PREFIX}__${uid}`;
 }
 
-function getYesterdayDateString() {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+export function todayVN() {
+  return new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+export function yesterdayVN() {
+  return new Date(Date.now() + 7 * 3600 * 1000 - 24 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
 export function getStreakData(userId) {
@@ -31,8 +29,8 @@ export function getStreakData(userId) {
       };
     }
     const data = JSON.parse(raw);
-    const today = getTodayDateString();
-    const yesterday = getYesterdayDateString();
+    const today = todayVN();
+    const yesterday = yesterdayVN();
 
     // Check if streak was broken (last study was before yesterday)
     let currentStreak = data.currentStreak || 0;
@@ -54,8 +52,8 @@ export function getStreakData(userId) {
 export function recordStudyActivity(cardsCount = 1, userId) {
   try {
     const current = getStreakData(userId);
-    const today = getTodayDateString();
-    const yesterday = getYesterdayDateString();
+    const today = todayVN();
+    const yesterday = yesterdayVN();
 
     let newStreak = current.currentStreak;
     let cardsToday = current.cardsStudiedToday + cardsCount;
@@ -86,6 +84,6 @@ export function recordStudyActivity(cardsCount = 1, userId) {
     localStorage.setItem(streakKeyFor(userId), JSON.stringify(payload));
     return payload;
   } catch (e) {
-    return { currentStreak: 1, lastStudyDate: getTodayDateString(), bestStreak: 1, cardsStudiedToday: cardsCount };
+    return { currentStreak: 1, lastStudyDate: todayVN(), bestStreak: 1, cardsStudiedToday: cardsCount };
   }
 }

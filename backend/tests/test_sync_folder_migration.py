@@ -46,6 +46,11 @@ def auth_user():
 
 
 def test_get_user_data_auto_migrates_unassigned_sets(auth_user):
+    """
+    Theo commit 94159cf, GET /api/sync/data KHÔNG tự động gom bộ từ mồ côi
+    vào thư mục Demo/mặc định (ngăn hồi sinh thư mục đã xóa).
+    Chỉ trả về đúng dữ liệu như đã lưu.
+    """
     user_id = auth_user["user_id"]
     token = auth_user["token"]
     headers = {"Authorization": f"Bearer {token}"}
@@ -97,33 +102,18 @@ def test_get_user_data_auto_migrates_unassigned_sets(auth_user):
     assert custom_f is not None
     assert "set-assigned-1" in custom_f["setIds"]
 
-    # Phải tự động tạo/cập nhật "Thư mục mặc định" chứa set-orphan-123
+    # KHÔNG tự động tạo "Thư mục mặc định" hay "Thư mục Demo" (ngăn hồi sinh thư mục đã xóa)
     default_f = next((f for f in folders if f["name"] == "Thư mục mặc định"), None)
-    assert default_f is not None, "Thư mục mặc định must be created"
-    assert "set-orphan-123" in default_f["setIds"]
+    assert default_f is None, "Thư mục mặc định không được tự động tạo lại"
 
-    # Phải tự động tạo/cập nhật "Thư mục Demo" chứa set-guest-trial
     demo_f = next((f for f in folders if "demo" in f["name"].lower()), None)
-    assert demo_f is not None, "Thư mục Demo must be created"
-    assert "set-guest-trial" in demo_f["setIds"]
-
-    # 3. Kiểm tra DB: Các folder mới / cập nhật phải được lưu vào database
-    db = SessionLocal()
-    try:
-        db_folders = db.query(models.Folder).filter(models.Folder.user_id == user_id).all()
-        db_folder_map = {f.name: json.loads(f.set_ids) for f in db_folders}
-
-        assert "Thư mục mặc định" in db_folder_map
-        assert "set-orphan-123" in db_folder_map["Thư mục mặc định"]
-
-        demo_folder_names = [name for name in db_folder_map.keys() if "demo" in name.lower()]
-        assert len(demo_folder_names) > 0
-        assert "set-guest-trial" in db_folder_map[demo_folder_names[0]]
-    finally:
-        db.close()
+    assert demo_f is None, "Thư mục Demo không được tự động tạo lại"
 
 
 def test_get_user_data_appends_to_existing_default_and_demo_folder(auth_user):
+    """
+    GET /api/sync/data không tự ý nhồi set mồ côi vào thư mục hiện có.
+    """
     user_id = auth_user["user_id"]
     token = auth_user["token"]
     headers = {"Authorization": f"Bearer {token}"}
@@ -162,9 +152,4 @@ def test_get_user_data_appends_to_existing_default_and_demo_folder(auth_user):
 
     default_f = next((f for f in folders if f["name"] == "Thư mục mặc định"), None)
     assert default_f is not None
-    assert "set-old-default" in default_f["setIds"]
-    assert "set-new-orphan" in default_f["setIds"]
-
-    # Đảm bảo không tạo 2 Thư mục mặc định
-    default_folders = [f for f in folders if f["name"] == "Thư mục mặc định"]
-    assert len(default_folders) == 1
+    assert default_f["setIds"] == ["set-old-default"], "Không được tự ý nhồi set mồ côi vào folder"

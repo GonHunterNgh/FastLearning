@@ -9,9 +9,10 @@ AVERAGE_JOB_DURATION_SEC = 8
 IMPORT_JOB_TIMEOUT_SEC = 75
 
 class ImportJob:
-    def __init__(self, job_id: str, url: str, folder_id: Optional[str] = None, auto_ipa: bool = True, bypass_cache: bool = False):
+    def __init__(self, job_id: str, url: str, folder_id: Optional[str] = None, auto_ipa: bool = True, bypass_cache: bool = False, user_id: Optional[str] = None):
         self.job_id: str = job_id
         self.url: str = url
+        self.user_id: Optional[str] = user_id
         self.folder_id: Optional[str] = folder_id
         self.auto_ipa: bool = auto_ipa
         self.bypass_cache: bool = bypass_cache
@@ -69,11 +70,11 @@ class ImportQueueManager:
             self._worker_task = None
             print("🛑 [ImportQueue] Đã dừng tiến trình hàng đợi ngầm.")
 
-    async def enqueue(self, url: str, folder_id: Optional[str] = None, auto_ipa: bool = True, bypass_cache: bool = False) -> Dict[str, Any]:
+    async def enqueue(self, url: str, folder_id: Optional[str] = None, auto_ipa: bool = True, bypass_cache: bool = False, user_id: Optional[str] = None) -> Dict[str, Any]:
         # Validate URL immediately before queueing
         safe_url = validate_quizlet_url(url)
         job_id = f"job-{uuid.uuid4().hex[:12]}"
-        job = ImportJob(job_id=job_id, url=safe_url, folder_id=folder_id, auto_ipa=auto_ipa, bypass_cache=bypass_cache)
+        job = ImportJob(job_id=job_id, url=safe_url, folder_id=folder_id, auto_ipa=auto_ipa, bypass_cache=bypass_cache, user_id=user_id)
 
         async with self._lock:
             # Clean up ancient jobs (> 1 hour old)
@@ -81,6 +82,12 @@ class ImportQueueManager:
             expired = [jid for jid, j in self._jobs.items() if j.completed_at and (now - j.completed_at > 3600)]
             for jid in expired:
                 del self._jobs[jid]
+
+            user_jobs = [j for j in self._jobs.values() if j.user_id == user_id and j.status in ("queued", "processing")]
+            if len(user_jobs) >= 5:
+                raise ValueError("Quá nhiều job đang xử lý, thử lại sau.")
+            if len(self._queued_job_ids) >= 50:
+                raise ValueError("Hàng đợi đầy, thử lại sau.")
 
             self._jobs[job_id] = job
             self._queued_job_ids.append(job_id)

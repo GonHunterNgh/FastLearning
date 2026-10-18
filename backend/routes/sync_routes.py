@@ -2,11 +2,11 @@ import json
 import re
 from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
+from pydantic import BaseModel, Field, validator
+from sqlalchemy.orm import Session, joinedload
 from database import get_db
-from models import User, StudySet, Folder, QuizletCache
-from auth import get_current_approved_user, get_admin_user
+from models import User, StudySet, Folder, QuizletCache, DeletedSet
+from auth import get_current_approved_user, get_admin_user, get_optional_user
 from services.render_queue import enqueue_words
 from services.voice_slots import DEFAULT_VOICE
 
@@ -39,6 +39,13 @@ class SyncDataRequest(BaseModel):
     deleted_set_ids: List[str] = Field(default_factory=list)
     deleted_folder_ids: List[str] = Field(default_factory=list)
 
+    @validator("sets")
+    def _limit_sets_size(cls, v):
+        import json
+        if len(json.dumps(v, ensure_ascii=False)) > 2_000_000:
+            raise ValueError("Payload quá lớn (tối đa 2MB).")
+        return v
+
 DEFAULT_FOLDER_NAME = "Thư mục mặc định"
 DEMO_FOLDER_NAME = "Thư mục Demo"
 DEMO_SET_IDS = {"set-guest-trial", "set-guest-fun-daily"}
@@ -51,6 +58,7 @@ def get_user_data(
 ):
     db_sets = db.query(StudySet).filter(StudySet.user_id == current_user.id).order_by(StudySet.created_at.desc()).all()
     db_folders = db.query(Folder).filter(Folder.user_id == current_user.id).all()
+    deleted_ids = [d.set_id for d in db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).all()]
 
     formatted_sets = []
     for s in db_sets:
@@ -79,100 +87,14 @@ def get_user_data(
             "setIds": set_ids,
         })
 
-    # Auto-migration: đảm bảo mọi học phần của user đều thuộc về ít nhất một folder
-    assigned_set_ids = set()
-    for f in formatted_folders:
-        for sid in f.get("setIds", []):
-            assigned_set_ids.add(str(sid))
-
-    unassigned_demo_ids = []
-    unassigned_user_ids = []
-    for s in formatted_sets:
-        sid = str(s["id"])
-        if sid not in assigned_set_ids:
-            if sid in DEMO_SET_IDS:
-                unassigned_demo_ids.append(sid)
-            else:
-                unassigned_user_ids.append(sid)
-
-    db_changed = False
-
-    if unassigned_demo_ids:
-        demo_folder = next(
-            (f for f in db_folders if f.id == f"folder-demo-{current_user.id}" or f.id == "folder-demo" or "demo" in f.name.lower()),
-            None
-        )
-        if demo_folder:
-            try:
-                curr_ids = json.loads(demo_folder.set_ids) if demo_folder.set_ids else []
-            except Exception:
-                curr_ids = []
-            merged = list(dict.fromkeys(curr_ids + unassigned_demo_ids))
-            demo_folder.set_ids = json.dumps(merged, ensure_ascii=False)
-            db_changed = True
-            for ff in formatted_folders:
-                if ff["id"] == demo_folder.id:
-                    ff["setIds"] = merged
-                    break
-        else:
-            demo_id = f"folder-demo-{current_user.id}"
-            new_demo = Folder(
-                id=demo_id,
-                user_id=current_user.id,
-                name=DEMO_FOLDER_NAME,
-                color="#7282ff",
-                set_ids=json.dumps(unassigned_demo_ids, ensure_ascii=False),
-            )
-            db.add(new_demo)
-            db_changed = True
-            formatted_folders.append({
-                "id": demo_id,
-                "name": DEMO_FOLDER_NAME,
-                "color": "#7282ff",
-                "setIds": unassigned_demo_ids,
-            })
-
-    if unassigned_user_ids:
-        default_folder = next(
-            (f for f in db_folders if f.id == f"folder-default-{current_user.id}" or f.id == "folder-default" or f.name == DEFAULT_FOLDER_NAME),
-            None
-        )
-        if default_folder:
-            try:
-                curr_ids = json.loads(default_folder.set_ids) if default_folder.set_ids else []
-            except Exception:
-                curr_ids = []
-            merged = list(dict.fromkeys(curr_ids + unassigned_user_ids))
-            default_folder.set_ids = json.dumps(merged, ensure_ascii=False)
-            db_changed = True
-            for ff in formatted_folders:
-                if ff["id"] == default_folder.id:
-                    ff["setIds"] = merged
-                    break
-        else:
-            default_id = f"folder-default-{current_user.id}"
-            new_default = Folder(
-                id=default_id,
-                user_id=current_user.id,
-                name=DEFAULT_FOLDER_NAME,
-                color="#4255ff",
-                set_ids=json.dumps(unassigned_user_ids, ensure_ascii=False),
-            )
-            db.add(new_default)
-            db_changed = True
-            formatted_folders.insert(0, {
-                "id": default_id,
-                "name": DEFAULT_FOLDER_NAME,
-                "color": "#4255ff",
-                "setIds": unassigned_user_ids,
-            })
-
-    if db_changed:
-        db.commit()
+    # Không tự động gom bộ từ mồ côi vào thư mục Demo/mặc định (ngăn hồi sinh thư mục đã xóa).
+    # Chỉ trả về dữ liệu như đã lưu.
 
     return {
         "sets": formatted_sets,
         "folders": formatted_folders,
+        "deleted_set_ids": deleted_ids,
+        "deleted_folder_ids": [],
     }
 
 @router.post("/data")
@@ -218,6 +140,8 @@ def save_user_data(
         if s_obj is not None:
             db.delete(s_obj)
             deleted_sets_count += 1
+        if not db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id, DeletedSet.set_id == s_id).first():
+            db.add(DeletedSet(user_id=current_user.id, set_id=s_id))
 
     # Upsert folders
     existing_folders = {f.id: f for f in db.query(Folder).filter(Folder.user_id == current_user.id).all()}
@@ -310,6 +234,13 @@ class SyncDeltaRequest(BaseModel):
     deleted_set_ids: List[str] = Field(default_factory=list)
     deleted_folder_ids: List[str] = Field(default_factory=list)
 
+    @validator("sets")
+    def _limit_sets_size(cls, v):
+        import json
+        if len(json.dumps(v, ensure_ascii=False)) > 2_000_000:
+            raise ValueError("Payload quá lớn (tối đa 2MB).")
+        return v
+
 @router.post("/delta")
 def save_user_data_delta(
     payload: SyncDeltaRequest,
@@ -337,9 +268,12 @@ def save_user_data_delta(
 
     sets_count = 0
     existing_sets = {s.id: s for s in db.query(StudySet).filter(StudySet.user_id == current_user.id).all()}
+    tombstone_ids = {d.set_id for d in db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).all()}
     for s_data in payload.sets:
         s_id = str(s_data.get("id"))
         if not s_id or s_id in target_deleted_set_ids:
+            continue
+        if s_id in tombstone_ids:
             continue
         sets_count += 1
         cards_json = json.dumps(s_data.get("cards", []), ensure_ascii=False)
@@ -366,6 +300,8 @@ def save_user_data_delta(
         if s_obj is not None:
             db.delete(s_obj)
             deleted_count += 1
+        if not db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id, DeletedSet.set_id == s_id).first():
+            db.add(DeletedSet(user_id=current_user.id, set_id=s_id))
 
     folders_count = 0
     existing_folders = {f.id: f for f in db.query(Folder).filter(Folder.user_id == current_user.id).all()}
@@ -469,13 +405,12 @@ def get_all_system_sets(
     """
     limit = max(1, min(limit, 500))
     offset = max(0, offset)
-    # NOTE: paging is approximate — offset/limit applied per-source then merged, so pages may overlap.
-    # 1. Quét tất cả study_sets từ tất cả người dùng trong database
-    all_db_sets = db.query(StudySet).order_by(StudySet.created_at.desc()).offset(offset).limit(limit).all()
     seen_ids = set()
     seen_titles = set()
     results = []
 
+    # 1. Quét tất cả study_sets từ tất cả người dùng trong database (eager-load owner)
+    all_db_sets = db.query(StudySet).options(joinedload(StudySet.owner)).order_by(StudySet.created_at.desc()).all()
     for s in all_db_sets:
         if s.id in seen_ids:
             continue
@@ -500,7 +435,7 @@ def get_all_system_sets(
 
     # 2. Quét tiếp các bộ đã lưu trong quizlet_cache nếu chưa có trong results
     try:
-        all_cached = db.query(QuizletCache).order_by(QuizletCache.created_at.desc()).offset(offset).limit(limit).all()
+        all_cached = db.query(QuizletCache).order_by(QuizletCache.created_at.desc()).all()
         for c in all_cached:
             if c.title.strip().lower() in seen_titles:
                 continue
@@ -549,13 +484,16 @@ def get_all_system_sets(
 
 
 @router.get("/shared-set/{set_id}")
-def get_shared_set(set_id: str, db: Session = Depends(get_db)):
+def get_shared_set(set_id: str, db: Session = Depends(get_db), current_user: Optional[User] = Depends(get_optional_user)):
     """
     (CÔNG KHAI) Trả về đúng MỘT bộ từ theo id — dùng cho link chia sẻ ?share_set=.
     Khách chưa đăng nhập vẫn mở được link, nhưng không thể liệt kê library người khác.
     """
     s = db.query(StudySet).filter(StudySet.id == set_id).first()
     if s is not None:
+        if not getattr(s, "is_shared", False):
+            if current_user is None or current_user.id != s.user_id:
+                raise HTTPException(status_code=403, detail="Không có quyền truy cập.")
         try:
             cards = json.loads(s.cards) if s.cards else []
         except Exception:

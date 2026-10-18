@@ -7,6 +7,7 @@ import { saveLocalAudio } from './localAudioStorage.js';
 /**
  * Deep AudioEngine Module
  */
+// ponytail: refactor when >1200 lines
 export class AudioEngine {
   constructor(options = {}) {
     this.maxCacheSize = options.maxCacheSize || 60;
@@ -490,26 +491,46 @@ export class AudioEngine {
     if (settings.useLocalKokoroTTS) {
       const headwords = [];
       const examples = [];
+      const cardPairs = [];
 
       for (const card of cards) {
         if (!card) continue;
-        const hw = this.extractWords(card, { headwordsOnly: true });
-        for (const w of hw) {
-          if (!headwords.includes(w)) headwords.push(w);
-        }
+        const hw = this.extractWords(card, { headwordsOnly: true })
+          .map((w) => cleanTextForTTS(w, { preserveNewlines: true })?.trim())
+          .filter(Boolean);
+        const ex = [];
         if (!options?.headwordsOnly) {
           const allWords = this.extractWords(card, options);
           for (const w of allWords) {
-            if (!headwords.includes(w) && !examples.includes(w)) {
-              examples.push(w);
+            const cleanW = cleanTextForTTS(w, { preserveNewlines: true })?.trim();
+            if (cleanW && !hw.includes(cleanW) && !ex.includes(cleanW)) {
+              ex.push(cleanW);
             }
           }
         }
+        for (const w of hw) {
+          if (!headwords.includes(w)) headwords.push(w);
+        }
+        for (const w of ex) {
+          if (!headwords.includes(w) && !examples.includes(w)) {
+            examples.push(w);
+          }
+        }
+        if (hw.length > 0 || ex.length > 0) {
+          cardPairs.push({ headwords: hw, examples: ex });
+        }
       }
 
-      if (headwords.length === 0 && examples.length === 0) return;
-      const orderedWords = [...headwords, ...examples];
-      return this.prefetchAudioBatch(orderedWords, { voice, headwordCount: headwords.length });
+      if (cardPairs.length === 0) return;
+      const kokoroVoice = options?.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+      const kokoroRate = options?.rate || settings.speechRate || this.activeRate;
+      return kokoroClient
+        .prefetchWordsPriority(headwords, examples, kokoroVoice, kokoroRate, {
+          ...options,
+          cardPairs,
+          reprioritizeWindow: true,
+        })
+        .catch(() => {});
     }
 
     const words = this.extractWordsForCards(cards, options);
@@ -541,6 +562,7 @@ export class AudioEngine {
     this._cascadeDeepCardIndex = 0;
     this.prefetchOptions = options;
     this.cards = Array.isArray(cards) ? cards : [];
+    this._upcomingCards = null;
     this.currentIndex = 0;
     this.isTrialMode = false;
     this.trialBaseIndex = 0;
@@ -549,9 +571,12 @@ export class AudioEngine {
     this.prefetchCurrentWindow();
   }
 
-  onCardChange(newIndex) {
+  onCardChange(newIndex, upcomingCards = null) {
     if (typeof newIndex !== 'number' || newIndex < 0) return;
-    if (newIndex === this.currentIndex && this.cards.length > 0) return;
+    if (Array.isArray(upcomingCards) && upcomingCards.length > 0) {
+      this._upcomingCards = upcomingCards;
+    }
+    if (newIndex === this.currentIndex && this.cards.length > 0 && !upcomingCards) return;
 
     this.currentIndex = newIndex;
 
@@ -608,10 +633,13 @@ export class AudioEngine {
   prefetchCurrentWindow() {
     if (!this.cards || this.cards.length === 0) return;
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
-    // Khi dùng Kokoro TTS: luôn nạp trước 3 thẻ tiếp theo (ưu tiên 3 từ vựng trước, sau đó là 3 câu ví dụ)
+    // Khi dùng Kokoro TTS: luôn nạp trước 3 thẻ tiếp theo theo thứ tự: Từ 1 -> Ví dụ 1 -> Từ 2 -> Ví dụ 2 -> Từ 3 -> Ví dụ 3
     const windowSize = settings.useLocalKokoroTTS ? 3 : 10;
     const options = this.prefetchOptions;
-    const windowCards = this.cards.slice(this.currentIndex, this.currentIndex + windowSize);
+    const sourceCards = (Array.isArray(this._upcomingCards) && this._upcomingCards.length > 0)
+      ? this._upcomingCards
+      : this.cards.slice(this.currentIndex);
+    const windowCards = sourceCards.slice(0, windowSize);
     this.lookaheadIndex = this.currentIndex + windowSize;
     this.prefetchCardsNow(windowCards, this.activeVoice, options);
   }
@@ -630,8 +658,8 @@ export class AudioEngine {
   }
 
   /**
-   * Tự động gối đầu: khi hàng đợi prefetch đã hoàn thành hết (3 từ vựng + 3 câu ví dụ),
-   * tiếp tục sinh âm thanh cho thẻ thứ 4 (từ vựng + câu ví dụ), rồi thứ 5...
+   * Tự động gối đầu: khi hàng đợi prefetch đã hoàn thành hết 3 thẻ đầu (Từ -> Ví dụ từng thẻ),
+   * tiếp tục sinh âm thanh cho thẻ thứ 4 (từ vựng -> câu ví dụ), rồi thứ 5...
    * Khi hoàn tất 100% bộ hiện tại: tự động kích hoạt Cross-Deck Cascade Ripple.
    */
   handlePrefetchDrained() {
@@ -664,7 +692,7 @@ export class AudioEngine {
 
   /**
    * Thuật toán Tải Lan Liên Bộ (Cross-Deck Cascade Ripple):
-   * Tầng 1 (Shallow): Nạp trước Top 3 từ chính + 3 câu ví dụ của tối đa 4 bộ kế tiếp (bộ 17, 18, 19, 20...)
+   * Tầng 1 (Shallow): Nạp trước Top 3 thẻ (Từ -> Ví dụ) của tối đa 4 bộ kế tiếp (bộ 17, 18, 19, 20...)
    * Tầng 2 (Deep): Quét sâu từ thứ 4 trở đi của bộ 17 cho tới khi xong, rồi sang bộ 18...
    */
   async startCrossDeckCascade() {
@@ -708,9 +736,10 @@ export class AudioEngine {
       this._cascadeNextSets = nextSets;
       this._cascadePhase = 'shallow';
 
-      // Giai đoạn 1: Shallow Ripple - Nạp Top 3 từ chính + ví dụ của từng bộ kế tiếp
+      // Giai đoạn 1: Shallow Ripple - Nạp Top 3 thẻ (Từ -> Ví dụ) của từng bộ kế tiếp
       const shallowHw = [];
       const shallowEx = [];
+      const shallowPairs = [];
       for (const set of nextSets) {
         if (!set || !Array.isArray(set.cards)) continue;
         const topCards = set.cards.slice(0, 3);
@@ -724,6 +753,9 @@ export class AudioEngine {
           for (const w of ex) {
             if (!shallowHw.includes(w) && !shallowEx.includes(w)) shallowEx.push(w);
           }
+          if (hw.length > 0 || ex.length > 0) {
+            shallowPairs.push({ headwords: hw, examples: ex });
+          }
         }
       }
 
@@ -734,7 +766,7 @@ export class AudioEngine {
       if (shallowHw.length > 0 || shallowEx.length > 0) {
         const kokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
         const kokoroRate = settings.speechRate || this.activeRate;
-        const enqueued = await kokoroClient.prefetchWordsPriority(shallowHw, shallowEx, kokoroVoice, kokoroRate, { urgency: 'low' }).catch(() => 0);
+        const enqueued = await kokoroClient.prefetchWordsPriority(shallowHw, shallowEx, kokoroVoice, kokoroRate, { urgency: 'low', cardPairs: shallowPairs }).catch(() => 0);
         if (gen !== this._cascadeGen) return;
         if (enqueued > 0) return;
       }
@@ -783,7 +815,7 @@ export class AudioEngine {
    */
   async ingestAudioBlob(text, voice, blob, isKokoro = true, explicitCacheKey = null) {
     if (!blob) return null;
-    const cleanStr = cleanTextForTTS(text, { preserveNewlines: true }) || (text || '').trim();
+    const cleanStr = cleanTextForTTS(text) || (text || '').trim();
     const cacheKey = explicitCacheKey || (
       isKokoro
         ? `kokoro:${voice || DEFAULT_KOKORO_VOICE}:${cleanStr.toLowerCase()}`
