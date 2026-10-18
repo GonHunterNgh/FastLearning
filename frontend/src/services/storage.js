@@ -234,22 +234,33 @@ export function getSets() {
       return defaultSets;
     }
 
+    // Deleted set ids tracked so auto-inject (guest/admin) never resurrects them
+    let deletedIds = new Set();
+    try {
+      const rawDeleted = localStorage.getItem('quizlet_deleted_set_ids_v1');
+      if (rawDeleted) deletedIds = new Set(JSON.parse(rawDeleted));
+    } catch {}
+
     // For Guest (not logged in): strictly keep only the 2 guest sample sets, preventing stale cached sets
     if (!isLoggedIn) {
-      const guestIds = new Set(DEFAULT_GUEST_SETS.map((s) => s.id));
+      const guestIds = new Set(DEFAULT_GUEST_SETS.map((s) => s.id).filter((id) => !deletedIds.has(id)));
       const filtered = parsed.filter((s) => guestIds.has(s.id));
-      if (filtered.length === DEFAULT_GUEST_SETS.length) {
+      const availableGuest = DEFAULT_GUEST_SETS.filter((s) => !deletedIds.has(s.id));
+      if (filtered.length === availableGuest.length && availableGuest.length > 0) {
+        return filtered;
+      }
+      if (availableGuest.length === 0) {
         return filtered;
       }
       // KHÔNG saveSets ở đây: ghi đè sẽ xóa vĩnh viễn bộ từ local chưa sync của user
       // (mất data như vụ hoang_minh) — chỉ trả defaults trong bộ nhớ, dữ liệu gốc còn nguyên cho lần login sau.
-      return DEFAULT_GUEST_SETS;
+      return availableGuest;
     }
 
     // For Admin: ensure all test sets are present in local storage
     if (currentUser?.role === 'admin') {
       const existingIds = new Set(parsed.map((s) => s.id));
-      const missingSets = ALL_TEST_SETS.filter((s) => !existingIds.has(s.id));
+      const missingSets = ALL_TEST_SETS.filter((s) => !existingIds.has(s.id) && !deletedIds.has(s.id));
       if (missingSets.length > 0) {
         parsed = [...parsed, ...missingSets];
         saveSets(parsed);

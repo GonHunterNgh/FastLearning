@@ -593,16 +593,31 @@ export default function App() {
   }, [updateFolders, confirmDialog]);
 
   const handleCreateFolder = useCallback((name) => {
-    if (!name || !name.trim()) return;
+    if (!name || !name.trim()) return null;
     const updated = createFolder(foldersRef.current, { name: name.trim() });
     updateFolders(updated);
     const created = updated[updated.length - 1];
     if (created) setActiveFolderId(created.id);
+    return created || null;
   }, [updateFolders]);
 
   const handleRenameFolder = useCallback((folderId, name) => {
     if (!name || !name.trim()) return;
     updateFolders(updateFolder(foldersRef.current, folderId, { name: name.trim() }));
+  }, [updateFolders]);
+
+  const handleMoveSets = useCallback((setIds, targetFolderId, sourceFolderId) => {
+    const idSet = new Set((setIds || []).map(String));
+    const updated = foldersRef.current.map((f) => {
+      if (f.id === sourceFolderId) {
+        return { ...f, setIds: (f.setIds || []).filter((id) => !idSet.has(String(id))) };
+      }
+      if (f.id === targetFolderId) {
+        return { ...f, setIds: Array.from(new Set([...(f.setIds || []), ...setIds])) };
+      }
+      return f;
+    });
+    updateFolders(updated);
   }, [updateFolders]);
 
   const handleRenameSet = useCallback((setId, newTitle) => {
@@ -613,13 +628,54 @@ export default function App() {
     toast(`Đã đổi tên học phần thành "${trimmed}"`, { type: 'success' });
   }, [updateSets]);
 
-  const handleDeleteFolder = useCallback((folderId) => {
-    const updated = deleteFolderSafe(foldersRef.current, folderId);
-    updateFolders(updated);
-    if (activeFolderId === folderId) {
-      setActiveFolderId(updated[0]?.id || null);
+  const handleDeleteFolder = useCallback((folderId, deletedSetIds = []) => {
+    const snapshot = { sets: setsRef.current, folders: foldersRef.current, activeFolderId };
+    const deletedSet = new Set((deletedSetIds || []).map(String));
+    const newSets = deletedSet.size > 0 ? setsRef.current.filter((s) => !deletedSet.has(String(s.id))) : setsRef.current;
+    const newFolders = foldersRef.current
+      .filter((f) => f.id !== folderId)
+      .map((f) => ({
+        ...f,
+        setIds: Array.isArray(f.setIds)
+          ? f.setIds.filter((id) => !deletedSet.has(String(id)))
+          : [],
+      }));
+    if (deletedSet.size > 0) {
+      setSets(newSets);
+      saveSets(newSets);
     }
-  }, [updateFolders, activeFolderId]);
+    setFolders(newFolders);
+    saveFolders(newFolders);
+    if (currentUser) {
+      syncUserData(newSets, newFolders, { immediate: true, deletedSetIds: Array.from(deletedSet), deletedFolderIds: [folderId] });
+    }
+    const newActive = activeFolderId === folderId ? null : activeFolderId;
+    setActiveFolderId(newActive);
+    // Track deleted set ids so guest/admin auto-inject never resurrects them
+    try {
+      const raw = localStorage.getItem('quizlet_deleted_set_ids_v1');
+      const arr = raw ? JSON.parse(raw) : [];
+      for (const id of deletedSet) {
+        if (!arr.includes(id)) arr.push(id);
+      }
+      localStorage.setItem('quizlet_deleted_set_ids_v1', JSON.stringify(arr));
+    } catch {}
+    toast(`Đã xóa thư mục${deletedSet.size > 0 ? ` và ${deletedSet.size} học phần` : ''}`, {
+      type: 'info',
+      duration: 10000,
+      action: {
+        label: 'Hoàn tác',
+        onClick: () => {
+          setSets(snapshot.sets);
+          saveSets(snapshot.sets);
+          setFolders(snapshot.folders);
+          saveFolders(snapshot.folders);
+          setActiveFolderId(snapshot.activeFolderId);
+          if (currentUser) syncUserData(snapshot.sets, snapshot.folders, { immediate: true });
+        },
+      },
+    });
+  }, [updateFolders, activeFolderId, currentUser, syncUserData]);
 
 
   // Filter sets by active folder (if one is selected) and RAISE scheduled sets to the very top!
@@ -964,6 +1020,14 @@ export default function App() {
       ...f,
       setIds: Array.isArray(f.setIds) ? f.setIds.filter((id) => id !== targetSet.id) : [],
     }));
+
+    // Track deleted set id so guest/admin auto-inject never resurrects it
+    try {
+      const raw = localStorage.getItem('quizlet_deleted_set_ids_v1');
+      const arr = raw ? JSON.parse(raw) : [];
+      if (!arr.includes(targetSet.id)) arr.push(targetSet.id);
+      localStorage.setItem('quizlet_deleted_set_ids_v1', JSON.stringify(arr));
+    } catch {}
 
     setSets(remainingSets);
     saveSets(remainingSets);
@@ -1722,6 +1786,7 @@ export default function App() {
                 onCreateFolder={handleCreateFolder}
                 onRenameFolder={handleRenameFolder}
                 onDeleteFolder={handleDeleteFolder}
+                onMoveSets={handleMoveSets}
                 onDeleteSet={handleDeleteSet}
                 onRenameSet={handleRenameSet}
                 onCreateSet={handleOpenCreateSet}
@@ -1815,10 +1880,11 @@ export default function App() {
               onClose={() => setIsImportOpen(false)}
               onImportSet={handleImportSet}
               onOpenSettings={() => setIsSettingsOpen(true)}
-              folders={folders}
-              sets={sets}
-              activeFolderId={activeFolderId}
-              activeImportJob={activeBatchJob || activeImportJob}
+               folders={folders}
+               sets={sets}
+               activeFolderId={activeFolderId}
+               onCreateFolder={handleCreateFolder}
+               activeImportJob={activeBatchJob || activeImportJob}
               onStartImportJob={handleStartImportJob}
               onStartBatchImport={handleStartBatchImport}
               onCancelImportJob={handleCancelImportJob}

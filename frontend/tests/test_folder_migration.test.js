@@ -8,7 +8,7 @@ import {
   DEMO_SET_IDS,
 } from '../src/services/exportFolderEngine.js';
 
-test('migrateAndEnsureFolders puts demo sets into Demo Folder for guest with no folders', () => {
+test('migrateAndEnsureFolders does not auto-create Demo folder for orphaned demo sets', () => {
   const sets = [
     { id: 'set-guest-trial', title: 'Trải nghiệm nhanh (Demo 6 từ)' },
     { id: 'set-guest-fun-daily', title: 'Từ vựng Giao tiếp Hàng ngày (Demo 6 từ)' },
@@ -16,10 +16,7 @@ test('migrateAndEnsureFolders puts demo sets into Demo Folder for guest with no 
   const folders = [];
 
   const result = migrateAndEnsureFolders(sets, folders);
-  assert.equal(result.length, 1);
-  assert.equal(result[0].id, DEMO_FOLDER_ID);
-  assert.equal(result[0].name, 'Thư mục Demo');
-  assert.deepEqual(result[0].setIds, DEMO_SET_IDS);
+  assert.equal(result.length, 0);
 });
 
 test('migrateAndEnsureFolders puts unassigned user sets into Default Folder and keeps assigned sets intact', () => {
@@ -33,16 +30,11 @@ test('migrateAndEnsureFolders puts unassigned user sets into Default Folder and 
   ];
 
   const result = migrateAndEnsureFolders(sets, folders);
-  assert.equal(result.length, 2);
+  assert.equal(result.length, 1);
 
   const examFolder = result.find((f) => f.id === 'f-exam');
   assert.ok(examFolder);
   assert.deepEqual(examFolder.setIds, ['set-assigned-1', 'set-assigned-2']);
-
-  const defaultFolder = result.find((f) => f.id === DEFAULT_FOLDER_ID || f.name === 'Thư mục mặc định');
-  assert.ok(defaultFolder);
-  assert.equal(defaultFolder.name, 'Thư mục mặc định');
-  assert.deepEqual(defaultFolder.setIds, ['set-unassigned-1']);
 });
 
 test('deleteFolderSafe moves unique sets to Default Folder instead of losing them', () => {
