@@ -589,9 +589,9 @@ export function getSessionProgress(setId) {
     const progress = all[key];
     if (!progress || typeof progress !== 'object') return null;
     if (!Array.isArray(progress.remainingCardIds)) return null;
-    const sanitizedRemaining = progress.remainingCardIds
+    const sanitizedRemaining = [...new Set(progress.remainingCardIds
       .filter((id) => id !== null && id !== undefined && String(id).trim().length > 0)
-      .map((id) => String(id).trim());
+      .map((id) => String(id).trim()))];
     if (sanitizedRemaining.length === 0) return null;
     progress.remainingCardIds = sanitizedRemaining;
 
