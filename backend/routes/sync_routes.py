@@ -105,14 +105,11 @@ def save_user_data(
 ):
     # Upsert sets
     existing_sets = {s.id: s for s in db.query(StudySet).filter(StudySet.user_id == current_user.id).all()}
-    tombstone_ids = {d.set_id for d in db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).all()}
     payload_set_ids = set()
 
     for s_data in payload.sets:
         s_id = str(s_data.get("id"))
         if not s_id:
-            continue
-        if s_id in tombstone_ids:
             continue
         payload_set_ids.add(s_id)
         cards_json = json.dumps(s_data.get("cards", []), ensure_ascii=False)
