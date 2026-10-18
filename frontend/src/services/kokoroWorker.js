@@ -87,7 +87,7 @@ async function getTTS(progressCallback) {
           const adapter = await navigator.gpu.requestAdapter();
           if (!adapter) throw new Error('No WebGPU adapter available');
           const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
-            dtype: 'fp32',
+            dtype: 'q4',
             device: 'webgpu',
             progress_callback: (info) => {
               if (typeof progressCallback === 'function') {

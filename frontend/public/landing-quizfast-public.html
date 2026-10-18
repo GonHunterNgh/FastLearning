@@ -1183,8 +1183,17 @@
     }
     async function handleLoginSubmit(e) {
       e.preventDefault();
+      if (typeof window.abortModelPrefetch === 'function') {
+        window.abortModelPrefetch();
+      }
       var username = document.getElementById('loginUsername').value.trim();
       var password = document.getElementById('loginPassword').value;
+      var btn = e.target.querySelector('button[type="submit"]');
+      var originalBtnText = btn ? btn.innerHTML : 'Đăng nhập';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span>Đang xác thực...</span>';
+      }
       try {
         var res = await fetch('/api/auth/login', {
           method: 'POST',
@@ -1193,16 +1202,27 @@
         });
         var data = await res.json().catch(function () { return {}; });
         if (!res.ok) {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = originalBtnText;
+          }
           alert(data.detail || data.message || 'Đăng nhập chưa thành công, bạn kiểm tra lại nhé.');
           return;
         }
         try {
           if (data.access_token) localStorage.setItem('quizfast_token_v1', data.access_token);
           if (data.user) localStorage.setItem('quizfast_user_v1', JSON.stringify(data.user));
+          sessionStorage.removeItem('explicit_logged_out');
         } catch (err) {}
-        closeRegister();
-        window.location.href = '/home';
+        if (btn) {
+          btn.innerHTML = '<span>Đang đăng nhập thành công! Đang vào học...</span>';
+        }
+        window.location.replace('/home');
       } catch (err) {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = originalBtnText;
+        }
         alert('Không kết nối được máy chủ, bạn thử lại nhé.');
       }
     }
@@ -1212,17 +1232,29 @@
 
     function openRegister() {
       document.getElementById('registerModal').style.display = 'flex';
+      if (typeof window.triggerModelPrefetch === 'function') {
+        window.triggerModelPrefetch();
+      }
     }
     function closeRegister() {
       document.getElementById('registerModal').style.display = 'none';
     }
     async function handleRegisterSubmit(e) {
       e.preventDefault();
+      if (typeof window.abortModelPrefetch === 'function') {
+        window.abortModelPrefetch();
+      }
       const username = document.getElementById('regUsername').value.trim();
       const password = document.getElementById('regPassword').value;
       const full_name = document.getElementById('regFullName').value.trim();
       const inviteEl = document.getElementById('regInvite');
       const invite_code = inviteEl ? inviteEl.value.trim() : '';
+      const btn = e.target.querySelector('button[type="submit"]');
+      const originalBtnText = btn ? btn.innerHTML : 'Tạo tài khoản';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span>Đang tạo tài khoản...</span>';
+      }
       try {
         const res = await fetch('/api/auth/register', {
           method: 'POST',
@@ -1231,10 +1263,13 @@
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = originalBtnText;
+          }
           alert(data.detail || data.message || 'Đăng ký chưa thành công, bạn thử lại nhé.');
           return;
         }
-        closeRegister();
         // Đăng ký kèm mã mời hợp lệ -> server trả access_token + user (đã duyệt):
         // lưu session TRƯỚC khi qua /home, không thì rớt vào guest (bug cũ).
         try {
@@ -1242,88 +1277,136 @@
           if (data.user) localStorage.setItem('quizfast_user_v1', JSON.stringify(data.user));
           sessionStorage.removeItem('explicit_logged_out');
         } catch (err) {}
+        if (btn) {
+          btn.innerHTML = '<span>Đăng ký thành công! Đang chuyển hướng...</span>';
+        }
         const pending = data && (data.is_approved === false || data.pending === true);
-        window.location.href = pending ? '/home?pending=1' : '/home';
+        window.location.replace(pending ? '/home?pending=1' : '/home');
       } catch (err) {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = originalBtnText;
+        }
         alert('Không kết nối được máy chủ, bạn thử lại nhé.');
       }
     }
   </script>
 
-  <!-- Background Model Prefetcher (Seamless 0ms Local TTS) -->
+  <!-- Smart Intent Model Prefetcher (Low Priority & Instant Yield) -->
   <script>
     (function() {
-      window.addEventListener('load', function() {
-        const scheduleIdle = window.requestIdleCallback || function(cb) { setTimeout(cb, 2500); };
-        scheduleIdle(async function() {
-          try {
-            if (typeof caches === 'undefined') return;
-            const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-            if (conn && (conn.saveData || conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g')) {
-              return;
-            }
+      var prefetchAbortController = null;
+      var isPrefetchStarted = false;
 
-            const MODEL_URL = 'https://huggingface.co/onnx-community/Kokoro-82M-ONNX/resolve/main/onnx/model_q4.onnx';
-            const EXPECTED_SIZE = 304677764; // ~290.56 MB
-            const tfCache = await caches.open('transformers-cache');
-            const alreadyCached = await tfCache.match(MODEL_URL);
-            if (alreadyCached) return;
+      var MODEL_URL = 'https://huggingface.co/onnx-community/Kokoro-82M-ONNX/resolve/main/onnx/model_q4.onnx';
+      var EXPECTED_SIZE = 304677764; // ~290.56 MB
 
-            const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-            const chunkCount = isMobile ? 4 : 6;
-            const chunkSize = Math.ceil(EXPECTED_SIZE / chunkCount);
-            const tempCache = await caches.open('kokoro-chunks-temp');
-            const chunkBuffers = new Array(chunkCount);
+      function isDataSaver() {
+        var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+        if (conn) {
+          if (conn.saveData) return true;
+          if (conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g') return true;
+        }
+        return false;
+      }
 
-            // Kiểm tra các chunk đã tải từ trước (Resumable)
-            for (let i = 0; i < chunkCount; i++) {
-              const start = i * chunkSize;
-              const end = Math.min(start + chunkSize - 1, EXPECTED_SIZE - 1);
-              const key = location.origin + '/__kokoro_chunk_' + i + '_' + start + '_' + end;
-              const matched = await tempCache.match(key);
-              if (matched) {
-                try {
-                  const b = await matched.arrayBuffer();
-                  if (b.byteLength === (end - start + 1)) chunkBuffers[i] = b;
-                } catch (_) {}
-              }
-            }
+      async function shouldPrefetch() {
+        if (typeof caches === 'undefined' || !window.fetch) return false;
+        if (isDataSaver()) return false;
+        try {
+          var tfCache = await caches.open('transformers-cache');
+          var matched = await tfCache.match(MODEL_URL);
+          if (matched) return false;
+        } catch (_) {
+          return false;
+        }
+        return true;
+      }
 
-            // Tải các chunk còn thiếu
-            for (let i = 0; i < chunkCount; i++) {
-              if (chunkBuffers[i]) continue;
-              const start = i * chunkSize;
-              const end = Math.min(start + chunkSize - 1, EXPECTED_SIZE - 1);
-              const key = location.origin + '/__kokoro_chunk_' + i + '_' + start + '_' + end;
+      async function startGentlePrefetch() {
+        if (isPrefetchStarted) return;
+        var eligible = await shouldPrefetch();
+        if (!eligible) return;
+
+        isPrefetchStarted = true;
+        prefetchAbortController = new AbortController();
+        var signal = prefetchAbortController.signal;
+
+        try {
+          var isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
+                         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+          var chunkCount = isMobile || isDataSaver() ? 4 : 6;
+          var chunkSize = Math.ceil(EXPECTED_SIZE / chunkCount);
+          var tempCache = await caches.open('kokoro-chunks-temp');
+          var chunkBuffers = new Array(chunkCount);
+
+          var origin = (typeof location !== 'undefined' && location.origin) || 'https://quizfast.local';
+          var getChunkKey = function(idx, s, e) {
+            return origin + '/__kokoro_chunk_' + idx + '_' + s + '_' + e;
+          };
+
+          // 1. Kiểm tra các chunk đã có sẵn từ trước
+          for (var i = 0; i < chunkCount; i++) {
+            var s = i * chunkSize;
+            var e = Math.min(s + chunkSize - 1, EXPECTED_SIZE - 1);
+            var key = getChunkKey(i, s, e);
+            var cached = await tempCache.match(key);
+            if (cached) {
               try {
-                const res = await fetch(MODEL_URL, {
-                  headers: { 'Range': 'bytes=' + start + '-' + end },
-                  priority: 'low',
-                  mode: 'cors'
-                });
-                if (res.status === 206) {
-                  const b = await res.arrayBuffer();
-                  if (b.byteLength === (end - start + 1)) {
-                    chunkBuffers[i] = b;
-                    await tempCache.put(key, new Response(b, { headers: { 'Content-Type': 'application/octet-stream' } }));
-                  }
+                var b = await cached.arrayBuffer();
+                if (b.byteLength === (e - s + 1)) {
+                  chunkBuffers[i] = b;
                 }
-              } catch (_) {
-                return;
-              }
+              } catch (_) {}
             }
+          }
 
-            // Nếu đủ tất cả chunk: Ghép lại và đưa vào transformers-cache
-            let allComplete = true;
-            for (let i = 0; i < chunkCount; i++) {
-              if (!chunkBuffers[i]) { allComplete = false; break; }
+          // 2. Tải tuần tự DUY NHẤT 1 chunk tại một thời điểm với priority: low
+          for (var j = 0; j < chunkCount; j++) {
+            if (signal.aborted) break;
+            if (chunkBuffers[j]) continue;
+
+            var start = j * chunkSize;
+            var end = Math.min(start + chunkSize - 1, EXPECTED_SIZE - 1);
+            var chunkKey = getChunkKey(j, start, end);
+
+            try {
+              var res = await fetch(MODEL_URL, {
+                headers: { 'Range': 'bytes=' + start + '-' + end },
+                priority: 'low',
+                signal: signal,
+                mode: 'cors'
+              });
+
+              if (res.status === 206) {
+                var buf = await res.arrayBuffer();
+                if (buf.byteLength === (end - start + 1)) {
+                  chunkBuffers[j] = buf;
+                  await tempCache.put(chunkKey, new Response(buf, {
+                    headers: { 'Content-Type': 'application/octet-stream' }
+                  }));
+                }
+              } else {
+                break;
+              }
+            } catch (err) {
+              break;
             }
-            if (allComplete) {
-              const blob = new Blob(chunkBuffers, { type: 'application/octet-stream' });
-              await tfCache.put(MODEL_URL, new Response(blob, {
+          }
+
+          // 3. Nếu người dùng ở lại landing đủ lâu và tải trọn vẹn tất cả chunks -> ghép file hoàn chỉnh
+          if (!signal.aborted) {
+            var allDone = true;
+            for (var k = 0; k < chunkCount; k++) {
+              if (!chunkBuffers[k]) { allDone = false; break; }
+            }
+            if (allDone) {
+              var fullBlob = new Blob(chunkBuffers, { type: 'application/octet-stream' });
+              var tfCache = await caches.open('transformers-cache');
+              await tfCache.put(MODEL_URL, new Response(fullBlob, {
                 headers: {
                   'Content-Type': 'application/octet-stream',
-                  'Content-Length': String(blob.size)
+                  'Content-Length': String(fullBlob.size)
                 }
               }));
               await caches.delete('kokoro-chunks-temp');
@@ -1331,9 +1414,46 @@
                 navigator.storage.persist().catch(function() {});
               }
             }
-          } catch (_) {}
+          }
+        } catch (_) {}
+      }
+
+      window.abortModelPrefetch = function() {
+        if (prefetchAbortController) {
+          prefetchAbortController.abort();
+          prefetchAbortController = null;
+        }
+      };
+
+      window.triggerModelPrefetch = function() {
+        var scheduleIdle = window.requestIdleCallback || function(cb) { setTimeout(cb, 500); };
+        scheduleIdle(function() {
+          startGentlePrefetch();
         });
-      });
+      };
+
+      function setupIntentTriggers() {
+        var inputs = document.querySelectorAll('#loginUsername, #loginPassword, #regFullName, #regUsername, #regPassword');
+        inputs.forEach(function(el) {
+          el.addEventListener('focus', function() {
+            window.triggerModelPrefetch();
+          }, { once: true });
+        });
+
+        try {
+          if (localStorage.getItem('quizfast_user_v1')) {
+            setTimeout(function() {
+              window.triggerModelPrefetch();
+            }, 3000);
+          }
+        } catch (_) {}
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', setupIntentTriggers);
+      } else {
+        setupIntentTriggers();
+      }
     })();
   </script>
 </body>
