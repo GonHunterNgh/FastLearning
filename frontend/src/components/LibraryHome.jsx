@@ -541,9 +541,9 @@ export default function LibraryHome({
         </div>
       )}
 
-      {deleteFolderTarget && (
-        <DeleteFolderModal
-          folder={deleteFolderTarget}
+  {deleteFolderTarget && (
+    <DeleteFolderModal
+      folder={folders.find((f) => f.id === deleteFolderTarget.id) || deleteFolderTarget}
           sets={sets}
           folders={folders}
           onMoveSelected={(selectedIds, targetFolderId, sourceFolderId) => {
