@@ -107,3 +107,69 @@ def ensure_composite_pk() -> None:
         # Migration lỗi KHÔNG được crash boot (app sống quan trọng hơn);
         # log để xử lý thủ công, sync colliding user tiếp tục 500 cho tới lúc đó.
         logging.getLogger("db_migration").exception("ensure_composite_pk thất bại: %s", e)
+
+
+def apply_schema_migrations(target_engine=None) -> None:
+    """
+    Auto-migration idempotent chạy mỗi lần boot (cả PostgreSQL và SQLite):
+    Kiểm tra và tự động bổ sung các cột mới vào các bảng đã tồn tại từ trước.
+    Dùng sqlalchemy.inspect để kiểm tra trước khi chạy ALTER TABLE, tránh lỗi duplicate column
+    hoặc syntax không tương thích giữa các phiên bản DB.
+    """
+    eng = target_engine or engine
+    import logging
+    from sqlalchemy import inspect, text
+
+    logger = logging.getLogger("db_migration")
+    try:
+        inspector = inspect(eng)
+        tables = set(inspector.get_table_names())
+    except Exception as e:
+        logger.warning("Không thể đọc metadata bảng để chạy migration: %s", e)
+        return
+
+    # Mapping: table_name -> list of (column_name, column_ddl)
+    columns_to_ensure = {
+        "users": [
+            ("class_name", "VARCHAR(50) DEFAULT 'Lớp A'"),
+            ("reminder_time", "VARCHAR(10) DEFAULT '20:00'"),
+            ("last_reminder_sent_date", "VARCHAR(10)"),
+            ("token_version", "INTEGER DEFAULT 0"),
+            ("must_change_password", "BOOLEAN DEFAULT FALSE"),
+        ],
+        "study_sets": [
+            ("is_shared", "BOOLEAN DEFAULT FALSE"),
+        ],
+        "push_subscriptions": [
+            ("user_agent", "VARCHAR(255) DEFAULT ''"),
+        ],
+        "feedbacks": [
+            ("context_info", "TEXT DEFAULT '{}'"),
+        ],
+    }
+
+    for table_name, cols in columns_to_ensure.items():
+        if table_name not in tables:
+            continue
+        try:
+            existing_cols = {c["name"] for c in inspector.get_columns(table_name)}
+        except Exception as e:
+            logger.warning("Không thể lấy danh sách cột của %s: %s", table_name, e)
+            existing_cols = set()
+
+        for col_name, col_ddl in cols:
+            if col_name not in existing_cols:
+                try:
+                    with eng.begin() as conn:
+                        conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"))
+                    logger.info("✅ Đã migrate thêm cột %s.%s", table_name, col_name)
+                except Exception as ex:
+                    logger.warning("Lỗi khi thêm cột %s.%s: %s", table_name, col_name, ex)
+
+    if "users" in tables:
+        try:
+            with eng.begin() as conn:
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_reminder_time ON users (reminder_time)"))
+        except Exception as ex:
+            logger.warning("Lỗi tạo index ix_users_reminder_time: %s", ex)
+
