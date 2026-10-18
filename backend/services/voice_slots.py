@@ -7,6 +7,8 @@ Azure fallback cung: en-GB-SoniaNeural.
 DEFAULT_VOICE = "local-nu-anh-nhe"
 AZURE_FALLBACK_VOICE = "en-GB-SoniaNeural"
 
+LOCAL_VOICES = {"local-nu-anh-nhe", "local-nu-my-tre", "local-nam-my-teen"}
+
 VOICE_SLOTS = [
     {
         "id": "local-nu-anh-nhe",
@@ -40,7 +42,7 @@ _BY_ID = {s["id"]: s for s in VOICE_SLOTS}
 
 
 def is_local_voice(voice: str) -> bool:
-    return _BY_ID.get(voice, {}).get("kind") == "local"
+    return voice in LOCAL_VOICES
 
 
 def get_voice_instruct(voice: str) -> str:
@@ -53,7 +55,10 @@ def is_free_only(voice: str) -> bool:
 
 
 def fallback_voice(voice: str) -> str:
-    """Giong local miss -> tam phat giong Azure fallback."""
-    if is_local_voice(voice):
+    """Giong local miss -> tam phat giong Azure fallback.
+    Unknown voice duoc map ve default, khong pass-through."""
+    if voice in LOCAL_VOICES:
         return AZURE_FALLBACK_VOICE
-    return voice
+    if voice in _BY_ID:
+        return voice
+    return AZURE_FALLBACK_VOICE
