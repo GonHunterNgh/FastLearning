@@ -77,6 +77,8 @@ export default function MatchMode({
   const timerRef = useRef(null);
   const startTimeRef = useRef(0);
   const penaltyOffsetRef = useRef(0);
+  const wrongTimerRef = useRef(null);
+  const penaltyTimerRef = useRef(null);
 
   // Update high score when effective deck or pair count changes
   useEffect(() => {
@@ -143,6 +145,14 @@ export default function MatchMode({
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [timerActive]);
+
+  // Clear pending timeouts on unmount
+  useEffect(() => {
+    return () => {
+      if (wrongTimerRef.current) clearTimeout(wrongTimerRef.current);
+      if (penaltyTimerRef.current) clearTimeout(penaltyTimerRef.current);
+    };
+  }, []);
 
   // Tile click handler
   const handleTileClick = useCallback(
@@ -214,11 +224,13 @@ export default function MatchMode({
         setElapsedMs((prev) => prev + 1000);
         setPenaltyFlash(true);
 
-        setTimeout(() => {
+        if (penaltyTimerRef.current) clearTimeout(penaltyTimerRef.current);
+        penaltyTimerRef.current = setTimeout(() => {
           setPenaltyFlash(false);
         }, 800);
 
-        setTimeout(() => {
+        if (wrongTimerRef.current) clearTimeout(wrongTimerRef.current);
+        wrongTimerRef.current = setTimeout(() => {
           setWrongIds(new Set());
         }, 500);
       }
@@ -227,12 +239,12 @@ export default function MatchMode({
   );
 
   // If effective deck has too few cards
-  if (!effectiveCards || effectiveCards.length < 2) {
+  if (!effectiveCards || effectiveCards.length < 4) {
     return (
       <div className="study-mode-container">
         <div className="srs-complete-card">
           <AlertCircle size={48} color="#fa8c16" style={{ margin: '0 auto 16px' }} />
-          <h2 className="resume-title">Học phần cần ít nhất 2 từ để chơi Ghép thẻ</h2>
+          <h2 className="resume-title">Cần ít nhất 4 thẻ</h2>
           <p className="resume-desc">
             Vui lòng thêm thêm từ vựng vào học phần <strong>{set?.title}</strong> để bắt đầu trò chơi ghép thẻ nối từ!
           </p>
