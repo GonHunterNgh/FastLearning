@@ -212,7 +212,7 @@ async def text_to_speech(req: TTSRequest, request: Request):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/api/tts/prefetch")
-@rate_limit(max_requests=20, window_seconds=60, endpoint_name="tts_prefetch", bypass_authenticated=True)
+@rate_limit(max_requests=20, window_seconds=60, endpoint_name="tts_prefetch", bypass_authenticated=False)
 async def prefetch_audio(req: PrefetchRequest, request: Request, background_tasks: BackgroundTasks):
     """
     Kích hoạt tải âm thầm toàn bộ file audio vào cache ổ cứng dưới nền.
