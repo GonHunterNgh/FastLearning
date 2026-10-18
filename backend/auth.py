@@ -41,7 +41,9 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     except Exception:
         return False
 
-def create_access_token(data_or_user_id, role: Optional[str] = None, token_version: int = 0, expires_delta: Optional[timedelta] = None) -> str:
+def create_access_token(data_or_user_id=None, role: Optional[str] = None, token_version: int = 0, expires_delta: Optional[timedelta] = None, data: Optional[dict] = None) -> str:
+    if data is not None:
+        data_or_user_id = data
     if isinstance(data_or_user_id, dict):
         data = data_or_user_id
         uid = data.get("sub", data.get("user_id"))
