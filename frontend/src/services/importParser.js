@@ -1,3 +1,6 @@
+// NOTE: Comma-separated parsing is naive (split on ","). Values containing commas
+// (e.g. definitions with commas) may be split incorrectly. For robust CSV
+// parsing, use a CSV-aware parser. This is a known limitation.
 /**
  * Helper to clean individual fields from imported text (TSV, CSV, etc.)
  * Strips whitespace, unwraps symmetric enclosing quotes and unescapes double quotes.
