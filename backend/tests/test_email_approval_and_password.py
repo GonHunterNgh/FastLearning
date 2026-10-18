@@ -167,34 +167,24 @@ def test_forgot_and_reset_password_flow():
     })
     admin_token = admin_login.json()["access_token"]
 
-    # 4. Admin resets student password to default (123456)
+    # 4. Admin resets student password -> never echoes password (Task 2 & Task 53)
     reset_res = client.post(
         f"/api/admin/users/{student_id}/reset-password",
         json={},
         headers={"Authorization": f"Bearer {admin_token}"}
     )
     assert reset_res.status_code == 200
-    assert reset_res.json()["new_password"] == "123456"
+    res_json = reset_res.json()
+    assert res_json["success"] is True
+    assert "new_password" not in res_json
+    assert "123456" not in res_json.get("message", "")
 
-    # 5. Student logs in with default password 123456
-    login_default = client.post("/api/auth/login", json={
-        "username": "forgot_student",
-        "password": "123456",
-    })
-    assert login_default.status_code == 200
+    # Verify user record updated in DB
+    db = SessionLocal()
+    try:
+        updated_student = db.query(models.User).filter(models.User.id == student_id).first()
+        assert updated_student.must_change_password is True
+        assert (updated_student.token_version or 0) > 0
+    finally:
+        db.close()
 
-    # 6. Admin resets student password to custom password
-    custom_reset = client.post(
-        f"/api/admin/users/{student_id}/reset-password",
-        json={"new_password": "customSecret999"},
-        headers={"Authorization": f"Bearer {admin_token}"}
-    )
-    assert custom_reset.status_code == 200
-    assert custom_reset.json()["new_password"] == "customSecret999"
-
-    # 7. Student logs in with custom password
-    login_custom = client.post("/api/auth/login", json={
-        "username": "forgot_student",
-        "password": "customSecret999",
-    })
-    assert login_custom.status_code == 200

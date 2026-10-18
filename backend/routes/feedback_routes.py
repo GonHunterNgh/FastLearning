@@ -1,3 +1,4 @@
+import html
 import json
 from typing import Optional, Dict, Any, List
 from fastapi import APIRouter, Depends, HTTPException, status, Request
@@ -41,12 +42,16 @@ def submit_feedback(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    clean_message = req.message.strip()
-    if not clean_message:
+    raw_message = req.message.strip()
+    if not raw_message:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Nội dung phản hồi không được để trống.",
         )
+
+    clean_message = html.escape(raw_message)
+    clean_term = html.escape(req.card_term.strip()) if req.card_term else None
+    clean_title = html.escape(req.set_title.strip()) if req.set_title else None
 
     user_id = extract_optional_user_id(request)
     
@@ -58,8 +63,8 @@ def submit_feedback(
         user_id=user_id,
         feedback_type=req.feedback_type.strip(),
         card_id=req.card_id,
-        card_term=req.card_term,
-        set_title=req.set_title,
+        card_term=clean_term,
+        set_title=clean_title,
         message=clean_message,
         context_info=json.dumps(context_dict, ensure_ascii=False),
         status="open",
