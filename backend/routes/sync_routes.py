@@ -3,7 +3,7 @@ import re
 from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, validator
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from database import get_db
 from models import User, StudySet, Folder, QuizletCache, DeletedSet
 from auth import get_current_approved_user, get_admin_user, get_optional_user
@@ -408,13 +408,12 @@ def get_all_system_sets(
     """
     limit = max(1, min(limit, 500))
     offset = max(0, offset)
-    # NOTE: paging is approximate — offset/limit applied per-source then merged, so pages may overlap.
-    # 1. Quét tất cả study_sets từ tất cả người dùng trong database
-    all_db_sets = db.query(StudySet).order_by(StudySet.created_at.desc()).offset(offset).limit(limit).all()
     seen_ids = set()
     seen_titles = set()
     results = []
 
+    # 1. Quét tất cả study_sets từ tất cả người dùng trong database (eager-load owner)
+    all_db_sets = db.query(StudySet).options(joinedload(StudySet.owner)).order_by(StudySet.created_at.desc()).all()
     for s in all_db_sets:
         if s.id in seen_ids:
             continue
@@ -439,7 +438,7 @@ def get_all_system_sets(
 
     # 2. Quét tiếp các bộ đã lưu trong quizlet_cache nếu chưa có trong results
     try:
-        all_cached = db.query(QuizletCache).order_by(QuizletCache.created_at.desc()).offset(offset).limit(limit).all()
+        all_cached = db.query(QuizletCache).order_by(QuizletCache.created_at.desc()).all()
         for c in all_cached:
             if c.title.strip().lower() in seen_titles:
                 continue
