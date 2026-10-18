@@ -43,6 +43,7 @@ import { parseCardTerm } from './services/termParser';
 import { Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2 } from 'lucide-react';
 import ErrorBoundary from './components/ErrorBoundary';
 import ToastStack from './components/ToastStack';
+import { toast } from './services/toast';
 import HelpModal from './components/HelpModal';
 import { useConfirm } from './components/ConfirmProvider';
 import {
@@ -628,46 +629,22 @@ export default function App() {
     toast(`Đã đổi tên học phần thành "${trimmed}"`, { type: 'success' });
   }, [updateSets]);
 
-  const handleDeleteFolder = useCallback((folderId, deletedSetIds = []) => {
+  const handleDeleteFolder = useCallback((folderId) => {
     const snapshot = { sets: setsRef.current, folders: foldersRef.current, activeFolderId };
-    const deletedSet = new Set((deletedSetIds || []).map(String));
-    const newSets = deletedSet.size > 0 ? setsRef.current.filter((s) => !deletedSet.has(String(s.id))) : setsRef.current;
-    const newFolders = foldersRef.current
-      .filter((f) => f.id !== folderId)
-      .map((f) => ({
-        ...f,
-        setIds: Array.isArray(f.setIds)
-          ? f.setIds.filter((id) => !deletedSet.has(String(id)))
-          : [],
-      }));
-    if (deletedSet.size > 0) {
-      setSets(newSets);
-      saveSets(newSets);
-    }
+    const newFolders = foldersRef.current.filter((f) => f.id !== folderId);
     setFolders(newFolders);
     saveFolders(newFolders);
     if (currentUser) {
-      syncUserData(newSets, newFolders, { immediate: true, deletedSetIds: Array.from(deletedSet), deletedFolderIds: [folderId] });
+      syncUserData(setsRef.current, newFolders, { immediate: true, deletedFolderIds: [folderId] });
     }
     const newActive = activeFolderId === folderId ? null : activeFolderId;
     setActiveFolderId(newActive);
-    // Track deleted set ids so guest/admin auto-inject never resurrects them
-    try {
-      const raw = localStorage.getItem('quizlet_deleted_set_ids_v1');
-      const arr = raw ? JSON.parse(raw) : [];
-      for (const id of deletedSet) {
-        if (!arr.includes(id)) arr.push(id);
-      }
-      localStorage.setItem('quizlet_deleted_set_ids_v1', JSON.stringify(arr));
-    } catch {}
-    toast(`Đã xóa thư mục${deletedSet.size > 0 ? ` và ${deletedSet.size} học phần` : ''}`, {
+    toast('Đã xóa thư mục. Các học phần bên trong vẫn được giữ nguyên.', {
       type: 'info',
       duration: 10000,
       action: {
         label: 'Hoàn tác',
         onClick: () => {
-          setSets(snapshot.sets);
-          saveSets(snapshot.sets);
           setFolders(snapshot.folders);
           saveFolders(snapshot.folders);
           setActiveFolderId(snapshot.activeFolderId);
@@ -675,7 +652,7 @@ export default function App() {
         },
       },
     });
-  }, [updateFolders, activeFolderId, currentUser, syncUserData]);
+  }, [activeFolderId, currentUser, syncUserData]);
 
 
   // Filter sets by active folder (if one is selected) and RAISE scheduled sets to the very top!

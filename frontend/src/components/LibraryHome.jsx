@@ -550,11 +550,11 @@ export default function LibraryHome({
             if (onMoveSets) onMoveSets(selectedIds, targetFolderId, sourceFolderId);
           }}
           onDeleteFolderKeepSets={(folderId) => {
-            if (onDeleteFolder) onDeleteFolder(folderId, []);
+            if (onDeleteFolder) onDeleteFolder(folderId);
             setDeleteFolderTarget(null);
           }}
-          onDeleteFolderAndSets={(folderId, setIds) => {
-            if (onDeleteFolder) onDeleteFolder(folderId, setIds);
+          onDeleteFolderAndSets={(folderId) => {
+            if (onDeleteFolder) onDeleteFolder(folderId);
             setDeleteFolderTarget(null);
           }}
           onClose={() => setDeleteFolderTarget(null)}
