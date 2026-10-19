@@ -66,7 +66,7 @@ async function getTTS(progressCallback) {
 
       // Trên thiết bị di động: Luôn dùng Q4 (INT4) ~290MB, tương thích mượt mà 100% trên thiết bị di động
       if (isMobile) {
-        const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
+        const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
           dtype: 'q4',
           device: 'wasm',
           progress_callback: (info) => {
@@ -86,7 +86,7 @@ async function getTTS(progressCallback) {
         try {
           const adapter = await navigator.gpu.requestAdapter();
           if (!adapter) throw new Error('No WebGPU adapter available');
-          const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
+          const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
             dtype: 'q4',
             device: 'webgpu',
             progress_callback: (info) => {
@@ -104,7 +104,7 @@ async function getTTS(progressCallback) {
       }
 
       // Mặc định WASM Q4 trên Desktop (fallback khi không có WebGPU): Tương thích ổn định và nhanh
-      const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
+      const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
         dtype: 'q4',
         device: 'wasm',
         progress_callback: (info) => {

@@ -351,7 +351,7 @@ export class KokoroClient {
   async _getInThreadInstance() {
     if (this._fallbackInstance) return this._fallbackInstance;
     const { KokoroTTS } = await import('kokoro-js');
-    this._fallbackInstance = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
+    this._fallbackInstance = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
       dtype: 'q4',
       progress_callback: (p) => {
         this.progress = p;
