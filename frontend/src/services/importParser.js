@@ -15,11 +15,15 @@ export function cleanField(str) {
 }
 
 /**
- * Parses raw text from Quizlet export, Google Sheets or Excel.
- * Supports 2 columns (Term - Definition) and 3 columns (Term - Definition - Example).
+ * Parses raw text from Quizlet export, Google Sheets, Excel, or ChatGPT Markdown tables.
+ * Supports:
+ * - 2 columns: Term - Definition
+ * - 3 columns: Term - Definition - Example
+ * - 4/5 columns: No. - Term - Part of Speech - Vietnamese Meaning - Example
+ * - Markdown table formats (| No. | Vocabulary | ... |)
  *
  * @param {string} text - Raw text copied from clipboard or export
- * @param {string} termSep - Separator between term and definition ('\t', ',', '-', 'auto')
+ * @param {string} termSep - Separator between term and definition ('\t', ',', '-', '|', 'auto')
  * @param {string} cardSep - Separator between cards ('\n', ';')
  * @returns {Array<Object>} List of parsed card objects
  */
@@ -35,16 +39,23 @@ export function parseImportText(text, termSep = '\t', cardSep = '\n') {
     const rawLine = lines[i].trim();
     if (!rawLine) continue;
 
+    // Skip markdown table dividers like |---|---|
+    if (/^\|?[-:\s|]+\|?$/.test(rawLine)) continue;
+
     let rawParts = [];
-    if (termSep === '\t') {
+    if (termSep === '|' || (rawLine.includes('|') && !rawLine.includes('\t'))) {
+      rawParts = rawLine.split('|');
+    } else if (termSep === '\t') {
       rawParts = rawLine.split('\t');
     } else if (termSep === ',') {
       rawParts = rawLine.split(',');
     } else if (termSep === '-') {
       rawParts = rawLine.split(/\s+-\s+/);
     } else {
-      // Auto mode: prioritize \t, then \s+-\s+, then comma
-      if (rawLine.includes('\t')) {
+      // Auto mode: prioritize Markdown pipe (|), then \t, then \s+-\s+, then comma
+      if (rawLine.includes('|')) {
+        rawParts = rawLine.split('|');
+      } else if (rawLine.includes('\t')) {
         rawParts = rawLine.split('\t');
       } else if (/\s+-\s+/.test(rawLine)) {
         rawParts = rawLine.split(/\s+-\s+/);
@@ -57,10 +68,48 @@ export function parseImportText(text, termSep = '\t', cardSep = '\n') {
 
     const parts = rawParts.map(cleanField).filter((p) => p.length > 0);
 
+    // Skip table header rows (e.g., No. | Vocabulary | Part of Speech...)
+    const isHeaderRow = parts.some((p) =>
+      /^(no\.?|stt|vocabulary|từ\s*vựng|part\s*of\s*speech|loại\s*từ|vietnamese\s*meaning|nghĩa|example\s*sentence|ví\s*dụ)$/i.test(p.trim())
+    );
+    if (isHeaderRow) continue;
+
     if (parts.length >= 2) {
-      const term = parts[0];
-      const definition = parts[1];
-      const example = parts.length >= 3 ? parts.slice(2).join(' ') : '';
+      let term = '';
+      let definition = '';
+      let example = '';
+
+      const isFirstColNumber = /^(#|no\.?\s*)?\d+[\.\)]?$/i.test(parts[0]);
+
+      if (isFirstColNumber && parts.length >= 3) {
+        term = parts[1];
+        if (parts.length >= 5) {
+          const pos = parts[2];
+          const meaning = parts[3];
+          example = parts.slice(4).join(' ');
+          const cleanPos = pos.replace(/^\(|\)$/g, '').trim();
+          definition = cleanPos ? `(${cleanPos}) ${meaning}` : meaning;
+        } else if (parts.length === 4) {
+          definition = parts[2];
+          example = parts[3];
+        } else {
+          definition = parts[2];
+        }
+      } else if (
+        parts.length >= 4 &&
+        /^(n\.|v\.|adj\.|adv\.|phr\.|noun|verb|adjective|adverb|phrase|\(n\.?\)|\(v\.?\)|\(adj\.?\)|\(adv\.?\))/i.test(parts[1])
+      ) {
+        term = parts[0];
+        const pos = parts[1];
+        const meaning = parts[2];
+        example = parts.slice(3).join(' ');
+        const cleanPos = pos.replace(/^\(|\)$/g, '').trim();
+        definition = cleanPos ? `(${cleanPos}) ${meaning}` : meaning;
+      } else {
+        term = parts[0];
+        definition = parts[1];
+        example = parts.length >= 3 ? parts.slice(2).join(' ') : '';
+      }
 
       if (term && definition) {
         parsedCards.push({
@@ -78,3 +127,4 @@ export function parseImportText(text, termSep = '\t', cardSep = '\n') {
 
   return parsedCards;
 }
+

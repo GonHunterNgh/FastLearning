@@ -120,25 +120,32 @@ export default function SettingsModal({
       if (pushStatus === 'granted') {
         ensurePushSubscription(currentUser?.id).catch((err) => console.warn(err));
       }
-      setPushMsg(`✅ Đã lưu giờ nhắc riêng (${savedList.length}/${MAX_CUSTOM_REMINDERS}): ${savedList.join(', ')} — Tổng: ${3 + savedList.length}/${MAX_TOTAL_REMINDERS} lần/ngày`);
+      // Lược bỏ thông báo in ra màn hình gây phiền toái
+      setPushMsg('');
     } catch (err) {
       setPushMsg(`❌ ${err.message || 'Không lưu được giờ nhắc học.'}`);
       console.warn('Could not sync reminder times:', err);
     }
   };
 
-  const handleSlotTimeChange = async (index, val) => {
+  const handleSlotTimeChange = (index, val) => {
     if (!val) return;
     if (SYSTEM_FIXED_REMINDER_TIMES.includes(val)) {
-      setPushMsg(`⚠️ Khung giờ ${val} đã là giờ mặc định cố định của hệ thống (${SYSTEM_FIXED_REMINDER_TIMES.join(', ')}). Vui lòng chọn giờ riêng khác.`);
+      setPushMsg(`⚠️ Khung giờ ${val} là giờ cố định của hệ thống. Vui lòng chọn giờ khác.`);
       return;
     }
     if (reminderTimes.some((t, idx) => idx !== index && t === val)) {
       setPushMsg(`⚠️ Khung giờ ${val} đã có sẵn. Vui lòng chọn giờ khác.`);
       return;
     }
+    setPushMsg('');
     const next = reminderTimes.map((t, idx) => (idx === index ? val : t));
-    await syncReminderTimes(next);
+    // Cập nhật state nội bộ mượt mà, không gọi API hay re-render App để không bị văng picker trên iPhone
+    setReminderTimes(next);
+  };
+
+  const handleSlotBlur = async () => {
+    await syncReminderTimes(reminderTimes);
   };
 
   const handleAddReminderSlot = async () => {
@@ -696,7 +703,7 @@ export default function SettingsModal({
                       }}
                     >
                       <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)' }}>
-                        Giờ riêng {idx + 1} <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-secondary)' }}>• {getDaypartLabel(slotTime)}</span>
+                        Giờ nhắc {idx + 1} <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-secondary)' }}>• {getDaypartLabel(slotTime)}</span>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <input
@@ -704,6 +711,7 @@ export default function SettingsModal({
                           value={slotTime}
                           aria-label={`Giờ nhắc riêng ${idx + 1}`}
                           onChange={(e) => handleSlotTimeChange(idx, e.target.value)}
+                          onBlur={handleSlotBlur}
                           style={{
                             width: '106px',
                             padding: '4px 6px',
@@ -747,11 +755,11 @@ export default function SettingsModal({
                       borderStyle: 'dashed',
                     }}
                   >
-                    + Thêm giờ nhắc riêng (+{reminderTimes.length}/{MAX_CUSTOM_REMINDERS})
+                    + Thêm giờ nhắc (+{reminderTimes.length}/{MAX_CUSTOM_REMINDERS})
                   </button>
                 ) : (
                   <div style={{ marginTop: 8, fontSize: 11, color: 'var(--text-secondary)', textAlign: 'center' }}>
-                    Đã đạt tối đa {MAX_CUSTOM_REMINDERS} khung giờ riêng (tổng {MAX_TOTAL_REMINDERS} thông báo 1 ngày).
+                    Đã đạt tối đa {MAX_CUSTOM_REMINDERS} khung giờ riêng.
                   </div>
                 )}
               </div>

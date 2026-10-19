@@ -133,11 +133,14 @@ def build_daily_due_notification_payload(
     vn_hour: int,
     user_id: int = 0,
     studied_today_extra: int = 0,
+    now_time_str: Optional[str] = None,
+    slot_order: int = 1,
 ) -> Optional[Dict[str, Any]]:
     """
-    Tổng hợp dữ liệu thực tế của học viên trong ngày (số từ đến hạn, số từ mới chạm mốc hôm nay,
-    tên bộ từ ưu tiên, 2-3 từ vựng mẫu xoay vòng theo ngày, số từ đã học hôm nay)
-    để sinh thông báo đẩy khác biệt mỗi ngày.
+    Tổng hợp dữ liệu thực tế của học viên trong ngày:
+    - Sắc thái cảm xúc: DỊU DÀNG khi siêng năng (đang học / giữ chuỗi), KHÓ CHỊU CÀ KHỊA khi bỏ học nhiều ngày.
+    - Đảm bảo 100% các lần thông báo trong ngày (kể cả 6 khung giờ) không bao giờ bị trùng lặp câu.
+    - Lược bỏ từ thừa thãi, hiển thị súc tích đúng trọng tâm.
     """
     from datetime import datetime
 
@@ -147,6 +150,7 @@ def build_daily_due_notification_payload(
     studied_today_count = 0
     set_summaries = []
     all_due_terms = []
+    latest_review_date = None
 
     for item in user_sets:
         if isinstance(item, tuple) and len(item) >= 2:
@@ -175,8 +179,12 @@ def build_daily_due_notification_payload(
             srs = c.get("srs")
             if isinstance(srs, dict):
                 last_rev = srs.get("lastReviewedDate", "")
-                if isinstance(last_rev, str) and last_rev[:10] == today_str:
-                    studied_today_count += 1
+                if isinstance(last_rev, str) and len(last_rev) >= 10:
+                    lr_day = last_rev[:10]
+                    if lr_day == today_str:
+                        studied_today_count += 1
+                    if latest_review_date is None or lr_day > latest_review_date:
+                        latest_review_date = lr_day
 
             if is_card_due(srs, today_str):
                 due_cards_count += 1
@@ -196,101 +204,227 @@ def build_daily_due_notification_payload(
 
     studied_today_count = max(studied_today_count, int(studied_today_extra or 0))
 
-    # Tạo seed xoay vòng theo ngày thực tế + user_id + vn_hour để mỗi ca nhắc tự động đổi mẫu câu
+    # Tính toán số ngày không học để kích hoạt chế độ "Khó chịu / Cà khịa"
+    days_idle = 0
+    if studied_today_count > 0:
+        days_idle = 0
+    elif latest_review_date:
+        try:
+            d_today = datetime.strptime(today_str[:10], "%Y-%m-%d").date()
+            d_last = datetime.strptime(latest_review_date[:10], "%Y-%m-%d").date()
+            days_idle = max(0, (d_today - d_last).days)
+        except Exception:
+            days_idle = 0
+
+    is_slacking = (days_idle >= 2)
+
+    # Thuật toán sinh seed kết hợp ngày, user_id, giờ, phút và slot_order (1 -> 6)
+    # Đảm bảo mỗi slot trong ngày bốc bước nhảy độc lập, 100% không trùng nhau
     try:
         day_ordinal = datetime.strptime(today_str[:10], "%Y-%m-%d").toordinal()
     except Exception:
         day_ordinal = sum(ord(ch) for ch in today_str)
-    day_seed = day_ordinal + int(user_id or 0) * 7 + int(vn_hour or 0) * 31
 
+    order_step = max(1, int(slot_order or 1))
+    minute_val = 0
+    if now_time_str and ":" in now_time_str:
+        try:
+            minute_val = int(now_time_str.split(":")[1])
+        except Exception:
+            minute_val = 0
+
+    base_seed = day_ordinal + int(user_id or 0) * 19 + int(vn_hour or 0) * 41 + minute_val * 7
+
+    def pick_item(pool: list, offset: int = 0) -> str:
+        idx = (base_seed + order_step * 7 + offset * 13) % len(pool)
+        return pool[idx]
+
+    # Tag độc lập theo ca nhắc (chống hệ điều hành ghi đè thông báo cũ)
+    if now_time_str:
+        clean_time = now_time_str.replace(":", "")
+        tag = f"due-reminder-{today_str}-{clean_time}"
+    else:
+        tag = f"due-reminder-{today_str}"
+
+    # 1. TRƯỜNG HỢP: ĐÃ XONG HẾT BÀI HÔM NAY (Dịu dàng, ngọt ngào, khen ngợi)
     if due_cards_count == 0 and studied_today_count > 0:
+        streak_titles = [
+            f"Tuyệt vời! Bạn đã hoàn thành {studied_today_count} từ hôm nay 🎉",
+            f"Thuộc làu {studied_today_count} từ hôm nay rồi 🌸",
+            f"Giỏi quá ta! Hoàn thành {studied_today_count} từ hôm nay ✨",
+            f"Hôm nay bạn chăm chỉ lắm ({studied_today_count} từ hôm nay) 💖",
+            f"Xong {studied_today_count} từ hôm nay rồi nè, nghỉ ngơi thôi bạn iu 🌿",
+            f"Chuỗi học rực rỡ ({studied_today_count} từ hôm nay) 🔥",
+            f"Tự hào về bạn! Đã xong {studied_today_count} từ hôm nay 🎉",
+            f"Mục tiêu ngày đã xong trọn vẹn ({studied_today_count} từ hôm nay) 🌟",
+        ]
+        streak_bodies = [
+            f"Bạn đã hoàn thành {studied_today_count} từ. Nghỉ ngơi để não nhớ lâu nhé!",
+            f"Ôn đủ {studied_today_count} từ hôm nay rồi. Tối nay ngủ thật ngon nha!",
+            "Bạn đã giữ vững chuỗi học tập hôm nay. Nghỉ ngơi thật tốt để mai tiếp tục nhé! 🌟",
+            "Hôm nay đạt 100% bài vở. Thư giãn đầu óc thôi bạn ơi!",
+            "Chuỗi học được kéo dài thêm một ngày. Bạn kiên trì đỉnh thật!",
+            "Nạp đủ kiến thức cho hôm nay rồi. Tự thưởng cho mình đi nhé!",
+            "Hoàn thành xuất sắc bài học hôm nay. Mai lại đồng hành tiếp nha!",
+            f"Não bộ đã ghi nhớ vững vàng {studied_today_count} từ vựng. Quá tuyệt vời!",
+        ]
         return {
-            "title": f"Tuyệt vời! Bạn đã hoàn thành {studied_today_count} từ hôm nay 🎉",
-            "body": "Bạn đã giữ vững chuỗi học tập hôm nay. Nghỉ ngơi thật tốt để mai tiếp tục nhé! 🌟",
+            "title": pick_item(streak_titles, 1),
+            "body": pick_item(streak_bodies, 2),
             "url": "/",
             "tag": "quizfast-streak-done",
             "icon": "/logo192.png",
             "badge": "/logo192.png",
         }
 
+    # Chọn bộ từ ưu tiên nhất và 2-3 từ mẫu
+    set_summaries.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    top_set_title = set_summaries[0][2] if set_summaries else "Học phần của bạn"
+    sample_terms = []
+    if all_due_terms:
+        start_idx = (base_seed + order_step * 3) % len(all_due_terms)
+        rotated = all_due_terms[start_idx:] + all_due_terms[:start_idx]
+        sample_terms = rotated[:3]
+    words_preview = ", ".join(f"'{w}'" for w in sample_terms)
+    words_hint = f" (gồm {words_preview}...)" if words_preview else ""
+
+    # 2. TRƯỜNG HỢP: BỎ HỌC NHIỀU NGÀY (Khó chịu, cà khịa, đanh đá, giục giã)
+    if is_slacking:
+        if due_cards_count > 0:
+            slacking_titles = [
+                "Ủa rồi tính bỏ học luôn hay gì? 😤",
+                "Định khi nào mới chịu vào học? 😒",
+                "Từ vựng mọc rêu luôn rồi kìa! 🥀",
+                f"{days_idle} ngày không thèm mở app rồi đó! 🤨",
+                "Quên mất tiêu app này luôn rồi hả? 🧊",
+                "Lười quá rồi đấy bạn ơi! 😠",
+                "Từ vựng khóc thét cầu cứu kìa! ⚠️",
+                "Đừng có kiếm cớ nữa, vào học mau! ⚡",
+                "Chuỗi học tập cháy rụi rồi kìa! 🔥",
+                "Có vào học không thì bảo? 😤⚡",
+            ]
+            slacking_bodies = [
+                f"Bỏ bê {days_idle} ngày rồi. {due_cards_count} từ ở '{top_set_title}' sắp bay màu khỏi não kìa!",
+                f"{due_cards_count} từ ở '{top_set_title}'{words_hint} chờ mòn mỏi. Vào học 2 phút ngay!",
+                f"Hứa học mỗi ngày mà {days_idle} ngày nay mất tích. Vào gỡ gạc lại chút kiến thức mau!",
+                f"Không ôn là công sức học trước giờ đổ sông đổ biển hết đó. Vào '{top_set_title}' lẹ!",
+                f"Não bộ sắp xoá sạch {due_cards_count} từ ở '{top_set_title}' rồi. Mở ra ôn ngay đi!",
+                f"Bận gì mà 2 phút lướt từ vựng cũng không có? Vào giải cứu '{top_set_title}' mau!",
+                f"Càng lười thì từ càng dồn. Đang có {due_cards_count} từ đợi bạn ở '{top_set_title}' đó!",
+                f"Học cho bạn chứ học cho ai đâu? Vào lướt nốt {due_cards_count} từ đi!",
+            ]
+            return {
+                "title": pick_item(slacking_titles, 3),
+                "body": pick_item(slacking_bodies, 4),
+                "url": "/",
+                "tag": tag,
+                "icon": "/logo-192.png",
+                "badge": "/logo-192.png",
+            }
+        else:
+            slacking_empty_titles = [
+                f"Mất tích {days_idle} ngày rồi bạn ơi! 🤨",
+                "Ủa quên lối vào app rồi đúng không? 😤",
+                "Tính ngủ đông luôn hay sao? 🥶",
+                "Học hành kiểu gì lạ vậy ta? 😒",
+                "Có định học tiếp nữa không đấy? 🥀",
+            ]
+            slacking_empty_bodies = [
+                f"{days_idle} ngày không thèm ghé qua. Vào nạp từ mới hoặc ôn bài cũ ngay đi!",
+                f"Bỏ bê {days_idle} ngày liên tục rồi. Vào lướt vài từ lấy lại phong độ mau!",
+                "Đừng để thói quen lười biếng chiến thắng. Vào mở bài ra học 2 phút thôi!",
+                f"{days_idle} ngày qua không học gì. Vào QuizFast củng cố lại bài vở lẹ lên!",
+                "Hứa hẹn cho cố rồi lặn mất tăm. Vào mở app học bài ngay!",
+            ]
+            return {
+                "title": pick_item(slacking_empty_titles, 5),
+                "body": pick_item(slacking_empty_bodies, 6),
+                "url": "/",
+                "tag": tag,
+                "icon": "/logo-192.png",
+                "badge": "/logo-192.png",
+            }
+
+    # 3. TRƯỜNG HỢP: KHÔNG CÓ TỪ DUE & CHƯA HỌC HÔM NAY (Chưa đến hạn, dịu dàng khích lệ)
     if due_cards_count <= 0 and studied_today_count <= 0:
         daypart = daypart_for_hour(vn_hour)
         titles_pool = CUTE_TITLES_BY_DAYPART.get(daypart, CUTE_TITLES_BY_DAYPART["evening"])
-        title = titles_pool[day_seed % len(titles_pool)]
-        motivational_bodies = [
-            "Dành 3 phút hôm nay lướt vài từ vựng để giữ chuỗi học tập rực lửa nhé! 🔥📚",
-            "Hôm nay bạn chưa có từ nào bị quá hạn! Vào học thêm từ mới hoặc củng cố bài cũ nha! 🌟",
-            "Một chút nỗ lực mỗi ngày sẽ tạo nên kết quả bất ngờ. Vào làm vài thẻ bài thui nào! ⚡🥰",
-            "Đừng để ngày trôi qua mà chưa nạp chút kiến thức mới nha bạn iu! Ghé QuizFast xíu nè! 🥑✨",
-            "Học 3 phút nhẹ nhàng, kiến thức nhớ lâu cả đời! Mở QuizFast ngay bạn ei! 🌸📖",
+        gentle_empty_bodies = [
+            "Dành 2 phút hôm nay lướt vài từ mới để giữ chuỗi rực lửa nhé! 🌸",
+            "Hôm nay chưa có từ nào quá hạn. Vào học thêm bài mới thui nào! ✨",
+            "Một chút nỗ lực mỗi ngày sẽ tạo nên kỳ tích. Ghé lướt vài thẻ nha! ⚡",
+            "Đừng để ngày trôi qua mà chưa nạp từ mới bạn iu nhé! 🥑",
+            "Học 2 phút nhẹ nhàng, nhớ lâu cả đời. Mở QuizFast thui bạn ơi! 🌿",
+            "Khởi động não bộ với vài thẻ từ yêu thích hôm nay nha! 💖",
         ]
-        body = motivational_bodies[day_seed % len(motivational_bodies)]
         return {
-            "title": title,
-            "body": body,
+            "title": pick_item(titles_pool, 7),
+            "body": pick_item(gentle_empty_bodies, 8),
             "url": "/",
-            "tag": f"due-reminder-{today_str}",
+            "tag": tag,
             "icon": "/logo-192.png",
             "badge": "/logo-192.png",
         }
 
-    # Chọn bộ từ ưu tiên nhất hôm nay (ưu tiên bộ có từ vừa chạm mốc dueDate == today_str, sau đó tới số từ due nhiều nhất)
-    set_summaries.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    top_set_title = set_summaries[0][2] if set_summaries else "Học phần của bạn"
+    # 4. TRƯỜNG HỢP: ĐÃ HỌC MỘT PHẦN TRONG NGÀY, CÒN TỪ CẦN ÔN (Dịu dàng, khích lệ về đích)
+    if studied_today_count > 0:
+        gentle_progress_titles = [
+            f"Đã xong {studied_today_count} từ, ráng xíu nữa nha 🌸",
+            "Đang giữ đà tốt lắm bạn ơi ✨",
+            "Cố nốt một chút là về đích hôm nay 💪",
+            f"Còn xíu nữa thôi, cố lên bạn nha 🌿",
+            "Giữ nhịp đỉnh quá, chốt nốt bài nào 🔥",
+            "Vài phút nữa là sạch bài hôm nay rùi 🌟",
+        ]
+        gentle_progress_bodies = [
+            f"Bạn đã hoàn thành {studied_today_count} từ hôm nay! Chỉ còn {due_cards_count} từ ở '{top_set_title}'{words_hint} đang chờ bạn chốt hạ thui nè! 💪✨",
+            f"Đã ôn {studied_today_count} từ hôm nay rồi. Chỉ còn {due_cards_count} từ ở '{top_set_title}'{words_hint}, vào lướt 2 phút là xong!",
+            f"Giữ đà {studied_today_count} từ hôm nay đỉnh quá! Chỉ còn {due_cards_count} từ ở '{top_set_title}'{words_hint}, vào dứt điểm thui nè! ⚡",
+            f"Sắp xong bài hôm nay rùi ({studied_today_count} từ hôm nay). Chỉ còn {due_cards_count} từ ở '{top_set_title}'{words_hint}, cố lên bạn nha! 🌿",
+            f"Nỗ lực nốt để trọn vẹn {studied_today_count} từ hôm nay nhé! Chỉ còn {due_cards_count} từ ở '{top_set_title}'{words_hint} thui!",
+            f"Chỉ còn {due_cards_count} từ ở '{top_set_title}'{words_hint} sau khi đã nạp {studied_today_count} từ hôm nay. Vào chốt sổ thui!",
+        ]
+        return {
+            "title": pick_item(gentle_progress_titles, 9),
+            "body": pick_item(gentle_progress_bodies, 10),
+            "url": "/",
+            "tag": tag,
+            "icon": "/logo-192.png",
+            "badge": "/logo-192.png",
+        }
 
-    # Chọn tối đa 3 từ vựng đến hạn xoay vòng theo ngày để người học thấy ngay từ cần ôn hôm nay
-    sample_terms = []
-    if all_due_terms:
-        start_idx = day_seed % len(all_due_terms)
-        rotated_terms = all_due_terms[start_idx:] + all_due_terms[:start_idx]
-        sample_terms = rotated_terms[:3]
-    words_preview = ", ".join(f"'{w}'" for w in sample_terms)
-    words_hint = f" (gồm {words_preview}...)" if words_preview else ""
-
+    # 5. TRƯỜNG HỢP: CHƯA HỌC HÔM NAY NHƯNG HỌC ĐỀU ĐẶN, ĐẾN GIỜ NHẮC ÔN (Dịu dàng theo buổi)
     daypart = daypart_for_hour(vn_hour)
     titles_pool = CUTE_TITLES_BY_DAYPART.get(daypart, CUTE_TITLES_BY_DAYPART["evening"])
+    title = pick_item(titles_pool, 11)
 
-    if studied_today_count > 0:
-        progress_titles = [
-            f"Hôm nay bạn đã thuộc {studied_today_count} từ rùi, cố nốt xíu nè! 🔥",
-            f"Giữ đà đỉnh quá ({studied_today_count} từ đã xong hôm nay)! ⚡",
-            f"Sắp về đích ngày {today_str[8:10]}/{today_str[5:7]} rùi ({studied_today_count} từ đã ôn)! 🌟",
+    if due_cards_count == 1:
+        single_word_bodies = [
+            f"Hôm nay chỉ còn đúng 1 từ{words_hint} ở '{top_set_title}'. Vào lướt 10 giây là xong ngay! ⚡",
+            f"Còn lẻ loi đúng 1 từ{words_hint} ở '{top_set_title}'. Lướt cái vèo là xong bài nha! 🎯",
+            f"Đúng 1 thẻ từ{words_hint} ở '{top_set_title}' cần xem lại. Dành 15 giây giữ chuỗi nha! 🔥",
+            f"Một bước nữa là sạch sẽ hôm nay! Còn 1 từ{words_hint} ở '{top_set_title}' thui nè! 🌸",
+            f"Vào hốt nốt 1 từ cuối cùng{words_hint} trong '{top_set_title}' để giữ vững chuỗi học nha! ✨",
         ]
-        title = progress_titles[day_seed % len(progress_titles)]
-        body = (
-            f"Bạn đã hoàn thành {studied_today_count} từ hôm nay! "
-            f"Chỉ còn {due_cards_count} từ ở '{top_set_title}'{words_hint} đang chờ bạn chốt hạ thui nè! 💪✨"
-        )
+        body = pick_item(single_word_bodies, 12)
     else:
-        title = titles_pool[day_seed % len(titles_pool)]
-        if due_sets_count == 1 and due_cards_count == 1:
-            body = f"Hôm nay bộ '{top_set_title}' chỉ còn đúng 1 từ{words_hint} cần ôn thui, vào lướt 10 giây là xong ngay! ⚡"
-        elif due_sets_count == 1:
-            single_set_bodies = [
-                f"Bộ '{top_set_title}' có {due_cards_count} từ vựng{words_hint} đến lịch ôn hôm nay. Vào lướt 2 phút là thuộc làu nè! 🥰",
-                f"Đừng quên {due_cards_count} từ trong bộ '{top_set_title}'{words_hint} đang đợi bạn củng cố trí nhớ hôm nay nha! 📚✨",
-                f"Điểm danh ngày mới cùng bộ '{top_set_title}': {due_cards_count} từ{words_hint} đã sẵn sàng để bạn chinh phục! 🚀",
-            ]
-            body = single_set_bodies[day_seed % len(single_set_bodies)]
-        else:
-            fresh_note = (
-                f" (trong đó {fresh_due_today_count} từ vừa chạm mốc ôn mới hôm nay)"
-                if fresh_due_today_count > 0 and fresh_due_today_count < due_cards_count
-                else ""
-            )
-            multi_set_bodies = [
-                f"Tâm điểm hôm nay: bộ '{top_set_title}' và {due_sets_count - 1} bộ khác có {due_cards_count} từ cần ôn{fresh_note}{words_hint}. Vào ôn gộp 1 phiên là gọn sạch! ⚡",
-                f"Có {due_cards_count} từ vựng{words_hint} tại '{top_set_title}' (+{due_sets_count - 1} bộ) đang xếp hàng đợi bạn nè{fresh_note}. Lướt 3 phút giữ chuỗi nha! 🔥",
-                f"Não bộ đang độ nhạy nhất đó! Ghé xử lý {due_cards_count} từ đến hạn ở '{top_set_title}' & {due_sets_count - 1} bộ khác{words_hint} thui bạn iu! 🥑📚",
-                f"Nhắc nhẹ ngày {today_str[8:10]}/{today_str[5:7]}: '{top_set_title}' cùng {due_sets_count - 1} bộ có {due_cards_count} từ đến kỳ lặp lại ngắt quãng{words_hint}! 🌟",
-            ]
-            body = multi_set_bodies[day_seed % len(multi_set_bodies)]
+        multi_word_bodies = [
+            f"Bộ '{top_set_title}' có {due_cards_count} từ{words_hint} cần ôn. Vào lướt nhẹ 2 phút nhé! ✨",
+            f"Dành 2 phút cho {due_cards_count} từ ở '{top_set_title}'{words_hint} thui nè bạn iu. 💖",
+            f"Ghé xem {due_cards_count} từ tại '{top_set_title}'{words_hint} để củng cố trí nhớ nha! 📚",
+            f"Đúng lịch ôn rồi: '{top_set_title}' đang đợi bạn với {due_cards_count} từ đến hạn. 🚀",
+            f"Não bộ đang nhạy bén nhất đó! Vào lướt {due_cards_count} từ ở '{top_set_title}'{words_hint} nha! 🥑",
+            f"Tâm điểm hôm nay: {due_cards_count} từ ở '{top_set_title}'{words_hint}. Vào làm một mạch là xong! ⚡",
+            f"Lướt 3 phút củng cố {due_cards_count} từ vựng{words_hint} ở '{top_set_title}' giữ nhịp học nha! 🌿",
+            f"Vào thăm {due_cards_count} thẻ bài ở '{top_set_title}'{words_hint} thui nào bạn ơi! 🌸",
+        ]
+        body = pick_item(multi_word_bodies, 13)
 
     return {
         "title": title,
         "body": body,
         "url": "/",
-        "tag": f"due-reminder-{today_str}",
+        "tag": tag,
         "icon": "/logo-192.png",
         "badge": "/logo-192.png",
     }

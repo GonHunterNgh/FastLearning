@@ -88,3 +88,60 @@ test('parseImportText: trả về mảng rỗng khi input rỗng', () => {
   assert.deepEqual(parseImportText('   \n\n  ', '\t', '\n'), []);
   assert.deepEqual(parseImportText(null, '\t', '\n'), []);
 });
+
+test('parseImportText: bóc tách bảng Markdown từ ChatGPT (No., Vocabulary, Part of Speech, Vietnamese, Example)', () => {
+  const markdownTable = `
+| No. | Vocabulary | Part of Speech | Vietnamese Meaning | Example Sentence |
+|---|---|---|---|---|
+| 1 | conservation | n. | bảo tồn thiên nhiên | Conservation of forests is essential to protect wildlife. |
+| 2 | biodegradable | adj. | có thể phân hủy sinh học | Plastic bags are not biodegradable and pollute oceans. |
+| 3 | emit | v. | phát ra, thải ra | Factories emit large amounts of harmful gases every day. |
+`;
+
+  const result = parseImportText(markdownTable, 'auto', '\n');
+  assert.equal(result.length, 3);
+
+  assert.equal(result[0].term, 'conservation');
+  assert.equal(result[0].definition, '(n.) bảo tồn thiên nhiên');
+  assert.equal(result[0].example, 'Conservation of forests is essential to protect wildlife.');
+
+  assert.equal(result[1].term, 'biodegradable');
+  assert.equal(result[1].definition, '(adj.) có thể phân hủy sinh học');
+  assert.equal(result[1].example, 'Plastic bags are not biodegradable and pollute oceans.');
+
+  assert.equal(result[2].term, 'emit');
+  assert.equal(result[2].definition, '(v.) phát ra, thải ra');
+  assert.equal(result[2].example, 'Factories emit large amounts of harmful gases every day.');
+});
+
+test('parseImportText: bóc tách bảng ChatGPT khi copy dạng TSV từ trình duyệt', () => {
+  const tsvTable = `No.\tVocabulary\tPart of Speech\tVietnamese Meaning\tExample Sentence
+1\tsustainable\tadj.\tbền vững\tWe need to find sustainable sources of energy.
+2\tdeforestation\tn.\tnạn phá rừng\tDeforestation threatens many endangered species.`;
+
+  const result = parseImportText(tsvTable, '\t', '\n');
+  assert.equal(result.length, 2);
+
+  assert.equal(result[0].term, 'sustainable');
+  assert.equal(result[0].definition, '(adj.) bền vững');
+  assert.equal(result[0].example, 'We need to find sustainable sources of energy.');
+
+  assert.equal(result[1].term, 'deforestation');
+  assert.equal(result[1].definition, '(n.) nạn phá rừng');
+  assert.equal(result[1].example, 'Deforestation threatens many endangered species.');
+});
+
+test('parseImportText: tự động nhận diện bảng Markdown ngay cả khi termSep là tab', () => {
+  const markdownTable = `
+| No. | Vocabulary | Part of Speech | Vietnamese Meaning | Example Sentence |
+|---|---|---|---|---|
+| 1 | ecosystem | n. | hệ sinh thái | Pollution damages the fragile marine ecosystem. |
+`;
+  const result = parseImportText(markdownTable, '\t', '\n');
+  assert.equal(result.length, 1);
+  assert.equal(result[0].term, 'ecosystem');
+  assert.equal(result[0].definition, '(n.) hệ sinh thái');
+  assert.equal(result[0].example, 'Pollution damages the fragile marine ecosystem.');
+});
+
+

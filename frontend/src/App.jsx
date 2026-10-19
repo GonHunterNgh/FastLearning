@@ -61,6 +61,7 @@ const ImportModal = React.lazy(() => import('./components/ImportModal'));
 const DailyDueGreetingModal = React.lazy(() => import('./components/DailyDueGreetingModal'));
 const ReminderOnboardingModal = React.lazy(() => import('./components/ReminderOnboardingModal'));
 const CreateSetModal = React.lazy(() => import('./components/CreateSetModal'));
+const CreateVocabModal = React.lazy(() => import('./components/CreateVocabModal'));
 const SettingsModal = React.lazy(() => import('./components/SettingsModal'));
 const VoiceOnboardingModal = React.lazy(() => import('./components/VoiceOnboardingModal'));
 const AuthModal = React.lazy(() => import('./components/AuthModal'));
@@ -105,6 +106,7 @@ export default function App() {
     }
   }, [folders, activeFolderId]);
   const [isCreateSetOpen, setIsCreateSetOpen] = useState(false);
+  const [isCreateVocabOpen, setIsCreateVocabOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isHandsFreeOpen, setIsHandsFreeOpen] = useState(false);
@@ -564,6 +566,14 @@ export default function App() {
       return;
     }
     setIsCreateSetOpen(true);
+  };
+
+  const handleOpenCreateVocab = () => {
+    if (!currentUserRef.current) {
+      requireAuth('tạo bộ từ vựng theo chủ đề với ChatGPT AI', 'register');
+      return;
+    }
+    setIsCreateVocabOpen(true);
   };
 
   const handleOpenImport = () => {
@@ -1557,6 +1567,7 @@ export default function App() {
         onSelectSet={handleSelectSet}
         onOpenLibrary={() => { setShowLibrary(true); scrollToTop(); }}
         onOpenCreateSet={handleOpenCreateSet}
+        onOpenCreateVocab={handleOpenCreateVocab}
         onOpenImport={handleOpenImport}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenHelp={() => setIsHelpOpen(true)}
@@ -1774,6 +1785,7 @@ export default function App() {
                 onDeleteSet={handleDeleteSet}
                 onRenameSet={handleRenameSet}
                 onCreateSet={handleOpenCreateSet}
+                onOpenCreateVocab={handleOpenCreateVocab}
                 onOpenImport={handleOpenImport}
               />
             ) : (
@@ -1853,6 +1865,19 @@ export default function App() {
               folders={folders}
               sets={sets}
               activeFolderId={activeFolderId}
+            />
+          </Suspense>
+        )}
+
+        {isCreateVocabOpen && (
+          <Suspense fallback={null}>
+            <CreateVocabModal
+              isOpen={isCreateVocabOpen}
+              onClose={() => setIsCreateVocabOpen(false)}
+              onSaveSet={handleImportSet}
+              folders={folders}
+              activeFolderId={activeFolderId}
+              onCreateFolder={handleCreateFolder}
             />
           </Suspense>
         )}
