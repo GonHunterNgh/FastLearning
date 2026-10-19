@@ -12,7 +12,7 @@
  * 5. Tôn trọng chế độ Data Saver (4G) & Battery Protection.
  */
 
-export const DEFAULT_MODEL_URL = 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_q4.onnx';
+export const DEFAULT_MODEL_URL = 'https://huggingface.co/onnx-community/Kokoro-82M-ONNX/resolve/main/onnx/model_q4.onnx';
 export const EXPECTED_MODEL_SIZE_BYTES = 304677764; // ~290.56 MB
 const TEMP_CHUNK_CACHE = 'kokoro-chunks-temp';
 const TRANSFORMERS_CACHE = 'transformers-cache';

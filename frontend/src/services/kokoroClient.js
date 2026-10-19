@@ -86,7 +86,7 @@ export async function precacheKokoroVoices() {
 
     await Promise.all(
       voiceIds.map(async (v) => {
-        const hfUrl = `https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/${v}.bin`;
+        const hfUrl = `https://huggingface.co/onnx-community/Kokoro-82M-ONNX/resolve/main/voices/${v}.bin`;
         try {
           const matched = await cache.match(hfUrl);
           if (matched) return;
@@ -351,7 +351,7 @@ export class KokoroClient {
   async _getInThreadInstance() {
     if (this._fallbackInstance) return this._fallbackInstance;
     const { KokoroTTS } = await import('kokoro-js');
-    this._fallbackInstance = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
+    this._fallbackInstance = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
       dtype: 'q4',
       progress_callback: (p) => {
         this.progress = p;
