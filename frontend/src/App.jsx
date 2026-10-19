@@ -127,6 +127,13 @@ export default function App() {
     currentUserRef.current = currentUser;
   }, [currentUser]);
 
+  // Tự động đảm bảo thiết bị đã cấp quyền thông báo được đồng bộ subscription với backend (không cần phải vào Settings ấn lưu)
+  useEffect(() => {
+    if (currentUser?.id && isPushNotificationSupported() && getNotificationPermissionState() === 'granted') {
+      ensurePushSubscription(currentUser.id).catch((err) => console.warn(err));
+    }
+  }, [currentUser?.id]);
+
   // Pending user state (for users registered but waiting for admin approval)
   const [pendingUser, setPendingUser] = useState(() => {
     try {

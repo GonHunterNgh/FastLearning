@@ -180,7 +180,7 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
               Mấy giờ nhắc bạn học?
             </h2>
             <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 12px 0', lineHeight: 1.4 }}>
-              Hệ thống đã tự động nhắc 3 lần cố định (07:59, 12:29, 20:29). Bạn có thể thêm tối đa {MAX_SLOTS} khung giờ riêng (tổng tối đa 6 lần/ngày).
+              Chọn tối đa {MAX_SLOTS} khung giờ nhắc học phù hợp với lịch sinh hoạt của bạn.
             </p>
             {errMsg && (
               <p style={{ fontSize: 12, color: '#ef4444', margin: '0 0 10px 0' }}>{errMsg}</p>

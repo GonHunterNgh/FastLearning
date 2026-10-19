@@ -666,32 +666,17 @@ export default function SettingsModal({
 
             {pushStatus === 'granted' && (
               <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-                {/* 3 thông báo cố định của hệ thống */}
-                <div style={{ background: 'rgba(114, 130, 255, 0.08)', borderRadius: 'var(--radius-sm)', padding: '10px 12px', marginBottom: 12, border: '1px solid rgba(114, 130, 255, 0.2)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                    <span style={{ fontSize: 12, fontWeight: 700, color: '#7282ff' }}>
-                      🔔 3 thông báo cố định hằng ngày
-                    </span>
-                    <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 999, background: 'rgba(114, 130, 255, 0.2)', color: '#7282ff' }}>
-                      Hệ thống
-                    </span>
-                  </div>
-                  <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                    Hệ thống luôn gửi nhắc học lúc <strong style={{ color: 'var(--text-primary)' }}>07:59</strong>, <strong style={{ color: 'var(--text-primary)' }}>12:29</strong>, và <strong style={{ color: 'var(--text-primary)' }}>20:29</strong>.
-                  </div>
-                </div>
-
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
                   <div>
                     <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
-                      ⏰ Giờ nhắc riêng của bạn <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-secondary)' }}>(24 giờ)</span>
+                      ⏰ Giờ nhắc học <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-secondary)' }}>(24 giờ)</span>
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                      Tổng cộng nhận: <strong style={{ color: 'var(--text-primary)' }}>{3 + reminderTimes.length}/{MAX_TOTAL_REMINDERS}</strong> thông báo mỗi ngày
+                      Đang nhắc lúc <strong style={{ color: 'var(--text-primary)' }}>{reminderTimes.join(', ')}</strong> mỗi ngày
                     </div>
                   </div>
                   <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: 'rgba(66, 85, 255, 0.12)', color: '#7282ff', flexShrink: 0 }}>
-                    +{reminderTimes.length}/{MAX_CUSTOM_REMINDERS} giờ riêng
+                    {reminderTimes.length}/{MAX_CUSTOM_REMINDERS} giờ
                   </span>
                 </div>
 
