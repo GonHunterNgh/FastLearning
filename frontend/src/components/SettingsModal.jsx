@@ -219,6 +219,25 @@ export default function SettingsModal({
     };
   }, [isOpen]);
 
+  const [isClearingCache, setIsClearingCache] = useState(false);
+  const [cacheClearMsg, setCacheClearMsg] = useState('');
+
+  const handleClearCache = async () => {
+    if (isClearingCache) return;
+    setIsClearingCache(true);
+    setCacheClearMsg('');
+    try {
+      await kokoroClient.deleteModelCache();
+      await kokoroClient.clearCache();
+      setCacheClearMsg('✅ Đã xoá sạch cache AI và mô hình. Lần phát âm kế tiếp sẽ tải lại mô hình mới.');
+      toast('Đã xoá cache AI thành công', { type: 'success' });
+    } catch (err) {
+      setCacheClearMsg('❌ Lỗi khi xoá cache: ' + (err.message || String(err)));
+    } finally {
+      setIsClearingCache(false);
+    }
+  };
+
   const handleTestKokoroVoice = async () => {
     if (isTestingAudio) return;
     stopAllTestingAudio();
@@ -473,7 +492,7 @@ export default function SettingsModal({
               </div>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8, gap: 8 }}>
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -483,7 +502,23 @@ export default function SettingsModal({
               >
                 <span>{isTestingAudio ? 'Đang phát...' : '▶ Nghe thử'}</span>
               </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                style={{ fontSize: 12, padding: '6px 14px' }}
+                onClick={handleClearCache}
+                disabled={isClearingCache}
+                title="Xoá mô hình AI và cache âm thanh để tải lại từ đầu"
+              >
+                <span>{isClearingCache ? 'Đang xoá...' : '🗑 Xoá cache AI'}</span>
+              </button>
             </div>
+
+            {cacheClearMsg && (
+              <div style={{ fontSize: 12, padding: '6px 10px', borderRadius: 6, marginTop: 8, background: cacheClearMsg.startsWith('✅') ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)', color: cacheClearMsg.startsWith('✅') ? '#10b981' : '#ef4444' }}>
+                {cacheClearMsg}
+              </div>
+            )}
           </div>
 
           {/* 2. Mặt thẻ hiển thị */}
