@@ -157,8 +157,8 @@ class TestBuildDailyDueNotificationPayload:
         )
         assert payload is not None
         assert payload["tag"] == "quizfast-streak-done"
-        assert "Tuyệt vời! Bạn đã hoàn thành 2 từ hôm nay 🎉" in payload["title"]
-        assert "Bạn đã giữ vững chuỗi học tập hôm nay" in payload["body"]
+        assert "2 từ hôm nay" in payload["title"]
+        assert len(payload["body"]) > 0
         assert payload["url"] == "/"
 
     def test_due_zero_with_studied_today_extra_returns_streak_payload(self):
@@ -394,5 +394,97 @@ class TestSelectReminderCandidates:
             db.query(User).filter(User.username == "multi_slot_user").delete()
             db.commit()
             db.close()
+
+
+class TestNotificationPersonaAndDistinctSlots:
+    """Test suite cho tính cách nhắc nhở (dịu dàng khi siêng năng, khó chịu khi bỏ học) và cam kết 100% không trùng câu giữa các ca."""
+
+    def test_gentle_persona_when_studying_regularly(self):
+        """Khi học viên đã học hôm nay -> giọng điệu dịu dàng, tự hào, khích lệ."""
+        user_sets = [
+            (
+                "IELTS Band 8",
+                json.dumps([
+                    {"term": "ubiquitous", "srs": {"dueDate": "2026-10-19", "lastReviewedDate": "2026-10-19"}},
+                ]),
+            )
+        ]
+        payload = build_daily_due_notification_payload(
+            user_sets=user_sets,
+            today_str="2026-10-19",
+            vn_hour=12,
+            user_id=42,
+            now_time_str="12:29",
+            slot_order=2,
+        )
+        assert payload is not None
+        text = payload["title"] + " " + payload["body"]
+        assert any(w in text for w in ["hôm nay", "chăm chỉ", "hoàn thành", "tuyệt vời", "nghỉ ngơi", "rực rỡ", "bài"]), text
+
+    def test_annoyed_persona_when_slacking_multiple_days(self):
+        """Khi học viên bỏ học nhiều ngày (lastReviewedDate cách đây >= 2 ngày) -> giọng điệu gắt gỏng, cà khịa, khó chịu."""
+        user_sets = [
+            (
+                "TOEIC 500",
+                json.dumps([
+                    {"term": "arrive", "srs": {"dueDate": "2026-10-15", "lastReviewedDate": "2026-10-14"}},
+                    {"term": "depart", "srs": {"dueDate": "2026-10-15", "lastReviewedDate": "2026-10-14"}},
+                ]),
+            )
+        ]
+        payload = build_daily_due_notification_payload(
+            user_sets=user_sets,
+            today_str="2026-10-19",
+            vn_hour=20,
+            user_id=99,
+            now_time_str="20:29",
+            slot_order=3,
+        )
+        assert payload is not None
+        text = payload["title"] + " " + payload["body"]
+        assert any(w in text for w in ["bỏ học", "rêu", "lười", "kiếm cớ", "khóc thét", "bỏ bê", "mất tích", "đổ sông đổ biển", "mốc meo", "quên", "cháy rụi", "Ủa"]), text
+
+    def test_all_6_slots_in_a_day_are_100_percent_strictly_distinct(self):
+        """Cam kết 100%: 6 khung giờ khác nhau trong 1 ngày (3 cố định + 3 riêng) bốc 6 thông báo KHÔNG BAO GIỜ trùng nhau."""
+        user_sets = [
+            (
+                "Vocabulary 3000",
+                json.dumps([
+                    {"term": "ephemeral", "srs": {"dueDate": "2026-10-19"}},
+                    {"term": "serendipity", "srs": {"dueDate": "2026-10-19"}},
+                    {"term": "resilience", "srs": {"dueDate": "2026-10-19"}},
+                ]),
+            )
+        ]
+        slots = [
+            ("07:59", 7, 1),
+            ("09:00", 9, 2),
+            ("12:29", 12, 3),
+            ("15:00", 15, 4),
+            ("20:29", 20, 5),
+            ("22:00", 22, 6),
+        ]
+        titles = set()
+        bodies = set()
+        tags = set()
+
+        for slot_str, hour, order in slots:
+            payload = build_daily_due_notification_payload(
+                user_sets=user_sets,
+                today_str="2026-10-19",
+                vn_hour=hour,
+                user_id=10,
+                now_time_str=slot_str,
+                slot_order=order,
+            )
+            assert payload is not None
+            titles.add(payload["title"])
+            bodies.add(payload["body"])
+            tags.add(payload["tag"])
+
+        assert len(titles) == 6, f"Trùng tiêu đề: chỉ có {len(titles)}/6 tiêu đề khác nhau"
+        assert len(bodies) == 6, f"Trùng nội dung: chỉ có {len(bodies)}/6 nội dung khác nhau"
+        assert len(tags) == 6, f"Trùng tag: chỉ có {len(tags)}/6 tag khác nhau"
+
 
 

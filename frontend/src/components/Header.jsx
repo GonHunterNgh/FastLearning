@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Zap, Plus, PlusCircle, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle, Check, Search, BookOpen } from 'lucide-react';
+import { Zap, Plus, PlusCircle, Sparkles, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle, Check, Search, BookOpen } from 'lucide-react';
 
 export default function Header({
   sets = [],
   activeSetId,
   onSelectSet,
   onOpenCreateSet,
+  onOpenCreateVocab,
   onOpenImport,
   onOpenSettings,
   onOpenHelp,
@@ -265,6 +266,18 @@ export default function Header({
                     className="btn btn-ghost set-dropdown-footer-btn"
                     onClick={() => {
                       setIsSetSelectorOpen(false);
+                      if (onOpenCreateVocab) onOpenCreateVocab();
+                    }}
+                    style={{ color: '#10b981' }}
+                  >
+                    <Sparkles size={13} />
+                    <span>Tạo bằng AI</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost set-dropdown-footer-btn"
+                    onClick={() => {
+                      setIsSetSelectorOpen(false);
                       if (onOpenCreateSet) onOpenCreateSet();
                     }}
                   >
@@ -329,6 +342,26 @@ export default function Header({
                     className="create-dropdown-item"
                     onClick={() => {
                       setIsCreateMenuOpen(false);
+                      if (onOpenCreateVocab) onOpenCreateVocab();
+                    }}
+                  >
+                    <div className="create-dropdown-icon" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981' }}>
+                      <Sparkles size={18} />
+                    </div>
+                    <div className="create-dropdown-text">
+                      <div className="create-dropdown-title">
+                        <span>Tạo bộ từ vựng</span>
+                        <span className="kbd">AI</span>
+                      </div>
+                      <div className="create-dropdown-desc">Tự động tạo theo chủ đề & trình độ</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="create-dropdown-item"
+                    onClick={() => {
+                      setIsCreateMenuOpen(false);
                       onOpenCreateSet();
                     }}
                   >
@@ -340,7 +373,7 @@ export default function Header({
                         <span>Tạo bộ từ</span>
                         <span className="kbd">N</span>
                       </div>
-                      <div className="create-dropdown-desc">Tự nhập từ và nghĩa</div>
+                      <div className="create-dropdown-desc">Tự nhập từ và nghĩa thủ công</div>
                     </div>
                   </button>
 
@@ -821,11 +854,24 @@ export default function Header({
                 className="mobile-drawer-nav-item"
                 onClick={() => {
                   setIsDrawerOpen(false);
+                  if (onOpenCreateVocab) onOpenCreateVocab();
+                }}
+              >
+                <Sparkles size={18} color="#10b981" />
+                <span>Tạo bộ từ vựng (ChatGPT)</span>
+                <span className="drawer-badge" style={{ background: 'rgba(16, 185, 129, 0.2)', color: '#10b981' }}>Mới</span>
+              </button>
+
+              <button
+                type="button"
+                className="mobile-drawer-nav-item"
+                onClick={() => {
+                  setIsDrawerOpen(false);
                   onOpenCreateSet();
                 }}
               >
                 <PlusCircle size={18} color="#22c55e" />
-                <span>Tạo học phần mới</span>
+                <span>Tạo học phần mới (Thủ công)</span>
               </button>
 
               <button

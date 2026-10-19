@@ -1,7 +1,7 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import {
   Folder, BookOpen, Play, Plus, PlusCircle, FolderPlus,
-  Search, Pencil, Trash2, Check, X,
+  Search, Pencil, Trash2, Check, X, Sparkles,
 } from 'lucide-react';
 import { useConfirm } from './ConfirmProvider';
 import { getSRSStats, getTodayDateString } from '../services/srsEngine';
@@ -13,7 +13,7 @@ export default function LibraryHome({
   activeFolderId, onOpenSet, onOpenFolder,
   onClearFolderFilter, onToggleSetInFolder,
   onCreateFolder, onRenameFolder, onDeleteFolder, onMoveSets,
-  onDeleteSet, onRenameSet, onCreateSet, onOpenImport,
+  onDeleteSet, onRenameSet, onCreateSet, onOpenCreateVocab, onOpenImport,
 }) {
   const [isCreating, setIsCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -248,6 +248,15 @@ export default function LibraryHome({
 
       {activeFolder && (
         <div className="lib-action-bar">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => onOpenCreateVocab && onOpenCreateVocab()}
+            style={{ color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.3)' }}
+          >
+            <Sparkles size={15} />
+            <span>Tạo bộ từ vựng (AI)</span>
+          </button>
           <button
             type="button"
             className={`btn ${showPicker ? 'btn-primary' : 'btn-secondary'}`}

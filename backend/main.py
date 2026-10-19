@@ -204,12 +204,20 @@ def _due_reminder_tick_sync(now=None):
                 if not user_subs:
                     continue
 
+                raw_slots = getattr(u, "last_reminder_sent_slots", None)
+                sent_slots = []
+                if raw_slots and isinstance(raw_slots, str) and raw_slots.startswith(f"{today_str}|"):
+                    sent_slots = [s.strip() for s in raw_slots.split("|", 1)[1].split(",") if s.strip()]
+                slot_order = len(sent_slots) + 1
+
                 payload = build_daily_due_notification_payload(
                     sets_by_user.get(u.id, []),
                     today_str=today_str,
                     vn_hour=vn_hour,
                     user_id=u.id,
                     studied_today_extra=studied_today_by_user.get(u.id, 0),
+                    now_time_str=now_time_str,
+                    slot_order=slot_order,
                 )
 
                 if payload is not None:

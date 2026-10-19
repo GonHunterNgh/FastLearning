@@ -9,6 +9,7 @@ import {
   Loader2,
   FileSpreadsheet,
   ExternalLink,
+  Clipboard,
   Folder,
   Brain,
   BookOpen,
@@ -27,6 +28,8 @@ import {
 } from '../services/api';
 import { parseImportText } from '../services/importParser';
 import { useModalGuards } from '../hooks/useModalGuards';
+import { buildChatGPTVocabPrompt } from '../services/chatgptPromptBuilder';
+import { toast } from '../services/toast';
 
 const ENGLISH_LEARNER_TIPS = [
   {
@@ -133,6 +136,12 @@ export default function ImportModal({
   const [rawText, setRawText] = useState('');
   const [termSeparator, setTermSeparator] = useState('\t'); // Tab by default
   const [cardSeparator, setCardSeparator] = useState('\n'); // Newline by default
+
+  // Tab 3: AI ChatGPT Generator
+  const [aiTopic, setAiTopic] = useState('');
+  const [aiLevel, setAiLevel] = useState('B1 - B2');
+  const [aiCount, setAiCount] = useState(20);
+  const [aiHasOpened, setAiHasOpened] = useState(false);
 
 
   // Tab 4: Google Sheets
@@ -379,6 +388,45 @@ export default function ImportModal({
     }
   };
 
+  // Tab 3 AI ChatGPT Action
+  const handleOpenAiChatGPT = async () => {
+    if (!aiTopic.trim()) {
+      setErrorMsg('Vui lòng nhập chủ đề từ vựng bạn muốn tạo.');
+      return;
+    }
+    setErrorMsg('');
+    const prompt = buildChatGPTVocabPrompt(aiTopic.trim(), aiLevel, aiCount);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(prompt);
+      }
+    } catch (e) {
+      console.warn('Clipboard write error:', e);
+    }
+    const encoded = encodeURIComponent(prompt);
+    window.open(`https://chatgpt.com/?q=${encoded}`, '_blank');
+    setAiHasOpened(true);
+    if (!setTitle.trim()) {
+      setSetTitle(`Từ vựng: ${aiTopic.trim()} (${aiLevel})`);
+    }
+    toast('Đã sao chép prompt và mở ChatGPT! Hãy gửi câu hỏi và copy bảng kết quả quay lại đây dán vào.', { type: 'success' });
+  };
+
+  const handlePasteIntoRawText = async () => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        const text = await navigator.clipboard.readText();
+        if (text && text.trim()) {
+          setRawText(text);
+          toast('Đã dán dữ liệu thành công!', { type: 'success' });
+          return;
+        }
+      }
+      toast('Bộ nhớ tạm đang trống hoặc chưa cấp quyền. Vui lòng bấm giữ hoặc Ctrl+V để dán.', { type: 'info' });
+    } catch {
+      toast('Trình duyệt chưa cho phép truy cập clipboard tự động. Vui lòng ấn giữ vào ô text để dán.', { type: 'info' });
+    }
+  };
 
   // Tab 4 Google Sheets Scan Action
   const handleScanSheet = async () => {
@@ -591,6 +639,17 @@ export default function ImportModal({
           </button>
 
           <button
+            className={`modal-tab-btn ${activeTab === 'ai' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('ai');
+              setErrorMsg('');
+            }}
+          >
+            <Sparkles size={16} />
+            <span>Tạo bộ từ (ChatGPT)</span>
+          </button>
+
+          <button
             className={`modal-tab-btn ${activeTab === 'sheet' ? 'active' : ''}`}
             onClick={() => {
               setActiveTab('sheet');
@@ -792,6 +851,177 @@ export default function ImportModal({
             </div>
           </div>
 
+
+          {/* TAB AI: ChatGPT Vocab Generator */}
+          {activeTab === 'ai' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div
+                style={{
+                  background: 'var(--bg-secondary, rgba(255, 255, 255, 0.03))',
+                  border: '1px solid var(--border-color, rgba(255, 255, 255, 0.08))',
+                  borderRadius: 10,
+                  padding: 14,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>
+                  <Sparkles size={16} color="#10b981" />
+                  <span>Bước 1: Thiết lập chủ đề & mở ChatGPT</span>
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" style={{ fontSize: 12, fontWeight: 600 }}>
+                    Chủ đề từ vựng (*)
+                  </label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="Ví dụ: Môi trường & Khí hậu, IELTS Speaking, Giao tiếp công sở..."
+                    value={aiTopic}
+                    onChange={(e) => {
+                      setAiTopic(e.target.value);
+                      if (!setTitle.trim() || setTitle.startsWith('Từ vựng:')) {
+                        setSetTitle(`Từ vựng: ${e.target.value} (${aiLevel})`);
+                      }
+                    }}
+                  />
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontSize: 12, fontWeight: 600 }}>
+                      Trình độ
+                    </label>
+                    <select
+                      className="form-select"
+                      value={aiLevel}
+                      onChange={(e) => {
+                        setAiLevel(e.target.value);
+                        if (aiTopic.trim()) {
+                          setSetTitle(`Từ vựng: ${aiTopic.trim()} (${e.target.value})`);
+                        }
+                      }}
+                    >
+                      <option value="A1">A1 (Cơ bản)</option>
+                      <option value="A2">A2 (Sơ cấp)</option>
+                      <option value="B1">B1 (Trung cấp)</option>
+                      <option value="B2">B2 (Trung cao cấp)</option>
+                      <option value="C1">C1 (Cao cấp)</option>
+                      <option value="B1 - B2">B1 - B2 (Phổ biến)</option>
+                      <option value="IELTS 6.0 - 7.0">IELTS 6.0 - 7.0</option>
+                    </select>
+                  </div>
+
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontSize: 12, fontWeight: 600 }}>
+                      Số lượng từ
+                    </label>
+                    <select
+                      className="form-select"
+                      value={aiCount}
+                      onChange={(e) => setAiCount(Number(e.target.value))}
+                    >
+                      <option value={10}>10 từ</option>
+                      <option value={15}>15 từ</option>
+                      <option value={20}>20 từ (Khuyên dùng)</option>
+                      <option value={30}>30 từ</option>
+                      <option value={40}>40 từ</option>
+                    </select>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleOpenAiChatGPT}
+                  style={{
+                    background: 'linear-gradient(135deg, #10b981, #059669)',
+                    fontWeight: 700,
+                    padding: '10px 14px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <Sparkles size={16} />
+                  <span>🚀 Mở ChatGPT & Sao chép Prompt</span>
+                  <ExternalLink size={14} style={{ opacity: 0.8 }} />
+                </button>
+              </div>
+
+              {/* Step 2: Paste Area */}
+              <div
+                style={{
+                  background: 'var(--bg-secondary, rgba(255, 255, 255, 0.03))',
+                  border: aiHasOpened
+                    ? '1.5px solid var(--accent-blue, #4255ff)'
+                    : '1px solid var(--border-color, rgba(255, 255, 255, 0.08))',
+                  borderRadius: 10,
+                  padding: 14,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                  <label className="form-label" style={{ margin: 0, fontWeight: 700, fontSize: 13 }}>
+                    Bước 2: Dán bảng từ vựng từ ChatGPT ({previewCards.length} từ)
+                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={handlePasteIntoRawText}
+                    style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}
+                  >
+                    <Clipboard size={13} />
+                    <span>Dán từ bộ nhớ tạm</span>
+                  </button>
+                </div>
+
+                <textarea
+                  className="form-textarea"
+                  placeholder={`Dán kết quả từ ChatGPT vào đây...\nVí dụ định dạng bảng Markdown:\n| No. | Vocabulary | Part of Speech | Vietnamese Meaning | Example Sentence |\n| 1 | conservation | n. | bảo tồn thiên nhiên | Conservation of forests is essential. |`}
+                  value={rawText}
+                  onChange={(e) => setRawText(e.target.value)}
+                  style={{ minHeight: 140, fontFamily: 'monospace', fontSize: 12.5 }}
+                />
+
+                {previewCards.length > 0 && (
+                  <div
+                    style={{
+                      background: 'var(--bg-card, rgba(255, 255, 255, 0.02))',
+                      border: '1px solid var(--border-color, rgba(255, 255, 255, 0.08))',
+                      borderRadius: 8,
+                      padding: 10,
+                      maxHeight: 140,
+                      overflowY: 'auto',
+                    }}
+                  >
+                    <div style={{ fontSize: 11.5, fontWeight: 600, color: '#10b981', marginBottom: 6 }}>
+                      ✓ Đã nhận diện được {previewCards.length} từ vựng ({previewCards.slice(0, 3).map((c) => c.term).join(', ')}...)
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Auto IPA Option */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                <input
+                  type="checkbox"
+                  id="chk-auto-ipa-ai"
+                  checked={autoGenerateIpa}
+                  onChange={(e) => setAutoGenerateIpa(e.target.checked)}
+                  style={{ width: 16, height: 16, accentColor: 'var(--accent-blue)', cursor: 'pointer' }}
+                />
+                <label htmlFor="chk-auto-ipa-ai" style={{ fontSize: 13, color: 'var(--text-primary)', cursor: 'pointer', margin: 0 }}>
+                  Tự động tạo phiên âm IPA chuẩn giọng bản xứ cho từ vựng
+                </label>
+              </div>
+            </div>
+          )}
 
           {/* TAB 1: Quizlet Text Export */}
           {activeTab === 'text' && (
@@ -1231,7 +1461,7 @@ export default function ImportModal({
               Hủy
             </button>
 
-          {activeTab === 'text' && (
+          {(activeTab === 'text' || activeTab === 'ai') && (
             <button
               className="btn btn-primary"
               onClick={handleImportText}
