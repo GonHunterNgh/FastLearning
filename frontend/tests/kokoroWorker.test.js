@@ -21,23 +21,17 @@ test('kokoroWorker: mã nguồn hợp lệ không bị lỗi cú pháp', () => {
   }, 'Mã nguồn kokoroWorker.js phải hợp lệ về cú pháp');
 });
 
-test('kokoroWorker: kiểm tra mã nguồn có kiểm tra WebGPU và fallback WASM q4', () => {
+test('kokoroWorker: kiểm tra mã nguồn dùng WASM Q4 ổn định (bỏ WebGPU)', () => {
   const content = fs.readFileSync(workerPath, 'utf8');
 
-  // Phải kiểm tra navigator.gpu hoặc khả năng WebGPU
-  assert.ok(
-    content.includes('navigator.gpu') || (content.includes('gpu') && content.includes('webgpu')),
-    'Worker phải có logic nhận diện WebGPU qua navigator.gpu hoặc webgpu'
-  );
-
-  // Phải có fallback về wasm và q4
+  // Phải dùng wasm và q4
   assert.ok(
     content.includes('wasm'),
-    'Worker phải duy trì cấu hình dự phòng WASM'
+    'Worker phải dùng WASM'
   );
   assert.ok(
     content.includes('q4'),
-    'Worker phải duy trì cấu hình dtype q4 cho mobile và WASM'
+    'Worker phải dùng dtype q4'
   );
 
   // Kiểm tra cấu hình an toàn numThreads khi không isolated

@@ -80,30 +80,7 @@ async function getTTS(progressCallback) {
         return tts;
       }
 
-      // Trên máy tính (Desktop): Ưu tiên WebGPU nếu có
-      const hasWebGPU = typeof navigator !== 'undefined' && Boolean(navigator.gpu);
-      if (hasWebGPU) {
-        try {
-          const adapter = await navigator.gpu.requestAdapter();
-          if (!adapter) throw new Error('No WebGPU adapter available');
-          const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
-            dtype: 'q4',
-            device: 'webgpu',
-            progress_callback: (info) => {
-              if (typeof progressCallback === 'function') {
-                progressCallback(info);
-              }
-            },
-          });
-          ttsInstance = tts;
-          currentDevice = 'webgpu';
-          return tts;
-        } catch (gpuErr) {
-          console.warn('WebGPU init failed, falling back to WASM Q4:', gpuErr);
-        }
-      }
-
-      // Mặc định WASM Q4 trên Desktop (fallback khi không có WebGPU): Tương thích ổn định và nhanh
+      // Tất cả nền tảng: WASM Q4 (ổn định, chất lượng tốt nhất)
       const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
         dtype: 'q4',
         device: 'wasm',
