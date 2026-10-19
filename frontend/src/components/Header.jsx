@@ -636,7 +636,7 @@ export default function Header({
 
               {/* Settings Button */}
               <button
-                className="btn btn-icon"
+                className="btn btn-icon mobile-visible-action"
                 onClick={onOpenSettings}
                 title="Cài đặt API Key & Tùy chọn"
                 aria-label="Cài đặt"
