@@ -1,10 +1,12 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import {
   Folder, BookOpen, Play, Plus, PlusCircle, FolderPlus,
-  Search, Pencil, Trash2, Check, X, Sparkles,
+  Search, Pencil, Trash2, Check, X, Sparkles, Download,
 } from 'lucide-react';
 import { useConfirm } from './ConfirmProvider';
 import { getSRSStats, getTodayDateString } from '../services/srsEngine';
+import { exportFolderToCSV, triggerBrowserDownload } from '../services/exportFolderEngine';
+import { toast } from '../services/toast';
 
 import DeleteFolderModal from './DeleteFolderModal.jsx';
 
@@ -112,6 +114,14 @@ export default function LibraryHome({
 
   const handleDeleteFolder = (f) => {
     setDeleteFolderTarget(f);
+  };
+
+  const handleExportFolder = (folderToExport = activeFolder) => {
+    if (!folderToExport) return;
+    const csv = exportFolderToCSV(folderToExport, sets);
+    const safeName = (folderToExport.name || 'folder').replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF]/g, '_');
+    triggerBrowserDownload(`${safeName}_folder.csv`, csv, 'text/csv;charset=utf-8');
+    toast(`Đã xuất thư mục "${folderToExport.name}" ra CSV thành công!`, { type: 'success' });
   };
 
   return (
@@ -228,6 +238,14 @@ export default function LibraryHome({
               <button
                 type="button"
                 className="btn btn-ghost btn-sm lib-icon-btn"
+                title="Xuất thư mục ra CSV / Excel"
+                onClick={() => handleExportFolder(activeFolder)}
+              >
+                <Download size={14} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm lib-icon-btn"
                 title="Đổi tên thư mục"
                 onClick={() => { setEditingId(activeFolder.id); setEditName(activeFolder.name); }}
               >
@@ -248,6 +266,16 @@ export default function LibraryHome({
 
       {activeFolder && (
         <div className="lib-action-bar">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            title="Xuất toàn bộ học phần trong thư mục này ra file CSV / Excel"
+            onClick={() => handleExportFolder(activeFolder)}
+            style={{ color: 'var(--accent-blue)', borderColor: 'rgba(66, 85, 255, 0.3)' }}
+          >
+            <Download size={15} />
+            <span>Xuất thư mục (Excel)</span>
+          </button>
           <button
             type="button"
             className="btn btn-secondary"
