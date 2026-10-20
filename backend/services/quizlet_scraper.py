@@ -279,7 +279,17 @@ def _enrich_terms_with_ipa(terms: List[Dict[str, str]]) -> List[Dict[str, str]]:
 
 def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
     # Check if page is a Cloudflare / PerimeterX challenge page
-    if any(marker in html_str for marker in ("px-captcha", "Just a moment...", "cf-mitigated", "Attention Required! | Cloudflare")):
+    if any(marker in html_str for marker in (
+        "px-captcha",
+        "Just a moment...",
+        "Just a moment",
+        "Chờ một chút...",
+        "Chờ một chút",
+        "cf-mitigated",
+        "Attention Required! | Cloudflare",
+        "cf-turnstile",
+        "challenges.cloudflare.com",
+    )):
         raise QuizletBlockedException(
             "Quizlet đang bật bảo vệ bot đối với máy chủ này. Vui lòng dùng tab 'Dán text Quizlet' để nhập ngay!"
         )
@@ -467,7 +477,7 @@ async def _fetch_html_playwright(url: str) -> str:
             await page.add_init_script('''
                 Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
             ''')
-            await page.goto(safe_url, wait_until='domcontentloaded', timeout=15000)
+            await page.goto(safe_url, wait_until='domcontentloaded', timeout=8000)
             await asyncio.sleep(1)
             return await page.content()
         finally:
@@ -647,6 +657,7 @@ def normalize_all_cached_and_saved_sets():
     Normalizes existing QuizletCache and StudySet cards so definitions containing
     POS tags, IPA, and examples (e.g. '| Ví dụ: ...') are cleanly decomposed into
     distinct fields: definition, pos, ipa, example, example_vi.
+    Also extracts bracketed IPA from terms and unsticks leaked example sentences from IPA.
     """
     from database import SessionLocal
     from models import QuizletCache, StudySet
@@ -662,7 +673,28 @@ def normalize_all_cached_and_saved_sets():
                 updated = False
                 new_terms = []
                 for t in raw_terms:
+                    term = t.get("term", "")
                     raw_defn = t.get("definition", "")
+
+                    # Extract bracketed inline IPA from term e.g. phenomenon [fəˈnɑməˌnɑn] (n)
+                    bracket_m = re.search(r'\[([a-zA-Z0-9ˈˌːθðʃʒŋæɑɔəɛɪʊʌ\s\.\,\-\'\/\:]+)\]', term)
+                    if bracket_m:
+                        cand = bracket_m.group(1).strip()
+                        if not re.match(r'^(?:n|v|adj|adv|prep|conj|pron|phr|noun|verb)$', cand, re.IGNORECASE):
+                            t["ipa"] = f"/{cand.strip('/')}/"
+                            t["term"] = re.sub(r'\s+', ' ', term.replace(bracket_m.group(0), '')).strip()
+                            updated = True
+
+                    # Clean IPA if multiline or attached example
+                    if t.get("ipa"):
+                        slash_m = re.search(r'/[^\/\n]+/', t["ipa"])
+                        if slash_m and len(t["ipa"]) > len(slash_m.group(0)) + 2:
+                            leaked = t["ipa"][slash_m.end():].strip()
+                            if leaked and not t.get("example"):
+                                t["example"] = leaked
+                            t["ipa"] = slash_m.group(0)
+                            updated = True
+
                     if "|" in raw_defn or "ví dụ" in raw_defn.lower() or "/ " in raw_defn:
                         decomp = create_parsed_term(t.get("term", ""), raw_defn)
                         if decomp:
@@ -680,14 +712,52 @@ def normalize_all_cached_and_saved_sets():
         # 2. Normalize StudySet
         study_sets = db.query(StudySet).all()
         for s in study_sets:
+            set_updated = False
+            # Clean [quizlet:...] from set title
+            if s.title and "[quizlet:" in s.title.lower():
+                s.title = re.sub(r'\[quizlet:[^\]]*\]', '', s.title, flags=re.IGNORECASE).strip()
+                set_updated = True
+
+            # Recover user sheet title from description if available
+            if s.description and ("Từ Google Sheet:" in s.description or "Quizlet:" in s.description):
+                desc_m = re.search(r'(?:Ngày:\s*[^•]+•\s*)?([^•]+?)\s*•\s*(?:Quizlet:|Từ Google Sheet:)', s.description, re.IGNORECASE)
+                if desc_m and desc_m.group(1) and desc_m.group(1).strip() and "quizlet" not in desc_m.group(1).lower():
+                    cand_title = desc_m.group(1).strip()
+                    if cand_title and cand_title != s.title:
+                        s.title = cand_title
+                        set_updated = True
+
             if not s.cards:
+                if set_updated:
+                    db.add(s)
                 continue
             try:
                 raw_cards = json.loads(s.cards) if isinstance(s.cards, str) else s.cards
-                updated = False
+                cards_updated = False
                 new_cards = []
                 for c in raw_cards:
+                    term = c.get("term", "")
                     raw_defn = c.get("definition", "")
+
+                    # Extract bracketed inline IPA from term e.g. phenomenon [fəˈnɑməˌnɑn] (n)
+                    bracket_m = re.search(r'\[([a-zA-Z0-9ˈˌːθðʃʒŋæɑɔəɛɪʊʌ\s\.\,\-\'\/\:]+)\]', term)
+                    if bracket_m:
+                        cand = bracket_m.group(1).strip()
+                        if not re.match(r'^(?:n|v|adj|adv|prep|conj|pron|phr|noun|verb)$', cand, re.IGNORECASE):
+                            c["ipa"] = f"/{cand.strip('/')}/"
+                            c["term"] = re.sub(r'\s+', ' ', term.replace(bracket_m.group(0), '')).strip()
+                            cards_updated = True
+
+                    # Clean IPA if multiline or attached example
+                    if c.get("ipa"):
+                        slash_m = re.search(r'/[^\/\n]+/', c["ipa"])
+                        if slash_m and len(c["ipa"]) > len(slash_m.group(0)) + 2:
+                            leaked = c["ipa"][slash_m.end():].strip()
+                            if leaked and not c.get("example"):
+                                c["example"] = leaked
+                            c["ipa"] = slash_m.group(0)
+                            cards_updated = True
+
                     if "|" in raw_defn or "ví dụ" in raw_defn.lower():
                         decomp = create_parsed_term(c.get("term", ""), raw_defn)
                         if decomp:
@@ -700,10 +770,13 @@ def normalize_all_cached_and_saved_sets():
                                 c["pos"] = decomp["pos"]
                             if decomp.get("ipa") and not c.get("ipa"):
                                 c["ipa"] = decomp["ipa"]
-                            updated = True
+                            cards_updated = True
                     new_cards.append(c)
-                if updated:
+                if cards_updated:
                     s.cards = json.dumps(new_cards, ensure_ascii=False)
+                    set_updated = True
+                if set_updated:
+                    db.add(s)
             except Exception as err:
                 print(f"Error normalizing StudySet {s.id}: {err}")
 

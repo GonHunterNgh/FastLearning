@@ -27,6 +27,7 @@ import {
   parseGoogleSheet,
 } from '../services/api';
 import { parseImportText } from '../services/importParser';
+import { parseCardTerm } from '../services/termParser';
 import { useModalGuards } from '../hooks/useModalGuards';
 import { buildChatGPTVocabPrompt } from '../services/chatgptPromptBuilder';
 import { toast } from '../services/toast';
@@ -526,15 +527,21 @@ export default function ImportModal({
           const enq = await enqueueQuizletImport(item.quizletUrl, autoGenerateIpa, selectedFolderId || null);
           const scraped = await pollQuizletImportUntilDone(enq.job_id);
           if (scraped && scraped.terms && scraped.terms.length > 0) {
-            let cards = scraped.terms.map((t, cIdx) => ({
-              id: 'c-' + Date.now() + '-' + i + '-' + cIdx,
-              term: t.term,
-              definition: t.definition,
-              ipa: autoGenerateIpa ? (t.ipa || '') : '',
-              example: '',
-              example_vi: '',
-              isStarred: false,
-            }));
+            let cards = scraped.terms.map((t, cIdx) => {
+              const parsed = parseCardTerm(t.term);
+              const headword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || t.term);
+              const example = t.example || parsed.exampleText || '';
+              const initialIpa = t.ipa || parsed.inlineIpa || '';
+              return {
+                id: 'c-' + Date.now() + '-' + i + '-' + cIdx,
+                term: headword,
+                definition: t.definition,
+                ipa: initialIpa,
+                example,
+                example_vi: '',
+                isStarred: false,
+              };
+            });
 
             if (autoGenerateIpa) {
               const missingTerms = cards.filter((c) => !c.ipa).map((c) => c.term);

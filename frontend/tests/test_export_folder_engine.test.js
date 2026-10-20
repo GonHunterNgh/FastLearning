@@ -11,6 +11,8 @@ import {
   importFromJSON,
   formatSetTitleForCSV,
   exportFolderToCSV,
+  resolveSetDisplayName,
+  cleanIpaForExport,
 } from '../src/services/exportFolderEngine.js';
 
 test('TDD: Folder management functions create, assign, remove, and delete folders', () => {
@@ -151,16 +153,57 @@ test('TDD: formatSetTitleForCSV handles spaces and ensures .csv extension withou
   assert.equal(formatSetTitleForCSV(''), 'deck.csv');
 });
 
-test('TDD: exportFolderToCSV formats multi-set folder into RFC 4180 CSV with set title column', () => {
+test('TDD: resolveSetDisplayName extracts user sheet name from description and cleans quizlet tags', () => {
+  // Case 1: Has sheetTitle property
+  assert.equal(resolveSetDisplayName({ title: 'BT18 Flashcards', sheetTitle: 'Buổi 1' }), 'Buổi 1');
+
+  // Case 2: In description: "Ngày: 20/10 • Buổi 1 • Quizlet: https://quizlet.com/..."
+  const setWithDesc = {
+    title: 'Quizlet Cached Set Name',
+    description: 'Ngày: 20/10 • Buổi 1 • Quizlet: https://quizlet.com/vn/847570547/bt18/',
+  };
+  assert.equal(resolveSetDisplayName(setWithDesc), 'Buổi 1');
+
+  // Case 3: In description: "Buổi 2 • Từ Google Sheet: Danh Sách Lớp"
+  const setWithGoogleSheet = {
+    title: 'Quizlet Cached Title 2',
+    description: 'Buổi 2 • Từ Google Sheet: Danh Sách Lớp',
+  };
+  assert.equal(resolveSetDisplayName(setWithGoogleSheet), 'Buổi 2');
+
+  // Case 4: Strips [quizlet:...] from raw title if no sheet desc
+  const setWithTag = {
+    title: 'Buổi 3 [quizlet:847570547]',
+  };
+  assert.equal(resolveSetDisplayName(setWithTag), 'Buổi 3');
+});
+
+test('TDD: cleanIpaForExport strips attached example sentences and keeps only /.../ phonetics', () => {
+  // Case 1: IPA followed by newline and example
+  assert.equal(cleanIpaForExport('/ˌel.ek.trəʊ.rɪˈsep.ʃən/\nThis is an example sentence.'), '/ˌel.ek.trəʊ.rɪˈsep.ʃən/');
+
+  // Case 2: Bracketed IPA followed by context
+  assert.equal(cleanIpaForExport('[fəˈnɑməˌnɑn] (n) A phenomenon is a fact or situation.'), '/fəˈnɑməˌnɑn/');
+
+  // Case 3: Clean IPA untouched
+  assert.equal(cleanIpaForExport('/pərˈsiv/'), '/pərˈsiv/');
+
+  // Case 4: Empty or invalid
+  assert.equal(cleanIpaForExport(''), '');
+  assert.equal(cleanIpaForExport(null), '');
+});
+
+test('TDD: exportFolderToCSV formats multi-set folder with separator lines (blank + set name) and cleans IPA', () => {
   const sets = [
     {
       id: 'set-1',
-      title: 'Buổi 1',
+      title: 'Old Quizlet Cached Title',
+      description: 'Ngày: 20/10 • Buổi 1 • Quizlet: https://quizlet.com/847570547',
       cards: [
         {
           id: 'c1',
           term: 'electroreception (n)',
-          ipa: '/electroreception/',
+          ipa: '/electroreception/\nThis fish uses electroreception.',
           definition: 'thụ cảm điện từ',
           example: '',
           example_vi: '',
@@ -203,12 +246,21 @@ test('TDD: exportFolderToCSV formats multi-set folder into RFC 4180 CSV with set
   // Header line
   assert.equal(lines[0], '"Term","IPA","Definition","Example","Example_VI","Set"');
 
-  // Row 1 from Buổi 1
-  assert.equal(lines[1], '"electroreception (n)","/electroreception/","thụ cảm điện từ","","","Buổi_1.csv"');
-  // Row 2 from Buổi 1
-  assert.equal(lines[2], '"phenomenon (n)","/fəˈnɑməˌnɑn/","hiện tượng","Natural phenomenon","Hiện tượng tự nhiên","Buổi_1.csv"');
-  // Row 3 from Buổi 2
-  assert.equal(lines[3], '"aquatic (adj)","/əkˈwɑtɪk/","dưới nước","","","Buổi_2.csv"');
+  // Set 1 section header (resolved to Buổi 1 from description)
+  assert.equal(lines[1], '"Buổi 1",,,,,');
+
+  // Set 1 cards with cleaned IPA and Buổi_1.csv
+  assert.equal(lines[2], '"electroreception (n)","/electroreception/","thụ cảm điện từ","","","Buổi_1.csv"');
+  assert.equal(lines[3], '"phenomenon (n)","/fəˈnɑməˌnɑn/","hiện tượng","Natural phenomenon","Hiện tượng tự nhiên","Buổi_1.csv"');
+
+  // Separator: blank line between Set 1 and Set 2
+  assert.equal(lines[4], '""');
+
+  // Set 2 section header
+  assert.equal(lines[5], '"Buổi 2",,,,,');
+
+  // Set 2 cards
+  assert.equal(lines[6], '"aquatic (adj)","/əkˈwɑtɪk/","dưới nước","","","Buổi_2.csv"');
 });
 
 test('TDD: exportFolderToCSV returns header only when folder or sets are empty', () => {

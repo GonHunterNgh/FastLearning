@@ -25,6 +25,7 @@ import {
   saveRecentLearnedCards,
   hasSeenHelp,
   markHelpSeen,
+  sanitizeSetsData,
 } from './services/storage';
 import {
   getCurrentUser,
@@ -398,7 +399,8 @@ export default function App() {
           const cloudSetIds = new Set(cloudSets.map((s) => s.id));
           const guestSetIds = new Set(DEFAULT_GUEST_SETS.map((s) => s.id));
           const localOnlySets = currentLocalSets.filter((s) => s && s.id && !cloudSetIds.has(s.id) && !guestSetIds.has(s.id));
-          const mergedSets = [...cloudSets, ...localOnlySets];
+          const rawMergedSets = [...cloudSets, ...localOnlySets];
+          const { sanitized: mergedSets, hasModifications: hasCleanMods } = sanitizeSetsData(rawMergedSets);
 
           // Giữ lại thư mục local chưa có trên server
           const cloudFolderIds = new Set(cloudFolders.map((f) => f.id));
@@ -421,8 +423,8 @@ export default function App() {
           setFolders(mergedFolders);
           saveFolders(mergedFolders);
 
-          // Nếu phát hiện có dữ liệu local chưa lên server, kích hoạt đồng bộ ngay phần còn thiếu
-          if (localOnlySets.length > 0 || localOnlyFolders.length > 0 || mergedFolders.length !== rawMergedFolders.length) {
+          // Nếu phát hiện có dữ liệu local chưa lên server hoặc dữ liệu vừa được làm sạch chuẩn hóa, kích hoạt đồng bộ ngay
+          if (localOnlySets.length > 0 || localOnlyFolders.length > 0 || mergedFolders.length !== rawMergedFolders.length || hasCleanMods) {
             syncUserData(mergedSets, mergedFolders);
           }
         } else {
@@ -1230,6 +1232,15 @@ export default function App() {
           setActiveFolderId(selectedFolderId);
         }
 
+        // Sync user Sheet title to existing set if different
+        if (item.title && item.title !== existingSet.title) {
+          existingSet.title = item.title;
+          const currentSets = setsRef.current.map((s) => (s.id === existingSet.id ? { ...s, title: item.title } : s));
+          setsRef.current = currentSets;
+          setSets(currentSets);
+          saveSets(currentSets);
+        }
+
         lastCreatedSetId = existingSet.id;
         completed.push({
           id: existingSet.id,
@@ -1252,11 +1263,12 @@ export default function App() {
             const parsed = parseCardTerm(t.term);
             const headword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || t.term);
             const example = t.example || parsed.exampleText || '';
+            const initialIpa = t.ipa || parsed.inlineIpa || '';
             return {
               id: `c-${Date.now()}-${i}-${cIdx}`,
               term: headword,
               definition: t.definition,
-              ipa: autoGenerateIpa ? (t.ipa || '') : '',
+              ipa: initialIpa,
               example,
               example_vi: t.example_vi || '',
               isStarred: false,

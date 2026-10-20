@@ -173,6 +173,52 @@ export function formatSetTitleForCSV(title = '') {
   return cleanTitle.toLowerCase().endsWith('.csv') ? cleanTitle : `${cleanTitle}.csv`;
 }
 
+export function resolveSetDisplayName(set) {
+  if (!set) return 'deck';
+
+  // 1. Explicit sheetTitle or customTitle property
+  if (set.sheetTitle && typeof set.sheetTitle === 'string' && set.sheetTitle.trim()) {
+    return set.sheetTitle.trim();
+  }
+  if (set.customTitle && typeof set.customTitle === 'string' && set.customTitle.trim()) {
+    return set.customTitle.trim();
+  }
+
+  // 2. Check if description has Sheet title/tab pattern:
+  // e.g. "Ngày: 20/10 • Buổi 1 • Quizlet: ..." or "Buổi 2 • Từ Google Sheet: ..."
+  if (set.description && typeof set.description === 'string') {
+    const match = set.description.match(/(?:Ngày:\s*[^•]+•\s*)?([^•]+?)\s*•\s*(?:Quizlet:|Từ Google Sheet:)/i);
+    if (match && match[1] && match[1].trim() && !match[1].toLowerCase().includes('quizlet')) {
+      return match[1].trim();
+    }
+  }
+
+  // 3. Fallback to set.title with clean up of [quizlet:...] tag
+  const rawTitle = (set.title || 'deck').replace(/\[quizlet:[^\]]*\]/gi, '').trim();
+  return rawTitle || 'deck';
+}
+
+export function cleanIpaForExport(rawIpa = '') {
+  if (!rawIpa || typeof rawIpa !== 'string') return '';
+  const str = rawIpa.trim();
+  if (!str) return '';
+
+  // 1. Look for /.../ pattern
+  const slashMatch = str.match(/\/([^\/\n]+)\//);
+  if (slashMatch) {
+    return `/${slashMatch[1].trim()}/`;
+  }
+
+  // 2. Look for [...] pattern
+  const bracketMatch = str.match(/\[([^\]\n]+)\]/);
+  if (bracketMatch) {
+    return `/${bracketMatch[1].trim().replace(/^\/+|\/+$/g, '')}/`;
+  }
+
+  // 3. Strip newlines and take first line
+  return str.split(/\r?\n/)[0].trim();
+}
+
 export function exportFolderToCSV(folder, sets = []) {
   const header = '"Term","IPA","Definition","Example","Example_VI","Set"';
   if (!folder || !Array.isArray(folder.setIds) || folder.setIds.length === 0 || !Array.isArray(sets)) {
@@ -181,17 +227,28 @@ export function exportFolderToCSV(folder, sets = []) {
 
   const setMap = new Map(sets.map((s) => [s.id, s]));
   const rows = [];
+  let isFirstSet = true;
 
   for (const setId of folder.setIds) {
     const set = setMap.get(setId);
-    if (!set || !Array.isArray(set.cards)) continue;
+    if (!set || !Array.isArray(set.cards) || set.cards.length === 0) continue;
 
-    const formattedSetName = formatSetTitleForCSV(set.title);
+    const displayName = resolveSetDisplayName(set);
+    const formattedSetName = formatSetTitleForCSV(displayName);
+
+    // Separator between sets: empty row if not first set
+    if (!isFirstSet) {
+      rows.push('""');
+    }
+    isFirstSet = false;
+
+    // Set Section Header: "SetName",,,,,
+    rows.push([escapeCSV(displayName), '', '', '', '', ''].join(','));
 
     for (const card of set.cards) {
       rows.push([
         escapeCSV(card.term || ''),
-        escapeCSV(card.ipa || ''),
+        escapeCSV(cleanIpaForExport(card.ipa || '')),
         escapeCSV(card.definition || ''),
         escapeCSV(card.example || ''),
         escapeCSV(card.example_vi || ''),

@@ -1,4 +1,6 @@
 import { toast } from './toast.js';
+import { parseCardTerm } from './termParser.js';
+import { resolveSetDisplayName, cleanIpaForExport } from './exportFolderEngine.js';
 
 const STORAGE_KEY_SETS = 'quizlet_jenny_sets_v1';
 const STORAGE_KEY_ACTIVE = 'quizlet_jenny_active_set_id_v1';
@@ -267,11 +269,105 @@ export function getSets() {
       }
     }
 
+    // Auto-clean sets and cards (Sheet title recovery, IPA unsticking, bracketed IPA extraction)
+    const { sanitized, hasModifications } = sanitizeSetsData(parsed);
+    if (hasModifications) {
+      parsed = sanitized;
+      saveSets(parsed);
+    }
+
     return parsed;
   } catch (e) {
     console.error('Error loading sets from localStorage', e);
     return DEFAULT_GUEST_SETS;
   }
+}
+
+export function sanitizeSetsData(sets) {
+  if (!Array.isArray(sets)) return { sanitized: sets, hasModifications: false };
+  let hasModifications = false;
+
+  const sanitized = sets.map((set) => {
+    let setChanged = false;
+    let newTitle = set.title;
+
+    // 1. Resolve clean title using resolveSetDisplayName (strips [quizlet:...], recovers Sheet title from description/sheetTitle)
+    const cleanTitle = resolveSetDisplayName(set);
+    if (cleanTitle && cleanTitle !== 'deck' && cleanTitle !== set.title) {
+      newTitle = cleanTitle;
+      setChanged = true;
+    }
+
+    // 2. Sanitize cards (term, ipa, example)
+    let newCards = set.cards;
+    if (Array.isArray(set.cards)) {
+      newCards = set.cards.map((card) => {
+        let cardChanged = false;
+        let term = card.term || '';
+        let ipa = card.ipa || '';
+        let example = card.example || '';
+
+        // a. Extract inline bracketed IPA [ipa] or POS and separate example from term
+        const parsed = parseCardTerm(term);
+        if (parsed.inlineIpa) {
+          // If term has bracketed inline IPA e.g. "phenomenon [fəˈnɑməˌnɑn] (n)",
+          // use it as card.ipa (author-provided has highest fidelity!)
+          if (ipa !== parsed.inlineIpa) {
+            ipa = parsed.inlineIpa;
+            cardChanged = true;
+          }
+          const cleanHeadword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || term);
+          if (cleanHeadword && cleanHeadword !== term) {
+            term = cleanHeadword;
+            cardChanged = true;
+          }
+        } else if (term.includes('\n') || (term.includes('[') && term.includes(']'))) {
+          // Clean up multiline term or trailing brackets
+          const cleanHeadword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || term);
+          if (cleanHeadword && cleanHeadword !== term) {
+            term = cleanHeadword;
+            cardChanged = true;
+          }
+        }
+
+        // If parsed discovered an example sentence in term and card.example was empty
+        if (parsed.exampleText && (!example || !example.trim())) {
+          example = parsed.exampleText;
+          cardChanged = true;
+        }
+
+        // b. Clean IPA if it contains newlines or attached/leaked example sentence
+        if (ipa) {
+          const cleanedIpa = cleanIpaForExport(ipa);
+          if (cleanedIpa !== ipa) {
+            // Unstick leaked example sentence if card.example is empty
+            if (!example || !example.trim()) {
+              const leaked = ipa.replace(cleanedIpa, '').replace(/^[\]\/\s]+/, '').trim();
+              if (leaked && leaked.split(/\s+/).length >= 2) {
+                example = leaked;
+              }
+            }
+            ipa = cleanedIpa;
+            cardChanged = true;
+          }
+        }
+
+        if (cardChanged) {
+          setChanged = true;
+          return { ...card, term, ipa, example };
+        }
+        return card;
+      });
+    }
+
+    if (setChanged) {
+      hasModifications = true;
+      return { ...set, title: newTitle, cards: newCards };
+    }
+    return set;
+  });
+
+  return { sanitized, hasModifications };
 }
 
 function json_safe_parse(str) {

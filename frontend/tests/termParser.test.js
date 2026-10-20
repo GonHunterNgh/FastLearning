@@ -102,3 +102,21 @@ test('TDD: parseCardTerm bóc tách ví dụ trong dấu ngoặc kép', () => {
   assert.equal(r.pos?.tag, 'n');
   assert.equal(r.exampleText, 'I checked my bank balance online.');
 });
+
+test('TDD: parseCardTerm extracts bracketed inlineIpa and cleans cleanWord', () => {
+  const r1 = parseCardTerm('phenomenon [fəˈnɑməˌnɑn] (n)');
+  assert.equal(r1.cleanWord, 'phenomenon');
+  assert.equal(r1.pos?.tag, 'n');
+  assert.equal(r1.inlineIpa, '/fəˈnɑməˌnɑn/');
+
+  const r2 = parseCardTerm('aquatic (adj) [/əkˈwɑtɪk/]');
+  assert.equal(r2.cleanWord, 'aquatic');
+  assert.equal(r2.pos?.tag, 'adj');
+  assert.equal(r2.inlineIpa, '/əkˈwɑtɪk/');
+
+  const r3 = parseCardTerm('amphibious [æmˈfɪbiəs]\nLiving on land and water.');
+  assert.equal(r3.cleanWord, 'amphibious');
+  assert.equal(r3.inlineIpa, '/æmˈfɪbiəs/');
+  assert.equal(r3.exampleText, 'Living on land and water.');
+});
+

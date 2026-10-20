@@ -37,10 +37,25 @@ export function parseCardTerm(rawTerm) {
   let primary = normalized;
   let exampleText = '';
 
+  // 1a. Extract bracketed inline IPA e.g. [fəˈnɑməˌnɑn] or [/əkˈwɑtɪk/]
+  let inlineIpa = '';
+  const bracketMatch = normalized.match(/\[([a-zA-Z0-9ˈˌːθðʃʒŋæɑɔəɛɪʊʌ\s\.\,\-\'\/\:]+)\]/);
+  if (bracketMatch) {
+    const candidate = bracketMatch[1].trim();
+    const isPosTag = /^(?:n|v|adj|adv|prep|conj|pron|phr|noun|verb|adjective|adverb)$/i.test(candidate.toLowerCase());
+    if (!isPosTag) {
+      inlineIpa = '/' + candidate.replace(/^\/+|\/+$/g, '').trim() + '/';
+      primary = primary.replace(bracketMatch[0], '').replace(/\s+/g, ' ').trim();
+    }
+  }
+
   // 1. Primary check: check if there are newlines (Quizlet standard delimiter for term vs example)
   if (normalized.includes('\n')) {
     const lines = normalized.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     primary = lines[0] || '';
+    if (bracketMatch && primary.includes(bracketMatch[0])) {
+      primary = primary.replace(bracketMatch[0], '').replace(/\s+/g, ' ').trim();
+    }
     exampleText = lines.slice(1).join(' ');
   } else {
     // 2. Check for quote-enclosed example sentence: e.g. 'balance (n) "I checked my bank balance online."'
@@ -105,14 +120,15 @@ export function parseCardTerm(rawTerm) {
     }
   }
 
-  // Strip phonetic transcription enclosed in slashes: e.g. "/ˌser.ənˈdɪp.ə.ti/"
-  cleanWord = cleanWord.replace(/\/[^\/\n]+\//g, '').replace(/\s+/g, ' ').trim();
+  // Strip phonetic transcription enclosed in slashes or brackets
+  cleanWord = cleanWord.replace(/\[[^\]]*\]/g, '').replace(/\/[^\/\n]+\//g, '').replace(/\s+/g, ' ').trim();
 
   return {
     original: rawTerm.trim(),
     cleanWord,
     pos,
     exampleText,
+    inlineIpa,
   };
 }
 
