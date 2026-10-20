@@ -33,8 +33,7 @@ const PRESERVED_CACHES = new Set([
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
-      .open(CACHE_NAME)
-      .then(() => caches.keys())
+      .keys()
       .then((cacheNames) => {
         return Promise.all(
           cacheNames.map((name) => {

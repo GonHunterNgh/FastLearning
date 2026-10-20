@@ -2,7 +2,7 @@ import json
 import re
 from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session, joinedload
 from database import get_db
 from models import User, StudySet, Folder, QuizletCache, DeletedSet
@@ -39,7 +39,8 @@ class SyncDataRequest(BaseModel):
     deleted_set_ids: List[str] = Field(default_factory=list)
     deleted_folder_ids: List[str] = Field(default_factory=list)
 
-    @validator("sets")
+    @field_validator("sets")
+    @classmethod
     def _limit_sets_size(cls, v):
         import json
         if len(json.dumps(v, ensure_ascii=False)) > 2_000_000:
@@ -234,7 +235,8 @@ class SyncDeltaRequest(BaseModel):
     deleted_set_ids: List[str] = Field(default_factory=list)
     deleted_folder_ids: List[str] = Field(default_factory=list)
 
-    @validator("sets")
+    @field_validator("sets")
+    @classmethod
     def _limit_sets_size(cls, v):
         import json
         if len(json.dumps(v, ensure_ascii=False)) > 2_000_000:

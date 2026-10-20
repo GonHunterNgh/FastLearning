@@ -5318,6 +5318,12 @@ select:focus {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .header-notif-badge {
+    animation: none !important;
+  }
+}
+
 /* Header Create / Import Dropdown */
 .header-create-wrapper {
   position: relative;

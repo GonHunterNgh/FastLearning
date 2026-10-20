@@ -30,6 +30,34 @@ if len(SECRET_KEY.encode("utf-8")) < 32:
 
 security = HTTPBearer(auto_error=False)
 
+# In-memory token revocation set
+_revoked_tokens: set = set()
+
+def revoke_token(token: str) -> None:
+    """Add a token to the revocation list."""
+    _revoked_tokens.add(token)
+
+def is_token_revoked(token: str) -> bool:
+    """Check if a token has been revoked."""
+    return token in _revoked_tokens
+
+def clean_expired_revoked_tokens() -> None:
+    """Remove expired tokens from the revocation list."""
+    now = datetime.now(timezone.utc)
+    to_remove = []
+    for token in _revoked_tokens:
+        try:
+            payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+            exp = payload.get("exp")
+            if exp:
+                exp_dt = datetime.fromtimestamp(exp, tz=timezone.utc)
+                if exp_dt <= now:
+                    to_remove.append(token)
+        except Exception:
+            to_remove.append(token)
+    for token in to_remove:
+        _revoked_tokens.discard(token)
+
 def hash_password(password: str) -> str:
     salt = bcrypt.gensalt()
     hashed = bcrypt.hashpw(password.encode("utf-8"), salt)
@@ -102,6 +130,13 @@ async def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if is_token_revoked(auth.credentials):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Phiên đăng nhập đã hết hạn.",
             headers={"WWW-Authenticate": "Bearer"},
         )
     
