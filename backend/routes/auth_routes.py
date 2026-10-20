@@ -4,10 +4,12 @@ import html
 import json
 import time
 import math
+import logging
 from collections import defaultdict
 from typing import Optional, List, Dict
 from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.security import HTTPAuthorizationCredentials
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -27,7 +29,12 @@ from auth import (
     get_current_user,
     get_current_approved_user,
     get_admin_user,
+    revoke_token,
+    clean_expired_revoked_tokens,
+    security,
 )
+
+logger = logging.getLogger("auth_security")
 
 router = APIRouter(prefix="/api", tags=["Auth & Admin"])
 
@@ -49,7 +56,9 @@ class ForgotPasswordRequest(BaseModel):
     username: str = Field(..., min_length=1)
 
 class AdminResetPasswordRequest(BaseModel):
-    new_password: Optional[str] = Field("123456", min_length=6, max_length=100)
+    # R1: default None — fallback secrets.token_urlsafe(8) khi client không gửi field
+    # (tránh mật khẩu yếu "123456" bị áp dụng ngầm).
+    new_password: Optional[str] = Field(None, min_length=6, max_length=100)
 
 class ApproveByTokenRequest(BaseModel):
     token: str = Field(..., min_length=1)
@@ -467,6 +476,18 @@ def forgot_password(req: ForgotPasswordRequest, background_tasks: BackgroundTask
         "message": f"Yêu cầu cấp lại mật khẩu cho @{clean_username} đã được gửi tới Quản trị viên! Vui lòng liên hệ Admin để nhận mật khẩu mới.",
     }
 
+@router.post("/auth/logout")
+@rate_limit(max_requests=20, window_seconds=60, endpoint_name="auth_logout", bypass_authenticated=False)
+def logout_user(
+    auth: Optional[HTTPAuthorizationCredentials] = Depends(security),
+):
+    """Thu hồi token hiện tại. Token sẽ bị từ chối bởi get_current_user/get_optional_user."""
+    if auth and auth.credentials:
+        revoke_token(auth.credentials)
+        # R3: dọn token đã hết hạn ngay sau mỗi logout để set không phình vô hạn.
+        clean_expired_revoked_tokens()
+    return {"success": True, "message": "Đã đăng xuất thành công."}
+
 @router.post("/admin/change-password")
 def admin_change_password(
     req: AdminChangePasswordRequest,
@@ -500,20 +521,26 @@ def admin_reset_user_password(
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
 
-    temp = secrets.token_urlsafe(8)
-    user.hashed_password = hash_password(temp)
+    new_password = req.new_password if (req and req.new_password) else secrets.token_urlsafe(8)
+    user.hashed_password = hash_password(new_password)
     user.token_version = (user.token_version or 0) + 1
     user.must_change_password = True
     db.commit()
 
-    # email only, never response
-    try:
-        from services.email_service import send_password_reset_notice
-        send_password_reset_notice(user.email, temp)
-    except Exception:
-        pass
+    # KHÔNG có cột email trên User (tránh migration). Trả new_password/temp_password về
+    # response 1 lần để Admin chia sẻ tay — KHÔNG log password, KHÔNG gửi email (stub).
+    logger.warning("Admin %s reset password for user %s", admin.id, user.id)
 
-    return {"success": True, "message": "Mật khẩu đã được đặt lại và gửi qua email."}
+    # R2: response chứa mật khẩu tạm → tuyệt đối không cache (tránh lộ qua bộ nhớ đệm trung gian).
+    return JSONResponse(
+        content={
+            "success": True,
+            "message": "Mật khẩu đã được đặt lại. Học viên cần đổi mật khẩu khi đăng nhập lại.",
+            "new_password": new_password,
+            "temp_password": new_password,
+        },
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, private"},
+    )
 
 @router.get("/admin/approve-by-token", response_class=HTMLResponse)
 @rate_limit(max_requests=15, window_seconds=60, endpoint_name="approve_by_token", bypass_authenticated=False)

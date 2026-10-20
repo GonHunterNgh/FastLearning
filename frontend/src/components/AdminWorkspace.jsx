@@ -573,7 +573,7 @@ export default function AdminWorkspace({
     setActionLoadingId(userId);
     try {
       const res = await resetUserPassword(userId, newPass);
-      setActionSuccessMsg(res.message || `Đã đặt lại mật khẩu cho @${username}!`);
+      setActionSuccessMsg(`Đã đặt lại mật khẩu cho @${username} thành: ${res.new_password || res.temp_password || res.message}`);
       setTimeout(() => setActionSuccessMsg(''), 3000);
     } catch (err) {
       setErrorMsg(err.message || 'Lỗi khi đặt lại mật khẩu.');

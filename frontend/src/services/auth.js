@@ -33,6 +33,20 @@ export function clearAuthSession() {
   pendingSyncPayload = null;
 }
 
+export async function logout() {
+  const token = getAuthToken();
+  if (token) {
+    const res = await fetch('/api/auth/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || 'Đăng xuất thất bại');
+    }
+  }
+}
+
 export async function login(username, password) {
   const res = await fetch('/api/auth/login', {
     method: 'POST',
@@ -432,7 +446,7 @@ export async function requestForgotPassword(username) {
   return data;
 }
 
-export async function resetUserPassword(userId, newPassword = "<MASKED_SECRET>") {
+export async function resetUserPassword(userId, newPassword = null) {
   const token = getAuthToken();
   if (!token) throw new Error('Chưa đăng nhập');
 

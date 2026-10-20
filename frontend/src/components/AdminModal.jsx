@@ -387,7 +387,7 @@ export default function AdminModal({
     });
     if (input === null) return; // Hủy
 
-    const newPw = input.trim() || '123456';
+    const newPw = input.trim();
     if (newPw.length < 6) {
       setErrorMsg('Mật khẩu mới phải có ít nhất 6 ký tự.');
       return;
@@ -398,7 +398,7 @@ export default function AdminModal({
     setActionSuccessMsg('');
     try {
       const res = await resetUserPassword(userId, newPw);
-      setActionSuccessMsg(`Đã cấp lại mật khẩu cho @${username} thành: ${res.new_password || newPw}`);
+      setActionSuccessMsg(`Đã cấp lại mật khẩu cho @${username} thành: ${res.new_password || res.temp_password || newPw}`);
     } catch (err) {
       setErrorMsg(err.message || 'Lỗi khi cấp lại mật khẩu.');
     } finally {

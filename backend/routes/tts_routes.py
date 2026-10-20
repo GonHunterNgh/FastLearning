@@ -24,7 +24,9 @@ def _request_is_admin(request: Request) -> bool:
     if not token:
         return False
     try:
-        from auth import decode_access_token
+        from auth import decode_access_token, is_token_revoked
+        if is_token_revoked(token):
+            return False
         payload = decode_access_token(token)
     except Exception:
         return False
@@ -78,7 +80,7 @@ async def text_to_speech(req: TTSRequest, request: Request):
         if is_local_voice(voice) and not _request_is_admin(request):
             voice = AZURE_FALLBACK_VOICE
 
-        key = cache_key_for(cleaned_input, voice, rate, pitch)
+        key = cache_key_for(cleaned_input, voice, rate, pitch, service._key_hash)
         farm_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
 
         # Tầng 1: Disk Cache
@@ -126,7 +128,7 @@ async def text_to_speech(req: TTSRequest, request: Request):
             # Tầng 3: Cache Miss
             if is_local_voice(voice):
                 # Kiểm tra xem đã có bản Azure fallback trên disk chưa để tái sử dụng
-                azure_key = cache_key_for(cleaned_input, AZURE_FALLBACK_VOICE, rate, pitch)
+                azure_key = cache_key_for(cleaned_input, AZURE_FALLBACK_VOICE, rate, pitch, service._key_hash)
                 azure_farm_disk = disk_path(Path(config.AUDIO_CACHE_DIR), azure_key)
                 if azure_farm_disk.exists():
                     check_cached_playback_rate_limit(request)
@@ -165,7 +167,7 @@ async def text_to_speech(req: TTSRequest, request: Request):
                     )
 
                 # Chưa có bất kỳ bản cache nào -> Enqueue từ vào RenderJob cho máy Mac worker render khi online
-                enqueue_texts(db, [cleaned_input], voice, rate, pitch)
+                enqueue_texts(db, [cleaned_input], voice, rate, pitch, service._key_hash)
 
                 # Azure Fallback tức thì: gọi synthesize_speech với AZURE_FALLBACK_VOICE
                 check_tts_rate_limit(request)
@@ -249,7 +251,7 @@ async def prefetch_audio(req: PrefetchRequest, request: Request, background_task
         # Enqueue các từ local voice vào RenderJob cho máy Mac worker render
         db = SessionLocal()
         try:
-            enqueue_texts(db, valid_words, prefetch_voice, req.rate or "0%", req.pitch or "0%")
+            enqueue_texts(db, valid_words, prefetch_voice, req.rate or "0%", req.pitch or "0%", target_service._key_hash)
         finally:
             db.close()
         prefetch_voice = AZURE_FALLBACK_VOICE

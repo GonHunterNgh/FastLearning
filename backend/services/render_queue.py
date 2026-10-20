@@ -104,10 +104,10 @@ def extract_tts_texts(term: str, example_field: str = "") -> list:
     return out
 
 
-def cache_key_for(text: str, voice: str, rate: str = "0%", pitch: str = "0%") -> str:
-    """Tao ma bam MD5 dong nhat 100% voi TTSService.synthesize_speech (f'{voice}:{t}')."""
+def cache_key_for(text: str, voice: str, rate: str = "0%", pitch: str = "0%", key_hash: str = "") -> str:
+    """Tao ma bam MD5 dong nhat 100% voi TTSService.synthesize_speech (f'{voice}:{t}[:{key_hash}]')."""
     cleaned = clean_text_for_tts(text) or (text or "").strip()
-    return normalize_for_cache(f"{cleaned}_{rate}_{pitch}", voice)
+    return normalize_for_cache(f"{cleaned}_{rate}_{pitch}", voice, key_hash)
 
 
 def _key_exists_on_disk_or_db(db: Session, key: str) -> bool:
@@ -115,22 +115,22 @@ def _key_exists_on_disk_or_db(db: Session, key: str) -> bool:
     return disk_file.exists() or db.get(models.AudioCache, key) is not None
 
 
-def has_voice_audio_exact(db: Session, text: str, voice: str, rate: str = "0%", pitch: str = "0%") -> bool:
+def has_voice_audio_exact(db: Session, text: str, voice: str, rate: str = "0%", pitch: str = "0%", key_hash: str = "") -> bool:
     """True CHỈ KHI chính giọng đọc này đã có audio trên disk hoặc DB (không tính fallback)."""
-    key_requested = cache_key_for(text, voice, rate, pitch)
+    key_requested = cache_key_for(text, voice, rate, pitch, key_hash)
     return _key_exists_on_disk_or_db(db, key_requested)
 
 
-def has_audio_available(db: Session, text: str, voice: str, rate: str = "0%", pitch: str = "0%") -> bool:
+def has_audio_available(db: Session, text: str, voice: str, rate: str = "0%", pitch: str = "0%", key_hash: str = "") -> bool:
     """True neu tu nay da co audio san (o disk hoac DB), bao gom ca ban Azure da co."""
     # 1. Kiem tra key cua voice yeu cau (local hoac azure)
-    key_requested = cache_key_for(text, voice, rate, pitch)
+    key_requested = cache_key_for(text, voice, rate, pitch, key_hash)
     if _key_exists_on_disk_or_db(db, key_requested):
         return True
 
     # 2. Kiem tra key cua ban Azure Sonia fallback da co san truoc day
     if voice != AZURE_FALLBACK_VOICE:
-        azure_key = cache_key_for(text, AZURE_FALLBACK_VOICE, rate, pitch)
+        azure_key = cache_key_for(text, AZURE_FALLBACK_VOICE, rate, pitch, key_hash)
         if _key_exists_on_disk_or_db(db, azure_key):
             return True
 
@@ -184,7 +184,7 @@ def fail_job(db: Session, cache_key: str, reason: str = "") -> Optional[str]:
 
 
 def enqueue_texts(db: Session, texts: List[str], voice: str,
-                  rate: str = "0%", pitch: str = "0%") -> int:
+                  rate: str = "0%", pitch: str = "0%", key_hash: str = "") -> int:
     """Xep hang cac text chua co job va chua co audio san. Idempotent theo PK. Tra ve so job moi."""
     queued = 0
     for raw in texts:
@@ -192,9 +192,9 @@ def enqueue_texts(db: Session, texts: List[str], voice: str,
         if not text or len(text) > 300:
             continue
         # Nếu đã có sẵn audio của chính giọng này -> bỏ qua, không cần render lại
-        if has_voice_audio_exact(db, text, voice, rate, pitch):
+        if has_voice_audio_exact(db, text, voice, rate, pitch, key_hash):
             continue
-        key = cache_key_for(text, voice, rate, pitch)
+        key = cache_key_for(text, voice, rate, pitch, key_hash)
         if db.get(models.RenderJob, key) is not None:
             continue
         db.add(models.RenderJob(cache_key=key, text=text, voice=voice, rate=rate, pitch=pitch))
@@ -207,10 +207,10 @@ def enqueue_texts(db: Session, texts: List[str], voice: str,
 
 
 def enqueue_words(db: Session, words: List[str], voice: str,
-                  rate: str = "0%", pitch: str = "0%") -> int:
+                  rate: str = "0%", pitch: str = "0%", key_hash: str = "") -> int:
     """Clean cac tu roi dua vao hang doi render."""
     cleaned_words = [clean_text_for_tts(w) for w in words]
-    return enqueue_texts(db, cleaned_words, voice, rate, pitch)
+    return enqueue_texts(db, cleaned_words, voice, rate, pitch, key_hash)
 
 
 def is_free_ready(db: Session, cache_key: str) -> bool:

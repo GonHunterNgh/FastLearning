@@ -29,6 +29,7 @@ import {
 import {
   getCurrentUser,
   clearAuthSession,
+  logout,
   syncUserData,
   fetchUserData,
   fetchSharedSet,
@@ -524,6 +525,8 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    // C2: Gọi backend logout để thu hồi token trước khi xóa localStorage
+    logout().catch((e) => console.error('Logout failed:', e));
     sessionStorage.setItem('explicit_logged_out', 'true');
     clearAuthSession();
     setCurrentUser(null);

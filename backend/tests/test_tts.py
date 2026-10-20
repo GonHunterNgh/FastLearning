@@ -10,7 +10,12 @@ from services.tts_service import (
     get_audio_cache_key,
     clean_text_for_tts,
     normalize_for_cache,
+    atomic_write_bytes,
 )
+from services.render_queue import cache_key_for
+from services.voice_slots import DEFAULT_VOICE, AZURE_FALLBACK_VOICE
+from services.audio_serve import disk_path
+import config
 
 def test_audio_cache_key():
     key1 = get_audio_cache_key("hello", "en-US-JennyNeural")
@@ -233,4 +238,67 @@ def test_tts_route_voice_fallback_no_name_error(monkeypatch):
     # 2. Azure voice should also succeed without NameError
     res_azure = client.post("/api/tts", json={"text": "world test", "voice": "en-GB-SoniaNeural"})
     assert res_azure.status_code == 200, f"Expected 200, got {res_azure.status_code}: {res_azure.text}"
+
+
+# ── C4: cache_key_for BYOK key_hash parity ──
+
+def test_cache_key_for_byok_key_hash_parity():
+    """C4: cache_key_for với key_hash phải khớp với normalize_for_cache trong TTSService."""
+    kh = "abcdef123456"  # 12-char BYOK key_hash
+    text, voice, rate, pitch = "abandon (v)", "en-GB-SoniaNeural", "0%", "0%"
+    rq_key = cache_key_for(text, voice, rate, pitch, kh)
+    tts_key = normalize_for_cache(f"{clean_text_for_tts(text)}_{rate}_{pitch}", voice, kh)
+    assert rq_key == tts_key, "BYOK cache_key_for phải khớp normalize_for_cache"
+    # Backward compat: key_hash="" → giống key cũ
+    assert cache_key_for(text, voice, rate, pitch, "") == normalize_for_cache(
+        f"{clean_text_for_tts(text)}_{rate}_{pitch}", voice
+    )
+    # BYOK ≠ server key
+    assert cache_key_for(text, voice, rate, pitch, kh) != cache_key_for(text, voice, rate, pitch, "")
+
+
+# ── H1: _request_is_admin rejects revoked token ──
+
+def test_request_is_admin_rejects_revoked_token():
+    """H1: Admin token đã logout → _request_is_admin trả về False → local voice fallback Azure Sonia."""
+    from fastapi.testclient import TestClient
+    from main import app
+    from auth import revoke_token
+
+    client = TestClient(app)
+
+    # Login admin
+    login = client.post("/api/auth/login", json={"username": "admin", "password": "123456789"})
+    assert login.status_code == 200
+    admin_token = login.json()["access_token"]
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    # Pre-create disk files cho cả local và Sonia
+    word = "h1_admin_voice_test"
+    local_key = cache_key_for(word, DEFAULT_VOICE, "0%", "0%")
+    sonia_key = cache_key_for(word, AZURE_FALLBACK_VOICE, "0%", "0%")
+    local_disk = disk_path(Path(config.AUDIO_CACHE_DIR), local_key)
+    sonia_disk = disk_path(Path(config.AUDIO_CACHE_DIR), sonia_key)
+    atomic_write_bytes(local_disk, b"\xff\xf3mock_local_h1")
+    atomic_write_bytes(sonia_disk, b"\xff\xf3mock_sonia_h1")
+
+    try:
+        # Trước revoke: admin được local voice (disk hit)
+        resp = client.post("/api/tts", json={"text": word, "voice": DEFAULT_VOICE}, headers=headers)
+        assert resp.status_code == 200
+        assert resp.content == b"\xff\xf3mock_local_h1"
+
+        # Revoke token
+        revoke_token(admin_token)
+
+        # Sau revoke: _request_is_admin → False → voice fallback Sonia
+        resp2 = client.post("/api/tts", json={"text": word, "voice": DEFAULT_VOICE}, headers=headers)
+        assert resp2.status_code == 200
+        assert resp2.content == b"\xff\xf3mock_sonia_h1", \
+            "Revoked admin token must NOT get local voice (must fallback to Sonia)"
+    finally:
+        if local_disk.exists():
+            local_disk.unlink()
+        if sonia_disk.exists():
+            sonia_disk.unlink()
 

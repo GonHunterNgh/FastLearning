@@ -1,4 +1,5 @@
 import os
+import secrets
 from pathlib import Path
 from dotenv import load_dotenv
 import bcrypt
@@ -84,6 +85,9 @@ def create_access_token(data_or_user_id=None, role: Optional[str] = None, token_
     to_encode["sub"] = str(uid)
     to_encode["role"] = role if role is not None else "user"
     to_encode["tv"] = token_version if token_version is not None else 0
+    # jti duy nhất: hai token cùng payload/exp phải khác chuỗi (tránh logout 1 phiên
+    # vô tình vô hiệu token giống hệt của phiên khác, và cho phép định danh token).
+    to_encode["jti"] = secrets.token_hex(16)
     expire = datetime.now(timezone.utc) + (expires_delta or timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS))
     to_encode["exp"] = expire
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
@@ -193,6 +197,9 @@ async def get_optional_user(
     try:
         payload = decode_access_token(auth.credentials)
         if not payload or "sub" not in payload:
+            return None
+        # C3: Revocation check — đồng bộ với get_current_user
+        if is_token_revoked(auth.credentials):
             return None
         user_id = payload.get("sub")
         try:
