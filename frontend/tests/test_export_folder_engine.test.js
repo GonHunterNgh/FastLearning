@@ -9,6 +9,8 @@ import {
   exportToCSV,
   exportToJSON,
   importFromJSON,
+  formatSetTitleForCSV,
+  exportFolderToCSV,
 } from '../src/services/exportFolderEngine.js';
 
 test('TDD: Folder management functions create, assign, remove, and delete folders', () => {
@@ -141,3 +143,76 @@ test('TDD: exportToJSON and importFromJSON perform safe round-trip serialization
   // Reject missing sets array
   assert.throws(() => importFromJSON('{"version": "1.0"}'), /Cấu trúc bản sao lưu không hợp lệ/);
 });
+
+test('TDD: formatSetTitleForCSV handles spaces and ensures .csv extension without duplication', () => {
+  assert.equal(formatSetTitleForCSV('Buổi 1'), 'Buổi_1.csv');
+  assert.equal(formatSetTitleForCSV('  Buổi   2  '), 'Buổi_2.csv');
+  assert.equal(formatSetTitleForCSV('Lesson_1.csv'), 'Lesson_1.csv');
+  assert.equal(formatSetTitleForCSV(''), 'deck.csv');
+});
+
+test('TDD: exportFolderToCSV formats multi-set folder into RFC 4180 CSV with set title column', () => {
+  const sets = [
+    {
+      id: 'set-1',
+      title: 'Buổi 1',
+      cards: [
+        {
+          id: 'c1',
+          term: 'electroreception (n)',
+          ipa: '/electroreception/',
+          definition: 'thụ cảm điện từ',
+          example: '',
+          example_vi: '',
+        },
+        {
+          id: 'c2',
+          term: 'phenomenon (n)',
+          ipa: '/fəˈnɑməˌnɑn/',
+          definition: 'hiện tượng',
+          example: 'Natural phenomenon',
+          example_vi: 'Hiện tượng tự nhiên',
+        },
+      ],
+    },
+    {
+      id: 'set-2',
+      title: 'Buổi 2',
+      cards: [
+        {
+          id: 'c3',
+          term: 'aquatic (adj)',
+          ipa: '/əkˈwɑtɪk/',
+          definition: 'dưới nước',
+          example: '',
+          example_vi: '',
+        },
+      ],
+    },
+  ];
+
+  const folder = {
+    id: 'f1',
+    name: 'Khóa Học Căn Bản',
+    setIds: ['set-1', 'set-2'],
+  };
+
+  const csv = exportFolderToCSV(folder, sets);
+  const lines = csv.trim().split('\n');
+
+  // Header line
+  assert.equal(lines[0], '"Term","IPA","Definition","Example","Example_VI","Set"');
+
+  // Row 1 from Buổi 1
+  assert.equal(lines[1], '"electroreception (n)","/electroreception/","thụ cảm điện từ","","","Buổi_1.csv"');
+  // Row 2 from Buổi 1
+  assert.equal(lines[2], '"phenomenon (n)","/fəˈnɑməˌnɑn/","hiện tượng","Natural phenomenon","Hiện tượng tự nhiên","Buổi_1.csv"');
+  // Row 3 from Buổi 2
+  assert.equal(lines[3], '"aquatic (adj)","/əkˈwɑtɪk/","dưới nước","","","Buổi_2.csv"');
+});
+
+test('TDD: exportFolderToCSV returns header only when folder or sets are empty', () => {
+  assert.equal(exportFolderToCSV(null, []).trim(), '"Term","IPA","Definition","Example","Example_VI","Set"');
+  assert.equal(exportFolderToCSV({ id: 'f1', setIds: [] }, []).trim(), '"Term","IPA","Definition","Example","Example_VI","Set"');
+});
+

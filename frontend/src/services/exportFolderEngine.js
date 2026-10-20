@@ -164,6 +164,46 @@ export function exportToCSV(set) {
 }
 
 /**
+ * 3.1. XUẤT TOÀN BỘ THƯ MỤC RA CSV (Multi-Set Folder CSV Export)
+ * Định dạng chuẩn RFC 4180: "Term","IPA","Definition","Example","Example_VI","Set"
+ * Cột cuối chứa tên học phần kèm .csv, khoảng trắng đổi thành _ (vd: Buổi_1.csv)
+ */
+export function formatSetTitleForCSV(title = '') {
+  const cleanTitle = (title || 'deck').trim().replace(/\s+/g, '_');
+  return cleanTitle.toLowerCase().endsWith('.csv') ? cleanTitle : `${cleanTitle}.csv`;
+}
+
+export function exportFolderToCSV(folder, sets = []) {
+  const header = '"Term","IPA","Definition","Example","Example_VI","Set"';
+  if (!folder || !Array.isArray(folder.setIds) || folder.setIds.length === 0 || !Array.isArray(sets)) {
+    return `${header}\n`;
+  }
+
+  const setMap = new Map(sets.map((s) => [s.id, s]));
+  const rows = [];
+
+  for (const setId of folder.setIds) {
+    const set = setMap.get(setId);
+    if (!set || !Array.isArray(set.cards)) continue;
+
+    const formattedSetName = formatSetTitleForCSV(set.title);
+
+    for (const card of set.cards) {
+      rows.push([
+        escapeCSV(card.term || ''),
+        escapeCSV(card.ipa || ''),
+        escapeCSV(card.definition || ''),
+        escapeCSV(card.example || ''),
+        escapeCSV(card.example_vi || ''),
+        escapeCSV(formattedSetName),
+      ].join(','));
+    }
+  }
+
+  return [header, ...rows].join('\n');
+}
+
+/**
  * 4. SAO LƯU & KHÔI PHỤC FULL JSON (Kho lưu trữ toàn diện)
  */
 export function exportToJSON(sets = [], folders = [], settings = {}) {

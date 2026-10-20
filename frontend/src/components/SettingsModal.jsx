@@ -12,6 +12,7 @@ import {
 import {
   exportToAnkiTSV,
   exportToCSV,
+  exportFolderToCSV,
   exportToJSON,
   importFromJSON,
   triggerBrowserDownload,
@@ -45,6 +46,7 @@ export default function SettingsModal({
   })();
   const [settings, setSettings] = useState(getAppSettings());
   const [exportTargetSetId, setExportTargetSetId] = useState(activeSetId || sets[0]?.id || '');
+  const [exportTargetFolderId, setExportTargetFolderId] = useState(folders[0]?.id || '');
   const [isTestingAudio, setIsTestingAudio] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const kokoroAudioRef = useRef(null);
@@ -379,6 +381,18 @@ export default function SettingsModal({
     triggerBrowserDownload(`${safeName}_spreadsheet.csv`, csv, 'text/csv;charset=utf-8');
   };
 
+  const handleExportFolderCSV = () => {
+    const selectedFolder = folders.find((f) => f.id === exportTargetFolderId) || folders[0];
+    if (!selectedFolder) {
+      toast('Chưa chọn thư mục để xuất!', { type: 'error' });
+      return;
+    }
+    const csv = exportFolderToCSV(selectedFolder, sets);
+    const safeName = (selectedFolder.name || 'folder').replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF]/g, '_');
+    triggerBrowserDownload(`${safeName}_folder.csv`, csv, 'text/csv;charset=utf-8');
+    toast(`Đã xuất thư mục "${selectedFolder.name}" thành công!`, { type: 'success' });
+  };
+
   const handleExportFullJSON = () => {
     const jsonStr = exportToJSON(sets, folders, settings);
     const dateStr = new Date().toISOString().slice(0, 10);
@@ -710,6 +724,43 @@ export default function SettingsModal({
               >
                 <span style={{ fontWeight: 600, fontSize: 12 }}>Xuất Excel</span>
               </button>
+            </div>
+
+            {/* Xuất thư mục (CSV) */}
+            <div className="form-group" style={{ marginBottom: 8, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 10 }}>
+              <label className="form-label" style={{ fontSize: 12 }}>Chọn thư mục để xuất</label>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <select
+                  className="form-input"
+                  value={exportTargetFolderId || folders[0]?.id || ''}
+                  onChange={(e) => setExportTargetFolderId(e.target.value)}
+                  style={{ fontSize: 12, padding: '6px 8px', flex: '1 1 180px' }}
+                  disabled={folders.length === 0}
+                >
+                  {folders.length === 0 ? (
+                    <option value="">(Chưa có thư mục nào)</option>
+                  ) : (
+                    folders.map((f) => {
+                      const count = (f.setIds || []).filter((id) => sets.some((s) => s.id === id)).length;
+                      return (
+                        <option key={f.id} value={f.id}>
+                          📁 {f.name} ({count} học phần)
+                        </option>
+                      );
+                    })
+                  )}
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '7px 12px', whiteSpace: 'nowrap', flex: '0 0 auto' }}
+                  onClick={handleExportFolderCSV}
+                  disabled={folders.length === 0}
+                  title="Xuất toàn bộ học phần trong thư mục ra 1 file CSV"
+                >
+                  <span style={{ fontWeight: 600, fontSize: 12 }}>Xuất thư mục (CSV)</span>
+                </button>
+              </div>
             </div>
 
             <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 8 }}>
