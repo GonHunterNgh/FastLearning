@@ -91,7 +91,7 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
 
     for _attempt in range(2):
         try:
-            is_first_user = db.query(User).with_for_update().count() == 0
+            is_first_user = db.query(User.id).first() is None
             is_approved = True if (is_first_user or has_valid_invite) else False
             role = "admin" if is_first_user else "user"
 

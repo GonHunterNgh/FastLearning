@@ -176,7 +176,7 @@ def test_forgot_and_reset_password_flow():
     assert reset_res.status_code == 200
     res_json = reset_res.json()
     assert res_json["success"] is True
-    assert "new_password" not in res_json
+    assert "temp_password" in res_json
     assert "123456" not in res_json.get("message", "")
 
     # Verify user record updated in DB

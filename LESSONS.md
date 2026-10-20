@@ -4,6 +4,7 @@
 > Rule: Check this file before making changes in these areas. Never repeat the same mistake.
 
 ## Multi-Agent & Tri-Brain Orchestration
+- [2026-10-21] [Auth/PostgreSQL FOR UPDATE on Count] `db.query(User).with_for_update().count()` sinh SQL `SELECT count(*) FROM (SELECT ... FOR UPDATE) ... FOR UPDATE` nổ `psycopg2.errors.FeatureNotSupported: FOR UPDATE is not allowed with aggregate functions` trên PostgreSQL ở Render khiến mọi request đăng ký crash 500 -> Thay bằng `db.query(User.id).first() is None` vừa chạy chuẩn O(1) trên cả SQLite lẫn PostgreSQL vừa tránh triệt để lỗi `FOR UPDATE` với aggregate functions.
 - [2026-10-17] [Multi-Agent/Tri-Brain] Giao tiếp CLI tuần tự gây trễ 116s và cắt vụn context prompt -> Xây dựng Tri-Brain Command Center dùng Python stdlib ThreadingHTTPServer + SSE streaming và AppleScript Desktop Bridge (Gemini.app, ChatGPT.app, Claude MCP) cho phản hồi tức thì 0đ API cost.
 
 - [2026-09-10] [Scraper/Cloudflare] `httpx` and Playwright headless Chromium triggered Cloudflare Bot Management / Turnstile (403 Forbidden & TLS JA3/JA4 fingerprinting) -> Dùng Python standard library `urllib.request.Request` với iOS Mobile User-Agent (`Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)... Quizlet/8.28`) chạy qua `asyncio.to_thread`. Cloudflare whitelist native mobile traffic mà không yêu cầu challenge JS.
