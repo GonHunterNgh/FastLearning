@@ -209,8 +209,8 @@ export const BT18_IPA_MAP = {
   "touring (adj - đứng trước n)\nThe touring musicians will perform in five cities.": "/ˈtʊrɪŋ/"
 };
 
-import { DEFAULT_GUEST_SETS, ALL_TEST_SETS } from './defaultSetsData.js';
-export { DEFAULT_GUEST_SETS, ALL_TEST_SETS };
+import { DEFAULT_GUEST_SETS, ALL_TEST_SETS, KOKORO_TRIAL_SET } from './defaultSetsData.js';
+export { DEFAULT_GUEST_SETS, ALL_TEST_SETS, KOKORO_TRIAL_SET };
 
 export const DEFAULT_INITIAL_SETS = DEFAULT_GUEST_SETS;
 
@@ -243,12 +243,16 @@ export function getSets() {
       if (rawDeleted) deletedIds = new Set(JSON.parse(rawDeleted));
     } catch {}
 
-    // For Guest (not logged in): strictly keep only the 2 guest sample sets, preventing stale cached sets
+    // For Guest (not logged in): strictly keep only the guest sample sets, preventing stale cached sets
     if (!isLoggedIn) {
       const guestIds = new Set(DEFAULT_GUEST_SETS.map((s) => s.id).filter((id) => !deletedIds.has(id)));
       const filtered = parsed.filter((s) => guestIds.has(s.id));
       const availableGuest = DEFAULT_GUEST_SETS.filter((s) => !deletedIds.has(s.id));
       if (filtered.length === availableGuest.length && availableGuest.length > 0) {
+        const kokoroInFiltered = filtered.find((s) => s.id === 'set-kokoro-trial');
+        if (kokoroInFiltered && (kokoroInFiltered.cards?.length < 15 || kokoroInFiltered.title.includes('Cache'))) {
+          return availableGuest;
+        }
         return filtered;
       }
       if (availableGuest.length === 0) {
@@ -290,6 +294,11 @@ export function sanitizeSetsData(sets) {
   const sanitized = sets.map((set) => {
     let setChanged = false;
     let newTitle = set.title;
+
+    if (set.id === 'set-kokoro-trial' && (set.title !== KOKORO_TRIAL_SET.title || !Array.isArray(set.cards) || set.cards.length < 15)) {
+      hasModifications = true;
+      return { ...set, title: KOKORO_TRIAL_SET.title, description: KOKORO_TRIAL_SET.description, cards: KOKORO_TRIAL_SET.cards };
+    }
 
     // 1. Resolve clean title using resolveSetDisplayName (strips [quizlet:...], recovers Sheet title from description/sheetTitle)
     const cleanTitle = resolveSetDisplayName(set);
@@ -429,7 +438,7 @@ export function getActiveSetId() {
   const saved = localStorage.getItem(STORAGE_KEY_ACTIVE);
   if (saved) return saved;
   const sets = getSets();
-  return sets[0]?.id || 'set-1789037365856';
+  return sets[0]?.id || 'set-kokoro-trial';
 }
 
 export function setActiveSetId(id) {

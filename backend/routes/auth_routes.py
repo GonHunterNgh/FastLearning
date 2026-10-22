@@ -31,6 +31,7 @@ from auth import (
     get_admin_user,
     revoke_token,
     clean_expired_revoked_tokens,
+    decode_access_token,
     security,
 )
 
@@ -283,14 +284,15 @@ MAX_USER_CUSTOM_REMINDERS = 3
 _HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 
 def get_user_reminder_times_list(user: User) -> List[str]:
-    """Trả về danh sách tối đa 3 khung giờ nhắc học tùy chỉnh riêng hợp lệ (HH:MM) của người dùng."""
+    """Trả về danh sách tối đa 3 khung giờ nhắc học tùy chỉnh riêng hợp lệ (HH:MM) của người dùng.
+
+    M7: ưu tiên `reminder_times` (nhiều slot); `reminder_time` (slot đơn) chỉ là fallback khi
+    `reminder_times` rỗng — không để 2 trường lệch nhau làm mất slot."""
     raw_multi = getattr(user, "reminder_times", None)
     raw_single = getattr(user, "reminder_time", None)
     if raw_multi:
         slots = [s.strip() for s in str(raw_multi).split(",") if _HHMM_RE.match(s.strip()) and s.strip() not in SYSTEM_FIXED_REMINDER_TIMES]
         if slots:
-            if raw_single and _HHMM_RE.match(str(raw_single).strip()) and str(raw_single).strip() not in slots and str(raw_single).strip() not in SYSTEM_FIXED_REMINDER_TIMES:
-                return [str(raw_single).strip()]
             return slots[:MAX_USER_CUSTOM_REMINDERS]
     if raw_single:
         slots = [s.strip() for s in str(raw_single).split(",") if _HHMM_RE.match(s.strip()) and s.strip() not in SYSTEM_FIXED_REMINDER_TIMES]
@@ -361,8 +363,10 @@ def update_reminder_time(
 # --- ADMIN ENDPOINTS ---
 
 @router.get("/admin/users")
-def get_all_users(admin: User = Depends(get_admin_user), db: Session = Depends(get_db)):
-    users = db.query(User).order_by(User.created_at.desc()).all()
+def get_all_users(admin: User = Depends(get_admin_user), db: Session = Depends(get_db),
+                  limit: int = 500, offset: int = 0):
+    total = db.query(User).count()
+    users = db.query(User).order_by(User.created_at.desc()).offset(offset).limit(limit).all()
     counts_by_user = dict(
         db.query(StudySet.user_id, func.count(StudySet.id))
         .group_by(StudySet.user_id)
@@ -379,7 +383,7 @@ def get_all_users(admin: User = Depends(get_admin_user), db: Session = Depends(g
             "created_at": u.created_at.isoformat() if u.created_at else "",
             "sets_count": int(counts_by_user.get(u.id, 0)),
         })
-    return {"users": results}
+    return {"users": results, "total": total, "limit": limit, "offset": offset}
 
 @router.post("/admin/users/{user_id}/approve")
 def approve_user(user_id: int, admin: User = Depends(get_admin_user), db: Session = Depends(get_db)):
@@ -480,12 +484,25 @@ def forgot_password(req: ForgotPasswordRequest, background_tasks: BackgroundTask
 @rate_limit(max_requests=20, window_seconds=60, endpoint_name="auth_logout", bypass_authenticated=False)
 def logout_user(
     auth: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    db: Session = Depends(get_db),
 ):
     """Thu hồi token hiện tại. Token sẽ bị từ chối bởi get_current_user/get_optional_user."""
     if auth and auth.credentials:
         revoke_token(auth.credentials)
         # R3: dọn token đã hết hạn ngay sau mỗi logout để set không phình vô hạn.
         clean_expired_revoked_tokens()
+        # C2b: bump token_version -> vô hiệu toàn bộ token của user (persist qua restart,
+        # không phụ thuộc in-memory set). Chấp nhận: logout = đăng xuất mọi thiết bị.
+        payload = decode_access_token(auth.credentials)
+        if payload and payload.get("sub"):
+            try:
+                user = db.query(User).filter(User.id == int(payload["sub"])).first()
+            except (TypeError, ValueError):
+                user = None
+            if user:
+                user.token_version = (user.token_version or 0) + 1
+                db.commit()
+                logger.info("User %s logged out", user.id)
     return {"success": True, "message": "Đã đăng xuất thành công."}
 
 @router.post("/admin/change-password")

@@ -6,6 +6,20 @@ import urllib.request
 from urllib.parse import urlparse
 from typing import Dict, Any, List
 
+_ALLOWED_SHEET_HOSTS = ("docs.google.com", "sheets.google.com", "google.com",
+                        "googleapis.com", "gstatic.com", "googleusercontent.com")
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """H7: chỉ cho redirect sang host Google (SSRF guard)."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urlparse(newurl)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or not any(host == h or host.endswith("." + h) for h in _ALLOWED_SHEET_HOSTS):
+            raise urllib.error.URLError("Redirect not allowed (SSRF guard)")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _fetch_url_sync(url: str) -> str:
     req = urllib.request.Request(
         url,
@@ -13,7 +27,8 @@ def _fetch_url_sync(url: str) -> str:
             'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
         }
     )
-    with urllib.request.urlopen(req, timeout=15) as response:
+    opener = urllib.request.build_opener(_NoRedirectHandler())
+    with opener.open(req, timeout=15) as response:
         return response.read().decode('utf-8', errors='replace')
 
 async def parse_google_sheet_url(sheet_url: str) -> Dict[str, Any]:

@@ -110,23 +110,29 @@ class LocalTTSService:
         cleaned = clean_text_for_tts(text)
         key = normalize_for_cache(f"{cleaned}_{rate}_{pitch}", voice)
         f = self.cache_dir / f"{key}.mp3"
-        if f.exists():
-            return f.read_bytes(), True
-        model, kind = _load_model()
-        kw = {"text": cleaned, "num_step": self.num_step,
-              **self._voice_kwargs(voice)}
-        if kind == "torch":
-            kw["speed"] = _rate_to_speed(rate)  # MLX: rate chua ho tro, van giu trong key
-        with _lock:  # generate khong thread-safe
-            audio = model.generate(**kw)[0]
-        import os
-        import soundfile as sf
+        if await asyncio.to_thread(f.exists):
+            return await asyncio.to_thread(f.read_bytes), True
 
-        # Ghi mp3 qua file tạm + os.replace (atomic): process chết giữa chừng không để lại mp3 cụt.
-        tmp = f.parent / f"{f.name}.{os.getpid()}.tmp"
-        sf.write(str(tmp), audio, model.sampling_rate, format="MP3", bitrate_mode="VARIABLE")
-        os.replace(tmp, f)
-        return f.read_bytes(), False
+        # H5: render (load model + generate + ghi đĩa) là blocking → offload sang thread.
+        # Giữ threading.Lock BÊN TRONG thread để không block event loop khi await.
+        def _render():
+            model, kind = _load_model()
+            kw = {"text": cleaned, "num_step": self.num_step,
+                  **self._voice_kwargs(voice)}
+            if kind == "torch":
+                kw["speed"] = _rate_to_speed(rate)  # MLX: rate chua ho tro, van giu trong key
+            with _lock:  # generate khong thread-safe
+                audio = model.generate(**kw)[0]
+            import os
+            import soundfile as sf
+
+            # Ghi mp3 qua file tạm + os.replace (atomic): process chết giữa chừng không để lại mp3 cụt.
+            tmp = f.parent / f"{f.name}.{os.getpid()}.tmp"
+            sf.write(str(tmp), audio, model.sampling_rate, format="MP3", bitrate_mode="VARIABLE")
+            os.replace(tmp, f)
+            return f.read_bytes()
+
+        return await asyncio.to_thread(_render), False
 
     async def prefetch_words(self, words: List[str], voice: str = "en-GB-SoniaNeural",
                              rate: str = "0%", pitch: str = "0%") -> Dict:

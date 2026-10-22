@@ -109,34 +109,53 @@ def test_send_broadcast_reminder():
     assert "queued_devices" in data
 
 def test_send_and_prune_failure_gc(monkeypatch):
+    """H8: chỉ xóa subscription khi 'expired'; 'failed' (vd thiếu VAPID) giữ nguyên."""
+    import uuid
     from database import SessionLocal
     from models import PushSubscription
     from routes.push_routes import _send_and_prune
 
-    db = SessionLocal()
-    sub = PushSubscription(
-        user_id=None,
-        endpoint="https://push.test/fail_gc",
-        p256dh="test_p256dh",
-        auth="test_auth",
-        user_agent="pytest",
-    )
-    db.add(sub)
-    db.commit()
-    db.refresh(sub)
-    sub_id = sub.id
-    db.close()
+    def _mk_sub(endpoint):
+        db = SessionLocal()
+        db.query(PushSubscription).filter(PushSubscription.endpoint == endpoint).delete(synchronize_session=False)
+        db.commit()
+        sub = PushSubscription(user_id=None, endpoint=endpoint, p256dh="p", auth="a", user_agent="pytest")
+        db.add(sub)
+        db.commit()
+        db.refresh(sub)
+        sid = sub.id
+        db.close()
+        return sid
 
-    # Mock send_web_push returning failed
-    monkeypatch.setattr("routes.push_routes.send_web_push", lambda info, payload: "failed")
+    def _cleanup(*ids):
+        db = SessionLocal()
+        for i in ids:
+            db.query(PushSubscription).filter(PushSubscription.id == i).delete(synchronize_session=False)
+        db.commit()
+        db.close()
 
-    status = _send_and_prune(sub_id, {}, {})
-    assert status == "failed"
+    tag = uuid.uuid4().hex[:8]
+    fail_id = _mk_sub(f"https://push.test/fail_gc_{tag}")
+    exp_id = _mk_sub(f"https://push.test/expired_gc_{tag}")
+    try:
+        # 1. status "failed" → KHÔNG xóa (trước đây xóa sạch khi thiếu VAPID config)
+        monkeypatch.setattr("routes.push_routes.send_web_push", lambda info, payload: "failed")
+        status = _send_and_prune(fail_id, {}, {})
+        assert status == "failed"
+        db = SessionLocal()
+        assert db.query(PushSubscription).filter(PushSubscription.id == fail_id).first() is not None, \
+            "H8: 'failed' không được xóa subscription"
+        db.close()
 
-    # Verify subscription is deleted
-    db = SessionLocal()
-    found = db.query(PushSubscription).filter(PushSubscription.id == sub_id).first()
-    db.close()
-    assert found is None
+        # 2. status "expired" → xóa (sub đã chết)
+        monkeypatch.setattr("routes.push_routes.send_web_push", lambda info, payload: "expired")
+        status = _send_and_prune(exp_id, {}, {})
+        assert status == "expired"
+        db = SessionLocal()
+        assert db.query(PushSubscription).filter(PushSubscription.id == exp_id).first() is None, \
+            "H8: 'expired' phải xóa subscription"
+        db.close()
+    finally:
+        _cleanup(fail_id, exp_id)
 
 

@@ -227,8 +227,8 @@ class TTSService:
         cache_key = normalize_for_cache(f"{cleaned}_{rate}_{pitch}", voice, self._key_hash)
         cache_file = self.cache_dir / f"{cache_key}.mp3"
 
-        if cache_file.exists():
-            return cache_file.read_bytes(), True
+        if await asyncio.to_thread(cache_file.exists):
+            return await asyncio.to_thread(cache_file.read_bytes), True
 
         # In-flight deduplication: if another coroutine is already fetching this exact audio, wait for it
         if cache_key in self._active_tasks:
@@ -264,8 +264,8 @@ class TTSService:
                 )
 
             data = response.content
-            # Save to disk cache (atomic)
-            atomic_write_bytes(cache_file, data)
+            # Save to disk cache (atomic) — offload I/O khỏi event loop (H5)
+            await asyncio.to_thread(atomic_write_bytes, cache_file, data)
             return data
 
         task = asyncio.create_task(_fetch_from_azure())

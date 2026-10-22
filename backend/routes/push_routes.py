@@ -477,7 +477,9 @@ def _send_and_prune(sub_id: int, subscription_info: Dict[str, Any], payload_data
         logger.warning(f"WebPush unexpected error in _send_and_prune: {e}")
         status = "failed"
 
-    if status != "ok":
+    # H8: chỉ xóa subscription ĐÃ CHẾT (expired: 404/410/lệch VAPID). KHÔNG xóa khi "failed"
+    # (vd thiếu VAPID config) — nếu không, admin gửi push trước khi cấu hình sẽ xóa sạch subs.
+    if status == "expired":
         db = SessionLocal()
         try:
             row = db.query(PushSubscription).filter(PushSubscription.id == sub_id).first()

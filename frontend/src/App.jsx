@@ -88,7 +88,7 @@ export default function App() {
     const migrated = migrateAndEnsureFolders(initialSets, loaded);
     return migrated[0]?.id || null;
   });
-  const [showLibrary, setShowLibrary] = useState(true);
+  const [showLibrary, setShowLibrary] = useState(false);
 
   const setsRef = useRef(sets);
   useEffect(() => {

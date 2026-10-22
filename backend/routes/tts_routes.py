@@ -1,11 +1,14 @@
 from pathlib import Path
 from typing import Optional, List
+import logging
 from fastapi import APIRouter, HTTPException, BackgroundTasks, Response, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 import config
 from database import SessionLocal
+from models import User
 from services.tts_service import TTSService, clean_text_for_tts, atomic_write_bytes
 from services.voice_slots import is_local_voice, AZURE_FALLBACK_VOICE, DEFAULT_VOICE
 from services.render_queue import lookup_db, save_audio, enqueue_texts, cache_key_for
@@ -17,8 +20,11 @@ router = APIRouter(tags=["TTS"])
 tts_service = TTSService()
 
 
-def _request_is_admin(request: Request) -> bool:
-    """Tam thoi: giong local chi phuc vu admin (test), con lai ep ve Azure."""
+def _request_is_admin(request: Request, db: Session) -> bool:
+    """Tam thoi: giong local chi phuc vu admin (test), con lai ep ve Azure.
+
+    H1b: check cả DB (is_approved + token_version) chứ không chỉ role trong JWT payload,
+    để admin bị hạ quyền/thu hồi không còn giữ quyền local voice qua token cũ."""
     auth_header = request.headers.get("authorization", "")
     token = auth_header[7:].strip() if auth_header.startswith("Bearer ") else ""
     if not token:
@@ -30,7 +36,20 @@ def _request_is_admin(request: Request) -> bool:
         payload = decode_access_token(token)
     except Exception:
         return False
-    return isinstance(payload, dict) and payload.get("role") == "admin"
+    if not isinstance(payload, dict):
+        return False
+    user_id = payload.get("sub")
+    if not user_id:
+        return False
+    try:
+        user = db.query(User).filter(User.id == int(user_id)).first()
+    except (TypeError, ValueError):
+        return False
+    if not user or not user.is_approved:
+        return False
+    if payload.get("tv", 0) != (user.token_version or 0):
+        return False
+    return user.role == "admin"
 
 class TTSRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=500, description="Text to pronounce (max 500 chars)")
@@ -77,8 +96,12 @@ async def text_to_speech(req: TTSRequest, request: Request):
         voice = req.voice or DEFAULT_VOICE
         rate = req.rate or "0%"
         pitch = req.pitch or "0%"
-        if is_local_voice(voice) and not _request_is_admin(request):
-            voice = AZURE_FALLBACK_VOICE
+        _admin_db = SessionLocal()
+        try:
+            if is_local_voice(voice) and not _request_is_admin(request, _admin_db):
+                voice = AZURE_FALLBACK_VOICE
+        finally:
+            _admin_db.close()
 
         key = cache_key_for(cleaned_input, voice, rate, pitch, service._key_hash)
         farm_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
@@ -211,7 +234,9 @@ async def text_to_speech(req: TTSRequest, request: Request):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        # M5: không lộ chi tiết lỗi nội bộ (có thể chứa Azure key/region) ra client.
+        logging.getLogger("tts").error("TTS synthesis failed: %s", e)
+        raise HTTPException(status_code=500, detail="Speech synthesis failed. Vui lòng thử lại.")
 
 @router.post("/api/tts/prefetch")
 @rate_limit(max_requests=20, window_seconds=60, endpoint_name="tts_prefetch", bypass_authenticated=False)

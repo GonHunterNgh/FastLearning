@@ -341,7 +341,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -376,11 +376,9 @@ async def health():
 
 @app.get("/api/config")
 async def get_config():
+    # M4: chỉ trả boolean flags, KHÔNG lộ URL/region (giảm reconnaissance surface).
     return {
-        "azure_region": config.SPEECH_REGION,
-        "azure_voice": config.SPEECH_VOICE,
         "azure_key_set": bool(config.SPEECH_KEY),
-        "opencode_zen_base_url": config.OPENCODE_ZEN_BASE_URL,
         "opencode_key_set": bool(config.OPENCODE_API_KEY),
     }
 

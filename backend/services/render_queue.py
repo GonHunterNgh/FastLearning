@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import logging
 import re
 from typing import List, Optional
 
@@ -12,6 +13,8 @@ import config
 import models
 from services.tts_service import get_legacy_audio_cache_key, normalize_for_cache, clean_text_for_tts
 from services.voice_slots import AZURE_FALLBACK_VOICE
+
+logger = logging.getLogger("render_queue")
 
 STALE_PROCESSING_SECONDS = 300
 MAX_RENDER_ATTEMPTS = 3
@@ -249,8 +252,8 @@ def prune_audio_cache_if_needed(db: Session, max_rows: int = MAX_DB_AUDIO_CACHE_
             for k in oldest_keys:
                 try:
                     (cache_dir / f"{k}.mp3").unlink(missing_ok=True)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.warning("prune: unlink %s failed: %s", k, e)
             deleted = (
                 db.query(models.AudioCache)
                 .filter(models.AudioCache.cache_key.in_(oldest_keys))
@@ -270,23 +273,25 @@ def prune_audio_cache_if_needed(db: Session, max_rows: int = MAX_DB_AUDIO_CACHE_
                 try:
                     total_size -= victim.stat().st_size
                     victim.unlink(missing_ok=True)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.warning("prune: unlink %s failed: %s", victim, e)
                 try:
                     db.query(models.AudioCache).filter(models.AudioCache.cache_key == victim.stem).delete(synchronize_session=False)
                     db.commit()
-                except Exception:
+                except Exception as e:
+                    logger.warning("prune: DB delete %s failed: %s", victim.stem, e)
                     db.rollback()
         while len(files) > file_limit:
             victim = files.pop(0)
             try:
                 victim.unlink(missing_ok=True)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.warning("prune: unlink %s failed: %s", victim, e)
             try:
                 db.query(models.AudioCache).filter(models.AudioCache.cache_key == victim.stem).delete(synchronize_session=False)
                 db.commit()
-            except Exception:
+            except Exception as e:
+                logger.warning("prune: DB delete %s failed: %s", victim.stem, e)
                 db.rollback()
 
     return deleted

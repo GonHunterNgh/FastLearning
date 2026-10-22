@@ -435,6 +435,16 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
 
     return QuizletScrapeResult(title=title, terms=_enrich_terms_with_ipa(terms))
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """H7: không follow redirect sang host ngoài quizlet.com (SSRF guard).
+
+    urlopen mặc định follow redirect → có thể bị dẫn tới 169.254.169.254/127.0.0.1.
+    Ta re-validate host đích trước khi follow."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        validate_quizlet_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _fetch_html_sync(url: str) -> str:
     safe_url = validate_quizlet_url(url)
     headers = {
@@ -443,8 +453,9 @@ def _fetch_html_sync(url: str) -> str:
         "Accept-Language": "en-US,en;q=0.9",
     }
     req = urllib.request.Request(safe_url, headers=headers)
+    opener = urllib.request.build_opener(_NoRedirectHandler())
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with opener.open(req, timeout=15) as resp:
             return resp.read().decode("utf-8")
     except urllib.error.HTTPError as e:
         if e.code in (403, 429):

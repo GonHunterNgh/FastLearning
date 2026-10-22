@@ -30,6 +30,8 @@ start.sh
 stop.sh
 audio_samples_preview/
 reports/
+*.png
+hermes/
 
 # AI planning & exchange logs
 PLAN.md

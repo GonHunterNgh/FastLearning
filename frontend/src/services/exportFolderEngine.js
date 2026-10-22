@@ -49,17 +49,23 @@ export const DEFAULT_FOLDER_ID = 'folder-default';
 export const DEFAULT_FOLDER_NAME = 'Thư mục mặc định';
 export const DEMO_FOLDER_ID = 'folder-demo';
 export const DEMO_FOLDER_NAME = 'Thư mục Demo';
-export const DEMO_SET_IDS = ['set-guest-trial', 'set-guest-fun-daily'];
+export const DEMO_SET_IDS = ['set-kokoro-trial', 'set-guest-trial', 'set-guest-fun-daily'];
 
 export function migrateAndEnsureFolders(sets = [], folders = []) {
   if (!Array.isArray(sets)) return Array.isArray(folders) ? folders : [];
   const liveSetIds = new Set(sets.map((s) => s.id));
   // Chỉ dọn dẹp setIds không còn tồn tại (self-healing). KHÔNG tự tạo thư mục
   // Demo/mặc định cho các bộ từ mồ côi — người dùng tự quyết định phân loại.
-  const nextFolders = (Array.isArray(folders) ? folders : []).map((f) => ({
-    ...f,
-    setIds: Array.isArray(f.setIds) ? f.setIds.filter((id) => liveSetIds.has(id)) : [],
-  }));
+  const nextFolders = (Array.isArray(folders) ? folders : []).map((f) => {
+    let setIds = Array.isArray(f.setIds) ? f.setIds.filter((id) => liveSetIds.has(id)) : [];
+    if (f.id === DEMO_FOLDER_ID && liveSetIds.has('set-kokoro-trial') && !setIds.includes('set-kokoro-trial')) {
+      setIds = ['set-kokoro-trial', ...setIds];
+    }
+    return {
+      ...f,
+      setIds,
+    };
+  });
   return nextFolders;
 }
 

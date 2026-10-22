@@ -212,5 +212,7 @@ async def get_optional_user(
         if payload.get("tv", 0) != (user.token_version or 0):
             return None
         return user
-    except Exception:
+    except Exception as e:
+        # C3b: log lỗi hạ tầng (DB) thay vì im lặng — vẫn fail-closed (trả None).
+        logger.warning("get_optional_user error: %s", e)
         return None

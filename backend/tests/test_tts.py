@@ -302,3 +302,64 @@ def test_request_is_admin_rejects_revoked_token():
         if sonia_disk.exists():
             sonia_disk.unlink()
 
+
+# ── H1b: admin bị hạ quyền → token cũ không còn dùng local voice ──
+
+def test_admin_toggle_role_revokes_old_token_local_voice():
+    """H1b: _request_is_admin check DB (role) → admin bị hạ quyền không giữ quyền local voice."""
+    from fastapi.testclient import TestClient
+    from main import app
+    from database import SessionLocal
+    import models
+
+    client = TestClient(app)
+
+    login = client.post("/api/auth/login", json={"username": "admin", "password": "123456789"})
+    assert login.status_code == 200
+    admin_token = login.json()["access_token"]
+    admin_id = login.json()["user"]["id"]
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    word = "h1b_toggle_role_test"
+    local_key = cache_key_for(word, DEFAULT_VOICE, "0%", "0%")
+    sonia_key = cache_key_for(word, AZURE_FALLBACK_VOICE, "0%", "0%")
+    local_disk = disk_path(Path(config.AUDIO_CACHE_DIR), local_key)
+    sonia_disk = disk_path(Path(config.AUDIO_CACHE_DIR), sonia_key)
+    atomic_write_bytes(local_disk, b"\xff\xf3mock_local_h1b")
+    atomic_write_bytes(sonia_disk, b"\xff\xf3mock_sonia_h1b")
+
+    try:
+        # Trước khi hạ quyền: admin dùng local voice
+        resp = client.post("/api/tts", json={"text": word, "voice": DEFAULT_VOICE}, headers=headers)
+        assert resp.status_code == 200
+        assert resp.content == b"\xff\xf3mock_local_h1b"
+
+        # Hạ quyền admin -> user (DB)
+        db = SessionLocal()
+        try:
+            admin = db.query(models.User).filter(models.User.id == admin_id).first()
+            admin.role = "user"
+            db.commit()
+        finally:
+            db.close()
+
+        # Token cũ: _request_is_admin check DB -> role không còn admin -> fallback Sonia
+        resp2 = client.post("/api/tts", json={"text": word, "voice": DEFAULT_VOICE}, headers=headers)
+        assert resp2.status_code == 200
+        assert resp2.content == b"\xff\xf3mock_sonia_h1b", \
+            "H1b: token của admin đã hạ quyền phải fallback Sonia"
+
+        # Khôi phục role admin
+        db = SessionLocal()
+        try:
+            admin = db.query(models.User).filter(models.User.id == admin_id).first()
+            admin.role = "admin"
+            db.commit()
+        finally:
+            db.close()
+    finally:
+        if local_disk.exists():
+            local_disk.unlink()
+        if sonia_disk.exists():
+            sonia_disk.unlink()
+

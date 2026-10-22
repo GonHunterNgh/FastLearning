@@ -182,11 +182,29 @@ def test_logout_revokes_token():
     token = res.json()["access_token"]
     assert is_token_revoked(token) is False
 
+    # C2b: token_version trước logout
+    from database import SessionLocal
+    _db = SessionLocal()
+    try:
+        _admin = _db.query(models.User).filter(models.User.username == "admin").first()
+        tv_before = _admin.token_version or 0
+    finally:
+        _db.close()
+
     # Logout
     logout_resp = client.post("/api/auth/logout", headers={"Authorization": f"Bearer {token}"})
     assert logout_resp.status_code == 200
     assert logout_resp.json()["success"] is True
     assert is_token_revoked(token) is True
+
+    # C2b: token_version TĂNG (persist qua restart, không chỉ in-memory)
+    _db = SessionLocal()
+    try:
+        _admin = _db.query(models.User).filter(models.User.username == "admin").first()
+        assert (admin_tv := (_admin.token_version or 0)) == tv_before + 1, \
+            "C2b: logout phải bump token_version (DB-backed)"
+    finally:
+        _db.close()
 
     # Token bị revoked → get_current_user protected endpoint trả 401
     sync_resp = client.post(

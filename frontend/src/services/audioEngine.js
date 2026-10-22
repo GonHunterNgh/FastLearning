@@ -55,6 +55,8 @@ export class AudioEngine {
     this._lastKokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
 
     this.needsResumeOnUserGesture = false;
+    this._needsContextRebirth = false;
+    this._wasBackgrounded = false;
     this._autoUnlockBound = false;
     this._mobilePrimingBound = false;
     this._visibilityHandlerBound = false;
@@ -91,29 +93,60 @@ export class AudioEngine {
     this.handleVisibilityChange = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         this.handleAppBecameVisible();
+      } else if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        this.handleAppBecameHidden();
       }
     };
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pageshow', (e) => {
+        this.handleAppBecameVisible(Boolean(e && e.persisted));
+      });
+      window.addEventListener('pagehide', () => {
+        this.handleAppBecameHidden();
+      });
+    }
   }
 
-  handleAppBecameVisible() {
+  handleAppBecameHidden() {
+    this._wasBackgrounded = true;
+  }
+
+  handleAppBecameVisible(isPersistedBfCache = false) {
+    this._wasBackgrounded = true;
     if (!this.audioCtx) return;
-    if (this.audioCtx.state === 'suspended' || this.audioCtx.state === 'interrupted') {
+    if (this.audioCtx.state === 'suspended' || this.audioCtx.state === 'interrupted' || isPersistedBfCache) {
+      // Trên iOS Safari WebKit: Context bị ngắt do đổi app (nhắn tin/gọi điện)
+      // KHÔNG THỂ resume được trong visibilitychange vì thiếu token User Gesture trực tiếp.
+      // Đánh dấu cần tái sinh context ngay trong cú chạm (touchstart) tiếp theo.
+      this._needsContextRebirth = true;
+      this.needsResumeOnUserGesture = true;
+      this._mobilePrimed = false;
+      this.initAutoUnlock();
+
       if (typeof this.audioCtx.resume === 'function') {
         try {
           const res = this.audioCtx.resume();
           if (res && typeof res.then === 'function') {
             res.then(() => {
-              this.needsResumeOnUserGesture = false;
+              if (this.audioCtx && this.audioCtx.state === 'running') {
+                this._needsContextRebirth = false;
+                this.needsResumeOnUserGesture = false;
+              }
             }).catch(() => {
+              this._needsContextRebirth = true;
               this.needsResumeOnUserGesture = true;
+              this._mobilePrimed = false;
               this.initAutoUnlock();
             });
           } else {
             this.needsResumeOnUserGesture = false;
           }
         } catch (_) {
+          this._needsContextRebirth = true;
           this.needsResumeOnUserGesture = true;
+          this._mobilePrimed = false;
           this.initAutoUnlock();
         }
       } else {
@@ -164,8 +197,31 @@ export class AudioEngine {
     return this.audioCtx;
   }
 
+  teardownAudioContext() {
+    if (this.audioCtx) {
+      try {
+        if (typeof this.audioCtx.close === 'function') {
+          this.audioCtx.close().catch(() => {});
+        }
+      } catch (_) {}
+      this.audioCtx = null;
+    }
+    this._mobilePrimed = false;
+    this._needsContextRebirth = false;
+    if (this._dummyAudio) {
+      try {
+        this._dummyAudio.pause();
+        this._dummyAudio.src = '';
+      } catch (_) {}
+      this._dummyAudio = null;
+    }
+  }
+
   primeMobileAudio() {
     try {
+      if (this._needsContextRebirth || (this.audioCtx && this.audioCtx.state === 'interrupted')) {
+        this.teardownAudioContext();
+      }
       const ctx = this.getOrCreateAudioContext();
       if (this._mobilePrimed && ctx && ctx.state === 'running') {
         return ctx;
@@ -215,7 +271,9 @@ export class AudioEngine {
         const playPromise = this._dummyAudio.play();
         if (playPromise && typeof playPromise.then === 'function') {
           playPromise.then(() => {
-            if (this._dummyAudio) this._dummyAudio.pause();
+            if (this._dummyAudio) {
+              try { this._dummyAudio.pause(); } catch(_) {}
+            }
           }).catch(() => {});
         }
       }
@@ -242,6 +300,7 @@ export class AudioEngine {
     };
 
     window.addEventListener('touchstart', this._mobilePrimingHandler, { passive: true, capture: true });
+    window.addEventListener('touchend', this._mobilePrimingHandler, { passive: true, capture: true });
     window.addEventListener('click', this._mobilePrimingHandler, { passive: true, capture: true });
   }
 
@@ -921,6 +980,7 @@ export class AudioEngine {
   }
 
   async play(cardOrText, customOptions = {}) {
+    this.primeMobileAudio();
     try {
       return await this._playInternal(cardOrText, customOptions);
     } catch (err) {
