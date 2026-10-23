@@ -181,7 +181,11 @@ export default function DailyDueGreetingModal({
               </div>
               <h3 className="daily-featured-title">{topDueSet.title}</h3>
               <div className="daily-featured-meta">
-                <span className="daily-featured-badge">{topDueSet.dueCount} từ vựng cần ôn</span>
+                <span className="daily-featured-badge">
+                  {topDueSet.reviewDueCount > 0
+                    ? `${topDueSet.reviewDueCount} từ cần ôn${topDueSet.newCount > 0 ? ` • ${topDueSet.newCount} từ mới` : ''}`
+                    : `${topDueSet.newCount || topDueSet.dueCount} từ mới cần học`}
+                </span>
                 <span className="daily-featured-total">Tổng bộ: {topDueSet.totalCards} từ</span>
               </div>
 
@@ -194,7 +198,7 @@ export default function DailyDueGreetingModal({
                 }}
               >
                 <Rocket size={17} />
-                <span>Bắt đầu ôn ngay ({topDueSet.dueCount} từ)</span>
+                <span>Bắt đầu học ngay ({topDueSet.dueCount} từ)</span>
               </button>
             </div>
           )}

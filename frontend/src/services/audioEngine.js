@@ -62,6 +62,10 @@ export class AudioEngine {
     this._visibilityHandlerBound = false;
     this.lookaheadIndex = null;
 
+    // Quản lý huỷ phát & race condition khi chuyển thẻ nhanh
+    this.playbackToken = 0;
+    this.activeAbortController = null;
+
     // Lắng nghe từng từ được Kokoro sinh xong (Decoupled per-word instant emit)
     if (kokoroClient && typeof kokoroClient.addWordListener === 'function') {
       this._unsubKokoroWord = kokoroClient.addWordListener(({ word, voice, blob, cacheKey }) => {
@@ -111,6 +115,7 @@ export class AudioEngine {
 
   handleAppBecameHidden() {
     this._wasBackgrounded = true;
+    this.stop();
   }
 
   handleAppBecameVisible(isPersistedBfCache = false) {
@@ -958,6 +963,13 @@ export class AudioEngine {
   }
 
   stop() {
+    this.playbackToken++;
+    if (this.activeAbortController) {
+      try {
+        this.activeAbortController.abort();
+      } catch (_) {}
+      this.activeAbortController = null;
+    }
     if (this.currentPlaybackResolve) {
       const res = this.currentPlaybackResolve;
       this.currentPlaybackResolve = null;
@@ -1031,8 +1043,12 @@ export class AudioEngine {
       : this.getCacheKey(text, voice, rate);
 
     this.stop();
+    const currentToken = this.playbackToken;
+    const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this.activeAbortController = abortController;
 
     if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(cacheKey)) {
+      if (currentToken !== this.playbackToken) return;
       return this._playFromBuffer(cacheKey, useKokoro, numericSpeed, audioCtx);
     }
 
@@ -1046,6 +1062,8 @@ export class AudioEngine {
       }
     }
 
+    if (currentToken !== this.playbackToken) return;
+
     if (!audioUrl) {
       const fetchPromise = (async () => {
         if (useKokoro) {
@@ -1054,6 +1072,7 @@ export class AudioEngine {
             // 1. Nếu từ đó đang gen dở trong worker ngầm: gắn Promise dùng chung ngay
             // 2. Nếu từ đó đang nằm trong prefetch queue: pre-empt ưu tiên gen ngay lập tức
             const blob = await kokoroClient.synthesize(text, kokoroVoice, rate, false);
+            if (currentToken !== this.playbackToken) return null;
             const createdUrl = await this.ingestAudioBlob(text, kokoroVoice, blob, true, cacheKey);
             return createdUrl;
           } catch (kokoroErr) {
@@ -1075,11 +1094,20 @@ export class AudioEngine {
           if (token) headers['Authorization'] = `Bearer ${token}`;
         }
 
-        const response = await fetch('/api/tts', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(payload),
-        });
+        let response;
+        try {
+          response = await fetch('/api/tts', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(payload),
+            signal: abortController ? abortController.signal : undefined,
+          });
+        } catch (fetchErr) {
+          if (fetchErr && (fetchErr.name === 'AbortError' || abortController?.signal?.aborted)) {
+            return null; // Bị hủy do chuyển thẻ nhanh, drop êm thấm
+          }
+          throw fetchErr;
+        }
 
         if (!response.ok) {
           const err = await response.json().catch(() => ({ detail: 'Lỗi phát âm' }));
@@ -1087,6 +1115,7 @@ export class AudioEngine {
         }
 
         const arrayBuffer = await response.arrayBuffer();
+        if (currentToken !== this.playbackToken) return null;
 
         if (audioCtx && typeof audioCtx.decodeAudioData === 'function') {
           try {
@@ -1098,10 +1127,12 @@ export class AudioEngine {
         }
 
         let createdUrl = null;
-        if (typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
-          const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
-          createdUrl = URL.createObjectURL(blob);
-          this.blobCache.set(cacheKey, createdUrl);
+        if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+          try {
+            const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
+            createdUrl = URL.createObjectURL(blob);
+            this.blobCache.set(cacheKey, createdUrl);
+          } catch (_) {}
         }
         this.prefetchedCacheKeys.add(cacheKey);
         return createdUrl;
@@ -1115,6 +1146,8 @@ export class AudioEngine {
       }
     }
 
+    if (currentToken !== this.playbackToken) return;
+
     if (audioCtx && audioCtx.state !== 'running' && this.audioBufferCache.has(cacheKey)) {
       try {
         await audioCtx.resume();
@@ -1127,11 +1160,13 @@ export class AudioEngine {
       }
     }
 
+    if (currentToken !== this.playbackToken) return;
+
     if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(cacheKey)) {
       return this._playFromBuffer(cacheKey, useKokoro, numericSpeed, audioCtx, audioUrl);
     }
 
-    if (!audioUrl) return;
+    if (!audioUrl || currentToken !== this.playbackToken) return;
     return this.fallbackHTML5Play(audioUrl, useKokoro ? numericSpeed : 1.0);
   }
 

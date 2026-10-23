@@ -129,7 +129,8 @@ self.addEventListener('push', (event) => {
     tag: data.tag || 'quizfast-reminder',
     renotify: true,
     data: {
-      url: data.url || '/',
+      url: data.url || (data.setId ? `/?open_set=${encodeURIComponent(data.setId)}` : '/'),
+      setId: data.setId || data.set_id || null,
     },
     actions: [
       { action: 'open_app', title: '🚀 Vào học ngay' },
@@ -145,15 +146,33 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  const notifData = event.notification.data || {};
+  let targetUrl = notifData.url || '/';
+  let setId = notifData.setId || notifData.set_id || null;
+
+  if (!setId && targetUrl.includes('open_set=')) {
+    try {
+      const parsedUrl = new URL(targetUrl, self.location.origin);
+      setId = parsedUrl.searchParams.get('open_set');
+    } catch (_) {}
+  }
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
+      // 1. Nếu đã có tab đang mở: focus và chuyển hướng / phát postMessage
       for (const client of clientList) {
-        if (client.url && 'focus' in client) {
-          return client.focus();
+        if ('focus' in client) {
+          await client.focus();
+          if (setId && 'postMessage' in client) {
+            client.postMessage({ type: 'NOTIFICATION_OPEN_SET', setId, url: targetUrl });
+          }
+          if ('navigate' in client && targetUrl !== '/') {
+            return client.navigate(targetUrl);
+          }
+          return;
         }
       }
+      // 2. Nếu chưa có tab nào, mở cửa sổ mới
       if (self.clients.openWindow) {
         return self.clients.openWindow(targetUrl);
       }

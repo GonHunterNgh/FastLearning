@@ -275,13 +275,18 @@ export default function ImportModal({
     }
 
     if (detectedUrls.length > 1) {
+      const userPrefix = setTitle.trim();
       const items = detectedUrls.map((url, idx) => {
         const qidMatch = url.match(/quizlet\.com\/(?:[a-zA-Z]{2}\/)?(\d+)(?:\/([a-zA-Z0-9_-]+))?/);
-        const slug = qidMatch && qidMatch[2] ? qidMatch[2].replace(/-/g, ' ') : '';
-        const title = slug ? slug.charAt(0).toUpperCase() + slug.slice(1) : `Bộ từ Quizlet ${idx + 1}`;
+        let rawSlug = qidMatch && qidMatch[2] ? qidMatch[2] : '';
+        // Loại bỏ hậu tố thừa -flash-cards, format slug thành tên đẹp
+        rawSlug = rawSlug.replace(/[-_]?(flash[-_]?cards|flashcards)$/i, '');
+        const slug = rawSlug.replace(/[-_]+/g, ' ').trim();
+        const baseTitle = slug ? slug.charAt(0).toUpperCase() + slug.slice(1) : `Bài ${idx + 1}`;
+        const finalItemTitle = userPrefix ? `${userPrefix} - ${baseTitle}` : baseTitle;
         return {
           id: `qz-batch-${Date.now()}-${idx}`,
-          title,
+          title: finalItemTitle,
           quizletUrl: url,
         };
       });

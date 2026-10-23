@@ -221,3 +221,21 @@ test('5. safeSetItem handles edge cases (undefined localStorage, non-serializabl
   const result = safeSetItem('circular_key', circular);
   assert.strictEqual(result, false, 'Circular object should safely fail without throwing unhandled error');
 });
+
+test('6. getActiveSetId sanitizes against phantom set IDs not in current sets', async () => {
+  const { getActiveSetId, setActiveSetId } = await import('../src/services/storage.js');
+  const availableSets = [
+    { id: 'set-real-1', title: 'Set Real 1', cards: [] },
+    { id: 'set-real-2', title: 'Set Real 2', cards: [] },
+  ];
+
+  // Set phantom ID
+  setActiveSetId('set-phantom-deleted');
+  const resolved = getActiveSetId(availableSets);
+  assert.strictEqual(resolved, 'set-real-1', 'Phantom set id must fallback to first available set');
+
+  // Set valid ID
+  setActiveSetId('set-real-2');
+  const resolvedValid = getActiveSetId(availableSets);
+  assert.strictEqual(resolvedValid, 'set-real-2', 'Valid set id must be preserved');
+});

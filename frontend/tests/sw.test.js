@@ -95,6 +95,7 @@ test('TDD: precache list đúng shell prod, KHÔNG chứa /src/* dev path', asyn
 test('TDD: activate xoá cache version cũ, giữ cache version hiện tại và giữ nguyên transformers-cache / kokoro-voices khi deploy mới', async () => {
   const { listeners, cacheStores } = loadServiceWorker({ search: '?v=v2' });
   cacheStores['quizfast-v1'] = new Map();
+  cacheStores['quizfast-v2'] = new Map();
   cacheStores['transformers-cache'] = new Map([['model', { ok: true }]]);
   cacheStores['kokoro-voices'] = new Map([['voice', { ok: true }]]);
   await runWaitUntil(listeners.activate);
@@ -175,4 +176,37 @@ test('TDD: static asset đã precache trả từ cache, không chạm network', 
   });
   const res = await responded;
   assert.ok(res && res.ok);
+});
+
+test('TDD: notificationclick focus tab hiện có, gửi postMessage và gọi navigate', async () => {
+  const sw = loadServiceWorker();
+  let focused = false;
+  let navigatedTo = null;
+  let postedMessages = [];
+
+  const mockClient = {
+    focus: async () => { focused = true; },
+    navigate: async (url) => { navigatedTo = url; },
+    postMessage: (msg) => { postedMessages.push(msg); },
+  };
+
+  sw.sandbox.self.clients.matchAll = async () => [mockClient];
+
+  let notifClosed = false;
+  const mockNotification = {
+    close: () => { notifClosed = true; },
+    data: {
+      url: '/?open_set=set-due-123',
+      setId: 'set-due-123',
+    },
+  };
+
+  await runWaitUntil(sw.listeners.notificationclick, { notification: mockNotification });
+
+  assert.ok(notifClosed, 'Notification phải được đóng');
+  assert.ok(focused, 'Tab phải được focus');
+  assert.equal(navigatedTo, '/?open_set=set-due-123', 'Tab phải được điều hướng tới đúng URL');
+  assert.equal(postedMessages.length, 1);
+  assert.equal(postedMessages[0].type, 'NOTIFICATION_OPEN_SET');
+  assert.equal(postedMessages[0].setId, 'set-due-123');
 });

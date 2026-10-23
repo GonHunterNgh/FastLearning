@@ -86,6 +86,11 @@ export default function App() {
     const loaded = getFolders();
     const initialSets = getSets();
     const migrated = migrateAndEnsureFolders(initialSets, loaded);
+    const initialActiveSetId = getActiveSetId(initialSets);
+    if (initialActiveSetId) {
+      const parentFolder = migrated.find((f) => Array.isArray(f.setIds) && f.setIds.includes(initialActiveSetId));
+      if (parentFolder) return parentFolder.id;
+    }
     return migrated[0]?.id || null;
   });
   const [showLibrary, setShowLibrary] = useState(false);
@@ -284,17 +289,18 @@ export default function App() {
 
   const { confirmDialog } = useConfirm();
 
-  // Share Set Link URL Parameter Detection
+  // Share Set & Notification Link URL Parameter Detection
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      const shareId = params.get('share_set') || params.get('set') || params.get('set_id');
+      const shareId = params.get('open_set') || params.get('share_set') || params.get('set') || params.get('set_id');
       if (!shareId) return;
 
       const existing = sets.find((s) => s.id === shareId);
       if (existing) {
         setActiveId(shareId);
         setActiveSetId(shareId);
+        setShowLibrary(false);
       } else {
         fetchSharedSet(shareId).then((found) => {
           if (found) {
@@ -306,7 +312,8 @@ export default function App() {
             });
             setActiveId(found.id);
             setActiveSetId(found.id);
-            toast(`Đã nạp học phần được chia sẻ: "${found.title}"!`, { type: 'success' });
+            setShowLibrary(false);
+            toast(`Đã nạp học phần: "${found.title}"!`, { type: 'success' });
           }
         });
       }
@@ -800,14 +807,6 @@ export default function App() {
     }
   }, [filteredSets, activeSetId]);
 
-  // Thư mục rỗng không bao giờ vào màn học-trống: trả về Thư viện
-  // (giao diện rỗng ở Thư viện đồng nhất 3 nút như thư mục có bộ).
-  useEffect(() => {
-    if (!showLibrary && activeFolderId && filteredSets.length === 0) {
-      setShowLibrary(true);
-    }
-  }, [showLibrary, activeFolderId, filteredSets.length]);
-
   // Student keeps their last active set (no auto-forcing activeSetId when new schedule arrives)
   // The new schedule is prominently announced via Notification Bell and can be opened with 1 click.
 
@@ -839,8 +838,29 @@ export default function App() {
       setActiveMode('learn');
       setActiveStudyMode('learn');
     }
+    // Set focus: ensure activeFolderId contains this set so user is never locked out
+    if (id && id !== '__global_due__') {
+      const parentFolder = foldersRef.current?.find((f) => Array.isArray(f.setIds) && f.setIds.includes(id));
+      if (parentFolder) {
+        setActiveFolderId(parentFolder.id);
+      }
+    }
     scrollToTop();
   }, [scrollToTop]);
+
+  // Service Worker push notification click postMessage listener
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.serviceWorker) return;
+    const handleMessage = (event) => {
+      if (event.data && event.data.type === 'NOTIFICATION_OPEN_SET' && event.data.setId) {
+        handleSelectSet(event.data.setId);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleMessage);
+    };
+  }, [handleSelectSet]);
 
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
 
@@ -1780,7 +1800,7 @@ export default function App() {
             </div>
 
             {/* Mode Navigation Tabs (Học & Ôn tập / Ghép thẻ / Chính tả) */}
-            {showLibrary || (activeFolderId && filteredSets.length === 0) ? (
+            {showLibrary ? (
               <LibraryHome
                 folders={folders}
                 sets={sets}
@@ -1805,6 +1825,21 @@ export default function App() {
               />
             ) : (
             <>
+            {activeSet?.isScheduledToday && (
+              <div className="raised-scheduled-banner">
+                <div className="raised-tag-row">
+                  <span className="raised-glow-pill">📢 BÀI HỌC THEO LỊCH</span>
+                  <span className="raised-class-pill">
+                    {activeSet.scheduleClass === 'all' ? 'Toàn trung tâm' : (activeSet.scheduleClass || 'Lớp học')}
+                  </span>
+                </div>
+                <div className="raised-banner-desc">
+                  {activeSet.scheduleNote
+                    ? `📝 "${activeSet.scheduleNote}"`
+                    : 'Giáo viên đã lên lịch học cho bộ từ này hôm nay. Hãy hoàn thành các từ vựng bên dưới nhé!'}
+                </div>
+              </div>
+            )}
             <ModeNavigation
               activeMode={activeMode}
               onSelectMode={handleSelectMode}

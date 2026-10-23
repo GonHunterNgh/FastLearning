@@ -15,7 +15,7 @@ globalThis.fetch = async (url, options = {}) => {
   return { ok: true, status: 200, json: async () => ({ success: true }) };
 };
 
-const { syncUserData, fetchUserData } = await import('../src/services/auth.js');
+const { syncUserData, fetchUserData, getOfflineSyncQueue, clearOfflineSyncQueue, processOfflineSyncQueue } = await import('../src/services/auth.js');
 
 const setA = {
   id: 'set-a',
@@ -148,4 +148,65 @@ test('TDD: payload lớn (> 5 sets) được chunk thành từng đợt 5 sets v
   assert.equal(chunk3.sets.length, 2);
   assert.equal(chunk3.folders.length, 1, 'Đợt cuối cùng mới gửi kèm folders');
 });
+
+test('TDD: Offline Sync Queue lưu trữ payload khi mạng lỗi 500 và tự động sync lại khi processOfflineSyncQueue', async () => {
+  clearOfflineSyncQueue();
+  const failingSet = {
+    id: 'set-offline-1',
+    title: 'Offline Set',
+    description: '',
+    createdAt: '2026-10-20T00:00:00.000Z',
+    cards: [{ id: 'c-off-1', term: 'apple', definition: 'táo' }],
+  };
+
+  // Giả lập server lỗi 500
+  globalThis.fetch = async (url, options = {}) => {
+    return { ok: false, status: 500, json: async () => ({ detail: 'internal error' }) };
+  };
+
+  await syncUserData([failingSet], [], { immediate: true });
+  const queued = getOfflineSyncQueue();
+  assert.ok(queued, 'Payload phải được lưu vào offline queue');
+  assert.equal(queued.sets.length, 1);
+  assert.equal(queued.sets[0].id, 'set-offline-1');
+
+  // Giả lập server hồi phục 200
+  let synced = false;
+  globalThis.fetch = async (url, options = {}) => {
+    synced = true;
+    return { ok: true, status: 200, json: async () => ({ success: true }) };
+  };
+
+  await processOfflineSyncQueue();
+  assert.ok(synced, 'processOfflineSyncQueue phải gọi fetch sync lên server');
+  assert.equal(getOfflineSyncQueue(), null, 'Sau khi sync thành công, queue phải được dọn sạch');
+});
+
+test('TDD: Circuit breaker kích hoạt khi 401 hoặc 403, không lưu vào offline queue', async () => {
+  clearOfflineSyncQueue();
+  const authFailingSet = {
+    id: 'set-auth-fail',
+    title: 'Auth Fail Set',
+    description: '',
+    createdAt: '2026-10-20T00:00:00.000Z',
+    cards: [{ id: 'c-af-1', term: 'cat', definition: 'mèo' }],
+  };
+
+  // Giả lập 401 Unauthorized
+  globalThis.fetch = async (url, options = {}) => {
+    return { ok: false, status: 401, json: async () => ({ detail: 'token expired' }) };
+  };
+
+  await syncUserData([authFailingSet], [], { immediate: true });
+  assert.equal(getOfflineSyncQueue(), null, 'Circuit breaker: 401 tuyệt đối không lưu vào offline queue');
+
+  // Giả lập 403 Forbidden
+  globalThis.fetch = async (url, options = {}) => {
+    return { ok: false, status: 403, json: async () => ({ detail: 'pending approval' }) };
+  };
+
+  await syncUserData([authFailingSet], [], { immediate: true });
+  assert.equal(getOfflineSyncQueue(), null, 'Circuit breaker: 403 tuyệt đối không lưu vào offline queue');
+});
+
 

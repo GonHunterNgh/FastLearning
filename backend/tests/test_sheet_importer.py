@@ -40,3 +40,33 @@ async def test_parse_invalid_google_sheet_url():
     with pytest.raises(ValueError) as exc:
         await parse_google_sheet_url("https://invalid-url.com")
     assert "không hợp lệ" in str(exc.value)
+
+@pytest.mark.asyncio
+async def test_sheet_title_heuristics(monkeypatch):
+    import services.sheet_service as ss
+
+    test_url = "https://docs.google.com/spreadsheets/d/12FclRpt7-Rrs0Ctvj3FxT0GQexwcwpy_ryUbuqciYTw/edit"
+    sample_sheet_html = '''
+    <html>
+        <body>
+            <ul id="sheet-menu"><li><a href="#gid=0">Tab 1</a></li></ul>
+        </body>
+    </html>
+    '''
+    # CSV content with STT (1), Status (Đã học), Date (12/10), Topic Title, and Quizlet URL
+    sample_csv = '''"1","Đã học","12/10","Unit 5: Sustainable Future","https://quizlet.com/999/unit-5"
+"2","TRUE","","IELTS Vocabulary Topic Technology","https://quizlet.com/888/tech"
+'''
+    def mock_fetch(url):
+        if "htmlview" in url:
+            return sample_sheet_html
+        return sample_csv
+
+    monkeypatch.setattr(ss, "_fetch_url_sync", mock_fetch)
+
+    result = await parse_google_sheet_url(test_url)
+    assert result["success"] is True
+    assert len(result["items"]) == 2
+    assert result["items"][0]["title"] == "Unit 5: Sustainable Future"
+    assert result["items"][1]["title"] == "IELTS Vocabulary Topic Technology"
+

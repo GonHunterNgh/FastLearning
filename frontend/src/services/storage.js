@@ -434,10 +434,15 @@ if (typeof window !== 'undefined') {
   });
 }
 
-export function getActiveSetId() {
+export function getActiveSetId(currentSets = null) {
   const saved = localStorage.getItem(STORAGE_KEY_ACTIVE);
-  if (saved) return saved;
-  const sets = getSets();
+  const sets = Array.isArray(currentSets) && currentSets.length > 0 ? currentSets : getSets();
+  if (saved) {
+    if (saved === '__global_due__') return saved;
+    if (Array.isArray(sets) && sets.some((s) => s.id === saved)) {
+      return saved;
+    }
+  }
   return sets[0]?.id || 'set-kokoro-trial';
 }
 

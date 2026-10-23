@@ -27,7 +27,9 @@ export function toast(message, options = {}) {
   if (key && items.some((t) => t.key === key)) return null;
   const ms = duration ?? (type === 'error' ? 8000 : 4000);
   const id = ++seq;
-  const item = { id, message, type, key, action, timer: setTimeout(() => dismissToast(id), ms) };
+  const timer = setTimeout(() => dismissToast(id), ms);
+  if (typeof timer?.unref === 'function') timer.unref();
+  const item = { id, message, type, key, action, timer };
   items = [...items, item];
   while (items.length > MAX_TOASTS) {
     const oldest = items[0];

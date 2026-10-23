@@ -36,3 +36,27 @@ test('TDD: streak records activity for today and yesterday sequentially', () => 
   assert.equal(act2.currentStreak, 1);
   assert.equal(act2.cardsStudiedToday, 8);
 });
+
+test('TDD: streak progression using simulatedDate across multiple consecutive days', () => {
+  const mockStorage = {};
+  globalThis.localStorage = {
+    getItem: (k) => mockStorage[k] || null,
+    setItem: (k, v) => { mockStorage[k] = String(v); },
+    removeItem: (k) => { delete mockStorage[k]; },
+  };
+
+  // Day 1
+  const d1 = recordStudyActivity(10, 'u_sim', '2026-10-01');
+  assert.equal(d1.currentStreak, 1);
+  assert.equal(d1.lastStudyDate, '2026-10-01');
+
+  // Day 2 (Consecutive)
+  const d2 = recordStudyActivity(15, 'u_sim', '2026-10-02');
+  assert.equal(d2.currentStreak, 2);
+  assert.equal(d2.bestStreak, 2);
+
+  // Day 4 (Missed Day 3 -> Streak resets to 1)
+  const d4 = recordStudyActivity(5, 'u_sim', '2026-10-04');
+  assert.equal(d4.currentStreak, 1);
+  assert.equal(d4.bestStreak, 2, 'Best streak remains 2');
+});

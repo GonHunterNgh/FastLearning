@@ -9,15 +9,24 @@ function streakKeyFor(userId) {
   return `${STREAK_KEY_PREFIX}__${uid}`;
 }
 
-export function todayVN() {
+export function todayVN(simulatedDate = null) {
+  if (simulatedDate) return simulatedDate;
   return new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
-export function yesterdayVN() {
+export function yesterdayVN(simulatedDate = null) {
+  if (simulatedDate) {
+    const [y, m, d] = simulatedDate.split('-').map(Number);
+    const dateObj = new Date(y, m - 1, d - 1);
+    const yStr = dateObj.getFullYear();
+    const mStr = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const dStr = String(dateObj.getDate()).padStart(2, '0');
+    return `${yStr}-${mStr}-${dStr}`;
+  }
   return new Date(Date.now() + 7 * 3600 * 1000 - 24 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
-export function getStreakData(userId) {
+export function getStreakData(userId, simulatedDate = null) {
   try {
     const raw = localStorage.getItem(streakKeyFor(userId));
     if (!raw) {
@@ -29,8 +38,8 @@ export function getStreakData(userId) {
       };
     }
     const data = JSON.parse(raw);
-    const today = todayVN();
-    const yesterday = yesterdayVN();
+    const today = todayVN(simulatedDate);
+    const yesterday = yesterdayVN(simulatedDate);
 
     // Check if streak was broken (last study was before yesterday)
     let currentStreak = data.currentStreak || 0;
@@ -49,11 +58,11 @@ export function getStreakData(userId) {
   }
 }
 
-export function recordStudyActivity(cardsCount = 1, userId) {
+export function recordStudyActivity(cardsCount = 1, userId, simulatedDate = null) {
   try {
-    const current = getStreakData(userId);
-    const today = todayVN();
-    const yesterday = yesterdayVN();
+    const current = getStreakData(userId, simulatedDate);
+    const today = todayVN(simulatedDate);
+    const yesterday = yesterdayVN(simulatedDate);
 
     let newStreak = current.currentStreak;
     let cardsToday = current.cardsStudiedToday + cardsCount;
@@ -84,6 +93,6 @@ export function recordStudyActivity(cardsCount = 1, userId) {
     localStorage.setItem(streakKeyFor(userId), JSON.stringify(payload));
     return payload;
   } catch (e) {
-    return { currentStreak: 1, lastStudyDate: todayVN(), bestStreak: 1, cardsStudiedToday: cardsCount };
+    return { currentStreak: 1, lastStudyDate: todayVN(simulatedDate), bestStreak: 1, cardsStudiedToday: cardsCount };
   }
 }

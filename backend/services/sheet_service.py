@@ -10,6 +10,37 @@ _ALLOWED_SHEET_HOSTS = ("docs.google.com", "sheets.google.com", "google.com",
                         "googleapis.com", "gstatic.com", "googleusercontent.com")
 
 
+_STATUS_BLACKLIST = {
+    'true', 'false', 'check', 'x', 'v', 'done', 'đã học', 'chưa học', 'chưa',
+    'hoàn thành', 'yes', 'no', 'ok', 'stt', 'link', 'status', 'trạng thái', 'stt.'
+}
+
+def _score_title_candidate(cell_clean: str) -> float:
+    lower = cell_clean.lower().strip()
+    if lower in _STATUS_BLACKLIST:
+        return -1000.0
+    if lower.startswith('http://') or lower.startswith('https://'):
+        return -1000.0
+    if re.match(r'^\d+$', lower):
+        return -1000.0
+    if re.match(r'^\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?$', lower):
+        return -1000.0
+    if len(cell_clean) < 2:
+        return -1000.0
+
+    score = float(len(cell_clean))
+    keywords = ('unit', 'bài', 'lesson', 'topic', 'chủ đề', 'từ vựng', 'vocab', 'day', 'tiết', 'session', 'ielts', 'toeic')
+    if any(k in lower for k in keywords):
+        score += 150.0
+
+    if ' ' in cell_clean:
+        score += 30.0
+
+    if re.search(r'[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]', lower):
+        score += 20.0
+
+    return score
+
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """H7: chỉ cho redirect sang host Google (SSRF guard)."""
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -88,10 +119,9 @@ async def parse_google_sheet_url(sheet_url: str) -> Dict[str, Any]:
             rows = list(reader)
 
             for r_idx, row in enumerate(rows):
-                # Search for quizlet link in cells
                 quizlet_url = None
-                title_cand = None
                 date_cand = None
+                title_candidates = []
 
                 for c_idx, cell in enumerate(row):
                     cell_clean = cell.strip()
@@ -102,14 +132,20 @@ async def parse_google_sheet_url(sheet_url: str) -> Dict[str, Any]:
                     if q_m:
                         quizlet_url = q_m.group(0).split('?')[0] # normalize URL without tracking params
                     else:
-                        # Check if date format (d/m/y)
                         if re.match(r'^\d{1,2}/\d{1,2}(?:/\d{2,4})?$', cell_clean):
                             date_cand = cell_clean
-                        elif not title_cand and len(cell_clean) > 1 and not cell_clean.lower().startswith('http') and cell_clean not in ['TRUE', 'FALSE', 'CHECK']:
-                            title_cand = cell_clean
+                        else:
+                            score = _score_title_candidate(cell_clean)
+                            if score > 0:
+                                title_candidates.append((score, cell_clean))
 
                 if quizlet_url and quizlet_url not in seen_urls:
                     seen_urls.add(quizlet_url)
+                    title_cand = None
+                    if title_candidates:
+                        title_candidates.sort(key=lambda x: x[0], reverse=True)
+                        title_cand = title_candidates[0][1]
+
                     final_title = title_cand or f"{tab_name} - Bài {len(items) + 1}"
                     items.append({
                         "id": f"{gid}-{r_idx}",

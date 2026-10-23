@@ -68,7 +68,26 @@ export function initCardSRS(card, todayStr = getTodayDateString()) {
 }
 
 /**
- * Kiểm tra xem thẻ có đến hạn học/ôn hôm nay hoặc quá hạn không.
+ * Kiểm tra xem thẻ là thẻ mới chưa từng học/ôn không.
+ */
+export function isCardNew(card) {
+  if (!card || !card.srs) return true;
+  const stage = card.srs.stage;
+  const state = card.srs.state;
+  return stage === undefined || stage === 0 || state === 'new' || !card.srs.lastReviewedDate;
+}
+
+/**
+ * Kiểm tra xem thẻ có phải là thẻ đã học trước đây và đang đến hạn ôn tập hôm nay không.
+ */
+export function isCardDueForReview(card, todayStr = getTodayDateString()) {
+  if (!card || !card.srs || !card.srs.dueDate) return false;
+  if (isCardNew(card)) return false;
+  return card.srs.dueDate <= todayStr;
+}
+
+/**
+ * Kiểm tra xem thẻ có đến hạn học/ôn hôm nay hoặc quá hạn không (bao gồm cả thẻ mới).
  */
 export function isCardDue(card, todayStr = getTodayDateString()) {
   if (!card || !card.srs || !card.srs.dueDate) {
@@ -80,7 +99,11 @@ export function isCardDue(card, todayStr = getTodayDateString()) {
 /**
  * Lọc danh sách các thẻ đến hạn cần học/ôn tập hôm nay.
  */
-export function getDueCards(cards = [], todayStr = getTodayDateString()) {
+export function getDueCards(cards = [], todayStr = getTodayDateString(), options = {}) {
+  const { reviewOnly = false } = options;
+  if (reviewOnly) {
+    return cards.filter((card) => isCardDueForReview(card, todayStr));
+  }
   return cards.filter((card) => isCardDue(card, todayStr));
 }
 
@@ -284,10 +307,19 @@ export function getSetsWithDueSummary(sets = [], todayStr = getTodayDateString()
       totalDueCards += dueCards.length;
       const urgencyScore = oldestOverdueDays * 100 + dueCards.length;
 
+      let newCount = 0;
+      let reviewDueCount = 0;
+      for (const c of dueCards) {
+        if (isCardNew(c)) newCount++;
+        else reviewDueCount++;
+      }
+
       dueSets.push({
         id: s.id,
         title: s.title,
         dueCount: dueCards.length,
+        newCount,
+        reviewDueCount,
         totalCards: s.cards.length,
         oldestOverdueDays,
         urgencyScore,

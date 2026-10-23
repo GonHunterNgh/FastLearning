@@ -406,7 +406,10 @@ export default function Header({
                 <button
                   type="button"
                   className={`btn btn-icon header-notif-btn ${(dueSets.length > 0 || todaySchedules.length > 0) ? 'has-due' : ''}`}
-                  onClick={() => setIsNotifOpen((prev) => !prev)}
+                  onClick={() => {
+                    setIsNotifOpen((prev) => !prev);
+                    setIsDrawerOpen(false);
+                  }}
                   title={(dueSets.length > 0 || todaySchedules.length > 0) ? `${dueSets.length + todaySchedules.length} thông báo học tập hôm nay` : 'Không có thông báo'}
                   aria-label="Thông báo học phần tới hạn"
                   aria-expanded={isNotifOpen}
@@ -455,6 +458,7 @@ export default function Header({
                                 className="btn btn-primary btn-sm notif-top-action-btn"
                                 onClick={() => {
                                   setIsNotifOpen(false);
+                                  setIsDrawerOpen(false);
                                   if (onSelectSet) onSelectSet(sc.set_id);
                                 }}
                               >
@@ -486,6 +490,7 @@ export default function Header({
                                 }}
                                 onClick={() => {
                                   setIsNotifOpen(false);
+                                  setIsDrawerOpen(false);
                                   onStartGlobalDue();
                                 }}
                               >
@@ -514,6 +519,7 @@ export default function Header({
                                 className="btn btn-primary btn-sm notif-top-action-btn"
                                 onClick={() => {
                                   setIsNotifOpen(false);
+                                  setIsDrawerOpen(false);
                                   if (onStartSetDue) onStartSetDue(topDueSet.id);
                                 }}
                               >
@@ -534,6 +540,7 @@ export default function Header({
                                     className="notif-set-item"
                                     onClick={() => {
                                       setIsNotifOpen(false);
+                                      setIsDrawerOpen(false);
                                       if (onStartSetDue) onStartSetDue(s.id);
                                     }}
                                   >
@@ -549,6 +556,7 @@ export default function Header({
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         setIsNotifOpen(false);
+                                        setIsDrawerOpen(false);
                                         if (onStartSetDue) onStartSetDue(s.id);
                                       }}
                                       title={`Học ${s.title}`}

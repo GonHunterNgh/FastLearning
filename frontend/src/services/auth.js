@@ -3,6 +3,67 @@ import { toast } from './toast.js';
 
 const TOKEN_KEY = 'quizfast_token_v1';
 const USER_KEY = 'quizfast_user_v1';
+const OFFLINE_SYNC_QUEUE_KEY = 'quizfast_offline_sync_queue_v1';
+
+export function getOfflineSyncQueue() {
+  if (typeof localStorage === 'undefined') return null;
+  const raw = localStorage.getItem(OFFLINE_SYNC_QUEUE_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function enqueueOfflineSync(payload) {
+  if (typeof localStorage === 'undefined' || !payload) return;
+  try {
+    const queueData = {
+      sets: payload.sets || [],
+      folders: payload.folders || [],
+      timestamp: Date.now(),
+    };
+    localStorage.setItem(OFFLINE_SYNC_QUEUE_KEY, JSON.stringify(queueData));
+  } catch (e) {
+    console.warn('Failed to enqueue offline sync:', e);
+  }
+}
+
+export function clearOfflineSyncQueue() {
+  if (typeof localStorage === 'undefined') return;
+  localStorage.removeItem(OFFLINE_SYNC_QUEUE_KEY);
+}
+
+let syncRetryCount = 0;
+let syncRetryTimer = null;
+
+export async function processOfflineSyncQueue() {
+  const queued = getOfflineSyncQueue();
+  if (!queued) return;
+  const token = getAuthToken();
+  if (!token) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+  const result = await executeCloudSync({ sets: queued.sets, folders: queued.folders });
+  if (result && result.success) {
+    clearOfflineSyncQueue();
+    syncRetryCount = 0;
+    if (syncRetryTimer) {
+      clearTimeout(syncRetryTimer);
+      syncRetryTimer = null;
+    }
+  } else {
+    syncRetryCount++;
+    const delay = Math.min(1000 * Math.pow(2, syncRetryCount - 1), 15000);
+    if (syncRetryTimer) clearTimeout(syncRetryTimer);
+    syncRetryTimer = setTimeout(() => {
+      syncRetryTimer = null;
+      processOfflineSyncQueue();
+    }, delay);
+    if (typeof syncRetryTimer?.unref === 'function') syncRetryTimer.unref();
+  }
+}
 
 export function getAuthToken() {
   return localStorage.getItem(TOKEN_KEY) || '';
@@ -29,6 +90,7 @@ export function setAuthSession(token, user) {
 export function clearAuthSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  clearOfflineSyncQueue();
   syncSnapshot = snapshotFromCloudData(null);
   pendingSyncPayload = null;
 }
@@ -269,10 +331,20 @@ async function executeCloudSync(payload, options = {}) {
     }
 
     lastFailedPayload = null;
+    clearOfflineSyncQueue();
     return { success: true };
   } catch (err) {
     console.warn('Cloud sync background error:', err);
     lastFailedPayload = payload;
+
+    // Circuit breaker: Nếu 401 hoặc 403, không lưu vào hàng đợi offline sync (tránh retry lặp vô tận)
+    if (httpStatus === 401 || httpStatus === 403) {
+      clearOfflineSyncQueue();
+    } else {
+      // Lỗi mạng hoặc HTTP >= 500: Lưu vào queue offline để bảo đảm Zero-Loss
+      enqueueOfflineSync(payload);
+    }
+
     // Hiện nguyên nhân thật để user tự xử lý đúng cách (401: login lại; 403: chờ duyệt)
     // thay vì câu chung chung khiến mọi lỗi trông giống nhau.
     const syncMsg =
@@ -351,10 +423,23 @@ if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', () => {
     flushSyncUserData({ isUnload: true });
   });
-  window.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      flushSyncUserData({ isUnload: true });
+  window.addEventListener('pagehide', () => {
+    flushSyncUserData({ isUnload: true });
+  });
+  if (typeof document !== 'undefined') {
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('freeze', () => {
+        flushSyncUserData({ isUnload: true });
+      });
     }
+    window.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        flushSyncUserData({ isUnload: true });
+      }
+    });
+  }
+  window.addEventListener('online', () => {
+    processOfflineSyncQueue();
   });
 }
 

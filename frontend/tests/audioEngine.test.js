@@ -735,5 +735,75 @@ test('Cross-Deck Cascade Ripple: khi hoàn tất bộ hiện tại, nạp trư�
   }
 });
 
+test('PlaybackToken & Abort: Lướt thẻ nhanh (Card 1 -> Card 2) tăng token và drop fetch cũ không phát đè', async () => {
+  let playBufferCalls = [];
+  class MockCtx {
+    constructor() {
+      this.state = 'running';
+      this.destination = {};
+    }
+    resume() {
+      return Promise.resolve();
+    }
+    addEventListener() {}
+    removeEventListener() {}
+    createBufferSource() {
+      return {
+        buffer: null,
+        connect() {},
+        start() {},
+        onended: null,
+      };
+    }
+    decodeAudioData(ab) {
+      return Promise.resolve({ length: 100 });
+    }
+  }
+
+  const engine = new AudioEngine({ AudioContextClass: MockCtx });
+  engine._playFromBuffer = (key) => {
+    playBufferCalls.push(key);
+    return Promise.resolve();
+  };
+
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (url, opts) => {
+      return new Promise((resolve, reject) => {
+        if (opts?.signal) {
+          opts.signal.addEventListener('abort', () => {
+            const err = new Error('The operation was aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
+        }
+        setTimeout(() => {
+          resolve({
+            ok: true,
+            arrayBuffer: () => Promise.resolve(new ArrayBuffer(10)),
+          });
+        }, 30);
+      });
+    };
+
+    // Card 1 bắt đầu phát
+    const p1 = engine.play('word1_slow');
+    assert.equal(engine.playbackToken, 1);
+
+    // Người dùng quẹt sang Card 2 sau 5ms (khi Card 1 còn đang fetch)
+    const p2 = engine.play('word2_fast');
+    assert.equal(engine.playbackToken, 2);
+
+    await Promise.all([p1, p2]);
+
+    // Card 1 phải bị drop, chỉ có Card 2 được phát
+    assert.ok(playBufferCalls.some(k => k.includes('word2_fast')), 'Card 2 phải được phát');
+    assert.ok(!playBufferCalls.some(k => k.includes('word1_slow')), 'Card 1 phải bị hủy, không được phát đè lên Card 2');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+
 
 
