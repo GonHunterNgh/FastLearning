@@ -321,6 +321,36 @@ function LearnMode({
     []
   );
 
+  // Mở modal báo lỗi & góp ý kèm khôi phục phát âm sau khi đóng
+  const handleOpenCardFeedback = useCallback(
+    (e) => {
+      if (e) e.stopPropagation();
+      if (!onOpenFeedback || !currentCard) return;
+
+      onOpenFeedback({
+        cardId: currentCard.id,
+        cardTerm: currentCard.term,
+        setTitle: set?.title,
+        onClosed: ({ feedbackType, submitted }) => {
+          try {
+            prewarmAudio();
+          } catch (_) {}
+          setIsPlayingAudio(false);
+          // Nếu người dùng vừa gửi báo cáo hoặc autoPlay đang bật -> tự động phát lại âm thanh
+          if (submitted && (autoPlay || feedbackType === 'pronunciation')) {
+            const word = parsedFront?.cleanWord || currentCard.term;
+            if (word) {
+              setTimeout(() => {
+                handleSpeak(word);
+              }, 250);
+            }
+          }
+        },
+      });
+    },
+    [onOpenFeedback, currentCard, set?.title, autoPlay, parsedFront?.cleanWord, handleSpeak]
+  );
+
   // Auto-play audio: Triggers EXACTLY ONCE whenever the English face appears
   // (either when moving to a new card, or when flipping from Vietnamese back to English)
   // Vietnamese face NEVER triggers audio
@@ -1094,16 +1124,7 @@ function LearnMode({
                     <button
                       type="button"
                       className="btn btn-icon btn-ghost btn-card-flag"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (onOpenFeedback && currentCard) {
-                          onOpenFeedback({
-                            cardId: currentCard.id,
-                            cardTerm: currentCard.term,
-                            setTitle: set?.title,
-                          });
-                        }
-                      }}
+                      onClick={handleOpenCardFeedback}
                       onTouchStart={(e) => e.stopPropagation()}
                       title="Báo lỗi thẻ này (phát âm, nghĩa, chính tả)"
                     >
@@ -1328,16 +1349,7 @@ function LearnMode({
                     <button
                       type="button"
                       className="btn btn-icon btn-ghost btn-card-flag"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (onOpenFeedback && currentCard) {
-                          onOpenFeedback({
-                            cardId: currentCard.id,
-                            cardTerm: currentCard.term,
-                            setTitle: set?.title,
-                          });
-                        }
-                      }}
+                      onClick={handleOpenCardFeedback}
                       onTouchStart={(e) => e.stopPropagation()}
                       title="Báo lỗi thẻ này (phát âm, nghĩa, chính tả)"
                     >

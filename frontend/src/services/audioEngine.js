@@ -616,6 +616,7 @@ export class AudioEngine {
   }
 
   setCards(cards, options = {}) {
+    this.stop();
     if (kokoroClient && typeof kokoroClient.clearPrefetchQueue === 'function') {
       kokoroClient.clearPrefetchQueue();
     }
@@ -1071,12 +1072,18 @@ export class AudioEngine {
             // synthesize() với isPrefetch = false:
             // 1. Nếu từ đó đang gen dở trong worker ngầm: gắn Promise dùng chung ngay
             // 2. Nếu từ đó đang nằm trong prefetch queue: pre-empt ưu tiên gen ngay lập tức
-            const blob = await kokoroClient.synthesize(text, kokoroVoice, rate, false);
+            // 3. Fallback Timeout 2500ms: nếu Kokoro local mất quá 2.5s (do worker đang bận gen câu ví dụ nền),
+            // lập tức fallback sang Server TTS phát ngay cho người dùng mà không để người dùng chờ đợi!
+            const kokoroPromise = kokoroClient.synthesize(text, kokoroVoice, rate, false);
+            const timeoutPromise = new Promise((_, reject) =>
+              setTimeout(() => reject(new Error('KOKORO_SYNTHESIS_TIMEOUT')), 2500)
+            );
+            const blob = await Promise.race([kokoroPromise, timeoutPromise]);
             if (currentToken !== this.playbackToken) return null;
             const createdUrl = await this.ingestAudioBlob(text, kokoroVoice, blob, true, cacheKey);
             return createdUrl;
           } catch (kokoroErr) {
-            console.warn('Kokoro local synthesis failed, falling back to server TTS:', kokoroErr);
+            console.warn('Kokoro local synthesis failed or timed out, falling back to server TTS:', kokoroErr);
           }
         }
 

@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, Flag, Volume2, BookOpen, Bug, MessageSquare, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
-import { submitFeedback } from '../services/api';
+import { submitFeedback, prewarmAudio } from '../services/api';
 import { useModalGuards } from '../hooks/useModalGuards';
 
 const FEEDBACK_TYPES = [
@@ -20,9 +20,15 @@ export default function FeedbackModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const prevActiveElementRef = useRef(null);
+  const submittedRef = useRef(false);
 
   useEffect(() => {
     if (isOpen) {
+      submittedRef.current = false;
+      if (typeof document !== 'undefined') {
+        prevActiveElementRef.current = document.activeElement;
+      }
       if (initialContext?.cardTerm) {
         setFeedbackType('pronunciation');
       } else {
@@ -34,7 +40,25 @@ export default function FeedbackModal({
     }
   }, [isOpen, initialContext]);
 
-  useModalGuards(isOpen, onClose);
+  const handleClose = () => {
+    const wasSubmitted = submittedRef.current;
+    onClose();
+    if (prevActiveElementRef.current && typeof prevActiveElementRef.current.focus === 'function') {
+      try {
+        prevActiveElementRef.current.focus();
+      } catch (_) {}
+    }
+    try {
+      prewarmAudio();
+    } catch (_) {}
+    if (typeof initialContext?.onClosed === 'function') {
+      try {
+        initialContext.onClosed({ feedbackType, submitted: wasSubmitted });
+      } catch (_) {}
+    }
+  };
+
+  useModalGuards(isOpen, handleClose);
 
   if (!isOpen) return null;
 
@@ -62,10 +86,11 @@ export default function FeedbackModal({
         },
       });
 
+      submittedRef.current = true;
       setSuccessMsg('Cảm ơn bạn! Phản hồi đã được gửi đến Quản trị viên.');
       setTimeout(() => {
-        onClose();
-      }, 1500);
+        handleClose();
+      }, 1200);
     } catch (err) {
       setErrorMsg(err.message || 'Lỗi khi gửi phản hồi. Vui lòng thử lại sau.');
     } finally {
@@ -74,7 +99,7 @@ export default function FeedbackModal({
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose} style={{ zIndex: 1200 }}>
+    <div className="modal-overlay" onClick={handleClose} style={{ zIndex: 1200 }}>
       <div
         className="modal-dialog feedback-modal-dialog"
         onClick={(e) => e.stopPropagation()}
@@ -90,7 +115,7 @@ export default function FeedbackModal({
           <button
             type="button"
             className="btn btn-icon btn-ghost"
-            onClick={onClose}
+            onClick={handleClose}
             title="Đóng (Esc)"
             aria-label="Đóng"
           >

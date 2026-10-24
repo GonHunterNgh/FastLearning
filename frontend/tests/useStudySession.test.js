@@ -230,3 +230,40 @@ test('useStudySession: Two-Flag Relearning (thẻ bấm Chưa thuộc phải b�
   assert.equal(session.learnedIds.has('w1'), true, 'Đạt đủ 2 cờ liên tiếp -> vào learnedIds');
   assert.equal(session.isFinished, true);
 });
+
+test('useStudySession: studyWeak() giữ nguyên danh sách từ yếu và chỉ học đúng các từ quên', () => {
+  const session = useStudySession({
+    set: { id: 'set-weak-test', title: 'Bộ Test Từ Yếu' },
+    cards: [
+      { id: 'c1', term: 'freedom', definition: 'tự do' },
+      { id: 'c2', term: 'pursuit', definition: 'mục tiêu' },
+      { id: 'c3', term: 'thief', definition: 'kẻ trộm' },
+    ],
+    initialScope: 'all',
+    todayStr: '2026-10-24',
+  });
+
+  // c1: Chưa thuộc (vào forgottenIds)
+  session.recordAnswer(false);
+  assert.equal(session.forgottenIds.has('c1'), true);
+
+  // c2: Thuộc
+  session.recordAnswer(true);
+
+  // c3: Thuộc
+  session.recordAnswer(true);
+
+  // c1 gặp lại: bấm thuộc 2 lần để hoàn thành phiên
+  session.recordAnswer(true);
+  session.recordAnswer(true);
+  assert.equal(session.isFinished, true);
+  assert.equal(session.forgottenIds.size, 1);
+  assert.ok(session.forgottenIds.has('c1'));
+
+  // Bấm học lại từ yếu
+  session.studyWeak();
+  assert.equal(session.studyScope, 'weak');
+  assert.equal(session.totalCards, 1, 'Chỉ chứa đúng 1 thẻ đã quên c1');
+  assert.equal(session.activeQueue.length, 1);
+  assert.equal(session.activeQueue[0].id, 'c1');
+});

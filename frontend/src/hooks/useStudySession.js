@@ -57,7 +57,9 @@ export class StudySession {
       return this.allCards.filter((c) => Boolean(c.isStarred));
     }
     if (this.scope === 'weak') {
-      const weak = this.allCards.filter((c) => this.forgottenIds.has(c.id));
+      const weak = this.allCards.filter(
+        (c) => this.forgottenIds.has(c.id) || this.forgottenIds.has(String(c.id))
+      );
       return weak.length > 0 ? weak : [...this.allCards];
     }
     if (this.scope === 'recent') {
@@ -366,11 +368,14 @@ export class StudySession {
     return this.currentCard;
   }
 
-  resetSession() {
+  resetSession(options = {}) {
+    const { preserveWeak = false } = options;
     if (this.setId) {
       clearSessionProgress(this.setId);
     }
-    this.forgottenIds.clear();
+    if (!preserveWeak) {
+      this.forgottenIds.clear();
+    }
     this.learnedIds.clear();
     this.masteryFlagsById.clear();
     this.historyStack = [];
@@ -382,12 +387,15 @@ export class StudySession {
     const baseList = this.computeBaseList();
     this.activeQueue = [...baseList];
     this.totalCards = baseList.length;
+    if (preserveWeak) {
+      this.forgottenIds.clear();
+    }
     this.notify();
   }
 
   setStudyScope(scope) {
     this.scope = scope;
-    this.resetSession();
+    this.resetSession({ preserveWeak: scope === 'weak' });
   }
 
   shuffle() {

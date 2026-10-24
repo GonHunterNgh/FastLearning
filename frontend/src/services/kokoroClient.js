@@ -591,6 +591,7 @@ export class KokoroClient {
    */
   clearPrefetchQueue() {
     this._prefetchQueue = [];
+    this._prefetchGen = (this._prefetchGen || 0) + 1;
   }
 
   /**
@@ -764,10 +765,11 @@ export class KokoroClient {
   async _processPrefetchQueue() {
     if (this._isPrefetching || this._prefetchQueue.length === 0 || this._isPrefetchPaused) return;
     this._isPrefetching = true;
+    const currentGen = this._prefetchGen || 0;
 
     try {
       while (this._prefetchQueue.length > 0) {
-        if (this._isPrefetchPaused) {
+        if (this._isPrefetchPaused || (this._prefetchGen && this._prefetchGen !== currentGen)) {
           break;
         }
 
@@ -778,11 +780,16 @@ export class KokoroClient {
         }
 
         const item = this._prefetchQueue.shift();
+        if (!item) continue;
         try {
           // Gọi synthesize với cờ isPrefetch = true để không chiếm quyền ưu tiên của user
           await this.synthesize(item.word, item.voice, item.speed, true);
         } catch (err) {
           console.warn(`Smart prefetch failed for "${item.word}":`, err);
+        }
+
+        if (this._prefetchGen && this._prefetchGen !== currentGen) {
+          break;
         }
 
         // Adaptive Throttling:
@@ -805,6 +812,9 @@ export class KokoroClient {
       this._isPrefetching = false;
       if (this._prefetchQueue.length === 0 && !this._isPrefetchPaused) {
         this._emitQueueDrained();
+      } else if (this._prefetchQueue.length > 0 && !this._isPrefetchPaused) {
+        // Tự động kích hoạt cho generation mới nếu hàng đợi vừa được nạp bộ từ mới
+        this._processPrefetchQueue();
       }
     }
   }
