@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session, joinedload
 from database import get_db
-from models import User, StudySet, Folder, QuizletCache, DeletedSet
+from models import User, StudySet, Folder, QuizletCache, DeletedSet, DeletedFolder
 from auth import get_current_approved_user, get_admin_user, get_optional_user
 from services.render_queue import enqueue_words
 from services.voice_slots import DEFAULT_VOICE
@@ -60,6 +60,7 @@ def get_user_data(
     db_sets = db.query(StudySet).filter(StudySet.user_id == current_user.id).order_by(StudySet.created_at.desc()).all()
     db_folders = db.query(Folder).filter(Folder.user_id == current_user.id).all()
     deleted_ids = [d.set_id for d in db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).all()]
+    deleted_folder_ids = [d.folder_id for d in db.query(DeletedFolder).filter(DeletedFolder.user_id == current_user.id).all()]
 
     formatted_sets = []
     for s in db_sets:
@@ -95,7 +96,7 @@ def get_user_data(
         "sets": formatted_sets,
         "folders": formatted_folders,
         "deleted_set_ids": deleted_ids,
-        "deleted_folder_ids": [],
+        "deleted_folder_ids": deleted_folder_ids,
     }
 
 @router.post("/data")
@@ -146,10 +147,13 @@ def save_user_data(
 
     # Upsert folders
     existing_folders = {f.id: f for f in db.query(Folder).filter(Folder.user_id == current_user.id).all()}
+    tombstone_folder_ids = {d.folder_id for d in db.query(DeletedFolder).filter(DeletedFolder.user_id == current_user.id).all()}
+    target_deleted_folder_ids = {str(x) for x in payload.deleted_folder_ids}
+
     payload_folder_ids = set()
     for f_data in payload.folders:
         f_id = str(f_data.get("id"))
-        if not f_id:
+        if not f_id or f_id in target_deleted_folder_ids or f_id in tombstone_folder_ids:
             continue
         payload_folder_ids.add(f_id)
         set_ids_json = json.dumps(f_data.get("setIds", []), ensure_ascii=False)
@@ -169,13 +173,28 @@ def save_user_data(
             )
             db.add(new_folder)
 
-    target_deleted_folder_ids = {str(x) for x in payload.deleted_folder_ids}
     deleted_folders_count = 0
     for f_id in target_deleted_folder_ids:
         f_obj = existing_folders.get(f_id)
         if f_obj is not None:
+            if not db.query(DeletedFolder).filter(DeletedFolder.user_id == current_user.id, DeletedFolder.folder_id == f_id).first():
+                db.add(DeletedFolder(
+                    user_id=current_user.id,
+                    folder_id=f_id,
+                    name=f_obj.name,
+                    color=f_obj.color,
+                    set_ids=f_obj.set_ids,
+                ))
             db.delete(f_obj)
             deleted_folders_count += 1
+        else:
+            if not db.query(DeletedFolder).filter(DeletedFolder.user_id == current_user.id, DeletedFolder.folder_id == f_id).first():
+                db.add(DeletedFolder(
+                    user_id=current_user.id,
+                    folder_id=f_id,
+                    name="Thư mục đã xóa",
+                    set_ids="[]",
+                ))
 
     db.commit()
 
@@ -307,9 +326,10 @@ def save_user_data_delta(
 
     folders_count = 0
     existing_folders = {f.id: f for f in db.query(Folder).filter(Folder.user_id == current_user.id).all()}
+    tombstone_folder_ids = {d.folder_id for d in db.query(DeletedFolder).filter(DeletedFolder.user_id == current_user.id).all()}
     for f_data in payload.folders:
         f_id = str(f_data.get("id"))
-        if not f_id or f_id in target_deleted_folder_ids:
+        if not f_id or f_id in target_deleted_folder_ids or f_id in tombstone_folder_ids:
             continue
         folders_count += 1
         set_ids_json = json.dumps(f_data.get("setIds", []), ensure_ascii=False)
@@ -333,8 +353,24 @@ def save_user_data_delta(
     for f_id in target_deleted_folder_ids:
         f_obj = existing_folders.get(f_id)
         if f_obj is not None:
+            if not db.query(DeletedFolder).filter(DeletedFolder.user_id == current_user.id, DeletedFolder.folder_id == f_id).first():
+                db.add(DeletedFolder(
+                    user_id=current_user.id,
+                    folder_id=f_id,
+                    name=f_obj.name,
+                    color=f_obj.color,
+                    set_ids=f_obj.set_ids,
+                ))
             db.delete(f_obj)
             deleted_count += 1
+        else:
+            if not db.query(DeletedFolder).filter(DeletedFolder.user_id == current_user.id, DeletedFolder.folder_id == f_id).first():
+                db.add(DeletedFolder(
+                    user_id=current_user.id,
+                    folder_id=f_id,
+                    name="Thư mục đã xóa",
+                    set_ids="[]",
+                ))
 
     # Đăng ký QuizletCache cho set trong delta — GIỮ hành vi của POST /data nhưng
     # KHÔNG commit ở đây để bảo đảm đúng 1 commit cho cả request

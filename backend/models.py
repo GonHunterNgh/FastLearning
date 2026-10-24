@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, ForeignKey, LargeBinary
 from sqlalchemy.orm import relationship
-from database import Base
+from database import Base, engine
 
 def utcnow():
     return datetime.now(timezone.utc)
@@ -162,3 +162,22 @@ class DeletedSet(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     set_id = Column(String(100), nullable=False, index=True)
     deleted_at = Column(DateTime, default=utcnow)
+
+
+class DeletedFolder(Base):
+    __tablename__ = "deleted_folders"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    folder_id = Column(String(100), nullable=False, index=True)
+    name = Column(String(100), nullable=True)
+    color = Column(String(30), nullable=True)
+    set_ids = Column(Text, nullable=True, default="[]")
+    deleted_at = Column(DateTime, default=utcnow)
+
+
+try:
+    Base.metadata.create_all(bind=engine)
+except Exception:
+    pass
+

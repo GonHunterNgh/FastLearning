@@ -177,6 +177,7 @@ def apply_schema_migrations(target_engine=None) -> None:
 
 
 try:
+    Base.metadata.create_all(bind=engine)
     apply_schema_migrations(engine)
 except Exception:
     pass

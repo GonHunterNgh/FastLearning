@@ -43,3 +43,65 @@ def test_phonetics_service_with_inline_quotes_example():
 def test_phonetics_service_with_inline_unquoted_sentence_after_pos():
     assert get_word_ipa('balance (n) I checked my bank balance online.') == "/ˈbæləns/"
 
+def test_normalize_single_card_multiline_and_ipa_brackets():
+    from services.quizlet_scraper import normalize_single_card
+    
+    # 1. BT18 multiline term with example
+    c1 = {
+        "term": "adapt (v)\nThis movie was adapted from a famous novel.",
+        "ipa": "/əˈdæpt/",
+        "definition": "chuyển thể",
+        "example": ""
+    }
+    res1, mod1 = normalize_single_card(c1)
+    assert mod1 is True
+    assert res1["term"] == "adapt (v)"
+    assert res1["example"] == "This movie was adapted from a famous novel."
+    assert res1["pos"]["tag"] == "v"
+    
+    # 2. Bracketed, curly, or parenthesized IPA in term
+    c2 = {
+        "term": "phenomenon [fəˈnɑməˌnɑn] (n)",
+        "ipa": "",
+        "definition": "hiện tượng"
+    }
+    res2, mod2 = normalize_single_card(c2)
+    assert mod2 is True
+    assert res2["ipa"] == "/fəˈnɑməˌnɑn/"
+    assert res2["term"] == "phenomenon (n)"
+    
+    # 3. Vietnamese slashes in definition must NOT be treated as IPA
+    c3 = {
+        "term": "aunt",
+        "ipa": "/ænt/",
+        "definition": "gái dì/cô/bác"
+    }
+    res3, mod3 = normalize_single_card(c3)
+    assert res3["definition"] == "gái dì/cô/bác"
+    assert res3["ipa"] == "/ænt/"
+
+    # 4. Definition with embedded English example, VN translation, POS, and IPA
+    c4 = {
+        "term": "hit",
+        "ipa": "/hɪt/",
+        "definition": "đánh; đấm; đập The ball hit the window. Quả bóng đập vào cửa (v) /hɪt/",
+        "example": ""
+    }
+    res4, mod4 = normalize_single_card(c4)
+    assert mod4 is True
+    assert res4["definition"] == "đánh; đấm; đập"
+    assert res4["example"] == "The ball hit the window."
+    assert res4["example_vi"] == "Quả bóng đập vào cửa"
+    assert res4["pos"]["tag"] == "v"
+    
+    # 5. Whole question sentence should not have sentence-wide IPA
+    c5 = {
+        "term": "Which of the following is NOT an example of symbiosis?",
+        "ipa": "/wɪʧ əv ðə ˈfɑloʊɪŋ ɪz nɑt ən ɪgˈzæmpəl əv ˌsɪmbaɪˈoʊsəs/",
+        "definition": "microbes passing across the placenta"
+    }
+    res5, mod5 = normalize_single_card(c5)
+    assert mod5 is True
+    assert res5["ipa"] == ""
+
+

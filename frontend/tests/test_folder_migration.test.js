@@ -37,20 +37,46 @@ test('migrateAndEnsureFolders puts unassigned user sets into Default Folder and 
   assert.deepEqual(examFolder.setIds, ['set-assigned-1', 'set-assigned-2']);
 });
 
-test('deleteFolderSafe moves unique sets to Default Folder instead of losing them', () => {
+test('deleteFolderSafe moves unique sets to remaining folder without creating immortal Default Folder', () => {
   const folders = [
     { id: 'f-1', name: 'Old Folder', setIds: ['set-unique-1', 'set-shared'] },
     { id: 'f-2', name: 'Other Folder', setIds: ['set-shared'] },
   ];
 
   const updated = deleteFolderSafe(folders, 'f-1');
-  assert.equal(updated.length, 2); // f-2 and newly created Default Folder
+  assert.equal(updated.length, 1); // Chỉ còn đúng f-2, không tạo thư mục mặc định bất tử
 
   const otherFolder = updated.find((f) => f.id === 'f-2');
   assert.ok(otherFolder);
-  assert.deepEqual(otherFolder.setIds, ['set-shared']);
+  assert.ok(otherFolder.setIds.includes('set-shared'));
+  assert.ok(otherFolder.setIds.includes('set-unique-1'), 'Bộ từ mồ côi phải được chuyển vào thư mục còn lại');
 
   const defaultFolder = updated.find((f) => f.id === DEFAULT_FOLDER_ID || f.name === 'Thư mục mặc định');
-  assert.ok(defaultFolder);
-  assert.deepEqual(defaultFolder.setIds, ['set-unique-1']);
+  assert.equal(defaultFolder, undefined, 'Không được tự động sinh lại Thư mục mặc định khi đã có thư mục khác');
+});
+
+test('deleteFolderSafe fallback: when deleting last folder and sets exist, provides 1 default folder containing all sets', () => {
+  const sets = [
+    { id: 'set-1', title: 'Set 1' },
+    { id: 'set-2', title: 'Set 2' },
+  ];
+  const folders = [
+    { id: 'f-only', name: 'Only Folder', setIds: ['set-1'] },
+  ];
+
+  const updated = deleteFolderSafe(folders, 'f-only', sets);
+  assert.equal(updated.length, 1);
+  assert.equal(updated[0].name, 'Thư mục mặc định');
+  assert.ok(updated[0].setIds.includes('set-1'));
+  assert.ok(updated[0].setIds.includes('set-2'));
+});
+
+test('deleteFolderSafe when deleting last folder and no sets exist returns empty array', () => {
+  const sets = [];
+  const folders = [
+    { id: 'f-empty', name: 'Empty Folder', setIds: [] },
+  ];
+
+  const updated = deleteFolderSafe(folders, 'f-empty', sets);
+  assert.equal(updated.length, 0);
 });

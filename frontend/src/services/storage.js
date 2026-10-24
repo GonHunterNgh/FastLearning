@@ -7,6 +7,7 @@ const STORAGE_KEY_ACTIVE = 'quizlet_jenny_active_set_id_v1';
 const STORAGE_KEY_SETTINGS = 'quizlet_jenny_settings_v1';
 const STORAGE_KEY_STUDY_MODE = 'quizlet_study_mode_v1';
 const STORAGE_KEY_FOLDERS = 'quizlet_folders_v1';
+export const STORAGE_KEY_DELETED_FOLDERS = 'quizlet_deleted_folder_ids_v1';
 const STORAGE_KEY_HELP_SEEN = 'quizfast_help_seen_v1';
 const STORAGE_KEY_RECENT_LEARNED = 'quizlet_recent_learned_cards_v1';
 const STORAGE_KEY_SESSION_PROGRESS = 'quizfast_session_progress_v1';
@@ -43,6 +44,7 @@ export function purgeAuxiliaryCaches() {
   const criticalKeys = new Set([
     STORAGE_KEY_SETS,
     STORAGE_KEY_FOLDERS,
+    STORAGE_KEY_DELETED_FOLDERS,
     STORAGE_KEY_SETTINGS,
     STORAGE_KEY_ACTIVE,
     'quizfast_user_v1',
@@ -633,12 +635,47 @@ export function resetSetSRS(sets, setId, defaultTodayStr) {
   return updatedSets;
 }
 
+export function getDeletedFolderIds() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_DELETED_FOLDERS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+export function addDeletedFolderId(folderId) {
+  if (!folderId) return;
+  try {
+    const list = getDeletedFolderIds();
+    if (!list.includes(folderId)) {
+      list.push(folderId);
+      safeSetItem(STORAGE_KEY_DELETED_FOLDERS, list);
+    }
+  } catch {}
+}
+
+export function unmarkDeletedFolderId(folderId) {
+  if (!folderId) return;
+  try {
+    const list = getDeletedFolderIds().filter((id) => id !== folderId);
+    safeSetItem(STORAGE_KEY_DELETED_FOLDERS, list);
+  } catch {}
+}
+
 export function getFolders() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_FOLDERS);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    const folders = Array.isArray(parsed) ? parsed : [];
+    const deletedIds = new Set(getDeletedFolderIds());
+    if (deletedIds.size > 0) {
+      return folders.filter((f) => f && f.id && !deletedIds.has(f.id));
+    }
+    return folders;
   } catch (e) {
     console.error('Error loading folders from localStorage', e);
     return [];
@@ -647,7 +684,11 @@ export function getFolders() {
 
 export function saveFolders(folders) {
   try {
-    return safeSetItem(STORAGE_KEY_FOLDERS, folders);
+    const deletedIds = new Set(getDeletedFolderIds());
+    const cleanFolders = Array.isArray(folders)
+      ? (deletedIds.size > 0 ? folders.filter((f) => f && f.id && !deletedIds.has(f.id)) : folders)
+      : [];
+    return safeSetItem(STORAGE_KEY_FOLDERS, cleanFolders);
   } catch (e) {
     console.error('Error saving folders to localStorage', e);
     return false;

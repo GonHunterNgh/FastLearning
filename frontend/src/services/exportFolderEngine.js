@@ -54,13 +54,27 @@ export const DEMO_SET_IDS = ['set-kokoro-trial', 'set-guest-trial', 'set-guest-f
 export function migrateAndEnsureFolders(sets = [], folders = []) {
   if (!Array.isArray(sets)) return Array.isArray(folders) ? folders : [];
   const liveSetIds = new Set(sets.map((s) => s.id));
-  // Chỉ dọn dẹp setIds không còn tồn tại (self-healing). KHÔNG tự tạo thư mục
-  // Demo/mặc định cho các bộ từ mồ côi — người dùng tự quyết định phân loại.
-  const nextFolders = (Array.isArray(folders) ? folders : []).map((f) => {
+  const currentFolders = Array.isArray(folders) ? folders : [];
+
+  // Nếu user có học phần thực tế (ngoài các bộ mẫu trial demo) nhưng hiện tại không còn thư mục nào:
+  // Tự động cung cấp 1 thư mục mặc định chứa toàn bộ học phần
+  const hasCustomSets = sets.some((s) => !DEMO_SET_IDS.includes(s.id));
+  if (currentFolders.length === 0 && hasCustomSets) {
+    return [
+      {
+        id: `folder-default-${Date.now()}`,
+        name: DEFAULT_FOLDER_NAME,
+        color: '#4255ff',
+        setIds: sets.map((s) => s.id),
+        createdAt: new Date().toISOString(),
+      },
+    ];
+  }
+
+  // Dọn dẹp setIds không còn tồn tại (self-healing).
+  // KHÔNG bao giờ tự ý hồi sinh thư mục đã xóa hay ép buộc tạo thư mục demo.
+  const nextFolders = currentFolders.map((f) => {
     let setIds = Array.isArray(f.setIds) ? f.setIds.filter((id) => liveSetIds.has(id)) : [];
-    if (f.id === DEMO_FOLDER_ID && liveSetIds.has('set-kokoro-trial') && !setIds.includes('set-kokoro-trial')) {
-      setIds = ['set-kokoro-trial', ...setIds];
-    }
     return {
       ...f,
       setIds,
@@ -69,40 +83,49 @@ export function migrateAndEnsureFolders(sets = [], folders = []) {
   return nextFolders;
 }
 
-export function deleteFolderSafe(folders = [], folderId) {
+export function deleteFolderSafe(folders = [], folderId, allSets = []) {
   if (!Array.isArray(folders)) return [];
   const target = folders.find((f) => f.id === folderId);
   if (!target) return folders;
 
   const remainingFolders = folders.filter((f) => f.id !== folderId);
-  const otherSetIds = new Set();
-  for (const f of remainingFolders) {
-    for (const id of f.setIds || []) {
-      otherSetIds.add(id);
-    }
-  }
 
-  const orphanedSetIds = (target.setIds || []).filter((id) => !otherSetIds.has(id));
-  if (orphanedSetIds.length === 0) {
+  // Nếu vẫn còn thư mục khác: chuyển các học phần mồ côi (chỉ thuộc thư mục vừa xóa) vào thư mục đầu tiên còn lại.
+  // TUYỆT ĐỐI KHÔNG tự động hồi sinh DEFAULT_FOLDER_ID hoặc thư mục demo.
+  if (remainingFolders.length > 0) {
+    const otherSetIds = new Set();
+    for (const f of remainingFolders) {
+      for (const id of f.setIds || []) {
+        otherSetIds.add(id);
+      }
+    }
+    const orphanedSetIds = (target.setIds || []).filter((id) => !otherSetIds.has(id));
+    if (orphanedSetIds.length > 0) {
+      const firstFolder = remainingFolders[0];
+      const mergedSetIds = Array.from(new Set([...(firstFolder.setIds || []), ...orphanedSetIds]));
+      return remainingFolders.map((f) => (f.id === firstFolder.id ? { ...f, setIds: mergedSetIds } : f));
+    }
     return remainingFolders;
   }
 
-  let defaultFolder = remainingFolders.find(
-    (f) => f.id === DEFAULT_FOLDER_ID || f.name === DEFAULT_FOLDER_NAME
-  );
-  if (defaultFolder) {
-    const updatedSetIds = Array.from(new Set([...(defaultFolder.setIds || []), ...orphanedSetIds]));
-    return remainingFolders.map((f) => (f.id === defaultFolder.id ? { ...f, setIds: updatedSetIds } : f));
-  } else {
+  // Nếu người dùng xóa hết toàn bộ thư mục (remainingFolders.length === 0):
+  // Chỉ khi người dùng còn học phần (> 0 sets) mới tạo 1 thư mục mặc định duy nhất chứa toàn bộ học phần.
+  const hasSets = (Array.isArray(allSets) && allSets.length > 0) || (target && Array.isArray(target.setIds) && target.setIds.length > 0);
+  if (hasSets) {
+    const setIds = Array.isArray(allSets) && allSets.length > 0
+      ? allSets.map((s) => s.id)
+      : (target.setIds || []);
     const newDefaultFolder = {
-      id: DEFAULT_FOLDER_ID,
+      id: `folder-default-${Date.now()}`,
       name: DEFAULT_FOLDER_NAME,
       color: '#4255ff',
-      setIds: orphanedSetIds,
+      setIds: Array.from(new Set(setIds)),
       createdAt: new Date().toISOString(),
     };
-    return [newDefaultFolder, ...remainingFolders];
+    return [newDefaultFolder];
   }
+
+  return [];
 }
 
 

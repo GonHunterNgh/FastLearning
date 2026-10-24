@@ -663,6 +663,235 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
         "Quizlet yêu cầu xác thực bot hoặc học phần bị khóa. Vui lòng dùng tab 'Dán text Quizlet' (Trên Quizlet bấm '...' -> 'Xuất/Export' -> Copy text) để nhập ngay tức thì!"
     )
 
+# Characteristic IPA characters (Unicode IPA Extensions & Modifiers)
+IPA_CHARS = set("əɪʊæʌɔɒɑɜɛɐɤɨʉɯɵθðʃʒŋʔɹɾɲɬɮʋɣχʁˈˌːˑ")
+VIETNAMESE_ACCENTS = set(
+    "àáảãạâầấẩẫậăằắẳẵặđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ"
+    "ÀÁẢÃẠÂẦẤẨẪẬĂẰẮẲẴẶĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ"
+)
+
+def is_valid_ipa_candidate(cand: str) -> bool:
+    if not cand:
+        return False
+    if any(ch in VIETNAMESE_ACCENTS for ch in cand):
+        return False
+    return any(ch in IPA_CHARS for ch in cand)
+
+def normalize_single_card(card: dict) -> tuple[dict, bool]:
+    """
+    Normalizes a single card dict:
+    - Cleans leaked examples or newlines from term
+    - Extracts inline IPA from term and definition: /.../, [...], {...}, (...)
+    - Cleans leaked examples from ipa field
+    - Normalizes definition, extracting inline example and POS
+    - Eliminates 40-word question IPA
+    Preserves all other card keys (SRS state, star, id, etc.).
+    """
+    modified = False
+    c = dict(card)
+    term = str(c.get("term") or "").strip()
+    ipa = str(c.get("ipa") or "").strip()
+    defn = str(c.get("definition") or "").strip()
+    ex = str(c.get("example") or "").strip()
+    ex_vi = str(c.get("example_vi") or "").strip()
+    pos = c.get("pos")
+
+    # 1. Term multiline check
+    if "\n" in term or "\r" in term:
+        lines = [l.strip() for l in re.split(r'[\r\n]+', term) if l.strip()]
+        if len(lines) > 1:
+            headword_line = lines[0]
+            example_lines = " ".join(lines[1:])
+            c["term"] = headword_line
+            term = headword_line
+            if not ex:
+                c["example"] = example_lines
+                ex = example_lines
+            modified = True
+
+    # 2. Term inline IPA: [], {}, (), //
+    bracket_cand = re.search(r'\[([a-zA-Z0-9ˈˌːθðʃʒŋæɑɔəɛɪʊʌ\s\.\,\-\'\:\/]+)\]', term)
+    if bracket_cand and is_valid_ipa_candidate(bracket_cand.group(1)):
+        cand_str = bracket_cand.group(1).strip()
+        if not re.match(r'^(?:n|v|adj|adv|prep|conj|pron|phr|noun|verb)$', cand_str, re.I):
+            clean_ipa = f"/{cand_str.strip('/')}/"
+            if not ipa or ipa == cand_str:
+                c["ipa"] = clean_ipa
+                ipa = clean_ipa
+            c["term"] = re.sub(r'\s+', ' ', term.replace(bracket_cand.group(0), '')).strip()
+            term = c["term"]
+            modified = True
+
+    curly_cand = re.search(r'\{([a-zA-Z0-9ˈˌːθðʃʒŋæɑɔəɛɪʊʌ\s\.\,\-\'\:\/]+)\}', term)
+    if curly_cand and is_valid_ipa_candidate(curly_cand.group(1)):
+        cand_str = curly_cand.group(1).strip()
+        if not re.match(r'^(?:n|v|adj|adv|prep|conj|pron|phr|noun|verb)$', cand_str, re.I):
+            clean_ipa = f"/{cand_str.strip('/')}/"
+            if not ipa or ipa == cand_str:
+                c["ipa"] = clean_ipa
+                ipa = clean_ipa
+            c["term"] = re.sub(r'\s+', ' ', term.replace(curly_cand.group(0), '')).strip()
+            term = c["term"]
+            modified = True
+
+    paren_cand = re.search(r'\(([a-zA-Z0-9ˈˌːθðʃʒŋæɑɔəɛɪʊʌ\s\.\,\-\'\:\/]+)\)', term)
+    if paren_cand and is_valid_ipa_candidate(paren_cand.group(1)):
+        cand_str = paren_cand.group(1).strip()
+        is_pos = bool(re.match(r'^(?:n|v|adj|adv|prep|conj|pron|phr\s*v|idiom|noun|verb|adjective|adverb)$', cand_str, re.I))
+        if not is_pos:
+            clean_ipa = f"/{cand_str.strip('/')}/"
+            if not ipa or ipa == cand_str:
+                c["ipa"] = clean_ipa
+                ipa = clean_ipa
+            c["term"] = re.sub(r'\s+', ' ', term.replace(paren_cand.group(0), '')).strip()
+            term = c["term"]
+            modified = True
+
+    # Check for POS in term if not set
+    if not pos:
+        for pattern, tag, label, full in SCRAPER_POS_MAP:
+            m_pos = re.search(pattern, term, re.I)
+            if m_pos:
+                c["pos"] = {"tag": tag, "label": label, "full": full}
+                modified = True
+                break
+
+    # 3. Process IPA field
+    if ipa:
+        orig_ipa = ipa
+        term_word_count = len(re.sub(r'\([^)]*\)', '', term).split())
+        if term_word_count > 5 and len(ipa.split()) > 5:
+            c["ipa"] = ""
+            ipa = ""
+            modified = True
+        else:
+            if ipa.startswith("[") and ipa.endswith("]"):
+                ipa = f"/{ipa[1:-1].strip('/')}/"
+            elif ipa.startswith("{") and ipa.endswith("}"):
+                ipa = f"/{ipa[1:-1].strip('/')}/"
+            elif ipa.startswith("(") and ipa.endswith(")"):
+                ipa = f"/{ipa[1:-1].strip('/')}/"
+
+            if "\n" in ipa or "\r" in ipa:
+                ipa_lines = [l.strip() for l in re.split(r'[\r\n]+', ipa) if l.strip()]
+                ipa_line = next((l for l in ipa_lines if "/" in l or any(ch in l for ch in IPA_CHARS)), ipa_lines[0])
+                other_lines = " ".join(l for l in ipa_lines if l != ipa_line)
+                ipa = ipa_line
+                if other_lines and not ex:
+                    c["example"] = other_lines
+                    ex = other_lines
+
+            slash_m = re.search(r'/[^\/\n]+/', ipa)
+            if slash_m and len(ipa) > len(slash_m.group(0)) + 2:
+                if not re.search(r'/(?:hoặc|or)\s*/', ipa):
+                    leaked = ipa[slash_m.end():].strip()
+                    if leaked and not ex:
+                        c["example"] = leaked
+                        ex = leaked
+                    ipa = slash_m.group(0)
+
+            if ipa and not ipa.startswith("/"):
+                ipa = f"/{ipa.lstrip('/')}"
+            if ipa and not ipa.endswith("/"):
+                ipa = f"{ipa.rstrip('/')}/"
+                
+            if ipa != orig_ipa:
+                c["ipa"] = ipa
+                modified = True
+
+    # 4. Process definition: inline IPA, POS, Example
+    if defn:
+        orig_defn = defn
+        text = defn.strip()
+        
+        extracted_pos = c.get("pos")
+        for pattern, tag, label, full in SCRAPER_POS_MAP:
+            m_pos = re.search(pattern, text, flags=re.IGNORECASE)
+            if m_pos:
+                if not extracted_pos:
+                    extracted_pos = {"tag": tag, "label": label, "full": full}
+                    c["pos"] = extracted_pos
+                    modified = True
+                text = text[:m_pos.start()] + " " + text[m_pos.end():]
+                break
+
+        extracted_ipa = c.get("ipa")
+        ipa_m = re.search(r'/(?:[^/\n]+)/(?:\s*(?:hoặc|or|,)\s*/(?:[^/\n]+)/)*', text)
+        if ipa_m and is_valid_ipa_candidate(ipa_m.group(0)):
+            cand = ipa_m.group(0).strip()
+            if not extracted_ipa:
+                extracted_ipa = cand
+                c["ipa"] = extracted_ipa
+                modified = True
+            text = text[:ipa_m.start()] + " " + text[ipa_m.end():]
+        else:
+            bracket_defn = re.search(r'\[([a-zA-Z0-9ˈˌːθðʃʒŋæɑɔəɛɪʊʌ\s\.\,\-\'\:\/]+)\]', text)
+            if bracket_defn and is_valid_ipa_candidate(bracket_defn.group(1)):
+                cand_str = bracket_defn.group(1).strip()
+                if not extracted_ipa:
+                    extracted_ipa = f"/{cand_str.strip('/')}/"
+                    c["ipa"] = extracted_ipa
+                    modified = True
+                text = text[:bracket_defn.start()] + " " + text[bracket_defn.end():]
+
+        ex_en = c.get("example") or ""
+        ex_vn = c.get("example_vi") or ""
+        clean_def = ""
+
+        split_match = re.split(
+            r"\|\s*v[íi]\s*dụ\s*:\s*|v[íi]\s*dụ\s*:\s*|\|\s*vd\s*:\s*|vd\s*:\s*|\|\s*ex(?:ample)?\s*:\s*|ex(?:ample)?\s*:\s*|\|\s*e\.?g\.?\s*:\s*",
+            text,
+            maxsplit=1,
+            flags=re.IGNORECASE
+        )
+        if len(split_match) > 1:
+            left_part = split_match[0].strip()
+            raw_ex = split_match[1].strip()
+            left_cleaned = re.sub(r"\s+", " ", left_part).strip(" ;,|-")
+
+            en_sent_match = re.search(r"([A-Z0-9\"'\u201c\u2018].*?[.?!]['\"”’]?)", raw_ex)
+            if not left_cleaned and en_sent_match:
+                en_start = en_sent_match.start()
+                clean_def = raw_ex[:en_start].strip(" ;,|-…")
+                if not ex_en:
+                    ex_en = en_sent_match.group(1).strip()
+                    ex_vn = raw_ex[en_sent_match.end():].strip()
+            elif en_sent_match:
+                clean_def = left_cleaned
+                if not ex_en:
+                    ex_en = en_sent_match.group(1).strip()
+                    ex_vn = raw_ex[en_sent_match.end():].strip()
+            else:
+                clean_def = left_cleaned
+                if not ex_en:
+                    ex_en = raw_ex
+        else:
+            en_sent_match = re.search(r"([A-Z][a-zA-Z0-9\s,;'\-_!?–—\"'’“”]{8,}\b[.?!]['\"”’]?)", text)
+            if en_sent_match:
+                clean_def = text[:en_sent_match.start()].strip(" ;,|-")
+                after_en = text[en_sent_match.end():].strip()
+                if not ex_en:
+                    ex_en = en_sent_match.group(1).strip()
+                    if after_en and not ex_vn:
+                        ex_vn = after_en
+            else:
+                clean_def = text.strip(" ;,|-")
+
+        clean_def = re.sub(r"\s+", " ", clean_def).strip(" ;,|-")
+        if clean_def and clean_def != orig_defn:
+            c["definition"] = clean_def
+            modified = True
+            
+        if ex_en and ex_en != (c.get("example") or ""):
+            c["example"] = ex_en
+            modified = True
+            
+        if ex_vn and ex_vn != (c.get("example_vi") or ""):
+            c["example_vi"] = ex_vn
+            modified = True
+
+    return c, modified
+
 def normalize_all_cached_and_saved_sets():
     """
     Normalizes existing QuizletCache and StudySet cards so definitions containing
@@ -684,39 +913,13 @@ def normalize_all_cached_and_saved_sets():
                 updated = False
                 new_terms = []
                 for t in raw_terms:
-                    term = t.get("term", "")
-                    raw_defn = t.get("definition", "")
-
-                    # Extract bracketed inline IPA from term e.g. phenomenon [fəˈnɑməˌnɑn] (n)
-                    bracket_m = re.search(r'\[([a-zA-Z0-9ˈˌːθðʃʒŋæɑɔəɛɪʊʌ\s\.\,\-\'\/\:]+)\]', term)
-                    if bracket_m:
-                        cand = bracket_m.group(1).strip()
-                        if not re.match(r'^(?:n|v|adj|adv|prep|conj|pron|phr|noun|verb)$', cand, re.IGNORECASE):
-                            t["ipa"] = f"/{cand.strip('/')}/"
-                            t["term"] = re.sub(r'\s+', ' ', term.replace(bracket_m.group(0), '')).strip()
-                            updated = True
-
-                    # Clean IPA if multiline or attached example
-                    if t.get("ipa"):
-                        slash_m = re.search(r'/[^\/\n]+/', t["ipa"])
-                        if slash_m and len(t["ipa"]) > len(slash_m.group(0)) + 2:
-                            leaked = t["ipa"][slash_m.end():].strip()
-                            if leaked and not t.get("example"):
-                                t["example"] = leaked
-                            t["ipa"] = slash_m.group(0)
-                            updated = True
-
-                    if "|" in raw_defn or "ví dụ" in raw_defn.lower() or "/ " in raw_defn:
-                        decomp = create_parsed_term(t.get("term", ""), raw_defn)
-                        if decomp:
-                            if t.get("ipa") and not decomp.get("ipa"):
-                                decomp["ipa"] = t["ipa"]
-                            new_terms.append(decomp)
-                            updated = True
-                            continue
-                    new_terms.append(t)
+                    norm_t, mod = normalize_single_card(t)
+                    if mod:
+                        updated = True
+                    new_terms.append(norm_t)
                 if updated:
                     c.terms = json.dumps(new_terms, ensure_ascii=False)
+                    db.add(c)
             except Exception as err:
                 print(f"Error normalizing QuizletCache {c.quizlet_id}: {err}")
 
@@ -746,43 +949,11 @@ def normalize_all_cached_and_saved_sets():
                 raw_cards = json.loads(s.cards) if isinstance(s.cards, str) else s.cards
                 cards_updated = False
                 new_cards = []
-                for c in raw_cards:
-                    term = c.get("term", "")
-                    raw_defn = c.get("definition", "")
-
-                    # Extract bracketed inline IPA from term e.g. phenomenon [fəˈnɑməˌnɑn] (n)
-                    bracket_m = re.search(r'\[([a-zA-Z0-9ˈˌːθðʃʒŋæɑɔəɛɪʊʌ\s\.\,\-\'\/\:]+)\]', term)
-                    if bracket_m:
-                        cand = bracket_m.group(1).strip()
-                        if not re.match(r'^(?:n|v|adj|adv|prep|conj|pron|phr|noun|verb)$', cand, re.IGNORECASE):
-                            c["ipa"] = f"/{cand.strip('/')}/"
-                            c["term"] = re.sub(r'\s+', ' ', term.replace(bracket_m.group(0), '')).strip()
-                            cards_updated = True
-
-                    # Clean IPA if multiline or attached example
-                    if c.get("ipa"):
-                        slash_m = re.search(r'/[^\/\n]+/', c["ipa"])
-                        if slash_m and len(c["ipa"]) > len(slash_m.group(0)) + 2:
-                            leaked = c["ipa"][slash_m.end():].strip()
-                            if leaked and not c.get("example"):
-                                c["example"] = leaked
-                            c["ipa"] = slash_m.group(0)
-                            cards_updated = True
-
-                    if "|" in raw_defn or "ví dụ" in raw_defn.lower():
-                        decomp = create_parsed_term(c.get("term", ""), raw_defn)
-                        if decomp:
-                            c["definition"] = decomp["definition"]
-                            if decomp.get("example") and not c.get("example"):
-                                c["example"] = decomp["example"]
-                            if decomp.get("example_vi") and not c.get("example_vi"):
-                                c["example_vi"] = decomp["example_vi"]
-                            if decomp.get("pos") and not c.get("pos"):
-                                c["pos"] = decomp["pos"]
-                            if decomp.get("ipa") and not c.get("ipa"):
-                                c["ipa"] = decomp["ipa"]
-                            cards_updated = True
-                    new_cards.append(c)
+                for card in raw_cards:
+                    norm_c, mod = normalize_single_card(card)
+                    if mod:
+                        cards_updated = True
+                    new_cards.append(norm_c)
                 if cards_updated:
                     s.cards = json.dumps(new_cards, ensure_ascii=False)
                     set_updated = True

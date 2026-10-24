@@ -33,6 +33,7 @@ def auth_user():
             db.query(models.StudySet).filter(models.StudySet.user_id == user.id).delete()
             db.query(models.Folder).filter(models.Folder.user_id == user.id).delete()
             db.query(models.DeletedSet).filter(models.DeletedSet.user_id == user.id).delete()
+            db.query(models.DeletedFolder).filter(models.DeletedFolder.user_id == user.id).delete()
             db.commit()
         else:
             user = models.User(

@@ -26,6 +26,8 @@ def auth_user():
             # Clean up prior test data
             db.query(models.StudySet).filter(models.StudySet.user_id == user.id).delete()
             db.query(models.Folder).filter(models.Folder.user_id == user.id).delete()
+            db.query(models.DeletedSet).filter(models.DeletedSet.user_id == user.id).delete()
+            db.query(models.DeletedFolder).filter(models.DeletedFolder.user_id == user.id).delete()
             db.commit()
         else:
             user = models.User(
@@ -236,3 +238,84 @@ def test_secret_key_production_warning(monkeypatch):
     # Khôi phục module auth cho các test chạy sau (reload dở để lại module hỏng)
     monkeypatch.setenv("JWT_SECRET", "test-restore-secret-key-32bytes-entropy-secure-2026")
     importlib.reload(auth)
+
+
+def test_permanent_folder_deletion_preserves_sets_and_records_tombstone(auth_user):
+    """
+    Test: Xóa folder vĩnh viễn:
+    - Xóa khỏi bảng folders.
+    - Lưu vào bảng deleted_folders (giữ nguyên dữ liệu trên DB).
+    - Bộ từ (study_sets) KHÔNG bị xóa khỏi DB.
+    - Không thể hồi sinh lại folder đó khi sync lại folder cũ.
+    - GET /api/sync/data trả về deleted_folder_ids.
+    """
+    token = auth_user["token"]
+    user_id = auth_user["user_id"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # 1. Tạo 1 set và 2 folder
+    payload = {
+        "sets": [
+            {
+                "id": "set-preserve-1",
+                "title": "Set Must Be Preserved",
+                "description": "Important vocabulary",
+                "cards": [{"term": "persist", "definition": "duy trì"}],
+            }
+        ],
+        "folders": [
+            {"id": "folder-to-delete", "name": "Thư mục cần xóa", "color": "#112233", "setIds": ["set-preserve-1"]},
+            {"id": "folder-keep", "name": "Thư mục giữ lại", "color": "#445566", "setIds": []},
+        ],
+    }
+    res = client.post("/api/sync/data", json=payload, headers=headers)
+    assert res.status_code == 200
+
+    # 2. Xóa 'folder-to-delete'
+    res_delete = client.post("/api/sync/data", json={
+        "sets": payload["sets"],
+        "folders": [{"id": "folder-keep", "name": "Thư mục giữ lại", "color": "#445566", "setIds": ["set-preserve-1"]}],
+        "deleted_folder_ids": ["folder-to-delete"],
+    }, headers=headers)
+    assert res_delete.status_code == 200
+
+    db = SessionLocal()
+    try:
+        # Kiểm tra bảng folders: folder-to-delete đã biến mất
+        f_active = db.query(models.Folder).filter(models.Folder.id == "folder-to-delete", models.Folder.user_id == user_id).first()
+        assert f_active is None, "Folder không được còn trong bảng folders"
+
+        # Kiểm tra bảng study_sets: set-preserve-1 VẪN CÒN TRÊN DATABASE!
+        s_db = db.query(models.StudySet).filter(models.StudySet.id == "set-preserve-1", models.StudySet.user_id == user_id).first()
+        assert s_db is not None, "StudySet vẫn phải được lưu trên DB!"
+        assert s_db.title == "Set Must Be Preserved"
+
+        # Kiểm tra bảng deleted_folders: thông tin folder-to-delete vẫn được lưu lại
+        f_tombstone = db.query(models.DeletedFolder).filter(models.DeletedFolder.folder_id == "folder-to-delete", models.DeletedFolder.user_id == user_id).first()
+        assert f_tombstone is not None, "Folder đã xóa phải được lưu trong deleted_folders"
+        assert f_tombstone.name == "Thư mục cần xóa"
+    finally:
+        db.close()
+
+    # 3. Thử hồi sinh bằng cách sync lại folder cũ -> backend phải chặn (chống hồi sinh)
+    res_resurrect = client.post("/api/sync/data", json={
+        "sets": payload["sets"],
+        "folders": [
+            {"id": "folder-to-delete", "name": "Hồi sinh", "color": "#999999", "setIds": []},
+            {"id": "folder-keep", "name": "Thư mục giữ lại", "color": "#445566", "setIds": ["set-preserve-1"]},
+        ],
+    }, headers=headers)
+    assert res_resurrect.status_code == 200
+
+    db = SessionLocal()
+    try:
+        f_resurrected = db.query(models.Folder).filter(models.Folder.id == "folder-to-delete", models.Folder.user_id == user_id).first()
+        assert f_resurrected is None, "Folder đã xóa vĩnh viễn không được hồi sinh!"
+    finally:
+        db.close()
+
+    # 4. GET /api/sync/data trả về deleted_folder_ids
+    res_get = client.get("/api/sync/data", headers=headers)
+    assert res_get.status_code == 200
+    data = res_get.json()
+    assert "folder-to-delete" in data.get("deleted_folder_ids", [])

@@ -21,6 +21,9 @@ import {
   saveAppSettings,
   getFolders,
   saveFolders,
+  getDeletedFolderIds,
+  addDeletedFolderId,
+  unmarkDeletedFolderId,
   getRecentLearnedCards,
   saveRecentLearnedCards,
   hasSeenHelp,
@@ -396,9 +399,18 @@ export default function App() {
     fetchUserData()
       .then((cloudData) => {
         const cloudSets = cloudData && Array.isArray(cloudData.sets) ? cloudData.sets : null;
-        const cloudFolders = cloudData && Array.isArray(cloudData.folders) ? cloudData.folders : [];
+        const rawCloudFolders = cloudData && Array.isArray(cloudData.folders) ? cloudData.folders : [];
+        const cloudDeletedFolderIds = cloudData && Array.isArray(cloudData.deleted_folder_ids) ? cloudData.deleted_folder_ids : [];
+
+        // Lưu vết các thư mục đã xóa trên cloud vào local storage để không bao giờ bị hồi sinh
+        for (const dfId of cloudDeletedFolderIds) {
+          addDeletedFolderId(dfId);
+        }
+
+        const localDeletedFolderIds = new Set(getDeletedFolderIds());
+        const cloudFolders = rawCloudFolders.filter((f) => f && f.id && !localDeletedFolderIds.has(f.id));
         const currentLocalSets = setsRef.current || sets || [];
-        const currentLocalFolders = foldersRef.current || folders || [];
+        const currentLocalFolders = (foldersRef.current || folders || []).filter((f) => f && f.id && !localDeletedFolderIds.has(f.id));
 
         if (cloudSets && (cloudSets.length > 0 || currentLocalSets.length === 0)) {
           // BẢO VỆ DỮ LIỆU LOCAL: Nếu máy đang có học phần/thư mục chưa kịp lên cloud (do sync fail/offline),
@@ -409,9 +421,9 @@ export default function App() {
           const rawMergedSets = [...cloudSets, ...localOnlySets];
           const { sanitized: mergedSets, hasModifications: hasCleanMods } = sanitizeSetsData(rawMergedSets);
 
-          // Giữ lại thư mục local chưa có trên server
+          // Giữ lại thư mục local chưa có trên server (loại trừ các thư mục đã xóa)
           const cloudFolderIds = new Set(cloudFolders.map((f) => f.id));
-          const localOnlyFolders = currentLocalFolders.filter((f) => f && f.id && !cloudFolderIds.has(f.id));
+          const localOnlyFolders = currentLocalFolders.filter((f) => f && f.id && !cloudFolderIds.has(f.id) && !localDeletedFolderIds.has(f.id));
           // Gộp setIds của các thư mục cùng ID
           const rawMergedFolders = cloudFolders.map((cf) => {
             const matchingLocal = currentLocalFolders.find((lf) => lf.id === cf.id);
@@ -436,7 +448,10 @@ export default function App() {
           }
         } else {
           // Server trống + máy có dữ liệu: giữ nguyên máy và đẩy lên server
-          const effectiveFolders = migrateAndEnsureFolders(currentLocalSets, currentLocalFolders.length > 0 ? currentLocalFolders : cloudFolders);
+          const effectiveFolders = migrateAndEnsureFolders(
+            currentLocalSets,
+            currentLocalFolders.filter((f) => f && f.id && !localDeletedFolderIds.has(f.id))
+          );
           if (effectiveFolders !== currentLocalFolders) {
             foldersRef.current = effectiveFolders;
             setFolders(effectiveFolders);
@@ -660,13 +675,15 @@ export default function App() {
 
   const handleDeleteFolder = useCallback((folderId) => {
     const snapshot = { sets: setsRef.current, folders: foldersRef.current, activeFolderId };
-    const newFolders = foldersRef.current.filter((f) => f.id !== folderId);
+    addDeletedFolderId(folderId);
+    const newFolders = deleteFolderSafe(foldersRef.current, folderId, setsRef.current);
+    foldersRef.current = newFolders;
     setFolders(newFolders);
     saveFolders(newFolders);
     if (currentUser) {
       syncUserData(setsRef.current, newFolders, { immediate: true, deletedFolderIds: [folderId] });
     }
-    const newActive = activeFolderId === folderId ? null : activeFolderId;
+    const newActive = activeFolderId === folderId ? (newFolders[0]?.id || null) : activeFolderId;
     setActiveFolderId(newActive);
     toast('Đã xóa thư mục. Các học phần bên trong vẫn được giữ nguyên.', {
       type: 'info',
@@ -674,6 +691,8 @@ export default function App() {
       action: {
         label: 'Hoàn tác',
         onClick: () => {
+          unmarkDeletedFolderId(folderId);
+          foldersRef.current = snapshot.folders;
           setFolders(snapshot.folders);
           saveFolders(snapshot.folders);
           setActiveFolderId(snapshot.activeFolderId);
