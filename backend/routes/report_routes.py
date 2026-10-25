@@ -405,6 +405,15 @@ def get_learning_reports(
     )
 
 
+def _sanitize_csv_cell(value: Any) -> Any:
+    """Ngăn chặn CSV Formula Injection: nếu chuỗi bắt đầu bằng ký tự công thức, thêm dấu nháy đơn."""
+    if isinstance(value, str) and value:
+        first_char = value[0]
+        if first_char in ("=", "+", "-", "@", "\t", "\r"):
+            return f"'{value}"
+    return value
+
+
 @router.get("/export-csv")
 def export_reports_csv(
     period: str = Query("today", pattern=r"^(today|week|month|year|all)$"),
@@ -467,7 +476,7 @@ def export_reports_csv(
     ])
 
     for s in students:
-        writer.writerow([
+        row = [
             s["rank"],
             s["full_name"],
             s["username"],
@@ -490,7 +499,8 @@ def export_reports_csv(
             s["storage_kb"],
             s["status"],
             s["last_active"],
-        ])
+        ]
+        writer.writerow([_sanitize_csv_cell(c) for c in row])
 
     csv_bytes = output.getvalue().encode("utf-8-sig")
 

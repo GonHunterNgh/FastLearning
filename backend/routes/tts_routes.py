@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 import config
 from database import SessionLocal
 from models import User
-from services.tts_service import TTSService, clean_text_for_tts, atomic_write_bytes
+from services.tts_service import TTSService, clean_text_for_tts, atomic_write_bytes, validate_speech_region
 from services.voice_slots import is_local_voice, AZURE_FALLBACK_VOICE, DEFAULT_VOICE
 from services.render_queue import lookup_db, save_audio, enqueue_texts, cache_key_for
 from services.audio_serve import disk_path
@@ -90,7 +90,7 @@ async def text_to_speech(req: TTSRequest, request: Request):
         if req.speech_key or req.speech_region:
             service = TTSService(
                 speech_key=req.speech_key or config.SPEECH_KEY,
-                speech_region=req.speech_region or config.SPEECH_REGION,
+                speech_region=validate_speech_region(req.speech_region or config.SPEECH_REGION),
             )
 
         voice = req.voice or DEFAULT_VOICE
@@ -268,7 +268,7 @@ async def prefetch_audio(req: PrefetchRequest, request: Request, background_task
     if req.speech_key or req.speech_region:
         target_service = TTSService(
             speech_key=req.speech_key or config.SPEECH_KEY,
-            speech_region=req.speech_region or config.SPEECH_REGION,
+            speech_region=validate_speech_region(req.speech_region or config.SPEECH_REGION),
         )
 
     prefetch_voice = req.voice or "en-GB-SoniaNeural"

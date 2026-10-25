@@ -14,6 +14,16 @@ VOICE_REGEX = re.compile(r"^[a-zA-Z0-9\-_:]+$")
 RATE_REGEX = re.compile(r"^[+-]?\d{1,3}%$")
 PITCH_REGEX = re.compile(r"^[+-]?\d{1,3}%$")
 AZURE_VOICE_FORMAT_REGEX = re.compile(r"^[a-z]{2,3}-[A-Z]{2,4}-[a-zA-Z0-9:]+$")
+SPEECH_REGION_REGEX = re.compile(r"^[a-z0-9]{3,25}$")
+
+def validate_speech_region(region: Optional[str]) -> str:
+    """Kiểm tra và chuẩn hóa Azure Speech Region, ngăn chặn SSRF và rò rỉ credential."""
+    if not region:
+        return config.SPEECH_REGION or "southeastasia"
+    clean_region = str(region).strip().lower()
+    if not SPEECH_REGION_REGEX.match(clean_region):
+        raise ValueError("Azure Speech Region không hợp lệ. Chỉ chấp nhận chữ cái thường và số (3-25 ký tự).")
+    return clean_region
 
 ALLOWED_SERVER_AZURE_VOICES = {
     "en-GB-SoniaNeural",
@@ -179,7 +189,7 @@ class TTSService:
         cache_dir: Optional[Path] = None,
     ):
         self.speech_key = speech_key or config.SPEECH_KEY
-        self.speech_region = speech_region or config.SPEECH_REGION
+        self.speech_region = validate_speech_region(speech_region or config.SPEECH_REGION)
         self.cache_dir = Path(cache_dir or config.AUDIO_CACHE_DIR)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         import hashlib as _hl

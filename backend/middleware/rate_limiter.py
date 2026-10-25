@@ -20,7 +20,7 @@ class SlidingWindowRateLimiter:
         self._calls_since_sweep = 0
 
     def get_client_ip(self, request: Request) -> str:
-        """Trích xuất địa chỉ IP thực của client kể cả khi đứng sau Proxy / Cloudflare / Render."""
+        """Trích xuất địa chỉ IP thực của client an toàn kể cả khi đứng sau Proxy / Cloudflare / Render."""
         direct = request.client.host.strip() if request.client and request.client.host else ""
         # Chỉ tin header proxy khi kết nối trực tiếp tới từ mạng nội bộ (Render/Cloudflare/proxy),
         # nếu không attacker tự gửi X-Forwarded-For giả để xoay IP né limit.
@@ -28,17 +28,39 @@ class SlidingWindowRateLimiter:
             from_proxy = (not direct) or ipaddress.ip_address(direct).is_private or ipaddress.ip_address(direct).is_loopback
         except ValueError:
             # direct không phải IP (ví dụ hostname "testclient" của TestClient) → coi như dev sau proxy, tin XFF.
-            # Production direct luôn là IP socket nên nhánh này không mở đường bypass ở prod.
             from_proxy = True
+
         if from_proxy:
+            # 1. Cloudflare header có độ tin cậy cao nhất khi đứng sau Cloudflare proxy
+            cf_ip = request.headers.get("cf-connecting-ip")
+            if cf_ip and cf_ip.strip():
+                clean_cf = cf_ip.strip()
+                try:
+                    ipaddress.ip_address(clean_cf)
+                    return clean_cf
+                except ValueError:
+                    pass
+
+            # 2. X-Real-IP từ reverse proxy (Nginx / Ingress)
+            real_ip = request.headers.get("x-real-ip")
+            if real_ip and real_ip.strip():
+                clean_real = real_ip.strip()
+                try:
+                    ipaddress.ip_address(clean_real)
+                    return clean_real
+                except ValueError:
+                    pass
+
+            # 3. X-Forwarded-For: duyệt và lấy IP hợp lệ
             forwarded = request.headers.get("x-forwarded-for")
             if forwarded:
-                # X-Forwarded-For có thể là chuỗi 'client_ip, proxy1, proxy2' -> lấy IP đầu tiên
-                return forwarded.split(",")[0].strip()
-
-            real_ip = request.headers.get("x-real-ip")
-            if real_ip:
-                return real_ip.strip()
+                parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+                for p in parts:
+                    try:
+                        ipaddress.ip_address(p)
+                        return p
+                    except ValueError:
+                        continue
 
         if direct:
             return direct

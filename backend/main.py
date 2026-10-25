@@ -364,6 +364,9 @@ async def add_security_and_isolation_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
     response.headers["Cross-Origin-Embedder-Policy"] = "credentialless"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     return response
 
 @app.get("/api/health")
@@ -404,8 +407,10 @@ if os.path.isdir(frontend_dist):
     @app.get("/home/{full_path:path}")
     async def serve_spa_fallback(full_path: str):
         candidate = os.path.normpath(os.path.join(frontend_dist, full_path))
-        if full_path and candidate.startswith(frontend_dist) and os.path.isfile(candidate):
-            return FileResponse(candidate)
+        abs_dist = os.path.abspath(frontend_dist)
+        abs_cand = os.path.abspath(candidate)
+        if full_path and os.path.commonpath([abs_dist, abs_cand]) == abs_dist and os.path.isfile(abs_cand):
+            return FileResponse(abs_cand)
         return FileResponse(os.path.join(frontend_dist, "index.html"), media_type="text/html")
 
     @app.get("/app/{full_path:path}")

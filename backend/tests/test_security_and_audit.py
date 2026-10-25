@@ -8,7 +8,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 from main import app
 from services.quizlet_scraper import validate_quizlet_url
-from services.tts_service import validate_ssml_params, get_audio_cache_key
+from services.tts_service import validate_ssml_params, get_audio_cache_key, validate_speech_region
+from routes.report_routes import _sanitize_csv_cell
+from middleware.rate_limiter import limiter
 
 client = TestClient(app)
 
@@ -108,3 +110,62 @@ def test_scrape_endpoint_rejects_ssrf():
 
     response = client.post("/api/scrape-quizlet", json={"url": "http://169.254.169.254/meta-data"})
     assert response.status_code in (400, 422)
+
+
+# 6. Azure Speech Region SSRF & Exfiltration Prevention Tests
+def test_validate_speech_region_blocks_ssrf():
+    # Valid regions
+    assert validate_speech_region("southeastasia") == "southeastasia"
+    assert validate_speech_region("eastus") == "eastus"
+    assert validate_speech_region("westeurope") == "westeurope"
+    assert validate_speech_region("") == "southeastasia"
+
+    # Malicious injection payloads
+    dangerous_regions = [
+        "evil.com/leak?",
+        "attacker.com#",
+        "@evil.com",
+        "169.254.169.254",
+        "localhost:8000",
+        "../../etc/passwd",
+        "<script>",
+        "eastus;rm -rf",
+    ]
+    for bad in dangerous_regions:
+        with pytest.raises(ValueError, match="Azure Speech Region không hợp lệ"):
+            validate_speech_region(bad)
+
+
+def test_tts_endpoint_rejects_malicious_speech_region():
+    res = client.post("/api/tts", json={
+        "text": "test audio",
+        "speech_region": "evil.com/leak?"
+    })
+    assert res.status_code == 400
+    assert "Region không hợp lệ" in res.json().get("detail", "")
+
+
+# 7. Security Headers Verification
+def test_security_headers_present():
+    res = client.get("/api/health")
+    assert res.headers.get("X-Frame-Options") == "SAMEORIGIN"
+    assert res.headers.get("X-Content-Type-Options") == "nosniff"
+    assert res.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
+    assert res.headers.get("Cross-Origin-Opener-Policy") == "same-origin"
+    assert res.headers.get("Cross-Origin-Embedder-Policy") == "credentialless"
+
+
+# 8. CSV Formula Injection Sanitization Tests
+def test_csv_cell_sanitization_blocks_formula_injection():
+    # Safe values
+    assert _sanitize_csv_cell("Nguyen Van A") == "Nguyen Van A"
+    assert _sanitize_csv_cell(100) == 100
+    assert _sanitize_csv_cell(None) is None
+
+    # Dangerous formula prefixes
+    assert _sanitize_csv_cell("=cmd|'/C calc'!A0") == "'=cmd|'/C calc'!A0"
+    assert _sanitize_csv_cell("+1234567890") == "'+1234567890"
+    assert _sanitize_csv_cell("-10+20") == "'-10+20"
+    assert _sanitize_csv_cell("@SUM(A1:A10)") == "'@SUM(A1:A10)"
+    assert _sanitize_csv_cell("\tTAB") == "'\tTAB"
+

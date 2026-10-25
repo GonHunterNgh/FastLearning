@@ -87,8 +87,13 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
         )
 
     import config
+    import secrets
     from sqlalchemy.exc import IntegrityError
-    has_valid_invite = bool(req.invite_code and req.invite_code.strip() == config.INVITE_CODE)
+    has_valid_invite = bool(
+        config.INVITE_CODE
+        and req.invite_code
+        and secrets.compare_digest(req.invite_code.strip(), config.INVITE_CODE)
+    )
 
     for _attempt in range(2):
         try:
