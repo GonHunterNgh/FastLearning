@@ -46,6 +46,44 @@ export class AudioPlayerEngine {
     this.timerId = null;
     this.abortController = null;
     this.listeners = new Set();
+    this._wasPausedByBackground = false;
+
+    if (typeof document !== 'undefined') {
+      this.initVisibilityHandler();
+    }
+  }
+
+  initVisibilityHandler() {
+    if (typeof document === 'undefined') return;
+
+    if (this.handleVisibilityChange) {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+
+    this.handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (this.isPlaying && !this.isPaused) {
+          this._wasPausedByBackground = true;
+          this.pause();
+        }
+      } else if (document.visibilityState === 'visible') {
+        if (this._wasPausedByBackground) {
+          // Không tự động play ngay vì thiếu User Gesture trên iOS, nhưng giữ trạng thái sẵn sàng để người dùng chạm vào nút Play/Resume trên modal hoặc màn hình thì tiếp tục chạy đúng vị trí thẻ đó.
+          this._wasPausedByBackground = false;
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+  }
+
+  destroy() {
+    this.stop();
+    if (typeof document !== 'undefined' && this.handleVisibilityChange) {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+      this.handleVisibilityChange = null;
+    }
+    this.listeners.clear();
   }
 
   /**

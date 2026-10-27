@@ -583,7 +583,16 @@ export class KokoroClient {
    */
   resumePrefetch() {
     this._isPrefetchPaused = false;
-    this._processPrefetchQueue();
+    if (!this._isPrefetching && this._prefetchQueue && this._prefetchQueue.length > 0) {
+      this._processPrefetchQueue();
+    }
+  }
+
+  /**
+   * Kiểm tra worker có đang bận xử lý request của user hoặc prefetch nhiều tác vụ không
+   */
+  isWorkerBusy() {
+    return Boolean(this._isUserRequestActive || this._isPrefetching || (this._prefetchQueue && this._prefetchQueue.length > 1));
   }
 
   /**

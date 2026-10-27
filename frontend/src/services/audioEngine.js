@@ -96,8 +96,10 @@ export class AudioEngine {
 
     this.handleVisibilityChange = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        if (kokoroClient && typeof kokoroClient.resumePrefetch === 'function') kokoroClient.resumePrefetch();
         this.handleAppBecameVisible();
       } else if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        if (kokoroClient && typeof kokoroClient.pausePrefetch === 'function') kokoroClient.pausePrefetch();
         this.handleAppBecameHidden();
       }
     };
@@ -122,6 +124,9 @@ export class AudioEngine {
     this._wasBackgrounded = true;
     if (!this.audioCtx) return;
     if (this.audioCtx.state === 'suspended' || this.audioCtx.state === 'interrupted' || isPersistedBfCache) {
+      if (this.audioBufferCache && typeof this.audioBufferCache.clear === 'function') {
+        this.audioBufferCache.clear();
+      }
       // Trên iOS Safari WebKit: Context bị ngắt do đổi app (nhắn tin/gọi điện)
       // KHÔNG THỂ resume được trong visibilitychange vì thiếu token User Gesture trực tiếp.
       // Đánh dấu cần tái sinh context ngay trong cú chạm (touchstart) tiếp theo.
@@ -210,6 +215,9 @@ export class AudioEngine {
         }
       } catch (_) {}
       this.audioCtx = null;
+    }
+    if (this.audioBufferCache && typeof this.audioBufferCache.clear === 'function') {
+      this.audioBufferCache.clear();
     }
     this._mobilePrimed = false;
     this._needsContextRebirth = false;
@@ -1048,9 +1056,10 @@ export class AudioEngine {
     const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
     this.activeAbortController = abortController;
 
+    const existingBlobUrl = this.blobCache.get(cacheKey) || null;
     if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(cacheKey)) {
       if (currentToken !== this.playbackToken) return;
-      return this._playFromBuffer(cacheKey, useKokoro, numericSpeed, audioCtx);
+      return this._playFromBuffer(cacheKey, useKokoro, numericSpeed, audioCtx, existingBlobUrl);
     }
 
     let audioUrl = this.blobCache.get(cacheKey);
@@ -1072,11 +1081,13 @@ export class AudioEngine {
             // synthesize() với isPrefetch = false:
             // 1. Nếu từ đó đang gen dở trong worker ngầm: gắn Promise dùng chung ngay
             // 2. Nếu từ đó đang nằm trong prefetch queue: pre-empt ưu tiên gen ngay lập tức
-            // 3. Fallback Timeout 2500ms: nếu Kokoro local mất quá 2.5s (do worker đang bận gen câu ví dụ nền),
-            // lập tức fallback sang Server TTS phát ngay cho người dùng mà không để người dùng chờ đợi!
+            // 3. Fast-Fallback sang Azure TTS: Nếu worker bận (timeout 400ms) hoặc bình thường (timeout 700ms),
+            // lập tức ném KOKORO_SYNTHESIS_TIMEOUT để fallback sang Server TTS mà không để người dùng chờ lâu!
+            const isBusy = Boolean(kokoroClient && typeof kokoroClient.isWorkerBusy === 'function' && kokoroClient.isWorkerBusy());
+            const timeoutMs = isBusy ? 400 : 700;
             const kokoroPromise = kokoroClient.synthesize(text, kokoroVoice, rate, false);
             const timeoutPromise = new Promise((_, reject) =>
-              setTimeout(() => reject(new Error('KOKORO_SYNTHESIS_TIMEOUT')), 2500)
+              setTimeout(() => reject(new Error('KOKORO_SYNTHESIS_TIMEOUT')), timeoutMs)
             );
             const blob = await Promise.race([kokoroPromise, timeoutPromise]);
             if (currentToken !== this.playbackToken) return null;
@@ -1200,8 +1211,9 @@ export class AudioEngine {
         source.start(0);
       } catch (err) {
         if (this.currentPlaybackResolve === resolve) this.currentPlaybackResolve = null;
-        if (audioUrl) {
-          this.fallbackHTML5Play(audioUrl, useKokoro ? numericSpeed : 1.0).then(resolve).catch((err2) => {
+        const fallbackUrl = audioUrl || this.blobCache.get(cacheKey);
+        if (fallbackUrl) {
+          this.fallbackHTML5Play(fallbackUrl, useKokoro ? numericSpeed : 1.0).then(resolve).catch((err2) => {
             if (this.isNotAllowedError(err2)) {
               this.needsResumeOnUserGesture = true;
               this.initAutoUnlock();

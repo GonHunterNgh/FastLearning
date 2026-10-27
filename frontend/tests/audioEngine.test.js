@@ -804,6 +804,50 @@ test('PlaybackToken & Abort: Lướt thẻ nhanh (Card 1 -> Card 2) tăng token 
   }
 });
 
+test('teardownAudioContext clears audioBufferCache to eliminate dead buffers', () => {
+  const engine = new AudioEngine();
+  engine.audioBufferCache.set('test_key', { dummy: true });
+  assert.equal(engine.audioBufferCache.size, 1);
+
+  engine.teardownAudioContext();
+  assert.equal(engine.audioBufferCache.size, 0, 'audioBufferCache must be empty after teardown');
+});
+
+test('kokoroClient.isWorkerBusy phản ánh đúng trạng thái bận của worker', () => {
+  assert.equal(typeof kokoroClient.isWorkerBusy, 'function');
+  kokoroClient._isPrefetching = true;
+  assert.equal(kokoroClient.isWorkerBusy(), true);
+  kokoroClient._isPrefetching = false;
+  kokoroClient._isUserRequestActive = false;
+  kokoroClient._prefetchQueue = [];
+  assert.equal(kokoroClient.isWorkerBusy(), false);
+});
+
+test('_playFromBuffer tự động fallback HTML5 audio khi AudioBuffer lỗi từ chối và blobCache có sẵn', async () => {
+  const engine = new AudioEngine();
+  const cacheKey = 'test_fallback_key';
+  engine.audioBufferCache.set(cacheKey, { corrupted: true });
+  engine.blobCache.set(cacheKey, 'blob:http://localhost/test-audio');
+
+  let html5Played = false;
+  engine.fallbackHTML5Play = (url) => {
+    html5Played = true;
+    assert.equal(url, 'blob:http://localhost/test-audio');
+    return Promise.resolve();
+  };
+
+  const mockCtx = {
+    state: 'running',
+    createBufferSource: () => {
+      throw new Error('WebKit AudioBuffer belongs to a closed context');
+    },
+  };
+
+  await engine._playFromBuffer(cacheKey, false, 1.0, mockCtx);
+  assert.equal(html5Played, true, 'Phải chuyển sang fallbackHTML5Play thay vì im lặng nuốt lỗi');
+});
+
+
 
 
 
