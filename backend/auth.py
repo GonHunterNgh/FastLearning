@@ -88,6 +88,7 @@ def create_access_token(data_or_user_id=None, role: Optional[str] = None, token_
     # jti duy nhất: hai token cùng payload/exp phải khác chuỗi (tránh logout 1 phiên
     # vô tình vô hiệu token giống hệt của phiên khác, và cho phép định danh token).
     to_encode["jti"] = secrets.token_hex(16)
+    to_encode["typ"] = "access"
     expire = datetime.now(timezone.utc) + (expires_delta or timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS))
     to_encode["exp"] = expire
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
@@ -96,15 +97,21 @@ def create_access_token(data_or_user_id=None, role: Optional[str] = None, token_
 def decode_access_token(token: str) -> Optional[dict]:
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        return payload
     except Exception:
         return None
+    # Token chuyên dụng (phê duyệt user, ...) KHÔNG phải access token.
+    # Access token do create_access_token() tạo không bao giờ có claim "purpose".
+    if payload.get("purpose") is not None:
+        return None
+    return payload
 
 def create_approval_token(user_id: int, username: str, expires_hours: int = 48) -> str:
     payload = {
         "sub": str(user_id),
         "username": username,
         "purpose": "approve_user",
+        "typ": "approval",
+        "jti": secrets.token_hex(16),   # dùng cho single-use ở Sprint 1
         "exp": datetime.now(timezone.utc) + timedelta(hours=expires_hours),
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
@@ -207,7 +214,7 @@ async def get_optional_user(
         except (TypeError, ValueError):
             return None
         user = db.query(User).filter(User.id == uid).first()
-        if not user:
+        if not user or not user.is_approved:
             return None
         if payload.get("tv", 0) != (user.token_version or 0):
             return None

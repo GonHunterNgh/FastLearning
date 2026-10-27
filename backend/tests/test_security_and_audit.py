@@ -11,6 +11,7 @@ from services.quizlet_scraper import validate_quizlet_url
 from services.tts_service import validate_ssml_params, get_audio_cache_key, validate_speech_region
 from routes.report_routes import _sanitize_csv_cell
 from middleware.rate_limiter import limiter
+from auth import create_access_token
 
 client = TestClient(app)
 
@@ -97,18 +98,22 @@ def test_payload_size_limits():
     response = client.post("/api/tts", json={"text": huge_text})
     assert response.status_code == 422
 
-    # Prefetch > 100 words must return 422
+    # Prefetch > 100 words must return 422 (requires auth)
+    token = create_access_token({"sub": "1", "username": "admin", "role": "admin"})
+    headers = {"Authorization": f"Bearer {token}"}
     too_many_words = [f"word{i}" for i in range(150)]
-    response = client.post("/api/tts/prefetch", json={"words": too_many_words})
+    response = client.post("/api/tts/prefetch", json={"words": too_many_words}, headers=headers)
     assert response.status_code == 422
 
 
 # 5. Scrape Endpoint Rejects Malicious URLs
 def test_scrape_endpoint_rejects_ssrf():
-    response = client.post("/api/scrape-quizlet", json={"url": "file:///etc/passwd"})
+    token = create_access_token({"sub": "1", "username": "admin", "role": "admin"})
+    headers = {"Authorization": f"Bearer {token}"}
+    response = client.post("/api/scrape-quizlet", json={"url": "file:///etc/passwd"}, headers=headers)
     assert response.status_code in (400, 422)
 
-    response = client.post("/api/scrape-quizlet", json={"url": "http://169.254.169.254/meta-data"})
+    response = client.post("/api/scrape-quizlet", json={"url": "http://169.254.169.254/meta-data"}, headers=headers)
     assert response.status_code in (400, 422)
 
 

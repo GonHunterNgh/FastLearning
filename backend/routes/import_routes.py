@@ -6,7 +6,7 @@ from middleware.rate_limiter import rate_limit
 from services.import_queue import import_queue_manager
 from services.phonetics_service import get_word_ipa, get_batch_ipa
 from services.sheet_service import parse_google_sheet_url
-from auth import get_admin_user
+from auth import get_admin_user, get_current_approved_user
 from models import User
 
 router = APIRouter(tags=["Import & Scraper"])
@@ -27,10 +27,14 @@ class ParseGoogleSheetRequest(BaseModel):
     url: str = Field(..., min_length=10, description="Google Sheet public URL")
 
 @router.post("/api/scrape-quizlet")
-@rate_limit(max_requests=15, window_seconds=60, endpoint_name="scrape_quizlet", bypass_authenticated=True)
-async def scrape_quizlet(req: ScrapeQuizletRequest, request: Request):
+@rate_limit(max_requests=15, window_seconds=60, endpoint_name="scrape_quizlet", bypass_authenticated=False)
+async def scrape_quizlet(
+    req: ScrapeQuizletRequest,
+    request: Request,
+    current_user: User = Depends(get_current_approved_user),
+):
     try:
-        job_info = await import_queue_manager.enqueue(url=req.url)
+        job_info = await import_queue_manager.enqueue(url=req.url, user_id=str(current_user.id))
         return {"success": True, **job_info}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -38,14 +42,19 @@ async def scrape_quizlet(req: ScrapeQuizletRequest, request: Request):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/api/import-quizlet/enqueue")
-@rate_limit(max_requests=20, window_seconds=60, endpoint_name="import_quizlet_enqueue", bypass_authenticated=True)
-async def enqueue_quizlet_import(req: EnqueueImportRequest, request: Request):
+@rate_limit(max_requests=20, window_seconds=60, endpoint_name="import_quizlet_enqueue", bypass_authenticated=False)
+async def enqueue_quizlet_import(
+    req: EnqueueImportRequest,
+    request: Request,
+    current_user: User = Depends(get_current_approved_user),
+):
     try:
         job_info = await import_queue_manager.enqueue(
             url=req.url,
             folder_id=req.folder_id,
             auto_ipa=req.auto_ipa,
             bypass_cache=req.bypass_cache,
+            user_id=str(current_user.id),
         )
         return {
             "success": True,
@@ -70,17 +79,27 @@ async def purge_quizlet_cache(quizlet_id: str, admin: User = Depends(get_admin_u
         db.close()
 
 @router.get("/api/import-quizlet/status/{job_id}")
-async def get_quizlet_import_status(job_id: str):
-    status = import_queue_manager.get_status(job_id)
-    if not status:
+async def get_quizlet_import_status(
+    job_id: str,
+    current_user: User = Depends(get_current_approved_user),
+):
+    job = import_queue_manager.get_job(job_id)
+    if not job or (job.user_id != str(current_user.id) and current_user.role != "admin"):
         raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình import này.")
+    status = import_queue_manager.get_status(job_id)
     return {
         "success": True,
         **status,
     }
 
 @router.post("/api/import-quizlet/cancel/{job_id}")
-async def cancel_quizlet_import(job_id: str):
+async def cancel_quizlet_import(
+    job_id: str,
+    current_user: User = Depends(get_current_approved_user),
+):
+    job = import_queue_manager.get_job(job_id)
+    if not job or (job.user_id != str(current_user.id) and current_user.role != "admin"):
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình import này.")
     cancelled = await import_queue_manager.cancel(job_id)
     return {
         "success": cancelled,
@@ -88,17 +107,24 @@ async def cancel_quizlet_import(job_id: str):
     }
 
 @router.post("/api/phonetics/batch")
-async def get_phonetics_batch(req: PhoneticsBatchRequest):
+@rate_limit(max_requests=60, window_seconds=60, endpoint_name="phonetics_batch")
+async def get_phonetics_batch(req: PhoneticsBatchRequest, request: Request):
     if len(req.terms) > 50:
         raise HTTPException(status_code=400, detail="Tối đa 50 từ mỗi lần tra phiên âm.")
     return {"success": True, "phonetics": get_batch_ipa(req.terms)}
 
 @router.get("/api/phonetics")
-async def get_single_phonetic(word: str):
+@rate_limit(max_requests=60, window_seconds=60, endpoint_name="phonetics_single")
+async def get_single_phonetic(word: str, request: Request):
     return {"word": word, "ipa": get_word_ipa(word)}
 
 @router.post("/api/parse-google-sheet")
-async def parse_google_sheet(req: ParseGoogleSheetRequest):
+@rate_limit(max_requests=10, window_seconds=60, endpoint_name="parse_google_sheet", bypass_authenticated=False)
+async def parse_google_sheet(
+    req: ParseGoogleSheetRequest,
+    request: Request,
+    current_user: User = Depends(get_current_approved_user),
+):
     try:
         data = await parse_google_sheet_url(req.url)
         return data

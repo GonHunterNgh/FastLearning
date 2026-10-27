@@ -90,10 +90,16 @@ def seed_admin_user():
             initial_password = os.getenv("ADMIN_INITIAL_PASSWORD", "").strip()
             if not initial_password:
                 initial_password = secrets.token_urlsafe(12)
-                print(
-                    "🔐 [Seed] Biến ADMIN_INITIAL_PASSWORD chưa được đặt — đã tạo mật khẩu ngẫu nhiên cho admin. "
-                    f"Mật khẩu khởi tạo (in ra 1 lần, hãy lưu lại và đăng nhập đổi ngay): {initial_password}"
-                )
+                if not config.is_production:
+                    print(
+                        "🔐 [Seed] Biến ADMIN_INITIAL_PASSWORD chưa được đặt — đã tạo mật khẩu ngẫu nhiên cho admin. "
+                        f"Mật khẩu khởi tạo (in ra 1 lần, hãy lưu lại và đăng nhập đổi ngay): {initial_password}"
+                    )
+                else:
+                    logger.warning(
+                        "⚠️ [Seed] ADMIN_INITIAL_PASSWORD chưa được đặt trên production! "
+                        "Tài khoản admin đã được tạo với mật khẩu ngẫu nhiên bảo mật (không in ra log)."
+                    )
             admin_user = User(
                 username="admin",
                 full_name="Quản trị viên",
@@ -103,7 +109,10 @@ def seed_admin_user():
             )
             db.add(admin_user)
             db.commit()
-            print("👑 [Seed] Tài khoản Quản trị viên 'admin' đã được khởi tạo thành công.")
+            if not config.is_production:
+                print("👑 [Seed] Tài khoản Quản trị viên 'admin' đã được khởi tạo thành công.")
+            else:
+                logger.info("👑 [Seed] Tài khoản Quản trị viên 'admin' đã được khởi tạo thành công.")
         else:
             updated = False
             if admin_user.role != "admin":

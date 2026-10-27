@@ -23,13 +23,29 @@ def clean_test_users():
     yield
     limiter.reset()
 
-def test_register_with_valid_invite_auto_approves():
-    """Ai có link mời thì đăng ký tự động được duyệt ngay, role là user, không cần chờ admin duyệt."""
+def test_register_with_default_env_no_auto_approve():
+    """P5: Khi không cấu hình INVITE_CODE trong env, nhập vip2026 không được tự duyệt."""
     res = client.post("/api/auth/register", json={
         "username": "invite_tester",
         "password": "password123",
         "full_name": "Invite User",
         "invite_code": "vip2026",
+    })
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["success"] is True
+    assert data["is_approved"] is False
+
+def test_register_with_valid_invite_auto_approves(monkeypatch):
+    """Khi có cấu hình INVITE_CODE rõ ràng qua env, mã mời hợp lệ mới tự động duyệt."""
+    import config
+    monkeypatch.setattr(config, "INVITE_CODE", "custom_secret_2026")
+
+    res = client.post("/api/auth/register", json={
+        "username": "invite_tester",
+        "password": "password123",
+        "full_name": "Invite User",
+        "invite_code": "custom_secret_2026",
     })
     assert res.status_code == 200, res.text
     data = res.json()

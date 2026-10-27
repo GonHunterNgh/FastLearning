@@ -116,12 +116,25 @@ def test_token_approval_flow():
     assert bad_token_res.status_code == 400
     assert "Liên kết không hợp lệ" in bad_token_res.text
 
-    # 4. Generate valid token and approve
+    # 4. Generate valid token and open GET link (no side effect)
     valid_token = create_approval_token(student_id, "token_student")
     approve_res = client.get(f"/api/admin/approve-by-token?token={valid_token}")
     assert approve_res.status_code == 200
-    assert "Phê duyệt thành công" in approve_res.text
+    assert "Xác nhận phê duyệt" in approve_res.text
     assert "@token_student" in approve_res.text
+
+    # User is NOT yet approved by GET (Sprint 1)
+    db_check = SessionLocal()
+    try:
+        st = db_check.query(models.User).filter(models.User.id == student_id).first()
+        assert st.is_approved is False
+    finally:
+        db_check.close()
+
+    # POST confirms approval
+    post_res = client.post("/api/admin/approve-by-token", json={"token": valid_token})
+    assert post_res.status_code == 200
+    assert post_res.json()["success"] is True
 
     # 5. Student can now log in
     login_success = client.post("/api/auth/login", json={
@@ -149,9 +162,9 @@ def test_forgot_and_reset_password_flow():
     assert reg_res.status_code == 200
     student_id = reg_res.json()["user"]["id"]
     
-    # Approve student via token
+    # Approve student via token (POST)
     token = create_approval_token(student_id, "forgot_student")
-    client.get(f"/api/admin/approve-by-token?token={token}")
+    client.post("/api/admin/approve-by-token", json={"token": token})
 
     # 2. Student requests forgot password
     forgot_res = client.post("/api/auth/forgot-password", json={

@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 from main import app
+from auth import create_access_token
 from services.ai_service import AIService
 from services.image_service import search_contextual_images
 from services.tts_service import validate_ssml_params, get_audio_cache_key
@@ -17,6 +18,8 @@ class TestDeepSecurityAudit:
     """Kiểm thử bảo mật chuyên sâu (Pen-testing edge cases)"""
 
     def test_ssrf_edge_cases(self):
+        token = create_access_token({"sub": "1", "username": "admin", "role": "admin"})
+        headers = {"Authorization": f"Bearer {token}"}
         # Biến thể URL tấn công SSRF nâng cao
         evil_urls = [
             "http://127.0.0.1:8000/api/health",
@@ -29,7 +32,7 @@ class TestDeepSecurityAudit:
             "https://sub.evilquizlet.com/set",
         ]
         for url in evil_urls:
-            resp = client.post("/api/scrape-quizlet", json={"url": url})
+            resp = client.post("/api/scrape-quizlet", json={"url": url}, headers=headers)
             assert resp.status_code == 400, f"URL {url} should be rejected with 400 but got {resp.status_code}"
 
     def test_ssml_injection_fuzzing(self):

@@ -82,6 +82,9 @@ SPEECH_REGION=southeastasia
 SPEECH_VOICE=en-US-Nova:DragonHDLatestNeural
 GROQ_API_KEY=your_groq_api_key
 
+# Mã mời đăng ký (tùy chọn: để trống nếu muốn admin duyệt từng user; muốn mở đăng ký bằng mã mời thì đặt env INVITE_CODE)
+INVITE_CODE=
+
 # Web Push VAPID (BẮT BUỘC nếu dùng thông báo đẩy — cả 3 phải đi chung 1 cặp)
 VAPID_PUBLIC_KEY=BL...87_ky_tu
 VAPID_PRIVATE_KEY_B64=LS0t...304_ky_tu_1_dong

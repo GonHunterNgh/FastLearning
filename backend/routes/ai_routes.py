@@ -61,8 +61,12 @@ async def enrich_vocabulary(
         raise HTTPException(status_code=500, detail="Lỗi xử lý, vui lòng thử lại.")
 
 @router.post("/api/ai/suggest")
-@rate_limit(max_requests=30, window_seconds=60, endpoint_name="ai_suggest", bypass_authenticated=True)
-async def suggest_word(req: SuggestWordRequest, request: Request):
+@rate_limit(max_requests=30, window_seconds=60, endpoint_name="ai_suggest", bypass_authenticated=False)
+async def suggest_word(
+    req: SuggestWordRequest,
+    request: Request,
+    current_user: User = Depends(get_current_approved_user),
+):
     try:
         suggestion = await ai_service.suggest_word_details(
             word=req.word,
@@ -77,8 +81,12 @@ async def suggest_word(req: SuggestWordRequest, request: Request):
         raise HTTPException(status_code=500, detail="Lỗi xử lý, vui lòng thử lại.")
 
 @router.post("/api/ai/sense-examples")
-@rate_limit(max_requests=30, window_seconds=60, endpoint_name="sense_examples", bypass_authenticated=True)
-async def generate_sense_examples_route(req: SenseExamplesRequest, request: Request):
+@rate_limit(max_requests=30, window_seconds=60, endpoint_name="sense_examples", bypass_authenticated=False)
+async def generate_sense_examples_route(
+    req: SenseExamplesRequest,
+    request: Request,
+    current_user: User = Depends(get_current_approved_user),
+):
     try:
         senses_dict = [{"id": s.id, "pos": s.pos, "definition": s.definition} for s in req.senses]
         examples = await ai_service.generate_sense_examples(
@@ -93,8 +101,12 @@ async def generate_sense_examples_route(req: SenseExamplesRequest, request: Requ
         raise HTTPException(status_code=500, detail="Lỗi xử lý, vui lòng thử lại.")
 
 @router.post("/api/ai/translate-example")
-@rate_limit(max_requests=60, window_seconds=3600, endpoint_name="translate_example", bypass_authenticated=True)
-async def translate_example_sentence(req: TranslateExampleRequest, request: Request):
+@rate_limit(max_requests=60, window_seconds=3600, endpoint_name="translate_example", bypass_authenticated=False)
+async def translate_example_sentence(
+    req: TranslateExampleRequest,
+    request: Request,
+    current_user: User = Depends(get_current_approved_user),
+):
     raw_text = req.text.strip()
     if not raw_text:
         raise HTTPException(status_code=400, detail="Vui lòng cung cấp câu ví dụ cần dịch.")

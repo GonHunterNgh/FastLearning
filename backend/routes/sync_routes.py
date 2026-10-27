@@ -527,11 +527,12 @@ def get_shared_set(set_id: str, db: Session = Depends(get_db), current_user: Opt
     (CÔNG KHAI) Trả về đúng MỘT bộ từ theo id — dùng cho link chia sẻ ?share_set=.
     Khách chưa đăng nhập vẫn mở được link, nhưng không thể liệt kê library người khác.
     """
-    s = db.query(StudySet).filter(StudySet.id == set_id).first()
+    rows = db.query(StudySet).filter(StudySet.id == set_id).all()
+    s = next((r for r in rows if current_user and r.user_id == current_user.id), None) \
+        or next((r for r in rows if getattr(r, "is_shared", False)), None)
+    if s is None and rows:
+        raise HTTPException(status_code=403, detail="Học phần này ở chế độ riêng tư.")
     if s is not None:
-        if not getattr(s, "is_shared", False):
-            if current_user is None or current_user.id != s.user_id:
-                raise HTTPException(status_code=403, detail="Không có quyền truy cập.")
         try:
             cards = json.loads(s.cards) if s.cards else []
         except Exception:
@@ -589,13 +590,13 @@ def get_shared_set(set_id: str, db: Session = Depends(get_db), current_user: Opt
 
 class ActivitySyncPayload(BaseModel):
     date: Optional[str] = None  # Defaults to UTC+7 today
-    cards_studied: int = 0
-    reviews_count: int = 0
-    correct_count: int = 0
-    incorrect_count: int = 0
-    tts_count: int = 0
-    ai_count: int = 0
-    study_seconds: int = 0
+    cards_studied: int = Field(0, ge=0, le=2000)
+    reviews_count: int = Field(0, ge=0, le=5000)
+    correct_count: int = Field(0, ge=0, le=5000)
+    incorrect_count: int = Field(0, ge=0, le=5000)
+    tts_count: int = Field(0, ge=0, le=2000)
+    ai_count: int = Field(0, ge=0, le=500)
+    study_seconds: int = Field(0, ge=0, le=86400)
 
 
 @router.post("/activity")

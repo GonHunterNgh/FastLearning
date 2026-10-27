@@ -9,8 +9,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 from main import app
 from services.ai_service import AIService
+from auth import create_access_token
 
 client = TestClient(app)
+
+@pytest.fixture
+def auth_headers():
+    token = create_access_token({"sub": "1", "username": "sugg_user", "role": "user"})
+    return {"Authorization": f"Bearer {token}"}
 
 @pytest.mark.asyncio
 async def test_ai_service_suggest_word_details():
@@ -34,8 +40,8 @@ async def test_ai_service_suggest_word_details():
     # Ảnh minh họa đã bỏ khỏi pipeline (commit 0a393e8): backend luôn trả images=[]
     assert result.get("images") == []
 
-def test_api_ai_suggest_endpoint():
-    response = client.post("/api/ai/suggest", json={"word": "cat"})
+def test_api_ai_suggest_endpoint(auth_headers):
+    response = client.post("/api/ai/suggest", json={"word": "cat"}, headers=auth_headers)
     assert response.status_code == 200
     data = response.json()
     assert data.get("success") is True
@@ -51,13 +57,13 @@ def test_api_ai_suggest_endpoint():
     assert isinstance(suggestion.get("examples"), list)
     assert "images" in suggestion
 
-def test_api_ai_suggest_validation():
+def test_api_ai_suggest_validation(auth_headers):
     # Empty word -> 422
-    response = client.post("/api/ai/suggest", json={"word": ""})
+    response = client.post("/api/ai/suggest", json={"word": ""}, headers=auth_headers)
     assert response.status_code == 422
 
     # Huge word -> 422
-    response = client.post("/api/ai/suggest", json={"word": "a" * 150})
+    response = client.post("/api/ai/suggest", json={"word": "a" * 150}, headers=auth_headers)
     assert response.status_code == 422
 
 def test_extract_json_various_formats():

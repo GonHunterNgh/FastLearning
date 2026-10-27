@@ -42,50 +42,66 @@ def fake_azure(monkeypatch, tmp_path):
     monkeypatch.setattr(tts_service, "synthesize_speech", _fake_synthesize)
 
 
-def test_prefetch_vẫn_cho_khách_dùng():
-    """Không bắt đăng nhập — khách/trial vẫn phải prefetch được."""
-    res = client.post(
+def test_prefetch_requires_login():
+    """Sprint 2.2: Prefetch bắt buộc phải đăng nhập user đã duyệt."""
+    # 1. Khách -> 401
+    res_guest = client.post(
         "/api/tts/prefetch",
         json={"words": ["hello"], "voice": "en-GB-SoniaNeural"},
         headers={"X-Forwarded-For": "198.51.100.21"},
     )
-    assert res.status_code == 200
-    assert res.json()["word_count"] == 1
+    assert res_guest.status_code == 401
+
+    # 2. User đã duyệt -> 200
+    token = create_access_token({"sub": "1", "username": "admin", "role": "admin"})
+    res_auth = client.post(
+        "/api/tts/prefetch",
+        json={"words": ["hello"], "voice": "en-GB-SoniaNeural"},
+        headers={"Authorization": f"Bearer {token}", "X-Forwarded-For": "198.51.100.21"},
+    )
+    assert res_auth.status_code == 200
+    assert res_auth.json()["word_count"] == 1
 
 
 def test_prefetch_từ_quá_300_ký_tự_bị_từ_chối():
+    token = create_access_token({"sub": "1", "username": "admin", "role": "admin"})
     res = client.post(
         "/api/tts/prefetch",
         json={"words": ["a" * 301], "voice": "en-GB-SoniaNeural"},
-        headers={"X-Forwarded-For": "198.51.100.22"},
+        headers={"Authorization": f"Bearer {token}", "X-Forwarded-For": "198.51.100.22"},
     )
     assert res.status_code == 400
     assert "300" in res.json()["detail"]
 
 
 def test_prefetch_quá_30_phần_tử_bị_từ_chối():
+    token = create_access_token({"sub": "1", "username": "admin", "role": "admin"})
     res = client.post(
         "/api/tts/prefetch",
         json={"words": ["w"] * 31, "voice": "en-GB-SoniaNeural"},
-        headers={"X-Forwarded-For": "198.51.100.23"},
+        headers={"Authorization": f"Bearer {token}", "X-Forwarded-For": "198.51.100.23"},
     )
     assert res.status_code == 422
 
 
 def test_prefetch_rate_limit_áp_dụng_cho_tất_cả():
-    ip = {"X-Forwarded-For": "198.51.100.44"}
+    token = create_access_token({"sub": "1", "username": "admin", "role": "admin"})
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "X-Forwarded-For": "198.51.100.44",
+    }
     for i in range(20):
         res = client.post(
             "/api/tts/prefetch",
             json={"words": [f"w{i}"], "voice": "en-GB-SoniaNeural"},
-            headers=ip,
+            headers=headers,
         )
         assert res.status_code == 200, f"Request {i + 1} không được chặn: {res.status_code}"
 
     blocked = client.post(
         "/api/tts/prefetch",
         json={"words": ["overflow"], "voice": "en-GB-SoniaNeural"},
-        headers=ip,
+        headers=headers,
     )
     assert blocked.status_code == 429
 
@@ -116,12 +132,12 @@ def test_tts_429_copy_regression(tmp_path, monkeypatch):
     import config
     monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
 
-    # Guest spam 10 từ chưa có trong cache -> lần 11 phải 429 và có chữ "10 từ/phút" và "45 từ/phút"
-    for i in range(10):
+    # Guest spam 5 từ chưa có trong cache -> lần 6 phải 429 và có chữ "5 từ/phút" và "45 từ/phút"
+    for i in range(5):
         client.post("/api/tts", json={"text": f"uncached_word_{i}"}, headers={"X-Forwarded-For": "203.0.113.99"})
     r = client.post("/api/tts", json={"text": "uncached_word_overflow"}, headers={"X-Forwarded-For": "203.0.113.99"})
     assert r.status_code == 429
-    assert "10 từ/phút" in r.json()["detail"]
+    assert "5 từ/phút" in r.json()["detail"]
     assert "45 từ/phút" in r.json()["detail"]
     assert r.headers.get("Retry-After") == "60"
 

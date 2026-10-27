@@ -90,31 +90,23 @@ def test_enrich_allowed_with_valid_token(approved_user):
     mocked.assert_awaited_once()
 
 
-def test_suggest_rate_limited_for_anonymous():
-    """Khách được 30 req/phút, req thứ 31 -> 429."""
+def test_suggest_requires_login():
+    """Sprint 2: Không token -> 401."""
     with _patch_suggest():
-        for _ in range(30):
-            res = client.post(
-                "/api/ai/suggest",
-                json={"word": "dog"},
-                headers={"X-Forwarded-For": "198.51.100.7"},
-            )
-            assert res.status_code == 200
-        blocked = client.post(
-            "/api/ai/suggest",
-            json={"word": "dog"},
-            headers={"X-Forwarded-For": "198.51.100.7"},
-        )
-    assert blocked.status_code == 429
-    assert "quá nhiều yêu cầu" in blocked.json()["detail"]
+        res = client.post("/api/ai/suggest", json={"word": "dog"})
+    assert res.status_code == 401
+    assert "đăng nhập" in res.json()["detail"].lower()
 
 
-def test_suggest_authenticated_bypasses_rate_limit(approved_user):
+def test_suggest_rate_limited_even_for_authenticated(approved_user):
+    """Sprint 2: suggest giữ trần 30 req/phút kể cả khi đã đăng nhập."""
     headers = {"Authorization": f"Bearer {approved_user['token']}", "X-Forwarded-For": "198.51.100.8"}
     with _patch_suggest():
-        for _ in range(35):
+        for _ in range(30):
             res = client.post("/api/ai/suggest", json={"word": "dog"}, headers=headers)
-            assert res.status_code != 429
+            assert res.status_code == 200
+        blocked = client.post("/api/ai/suggest", json={"word": "dog"}, headers=headers)
+        assert blocked.status_code == 429
 
 
 def test_enrich_rate_limited_even_for_authenticated(approved_user):
