@@ -330,9 +330,10 @@ export default function Header({
                 title="Tạo hoặc nhập bộ từ mới"
                 aria-label="Tạo hoặc nhập bộ từ mới"
                 aria-expanded={isCreateMenuOpen}
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, minWidth: 36, padding: 0 }}
+                style={{ display: 'flex', alignItems: 'center', gap: 6, height: 36, padding: '0 12px' }}
               >
-                <Plus size={20} />
+                <Plus size={18} />
+                <span className="header-create-label" style={{ fontSize: 13, fontWeight: 600 }}>Tạo mới</span>
               </button>
 
               {isCreateMenuOpen && (
@@ -512,7 +513,11 @@ export default function Header({
                               <div className="notif-set-title">{topDueSet.title}</div>
                               <div className="notif-set-meta">
                                 <span className="notif-due-badge">{topDueSet.dueCount} từ cần ôn</span>
-                                <span className="notif-total-badge">/ {topDueSet.totalCards} từ</span>
+                                <span className="notif-total-badge">
+                                  {topDueSet.dueCount === topDueSet.totalCards
+                                    ? `(toàn bộ ${topDueSet.totalCards} từ)`
+                                    : `/ ${topDueSet.totalCards} từ trong bộ`}
+                                </span>
                               </div>
                               <button
                                 type="button"
@@ -646,7 +651,7 @@ export default function Header({
               <button
                 className="btn btn-icon mobile-visible-action"
                 onClick={onOpenSettings}
-                title="Cài đặt API Key & Tùy chọn"
+                title="Cài đặt tùy chọn"
                 aria-label="Cài đặt"
               >
                 <Settings size={18} />
@@ -970,7 +975,7 @@ export default function Header({
                 }}
               >
                 <Settings size={18} color="#939bb4" />
-                <span>Cài đặt & API Key</span>
+                <span>Cài đặt tùy chọn</span>
               </button>
 
               {!user && (

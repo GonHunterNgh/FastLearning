@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, LogIn, UserPlus, AlertCircle, CheckCircle2, Loader2, ShieldAlert, KeyRound, ArrowLeft, Clock, Sparkles } from 'lucide-react';
 import { login, register, requestForgotPassword } from '../services/auth';
 import { useModalGuards } from '../hooks/useModalGuards';
+import { toast } from '../services/toast';
 
 export default function AuthModal({
   isOpen,
@@ -101,15 +102,17 @@ export default function AuthModal({
         if (onLoginSuccess) {
           onLoginSuccess(data.user, data.access_token);
         }
+        toast(`Đăng nhập thành công! Chào mừng ${data.user?.full_name || data.user?.username || ''}.`, { type: 'success', key: 'auth_success' });
         onClose();
       } else {
         // Register
         const data = await register(username.trim(), password, fullName.trim(), inviteCode.trim());
         if (data.is_approved && data.access_token) {
-          // First user auto-admin
+          // Auto-approved (first user or valid invite code)
           if (onLoginSuccess) {
             onLoginSuccess(data.user, data.access_token);
           }
+          toast(`Đăng ký thành công! Chào mừng ${data.user?.full_name || data.user?.username || ''}.`, { type: 'success', key: 'auth_success' });
           onClose();
         } else {
           // Normal user pending approval
@@ -522,9 +525,9 @@ export default function AuthModal({
               </div>
             )}
 
-            {mode === 'register' && (
+            {mode === 'register' && !inviteCode.trim() && (
               <span className="form-hint" style={{ fontSize: 12, lineHeight: 1.5 }}>
-                Lưu ý: Để đảm bảo an toàn nội bộ, tài khoản mới đăng ký cần được Quản trị viên phê duyệt trước khi có thể đăng nhập.
+                Lưu ý: Nếu không có mã mời, tài khoản mới cần được Quản trị viên phê duyệt trước khi có thể đăng nhập.
               </span>
             )}
           </div>

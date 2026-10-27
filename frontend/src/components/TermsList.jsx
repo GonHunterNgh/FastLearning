@@ -256,10 +256,13 @@ function TermsList({
   const handleDeleteCardClick = async (card) => {
     const ok = await confirmDialog({
       title: 'Xóa từ',
-      message: `Xóa từ "${card.term}" khỏi học phần?`,
+      message: `Xóa từ "${card.term}" khỏi học phần? Hành động này không thể hoàn tác.`,
       confirmLabel: 'Xóa',
     });
-    if (ok) onDeleteCard(card.id);
+    if (ok) {
+      onDeleteCard(card.id);
+      toast(`Đã xóa từ "${card.term}" thành công.`, { type: 'success', key: 'delete_card' });
+    }
   };
 
   const handleSaveNewCard = (e) => {
@@ -287,6 +290,7 @@ function TermsList({
         imageUrl: newImageUrl || '',
         isStarred: false,
       });
+      toast(`Đã thêm từ mới "${cleanWord || rawHead}"!`, { type: 'success', key: 'add_card' });
     }
 
     setNewTerm('');
@@ -343,6 +347,7 @@ function TermsList({
         example: editExample.trim(),
         example_vi: editExampleVi.trim(),
       });
+      toast(`Đã cập nhật từ "${editWord.trim()}"!`, { type: 'success', key: 'update_card' });
     }
     setEditingCardId(null);
   };
@@ -402,7 +407,11 @@ function TermsList({
       <div className="terms-header">
         <div className="terms-title">
           <span>Danh sách từ vựng</span>
-          <span className="terms-count-badge">{cards.length}</span>
+          <span className="terms-count-badge">
+            {searchQuery.trim() || filterStarred
+              ? `${filteredCards.length}/${cards.length} kết quả`
+              : cards.length}
+          </span>
         </div>
 
         <div className="terms-filter-actions">

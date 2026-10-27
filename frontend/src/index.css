@@ -5506,9 +5506,9 @@ select:focus {
   font-size: 14px;
   font-weight: 700;
   color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  word-break: break-word;
+  line-height: 1.4;
+  margin-bottom: 4px;
 }
 
 .notif-set-meta {
@@ -5580,9 +5580,8 @@ select:focus {
   font-size: 13px;
   font-weight: 600;
   color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  word-break: break-word;
+  line-height: 1.35;
 }
 
 .notif-sub-meta {
