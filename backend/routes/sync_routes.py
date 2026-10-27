@@ -589,13 +589,13 @@ def get_shared_set(set_id: str, db: Session = Depends(get_db), current_user: Opt
 
 class ActivitySyncPayload(BaseModel):
     date: Optional[str] = None  # Defaults to UTC+7 today
-    cards_studied: int = 0
-    reviews_count: int = 0
-    correct_count: int = 0
-    incorrect_count: int = 0
-    tts_count: int = 0
-    ai_count: int = 0
-    study_seconds: int = 0
+    cards_studied: int = Field(0, ge=0, le=2000)
+    reviews_count: int = Field(0, ge=0, le=5000)
+    correct_count: int = Field(0, ge=0, le=5000)
+    incorrect_count: int = Field(0, ge=0, le=5000)
+    tts_count: int = Field(0, ge=0, le=2000)
+    ai_count: int = Field(0, ge=0, le=500)
+    study_seconds: int = Field(0, ge=0, le=86400)
 
 
 @router.post("/activity")

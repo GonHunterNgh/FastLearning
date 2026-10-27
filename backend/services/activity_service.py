@@ -18,14 +18,22 @@ def record_activity(
     study_seconds: int = 0,
 ) -> UserActivityLog:
     """Ghi nhận hoặc cộng dồn nhật ký học tập & tiêu thụ tài nguyên của user theo ngày."""
+    vn_tz = timezone(timedelta(hours=7))
+    today_vn = datetime.now(vn_tz).date()
+    yesterday_vn = today_vn - timedelta(days=1)
+    tomorrow_vn = today_vn + timedelta(days=1)
+
     if not date_str or not isinstance(date_str, str):
-        date_str = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
+        date_str = today_vn.strftime("%Y-%m-%d")
     else:
         try:
-            parsed = datetime.strptime(date_str.strip()[:10], "%Y-%m-%d")
-            date_str = parsed.strftime("%Y-%m-%d")
+            parsed = datetime.strptime(date_str.strip()[:10], "%Y-%m-%d").date()
+            if yesterday_vn <= parsed <= tomorrow_vn:
+                date_str = parsed.strftime("%Y-%m-%d")
+            else:
+                date_str = today_vn.strftime("%Y-%m-%d")
         except Exception:
-            date_str = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
+            date_str = today_vn.strftime("%Y-%m-%d")
 
     log = db.query(UserActivityLog).filter(
         UserActivityLog.user_id == user_id,

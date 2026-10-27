@@ -26,7 +26,7 @@ OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 OPENROUTER_BASE_URL = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 
 is_production = bool(os.getenv("RENDER") or os.getenv("ENVIRONMENT") == "production")
-INVITE_CODE = os.getenv("INVITE_CODE", "" if is_production else "vip2026")
+INVITE_CODE = os.getenv("INVITE_CODE", "")
 
 cache_env = os.getenv("AUDIO_CACHE_DIR", "")
 if cache_env:
