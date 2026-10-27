@@ -519,7 +519,7 @@ export default function AuthModal({
                 />
                 {inviteCode.trim() && (
                   <span className="form-hint" style={{ fontSize: 12, lineHeight: 1.5 }}>
-                    ✨ Tài khoản sẽ được duyệt tự động ngay lập tức!
+                    ✨ Nếu mã mời hợp lệ, tài khoản sẽ được duyệt tự động ngay lập tức!
                   </span>
                 )}
               </div>

@@ -505,6 +505,7 @@ def forgot_password(req: ForgotPasswordRequest, background_tasks: BackgroundTask
 @router.post("/auth/logout")
 @rate_limit(max_requests=20, window_seconds=60, endpoint_name="auth_logout", bypass_authenticated=False)
 def logout_user(
+    request: Request,
     auth: Optional[HTTPAuthorizationCredentials] = Depends(security),
     db: Session = Depends(get_db),
 ):
@@ -530,6 +531,7 @@ def logout_user(
 @router.post("/auth/change-password")
 @rate_limit(max_requests=5, window_seconds=60, endpoint_name="auth_change_password", bypass_authenticated=False)
 def user_change_password(
+    request: Request,
     req: AdminChangePasswordRequest,
     current_user: User = Depends(get_current_approved_user),
     db: Session = Depends(get_db),

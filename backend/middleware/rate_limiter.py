@@ -17,6 +17,8 @@ class SlidingWindowRateLimiter:
     def __init__(self):
         # Lưu trữ danh sách timestamps các request: { "client_ip:endpoint": [timestamp1, timestamp2, ...] }
         self._requests: Dict[str, List[float]] = defaultdict(list)
+        # Lưu window tương ứng theo key để sweep dọn dẹp chính xác theo từng loại window
+        self._key_windows: Dict[str, int] = {}
         # Lưu thời điểm gửi email gần nhất theo username để chống spam: { username: timestamp }
         self._email_cooldowns: Dict[str, float] = {}
         self._calls_since_sweep = 0
@@ -76,6 +78,7 @@ class SlidingWindowRateLimiter:
         """
         now = time.time()
         cutoff = now - window_seconds
+        self._key_windows[key] = max(self._key_windows.get(key, 0), window_seconds)
         
         # Lọc bỏ các timestamp đã quá hạn ngoài cửa sổ trượt
         timestamps = [t for t in self._requests[key] if t > cutoff]
@@ -86,20 +89,22 @@ class SlidingWindowRateLimiter:
             
         self._requests[key].append(now)
 
-        # Dọn key hết hạn để dict không phình khi bị scan nhiều IP (ponytail: sweep lười mỗi ~200 call,
-        # giữ tối đa 1h gần nhất vì window dài nhất hiện tại là 3600s)
+        # Dọn key hết hạn để dict không phình khi bị scan nhiều IP (sweep lười mỗi ~200 call,
+        # tôn trọng window_seconds riêng của từng key, bảo toàn các key có window dài như 24h)
         self._calls_since_sweep += 1
         if self._calls_since_sweep >= 200:
             self._calls_since_sweep = 0
-            sweep_cutoff = now - 3600
             for k in list(self._requests.keys()):
                 if k == key:
                     continue
+                k_win = self._key_windows.get(k, 3600)
+                sweep_cutoff = now - k_win
                 kept = [t for t in self._requests[k] if t > sweep_cutoff]
                 if kept:
                     self._requests[k] = kept
                 else:
                     del self._requests[k]
+                    self._key_windows.pop(k, None)
         return False
 
     def check_email_cooldown(self, username: str, cooldown_seconds: int = 300) -> bool:
@@ -117,41 +122,52 @@ class SlidingWindowRateLimiter:
     def reset(self):
         """Dùng cho testing: xóa sạch bộ nhớ rate limit."""
         self._requests.clear()
+        self._key_windows.clear()
         self._email_cooldowns.clear()
+        self._calls_since_sweep = 0
 
 # Khởi tạo singleton toàn cục
 limiter = SlidingWindowRateLimiter()
 
-def is_authenticated(request: Request) -> bool:
+def get_authenticated_user_payload(request: Request) -> Optional[dict]:
     """
-    Kiểm tra xem request có mang theo Bearer Token hợp lệ hay không.
-    Kiểm tra token không bị thu hồi, user tồn tại, đã được duyệt và token_version hợp lệ.
-    Nếu hợp lệ, trả về True để áp dụng quota người dùng đã đăng nhập.
+    Xác thực token từ request và trả về payload nếu:
+    - Token hợp lệ và chưa bị thu hồi (revoke theo JTI)
+    - User tồn tại trong DB, đã được duyệt (is_approved=True)
+    - Token version khớp với DB (tv == (user.token_version or 0))
+    Cache kết quả vào request.state để tránh truy vấn lặp trong 1 request.
     """
-    if hasattr(request, "state") and hasattr(request.state, "is_auth_valid"):
-        return bool(request.state.is_auth_valid)
+    if hasattr(request, "state"):
+        if hasattr(request.state, "auth_payload"):
+            return request.state.auth_payload
+        if hasattr(request.state, "is_auth_valid") and not request.state.is_auth_valid:
+            return None
 
     auth_header = request.headers.get("authorization", "")
     if not auth_header.startswith("Bearer "):
         if hasattr(request, "state"):
             request.state.is_auth_valid = False
-        return False
+            request.state.auth_payload = None
+        return None
     token = auth_header[7:].strip()
     if not token:
         if hasattr(request, "state"):
             request.state.is_auth_valid = False
-        return False
+            request.state.auth_payload = None
+        return None
     try:
         from auth import decode_access_token, is_token_revoked
         if is_token_revoked(token):
             if hasattr(request, "state"):
                 request.state.is_auth_valid = False
-            return False
+                request.state.auth_payload = None
+            return None
         payload = decode_access_token(token)
         if not payload or "sub" not in payload:
             if hasattr(request, "state"):
                 request.state.is_auth_valid = False
-            return False
+                request.state.auth_payload = None
+            return None
 
         from database import SessionLocal
         from models import User
@@ -160,15 +176,26 @@ def is_authenticated(request: Request) -> bool:
             uid = int(payload["sub"])
             user = db.query(User).filter(User.id == uid).first()
             valid = bool(user and user.is_approved and payload.get("tv", 0) == (user.token_version or 0))
+            res_payload = payload if valid else None
             if hasattr(request, "state"):
                 request.state.is_auth_valid = valid
-            return valid
+                request.state.auth_payload = res_payload
+            return res_payload
         finally:
             db.close()
     except Exception:
         if hasattr(request, "state"):
             request.state.is_auth_valid = False
-        return False
+            request.state.auth_payload = None
+        return None
+
+def is_authenticated(request: Request) -> bool:
+    """
+    Kiểm tra xem request có mang theo Bearer Token hợp lệ hay không.
+    Kiểm tra token không bị thu hồi, user tồn tại, đã được duyệt và token_version hợp lệ.
+    Nếu hợp lệ, trả về True để áp dụng quota người dùng đã đăng nhập.
+    """
+    return get_authenticated_user_payload(request) is not None
 
 def rate_limit(max_requests: int, window_seconds: int = 60, endpoint_name: str = "", bypass_authenticated: bool = True):
     """
@@ -255,24 +282,12 @@ GUEST_TTS_DAILY_CAP = int(os.getenv("GUEST_TTS_DAILY_CAP", "300"))
 def check_tts_rate_limit(request: Request):
     """
     Giới hạn nghe phát âm TTS (chỉ áp dụng cho cache-miss / tạo mới):
-    - user đã đăng nhập & đã duyệt: 45 request / 60s theo user_id (kể cả admin, bỏ miễn trừ để an toàn)
-    - khách (không có token):
+    - user đã đăng nhập, hợp lệ và đã duyệt: 45 request / 60s theo user_id (kể cả admin, bỏ miễn trừ để an toàn)
+    - khách (không token / token hỏng / logout / chưa duyệt): hạ cấp về quota khách an toàn:
         + global daily cap: 300 request / ngày toàn server theo giờ VN
         + giới hạn theo IP: 5 request / 60s
     """
-    auth_header = request.headers.get("authorization", "")
-    token = ""
-    if auth_header.startswith("Bearer "):
-        token = auth_header[7:].strip()
-
-    payload = None
-    if token:
-        try:
-            from auth import decode_access_token
-            payload = decode_access_token(token)
-        except Exception:
-            payload = None
-
+    payload = get_authenticated_user_payload(request)
     if isinstance(payload, dict):
         user_id = payload.get("sub")
         if user_id:
@@ -284,7 +299,7 @@ def check_tts_rate_limit(request: Request):
                 )
             return
 
-    # Khách vãng lai (cache-miss):
+    # Khách vãng lai (hoặc token không đạt điều kiện - hạ cấp quota khách an toàn):
     # 1. Global Daily Cap (theo ngày giờ VN)
     vn_tz = timezone(timedelta(hours=7))
     today_vn = datetime.now(vn_tz).date().strftime("%Y-%m-%d")

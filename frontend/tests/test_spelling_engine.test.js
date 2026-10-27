@@ -161,3 +161,19 @@ test('Sprint 0 (A1): SpellingMode.jsx có đầy đủ 4 lớp phòng vệ chố
   assert.ok(src.includes('evalStateRef'), 'Phải có evalStateRef để đọc state đồng bộ');
 });
 
+test('Audit U1 & U2: handleRestart reset evalStateRef, advancedForRef, advanceTimerRef và advanceKey có currentIndex', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const src = fs.readFileSync(path.resolve('src/components/SpellingMode.jsx'), 'utf-8');
+
+  // Kiểm tra handleRestart có reset cả 2 ref và advanceTimerRef
+  const restartStart = src.indexOf('const handleRestart =');
+  const restartSection = src.slice(restartStart, restartStart + 600);
+  assert.ok(restartSection.includes("evalStateRef.current = 'answering'"), 'handleRestart phải reset evalStateRef về answering');
+  assert.ok(restartSection.includes('advancedForRef.current = null'), 'handleRestart phải reset advancedForRef về null');
+  assert.ok(restartSection.includes('clearTimeout(advanceTimerRef.current)'), 'handleRestart phải clear advanceTimerRef');
+
+  // Kiểm tra U2: advanceKey bao gồm cả currentIndex và currentId
+  assert.ok(src.includes('${currentIndex}:${currentId}'), 'advancedForRef phải khóa theo ${currentIndex}:${currentId} để không kẹt thẻ trùng');
+});
+

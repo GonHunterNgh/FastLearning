@@ -23,6 +23,7 @@ import {
   diffSpelling,
   getHintMask,
   maskTargetWordInSentence,
+  shouldRecordAttempt,
 } from '../services/spellingEngine';
 
 export default function SpellingMode({
@@ -170,10 +171,11 @@ export default function SpellingMode({
     }
 
     const currentId = currentCard?.id;
-    if (!currentId || advancedForRef.current === currentId) {
+    const advanceKey = `${currentIndex}:${currentId}`;
+    if (!currentId || advancedForRef.current === advanceKey) {
       return;
     }
-    advancedForRef.current = currentId;
+    advancedForRef.current = advanceKey;
 
     if (currentIndex < queue.length - 1) {
       setCurrentIndex((prev) => prev + 1);
@@ -205,8 +207,8 @@ export default function SpellingMode({
         return;
       }
 
-      // Guard rỗng (A1 Lớp 3): Enter hoặc bấm nút khi chưa gõ gì KHÔNG phải 1 lần trả lời!
-      if (!userInput.trim()) {
+      // Guard rỗng (A1 Lớp 3) & shouldRecordAttempt: Enter hoặc bấm nút khi chưa gõ gì KHÔNG phải 1 lần trả lời!
+      if (!userInput.trim() || !shouldRecordAttempt(currentEval, userInput)) {
         if (inputRef.current) inputRef.current.focus();
         return;
       }
@@ -278,6 +280,12 @@ export default function SpellingMode({
   // Restart session
   const handleRestart = () => {
     if (!effectiveCards || effectiveCards.length === 0) return;
+    if (advanceTimerRef.current) {
+      clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+    evalStateRef.current = 'answering';
+    advancedForRef.current = null;
     setQueue([...effectiveCards]);
     setCurrentIndex(0);
     setUserInput('');

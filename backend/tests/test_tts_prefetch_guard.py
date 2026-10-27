@@ -142,7 +142,17 @@ def test_tts_429_copy_regression(tmp_path, monkeypatch):
     assert r.headers.get("Retry-After") == "60"
 
     # User spam 45 từ chưa có trong cache -> lần 46 phải 429 và có chữ "30 giây"
-    token = create_access_token({"sub": "user_copy_test", "username": "user1", "role": "user"})
+    from database import SessionLocal
+    from models import User
+    db = SessionLocal()
+    u = db.query(User).filter(User.username == "user_copy_test").first()
+    if not u:
+        u = User(username="user_copy_test", hashed_password="pw", is_approved=True, token_version=0)
+        db.add(u)
+        db.commit()
+        db.refresh(u)
+    token = create_access_token({"sub": str(u.id), "username": "user_copy_test", "role": "user", "tv": 0})
+    db.close()
     auth_headers = {"Authorization": f"Bearer {token}", "X-Forwarded-For": "203.0.113.100"}
     for i in range(45):
         client.post("/api/tts", json={"text": f"user_uncached_{i}"}, headers=auth_headers)
