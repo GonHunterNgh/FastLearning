@@ -12,10 +12,27 @@ from dotenv import load_dotenv
 load_dotenv()
 from services.phonetics_service import get_word_ipa
 
+def extract_quizlet_url(text: str) -> str:
+    """Extract first Quizlet URL from arbitrary text if present."""
+    if not text:
+        return ""
+    pattern = r"(?:([a-zA-Z][a-zA-Z0-9+.-]*)://)?(?<![a-zA-Z0-9-])(?:[a-zA-Z0-9-]+\.)*quizlet\.com/[^\s\"\'<>]+"
+    match = re.search(pattern, text, re.IGNORECASE)
+    if match:
+        url = match.group(0)
+        # Strip trailing punctuation attached from text
+        url = re.sub(r'[.,;:!?)\"\'\]}>]+$', '', url)
+        return url
+    return text.strip()
+
 def validate_quizlet_url(url: str) -> str:
     cleaned = (url or "").strip()
     if not cleaned:
         raise ValueError("Đường dẫn Quizlet không được để trống.")
+    
+    extracted = extract_quizlet_url(cleaned)
+    if extracted:
+        cleaned = extracted
     
     scheme_match = re.match(r"^([a-zA-Z][a-zA-Z0-9+.-]*)://", cleaned)
     if scheme_match:

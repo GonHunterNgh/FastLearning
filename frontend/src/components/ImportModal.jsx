@@ -26,7 +26,8 @@ import {
   fetchBatchPhonetics,
   parseGoogleSheet,
 } from '../services/api';
-import { parseImportText } from '../services/importParser';
+import { parseImportText, parseQuizletSlug } from '../services/importParser';
+export { parseQuizletSlug };
 import { parseCardTerm } from '../services/termParser';
 import { useModalGuards } from '../hooks/useModalGuards';
 import { buildChatGPTVocabPrompt } from '../services/chatgptPromptBuilder';
@@ -117,11 +118,15 @@ export default function ImportModal({
 
   const detectedUrls = React.useMemo(() => {
     if (!quizletUrl.trim()) return [];
-    const matches = quizletUrl.match(/(?:https?:\/\/)?(?:www\.)?quizlet\.com\/[^\s"',]+/gi) || [];
+    // Bắt link Quizlet kể cả khi được dán lẫn trong đoạn văn bản tùy ý
+    const matches = quizletUrl.match(/(?:https?:\/\/)?(?:[a-zA-Z0-9-]+\.)?quizlet\.com\/[^\s"',<>]+/gi) || [];
     const seenQids = new Set();
     const uniqueUrls = [];
     for (const raw of matches) {
-      const u = raw.startsWith('http') ? raw.trim() : `https://${raw.trim()}`;
+      // Cắt bỏ dấu câu dính kèm ở cuối link do copy từ chat/câu văn
+      const cleanedRaw = raw.replace(/[.,;:!?)\"\'\]}>]+$/, '').trim();
+      if (!cleanedRaw) continue;
+      const u = cleanedRaw.startsWith('http') ? cleanedRaw : `https://${cleanedRaw}`;
       const qidMatch = u.match(/quizlet\.com\/(?:[a-zA-Z]{2}\/)?(\d+)/);
       if (qidMatch) {
         const qid = qidMatch[1];
@@ -132,6 +137,18 @@ export default function ImportModal({
     }
     return uniqueUrls;
   }, [quizletUrl]);
+
+  // Tự động gợi ý tên học phần từ slug của link Quizlet nếu người dùng chưa đặt tên
+  const lastAutoTitleRef = useRef('');
+  useEffect(() => {
+    if (detectedUrls.length === 1) {
+      const suggested = parseQuizletSlug(detectedUrls[0]);
+      if (suggested && (!setTitle.trim() || setTitle.trim() === lastAutoTitleRef.current)) {
+        setSetTitle(suggested);
+        lastAutoTitleRef.current = suggested;
+      }
+    }
+  }, [detectedUrls]);
 
   // Tab 2: Quizlet Text Export
   const [rawText, setRawText] = useState('');
@@ -167,6 +184,8 @@ export default function ImportModal({
 
   const isMountedRef = useRef(true);
   const hasClosedRef = useRef(false);
+  const initialJobStatusRef = useRef(activeImportJob?.status || null);
+  const handledJobIdRef = useRef(null);
 
   // Clean up timers on unmount or modal close
   useEffect(() => {
@@ -183,10 +202,23 @@ export default function ImportModal({
 
   // Watch activeImportJob lifecycle (queued/processing -> completed/failed)
   useEffect(() => {
-    if (!activeImportJob) return;
+    if (!activeImportJob) {
+      initialJobStatusRef.current = null;
+      return;
+    }
 
     if (activeImportJob.status === 'completed') {
       setIsLoading(false);
+      // Nếu job đã completed từ trước khi mở modal này, bỏ qua để user có thể nhập tiếp
+      if (initialJobStatusRef.current === 'completed') {
+        return;
+      }
+      const currentJobId = activeImportJob.job_id || activeImportJob.id || 'completed';
+      if (handledJobIdRef.current === currentJobId) {
+        return;
+      }
+      handledJobIdRef.current = currentJobId;
+
       const timer = setTimeout(() => {
         if (isMountedRef.current && !hasClosedRef.current && typeof onClose === 'function') {
           hasClosedRef.current = true;
@@ -306,7 +338,7 @@ export default function ImportModal({
     setSuccessMsg('');
     setIsLoading(true);
 
-    let targetUrl = quizletUrl.trim();
+    let targetUrl = (detectedUrls[0] || quizletUrl).trim();
     if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
       targetUrl = `https://${targetUrl}`;
     }
@@ -608,7 +640,7 @@ export default function ImportModal({
   const previewCards = parseImportText(rawText, termSeparator, cardSeparator);
 
   const isJobRunning = Boolean(activeImportJob && (activeImportJob.status === 'queued' || activeImportJob.status === 'processing'));
-  const isJobCompleted = Boolean(activeImportJob && activeImportJob.status === 'completed');
+  const isJobCompleted = Boolean(activeImportJob && activeImportJob.status === 'completed' && initialJobStatusRef.current !== 'completed');
   const showTheater = Boolean(isLoading || isJobRunning || isJobCompleted);
   const displayPercent = isJobCompleted
     ? 100

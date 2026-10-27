@@ -650,6 +650,13 @@ export default function App() {
       requireAuth('nhập học phần từ Quizlet và Google Sheets', 'register');
       return;
     }
+    // Dọn dẹp trạng thái hoàn tất/thất bại cũ để tránh ImportModal vừa mở đã bị auto-close hoặc kẹt theater
+    if (activeImportJob && (activeImportJob.status === 'completed' || activeImportJob.status === 'failed')) {
+      setActiveImportJob(null);
+    }
+    if (activeBatchJob && (activeBatchJob.status === 'completed' || activeBatchJob.status === 'failed')) {
+      setActiveBatchJob(null);
+    }
     setIsImportOpen(true);
   };
 
@@ -1215,12 +1222,19 @@ export default function App() {
             newSetId: newSetId,
           }));
 
-          // Trigger Web Notification if allowed
+          // Trigger Web Notification if allowed (dùng tag để tránh dồn ứ thông báo)
           if ('Notification' in window && Notification.permission === 'granted') {
             new Notification('🎉 Nhập Quizlet hoàn tất!', {
               body: `Học phần "${finalTitle}" (${newCards.length} từ) đã sẵn sàng để học.`,
+              tag: 'quizfast-single-import',
             });
           }
+
+          // Tránh popup greeting chào hỏi đập vào mặt ngay sau khi vừa nạp học phần
+          try {
+            sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+          } catch {}
+          setIsDailyGreetingOpen(false);
         } else if (data.status === 'failed') {
           clearInterval(interval);
           setActiveImportJob((prev) => ({
@@ -1426,12 +1440,6 @@ export default function App() {
             type: 'success',
             duration: 4000,
           });
-
-          if ('Notification' in window && Notification.permission === 'granted') {
-            new Notification(`✅ Đã tải xong bộ ${i + 1}/${total}: ${finalTitle}`, {
-              body: `${cards.length} từ vựng đã sẵn sàng để học.`,
-            });
-          }
         } else {
           throw new Error('Không trích xuất được từ vựng từ link này');
         }
@@ -1489,6 +1497,23 @@ export default function App() {
         lastSetId: lastCreatedSetId,
       });
       playSuccessChime();
+
+      // Thông báo hệ thống tổng kết duy nhất một lần sau khi hoàn thành toàn bộ batch (tag cố định để tránh chồng chéo)
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification(`🎉 Hoàn tất nhập ${completed.length}/${total} bộ từ Quizlet!`, {
+          body: failed.length > 0
+            ? `Thành công ${completed.length} bộ, thất bại ${failed.length} bộ.`
+            : `Toàn bộ ${completed.length} bộ thẻ đã sẵn sàng để học.`,
+          tag: 'quizfast-batch-import',
+        });
+      }
+
+      // Tránh popup greeting chào hỏi đập vào mặt ngay sau khi vừa nạp học phần
+      try {
+        sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+      } catch {}
+      setIsDailyGreetingOpen(false);
+
       if (failed.length > 0) {
         const failedNames = failed.map((f) => f.title).join(', ');
         toast(`🎉 Đã nhập ${completed.length}/${total} bộ từ. ⚠️ Thất bại ${failed.length} bộ: ${failedNames}`, {

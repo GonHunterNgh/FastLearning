@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Zap, Plus, PlusCircle, Sparkles, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle, Check, Search, BookOpen } from 'lucide-react';
+import { Zap, Plus, PlusCircle, Sparkles, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle, Check, CheckCheck, Search, BookOpen } from 'lucide-react';
 
 export default function Header({
   sets = [],
@@ -45,6 +45,46 @@ export default function Header({
   const notifRef = useRef(null);
   const createMenuRef = useRef(null);
   const setSelectorRef = useRef(null);
+
+  // Quản lý trạng thái đã đọc/bỏ qua thông báo trong ngày (chống dồn ứ thông báo dày đặc)
+  const currentDateStr = simulatedDate || new Date().toISOString().slice(0, 10);
+  const [readNotifIds, setReadNotifIds] = useState(() => {
+    try {
+      const stored = localStorage.getItem(`quizfast_read_notifs_${currentDateStr}`);
+      return stored ? new Set(JSON.parse(stored)) : new Set();
+    } catch {
+      return new Set();
+    }
+  });
+
+  const saveReadNotifs = (newSet) => {
+    setReadNotifIds(newSet);
+    try {
+      localStorage.setItem(`quizfast_read_notifs_${currentDateStr}`, JSON.stringify([...newSet]));
+    } catch (e) {
+      console.warn('Failed to save read notifs:', e);
+    }
+  };
+
+  const handleMarkAllRead = (e) => {
+    if (e) e.stopPropagation();
+    const allIds = new Set(readNotifIds);
+    dueSets.forEach((s) => allIds.add(`due-${s.id}`));
+    todaySchedules.forEach((sc) => allIds.add(`sched-${sc.id}`));
+    saveReadNotifs(allIds);
+  };
+
+  const handleDismissNotif = (idKey, e) => {
+    if (e) e.stopPropagation();
+    const next = new Set(readNotifIds);
+    next.add(idKey);
+    saveReadNotifs(next);
+  };
+
+  const unreadDueSets = dueSets.filter((s) => !readNotifIds.has(`due-${s.id}`));
+  const unreadSchedules = todaySchedules.filter((sc) => !readNotifIds.has(`sched-${sc.id}`));
+  const unreadCount = unreadDueSets.length + unreadSchedules.length;
+  const activeTopDueSet = unreadDueSets[0] || null;
 
   const activeFolder = folders.find((f) => f.id === activeFolderId);
   const activeSet = sets.find((s) => s.id === activeSetId) || sets[0];
@@ -405,41 +445,55 @@ export default function Header({
               <div className="header-notif-wrapper" ref={notifRef} style={{ position: 'relative' }}>
                 <button
                   type="button"
-                  className={`btn btn-icon header-notif-btn ${(dueSets.length > 0 || todaySchedules.length > 0) ? 'has-due' : ''}`}
+                  className={`btn btn-icon header-notif-btn ${unreadCount > 0 ? 'has-due' : ''}`}
                   onClick={() => {
                     setIsNotifOpen((prev) => !prev);
                     setIsDrawerOpen(false);
                   }}
-                  title={(dueSets.length > 0 || todaySchedules.length > 0) ? `${dueSets.length + todaySchedules.length} thông báo học tập hôm nay` : 'Không có thông báo'}
+                  title={unreadCount > 0 ? `${unreadCount} thông báo học tập hôm nay` : 'Không có thông báo mới'}
                   aria-label="Thông báo học phần tới hạn"
                   aria-expanded={isNotifOpen}
                   style={{ position: 'relative' }}
                 >
-                  <Bell size={18} color={(dueSets.length > 0 || todaySchedules.length > 0) ? '#ff725b' : 'var(--text-secondary)'} />
-                  {(dueSets.length > 0 || todaySchedules.length > 0) && (
-                    <span className="header-notif-badge">{dueSets.length + todaySchedules.length}</span>
+                  <Bell size={18} color={unreadCount > 0 ? '#ff725b' : 'var(--text-secondary)'} />
+                  {unreadCount > 0 && (
+                    <span className="header-notif-badge">{unreadCount}</span>
                   )}
                 </button>
 
                 {isNotifOpen && (
                   <div className="header-notif-dropdown">
-                    <div className="notif-dropdown-header">
+                    <div className="notif-dropdown-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <Bell size={16} color="#ff725b" />
                         <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>Nhiệm vụ & ôn tập hôm nay</span>
                       </div>
-                      <span className="notif-count-tag">{dueSets.length + todaySchedules.length} mục</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span className="notif-count-tag">{unreadCount} mục</span>
+                        {unreadCount > 0 && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-xs notif-mark-all-btn"
+                            onClick={handleMarkAllRead}
+                            title="Đánh dấu tất cả đã đọc"
+                            style={{ fontSize: 11, padding: '2px 8px', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                          >
+                            <CheckCheck size={13} />
+                            <span>Đã đọc</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div className="notif-dropdown-body">
                       {/* 1. SCHEDULED SETS SECTION (Raised prominently) */}
-                      {todaySchedules.length > 0 && (
+                      {unreadSchedules.length > 0 && (
                         <div className="notif-scheduled-section">
                           <div className="notif-scheduled-header">
                             <Calendar size={13} color="#f59e0b" />
-                            <span>BÀI HỌC THEO LỊCH HÔM NAY ({todaySchedules.length})</span>
+                            <span>BÀI HỌC THEO LỊCH HÔM NAY ({unreadSchedules.length})</span>
                           </div>
-                          {todaySchedules.map((sc) => (
+                          {unreadSchedules.map((sc) => (
                             <div key={sc.id} className="notif-scheduled-card">
                               <div className="notif-sched-badge-row">
                                 <span className="notif-sched-class-pill">
@@ -453,30 +507,42 @@ export default function Header({
                               <div className="notif-sched-note" style={{ color: 'var(--text-secondary)', fontSize: 12, margin: '4px 0 8px' }}>
                                 {sc.note ? `📝 "${sc.note}"` : 'Hãy vào học và luyện tập bộ từ này ngay hôm nay nhé!'}
                               </div>
-                              <button
-                                type="button"
-                                className="btn btn-primary btn-sm notif-top-action-btn"
-                                onClick={() => {
-                                  setIsNotifOpen(false);
-                                  setIsDrawerOpen(false);
-                                  if (onSelectSet) onSelectSet(sc.set_id);
-                                }}
-                              >
-                                <Rocket size={13} />
-                                <span>Vào học bộ từ này ngay</span>
-                              </button>
+                              <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm notif-top-action-btn"
+                                  style={{ flex: 1 }}
+                                  onClick={() => {
+                                    setIsNotifOpen(false);
+                                    setIsDrawerOpen(false);
+                                    if (onSelectSet) onSelectSet(sc.set_id);
+                                  }}
+                                >
+                                  <Rocket size={13} />
+                                  <span>Vào học bộ từ này ngay</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  onClick={(e) => handleDismissNotif(`sched-${sc.id}`, e)}
+                                  title="Đánh dấu đã đọc"
+                                  style={{ padding: '6px 8px', color: 'var(--text-secondary)' }}
+                                >
+                                  <Check size={14} />
+                                </button>
+                              </div>
                             </div>
                           ))}
                         </div>
                       )}
 
-                      {dueSets.length === 0 && todaySchedules.length === 0 ? (
+                      {unreadCount === 0 ? (
                         <div className="notif-empty-state">
-                          <span>🎉 Tuyệt vời! Bạn không có lịch học hay bài tập quá hạn nào hôm nay.</span>
+                          <span>🎉 Tuyệt vời! Bạn không có lịch học hay bài tập cần giải quyết nào hôm nay.</span>
                         </div>
                       ) : (
                         <>
-                          {dueSets.length > 1 && onStartGlobalDue && (
+                          {unreadDueSets.length > 1 && onStartGlobalDue && (
                             <div style={{ marginBottom: 10 }}>
                               <button
                                 type="button"
@@ -495,46 +561,62 @@ export default function Header({
                                 }}
                               >
                                 <Zap size={14} />
-                                <span>⚡ Ôn gộp tất cả từ đến hạn hôm nay ({totalDueCount || dueSets.reduce((sum, s) => sum + (s.dueCount || 0), 0)} từ)</span>
+                                <span>⚡ Ôn gộp tất cả từ đến hạn hôm nay ({totalDueCount || unreadDueSets.reduce((sum, s) => sum + (s.dueCount || 0), 0)} từ)</span>
                               </button>
                             </div>
                           )}
 
                           {/* Top priority due set */}
-                          {topDueSet && (
+                          {activeTopDueSet && (
                             <div className="notif-top-set-item">
                               <div className="notif-top-badge">
                                 <span>⚡ Ưu tiên ôn tập</span>
-                                {topDueSet.oldestOverdueDays > 0 && (
-                                  <span className="overdue-chip">Trễ {topDueSet.oldestOverdueDays} ngày</span>
+                                {activeTopDueSet.oldestOverdueDays > 0 && (
+                                  <span className="overdue-chip">Trễ {activeTopDueSet.oldestOverdueDays} ngày</span>
                                 )}
                               </div>
-                              <div className="notif-set-title">{topDueSet.title}</div>
+                              <div className="notif-set-title">{activeTopDueSet.title}</div>
                               <div className="notif-set-meta">
-                                <span className="notif-due-badge">{topDueSet.dueCount} từ cần ôn</span>
-                                <span className="notif-total-badge">/ {topDueSet.totalCards} từ</span>
+                                <span className="notif-due-badge">
+                                  {activeTopDueSet.reviewDueCount > 0
+                                    ? `${activeTopDueSet.reviewDueCount} từ cần ôn`
+                                    : `${activeTopDueSet.dueCount} từ mới sẵn sàng học`}
+                                </span>
+                                <span className="notif-total-badge">/ {activeTopDueSet.totalCards} từ</span>
                               </div>
-                              <button
-                                type="button"
-                                className="btn btn-primary btn-sm notif-top-action-btn"
-                                onClick={() => {
-                                  setIsNotifOpen(false);
-                                  setIsDrawerOpen(false);
-                                  if (onStartSetDue) onStartSetDue(topDueSet.id);
-                                }}
-                              >
-                                <Rocket size={14} />
-                                <span>Học ngay</span>
-                              </button>
+                              <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm notif-top-action-btn"
+                                  style={{ flex: 1 }}
+                                  onClick={() => {
+                                    setIsNotifOpen(false);
+                                    setIsDrawerOpen(false);
+                                    if (onStartSetDue) onStartSetDue(activeTopDueSet.id);
+                                  }}
+                                >
+                                  <Rocket size={14} />
+                                  <span>Học ngay</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  onClick={(e) => handleDismissNotif(`due-${activeTopDueSet.id}`, e)}
+                                  title="Đánh dấu đã đọc"
+                                  style={{ padding: '6px 8px', color: 'var(--text-secondary)' }}
+                                >
+                                  <Check size={14} />
+                                </button>
+                              </div>
                             </div>
                           )}
 
                           {/* Other due sets */}
-                          {dueSets.length > 1 && (
+                          {unreadDueSets.length > 1 && (
                             <div className="notif-other-section">
-                              <div className="notif-other-label">Các bộ từ khác ({dueSets.length - 1}):</div>
+                              <div className="notif-other-label">Các bộ từ khác ({unreadDueSets.length - 1}):</div>
                               <div className="notif-other-list">
-                                {dueSets.slice(1).map((s) => (
+                                {unreadDueSets.slice(1).map((s) => (
                                   <div
                                     key={s.id}
                                     className="notif-set-item"
@@ -547,22 +629,36 @@ export default function Header({
                                     <div style={{ minWidth: 0, flex: 1 }}>
                                       <div className="notif-sub-title">{s.title}</div>
                                       <div className="notif-sub-meta">
-                                        <span className="notif-due-pill">{s.dueCount} từ đến hạn</span>
+                                        <span className="notif-due-pill">
+                                          {s.reviewDueCount > 0 ? `${s.reviewDueCount} từ đến hạn ôn` : `${s.dueCount} từ mới`}
+                                        </span>
                                       </div>
                                     </div>
-                                    <button
-                                      type="button"
-                                      className="btn btn-ghost btn-sm"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setIsNotifOpen(false);
-                                        setIsDrawerOpen(false);
-                                        if (onStartSetDue) onStartSetDue(s.id);
-                                      }}
-                                      title={`Học ${s.title}`}
-                                    >
-                                      <ArrowRight size={14} />
-                                    </button>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                      <button
+                                        type="button"
+                                        className="btn btn-ghost btn-sm"
+                                        onClick={(e) => handleDismissNotif(`due-${s.id}`, e)}
+                                        title="Đánh dấu đã đọc"
+                                        style={{ padding: 4, color: 'var(--text-secondary)' }}
+                                      >
+                                        <Check size={14} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn btn-ghost btn-sm"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setIsNotifOpen(false);
+                                          setIsDrawerOpen(false);
+                                          if (onStartSetDue) onStartSetDue(s.id);
+                                        }}
+                                        title={`Học ${s.title}`}
+                                        style={{ padding: 4 }}
+                                      >
+                                        <ArrowRight size={14} />
+                                      </button>
+                                    </div>
                                   </div>
                                 ))}
                               </div>

@@ -128,3 +128,23 @@ export function parseImportText(text, termSep = '\t', cardSep = '\n') {
   return parsedCards;
 }
 
+/**
+ * Trích xuất tiêu đề học phần từ slug trong URL Quizlet.
+ * Ví dụ: quizlet.com/12345/oxford-3000-vocabulary-flash-cards -> Oxford 3000 vocabulary
+ */
+export function parseQuizletSlug(url) {
+  if (!url) return '';
+  const qidMatch = url.match(/quizlet\.com\/(?:[a-zA-Z]{2}\/)?(\d+)(?:\/([a-zA-Z0-9_%-]+))?/);
+  if (!qidMatch || !qidMatch[2]) return '';
+  let rawSlug = '';
+  try {
+    rawSlug = decodeURIComponent(qidMatch[2]);
+  } catch {
+    rawSlug = qidMatch[2];
+  }
+  rawSlug = rawSlug.replace(/[-_]?(flash[-_]?cards|flashcards)$/i, '');
+  const cleaned = rawSlug.replace(/[-_]+/g, ' ').trim();
+  return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : '';
+}
+
+
