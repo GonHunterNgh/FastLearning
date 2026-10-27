@@ -573,6 +573,7 @@ export default function CreateSetModal({
       };
 
       onSaveSet(newSet, selectedFolderId || null);
+      toast(`Đã lưu học phần "${newSet.title}" thành công!`, { type: 'success', key: 'save_set_success' });
       try {
         localStorage.removeItem(DRAFT_STORAGE_KEY);
       } catch (e) {}
@@ -854,7 +855,7 @@ export default function CreateSetModal({
                   letterSpacing: '0.5px',
                 }}
               >
-                Danh sách thẻ ({cards.length})
+                Danh sách thẻ ({cards.filter((c) => (c.term?.trim() || c.definition?.trim())).length})
               </span>
               <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                 Mẹo: Nhập từ rồi bấm <kbd style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: 4 }}>Enter</kbd> hoặc rời ô để tự động tra phiên âm, nghĩa tiếng Việt và câu ví dụ từ điển miễn phí
