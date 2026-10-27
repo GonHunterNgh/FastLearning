@@ -23,6 +23,9 @@ export function authHeaders(includeJson = true) {
 export function handleUnauthorized(res) {
   if (res && res.status === 401) {
     clearAuthSession();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('auth:expired'));
+    }
     toast('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', {
       type: 'error',
       key: 'auth-expired',

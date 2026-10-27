@@ -122,8 +122,8 @@ export async function precacheKokoroVoices() {
         } catch (_) {}
       })
     );
-  } catch (e) {
-    console.warn('precacheKokoroVoices error:', e);
+  } catch (_) {
+    // Silent voice precache fallback
   }
 }
 
@@ -326,11 +326,11 @@ export class KokoroClient {
       };
 
       this.worker.onerror = (err) => {
-        console.warn('Kokoro worker uncaught error, will fallback to in-thread:', err);
+        // Voice worker fallback to in-thread
         incrementKokoroCrashCount();
         for (const [, req] of this.pendingRequests.entries()) {
           try {
-            req.reject(new Error((err && err.message) || 'Kokoro worker error'));
+            req.reject(new Error((err && err.message) || 'Voice worker error'));
           } catch (_) {}
         }
         this.pendingRequests.clear();
@@ -338,8 +338,8 @@ export class KokoroClient {
       };
 
       return this.worker;
-    } catch (err) {
-      console.warn('Could not spawn Kokoro worker, falling back to in-thread:', err);
+    } catch (_) {
+      // Voice worker spawn fallback
       this.worker = null;
       return null;
     }

@@ -1299,7 +1299,7 @@
       var isPrefetchStarted = false;
 
       var MODEL_URL = 'https://huggingface.co/onnx-community/Kokoro-82M-ONNX/resolve/main/onnx/model_q4.onnx';
-      var EXPECTED_SIZE = 304677764; // ~290.56 MB
+      var EXPECTED_SIZE = 304677764;
 
       function isDataSaver() {
         var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
@@ -1337,12 +1337,12 @@
                          (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
           var chunkCount = isMobile || isDataSaver() ? 4 : 6;
           var chunkSize = Math.ceil(EXPECTED_SIZE / chunkCount);
-          var tempCache = await caches.open('kokoro-chunks-temp');
+          var tempCache = await caches.open('voice-chunks-temp');
           var chunkBuffers = new Array(chunkCount);
 
           var origin = (typeof location !== 'undefined' && location.origin) || 'https://quizfast.local';
           var getChunkKey = function(idx, s, e) {
-            return origin + '/__kokoro_chunk_' + idx + '_' + s + '_' + e;
+            return origin + '/__voice_chunk_' + idx + '_' + s + '_' + e;
           };
 
           // 1. Kiểm tra các chunk đã có sẵn từ trước
@@ -1409,7 +1409,7 @@
                   'Content-Length': String(fullBlob.size)
                 }
               }));
-              await caches.delete('kokoro-chunks-temp');
+              await caches.delete('voice-chunks-temp');
               if (navigator.storage && navigator.storage.persist) {
                 navigator.storage.persist().catch(function() {});
               }

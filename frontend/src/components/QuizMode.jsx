@@ -124,7 +124,7 @@ export default function QuizMode({
       ? explainWrongAnswer(currentQuestion, selectedAnswerValue, effectiveCards)
       : null;
 
-  // Phát âm Azure TTS
+  // Phát âm chuẩn native
   const handleSpeak = useCallback(async (text) => {
     if (!text || isPlayingAudio) return;
     try {
@@ -582,7 +582,7 @@ export default function QuizMode({
               )}
             </div>
 
-            {/* Speaker Button for Azure TTS */}
+            {/* Speaker Button */}
             <button
               type="button"
               className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
@@ -591,7 +591,7 @@ export default function QuizMode({
                 handleSpeak(currentQuestion.headword || currentQuestion.prompt);
               }}
               onTouchStart={(e) => e.stopPropagation()}
-              title="Phát âm tiếng Anh chuẩn Azure TTS"
+              title="Phát âm tiếng Anh chuẩn"
               style={{
                 marginLeft: 16,
                 width: 44,

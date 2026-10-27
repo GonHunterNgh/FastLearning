@@ -270,6 +270,22 @@ def get_me(current_user: User = Depends(get_current_user)):
         "created_at": current_user.created_at.isoformat() if current_user.created_at else "",
     }
 
+@router.post("/auth/refresh")
+def refresh_access_token(
+    current_user: User = Depends(get_current_approved_user),
+):
+    """Gia hạn trượt (sliding token refresh): cấp access token mới kéo dài thêm 90 ngày."""
+    token = create_access_token({
+        "sub": str(current_user.id),
+        "username": current_user.username,
+        "role": current_user.role,
+        "tv": current_user.token_version or 0,
+    })
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+    }
+
 @router.get("/auth/approval-status")
 @rate_limit(max_requests=10, window_seconds=60, endpoint_name="auth_approval_status", bypass_authenticated=False)
 def check_approval_status(

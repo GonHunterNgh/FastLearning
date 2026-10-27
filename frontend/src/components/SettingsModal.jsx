@@ -5,7 +5,6 @@ import { stopAudio, updateUserReminderTime } from '../services/api';
 import {
   KOKORO_VOICES,
   DEFAULT_KOKORO_VOICE,
-  KOKORO_MODEL_SIZE_MB,
   kokoroClient,
   rateToKokoroSpeed,
 } from '../services/kokoroClient';
@@ -245,42 +244,11 @@ export default function SettingsModal({
     try {
       await kokoroClient.deleteModelCache();
       await kokoroClient.clearCache();
-      setCacheClearMsg('✅ Đã xoá sạch cache AI và mô hình. Lần phát âm kế tiếp sẽ tải lại mô hình mới.');
-      toast('Đã xoá cache AI thành công', { type: 'success' });
+      setCacheClearMsg('✅ Đã xoá sạch bộ nhớ đệm thành công.');
+      toast('Đã xoá bộ nhớ đệm thành công', { type: 'success' });
       await refreshStats();
     } catch (err) {
-      setCacheClearMsg('❌ Lỗi khi xoá cache: ' + (err.message || String(err)));
-    } finally {
-      setIsClearingCache(false);
-    }
-  };
-
-  const handleDeleteModelOnly = async () => {
-    if (isClearingCache) return;
-    setIsClearingCache(true);
-    setCacheClearMsg('');
-    try {
-      await kokoroClient.deleteModelCache();
-      setCacheClearMsg('✅ Đã xoá mô hình AI. Lần phát âm kế tiếp sẽ tải lại mô hình mới.');
-      toast('Đã xoá mô hình AI', { type: 'success' });
-    } catch (err) {
-      setCacheClearMsg('❌ Lỗi khi xoá mô hình: ' + (err.message || String(err)));
-    } finally {
-      setIsClearingCache(false);
-    }
-  };
-
-  const handleClearWordsOnly = async () => {
-    if (isClearingCache) return;
-    setIsClearingCache(true);
-    setCacheClearMsg('');
-    try {
-      await kokoroClient.clearCache();
-      setCacheClearMsg('✅ Đã xoá toàn bộ từ đã tải. Mô hình AI vẫn giữ nguyên.');
-      toast('Đã xoá từ đã tải', { type: 'success' });
-      await refreshStats();
-    } catch (err) {
-      setCacheClearMsg('❌ Lỗi khi xoá từ: ' + (err.message || String(err)));
+      setCacheClearMsg('❌ Lỗi khi xoá bộ nhớ đệm: ' + (err.message || String(err)));
     } finally {
       setIsClearingCache(false);
     }
@@ -491,9 +459,6 @@ export default function SettingsModal({
                   }}
                 >
                   <span>Đang tải gói AI ngoại tuyến: {kokoroPercent}%</span>
-                  <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                    ~${KOKORO_MODEL_SIZE_MB} MB
-                  </span>
                 </div>
                 <div
                   style={{
@@ -566,44 +531,20 @@ export default function SettingsModal({
 
             {/* Cache stats */}
             <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 6, background: 'var(--bg-secondary)', fontSize: 11, color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>📦 Đã tải: <strong style={{ color: 'var(--text-primary)' }}>{audioStats.count} từ</strong> (~{Math.round((audioStats.estimatedBytes || 0) / 1024 / 1024)} MB)</span>
-              <span>🧠 Mô hình: ~{KOKORO_MODEL_SIZE_MB} MB</span>
+              <span>📦 Dữ liệu đã lưu: <strong style={{ color: 'var(--text-primary)' }}>{audioStats.count} từ</strong></span>
+              <span>⚡ Đã sẵn sàng ngoại tuyến</span>
             </div>
 
-            {/* Separate clear buttons */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 8 }}>
+            {/* Clear cache button */}
+            <div style={{ marginTop: 8 }}>
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ fontSize: 11, padding: '6px 8px' }}
-                onClick={handleClearWordsOnly}
-                disabled={isClearingCache || audioStats.count === 0}
-                title="Chỉ xoá các từ đã tải, giữ lại mô hình AI"
-              >
-                <span>🗑 Xoá từ đã tải ({audioStats.count})</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ fontSize: 11, padding: '6px 8px' }}
-                onClick={handleDeleteModelOnly}
-                disabled={isClearingCache}
-                title="Chỉ xoá mô hình AI, giữ lại các từ đã tải"
-              >
-                <span>🧠 Xoá mô hình AI</span>
-              </button>
-            </div>
-
-            <div style={{ marginTop: 6 }}>
-              <button
-                type="button"
-                className="btn btn-danger"
-                style={{ fontSize: 11, padding: '6px 12px', width: '100%' }}
+                style={{ fontSize: 12, padding: '7px 12px', width: '100%' }}
                 onClick={handleClearCache}
                 disabled={isClearingCache}
-                title="Xoá mô hình AI và toàn bộ từ đã tải"
               >
-                <span>{isClearingCache ? 'Đang xoá...' : '🗑 Xoá tất cả (model + từ)'}</span>
+                <span>{isClearingCache ? 'Đang xoá...' : '🗑 Xoá bộ nhớ đệm'}</span>
               </button>
             </div>
 
@@ -630,53 +571,6 @@ export default function SettingsModal({
                 <option value="term">Từ tiếng Anh trước</option>
                 <option value="definition">Nghĩa tiếng Việt trước</option>
               </select>
-            </div>
-          </div>
-
-          {/* 2b. Chế độ giọng đọc */}
-          <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-              <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-                3. Giọng đọc
-              </h3>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={Boolean(settings.useLocalKokoroTTS)}
-                aria-label="Bật giọng đọc AI ngoại tuyến (Kokoro)"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const next = !settings.useLocalKokoroTTS;
-                  handleChange('useLocalKokoroTTS', next);
-                  if (next) {
-                    kokoroClient.loadModel().catch(() => {});
-                    toast('Đã bật giọng đọc AI ngoại tuyến (Kokoro)', { type: 'success' });
-                  } else {
-                    toast('Đã chuyển sang Azure TTS', { type: 'info' });
-                  }
-                }}
-                onTouchStart={(e) => e.stopPropagation()}
-                style={{
-                  width: 46,
-                  height: 26,
-                  borderRadius: 13,
-                  border: 'none',
-                  cursor: 'pointer',
-                  padding: 3,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: settings.useLocalKokoroTTS ? 'flex-end' : 'flex-start',
-                  background: settings.useLocalKokoroTTS ? '#22c55e' : 'rgba(148, 163, 184, 0.35)',
-                  flexShrink: 0,
-                }}
-              >
-                <span style={{ width: 20, height: 20, borderRadius: '50%', background: '#fff' }} />
-              </button>
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-              {settings.useLocalKokoroTTS
-                ? '🟢 Đang dùng: Kokoro AI (ngoại tuyến, ~290MB, cần tải mô hình)'
-                : '🔵 Đang dùng: Azure TTS (trực tuyến, en-GB-SoniaNeural)'}
             </div>
           </div>
 

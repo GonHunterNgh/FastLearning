@@ -195,7 +195,7 @@ export default function AuthModal({
               Tài khoản của bạn đã được ghi nhận. Để đảm bảo an toàn nội dung, quyền tự tạo học phần riêng &amp; Trợ lý AI sẽ tự động mở khóa ngay khi Admin phê duyệt.
             </p>
             <p style={{ margin: '10px 0 0 0', color: 'var(--text-primary)', fontWeight: 600 }}>
-              ✨ Trong lúc chờ, bạn có thể <u>tự do học và trải nghiệm toàn bộ các bộ từ mẫu có sẵn</u> với phát âm Azure TTS native và mini-game!
+              ✨ Trong lúc chờ, bạn có thể <u>tự do học và trải nghiệm toàn bộ các bộ từ mẫu có sẵn</u> với phát âm chuẩn native và mini-game!
             </p>
           </div>
 

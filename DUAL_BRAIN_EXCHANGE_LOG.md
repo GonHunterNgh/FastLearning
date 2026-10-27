@@ -1,507 +1,532 @@
 # Fast Dual-Brain Log (Antigravity ↔ OpenCode)
-- **Thời gian**: `2026-10-17 22:23:14` (`23.35s`)
-- **OpenCode Model**: `opencode/beam-free`
-- **Task**: Thiết kế cơ chế rate limit đa tầng cho login API
+- **Thời gian**: `2026-10-27 12:06:32` (`102.77s`)
+- **OpenCode Model**: `opencode/deepseek-v4.1-flash-free`
+- **Task**: Yêu cầu: 1. Quét và che giấu/xóa sạch toàn bộ thông tin công nghệ nội bộ phía Frontend UI, Network API responses, bundle assets, landing page (Kokoro TTS, Azure Speech, ONNX, dung lượng ~290MB, quota Azure, các đoạn text lộ cách thức hoạt động cho dev khác). 2. UI Cài đặt Âm thanh trong SettingsModal.jsx: Bỏ hẳn toggle bật/tắt phát âm offline/online (hệ thống tự động phát local và fast fallback sang server TTS, user không cần bật tắt), xóa sạch từ Azure khỏi toàn bộ UI, giữ nguyên chọn giọng đọc + tốc độ + nút nghe thử, ẩn hoàn toàn con số 290MB, và gom 3 nút xóa bộ nhớ (xóa từ, xóa model, xóa tất cả) thành ĐÚNG 1 NÚT duy nhất 'Xóa bộ nhớ đệm'. 3. Phân tích rủi ro Pre-Mortem, xử lý backward compatibility (localStorage, IndexedDB keys, sets data) và lập kế hoạch thực hiện từng bước.
 
 ---
 
 ## Kế hoạch và Phân tích từ OpenCode
-# Thiết Kế Cơ Chế Rate Limit Đa Tầng cho Login API
+# Báo cáo trước khi vào việc
 
-> **Vai trò:** OpenCode Senior Architect
-> **Phạm vi:** Login endpoint (`POST /api/auth/login` và các biến thể)
-> **Mục tiêu:** Chống brute-force, credential stuffing, distributed attack, đồng thời không làm gián đoạn người dùng hợp pháp.
-> **Nguyên tắc:** Defense-in-depth, fail-closed cho auth, fail-open có giám sát cho phụ thuộc hạ tầng, surgical & observable.
+> ⚠️ **Claude-mem đang ngắt ghi bộ nhớ** (không ảnh hưởng task này, nhưng cần bạn bấm restart):
+> `Custom OpenAI-compatible endpoint not found (status 404): {"status":404,"message":"This model is no longer free. To continue using LongCat, switch to the paid 'meituan/longcat-2.0'."}`
+> → Bấm: http://localhost:37701/restart (hoặc `npx claude-mem restart`). Mình không tự restart worker.
+
+Theo yêu cầu: **không gọi tool, không đọc file, xuất trực tiếp**. Vì vậy mọi tên file/đường dẫn dưới đây là *giả thuyết có căn cứ từ `AGENTS.md` của repo* — Phase 0 của kế hoạch là bước xác nhận bằng `grep` trước khi sửa. Không dispatch subagent/lane nào trong lượt này.
 
 ---
 
-## 1. Phân Tích Yêu Cầu & Bối Cảnh
+# KẾ HOẠCH KIẾN TRÚC: "ZERO-TECH-DISCLOSURE" + TÁI CẤU TRÚC UI ÂM THANH
 
-### 1.1. Mục tiêu bảo mật (Security Goals)
-| # | Mục tiêu | Đo lường |
+**ID:** `wave-3-audio-privacy-ux`
+**Branch:** `develop` · **Gate:** HUMAN GATE #1 (plan) → HUMAN GATE #2 (ship)
+**Class:** **B** (cross-cutting: UI + network contract + cache keys) — không phải C vì không đổi dependency/migration.
+
+---
+
+## 0. SCOPE LOCK
+
+### 0.1 Mục tiêu (must-haves)
+
+| # | Mục tiêu | Tiêu chí nghiệm thu (binary) |
 |---|---|---|
-| G1 | Chống brute-force mật khẩu đơn tài khoản | ≤ 5 lần sai / 15 phút / tài khoản |
-| G2 | Chống credential stuffing phân tán | Phát hiện ≥ 100 IP khác nhau cùng username trong 5 phút |
-| G3 | Chống distributed brute-force từ 1 IP range | Per-IP limit + subnet aggregation |
-| G4 | Không khóa nhầm người dùng hợp pháp | False-positive lockout < 0.1% |
-| G5 | Latency tăng thêm < 10ms p99 | Redis round-trip budget |
-| G6 | Audit đầy đủ mọi lần từ chối | Log có hash IP + username + tier + reason |
+| G1 | Không còn **bất kỳ** chuỗi nào tiết lộ engine/thương hiệu/dung lượng trong UI, copy, aria-label, meta, toast, error message | Guard test scan `dist/` trả về **0 hit** với bộ regex cấm |
+| G2 | API response công khai không chứa tên engine, provider, byte-size, quota nội bộ | Response snapshot test: chỉ còn `{available, capabilities{...}, retryAfterSeconds}` |
+| G3 | `SettingsModal` bỏ toggle offline/online; hệ thống tự quyết engine | Không còn control toggle trong DOM; 4 test hành vi auto-policy pass |
+| G4 | UI không còn chữ "Azure"/"Kokoro"/"ONNX"/"290 MB" | Guard test + Playwright text-assert |
+| G5 | Giữ nguyên chọn giọng + tốc độ + nút nghe thử | Playwright: đổi giọng → phát → assert 1 request `/api/tts` (hoặc local) thành công |
+| G6 | 3 nút xóa gộp thành **1 nút "Xóa bộ nhớ đệm"** | Chỉ 1 button; xóa đúng 3 phạm vi client; **không** tạo đường xóa cache server |
+| G7 | Zero mất dữ liệu người dùng cuối | Migration shim: đọc key cũ → map sang state mới; test migrate 5 key cũ |
 
-### 1.2. Giả định hạ tầng
-- Backend: FastAPI/Python, có Redis (cluster hoặc sentinel) cho state phân tán.
-- Có WAF/CDN ở edge (Cloudflare/AWS WAF) — Tier 0 tận dụng.
-- Login API trả JSON, hỗ trợ `Retry-After` header.
-- Có hệ thống metric (Prometheus/Grafana) và audit log.
+### 0.2 Non-goals (chống scope creep)
 
-### 1.3. Threat Model (STRIDE rút gọn)
-- **Spoofing:** Giả mạo IP qua `X-Forwarded-For` giả → phải trust proxy chain có kiểm soát.
-- **Tampering:** Thay đổi username casing để bypass per-account key → normalize username (lowercase + trim).
-- **Repudiation:** Không có audit → bắt buộc log mọi decision.
-- **DoS:** Flood login để làm cạn Redis/DB → cần Tier IP trước auth DB lookup; circuit breaker.
-- **Elevation:** Bypass rate limit bằng cách đổi IP → cần fingerprint + subnet aggregation + global anomaly.
+- ❌ **Không** chống devtools/network sniffing. Mục tiêu là *không tiết lộ bằng văn bản*, không phải bảo mật. Không mã hóa model, không random tên file mỗi build (phá cache CDN).
+- ❌ **Không** đổi schema `sets` / card JSON.
+- ❌ **Không** đổi định dạng cache key `md5(voice:rate:text)` — đụng vào là mất toàn bộ cache đã trả phí (AGENTS §2.5).
+- ❌ **Không** thêm endpoint/đường xóa `cache/audio/` phía server (AGENTS §2.5: "không tái thêm bất kỳ đường xoá cache nào").
+- ❌ **Không** đổi voice ID gửi lên API (chỉ đổi **nhãn hiển thị**).
+- ❌ Không refactor `kokoroWorker.js` logic; chỉ đổi tên file + copy.
 
----
+### 0.3 Ràng buộc bất khả xâm phạm (từ AGENTS.md)
 
-## 2. Kiến Trúc Tổng Thể — 6 Tầng (Defense in Depth)
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│  Internet / Client                                          │
-└──────────────┬──────────────────────────────────────────────┘
-               ▼
-┌─────────────────────────────────────────────────────────────┐
-│  TIER 0 — Edge / WAF (Cloudflare / AWS WAF)                │
-│  • IP reputation, geo-block, bot score, ASN filter          │
-│  • Challenge (Managed Challenge) cho score thấp             │
-└──────────────┬──────────────────────────────────────────────┘
-               ▼
-┌─────────────────────────────────────────────────────────────┐
-│  TIER 1 — IP-based Rate Limit (Redis, per-IP)              │
-│  • Sliding window: 10 req / 60s per IP                      │
-│  • Subnet aggregation /24 (IPv4) / /48 (IPv6)              │
-└──────────────┬──────────────────────────────────────────────┘
-               ▼
-┌─────────────────────────────────────────────────────────────┐
-│  TIER 2 — Account-based Rate Limit (Redis, per-username)    │
-│  • Token bucket: 5 failures / 15min; success resets counter │
-│  • Lockout escalating: 5min → 15min → 1h → 24h              │
-└──────────────┬──────────────────────────────────────────────┘
-               ▼
-┌─────────────────────────────────────────────────────────────┐
-│  TIER 3 — Device / Fingerprint (Redis, composite key)       │
-│  • device_id cookie + UA hash + Accept-Language             │
-│  • 20 req / 10min per fingerprint                           │
-└──────────────┬──────────────────────────────────────────────┘
-               ▼
-┌─────────────────────────────────────────────────────────────┐
-│  TIER 4 — Global Anomaly / Credential Stuffing Detector     │
-│  • Sliding window username diversity per IP range           │
-│  • ML-ish heuristic: fail ratio, velocity, geo dispersion   │
-└──────────────┬──────────────────────────────────────────────┘
-               ▼
-┌─────────────────────────────────────────────────────────────┐
-│  TIER 5 — Progressive Friction (CAPTCHA / MFA step-up)      │
-│  • Sau N lần fail → yêu cầu CAPTCHA token                  │
-│  • Sau lockout → yêu cầu MFA / email OTP                   │
-└──────────────┬──────────────────────────────────────────────┘
-               ▼
-┌─────────────────────────────────────────────────────────────┐
-│  TIER 6 — Account Lockout & Cooldown (DB + Redis)           │
-│  • Hard lock sau threshold; unlock qua email verification    │
-└─────────────────────────────────────────────────────────────┘
-```
-
-### Nguyên tắc ordering
-1. **Rẻ trước, đắt sau**: IP check (O(1) Redis) trước account check (DB lookup).
-2. **Fail-closed cho auth**: Redis down → từ chối login (không bypass).
-3. **Fail-open có giám sát cho Tier 0/4 heuristic**: nếu service anomaly down, log + alert, không chặn toàn bộ.
-4. **Idempotent decision**: mỗi tier trả về `Decision{allowed, retry_after, tier, reason_code}`; orchestrator dừng ở tier đầu tiên deny.
+1. `cleanTextForTTS()` là cửa duy nhất trước khi gọi audio (§2.2).
+2. Key parity: prefetch text == play text == SSML text (§2.5).
+3. `atomic_write_bytes` cho mọi ghi file audio server (§2.5).
+4. BYOK `key_hash` namespace giữ nguyên (§2.5).
+5. Responsive 2 đầu ≥/≤ 768px, `var(--text-primary)` (§2.6).
+6. Nút con trong card phải `stopPropagation` (§2.8).
+7. Không commit `verify_*.py`, `artifacts/` (§2.13).
+8. Playwright inject `quizfast_user_v1` + `quizfast_token_v1` (§2.11) → **tên key này không được đổi**.
 
 ---
 
-## 3. Thiết Kế Chi Tiết Từng Tầng
+## 1. LEAK SURFACE INVENTORY — 7 tầng rò rỉ
 
-### 3.1. Tier 0 — Edge/WAF
-- **Config (Cloudflare Rate Limiting Rules):**
-  - Rule A: `http.request.uri.path eq "/api/auth/login"` → rate 100 req/10s per IP → challenge.
-  - Rule B: Bot Score < 30 → Managed Challenge.
-  - Rule C: ASN trong danh sách datacenter (AWS/GCP/Azure IP ranges) → challenge hoặc block (trừ allowlist).
-- **Output:** Header `CF-RAY`, `CF-IPCOUNTRY` truyền xuống backend qua trusted proxy.
-- **Backend trust:** Chỉ trust `X-Forwarded-For` nếu remote IP ∈ `TRUSTED_PROXY_CIDRS` (env). Parse chain từ phải sang trái, lấy IP đầu tiên không thuộc trusted range.
+Đây là phần quan trọng nhất: hầu hết các lần "ẩn tech" thất bại vì chỉ sửa JSX. Liệt kê đủ 7 tầng:
 
-### 3.2. Tier 1 — IP-based (Sliding Window Log)
-- **Thuật toán:** Sliding Window Log (chính xác, chống burst ở biên window).
-- **Key:** `rl:ip:{ip}:login` (string → sorted set of timestamps).
-- **Params:**
-  - `LIMIT_IP = 10`, `WINDOW_IP = 60s`.
-  - Subnet: `rl:subnet:{/24 or /48}:{window}` aggregate với limit ×8 (80/60s).
-- **Redis ops (pipeline, 1 RTT):**
-  ```
-  ZREMRANGEBYSCORE key 0 (now - window)
-  ZCARD key
-  ZADD key now now
-  EXPIRE key window+1
-  ```
-- **Response khi deny:** `429 Too Many Requests`, `Retry-After: <seconds>`, header `X-RateLimit-Tier: 1`.
+| Tầng | Ví dụ rò rỉ điển hình | Nơi cần soát |
+|---|---|---|
+| **L1 — UI text trực tiếp** | "Kokoro On-Device TTS", "Azure Speech fallback", "~290MB", "Quota 45 từ/phút" | `SettingsModal.jsx`, `LibraryHome`, `Card`, `Lobby`, empty-state, tooltip `title=`, `alt=`, `aria-label=`, `placeholder=` |
+| **L2 — Copy gián tiếp** | "Đang tải model AI 290MB…", "Đang dùng giọng cloud", "Bộ nhớ đệm model ONNX" | Toast, confirm dialog, error state, skeleton text, help modal, changelog, FAQ, onboarding, footer |
+| **L3 — Network response** | `{"engine":"kokoro","provider":"azure","modelBytes":304087040,"quotaPerMinute":45}` | `/api/tts`, `/api/tts/status`, `/api/tts/prefetch`, `/api/health`, `/api/config`, header `X-Cache-Engine` |
+| **L4 — Schema disclosure** | `/openapi.json`, `/docs`, `/redoc` lộ toàn bộ tên field + docstring tiếng Anh mô tả Azure | `FastAPI(docs_url=..., openapi_url=...)` — **phải tắt ở prod** |
+| **L5 — Bundle/assets** | `dist/assets/kokoroWorker-abc123.js`, `/models/kokoro-v1.0-int4.onnx`, `sourcemap`, `VITE_AZURE_*` inline | `vite.config.js`, `index.html` preload, `manifest.webmanifest`, `sw.js` precache list, `import.meta.env` |
+| **L6 — Console/log/error** | `console.log('[azure-tts] key ok')`, stacktrace `azure.cognitiveservices.speech` | `api.js`, `kokoroWorker.js`, global error boundary, Sentry/analytics breadcrumb + event name `tts_engine=kokoro` |
+| **L7 — Metadata/hạ tầng** | `<meta name="description">`, `og:`, `Server: uvicorn`, `X-Powered-By`, CSP report, `robots.txt` trỏ `/docs` | `index.html`, response headers, nginx/uvicorn config |
 
-### 3.3. Tier 2 — Account-based (Token Bucket + Escalating Lockout)
-- **Normalize key:** `username_norm = username.strip().lower()` (NFC unicode). Key: `rl:acct:{sha256(username_norm)}:fail`.
-- **Token bucket:**
-  - Capacity 5, refill 5/900s (1 token per 180s).
-  - Mỗi login fail → consume 1 token. Success → reset bucket về full (xóa key).
-  - Token = 0 → deny với `retry_after = next_refill_seconds`.
-- **Escalating lockout** (lưu `rl:acct:{hash}:lockout_level`):
-  | Lần lockout liên tiếp | Thời gian khóa |
-  |---|---|
-  | 1 | 5 phút |
-  | 2 | 15 phút |
-  | 3 | 1 giờ |
-  | 4+ | 24 giờ (yêu cầu admin unlock / email verify) |
-- **Reset lockout level:** sau 24h không có fail → decrement level.
-- **Success path:** Xóa fail counter + lockout level (hoặc decrement).
+### 1.1 Bộ regex "forbidden tokens" (nguồn sự thật duy nhất)
 
-### 3.4. Tier 3 — Device/Fingerprint
-- **Fingerprint composition:**
-  ```
-  fp = sha256(ua_normalized + "|" + accept_lang + "|" + device_id_cookie)
-  ```
-  - `device_id`: cookie `__did` (HttpOnly, SameSite=Lax, 1 năm). Nếu chưa có → backend set.
-  - UA normalize: strip version patch, giữ browser family + OS.
-- **Key:** `rl:fp:{fp}:login`, sliding window 20/600s.
-- **Mục đích:** Chặn attacker dùng 1 máy/proxy pool nhỏ brute-force nhiều account.
+```js
+// frontend/tests/no-tech-disclosure.test.js  (node --test, Class A)
+export const FORBIDDEN = [
+  /\bazure\b/i, /cognitiveservices/i, /\bspeech\s*services?\b/i,
+  /\bkokoro\b/i, /\bonnx\b/i, /\bwasm\s*simd\b/i, /\bq4\b|\bint4\b/i,
+  /290\s*mb|304[,.]?087[,.]?040|\bmb\b\s*(model|giọng)/i,
+  /quota/i, /rate\s*limit\s*(azure|tts)/i,
+  /fallback\s*(server|cloud|azure)/i,
+  /offline\s*(tts|voice|engine)/i,
+];
+// scan: frontend/src/**/*.{js,jsx,css,json} + frontend/dist/**/*.{js,css,html,json}
+// allowlist: file license/NOTICE, .md docs, backend/**
+```
 
-### 3.5. Tier 4 — Global Anomaly / Credential Stuffing
-- **Signals (tính trong sliding window 5 phút):**
-  - `distinct_usernames_per_ip_subnet` > 10 → flag.
-  - `fail_ratio` (fail/total) > 0.7 và total > 50 → flag.
-  - `geo_dispersion`: số country khác nhau từ cùng ASN > 3 trong 10 phút → flag.
-  - `velocity`: login req/s trên toàn hệ thống tăng > 5× baseline (EWMA) → flag.
-- **Action khi flag:**
-  - Không block toàn bộ (tránh DoS chính mình) mà nâng friction: ép CAPTCHA cho tất cả request từ subnet đó trong 10 phút.
-  - Alert tới on-call (PagerDuty/Slack).
-  - Ghi vào `security_events` table.
-- **Implementation:** Redis HyperLogLog cho distinct count; Prometheus counter cho velocity; anomaly worker (async) hoặc inline check với sampling 1/10 để giảm cost.
+> **Quy tắc vàng:** mọi từ bị cấm phải **có trong allowlist kèm lý do** hoặc biến mất. Không có ngoại lệ "chỉ comment thôi".
 
-### 3.6. Tier 5 — Progressive Friction (CAPTCHA / MFA)
-- **Trigger:** Account fail count ≥ 3 → yêu cầu `captcha_token` trong body.
-- **Verify:** Server-side verify với reCAPTCHA v3 / hCaptcha / Turnstile. Score < 0.5 → deny + yêu cầu interactive challenge.
-- **MFA step-up:** Sau lockout level ≥ 2 → gửi email OTP, yêu cầu `mfa_code` zusätzlich password.
-- **Bypass:** Trusted IP allowlist (office VPN) + valid session cookie → skip CAPTCHA (configurable).
+### 1.2 Lệnh kiểm kê (Phase 0 — chạy thật, không đoán)
 
-### 3.7. Tier 6 — Account Lockout & Cooldown
-- **Hard lock** sau 4+ lockout cycles → `users.locked_until = now + 24h`, `locked_reason = 'brute_force'`.
-- **Unlock paths:**
-  - Self-service: email verification link (signed JWT, 15min TTL).
-  - Admin: dashboard manual unlock + audit.
-- **Notification:** Email cho user "Phát hiện đăng nhập bất thường" kèm IP/country/time (không lộ full IP — chỉ /24).
+```bash
+cd /Users/nguyenthoai/opencode/test
+# 1) Toàn bộ hit trong source frontend
+grep -rniE "azure|kokoro|onnx|int4|290\s?mb|quota|speech service|wasm" frontend/src frontend/index.html frontend/public
+# 2) Hit trong build output (bằng chứng thật sự người dùng thấy)
+npm run build --prefix frontend && grep -rniE "azure|kokoro|onnx|290|quota" frontend/dist
+# 3) Hit phía server (response/error/docstring)
+grep -rniE "azure|kokoro|onnx|provider|engine" backend --include=*.py -l
+# 4) Voice ID vs label
+grep -rn "SoniaNeural\|local-nu-anh-nhe" frontend/src backend
+# 5) Key lưu trữ hiện tại (compat)
+grep -rn "localStorage\.\(get\|set\|remove\)Item" frontend/src | sed 's/.*Item(//' | cut -d, -f1 | sort -u
+grep -rn "indexedDB.open\|objectStore\|createObjectStore" frontend/src
+```
+
+**Đầu ra Phase 0 = bảng L1–L7 đã điền + danh sách key chính xác.** Không sửa dòng nào trước khi có bảng này.
 
 ---
 
-## 4. Data Model & Key Schema (Redis)
+## 2. KIẾN TRÚC CHE GIẤU — 3 ranh giới (không phải 30 chỗ sửa lẻ)
 
+Nguyên tắc Ponytail: **một cửa** cho mỗi loại thông tin, thay vì rải `if` khắp nơi.
+
+### 2.1 Ranh giới A — Copy Layer (build-time)
+
+Tạo **một** file duy nhất `frontend/src/copy/audioCopy.js`:
+
+```js
+// Nhãn hiển thị DUY NHẤT cho audio. Không nơi nào khác được viết chuỗi audio.
+export const AUDIO_COPY = {
+  sectionTitle: 'Âm thanh',
+  voiceLabel: 'Giọng đọc',
+  speedLabel: 'Tốc độ',
+  speedSlow: 'Chậm', speedNormal: 'Bình thường', speedFast: 'Nhanh',
+  testButton: 'Nghe thử',
+  testSample: 'Good morning',           // câu mẫu, đã qua cleanTextForTTS
+  cacheSectionTitle: 'Bộ nhớ đệm',
+  cacheHint: 'Âm thanh đã tải và giọng đọc lưu trên thiết bị này.',
+  clearButton: 'Xóa bộ nhớ đệm',
+  clearConfirmTitle: 'Xóa bộ nhớ đệm?',
+  clearConfirmBody: 'Toàn bộ âm thanh đã lưu và giọng đọc tải sẵn trên thiết bị này sẽ bị xóa. Từ vựng và học phần của bạn KHÔNG bị ảnh hưởng. Bạn sẽ cần tải lại khi nghe lần tới.',
+  clearing: 'Đang xóa…',
+  cleared: 'Đã xóa bộ nhớ đệm',
+  preparingVoice: 'Đang chuẩn bị giọng đọc…',   // thay cho "tải 290MB"
+  voiceReady: 'Giọng đọc đã sẵn sàng',
+  voiceUnavailable: 'Không phát được âm thanh. Vui lòng thử lại.',
+  retryAfter: (s) => `Vui lòng thử lại sau ${s} giây.`,
+};
 ```
-# Tier 1
-rl:ip:{ip}:login            ZSET  score=ts  member=ts   TTL 61s
-rl:subnet:{cidr}:login      ZSET  ...                            TTL 61s
 
-# Tier 2
-rl:acct:{hash}:fail         STRING counter                  TTL 900s (sliding reset)
-rl:acct:{hash}:bucket       HASH   tokens, last_refill       TTL 900s
-rl:acct:{hash}:lockout      HASH   level, locked_until      TTL 86400s
+**Quy tắc lint (thêm vào guard test):** trong `frontend/src/components/**` cấm literal chứa `/(giọng|âm thanh|audio)/i` ngoài file copy — tránh copy trôi nổi. (Ponytail: chỉ bật rule này cho folder components, không toàn repo.)
 
-# Tier 3
-rl:fp:{fp}:login            ZSET  ...                            TTL 601s
+### 2.2 Ranh giới B — Voice Catalog: tách **label** khỏi **id**
 
-# Tier 4
-rl:anom:subnet:{cidr}:users HLL   (distinct usernames)       TTL 301s
-rl:anom:global:velocity     STRING counter                   TTL 60s
+Đây là mấu chốt backward-compat. UI hiển thị tiếng Việt, API vẫn nhận id cũ 100%.
 
-# Tier 5/6
-captcha:verified:{jti}      STRING "1"                       TTL 300s   (one-time use)
+```js
+// frontend/src/services/voiceCatalog.js
+export const VOICE_CATALOG = [
+  { id: 'en-GB-SoniaNeural',  label: 'Anh – Nữ (chuẩn)' },   // id KHÔNG đổi
+  { id: 'local-nu-anh-nhe',   label: 'Anh – Nữ, nhẹ nhàng' },
+  { id: 'local-nu-my-tre',    label: 'Mỹ – Nữ, trẻ' },
+  { id: 'local-nam-my-teen',  label: 'Mỹ – Nam, trẻ' },
+];
+export const DEFAULT_VOICE_ID = 'en-GB-SoniaNeural';
+export const labelOf = (id) => VOICE_CATALOG.find(v => v.id === id)?.label ?? VOICE_CATALOG[0].label;
 ```
 
-**Quy ước:**
-- Tất cả key dùng hash (SHA-256 truncated 16 hex) cho username để tránh PII trong Redis memory dump và key injection.
-- Prefix `rl:` để dễ scan/purge.
-- TTL luôn set để tránh leak memory.
+**Test bắt buộc:** `assert(request.body.text !== undefined && VOICE_CATALOG.some(v => v.id === request.body.voice))` — cấm gửi label lên network. Cache key vẫn là `md5(voice:rate:text)` với `voice` = id → **không mất 1 byte cache nào**.
 
----
+### 2.3 Ranh giới C — Public DTO (server-side allowlist)
 
-## 5. Orchestration Flow (Pseudo-code)
+Thay vì "xóa field khỏi dict" (dễ tái phát khi ai đó thêm field), dùng **allowlist DTO** — field mới mặc định không lộ:
 
 ```python
-async def login(request, body):
-    ip = extract_client_ip(request)          # trusted proxy aware
-    username_norm = normalize(body.username)
-    acct_hash = sha256(username_norm)[:16]
-    fp = compute_fingerprint(request)
+# backend/schemas/audio_public.py
+from pydantic import BaseModel
 
-    # Tier 0 đã xử lý ở edge; backend chỉ verify header trust
-    # Tier 1
-    d = await ip_limiter.check(ip)
-    if not d.allowed: return deny(429, d)
-    d = await subnet_limiter.check(ip_subnet(ip))
-    if not d.allowed: return deny(429, d)
+class AudioCapabilities(BaseModel):
+    canPlay: bool = True
+    canCacheLocally: bool = True   # true/false, KHÔNG nói "kokoro"
+    canPrefetch: bool = True
 
-    # Tier 3 (cheap, before DB)
-    d = await fp_limiter.check(fp)
-    if not d.allowed: return deny(429, d)
-
-    # Tier 4 (anomaly) — non-blocking decision, may force captcha
-    anomaly = await anomaly_detector.evaluate(ip, username_norm)
-    captcha_required = anomaly.force_captcha or await acct_fail_count(acct_hash) >= 3
-
-    if captcha_required:
-        if not body.captcha_token or not await verify_captcha(body.captcha_token):
-            return deny(400, reason="captcha_required")
-
-    # Tier 2 (account)
-    lock = await acct_limiter.get_lockout(acct_hash)
-    if lock.locked_until and now() < lock.locked_until:
-        return deny(423, retry_after=lock.locked_until - now())
-
-    # --- DB lookup (chỉ đến đây mới chạm DB) ---
-    user = await db.get_user(username_norm)
-    if user is None or not verify_password(body.password, user.password_hash):
-        await acct_limiter.record_failure(acct_hash)
-        await anomaly_detector.record_fail(ip, username_norm)
-        # audit log (async, non-blocking)
-        audit_log("login_fail", ip, username_norm, fp, tier="auth")
-        return deny(401, reason="invalid_credentials")
-
-    # Success
-    await acct_limiter.record_success(acct_hash)
-    await issue_session(user)
-    audit_log("login_success", ip, username_norm, fp)
-    return 200
+class AudioStatusPublic(BaseModel):
+    available: bool
+    capabilities: AudioCapabilities
+    retryAfterSeconds: int | None = None
+    # KHÔNG có: engine, provider, modelBytes, quota, voiceCount, region
 ```
 
-### Quy tắc quan trọng
-- **Không tiết lộ user existence:** trả cùng message cho "user not found" và "wrong password" (constant-time compare).
-- **Timing attack mitigation:** password verify luôn chạy (dummy hash nếu user không tồn tại) để tránh timing leak.
-- **Audit async:** ghi log qua queue/background task, không block response; nhưng decision point phải sync.
+Áp dụng cho: `/api/tts/status` (nếu có), `/api/health`, `/api/config`, và **mọi error body**.
 
----
+```python
+# backend/main.py (hoặc middleware) — exception sanitizer
+GENERIC_AUDIO_ERROR = {"code": "audio_unavailable", "message": "Không phát được âm thanh."}
+# map: ProviderError/SDK exception -> log full nội bộ (logger.exception) -> trả GENERIC
+# Cấm: str(exc) vào response, cấm `detail=str(e)` của FastAPI cho route audio
+```
 
-## 6. Failover & Resilience
+**Tắt schema disclosure ở prod:**
 
-| Tình huống | Hành vi | Lý do |
+```python
+app = FastAPI(
+    docs_url="/docs" if settings.env != "production" else None,
+    redoc_url=None,
+    openapi_url="/openapi.json" if settings.env != "production" else None,
+)
+```
+
++ kiểm tra static mount không list directory cho `/models`, `/cache`.
+
+### 2.4 Bundle hardening (`vite.config.js` + renames)
+
+| Việc | Chi tiết | Lý do |
 |---|---|---|
-| Redis down | Fail-closed: deny login với 503 + `Retry-After: 30` | Auth không được bypass rate limit |
-| Redis latency > 50ms | Circuit breaker: sau 5 fail liên tiếp → fail-closed 10s, alert | Tránh cascade |
-| DB down | Trả 503, không retry client-side storm (Retry-After) | Bảo vệ DB |
-| CAPTCHA provider down | Fail-open cho captcha verify? **NO** — deny + fallback email OTP | Không weaken security |
-| Anomaly worker down | Skip Tier 4, log warning, alert | Tier 1-3 vẫn bảo vệ |
+| `build.sourcemap = false` (prod) | hoặc `'hidden'` + upload riêng | sourcemap phục hồi nguyên comment/JSX |
+| Tên worker trung tính | `git mv frontend/src/workers/kokoroWorker.js frontend/src/workers/voiceWorker.js` | tên file xuất hiện trong Network tab & `dist/assets/` |
+| `output.chunkFileNames` | `'assets/v-[hash].js'`, `entryFileNames: 'assets/app-[hash].js'` | tên chunk mặc định lấy từ module name |
+| Xóa mọi `VITE_*` không cần | đặc biệt key/region | `import.meta.env` bị inline vĩnh viễn vào bundle |
+| `manifest.webmanifest` | `name/short_name` không chứa engine | |
+| `sw.js` precache | chỉ precache app shell, **không** precache model; đặt `CACHE_VERSION` mới | tránh user thấy bundle cũ có chữ Azure 7 ngày |
+| `index.html` | bỏ `<link rel="preload" as="fetch" href="/models/...">`, bỏ meta description kỹ thuật | |
 
-### Circuit Breaker (Redis)
-- State machine: `CLOSED → OPEN (after 5 consecutive errors in 10s) → HALF_OPEN (after 30s) → CLOSED (3 success)`.
-- Metrics: `redis_circuit_state`, `redis_error_count`.
+> **Quyết định (Ponytail):** chỉ `git mv` **1 file worker**. Không rename hàng loạt, không hash tên model (phá HTTP cache + CDN, đổi lấy lợi ích ~0 vì devtools vẫn thấy).
 
 ---
 
-## 7. Observability & Metrics
+## 3. ĐẶC TẢ UI MỚI — `SettingsModal.jsx` (Audio Section)
 
-**Prometheus metrics:**
-```
-login_attempts_total{result="success|fail|denied", tier="1..6", reason}
-login_rate_limit_denied_total{tier, reason_code}
-login_latency_seconds{quantile}
-redis_operation_duration_seconds
-account_lockouts_total{level}
-captcha_verifications_total{result}
-anomaly_events_total{signal}
+### 3.1 Trước → Sau
+
+| Trước | Sau |
+|---|---|
+| Toggle "Phát âm offline" / "Ưu tiên online" | **Xóa hẳn**. Không thay bằng control nào. |
+| Dropdown giọng (kèm mô tả "Azure Neural", "Kokoro 290MB") | Dropdown 4 nhãn tiếng Việt từ `VOICE_CATALOG`, mô tả ≤ 6 từ |
+| Text "~290MB" / progress "Đang tải 290MB model" | `preparingVoice` → progress **%** thuần, hoặc ẩn hoàn toàn nếu < 1.5s |
+| Nút "Xóa từ đã lưu" / "Xóa model" / "Xóa tất cả" | **1 nút**: `Xóa bộ nhớ đệm` |
+| Ghi chú "Azure quota 45 từ/phút" | Không có. Chỉ hiện `retryAfter` khi thực sự bị chặn, dạng câu tự nhiên |
+| Tốc độ slider `-50%..+50%` | Giữ nguyên (map sang `rate` y hệt — không đổi payload) |
+| Nút "Nghe thử" | Giữ nguyên vị trí, đổi nhãn theo copy layer |
+
+### 3.2 Component contract (giữ nhỏ)
+
+```jsx
+// SettingsModal.jsx — audio section
+const [voiceId, setVoiceId] = useState(getVoicePreference());   // có migration
+const [rate, setRate]       = useState(getRatePreference());     // y hệt key cũ
+const [clearState, setClearState] = useState('idle');            // idle|confirm|clearing|done
+
+<AudioSection>
+  <label>{AUDIO_COPY.voiceLabel}</label>
+  <select value={voiceId} onChange={...}>          // value = id, text = label
+    {VOICE_CATALOG.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}
+  </select>
+
+  <label>{AUDIO_COPY.speedLabel}</label>
+  <input type="range" min={-50} max={50} step={10} value={rate} .../>
+  <span>{rateLabel(rate)}</span>                    // "Chậm / Bình thường / Nhanh"
+
+  <button onClick={handleTest}>{AUDIO_COPY.testButton}</button>
+
+  <div className="settings-hint">{AUDIO_COPY.cacheHint}</div>
+  <button className="btn-danger-outline" onClick={() => setClearState('confirm')}>
+    {clearState === 'clearing' ? AUDIO_COPY.clearing : AUDIO_COPY.clearButton}
+  </button>
+</AudioSection>
 ```
 
-**Audit log schema (JSON, append-only):**
-```json
-{
-  "ts": "ISO8601",
-  "event": "login_fail",
-  "ip_hash": "sha256(ip)[:12]",
-  "ip_subnet": "x.x.x.0/24",
-  "username_hash": "sha256(username)[:12]",
-  "fingerprint": "sha256(fp)[:12]",
-  "country": "VN",
-  "asn": 13335,
-  "tier": 2,
-  "reason": "account_bucket_empty",
-  "retry_after": 180,
-  "user_agent_family": "Chrome/120"
+**A11y / mobile (AGENTS §2.6, §2.12):**
+- `onClick` của mọi nút audio: `e.stopPropagation()` nếu nằm trong card (§2.8).
+- Modal `z-index: 1200` + `padding-bottom: env(safe-area-inset-bottom)`.
+- `select`/`button` mobile: `width: 100%; white-space: nowrap;`.
+- Nút xóa dùng `aria-describedby` trỏ tới `cacheHint` (mô tả phạm vi) — thay cho việc user phải đoán.
+- Không dùng màu đỏ-only để báo nguy hiểm: kèm icon + text.
+
+### 3.3 Hành vi nút "Xóa bộ nhớ đệm" — hợp nhất 3 phạm vi, KHÔNG đụng server
+
+```js
+// frontend/src/services/clearAudioCache.js
+export async function clearAudioCache() {
+  const report = { memory: 0, indexed: 0, voice: 0, failed: [] };
+  try { report.memory = revokeAllBlobUrls(); } catch (e) { report.failed.push('memory'); }
+  try { report.indexed = await localAudioStorage.clearAll(); } catch (e) { report.failed.push('indexed'); }
+  try { report.voice = await voiceWorker.clearArtifacts(); } catch (e) { report.failed.push('voice'); }
+  return report;   // UI: nếu failed.length -> toast "Đã xóa một phần, thử lại"
 }
 ```
-- **PII policy:** Không log plaintext username/IP đầy đủ; chỉ hash + subnet. Tuân thủ GDPR/PDPA.
+
+| Phạm vi | Nguồn | Xóa? | Ghi chú |
+|---|---|---|---|
+| Blob URL trong RAM (LRU 60) | `api.js` | ✅ | revoke để giải phóng |
+| IndexedDB audio | `localAudioStorage.js` | ✅ | giữ nguyên **tên DB/store** |
+| Artifacts giọng đọc (Cache Storage / OPFS) | `voiceWorker.js` | ✅ | lần sau tự tải lại |
+| `cache/audio/*.mp3` server | backend | ❌ **TUYỆT ĐỐI KHÔNG** | AGENTS §2.5 — cache server là vĩnh viễn, đã trả phí |
+| Sets / cards / tài khoản | `storage.js` | ❌ | khác biệt rõ trong confirm text |
+
+**Không có nút "Xóa tất cả" kiêm xóa dữ liệu học.** Nếu bản cũ có nút đó xóa cả sets → **phải giữ** đường xóa dữ liệu học ở nơi khác (Account/Danger zone) chứ không gộp vào đây, tránh "mất oan học phần". → **Open question #1** (xem §10).
+
+### 3.4 Auto Engine Policy (thay toggle) — "local-first nhưng không bao giờ bắt user chờ"
+
+```js
+// frontend/src/services/enginePolicy.js
+export function decideEngine(ctx) {
+  // ctx = { supportsWorker, storageQuotaOk, modelReady, saveData,
+  //         effectiveType, onWifi, legacyPrefersServer }
+  if (!ctx.supportsWorker || !ctx.storageQuotaOk) return 'server';
+  if (ctx.legacyPrefersServer) return 'server';                 // tôn trọng user cũ
+  if (ctx.saveData || ['slow-2g','2g','3g'].includes(ctx.effectiveType)) return 'server';
+  if (ctx.modelReady) return 'local';                            // instant, 0ms
+  return ctx.onWifi ? 'server+warm' : 'server';                  // warm ngầm, phát ngay bằng server
+}
+```
+
+Bất biến (invariants) — mỗi cái 1 test:
+
+| ID | Bất biến |
+|---|---|
+| I1 | Lần phát đầu tiên **luôn** < 1.5s: nếu model chưa sẵn → server, không chặn |
+| I2 | `local` lỗi/timeout 2.5s → fallback server **ngay trong cùng lần gọi**, user không thấy lỗi |
+| I3 | Sau 3 lần local fail liên tiếp → `degraded=true` cho hết session, không thử lại |
+| I4 | `saveData` hoặc mạng chậm → **không bao giờ** tải artifact giọng đọc |
+| I5 | `legacyPrefersServer` (từ key cũ) → luôn server, không hiện UI giải thích |
+| I6 | Fallback **không** log tech ra console production; chỉ `logger.debug` bị strip |
+
+> Đây là chỗ `silent-failure-hunter` sẽ soi: fallback ngầm là *đúng* về UX nhưng phải có **telemetry nội bộ** (counter, không PII, không tên engine trong event name public) để không mất khả năng debug.
 
 ---
 
-## 8. Kế Hoạch Step-by-Step (Implementation Plan)
+## 4. BACKWARD COMPATIBILITY MATRIX
 
-### Phase 0 — Bootstrap & Contracts (0.5 ngày)
-1. Tạo `AGENTS.md`/ADR entry: quyết định thuật toán, thresholds.
-2. Định nghĩa interface `RateLimiter` (Protocol) + `Decision` dataclass.
-3. Thêm config env: `RL_IP_LIMIT`, `RL_ACCT_FAIL_LIMIT`, `TRUSTED_PROXY_CIDRS`, `CAPTCHA_SECRET`.
-4. Setup Redis client (async, connection pool) + circuit breaker skeleton.
+| Tài sản | Rủi ro nếu đổi | Quyết định | Cơ chế |
+|---|---|---|---|
+| `localStorage` **setting giọng** (vd `quizfast_voice_v1`) | User nghe giọng khác đột ngột | **GIỮ NGUYÊN KEY** | Không đổi tên. Chỉ map id→label khi render. |
+| `localStorage` **tốc độ** | Mất cài đặt | GIỮ NGUYÊN KEY | — |
+| `localStorage` **toggle offline cũ** (`*_offline_*`) | User từng tắt offline (tiết kiệm data) nay bị tải 290MB | **GIỮ key, đọc 1 lần, map thành `legacyPrefersServer`** | `migrateAudioPrefs()`: đọc → nếu `false` thì `legacyPrefersServer=true`; **không xóa key** (rollback an toàn) |
+| `quizfast_user_v1`, `quizfast_token_v1` | Vỡ toàn bộ Playwright (§2.11) | **CẤM ĐỔI** | Guard test assert 2 key tồn tại trong `storage.js` |
+| `quizfast_*` khác (sets, folders, recent, session progress) | Mất dữ liệu học | **CẤM ĐỔI** | Không chạm |
+| **IndexedDB** `dbName` + `storeName` | Mất cache audio → tải lại hàng loạt | **CẤM ĐỔI** (`open(name, version)` giữ nguyên) | Chỉ đổi *nhãn UI* nói về nó |
+| **Cache key** `md5(voice:rate:text)` | Mất 100% cache + lệch SSML parity | **CẤM ĐỔI** | Voice **id** không đổi; `cleanTextForTTS` không đổi |
+| **Cache Storage / OPFS** tên artifact giọng | Tải lại model | GIỮ tên vật lý, chỉ đổi tên **file source JS** | Không đổi URL model |
+| `sets` JSON schema | Vỡ import/export | **KHÔNG CHẠM** | — |
+| API contract `/api/tts` | Client cũ (PWA cache) gửi field lạ | **Additive-only**: không xóa field request; response chỉ *bớt* field không dùng | Version banner không cần |
+| Service Worker cache cũ | User thấy chữ Azure thêm nhiều ngày | **BẮT BUỘC** bump `CACHE_VERSION` + `skipWaiting` | Verify: hard-reload → text biến mất |
+| Playwright selectors theo text | Test đỏ hàng loạt | Chuyển sang `data-testid="audio-voice"`… | Update test **cùng commit** |
+| Snapshot response cũ | Test fail | Regenerate snapshot, review diff bằng mắt | — |
 
-### Phase 1 — Tier 1 + Tier 3 + Infrastructure (1 ngày)
-5. Implement `SlidingWindowLimiter` (Redis ZSET) với unit test (mock Redis via fakeredis).
-6. Implement IP extraction trusted-proxy-aware.
-7. Implement fingerprint computation + device_id cookie setter.
-8. Middleware `RateLimitMiddleware` attach vào `/api/auth/login`.
-9. Integration test: 11 req → 11th = 429 với Retry-After.
+**Migration shim (1 file, ~30 dòng, có test):**
 
-### Phase 2 — Tier 2 Account (1 ngày)
-10. Implement `TokenBucketLimiter` (Lua script atomic trên Redis).
-11. Implement escalating lockout state machine.
-12. Hook record_failure/record_success vào login flow.
-13. Test: 5 fail → lockout 5min; success reset; escalation levels.
-
-### Phase 3 — Tier 4 Anomaly (1.5 ngày)
-14. Implement distinct-username HLL per subnet.
-15. Implement velocity counter + baseline EWMA (Redis).
-16. Implement anomaly decision → force_captcha flag.
-17. Alert integration (webhook).
-18. Load test: simulate credential stuffing 1000 usernames/IP → verify Tier 4 trigger.
-
-### Phase 4 — Tier 5/6 Friction & Lockout (1 ngày)
-19. CAPTCHA verify integration (Turnstile).
-20. MFA step-up flow (email OTP).
-21. Hard lockout + self-service unlock endpoint.
-22. Email notification template.
-
-### Phase 5 — Observability & Hardening (0.5 ngày)
-23. Prometheus metrics + Grafana dashboard.
-24. Audit log pipeline (async writer).
-25. Runbook: incident response cho false positive lockout hàng loạt.
-26. Chaos test: Redis kill → verify fail-closed; latency injection.
-
-### Phase 6 — Review & Ship (0.5 ngày)
-27. Fresh-eyes security review (OWASP ASVS V2/V4).
-28. Penetration test checklist: IP spoof, casing bypass, timing, replay captcha token.
-29. Conventional commit, push `develop`.
-
-**Tổng:** ~6 ngày-người. Mỗi phase là 1 commit verifiable.
+```js
+// frontend/src/services/migrateAudioPrefs.js
+const LEGACY_OFFLINE_KEYS = ['quizfast_tts_offline_v1', 'quizfast_offline_enabled']; // xác nhận ở Phase 0
+export function migrateAudioPrefs(store = localStorage) {
+  if (store.getItem('quizfast_audio_prefs_v') === '2') return;         // idempotent
+  let prefersServer = false;
+  for (const k of LEGACY_OFFLINE_KEYS) {
+    const v = store.getItem(k);
+    if (v === 'false' || v === '0') prefersServer = true;              // user từng tắt offline
+  }
+  store.setItem('quizfast_audio_legacy_server', prefersServer ? '1' : '0');
+  store.setItem('quizfast_audio_prefs_v', '2');
+  // KHÔNG xóa key cũ -> rollback về build trước vẫn hoạt động
+}
+```
 
 ---
 
-## 9. Pre-Mortem — Phân Tích Rủi Ro (Chi Tiết)
+## 5. KẾ HOẠCH STEP-BY-STEP
 
-> Giả định: 6 tháng sau deploy, hệ thống đã bị sự cố. Phân tích nguyên nhân gốc rễ và biện pháp ngăn ngừa.
-
-### PM-1: False Positive Lockout Hàng Loạt (Severity: Critical)
-- **Kịch bản:** Một IP công ty (NAT) có 50 nhân viên đăng nhập cùng lúc → subnet limit Tier 1 chặn → toàn bộ nhân viên bị 429.
-- **Root cause:** Subnet aggregation quá chặt; không phân biệt traffic hợp pháp burst.
-- **Mitigation:**
-  - Allowlist IP công ty (configurable, review quarterly).
-  - Dùng per-IP (không subnet) làm primary; subnet chỉ làm anomaly signal, không hard block.
-  - Burst allowance: token bucket cho phép burst 20 req ngay lập tức, sau đó refill chậm.
-- **Detection:** Alert `login_denied_total{tier=1}` > 100/min → page on-call.
-
-### PM-2: Attacker Bypass qua IPv6 Rotation (Severity: High)
-- **Kịch bản:** Attacker có /48 IPv6, rotate /64 → mỗi IP mới, Tier 1 không bắt được.
-- **Root cause:** Per-IP limit không aggregate đủ rộng.
-- **Mitigation:**
-  - IPv6 aggregate /48 (RFC 6177) cho rate limit.
-  - Tier 3 fingerprint + Tier 4 anomaly bắt buộc (không skip).
-  - CAPTCHA friction tăng dần theo velocity toàn cục.
-- **Detection:** Metric `distinct_ip_per_asn` tăng bất thường.
-
-### PM-3: Redis Key Injection via Username (Severity: High)
-- **Kịch bản:** Username chứa ký tự đặc biệt (`:`, `*`, `\n`) → key injection / pattern match sai.
-- **Root cause:** Không sanitize username trước khi build key.
-- **Mitigation:**
-  - Key luôn dùng hash (`sha256(username_norm)`), không bao giờ embed raw username.
-  - Username validation regex `^[a-zA-Z0-9._-]{3,64}$` trước normalize; reject nếu invalid (trả 400, không count fail để tránh poisoning).
-- **Detection:** Unit test với fuzz username.
-
-### PM-4: Timing Attack Leak User Existence (Severity: Medium)
-- **Kịch bản:** Attacker đo response time để phân biệt "user not found" vs "wrong password".
-- **Root cause:** DB lookup + bcrypt verify chỉ chạy khi user tồn tại.
-- **Mitigation:**
-  - Luôn chạy `verify_password` với dummy hash nếu user không tồn tại.
-  - Thêm jitter 50-150ms vào response (constant-time-ish) — trade-off latency.
-- **Detection:** Pen test với statistical timing analysis.
-
-### PM-5: CAPTCHA Token Replay (Severity: Medium)
-- **Kịch bản:** Attacker capture token hợp lệ, replay cho nhiều login attempt.
-- **Root cause:** Token không one-time / không bind với session.
-- **Mitigation:**
-  - Token verify với provider → provider trả `success` + `challenge_ts`; backend lưu `captcha:verified:{jti}` one-time (TTL 5min), delete sau use.
-  - Bind token với IP + username hash (provider supports hostname binding).
-- **Detection:** Metric `captcha_replay_detected`.
-
-### PM-6: Distributed Credential Stuffing Vượt Tier 1 (Severity: High)
-- **Kịch bản:** 10,000 IP từ residential proxy, mỗi IP 1 req/phút → Tier 1 không trigger, nhưng cùng target username.
-- **Root cause:** Per-IP limit không phát hiện distributed attack cùng target.
-- **Mitigation:**
-  - Tier 2 per-account bắt buộc (5 fail/15min) → account bị lock bất kể IP.
-  - Tier 4 distinct-IP-per-username signal (mới thêm: HLL usernames→IPs reversed) → nếu 1 username bị thử từ >20 IP trong 5 phút → force MFA.
-- **Detection:** Alert anomaly.
-
-### PM-7: Redis Memory Exhaustion (Severity: Medium)
-- **Kịch bản:** Attacker spam unique usernames → tạo hàng triệu key `rl:acct:*` → Redis OOM.
-- **Root cause:** Không cap số key; TTL dài.
-- **Mitigation:**
-  - TTL ngắn (15min fail counter).
-  - Redis `maxmemory-policy: allkeys-lru` cho rate-limit DB riêng (isolated Redis instance).
-  - Validate username format trước khi tạo key (reject invalid → no key).
-  - Rate limit trên chính việc tạo account key (meta-limit).
-- **Detection:** Redis memory usage alert > 80%.
-
-### PM-8: Fail-Open Khi Redis Down Bị Lợi Dụng (Severity: Critical)
-- **Kịch bản:** Attacker DDoS Redis để làm nó down → nếu fail-open, rate limit bypass.
-- **Root cause:** Config fail-open cho "availability".
-- **Mitigation:** **Fail-closed bắt buộc** cho login (auth critical). Availability trade-off chấp nhận được: login tạm thời unavailable > account compromise.
-- **Detection:** Synthetic probe login mỗi 30s; alert nếu 503.
-
-### PM-9: Clock Skew giữa Redis Nodes (Severity: Low)
-- **Kịch bản:** Multi-region Redis → timestamp skew → sliding window không chính xác.
-- **Mitigation:** Dùng `redis.call('TIME')` server-side timestamp trong Lua script, không dùng client clock.
-- **Detection:** Unit test với mocked time.
-
-### PM-10: Log Poisoning / PII Leak (Severity: Medium)
-- **Kịch bản:** Username chứa PII (email) → audit log lưu plaintext → vi phạm privacy.
-- **Mitigation:** Hash username trong audit log; raw chỉ trong encrypted DB với access control; log retention 90 ngày.
-- **Detection:** DLP scan log pipeline.
-
-### PM-11: Bypass qua Alternate Endpoint (Severity: High)
-- **Kịch bản:** `/api/auth/login`, `/api/v2/login`, `/api/auth/token`, password reset, OAuth callback đều là auth entry → attacker dùng endpoint không bị limit.
-- **Mitigation:** Rate limit áp dụng ở **gateway/middleware level** cho tất cả auth-related paths (regex match), không chỉ 1 route. Centralized `AuthRateLimitPolicy`.
-- **Detection:** Route audit: grep all auth endpoints in codebase.
-
-### PM-12: Slowloris / Connection Exhaustion (Severity: Medium)
-- **Kịch bản:** Mở nhiều connection chậm → uvicorn worker bị chiếm.
-- **Mitigation:** Reverse proxy (nginx) với `client_body_timeout`, `keepalive`, connection limit per IP. Uvicorn workers + `--limit-concurrency`.
-- **Detection:** Connection count metric.
-
----
-
-## 10. Tiêu Chí Nghiệm Thu (Acceptance Criteria)
-
-| # | Tiêu chí | Verification |
+### Phase 0 — Inventory & Baseline (không sửa code) · 30–45 phút
+| Bước | Việc | Evidence |
 |---|---|---|
-| AC1 | 11 req liên tiếp từ 1 IP trong 60s → req thứ 11 = 429 + Retry-After | Integration test |
-| AC2 | 6 fail password cùng account → lockout 5min, req tiếp = 423 | Integration test |
-| AC3 | Success reset fail counter | Integration test |
-| AC4 | 3 lockout liên tiếp → escalation 5→15→60 phút | State machine test |
-| AC5 | Redis down → login trả 503, không bypass | Chaos test |
-| AC6 | IP spoof qua X-Forwarded-For giả → bị ignore (dùng real remote IP) | Security test |
-| AC7 | Username casing variation → cùng key (normalize) | Unit test |
-| AC8 | p99 latency tăng < 10ms (so với baseline) | Load test |
-| AC9 | Audit log không chứa plaintext username/IP | DLP scan |
-| AC10 | CAPTCHA token replay → deny | Security test |
-| AC11 | All auth endpoints covered (route audit) | Static check |
-| AC12 | Metrics exposed & dashboard có panel | Manual verify |
+| 0.1 | Chạy 5 lệnh grep ở §1.2, điền bảng L1–L7 | paste raw output vào `.scratch/work/wave-3-audio-privacy-ux.md` |
+| 0.2 | Liệt kê chính xác key localStorage/IndexedDB + tên file worker + `docs_url` hiện tại | danh sách key |
+| 0.3 | Baseline gate: `backend/venv/bin/pytest backend/tests/test_tts.py backend/tests/test_audio_pipeline.py -q` + `node --test frontend/tests/*.test.js` + `npm run build --prefix frontend` | 3 exit code = 0 |
+| 0.4 | Viết work item + **HUMAN GATE #1** | — |
 
----
+> Chưa qua G1 thì **không** sửa file nào.
 
-## 11. Quyết Định Kiến Trúc (ADR Summary)
-
-| ADR | Quyết định | Lý do |
+### Phase 1 — Guard test trước (TDD đỏ) · 45 phút · Class A
+| Bước | Việc | Acceptance |
 |---|---|---|
-| ADR-1 | Sliding Window Log (ZSET) thay vì Fixed Window | Tránh burst ở biên window |
-| ADR-2 | Token Bucket cho account (không fixed counter) | Cho phép retry hợp lý, UX tốt hơn |
-| ADR-3 | Fail-closed khi Redis down | Auth critical, security > availability |
-| ADR-4 | Hash username cho Redis key & audit | Privacy + key injection prevention |
-| ADR-5 | Tier ordering: IP → FP → Account → Anomaly | Rẻ trước, đắt sau; tránh DB hit khi IP đã bị block |
-| ADR-6 | Redis isolated instance cho rate limit | Memory policy LRU không ảnh hưởng cache chính |
-| ADR-7 | Escalating lockout thay vì permanent lock | Giảm false-positive impact, self-service unlock |
-| ADR-8 | CAPTCHA provider: Cloudflare Turnstile | Privacy-friendly, free, no friction cho user tốt |
+| 1.1 | `frontend/tests/no-tech-disclosure.test.js` với `FORBIDDEN` §1.1 + allowlist rỗng ban đầu | Test **FAIL**, in ra đúng danh sách hit (đỏ vì lý do đúng) |
+| 1.2 | `frontend/tests/audio-prefs-migration.test.js` (5 case: key vắng, `'false'`, `'0'`, idempotent, key lạ) | FAIL |
+| 1.3 | `backend/tests/test_audio_public_contract.py`: assert response keys ⊆ allowlist | FAIL |
+| 1.4 | `frontend/tests/engine-policy.test.js`: I1–I6 | FAIL |
+
+### Phase 2 — Server sanitize (độc lập, có thể song song) · 60 phút · Class B
+| Bước | Việc | File (xác nhận P0) | Acceptance |
+|---|---|---|---|
+| 2.1 | Thêm `AudioStatusPublic` + `AudioCapabilities` | `backend/schemas/audio_public.py` | 1.3 xanh |
+| 2.2 | Route audio trả DTO allowlist; bỏ field `engine/provider/*Bytes` | `backend/routers/tts.py` (hoặc tương đương) | snapshot diff reviewed |
+| 2.3 | Exception sanitizer cho route audio + `/api/health` | `backend/main.py` | test: raise `RuntimeError("azure key invalid")` → client chỉ thấy `audio_unavailable` |
+| 2.4 | `docs_url/openapi_url=None` khi `env=production` | `backend/main.py` | `curl -s -o /dev/null -w '%{http_code}' localhost:8000/openapi.json` → 404 (prod) |
+| 2.5 | Rà static mount `/models`, `/cache` không list dir | `backend/main.py` | `curl /models/` → 404 |
+| 2.6 | Gate: `pytest backend/tests/test_tts.py backend/tests/test_audio_pipeline.py backend/tests/test_audio_public_contract.py -q` | exit 0 |
+
+### Phase 3 — Copy Layer + Voice Catalog · 60 phút · Class B
+| Bước | Việc | Acceptance |
+|---|---|---|
+| 3.1 | Tạo `copy/audioCopy.js`, `services/voiceCatalog.js` | lint không literal trong components |
+| 3.2 | Thay toàn bộ chuỗi audio trong `SettingsModal.jsx` + toast + error boundary bằng `AUDIO_COPY` | Guard test còn hit = 0 với `frontend/src` (trừ allowlist) |
+| 3.3 | `select` dùng `value=id`, `text=label`; **không** đổi state lưu trữ | 1.2 + Playwright: đổi giọng → request body `voice` ∈ ids |
+| 3.4 | Xóa mọi `console.log` có tech trong `api.js`, worker → `logger.debug` (strip ở prod) | `grep -n "console.log" frontend/src` sạch |
+
+### Phase 4 — Auto Engine Policy (bỏ toggle) · 90 phút · Class B
+| Bước | Việc | Acceptance |
+|---|---|---|
+| 4.1 | `services/enginePolicy.js` + `migrateAudioPrefs.js` | 1.2 & 1.4 xanh |
+| 4.2 | Gọi `migrateAudioPrefs()` 1 lần trong `App` bootstrap (trước khi đọc pref) | idempotent test |
+| 4.3 | `playAudio()` dùng `decideEngine()`; fallback trong cùng call, timeout 2.5s | manual: DevTools offline-switch → vẫn phát |
+| 4.4 | Xóa UI toggle (JSX + CSS + state + handler) — **xóa cả test cũ** liên quan | `grep -rn "toggle.*offline\|offline.*toggle" frontend/src` = 0 |
+| 4.5 | Progress text dùng `%`/`preparingVoice`, không MB | Guard test |
+| 4.6 | Telemetry counter nội bộ: `fallback_count`, `local_fail_count` (không tên engine trong event public) | unit test gọi 1 lần/fallback |
+
+### Phase 5 — Gộp 3 nút xóa · 60 phút · Class B
+| Bước | Việc | Acceptance |
+|---|---|---|
+| 5.1 | `services/clearAudioCache.js` (3 phạm vi, report lỗi từng phần) | unit test: giả lập 1 store throw → `failed=['indexed']`, không throw |
+| 5.2 | Confirm dialog 2 bước (`idle → confirm → clearing → done`), text nêu rõ "học phần không bị ảnh hưởng" | Playwright: click → confirm → toast |
+| 5.3 | Xóa 3 handler/JSX cũ; **giữ** đường xóa dữ liệu học ở Danger zone (nếu có) | `grep -c "Xóa bộ nhớ đệm"` = 1 |
+| 5.4 | Assert **không** có fetch tới endpoint xóa cache server | test: spy `fetch` không gọi `/clean-cache` |
+
+### Phase 6 — Bundle & Asset hardening · 45 phút · Class **C** (build config)
+| Bước | Việc | Acceptance |
+|---|---|---|
+| 6.1 | `git mv kokoroWorker.js voiceWorker.js` + sửa import/`new Worker(new URL(...))` | build xanh |
+| 6.2 | `vite.config.js`: `sourcemap:false` (prod), `chunkFileNames`, `entryFileNames` trung tính | `ls frontend/dist/assets` không chứa `kokoro|azure` |
+| 6.3 | Bỏ preload model trong `index.html`; làm sạch `manifest.webmanifest` | grep dist = 0 |
+| 6.4 | Bump `CACHE_VERSION` trong `sw.js` + `skipWaiting` | hard-reload thấy text mới |
+| 6.5 | Gate: `npm run build --prefix frontend` + `grep -rniE "azure|kokoro|onnx|290|quota" frontend/dist` → **0 hit** | exit 0 + empty grep |
+
+### Phase 7 — Verify & Ship · 45 phút
+| Bước | Việc | Acceptance |
+|---|---|---|
+| 7.1 | Scoped gate: `pytest backend/tests/test_tts.py test_audio_pipeline.py test_audio_public_contract.py -q` ∥ `node --test frontend/tests/*.test.js` ∥ `npm run build --prefix frontend` | 3 exit 0, raw output lưu |
+| 7.2 | Playwright (diff đụng UI flow → **bắt buộc**): mở Settings → 0 chuỗi cấm; đổi giọng+tốc độ → nghe thử OK; xóa bộ nhớ đệm → toast; 375px + 1440px | screenshot 2 breakpoint |
+| 7.3 | Review song song: `code-reviewer` + `react-reviewer` + `silent-failure-hunter` (+`security-reviewer` vì chạm exception sanitization) — chỉ giữ issue ≥ 80/100 | verdict |
+| 7.4 | **HUMAN GATE #2** → commit `develop` (Conventional), cập nhật `LESSONS.md` + `REGRESSION.md` | `git log -1` |
+
+**Tổng:** ~7–9 giờ làm việc thực tế, 1 gate giữa (sau P0).
+
+### 7.5 Rollback plan (từng phase độc lập)
+
+| Phase | Rollback |
+|---|---|
+| P2 server | revert DTO file + route (client cũ vẫn chạy vì response chỉ bớt field) |
+| P3 copy | revert 1 file `audioCopy.js` + modal |
+| P4 policy | `legacyPrefersServer` + key cũ **vẫn còn** → revert code là về hành vi cũ ngay |
+| P5 clear | handler cũ vẫn tồn tại trong git history; cache key không đổi → dữ liệu không mất |
+| P6 bundle | revert `vite.config.js` + `git mv` ngược; bump lại `CACHE_VERSION` |
+
+**Không có bước nào là one-way door.** Đó là lý do giữ key localStorage cũ thay vì xóa.
 
 ---
 
-## 12. Rủi Ro Còn Lại (Residual Risk)
+## 6. PRE-MORTEM — "6 tháng sau, dự án này thất bại vì…"
 
-- Residential proxy distributed attack với fingerprint rotation → phụ thuộc Tier 4 anomaly + MFA. Không có silver bullet; cần ML model sau này.
-- Zero-day bypass của CAPTCHA → monitor success rate anomaly.
-- Insider với legitimate access → out of scope (cần MFA mandatory cho admin).
+> Giả định thất bại xảy ra. Truy nguyên: điều gì đã giết nó?
+
+| # | Kịch bản thất bại | Xác suất | Tác động | Dấu hiệu sớm (detection) | Giảm thiểu (đã nằm trong plan) |
+|---|---|---|---|---|---|
+| **F1** | Bỏ toggle → user 4G bị **tự động tải ~290MB**, hoá đơn data tăng, review 1★ "app ngốn data" | **Cao** | Cao | Session đầu tiên: `transferSize` lớn trên `effectiveType=4g` không wifi | I1 + I4 + `saveData`; model chỉ warm khi `onWifi && idle`; **không bao giờ** chặn phát nhạc chờ model |
+| **F2** | User từng **tắt offline** (để tiết kiệm pin/data) nay bị bật lại ngầm → pin tụt, máy nóng | Cao | Trung bình | Khiếu nại "máy nóng khi mở app" | `legacyPrefersServer` mapping (§4) + I5. **Đây là case dễ bị bỏ sót nhất.** |
+| **F3** | Gộp 3 nút → user tưởng xóa luôn **học phần**, hoặc ngược lại tưởng xóa được cache server nhưng vẫn tốn quota | Trung bình | **Cao** (mất dữ liệu / mất tiền) | Support ticket "mất bộ từ" / "vẫn bị trừ quota" | Confirm text **nêu rõ 2 chiều**: "âm thanh trên thiết bị sẽ xóa; học phần KHÔNG bị ảnh hưởng"; nút đỏ-outline không phải primary; không đụng server cache |
+| **F4** | Xóa artifacts giọng đọc mà **không** xóa metadata "ready" → app tưởng có model, phát lỗi câm | Trung bình | Cao | `voiceReady=true` nhưng synth fail liên tục | `clearAudioCache()` phải set `modelReady=false` **atomically** sau khi xóa; test: clear → play → phải fallback server, không im lặng |
+| **F5** | Guard test bị **allowlist rỗng dần** (mỗi lần ai đó thêm exception) → tech rò lại sau 3 tháng | **Cao** | Trung bình | Allowlist > 5 entry | Mỗi entry allowlist **bắt buộc** comment lý do + ngày; CI fail nếu allowlist > 5; review rule trong `REGRESSION.md` |
+| **F6** | Đổi `voice` label thành id lẫn lộn → gửi label lên API → **cache miss toàn bộ**, quota Azure bốc hơi | Trung bình | **Rất cao** (tiền thật) | `cache/audio` bắt đầu sinh file mới hàng loạt; `md5` khác | Test 3.3 (chặn label trên network); tuyệt đối không đổi `clean_text_for_tts`; review diff `md5(` diff-phải-rỗng |
+| **F7** | PWA/service worker tiếp tục serve bundle cũ → user vẫn thấy "Azure" và vẫn có toggle trong nhiều ngày, bug report "sửa rồi mà không thấy đổi" | **Cao** | Trung bình | Text cũ xuất hiện sau deploy | Bump `CACHE_VERSION` + `skipWaiting` + verify hard-reload trong P7.2 |
+| **F8** | Playwright/unit test đỏ hàng loạt vì selector theo text → dev **tắt test** để build xanh | Trung bình | Cao (mất lưới an toàn) | Số test bị `.skip` tăng | Chuyển sang `data-testid` **trước** khi đổi copy (P3.1 đặt testid, P3.2 đổi text) |
+| **F9** | Ẩn quá tay → mất luôn **trạng thái lỗi có ích**; user bấm nghe không ra tiếng, không biết vì sao | Trung bình | Trung bình | Tỉ lệ "im lặng" tăng, không có message | `voiceUnavailable` + `retryAfter(s)` vẫn tồn tại (không tech, nhưng **có thông tin hành động được**); `silent-failure-hunter` review bắt buộc |
+| **F10** | Tắt `/docs` ở prod nhưng quên staging → staging lộ, screenshot bị chia sẻ | Thấp | Trung bình | `/openapi.json` trả 200 trên staging | Điều kiện `env != 'production'` **và** thêm staging vào kiểm tra P7; hoặc tắt mặc định, bật bằng env `ENABLE_DOCS=1` |
+| **F11** | Sanitize exception quá rộng → **mất khả năng debug** sự cố thật (429 vs 401 vs 500 đều thành `audio_unavailable`) | Trung bình | Trung bình | Không phân biệt được lỗi trong log | Log **đầy đủ** server-side với `request_id`; client chỉ nhận `code` + `retryAfterSeconds`; `/api/tts` trả header `X-Request-Id` để support đối chiếu |
+| **F12** | Vi phạm AGENTS §2.5 do "tiện tay" thêm endpoint xóa cache server trong lúc gộp nút | Thấp | **Rất cao** (mất cache đã trả phí vĩnh viễn) | Xuất hiện route `clean-cache` | Test 5.4 spy `fetch`; rule: **bất kỳ PR nào chạm `cache/audio` → security+python reviewer bắt buộc** |
+| **F13** | Rename worker/model file làm **hỏng cache CDN** hoặc 404 trên deployment cũ (asset cũ bị xóa) | Thấp | Cao | 404 trên `/models/*` sau deploy | Chỉ rename **source JS**, không rename URL model; deploy giữ asset cũ ≥ 7 ngày |
+| **F14** | Ẩn tên thư viện vi phạm **license attribution** (Apache-2.0 NOTICE) | Thấp | Trung bình (pháp lý) | Thiếu `NOTICE`/`LICENSES` | Giữ nguyên file license trong repo; chỉ ẩn trong **UI**, không ẩn trong distribution files; allowlist guard test cho `**/LICENSE*`, `**/NOTICE*` |
+| **F15** | Pre-mortem bỏ sót **landing page** deploy riêng (domain khác, repo con) → vẫn lộ text | Trung bình | Trung bình | grep landing repo | Phase 0 bổ sung: xác nhận landing page nằm ở đâu (`frontend/` hay repo/CDN riêng); nếu riêng → task 0.5 |
+
+**Top 3 phải chốt trước khi code:** **F6** (mất tiền), **F3/F12** (mất dữ liệu/cache), **F1/F2** (trải nghiệm + data user). Ba cái này quyết định kiến trúc, không phải chi tiết.
 
 ---
 
-## 13. Kết Luận
+## 7. TEST & EVIDENCE PLAN (Scoped Gate — AGENTS §2.18)
 
-Cơ chế 6 tầng này cung cấp defense-in-depth: Tier 0-1 xử lý volumetric, Tier 2-3 xử lý targeted brute-force, Tier 4 xử lý distributed, Tier 5-6 cung cấp friction & recovery. Fail-closed đảm bảo security không bị bypass khi hạ tầng gặp sự cố. Observability đầy đủ cho detection & response.
+| Gate | Lệnh | Khi nào |
+|---|---|---|
+| **A** | `node --test frontend/tests/no-tech-disclosure.test.js frontend/tests/audio-prefs-migration.test.js frontend/tests/engine-policy.test.js` | Sau mỗi phase 1,3,4,5 |
+| **B** | `backend/venv/bin/pytest backend/tests/test_tts.py backend/tests/test_audio_pipeline.py backend/tests/test_audio_public_contract.py -q` | Sau phase 2, và cuối |
+| **B'** | `node --test frontend/tests/*.test.js` | Cuối |
+| **C** | `npm run build --prefix frontend` + `grep` dist + **1 lần** full `pytest backend/tests` | Chỉ ở P6/P7 (đổi build config) |
+| **UI** | `backend/venv/bin/python backend/tests/test_ui_playwright.py` (2 breakpoint) | P7 |
+| **E2E evidence** | `curl -s localhost:8000/api/tts/status | jq 'keys'` ⊆ `["available","capabilities","retryAfterSeconds"]` | P7 |
+| **Leak evidence** | `grep -rniE "azure|kokoro|onnx|290|quota" frontend/dist` → rỗng | P6/P7 |
 
-**Bước tiếp theo:** Phê duyệt plan → Phase 0 bootstrap → implement theo thứ tự phase, mỗi phase 1 commit verifiable.
+Không chạy full suite trước P6. Reviewer chỉ **verify evidence + đọc diff**, không replay matrix (§2.18).
+
+Dọn rác sau khi xong (§2.13): `rm -rf backend/tests/verify_*.py artifacts`.
 
 ---
 
-*— OpenCode Senior Architect · End of analysis —*
+## 8. NHỮNG GÌ CHẤP NHẬN (accepted risks)
+
+1. **Devtools vẫn thấy** model file lớn và worker → chấp nhận. Không phải mục tiêu bảo mật.
+2. **Không có toggle = không có escape hatch cho user** → bù bằng auto policy + `?debug=audio` chỉ ở `import.meta.env.DEV`.
+3. **Telometry nội bộ vẫn ghi tên engine server-side** → chấp nhận (không public), cần cho vận hành.
+4. **Cache key không đổi** → giữ nguyên "hình dạng" dữ liệu, đây là *feature* không phải nợ.
+
+---
+
+## 9. ĐỊNH NGHĨA "XONG" (Definition of Done)
+
+- [ ] `grep` forbidden trên `frontend/dist` = **0 hit**
+- [ ] `/openapi.json` = 404 khi prod; `/docs` = 404
+- [ ] Response `/api/tts/status` keys ⊆ allowlist (snapshot test)
+- [ ] 0 toggle offline trong DOM; 4 test policy xanh
+- [ ] 1 nút `Xóa bộ nhớ đệm`; 0 fetch tới endpoint xóa cache server
+- [ ] `cache/audio/` **không bị** bất kỳ code path mới nào chạm tới (review diff)
+- [ ] Voice id không đổi; `git diff` trên `clean_text_for_tts` / `md5(` = rỗng
+- [ ] Playwright 375px + 1440px xanh, screenshot đính kèm
+- [ ] `LESSONS.md` + `REGRESSION.md` cập nhật
+
+---
+
+## 10. CÂU HỎI MỞ (kèm mặc định nếu bạn không trả lời)
+
+| # | Câu hỏi | Mặc định mình sẽ làm |
+|---|---|---|
+| **Q1** | Nút "Xóa tất cả" hiện tại có xóa **cả học phần/tài khoản** không? Nếu có, sau khi gộp thì đường xóa dữ liệu học để ở đâu? | **Giữ** đường xóa dữ liệu học ở Danger zone riêng; nút gộp **chỉ** client audio cache (an toàn hơn) |
+| **Q2** | Landing page nằm chung repo `frontend/` hay deploy riêng? | Coi như chung; Phase 0.5 xác nhận, nếu riêng thì tách task |
+| **Q3** | Toggle cũ lưu bằng key nào? (`quizfast_tts_offline_v1`?) | Phase 0 grep ra key thật, rồi viết shim; nếu không tìm thấy key thì bỏ F2 |
+
+---
+
+**Trạng thái:** `PLAN_READY` — chưa sửa file nào (đúng yêu cầu "không dùng tool").
+**Bằng chứng:** phân tích dựa trên `AGENTS.md` của repo (§2.2, 2.3, 2.5, 2.6, 2.11, 2.13, 2.18) — Phase 0 sẽ thay giả thuyết bằng grep output thật.
+**File dự kiến chạm:** `SettingsModal.jsx`, `copy/audioCopy.js`, `services/{voiceCatalog,enginePolicy,migrateAudioPrefs,clearAudioCache}.js`, `services/api.js`, `workers/voiceWorker.js` (renamed), `index.html`, `vite.config.js`, `sw.js`, `backend/schemas/audio_public.py`, `backend/main.py`, route TTS, + 4 file test.
+**Cổng kế tiếp:** **HUMAN GATE #1** — bạn duyệt plan này (đặc biệt 3 quyết định: Q1, F1/F2 policy, và việc **không** đụng `cache/audio` server) thì mình chạy Phase 0 → 7 liền mạch.

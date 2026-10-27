@@ -313,7 +313,7 @@ function LearnMode({
         await playAudio(text);
       } catch (err) {
         console.error('Audio error:', err);
-        setAudioError(err.message || 'Lỗi kết nối Azure TTS');
+        setAudioError(err.message || 'Lỗi kết nối âm thanh');
       } finally {
         setIsPlayingAudio(false);
       }

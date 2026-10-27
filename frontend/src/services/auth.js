@@ -340,19 +340,28 @@ async function executeCloudSync(payload, options = {}) {
     // Circuit breaker: Nếu 401 hoặc 403, không lưu vào hàng đợi offline sync (tránh retry lặp vô tận)
     if (httpStatus === 401 || httpStatus === 403) {
       clearOfflineSyncQueue();
+      if (httpStatus === 401) {
+        clearAuthSession();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('auth:expired'));
+        }
+      }
     } else {
       // Lỗi mạng hoặc HTTP >= 500: Lưu vào queue offline để bảo đảm Zero-Loss
       enqueueOfflineSync(payload);
     }
 
-    // Hiện nguyên nhân thật để user tự xử lý đúng cách (401: login lại; 403: chờ duyệt)
+    // Hiện nguyên nhân thật để user tự xử lý đúng cách (401: login lại; 403: chờ duyệt; offline: ngoại tuyến)
     // thay vì câu chung chung khiến mọi lỗi trông giống nhau.
+    const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
     const syncMsg =
       httpStatus === 401
-        ? 'Phiên đăng nhập đã hết hạn — hãy đăng xuất rồi đăng nhập lại. Dữ liệu trên máy vẫn an toàn.'
+        ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
         : httpStatus === 403
           ? 'Tài khoản đang chờ Quản trị viên duyệt — đồng bộ sẽ tự chạy sau khi được duyệt.'
-          : `Đồng bộ đám mây thất bại${httpStatus ? ` (mã ${httpStatus})` : ''} — dữ liệu vẫn còn an toàn trên máy này.`;
+          : isOffline
+            ? 'Bạn đang ngoại tuyến hoặc mất kết nối mạng. Dữ liệu trên máy vẫn an toàn.'
+            : `Đồng bộ đám mây thất bại${httpStatus ? ` (mã ${httpStatus})` : ''} — dữ liệu vẫn còn an toàn trên máy này.`;
     // key 'sync' dedupe: finally re-send fail tiếp cũng không bắn toast thứ 2
     toast(syncMsg, {
       type: 'error',
@@ -443,24 +452,77 @@ if (typeof window !== 'undefined') {
   });
 }
 
+export function getTokenRemainingDays() {
+  const token = getAuthToken();
+  if (!token) return 0;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return 90;
+    // Buffer / atob browser & node polyfill
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const jsonStr = typeof atob === 'function' ? atob(b64) : Buffer.from(b64, 'base64').toString('utf8');
+    const payload = JSON.parse(jsonStr);
+    if (!payload.exp) return 90;
+    const remainingSeconds = payload.exp - Math.floor(Date.now() / 1000);
+    return Math.max(0, remainingSeconds / 86400);
+  } catch {
+    return 90;
+  }
+}
+
+export async function refreshToken() {
+  const token = getAuthToken();
+  if (!token) return null;
+  try {
+    const res = await fetch('/api/auth/refresh', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (data && data.access_token) {
+        localStorage.setItem(TOKEN_KEY, data.access_token);
+        return data.access_token;
+      }
+    }
+  } catch (e) {
+    console.warn('Silent token refresh failed:', e);
+  }
+  return null;
+}
+
 export async function fetchUserData() {
   const token = getAuthToken();
   if (!token) return null;
 
-  const res = await fetch('/api/sync/data', {
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  let res;
+  try {
+    res = await fetch('/api/sync/data', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch (netErr) {
+    const err = new Error('Không thể kết nối đến máy chủ.');
+    err.isNetworkError = true;
+    err.originalError = netErr;
+    throw err;
+  }
 
   if (!res.ok) {
     // Trước đây !res.ok trả về null → App hiểu nhầm là "lần đầu sync" và upload ngược lên.
     // Bây giờ ném lỗi để App hiện toast thay vì âm thầm sai nhánh.
     // Snapshot chỉ được commit ở nhánh res.ok bên dưới — throw tại đây không đụng vào nó.
-    throw new Error(`HTTP ${res.status}`);
+    const err = new Error(`HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
   }
   const data = await res.json().catch(() => null);
   if (data && Array.isArray(data.sets)) {
     // Nạp snapshot (side effect nội bộ): sync kế tiếp với cùng data sẽ không delta nào phát sinh
     syncSnapshot = snapshotFromCloudData(data);
+  }
+  // Sliding session: Nếu token còn dưới 30 ngày (của hạn 90 ngày), âm thầm gia hạn thêm 90 ngày
+  if (getTokenRemainingDays() < 30) {
+    refreshToken().catch(() => {});
   }
   return data;
 }

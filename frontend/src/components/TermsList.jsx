@@ -692,7 +692,7 @@ function TermsList({
                 <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-green)', display: 'flex', alignItems: 'center', gap: 5 }}>
                   <Zap size={13} color="var(--accent-green)" /> ⚡ Ví dụ có sẵn trong thư viện (kèm phát âm chuẩn 0ms):
                 </span>
-                <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>Tiết kiệm quota Azure</span>
+                <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>⚡ Nghe tức thì</span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {existingExamples.map((exObj, exIdx) => {

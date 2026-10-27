@@ -1094,7 +1094,7 @@ export class AudioEngine {
             const createdUrl = await this.ingestAudioBlob(text, kokoroVoice, blob, true, cacheKey);
             return createdUrl;
           } catch (kokoroErr) {
-            console.warn('Kokoro local synthesis failed or timed out, falling back to server TTS:', kokoroErr);
+            // Fast fallback to server voice without noisy console logs
           }
         }
 

@@ -51,7 +51,7 @@ async function configureWasmThreads() {
       env.backends.onnx.wasm.numThreads = targetThreads;
     }
   } catch (e) {
-    console.warn('Unable to configure ONNX wasm threads:', e);
+    // Silent failover to single-threaded runtime
   }
 }
 

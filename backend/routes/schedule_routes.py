@@ -268,7 +268,7 @@ def seed_mock_schedules(
             "set_id": "set-1789037365856",
             "set_title": "Bộ Từ Vựng BT18 - Giao Tiếp Chuẩn",
             "class_name": "Lớp B",
-            "note": "Luyện phát âm chuẩn Azure TTS từng âm tiết",
+            "note": "Luyện phát âm chuẩn từng âm tiết",
         },
         # 4 ngày tới (+4) - Cho Lớp A
         {

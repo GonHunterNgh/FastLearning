@@ -140,6 +140,19 @@ def test_auth_full_flow():
     assert stu["username"] == "student_an"
     assert stu["total_cards"] == 1
 
+    # 11. Test sliding token refresh
+    ref_res = client.post("/api/auth/refresh", headers={"Authorization": f"Bearer {student_token}"})
+    assert ref_res.status_code == 200
+    new_token = ref_res.json()["access_token"]
+    assert new_token != student_token
+    # Kiểm tra hạn token mới ~90 ngày (tối thiểu 89 ngày)
+    from auth import decode_access_token
+    payload = decode_access_token(new_token)
+    assert payload is not None
+    import time
+    rem_days = (payload["exp"] - time.time()) / 86400
+    assert rem_days >= 89
+
 
 def test_jwt_secret_minimum_length():
     """

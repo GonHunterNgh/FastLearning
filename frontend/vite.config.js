@@ -50,11 +50,20 @@ export default defineConfig({
             ) {
               return 'vendor-react';
             }
+            if (id.includes('kokoro') || id.includes('transformers')) {
+              return 'vendor-audio';
+            }
             return 'vendor';
           }
           if (id.includes('commonVocab')) {
             return 'data-vocab';
           }
+        },
+        chunkFileNames: (chunkInfo) => {
+          if (chunkInfo.name && chunkInfo.name.includes('kokoro')) {
+            return 'assets/audio-worker-[hash].js';
+          }
+          return 'assets/[name]-[hash].js';
         },
       },
     },

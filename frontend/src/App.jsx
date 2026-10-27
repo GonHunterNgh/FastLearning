@@ -391,6 +391,48 @@ export default function App() {
     localStorage.setItem('fastlearning_theme', theme);
   }, [theme]);
 
+  const handleLogout = useCallback((options = { redirect: true }) => {
+    // C2: Gọi backend logout để thu hồi token trước khi xóa localStorage
+    if (options?.redirect !== false) {
+      logout().catch((e) => console.error('Logout failed:', e));
+    }
+    sessionStorage.setItem('explicit_logged_out', 'true');
+    clearAuthSession();
+    setCurrentUser(null);
+    setPendingUsersCount(0);
+    // Reset guest view to 6 trial demo words
+    const guestFolders = [{
+      id: 'folder-demo',
+      name: 'Thư mục Demo',
+      color: '#7282ff',
+      setIds: DEFAULT_GUEST_SETS.map((s) => s.id),
+      createdAt: new Date().toISOString(),
+    }];
+    setSets(DEFAULT_GUEST_SETS);
+    setActiveId(DEFAULT_GUEST_SETS[0].id);
+    setActiveSetId(DEFAULT_GUEST_SETS[0].id);
+    saveSets(DEFAULT_GUEST_SETS);
+    setFolders(guestFolders);
+    saveFolders(guestFolders);
+    setActiveFolderId('folder-demo');
+    if (options?.redirect !== false) {
+      window.location.href = '/';
+    }
+  }, []);
+
+  // Lắng nghe sự kiện phiên hết hạn từ các API request ngầm (401)
+  useEffect(() => {
+    const onAuthExpired = () => {
+      handleLogout({ redirect: false });
+      toast('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', {
+        type: 'error',
+        key: 'auth-expired',
+      });
+    };
+    window.addEventListener('auth:expired', onAuthExpired);
+    return () => window.removeEventListener('auth:expired', onAuthExpired);
+  }, [handleLogout]);
+
   // Load user data and pending users count on mount or when user changes
   useEffect(() => {
     if (!currentUser) return;
@@ -460,11 +502,38 @@ export default function App() {
           syncUserData(currentLocalSets, effectiveFolders);
         }
       })
-      .catch(() => {
-        toast('Không tải được dữ liệu từ đám mây. Dữ liệu trên máy vẫn an toàn — thử lại sau.', {
-          type: 'error',
-          key: 'fetch-user',
-        });
+      .catch((err) => {
+        if (err?.status === 401) {
+          // TH1: Phiên đăng nhập hết hạn -> Đăng xuất luôn từ đầu
+          handleLogout({ redirect: false });
+          toast('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', {
+            type: 'error',
+            key: 'auth-expired',
+          });
+        } else if (err?.isNetworkError || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+          // TH4: Ngoại tuyến / Mất kết nối mạng
+          toast('Bạn đang ngoại tuyến hoặc kết nối mạng không ổn định. Dữ liệu trên máy vẫn an toàn.', {
+            type: 'warning',
+            key: 'network-offline',
+          });
+        } else if (err?.status === 403) {
+          // TH2: Tài khoản chờ duyệt
+          toast('Tài khoản của bạn đang chờ Quản trị viên duyệt. Dữ liệu trên máy vẫn an toàn.', {
+            type: 'info',
+            key: 'pending-approval',
+          });
+        } else if (err?.status >= 500) {
+          // TH3 / TH6: Máy chủ gián đoạn hoặc Render cold start
+          toast(`Máy chủ đang khởi động hoặc tạm thời gián đoạn (mã ${err.status}). Dữ liệu trên máy vẫn an toàn.`, {
+            type: 'error',
+            key: 'fetch-user-server',
+          });
+        } else {
+          toast('Không tải được dữ liệu từ đám mây. Dữ liệu trên máy vẫn an toàn — thử lại sau.', {
+            type: 'error',
+            key: 'fetch-user',
+          });
+        }
       });
 
     // 2. If Admin, check pending users count
@@ -546,33 +615,6 @@ export default function App() {
     if (isPushNotificationSupported() && getNotificationPermissionState() === 'granted') {
       ensurePushSubscription(user?.id).catch((err) => console.warn(err));
     }
-  };
-
-  const handleLogout = () => {
-    // C2: Gọi backend logout để thu hồi token trước khi xóa localStorage
-    logout().catch((e) => console.error('Logout failed:', e));
-    sessionStorage.setItem('explicit_logged_out', 'true');
-    clearAuthSession();
-    setCurrentUser(null);
-    setPendingUsersCount(0);
-    // Reset guest view to 6 trial demo words
-    const guestFolders = [{
-      id: 'folder-demo',
-      name: 'Thư mục Demo',
-      color: '#7282ff',
-      setIds: DEFAULT_GUEST_SETS.map((s) => s.id),
-      createdAt: new Date().toISOString(),
-    }];
-    setSets(DEFAULT_GUEST_SETS);
-    setActiveId(DEFAULT_GUEST_SETS[0].id);
-    setActiveSetId(DEFAULT_GUEST_SETS[0].id);
-    saveSets(DEFAULT_GUEST_SETS);
-    setFolders(guestFolders);
-    saveFolders(guestFolders);
-    setActiveFolderId('folder-demo');
-    // Đăng xuất là ra thẳng trang giới thiệu (production "/" = landing;
-    // dev "/" chính là app nên chỉ reload lại chế độ khách, không hại gì).
-    window.location.href = '/';
   };
 
   // Require login/register for member-only actions
@@ -1702,7 +1744,7 @@ export default function App() {
                       <span className="pending-status-pill">Chờ duyệt</span>
                     </div>
                     <p className="pending-banner-desc">
-                      Để bảo vệ chất lượng dữ liệu, quyền tạo bộ từ &amp; AI sẽ tự động mở khóa sau khi Admin duyệt. Trong lúc chờ, bạn có thể <strong>học và luyện tập tự do toàn bộ các bộ từ mẫu bên dưới</strong> với âm thanh Azure TTS chuẩn native!
+                      Để bảo vệ chất lượng dữ liệu, quyền tạo bộ từ &amp; AI sẽ tự động mở khóa sau khi Admin duyệt. Trong lúc chờ, bạn có thể <strong>học và luyện tập tự do toàn bộ các bộ từ mẫu bên dưới</strong> với âm thanh chuẩn native!
                     </p>
                   </div>
                   <div className="pending-banner-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -1753,7 +1795,7 @@ export default function App() {
                       <span className="guest-free-pill">Miễn phí 100%</span>
                     </div>
                     <p className="guest-banner-desc">
-                      Bạn đang trải nghiệm các bộ từ vựng mẫu với âm thanh Azure TTS chuẩn native và mini-game.
+                      Bạn đang trải nghiệm các bộ từ vựng mẫu với âm thanh chuẩn native và mini-game.
                     </p>
                   </div>
                   <div className="guest-banner-actions">

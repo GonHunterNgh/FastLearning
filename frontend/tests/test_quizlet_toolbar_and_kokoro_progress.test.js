@@ -40,7 +40,7 @@ test('LearnMode.jsx & SettingsModal.jsx: Dải phím tắt đã được xóa kh
   assert.match(settingsContent, /Thuộc/, 'Cẩm nang phím tắt có Thuộc');
 });
 
-test('SettingsModal.jsx: Thanh tiến trình % tải Kokoro, badge Đã sẵn sàng ngoại tuyến, loại bỏ nút on/off và nút thừa', () => {
+test('SettingsModal.jsx: Thanh tiến trình % tải AI, badge Đã sẵn sàng ngoại tuyến, ẩn 290MB, gom 1 nút Xoá bộ nhớ đệm', () => {
   // Khi loading hiển thị nhãn Đang tải gói AI ngoại tuyến: {kokoroPercent}%
   assert.match(settingsContent, /kokoroState\.status === 'loading'/, 'Phải kiểm tra trạng thái loading của Kokoro');
   assert.match(settingsContent, /kokoroPercent\s*=\s*typeof kokoroState\.progress\?\.progress/, 'Phải định nghĩa biến làm tròn kokoroPercent');
@@ -49,14 +49,18 @@ test('SettingsModal.jsx: Thanh tiến trình % tải Kokoro, badge Đã sẵn s�
   // Có thanh progress bar hiển thị trực quan dùng kokoroPercent
   assert.match(settingsContent, /width:\s*`\$\{kokoroPercent\}%`/, 'Thanh progress bar tính % đúng theo kokoroPercent');
 
-  // Dung lượng hiển thị không còn hardcode ~42 MB mà dùng KOKORO_MODEL_SIZE_MB
+  // Dung lượng hiển thị đã ẩn hoàn toàn kích thước 290MB & KOKORO_MODEL_SIZE_MB để tránh đoán ra mô hình
   assert.doesNotMatch(settingsContent, /~42 MB/, 'Không còn hardcode ~42 MB');
-  assert.match(settingsContent, /~\$\{KOKORO_MODEL_SIZE_MB\} MB/, 'SettingsModal phải dùng KOKORO_MODEL_SIZE_MB');
+  assert.doesNotMatch(settingsContent, /KOKORO_MODEL_SIZE_MB/, 'Đã ẩn hoàn toàn KOKORO_MODEL_SIZE_MB');
+  assert.doesNotMatch(settingsContent, /290\s*MB/i, 'Đã ẩn kích thước 290MB');
 
   // Đã xóa nút switch on/off, chỉ giữ lại chọn giọng cho người học
-  assert.doesNotMatch(settingsContent, /Bật giọng Đọc AI Ngoại Tuyến/, 'Đã xóa nút switch bật/tắt giọng đọc');
+  assert.doesNotMatch(settingsContent, /aria-label="Bật giọng đọc AI/i, 'Đã xóa nút switch bật/tắt giọng đọc');
+  assert.doesNotMatch(settingsContent, /Azure TTS/, 'Đã xóa hoàn toàn từ Azure TTS');
   assert.doesNotMatch(settingsContent, />Xóa model</, 'Đã xóa nút Xóa model gây thừa thãi cho người học');
   assert.doesNotMatch(settingsContent, />Dọn cache</, 'Đã xóa nút Dọn cache gây thừa thãi cho người học');
+  assert.doesNotMatch(settingsContent, /Xoá mô hình AI/, 'Đã xóa nút riêng Xoá mô hình AI');
+  assert.match(settingsContent, /Xoá bộ nhớ đệm/, 'Có đúng 1 nút Xoá bộ nhớ đệm duy nhất');
   assert.match(settingsContent, /handleChange\('kokoroVoice'/, 'Chỉ giữ lại dropdown chọn giọng');
 
   // Khi ready hiển thị badge xanh Đã sẵn sàng ngoại tuyến

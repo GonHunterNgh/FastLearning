@@ -15,7 +15,7 @@ globalThis.fetch = async (url, options = {}) => {
   return { ok: true, status: 200, json: async () => ({ success: true }) };
 };
 
-const { syncUserData, fetchUserData, getOfflineSyncQueue, clearOfflineSyncQueue, processOfflineSyncQueue } = await import('../src/services/auth.js');
+const { syncUserData, fetchUserData, getOfflineSyncQueue, clearOfflineSyncQueue, processOfflineSyncQueue, refreshToken, getTokenRemainingDays } = await import('../src/services/auth.js');
 
 const setA = {
   id: 'set-a',
@@ -207,6 +207,64 @@ test('TDD: Circuit breaker kích hoạt khi 401 hoặc 403, không lưu vào off
 
   await syncUserData([authFailingSet], [], { immediate: true });
   assert.equal(getOfflineSyncQueue(), null, 'Circuit breaker: 403 tuyệt đối không lưu vào offline queue');
+});
+
+test('TDD: getTokenRemainingDays tính toán đúng số ngày còn lại của token', () => {
+  const futureExp = Math.floor(Date.now() / 1000) + 85 * 86400; // 85 ngày nữa
+  const payload = Buffer.from(JSON.stringify({ sub: '1', exp: futureExp })).toString('base64');
+  const dummyJwt = `header.${payload}.sig`;
+  store.set('quizfast_token_v1', dummyJwt);
+
+  const days = getTokenRemainingDays();
+  assert.ok(days >= 84 && days <= 86, `Số ngày còn lại phải xấp xỉ 85 (thực tế: ${days})`);
+});
+
+test('TDD: refreshToken gọi /api/auth/refresh và cập nhật token mới vào localStorage', async () => {
+  const newSecretToken = 'refreshed-new-token-90-days';
+  globalThis.fetch = async (url, options = {}) => {
+    if (url === '/api/auth/refresh') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ access_token: newSecretToken, token_type: 'bearer' }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+
+  const resToken = await refreshToken();
+  assert.equal(resToken, newSecretToken);
+  assert.equal(store.get('quizfast_token_v1'), newSecretToken, 'Phải cập nhật token mới vào localStorage');
+});
+
+test('TDD: fetchUserData gắn cờ isNetworkError khi mất mạng và gắn status khi lỗi HTTP', async () => {
+  // 1. Giả lập mất mạng (TypeError)
+  globalThis.fetch = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  await assert.rejects(
+    async () => {
+      await fetchUserData();
+    },
+    (err) => {
+      assert.equal(err.isNetworkError, true, 'Lỗi mạng phải có cờ isNetworkError = true');
+      return true;
+    }
+  );
+
+  // 2. Giả lập HTTP 401
+  globalThis.fetch = async () => {
+    return { ok: false, status: 401, json: async () => ({ detail: 'Token expired' }) };
+  };
+  await assert.rejects(
+    async () => {
+      await fetchUserData();
+    },
+    (err) => {
+      assert.equal(err.status, 401, 'Lỗi HTTP phải đính kèm mã status 401');
+      return true;
+    }
+  );
 });
 
 
