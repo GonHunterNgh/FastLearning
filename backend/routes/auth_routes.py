@@ -13,8 +13,9 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from database import get_db
-from models import User, StudySet, Folder, UserActivityLog
+from models import User, StudySet, Folder, UserActivityLog, UsedApprovalToken
 from middleware.rate_limiter import rate_limit, limiter
 from services.email_service import (
     send_new_user_notification_sync,
@@ -580,6 +581,35 @@ def admin_reset_user_password(
         headers={"Cache-Control": "no-store, no-cache, must-revalidate, private"},
     )
 
+def render_approval_error_page(title: str, message: str) -> str:
+    safe_title = html.escape(title)
+    safe_message = html.escape(message)
+    return f"""<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{safe_title} - QuizFast</title>
+  <style>
+    body {{ margin: 0; padding: 0; min-height: 100vh; background: #0a092d; color: #ffffff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; }}
+    .card {{ max-width: 480px; width: 90%; background: #1a1d36; border: 1px solid #2e3856; border-radius: 16px; padding: 36px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,0.5); }}
+    .icon {{ width: 68px; height: 68px; background: rgba(239, 68, 68, 0.15); color: #ef4444; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 32px; margin: 0 auto 20px; }}
+    h1 {{ font-size: 22px; margin-bottom: 12px; color: #ffffff; }}
+    p {{ color: #939bb4; font-size: 15px; line-height: 1.6; margin-bottom: 28px; }}
+    .btn {{ display: inline-block; background: #4255ff; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 15px; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">✕</div>
+    <h1>{safe_title}</h1>
+    <p>{safe_message}</p>
+    <a href="/" class="btn">Mở ứng dụng QuizFast</a>
+  </div>
+</body>
+</html>"""
+
+
 @router.get("/admin/approve-by-token", response_class=HTMLResponse)
 @rate_limit(max_requests=15, window_seconds=60, endpoint_name="approve_by_token", bypass_authenticated=False)
 def approve_user_by_token(
@@ -590,67 +620,220 @@ def approve_user_by_token(
     payload = decode_approval_token(token)
     if not payload or "sub" not in payload:
         return HTMLResponse(
-            content="""<!DOCTYPE html>
+            content=render_approval_error_page(
+                "Liên kết không hợp lệ hoặc đã hết hạn",
+                "Liên kết phê duyệt này không hợp lệ hoặc đã hết hạn 48 giờ. Bạn có thể đăng nhập tài khoản Quản trị viên trên web để phê duyệt thủ công."
+            ),
+            status_code=400,
+        )
+
+    jti = payload.get("jti")
+    if not jti:
+        return HTMLResponse(
+            content=render_approval_error_page(
+                "Liên kết không hợp lệ hoặc đã hết hạn",
+                "Liên kết phê duyệt này không hợp lệ hoặc thuộc phiên bản cũ. Bạn có thể đăng nhập tài khoản Quản trị viên trên web để phê duyệt thủ công."
+            ),
+            status_code=400,
+        )
+
+    if db.query(UsedApprovalToken).filter(UsedApprovalToken.jti == jti).first():
+        return HTMLResponse(
+            content=render_approval_error_page(
+                "Liên kết đã được sử dụng",
+                "Liên kết phê duyệt này đã được sử dụng trước đó (mỗi liên kết chỉ dùng được 1 lần). Bạn có thể mở ứng dụng QuizFast để kiểm tra danh sách thành viên."
+            ),
+            status_code=409,
+        )
+
+    try:
+        user_id = int(payload["sub"])
+    except (TypeError, ValueError):
+        return HTMLResponse(
+            content=render_approval_error_page("Liên kết không hợp lệ", "Mã định danh người dùng không hợp lệ."),
+            status_code=400,
+        )
+
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user or (payload.get("username") and payload.get("username") != user.username):
+        return HTMLResponse(
+            content=render_approval_error_page("Người dùng không tồn tại", "Tài khoản này có thể đã bị xóa khỏi hệ thống."),
+            status_code=404,
+        )
+
+    safe_username = html.escape(user.username or "")
+    safe_full_name = html.escape(user.full_name or user.username or "")
+    safe_token = html.escape(token)
+
+    # Nếu user đã được duyệt trước đó (qua dashboard):
+    if user.is_approved:
+        return HTMLResponse(
+            content=f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Liên kết không hợp lệ - QuizFast</title>
+  <title>Tài khoản đã được phê duyệt - QuizFast</title>
   <style>
-    body { margin: 0; padding: 0; min-height: 100vh; background: #0a092d; color: #ffffff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; }
-    .card { max-width: 480px; width: 90%; background: #1a1d36; border: 1px solid #2e3856; border-radius: 16px; padding: 36px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,0.5); }
-    .icon { width: 68px; height: 68px; background: rgba(239, 68, 68, 0.15); color: #ef4444; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 32px; margin: 0 auto 20px; }
-    h1 { font-size: 22px; margin-bottom: 12px; color: #ffffff; }
-    p { color: #939bb4; font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
-    .btn { display: inline-block; background: #4255ff; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 15px; }
+    body {{ margin: 0; padding: 0; min-height: 100vh; background: #0a092d; color: #ffffff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; }}
+    .card {{ max-width: 480px; width: 90%; background: #1a1d36; border: 1px solid #2e3856; border-radius: 16px; padding: 36px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,0.5); }}
+    .icon {{ width: 68px; height: 68px; background: rgba(34, 197, 94, 0.15); color: #22c55e; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 34px; margin: 0 auto 20px; }}
+    h1 {{ font-size: 22px; margin-bottom: 12px; color: #ffffff; }}
+    .user-pill {{ background: #0a092d; border: 1px solid #2e3856; border-radius: 8px; padding: 12px 16px; margin: 20px 0; font-weight: 700; color: #4255ff; font-size: 16px; }}
+    p {{ color: #939bb4; font-size: 15px; line-height: 1.6; margin-bottom: 28px; }}
+    .btn {{ display: inline-block; background: #4255ff; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 15px; }}
   </style>
 </head>
 <body>
   <div class="card">
-    <div class="icon">✕</div>
-    <h1>Liên kết không hợp lệ hoặc đã hết hạn</h1>
-    <p>Liên kết phê duyệt này không hợp lệ hoặc đã hết hạn 48 giờ. Bạn có thể đăng nhập tài khoản Quản trị viên trên web để phê duyệt thủ công.</p>
+    <div class="icon">✓</div>
+    <h1>Tài khoản đã được kích hoạt</h1>
+    <div class="user-pill">@{safe_username} • {safe_full_name}</div>
+    <p>Tài khoản này đã được phê duyệt và đang hoạt động bình thường trên QuizFast.</p>
     <a href="/" class="btn">Mở ứng dụng QuizFast</a>
   </div>
 </body>
 </html>""",
-            status_code=400,
+            status_code=200,
         )
 
-    user_id = int(payload["sub"])
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user or (payload.get("username") and payload.get("username") != user.username):
-        return HTMLResponse(
-            content="""<!DOCTYPE html>
+    # User CHƯA duyệt: Trả về trang xác nhận (GET KHÔNG có side-effect)
+    return HTMLResponse(
+        content=f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <title>Người dùng không tồn tại - QuizFast</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Xác nhận phê duyệt thành viên - QuizFast</title>
   <style>
-    body { margin: 0; padding: 0; min-height: 100vh; background: #0a092d; color: #ffffff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; }
-    .card { max-width: 480px; width: 90%; background: #1a1d36; border: 1px solid #2e3856; border-radius: 16px; padding: 36px; text-align: center; }
-    h1 { font-size: 22px; color: #ffffff; }
-    p { color: #939bb4; }
+    body {{ margin: 0; padding: 0; min-height: 100vh; background: #0a092d; color: #ffffff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; }}
+    .card {{ max-width: 480px; width: 90%; background: #1a1d36; border: 1px solid #2e3856; border-radius: 16px; padding: 36px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,0.5); }}
+    .icon {{ width: 68px; height: 68px; background: rgba(66, 85, 255, 0.15); color: #4255ff; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 32px; margin: 0 auto 20px; }}
+    h1 {{ font-size: 22px; margin-bottom: 8px; color: #ffffff; }}
+    .sub {{ color: #939bb4; font-size: 14px; margin-bottom: 16px; }}
+    .user-pill {{ background: #0a092d; border: 1px solid #2e3856; border-radius: 8px; padding: 14px 18px; margin: 18px 0; font-weight: 700; color: #4255ff; font-size: 16px; }}
+    p {{ color: #939bb4; font-size: 14px; line-height: 1.6; margin-bottom: 24px; }}
+    .btn {{ display: inline-block; background: #22c55e; color: #ffffff; border: none; padding: 14px 32px; border-radius: 8px; font-weight: 700; font-size: 16px; cursor: pointer; transition: background 0.2s, transform 0.1s; box-shadow: 0 4px 12px rgba(34, 197, 94, 0.35); }}
+    .btn:hover {{ background: #16a34a; }}
+    .btn:active {{ transform: scale(0.98); }}
+    .btn:disabled {{ opacity: 0.6; cursor: not-allowed; }}
+    .note {{ font-size: 12px; color: #64748b; margin-top: 14px; }}
   </style>
 </head>
 <body>
   <div class="card">
-    <h1>Người dùng không tồn tại</h1>
-    <p>Tài khoản này có thể đã bị xóa khỏi hệ thống.</p>
+    <div class="icon">👤</div>
+    <h1>Xác nhận phê duyệt</h1>
+    <div class="sub">Có yêu cầu phê duyệt cho @{safe_username} • {safe_full_name}</div>
+    <div class="user-pill">@{safe_username} • {safe_full_name}</div>
+    <p>Bấm nút bên dưới để xác nhận cho học viên này tham gia học từ vựng trên QuizFast.</p>
+    <form method="POST" action="/api/admin/approve-by-token" id="approveForm">
+      <input type="hidden" name="token" id="tokenField" value="{safe_token}">
+      <button type="submit" class="btn" id="confirmBtn">Xác nhận phê duyệt</button>
+    </form>
+    <div class="note">Liên kết bảo mật chỉ dùng được 1 lần • Hết hạn sau 48 giờ</div>
   </div>
+  <script>
+    document.getElementById('approveForm').addEventListener('submit', async function(e) {{
+      e.preventDefault();
+      const btn = document.getElementById('confirmBtn');
+      btn.disabled = true;
+      btn.innerText = 'Đang xử lý...';
+      try {{
+        const res = await fetch('/api/admin/approve-by-token', {{
+          method: 'POST',
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify({{ token: document.getElementById('tokenField').value }})
+        }});
+        if (res.ok) {{
+          document.querySelector('.card').innerHTML = `
+            <div class="icon" style="background: rgba(34, 197, 94, 0.15); color: #22c55e;">✓</div>
+            <h1>Phê duyệt thành công!</h1>
+            <div class="user-pill">@{safe_username} • {safe_full_name}</div>
+            <p>Tài khoản học viên đã được kích hoạt thành công. Người dùng hiện có thể đăng nhập vào QuizFast và học ngay bây giờ.</p>
+            <a href="/" style="display: inline-block; background: #4255ff; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 15px;">Mở ứng dụng QuizFast</a>
+          `;
+        }} else {{
+          const data = await res.json().catch(() => ({{}}));
+          alert(data.detail || 'Có lỗi xảy ra hoặc liên kết đã được sử dụng.');
+          btn.disabled = false;
+          btn.innerText = 'Xác nhận phê duyệt';
+        }}
+      }} catch (err) {{
+        alert('Không thể kết nối tới máy chủ.');
+        btn.disabled = false;
+        btn.innerText = 'Xác nhận phê duyệt';
+      }}
+    }});
+  </script>
 </body>
 </html>""",
-            status_code=404,
-        )
+        status_code=200,
+    )
+
+
+@router.post("/admin/approve-by-token")
+async def approve_user_by_token_post(
+    request: Request,
+    db: Session = Depends(get_db)
+):
+    token = None
+    content_type = request.headers.get("content-type", "")
+    if "application/json" in content_type:
+        try:
+            body = await request.json()
+            token = body.get("token")
+        except Exception:
+            token = None
+    elif "application/x-www-form-urlencoded" in content_type:
+        raw_body = await request.body()
+        from urllib.parse import parse_qs
+        parsed = parse_qs(raw_body.decode(errors="ignore"))
+        token = parsed.get("token", [None])[0]
+    else:
+        try:
+            body = await request.json()
+            token = body.get("token")
+        except Exception:
+            token = request.query_params.get("token")
+
+    if not token:
+        raise HTTPException(status_code=400, detail="Liên kết không hợp lệ hoặc đã hết hạn.")
+
+    payload = decode_approval_token(token)
+    if not payload or "sub" not in payload:
+        raise HTTPException(status_code=400, detail="Liên kết không hợp lệ hoặc đã hết hạn.")
+
+    jti = payload.get("jti")
+    if not jti:
+        raise HTTPException(status_code=400, detail="Liên kết không hợp lệ hoặc đã hết hạn.")
+
+    if db.query(UsedApprovalToken).filter(UsedApprovalToken.jti == jti).first():
+        raise HTTPException(status_code=409, detail="Liên kết phê duyệt này đã được sử dụng.")
+
+    try:
+        user_id = int(payload["sub"])
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Liên kết không hợp lệ hoặc đã hết hạn.")
+
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user or (payload.get("username") and payload.get("username") != user.username):
+        raise HTTPException(status_code=404, detail="Người dùng không tồn tại.")
 
     user.is_approved = True
-    db.commit()
+    db.add(UsedApprovalToken(jti=jti, user_id=user.id))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Liên kết phê duyệt này đã được sử dụng.")
 
-    safe_username = html.escape(user.username or "")
-    safe_full_name = html.escape(user.full_name or user.username or "")
-
-    return HTMLResponse(
-        content=f"""<!DOCTYPE html>
+    # Nếu client là trình duyệt gửi form HTML trực tiếp (Accept: text/html)
+    if "text/html" in request.headers.get("accept", "") and "application/json" not in request.headers.get("accept", ""):
+        safe_username = html.escape(user.username or "")
+        safe_full_name = html.escape(user.full_name or user.username or "")
+        return HTMLResponse(
+            content=f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="utf-8">
@@ -663,8 +846,7 @@ def approve_user_by_token(
     h1 {{ font-size: 22px; margin-bottom: 12px; color: #ffffff; }}
     .user-pill {{ background: #0a092d; border: 1px solid #2e3856; border-radius: 8px; padding: 12px 16px; margin: 20px 0; font-weight: 700; color: #4255ff; font-size: 16px; }}
     p {{ color: #939bb4; font-size: 15px; line-height: 1.6; margin-bottom: 28px; }}
-    .btn {{ display: inline-block; background: #4255ff; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 15px; transition: background 0.2s; }}
-    .btn:hover {{ background: #3342cc; }}
+    .btn {{ display: inline-block; background: #4255ff; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 15px; }}
   </style>
 </head>
 <body>
@@ -672,28 +854,14 @@ def approve_user_by_token(
     <div class="icon">✓</div>
     <h1>Phê duyệt thành công!</h1>
     <div class="user-pill">@{safe_username} • {safe_full_name}</div>
-    <p>Tài khoản học viên đã được kích hoạt thành công. Người dùng hiện có thể đăng nhập vào QuizFast và học từ vựng ngay bây giờ.</p>
+    <p>Tài khoản học viên đã được kích hoạt thành công. Người dùng hiện có thể đăng nhập vào QuizFast và học ngay bây giờ.</p>
     <a href="/" class="btn">Mở ứng dụng QuizFast</a>
   </div>
 </body>
 </html>""",
-        status_code=200,
-    )
+            status_code=200,
+        )
 
-@router.post("/admin/approve-by-token")
-def approve_user_by_token_post(req: ApproveByTokenRequest, db: Session = Depends(get_db)):
-    payload = decode_approval_token(req.token)
-    if not payload or "sub" not in payload:
-        raise HTTPException(status_code=400, detail="Liên kết không hợp lệ hoặc đã hết hạn.")
-    try:
-        user_id = int(payload["sub"])
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=400, detail="Liên kết không hợp lệ hoặc đã hết hạn.")
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user or (payload.get("username") and payload.get("username") != user.username):
-        raise HTTPException(status_code=404, detail="Người dùng không tồn tại.")
-    user.is_approved = True
-    db.commit()
     return {"success": True, "message": "Phê duyệt thành công"}
 
 class UpdateClassRequest(BaseModel):

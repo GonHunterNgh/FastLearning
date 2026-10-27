@@ -176,6 +176,14 @@ class DeletedFolder(Base):
     deleted_at = Column(DateTime, default=utcnow)
 
 
+class UsedApprovalToken(Base):
+    __tablename__ = "used_approval_tokens"
+
+    jti = Column(String(64), primary_key=True, index=True)
+    user_id = Column(Integer, nullable=False)
+    used_at = Column(DateTime, default=utcnow)
+
+
 try:
     Base.metadata.create_all(bind=engine)
 except Exception:

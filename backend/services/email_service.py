@@ -116,11 +116,11 @@ def send_new_user_notification_sync(username: str, full_name: str, created_at: d
             ✅ Phê duyệt thành viên này ngay
           </a>
           <p style="color: #939bb4; font-size: 12px; margin-top: 8px;">
-            (Bấm nút trên để duyệt ngay trên điện thoại không cần đăng nhập • Hạn 48 giờ)
+            (Mở liên kết rồi bấm nút Xác nhận phê duyệt • Link chỉ dùng được 1 lần • Hạn 48 giờ)
           </p>
         </div>
         """
-        approval_plain_text = f"\n👉 Bấm liên kết sau để phê duyệt nhanh (hạn 48h):\n{approval_url}\n"
+        approval_plain_text = f"\n👉 Mở liên kết sau rồi bấm nút Xác nhận phê duyệt (Link chỉ dùng được 1 lần • Hạn 48 giờ):\n{approval_url}\n"
 
     html_content = f"""<!DOCTYPE html>
 <html>
