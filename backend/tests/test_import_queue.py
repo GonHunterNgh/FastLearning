@@ -87,13 +87,16 @@ async def test_import_queue_worker_execution():
     await queue_mgr.stop_worker()
 
 def test_api_enqueue_and_status_endpoints():
+    from auth import create_access_token
     client = TestClient(app)
+    token = create_access_token({"sub": "1", "username": "admin", "role": "admin"})
+    headers = {"Authorization": f"Bearer {token}"}
 
     # 1. Enqueue valid Quizlet URL
     resp = client.post("/api/import-quizlet/enqueue", json={
         "url": "https://quizlet.com/77777/ielts-vocab-flash-cards/",
         "auto_ipa": True
-    })
+    }, headers=headers)
     assert resp.status_code == 200
     data = resp.json()
     assert data["success"] is True
@@ -104,7 +107,7 @@ def test_api_enqueue_and_status_endpoints():
     job_id = data["job_id"]
 
     # 2. Poll Status
-    status_resp = client.get(f"/api/import-quizlet/status/{job_id}")
+    status_resp = client.get(f"/api/import-quizlet/status/{job_id}", headers=headers)
     assert status_resp.status_code == 200
     st_data = status_resp.json()
     assert st_data["success"] is True
@@ -115,7 +118,7 @@ def test_api_enqueue_and_status_endpoints():
     bad_resp = client.post("/api/import-quizlet/enqueue", json={
         "url": "http://127.0.0.1:8000/internal",
         "auto_ipa": True
-    })
+    }, headers=headers)
     assert bad_resp.status_code == 400
 
 

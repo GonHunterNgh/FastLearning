@@ -95,16 +95,20 @@ def test_parse_ai_json_response():
 async def test_generate_sense_examples_mock():
     from main import app
     from fastapi.testclient import TestClient
+    from auth import create_access_token
     client = TestClient(app)
+    token = create_access_token({"sub": "1", "username": "scraper_tester", "role": "user"})
+    headers = {"Authorization": f"Bearer {token}"}
+
     # Test endpoint rejects empty word/senses
-    res = client.post("/api/ai/sense-examples", json={"word": "", "senses": []})
+    res = client.post("/api/ai/sense-examples", json={"word": "", "senses": []}, headers=headers)
     assert res.status_code == 422
 
     # Test endpoint handles valid payload
     res = client.post("/api/ai/sense-examples", json={
         "word": "mentor",
         "senses": [{"id": "s1", "definition": "người cố vấn"}]
-    })
+    }, headers=headers)
     assert res.status_code == 200
     data = res.json()
     assert data["success"] is True

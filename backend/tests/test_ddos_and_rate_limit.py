@@ -72,7 +72,7 @@ def test_authenticated_user_bypasses_rate_limit():
         assert res.status_code != 429
 
 def test_anonymous_tts_rate_limited(tmp_path, monkeypatch):
-    """Người lạ không có token gọi /api/tts bị chặn ở lần thứ 11 khi tổng hợp từ mới (cache miss)."""
+    """Sprint 2.2: Người lạ không có token gọi /api/tts bị chặn ở lần thứ 6 khi tổng hợp từ mới (5 req/phút)."""
     import config
     from routes.tts_routes import tts_service
     monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
@@ -82,7 +82,7 @@ def test_anonymous_tts_rate_limited(tmp_path, monkeypatch):
         return b"fake_mp3_audio", False
     monkeypatch.setattr(tts_service, "synthesize_speech", _fake_synthesize)
 
-    for i in range(10):
+    for i in range(5):
         res = client.post(
             "/api/tts",
             json={"text": f"hello_uncached_{i}", "voice": "en-GB-SoniaNeural"},

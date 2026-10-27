@@ -1,5 +1,7 @@
 import time
 import ipaddress
+import os
+from datetime import datetime, timezone, timedelta
 from collections import defaultdict
 from functools import wraps
 from typing import Callable, Dict, List, Optional
@@ -217,12 +219,16 @@ def rate_limit(max_requests: int, window_seconds: int = 60, endpoint_name: str =
     return decorator
 
 
+GUEST_TTS_DAILY_CAP = int(os.getenv("GUEST_TTS_DAILY_CAP", "300"))
+
+
 def check_tts_rate_limit(request: Request):
     """
-    Giới hạn nghe phát âm TTS:
-    - admin: miễn trừ
-    - user đã đăng nhập: 45 request / 60s theo user_id
-    - khách (không có token): 10 request / 60s theo IP
+    Giới hạn nghe phát âm TTS (chỉ áp dụng cho cache-miss / tạo mới):
+    - user đã đăng nhập & đã duyệt: 45 request / 60s theo user_id (kể cả admin, bỏ miễn trừ để an toàn)
+    - khách (không có token):
+        + global daily cap: 300 request / ngày toàn server theo giờ VN
+        + giới hạn theo IP: 5 request / 60s
     """
     auth_header = request.headers.get("authorization", "")
     token = ""
@@ -238,8 +244,6 @@ def check_tts_rate_limit(request: Request):
             payload = None
 
     if isinstance(payload, dict):
-        if payload.get("role") == "admin":
-            return
         user_id = payload.get("sub")
         if user_id:
             if limiter.is_rate_limited(f"user:{user_id}:tts", 45, 60):
@@ -250,11 +254,24 @@ def check_tts_rate_limit(request: Request):
                 )
             return
 
-    ip = limiter.get_client_ip(request)
-    if limiter.is_rate_limited(f"guest:{ip}:tts", 10, 60):
+    # Khách vãng lai (cache-miss):
+    # 1. Global Daily Cap (theo ngày giờ VN)
+    vn_tz = timezone(timedelta(hours=7))
+    today_vn = datetime.now(vn_tz).date().strftime("%Y-%m-%d")
+    daily_key = f"guest:global_tts_daily:{today_vn}"
+    if limiter.is_rate_limited(daily_key, GUEST_TTS_DAILY_CAP, 86400):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Bạn đã đạt giới hạn nghe của khách (10 từ/phút). Vui lòng đăng nhập để nghe 45 từ/phút.",
+            detail="Hệ thống đã đạt giới hạn phát âm mẫu trong ngày cho khách vãng lai. Vui lòng đăng nhập để nghe tiếp.",
+            headers={"Retry-After": "3600"},
+        )
+
+    # 2. Giới hạn IP của khách: 5 từ mới/phút
+    ip = limiter.get_client_ip(request)
+    if limiter.is_rate_limited(f"guest:{ip}:tts", 5, 60):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Bạn đã đạt giới hạn phát âm từ mới của khách (5 từ/phút). Vui lòng đăng nhập để nghe 45 từ/phút.",
             headers={"Retry-After": "60"},
         )
 

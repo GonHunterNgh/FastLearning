@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import User, PushSubscription
 from auth import get_optional_user, get_current_approved_user, get_admin_user
+from middleware.rate_limiter import rate_limit
 import config
 
 logger = logging.getLogger("push_notification")
@@ -31,6 +32,7 @@ def get_public_key():
     return {"publicKey": config.VAPID_PUBLIC_KEY}
 
 @router.post("/subscribe")
+@rate_limit(max_requests=10, window_seconds=60, endpoint_name="push_subscribe", bypass_authenticated=False)
 def register_subscription(
     payload: SubscribeRequest,
     request: Request,
@@ -48,6 +50,9 @@ def register_subscription(
 
     existing = db.query(PushSubscription).filter(PushSubscription.endpoint == payload.endpoint).first()
     if existing:
+        if existing.user_id is not None and (current_user is None or existing.user_id != current_user.id):
+            # subscription thuộc về user khác: không cướp, không ghi đè key
+            return {"status": "ok", "message": "Đã lưu đăng ký nhận thông báo đẩy thành công."}
         existing.user_id = current_user.id if current_user else None
         existing.p256dh = p256dh
         existing.auth = auth

@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Optional, List
 import logging
-from fastapi import APIRouter, HTTPException, BackgroundTasks, Response, Request
+from fastapi import APIRouter, HTTPException, BackgroundTasks, Response, Request, Depends
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 import config
 from database import SessionLocal
 from models import User
+from auth import get_current_approved_user
 from services.tts_service import TTSService, clean_text_for_tts, atomic_write_bytes, validate_speech_region
 from services.voice_slots import is_local_voice, AZURE_FALLBACK_VOICE, DEFAULT_VOICE
 from services.render_queue import lookup_db, save_audio, enqueue_texts, cache_key_for
@@ -240,11 +241,15 @@ async def text_to_speech(req: TTSRequest, request: Request):
 
 @router.post("/api/tts/prefetch")
 @rate_limit(max_requests=20, window_seconds=60, endpoint_name="tts_prefetch", bypass_authenticated=False)
-async def prefetch_audio(req: PrefetchRequest, request: Request, background_tasks: BackgroundTasks):
+async def prefetch_audio(
+    req: PrefetchRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_approved_user),
+):
     """
     Kích hoạt tải âm thầm toàn bộ file audio vào cache ổ cứng dưới nền.
-    Không bắt đăng nhập (giữ trải nghiệm khách), nhưng có rate limit cho MỌI người
-    và chặn văn bản quá dài để không lọt lỗ chống đốt tiền Azure.
+    Chỉ dành cho học viên đã đăng nhập và được duyệt (tránh khách lạm dụng enqueue hoặc đốt tiền).
     """
     valid_words = []
     for word in req.words:

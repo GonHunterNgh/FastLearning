@@ -90,9 +90,7 @@ export async function enrichWords(words, customApiKey = null, customModel = null
 export async function enqueueQuizletImport(url, autoIpa = true, folderId = null, signal = null, bypassCache = false) {
   const response = await fetch('/api/import-quizlet/enqueue', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
+    headers: authHeaders(),
     body: JSON.stringify({
       url,
       auto_ipa: Boolean(autoIpa),
@@ -113,6 +111,7 @@ export async function enqueueQuizletImport(url, autoIpa = true, folderId = null,
 export async function getQuizletImportStatus(jobId, signal = null) {
   const response = await fetch(`/api/import-quizlet/status/${jobId}`, {
     method: 'GET',
+    headers: authHeaders(false),
     signal,
   });
 
@@ -144,6 +143,7 @@ export async function cancelQuizletImport(jobId) {
   try {
     const response = await fetch(`/api/import-quizlet/cancel/${jobId}`, {
       method: 'POST',
+      headers: authHeaders(false),
     });
     if (!response.ok) return false;
     const data = await response.json();
@@ -184,9 +184,7 @@ export async function suggestWord(word) {
 
   const res = await fetch('/api/ai/suggest', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
+    headers: authHeaders(),
     body: JSON.stringify({
       word: word.trim(),
       groq_api_key: apiKey,
@@ -213,9 +211,7 @@ export async function generateSenseExamples(word, senses) {
   try {
     const res = await fetch('/api/ai/sense-examples', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: authHeaders(),
       body: JSON.stringify({
         word: word.trim(),
         senses: senses.map((s, idx) => ({
@@ -244,9 +240,7 @@ export async function parseGoogleSheet(url) {
 
   const res = await fetch('/api/parse-google-sheet', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
+    headers: authHeaders(),
     body: JSON.stringify({ url: url.trim() }),
   });
 

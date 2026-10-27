@@ -137,6 +137,9 @@ class ImportQueueManager:
 
         return 0, 0
 
+    def get_job(self, job_id: str) -> Optional[ImportJob]:
+        return self._jobs.get(job_id)
+
     def get_status(self, job_id: str) -> Optional[Dict[str, Any]]:
         job = self._jobs.get(job_id)
         if not job:
