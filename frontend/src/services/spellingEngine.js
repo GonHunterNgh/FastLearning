@@ -39,6 +39,15 @@ export function checkSpelling(userInput, targetWord, strictOrOptions = false) {
 }
 
 /**
+ * Guard chống ghi nhận lần thử rỗng hoặc khi không ở trạng thái 'answering' (Chống lỗi sai ma A1)
+ */
+export function shouldRecordAttempt(evalState, userInput) {
+  if (evalState !== 'answering') return false;
+  if (!userInput || !String(userInput).trim()) return false;
+  return true;
+}
+
+/**
  * So khớp từng ký tự để phân tích lỗi chính tả (Diff Tokens)
  * Phân loại: 'correct' (đúng), 'wrong' (sai ký tự), 'missing' (thiếu), 'extra' (thừa).
  */

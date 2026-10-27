@@ -6,6 +6,7 @@ import {
   diffSpelling,
   getHintMask,
   maskTargetWordInSentence,
+  shouldRecordAttempt,
 } from '../src/services/spellingEngine.js';
 
 test('TDD: getTargetSpellingWord extracts clean headword without POS or example sentence', () => {
@@ -123,3 +124,40 @@ test('TDD: maskTargetWordInSentence masks root or inflected occurrence in exampl
   const masked4 = maskTargetWordInSentence(sentence4, 'car');
   assert.ok(masked4.includes('careful'), 'Should keep careful intact');
 });
+
+test('Sprint 0 (A1): shouldRecordAttempt chỉ cho phép khi evalState là answering và input không rỗng', () => {
+  // Input rỗng -> KHÔNG được ghi nhận lần thử (chặn 100% bug sai ma)
+  assert.equal(shouldRecordAttempt('answering', ''), false);
+  assert.equal(shouldRecordAttempt('answering', '   '), false);
+  assert.equal(shouldRecordAttempt('answering', null), false);
+  assert.equal(shouldRecordAttempt('answering', undefined), false);
+
+  // Trạng thái khác answering (correct / wrong) -> KHÔNG phải submit câu trả lời mới
+  assert.equal(shouldRecordAttempt('correct', 'explore'), false);
+  assert.equal(shouldRecordAttempt('wrong', 'explore'), false);
+  assert.equal(shouldRecordAttempt('correct', ''), false);
+
+  // Chỉ khi answering và có ký tự gõ thật -> HỢP LỆ
+  assert.equal(shouldRecordAttempt('answering', 'explore'), true);
+  assert.equal(shouldRecordAttempt('answering', 'e'), true);
+});
+
+test('Sprint 0 (A1): SpellingMode.jsx có đầy đủ 4 lớp phòng vệ chống sai ma', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const src = fs.readFileSync(path.resolve('src/components/SpellingMode.jsx'), 'utf-8');
+
+  // Lớp 1: Nút Từ tiếp theo trong banner đúng + disabled submit khi không answering
+  assert.ok(src.includes('Từ tiếp theo →'), 'Phải có nút Từ tiếp theo trong banner đúng');
+  assert.ok(src.includes("disabled={evalState !== 'answering'}"), 'Nút submit phải bị disabled khi không ở answering');
+
+  // Lớp 2: Idempotent advance bằng ref
+  assert.ok(src.includes('advancedForRef'), 'Phải có advancedForRef để chống timer + Enter đè nhau');
+
+  // Lớp 3: Guard rỗng trong handleSubmit
+  assert.ok(src.includes('!userInput.trim()') || src.includes('shouldRecordAttempt'), 'Phải có guard chặn input rỗng');
+
+  // Lớp 4: Phase an toàn bằng ref
+  assert.ok(src.includes('evalStateRef'), 'Phải có evalStateRef để đọc state đồng bộ');
+});
+
