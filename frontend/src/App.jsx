@@ -955,7 +955,7 @@ export default function App() {
   // Smart audio prefetch: initialize sliding window for the active set
   // (LearnMode tự nạp reviewQueue thực tế của chính nó; Match/Spelling/Quiz tự nạp deck của chính nó)
   useEffect(() => {
-    if (activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz' || activeMode === 'learn') return;
+    if (activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz' || activeMode === 'learn' || activeMode === 'due') return;
     if (!activeSet || !Array.isArray(activeSet.cards) || activeSet.cards.length === 0) return;
     setCurrentCardIndex(0);
     audioPrefetchManager.setCards(activeSet.cards);
@@ -1147,6 +1147,13 @@ export default function App() {
       gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.55);
       osc.connect(gain);
       gain.connect(audioCtx.destination);
+      const safeClose = () => {
+        try {
+          Promise.resolve(audioCtx.close?.()).catch(() => {});
+        } catch (_) {}
+      };
+      osc.onended = safeClose;
+      setTimeout(safeClose, 800);
       osc.start();
       osc.stop(audioCtx.currentTime + 0.55);
     } catch {
@@ -1535,8 +1542,8 @@ export default function App() {
   const handleLearnNowImported = (setId) => {
     if (setId) {
       handleSelectSet(setId);
-      setActiveStudyMode('due');
-      setActiveMode('due');
+      setActiveStudyMode('learn');
+      setActiveMode('learn');
     }
     setShowLibrary(false);
     setActiveImportJob(null);

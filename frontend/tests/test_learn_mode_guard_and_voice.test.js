@@ -44,3 +44,36 @@ test('storage.js enforces en-GB-SoniaNeural as default and migrates all old voic
   assert.match(content, /speechVoice:\s*'en-GB-SoniaNeural'/, 'storage.js defaults must specify en-GB-SoniaNeural');
   assert.match(content, /parsed\.speechVoice !== 'en-GB-SoniaNeural'/, 'storage.js must migrate non-Sonia voice to en-GB-SoniaNeural');
 });
+
+test('App.jsx prefetch effect guards against all active study modes including due to prevent audio abort race condition', () => {
+  const appPath = getFilePath('src/App.jsx');
+  const content = fs.readFileSync(appPath, 'utf8');
+
+  // Must anchor specifically to the effect that calls audioPrefetchManager.setCards(activeSet.cards)
+  assert.match(
+    content,
+    /useEffect\(\(\)\s*=>\s*\{[\s\S]*?activeMode === 'due'[\s\S]*?audioPrefetchManager\.setCards\(activeSet\.cards\)/,
+    'App.jsx sliding window prefetch effect must guard against activeMode === "due"'
+  );
+});
+
+test('handleLearnNowImported switches to learn mode for newly imported deck', () => {
+  const appPath = getFilePath('src/App.jsx');
+  const content = fs.readFileSync(appPath, 'utf8');
+
+  const fnMatch = content.match(/const handleLearnNowImported\s*=\s*\(setId\)\s*=>\s*\{([\s\S]*?)\};/);
+  assert.ok(fnMatch, 'handleLearnNowImported function must exist');
+  assert.match(fnMatch[1], /setActiveStudyMode\(['"]learn['"]\)/, 'handleLearnNowImported must set studyMode to learn');
+  assert.match(fnMatch[1], /setActiveMode\(['"]learn['"]\)/, 'handleLearnNowImported must set activeMode to learn');
+});
+
+test('playSuccessChime releases AudioContext on ended or fallback timeout to prevent zombie context lock', () => {
+  const appPath = getFilePath('src/App.jsx');
+  const content = fs.readFileSync(appPath, 'utf8');
+
+  assert.match(
+    content,
+    /osc\.onended\s*=\s*safeClose[\s\S]*?setTimeout\(safeClose,\s*800\)/,
+    'playSuccessChime must close audioCtx on osc.onended and have fallback timer'
+  );
+});
