@@ -847,6 +847,49 @@ test('_playFromBuffer tự động fallback HTML5 audio khi AudioBuffer lỗi t�
   assert.equal(html5Played, true, 'Phải chuyển sang fallbackHTML5Play thay vì im lặng nuốt lỗi');
 });
 
+test('handlePrefetchDrained tự động gối đầu quét tiếp các thẻ đã cache (enqueued === 0) cho tới khi hoàn tất 100% bộ từ', async () => {
+  const engine = new AudioEngine();
+  const mockCards = [
+    { term: 'card0\nex0.' },
+    { term: 'card1\nex1.' },
+    { term: 'card2\nex2.' },
+    { term: 'card3\nex3.' }, // Giả lập đã có trong cache (enqueued === 0)
+    { term: 'card4\nex4.' }, // Giả lập chưa có trong cache (enqueued === 2)
+  ];
+  engine.cards = mockCards;
+  engine.lookaheadIndex = 3;
+
+  const prefetchCalls = [];
+  const origPrefetchPriority = kokoroClient.prefetchWordsPriority;
+  kokoroClient.prefetchWordsPriority = async (hw, ex) => {
+    prefetchCalls.push({ hw, ex });
+    // Thẻ 3 đã có trong cache -> trả về 0
+    if (hw[0] === 'card3') return 0;
+    // Thẻ 4 chưa có -> trả về 2
+    return 2;
+  };
+
+  const origGetItem = globalThis.localStorage.getItem;
+  globalThis.localStorage.getItem = (key) => {
+    if (key === 'quizlet_jenny_settings_v1') {
+      return JSON.stringify({ useLocalKokoroTTS: true, speechVoice: 'bf_emma' });
+    }
+    return origGetItem ? origGetItem(key) : null;
+  };
+
+  try {
+    await engine.handlePrefetchDrained();
+    // Phải gọi thẻ 3 (trả về 0) và tự động chạy tiếp sang thẻ 4 (trả về 2 rồi dừng)
+    assert.equal(prefetchCalls.length, 2);
+    assert.deepEqual(prefetchCalls[0].hw, ['card3']);
+    assert.deepEqual(prefetchCalls[1].hw, ['card4']);
+    assert.equal(engine.lookaheadIndex, 5);
+  } finally {
+    kokoroClient.prefetchWordsPriority = origPrefetchPriority;
+    globalThis.localStorage.getItem = origGetItem;
+  }
+});
+
 
 
 

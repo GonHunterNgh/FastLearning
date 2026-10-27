@@ -458,8 +458,9 @@ export function setActiveSetId(id) {
 }
 
 export function getAppSettings() {
+  const isBrowser = typeof window !== 'undefined';
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_SETTINGS);
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY_SETTINGS) : null;
     const defaults = {
       speechVoice: 'en-GB-SoniaNeural',
       speechRate: '0%',
@@ -471,12 +472,17 @@ export function getAppSettings() {
       opencodeModel: 'zen-default',
       autoPlayAudio: false,
       cardFrontSide: 'term', // 'term': Tiếng Anh trước, 'definition': Tiếng Việt trước
-      useLocalKokoroTTS: false,
+      useLocalKokoroTTS: isBrowser,
       kokoroVoice: 'af_heart',
     };
     const parsed = raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
     if (!parsed.groqApiKey && parsed.opencodeApiKey) {
       parsed.groqApiKey = parsed.opencodeApiKey;
+    }
+
+    // Auto policy ngầm trong trình duyệt: Luôn kích hoạt offline TTS nếu chưa tắt tường minh
+    if (isBrowser && (parsed.useLocalKokoroTTS === undefined || parsed.useLocalKokoroTTS === false)) {
+      parsed.useLocalKokoroTTS = true;
     }
 
     // Khóa duy nhất giọng Azure: mọi cấu hình cũ đều chuẩn hóa về en-GB-SoniaNeural
@@ -500,7 +506,7 @@ export function getAppSettings() {
       opencodeModel: 'zen-default',
       autoPlayAudio: false,
       cardFrontSide: 'term',
-      useLocalKokoroTTS: false,
+      useLocalKokoroTTS: isBrowser,
       kokoroVoice: 'af_heart',
     };
   }

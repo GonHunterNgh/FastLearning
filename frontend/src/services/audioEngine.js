@@ -714,7 +714,16 @@ export class AudioEngine {
       : this.cards.slice(this.currentIndex);
     const windowCards = sourceCards.slice(0, windowSize);
     this.lookaheadIndex = this.currentIndex + windowSize;
-    this.prefetchCardsNow(windowCards, this.activeVoice, options);
+    const res = this.prefetchCardsNow(windowCards, this.activeVoice, options);
+    if (res && typeof res.then === 'function') {
+      res.then((enqueued) => {
+        // Nếu các thẻ trong cửa sổ này đã có sẵn trong IndexedDB (enqueued === 0),
+        // lập tức kích hoạt gối đầu nạp tiếp các thẻ tiếp theo!
+        if (enqueued === 0 && settings.useLocalKokoroTTS) {
+          this.handlePrefetchDrained();
+        }
+      }).catch(() => {});
+    }
   }
 
   prefetchTrialWindow() {
@@ -735,16 +744,16 @@ export class AudioEngine {
    * tiếp tục sinh âm thanh cho thẻ thứ 4 (từ vựng -> câu ví dụ), rồi thứ 5...
    * Khi hoàn tất 100% bộ hiện tại: tự động kích hoạt Cross-Deck Cascade Ripple.
    */
-  handlePrefetchDrained() {
+  async handlePrefetchDrained() {
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
     if (!settings.useLocalKokoroTTS) return;
     if (!this.cards || this.cards.length === 0) return;
     if (typeof this.lookaheadIndex !== 'number') return;
 
-    if (this.lookaheadIndex < this.cards.length) {
+    while (this.lookaheadIndex < this.cards.length) {
       const targetCard = this.cards[this.lookaheadIndex];
       this.lookaheadIndex++;
-      if (!targetCard) return;
+      if (!targetCard) continue;
 
       // Trích xuất từ vựng chính và câu ví dụ của thẻ thứ 4+
       const hw = this.extractWords(targetCard, { headwordsOnly: true });
@@ -754,9 +763,13 @@ export class AudioEngine {
       if (hw.length > 0 || ex.length > 0) {
         const kokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
         const kokoroRate = settings.speechRate || this.activeRate;
-        kokoroClient.prefetchWordsPriority(hw, ex, kokoroVoice, kokoroRate, { urgency: 'low' }).catch(() => {});
+        const enqueued = await kokoroClient.prefetchWordsPriority(hw, ex, kokoroVoice, kokoroRate, { urgency: 'low' }).catch(() => 0);
+        // Nếu enqueued !== 0 (có từ đưa vào queue hoặc mock không trả về 0), dừng chờ worker hoàn thành
+        if (enqueued !== 0) {
+          return;
+        }
+        // Nếu thẻ này đã có sẵn trong IndexedDB (enqueued === 0), vòng lặp while tiếp tục quét sang thẻ kế tiếp!
       }
-      return;
     }
 
     // Khi đã nạp hết 100% bộ hiện tại: chuyển sang tải lan liên bộ (Cross-Deck Cascade Ripple)
@@ -1047,22 +1060,27 @@ export class AudioEngine {
     const voice = useKokoro ? kokoroVoice : azureVoice;
     const rate = customOptions.rate || settings.speechRate || this.activeRate;
     const numericSpeed = rateToKokoroSpeed(rate);
-    const cacheKey = useKokoro
-      ? `kokoro:${kokoroVoice}:${text.trim().toLowerCase()}`
-      : this.getCacheKey(text, voice, rate);
+    const kokoroKey = `kokoro:${kokoroVoice}:${text.trim().toLowerCase()}`;
+    const azureKey = this.getCacheKey(text, azureVoice, rate);
+    const cacheKey = useKokoro ? kokoroKey : azureKey;
 
     this.stop();
     const currentToken = this.playbackToken;
     const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
     this.activeAbortController = abortController;
 
-    const existingBlobUrl = this.blobCache.get(cacheKey) || null;
-    if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(cacheKey)) {
+    // Tìm buffer hoặc blob cache (hỗ trợ cả kokoroKey lẫn azureKey để không bị miss cache)
+    const effectiveBufferKey = this.audioBufferCache.has(kokoroKey)
+      ? kokoroKey
+      : (this.audioBufferCache.has(azureKey) ? azureKey : cacheKey);
+    const existingBlobUrl = this.blobCache.get(effectiveBufferKey) || this.blobCache.get(kokoroKey) || this.blobCache.get(azureKey) || null;
+
+    if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(effectiveBufferKey)) {
       if (currentToken !== this.playbackToken) return;
-      return this._playFromBuffer(cacheKey, useKokoro, numericSpeed, audioCtx, existingBlobUrl);
+      return this._playFromBuffer(effectiveBufferKey, useKokoro, numericSpeed, audioCtx, existingBlobUrl);
     }
 
-    let audioUrl = this.blobCache.get(cacheKey);
+    let audioUrl = this.blobCache.get(effectiveBufferKey) || this.blobCache.get(kokoroKey) || this.blobCache.get(azureKey) || null;
 
     if (!audioUrl && this.inFlightAudioPromises.has(cacheKey)) {
       try {
@@ -1150,6 +1168,14 @@ export class AudioEngine {
             const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
             createdUrl = URL.createObjectURL(blob);
             this.blobCache.set(cacheKey, createdUrl);
+
+            // Lưu vào IndexedDB vĩnh viễn (Offline TTS Cache):
+            // Dù tải từ server hay sinh local, đều lưu để lần sau nghe 0ms và cập nhật "Dữ liệu đã lưu"
+            const kokoroKey = `kokoro:${kokoroVoice}:${text.trim().toLowerCase()}`;
+            saveLocalAudio(kokoroKey, kokoroVoice, text.trim(), blob).catch(() => {});
+            if (cacheKey !== kokoroKey) {
+              saveLocalAudio(cacheKey, azureVoice, text.trim(), blob).catch(() => {});
+            }
           } catch (_) {}
         }
         this.prefetchedCacheKeys.add(cacheKey);
