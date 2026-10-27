@@ -125,19 +125,49 @@ limiter = SlidingWindowRateLimiter()
 def is_authenticated(request: Request) -> bool:
     """
     Kiểm tra xem request có mang theo Bearer Token hợp lệ hay không.
-    Nếu hợp lệ, trả về True để MIỄN TRỪ (Bypass) Rate Limit.
+    Kiểm tra token không bị thu hồi, user tồn tại, đã được duyệt và token_version hợp lệ.
+    Nếu hợp lệ, trả về True để áp dụng quota người dùng đã đăng nhập.
     """
+    if hasattr(request, "state") and hasattr(request.state, "is_auth_valid"):
+        return bool(request.state.is_auth_valid)
+
     auth_header = request.headers.get("authorization", "")
     if not auth_header.startswith("Bearer "):
+        if hasattr(request, "state"):
+            request.state.is_auth_valid = False
         return False
     token = auth_header[7:].strip()
     if not token:
+        if hasattr(request, "state"):
+            request.state.is_auth_valid = False
         return False
     try:
-        from auth import decode_access_token
+        from auth import decode_access_token, is_token_revoked
+        if is_token_revoked(token):
+            if hasattr(request, "state"):
+                request.state.is_auth_valid = False
+            return False
         payload = decode_access_token(token)
-        return bool(payload and "sub" in payload)
+        if not payload or "sub" not in payload:
+            if hasattr(request, "state"):
+                request.state.is_auth_valid = False
+            return False
+
+        from database import SessionLocal
+        from models import User
+        db = SessionLocal()
+        try:
+            uid = int(payload["sub"])
+            user = db.query(User).filter(User.id == uid).first()
+            valid = bool(user and user.is_approved and payload.get("tv", 0) == (user.token_version or 0))
+            if hasattr(request, "state"):
+                request.state.is_auth_valid = valid
+            return valid
+        finally:
+            db.close()
     except Exception:
+        if hasattr(request, "state"):
+            request.state.is_auth_valid = False
         return False
 
 def rate_limit(max_requests: int, window_seconds: int = 60, endpoint_name: str = "", bypass_authenticated: bool = True):

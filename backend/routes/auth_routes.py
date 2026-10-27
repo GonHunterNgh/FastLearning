@@ -527,6 +527,41 @@ def logout_user(
                 logger.info("User %s logged out", user.id)
     return {"success": True, "message": "Đã đăng xuất thành công."}
 
+@router.post("/auth/change-password")
+@rate_limit(max_requests=5, window_seconds=60, endpoint_name="auth_change_password", bypass_authenticated=False)
+def user_change_password(
+    req: AdminChangePasswordRequest,
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(req.current_password, current_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mật khẩu hiện tại không chính xác.",
+        )
+
+    if req.current_password == req.new_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mật khẩu mới không được trùng với mật khẩu hiện tại.",
+        )
+
+    current_user.hashed_password = hash_password(req.new_password)
+    current_user.token_version = (current_user.token_version or 0) + 1
+    current_user.must_change_password = False
+    db.commit()
+    new_token = create_access_token({
+        "sub": str(current_user.id),
+        "username": current_user.username,
+        "role": current_user.role,
+        "tv": current_user.token_version,
+    })
+    return {
+        "success": True,
+        "message": "Đã đổi mật khẩu thành công. Các phiên đăng nhập khác đã được đăng xuất.",
+        "access_token": new_token,
+    }
+
 @router.post("/admin/change-password")
 def admin_change_password(
     req: AdminChangePasswordRequest,
@@ -546,8 +581,20 @@ def admin_change_password(
         )
     
     admin.hashed_password = hash_password(req.new_password)
+    admin.token_version = (admin.token_version or 0) + 1
+    admin.must_change_password = False
     db.commit()
-    return {"success": True, "message": "Đã đổi mật khẩu Quản trị viên thành công. Mật khẩu mới có hiệu lực ngay lập tức."}
+    new_token = create_access_token({
+        "sub": str(admin.id),
+        "username": admin.username,
+        "role": admin.role,
+        "tv": admin.token_version,
+    })
+    return {
+        "success": True,
+        "message": "Đã đổi mật khẩu Quản trị viên thành công. Mật khẩu mới có hiệu lực ngay lập tức.",
+        "access_token": new_token,
+    }
 
 @router.post("/admin/users/{user_id}/reset-password")
 def admin_reset_user_password(

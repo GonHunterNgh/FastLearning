@@ -214,7 +214,7 @@ async def get_optional_user(
         except (TypeError, ValueError):
             return None
         user = db.query(User).filter(User.id == uid).first()
-        if not user:
+        if not user or not user.is_approved:
             return None
         if payload.get("tv", 0) != (user.token_version or 0):
             return None

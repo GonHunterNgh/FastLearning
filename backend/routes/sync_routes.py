@@ -527,11 +527,12 @@ def get_shared_set(set_id: str, db: Session = Depends(get_db), current_user: Opt
     (CÔNG KHAI) Trả về đúng MỘT bộ từ theo id — dùng cho link chia sẻ ?share_set=.
     Khách chưa đăng nhập vẫn mở được link, nhưng không thể liệt kê library người khác.
     """
-    s = db.query(StudySet).filter(StudySet.id == set_id).first()
+    rows = db.query(StudySet).filter(StudySet.id == set_id).all()
+    s = next((r for r in rows if current_user and r.user_id == current_user.id), None) \
+        or next((r for r in rows if getattr(r, "is_shared", False)), None)
+    if s is None and rows:
+        raise HTTPException(status_code=403, detail="Học phần này ở chế độ riêng tư.")
     if s is not None:
-        if not getattr(s, "is_shared", False):
-            if current_user is None or current_user.id != s.user_id:
-                raise HTTPException(status_code=403, detail="Không có quyền truy cập.")
         try:
             cards = json.loads(s.cards) if s.cards else []
         except Exception:

@@ -575,6 +575,38 @@ export async function changeAdminPassword(currentPassword, newPassword) {
     throw new Error(data.detail || 'Lỗi khi đổi mật khẩu Quản trị viên');
   }
 
+  if (data.access_token) {
+    setAuthSession(data.access_token, getCurrentUser());
+  }
+
+  return data;
+}
+
+export async function changeUserPassword(currentPassword, newPassword) {
+  const token = getAuthToken();
+  if (!token) throw new Error('Chưa đăng nhập');
+
+  const res = await fetch('/api/auth/change-password', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || 'Lỗi khi đổi mật khẩu');
+  }
+
+  if (data.access_token) {
+    setAuthSession(data.access_token, getCurrentUser());
+  }
+
   return data;
 }
 
