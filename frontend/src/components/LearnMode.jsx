@@ -141,7 +141,7 @@ function LearnMode({
     forgottenIds,
     studyScope,
     sessionLearnedCards,
-    shuffle: handleShuffle,
+    shuffle: sessionShuffle,
     updateCard: updateCardInSession,
     toggleStar: toggleStarInSession,
     studyAll: handleStudyAllCards,
@@ -151,6 +151,11 @@ function LearnMode({
     studyRecent: handleStudySessionLearnedCards,
   } = studySession;
 
+  const handleShuffle = useCallback(() => {
+    sessionShuffle();
+    toast('Đã xáo trộn thứ tự thẻ', { type: 'info', key: 'shuffle_toast' });
+  }, [sessionShuffle]);
+
   const initialQueueCount = totalCards;
   const reviewedCount = sessionStats.reviewedCount;
   const reviewedUnique = currentIndex;
@@ -159,7 +164,13 @@ function LearnMode({
   const [audioError, setAudioError] = useState(null);
   const [loadingIpaId, setLoadingIpaId] = useState(null);
   const [translatingCardId, setTranslatingCardId] = useState(null);
-  const [autoPlay, setAutoPlay] = useState(autoPlayDefault);
+  const [autoPlay, setAutoPlay] = useState(() => {
+    try {
+      const saved = localStorage.getItem('fastlearning_autoplay');
+      if (saved !== null) return saved === 'true';
+    } catch {}
+    return autoPlayDefault;
+  });
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [swipeDirection, setSwipeDirection] = useState(null);
@@ -528,6 +539,8 @@ function LearnMode({
     recordedActivityCardIdsRef.current = new Set();
   }, [set?.id]);
 
+  const hasNotifiedRelearningRef = useRef(false);
+
   // Rate card: isKnown = true (Thuộc) or false (Chưa thuộc)
   const handleRate = useCallback(
     (isKnown) => {
@@ -539,6 +552,10 @@ function LearnMode({
       if (isKnown && currentCard?.id && !recordedActivityCardIdsRef.current.has(currentCard.id)) {
         recordedActivityCardIdsRef.current.add(currentCard.id);
         recordStudyActivity(1);
+      }
+      if (!isKnown && !hasNotifiedRelearningRef.current) {
+        hasNotifiedRelearningRef.current = true;
+        toast('Từ này sẽ quay lại sau vài thẻ để bạn ôn luyện sâu hơn.', { type: 'info', key: 'relearn-hint', duration: 4000 });
       }
       sessionRecordAnswer(isKnown);
     },
@@ -758,8 +775,10 @@ function LearnMode({
             className="zen-back-btn"
             onClick={() => setIsFocusMode(false)}
             title="Thoát chế độ tập trung"
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
           >
-            <ArrowLeft size={24} />
+            <ArrowLeft size={20} />
+            <span style={{ fontSize: 13, fontWeight: 600 }}>Thoát</span>
           </button>
 
           <div className="zen-focus-counter">
@@ -1245,7 +1264,8 @@ function LearnMode({
                             </button>
                           </div>
                           {effectiveExampleVi ? (
-                            <div className="example-vi" style={{ marginTop: 4, color: '#939bb4', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
+                            <div className="example-vi" style={{ marginTop: 4, color: 'var(--text-secondary, #939bb4)', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
+                              <strong style={{ fontStyle: 'normal', color: 'var(--text-secondary)' }}>Dịch: </strong>
                               {effectiveExampleVi}
                             </div>
                           ) : (
@@ -1307,18 +1327,16 @@ function LearnMode({
                     onClick={(e) => e.stopPropagation()}
                     onTouchStart={(e) => e.stopPropagation()}
                   >
-                    {/* Only show audio button on English face */}
-                    {isDefinitionFirst && (
-                      <button
-                        type="button"
-                        className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
-                        onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
-                        onTouchStart={(e) => e.stopPropagation()}
-                        title="Nghe phát âm (S)"
-                      >
-                        <Volume2 size={22} />
-                      </button>
-                    )}
+                    {/* Audio button available on both card faces */}
+                    <button
+                      type="button"
+                      className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
+                      onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
+                      onTouchStart={(e) => e.stopPropagation()}
+                      title="Nghe phát âm (S)"
+                    >
+                      <Volume2 size={22} />
+                    </button>
 
                     <button
                       type="button"
@@ -1389,7 +1407,8 @@ function LearnMode({
                             </button>
                           </div>
                           {effectiveExampleVi ? (
-                            <div className="example-vi" style={{ marginTop: 4, color: '#939bb4', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
+                            <div className="example-vi" style={{ marginTop: 4, color: 'var(--text-secondary, #939bb4)', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
+                              <strong style={{ fontStyle: 'normal', color: 'var(--text-secondary)' }}>Dịch: </strong>
                               {effectiveExampleVi}
                             </div>
                           ) : (
@@ -1458,7 +1477,8 @@ function LearnMode({
                             </button>
                           </div>
                           {effectiveExampleVi ? (
-                            <div className="example-vi" style={{ marginTop: 4, color: '#939bb4', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
+                            <div className="example-vi" style={{ marginTop: 4, color: 'var(--text-secondary, #939bb4)', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
+                              <strong style={{ fontStyle: 'normal', color: 'var(--text-secondary)' }}>Dịch: </strong>
                               {effectiveExampleVi}
                             </div>
                           ) : (
@@ -1510,31 +1530,41 @@ function LearnMode({
                 </button>
               </div>
 
-              {/* Cụm giữa: Nút tròn đỏ [ ✕ ], Bộ đếm, Nút tròn xanh [ ✓ ] */}
-              <div className="quizlet-ctrl-center">
-                <button
-                  type="button"
-                  className="srs-round-btn btn-again"
-                  onClick={() => handleRate(false)}
-                  title="Chưa thuộc (1 / ←)"
-                  aria-label="Chưa thuộc (1 / ←)"
-                >
-                  <X size={22} strokeWidth={2.5} />
-                </button>
+              {/* Cụm giữa: Nút tròn đỏ [ ✕ ] kèm chữ Chưa thuộc, Bộ đếm, Nút tròn xanh [ ✓ ] kèm chữ Thuộc */}
+              <div className="quizlet-ctrl-center" style={{ alignItems: 'flex-start', gap: 16 }}>
+                <div className="srs-btn-wrapper" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                  <button
+                    type="button"
+                    className="srs-round-btn btn-again"
+                    onClick={() => handleRate(false)}
+                    title="Chưa thuộc (1 / ←)"
+                    aria-label="Chưa thuộc (1 / ←)"
+                  >
+                    <X size={22} strokeWidth={2.5} />
+                  </button>
+                  <span className="srs-round-btn-label" style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-red)' }}>
+                    Chưa thuộc
+                  </span>
+                </div>
 
-                <div className="quizlet-counter">
+                <div className="quizlet-counter" style={{ marginTop: 8 }}>
                   {currentIndex + 1} / {totalCards || 1}
                 </div>
 
-                <button
-                  type="button"
-                  className="srs-round-btn btn-good"
-                  onClick={() => handleRate(true)}
-                  title="Thuộc (2 / →)"
-                  aria-label="Thuộc (2 / →)"
-                >
-                  <Check size={22} strokeWidth={2.5} />
-                </button>
+                <div className="srs-btn-wrapper" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                  <button
+                    type="button"
+                    className="srs-round-btn btn-good"
+                    onClick={() => handleRate(true)}
+                    title="Thuộc (2 / →)"
+                    aria-label="Thuộc (2 / →)"
+                  >
+                    <Check size={22} strokeWidth={2.5} />
+                  </button>
+                  <span className="srs-round-btn-label" style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-green)' }}>
+                    Thuộc
+                  </span>
+                </div>
               </div>
 
               {/* Cụm bên phải: Xáo trộn, Toàn màn hình */}
@@ -1589,11 +1619,18 @@ function LearnMode({
               <button
                 type="button"
                 className={`btn btn-sm ${autoPlay ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setAutoPlay(!autoPlay)}
+                onClick={() => {
+                  const nextVal = !autoPlay;
+                  setAutoPlay(nextVal);
+                  try {
+                    localStorage.setItem('fastlearning_autoplay', String(nextVal));
+                  } catch {}
+                  toast(nextVal ? 'Đã bật tự động phát âm.' : 'Đã tắt tự động phát âm.', { type: 'info', key: 'autoplay_toggle' });
+                }}
                 title="Tự động phát âm từ vựng khi chuyển sang thẻ mới hoặc lật về tiếng Anh"
               >
                 {autoPlay ? <Volume2 size={14} /> : <VolumeX size={14} />}
-                <span>Tự động phát âm</span>
+                <span>{autoPlay ? 'Tự động phát âm: Đang bật' : 'Tự động phát âm'}</span>
               </button>
 
               {onOpenHandsFree && (

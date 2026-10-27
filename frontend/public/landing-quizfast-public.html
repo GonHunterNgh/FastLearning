@@ -272,12 +272,12 @@
     }
     .btn-hero-primary {
       background: var(--orange-accent);
-      color: white;
+      color: #ffffff;
       font-size: 15px;
       font-weight: 700;
       padding: 14px 28px;
       border-radius: var(--radius-sm);
-      border: none;
+      border: 1px solid rgba(0, 0, 0, 0.15);
       cursor: pointer;
       box-shadow: 0 6px 18px var(--orange-glow);
       display: inline-flex;
@@ -291,7 +291,7 @@
     }
     .btn-hero-secondary {
       background: var(--bg-surface);
-      border: 1.5px solid var(--border-subtle);
+      border: 1.5px solid #94a3b8;
       color: var(--text-main);
       font-size: 15px;
       font-weight: 700;
@@ -301,9 +301,34 @@
       display: inline-flex;
       align-items: center;
       gap: 8px;
+      transition: all 0.2s ease;
     }
     .btn-hero-secondary:hover {
-      border-color: var(--text-main);
+      border-color: var(--orange-accent);
+      background: var(--bg-surface-elevated);
+      transform: translateY(-1px);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-page: #0b1120;
+        --bg-surface: #1e293b;
+        --bg-surface-elevated: #334155;
+        --border-subtle: #475569;
+        --text-main: #f8fafc;
+        --text-body: #cbd5e1;
+        --text-muted: #94a3b8;
+        --orange-accent: #dc2626;
+        --orange-hover: #b91c1c;
+        --orange-glow: rgba(220, 38, 38, 0.4);
+      }
+      .card-3d-box {
+        background: rgba(30, 41, 59, 0.85);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+      }
+      .btn-hero-secondary {
+        border-color: #64748b;
+      }
     }
 
     .hero-trust-row {
@@ -798,7 +823,7 @@
         </div>
         <div class="hero-trust-row">
           <div class="trust-bullet">✓ Giọng bản xứ Mỹ & Anh</div>
-          <div class="trust-bullet">✓ 4 cách học: lật thẻ, ghép thẻ, chính tả, trắc nghiệm</div>
+          <div class="trust-bullet">✓ 4 cách học: lật thẻ Flashcard (thẻ 2 mặt), ghép thẻ, chính tả, trắc nghiệm</div>
           <div class="trust-bullet">✓ Mang bộ từ Quizlet về học</div>
         </div>
       </div>
@@ -807,14 +832,14 @@
       <div class="card-scene">
         <div class="card-3d-box" id="mainCard" onclick="flipCard()">
           <div class="card-meta-line">
-            <span>BỘ TỪ: OXFORD 3000 ESSENTIAL</span>
+            <span>BỘ TỪ: OXFORD 3000 ESSENTIAL (3.000 TỪ CỐT LÕI)</span>
             <span>TỪ PHỔ BIẾN</span>
           </div>
           <div class="card-word-line">
             <span class="card-word-title" id="headword">Persist</span>
             <button class="btn-speaker-round" onclick="event.stopPropagation(); playAudioDemo();" title="Nghe phát âm chuẩn bản xứ">🔊</button>
           </div>
-          <div class="card-ipa-text">/pəˈsɪst/ • (động từ)</div>
+          <div class="card-ipa-text">Phiên âm: /pəˈsɪst/ • (động từ)</div>
           <div class="card-definition-text" id="meaning">
             Kiên trì, không bỏ cuộc dù khó khăn.
           </div>

@@ -91,6 +91,8 @@ export default function SpellingMode({
     setFirstTryCorrectCount(0);
     setAttemptedFirstTimeSet(new Set());
     setIsFinished(false);
+    evalStateRef.current = 'answering';
+    advancedForRef.current = null;
   }, [deckKey]);
 
   // Prefetch: nạp deck Chính tả vào manager (chỉ nạp headwords để tránh tốn 70% CPU cho ví dụ không dùng đến)
@@ -105,6 +107,8 @@ export default function SpellingMode({
 
   const inputRef = useRef(null);
   const advanceTimerRef = useRef(null);
+  const evalStateRef = useRef('answering');
+  const advancedForRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -146,6 +150,7 @@ export default function SpellingMode({
       setUserInput('');
       setHintLevel(0);
       setEvalState('answering');
+      evalStateRef.current = 'answering';
       setDiffTokens([]);
       setShowAnswer(false);
 
@@ -157,12 +162,19 @@ export default function SpellingMode({
     }
   }, [currentIndex, currentCard?.id, targetWord, isFinished, handleSpeak]);
 
-  // Advance to next card
+  // Advance to next card (idempotent: 1 thẻ chỉ được advance 1 lần)
   const handleAdvance = useCallback(() => {
     if (advanceTimerRef.current) {
       clearTimeout(advanceTimerRef.current);
       advanceTimerRef.current = null;
     }
+
+    const currentId = currentCard?.id;
+    if (!currentId || advancedForRef.current === currentId) {
+      return;
+    }
+    advancedForRef.current = currentId;
+
     if (currentIndex < queue.length - 1) {
       setCurrentIndex((prev) => prev + 1);
     } else {
@@ -177,7 +189,7 @@ export default function SpellingMode({
       } catch (e) {}
       setIsFinished(true);
     }
-  }, [currentIndex, queue.length]);
+  }, [currentIndex, queue.length, currentCard?.id]);
 
   // Submit answer
   const handleSubmit = useCallback(
@@ -185,14 +197,17 @@ export default function SpellingMode({
       if (e) e.preventDefault();
       if (!currentCard || !targetWord) return;
 
-      // In 'wrong' state, pressing Enter advances (repeat already queued at submit).
-      if (evalState === 'wrong') {
+      const currentEval = evalStateRef.current;
+
+      // In 'wrong' state or 'correct' state, pressing Enter or clicking advances
+      if (currentEval === 'wrong' || currentEval === 'correct') {
         handleAdvance();
         return;
       }
 
-      if (evalState === 'correct') {
-        handleAdvance();
+      // Guard rỗng (A1 Lớp 3): Enter hoặc bấm nút khi chưa gõ gì KHÔNG phải 1 lần trả lời!
+      if (!userInput.trim()) {
+        if (inputRef.current) inputRef.current.focus();
         return;
       }
 
@@ -209,6 +224,7 @@ export default function SpellingMode({
 
       if (isCorrect) {
         setEvalState('correct');
+        evalStateRef.current = 'correct';
         // Auto-advance after 1 second
         advanceTimerRef.current = setTimeout(() => {
           handleAdvance();
@@ -217,6 +233,7 @@ export default function SpellingMode({
         const diff = diffSpelling(userInput, targetWord);
         setDiffTokens(diff);
         setEvalState('wrong');
+        evalStateRef.current = 'wrong';
         setShowAnswer(false);
         // Sai thì tự lộ chữ sai đầu tiên, khỏi cần bấm gợi ý
         const firstWrong = diff.findIndex((t) => t.status !== 'correct');
@@ -227,7 +244,7 @@ export default function SpellingMode({
         setQueue((prevQueue) => (prevQueue.length > 1 ? [...prevQueue, currentCard] : prevQueue));
       }
     },
-    [currentCard, targetWord, evalState, userInput, hintLevel, attemptedFirstTimeSet, handleAdvance]
+    [currentCard, targetWord, userInput, hintLevel, attemptedFirstTimeSet, handleAdvance]
   );
 
   // Hint button: reveals next character
@@ -562,6 +579,8 @@ export default function SpellingMode({
                   setDiffTokens([]);
                   setShowAnswer(false);
                   setHintLevel(0);
+                  setEvalState('answering');
+                  evalStateRef.current = 'answering';
                 }
               }}
               disabled={evalState === 'correct'}
@@ -572,7 +591,8 @@ export default function SpellingMode({
             <button
               type="submit"
               className="spelling-submit-btn"
-              title="Kiểm tra kết quả (Enter)"
+              disabled={evalState !== 'answering'}
+              title={evalState === 'answering' ? "Kiểm tra kết quả (Enter)" : "Đã kiểm tra"}
             >
               <CornerDownLeft size={18} />
             </button>
@@ -596,15 +616,25 @@ export default function SpellingMode({
 
         {/* FEEDBACK STATE: CORRECT */}
         {evalState === 'correct' && (
-          <div className="spelling-feedback-banner correct">
-            <CheckCircle2 size={22} color="#23c289" />
-            <div>
-              <div className="feedback-title">Chính xác xuất sắc! 🎉</div>
-              <div className="feedback-details">
-                <strong>{targetWord}</strong>
-                {currentCard?.ipa && <span className="feedback-ipa">{currentCard.ipa}</span>}
+          <div className="spelling-feedback-banner correct" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <CheckCircle2 size={22} color="#23c289" />
+              <div>
+                <div className="feedback-title">Chính xác xuất sắc! 🎉</div>
+                <div className="feedback-details">
+                  <strong>{targetWord}</strong>
+                  {currentCard?.ipa && <span className="feedback-ipa">{currentCard.ipa}</span>}
+                </div>
               </div>
             </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm btn-advance-spelling"
+              onClick={handleAdvance}
+              title="Tiếp tục sang từ tiếp theo (Enter)"
+            >
+              <span>Từ tiếp theo →</span>
+            </button>
           </div>
         )}
 

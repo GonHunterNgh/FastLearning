@@ -295,3 +295,26 @@ test('TDD: explainWrongAnswer annotates wrong choice with owner meaning', () => 
   const tfInfo = explainWrongAnswer(tfq, 'Đúng', mockCards);
   assert.ok(tfInfo.tfNote.includes('collaborate'), 'false statement must name owner word');
 });
+
+test('Sprint 1 (A2): Quiz options must have unique id and isSelected strictly matches option id', async () => {
+  const quiz = generateQuiz(mockCards, { count: 3, includeTypes: ['multiple_choice', 'fill_blank', 'true_false'] });
+  for (const q of quiz) {
+    const ids = q.options.map((o) => o.id);
+    const uniqueIds = new Set(ids);
+    assert.equal(uniqueIds.size, q.options.length, 'Every option in quiz question must have a unique id');
+
+    // Simulate user selecting option 0
+    const selected = q.options[0];
+    const isSelectedChecks = q.options.map((opt) => Boolean(selected && selected.id === opt.id));
+    assert.equal(isSelectedChecks.filter(Boolean).length, 1, 'Only exactly 1 option must evaluate to isSelected === true');
+  }
+
+  // Regression check QuizMode.jsx source: isSelected so theo opt.id, advancedForQuestionRef idempotent
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const src = fs.readFileSync(path.resolve('src/components/QuizMode.jsx'), 'utf-8');
+  assert.ok(src.includes('selectedOption.id === opt.id'), 'QuizMode.jsx must compare selectedOption by id');
+  assert.ok(src.includes('advancedForQuestionRef'), 'QuizMode.jsx must have advancedForQuestionRef for idempotency');
+  assert.ok(src.includes('sticky'), 'QuizMode.jsx action button row must be sticky');
+});
+

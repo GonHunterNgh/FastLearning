@@ -30,7 +30,11 @@ export default function QuizMode({
   onBackToLearn,
 }) {
   const [selectedDeckSource, setSelectedDeckSource] = useState('current');
-  const [questionCountChoice, setQuestionCountChoice] = useState(10);
+  const [questionCountChoice, setQuestionCountChoice] = useState(() => {
+    const total = (set?.cards || []).length;
+    if (total > 0 && total <= 10) return total;
+    return 10;
+  });
 
   // Deck lựa chọn
   const effectiveDeck = useMemo(() => {
@@ -81,6 +85,7 @@ export default function QuizMode({
     setAnswerState('answering');
     setIsFinished(false);
     setQuizResults(null);
+    advancedForQuestionRef.current = null;
   }, [effectiveCards, questionCountChoice]);
 
   const deckKey = `${effectiveDeck?.id || 'none'}-${effectiveCards.length}-${questionCountChoice}-${selectedDeckSource}`;
@@ -101,6 +106,7 @@ export default function QuizMode({
   }, [currentIndex, questions]);
 
   const advanceTimerRef = useRef(null);
+  const advancedForQuestionRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -161,10 +167,19 @@ export default function QuizMode({
     }
   };
 
-  // Chuyển sang câu kế tiếp hoặc hoàn thành
+  // Chuyển sang câu kế tiếp hoặc hoàn thành (idempotent: 1 câu chỉ advance 1 lần)
   const handleNextQuestion = (answersMap = userAnswers) => {
     if (advanceTimerRef.current) {
       clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+
+    const qId = currentQuestion?.id;
+    if (qId && advancedForQuestionRef.current === qId) {
+      return;
+    }
+    if (qId) {
+      advancedForQuestionRef.current = qId;
     }
 
     if (currentIndex + 1 < questions.length) {
@@ -617,7 +632,7 @@ export default function QuizMode({
           >
             {currentQuestion.options.map((opt) => {
               const optVal = opt.text !== undefined ? opt.text : opt.value;
-              const isSelected = selectedOption && (selectedOption.text === opt.text || selectedOption.value === opt.value);
+              const isSelected = selectedOption && selectedOption.id === opt.id;
               const isOptionCorrect = opt.isCorrect;
 
               let btnStyle = {
@@ -712,7 +727,7 @@ export default function QuizMode({
             </div>
           )}
 
-          {/* Action Row after answering */}
+          {/* Action Row after answering (Sticky at bottom for quick access) */}
           {answerState === 'checked' && (
             <div
               style={{
@@ -721,6 +736,11 @@ export default function QuizMode({
                 justifyContent: 'flex-end',
                 alignItems: 'center',
                 animation: 'fadeIn 0.2s ease',
+                position: 'sticky',
+                bottom: 12,
+                zIndex: 10,
+                background: 'var(--bg-card, #fff)',
+                padding: '8px 0',
               }}
             >
               <button

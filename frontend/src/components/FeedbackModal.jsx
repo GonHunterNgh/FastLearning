@@ -181,6 +181,11 @@ export default function FeedbackModal({
               disabled={isSubmitting || !!successMsg}
               style={{ width: '100%', boxSizing: 'border-box', resize: 'vertical' }}
             />
+            {!message.trim() && !successMsg && (
+              <span style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 4, display: 'block' }}>
+                * Vui lòng nhập mô tả chi tiết để có thể gửi phản hồi.
+              </span>
+            )}
           </div>
 
           {/* Alert Messages */}

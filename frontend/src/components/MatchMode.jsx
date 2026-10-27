@@ -38,6 +38,7 @@ export default function MatchMode({
   const [wrongIds, setWrongIds] = useState(new Set());
 
   const [elapsedMs, setElapsedMs] = useState(0);
+  const [finalTime, setFinalTime] = useState(0);
   const [timerActive, setTimerActive] = useState(false);
   const [penaltyFlash, setPenaltyFlash] = useState(false);
   const [roundIndex, setRoundIndex] = useState(0);
@@ -109,6 +110,7 @@ export default function MatchMode({
     penaltyOffsetRef.current = 0;
     startTimeRef.current = Date.now();
     setElapsedMs(0);
+    setFinalTime(0);
     setTimerActive(true);
     setGameState('playing');
   }, [effectiveCards, totalPairs]);
@@ -194,8 +196,10 @@ export default function MatchMode({
         if (nextMatched.size === tiles.length) {
           setTimerActive(false);
           const finalTimeMs = (Date.now() - startTimeRef.current) + penaltyOffsetRef.current;
+          setElapsedMs(finalTimeMs);
+          setFinalTime(finalTimeMs);
 
-          // Check & save high score
+          // Check & save high score (Đồng bộ 1 nguồn thời gian finalTimeMs chống lệch kỷ lục A8)
           if (effectiveDeck?.id) {
             const scoreResult = saveSetHighScore(`${effectiveDeck.id}:${totalPairs}`, finalTimeMs);
             setIsNewRecord(scoreResult.isNewRecord);
@@ -393,11 +397,11 @@ export default function MatchMode({
 
           <div className="match-final-time-box">
             <span className="time-label">Thời gian hoàn thành:</span>
-            <span className="time-val">{formatTime(elapsedMs)}</span>
+            <span className="time-val">{formatTime(finalTime || elapsedMs)}</span>
           </div>
 
           <p className="resume-desc" style={{ marginTop: 12 }}>
-            Kỷ lục tốt nhất hiện tại: <strong>{formatTime(highScore || elapsedMs)}</strong>
+            Kỷ lục tốt nhất hiện tại: <strong>{formatTime(isNewRecord ? (finalTime || elapsedMs) : (highScore || finalTime || elapsedMs))}</strong>
           </p>
 
           <div className="resume-actions" style={{ marginTop: 28 }}>
@@ -526,6 +530,11 @@ export default function MatchMode({
             </div>
           );
         })}
+      </div>
+
+      {/* Keyboard Accessibility Hint (B4/A11) */}
+      <div style={{ textAlign: 'center', marginTop: 14, fontSize: 12, color: 'var(--text-secondary)' }}>
+        ⌨️ Mẹo: Sử dụng phím <kbd style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: 4 }}>Tab</kbd> để di chuyển giữa các thẻ và <kbd style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: 4 }}>Enter</kbd> / <kbd style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: 4 }}>Space</kbd> để chọn ghép đôi.
       </div>
     </div>
   );

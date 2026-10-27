@@ -573,6 +573,7 @@ export default function CreateSetModal({
       };
 
       onSaveSet(newSet, selectedFolderId || null);
+      toast(`Đã lưu học phần "${newSet.title}" thành công!`, { type: 'success', key: 'save_set_success' });
       try {
         localStorage.removeItem(DRAFT_STORAGE_KEY);
       } catch (e) {}
@@ -854,7 +855,7 @@ export default function CreateSetModal({
                   letterSpacing: '0.5px',
                 }}
               >
-                Danh sách thẻ ({cards.length})
+                Danh sách thẻ ({cards.filter((c) => (c.term?.trim() || c.definition?.trim())).length})
               </span>
               <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                 Mẹo: Nhập từ rồi bấm <kbd style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: 4 }}>Enter</kbd> hoặc rời ô để tự động tra phiên âm, nghĩa tiếng Việt và câu ví dụ từ điển miễn phí
@@ -1134,15 +1135,22 @@ export default function CreateSetModal({
                         <span style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 4 }}>
                           <Sparkles size={11} color="#7282ff" /> Các nghĩa khác:
                         </span>
-                        {card.aiOptions.definitions.map((def, defIdx) => {
-                          const isSelected = card.definition.trim() === def.trim();
-                          return (
-                            <button
-                              key={defIdx}
-                              type="button"
-                              tabIndex={-1}
-                              onClick={() => handleUpdateCard(card.id, 'definition', def)}
-                              title="Nhấp để áp dụng nghĩa này"
+                        {card.aiOptions.definitions
+                          .filter((def) => def && typeof def === 'string' && def.trim().length >= 2 && !/\.{2,}$|…$/.test(def.trim()))
+                          .map((def, defIdx) => {
+                            const isSelected = card.definition.trim() === def.trim();
+                            return (
+                              <button
+                                key={defIdx}
+                                type="button"
+                                tabIndex={-1}
+                                onClick={() => {
+                                  if (card.definition.trim() && card.definition.trim() !== def.trim()) {
+                                    toast(`Đã đổi sang nghĩa: "${def}"`, { type: 'info', key: `card-def-${card.id}` });
+                                  }
+                                  handleUpdateCard(card.id, 'definition', def);
+                                }}
+                                title="Nhấp để áp dụng nghĩa này"
                               style={{
                                 border: isSelected
                                   ? '1px solid #4255ff'
