@@ -186,7 +186,7 @@ export default function AnalyticsModal({
               {analytics.learningCount}
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-              Cấp độ Stage 1 - 2
+              Đã học 1 - 2 lần (Stage 1 - 2)
             </div>
           </div>
 
@@ -210,9 +210,14 @@ export default function AnalyticsModal({
               {analytics.masteryPercentage}%
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-              Tỷ lệ từ đã thuộc
+              Tỷ lệ từ nhớ vững (Stage 3+) / Tổng từ
             </div>
           </div>
+        </div>
+
+        {/* Chú thích rõ ràng công thức và Stage (A11) */}
+        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: -6, marginBottom: 14, fontStyle: 'italic', paddingLeft: 4 }}>
+          💡 Chú thích: <strong>Stage (Cấp độ nhớ)</strong> từ 0 (Mới) đến 5 (Thành thạo). <strong>Tỷ lệ ghi nhớ</strong> thể hiện phần trăm các từ đã qua ôn luyện vững chắc (đạt Stage 3 trở lên) trên tổng số từ của bộ.
         </div>
 
         {/* IPU Spaced Repetition Distribution Bar Chart */}
