@@ -86,6 +86,17 @@ function isHeadwordLine(line, word) {
   return s === w || s.startsWith(w + ' ') || s.startsWith(w + '/') || s.startsWith(w + '\t') || s.startsWith(w + '(');
 }
 
+export function isValidDefinition(def) {
+  if (!def || typeof def !== 'string') return false;
+  const s = def.trim();
+  if (s.length < 2) return false;
+  // Bỏ các định nghĩa bị cụt lửng dạng kết thúc bằng "..." hoặc "…"
+  if (/\.{2,}$|…$/.test(s)) return false;
+  // Bỏ các cụm bị cụt bắt đầu bằng "to ..." hoặc "a state of..."
+  if (/^(?:to\s+[a-z]+(?:\s+[a-z]+)*\s*\.{2,}|a\s+state\s+of\s*\.{2,})/i.test(s)) return false;
+  return true;
+}
+
 function parseSenses(englishText, cleanWord) {
   const senses = [];
   let currentPos = '';
@@ -127,7 +138,7 @@ function parseSenses(englishText, cleanWord) {
     if (isHeadwordLine(line, cleanWord)) continue;
 
     const definition = stripLeadingNotes(stripLeadingMarks(line));
-    if (!definition) continue;
+    if (!definition || !isValidDefinition(definition)) continue;
 
     currentDef = {
       id: 'sense-' + senses.length,

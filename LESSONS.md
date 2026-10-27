@@ -38,6 +38,7 @@
 
 
 ## Frontend UI/UX & Vite Compiler
+- [2026-10-27] [Frontend/UX & Study Modes] Chế độ chính tả bị "sai ma" do timer 1s tự advance đua với Enter rỗng; QuizMode đánh dấu đỏ mọi đáp án sai do undefined === undefined; MatchMode lệch kỷ lục hiển thị; và thiếu nhãn chữ nút học -> 4 lớp phòng vệ (guard rỗng, nút Tiến, idempotent ref, phase state) chống sai ma; sửa isSelected so khớp opt.id; đồng bộ 1 nguồn finalTimeMs cho ghép thẻ; thêm nhãn Chưa thuộc/Thuộc và lưu autoPlay vào localStorage.
 - [2026-10-17] [Frontend/Light Theme Default & Polish] App mặc định load dark mode làm trải nghiệm người dùng tối tăm; các thẻ library và card-face thiếu bóng đổ và tương phản -> Chuyển default theme sang light trên App.jsx, Header.jsx và index.html; nâng cấp CSS micro-interactions, elevation shadow và card radius 20px.
 - [2026-09-10] [Frontend/Vite esbuild] Ký tự `->` đặt thẳng trong JSX gây crash `Unexpected token` khi build/hydrate -> CẤM viết `->` trực tiếp trong text JSX; BẮT BUỘC dùng unicode arrow `→` hoặc HTML entity `&gt;`.
 - [2026-09-10] [Frontend/Card Typography] Thẻ Flashcard bị dính liền từ vựng và câu ví dụ thành một dòng dài không phân cách -> Bổ sung `white-space: pre-line`, tạo `termParser.js` tách riêng Headword (chữ to), Badge loại từ (pill nhỏ bên cạnh/dưới), và Example sentences (chữ phụ xuống dòng).

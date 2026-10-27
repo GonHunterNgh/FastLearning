@@ -1135,15 +1135,22 @@ export default function CreateSetModal({
                         <span style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 4 }}>
                           <Sparkles size={11} color="#7282ff" /> Các nghĩa khác:
                         </span>
-                        {card.aiOptions.definitions.map((def, defIdx) => {
-                          const isSelected = card.definition.trim() === def.trim();
-                          return (
-                            <button
-                              key={defIdx}
-                              type="button"
-                              tabIndex={-1}
-                              onClick={() => handleUpdateCard(card.id, 'definition', def)}
-                              title="Nhấp để áp dụng nghĩa này"
+                        {card.aiOptions.definitions
+                          .filter((def) => def && typeof def === 'string' && def.trim().length >= 2 && !/\.{2,}$|…$/.test(def.trim()))
+                          .map((def, defIdx) => {
+                            const isSelected = card.definition.trim() === def.trim();
+                            return (
+                              <button
+                                key={defIdx}
+                                type="button"
+                                tabIndex={-1}
+                                onClick={() => {
+                                  if (card.definition.trim() && card.definition.trim() !== def.trim()) {
+                                    toast(`Đã đổi sang nghĩa: "${def}"`, { type: 'info', key: `card-def-${card.id}` });
+                                  }
+                                  handleUpdateCard(card.id, 'definition', def);
+                                }}
+                                title="Nhấp để áp dụng nghĩa này"
                               style={{
                                 border: isSelected
                                   ? '1px solid #4255ff'

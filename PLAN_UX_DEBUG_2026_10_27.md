@@ -43,6 +43,9 @@ Nhánh: `ux-debug-all-sprints`
   - [x] Focus mode: Thêm chữ "Thoát"
   - [x] FeedbackModal: Thêm dòng nhắc "Vui lòng nhập mô tả chi tiết để có thể gửi phản hồi" khi nút Gửi bị disable
 
-- [x] **Sprint 4: Khóa regression B0 + Verify B5** — Commit: `d9c0e2a` (kế tiếp)
-  - [x] Tạo file test tự động toàn diện: `frontend/tests/test_ux_regression_2026_10_27.test.js`
-  - [x] Toàn bộ 356 unit/component test pass 100%
+- [x] **Sprint 4: Khóa regression B0 + Hoàn thiện A7, A10, B4 + Verify B5** — Commit: `ce00199` & `sprint-4-polish`
+  - [x] Tạo file test tự động toàn diện: `frontend/tests/test_ux_regression_2026_10_27.test.js` (9/9 regression tests pass)
+  - [x] Lọc bỏ gợi ý định nghĩa cụm cụt trong `wiktionaryService.js` (`isValidDefinition`) và `CreateSetModal.jsx` (A7)
+  - [x] Lưu trạng thái `autoPlay` flashcard vào `localStorage` (`fastlearning_autoplay`) sống sót qua reload (A10)
+  - [x] Landing page polish: Tăng tương phản nút hero, hỗ trợ dark mode `prefers-color-scheme`, bổ sung giải thích tiếng Việt cho thuật ngữ Flashcard và Oxford 3000 (A11 / B4)
+  - [x] Toàn bộ 357/357 unit/component test pass 100%

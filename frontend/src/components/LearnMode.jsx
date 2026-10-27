@@ -164,7 +164,13 @@ function LearnMode({
   const [audioError, setAudioError] = useState(null);
   const [loadingIpaId, setLoadingIpaId] = useState(null);
   const [translatingCardId, setTranslatingCardId] = useState(null);
-  const [autoPlay, setAutoPlay] = useState(autoPlayDefault);
+  const [autoPlay, setAutoPlay] = useState(() => {
+    try {
+      const saved = localStorage.getItem('fastlearning_autoplay');
+      if (saved !== null) return saved === 'true';
+    } catch {}
+    return autoPlayDefault;
+  });
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [swipeDirection, setSwipeDirection] = useState(null);
@@ -1616,6 +1622,9 @@ function LearnMode({
                 onClick={() => {
                   const nextVal = !autoPlay;
                   setAutoPlay(nextVal);
+                  try {
+                    localStorage.setItem('fastlearning_autoplay', String(nextVal));
+                  } catch {}
                   toast(nextVal ? 'Đã bật tự động phát âm.' : 'Đã tắt tự động phát âm.', { type: 'info', key: 'autoplay_toggle' });
                 }}
                 title="Tự động phát âm từ vựng khi chuyển sang thẻ mới hoặc lật về tiếng Anh"

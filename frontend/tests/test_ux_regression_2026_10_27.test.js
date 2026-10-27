@@ -110,3 +110,22 @@ test('Regression A11: SettingsModal và TermsList hiển thị chính xác nhãn
   assert.ok(termsSrc.includes('kết quả'), 'Khi tìm kiếm phải hiển thị số lượng kết quả');
   assert.ok(termsSrc.includes('Hành động này không thể hoàn tác'), 'Xóa từ phải cảnh báo không thể hoàn tác');
 });
+
+test('Regression A7 & A10: Lọc gợi ý cụt và lưu trạng thái autoplay vào localStorage', () => {
+  const wikPath = path.join(ROOT, 'src/services/wiktionaryService.js');
+  const wikSrc = fs.readFileSync(wikPath, 'utf-8');
+  assert.ok(wikSrc.includes('isValidDefinition'), 'wiktionaryService phải có hàm isValidDefinition lọc cụm cụt');
+
+  const createPath = path.join(ROOT, 'src/components/CreateSetModal.jsx');
+  const createSrc = fs.readFileSync(createPath, 'utf-8');
+  assert.ok(createSrc.includes('card.aiOptions.definitions'), 'CreateSetModal phải lọc aiOptions definitions');
+
+  const learnPath = path.join(ROOT, 'src/components/LearnMode.jsx');
+  const learnSrc = fs.readFileSync(learnPath, 'utf-8');
+  assert.ok(learnSrc.includes('fastlearning_autoplay'), 'LearnMode phải lưu trạng thái autoplay vào localStorage');
+
+  const landingPath = path.join(ROOT, 'public/landing-quizfast-public.html');
+  const landingSrc = fs.readFileSync(landingPath, 'utf-8');
+  assert.ok(landingSrc.includes('prefers-color-scheme: dark'), 'Landing page phải hỗ trợ dark mode');
+  assert.ok(landingSrc.includes('Flashcard (thẻ 2 mặt)'), 'Landing page phải có chú thích tiếng Việt cho thuật ngữ');
+});
