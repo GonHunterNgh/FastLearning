@@ -417,22 +417,6 @@ export default function SettingsModal({
               <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
                 1. Giọng đọc
               </h3>
-              {kokoroState.status === 'ready' && (
-                <span
-                  className="badge-kokoro-ready"
-                  style={{
-                    fontSize: 11,
-                    color: '#10b981',
-                    fontWeight: 600,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                  }}
-                >
-                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10b981' }} />
-                  Đã sẵn sàng ngoại tuyến
-                </span>
-              )}
             </div>
 
             {/* Visual progress bar when loading model */}
@@ -532,11 +516,6 @@ export default function SettingsModal({
             {/* Cache stats */}
             <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 6, background: 'var(--bg-secondary)', fontSize: 11, color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span>📦 Dữ liệu đã lưu: <strong style={{ color: 'var(--text-primary)' }}>{audioStats.count} từ</strong></span>
-              {audioStats.count > 0 ? (
-                <span style={{ color: 'var(--accent-green, #22c55e)' }}>⚡ Đã sẵn sàng ngoại tuyến</span>
-              ) : (
-                <span>Chưa có dữ liệu ngoại tuyến</span>
-              )}
             </div>
 
             {/* Clear cache button */}

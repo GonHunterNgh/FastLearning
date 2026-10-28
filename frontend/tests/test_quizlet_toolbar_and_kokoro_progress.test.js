@@ -63,9 +63,8 @@ test('SettingsModal.jsx: Thanh tiến trình % tải AI, badge Đã sẵn sàng 
   assert.match(settingsContent, /Xoá bộ nhớ đệm/, 'Có đúng 1 nút Xoá bộ nhớ đệm duy nhất');
   assert.match(settingsContent, /handleChange\('kokoroVoice'/, 'Chỉ giữ lại dropdown chọn giọng');
 
-  // Khi ready hiển thị badge xanh Đã sẵn sàng ngoại tuyến
-  assert.match(settingsContent, /kokoroState\.status === 'ready'/, 'Phải kiểm tra trạng thái ready');
-  assert.match(settingsContent, /Đã sẵn sàng ngoại tuyến/, 'Hiển thị badge Đã sẵn sàng ngoại tuyến khi ready');
+  // Đã xóa nhãn thừa Đã sẵn sàng ngoại tuyến
+  assert.doesNotMatch(settingsContent, /Đã sẵn sàng ngoại tuyến/, 'Đã xóa hoàn toàn nhãn Đã sẵn sàng ngoại tuyến thừa thãi');
 });
 
 test('LearnMode.jsx: Nút Hoàn tác (RotateCcw) nằm ở quizlet-ctrl-left (bên trái nút Chưa thuộc) chống dính nút trên mobile', () => {

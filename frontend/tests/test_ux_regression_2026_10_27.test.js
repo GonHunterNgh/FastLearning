@@ -103,7 +103,7 @@ test('Regression A11: SettingsModal và TermsList hiển thị chính xác nhãn
   const settingsPath = path.join(ROOT, 'src/components/SettingsModal.jsx');
   const settingsSrc = fs.readFileSync(settingsPath, 'utf-8');
   assert.ok(settingsSrc.includes('Xuất Excel (CSV)'), 'Nút xuất phải ghi rõ Xuất Excel (CSV)');
-  assert.ok(settingsSrc.includes('audioStats.count > 0'), 'Câu sẵn sàng ngoại tuyến chỉ hiện khi có từ');
+  assert.ok(settingsSrc.includes('Dữ liệu đã lưu'), 'Hiển thị dữ liệu đã lưu');
 
   const termsPath = path.join(ROOT, 'src/components/TermsList.jsx');
   const termsSrc = fs.readFileSync(termsPath, 'utf-8');
