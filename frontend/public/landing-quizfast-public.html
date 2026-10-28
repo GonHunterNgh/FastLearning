@@ -6,18 +6,20 @@
   <title>QuizFast — Học từ vựng nhớ lâu</title>
   <script>
     /* Đã đăng nhập (còn session trong localStorage) mà mở link gốc "/" thì vào thẳng /home,
-       khỏi kẹt ở trang giới thiệu và tưởng bị logout. Mở "/?noredirect=1" để xem landing. */
+       khỏi kẹt ở trang giới thiệu và tưởng bị logout. Mở "/?noredirect=1" để xem landing.
+       Nếu có query ?auth=login hoặc ?login=1 (được đẩy về để đăng nhập) thì không tự động chuyển tiếp. */
     try {
       var _q = window.location.search || '';
       var _h = window.location.hash || '';
       var _skip = /[?&](noredirect|landing|preview)=1/.test(_q) || _h.indexOf('noredirect') !== -1;
+      var _isAuth = /[?&](auth|login)=/.test(_q);
       var _loggedOut = false;
       try { _loggedOut = sessionStorage.getItem('explicit_logged_out') === 'true'; } catch (e) {}
       var _hasSession = false;
       try {
         _hasSession = !!localStorage.getItem('quizfast_user_v1') && !!localStorage.getItem('quizfast_token_v1');
       } catch (e) {}
-      if (!_skip && !_loggedOut && _hasSession) window.location.replace('/home');
+      if (!_skip && !_isAuth && !_loggedOut && _hasSession) window.location.replace('/home');
     } catch (e) {}
   </script>
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=3">
@@ -976,12 +978,29 @@
           <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Tên đăng nhập</label>
           <input id="loginUsername" type="text" required placeholder="nguyenvana" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
         </div>
-        <div style="margin-bottom: 20px;">
+        <div style="margin-bottom: 12px;">
           <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Mật khẩu</label>
           <input id="loginPassword" type="password" required placeholder="••••••••" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
         </div>
+        <div style="margin-bottom: 16px; display: flex; justify-content: flex-end;">
+          <a href="#" onclick="showForgotForm(event)" style="font-size: 12px; color: #4255ff; text-decoration: none; font-weight: 600;">Quên mật khẩu?</a>
+        </div>
         <button type="submit" class="btn-hero-primary" style="width: 100%; justify-content: center;">
           Vào học ngay →
+        </button>
+      </form>
+
+      <form onsubmit="handleForgotSubmit(event)" id="forgotForm" style="display: none;">
+        <div style="margin-bottom: 14px;">
+          <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Tên đăng nhập của bạn</label>
+          <input id="forgotUsername" type="text" required placeholder="nguyenvana" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
+        </div>
+        <div id="forgotResult" style="display: none; margin-bottom: 14px; font-size: 13px; line-height: 1.5; padding: 10px; border-radius: 6px;"></div>
+        <button type="submit" class="btn-hero-primary" style="width: 100%; justify-content: center; margin-bottom: 10px;">
+          Gửi yêu cầu cấp lại mật khẩu
+        </button>
+        <button type="button" class="btn-hero-secondary" onclick="switchAuthTab('login')" style="width: 100%; justify-content: center;">
+          ← Quay lại đăng nhập
         </button>
       </form>
 
@@ -1201,10 +1220,66 @@
 
     function switchAuthTab(which) {
       var isLogin = which === 'login';
+      var isRegister = which === 'register';
       document.getElementById('tabLogin').classList.toggle('active', isLogin);
-      document.getElementById('tabRegister').classList.toggle('active', !isLogin);
+      document.getElementById('tabRegister').classList.toggle('active', isRegister);
       document.getElementById('loginForm').style.display = isLogin ? '' : 'none';
-      document.getElementById('registerForm').style.display = isLogin ? 'none' : '';
+      document.getElementById('registerForm').style.display = isRegister ? '' : 'none';
+      var forgot = document.getElementById('forgotForm');
+      if (forgot) forgot.style.display = 'none';
+    }
+
+    function showForgotForm(e) {
+      if (e) e.preventDefault();
+      document.getElementById('tabLogin').classList.remove('active');
+      document.getElementById('tabRegister').classList.remove('active');
+      document.getElementById('loginForm').style.display = 'none';
+      document.getElementById('registerForm').style.display = 'none';
+      var forgot = document.getElementById('forgotForm');
+      if (forgot) forgot.style.display = '';
+      var inp = document.getElementById('forgotUsername');
+      if (inp) inp.focus();
+    }
+
+    async function handleForgotSubmit(e) {
+      e.preventDefault();
+      var username = document.getElementById('forgotUsername').value.trim();
+      var btn = e.target.querySelector('button[type="submit"]');
+      var resEl = document.getElementById('forgotResult');
+      var originalText = btn ? btn.innerHTML : 'Gửi yêu cầu';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span>Đang gửi...</span>';
+      }
+      resEl.style.display = 'none';
+      try {
+        var res = await fetch('/api/auth/forgot-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: username })
+        });
+        var data = await res.json().catch(function () { return {}; });
+        resEl.style.display = 'block';
+        if (res.ok) {
+          resEl.style.background = 'rgba(16, 185, 129, 0.1)';
+          resEl.style.color = '#10b981';
+          resEl.textContent = data.message || 'Yêu cầu cấp lại mật khẩu đã được gửi tới Quản trị viên!';
+        } else {
+          resEl.style.background = 'rgba(239, 68, 68, 0.1)';
+          resEl.style.color = '#ef4444';
+          resEl.textContent = data.detail || 'Lỗi gửi yêu cầu, bạn kiểm tra lại tên đăng nhập nhé.';
+        }
+      } catch (err) {
+        resEl.style.display = 'block';
+        resEl.style.background = 'rgba(239, 68, 68, 0.1)';
+        resEl.style.color = '#ef4444';
+        resEl.textContent = 'Không kết nối được máy chủ, bạn thử lại sau nhé.';
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = originalText;
+        }
+      }
     }
     async function handleLoginSubmit(e) {
       e.preventDefault();
@@ -1295,6 +1370,15 @@
           alert(data.detail || data.message || 'Đăng ký chưa thành công, bạn thử lại nhé.');
           return;
         }
+        if (data.is_approved === false) {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = originalBtnText;
+          }
+          alert(data.message || 'Đăng ký thành công! Tài khoản của bạn đang chờ Quản trị viên phê duyệt. Vui lòng liên hệ Admin để được kích hoạt.');
+          switchAuthTab('login');
+          return;
+        }
         // Đăng ký kèm mã mời hợp lệ -> server trả access_token + user (đã duyệt):
         // lưu session TRƯỚC khi qua /home, không thì rớt vào guest (bug cũ).
         try {
@@ -1305,8 +1389,7 @@
         if (btn) {
           btn.innerHTML = '<span>Đăng ký thành công! Đang chuyển hướng...</span>';
         }
-        const pending = data && (data.is_approved === false || data.pending === true);
-        window.location.replace(pending ? '/home?pending=1' : '/home');
+        window.location.replace('/home');
       } catch (err) {
         if (btn) {
           btn.disabled = false;
@@ -1314,6 +1397,34 @@
         }
         alert('Không kết nối được máy chủ, bạn thử lại nhé.');
       }
+    }
+
+    function checkUrlAuthTrigger() {
+      try {
+        var params = new URLSearchParams(window.location.search);
+        var auth = params.get('auth');
+        var login = params.get('login');
+        if (auth === 'login' || login === '1') {
+          openRegister();
+          switchAuthTab('login');
+          setTimeout(function () {
+            var input = document.getElementById('loginUsername');
+            if (input) input.focus();
+          }, 150);
+        } else if (auth === 'register') {
+          openRegister();
+          switchAuthTab('register');
+          setTimeout(function () {
+            var input = document.getElementById('regFullName') || document.getElementById('regUsername');
+            if (input) input.focus();
+          }, 150);
+        }
+      } catch (err) {}
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', checkUrlAuthTrigger);
+    } else {
+      checkUrlAuthTrigger();
     }
   </script>
 

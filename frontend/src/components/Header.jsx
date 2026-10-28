@@ -836,7 +836,7 @@ export default function Header({
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={onOpenAuth}
+                  onClick={() => { window.location.href = '/?auth=login'; }}
                   style={{ display: 'flex', alignItems: 'center', gap: 6 }}
                 >
                   <LogIn size={15} />
@@ -913,7 +913,7 @@ export default function Header({
                   style={{ width: '100%', justifyContent: 'center', padding: '12px', fontSize: 14 }}
                   onClick={() => {
                     setIsDrawerOpen(false);
-                    onOpenAuth();
+                    window.location.href = '/?auth=login';
                   }}
                 >
                   <LogIn size={16} />
