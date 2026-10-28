@@ -12,7 +12,7 @@
       var _q = window.location.search || '';
       var _h = window.location.hash || '';
       var _skip = /[?&](noredirect|landing|preview)=1/.test(_q) || _h.indexOf('noredirect') !== -1;
-      var _isAuth = /[?&](auth|login)=/.test(_q);
+      var _isAuth = /[?&](auth|login|invite)=/.test(_q);
       var _loggedOut = false;
       try { _loggedOut = sessionStorage.getItem('explicit_logged_out') === 'true'; } catch (e) {}
       var _hasSession = false;
@@ -1317,7 +1317,15 @@
         if (btn) {
           btn.innerHTML = '<span>Đang đăng nhập thành công! Đang vào học...</span>';
         }
-        window.location.replace('/home');
+        var targetUrl = '/home';
+        try {
+          var params = new URLSearchParams(window.location.search);
+          var ret = params.get('returnUrl');
+          if (ret && ret.startsWith('/') && !ret.startsWith('//')) {
+            targetUrl = ret;
+          }
+        } catch (e) {}
+        window.location.replace(targetUrl);
       } catch (err) {
         if (btn) {
           btn.disabled = false;
@@ -1404,18 +1412,31 @@
         var params = new URLSearchParams(window.location.search);
         var auth = params.get('auth');
         var login = params.get('login');
-        if (auth === 'login' || login === '1') {
-          openRegister();
-          switchAuthTab('login');
-          setTimeout(function () {
-            var input = document.getElementById('loginUsername');
-            if (input) input.focus();
-          }, 150);
-        } else if (auth === 'register') {
+        var invite = params.get('invite');
+        var username = params.get('username');
+
+        if (invite) {
+          try { sessionStorage.setItem('quizfast_invite_code', invite); } catch (e) {}
+          var inviteInput = document.getElementById('regInvite');
+          if (inviteInput) inviteInput.value = invite;
+        }
+
+        if (auth === 'register' || invite) {
           openRegister();
           switchAuthTab('register');
           setTimeout(function () {
             var input = document.getElementById('regFullName') || document.getElementById('regUsername');
+            if (input) input.focus();
+          }, 150);
+        } else if (auth === 'login' || login === '1') {
+          openRegister();
+          switchAuthTab('login');
+          if (username) {
+            var userInput = document.getElementById('loginUsername');
+            if (userInput) userInput.value = username;
+          }
+          setTimeout(function () {
+            var input = username ? document.getElementById('loginPassword') : document.getElementById('loginUsername');
             if (input) input.focus();
           }, 150);
         }

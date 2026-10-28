@@ -192,9 +192,7 @@ export default function App() {
           type: 'success',
           key: 'approved-ready',
         });
-        setAuthInitialMode('login');
-        setAuthNotice(`🎉 Tài khoản @${approvedUsername} của bạn đã được Quản trị viên kích hoạt! Vui lòng nhập mật khẩu để vào học ngay.`);
-        setIsAuthOpen(true);
+        window.location.href = `/?auth=login&username=${encodeURIComponent(approvedUsername)}`;
       } else if (!silent) {
         toast('Tài khoản của bạn vẫn đang chờ Quản trị viên phê duyệt.', {
           type: 'info',
@@ -331,9 +329,7 @@ export default function App() {
       sessionStorage.setItem('quizfast_invite_code', inviteParam);
 
       if (!currentUserRef.current) {
-        setAuthInitialMode('register');
-        setAuthNotice('Chào mừng bạn! Mã mời đã sẵn sàng — bạn có thể đăng ký để bắt đầu học ngay.');
-        setIsAuthOpen(true);
+        window.location.replace(`/?auth=register&invite=${encodeURIComponent(inviteParam)}`);
       }
     } catch (e) {
       console.warn('Invite code detection error:', e);
@@ -617,7 +613,6 @@ export default function App() {
       setActiveFolderId(migrated[0]?.id || null);
     }
     setCurrentUser(user);
-    setAuthNotice('');
     if (isPushNotificationSupported() && getNotificationPermissionState() === 'granted') {
       ensurePushSubscription(user?.id).catch((err) => console.warn(err));
     }
