@@ -36,3 +36,14 @@ test('Header eliminates folder name redundancy and provides proper tooltips', ()
   assert.doesNotMatch(headerContent, /title="Hủy lọc \(Xem tất cả học phần\)"/, 'Must not have clear filter button');
   assert.doesNotMatch(headerContent, /onClearFolderFilter/, 'Must not use onClearFolderFilter');
 });
+
+test('Header create button has width: auto and displays label without clipping', () => {
+  const cssPath = fs.existsSync(path.resolve('frontend/src/index.css'))
+    ? path.resolve('frontend/src/index.css')
+    : path.resolve('src/index.css');
+  const css = fs.readFileSync(cssPath, 'utf8');
+  const btnBlock = css.match(/\.header-create-btn\s*\{[^}]+\}/);
+  assert.ok(btnBlock, 'Must define .header-create-btn');
+  assert.match(btnBlock[0], /width:\s*auto;/, 'Button must have width: auto');
+  assert.doesNotMatch(btnBlock[0], /width:\s*36px;/, 'Button must not hardcode width: 36px');
+});
