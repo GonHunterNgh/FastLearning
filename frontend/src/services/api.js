@@ -233,6 +233,41 @@ export async function generateSenseExamples(word, senses) {
   }
 }
 
+export async function batchFillExamplesApi(items, options = {}) {
+  if (!items || items.length === 0) return { success: true, results: [], failures: [] };
+  const settings = getAppSettings();
+  const apiKey = options.groqApiKey || options.apiKey || settings.groqApiKey || settings.opencodeApiKey || null;
+
+  const res = await fetch('/api/ai/batch-fill-examples', {
+    method: 'POST',
+    headers: authHeaders(),
+    signal: options.signal,
+    body: JSON.stringify({
+      items,
+      groq_api_key: apiKey,
+      api_key: apiKey,
+    }),
+  });
+
+  if (res.status === 401) {
+    handleUnauthorized(res);
+    throw new Error('Phiên đăng nhập đã hết hạn');
+  }
+
+  if (res.status === 429) {
+    const err = new Error('Quá nhiều yêu cầu đến AI (Rate limit). Vui lòng đợi giây lát.');
+    err.status = 429;
+    throw err;
+  }
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.detail || `Lỗi gọi API (${res.status})`);
+  }
+
+  return await res.json();
+}
+
 export async function parseGoogleSheet(url) {
   if (!url || !url.trim()) {
     throw new Error('Vui lòng nhập link Google Sheet.');
