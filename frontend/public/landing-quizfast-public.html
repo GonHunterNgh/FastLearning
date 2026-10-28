@@ -1321,8 +1321,13 @@
         try {
           var params = new URLSearchParams(window.location.search);
           var ret = params.get('returnUrl');
-          if (ret && ret.startsWith('/') && !ret.startsWith('//')) {
-            targetUrl = ret;
+          if (ret && ret.startsWith('/') && !ret.startsWith('//') && !ret.includes('\\')) {
+            try {
+              var parsed = new URL(ret, window.location.origin);
+              if (parsed.origin === window.location.origin) {
+                targetUrl = parsed.pathname + parsed.search + parsed.hash;
+              }
+            } catch (e) {}
           }
         } catch (e) {}
         window.location.replace(targetUrl);
