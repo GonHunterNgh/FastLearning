@@ -9,6 +9,7 @@ import { useConfirm } from './ConfirmProvider';
 import TermAutocompleteInput from './TermAutocompleteInput';
 import { saveCustomWord } from '../services/dictionaryService';
 import { lookupWiktionary } from '../services/wiktionaryService.js';
+import BatchFillModal from './BatchFillModal.jsx';
 
 const POS_OPTIONS = [
   { tag: 'n', label: 'danh từ' },
@@ -24,6 +25,8 @@ const normalizeSearchText = (s) => (s || '').trim().toLowerCase().normalize('NFC
 
 function TermsList({
   cards = [],
+  set = null,
+  onSaveSet,
   onToggleStar,
   onDeleteCard,
   onAddCard,
@@ -36,6 +39,7 @@ function TermsList({
   const [playingId, setPlayingId] = useState(null);
   const [loadingIpaId, setLoadingIpaId] = useState(null);
   const [translatingCardId, setTranslatingCardId] = useState(null);
+  const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
 
   // Edit card state
   const [editingCardId, setEditingCardId] = useState(null);
@@ -321,29 +325,54 @@ function TermsList({
   const handleStartEdit = (card) => {
     setEditingCardId(card.id);
     const parsed = parseCardTerm(card.term);
-    setEditWord(parsed.cleanWord || card.term);
+    const clean = parsed.cleanWord || card.term;
+    setEditWord(clean);
     setEditPos(parsed.pos?.tag || resolvePos(card.pos)?.tag || '');
     setEditDef(card.definition || '');
     setEditIpa(card.ipa || '');
     setEditExample(card.example || parsed.exampleText || '');
     setEditExampleVi(card.example_vi || '');
+
+    // Tự động bù phiên âm nếu từ chưa có IPA (0 token, tra CMUdict offline)
+    if (!card.ipa && clean) {
+      fetchBatchPhonetics([clean])
+        .then((pMap) => {
+          if (pMap && pMap[clean]) {
+            setEditIpa((curr) => curr || pMap[clean]);
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const handleCancelEdit = () => {
     setEditingCardId(null);
   };
 
-  const handleSaveEdit = (e) => {
+  const handleSaveEdit = async (e) => {
     e.preventDefault();
     if (!editWord.trim() || !editDef.trim()) return;
     const finalTerm = editPos ? `${editWord.trim()} (${editPos})` : editWord.trim();
+    let finalIpa = editIpa.trim();
+
+    if (!finalIpa) {
+      try {
+        const pMap = await fetchBatchPhonetics([editWord.trim()]);
+        if (pMap && pMap[editWord.trim()]) {
+          finalIpa = pMap[editWord.trim()];
+        }
+      } catch (err) {
+        // non-blocking
+      }
+    }
+
     if (onUpdateCard) {
       onUpdateCard({
         id: editingCardId,
         term: finalTerm,
         pos: editPos || null,
         definition: editDef.trim(),
-        ipa: editIpa.trim(),
+        ipa: finalIpa,
         example: editExample.trim(),
         example_vi: editExampleVi.trim(),
       });
@@ -442,6 +471,29 @@ function TermsList({
             <Star size={16} fill={filterStarred ? '#ffffff' : 'none'} />
             <span>{filterStarred ? 'Đang lọc sao' : 'Từ có sao'}</span>
           </button>
+
+          {/* Batch Fill Missing Examples (Chỉ hiển thị khi có từ bị khuyết ví dụ) */}
+          {cards.filter((c) => !c.example || !String(c.example).trim()).length > 0 && (
+            <button
+              type="button"
+              className="btn btn-secondary terms-btn-batch-fill"
+              style={{
+                height: 38,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                color: '#f59e0b',
+                borderColor: 'rgba(245, 158, 11, 0.4)',
+                background: 'rgba(245, 158, 11, 0.08)',
+                fontWeight: 600,
+              }}
+              onClick={() => setIsBatchModalOpen(true)}
+              title={`Bổ sung ${cards.filter((c) => !c.example || !String(c.example).trim()).length} câu ví dụ còn thiếu bằng AI`}
+            >
+              <Sparkles size={16} />
+              <span>+ Ví dụ ({cards.filter((c) => !c.example || !String(c.example).trim()).length})</span>
+            </button>
+          )}
 
           {/* Add card */}
           <button
@@ -921,6 +973,22 @@ function TermsList({
                             setEditWord(val);
                           }
                         }}
+                        onBlur={async () => {
+                          const clean = editWord.trim();
+                          if (clean && !editIpa.trim()) {
+                            setLoadingEditIpa(true);
+                            try {
+                              const phoneticsMap = await fetchBatchPhonetics([clean]);
+                              if (phoneticsMap && phoneticsMap[clean]) {
+                                setEditIpa(phoneticsMap[clean]);
+                              }
+                            } catch (e) {
+                              // non-blocking
+                            } finally {
+                              setLoadingEditIpa(false);
+                            }
+                          }
+                        }}
                         placeholder="VD: elaborate, abandon, resilient..."
                         required
                         autoFocus
@@ -1240,6 +1308,21 @@ function TermsList({
         >
           Hiển thị thêm {Math.min(INITIAL_VISIBLE, filteredCards.length - visibleCount)} từ ({visibleCards.length}/{filteredCards.length})
         </button>
+      )}
+
+      {isBatchModalOpen && (
+        <BatchFillModal
+          isOpen={isBatchModalOpen}
+          set={set || { id: 'current', title: 'Học phần hiện tại', cards }}
+          onClose={() => setIsBatchModalOpen(false)}
+          onSaveSet={(updatedSet) => {
+            if (onSaveSet) {
+              onSaveSet(updatedSet);
+            } else if (onUpdateCard && updatedSet?.cards) {
+              updatedSet.cards.forEach((c) => onUpdateCard(c));
+            }
+          }}
+        />
       )}
     </div>
   );

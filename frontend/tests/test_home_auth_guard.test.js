@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+function resolvePath(rel) {
+  if (fs.existsSync(path.resolve(rel))) return path.resolve(rel);
+  if (fs.existsSync(path.resolve('frontend', rel))) return path.resolve('frontend', rel);
+  return path.resolve(process.cwd(), rel);
+}
+
+test('Guard /home: index.html checks localStorage, preserves invite & returnUrl, and skips root path', () => {
+  const indexPath = resolvePath('index.html');
+  const indexHtml = fs.readFileSync(indexPath, 'utf8');
+  assert.match(indexHtml, /localStorage\.getItem\(['"]quizfast_token_v1['"]\)/);
+  assert.match(indexHtml, /localStorage\.getItem\(['"]quizfast_user_v1['"]\)/);
+  assert.match(indexHtml, /pathname === '\/'/);
+  assert.match(indexHtml, /params\.get\(['"]invite['"]\)/);
+  assert.match(indexHtml, /auth=register&invite=/);
+  assert.match(indexHtml, /window\.location\.replace\(['"]\/\?auth=login['"]\)/);
+});
+
+test('Landing page: auto opens modal, handles invite & username, preserves returnUrl', () => {
+  const landingPath = resolvePath('public/landing-quizfast-public.html');
+  const landingHtml = fs.readFileSync(landingPath, 'utf8');
+  assert.match(landingHtml, /checkUrlAuthTrigger/);
+  assert.match(landingHtml, /openRegister\(\)/);
+  assert.match(landingHtml, /switchAuthTab\(['"]login['"]\)/);
+  assert.match(landingHtml, /switchAuthTab\(['"]register['"]\)/);
+  assert.match(landingHtml, /params\.get\(['"]invite['"]\)/);
+  assert.match(landingHtml, /document\.getElementById\(['"]regInvite['"]\)/);
+  assert.match(landingHtml, /params\.get\(['"]returnUrl['"]\)/);
+  assert.match(landingHtml, /showForgotForm/);
+  assert.match(landingHtml, /\/api\/auth\/forgot-password/);
+});
+
+test('Header & App.jsx: clean removal of AuthModal, no leftover setters, redirect on approve and invite', () => {
+  const headerPath = resolvePath('src/components/Header.jsx');
+  const headerContent = fs.readFileSync(headerPath, 'utf8');
+  assert.match(headerContent, /window\.location\.href\s*=\s*['"]\/\?auth=login['"]/);
+
+  const appPath = resolvePath('src/App.jsx');
+  const appContent = fs.readFileSync(appPath, 'utf8');
+  assert.doesNotMatch(appContent, /<AuthModal/, 'Must not render old in-SPA AuthModal in App.jsx');
+  assert.doesNotMatch(appContent, /const AuthModal = React\.lazy/, 'Must not lazy import AuthModal in App.jsx');
+  assert.doesNotMatch(appContent, /setAuthNotice/, 'Must not call deleted setAuthNotice');
+  assert.doesNotMatch(appContent, /setAuthInitialMode/, 'Must not call deleted setAuthInitialMode');
+  assert.doesNotMatch(appContent, /setIsAuthOpen/, 'Must not call deleted setIsAuthOpen');
+  assert.match(appContent, /window\.location\.replace\(['"]\/\?auth=login['"]\)/, 'App.jsx must redirect unauthenticated visitors to /?auth=login');
+});

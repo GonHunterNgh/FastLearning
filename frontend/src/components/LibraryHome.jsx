@@ -2,6 +2,7 @@ import React, { useMemo, useState, useEffect } from 'react';
 import {
   Folder, BookOpen, Play, Plus, PlusCircle, FolderPlus,
   Search, Pencil, Trash2, Check, X, Sparkles, Download,
+  AlertTriangle,
 } from 'lucide-react';
 import { useConfirm } from './ConfirmProvider';
 import { getSRSStats, getTodayDateString } from '../services/srsEngine';
@@ -9,6 +10,7 @@ import { exportFolderToCSV, triggerBrowserDownload } from '../services/exportFol
 import { toast } from '../services/toast';
 
 import DeleteFolderModal from './DeleteFolderModal.jsx';
+import BatchFillModal from './BatchFillModal.jsx';
 
 export default function LibraryHome({
   folders = [], sets = [], activeSetId,
@@ -16,6 +18,7 @@ export default function LibraryHome({
   onClearFolderFilter, onToggleSetInFolder,
   onCreateFolder, onRenameFolder, onDeleteFolder, onMoveSets,
   onDeleteSet, onRenameSet, onCreateSet, onOpenCreateVocab, onOpenImport,
+  onUpdateSet,
 }) {
   const [isCreating, setIsCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -25,6 +28,7 @@ export default function LibraryHome({
   const [editSetTitle, setEditSetTitle] = useState('');
   const [showPicker, setShowPicker] = useState(false);
   const [deleteFolderTarget, setDeleteFolderTarget] = useState(null);
+  const [batchFillTargetSet, setBatchFillTargetSet] = useState(null);
   const [query, setQuery] = useState('');
   const [mainSearchQuery, setMainSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'due' | 'unlearned'
@@ -489,6 +493,9 @@ export default function LibraryHome({
           {filteredMainSets.map((s) => {
             const st = setStatsMap.get(s.id);
             const isEditing = editingSetId === s.id;
+            const missingCount = Array.isArray(s.cards)
+              ? s.cards.filter((c) => !c.example || !String(c.example).trim()).length
+              : 0;
             return (
               <div key={s.id} className="lib-set-row">
                 {isEditing ? (
@@ -539,6 +546,21 @@ export default function LibraryHome({
                             • {st.stage0Count} từ mới
                           </span>
                         )}
+                        {missingCount > 0 && (
+                          <span
+                            className="badge-missing-examples"
+                            style={{
+                              color: '#f59e0b',
+                              fontSize: 11,
+                              fontWeight: 600,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 3,
+                            }}
+                          >
+                            • ⚠️ Thiếu {missingCount} ví dụ
+                          </span>
+                        )}
                       </div>
                     </div>
                     <div className="lib-row-actions">
@@ -550,6 +572,18 @@ export default function LibraryHome({
                         <Play size={13} />
                         <span>Học</span>
                       </button>
+                      {missingCount > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm btn-batch-fill-examples"
+                          title={`Bổ sung ${missingCount} câu ví dụ còn thiếu bằng AI`}
+                          onClick={() => setBatchFillTargetSet(s)}
+                        >
+                          <Sparkles size={13} />
+                          <span className="btn-batch-fill-label-desktop">+ Ví dụ ({missingCount})</span>
+                          <span className="btn-batch-fill-label-mobile">{missingCount}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm lib-icon-btn"
@@ -595,6 +629,17 @@ export default function LibraryHome({
             setDeleteFolderTarget(null);
           }}
           onClose={() => setDeleteFolderTarget(null)}
+        />
+      )}
+
+      {batchFillTargetSet && (
+        <BatchFillModal
+          isOpen={Boolean(batchFillTargetSet)}
+          set={batchFillTargetSet}
+          onClose={() => setBatchFillTargetSet(null)}
+          onSaveSet={(updatedSet) => {
+            if (onUpdateSet) onUpdateSet(updatedSet);
+          }}
         />
       )}
     </div>

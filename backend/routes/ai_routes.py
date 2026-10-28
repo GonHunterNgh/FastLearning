@@ -41,6 +41,18 @@ class SenseExamplesRequest(BaseModel):
     groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
     api_key: Optional[str] = Field(None, description="Optional override API key")
 
+class BatchFillItem(BaseModel):
+    id: str = Field(..., description="Card ID")
+    term: str = Field(..., min_length=1, max_length=150, description="English term")
+    definition: str = Field("", min_length=0, max_length=500, description="Definition serving as semantic anchor")
+    pos: Optional[str] = Field(None, description="Part of speech tag (n, v, adj...)")
+    needs_ipa: bool = Field(False, description="Whether to also generate US IPA for this term")
+
+class BatchFillExamplesRequest(BaseModel):
+    items: List[BatchFillItem] = Field(..., min_length=1, max_length=50, description="List of items to fill (max 50)")
+    api_key: Optional[str] = Field(None, description="Optional override API key")
+    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
+
 @router.post("/api/ai/enrich")
 @rate_limit(max_requests=10, window_seconds=60, endpoint_name="ai_enrich", bypass_authenticated=False)
 async def enrich_vocabulary(
@@ -135,3 +147,26 @@ async def translate_example_sentence(
         "original_text": clean_sentence,
         "translated_text": translated,
     }
+
+@router.post("/api/ai/batch-fill-examples")
+@rate_limit(max_requests=15, window_seconds=60, endpoint_name="batch_fill_examples", bypass_authenticated=False)
+async def batch_fill_examples_route(
+    req: BatchFillExamplesRequest,
+    request: Request,
+    current_user: User = Depends(get_current_approved_user),
+):
+    if len(req.items) > 50:
+        raise HTTPException(status_code=400, detail="Mỗi lượt xử lý tối đa 50 từ.")
+
+    try:
+        items_data = [item.dict() for item in req.items]
+        res = await ai_service.batch_fill_examples(
+            items=items_data,
+            groq_api_key=req.groq_api_key,
+            api_key=req.api_key,
+        )
+        return res
+    except Exception as e:
+        logger.exception(f"Lỗi batch_fill_examples: {e}")
+        raise HTTPException(status_code=500, detail="Lỗi xử lý hàng loạt ví dụ, vui lòng thử lại.")
+

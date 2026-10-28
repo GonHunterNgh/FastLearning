@@ -26,8 +26,10 @@ def test_optional_user_rejects_unapproved_user():
                 token_version=0,
             )
             db.add(user)
-            db.commit()
-            db.refresh(user)
+        else:
+            user.is_approved = False
+        db.commit()
+        db.refresh(user)
 
         token = create_access_token({"sub": str(user.id), "username": user.username, "role": user.role, "tv": 0})
 

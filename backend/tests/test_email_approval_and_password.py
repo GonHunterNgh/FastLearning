@@ -102,7 +102,16 @@ def test_token_approval_flow():
     })
     assert reg_res.status_code == 200
     student_id = reg_res.json()["user"]["id"]
-    assert reg_res.json()["is_approved"] is False
+    assert reg_res.json()["is_approved"] is True
+
+    # Giả lập tài khoản chưa duyệt để kiểm thử cơ chế phê duyệt bằng token bảo mật 1-click
+    db_unapprove = SessionLocal()
+    try:
+        user_to_unapprove = db_unapprove.query(models.User).filter(models.User.id == student_id).first()
+        user_to_unapprove.is_approved = False
+        db_unapprove.commit()
+    finally:
+        db_unapprove.close()
 
     # 2. Student cannot login yet
     login_fail = client.post("/api/auth/login", json={

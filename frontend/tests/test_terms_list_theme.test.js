@@ -24,3 +24,11 @@ test('TermsList provides POS (Part of Speech) selection pills and state for addi
   assert.match(termsListContent, /pos:\s*newPos\s*\|\|\s*null/, 'Must save pos attribute when creating new card');
 });
 
+test('TermsList auto backfills missing IPA on edit start, save, and blur', () => {
+  const termsListContent = fs.readFileSync(path.join(ROOT, 'src/components/TermsList.jsx'), 'utf8');
+  assert.match(termsListContent, /!card\.ipa\s*&&\s*clean/, 'Must check missing IPA on edit start');
+  assert.match(termsListContent, /fetchBatchPhonetics\(\[clean\]\)/, 'Must fetch phonetics on edit start');
+  assert.match(termsListContent, /!finalIpa/, 'Must verify missing IPA on save edit');
+  assert.match(termsListContent, /fetchBatchPhonetics\(\[editWord\.trim\(\)\]\)/, 'Must fetch phonetics on save edit');
+});
+

@@ -172,8 +172,15 @@ def apply_schema_migrations(target_engine=None) -> None:
         try:
             with eng.begin() as conn:
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_reminder_time ON users (reminder_time)"))
+                # One-time migration: Kích hoạt 1 lần duy nhất cho các tài khoản học viên cũ đang chờ duyệt
+                conn.execute(text("CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(100) PRIMARY KEY, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"))
+                marker = conn.execute(text("SELECT version FROM schema_migrations WHERE version = 'auto_approve_legacy_users_v1'")).fetchone()
+                if not marker:
+                    conn.execute(text("UPDATE users SET is_approved = TRUE WHERE is_approved = FALSE OR is_approved IS NULL"))
+                    conn.execute(text("INSERT INTO schema_migrations (version) VALUES ('auto_approve_legacy_users_v1')"))
+                    logger.info("✅ Đã kích hoạt 1 lần cho học viên cũ đang chờ duyệt")
         except Exception as ex:
-            logger.warning("Lỗi tạo index ix_users_reminder_time: %s", ex)
+            logger.warning("Lỗi cấu hình users migration: %s", ex)
 
 
 try:

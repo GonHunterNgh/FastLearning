@@ -2,6 +2,32 @@
 <html lang="vi" data-theme="light">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      (function() {
+        try {
+          var pathname = window.location.pathname || '';
+          if (pathname === '/' || pathname === '/index.html' || pathname === '') {
+            return;
+          }
+          var token = localStorage.getItem('quizfast_token_v1');
+          var user = localStorage.getItem('quizfast_user_v1');
+          if (!token || !user) {
+            var params = new URLSearchParams(window.location.search || '');
+            var invite = params.get('invite');
+            var returnUrl = window.location.pathname + window.location.search;
+            if (invite) {
+              window.location.replace('/?auth=register&invite=' + encodeURIComponent(invite));
+            } else if (returnUrl && returnUrl !== '/home' && returnUrl !== '/') {
+              window.location.replace('/?auth=login&returnUrl=' + encodeURIComponent(returnUrl));
+            } else {
+              window.location.replace('/?auth=login');
+            }
+          }
+        } catch (e) {
+          window.location.replace('/?auth=login');
+        }
+      })();
+    </script>
     <link rel="icon" type="image/x-icon" href="/favicon.ico?v=3" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=3" />
     <link rel="icon" type="image/png" sizes="192x192" href="/logo192.png?v=3" />

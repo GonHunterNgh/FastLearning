@@ -8978,4 +8978,49 @@ select:focus {
   }
 }
 
+/* Batch Fill Missing Examples UI */
+.btn-batch-fill-examples {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #f59e0b !important;
+  background: rgba(245, 158, 11, 0.08) !important;
+  border: 1px solid rgba(245, 158, 11, 0.3) !important;
+  border-radius: var(--radius-sm, 6px);
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.btn-batch-fill-examples:hover {
+  background: rgba(245, 158, 11, 0.16) !important;
+  border-color: rgba(245, 158, 11, 0.5) !important;
+  transform: translateY(-1px);
+}
+
+.btn-batch-fill-label-desktop {
+  display: inline;
+}
+
+.btn-batch-fill-label-mobile {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .btn-batch-fill-examples {
+    padding: 4px 6px;
+    font-size: 11px;
+    gap: 3px;
+  }
+  .btn-batch-fill-label-desktop {
+    display: none;
+  }
+  .btn-batch-fill-label-mobile {
+    display: inline;
+  }
+}
+
 

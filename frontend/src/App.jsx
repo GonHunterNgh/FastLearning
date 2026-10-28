@@ -69,7 +69,6 @@ const CreateSetModal = React.lazy(() => import('./components/CreateSetModal'));
 const CreateVocabModal = React.lazy(() => import('./components/CreateVocabModal'));
 const SettingsModal = React.lazy(() => import('./components/SettingsModal'));
 const VoiceOnboardingModal = React.lazy(() => import('./components/VoiceOnboardingModal'));
-const AuthModal = React.lazy(() => import('./components/AuthModal'));
 const FeedbackModal = React.lazy(() => import('./components/FeedbackModal'));
 const HandsFreeAudioModal = React.lazy(() => import('./components/HandsFreeAudioModal'));
 const AnalyticsModal = React.lazy(() => import('./components/AnalyticsModal'));
@@ -121,9 +120,6 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isHandsFreeOpen, setIsHandsFreeOpen] = useState(false);
   const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
-  const [isAuthOpen, setIsAuthOpen] = useState(false);
-  const [authNotice, setAuthNotice] = useState('');
-  const [authInitialMode, setAuthInitialMode] = useState('login');
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
   const [isPushOnboardOpen, setIsPushOnboardOpen] = useState(false);
@@ -196,9 +192,7 @@ export default function App() {
           type: 'success',
           key: 'approved-ready',
         });
-        setAuthInitialMode('login');
-        setAuthNotice(`🎉 Tài khoản @${approvedUsername} của bạn đã được Quản trị viên kích hoạt! Vui lòng nhập mật khẩu để vào học ngay.`);
-        setIsAuthOpen(true);
+        window.location.href = `/?auth=login&username=${encodeURIComponent(approvedUsername)}`;
       } else if (!silent) {
         toast('Tài khoản của bạn vẫn đang chờ Quản trị viên phê duyệt.', {
           type: 'info',
@@ -335,9 +329,7 @@ export default function App() {
       sessionStorage.setItem('quizfast_invite_code', inviteParam);
 
       if (!currentUserRef.current) {
-        setAuthInitialMode('register');
-        setAuthNotice('Chào mừng bạn! Mã mời đã sẵn sàng — bạn có thể đăng ký để bắt đầu học ngay.');
-        setIsAuthOpen(true);
+        window.location.replace(`/?auth=register&invite=${encodeURIComponent(inviteParam)}`);
       }
     } catch (e) {
       console.warn('Invite code detection error:', e);
@@ -420,14 +412,24 @@ export default function App() {
     }
   }, []);
 
+  // Bắt buộc đăng nhập tại /home: Chưa đăng nhập tự động đẩy về trang chủ và mở form đăng nhập
+  useEffect(() => {
+    try {
+      const token = localStorage.getItem('quizfast_token_v1');
+      const user = localStorage.getItem('quizfast_user_v1');
+      if (!token || !user) {
+        window.location.replace('/?auth=login');
+      }
+    } catch {
+      window.location.replace('/?auth=login');
+    }
+  }, []);
+
   // Lắng nghe sự kiện phiên hết hạn từ các API request ngầm (401)
   useEffect(() => {
     const onAuthExpired = () => {
       handleLogout({ redirect: false });
-      toast('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', {
-        type: 'error',
-        key: 'auth-expired',
-      });
+      window.location.replace('/?auth=login');
     };
     window.addEventListener('auth:expired', onAuthExpired);
     return () => window.removeEventListener('auth:expired', onAuthExpired);
@@ -611,7 +613,6 @@ export default function App() {
       setActiveFolderId(migrated[0]?.id || null);
     }
     setCurrentUser(user);
-    setAuthNotice('');
     if (isPushNotificationSupported() && getNotificationPermissionState() === 'granted') {
       ensurePushSubscription(user?.id).catch((err) => console.warn(err));
     }
@@ -619,14 +620,7 @@ export default function App() {
 
   // Require login/register for member-only actions
   const requireAuth = (actionName, targetMode = 'register') => {
-    if (pendingUser) {
-      setAuthNotice(`Tài khoản "${pendingUser.full_name || pendingUser.username}" của bạn đang chờ Ban Quản trị kích hoạt. Tính năng ${actionName} sẽ mở khóa ngay sau khi tài khoản được duyệt.`);
-      setAuthInitialMode('pending_notice');
-    } else {
-      setAuthNotice(`Vui lòng đăng nhập hoặc tạo tài khoản để ${actionName}. Bạn hoàn toàn có thể tự do học và luyện tập toàn bộ các bộ từ mẫu có sẵn bên dưới!`);
-      setAuthInitialMode(targetMode);
-    }
-    setIsAuthOpen(true);
+    window.location.href = targetMode === 'login' ? '/?auth=login' : '/?auth=register';
   };
 
   const handleOpenCreateSet = () => {
@@ -1066,6 +1060,13 @@ export default function App() {
     );
     updateSets(updatedSets);
   }, [activeSet, sets, updateSets]);
+
+  const handleUpdateSet = useCallback((updatedSet) => {
+    if (!updatedSet || !updatedSet.id) return;
+    const current = setsRef.current || sets;
+    const updatedSets = current.map((s) => (s.id === updatedSet.id ? updatedSet : s));
+    updateSets(updatedSets);
+  }, [sets, updateSets]);
 
   const handleImportSet = useCallback((newSetOrSets, targetFolderId = null) => {
     const toAdd = Array.isArray(newSetOrSets) ? newSetOrSets : [newSetOrSets];
@@ -1717,9 +1718,7 @@ export default function App() {
         onStartGlobalDue={handleStartGlobalDue}
         onOpenDailyDueModal={() => setIsDailyGreetingOpen(true)}
         onOpenAuth={() => {
-          setAuthNotice('');
-          setAuthInitialMode('login');
-          setIsAuthOpen(true);
+          window.location.href = '/?auth=login';
         }}
         adminViewMode={adminViewMode}
         onToggleAdminViewMode={handleToggleAdminViewMode}
@@ -1915,6 +1914,7 @@ export default function App() {
                 onCreateSet={handleOpenCreateSet}
                 onOpenCreateVocab={handleOpenCreateVocab}
                 onOpenImport={handleOpenImport}
+                onUpdateSet={handleUpdateSet}
               />
             ) : (
             <>
@@ -1975,6 +1975,7 @@ export default function App() {
                 onSelectSet={handleSelectSet}
                 onStartSetDue={handleStartSetDue}
                 onUpdateSets={handleUpdateSetsFromLearn}
+                onUpdateSet={handleUpdateSet}
                 onToggleStar={handleToggleStar}
                 autoPlayDefault={appSettings.autoPlayAudio}
                 onCardChange={handleCardChange}
@@ -2096,21 +2097,6 @@ export default function App() {
           </Suspense>
         )}
 
-        {isAuthOpen && (
-          <Suspense fallback={null}>
-            <AuthModal
-              isOpen={isAuthOpen}
-              onClose={() => {
-                setIsAuthOpen(false);
-                setAuthNotice('');
-              }}
-              initialMode={authInitialMode}
-              notice={authNotice}
-              onLoginSuccess={handleLoginSuccess}
-              onRegisterPending={handleRegisterPending}
-            />
-          </Suspense>
-        )}
 
         {isAdminOpen && (
           <Suspense fallback={null}>

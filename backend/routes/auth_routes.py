@@ -1,3 +1,4 @@
+import os
 import re
 import secrets
 import html
@@ -5,6 +6,7 @@ import json
 import time
 import math
 import logging
+from datetime import datetime, timedelta, timezone
 from collections import defaultdict
 from typing import Optional, List, Dict
 from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Query, Request
@@ -96,10 +98,34 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
         and secrets.compare_digest(req.invite_code.strip(), config.INVITE_CODE)
     )
 
+    # V1 (C3): Kiểm soát chế độ đăng ký & Circuit Breaker chống bot spam làm cạn kiệt quota AI/TTS & email admin
+    reg_mode = (os.getenv("REGISTRATION_MODE") or "open").lower().strip()
+    if reg_mode == "closed":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tính năng đăng ký tài khoản mới hiện đang tạm đóng để bảo trì hệ thống.",
+        )
+    if reg_mode == "invite_only" and not has_valid_invite:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Hệ thống đang ở chế độ giới hạn, yêu cầu mã mời hợp lệ để đăng ký.",
+        )
+
+    # Circuit Breaker: Giới hạn tối đa số lượt đăng ký thành công trong 1 giờ
+    max_hourly_reg = int(os.getenv("MAX_HOURLY_REGISTRATIONS", "200"))
+    one_hour_ago = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)
+    recent_reg_count = db.query(User.id).filter(User.created_at >= one_hour_ago).count()
+    if recent_reg_count >= max_hourly_reg:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Hệ thống đang tiếp nhận lượng đăng ký lớn. Vui lòng thử lại sau 1 giờ hoặc liên hệ Quản trị viên.",
+        )
+
     for _attempt in range(2):
         try:
             is_first_user = db.query(User.id).first() is None
-            is_approved = True if (is_first_user or has_valid_invite) else False
+            # Học viên mới được tự động kích hoạt ngay để vào học (auto-approved)
+            is_approved = True
             role = "admin" if is_first_user else "user"
 
             new_user = User(
@@ -119,52 +145,37 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
                 raise
             continue
 
-    if is_approved:
-        token = create_access_token({"sub": str(new_user.id), "username": new_user.username, "role": new_user.role, "tv": new_user.token_version or 0})
-        return {
-            "success": True,
-            "is_approved": True,
-            "message": (
-                "Đăng ký thành công! Bạn là Quản trị viên đầu tiên của hệ thống."
-                if is_first_user
-                else "Đăng ký thành công! Tài khoản của bạn đã được kích hoạt ngay bằng mã mời."
-            ),
-            "access_token": token,
-            "token_type": "bearer",
-            "user": {
-                "id": new_user.id,
-                "username": new_user.username,
-                "full_name": new_user.full_name,
-                "role": new_user.role,
-                "is_approved": new_user.is_approved,
-                "class_name": new_user.class_name,
-                "reminder_time": get_user_reminder_times_list(new_user)[0],
-                "reminder_times": get_user_reminder_times_list(new_user),
-            },
-        }
-    else:
-        background_tasks.add_task(
-            send_new_user_notification_sync,
-            new_user.username,
-            new_user.full_name,
-            new_user.created_at,
-            new_user.id,
-        )
-        return {
-            "success": True,
-            "is_approved": False,
-            "message": "Đăng ký thành công! Tài khoản của bạn đang chờ Quản trị viên phê duyệt.",
-            "user": {
-                "id": new_user.id,
-                "username": new_user.username,
-                "full_name": new_user.full_name,
-                "role": new_user.role,
-                "is_approved": new_user.is_approved,
-                "class_name": new_user.class_name,
-                "reminder_time": get_user_reminder_times_list(new_user)[0],
-                "reminder_times": get_user_reminder_times_list(new_user),
-            },
-        }
+    # Bắt buộc gửi email thông báo tới Admin Gmail mỗi khi có tài khoản mới đăng ký
+    background_tasks.add_task(
+        send_new_user_notification_sync,
+        new_user.username,
+        new_user.full_name,
+        new_user.created_at,
+        new_user.id,
+    )
+
+    token = create_access_token({"sub": str(new_user.id), "username": new_user.username, "role": new_user.role, "tv": new_user.token_version or 0})
+    return {
+        "success": True,
+        "is_approved": True,
+        "message": (
+            "Đăng ký thành công! Bạn là Quản trị viên đầu tiên của hệ thống."
+            if is_first_user
+            else "Đăng ký thành công! Tài khoản của bạn đã được kích hoạt ngay."
+        ),
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {
+            "id": new_user.id,
+            "username": new_user.username,
+            "full_name": new_user.full_name,
+            "role": new_user.role,
+            "is_approved": new_user.is_approved,
+            "class_name": new_user.class_name,
+            "reminder_time": get_user_reminder_times_list(new_user)[0],
+            "reminder_times": get_user_reminder_times_list(new_user),
+        },
+    }
 
 # Account Lockout Protection (Max 5 consecutive failed attempts -> 15 min lock)
 _failed_login_attempts: Dict[str, List[float]] = defaultdict(list)
