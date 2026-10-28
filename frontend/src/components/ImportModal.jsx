@@ -202,9 +202,12 @@ export default function ImportModal({
 
   // Watch activeImportJob lifecycle (queued/processing -> completed/failed)
   useEffect(() => {
-    if (!activeImportJob) {
+    if (!activeImportJob || activeImportJob.status === 'queued' || activeImportJob.status === 'processing') {
       initialJobStatusRef.current = null;
-      return;
+      if (activeImportJob?.job_id && handledJobIdRef.current !== activeImportJob.job_id) {
+        handledJobIdRef.current = null;
+      }
+      if (!activeImportJob) return;
     }
 
     if (activeImportJob.status === 'completed') {
@@ -324,6 +327,8 @@ export default function ImportModal({
       });
 
       if (onStartBatchImport) {
+        initialJobStatusRef.current = null;
+        handledJobIdRef.current = null;
         onStartBatchImport({
           items,
           selectedFolderId: selectedFolderId || null,
@@ -359,6 +364,8 @@ export default function ImportModal({
       setIsLoading(false);
 
       if (onStartImportJob) {
+        initialJobStatusRef.current = null;
+        handledJobIdRef.current = null;
         onStartImportJob({
           ...enqueueData,
           url: targetUrl,

@@ -2140,7 +2140,7 @@ export default function App() {
           <Suspense fallback={null}>
             <BackgroundImportWidget
               job={activeBatchJob || activeImportJob}
-              onOpenModal={() => setIsImportOpen(true)}
+              onOpenModal={handleOpenImport}
               onCancelJob={activeBatchJob ? handleCancelBatchImport : handleCancelImportJob}
               onDismissToast={handleDismissImportToast}
               onLearnNow={handleLearnNowImported}

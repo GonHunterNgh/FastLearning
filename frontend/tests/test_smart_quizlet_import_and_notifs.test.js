@@ -42,6 +42,13 @@ test('ImportModal.jsx: supports smart link extraction, title auto-suggestion and
   // Must prevent auto-close if modal opens with stale completed job
   assert.ok(source.includes("initialJobStatusRef.current === 'completed'"), 'Must guard against closing on stale completed jobs');
   assert.ok(source.includes("initialJobStatusRef.current !== 'completed'"), 'Must not display completed theater on stale completed jobs');
+
+  // Must reset stale completed guard when a new job starts so re-entrant imports auto-close properly
+  assert.ok(
+    source.includes("activeImportJob.status === 'queued' || activeImportJob.status === 'processing'") &&
+    source.includes('initialJobStatusRef.current = null'),
+    'Must reset stale completed guard when a new job is queued or processing'
+  );
 });
 
 test('App.jsx: resets completed jobs on modal open and consolidates batch notifications', () => {
@@ -52,6 +59,13 @@ test('App.jsx: resets completed jobs on modal open and consolidates batch notifi
     source.includes("activeImportJob.status === 'completed'") &&
     source.includes('setActiveImportJob(null)'),
     'handleOpenImport must clear completed activeImportJob'
+  );
+
+  // BackgroundImportWidget must route modal opening through handleOpenImport for clean state
+  assert.ok(
+    source.includes('<BackgroundImportWidget') &&
+    source.includes('onOpenModal={handleOpenImport}'),
+    'BackgroundImportWidget must wire onOpenModal to handleOpenImport'
   );
 
   // Batch loop must NOT call new Notification inside the loop
