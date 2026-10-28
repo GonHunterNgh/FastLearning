@@ -4,7 +4,7 @@ import smtplib
 import asyncio
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 
 import json
 import urllib.request
@@ -99,7 +99,15 @@ def send_new_user_notification_sync(username: str, full_name: str, created_at: d
         print("⚠️ [Email] Chưa cấu hình bất kỳ phương thức gửi email nào (Resend, Brevo hoặc SMTP). Bỏ qua gửi email.")
         return False
 
-    created_time_str = (created_at or datetime.now()).strftime("%H:%M:%S ngày %d/%m/%Y")
+    vn_tz = timezone(timedelta(hours=7))
+    if created_at:
+        if created_at.tzinfo is None:
+            vn_time = created_at + timedelta(hours=7)
+        else:
+            vn_time = created_at.astimezone(vn_tz)
+    else:
+        vn_time = datetime.now(vn_tz)
+    created_time_str = vn_time.strftime("%H:%M:%S ngày %d/%m/%Y (Giờ VN)")
     safe_username = html.escape(username or "")
     safe_full_name = html.escape(full_name or username or "")
     subject = f"🔔 [QuizFast] Có học viên mới đăng ký: @{username}"
