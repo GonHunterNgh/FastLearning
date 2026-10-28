@@ -99,7 +99,8 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
     for _attempt in range(2):
         try:
             is_first_user = db.query(User.id).first() is None
-            is_approved = True if (is_first_user or has_valid_invite) else False
+            # Học viên mới được tự động kích hoạt ngay để vào học (auto-approved)
+            is_approved = True
             role = "admin" if is_first_user else "user"
 
             new_user = User(
@@ -119,52 +120,37 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
                 raise
             continue
 
-    if is_approved:
-        token = create_access_token({"sub": str(new_user.id), "username": new_user.username, "role": new_user.role, "tv": new_user.token_version or 0})
-        return {
-            "success": True,
-            "is_approved": True,
-            "message": (
-                "Đăng ký thành công! Bạn là Quản trị viên đầu tiên của hệ thống."
-                if is_first_user
-                else "Đăng ký thành công! Tài khoản của bạn đã được kích hoạt ngay bằng mã mời."
-            ),
-            "access_token": token,
-            "token_type": "bearer",
-            "user": {
-                "id": new_user.id,
-                "username": new_user.username,
-                "full_name": new_user.full_name,
-                "role": new_user.role,
-                "is_approved": new_user.is_approved,
-                "class_name": new_user.class_name,
-                "reminder_time": get_user_reminder_times_list(new_user)[0],
-                "reminder_times": get_user_reminder_times_list(new_user),
-            },
-        }
-    else:
-        background_tasks.add_task(
-            send_new_user_notification_sync,
-            new_user.username,
-            new_user.full_name,
-            new_user.created_at,
-            new_user.id,
-        )
-        return {
-            "success": True,
-            "is_approved": False,
-            "message": "Đăng ký thành công! Tài khoản của bạn đang chờ Quản trị viên phê duyệt.",
-            "user": {
-                "id": new_user.id,
-                "username": new_user.username,
-                "full_name": new_user.full_name,
-                "role": new_user.role,
-                "is_approved": new_user.is_approved,
-                "class_name": new_user.class_name,
-                "reminder_time": get_user_reminder_times_list(new_user)[0],
-                "reminder_times": get_user_reminder_times_list(new_user),
-            },
-        }
+    # Bắt buộc gửi email thông báo tới Admin Gmail mỗi khi có tài khoản mới đăng ký
+    background_tasks.add_task(
+        send_new_user_notification_sync,
+        new_user.username,
+        new_user.full_name,
+        new_user.created_at,
+        new_user.id,
+    )
+
+    token = create_access_token({"sub": str(new_user.id), "username": new_user.username, "role": new_user.role, "tv": new_user.token_version or 0})
+    return {
+        "success": True,
+        "is_approved": True,
+        "message": (
+            "Đăng ký thành công! Bạn là Quản trị viên đầu tiên của hệ thống."
+            if is_first_user
+            else "Đăng ký thành công! Tài khoản của bạn đã được kích hoạt ngay."
+        ),
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {
+            "id": new_user.id,
+            "username": new_user.username,
+            "full_name": new_user.full_name,
+            "role": new_user.role,
+            "is_approved": new_user.is_approved,
+            "class_name": new_user.class_name,
+            "reminder_time": get_user_reminder_times_list(new_user)[0],
+            "reminder_times": get_user_reminder_times_list(new_user),
+        },
+    }
 
 # Account Lockout Protection (Max 5 consecutive failed attempts -> 15 min lock)
 _failed_login_attempts: Dict[str, List[float]] = defaultdict(list)

@@ -23,8 +23,23 @@ def clean_test_users():
     yield
     limiter.reset()
 
-def test_register_with_default_env_no_auto_approve():
-    """P5: Khi không cấu hình INVITE_CODE trong env, nhập vip2026 không được tự duyệt."""
+def test_register_auto_approves_and_issues_token():
+    """Học viên mới đăng ký tài khoản tự động được kích hoạt và cấp token vào học ngay."""
+    res = client.post("/api/auth/register", json={
+        "username": "no_invite_tester",
+        "password": "password123",
+        "full_name": "No Invite User",
+    })
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["success"] is True
+    assert data["is_approved"] is True
+    assert data["user"]["role"] == "user"
+    assert "access_token" in data
+    assert data["access_token"] is not None
+
+def test_register_with_invite_also_auto_approves():
+    """Đăng ký tài khoản kèm mã mời vẫn tự động kích hoạt bình thường."""
     res = client.post("/api/auth/register", json={
         "username": "invite_tester",
         "password": "password123",
@@ -34,39 +49,30 @@ def test_register_with_default_env_no_auto_approve():
     assert res.status_code == 200, res.text
     data = res.json()
     assert data["success"] is True
-    assert data["is_approved"] is False
+    assert data["is_approved"] is True
+    assert data["user"]["role"] == "user"
+    assert "access_token" in data
+    assert data["access_token"] is not None
 
-def test_register_with_valid_invite_auto_approves(monkeypatch):
-    """Khi có cấu hình INVITE_CODE rõ ràng qua env, mã mời hợp lệ mới tự động duyệt."""
-    import config
-    monkeypatch.setattr(config, "INVITE_CODE", "custom_secret_2026")
+def test_register_enqueues_admin_notification(monkeypatch):
+    """Mỗi lượt đăng ký mới bắt buộc bắn background task gửi email thông báo tới Admin."""
+    called = []
+    def mock_send(username, full_name, created_at, user_id):
+        called.append((username, full_name))
+        return True
+
+    from routes import auth_routes
+    monkeypatch.setattr(auth_routes, "send_new_user_notification_sync", mock_send)
 
     res = client.post("/api/auth/register", json={
         "username": "invite_tester",
         "password": "password123",
-        "full_name": "Invite User",
-        "invite_code": "custom_secret_2026",
+        "full_name": "Notification Tester",
     })
     assert res.status_code == 200, res.text
-    data = res.json()
-    assert data["success"] is True
-    assert data["is_approved"] is True
-    assert data["user"]["role"] == "user" # Không tồn tại role VIP, là user bình thường
-    assert "access_token" in data
-    assert data["access_token"] is not None
-
-def test_register_without_invite_requires_approval():
-    """Tự vô web bình thường không có link mời thì phải chờ admin duyệt."""
-    res = client.post("/api/auth/register", json={
-        "username": "no_invite_tester",
-        "password": "password123",
-        "full_name": "No Invite User",
-    })
-    assert res.status_code == 200, res.text
-    data = res.json()
-    assert data["success"] is True
-    assert data["is_approved"] is False
-    assert data["user"]["role"] == "user"
+    assert len(called) == 1
+    assert called[0][0] == "invite_tester"
+    assert called[0][1] == "Notification Tester"
 
 def test_tts_rate_limit_authenticated_user_30_per_min(monkeypatch):
     """Người đã đăng nhập được tối đa 30 từ âm thanh mới / phút, từ thứ 31 bị 429."""

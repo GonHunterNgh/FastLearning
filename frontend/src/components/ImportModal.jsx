@@ -1220,7 +1220,6 @@ export default function ImportModal({
                   <span style={{ fontSize: 14, color: 'var(--text-primary)', fontWeight: 500 }}>
                     Tự động tạo phiên âm IPA cho từ vựng (Khuyên dùng)
                   </span>
-
                 </label>
                 <span className="form-hint" style={{ marginTop: 4, marginLeft: 28, display: 'block' }}>
                   Nếu bỏ tick, học phần sẽ không tạo sẵn IPA. Bạn có thể bấm nút tạo IPA cho từng từ bất cứ lúc nào khi học.
@@ -1379,34 +1378,9 @@ export default function ImportModal({
                   <span style={{ fontSize: 14, color: 'var(--text-primary)', fontWeight: 500 }}>
                     Tự động tạo phiên âm IPA cho từ vựng (Khuyên dùng)
                   </span>
-
                 </label>
                 <span className="form-hint" style={{ marginTop: 4, marginLeft: 28, display: 'block' }}>
                   Nếu bỏ tick, học phần sẽ không tạo sẵn IPA. Bạn có thể bấm nút tạo IPA cho từng từ bất cứ lúc nào khi học.
-                </span>
-              </div>
-
-              <div className="form-group" style={{ marginTop: 10 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', userSelect: 'none' }}>
-                  <input
-                    type="checkbox"
-                    id="chk-auto-examples-text"
-                    checked={autoGenerateExamples}
-                    onChange={(e) => setAutoGenerateExamples(e.target.checked)}
-                    style={{
-                      width: 18,
-                      height: 18,
-                      accentColor: 'var(--accent-blue)',
-                      cursor: 'pointer',
-                      borderRadius: 4,
-                    }}
-                  />
-                  <span style={{ fontSize: 14, color: 'var(--text-primary)', fontWeight: 500 }}>
-                    Tự động tạo câu ví dụ bằng AI theo nghĩa từ (CEFR B1)
-                  </span>
-                </label>
-                <span className="form-hint" style={{ marginTop: 4, marginLeft: 28, display: 'block' }}>
-                  AI sẽ tự động tạo câu ví dụ tiếng Anh và dịch tiếng Việt cho những từ chưa có ví dụ.
                 </span>
               </div>
             </>

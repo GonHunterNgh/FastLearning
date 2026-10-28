@@ -172,8 +172,10 @@ def apply_schema_migrations(target_engine=None) -> None:
         try:
             with eng.begin() as conn:
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_reminder_time ON users (reminder_time)"))
+                # Tự động kích hoạt các tài khoản học viên cũ đang chờ duyệt để vào học ngay
+                conn.execute(text("UPDATE users SET is_approved = TRUE WHERE is_approved = FALSE OR is_approved IS NULL"))
         except Exception as ex:
-            logger.warning("Lỗi tạo index ix_users_reminder_time: %s", ex)
+            logger.warning("Lỗi cấu hình users migration: %s", ex)
 
 
 try:

@@ -1013,7 +1013,7 @@
           <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Tên đăng nhập (viết liền không dấu)</label>
           <input id="regUsername" type="text" required placeholder="nguyenvana" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
         </div>
-        <div style="margin-bottom: 14px;">
+        <div style="margin-bottom: 14px; display: none;">
           <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Mã mời (nếu có)</label>
           <input id="regInvite" type="text" placeholder="Nhập mã mời để duyệt nhanh" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
         </div>
@@ -1392,7 +1392,7 @@
           switchAuthTab('login');
           return;
         }
-        // Đăng ký kèm mã mời hợp lệ -> server trả access_token + user (đã duyệt):
+        // Đăng ký thành công -> server trả access_token + user (đã tự động kích hoạt):
         // lưu session TRƯỚC khi qua /home, không thì rớt vào guest (bug cũ).
         try {
           if (data.access_token) localStorage.setItem('quizfast_token_v1', data.access_token);
@@ -1400,9 +1400,22 @@
           sessionStorage.removeItem('explicit_logged_out');
         } catch (err) {}
         if (btn) {
-          btn.innerHTML = '<span>Đăng ký thành công! Đang chuyển hướng...</span>';
+          btn.innerHTML = '<span>Đăng ký thành công! Đang vào học...</span>';
         }
-        window.location.replace('/home');
+        var targetUrl = '/home';
+        try {
+          var params = new URLSearchParams(window.location.search);
+          var ret = params.get('returnUrl');
+          if (ret && ret.startsWith('/') && !ret.startsWith('//') && !ret.includes('\\')) {
+            try {
+              var parsed = new URL(ret, window.location.origin);
+              if (parsed.origin === window.location.origin) {
+                targetUrl = parsed.pathname + parsed.search + parsed.hash;
+              }
+            } catch (e) {}
+          }
+        } catch (e) {}
+        window.location.replace(targetUrl);
       } catch (err) {
         if (btn) {
           btn.disabled = false;

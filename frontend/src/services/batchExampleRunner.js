@@ -122,20 +122,31 @@ export async function runBatchFillExamples(cards = [], options = {}) {
   // 4. Construct patched cards preserving unmodified cards
   const patchedCards = cards.map((c) => {
     const resItem = resultsMap.get(String(c.id));
-    if (!resItem) return c;
+    if (resItem) {
+      const updated = {
+        ...c,
+        example: resItem.example || c.example || '',
+        example_vi: resItem.example_vi || c.example_vi || '',
+      };
 
-    const updated = {
-      ...c,
-      example: resItem.example || c.example || '',
-      example_vi: resItem.example_vi || c.example_vi || '',
-    };
+      // Also populate IPA if card lacked IPA and deterministic IPA was returned
+      if ((!c.ipa || !String(c.ipa).trim()) && resItem.ipa) {
+        updated.ipa = resItem.ipa;
+      }
 
-    // Also populate IPA if card lacked IPA and deterministic IPA was returned
-    if ((!c.ipa || !String(c.ipa).trim()) && resItem.ipa) {
-      updated.ipa = resItem.ipa;
+      return updated;
     }
 
-    return updated;
+    // F2: Even if example generation failed, apply CMUdict IPA if card lacked one
+    const failItem = allFailures.find((f) => String(f.id) === String(c.id));
+    if (failItem && failItem.ipa && (!c.ipa || !String(c.ipa).trim())) {
+      return {
+        ...c,
+        ipa: failItem.ipa,
+      };
+    }
+
+    return c;
   });
 
   return {

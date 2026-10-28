@@ -43,7 +43,7 @@ def test_auth_full_flow():
     admin_token = data["access_token"]
     assert admin_token is not None
 
-    # 2. Register Student User -> Should be User & NOT Approved
+    # 2. Register Student User -> Should be User & Auto-Approved
     res2 = client.post("/api/auth/register", json={
         "username": "student_an",
         "password": "password123",
@@ -52,9 +52,18 @@ def test_auth_full_flow():
     assert res2.status_code == 200, res2.text
     data2 = res2.json()
     assert data2["success"] is True
-    assert data2["is_approved"] is False
+    assert data2["is_approved"] is True
     assert data2["user"]["role"] == "user"
     student_id = data2["user"]["id"]
+
+    # Giả lập tài khoản bị unapproved để kiểm thử luồng admin phê duyệt và quản lý tài khoản
+    db = SessionLocal()
+    try:
+        st_user = db.query(models.User).filter(models.User.id == student_id).first()
+        st_user.is_approved = False
+        db.commit()
+    finally:
+        db.close()
 
     # 3. Student tries to login before approval -> Should get 403 Forbidden
     login_res = client.post("/api/auth/login", json={

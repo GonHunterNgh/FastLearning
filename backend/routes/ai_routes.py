@@ -44,7 +44,7 @@ class SenseExamplesRequest(BaseModel):
 class BatchFillItem(BaseModel):
     id: str = Field(..., description="Card ID")
     term: str = Field(..., min_length=1, max_length=150, description="English term")
-    definition: str = Field(..., min_length=1, max_length=500, description="Definition serving as semantic anchor")
+    definition: str = Field("", min_length=0, max_length=500, description="Definition serving as semantic anchor")
     pos: Optional[str] = Field(None, description="Part of speech tag (n, v, adj...)")
     needs_ipa: bool = Field(False, description="Whether to also generate US IPA for this term")
 

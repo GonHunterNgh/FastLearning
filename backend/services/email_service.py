@@ -102,25 +102,10 @@ def send_new_user_notification_sync(username: str, full_name: str, created_at: d
     created_time_str = (created_at or datetime.now()).strftime("%H:%M:%S ngày %d/%m/%Y")
     safe_username = html.escape(username or "")
     safe_full_name = html.escape(full_name or username or "")
-    subject = f"🔔 [QuizFast] Có thành viên mới đăng ký: @{username}"
+    subject = f"🔔 [QuizFast] Có học viên mới đăng ký: @{username}"
 
     app_base_url = (os.getenv("APP_URL") or os.getenv("RENDER_EXTERNAL_URL") or "https://fastlearning.onrender.com").rstrip("/")
-    approval_btn_html = ""
-    approval_plain_text = ""
-    if user_id:
-        token = create_approval_token(user_id, username)
-        approval_url = f"{app_base_url}/api/admin/approve-by-token?token={token}"
-        approval_btn_html = f"""
-        <div style="text-align: center; margin: 24px 0 16px 0;">
-          <a href="{approval_url}" target="_blank" style="background: #22c55e; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 700; font-size: 15px; display: inline-block; box-shadow: 0 4px 12px rgba(34, 197, 94, 0.4);">
-            ✅ Phê duyệt thành viên này ngay
-          </a>
-          <p style="color: #939bb4; font-size: 12px; margin-top: 8px;">
-            (Mở liên kết rồi bấm nút Xác nhận phê duyệt • Link chỉ dùng được 1 lần • Hạn 48 giờ)
-          </p>
-        </div>
-        """
-        approval_plain_text = f"\n👉 Mở liên kết sau rồi bấm nút Xác nhận phê duyệt (Link chỉ dùng được 1 lần • Hạn 48 giờ):\n{approval_url}\n"
+    admin_manage_url = f"{app_base_url}/home"
 
     html_content = f"""<!DOCTYPE html>
 <html>
@@ -135,16 +120,16 @@ def send_new_user_notification_sync(username: str, full_name: str, created_at: d
     .info-row {{ display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 14px; }}
     .info-label {{ color: #939bb4; font-weight: 600; }}
     .info-value {{ color: #ffffff; font-weight: 700; }}
-    .status-badge {{ background: rgba(234, 179, 8, 0.2); color: #eab308; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; }}
+    .status-badge {{ background: rgba(34, 197, 94, 0.2); color: #22c55e; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; }}
     .footer {{ margin-top: 24px; font-size: 12px; color: #939bb4; text-align: center; border-top: 1px solid #2e3856; padding-top: 16px; }}
   </style>
 </head>
 <body>
   <div class="container">
     <div class="badge">QuizFast Notification</div>
-    <h2>Yêu cầu phê duyệt thành viên mới</h2>
+    <h2>Thông báo học viên mới đăng ký</h2>
     <p style="color: #c9d1d9; font-size: 14px; line-height: 1.5;">
-      Xin chào Quản trị viên, một người dùng vừa đăng ký tài khoản trên hệ thống QuizFast và đang chờ bạn phê duyệt.
+      Xin chào Quản trị viên, một học viên vừa đăng ký tài khoản trên hệ thống QuizFast và đã được kích hoạt tự động để vào học ngay.
     </p>
 
     <div class="info-card">
@@ -157,19 +142,23 @@ def send_new_user_notification_sync(username: str, full_name: str, created_at: d
         <span class="info-value">{safe_full_name}</span>
       </div>
       <div class="info-row">
-        <span class="info-label">Thời gian:</span>
+        <span class="info-label">Thời gian đăng ký:</span>
         <span class="info-value">{created_time_str}</span>
       </div>
       <div class="info-row" style="margin-bottom: 0;">
         <span class="info-label">Trạng thái:</span>
-        <span class="status-badge">⏳ Chờ phê duyệt</span>
+        <span class="status-badge">✅ Đã kích hoạt</span>
       </div>
     </div>
 
-    {approval_btn_html}
+    <div style="text-align: center; margin: 24px 0 16px 0;">
+      <a href="{admin_manage_url}" target="_blank" style="background: #4255ff; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 700; font-size: 15px; display: inline-block; box-shadow: 0 4px 12px rgba(66, 85, 255, 0.4);">
+        🚀 Mở ứng dụng QuizFast
+      </a>
+    </div>
 
-    <p style="color: #c9d1d9; font-size: 13px;">
-      👉 Bạn cũng có thể đăng nhập vào tài khoản <strong>admin</strong> trên web và bấm vào nút <strong>"Quản trị"</strong> trên thanh menu để duyệt hoặc từ chối thành viên này.
+    <p style="color: #939bb4; font-size: 12px; text-align: center;">
+      (Bạn có thể vào mục <strong>"Quản trị"</strong> trong menu ứng dụng để phân lớp, đổi mật khẩu hoặc quản lý học viên này bất kỳ lúc nào)
     </p>
 
     <div class="footer">
@@ -184,13 +173,13 @@ def send_new_user_notification_sync(username: str, full_name: str, created_at: d
     msg["From"] = f"{mail_from_name} <{mail_from}>"
     msg["To"] = admin_email
 
-    plain_text = f"""[QuizFast] Có thành viên mới đăng ký tài khoản!
+    plain_text = f"""[QuizFast] Có học viên mới đăng ký tài khoản!
 Tên đăng nhập: @{username}
 Họ và tên: {full_name or username}
 Thời gian: {created_time_str}
-Trạng thái: Đang chờ Quản trị viên phê duyệt.
-{approval_plain_text}
-Vui lòng đăng nhập tài khoản admin để phê duyệt."""
+Trạng thái: ✅ Đã kích hoạt (Vào học ngay)
+Truy cập hệ thống: {admin_manage_url}
+Email này được gửi tự động từ hệ thống QuizFast."""
 
     msg.attach(MIMEText(plain_text, "plain", "utf-8"))
     msg.attach(MIMEText(html_content, "html", "utf-8"))

@@ -78,14 +78,8 @@ export default function BatchFillModal({
     onClose();
   };
 
-  const handleUndo = () => {
-    if (result && result.undoSnapshot && onSaveSet) {
-      onSaveSet({
-        ...set,
-        cards: result.undoSnapshot,
-      });
-      toast('Đã hoàn tác toàn bộ thay đổi câu ví dụ.', { type: 'info', key: 'batch_fill_undo' });
-    }
+  const handleDiscard = () => {
+    toast('Đã bỏ qua các thay đổi ví dụ mới.', { type: 'info', key: 'batch_fill_discard' });
     onClose();
   };
 
@@ -300,11 +294,11 @@ export default function BatchFillModal({
               <button
                 type="button"
                 className="btn btn-ghost"
-                onClick={handleUndo}
+                onClick={handleDiscard}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
               >
-                <RotateCcw size={14} />
-                Hoàn tác
+                <X size={14} />
+                Không lưu
               </button>
               <button
                 type="button"
