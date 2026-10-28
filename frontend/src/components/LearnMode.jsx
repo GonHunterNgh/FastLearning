@@ -47,6 +47,7 @@ function LearnMode({
   initialScope = 'all',
   onSelectSet,
   onUpdateSets,
+  onUpdateSet,
   onToggleStar,
   autoPlayDefault = false,
   onCardChange,
@@ -1655,6 +1656,14 @@ function LearnMode({
         <div className="learn-mode-terms-section" style={{ marginTop: 32 }}>
           <TermsList
             cards={set?.cards || []}
+            set={set}
+            onSaveSet={(updatedSet) => {
+              if (onUpdateSet) {
+                onUpdateSet(updatedSet);
+              } else if (onUpdateSets && sets) {
+                onUpdateSets(sets.map((s) => (s.id === updatedSet.id ? updatedSet : s)));
+              }
+            }}
             onToggleStar={onToggleStar}
             onDeleteCard={onDeleteCard}
             onAddCard={onAddCard}

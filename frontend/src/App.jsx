@@ -1067,6 +1067,13 @@ export default function App() {
     updateSets(updatedSets);
   }, [activeSet, sets, updateSets]);
 
+  const handleUpdateSet = useCallback((updatedSet) => {
+    if (!updatedSet || !updatedSet.id) return;
+    const current = setsRef.current || sets;
+    const updatedSets = current.map((s) => (s.id === updatedSet.id ? updatedSet : s));
+    updateSets(updatedSets);
+  }, [sets, updateSets]);
+
   const handleImportSet = useCallback((newSetOrSets, targetFolderId = null) => {
     const toAdd = Array.isArray(newSetOrSets) ? newSetOrSets : [newSetOrSets];
     if (toAdd.length === 0) return;
@@ -1915,6 +1922,7 @@ export default function App() {
                 onCreateSet={handleOpenCreateSet}
                 onOpenCreateVocab={handleOpenCreateVocab}
                 onOpenImport={handleOpenImport}
+                onUpdateSet={handleUpdateSet}
               />
             ) : (
             <>
@@ -1975,6 +1983,7 @@ export default function App() {
                 onSelectSet={handleSelectSet}
                 onStartSetDue={handleStartSetDue}
                 onUpdateSets={handleUpdateSetsFromLearn}
+                onUpdateSet={handleUpdateSet}
                 onToggleStar={handleToggleStar}
                 autoPlayDefault={appSettings.autoPlayAudio}
                 onCardChange={handleCardChange}

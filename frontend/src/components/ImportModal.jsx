@@ -32,6 +32,7 @@ import { parseCardTerm } from '../services/termParser';
 import { useModalGuards } from '../hooks/useModalGuards';
 import { buildChatGPTVocabPrompt } from '../services/chatgptPromptBuilder';
 import { toast } from '../services/toast';
+import { runBatchFillExamples } from '../services/batchExampleRunner.js';
 
 const ENGLISH_LEARNER_TIPS = [
   {
@@ -112,6 +113,7 @@ export default function ImportModal({
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [autoGenerateIpa, setAutoGenerateIpa] = useState(true);
+  const [autoGenerateExamples, setAutoGenerateExamples] = useState(false);
 
   // Tab 1: Scrape Quizlet
   const [quizletUrl, setQuizletUrl] = useState('');
@@ -410,6 +412,17 @@ export default function ImportModal({
           ...c,
           ipa: '',
         }));
+      }
+
+      if (autoGenerateExamples && cards.some((c) => !c.example || !c.example.trim())) {
+        try {
+          const batchRes = await runBatchFillExamples(cards);
+          if (batchRes && batchRes.patchedCards) {
+            cards = batchRes.patchedCards;
+          }
+        } catch (bErr) {
+          console.warn('Auto batch fill examples error during import:', bErr);
+        }
       }
 
       const finalTitle = setTitle.trim() || `Học phần mới (${cards.length} từ)`;
@@ -1213,6 +1226,30 @@ export default function ImportModal({
                   Nếu bỏ tick, học phần sẽ không tạo sẵn IPA. Bạn có thể bấm nút tạo IPA cho từng từ bất cứ lúc nào khi học.
                 </span>
               </div>
+
+              <div className="form-group" style={{ marginTop: 10 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', userSelect: 'none' }}>
+                  <input
+                    type="checkbox"
+                    id="chk-auto-examples-text"
+                    checked={autoGenerateExamples}
+                    onChange={(e) => setAutoGenerateExamples(e.target.checked)}
+                    style={{
+                      width: 18,
+                      height: 18,
+                      accentColor: 'var(--accent-blue)',
+                      cursor: 'pointer',
+                      borderRadius: 4,
+                    }}
+                  />
+                  <span style={{ fontSize: 14, color: 'var(--text-primary)', fontWeight: 500 }}>
+                    Tự động tạo câu ví dụ bằng AI theo nghĩa từ (CEFR B1)
+                  </span>
+                </label>
+                <span className="form-hint" style={{ marginTop: 4, marginLeft: 28, display: 'block' }}>
+                  AI sẽ tự động tạo câu ví dụ tiếng Anh và dịch tiếng Việt cho những từ chưa có ví dụ.
+                </span>
+              </div>
             </>
           )}
 
@@ -1346,6 +1383,30 @@ export default function ImportModal({
                 </label>
                 <span className="form-hint" style={{ marginTop: 4, marginLeft: 28, display: 'block' }}>
                   Nếu bỏ tick, học phần sẽ không tạo sẵn IPA. Bạn có thể bấm nút tạo IPA cho từng từ bất cứ lúc nào khi học.
+                </span>
+              </div>
+
+              <div className="form-group" style={{ marginTop: 10 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', userSelect: 'none' }}>
+                  <input
+                    type="checkbox"
+                    id="chk-auto-examples-text"
+                    checked={autoGenerateExamples}
+                    onChange={(e) => setAutoGenerateExamples(e.target.checked)}
+                    style={{
+                      width: 18,
+                      height: 18,
+                      accentColor: 'var(--accent-blue)',
+                      cursor: 'pointer',
+                      borderRadius: 4,
+                    }}
+                  />
+                  <span style={{ fontSize: 14, color: 'var(--text-primary)', fontWeight: 500 }}>
+                    Tự động tạo câu ví dụ bằng AI theo nghĩa từ (CEFR B1)
+                  </span>
+                </label>
+                <span className="form-hint" style={{ marginTop: 4, marginLeft: 28, display: 'block' }}>
+                  AI sẽ tự động tạo câu ví dụ tiếng Anh và dịch tiếng Việt cho những từ chưa có ví dụ.
                 </span>
               </div>
             </>
