@@ -321,29 +321,54 @@ function TermsList({
   const handleStartEdit = (card) => {
     setEditingCardId(card.id);
     const parsed = parseCardTerm(card.term);
-    setEditWord(parsed.cleanWord || card.term);
+    const clean = parsed.cleanWord || card.term;
+    setEditWord(clean);
     setEditPos(parsed.pos?.tag || resolvePos(card.pos)?.tag || '');
     setEditDef(card.definition || '');
     setEditIpa(card.ipa || '');
     setEditExample(card.example || parsed.exampleText || '');
     setEditExampleVi(card.example_vi || '');
+
+    // Tự động bù phiên âm nếu từ chưa có IPA (0 token, tra CMUdict offline)
+    if (!card.ipa && clean) {
+      fetchBatchPhonetics([clean])
+        .then((pMap) => {
+          if (pMap && pMap[clean]) {
+            setEditIpa((curr) => curr || pMap[clean]);
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const handleCancelEdit = () => {
     setEditingCardId(null);
   };
 
-  const handleSaveEdit = (e) => {
+  const handleSaveEdit = async (e) => {
     e.preventDefault();
     if (!editWord.trim() || !editDef.trim()) return;
     const finalTerm = editPos ? `${editWord.trim()} (${editPos})` : editWord.trim();
+    let finalIpa = editIpa.trim();
+
+    if (!finalIpa) {
+      try {
+        const pMap = await fetchBatchPhonetics([editWord.trim()]);
+        if (pMap && pMap[editWord.trim()]) {
+          finalIpa = pMap[editWord.trim()];
+        }
+      } catch (err) {
+        // non-blocking
+      }
+    }
+
     if (onUpdateCard) {
       onUpdateCard({
         id: editingCardId,
         term: finalTerm,
         pos: editPos || null,
         definition: editDef.trim(),
-        ipa: editIpa.trim(),
+        ipa: finalIpa,
         example: editExample.trim(),
         example_vi: editExampleVi.trim(),
       });
@@ -919,6 +944,22 @@ function TermsList({
                             setEditPos(parsed.pos.tag);
                           } else {
                             setEditWord(val);
+                          }
+                        }}
+                        onBlur={async () => {
+                          const clean = editWord.trim();
+                          if (clean && !editIpa.trim()) {
+                            setLoadingEditIpa(true);
+                            try {
+                              const phoneticsMap = await fetchBatchPhonetics([clean]);
+                              if (phoneticsMap && phoneticsMap[clean]) {
+                                setEditIpa(phoneticsMap[clean]);
+                              }
+                            } catch (e) {
+                              // non-blocking
+                            } finally {
+                              setLoadingEditIpa(false);
+                            }
                           }
                         }}
                         placeholder="VD: elaborate, abandon, resilient..."
