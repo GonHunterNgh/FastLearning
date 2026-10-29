@@ -60,6 +60,15 @@ def test_v1_registration_mode_invite_only(monkeypatch):
 def test_v1_hourly_registration_circuit_breaker(monkeypatch):
     monkeypatch.setenv("REGISTRATION_MODE", "open")
     
+    # Check invalid non-integer env string falls back gracefully to default without 500
+    monkeypatch.setenv("MAX_HOURLY_REGISTRATIONS", "invalid_num")
+    res_fallback = client.post("/api/auth/register", json={
+        "username": f"fallback_reg_{int(datetime.now().timestamp())}",
+        "password": "Password123!",
+        "full_name": "Fallback User"
+    })
+    assert res_fallback.status_code == 200
+
     # Check current count in last hour
     with engine.begin() as conn:
         one_hour_ago = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)

@@ -112,7 +112,10 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
         )
 
     # Circuit Breaker: Giới hạn tối đa số lượt đăng ký thành công trong 1 giờ
-    max_hourly_reg = int(os.getenv("MAX_HOURLY_REGISTRATIONS", "200"))
+    try:
+        max_hourly_reg = int(os.getenv("MAX_HOURLY_REGISTRATIONS", "200"))
+    except (ValueError, TypeError):
+        max_hourly_reg = 200
     one_hour_ago = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)
     recent_reg_count = db.query(User.id).filter(User.created_at >= one_hour_ago).count()
     if recent_reg_count >= max_hourly_reg:
