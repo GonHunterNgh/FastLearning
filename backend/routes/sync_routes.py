@@ -1,7 +1,8 @@
+import hashlib
 import json
 import re
 from typing import List, Dict, Any, Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session, joinedload
 from database import get_db
@@ -54,6 +55,7 @@ DEMO_SET_IDS = {"set-guest-trial", "set-guest-fun-daily"}
 
 @router.get("/data")
 def get_user_data(
+    request: Request,
     current_user: User = Depends(get_current_approved_user),
     db: Session = Depends(get_db),
 ):
@@ -91,13 +93,22 @@ def get_user_data(
 
     # Không tự động gom bộ từ mồ côi vào thư mục Demo/mặc định (ngăn hồi sinh thư mục đã xóa).
     # Chỉ trả về dữ liệu như đã lưu.
-
-    return {
+    payload = {
         "sets": formatted_sets,
         "folders": formatted_folders,
         "deleted_set_ids": deleted_ids,
         "deleted_folder_ids": deleted_folder_ids,
     }
+
+    # ETag theo nội dung payload: client lưu ETag kèm dữ liệu và gửi lại
+    # If-None-Match ở lần tải sau — dữ liệu chưa đổi thì trả 304 rỗng thay vì
+    # toàn bộ payload (vài trăm KB), client giữ nguyên snapshot local.
+    body = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    etag = f'"{hashlib.sha256(body).hexdigest()}"'
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(content=body, media_type="application/json", headers=headers)
 
 @router.post("/data")
 def save_user_data(

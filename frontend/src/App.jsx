@@ -442,6 +442,9 @@ export default function App() {
     // 1. Fetch user data from database
     fetchUserData()
       .then((cloudData) => {
+        // Server báo dữ liệu chưa đổi (ETag 304): snapshot local đã khớp cloud —
+        // bỏ qua toàn bộ merge/upload bên dưới (tránh bị hiểu nhầm là "server trống").
+        if (cloudData?.unchanged) return;
         const cloudSets = cloudData && Array.isArray(cloudData.sets) ? cloudData.sets : null;
         const rawCloudFolders = cloudData && Array.isArray(cloudData.folders) ? cloudData.folders : [];
         const cloudDeletedFolderIds = cloudData && Array.isArray(cloudData.deleted_folder_ids) ? cloudData.deleted_folder_ids : [];
