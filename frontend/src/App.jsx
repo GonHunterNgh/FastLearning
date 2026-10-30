@@ -751,7 +751,9 @@ export default function App() {
     let list = sets;
     if (activeFolderId) {
       const folder = folders.find((f) => f.id === activeFolderId);
-      list = folder && Array.isArray(folder.setIds) ? sets.filter((s) => folder.setIds.includes(s.id)) : [];
+      // Thư mục đang mở không còn tồn tại (id ma / đã bị xóa ở nơi khác):
+      // bỏ qua bộ lọc thay vì trả danh sách rỗng khiến cả app tưởng như mất hết bộ.
+      list = folder && Array.isArray(folder.setIds) ? sets.filter((s) => folder.setIds.includes(s.id)) : list;
     }
 
     if (!currentUser || !todaySchedules || todaySchedules.length === 0) {
@@ -1083,8 +1085,13 @@ export default function App() {
       toAdd.forEach((s) => {
         currentFolders = assignSetToFolder(currentFolders, targetFolderId, s.id);
       });
-      updateFolders(currentFolders);
-      setActiveFolderId(targetFolderId);
+      // Chỉ chuyển thư mục đang mở khi thư mục đích TỒN TẠI thật. Nhận phải id
+      // thư mục ma sẽ làm filteredSets rỗng và màn hình học hiện bộ trống,
+      // dù bộ vừa lưu hoàn toàn đúng.
+      if (currentFolders.some((f) => f.id === targetFolderId)) {
+        updateFolders(currentFolders);
+        setActiveFolderId(targetFolderId);
+      }
     }
   }, [updateSets, updateFolders]);
 
@@ -2005,6 +2012,7 @@ export default function App() {
               isOpen={isCreateSetOpen}
               onClose={() => setIsCreateSetOpen(false)}
               onSaveSet={handleImportSet}
+              onCreateFolder={handleCreateFolder}
               onOpenSettings={() => setIsSettingsOpen(true)}
               folders={folders}
               sets={sets}
