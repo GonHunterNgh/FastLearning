@@ -364,3 +364,34 @@ test('kokoroClient: positional urgency ensures the first uncached word gets high
 });
 
 
+
+test('kokoroClient: freezeOrder giữ nguyên thứ tự planner, không sắp xếp lại theo urgency', async () => {
+  const client = new KokoroClient();
+  client.pausePrefetch();
+  await client.prefetchWords(
+    [
+      { word: 'planned_first_low', urgency: 'low' },
+      { word: 'planned_second_high', urgency: 'high' },
+    ],
+    'bf_emma',
+    '0%',
+    { freezeOrder: true }
+  );
+  const queueWords = client._prefetchQueue.map((item) => item.word);
+  assert.deepEqual(queueWords, ['planned_first_low', 'planned_second_high'], 'freezeOrder phải giữ đúng thứ tự đã lập, high không được nhảy lên trước');
+  client.clearPrefetchQueue();
+});
+
+test('kokoroClient: item có delayMs riêng được lưu vào queue để dùng thay throttle urgency', async () => {
+  const client = new KokoroClient();
+  client.pausePrefetch();
+  await client.prefetchWords(
+    [{ word: 'phase2_word', urgency: 'low', delayMs: 5000 }],
+    'bf_emma',
+    '0%',
+    { freezeOrder: true }
+  );
+  assert.equal(client._prefetchQueue.length, 1);
+  assert.equal(client._prefetchQueue[0].delayMs, 5000, 'delayMs của planner phải được giữ trên queue item');
+  client.clearPrefetchQueue();
+});

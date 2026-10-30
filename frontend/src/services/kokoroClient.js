@@ -627,7 +627,8 @@ export class KokoroClient {
     const uncachedCardRanks = new Map();
 
     // Khi trượt cửa sổ sang thẻ mới, hạ cấp các mục cũ trong hàng đợi xuống 'low' để nhường quyền ưu tiên cho thẻ đang mở
-    if (options.reprioritizeWindow && this._prefetchQueue.length > 0) {
+    // Prefetch v2 (freezeOrder): thứ tự đã được planner tính 1 lần và đóng băng — không hạ cấp, không sắp xếp lại.
+    if (!options.freezeOrder && options.reprioritizeWindow && this._prefetchQueue.length > 0) {
       for (const existingItem of this._prefetchQueue) {
         existingItem.urgency = 'low';
       }
@@ -678,7 +679,7 @@ export class KokoroClient {
 
       const existingQueueIdx = this._prefetchQueue.findIndex((item) => item.cacheKey === cacheKey);
       if (existingQueueIdx !== -1) {
-        if (options.reprioritizeWindow) {
+        if (!options.freezeOrder && options.reprioritizeWindow) {
           this._prefetchQueue.splice(existingQueueIdx, 1);
         } else {
           continue;
@@ -693,14 +694,24 @@ export class KokoroClient {
         isHeadword,
         cardIndex,
         urgency: itemUrgency,
+        // Prefetch v2: độ trễ riêng do planner gán (ms, tính từ lúc gen XONG mục này).
+        // Có delayMs thì _processPrefetchQueue dùng thẳng, bỏ qua throttle theo urgency.
+        delayMs: (typeof itemWord === 'object' && itemWord !== null && typeof itemWord.delayMs === 'number')
+          ? itemWord.delayMs
+          : (typeof options.delayMs === 'number' ? options.delayMs : undefined),
       };
 
-      const itemWeight = getUrgencyWeight(queueItem);
-      const lowerIdx = this._prefetchQueue.findIndex((it) => getUrgencyWeight(it) < itemWeight);
-      if (lowerIdx !== -1) {
-        this._prefetchQueue.splice(lowerIdx, 0, queueItem);
-      } else {
+      if (options.freezeOrder) {
+        // Prefetch v2: giữ nguyên thứ tự planner đã tính — chỉ nối đuôi, không chèn theo trọng số.
         this._prefetchQueue.push(queueItem);
+      } else {
+        const itemWeight = getUrgencyWeight(queueItem);
+        const lowerIdx = this._prefetchQueue.findIndex((it) => getUrgencyWeight(it) < itemWeight);
+        if (lowerIdx !== -1) {
+          this._prefetchQueue.splice(lowerIdx, 0, queueItem);
+        } else {
+          this._prefetchQueue.push(queueItem);
+        }
       }
       enqueuedCount++;
     }
@@ -729,6 +740,7 @@ export class KokoroClient {
               isHeadword: true,
               cardIndex: cardIdx,
               urgency: options.urgency,
+              delayMs: typeof pair.delayMs === 'number' ? pair.delayMs : options.delayMs,
             });
           }
         }
@@ -739,6 +751,7 @@ export class KokoroClient {
               isHeadword: false,
               cardIndex: cardIdx,
               urgency: options.urgency || options.exampleUrgency,
+              delayMs: typeof pair.delayMs === 'number' ? pair.delayMs : options.delayMs,
             });
           }
         }
@@ -754,6 +767,7 @@ export class KokoroClient {
             isHeadword: true,
             cardIndex: i,
             urgency: options.urgency,
+            delayMs: options.delayMs,
           });
         }
         if (i < exs.length && exs[i] && String(exs[i]).trim()) {
@@ -762,6 +776,7 @@ export class KokoroClient {
             isHeadword: false,
             cardIndex: i,
             urgency: options.urgency || options.exampleUrgency,
+            delayMs: options.delayMs,
           });
         }
       }
@@ -801,12 +816,15 @@ export class KokoroClient {
           break;
         }
 
-        // Adaptive Throttling:
+        // Adaptive Throttling (độ trễ luôn tính từ lúc gen XONG mục này):
+        // - Prefetch v2: item có delayMs riêng (planner đã gán theo pha/khoảng cách dẫn trước) -> dùng thẳng.
         // - high urgency (thẻ kế tiếp N+1): 0ms delay (sinh tức thì liên tiếp)
         // - medium urgency (thẻ N+2): 200ms delay
         // - low urgency (ví dụ, thẻ 4+, nền): _throttleDelayMs (1000ms desktop / 1200ms mobile) để giữ mát thiết bị
         let delayMs = this._throttleDelayMs;
-        if (item.urgency === 'high') {
+        if (typeof item.delayMs === 'number') {
+          delayMs = item.delayMs;
+        } else if (item.urgency === 'high') {
           delayMs = 0;
         } else if (item.urgency === 'medium') {
           delayMs = 200;
