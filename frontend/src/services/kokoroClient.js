@@ -544,6 +544,12 @@ export class KokoroClient {
             });
           });
         } else {
+          // Guard: Nếu Worker không khả dụng, TUYỆT ĐỐI KHÔNG chạy In-Thread fallback cho prefetch ngầm
+          // vì sẽ chiếm dụng 100% main UI thread của trình duyệt, gây giật lag và nóng máy!
+          if (isPrefetch) {
+            console.warn('[Kokoro] Worker not available, skipping in-thread prefetch to preserve UI smoothness.');
+            return null;
+          }
           // In-thread fallback
           const tts = await this._getInThreadInstance();
           const audio = await tts.generate(cleanWord, {
@@ -553,9 +559,11 @@ export class KokoroClient {
           blob = audio.toBlob();
         }
 
-        // Lưu lại vào IndexedDB vĩnh viễn (kèm cơ chế LRU bảo vệ bộ nhớ)
-        saveLocalAudio(cacheKey, selectedVoice, cleanWord, blob).catch(() => {});
-        this._emitWordSynthesized({ word: cleanWord, voice: selectedVoice, blob, cacheKey });
+        if (blob) {
+          // Lưu lại vào IndexedDB vĩnh viễn (kèm cơ chế LRU bảo vệ bộ nhớ)
+          saveLocalAudio(cacheKey, selectedVoice, cleanWord, blob).catch(() => {});
+          this._emitWordSynthesized({ word: cleanWord, voice: selectedVoice, blob, cacheKey });
+        }
 
         return blob;
       } finally {

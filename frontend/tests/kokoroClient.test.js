@@ -395,3 +395,12 @@ test('kokoroClient: item có delayMs riêng được lưu vào queue để dùng
   assert.equal(client._prefetchQueue[0].delayMs, 5000, 'delayMs của planner phải được giữ trên queue item');
   client.clearPrefetchQueue();
 });
+
+test('kokoroClient: skips in-thread prefetch and returns null if worker is not available to protect UI smoothness', async () => {
+  const client = new KokoroClient();
+  client.status = 'ready';
+  client.worker = null;
+  // Giả lập môi trường không có worker, gọi synthesize với isPrefetch = true
+  const result = await client.synthesize('test_word', 'bf_emma', '0%', true);
+  assert.equal(result, null, 'Prefetch không được kích hoạt in-thread fallback nếu worker không tồn tại');
+});
