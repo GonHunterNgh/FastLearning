@@ -4,6 +4,7 @@ import { toast } from './toast.js';
 const TOKEN_KEY = 'quizfast_token_v1';
 const USER_KEY = 'quizfast_user_v1';
 const OFFLINE_SYNC_QUEUE_KEY = 'quizfast_offline_sync_queue_v1';
+const SYNC_ETAG_KEY = 'quizfast_sync_etag_v1';
 
 export function getOfflineSyncQueue() {
   if (typeof localStorage === 'undefined') return null;
@@ -90,6 +91,7 @@ export function setAuthSession(token, user) {
 export function clearAuthSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  localStorage.removeItem(SYNC_ETAG_KEY);
   clearOfflineSyncQueue();
   syncSnapshot = snapshotFromCloudData(null);
   pendingSyncPayload = null;
@@ -491,20 +493,65 @@ export async function refreshToken() {
   return null;
 }
 
-export async function fetchUserData() {
+// --- ETag cho /api/sync/data ---
+// Server đóng dấu phiên bản (ETag) theo đúng nội dung payload. Client lưu dấu
+// này kèm user id; lần tải sau gửi If-None-Match — dữ liệu chưa đổi thì server
+// trả 304 rỗng và fetchUserData trả { unchanged: true } để App bỏ qua merge.
+function getStoredSyncEtag(userId) {
+  if (!userId) return null;
+  try {
+    const raw = localStorage.getItem(SYNC_ETAG_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && parsed.userId === userId && typeof parsed.etag === 'string' ? parsed.etag : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeSyncEtag(userId, etag) {
+  if (!userId || !etag) return;
+  try {
+    localStorage.setItem(SYNC_ETAG_KEY, JSON.stringify({ userId, etag }));
+  } catch {
+    // localStorage đầy/không khả dụng: bỏ qua — lần sau tải full như cũ.
+  }
+}
+
+// Single-flight: nhiều caller gọi fetchUserData cùng lúc (effect mount, đổi
+// user…) chỉ tạo đúng 1 request — mọi caller dùng chung 1 promise đang bay.
+let fetchUserDataInFlight = null;
+
+export function fetchUserData() {
+  if (fetchUserDataInFlight) return fetchUserDataInFlight;
+  fetchUserDataInFlight = fetchUserDataOnce().finally(() => {
+    fetchUserDataInFlight = null;
+  });
+  return fetchUserDataInFlight;
+}
+
+async function fetchUserDataOnce() {
   const token = getAuthToken();
   if (!token) return null;
 
+  const userId = getCurrentUser()?.id ?? null;
+  const etag = getStoredSyncEtag(userId);
+  const headers = { Authorization: `Bearer ${token}` };
+  if (etag) headers['If-None-Match'] = etag;
+
   let res;
   try {
-    res = await fetch('/api/sync/data', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    res = await fetch('/api/sync/data', { headers });
   } catch (netErr) {
     const err = new Error('Không thể kết nối đến máy chủ.');
     err.isNetworkError = true;
     err.originalError = netErr;
     throw err;
+  }
+
+  if (res.status === 304) {
+    // Dữ liệu trên server giống hệt bản client đã nhận lần trước.
+    return { unchanged: true };
   }
 
   if (!res.ok) {
@@ -517,6 +564,8 @@ export async function fetchUserData() {
   }
   const data = await res.json().catch(() => null);
   if (data && Array.isArray(data.sets)) {
+    // Lưu ETag của đúng payload vừa nhận để lần tải sau được 304 khi chưa đổi
+    storeSyncEtag(userId, res.headers?.get?.('ETag'));
     // Nạp snapshot (side effect nội bộ): sync kế tiếp với cùng data sẽ không delta nào phát sinh
     syncSnapshot = snapshotFromCloudData(data);
   }
