@@ -939,3 +939,47 @@ test('handlePrefetchDrained tự động gối đầu quét tiếp các thẻ đ
 
 
 
+
+test('Prefetch v2 Pha 3: thẻ đến hạn (srs.dueDate) được gen trước, quá hạn lâu nhất trước', async () => {
+  const engine = new AudioEngine();
+  const mk = (id, terms) => ({ id, title: id, cards: terms });
+  const setA = mk('setA', [
+    { term: 'a_w1\nexA1.' }, { term: 'a_w2\nexA2.' },
+    { term: 'a_w3\nexA3.', srs: { dueDate: '2020-01-02' } },
+    { term: 'a_w4\nexA4.' },
+  ]);
+  const setB = mk('setB', [
+    { term: 'b_w1\nexB1.' }, { term: 'b_w2\nexB2.' },
+    { term: 'b_w3\nexB3.', srs: { dueDate: '2020-01-01' } },
+  ]);
+  const current = mk('setCur', [{ term: 'cur_w1\nexC1.' }]);
+
+  const calls = [];
+  const origPrefetchPriority = kokoroClient.prefetchWordsPriority;
+  kokoroClient.prefetchWordsPriority = async (hw, ex, voice, rate, options) => {
+    calls.push({ hw, ex, options });
+    return (hw?.length || 0) + (ex?.length || 0);
+  };
+  const origGetItem = globalThis.localStorage.getItem;
+  globalThis.localStorage.getItem = (key) => {
+    if (key === 'quizlet_jenny_settings_v1') {
+      return JSON.stringify({ useLocalKokoroTTS: true, speechVoice: 'bf_emma' });
+    }
+    return origGetItem ? origGetItem(key) : null;
+  };
+  try {
+    engine.setAllSets([current, setA, setB], 'setCur');
+    engine.cards = current.cards;
+    engine.lookaheadIndex = 1;
+
+    engine.handlePrefetchDrained(); // Pha 2
+    assert.equal(calls.length, 1);
+    engine.handlePrefetchDrained(); // Pha 3
+    assert.equal(calls.length, 2);
+    // Đến hạn trước theo dueDate tăng dần: b_w3 (01-01) -> a_w3 (01-02) -> còn lại a_w4
+    assert.deepEqual(calls[1].hw, ['b_w3', 'a_w3', 'a_w4'], 'Pha 3 phải ưu tiên thẻ đến hạn, quá hạn lâu nhất trước');
+  } finally {
+    kokoroClient.prefetchWordsPriority = origPrefetchPriority;
+    globalThis.localStorage.getItem = origGetItem;
+  }
+});
