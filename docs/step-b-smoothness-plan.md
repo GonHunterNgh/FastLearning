@@ -1,12 +1,14 @@
 # Plan thực thi Bước B — Tối ưu độ mượt QuizFast (chốt 30/10/2026)
 
-Mục tiêu số 1 (Thoại chốt sau test thực tế): **lật/chuyển thẻ phải mượt**. Các mục còn lại xếp theo mức ảnh hưởng đã đo được. Mọi thay đổi đi qua branch riêng + PR để duyệt diff trước khi merge vào `main` (squash merge sau khi Thoại duyệt). Không đụng vào production đang chạy cho tới khi merge.
+Mục tiêu duy nhất trong phạm vi Thoại yêu cầu: **lật/chuyển thẻ phải mượt** (Phase 1). Mọi thay đổi đi qua branch riêng + PR để duyệt diff trước khi merge vào `main` (squash merge sau khi Thoại duyệt). Không đụng vào production đang chạy cho tới khi merge.
+
+> **Hiệu chỉnh phạm vi (30/10/2026 ~16:08, theo lời Thoại):** Prefetch fen đã sửa xong ở prefetch-v2 (PR #7) — coi như **đóng**. Phase 2–3 trong bản đầu là *đề xuất của Iggy* từ đợt chẩn đoán, **không phải việc Thoại giao** → đã rút khỏi plan thực thi. Riêng mục **đồng bộ ETag** (Phase 4 cũ): Thoại chọn **giữ lại trong plan** — làm sau Phase 1, khi anh cho phép bắt đầu. Việc chính vẫn là Phase 1.
 
 ## Cập nhật nền tảng (30/10/2026, 15:54)
 
 Ngay trước khi plan này được chốt, `main` đã nhận merge **prefetch-v2** (commit `71188285`, PR #7 theo spec issue #6: hàng đợi Kokoro trễ theo khoảng cách, phủ mọi bộ, ưu tiên thẻ đến hạn, đóng băng queue theo pha) — do Thoại duyệt ở kênh làm việc còn lại. Hệ quả:
-- Phase 1 (cô lập cú lật) **không bị ảnh hưởng** — v2 không đụng tới cơ chế vẽ/lật thẻ. Làm trước như kế hoạch.
-- Phase 2 và 3 **phải rà soát lại trên nền v2** trước khi viết code, để không ghi đè/thiết kế ngược lại những gì v2 vừa thay. Plan này giữ nguyên *mục tiêu* của Phase 2-3, nhưng chi tiết kỹ thuật sẽ được cập nhật sau khi đọc diff của PR #7.
+- Phase 1 (cô lập cú lật) **không bị ảnh hưởng** — v2 không đụng tới cơ chế vẽ/lật thẻ. Đây là việc duy nhất còn lại trong plan.
+- Prefetch thuộc phạm vi của v2 và đã xong — không sửa lại.
 - Mọi phân tích âm thanh/prefetch trước thời điểm merge là trên code pre-v2 (checkout `0c73dbd`).
 
 ## Bằng chứng làm căn cứ
@@ -28,23 +30,12 @@ Ngay trước khi plan này được chốt, `main` đã nhận merge **prefetch
 
 **Kiểm chứng:** test hiện có của repo phải xanh; đo cảm tính bằng phiên học thử sau khi deploy thử lên branch preview (chỉ khi Thoại yêu cầu) — tiêu chí đạt: lật thẻ không còn khựng cả màn hình, panel xung quanh đứng yên.
 
-## Phase 2 — Thứ tự phát âm + quyền tắt thật
+## Phase 2 + 3 — ĐÃ RÚT khỏi plan (30/10/2026)
 
-**File:** `frontend/src/services/audioEngine.js`, `frontend/src/services/storage.js`, `frontend/src/components/SettingsModal.jsx` (và `VoiceOnboardingModal.jsx` nếu cần).
+- Thứ tự phát âm / nút tắt Kokoro: đề xuất cũ của Iggy, Thoại không giao — không làm.
+- Prefetch: Thoại đã sửa xong ở prefetch-v2 (PR #7) — đóng.
 
-1. Đảo thứ tự phát: tra cache server (`/api/tts`, trúng cache 4–55ms) **trước**; Kokoro local chỉ dùng khi server không có/không tới được hoặc khi user chủ động chọn.
-2. Bỏ ghi đè ép bật trong `storage.js`: tôn trọng lựa chọn của user; thêm công tắc Kokoro/tự phát âm rõ ràng trong Cài đặt (khôi phục "nút off" đã mất).
-3. Giữ nguyên giọng/khóa cache hiện hữu để không làm mất hiệu lực kho âm thanh đã lưu (đổi khóa = phải render lại từ đầu — tránh).
-
-## Phase 3 — Giảm tải prefetch
-
-**File:** `frontend/src/services/prefetchWords.js`, `frontend/src/services/audioEngine.js`, `frontend/src/services/kokoroClient.js`, `backend/routes/tts_routes.py`.
-
-1. Prefetch chỉ gồm **từ chính** của tối đa **5 thẻ** kế tiếp; câu ví dụ chỉ tổng hợp khi user bấm nghe thật.
-2. Hàng đợi Kokoro phía client: giới hạn độ dài + không enqueue trùng khi cửa sổ trượt.
-3. Server: `/api/tts/prefetch` với giọng local chỉ enqueue vào `render_jobs` (bỏ nhánh đốt Azure hâm nóng nền trùng lặp); giữ Azure cho phát trực tiếp khi miss thật. Giữ nguyên rate limit 20/phút/IP.
-
-## Phase 4 — Đồng bộ nhẹ
+## Mục giữ lại — Đồng bộ nhẹ (ETag)
 
 **File:** `backend` (route `/api/sync/data`), `frontend/src/services/auth.js` và nơi gọi `fetchUserData`.
 
