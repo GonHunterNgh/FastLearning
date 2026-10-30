@@ -375,3 +375,30 @@ def test_delta_duplicate_qid_does_not_crash(auth_user):
     assert body["sets_count"] == 2
 
 
+def test_get_sync_data_etag_and_304(auth_user):
+    """GET /api/sync/data must return ETag and respond 304 if client sends matching If-None-Match."""
+    headers = _headers(auth_user)
+    _seed_sets(headers, [_set("set-etag-1", "Bộ ETag 1", [{"term": "sun", "definition": "mặt trời"}])])
+
+    # 1. First fetch: should return 200 with ETag header
+    res1 = client.get("/api/sync/data", headers=headers)
+    assert res1.status_code == 200
+    etag = res1.headers.get("etag")
+    assert etag is not None and len(etag) > 0
+    assert res1.json()["sets"][0]["id"] == "set-etag-1"
+
+    # 2. Second fetch with matching If-None-Match: should return 304 Not Modified
+    headers_with_etag = {**headers, "If-None-Match": etag}
+    res2 = client.get("/api/sync/data", headers=headers_with_etag)
+    assert res2.status_code == 304
+    assert res2.headers.get("etag") == etag
+
+    # 3. Third fetch after modifying data: should return 200 with a new ETag
+    _seed_sets(headers, [_set("set-etag-1", "Bộ ETag 1 (Sửa)", [{"term": "sun", "definition": "mặt trời"}])])
+    res3 = client.get("/api/sync/data", headers=headers_with_etag)
+    assert res3.status_code == 200
+    new_etag = res3.headers.get("etag")
+    assert new_etag != etag
+
+
+
