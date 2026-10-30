@@ -693,32 +693,52 @@ function LearnMode({
     }
   };
 
-  // Keyboard navigation
+  // Keyboard navigation: giữ listener ổn định qua ref, không unbind/rebind mỗi lần lật thẻ
+  const keydownStateRef = useRef({});
+  keydownStateRef.current = {
+    editingCard,
+    canUndo,
+    reviewQueue,
+    forgottenIds,
+    isDefinitionFirst,
+    isFlipped,
+    parsedFront,
+    currentCard,
+    handleUndo,
+    handleStudyWeakCards,
+    handleStudyAllCards,
+    handleFlip,
+    handleRate,
+    handleSpeak,
+    handleToggleCardStar,
+  };
+
   useEffect(() => {
     const handleKeyDown = (e) => {
+      const state = keydownStateRef.current;
       if (
         ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) ||
         e.target.isContentEditable ||
-        editingCard
+        state.editingCard
       ) {
         return;
       }
 
       if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
-        if (canUndo) {
+        if (state.canUndo) {
           e.preventDefault();
-          handleUndo();
+          state.handleUndo();
         }
         return;
       }
 
-      if (reviewQueue.length === 0) {
+      if (state.reviewQueue.length === 0) {
         if (e.code === 'Space' || e.key === 'r' || e.key === 'R') {
           e.preventDefault();
-          if (forgottenIds.size > 0) {
-            handleStudyWeakCards();
+          if (state.forgottenIds.size > 0) {
+            state.handleStudyWeakCards();
           } else {
-            handleStudyAllCards();
+            state.handleStudyAllCards();
           }
         }
         return;
@@ -726,37 +746,37 @@ function LearnMode({
 
       if (e.code === 'Space') {
         e.preventDefault();
-        handleFlip();
+        state.handleFlip();
       } else if (e.key === '1' || e.key === 'ArrowLeft') {
         e.preventDefault();
-        handleRate(false); // Chưa thuộc
+        state.handleRate(false); // Chưa thuộc
       } else if (e.key === '2' || e.key === 'ArrowRight') {
         e.preventDefault();
-        handleRate(true); // Thuộc
+        state.handleRate(true); // Thuộc
       } else if (e.key === 's' || e.key === 'S') {
         e.preventDefault();
         // Speak English word
-        const isShowingEnglish = !isDefinitionFirst ? !isFlipped : isFlipped;
-        if (isShowingEnglish && (parsedFront?.cleanWord || currentCard?.term)) {
-          handleSpeak(parsedFront?.cleanWord || currentCard?.term);
+        const isShowingEnglish = !state.isDefinitionFirst ? !state.isFlipped : state.isFlipped;
+        if (isShowingEnglish && (state.parsedFront?.cleanWord || state.currentCard?.term)) {
+          state.handleSpeak(state.parsedFront?.cleanWord || state.currentCard?.term);
         }
       } else if (e.key === 'e' || e.key === 'E') {
         e.preventDefault();
-        const ex = currentCard?.example || parsedFront?.exampleText;
+        const ex = state.currentCard?.example || state.parsedFront?.exampleText;
         if (ex) {
-          handleSpeak(ex);
+          state.handleSpeak(ex);
         }
       } else if (e.key === 'x' || e.key === 'X') {
         e.preventDefault();
-        if (currentCard) {
-          handleToggleCardStar(currentCard.id);
+        if (state.currentCard) {
+          state.handleToggleCardStar(state.currentCard.id);
         }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleFlip, handleRate, handleUndo, canUndo, handleSpeak, parsedFront, currentCard, isDefinitionFirst, isFlipped, handleToggleCardStar, reviewQueue.length, forgottenIds.size, handleStudyWeakCards, handleStudyAllCards, editingCard]);
+  }, []);
 
   // Ponytail: đưa user tới form "Thêm từ" có sẵn của TermsList bên dưới
   // (LearnMode không có prop mở ImportModal nên nút Import chỉ dẫn về thư viện qua text).
