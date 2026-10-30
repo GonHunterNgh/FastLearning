@@ -655,7 +655,7 @@ test('Kokoro TTS prefetch: ưu tiên 3 từ vựng trước, 3 câu ví dụ sau
   }
 });
 
-test('Cross-Deck Cascade Ripple: khi hoàn tất bộ hiện tại, nạp trước Top 3 từ và ví dụ của các bộ kế tiếp (Shallow Ripple), sau đó quét sâu từ thứ 4 (Deep Ripple)', async () => {
+test('Prefetch v2 Pha 2/Pha 3: phủ 2 thẻ đầu của mọi bộ kề (5000ms), rồi phần còn lại (10000ms)', async () => {
   const engine = new AudioEngine();
   const set16 = {
     id: 'set16',
@@ -707,28 +707,73 @@ test('Cross-Deck Cascade Ripple: khi hoàn tất bộ hiện tại, nạp trư�
     engine.cards = set16.cards;
     engine.lookaheadIndex = 4; // Bộ 16 đã nạp 100% (4/4 thẻ)
 
-    // 1. Khi bộ 16 đã hoàn tất và queue rảnh -> kích hoạt Shallow Ripple
+    // 1. Pha 2: 2 thẻ đầu kèm ví dụ của Bộ 17 và Bộ 18, delayMs 5000, đóng băng thứ tự
     engine.handlePrefetchDrained();
 
     assert.equal(cascadeCalls.length, 1);
-    assert.deepEqual(cascadeCalls[0].hw, ['s17_w1', 's17_w2', 's17_w3', 's18_w1', 's18_w2', 's18_w3'], 'Shallow Ripple phải nạp Top 3 từ chính của Bộ 17 và Bộ 18');
-    assert.deepEqual(cascadeCalls[0].ex, ['ex17_1.', 'ex17_2.', 'ex17_3.', 'ex18_1.', 'ex18_2.', 'ex18_3.'], 'Shallow Ripple phải nạp 3 ví dụ của Bộ 17 và Bộ 18');
-    assert.equal(cascadeCalls[0].options?.urgency, 'low', 'Cascade prefetch phải dùng urgency: low để giữ mát thiết bị');
+    assert.deepEqual(cascadeCalls[0].hw, ['s17_w1', 's17_w2', 's18_w1', 's18_w2'], 'Pha 2 phải nạp 2 từ chính đầu của Bộ 17 và Bộ 18');
+    assert.deepEqual(cascadeCalls[0].ex, ['ex17_1.', 'ex17_2.', 'ex18_1.', 'ex18_2.'], 'Pha 2 phải nạp ví dụ của 2 thẻ đầu mỗi bộ');
+    assert.equal(cascadeCalls[0].options?.urgency, 'low', 'Pha 2 phải dùng urgency: low để giữ mát thiết bị');
+    assert.equal(cascadeCalls[0].options?.freezeOrder, true, 'Pha 2 phải đóng băng thứ tự (freezeOrder)');
+    assert.ok(cascadeCalls[0].options?.cardPairs?.every((p) => p.delayMs === 5000), 'Mọi mục Pha 2 phải nghỉ 5000ms');
 
-    // 2. Khi Shallow Ripple đã xong -> kích hoạt Deep Ripple nạp thẻ thứ 4 của Bộ 17
+    // 2. Pha 3: phần còn lại của cả hai bộ trong 1 lượt, delayMs 10000
     engine.handlePrefetchDrained();
 
     assert.equal(cascadeCalls.length, 2);
-    assert.deepEqual(cascadeCalls[1].hw, ['s17_w4'], 'Deep Ripple phải nạp tiếp từ thứ 4 của Bộ 17');
-    assert.deepEqual(cascadeCalls[1].ex, ['ex17_4.'], 'Deep Ripple phải nạp câu ví dụ của thẻ thứ 4 Bộ 17');
+    assert.deepEqual(cascadeCalls[1].hw, ['s17_w3', 's17_w4', 's18_w3'], 'Pha 3 phải nạp các thẻ còn lại từ thẻ 3 trở đi');
+    assert.deepEqual(cascadeCalls[1].ex, ['ex17_3.', 'ex17_4.', 'ex18_3.'], 'Pha 3 phải nạp ví dụ của các thẻ còn lại');
+    assert.ok(cascadeCalls[1].options?.cardPairs?.every((p) => p.delayMs === 10000), 'Mọi mục Pha 3 phải nghỉ 10000ms');
 
-    // 3. Sau khi hết toàn bộ thẻ của Bộ 17 và Bộ 18 -> cascade kết thúc
+    // 3. Sau khi hết toàn bộ -> cascade kết thúc
     engine.handlePrefetchDrained();
     assert.equal(engine.getState().cascadePhase, 'done', 'Cascade phase phải chuyển sang done khi không còn thẻ nào');
 
-    // 4. Khi người dùng chọn bộ mới (setCards) -> cascade được reset về idle và dọn sạch queue
+    // 4. Khi người dùng chọn bộ mới (setCards) -> cascade được reset về idle
     engine.setCards(set17.cards);
     assert.equal(engine.getState().cascadePhase, 'idle', 'setCards phải reset cascadePhase về idle');
+  } finally {
+    kokoroClient.prefetchWordsPriority = origPrefetchPriority;
+    globalThis.localStorage.getItem = origGetItem;
+  }
+});
+
+test('Prefetch v2 Pha 1: delay theo khoảng cách dẫn trước — dưới 10 thẻ nghỉ 2000ms, từ 10 thẻ nghỉ 4000ms', async () => {
+  const engine = new AudioEngine();
+  const cards = Array.from({ length: 15 }, (_, i) => ({ term: `lead_w${i + 1}\nLead ex ${i + 1}.` }));
+
+  const calls = [];
+  const origPrefetchPriority = kokoroClient.prefetchWordsPriority;
+  kokoroClient.prefetchWordsPriority = async (hw, ex, voice, rate, options) => {
+    calls.push({ hw, ex, options });
+    return (hw?.length || 0) + (ex?.length || 0);
+  };
+
+  const origGetItem = globalThis.localStorage.getItem;
+  globalThis.localStorage.getItem = (key) => {
+    if (key === 'quizlet_jenny_settings_v1') {
+      return JSON.stringify({ useLocalKokoroTTS: true, speechVoice: 'bf_emma' });
+    }
+    return origGetItem ? origGetItem(key) : null;
+  };
+
+  try {
+    engine.cards = cards;
+    engine.currentIndex = 0;
+
+    // Thẻ đích index 5: dẫn trước 5 thẻ -> 2000ms
+    engine.lookaheadIndex = 5;
+    await engine.handlePrefetchDrained();
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].hw, ['lead_w6']);
+    assert.equal(calls[0].options?.delayMs, 2000, 'Dẫn trước dưới 10 thẻ phải nghỉ 2000ms');
+
+    // Thẻ đích index 12: dẫn trước 12 thẻ -> 4000ms
+    engine.lookaheadIndex = 12;
+    await engine.handlePrefetchDrained();
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1].hw, ['lead_w13']);
+    assert.equal(calls[1].options?.delayMs, 4000, 'Dẫn trước từ 10 thẻ trở lên phải nghỉ 4000ms');
   } finally {
     kokoroClient.prefetchWordsPriority = origPrefetchPriority;
     globalThis.localStorage.getItem = origGetItem;
