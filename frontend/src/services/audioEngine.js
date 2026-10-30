@@ -47,6 +47,9 @@ export class AudioEngine {
     this.activeSetId = null;
     this._cascadePhase = 'idle';
     this._cascadeNextSets = [];
+    // Prefetch v2: phần queue còn dở của bộ trước bị đóng băng khi user đổi bộ,
+    // sẽ được Pha 3 quay lại làm tiếp (không bỏ, không chen ngang bộ mới).
+    this._frozenPrefetchItems = [];
     this._cascadeDeepSetIndex = 0;
     this._cascadeDeepCardIndex = 0;
     this._cascadeGen = 0;
@@ -589,7 +592,10 @@ export class AudioEngine {
           }
         }
         if (hw.length > 0 || ex.length > 0) {
-          cardPairs.push({ headwords: hw, examples: ex });
+          // Prefetch v2 — Pha 0 giữ nguyên 2 thẻ đầu (urgency high/medium lo phần trễ);
+          // từ thẻ thứ 3 của cửa sổ trở đi là Pha 1: nghỉ 2000ms sau mỗi mục.
+          const pairDelayMs = cardPairs.length >= 2 ? 2000 : undefined;
+          cardPairs.push({ headwords: hw, examples: ex, delayMs: pairDelayMs });
         }
       }
 
@@ -600,7 +606,10 @@ export class AudioEngine {
         .prefetchWordsPriority(headwords, examples, kokoroVoice, kokoroRate, {
           ...options,
           cardPairs,
-          reprioritizeWindow: true,
+          // Prefetch v2: thứ tự cửa sổ được tính 1 lần và đóng băng — lật thẻ không
+          // còn hạ cấp/sắp xếp lại toàn bộ queue như reprioritizeWindow trước đây.
+          reprioritizeWindow: false,
+          freezeOrder: true,
         })
         .catch(() => {});
     }
@@ -625,6 +634,17 @@ export class AudioEngine {
 
   setCards(cards, options = {}) {
     this.stop();
+    // Prefetch v2 (điểm chốt 3): đóng băng các mục prefetch CHƯA gen của bộ cũ
+    // trước khi dọn queue — Pha 3 sẽ quay lại làm tiếp, không bỏ phí thứ tự đã lập.
+    if (kokoroClient && Array.isArray(kokoroClient._prefetchQueue) && kokoroClient._prefetchQueue.length > 0) {
+      const frozenWords = new Set(this._frozenPrefetchItems.map((it) => it.word));
+      for (const item of kokoroClient._prefetchQueue) {
+        if (item && item.word && !frozenWords.has(item.word)) {
+          this._frozenPrefetchItems.push({ word: item.word, isHeadword: Boolean(item.isHeadword) });
+          frozenWords.add(item.word);
+        }
+      }
+    }
     if (kokoroClient && typeof kokoroClient.clearPrefetchQueue === 'function') {
       kokoroClient.clearPrefetchQueue();
     }
@@ -751,7 +771,8 @@ export class AudioEngine {
     if (typeof this.lookaheadIndex !== 'number') return;
 
     while (this.lookaheadIndex < this.cards.length) {
-      const targetCard = this.cards[this.lookaheadIndex];
+      const targetIndex = this.lookaheadIndex;
+      const targetCard = this.cards[targetIndex];
       this.lookaheadIndex++;
       if (!targetCard) continue;
 
@@ -763,7 +784,11 @@ export class AudioEngine {
       if (hw.length > 0 || ex.length > 0) {
         const kokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
         const kokoroRate = settings.speechRate || this.activeRate;
-        const enqueued = await kokoroClient.prefetchWordsPriority(hw, ex, kokoroVoice, kokoroRate, { urgency: 'low' }).catch(() => 0);
+        // Prefetch v2 — Pha 1: nghỉ 2000ms/mục; khi khoảng cách dẫn trước
+        // (thẻ đích − vị trí user) từ 10 thẻ trở lên thì nghỉ 4000ms/mục.
+        const lead = targetIndex - this.currentIndex;
+        const delayMs = lead >= 10 ? 4000 : 2000;
+        const enqueued = await kokoroClient.prefetchWordsPriority(hw, ex, kokoroVoice, kokoroRate, { urgency: 'low', delayMs, freezeOrder: true }).catch(() => 0);
         // Nếu enqueued !== 0 (có từ đưa vào queue hoặc mock không trả về 0), dừng chờ worker hoàn thành
         if (enqueued !== 0) {
           return;
@@ -781,6 +806,43 @@ export class AudioEngine {
    * Tầng 1 (Shallow): Nạp trước Top 3 thẻ (Từ -> Ví dụ) của tối đa 4 bộ kế tiếp (bộ 17, 18, 19, 20...)
    * Tầng 2 (Deep): Quét sâu từ thứ 4 trở đi của bộ 17 cho tới khi xong, rồi sang bộ 18...
    */
+  // Prefetch v2 — thứ tự các bộ theo độ gần với bộ hiện tại:
+  // bắt đầu từ bộ ngay sau bộ hiện tại, đi tiếp vòng quanh danh sách
+  // (các bộ phía trước được vòng lại sau), mỗi bộ xuất hiện đúng 1 lần.
+  _orderedSetsByProximity() {
+    const sets = (this.allSets || []).filter((s) => s && Array.isArray(s.cards));
+    if (sets.length === 0) return [];
+    const currentIdx = sets.findIndex((s) =>
+      (this.activeSetId != null && (s.id === this.activeSetId || String(s.id) === String(this.activeSetId))) ||
+      (this.cards.length > 0 && s.cards === this.cards)
+    );
+    if (currentIdx === -1) return sets.slice();
+    const ordered = [];
+    for (let step = 1; step < sets.length; step++) {
+      ordered.push(sets[(currentIdx + step) % sets.length]);
+    }
+    return ordered;
+  }
+
+  // Mốc đến hạn ôn tập của 1 thẻ (nếu dữ liệu thẻ có mang theo), null nếu không có.
+  _cardDueTime(card) {
+    if (!card || typeof card !== 'object') return null;
+    const raw = card.dueAt ?? card.nextReviewAt ?? card.nextReview ?? card.due ?? card.reviewAt ?? null;
+    if (raw == null) return null;
+    const t = typeof raw === 'number' ? raw : Date.parse(raw);
+    return Number.isFinite(t) ? t : null;
+  }
+
+  /**
+   * Prefetch v2 — thay thế Cross-Deck Cascade Ripple cũ (top 3 thẻ của tối đa 4 bộ kề rồi đào sâu):
+   * Pha 2 (phủ rộng): 2 thẻ đầu tiên kèm ví dụ của TOÀN BỘ các bộ, nghỉ 5000ms/mục,
+   *   thứ tự từ bộ gần bộ hiện tại nhất trở đi (vòng lại cả các bộ phía trước).
+   * Pha 3 (dọn phần còn lại): chỉ chạy sau khi Pha 2 xong. Nghỉ 10000ms/mục.
+   *   Phần queue đóng băng của bộ cũ (điểm chốt 3) làm trước, rồi tới các thẻ
+   *   đến hạn ôn tập (đến hạn sớm nhất trước), cuối cùng là phần còn lại theo
+   *   thứ tự bộ gần nhất, trọn từng bộ.
+   * Thứ tự mỗi pha chỉ tính 1 lần khi pha bắt đầu rồi đóng băng (freezeOrder).
+   */
   async startCrossDeckCascade() {
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
     if (!settings.useLocalKokoroTTS) return;
@@ -792,104 +854,106 @@ export class AudioEngine {
     }
 
     const gen = this._cascadeGen;
+    const kokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+    const kokoroRate = settings.speechRate || this.activeRate;
 
-    // Tìm các bộ kế tiếp bộ hiện tại
-    if (this._cascadePhase === 'idle') {
-      const currentIdx = this.allSets.findIndex((s) =>
-        s && (
-          (this.activeSetId != null && (s.id === this.activeSetId || String(s.id) === String(this.activeSetId))) ||
-          (this.cards.length > 0 && s.cards === this.cards)
-        )
-      );
-
-      let nextSets = [];
-      if (currentIdx !== -1) {
-        nextSets = this.allSets.slice(currentIdx + 1);
-      } else {
-        nextSets = this.allSets.filter((s) =>
-          s && s.cards !== this.cards && (this.activeSetId == null || (s.id !== this.activeSetId && String(s.id) !== String(this.activeSetId)))
-        );
+    const buildPairs = (cardsWithDelay) => {
+      const headwords = [];
+      const examples = [];
+      const cardPairs = [];
+      for (const { card, delayMs } of cardsWithDelay) {
+        const hw = this.extractWords(card, { headwordsOnly: true });
+        const all = this.extractWords(card, {});
+        const ex = all.filter((w) => !hw.includes(w));
+        for (const w of hw) {
+          if (!headwords.includes(w)) headwords.push(w);
+        }
+        for (const w of ex) {
+          if (!headwords.includes(w) && !examples.includes(w)) examples.push(w);
+        }
+        if (hw.length > 0 || ex.length > 0) {
+          cardPairs.push({ headwords: hw, examples: ex, delayMs });
+        }
       }
+      return { headwords, examples, cardPairs };
+    };
 
-      // Giới hạn ripple ở tối đa 4 bộ kế tiếp (tránh tràn tài nguyên khi user có 50+ bộ)
-      nextSets = nextSets.slice(0, 4);
-
-      if (nextSets.length === 0) {
+    // ---- Pha 2: phủ rộng toàn bộ thư viện ----
+    if (this._cascadePhase === 'idle') {
+      const orderedSets = this._orderedSetsByProximity();
+      if (orderedSets.length === 0) {
         this._cascadePhase = 'done';
         return;
       }
+      this._cascadeNextSets = orderedSets;
+      this._cascadePhase = 'phase2';
 
-      this._cascadeNextSets = nextSets;
-      this._cascadePhase = 'shallow';
-
-      // Giai đoạn 1: Shallow Ripple - Nạp Top 3 thẻ (Từ -> Ví dụ) của từng bộ kế tiếp
-      const shallowHw = [];
-      const shallowEx = [];
-      const shallowPairs = [];
-      for (const set of nextSets) {
-        if (!set || !Array.isArray(set.cards)) continue;
-        const topCards = set.cards.slice(0, 3);
-        for (const card of topCards) {
-          const hw = this.extractWords(card, { headwordsOnly: true });
-          const all = this.extractWords(card, {});
-          const ex = all.filter((w) => !hw.includes(w));
-          for (const w of hw) {
-            if (!shallowHw.includes(w)) shallowHw.push(w);
-          }
-          for (const w of ex) {
-            if (!shallowHw.includes(w) && !shallowEx.includes(w)) shallowEx.push(w);
-          }
-          if (hw.length > 0 || ex.length > 0) {
-            shallowPairs.push({ headwords: hw, examples: ex });
-          }
+      const firstCards = [];
+      for (const set of orderedSets) {
+        for (const card of set.cards.slice(0, 2)) {
+          firstCards.push({ card, delayMs: 5000 });
         }
       }
-
-      this._cascadePhase = 'deep';
-      this._cascadeDeepSetIndex = 0;
-      this._cascadeDeepCardIndex = 3;
-
-      if (shallowHw.length > 0 || shallowEx.length > 0) {
-        const kokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
-        const kokoroRate = settings.speechRate || this.activeRate;
-        const enqueued = await kokoroClient.prefetchWordsPriority(shallowHw, shallowEx, kokoroVoice, kokoroRate, { urgency: 'low', cardPairs: shallowPairs }).catch(() => 0);
+      const { headwords, examples, cardPairs } = buildPairs(firstCards);
+      if (cardPairs.length > 0) {
+        const enqueued = await kokoroClient
+          .prefetchWordsPriority(headwords, examples, kokoroVoice, kokoroRate, {
+            urgency: 'low',
+            cardPairs,
+            freezeOrder: true,
+          })
+          .catch(() => 0);
         if (gen !== this._cascadeGen) return;
-        if (enqueued > 0) return;
+        if (enqueued > 0) return; // chờ queue drain rồi mới được lập Pha 3
       }
+      // Mọi thẻ đầu đã có sẵn trong cache -> rơi thẳng xuống Pha 3 bên dưới.
     }
 
-    // Giai đoạn 2: Deep Ripple - Quét sâu từ thứ 4 trở đi của từng bộ kế tiếp
-    if (this._cascadePhase === 'deep') {
-      while (this._cascadeDeepSetIndex < this._cascadeNextSets.length) {
-        const targetSet = this._cascadeNextSets[this._cascadeDeepSetIndex];
-        if (!targetSet || !Array.isArray(targetSet.cards) || this._cascadeDeepCardIndex >= targetSet.cards.length) {
-          this._cascadeDeepSetIndex++;
-          this._cascadeDeepCardIndex = 3;
-          continue;
-        }
+    // ---- Pha 3: phần còn lại, ưu tiên từ đến hạn ----
+    if (this._cascadePhase === 'phase2') {
+      this._cascadePhase = 'done';
 
-        const deepCard = targetSet.cards[this._cascadeDeepCardIndex];
-        this._cascadeDeepCardIndex++;
-        if (!deepCard) continue;
-
-        const hw = this.extractWords(deepCard, { headwordsOnly: true });
-        const all = this.extractWords(deepCard, {});
-        const ex = all.filter((w) => !hw.includes(w));
-
-        if (hw.length > 0 || ex.length > 0) {
-          const kokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
-          const kokoroRate = settings.speechRate || this.activeRate;
-          const enqueued = await kokoroClient.prefetchWordsPriority(hw, ex, kokoroVoice, kokoroRate, { urgency: 'low' }).catch(() => 0);
-          if (gen !== this._cascadeGen) return;
-          // Nếu thẻ này thực sự đưa từ mới vào queue, dừng vòng lặp chờ worker tổng hợp xong
-          if (enqueued > 0) {
-            return;
-          }
-          // Nếu thẻ này đã có sẵn trong IndexedDB cache (enqueued === 0), tiếp tục duyệt sang thẻ kế tiếp!
-        }
+      // 3a. Phần đóng băng của bộ cũ làm trước (nghỉ 10000ms như mọi mục Pha 3).
+      if (this._frozenPrefetchItems.length > 0) {
+        const frozen = this._frozenPrefetchItems;
+        this._frozenPrefetchItems = [];
+        await kokoroClient
+          .prefetchWords(
+            frozen.map((it) => ({ word: it.word, isHeadword: it.isHeadword, delayMs: 10000 })),
+            kokoroVoice,
+            kokoroRate,
+            { freezeOrder: true }
+          )
+          .catch(() => 0);
+        if (gen !== this._cascadeGen) return;
       }
 
-      this._cascadePhase = 'done';
+      // 3b. Các thẻ còn lại (từ thẻ 3 trở đi) của mọi bộ: đến hạn trước, rồi gần nhất.
+      const now = Date.now();
+      const remaining = [];
+      for (const set of this._cascadeNextSets) {
+        set.cards.slice(2).forEach((card, offset) => {
+          remaining.push({ card, dueTime: this._cardDueTime(card) });
+        });
+      }
+      const dueCards = remaining
+        .filter((r) => r.dueTime != null && r.dueTime <= now)
+        .sort((a, b) => a.dueTime - b.dueTime);
+      const dueSet = new Set(dueCards.map((r) => r.card));
+      const restCards = remaining.filter((r) => !dueSet.has(r.card));
+      const orderedRemaining = [...dueCards, ...restCards].map((r) => ({ card: r.card, delayMs: 10000 }));
+
+      const { headwords, examples, cardPairs } = buildPairs(orderedRemaining);
+      if (cardPairs.length > 0) {
+        await kokoroClient
+          .prefetchWordsPriority(headwords, examples, kokoroVoice, kokoroRate, {
+            urgency: 'low',
+            cardPairs,
+            freezeOrder: true,
+          })
+          .catch(() => 0);
+        if (gen !== this._cascadeGen) return;
+      }
     }
   }
 
