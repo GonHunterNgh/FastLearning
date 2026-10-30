@@ -430,6 +430,21 @@ function LearnMode({
     [onUpdateCard, updateCardInSession]
   );
 
+  // Stable onSaveSet for TermsList: TermsList is wrapped in React.memo, so an
+  // inline arrow prop would get a new identity on every render and force the
+  // full terms list to re-render on every card flip / session tick. Keep the
+  // reference stable unless the save path itself actually changes.
+  const handleSaveSetFromTermsList = useCallback(
+    (updatedSet) => {
+      if (onUpdateSet) {
+        onUpdateSet(updatedSet);
+      } else if (onUpdateSets && sets) {
+        onUpdateSets(sets.map((s) => (s.id === updatedSet.id ? updatedSet : s)));
+      }
+    },
+    [onUpdateSet, onUpdateSets, sets]
+  );
+
   // Translate example sentence on-demand
   const handleTranslateCardExample = async (card, e, customSentence = null) => {
     if (e) {
@@ -1657,13 +1672,7 @@ function LearnMode({
           <TermsList
             cards={set?.cards || []}
             set={set}
-            onSaveSet={(updatedSet) => {
-              if (onUpdateSet) {
-                onUpdateSet(updatedSet);
-              } else if (onUpdateSets && sets) {
-                onUpdateSets(sets.map((s) => (s.id === updatedSet.id ? updatedSet : s)));
-              }
-            }}
+            onSaveSet={handleSaveSetFromTermsList}
             onToggleStar={onToggleStar}
             onDeleteCard={onDeleteCard}
             onAddCard={onAddCard}
