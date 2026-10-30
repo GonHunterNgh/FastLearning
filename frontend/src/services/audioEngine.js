@@ -824,10 +824,11 @@ export class AudioEngine {
     return ordered;
   }
 
-  // Mốc đến hạn ôn tập của 1 thẻ (nếu dữ liệu thẻ có mang theo), null nếu không có.
+  // Mốc đến hạn ôn tập của 1 thẻ: nguồn thật là card.srs.dueDate (srsEngine,
+  // chuỗi 'YYYY-MM-DD'); giữ các field dự phòng cho dữ liệu cũ. null nếu không có.
   _cardDueTime(card) {
     if (!card || typeof card !== 'object') return null;
-    const raw = card.dueAt ?? card.nextReviewAt ?? card.nextReview ?? card.due ?? card.reviewAt ?? null;
+    const raw = card.srs?.dueDate ?? card.dueAt ?? card.nextReviewAt ?? card.nextReview ?? card.due ?? card.reviewAt ?? null;
     if (raw == null) return null;
     const t = typeof raw === 'number' ? raw : Date.parse(raw);
     return Number.isFinite(t) ? t : null;
