@@ -227,13 +227,16 @@ export default function CreateSetModal({
       const res = onCreateFolder(trimmed);
       if (res && res.id) {
         setSelectedFolderId(res.id);
+        setNewFolderName('');
+        setErrorMsg('');
+      } else {
+        setErrorMsg('Không tạo được thư mục mới. Vui lòng thử lại.');
       }
     } else {
-      const newFolderId = `folder-${Date.now()}`;
-      setSelectedFolderId(newFolderId);
+      // TUYỆT ĐỐI không tự bịa id thư mục: id ma không tồn tại trong dữ liệu
+      // sẽ khiến bộ mới "lưu vào thư mục ma" và màn hình học hiện bộ trống.
+      setErrorMsg('Chức năng tạo thư mục chưa sẵn sàng trong form này. Hãy đóng form, tạo thư mục từ Thư viện rồi mở lại.');
     }
-    setNewFolderName('');
-    setErrorMsg('');
   };
 
   // Add new card
