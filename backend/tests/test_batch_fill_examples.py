@@ -22,6 +22,19 @@ def auth_headers():
     return {"Authorization": f"Bearer {token}"}
 
 
+@pytest.fixture(autouse=True)
+def _dictionary_no_hits(monkeypatch):
+    """Mặc định tắt tra từ điển trong các test đường AI (trả {} để hành vi
+    giống trước khi có hybrid, và không gọi mạng thật). Test hybrid tự
+    patch lại get_sense_examples_many bằng mock riêng."""
+    async def _fake_many(terms):
+        return {}
+
+    monkeypatch.setattr(
+        "services.dictionary_service.get_sense_examples_many", _fake_many
+    )
+
+
 def test_sentence_contains_term_inflections():
     # Regular inflections
     assert _sentence_contains_term("She studied hard for the test.", "study") is True
@@ -338,3 +351,133 @@ async def test_batch_fill_retries_subchunk_once_on_429_within_same_request():
         assert len(res["results"]) == 1
         # Groq 429 + Zen 429 ở lần gọi đầu, retry gọi lại Groq -> 200
         assert mock_http.post.call_count == 3
+
+
+# --- Hybrid: Free Dictionary trước, Groq dự phòng (chốt 01/11/2026) ---
+from json import dumps as _json_dumps  # alias vì các fake post dùng tham số tên `json` cho payload
+
+@pytest.mark.asyncio
+async def test_batch_fill_dictionary_hit_skips_generation():
+    """Từ điển chốt được đúng 1 sense có ví dụ -> dùng câu từ điển, AI chỉ
+    tốn 1 lần gọi DỊCH (không sinh ví dụ), bằng GROQ_BATCH_MODEL."""
+    import config as backend_config
+
+    service = AIService()
+    items = [{"id": "c1", "term": "polite", "pos": "adj", "definition": "lịch sự, lễ phép"}]
+    dict_senses = {
+        "polite": [{
+            "pos": "adjective",
+            "definition": "Having good manners.",
+            "example": "Please be polite to the new guests.",
+        }]
+    }
+    prompts_seen = []
+
+    async def _fake_post(url, headers=None, json=None, timeout=None):  # json = payload
+        prompts_seen.append(json["messages"][0]["content"])
+        assert "groq.com" not in url or json["model"] == backend_config.GROQ_BATCH_MODEL
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.json.return_value = {"choices": [{"message": {"content": _json_dumps([
+            {"key": "k_0", "example_vi": "Hãy lịch sự với những vị khách mới."}
+        ])}}]}
+        return resp
+
+    with patch(
+        "services.dictionary_service.get_sense_examples_many",
+        new=AsyncMock(return_value=dict_senses),
+    ), patch("services.ai_service.get_shared_http_client") as mock_client:
+        mock_http = MagicMock()
+        mock_http.post = AsyncMock(side_effect=_fake_post)
+        mock_client.return_value = mock_http
+
+        res = await service.batch_fill_examples(items, groq_api_key="gsk_test")
+        assert len(res["results"]) == 1
+        r = res["results"][0]
+        assert r["example"] == "Please be polite to the new guests."
+        assert r["example_vi"] == "Hãy lịch sự với những vị khách mới."
+        # Đúng 1 lần gọi AI và đó là lần dịch, không phải lần sinh ví dụ
+        assert mock_http.post.call_count == 1
+        assert "translator" in prompts_seen[0]
+
+
+@pytest.mark.asyncio
+async def test_batch_fill_dictionary_ambiguous_falls_back_to_generation():
+    """2 sense cùng pos đều có ví dụ -> không đoán sense, để AI sinh bám
+    đúng nghĩa tiếng Việt của thẻ."""
+    service = AIService()
+    items = [{"id": "c1", "term": "yield", "pos": "v", "definition": "nhường đường"}]
+    dict_senses = {"yield": [
+        {"pos": "verb", "definition": "To give way.", "example": "Yield the right of way to pedestrians."},
+        {"pos": "verb", "definition": "To produce.", "example": "Adding 3 and 4 yields a result of 7."},
+    ]}
+    prompts_seen = []
+
+    async def _fake_post(url, headers=None, json=None, timeout=None):  # json = payload
+        prompts_seen.append(json["messages"][0]["content"])
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.json.return_value = {"choices": [{"message": {"content": _json_dumps([{
+            "key": "k_0",
+            "example": "Drivers must yield to pedestrians at this crossing.",
+            "example_vi": "Tài xế phải nhường đường cho người đi bộ ở vạch sang đường này.",
+        }])}}]}
+        return resp
+
+    with patch(
+        "services.dictionary_service.get_sense_examples_many",
+        new=AsyncMock(return_value=dict_senses),
+    ), patch("services.ai_service.get_shared_http_client") as mock_client:
+        mock_http = MagicMock()
+        mock_http.post = AsyncMock(side_effect=_fake_post)
+        mock_client.return_value = mock_http
+
+        res = await service.batch_fill_examples(items, groq_api_key="gsk_test")
+        assert len(res["results"]) == 1
+        assert "Drivers must yield" in res["results"][0]["example"]
+        # Chỉ gọi AI sinh, không gọi dịch
+        assert mock_http.post.call_count == 1
+        assert "translator" not in prompts_seen[0]
+
+
+@pytest.mark.asyncio
+async def test_batch_fill_dictionary_translation_failure_falls_back_to_generation():
+    """Từ điển có câu nhưng lần gọi dịch lỗi -> item rơi về đường sinh bằng AI."""
+    service = AIService()
+    items = [{"id": "c1", "term": "scarce", "pos": "adj", "definition": "khan hiếm"}]
+    dict_senses = {"scarce": [{
+        "pos": "adjective",
+        "definition": "Not plentiful.",
+        "example": "Water is scarce in the dry season.",
+    }]}
+    calls = {"translate": 0, "generate": 0}
+
+    async def _fake_post(url, headers=None, json=None, timeout=None):  # json = payload
+        prompt = json["messages"][0]["content"]
+        if "translator" in prompt:
+            calls["translate"] += 1
+            raise Exception("translation boom")
+        calls["generate"] += 1
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.json.return_value = {"choices": [{"message": {"content": _json_dumps([{
+            "key": "k_0",
+            "example": "Clean water became scarce after the long drought.",
+            "example_vi": "Nước sạch trở nên khan hiếm sau đợt hạn hán kéo dài.",
+        }])}}]}
+        return resp
+
+    with patch(
+        "services.dictionary_service.get_sense_examples_many",
+        new=AsyncMock(return_value=dict_senses),
+    ), patch("services.ai_service.get_shared_http_client") as mock_client:
+        mock_http = MagicMock()
+        mock_http.post = AsyncMock(side_effect=_fake_post)
+        mock_client.return_value = mock_http
+
+        res = await service.batch_fill_examples(items, groq_api_key="gsk_test")
+        assert len(res["results"]) == 1
+        # Kết quả đến từ đường sinh AI, không phải câu từ điển chưa dịch
+        assert "became scarce" in res["results"][0]["example"]
+        assert calls["translate"] >= 1
+        assert calls["generate"] >= 1
