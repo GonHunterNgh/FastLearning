@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo, useEffect } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { X, Sparkles, Loader2, CheckCircle2, AlertTriangle, RotateCcw } from 'lucide-react';
 import { runBatchFillExamples } from '../services/batchExampleRunner.js';
 import { toast } from '../services/toast.js';
@@ -13,33 +13,19 @@ export default function BatchFillModal({
   const [progress, setProgress] = useState({ completed: 0, total: 0, currentChunk: 0, totalChunks: 0 });
   const [result, setResult] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
-  const [elapsedSec, setElapsedSec] = useState(0);
   const abortControllerRef = useRef(null);
-  const runStartRef = useRef(null);
 
   const missingCards = useMemo(() => {
     if (!set || !Array.isArray(set.cards)) return [];
     return set.cards.filter((c) => !c.example || !String(c.example).trim());
   }, [set]);
 
-  // Ước lượng thời gian hoàn thành: backend tự chia ~15 từ/đợt gọi AI,
-  // mỗi đợt ~10-18s (kèm nghỉ nhịp giữa các đợt). Chỉ là ước lượng để user
-  // biết trước phải chờ bao lâu — con số thật phụ thuộc tốc độ AI lúc đó.
+  // Ước lượng thời gian hoàn thành, chỉ hiển thị ở màn hình đang chạy
+  // (màn hình chờ bấm không hiện gì thêm ngoài nút tạo như thiết kế gốc).
   const estimate = useMemo(() => {
     const batches = Math.max(1, Math.ceil(missingCards.length / 15));
-    return { batches, low: batches * 10, high: batches * 18 };
+    return { low: batches * 10, high: batches * 18 };
   }, [missingCards.length]);
-
-  // Đồng hồ đếm thời gian đã chờ trong lúc chạy
-  useEffect(() => {
-    if (status !== 'running') return undefined;
-    runStartRef.current = Date.now();
-    setElapsedSec(0);
-    const timer = setInterval(() => {
-      setElapsedSec(Math.floor((Date.now() - runStartRef.current) / 1000));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [status]);
 
   if (!isOpen || !set) return null;
 
@@ -183,24 +169,8 @@ export default function BatchFillModal({
                   <li>Tạo câu ví dụ tự nhiên (CEFR B1) bám sát đúng <strong>định nghĩa tiếng Việt</strong> đã có.</li>
                   <li>Kèm bản dịch nghĩa tiếng Việt hoàn chỉnh cho câu ví dụ.</li>
                   <li>Tự động bù phiên âm <strong>IPA chuẩn US</strong> nếu từ còn thiếu (miễn phí, 0 token AI).</li>
-                  <li>Tiết kiệm tối đa lượt gọi AI nhờ xử lý gom cụm (15 từ/lượt).</li>
+                  <li>Chỉ tạo cho các từ đang thiếu, giữ nguyên các câu ví dụ đã có.</li>
                 </ul>
-                <div
-                  style={{
-                    marginTop: 12,
-                    background: 'rgba(66, 85, 255, 0.08)',
-                    border: '1px solid rgba(66, 85, 255, 0.25)',
-                    borderRadius: 8,
-                    padding: '10px 12px',
-                    fontSize: 13,
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  ⏱ <strong>Thời gian dự kiến: ~{estimate.low}–{estimate.high} giây</strong> cho{' '}
-                  {missingCards.length} từ. Bạn chỉ cần bấm tạo <strong>1 lần</strong> — hệ thống tự
-                  chia {estimate.batches} đợt, tự nghỉ nhịp và tự thử lại khi AI quá tải, không cần
-                  bấm lại giữa chừng.
-                </div>
               </div>
             </div>
           )}
@@ -214,12 +184,8 @@ export default function BatchFillModal({
               <h4 style={{ margin: '0 0 8px 0', fontSize: 15, fontWeight: 600 }}>
                 Đang tạo câu ví dụ bằng AI...
               </h4>
-              <p style={{ margin: '0 0 6px 0', fontSize: 13, color: 'var(--text-secondary)' }}>
-                Đang xử lý {progress.total} từ — hệ thống tự chia đợt ở phía máy chủ
-              </p>
               <p style={{ margin: '0 0 16px 0', fontSize: 13, color: 'var(--text-primary)' }}>
-                ⏱ Đã chờ <strong>{elapsedSec}s</strong> · dự kiến ~{estimate.low}–{estimate.high}s.
-                Cứ để yên nhé, không cần bấm lại.
+                ⏱ Thời gian dự kiến: ~{estimate.low}–{estimate.high} giây
               </p>
 
               <div

@@ -53,14 +53,19 @@ test('BatchFillModal reports an honest error when 0 examples were created and fa
   assert.match(modalContent, /AI đang quá tải/, 'Must explain the AI overload in the error message');
 });
 
-test('BatchFillModal shows an estimated completion time (one press creates everything)', () => {
+test('BatchFillModal shows the estimated time ONLY while running, with no mechanics leaked', () => {
   const modalContent = fs.readFileSync(path.join(ROOT, 'src/components/BatchFillModal.jsx'), 'utf8');
 
-  // Thông báo kèm thời lượng dự đoán phải hiện ở màn hình chờ bấm (idle)
-  assert.match(modalContent, /Thời gian dự kiến/, 'Must show an estimated completion time before starting');
+  // Thời gian dự kiến xuất hiện đúng 1 lần trong modal = chỉ ở màn hình đang chạy;
+  // màn hình chờ bấm không thêm thông báo nào ngoài nút tạo như thiết kế gốc.
+  const etaCount = (modalContent.match(/Thời gian dự kiến/g) || []).length;
+  assert.equal(etaCount, 1, 'Estimated time must appear exactly once (running view only)');
   assert.match(modalContent, /estimate\.low/, 'Estimate must be computed and rendered');
-  assert.match(modalContent, /chỉ cần bấm tạo/, 'Must promise a single press');
-  // Trong lúc chạy phải có đồng hồ đã chờ + nhắc lại dự kiến
-  assert.match(modalContent, /elapsedSec/, 'Must track elapsed seconds while running');
-  assert.match(modalContent, /Đã chờ/, 'Must display elapsed time while running');
+
+  // Cơ chế bên trong (chia đợt, retry, gom cụm) phải được che kín khỏi UI
+  assert.doesNotMatch(modalContent, /tự chia/, 'Must not reveal internal splitting');
+  assert.doesNotMatch(modalContent, /gom cụm/, 'Must not reveal internal batching');
+  assert.doesNotMatch(modalContent, /phía máy chủ/, 'Must not mention server-side mechanics');
+  assert.doesNotMatch(modalContent, /Đã chờ/, 'Must not show an elapsed-time counter');
+  assert.doesNotMatch(modalContent, /chỉ cần bấm/, 'Must not add one-press explanation copy');
 });
