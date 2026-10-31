@@ -254,9 +254,21 @@ export async function batchFillExamplesApi(items, options = {}) {
     throw new Error('Phiên đăng nhập đã hết hạn');
   }
 
-  if (res.status === 429) {
-    const err = new Error('Quá nhiều yêu cầu đến AI (Rate limit). Vui lòng đợi giây lát.');
-    err.status = 429;
+  if (res.status === 429 || res.status === 502 || res.status === 503) {
+    // Lỗi tạm thời phía AI (rate limit / upstream sập): gắn status + Retry-After
+    // để batchExampleRunner retry theo backoff thay vì coi là fail hẳn.
+    const errData = await res.json().catch(() => ({}));
+    const err = new Error(
+      errData.detail ||
+        (res.status === 429
+          ? 'Quá nhiều yêu cầu đến AI (Rate limit). Vui lòng đợi giây lát.'
+          : `Máy chủ AI tạm lỗi (${res.status}). Vui lòng thử lại sau.`)
+    );
+    err.status = res.status;
+    const retryAfterSec = Number(res.headers?.get?.('Retry-After'));
+    if (Number.isFinite(retryAfterSec) && retryAfterSec > 0) {
+      err.retryAfterMs = retryAfterSec * 1000;
+    }
     throw err;
   }
 

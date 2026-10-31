@@ -20,6 +20,13 @@ export default function BatchFillModal({
     return set.cards.filter((c) => !c.example || !String(c.example).trim());
   }, [set]);
 
+  // Ước lượng thời gian hoàn thành, chỉ hiển thị ở màn hình đang chạy
+  // (màn hình chờ bấm không hiện gì thêm ngoài nút tạo như thiết kế gốc).
+  const estimate = useMemo(() => {
+    const batches = Math.max(1, Math.ceil(missingCards.length / 15));
+    return { low: batches * 10, high: batches * 18 };
+  }, [missingCards.length]);
+
   if (!isOpen || !set) return null;
 
   const handleStart = async () => {
@@ -42,6 +49,16 @@ export default function BatchFillModal({
           setProgress({ completed, total, currentChunk, totalChunks });
         },
       });
+
+      // Fail toàn bộ (VD upstream AI quá tải/rate limit): báo lỗi trung thực thay vì
+      // hiện màn hình xanh "Hoàn tất / Đã tạo thành công ví dụ cho 0 từ" như trước.
+      if (res.updatedCount === 0 && res.failures && res.failures.length > 0) {
+        setStatus('error');
+        setErrorMessage(
+          `AI đang quá tải nên chưa tạo được ví dụ nào cho ${res.failures.length} từ. Đợi khoảng 30 giây rồi bấm Thử lại nhé — các từ đã có ví dụ không bị ảnh hưởng.`
+        );
+        return;
+      }
 
       setResult(res);
       setStatus('done');
@@ -152,7 +169,7 @@ export default function BatchFillModal({
                   <li>Tạo câu ví dụ tự nhiên (CEFR B1) bám sát đúng <strong>định nghĩa tiếng Việt</strong> đã có.</li>
                   <li>Kèm bản dịch nghĩa tiếng Việt hoàn chỉnh cho câu ví dụ.</li>
                   <li>Tự động bù phiên âm <strong>IPA chuẩn US</strong> nếu từ còn thiếu (miễn phí, 0 token AI).</li>
-                  <li>Tiết kiệm tối đa lượt gọi AI nhờ xử lý gom cụm (15 từ/lượt).</li>
+                  <li>Chỉ tạo cho các từ đang thiếu, giữ nguyên các câu ví dụ đã có.</li>
                 </ul>
               </div>
             </div>
@@ -167,8 +184,8 @@ export default function BatchFillModal({
               <h4 style={{ margin: '0 0 8px 0', fontSize: 15, fontWeight: 600 }}>
                 Đang tạo câu ví dụ bằng AI...
               </h4>
-              <p style={{ margin: '0 0 16px 0', fontSize: 13, color: 'var(--text-secondary)' }}>
-                Đang xử lý {progress.completed}/{progress.total} từ (Đợt {progress.currentChunk}/{progress.totalChunks})
+              <p style={{ margin: '0 0 16px 0', fontSize: 13, color: 'var(--text-primary)' }}>
+                ⏱ Thời gian dự kiến: ~{estimate.low}–{estimate.high} giây
               </p>
 
               <div
@@ -192,7 +209,7 @@ export default function BatchFillModal({
               </div>
 
               <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                {percent}% hoàn thành
+                {percent > 0 ? `${percent}% hoàn thành` : 'Đang chờ AI trả kết quả…'}
               </div>
             </div>
           )}
