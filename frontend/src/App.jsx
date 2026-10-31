@@ -36,6 +36,7 @@ import {
   logout,
   syncUserData,
   fetchUserData,
+  processOfflineSyncQueue,
   fetchSharedSet,
   fetchAllUsers,
   checkApprovalStatus,
@@ -55,10 +56,12 @@ import {
   hasCompletedPushOnboarding,
   markPushOnboardingDone,
   isMobileDevice,
+  isRunningAsInstalledApp,
   ensurePushSubscription,
   getNotificationPermissionState,
   isPushNotificationSupported,
 } from './services/pushNotification';
+import { markAppUsed } from './services/installPrompt';
 
 const AdminModal = React.lazy(() => import('./components/AdminModal'));
 const AdminWorkspace = React.lazy(() => import('./components/AdminWorkspace'));
@@ -73,6 +76,7 @@ const FeedbackModal = React.lazy(() => import('./components/FeedbackModal'));
 const HandsFreeAudioModal = React.lazy(() => import('./components/HandsFreeAudioModal'));
 const AnalyticsModal = React.lazy(() => import('./components/AnalyticsModal'));
 const BackgroundImportWidget = React.lazy(() => import('./components/BackgroundImportWidget'));
+const InstallAppCard = React.lazy(() => import('./components/InstallAppCard'));
 
 export default function App() {
   const [sets, setSets] = useState(() => getSets());
@@ -441,7 +445,12 @@ export default function App() {
 
     // 1. Fetch user data from database
     fetchUserData()
-      .then((cloudData) => {
+      .then(async (cloudData) => {
+        // Dọn hàng đợi offline còn tồn từ phiên trước (sync fail rồi đóng tab):
+        // đặt sau khi fetchUserData resolve để snapshot đã nạp ở nhánh 200,
+        // delta của lần đẩy queue tính đúng cả phần đã xóa. Hàng đợi rỗng thì
+        // hàm tự return ngay, không tốn request.
+        await processOfflineSyncQueue();
         // Server báo dữ liệu chưa đổi (ETag 304): snapshot local đã khớp cloud —
         // bỏ qua toàn bộ merge/upload bên dưới (tránh bị hiểu nhầm là "server trống").
         if (cloudData?.unchanged) return;
@@ -1646,6 +1655,26 @@ export default function App() {
     markHelpSeen();
   };
 
+  // Tự động đánh dấu đã dùng app khi mở hoặc học trong PWA standalone
+  useEffect(() => {
+    if (isRunningAsInstalledApp()) {
+      markAppUsed();
+    }
+  }, [activeMode]);
+
+  // Điều phối thời điểm hiển thị thẻ cài đặt PWA: chỉ ở thư viện và khi không có modal nào đang mở
+  const [canShowInstallCard, setCanShowInstallCard] = useState(false);
+  useEffect(() => {
+    if (activeMode || greetingVisible || isVoiceOnboardOpen || isPushOnboardOpen || isHelpOpen) {
+      setCanShowInstallCard(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setCanShowInstallCard(true);
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [activeMode, greetingVisible, isVoiceOnboardOpen, isPushOnboardOpen, isHelpOpen]);
+
   // Active set due cards count
   const activeSetDueCards = useMemo(() => {
     if (!activeSet || !Array.isArray(activeSet.cards)) return [];
@@ -2165,6 +2194,12 @@ export default function App() {
               streakData={streakData}
               user={currentUser}
             />
+          </Suspense>
+        )}
+
+        {canShowInstallCard && (
+          <Suspense fallback={null}>
+            <InstallAppCard userId={currentUser?.id} />
           </Suspense>
         )}
       </ErrorBoundary>
