@@ -165,7 +165,27 @@ async def batch_fill_examples_route(
             groq_api_key=req.groq_api_key,
             api_key=req.api_key,
         )
+        # Upstream AI fail toàn bộ (không sinh được kết quả nào cho các item chưa có
+        # trong cache): trả tín hiệu lỗi thật thay vì HTTP 200 với 0 kết quả, để
+        # frontend retry theo backoff/Retry-After thay vì báo "thành công 0 từ".
+        upstream_error = res.get("upstream_error") if isinstance(res, dict) else None
+        if upstream_error and not res.get("results"):
+            status = upstream_error.get("status")
+            retry_after = upstream_error.get("retry_after")
+            if status in (429, 413):
+                raise HTTPException(
+                    status_code=429,
+                    detail="AI đang quá tải (vượt giới hạn tốc độ). Vui lòng thử lại sau ít giây.",
+                    headers={"Retry-After": str(retry_after or 20)},
+                )
+            raise HTTPException(
+                status_code=502,
+                detail="Máy chủ AI tạm thời không phản hồi. Vui lòng thử lại sau.",
+                headers={"Retry-After": str(retry_after or 5)},
+            )
         return res
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception(f"Lỗi batch_fill_examples: {e}")
         raise HTTPException(status_code=500, detail="Lỗi xử lý hàng loạt ví dụ, vui lòng thử lại.")

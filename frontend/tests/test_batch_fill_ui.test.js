@@ -42,3 +42,13 @@ test('index.css provides responsive styles for desktop (+ Ví dụ (X)) and mobi
   assert.match(css, /@media\s*\(max-width:\s*640px\)[\s\S]*?\.btn-batch-fill-label-desktop\s*\{\s*display:\s*none;/, 'Desktop label must hide on mobile');
   assert.match(css, /@media\s*\(max-width:\s*640px\)[\s\S]*?\.btn-batch-fill-label-mobile\s*\{\s*display:\s*inline;/, 'Mobile label must show on mobile');
 });
+
+test('BatchFillModal reports an honest error when 0 examples were created and failures exist', () => {
+  const modalContent = fs.readFileSync(path.join(ROOT, 'src/components/BatchFillModal.jsx'), 'utf8');
+
+  // Nhánh fail toàn bộ phải tồn tại: updatedCount === 0 + failures > 0 -> status error,
+  // không được rơi xuống màn hình "Hoàn tất / thành công 0 từ".
+  assert.match(modalContent, /res\.updatedCount === 0 && res\.failures/, 'Must branch on total failure');
+  assert.match(modalContent, /setStatus\('error'\)/, 'Must switch to error status on total failure');
+  assert.match(modalContent, /AI đang quá tải/, 'Must explain the AI overload in the error message');
+});

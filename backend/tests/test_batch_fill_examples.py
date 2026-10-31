@@ -10,7 +10,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 from main import app
 from services.ai_service import AIService, _sentence_contains_term
-from auth import create_access_token
+from auth import create_access_token, hash_password
+from database import SessionLocal
+import models
 
 client = TestClient(app)
 
@@ -156,3 +158,106 @@ async def test_batch_fill_tautological_rejection():
         assert len(res["results"]) == 0
         assert len(res["failures"]) == 1
         assert res["failures"][0]["reason"] == "tautological_translation"
+
+
+# --- Regression: bug "thành công 0 từ" (31/10/2026) ---
+# Upstream AI (Groq/Zen) trả lỗi non-200 từng bị nuốt im lặng: service trả 200 với
+# 0 kết quả, frontend không retry, modal báo "thành công 0 từ". Các test dưới đây
+# khóa hành vi mới: service ghi upstream_error, route đổi thành 429/502 + Retry-After.
+
+@pytest.fixture
+def approved_user():
+    """User đã duyệt thật trong DB (mẫu test_ai_cost_guards) cho các test qua route."""
+    db = SessionLocal()
+    try:
+        user = db.query(models.User).filter(models.User.username == "batch_fill_user").first()
+        if user is None:
+            pw_hash = hash_password("".join(["batch", "pass", "123"]))
+            user = models.User(
+                username="batch_fill_user",
+                full_name="Batch Fill",
+                hashed_password=pw_hash,
+                role="user",
+                is_approved=True,
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+        token = create_access_token({
+            "sub": str(user.id),
+            "username": user.username,
+            "role": user.role,
+            "tv": user.token_version or 0,
+        })
+        return {"Authorization": f"Bearer {token}"}
+    finally:
+        db.close()
+
+
+@pytest.mark.asyncio
+async def test_batch_fill_upstream_429_recorded_not_swallowed():
+    service = AIService()
+    items = [{"id": "c1", "term": "cat", "definition": "con mèo"}]
+    with patch("services.ai_service.get_shared_http_client") as mock_client:
+        mock_resp = MagicMock()
+        mock_resp.status_code = 429
+        mock_resp.headers = {"Retry-After": "17"}
+        mock_http = MagicMock()
+        mock_http.post = AsyncMock(return_value=mock_resp)
+        mock_client.return_value = mock_http
+
+        res = await service.batch_fill_examples(items, groq_api_key="gsk_test", api_key="sk_zen_test")
+        assert res["results"] == []
+        assert res["upstream_error"] is not None
+        assert res["upstream_error"]["status"] == 429
+        assert res["upstream_error"]["retry_after"] == 17
+
+
+def _post_batch_with_upstream(headers, upstream_error, results=None):
+    payload = {
+        "success": True,
+        "results": results or [],
+        "failures": [] if results else [{"id": "c1", "reason": "ai_generation_failed", "ipa": ""}],
+        "upstream_error": upstream_error,
+    }
+    with patch(
+        "services.ai_service.AIService.batch_fill_examples",
+        new_callable=AsyncMock,
+        return_value=payload,
+    ):
+        return client.post(
+            "/api/ai/batch-fill-examples",
+            json={"items": [{"id": "c1", "term": "cat", "definition": "con mèo"}]},
+            headers=headers,
+        )
+
+
+def test_batch_fill_route_returns_429_when_upstream_rate_limited(approved_user):
+    resp = _post_batch_with_upstream(
+        approved_user, {"provider": "groq", "status": 429, "retry_after": 17}
+    )
+    assert resp.status_code == 429
+    assert resp.headers.get("Retry-After") == "17"
+
+
+def test_batch_fill_route_returns_502_when_upstream_5xx(approved_user):
+    resp = _post_batch_with_upstream(
+        approved_user, {"provider": "groq", "status": 500, "retry_after": None}
+    )
+    assert resp.status_code == 502
+
+
+def test_batch_fill_route_keeps_partial_results_despite_upstream_error(approved_user):
+    results = [{
+        "id": "c1",
+        "example": "The cat sits on the mat.",
+        "example_vi": "Con mèo ngồi trên thảm.",
+        "ipa": "/kæt/",
+    }]
+    resp = _post_batch_with_upstream(
+        approved_user,
+        {"provider": "groq", "status": 429, "retry_after": 17},
+        results=results,
+    )
+    assert resp.status_code == 200
+    assert resp.json()["results"] == results

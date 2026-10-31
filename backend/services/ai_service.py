@@ -557,6 +557,36 @@ class AIService:
         messages = [{"role": "user", "content": prompt}]
         content = ""
 
+        # Upstream failure tracking: trước đây lỗi non-200 của Groq/Zen bị nuốt im lặng
+        # (content giữ rỗng -> mọi item thành ai_generation_failed, route vẫn trả HTTP 200
+        # với 0 kết quả, frontend không biết để retry). Nay ghi lại provider/status/
+        # Retry-After để route trả 429/502 đúng tín hiệu, và log ra để truy vết.
+        upstream_error = None
+
+        def _note_upstream_error(provider, status=None, retry_after=None):
+            nonlocal upstream_error
+            candidate = {
+                "provider": provider,
+                "status": status,
+                "retry_after": retry_after,
+            }
+            # Ưu tiên giữ lỗi rate-limit (429/413): tín hiệu retry chính xác nhất
+            if upstream_error is None or (
+                status in (429, 413) and upstream_error.get("status") not in (429, 413)
+            ):
+                upstream_error = candidate
+            print(
+                f"batch_fill_examples upstream error: provider={provider} "
+                f"status={status} retry_after={retry_after}"
+            )
+
+        def _parse_retry_after(resp):
+            try:
+                raw = resp.headers.get("Retry-After")
+                return int(float(raw)) if raw else None
+            except Exception:
+                return None
+
         # Call Groq API
         if groq_key:
             try:
@@ -574,7 +604,10 @@ class AIService:
                 resp = await get_shared_http_client().post(groq_url, headers=headers, json=payload, timeout=14.0)
                 if resp.status_code == 200:
                     content = resp.json()["choices"][0]["message"]["content"]
+                else:
+                    _note_upstream_error("groq", resp.status_code, _parse_retry_after(resp))
             except Exception as e:
+                _note_upstream_error("groq", None, None)
                 print(f"Groq batch_fill_examples warning: {e}")
 
         # Fallback to OpenCode Zen if Groq failed
@@ -595,7 +628,10 @@ class AIService:
                 resp = await get_shared_http_client().post(f"{self.base_url}/chat/completions", headers=headers, json=payload, timeout=20.0)
                 if resp.status_code == 200:
                     content = resp.json()["choices"][0]["message"]["content"]
+                else:
+                    _note_upstream_error("opencode_zen", resp.status_code, _parse_retry_after(resp))
             except Exception as e:
+                _note_upstream_error("opencode_zen", None, None)
                 print(f"OpenCode Zen batch_fill_examples fallback warning: {e}")
 
         # 4. Parse JSON & Deterministic Validation
@@ -654,7 +690,12 @@ class AIService:
                     "ipa": c_ipa,
                 })
 
-        return {"success": True, "results": results, "failures": failures}
+        return {
+            "success": True,
+            "results": results,
+            "failures": failures,
+            "upstream_error": upstream_error,
+        }
 
 
 def _sentence_contains_term(sentence: str, term: str) -> bool:

@@ -3,6 +3,40 @@ import { parseCardTerm } from './termParser.js';
 
 export const CHUNK_SIZE = 15;
 
+// Nghỉ nhịp giữa các chunk: tránh dội 2 request lớn vào AI trong cùng một giây.
+// Một chunk 15 từ ngốn vài nghìn token, dội liền nhau dễ chạm trần tokens/phút (Groq).
+export const CHUNK_DELAY_MS = 1500;
+
+// Backoff khi AI trả lỗi tạm thời (429/502/503): tổng nhịp chờ ~50s, đủ phủ một
+// cửa sổ tokens/phút hồi lại. Trước đây chỉ chờ 2.5s -> 5s rồi bỏ cuộc và báo
+// "thành công 0 từ", user phải tự canh 15-40s bấm lại bằng tay.
+export const RETRY_DELAYS_MS = [5000, 15000, 30000];
+
+function isRetryableStatus(status) {
+  return status === 429 || status === 502 || status === 503;
+}
+
+function sleepWithAbort(ms, signal) {
+  if (!ms || ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Thao tác đã bị hủy.', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(resolve, ms);
+    if (signal) {
+      signal.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer);
+          reject(new DOMException('Thao tác đã bị hủy.', 'AbortError'));
+        },
+        { once: true }
+      );
+    }
+  });
+}
+
 /**
  * Executes batch generation of English examples + Vietnamese translations for cards
  * missing examples. Pins chunking at 15 items, handles 429 backoff, and provides
@@ -18,7 +52,11 @@ export const CHUNK_SIZE = 15;
  * }>}
  */
 export async function runBatchFillExamples(cards = [], options = {}) {
-  const { signal, apiKey, groqApiKey, onProgress } = options;
+  const { signal, apiKey, groqApiKey, onProgress, retryDelaysMs, chunkDelayMs } = options;
+  // Cho phép test ghi đè nhịp chờ; production dùng hằng số ở trên.
+  const retryDelays = Array.isArray(retryDelaysMs) ? retryDelaysMs : RETRY_DELAYS_MS;
+  const maxAttempts = retryDelays.length + 1;
+  const interChunkDelay = typeof chunkDelayMs === 'number' ? chunkDelayMs : CHUNK_DELAY_MS;
 
   // 1. Snapshot original cards for instant undo
   const undoSnapshot = cards.map((c) => ({ ...c }));
@@ -52,6 +90,11 @@ export async function runBatchFillExamples(cards = [], options = {}) {
       throw new DOMException('Thao tác đã bị hủy bởi người dùng.', 'AbortError');
     }
 
+    // Nghỉ nhịp giữa các chunk để dàn đều tải token lên AI
+    if (chunkIdx > 0 && interChunkDelay > 0) {
+      await sleepWithAbort(interChunkDelay, signal);
+    }
+
     const currentChunk = chunks[chunkIdx];
     const items = currentChunk.map((c) => {
       const parsed = parseCardTerm(c.term);
@@ -67,50 +110,61 @@ export async function runBatchFillExamples(cards = [], options = {}) {
     let attempt = 0;
     let res = null;
 
-    while (attempt < 3) {
+    while (attempt < maxAttempts) {
+      res = null;
+      let chunkResults = 0;
+      let chunkFailures = [];
+
       try {
         if (signal?.aborted) throw new DOMException('Thao tác đã bị hủy.', 'AbortError');
         res = await batchFillExamplesApi(items, { signal, apiKey, groqApiKey });
-        break; // Success
+        chunkResults = res?.results?.length || 0;
+        chunkFailures = res?.failures || [];
       } catch (err) {
         if (err.name === 'AbortError') throw err;
-        if (err.status === 429 && attempt < 2) {
-          // Exponential backoff: 2.5s -> 5s
-          const delay = 2500 * (attempt + 1);
-          await new Promise((resolve, reject) => {
-            const timer = setTimeout(resolve, delay);
-            if (signal) {
-              signal.addEventListener(
-                'abort',
-                () => {
-                  clearTimeout(timer);
-                  reject(new DOMException('Thao tác đã bị hủy.', 'AbortError'));
-                },
-                { once: true }
-              );
-            }
-          });
+        if (isRetryableStatus(err.status) && attempt < maxAttempts - 1) {
+          // Ưu tiên Retry-After server gửi (kẹp 0.25s-45s), không có thì theo lịch backoff
+          const hinted = Number(err.retryAfterMs);
+          const delay =
+            Number.isFinite(hinted) && hinted > 0
+              ? Math.min(Math.max(hinted, 250), 45000)
+              : retryDelays[attempt];
+          await sleepWithAbort(delay, signal);
           attempt++;
-        } else {
-          // Non-recoverable or attempts exhausted -> record all items as failures
-          items.forEach((it) => {
-            allFailures.push({
-              id: it.id,
-              reason: err.message || 'network_error',
-            });
-          });
-          break;
+          continue;
         }
+        // Non-recoverable or attempts exhausted -> record all items as failures
+        items.forEach((it) => {
+          allFailures.push({
+            id: it.id,
+            reason: err.message || 'network_error',
+          });
+        });
+        break;
       }
-    }
 
-    if (res && res.results) {
-      res.results.forEach((r) => {
-        resultsMap.set(String(r.id), r);
-      });
-    }
-    if (res && res.failures) {
-      allFailures.push(...res.failures);
+      // Backend cũ nuốt lỗi upstream và trả 200 với 0 kết quả + toàn bộ failures là
+      // ai_generation_failed: đó là lỗi tạm thời phía AI, retry như 429 thay vì
+      // ghi nhận fail hẳn cho cả chunk.
+      const allAiFailed =
+        chunkResults === 0 &&
+        chunkFailures.length > 0 &&
+        chunkFailures.every((f) => f.reason === 'ai_generation_failed');
+      if (allAiFailed && attempt < maxAttempts - 1) {
+        await sleepWithAbort(retryDelays[attempt], signal);
+        attempt++;
+        continue;
+      }
+
+      if (res && res.results) {
+        res.results.forEach((r) => {
+          resultsMap.set(String(r.id), r);
+        });
+      }
+      if (res && res.failures) {
+        allFailures.push(...res.failures);
+      }
+      break;
     }
 
     processedCount += currentChunk.length;

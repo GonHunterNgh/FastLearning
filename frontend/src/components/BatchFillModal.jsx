@@ -43,6 +43,16 @@ export default function BatchFillModal({
         },
       });
 
+      // Fail toàn bộ (VD upstream AI quá tải/rate limit): báo lỗi trung thực thay vì
+      // hiện màn hình xanh "Hoàn tất / Đã tạo thành công ví dụ cho 0 từ" như trước.
+      if (res.updatedCount === 0 && res.failures && res.failures.length > 0) {
+        setStatus('error');
+        setErrorMessage(
+          `AI đang quá tải nên chưa tạo được ví dụ nào cho ${res.failures.length} từ. Đợi khoảng 30 giây rồi bấm Thử lại nhé — các từ đã có ví dụ không bị ảnh hưởng.`
+        );
+        return;
+      }
+
       setResult(res);
       setStatus('done');
       if (res.updatedCount > 0) {
