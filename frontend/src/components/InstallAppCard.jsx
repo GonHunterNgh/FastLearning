@@ -5,6 +5,7 @@ import {
   promptInstall,
   dismissInstallPrompt,
   markAppAsInstalled,
+  recordInstallPromptImpression,
   detectInAppBrowser,
   subscribeInstallState,
 } from '../services/installPrompt.js';
@@ -26,7 +27,7 @@ export default function InstallAppCard({
 }) {
   const [isVisible, setIsVisible] = useState(forceShow);
   const [showGuideSheet, setShowGuideSheet] = useState(false);
-  const [guideType, setGuideType] = useState('ios'); // 'ios' | 'inapp'
+  const [guideType, setGuideType] = useState('ios'); // 'ios' | 'android' | 'inapp'
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -35,7 +36,11 @@ export default function InstallAppCard({
       return;
     }
     const updateVisibility = () => {
-      setIsVisible(shouldShowInstallPrompt(userId));
+      const show = shouldShowInstallPrompt(userId);
+      setIsVisible(show);
+      if (show) {
+        recordInstallPromptImpression(userId);
+      }
     };
     updateVisibility();
     const unsubscribe = subscribeInstallState(updateVisibility);
@@ -97,13 +102,13 @@ export default function InstallAppCard({
           onInstalled();
         }
       } else if (res?.outcome === 'manual_guide') {
-        // Trình duyệt không cung cấp trước beforeinstallprompt -> mở sheet hướng dẫn thủ công
-        setGuideType('ios');
+        // Trình duyệt không cung cấp trước beforeinstallprompt -> mở sheet hướng dẫn cài đặt thủ công
+        setGuideType('android');
         setShowGuideSheet(true);
       }
     } catch (err) {
       console.warn('Install prompt error:', err);
-      setGuideType('ios');
+      setGuideType('android');
       setShowGuideSheet(true);
     }
   };
@@ -293,7 +298,13 @@ export default function InstallAppCard({
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
-            aria-label={guideType === 'inapp' ? 'Mở bằng trình duyệt để cài đặt' : 'Hướng dẫn thêm QuizFast vào Màn hình chính'}
+            aria-label={
+              guideType === 'inapp'
+                ? 'Mở bằng trình duyệt để cài đặt'
+                : guideType === 'android'
+                ? 'Hướng dẫn cài đặt QuizFast trên Android'
+                : 'Hướng dẫn thêm QuizFast vào Màn hình chính'
+            }
           >
             {/* Thanh gạt trang trí ở đỉnh sheet */}
             <div
@@ -520,7 +531,163 @@ export default function InstallAppCard({
               </>
             )}
 
-            {/* Trường hợp B: Trình duyệt In-App (Zalo / Facebook / TikTok / Messenger) */}
+            {/* Trường hợp B: Android cài thủ công qua menu trình duyệt */}
+            {guideType === 'android' && (
+              <>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 20 }}>
+                  {/* Bước 1 */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 12,
+                      background: 'rgba(255, 255, 255, 0.05)',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
+                      borderRadius: 12,
+                      padding: '10px 14px',
+                      fontSize: 13,
+                      color: '#e2e8f0',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <span
+                      style={{
+                        flexShrink: 0,
+                        width: 24,
+                        height: 24,
+                        borderRadius: '50%',
+                        background: '#4255ff',
+                        color: '#ffffff',
+                        fontSize: 12,
+                        fontWeight: 800,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      1
+                    </span>
+                    <div>
+                      Bấm vào biểu tượng menu <strong>3 chấm</strong> (<code>⋮</code>) ở góc trên bên phải trình duyệt
+                    </div>
+                  </div>
+
+                  {/* Bước 2 */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 12,
+                      background: 'rgba(255, 255, 255, 0.05)',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
+                      borderRadius: 12,
+                      padding: '10px 14px',
+                      fontSize: 13,
+                      color: '#e2e8f0',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <span
+                      style={{
+                        flexShrink: 0,
+                        width: 24,
+                        height: 24,
+                        borderRadius: '50%',
+                        background: '#4255ff',
+                        color: '#ffffff',
+                        fontSize: 12,
+                        fontWeight: 800,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      2
+                    </span>
+                    <div>
+                      Chọn <strong>"Cài đặt ứng dụng"</strong> (hoặc <strong>"Thêm vào Màn hình chính"</strong>)
+                    </div>
+                  </div>
+
+                  {/* Bước 3 */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 12,
+                      background: 'rgba(255, 255, 255, 0.05)',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
+                      borderRadius: 12,
+                      padding: '10px 14px',
+                      fontSize: 13,
+                      color: '#e2e8f0',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <span
+                      style={{
+                        flexShrink: 0,
+                        width: 24,
+                        height: 24,
+                        borderRadius: '50%',
+                        background: '#4255ff',
+                        color: '#ffffff',
+                        fontSize: 12,
+                        fontWeight: 800,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      3
+                    </span>
+                    <div>
+                      Bấm <strong>"Cài đặt"</strong> trong hộp thoại xác nhận để hoàn tất
+                    </div>
+                  </div>
+                </div>
+
+                {/* Các nút hành động cho Android */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn-already-installed"
+                    style={{
+                      width: '100%',
+                      padding: '11px 16px',
+                      borderRadius: 12,
+                      background: 'rgba(255, 255, 255, 0.1)',
+                      color: '#f1f5f9',
+                      fontWeight: 600,
+                      fontSize: 13,
+                      border: '1px solid rgba(255, 255, 255, 0.12)',
+                      cursor: 'pointer',
+                      transition: 'background 0.2s',
+                    }}
+                    onClick={handleAlreadyInstalled}
+                  >
+                    Tôi đã có app rồi
+                  </button>
+                  <button
+                    type="button"
+                    style={{
+                      width: '100%',
+                      padding: '8px 16px',
+                      background: 'transparent',
+                      border: 'none',
+                      color: '#94a3b8',
+                      fontSize: 12,
+                      cursor: 'pointer',
+                    }}
+                    onClick={() => setShowGuideSheet(false)}
+                  >
+                    Để sau
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* Trường hợp C: Trình duyệt In-App (Zalo / Facebook / TikTok / Messenger) */}
             {guideType === 'inapp' && (
               <>
                 <div style={{ marginBottom: 20 }}>

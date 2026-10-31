@@ -218,3 +218,11 @@ test('Integration with installPrompt service: dismissal and alreadyInstalled upd
 
   _resetStateForTesting();
 });
+
+test('InstallAppCard: contains Android manual sheet instructions when guideType is android', () => {
+  const source = fs.readFileSync(cardFilePath, 'utf8');
+  assert.match(source, /guideType === 'android'/, 'Must support guideType android');
+  assert.match(source, /3 chấm/, 'Must mention 3-dot menu for Android Chrome');
+  assert.match(source, /Cài đặt ứng dụng/, 'Must mention Install App menu item');
+  assert.match(source, /recordInstallPromptImpression/, 'Must track impressions to protect against spam');
+});

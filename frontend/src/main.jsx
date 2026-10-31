@@ -4,6 +4,7 @@ import App from './App.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { ConfirmProvider } from './components/ConfirmProvider.jsx';
 import './index.css';
+import './services/installPrompt';
 import { registerServiceWorker } from './services/pushNotification';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
 
