@@ -1,10 +1,14 @@
 import { batchFillExamplesApi } from './api.js';
 import { parseCardTerm } from './termParser.js';
 
-export const CHUNK_SIZE = 15;
+// Backend tự chia sub-chunk 15 từ cho mỗi lần gọi AI, nghỉ nhịp và tự retry
+// trong CÙNG một request (xem BATCH_SUBCHUNK_SIZE ở backend/services/ai_service.py),
+// nên frontend chỉ cần gửi gộp theo trần của API: cả bộ (tối đa 50 từ) trong
+// 1 request duy nhất — user bấm tạo đúng 1 lần, không còn cảnh bấm lại giữa chừng.
+export const MAX_ITEMS_PER_REQUEST = 50;
+export const CHUNK_SIZE = MAX_ITEMS_PER_REQUEST; // tên cũ, giữ làm alias
 
-// Nghỉ nhịp giữa các chunk: tránh dội 2 request lớn vào AI trong cùng một giây.
-// Một chunk 15 từ ngốn vài nghìn token, dội liền nhau dễ chạm trần tokens/phút (Groq).
+// Nghỉ nhịp giữa các request (chỉ còn gặp khi bộ > 50 từ phải gửi nhiều request).
 export const CHUNK_DELAY_MS = 1500;
 
 // Backoff khi AI trả lỗi tạm thời (429/502/503): tổng nhịp chờ ~50s, đủ phủ một
@@ -39,8 +43,10 @@ function sleepWithAbort(ms, signal) {
 
 /**
  * Executes batch generation of English examples + Vietnamese translations for cards
- * missing examples. Pins chunking at 15 items, handles 429 backoff, and provides
- * non-destructive patching + full undo snapshot.
+ * missing examples. Sends up to MAX_ITEMS_PER_REQUEST items per request (the backend
+ * sub-chunks AI calls at 15 and retries internally), handles 429/502 backoff at the
+ * request level as a safety net, and provides non-destructive patching + full undo
+ * snapshot.
  *
  * @param {Array<Object>} cards - Full array of cards from the vocabulary set
  * @param {Object} options - Options including signal, apiKey, groqApiKey, onProgress callback
@@ -75,7 +81,8 @@ export async function runBatchFillExamples(cards = [], options = {}) {
     };
   }
 
-  // 3. Chunk cards into groups of CHUNK_SIZE (15)
+  // 3. Group cards into API requests of MAX_ITEMS_PER_REQUEST (50);
+  //    bộ <= 50 từ (hầu hết trường hợp) = đúng 1 request.
   const chunks = [];
   for (let i = 0; i < missingCards.length; i += CHUNK_SIZE) {
     chunks.push(missingCards.slice(i, i + CHUNK_SIZE));

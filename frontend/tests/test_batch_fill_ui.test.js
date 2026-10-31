@@ -52,3 +52,15 @@ test('BatchFillModal reports an honest error when 0 examples were created and fa
   assert.match(modalContent, /setStatus\('error'\)/, 'Must switch to error status on total failure');
   assert.match(modalContent, /AI đang quá tải/, 'Must explain the AI overload in the error message');
 });
+
+test('BatchFillModal shows an estimated completion time (one press creates everything)', () => {
+  const modalContent = fs.readFileSync(path.join(ROOT, 'src/components/BatchFillModal.jsx'), 'utf8');
+
+  // Thông báo kèm thời lượng dự đoán phải hiện ở màn hình chờ bấm (idle)
+  assert.match(modalContent, /Thời gian dự kiến/, 'Must show an estimated completion time before starting');
+  assert.match(modalContent, /estimate\.low/, 'Estimate must be computed and rendered');
+  assert.match(modalContent, /chỉ cần bấm tạo/, 'Must promise a single press');
+  // Trong lúc chạy phải có đồng hồ đã chờ + nhắc lại dự kiến
+  assert.match(modalContent, /elapsedSec/, 'Must track elapsed seconds while running');
+  assert.match(modalContent, /Đã chờ/, 'Must display elapsed time while running');
+});

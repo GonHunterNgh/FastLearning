@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runBatchFillExamples, CHUNK_SIZE } from '../src/services/batchExampleRunner.js';
+import { runBatchFillExamples, CHUNK_SIZE, MAX_ITEMS_PER_REQUEST } from '../src/services/batchExampleRunner.js';
 
 test('runBatchFillExamples returns immediately when no cards are missing examples', async () => {
   const cards = [
@@ -15,8 +15,11 @@ test('runBatchFillExamples returns immediately when no cards are missing example
   assert.equal(result.undoSnapshot.length, 2);
 });
 
-test('CHUNK_SIZE is pinned at 15 for optimal Groq throughput and token safety', () => {
-  assert.equal(CHUNK_SIZE, 15);
+test('frontend sends up to 50 items per request; the backend sub-chunks AI calls at 15', () => {
+  // Backend tự chia 15 từ/lần gọi AI (BATCH_SUBCHUNK_SIZE) và tự retry trong
+  // cùng request, nên frontend gửi gộp theo trần API 50 — bấm tạo đúng 1 lần.
+  assert.equal(MAX_ITEMS_PER_REQUEST, 50);
+  assert.equal(CHUNK_SIZE, MAX_ITEMS_PER_REQUEST);
 });
 
 // --- Regression: bug "thành công 0 từ" (31/10/2026) ---
@@ -96,8 +99,32 @@ test('runner retries when backend returns 200 but every item is ai_generation_fa
   }
 });
 
-test('runner processes more than one chunk (16 cards -> 2 requests)', async () => {
-  const cards = Array.from({ length: 16 }, (_, i) => ({
+test('runner sends a whole 28-card set in ONE request (backend sub-chunks internally)', async () => {
+  const cards = Array.from({ length: 28 }, (_, i) => ({
+    id: String(i + 1),
+    term: `word${i + 1}`,
+    definition: `nghĩa ${i + 1}`,
+  }));
+  let calls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, opts) => {
+    calls++;
+    const items = JSON.parse(opts.body).items;
+    assert.equal(items.length, 28);
+    return jsonResponse(200, successBody(items.map((it) => ({ id: it.id, term: it.term }))));
+  };
+  try {
+    const result = await runBatchFillExamples(cards, FAST);
+    assert.equal(calls, 1);
+    assert.equal(result.updatedCount, 28);
+    assert.equal(result.failures.length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('runner splits only above the 50-item API cap (60 cards -> 2 requests)', async () => {
+  const cards = Array.from({ length: 60 }, (_, i) => ({
     id: String(i + 1),
     term: `word${i + 1}`,
     definition: `nghĩa ${i + 1}`,
@@ -112,7 +139,7 @@ test('runner processes more than one chunk (16 cards -> 2 requests)', async () =
   try {
     const result = await runBatchFillExamples(cards, FAST);
     assert.equal(calls, 2);
-    assert.equal(result.updatedCount, 16);
+    assert.equal(result.updatedCount, 60);
     assert.equal(result.failures.length, 0);
   } finally {
     globalThis.fetch = originalFetch;

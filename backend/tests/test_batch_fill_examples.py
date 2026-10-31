@@ -198,7 +198,8 @@ def approved_user():
 async def test_batch_fill_upstream_429_recorded_not_swallowed():
     service = AIService()
     items = [{"id": "c1", "term": "cat", "definition": "con mèo"}]
-    with patch("services.ai_service.get_shared_http_client") as mock_client:
+    with patch("services.ai_service.get_shared_http_client") as mock_client, \
+         patch("services.ai_service.asyncio.sleep", new_callable=AsyncMock):
         mock_resp = MagicMock()
         mock_resp.status_code = 429
         mock_resp.headers = {"Retry-After": "17"}
@@ -261,3 +262,79 @@ def test_batch_fill_route_keeps_partial_results_despite_upstream_error(approved_
     )
     assert resp.status_code == 200
     assert resp.json()["results"] == results
+
+
+# --- Bấm 1 lần tạo hết: backend tự chia sub-chunk + tự retry (yêu cầu 31/10/2026) ---
+
+@pytest.mark.asyncio
+async def test_batch_fill_splits_into_subchunks_of_15():
+    """16 từ chưa cache -> backend tự chia 2 đợt gọi AI (15 + 1) trong 1 lần gọi."""
+    import re as _re
+
+    service = AIService()
+    items = [
+        {"id": f"c{i}", "term": f"term{i}", "definition": f"nghĩa {i}"}
+        for i in range(16)
+    ]
+
+    def _fake_resp(payload):
+        content = payload["messages"][0]["content"]
+        pairs = _re.findall(r'"key": "(k_\d+)", "term": "([^"]+)"', content)
+        arr = [
+            {
+                "key": k,
+                "example": f"The {t} matters a lot in daily life.",
+                "example_vi": "Câu dịch mẫu cho từ vựng này.",
+            }
+            for k, t in pairs
+        ]
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.json.return_value = {"choices": [{"message": {"content": json.dumps(arr)}}]}
+        return resp
+
+    async def _fake_post(url, headers=None, json=None, timeout=None):
+        return _fake_resp(json)
+
+    with patch("services.ai_service.get_shared_http_client") as mock_client, \
+         patch("services.ai_service.asyncio.sleep", new_callable=AsyncMock):
+        mock_http = MagicMock()
+        mock_http.post = AsyncMock(side_effect=_fake_post)
+        mock_client.return_value = mock_http
+
+        res = await service.batch_fill_examples(items, groq_api_key="gsk_test", api_key="sk_zen_test")
+        assert len(res["results"]) == 16
+        assert res["failures"] == []
+        # 2 đợt gọi AI cho 16 từ (15 + 1), không phải 1 đợt 16 từ hay 16 đợt rời
+        assert mock_http.post.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_batch_fill_retries_subchunk_once_on_429_within_same_request():
+    """Đợt bị Groq + Zen cùng trả 429 -> backend tự retry trong cùng request và thành công."""
+    service = AIService()
+    items = [{"id": "c1", "term": "cat", "definition": "con mèo"}]
+
+    ok_resp = MagicMock()
+    ok_resp.status_code = 200
+    ok_resp.json.return_value = {
+        "choices": [{"message": {"content": json.dumps([{
+            "key": "k_0",
+            "example": "The cat sits quietly on the warm mat.",
+            "example_vi": "Con mèo ngồi yên trên tấm thảm ấm.",
+        }])}}]
+    }
+    limited = MagicMock()
+    limited.status_code = 429
+    limited.headers = {"Retry-After": "1"}
+
+    with patch("services.ai_service.get_shared_http_client") as mock_client, \
+         patch("services.ai_service.asyncio.sleep", new_callable=AsyncMock):
+        mock_http = MagicMock()
+        mock_http.post = AsyncMock(side_effect=[limited, limited, ok_resp])
+        mock_client.return_value = mock_http
+
+        res = await service.batch_fill_examples(items, groq_api_key="gsk_test", api_key="sk_zen_test")
+        assert len(res["results"]) == 1
+        # Groq 429 + Zen 429 ở lần gọi đầu, retry gọi lại Groq -> 200
+        assert mock_http.post.call_count == 3
