@@ -180,6 +180,8 @@ export function getIPUIntervalPreview(currentSRS, todayStr = getTodayDateString(
  */
 export function getSRSStats(cards = [], todayStr = getTodayDateString()) {
   let dueCount = 0;
+  let reviewDueCount = 0;
+  let newDueCount = 0;
   let newCount = 0;
   let learningCount = 0;
   let masteredCount = 0;
@@ -193,6 +195,13 @@ export function getSRSStats(cards = [], todayStr = getTodayDateString()) {
   for (const card of cards) {
     if (isCardDue(card, todayStr)) {
       dueCount++;
+      // Tách 2 nhóm tới hạn để giao diện in riêng, tránh nhãn gộp gây hiểu lầm:
+      // "từ cần ôn" = thẻ đã học tới hạn ôn; "từ mới" = thẻ mới đến hạn học lần đầu.
+      if (isCardNew(card)) {
+        newDueCount++;
+      } else {
+        reviewDueCount++;
+      }
     }
 
     const stage = card?.srs?.stage;
@@ -216,6 +225,8 @@ export function getSRSStats(cards = [], todayStr = getTodayDateString()) {
   return {
     totalCards: cards.length,
     dueCount,
+    reviewDueCount,
+    newDueCount,
     newCount,
     learningCount,
     masteredCount,
@@ -226,6 +237,35 @@ export function getSRSStats(cards = [], todayStr = getTodayDateString()) {
     stage4Count,
     stage5Count,
     stage3PlusCount: stage3Count + stage4Count + masteredCount,
+  };
+}
+
+/**
+ * Định dạng ngày ôn (yyyy-MM-dd) thành dd/MM để hiển thị gọn trên giao diện.
+ */
+export function formatDueDateShort(dueDateStr) {
+  if (!dueDateStr || typeof dueDateStr !== 'string') return '';
+  const parts = dueDateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return '';
+  const [, month, day] = parts;
+  return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}`;
+}
+
+/**
+ * Tóm tắt trạng thái SRS của 1 thẻ để hiển thị trên giao diện (Danh sách từ vựng):
+ * - Thẻ mới / chưa học: { isNew: true }
+ * - Thẻ đã học: { isNew: false, stage, dueDate, dueShort: 'dd/MM' }
+ */
+export function getCardSrsSummary(card) {
+  if (!card || !card.srs || isCardNew(card)) {
+    return { isNew: true, stage: 0, dueDate: card?.srs?.dueDate || null, dueShort: '' };
+  }
+  const dueDate = card.srs.dueDate || null;
+  return {
+    isNew: false,
+    stage: card.srs.stage ?? 0,
+    dueDate,
+    dueShort: formatDueDateShort(dueDate),
   };
 }
 

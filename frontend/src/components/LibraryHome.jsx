@@ -58,6 +58,8 @@ export default function LibraryHome({
       const isUnlearned = cards.length === 0 || stats.stage0Count === cards.length || stats.stage0Count > 0;
       map.set(s.id, {
         dueCount: stats.dueCount || 0,
+        reviewDueCount: stats.reviewDueCount || 0,
+        newDueCount: stats.newDueCount || 0,
         stage0Count: stats.stage0Count || 0,
         isDue: (stats.dueCount || 0) > 0,
         isUnlearned,
@@ -536,14 +538,14 @@ export default function LibraryHome({
                       <div className="lib-set-title">{s.title}</div>
                       <div className="lib-set-meta" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <span>{s.cards?.length || 0} thẻ</span>
-                        {st?.dueCount > 0 && (
+                        {st?.reviewDueCount > 0 && (
                           <span style={{ color: '#ff725b', fontWeight: 600, fontSize: 11 }}>
-                            • {st.dueCount} cần ôn hôm nay
+                            • {st.reviewDueCount} từ cần ôn
                           </span>
                         )}
-                        {st?.stage0Count > 0 && (
+                        {st?.newDueCount > 0 && (
                           <span style={{ color: '#939bb4', fontSize: 11 }}>
-                            • {st.stage0Count} từ mới
+                            • {st.newDueCount} từ mới
                           </span>
                         )}
                         {missingCount > 0 && (
