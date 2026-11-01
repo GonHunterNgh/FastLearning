@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import { X, Download, Smartphone } from 'lucide-react';
 import { getAppSettings, saveAppSettings } from '../services/storage';
 import { stopAudio, updateUserReminderTime } from '../services/api';
 import {
@@ -20,7 +20,10 @@ import {
   requestAndSubscribePush,
   getNotificationPermissionState,
   ensurePushSubscription,
+  isRunningAsInstalledApp,
+  isIOSDevice,
 } from '../services/pushNotification';
+import { promptInstall, detectInAppBrowser, subscribeInstallState } from '../services/installPrompt';
 import { toast } from '../services/toast';
 import { useModalGuards } from '../hooks/useModalGuards';
 import { audioEngine } from '../services/audioEngine';
@@ -91,6 +94,8 @@ export default function SettingsModal({
   const [pushMsg, setPushMsg] = useState('');
   const [reminderTimes, setReminderTimes] = useState(() => parseStoredReminderTimes());
   const reminderTime = reminderTimes[0] || '21:00';
+  const [isAppInstalled, setIsAppInstalled] = useState(() => isRunningAsInstalledApp());
+  const [installGuideType, setInstallGuideType] = useState(null); // 'android' | 'ios' | 'inapp' | null
 
   useEffect(() => {
     if (isOpen) {
@@ -99,8 +104,41 @@ export default function SettingsModal({
       setPushStatus(getNotificationPermissionState());
       setPushMsg('');
       setReminderTimes(parseStoredReminderTimes());
+      setIsAppInstalled(isRunningAsInstalledApp());
+      setInstallGuideType(null);
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    const checkState = () => {
+      setIsAppInstalled(isRunningAsInstalledApp());
+    };
+    const unsubscribe = subscribeInstallState(checkState);
+    return () => unsubscribe();
+  }, []);
+
+  const handleInstallAppClick = async () => {
+    if (detectInAppBrowser()) {
+      setInstallGuideType('inapp');
+      return;
+    }
+    if (isIOSDevice()) {
+      setInstallGuideType('ios');
+      return;
+    }
+    try {
+      const res = await promptInstall(currentUser?.id);
+      if (res?.outcome === 'accepted') {
+        setIsAppInstalled(true);
+        toast('🎉 Đã cài đặt QuizFast thành công!', { type: 'success' });
+      } else if (res?.outcome === 'manual_guide') {
+        setInstallGuideType('android');
+      }
+    } catch (err) {
+      console.warn('Install error in SettingsModal:', err);
+      setInstallGuideType('android');
+    }
+  };
 
   const syncReminderTimes = async (nextTimes) => {
     const cleaned = Array.from(new Set(nextTimes.map((t) => String(t).trim()).filter((t) => Boolean(t) && !SYSTEM_FIXED_REMINDER_TIMES.includes(t)))).slice(0, MAX_CUSTOM_REMINDERS);
@@ -538,6 +576,50 @@ export default function SettingsModal({
             )}
           </div>
 
+          {/* Cài đặt ứng dụng trên thiết bị (PWA) */}
+          <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', marginTop: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Smartphone size={16} style={{ color: '#4255ff', flexShrink: 0 }} />
+                  <span>Cài đặt ứng dụng QuizFast</span>
+                </div>
+                <div style={{ fontSize: 11, color: isAppInstalled ? '#10b981' : 'var(--text-secondary)', marginTop: 2, lineHeight: 1.4 }}>
+                  {isAppInstalled
+                    ? '✓ Đang chạy trong ứng dụng QuizFast đã cài đặt.'
+                    : 'Cài app lên màn hình chính để học mượt hơn, truy cập nhanh 1 chạm và hỗ trợ phát âm ngoại tuyến.'}
+                </div>
+              </div>
+              {!isAppInstalled && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleInstallAppClick}
+                  style={{
+                    padding: '8px 14px',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                    borderRadius: 'var(--radius-sm, 8px)',
+                    background: 'linear-gradient(135deg, #4255ff 0%, #5b46f6 100%)',
+                    color: '#ffffff',
+                    border: 'none',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 8px rgba(66, 85, 255, 0.35)',
+                  }}
+                  title="Cài đặt QuizFast lên thiết bị"
+                >
+                  <Download size={14} />
+                  <span>Cài đặt ngay</span>
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* 2. Mặt thẻ hiển thị */}
           <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
             <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>
@@ -865,6 +947,134 @@ export default function SettingsModal({
           </button>
         </div>
       </div>
+
+      {/* Modal Hướng dẫn cài đặt PWA khi mở từ Settings */}
+      {installGuideType && (
+        <div
+          className="install-guide-modal-backdrop"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 10060,
+            background: 'rgba(0, 0, 0, 0.72)',
+            backdropFilter: 'blur(4px)',
+            WebkitBackdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+          onClick={() => setInstallGuideType(null)}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 440,
+              background: '#0f172a',
+              borderRadius: 20,
+              border: '1px solid rgba(255, 255, 255, 0.15)',
+              boxShadow: '0 20px 50px rgba(0, 0, 0, 0.7)',
+              color: '#ffffff',
+              padding: 20,
+            }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Hướng dẫn cài đặt ứng dụng"
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <img src="/logo192.png" alt="QuizFast" width="32" height="32" style={{ borderRadius: 8, display: 'block' }} />
+                <div>
+                  <h4 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#fff' }}>
+                    {installGuideType === 'inapp'
+                      ? 'Mở bằng trình duyệt ngoài'
+                      : installGuideType === 'android'
+                      ? 'Cài đặt trên Android'
+                      : 'Cài đặt trên iPhone'}
+                  </h4>
+                  <p style={{ margin: '2px 0 0 0', fontSize: 11, color: '#94a3b8' }}>
+                    Thêm vào Màn hình chính
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInstallGuideType(null)}
+                style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 4 }}
+                aria-label="Đóng hướng dẫn"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {installGuideType === 'android' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13, color: '#e2e8f0', marginBottom: 16 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'rgba(255,255,255,0.06)', padding: '10px 12px', borderRadius: 10 }}>
+                  <span style={{ width: 22, height: 22, borderRadius: '50%', background: '#4255ff', color: '#fff', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>1</span>
+                  <div>Bấm biểu tượng menu <strong>3 chấm (⋮)</strong> ở góc trên bên phải trình duyệt Chrome</div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'rgba(255,255,255,0.06)', padding: '10px 12px', borderRadius: 10 }}>
+                  <span style={{ width: 22, height: 22, borderRadius: '50%', background: '#4255ff', color: '#fff', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>2</span>
+                  <div>Chọn <strong>"Cài đặt ứng dụng"</strong> (hoặc "Thêm vào Màn hình chính")</div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'rgba(255,255,255,0.06)', padding: '10px 12px', borderRadius: 10 }}>
+                  <span style={{ width: 22, height: 22, borderRadius: '50%', background: '#4255ff', color: '#fff', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>3</span>
+                  <div>Bấm <strong>"Cài đặt"</strong> trong hộp thoại xác nhận</div>
+                </div>
+              </div>
+            )}
+
+            {installGuideType === 'ios' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13, color: '#e2e8f0', marginBottom: 16 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'rgba(255,255,255,0.06)', padding: '10px 12px', borderRadius: 10 }}>
+                  <span style={{ width: 22, height: 22, borderRadius: '50%', background: '#4255ff', color: '#fff', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>1</span>
+                  <div>Bấm nút <strong>Chia sẻ (⎋)</strong> ở thanh công cụ dưới Safari</div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'rgba(255,255,255,0.06)', padding: '10px 12px', borderRadius: 10 }}>
+                  <span style={{ width: 22, height: 22, borderRadius: '50%', background: '#4255ff', color: '#fff', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>2</span>
+                  <div>Cuộn xuống chọn <strong>"Thêm vào Màn hình chính" (⊞)</strong></div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'rgba(255,255,255,0.06)', padding: '10px 12px', borderRadius: 10 }}>
+                  <span style={{ width: 22, height: 22, borderRadius: '50%', background: '#4255ff', color: '#fff', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>3</span>
+                  <div>Bấm <strong>"Thêm"</strong> ở góc trên bên phải để hoàn tất</div>
+                </div>
+              </div>
+            )}
+
+            {installGuideType === 'inapp' && (
+              <div style={{ marginBottom: 16 }}>
+                <div style={{ background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.25)', borderRadius: 10, padding: 12, fontSize: 13, color: '#fde68a', lineHeight: 1.45, marginBottom: 12 }}>
+                  Bạn đang mở link bên trong ứng dụng (Zalo/Facebook/TikTok). Hãy sao chép liên kết và mở bằng <strong>Chrome</strong> hoặc <strong>Safari</strong> để cài đặt.
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ width: '100%', padding: '10px 14px', borderRadius: 10, fontWeight: 600, background: 'linear-gradient(135deg, #4255ff 0%, #5b46f6 100%)', color: '#fff', border: 'none', cursor: 'pointer' }}
+                  onClick={() => {
+                    if (navigator.clipboard?.writeText) {
+                      navigator.clipboard.writeText(window.location.href);
+                      toast('✓ Đã sao chép liên kết!', { type: 'success' });
+                      setTimeout(() => setInstallGuideType(null), 1200);
+                    }
+                  }}
+                >
+                  Sao chép liên kết
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ width: '100%', padding: '9px 14px', borderRadius: 10, fontSize: 13, cursor: 'pointer' }}
+              onClick={() => setInstallGuideType(null)}
+            >
+              Đã hiểu
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

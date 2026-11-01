@@ -28,11 +28,19 @@ test('pushNotification: co helper PWA + flag onboarding', () => {
   }
 });
 
-test('App: mo wizard 1 lan sau login', () => {
+test('App: mo wizard tren mobile va standalone app khi permission default', () => {
   const src = read('src/App.jsx');
   assert.ok(src.includes('ReminderOnboardingModal'), 'App chưa móc modal onboarding');
   assert.ok(src.includes('hasCompletedPushOnboarding'), 'App chưa check flag onboarding');
   assert.ok(src.includes('markPushOnboardingDone'), 'App chưa đánh dấu onboarding xong');
+  assert.ok(src.includes('isRunningAsInstalledApp()'), 'App chưa ưu tiên hỏi bật thông báo trong standalone PWA');
+  assert.ok(src.includes("perm !== 'default'"), 'App chưa kiểm tra permission state default');
+});
+
+test('ReminderOnboardingModal: luu gio an toan cho ca user chua dang nhap / offline', () => {
+  const src = read('src/components/ReminderOnboardingModal.jsx');
+  assert.ok(src.includes('getAuthToken'), 'Modal thiếu check auth token');
+  assert.ok(src.includes('quizfast_user_v1'), 'Modal thiếu fallback lưu localStorage');
 });
 
 test('Settings: copy muc thong bao da gon', () => {

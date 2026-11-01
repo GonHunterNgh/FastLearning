@@ -5,6 +5,7 @@ import {
   needsPwaInstallGuide,
 } from '../services/pushNotification';
 import { updateUserReminderTime } from '../services/api';
+import { getAuthToken } from '../services/auth';
 import { useModalGuards } from '../hooks/useModalGuards';
 
 // Wizard 3 bước gọn: cài app (chỉ khi mở trong tab Safari) -> bật nhắc học -> chọn giờ.
@@ -82,8 +83,18 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
     setIsWorking(true);
     setErrMsg('');
     try {
-      const res = await updateUserReminderTime(reminderTimes);
-      const savedList = Array.isArray(res?.reminder_times) && res.reminder_times.length > 0 ? res.reminder_times : reminderTimes;
+      let savedList = reminderTimes;
+      const token = getAuthToken();
+      if (token) {
+        try {
+          const res = await updateUserReminderTime(reminderTimes);
+          if (Array.isArray(res?.reminder_times) && res.reminder_times.length > 0) {
+            savedList = res.reminder_times;
+          }
+        } catch (e) {
+          console.warn('Sync reminder time to server failed, saving locally:', e);
+        }
+      }
       try {
         const u = JSON.parse(localStorage.getItem('quizfast_user_v1') || '{}');
         u.reminder_time = savedList[0];

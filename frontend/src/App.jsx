@@ -1628,27 +1628,49 @@ export default function App() {
 
   const { dueSets, totalDueCards, topDueSet } = dueSummary;
 
-  // Onboarding nhắc học: chỉ trên mobile, sau đăng nhập, 1 lần duy nhất mỗi account,
-  // hiện trước cả greeting để user setup giờ ôn trước khi học từ đầu tiên.
+  // Onboarding nhắc học:
+  // - Trong app đã cài đặt (PWA standalone trên Android/iOS): nếu quyền thông báo chưa cấp/chặn (permission === 'default'),
+  //   ưu tiên hỏi user để nhận thông báo ôn tập đúng giờ.
+  // - Trên mobile web: hỏi sau đăng nhập 1 lần duy nhất cho mỗi account nếu permission === 'default'.
   useEffect(() => {
-    if (!currentUser?.id) return;
-    if (!isMobileDevice()) return;
-    if (hasCompletedPushOnboarding(currentUser.id)) return;
-    setIsPushOnboardOpen(true);
+    if (!isPushNotificationSupported()) return;
+
+    const perm = getNotificationPermissionState();
+    if (perm !== 'default') return;
+
+    try {
+      if (sessionStorage.getItem('quizfast_push_dismissed_session') === '1') return;
+    } catch {}
+
+    // 1. Trong ứng dụng PWA standalone đã cài đặt (Android / iOS):
+    if (isRunningAsInstalledApp()) {
+      setIsPushOnboardOpen(true);
+      return;
+    }
+
+    // 2. Trên mobile web thông thường sau khi đăng nhập:
+    if (isMobileDevice() && currentUser?.id && !hasCompletedPushOnboarding(currentUser.id)) {
+      setIsPushOnboardOpen(true);
+    }
   }, [currentUser?.id]);
 
   const handlePushOnboardDone = () => {
-    if (currentUser?.id) markPushOnboardingDone(currentUser.id);
+    if (currentUser?.id) {
+      markPushOnboardingDone(currentUser.id);
+    }
+    try {
+      sessionStorage.setItem('quizfast_push_dismissed_session', '1');
+    } catch {}
     setIsPushOnboardOpen(false);
   };
 
   // Onboarding: mở HelpModal 1 lần đầu tiên (L16) — đặt sau khi dueSets tồn tại
-  const greetingVisible = Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0 && !isVoiceOnboardOpen);
+  const greetingVisible = Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0 && !isVoiceOnboardOpen && !isPushOnboardOpen);
   useEffect(() => {
     if (isHelpOpen || hasSeenHelp()) return;
-    if (greetingVisible || isVoiceOnboardOpen) return; // chờ đóng modal trước
+    if (greetingVisible || isVoiceOnboardOpen || isPushOnboardOpen) return; // chờ đóng modal trước
     setIsHelpOpen(true);
-  }, [greetingVisible, isHelpOpen, isVoiceOnboardOpen]);
+  }, [greetingVisible, isHelpOpen, isVoiceOnboardOpen, isPushOnboardOpen]);
 
   const handleCloseHelp = () => {
     setIsHelpOpen(false);
@@ -2136,7 +2158,7 @@ export default function App() {
           </Suspense>
         )}
 
-        {isPushOnboardOpen && currentUser && (
+        {isPushOnboardOpen && (
           <Suspense fallback={null}>
             <ReminderOnboardingModal
               isOpen={isPushOnboardOpen}
