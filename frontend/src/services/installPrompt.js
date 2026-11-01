@@ -35,12 +35,23 @@ if (typeof window !== 'undefined') {
 const HAS_USED_APP_KEY = 'quizfast_has_used_app';
 const PROMPT_KEY_PREFIX = 'quizfast_install_prompt_v1__';
 
+function resolveUserId(userId) {
+  if (userId) return String(userId);
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const u = JSON.parse(localStorage.getItem('quizfast_user_v1') || '{}');
+      if (u?.id) return String(u.id);
+    } catch {}
+  }
+  return 'guest';
+}
+
 function getPromptData(userId) {
   try {
     if (typeof localStorage === 'undefined') {
       return { dismissedAt: 0, count: 0, impressions: 0, alreadyInstalled: false };
     }
-    const uid = userId || 'guest';
+    const uid = resolveUserId(userId);
     const raw = localStorage.getItem(PROMPT_KEY_PREFIX + uid);
     if (!raw) return { dismissedAt: 0, count: 0, impressions: 0, alreadyInstalled: false };
     const parsed = JSON.parse(raw);
@@ -58,7 +69,7 @@ function getPromptData(userId) {
 function savePromptData(userId, data) {
   try {
     if (typeof localStorage === 'undefined') return;
-    const uid = userId || 'guest';
+    const uid = resolveUserId(userId);
     localStorage.setItem(PROMPT_KEY_PREFIX + uid, JSON.stringify(data));
   } catch (err) {
     console.warn('Failed to save install prompt data:', err);
@@ -106,15 +117,17 @@ export async function promptInstall(userId) {
     return { outcome: 'manual_guide' };
   }
 
+  const promptObj = deferredPrompt;
+  deferredPrompt = null;
+  notifyListeners();
+
   try {
-    if (typeof deferredPrompt.prompt === 'function') {
-      await deferredPrompt.prompt();
+    if (typeof promptObj.prompt === 'function') {
+      await promptObj.prompt();
     }
-    const choiceResult = await deferredPrompt.userChoice;
+    const choiceResult = await promptObj.userChoice;
     if (choiceResult && choiceResult.outcome === 'accepted') {
       markAppAsInstalled(userId);
-      deferredPrompt = null;
-      notifyListeners();
       return { outcome: 'accepted' };
     }
     return { outcome: 'dismissed' };
@@ -141,10 +154,20 @@ export function recordInstallPromptImpression(userId) {
 }
 
 export function markAppAsInstalled(userId) {
-  const data = getPromptData(userId);
+  const uid = resolveUserId(userId);
+  const data = getPromptData(uid);
   data.alreadyInstalled = true;
   data.installedAt = Date.now();
-  savePromptData(userId, data);
+  savePromptData(uid, data);
+  if (uid !== 'guest') {
+    const guestData = getPromptData('guest');
+    guestData.alreadyInstalled = true;
+    guestData.installedAt = Date.now();
+    savePromptData('guest', guestData);
+  }
+  try {
+    localStorage.setItem(HAS_USED_APP_KEY, 'true');
+  } catch {}
   notifyListeners();
   return data;
 }

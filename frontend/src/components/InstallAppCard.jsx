@@ -285,6 +285,8 @@ export default function InstallAppCard({
             style={{
               width: '100%',
               maxWidth: 520,
+              maxHeight: '90dvh',
+              overflowY: 'auto',
               background: '#0f172a',
               borderTop: '1px solid rgba(255, 255, 255, 0.15)',
               borderTopLeftRadius: 24,

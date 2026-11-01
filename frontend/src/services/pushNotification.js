@@ -194,7 +194,12 @@ export async function ensurePushSubscription(userId) {
 export function isIOSDevice() {
   if (typeof window === 'undefined' || !window.navigator) return false;
   const ua = window.navigator.userAgent || '';
-  return /iPhone|iPad|iPod/i.test(ua);
+  if (/iPhone|iPad|iPod/i.test(ua)) return true;
+  // iPadOS 13+ giả lập Safari macOS (MacIntel) kèm màn hình cảm ứng:
+  if (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1) {
+    return true;
+  }
+  return false;
 }
 
 // Chỉ điện thoại/tablet mới cần popup nhắc học (desktop web push ít giá trị, gây phiền).

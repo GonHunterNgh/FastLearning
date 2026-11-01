@@ -1660,7 +1660,7 @@
 
   <!-- Bottom Sheet Guide Modal -->
   <div id="landingGuideSheet" style="display: none; position: fixed; inset: 0; z-index: 10050; background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); align-items: flex-end; justify-content: center; font-family: 'Inter', -apple-system, sans-serif;">
-    <div style="width: 100%; max-width: 520px; background: #0f172a; border-top: 1px solid rgba(255, 255, 255, 0.15); border-top-left-radius: 24px; border-top-right-radius: 24px; padding: 20px; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.6); color: #ffffff;">
+    <div style="width: 100%; max-width: 520px; max-height: 90dvh; overflow-y: auto; background: #0f172a; border-top: 1px solid rgba(255, 255, 255, 0.15); border-top-left-radius: 24px; border-top-right-radius: 24px; padding: 20px; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.6); color: #ffffff;">
       <div style="width: 48px; height: 5px; background: rgba(255, 255, 255, 0.25); border-radius: 9999px; margin: 0 auto 16px auto;"></div>
       <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;">
         <div style="display: flex; align-items: center; gap: 12px;">
@@ -1718,7 +1718,9 @@
 
       function isIOS() {
         var ua = navigator.userAgent || '';
-        return /iPhone|iPad|iPod/i.test(ua);
+        if (/iPhone|iPad|iPod/i.test(ua)) return true;
+        if (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) return true;
+        return false;
       }
 
       function isInApp() {

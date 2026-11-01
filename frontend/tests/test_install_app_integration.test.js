@@ -26,7 +26,7 @@ test('App.jsx: guards InstallAppCard rendering with modal and activeMode checks'
 
   // Verify canShowInstallCard state and guard effect
   assert.match(appContent, /const\s*\[canShowInstallCard,\s*setCanShowInstallCard\]\s*=\s*useState\(false\)/, 'App.jsx must have canShowInstallCard state');
-  assert.match(appContent, /if\s*\(activeMode\s*\|\|\s*greetingVisible\s*\|\|\s*isVoiceOnboardOpen\s*\|\|\s*isPushOnboardOpen\s*\|\|\s*isHelpOpen\)/, 'Must hide when activeMode or modals are open');
+  assert.match(appContent, /if\s*\(isGameModeActive\s*\|\|\s*greetingVisible\s*\|\|\s*isVoiceOnboardOpen\s*\|\|\s*isPushOnboardOpen\s*\|\|\s*isHelpOpen\)/, 'Must hide when active game mode or modals are open');
   assert.match(appContent, /<InstallAppCard\s+userId=\{currentUser\?\.id\}\s*\/>/, 'Must render InstallAppCard passing currentUser?.id');
 });
 

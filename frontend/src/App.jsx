@@ -1684,10 +1684,11 @@ export default function App() {
     }
   }, [activeMode]);
 
-  // Điều phối thời điểm hiển thị thẻ cài đặt PWA: chỉ ở thư viện và khi không có modal nào đang mở
+  // Điều phối thời điểm hiển thị thẻ cài đặt PWA: hiển thị khi vào app, ẩn khi đang chơi mini-game (quiz/match/spelling) hoặc có modal đang mở
+  const isGameModeActive = activeMode === 'match' || activeMode === 'quiz' || activeMode === 'spelling';
   const [canShowInstallCard, setCanShowInstallCard] = useState(false);
   useEffect(() => {
-    if (activeMode || greetingVisible || isVoiceOnboardOpen || isPushOnboardOpen || isHelpOpen) {
+    if (isGameModeActive || greetingVisible || isVoiceOnboardOpen || isPushOnboardOpen || isHelpOpen) {
       setCanShowInstallCard(false);
       return;
     }
@@ -1695,7 +1696,7 @@ export default function App() {
       setCanShowInstallCard(true);
     }, 500);
     return () => clearTimeout(timer);
-  }, [activeMode, greetingVisible, isVoiceOnboardOpen, isPushOnboardOpen, isHelpOpen]);
+  }, [isGameModeActive, greetingVisible, isVoiceOnboardOpen, isPushOnboardOpen, isHelpOpen]);
 
   // Active set due cards count
   const activeSetDueCards = useMemo(() => {

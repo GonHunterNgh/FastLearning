@@ -9073,6 +9073,113 @@ select:focus {
   pointer-events: auto;
 }
 
+.install-app-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  background: rgba(15, 23, 42, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.55), 0 0 20px rgba(66, 85, 255, 0.2);
+  border-radius: 16px;
+  color: #ffffff;
+}
+
+.install-app-icon-wrap {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+}
+
+.install-app-info {
+  flex: 1;
+  min-width: 0;
+  padding-right: 4px;
+  text-align: left;
+}
+
+.install-app-title {
+  font-weight: 700;
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.install-app-desc {
+  font-size: 12px;
+  color: #cbd5e1;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.install-app-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.install-app-btn-primary {
+  background: linear-gradient(135deg, #4255ff 0%, #5b46f6 100%);
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 4px 14px rgba(66, 85, 255, 0.4);
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.install-app-btn-primary:active {
+  transform: scale(0.96);
+}
+
+.install-app-btn-close {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s ease;
+}
+
+.install-app-btn-close:hover {
+  color: #ffffff;
+}
+
+.install-app-sheet {
+  width: 100%;
+  max-width: 520px;
+  max-height: 90dvh;
+  overflow-y: auto;
+  background: #0f172a;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  border-top-left-radius: 24px;
+  border-top-right-radius: 24px;
+  padding: 20px;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.6);
+  color: #ffffff;
+  position: relative;
+}
+
 @keyframes cardSlideUp {
   from {
     opacity: 0;
