@@ -36,6 +36,7 @@ import {
 } from '../services/srsEngine';
 import TermsList from './TermsList';
 import { recordStudyActivity } from '../services/streakService';
+import { recordDailyActivity } from '../services/analyticsEngine';
 import { toast } from '../services/toast';
 import { useModalGuards } from '../hooks/useModalGuards';
 import { useStudySession } from '../hooks/useStudySession';
@@ -568,6 +569,7 @@ function LearnMode({
       if (isKnown && currentCard?.id && !recordedActivityCardIdsRef.current.has(currentCard.id)) {
         recordedActivityCardIdsRef.current.add(currentCard.id);
         recordStudyActivity(1);
+        recordDailyActivity(1);
       }
       if (!isKnown && !hasNotifiedRelearningRef.current) {
         hasNotifiedRelearningRef.current = true;
