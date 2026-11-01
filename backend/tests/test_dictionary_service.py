@@ -97,6 +97,44 @@ async def test_get_sense_examples_network_error_returns_empty_not_cached():
 
 
 @pytest.mark.asyncio
+async def test_get_sense_examples_retries_once_on_502():
+    bad = MagicMock()
+    bad.status_code = 502
+    ok = MagicMock()
+    ok.status_code = 200
+    ok.json.return_value = SAMPLE_PAYLOAD
+    with patch("services.dictionary_service.get_shared_http_client") as mock_client, \
+         patch("services.dictionary_service.asyncio.sleep", new_callable=AsyncMock):
+        mock_http = MagicMock()
+        mock_http.get = AsyncMock(side_effect=[bad, ok])
+        mock_client.return_value = mock_http
+        senses = await ds.get_sense_examples("yield")
+        assert len(senses) == 3
+        assert mock_http.get.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_get_sense_examples_502_twice_returns_empty_not_cached():
+    bad = MagicMock()
+    bad.status_code = 502
+    ok = MagicMock()
+    ok.status_code = 200
+    ok.json.return_value = SAMPLE_PAYLOAD
+    with patch("services.dictionary_service.get_shared_http_client") as mock_client, \
+         patch("services.dictionary_service.asyncio.sleep", new_callable=AsyncMock):
+        mock_http = MagicMock()
+        mock_http.get = AsyncMock(side_effect=[bad, bad, ok])
+        mock_client.return_value = mock_http
+        # 502 hai lần liên tiếp -> rỗng ở lượt này...
+        assert await ds.get_sense_examples("yield") == []
+        assert mock_http.get.call_count == 2
+        # ...nhưng KHÔNG bị cache, lần tra sau vẫn thử lại và thành công
+        senses = await ds.get_sense_examples("yield")
+        assert len(senses) == 3
+        assert mock_http.get.call_count == 3
+
+
+@pytest.mark.asyncio
 async def test_get_sense_examples_many_dedupes_terms():
     ok = MagicMock()
     ok.status_code = 200

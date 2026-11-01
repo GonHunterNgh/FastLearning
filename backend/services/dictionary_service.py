@@ -22,6 +22,10 @@ from services.tts_service import get_shared_http_client
 DICTIONARY_API_BASE = "https://api.dictionaryapi.dev/api/v2/entries/en"
 DICTIONARY_TIMEOUT_SECONDS = 5.0
 DICTIONARY_MAX_CONCURRENCY = 5
+# API này thỉnh thoảng trả 502 chập chờn theo đợt (gặp thật trên production
+# 01/11/2026: polite/zeal 502 suốt ~30 giây rồi tự hết). Lỗi 5xx về nhanh nên
+# retry 1 lần sau 1 giây là rẻ và cứu được cả lô.
+DICTIONARY_RETRY_DELAY_SECONDS = 1.0
 
 _CACHE_CAPACITY = 1000
 # term_lower -> list sense (list rỗng = đã tra và không có sense có ví dụ /
@@ -123,17 +127,26 @@ async def get_sense_examples(term: str) -> List[Dict[str, str]]:
         return _sense_cache[key]
 
     senses: Optional[List[Dict[str, str]]] = None
-    try:
-        url = f"{DICTIONARY_API_BASE}/{urllib.parse.quote(key, safe='')}"
-        resp = await get_shared_http_client().get(url, timeout=DICTIONARY_TIMEOUT_SECONDS)
-        if resp.status_code == 200:
-            senses = parse_entries(resp.json())
-        elif resp.status_code == 404:
-            senses = []
-        else:
+    url = f"{DICTIONARY_API_BASE}/{urllib.parse.quote(key, safe='')}"
+    for attempt in range(2):
+        try:
+            resp = await get_shared_http_client().get(url, timeout=DICTIONARY_TIMEOUT_SECONDS)
+            if resp.status_code == 200:
+                senses = parse_entries(resp.json())
+                break
+            if resp.status_code == 404:
+                senses = []
+                break
             print(f"dictionary_service: unexpected status {resp.status_code} for '{key}'")
-    except Exception as e:
-        print(f"dictionary_service warning for '{key}': {e}")
+            # Chỉ retry với 5xx (lỗi chập chờn phía API, phản hồi nhanh);
+            # 4xx khác retry cũng vô ích.
+            if resp.status_code < 500:
+                break
+        except Exception as e:
+            print(f"dictionary_service warning for '{key}': {e}")
+            break
+        if attempt == 0:
+            await asyncio.sleep(DICTIONARY_RETRY_DELAY_SECONDS)
 
     if senses is None:
         return []
