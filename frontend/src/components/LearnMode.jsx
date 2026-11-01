@@ -246,6 +246,14 @@ function LearnMode({
       ipa: liveCardData?.ipa || rawCurrentCard?.ipa || '',
     };
   }, [rawCurrentCard, liveCardData]);
+  // Two-Flag Relearning: thẻ hiện tại từng bấm "Chưa thuộc" trong phiên và đã bấm
+  // "Thuộc" được 1/2 lần — hiện nhãn để người học biết cần thuộc thêm 1 lần nữa.
+  const isRelearnHalfway = Boolean(
+    currentCard &&
+    (currentCard.masteryFlags ?? 0) === 1 &&
+    (forgottenIds.has(currentCard.id) || forgottenIds.has(String(currentCard.id))) &&
+    !learnedIds.has(currentCard.id)
+  );
   const parsedFront = useMemo(
     () => currentCard ? parseCardTerm(currentCard.term) : null,
     [currentCard?.term]
@@ -1089,6 +1097,11 @@ function LearnMode({
         )
       ) : (
         <>
+          {isRelearnHalfway && (
+            <div className="relearn-flag-badge" role="status">
+              <span>Đã thuộc 1/2 — thuộc thêm 1 lần nữa để hoàn thành từ này</span>
+            </div>
+          )}
           <div
             ref={cardPerspectiveBoxRef}
             className={`card-perspective-box ${isDragging && dragOffset !== 0 ? 'is-dragging' : ''}`}

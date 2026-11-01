@@ -1793,6 +1793,32 @@ button svg,
   align-self: flex-start;
 }
 
+.term-srs-line {
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  width: fit-content;
+  align-self: flex-start;
+}
+
+.relearn-flag-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 12px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #f59e0b;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
 .term-col-mid {
   display: flex;
   flex-direction: column;

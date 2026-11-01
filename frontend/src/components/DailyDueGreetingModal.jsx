@@ -41,6 +41,15 @@ export default function DailyDueGreetingModal({
 
   if (!isOpen) return null;
 
+  // Tách tổng số tới hạn thành 2 nhóm như chi tiết từng học phần bên dưới:
+  // "từ cần ôn" (đã học, tới hạn ôn) và "từ mới" (chưa học, đến hạn học lần đầu).
+  const totalReviewDueCount = dueSets.reduce((sum, s) => sum + (s.reviewDueCount || 0), 0);
+  const totalNewDueCount = dueSets.reduce((sum, s) => sum + (s.newCount || 0), 0);
+  const dueBreakdownLabel = [
+    totalReviewDueCount > 0 ? `${totalReviewDueCount} từ cần ôn` : null,
+    totalNewDueCount > 0 ? `${totalNewDueCount} từ mới` : null,
+  ].filter(Boolean).join(' • ') || `${totalDueCount} từ`;
+
   const handleEnableNotification = async () => {
     setIsRequestingNotif(true);
     try {
@@ -105,7 +114,7 @@ export default function DailyDueGreetingModal({
             {dueSets.length > 0 ? (
               <>
                 Hôm nay bạn có{' '}
-                <strong style={{ color: 'var(--accent-red)' }}>{dueSets.length} học phần</strong> ({totalDueCount} từ vựng cần ôn tập để nhớ lâu hơn) trên toàn bộ {totalSetsCount} học phần.
+                <strong style={{ color: 'var(--accent-red)' }}>{dueSets.length} học phần</strong> ({dueBreakdownLabel}) trên toàn bộ {totalSetsCount} học phần.
               </>
             ) : (
               <>Tuyệt vời! Bạn đã hoàn thành toàn bộ bài ôn hôm nay.</>

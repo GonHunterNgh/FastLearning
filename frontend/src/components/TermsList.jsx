@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2, Zap, Languages } from 'lucide-react';
 import { playAudio, fetchBatchPhonetics, suggestWord, translateExample, generateSenseExamples } from '../services/api';
 import { parseCardTerm, parseDefinitionContent, resolvePos, sanitizeDisplayIpa } from '../services/termParser';
+import { getCardSrsSummary } from '../services/srsEngine';
 import { getAppSettings } from '../services/storage';
 import { findExistingExamples } from '../services/exampleMatcher';
 import { toast } from '../services/toast';
@@ -1145,6 +1146,7 @@ function TermsList({
           const displayExampleVi = card.example_vi || parsedDef.exampleVi;
 
           const rowIpa = sanitizeDisplayIpa(card.ipa || parsedDef.ipa || '', displayWord);
+          const srsSummary = getCardSrsSummary(card);
           return (
             <div key={card.id} className="term-card-row">
               {/* Left: Term + POS + IPA + Audio */}
@@ -1192,6 +1194,12 @@ function TermsList({
                     <span>{loadingIpaId === card.id ? 'Đang tạo...' : '+ Thêm cách đọc'}</span>
                   </button>
                 )}
+
+                <span className="term-srs-line">
+                  {srsSummary.isNew
+                    ? 'Từ mới • Chưa học'
+                    : `Stage ${srsSummary.stage}${srsSummary.dueShort ? ` • Ôn tiếp: ${srsSummary.dueShort}` : ''}`}
+                </span>
 
               </div>
 
