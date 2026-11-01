@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 from main import app
-from services.ai_service import AIService, _sentence_contains_term
+from services.ai_service import AIService, _sentence_contains_term, _batch_token_budget
 from auth import create_access_token, hash_password
 from database import SessionLocal
 import models
@@ -351,6 +351,16 @@ async def test_batch_fill_retries_subchunk_once_on_429_within_same_request():
         assert len(res["results"]) == 1
         # Groq 429 + Zen 429 ở lần gọi đầu, retry gọi lại Groq -> 200
         assert mock_http.post.call_count == 3
+
+
+def test_batch_token_budget_covers_reasoning():
+    """Regression 01/11/2026: model reasoning (gpt-oss-20b) ăn hết ngân sách
+    token vào suy luận khi ngân sách quá nhỏ (6 từ từng chỉ có 920 token,
+    reasoning chiếm 918, content rỗng). Ngân sách mới phải có sàn đủ rộng."""
+    assert _batch_token_budget(6) >= 3000
+    assert _batch_token_budget(1) >= 3000
+    assert _batch_token_budget(15) > _batch_token_budget(6)
+    assert _batch_token_budget(50) <= 8000
 
 
 # --- Hybrid: Free Dictionary trước, Groq dự phòng (chốt 01/11/2026) ---
