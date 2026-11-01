@@ -1671,7 +1671,7 @@ export default function App() {
     }
     const timer = setTimeout(() => {
       setCanShowInstallCard(true);
-    }, 2000);
+    }, 500);
     return () => clearTimeout(timer);
   }, [activeMode, greetingVisible, isVoiceOnboardOpen, isPushOnboardOpen, isHelpOpen]);
 

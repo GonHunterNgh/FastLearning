@@ -87,18 +87,15 @@ export function shouldShowInstallPrompt(userId) {
   if (data.alreadyInstalled) return false;
 
   const count = Number(data.count) || 0;
-  const impressions = Number(data.impressions) || 0;
   const dismissedAt = Number(data.dismissedAt) || 0;
 
   if (dismissedAt > 0) {
     const elapsed = Date.now() - dismissedAt;
-    const cooldownDays = count >= 3 || impressions >= 3 ? 90 : 14;
+    const cooldownDays = count >= 3 ? 90 : 14;
     const cooldownMs = cooldownDays * 24 * 60 * 60 * 1000;
     if (elapsed < cooldownMs) {
       return false;
     }
-  } else if (impressions >= 3) {
-    return false;
   }
 
   return true;
@@ -139,11 +136,6 @@ export function dismissInstallPrompt(userId) {
 export function recordInstallPromptImpression(userId) {
   const data = getPromptData(userId);
   data.impressions = (Number(data.impressions) || 0) + 1;
-  // Nếu đã hiện 3 lần mà không bấm -> cooldown 90 ngày
-  if (data.impressions >= 3 && !data.dismissedAt) {
-    data.dismissedAt = Date.now();
-    data.count = 3;
-  }
   savePromptData(userId, data);
   return data;
 }

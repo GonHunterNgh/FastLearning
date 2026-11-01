@@ -26,6 +26,12 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=3">
   <link rel="icon" type="image/png" sizes="192x192" href="/logo192.png?v=3">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3">
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#4255ff">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="QuizFast">
 
   <!-- Open Graph / Facebook / Zalo / Messenger link preview -->
   <meta property="og:type" content="website" />
@@ -1628,6 +1634,286 @@
         document.addEventListener('DOMContentLoaded', setupIntentTriggers);
       } else {
         setupIntentTriggers();
+      }
+    })();
+  </script>
+
+  <!-- PWA In-App Mobile Install Card & Bottom Sheet Guide -->
+  <aside id="landingInstallCard" style="display: none; position: fixed; bottom: 16px; left: 16px; right: 16px; max-width: 440px; margin: 0 auto; z-index: 10040; padding-bottom: env(safe-area-inset-bottom, 0px);" aria-label="Cài đặt QuizFast">
+    <div style="background: rgba(15, 23, 42, 0.94); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 16px; box-shadow: 0 20px 45px rgba(0, 0, 0, 0.55), 0 0 20px rgba(66, 85, 255, 0.25); padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-family: 'Inter', -apple-system, sans-serif;">
+      <img src="/logo192.png" alt="QuizFast" width="44" height="44" style="width: 44px; height: 44px; border-radius: 12px; flex-shrink: 0; display: block;" onerror="this.style.display='none'">
+      <div style="flex: 1; min-width: 0; text-align: left;">
+        <div style="font-weight: 700; color: #ffffff; font-size: 14px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Cài đặt QuizFast</div>
+        <div style="font-size: 11.5px; color: #cbd5e1; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Học mượt hơn, hỗ trợ phát âm offline</div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+        <button id="btnLandingInstall" type="button" style="background: linear-gradient(135deg, #4255ff 0%, #5b46f6 100%); color: #ffffff; font-weight: 600; font-size: 13px; border: none; border-radius: 12px; padding: 8px 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 14px rgba(66, 85, 255, 0.4);">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          <span>Cài đặt</span>
+        </button>
+        <button id="btnLandingDismiss" type="button" style="background: transparent; border: none; color: #94a3b8; cursor: pointer; padding: 6px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;" aria-label="Đóng (ẩn 14 ngày)" title="Đóng">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Bottom Sheet Guide Modal -->
+  <div id="landingGuideSheet" style="display: none; position: fixed; inset: 0; z-index: 10050; background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); align-items: flex-end; justify-content: center; font-family: 'Inter', -apple-system, sans-serif;">
+    <div style="width: 100%; max-width: 520px; background: #0f172a; border-top: 1px solid rgba(255, 255, 255, 0.15); border-top-left-radius: 24px; border-top-right-radius: 24px; padding: 20px; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.6); color: #ffffff;">
+      <div style="width: 48px; height: 5px; background: rgba(255, 255, 255, 0.25); border-radius: 9999px; margin: 0 auto 16px auto;"></div>
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;">
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <img src="/logo192.png" alt="QuizFast" width="36" height="36" style="width: 36px; height: 36px; border-radius: 10px; display: block;">
+          <div>
+            <h3 id="landingGuideTitle" style="font-size: 16px; font-weight: 700; color: #ffffff; margin: 0; line-height: 1.3;">Cài đặt QuizFast</h3>
+            <p id="landingGuideSubtitle" style="font-size: 12px; color: #94a3b8; margin: 2px 0 0 0;">Thêm vào Màn hình chính để học mượt mà</p>
+          </div>
+        </div>
+        <button id="btnLandingCloseSheet" type="button" style="background: transparent; border: none; color: #94a3b8; cursor: pointer; padding: 6px; border-radius: 8px;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+
+      <!-- Content Container -->
+      <div id="landingGuideContent"></div>
+    </div>
+  </div>
+
+  <script>
+    (function initPwaInstall() {
+      // 1. Đăng ký Service Worker
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function() {});
+      }
+
+      var deferredLandingPrompt = null;
+      var card = document.getElementById('landingInstallCard');
+      var sheet = document.getElementById('landingGuideSheet');
+      var sheetContent = document.getElementById('landingGuideContent');
+      var sheetTitle = document.getElementById('landingGuideTitle');
+      var sheetSubtitle = document.getElementById('landingGuideSubtitle');
+
+      window.addEventListener('beforeinstallprompt', function(e) {
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        deferredLandingPrompt = e;
+        checkAndShowCard();
+      });
+
+      window.addEventListener('appinstalled', function() {
+        deferredLandingPrompt = null;
+        try { localStorage.setItem('quizfast_has_used_app', 'true'); } catch (_) {}
+        if (card) card.style.display = 'none';
+        if (sheet) sheet.style.display = 'none';
+      });
+
+      function isMobile() {
+        var ua = navigator.userAgent || '';
+        if (/Android|iPhone|iPad|iPod|Mobi/i.test(ua)) return true;
+        try {
+          if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && window.innerWidth <= 768) return true;
+        } catch (_) {}
+        return false;
+      }
+
+      function isIOS() {
+        var ua = navigator.userAgent || '';
+        return /iPhone|iPad|iPod/i.test(ua);
+      }
+
+      function isInApp() {
+        var ua = navigator.userAgent || '';
+        return /FBAN|FBAV|Instagram|TikTok|Musical_ly|Zalo|Line|Twitter|MicroMessenger/i.test(ua);
+      }
+
+      function isStandalone() {
+        if (window.navigator && window.navigator.standalone === true) return true;
+        try {
+          if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return true;
+        } catch (_) {}
+        return false;
+      }
+
+      function shouldShow() {
+        if (!isMobile()) return false;
+        if (isStandalone()) return false;
+        try {
+          if (localStorage.getItem('quizfast_has_used_app') === 'true') return false;
+          var dismissedAt = Number(localStorage.getItem('quizfast_landing_install_dismissed') || 0);
+          if (dismissedAt > 0 && Date.now() - dismissedAt < 14 * 24 * 60 * 60 * 1000) return false;
+          if (localStorage.getItem('quizfast_already_installed_guide') === 'true') return false;
+        } catch (_) {}
+        return true;
+      }
+
+      function checkAndShowCard() {
+        if (shouldShow() && card) {
+          card.style.display = 'block';
+        }
+      }
+
+      // Kích hoạt hiển thị sau 300ms nếu hợp lệ
+      setTimeout(checkAndShowCard, 300);
+
+      // Xử lý nút Đóng thẻ
+      var btnDismiss = document.getElementById('btnLandingDismiss');
+      if (btnDismiss) {
+        btnDismiss.addEventListener('click', function() {
+          try {
+            localStorage.setItem('quizfast_landing_install_dismissed', String(Date.now()));
+          } catch (_) {}
+          if (card) card.style.display = 'none';
+        });
+      }
+
+      // Đóng sheet
+      var btnCloseSheet = document.getElementById('btnLandingCloseSheet');
+      if (btnCloseSheet) {
+        btnCloseSheet.addEventListener('click', function() {
+          if (sheet) sheet.style.display = 'none';
+        });
+      }
+      if (sheet) {
+        sheet.addEventListener('click', function(e) {
+          if (e.target === sheet) sheet.style.display = 'none';
+        });
+      }
+
+      // Nút Cài đặt
+      var btnInstall = document.getElementById('btnLandingInstall');
+      if (btnInstall) {
+        btnInstall.addEventListener('click', function() {
+          if (isInApp()) {
+            showInAppGuide();
+            return;
+          }
+
+          if (isIOS()) {
+            showIOSGuide();
+            return;
+          }
+
+          // Android / Chrome: Gọi prompt native nếu có
+          if (deferredLandingPrompt && typeof deferredLandingPrompt.prompt === 'function') {
+            deferredLandingPrompt.prompt().then(function() {
+              return deferredLandingPrompt.userChoice;
+            }).then(function(choice) {
+              if (choice && choice.outcome === 'accepted') {
+                try { localStorage.setItem('quizfast_has_used_app', 'true'); } catch (_) {}
+                if (card) card.style.display = 'none';
+              }
+              deferredLandingPrompt = null;
+            }).catch(function() {
+              showAndroidGuide();
+            });
+          } else {
+            // Không có prompt tự động -> hiện sheet hướng dẫn 3 bước menu ⋮
+            showAndroidGuide();
+          }
+        });
+      }
+
+      function showAndroidGuide() {
+        sheetTitle.textContent = 'Cài đặt QuizFast trên Android';
+        sheetSubtitle.textContent = 'Thêm vào Màn hình chính qua menu Chrome';
+        sheetContent.innerHTML =
+          '<div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px;">' +
+            '<div style="display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px 14px; font-size: 13px; color: #e2e8f0; line-height: 1.45;">' +
+              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #4255ff; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">1</span>' +
+              '<div>Bấm vào biểu tượng menu <strong>3 chấm</strong> (<code>⋮</code>) ở góc trên bên phải trình duyệt Chrome</div>' +
+            '</div>' +
+            '<div style="display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px 14px; font-size: 13px; color: #e2e8f0; line-height: 1.45;">' +
+              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #4255ff; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">2</span>' +
+              '<div>Chọn <strong>"Cài đặt ứng dụng"</strong> (hoặc <strong>"Thêm vào Màn hình chính"</strong>)</div>' +
+            '</div>' +
+            '<div style="display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px 14px; font-size: 13px; color: #e2e8f0; line-height: 1.45;">' +
+              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #4255ff; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">3</span>' +
+              '<div>Bấm <strong>"Cài đặt"</strong> trong hộp thoại xác nhận để hoàn tất</div>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display: flex; flex-direction: column; gap: 8px;">' +
+            '<button id="btnLandingGotApp" type="button" style="width: 100%; padding: 11px 16px; border-radius: 12px; background: rgba(255,255,255,0.1); color: #f1f5f9; font-weight: 600; font-size: 13px; border: 1px solid rgba(255,255,255,0.12); cursor: pointer;">Tôi đã có app rồi</button>' +
+            '<button id="btnLandingLater" type="button" style="width: 100%; padding: 8px 16px; background: transparent; border: none; color: #94a3b8; font-size: 12px; cursor: pointer;">Để sau</button>' +
+          '</div>';
+
+        bindSheetActions();
+        sheet.style.display = 'flex';
+      }
+
+      function showIOSGuide() {
+        sheetTitle.textContent = 'Cài đặt QuizFast trên iPhone';
+        sheetSubtitle.textContent = 'Thêm vào Màn hình chính qua Safari';
+        sheetContent.innerHTML =
+          '<div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px;">' +
+            '<div style="display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px 14px; font-size: 13px; color: #e2e8f0; line-height: 1.45;">' +
+              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #4255ff; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">1</span>' +
+              '<div>Bấm nút <strong>Chia sẻ</strong> (icon <code>⎋</code>) ở thanh công cụ dưới Safari</div>' +
+            '</div>' +
+            '<div style="display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px 14px; font-size: 13px; color: #e2e8f0; line-height: 1.45;">' +
+              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #4255ff; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">2</span>' +
+              '<div>Cuộn xuống và chọn <strong>"Thêm vào Màn hình chính"</strong> (icon <code>⊞</code>)</div>' +
+            '</div>' +
+            '<div style="display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px 14px; font-size: 13px; color: #e2e8f0; line-height: 1.45;">' +
+              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #4255ff; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">3</span>' +
+              '<div>Bấm <strong>"Thêm"</strong> ở góc trên bên phải để hoàn tất</div>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display: flex; flex-direction: column; gap: 8px;">' +
+            '<button id="btnLandingGotApp" type="button" style="width: 100%; padding: 11px 16px; border-radius: 12px; background: rgba(255,255,255,0.1); color: #f1f5f9; font-weight: 600; font-size: 13px; border: 1px solid rgba(255,255,255,0.12); cursor: pointer;">Tôi đã có app rồi</button>' +
+            '<button id="btnLandingLater" type="button" style="width: 100%; padding: 8px 16px; background: transparent; border: none; color: #94a3b8; font-size: 12px; cursor: pointer;">Để sau</button>' +
+          '</div>';
+
+        bindSheetActions();
+        sheet.style.display = 'flex';
+      }
+
+      function showInAppGuide() {
+        sheetTitle.textContent = 'Mở bằng trình duyệt ngoài';
+        sheetSubtitle.textContent = 'Trình duyệt ứng dụng không hỗ trợ cài đặt PWA';
+        sheetContent.innerHTML =
+          '<div style="background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; font-size: 13px; color: #fde68a; line-height: 1.45;">' +
+            'Bạn đang mở link bên trong ứng dụng (Zalo/Facebook/TikTok). Hãy sao chép liên kết và mở bằng <strong>Chrome</strong> hoặc <strong>Safari</strong> để cài app.' +
+          '</div>' +
+          '<div style="display: flex; flex-direction: column; gap: 8px;">' +
+            '<button id="btnLandingCopyLink" type="button" style="width: 100%; padding: 11px 16px; border-radius: 12px; background: linear-gradient(135deg, #4255ff 0%, #5b46f6 100%); color: #fff; font-weight: 600; font-size: 13px; border: none; cursor: pointer;">Sao chép liên kết</button>' +
+            '<button id="btnLandingLater" type="button" style="width: 100%; padding: 8px 16px; background: transparent; border: none; color: #94a3b8; font-size: 12px; cursor: pointer;">Đóng</button>' +
+          '</div>';
+
+        bindSheetActions();
+        sheet.style.display = 'flex';
+      }
+
+      function bindSheetActions() {
+        var btnGotApp = document.getElementById('btnLandingGotApp');
+        if (btnGotApp) {
+          btnGotApp.addEventListener('click', function() {
+            try {
+              localStorage.setItem('quizfast_already_installed_guide', 'true');
+            } catch (_) {}
+            if (sheet) sheet.style.display = 'none';
+            if (card) card.style.display = 'none';
+          });
+        }
+
+        var btnLater = document.getElementById('btnLandingLater');
+        if (btnLater) {
+          btnLater.addEventListener('click', function() {
+            if (sheet) sheet.style.display = 'none';
+          });
+        }
+
+        var btnCopy = document.getElementById('btnLandingCopyLink');
+        if (btnCopy) {
+          btnCopy.addEventListener('click', function() {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(window.location.href);
+              btnCopy.textContent = '✓ Đã sao chép liên kết!';
+              setTimeout(function() {
+                if (sheet) sheet.style.display = 'none';
+              }, 1200);
+            }
+          });
+        }
       }
     })();
   </script>

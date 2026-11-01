@@ -272,14 +272,10 @@ test('top-level event listeners: handles beforeinstallprompt and appinstalled', 
   assert.equal(guestData.alreadyInstalled, true);
 });
 
-test('recordInstallPromptImpression: 3 impressions without user action suppresses prompt for 90 days', () => {
+test('recordInstallPromptImpression: records impressions correctly without blocking user', () => {
   assert.equal(installService.shouldShowInstallPrompt('u_imp'), true);
   installService.recordInstallPromptImpression('u_imp');
   assert.equal(installService.shouldShowInstallPrompt('u_imp'), true);
   installService.recordInstallPromptImpression('u_imp');
   assert.equal(installService.shouldShowInstallPrompt('u_imp'), true);
-  // Lần thứ 3
-  installService.recordInstallPromptImpression('u_imp');
-  // Sau 3 lần hiện không bấm -> tự động ẩn (90 ngày)
-  assert.equal(installService.shouldShowInstallPrompt('u_imp'), false);
 });
