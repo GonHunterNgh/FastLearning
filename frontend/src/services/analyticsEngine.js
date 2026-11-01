@@ -112,7 +112,10 @@ export function getPersonalAnalytics(sets = [], streakData = null) {
     d.setDate(d.getDate() - i);
     const dateStr = formatDate(d);
 
-    let count = storedHistory[dateStr] || cardDateActivity[dateStr] || 0;
+    // Lấy số lớn hơn giữa lịch sử append-only (recordDailyActivity) và số suy từ
+    // lastReviewedDate của thẻ: nguồn suy diễn chỉ tính mỗi thẻ ở lần ôn gần nhất
+    // nên ngày cũ sẽ tụt khi thẻ được ôn lại vào ngày khác; max() tránh đếm trùng.
+    let count = Math.max(storedHistory[dateStr] || 0, cardDateActivity[dateStr] || 0);
 
     // Nếu là hôm nay, kết hợp với cardsStudiedToday từ streakData
     if (dateStr === todayStr && streakData?.cardsStudiedToday) {

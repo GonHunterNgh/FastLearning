@@ -1693,6 +1693,14 @@ export default function App() {
     if (targetSetId && targetSetId !== activeSetId) {
       setActiveId(targetSetId);
       setActiveSetId(targetSetId);
+      // Đồng bộ thư mục chứa bộ đích như handleSelectSet: nếu không, filteredSets
+      // vẫn lọc theo thư mục đang mở và activeSet rơi về filteredSets[0], khiến
+      // nút "Học" ở màn hình hoàn thành mở nhầm bộ đầu tiên của thư mục cũ khi
+      // bộ đích nằm ở thư mục khác (báo cáo tester 01/11/2026).
+      const parentFolder = foldersRef.current?.find((f) => Array.isArray(f.setIds) && f.setIds.includes(targetSetId));
+      if (parentFolder) {
+        setActiveFolderId(parentFolder.id);
+      }
     }
     setShowLibrary(false);
     setActiveMode('due');
