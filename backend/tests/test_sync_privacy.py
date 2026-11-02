@@ -97,3 +97,64 @@ def test_shared_set_private_returns_403(privacy_users):
         db.commit()
         db.close()
 
+
+def test_sync_data_endpoint_defaults_to_private(privacy_users):
+    """Bảo mật N1: Sync bộ mới qua POST /api/sync/data không gửi is_shared
+    phải mặc định là riêng tư (is_shared=False), khách không thể mở qua shared-set."""
+    user_headers = {"Authorization": f"Bearer {privacy_users['user_token']}"}
+    sync_set_id = "set-sync-auto-private-test"
+
+    try:
+        # 1. Sync payload thiếu is_shared
+        payload = {
+            "sets": [{
+                "id": sync_set_id,
+                "title": "Bộ từ đồng bộ riêng tư",
+                "cards": [{"term": "confidential", "definition": "bí mật"}]
+            }],
+            "folders": []
+        }
+        res_post = client.post("/api/sync/data", json=payload, headers=user_headers)
+        assert res_post.status_code == 200
+
+        # 2. GET /api/sync/data round-trip phải có is_shared = False
+        res_get = client.get("/api/sync/data", headers=user_headers)
+        assert res_get.status_code == 200
+        synced_sets = res_get.json()["sets"]
+        target = next((s for s in synced_sets if s["id"] == sync_set_id), None)
+        assert target is not None
+        assert target["is_shared"] is False
+        assert target["isShared"] is False
+
+        # 3. Khách truy cập link chia sẻ -> 403 Forbidden
+        res_guest = client.get(f"/api/sync/shared-set/{sync_set_id}")
+        assert res_guest.status_code == 403
+
+        # 4. Khi cập nhật tường minh isShared = True qua delta sync
+        delta_payload = {
+            "sets": [{
+                "id": sync_set_id,
+                "title": "Bộ từ đồng bộ riêng tư (đã chia sẻ)",
+                "cards": [{"term": "confidential", "definition": "bí mật"}],
+                "isShared": True
+            }],
+            "folders": [],
+            "deleted_set_ids": [],
+            "deleted_folder_ids": []
+        }
+        res_delta = client.post("/api/sync/delta", json=delta_payload, headers=user_headers)
+        assert res_delta.status_code == 200
+
+        # 5. Khách truy cập link chia sẻ -> 200 OK thành công
+        res_guest_after = client.get(f"/api/sync/shared-set/{sync_set_id}")
+        assert res_guest_after.status_code == 200
+        assert res_guest_after.json()["set"]["title"] == "Bộ từ đồng bộ riêng tư (đã chia sẻ)"
+    finally:
+        from database import SessionLocal
+        import models
+        db = SessionLocal()
+        db.query(models.StudySet).filter(models.StudySet.id == sync_set_id).delete()
+        db.commit()
+        db.close()
+
+

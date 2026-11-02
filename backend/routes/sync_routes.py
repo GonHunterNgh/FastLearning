@@ -77,6 +77,8 @@ def get_user_data(
             "description": s.description or "",
             "createdAt": s.created_at.isoformat() if s.created_at else "",
             "cards": cards,
+            "isShared": bool(getattr(s, "is_shared", False)),
+            "is_shared": bool(getattr(s, "is_shared", False)),
         })
 
     formatted_folders = []
@@ -129,7 +131,7 @@ def save_user_data(
             continue
         payload_set_ids.add(s_id)
         cards_json = json.dumps(s_data.get("cards", []), ensure_ascii=False)
-        is_shared_flag = bool(s_data.get("is_shared", s_data.get("isShared", True)))
+        is_shared_flag = bool(s_data.get("is_shared", s_data.get("isShared", False)))
 
         if s_id in existing_sets:
             # Update
@@ -341,7 +343,7 @@ def save_user_data_delta(
             continue
         sets_count += 1
         cards_json = json.dumps(s_data.get("cards", []), ensure_ascii=False)
-        is_shared_flag = bool(s_data.get("is_shared", s_data.get("isShared", True)))
+        is_shared_flag = bool(s_data.get("is_shared", s_data.get("isShared", False)))
 
         if s_id in existing_sets:
             db_set = existing_sets[s_id]

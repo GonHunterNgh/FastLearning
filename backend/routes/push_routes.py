@@ -479,6 +479,16 @@ def send_web_push(subscription_info: Dict[str, Any], payload_data: Dict[str, Any
     Returns "ok" | "failed" | "expired" (sub chết: 404/410 hoặc lệch VAPID key,
     caller nên xóa để khỏi báo fail oan).
     """
+    endpoint = subscription_info.get("endpoint") if isinstance(subscription_info, dict) else None
+    if not endpoint:
+        logger.warning("WebPush blocked: subscription endpoint thiếu hoặc không hợp lệ.")
+        return "expired"
+    try:
+        _validate_push_endpoint(str(endpoint))
+    except Exception as e:
+        logger.warning(f"WebPush blocked: subscription endpoint không hợp lệ hoặc nghi vấn SSRF ({endpoint}): {e}")
+        return "expired"
+
     if not config.VAPID_PRIVATE_KEY_B64:
         logger.warning("WebPush disabled: VAPID_PRIVATE_KEY_B64 chưa cấu hình, bỏ qua gửi push.")
         return "failed"

@@ -33,7 +33,7 @@ def test_subscribe_success():
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
 
-def test_subscribe_ssrf_and_auth_protection():
+def test_subscribe_ssrf_and_validation():
     payload = {
         "endpoint": "https://fcm.googleapis.com/fcm/send/test_device_token_123",
         "keys": {"p256dh": "test_p256dh", "auth": "test_auth"}
@@ -185,5 +185,62 @@ def test_send_and_prune_failure_gc(monkeypatch):
         db.close()
     finally:
         _cleanup(fail_id, exp_id)
+
+
+def test_send_web_push_rejects_malicious_endpoint_and_prunes():
+    """MED-1 SSRF: send_web_push phải kiểm tra endpoint trước khi phát;
+    nếu là IP nội bộ/metadata hoặc domain không hỗ trợ -> trả expired để prune khỏi DB."""
+    from routes.push_routes import send_web_push, _send_and_prune
+    from database import SessionLocal
+    from models import PushSubscription
+    import uuid
+
+    malicious_endpoints = [
+        "https://169.254.169.254/latest/meta-data",
+        "https://127.0.0.1:8000/internal-admin",
+        "http://fcm.googleapis.com/not-https",
+        "https://attacker-controlled-c2.com/push",
+    ]
+
+    for bad_url in malicious_endpoints:
+        sub_info = {
+            "endpoint": bad_url,
+            "keys": {"p256dh": "dummy", "auth": "dummy"}
+        }
+        res = send_web_push(sub_info, {"title": "Test"})
+        assert res == "expired", f"Endpoint {bad_url} phải bị từ chối với kết quả 'expired'"
+
+    # Kiểm tra prune khỏi database
+    db = SessionLocal()
+    tag = uuid.uuid4().hex[:8]
+    sub = PushSubscription(
+        user_id=None,
+        endpoint=f"https://127.0.0.1:9999/evil_{tag}",
+        p256dh="dummy",
+        auth="dummy",
+        user_agent="pytest"
+    )
+    db.add(sub)
+    db.commit()
+    db.refresh(sub)
+    sub_id = sub.id
+    db.close()
+
+    try:
+        # Gọi _send_and_prune với endpoint độc hại
+        status = _send_and_prune(sub_id, {"endpoint": f"https://127.0.0.1:9999/evil_{tag}"}, {"title": "test"})
+        assert status == "expired"
+
+        # Subscription độc hại phải bị xóa hoàn toàn khỏi DB
+        db = SessionLocal()
+        found = db.query(PushSubscription).filter(PushSubscription.id == sub_id).first()
+        assert found is None, "Subscription độc hại phải tự động bị xóa khỏi DB"
+        db.close()
+    finally:
+        db = SessionLocal()
+        db.query(PushSubscription).filter(PushSubscription.id == sub_id).delete(synchronize_session=False)
+        db.commit()
+        db.close()
+
 
 

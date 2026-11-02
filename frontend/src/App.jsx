@@ -858,6 +858,11 @@ export default function App() {
 
   const handleShareSet = useCallback(() => {
     if (!activeSet || activeSet.id === '__global_due__') return;
+    if (!activeSet.isShared && !activeSet.is_shared) {
+      setSets((prev) =>
+        prev.map((s) => (s.id === activeSet.id ? { ...s, isShared: true, is_shared: true } : s))
+      );
+    }
     const shareUrl = `${window.location.origin}/?share_set=${encodeURIComponent(activeSet.id)}`;
     const fallback = () => toast(`Không sao chép được tự động — hãy copy thủ công: ${shareUrl}`, {
       type: 'info',

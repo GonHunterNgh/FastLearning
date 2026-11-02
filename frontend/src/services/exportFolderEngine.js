@@ -56,12 +56,14 @@ export function migrateAndEnsureFolders(sets = [], folders = []) {
   const liveSetIds = new Set(sets.map((s) => s.id));
   const currentFolders = Array.isArray(folders) ? folders : [];
 
-  // B2 fix: Hợp nhất các thư mục mặc định trùng lặp do 2 tab/thiết bị tạo song song
-  const isDefaultLike = (f) => f.id === DEFAULT_FOLDER_ID || (typeof f.id === 'string' && f.id.startsWith('folder-default')) || f.name === DEFAULT_FOLDER_NAME;
+  // B2 fix: Hợp nhất các thư mục mặc định trùng lặp do 2 tab/thiết bị tạo song song.
+  // Chỉ gộp khi trùng lặp đúng id canonical DEFAULT_FOLDER_ID hoặc cờ isDefault,
+  // không suy diễn từ chuỗi tên tiếng Việt f.name để không nuốt nhầm thư mục do user tự tạo riêng.
+  const isDefaultLike = (f) => f && (f.id === DEFAULT_FOLDER_ID || f.isDefault === true);
   const defaultLikeFolders = currentFolders.filter(isDefaultLike);
   
   let effectiveFolders = currentFolders;
-  if (defaultLikeFolders.length > 1 || (defaultLikeFolders.length === 1 && defaultLikeFolders[0].id !== DEFAULT_FOLDER_ID)) {
+  if (defaultLikeFolders.length > 1) {
     const mergedDefaultSetIds = new Set();
     let oldestCreatedAt = new Date().toISOString();
     defaultLikeFolders.forEach((f) => {
@@ -74,6 +76,7 @@ export function migrateAndEnsureFolders(sets = [], folders = []) {
       color: '#4255ff',
       setIds: Array.from(mergedDefaultSetIds),
       createdAt: oldestCreatedAt,
+      isDefault: true,
     };
     effectiveFolders = [canonicalDefault, ...currentFolders.filter((f) => !isDefaultLike(f))];
   }

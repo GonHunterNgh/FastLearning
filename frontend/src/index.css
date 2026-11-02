@@ -2810,6 +2810,7 @@ select:focus {
   border: 1px solid var(--border-color);
   max-width: 100%;
   min-width: 0;
+  overflow-x: auto;
   box-sizing: border-box;
 }
 
@@ -8848,6 +8849,7 @@ select:focus {
 .lib-folder-head-name { font-size: 16px; font-weight: 800; color: var(--text-primary); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-icon-btn { padding: 6px !important; }
 .lib-icon-btn.lib-danger { color: #d9452f; }
+[data-theme='dark'] .lib-icon-btn.lib-danger { color: #f87171; }
 .lib-action-bar { display: flex; gap: 8px; flex-wrap: wrap; }
 .lib-picker { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .lib-picker-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
