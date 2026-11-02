@@ -374,3 +374,48 @@ def test_permanent_folder_deletion_preserves_sets_and_records_tombstone(auth_use
     data_after = res_get_after.json()
     assert "folder-to-delete" not in data_after.get("deleted_folder_ids", [])
     assert any(f["id"] == "folder-to-delete" for f in data_after.get("folders", []))
+
+
+def test_default_folder_resurrection_after_deletion(auth_user):
+    """
+    Kiểm tra chống silent failure:
+    Khi người dùng xóa DEFAULT_FOLDER_ID nhưng vẫn còn học phần mồ côi,
+    client tự tái tạo DEFAULT_FOLDER_ID thì backend PHẢI gỡ tombstone
+    và lưu thành công, KHÔNG được âm thầm drop.
+    """
+    headers = {"Authorization": f"Bearer {auth_user['token']}"}
+    user_id = auth_user["user_id"]
+
+    # 1. Xóa folder-default
+    res_del = client.post("/api/sync/delta", json={
+        "sets": [],
+        "folders": [],
+        "deleted_folder_ids": ["folder-default"]
+    }, headers=headers)
+    assert res_del.status_code == 200
+
+    # 2. Client gửi lại folder-default để chứa các set mồ côi
+    res_recreate = client.post("/api/sync/delta", json={
+        "sets": [],
+        "folders": [
+            {"id": "folder-default", "name": "Thư mục mặc định", "color": "#4255ff", "setIds": ["set-preserve-1"]}
+        ],
+    }, headers=headers)
+    assert res_recreate.status_code == 200
+
+    # 3. Backend PHẢI lưu thư mục, không được âm thầm drop
+    db = SessionLocal()
+    try:
+        f = db.query(models.Folder).filter(
+            models.Folder.user_id == user_id,
+            models.Folder.id == "folder-default"
+        ).first()
+        assert f is not None, "Thư mục mặc định tái tạo khi còn học phần không được phép bị tombstone nuốt chửng âm thầm!"
+        tombstone = db.query(models.DeletedFolder).filter(
+            models.DeletedFolder.user_id == user_id,
+            models.DeletedFolder.folder_id == "folder-default"
+        ).first()
+        assert tombstone is None, "Tombstone folder-default phải được gỡ bỏ khi tái tạo!"
+    finally:
+        db.close()
+
