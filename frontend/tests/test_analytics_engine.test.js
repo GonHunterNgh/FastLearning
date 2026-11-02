@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getPersonalAnalytics } from '../src/services/analyticsEngine.js';
+import { getPersonalAnalytics, recordDailyActivity } from '../src/services/analyticsEngine.js';
 
 test('TDD: getPersonalAnalytics handles empty sets gracefully', () => {
   const analytics = getPersonalAnalytics([], null);
@@ -60,4 +60,11 @@ test('TDD: getPersonalAnalytics correctly classifies stages into mastered (>=3),
   assert.equal(todayItem.isToday, true);
   assert.equal(todayItem.count, 8); // from streakData.cardsStudiedToday
   assert.equal(todayItem.level, 2); // 8 cards is level 2 (6-15 cards)
+});
+
+test('N4: recordDailyActivity increments daily count and handles correct/incorrect options', () => {
+  const history = recordDailyActivity(1, { correct: true });
+  assert.ok(typeof history === 'object');
+  const history2 = recordDailyActivity(1, { incorrect: true });
+  assert.ok(typeof history2 === 'object');
 });

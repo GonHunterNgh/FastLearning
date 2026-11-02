@@ -13,6 +13,7 @@ import {
   exportFolderToCSV,
   resolveSetDisplayName,
   cleanIpaForExport,
+  migrateAndEnsureFolders,
 } from '../src/services/exportFolderEngine.js';
 
 test('TDD: Folder management functions create, assign, remove, and delete folders', () => {
@@ -267,4 +268,19 @@ test('TDD: exportFolderToCSV returns header only when folder or sets are empty',
   assert.equal(exportFolderToCSV(null, []).trim(), '"Term","IPA","Definition","Example","Example_VI","Set"');
   assert.equal(exportFolderToCSV({ id: 'f1', setIds: [] }, []).trim(), '"Term","IPA","Definition","Example","Example_VI","Set"');
 });
+
+test('B2: migrateAndEnsureFolders does not swallow user-created custom folder named "Thư mục mặc định"', () => {
+  const sets = [{ id: 'set-user-1', title: 'Học phần 1' }];
+  const userFolder = {
+    id: 'folder-user-custom-123',
+    name: 'Thư mục mặc định',
+    color: '#10b981',
+    setIds: ['set-user-1'],
+  };
+  const result = migrateAndEnsureFolders(sets, [userFolder]);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].id, 'folder-user-custom-123', 'ID của user custom folder không được bị đổi thành folder-default');
+  assert.equal(result[0].color, '#10b981');
+});
+
 

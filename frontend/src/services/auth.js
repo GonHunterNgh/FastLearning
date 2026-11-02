@@ -258,8 +258,9 @@ async function executeCloudSync(payload, options = {}) {
     // khi snapshot còn cũ mà gửi khi snapshot đã chứa set vừa thêm thì vẫn báo
     // đúng phần dirty và id cần xóa tại thời điểm request đi.
     const delta = buildSyncDelta(syncSnapshot, payload.sets, payload.folders);
+    const restoredFolderIds = Array.isArray(options?.restoredFolderIds) ? options.restoredFolderIds : [];
     // State không đổi so với server -> đừng gửi request thừa
-    if (!delta.changed) return;
+    if (!delta.changed && restoredFolderIds.length === 0) return;
 
     const CHUNK_SIZE = 5;
     const setsToSync = delta.sets;
@@ -271,6 +272,7 @@ async function executeCloudSync(payload, options = {}) {
         folders: delta.folders,
         deleted_set_ids: delta.deleted_set_ids,
         deleted_folder_ids: delta.deleted_folder_ids,
+        restored_folder_ids: restoredFolderIds,
       });
       // Trình duyệt (Chrome/Edge/Safari) giới hạn fetch keepalive tối đa 64 KiB (65,536 bytes).
       // Chỉ bật keepalive khi có cờ isUnload VÀ body < 60KB để không bao giờ bị lỗi quota.
@@ -304,6 +306,7 @@ async function executeCloudSync(payload, options = {}) {
           folders: isLastChunk ? delta.folders : [],
           deleted_set_ids: isLastChunk ? delta.deleted_set_ids : [],
           deleted_folder_ids: isLastChunk ? delta.deleted_folder_ids : [],
+          restored_folder_ids: isLastChunk ? restoredFolderIds : [],
         });
         const res = await fetch('/api/sync/delta', {
           method: 'POST',
@@ -592,15 +595,27 @@ export async function fetchAllSystemSets() {
 
 export async function fetchSharedSet(setId) {
   if (!setId) return null;
-  try {
-    const res = await fetch(`/api/sync/shared-set/${encodeURIComponent(setId)}`);
-    if (!res.ok) return null;
-    const data = await res.json().catch(() => null);
-    return (data && data.set) || null;
-  } catch (e) {
-    console.warn('Error fetching shared set:', e);
-    return null;
+  const token = getAuthToken();
+  const headers = {};
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  const res = await fetch(`/api/sync/shared-set/${encodeURIComponent(setId)}`, {
+    headers,
+    signal: AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined,
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => null);
+    const msg = errorData?.detail || (res.status === 403 ? 'Học phần này ở chế độ riêng tư.' : 'Không tìm thấy học phần được chia sẻ.');
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
   }
+  const data = await res.json().catch(() => null);
+  const sharedSet = data?.set;
+  if (!sharedSet) {
+    throw new Error('Dữ liệu học phần chia sẻ không hợp lệ hoặc đã bị xoá.');
+  }
+  return sharedSet;
 }
 
 export async function changeAdminPassword(currentPassword, newPassword) {

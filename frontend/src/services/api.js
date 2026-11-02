@@ -605,8 +605,12 @@ export async function syncStudyActivity({
         ai_count,
         study_seconds,
       }),
+      signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined,
     });
+    if (!res.ok) {
+      console.warn(`[Sync] syncStudyActivity failed with status ${res.status}`);
+    }
   } catch (e) {
-    // Non-blocking silently
+    console.warn('[Sync] syncStudyActivity network error:', e);
   }
 }

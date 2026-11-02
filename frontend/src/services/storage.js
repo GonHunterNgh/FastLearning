@@ -751,6 +751,8 @@ export function getSessionProgress(setId) {
       .map((id) => String(id).trim()))];
     if (sanitizedRemaining.length === 0) return null;
     progress.remainingCardIds = sanitizedRemaining;
+    if (!Array.isArray(progress.forgottenCardIds)) progress.forgottenCardIds = [];
+    if (!progress.masteryFlagsById || typeof progress.masteryFlagsById !== 'object') progress.masteryFlagsById = {};
 
     // Cho phép học tiếp qua nửa đêm, chỉ tự động dọn dẹp nếu phiên quá 7 ngày không động tới
     const age = Date.now() - (progress.updatedAt || 0);
@@ -772,7 +774,14 @@ export function saveSessionProgress(setId, options = {}) {
   if (!setId || (typeof setId !== 'string' && typeof setId !== 'number') || typeof localStorage === 'undefined') return;
   const key = String(setId).trim();
   if (!key) return;
-  const { remainingCardIds = [], studiedCardIds = [], scope = 'all', date = null } = options || {};
+  const {
+    remainingCardIds = [],
+    studiedCardIds = [],
+    forgottenCardIds = [],
+    masteryFlagsById = {},
+    scope = 'all',
+    date = null,
+  } = options || {};
   try {
     const raw = localStorage.getItem(STORAGE_KEY_SESSION_PROGRESS);
     let all = {};
@@ -803,10 +812,20 @@ export function saveSessionProgress(setId, options = {}) {
           .filter((id) => id !== null && id !== undefined && String(id).trim().length > 0)
           .map((id) => String(id).trim())
       : [];
+    const cleanForgotten = Array.isArray(forgottenCardIds)
+      ? forgottenCardIds
+          .filter((id) => id !== null && id !== undefined && String(id).trim().length > 0)
+          .map((id) => String(id).trim())
+      : [];
+    const cleanMastery = (masteryFlagsById && typeof masteryFlagsById === 'object')
+      ? masteryFlagsById
+      : {};
 
     all[key] = {
       remainingCardIds: cleanRemaining,
       studiedCardIds: cleanStudied,
+      forgottenCardIds: cleanForgotten,
+      masteryFlagsById: cleanMastery,
       scope,
       date: today,
       updatedAt: pastTimestamp,

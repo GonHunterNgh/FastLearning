@@ -95,7 +95,7 @@
   --accent-green: #23b26d;
   --accent-red: #ff5263;
   --text-primary: #ffffff;
-  --text-secondary: #939bb4;
+  --text-secondary: #a6afcc;
   --text-muted: #6b7280;
   --border-color: #394467;
   --border-active: #586380;
@@ -2642,7 +2642,7 @@ select:focus {
 }
 
 .mode-badge {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   padding: 1px 6px;
   border-radius: 10px;
@@ -2808,6 +2808,10 @@ select:focus {
   padding: 4px 12px;
   border-radius: 20px;
   border: 1px solid var(--border-color);
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  box-sizing: border-box;
 }
 
 .spelling-deck-pill-label {
@@ -2817,6 +2821,7 @@ select:focus {
   font-size: 12px;
   font-weight: 700;
   color: var(--text-secondary);
+  flex-shrink: 0;
 }
 
 .spelling-deck-mini-select {
@@ -2827,7 +2832,11 @@ select:focus {
   font-weight: 600;
   outline: none;
   cursor: pointer;
-  max-width: 200px;
+  max-width: 180px;
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 /* ==========================================================================
@@ -5175,7 +5184,7 @@ select:focus {
   }
 
   .pos-tag, .pos-pill-badge {
-    font-size: 10.5px !important;
+    font-size: 11.5px !important;
   }
 
   .form-label {
@@ -8839,7 +8848,8 @@ select:focus {
 .lib-folder-head { display: flex; align-items: center; gap: 8px; }
 .lib-folder-head-name { font-size: 16px; font-weight: 800; color: var(--text-primary); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-icon-btn { padding: 6px !important; }
-.lib-icon-btn.lib-danger { color: #ff725b; }
+.lib-icon-btn.lib-danger { color: #d9452f; }
+[data-theme='dark'] .lib-icon-btn.lib-danger { color: #f87171; }
 .lib-action-bar { display: flex; gap: 8px; flex-wrap: wrap; }
 .lib-picker { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .lib-picker-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
@@ -9058,7 +9068,7 @@ select:focus {
   max-width: 440px;
   margin-left: auto;
   margin-right: auto;
-  z-index: 10040;
+  z-index: 990;
   pointer-events: none;
   animation: cardSlideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -9204,4 +9214,53 @@ select:focus {
 
 .animate-sheet-slide-up {
   animation: sheetSlideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* WCAG Contrast Fixes (U1 & U3) */
+.badge-ai-chatgpt {
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  padding: 2px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  display: inline-flex;
+  align-items: center;
+}
+
+[data-theme="light"] .badge-ai-chatgpt {
+  background: #eaf7ee;
+  color: #047857;
+  border-color: rgba(4, 120, 87, 0.3);
+}
+
+.quiz-badge-type {
+  font-size: 11px;
+  background: var(--accent-blue-light);
+  color: #8da4ff;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-weight: 700;
+}
+
+[data-theme="light"] .quiz-badge-type {
+  background: rgba(192, 57, 43, 0.1);
+  color: #96281b;
+}
+
+/* WCAG Contrast Overrides (U4 & U7) */
+[data-theme="light"] .srs-mode-badge,
+[data-theme="light"] .srs-round-btn-label {
+  color: #15803d !important;
+}
+
+[data-theme="light"] .mode-tab-btn.has-due:not(.active) {
+  color: #8c4e06 !important;
+}
+
+[data-theme="light"] .btn-spelling-hint,
+[data-theme="light"] .hint-letters,
+[data-theme="light"] .spelling-reveal-box {
+  color: #8c4e06 !important;
 }

@@ -316,6 +316,8 @@ export default function App() {
             setShowLibrary(false);
             toast(`Đã nạp học phần: "${found.title}"!`, { type: 'success' });
           }
+        }).catch((err) => {
+          toast(err.message || 'Không thể tải học phần được chia sẻ.', { type: 'error' });
         });
       }
     } catch (e) {
@@ -751,7 +753,7 @@ export default function App() {
           setFolders(snapshot.folders);
           saveFolders(snapshot.folders);
           setActiveFolderId(snapshot.activeFolderId);
-          if (currentUser) syncUserData(snapshot.sets, snapshot.folders, { immediate: true });
+          if (currentUser) syncUserData(snapshot.sets, snapshot.folders, { immediate: true, restoredFolderIds: [folderId] });
         },
       },
     });
@@ -856,6 +858,11 @@ export default function App() {
 
   const handleShareSet = useCallback(() => {
     if (!activeSet || activeSet.id === '__global_due__') return;
+    if (!activeSet.isShared && !activeSet.is_shared) {
+      setSets((prev) =>
+        prev.map((s) => (s.id === activeSet.id ? { ...s, isShared: true, is_shared: true } : s))
+      );
+    }
     const shareUrl = `${window.location.origin}/?share_set=${encodeURIComponent(activeSet.id)}`;
     const fallback = () => toast(`Không sao chép được tự động — hãy copy thủ công: ${shareUrl}`, {
       type: 'info',
@@ -1686,9 +1693,17 @@ export default function App() {
 
   // Điều phối thời điểm hiển thị thẻ cài đặt PWA: hiển thị khi vào app, ẩn khi đang chơi mini-game (quiz/match/spelling) hoặc có modal đang mở
   const isGameModeActive = activeMode === 'match' || activeMode === 'quiz' || activeMode === 'spelling';
+  const isStudyActive = !showLibrary;
+  const hasOtherModalsOpen = isCreateSetOpen || isCreateVocabOpen || isImportOpen || isSettingsOpen ||
+    isHandsFreeOpen || isAnalyticsOpen || isAdminOpen || isDailyGreetingOpen || isFeedbackOpen || isAuthModalOpen;
+
   const [canShowInstallCard, setCanShowInstallCard] = useState(false);
   useEffect(() => {
     if (isGameModeActive || greetingVisible || isVoiceOnboardOpen || isPushOnboardOpen || isHelpOpen) {
+      setCanShowInstallCard(false);
+      return;
+    }
+    if (isStudyActive || hasOtherModalsOpen) {
       setCanShowInstallCard(false);
       return;
     }
@@ -1696,7 +1711,7 @@ export default function App() {
       setCanShowInstallCard(true);
     }, 500);
     return () => clearTimeout(timer);
-  }, [isGameModeActive, greetingVisible, isVoiceOnboardOpen, isPushOnboardOpen, isHelpOpen]);
+  }, [isGameModeActive, greetingVisible, isVoiceOnboardOpen, isPushOnboardOpen, isHelpOpen, isStudyActive, hasOtherModalsOpen]);
 
   // Active set due cards count
   const activeSetDueCards = useMemo(() => {

@@ -137,7 +137,14 @@ export default function SpellingMode({
       try {
         await playAudio(wordToSpeak);
       } catch (err) {
-        toast('Không phát được âm thanh. Kiểm tra kết nối mạng.', { type: 'error', key: 'tts' });
+        const msg = (typeof navigator !== 'undefined' && !navigator.onLine)
+          ? 'Mất kết nối mạng. Vui lòng kiểm tra lại.'
+          : (err?.status === 429 || err?.message?.includes('429'))
+            ? 'Đã đạt giới hạn lượt phát âm. Thử lại sau.'
+            : (err?.message?.includes('Kokoro') || err?.message?.includes('model'))
+              ? 'Giọng đọc trên thiết bị chưa sẵn sàng.'
+              : (err?.message || 'Máy chủ chưa sẵn sàng phát âm thanh.');
+        toast(msg, { type: 'error', key: 'tts' });
       } finally {
         setIsPlayingAudio(false);
       }

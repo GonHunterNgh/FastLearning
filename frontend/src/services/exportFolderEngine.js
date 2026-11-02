@@ -56,13 +56,38 @@ export function migrateAndEnsureFolders(sets = [], folders = []) {
   const liveSetIds = new Set(sets.map((s) => s.id));
   const currentFolders = Array.isArray(folders) ? folders : [];
 
+  // B2 fix: Hợp nhất các thư mục mặc định trùng lặp do 2 tab/thiết bị tạo song song.
+  // Chỉ gộp khi trùng lặp đúng id canonical DEFAULT_FOLDER_ID hoặc cờ isDefault,
+  // không suy diễn từ chuỗi tên tiếng Việt f.name để không nuốt nhầm thư mục do user tự tạo riêng.
+  const isDefaultLike = (f) => f && (f.id === DEFAULT_FOLDER_ID || f.isDefault === true);
+  const defaultLikeFolders = currentFolders.filter(isDefaultLike);
+  
+  let effectiveFolders = currentFolders;
+  if (defaultLikeFolders.length > 1) {
+    const mergedDefaultSetIds = new Set();
+    let oldestCreatedAt = new Date().toISOString();
+    defaultLikeFolders.forEach((f) => {
+      (f.setIds || []).forEach((id) => mergedDefaultSetIds.add(id));
+      if (f.createdAt && f.createdAt < oldestCreatedAt) oldestCreatedAt = f.createdAt;
+    });
+    const canonicalDefault = {
+      id: DEFAULT_FOLDER_ID,
+      name: DEFAULT_FOLDER_NAME,
+      color: '#4255ff',
+      setIds: Array.from(mergedDefaultSetIds),
+      createdAt: oldestCreatedAt,
+      isDefault: true,
+    };
+    effectiveFolders = [canonicalDefault, ...currentFolders.filter((f) => !isDefaultLike(f))];
+  }
+
   // Nếu user có học phần thực tế (ngoài các bộ mẫu trial demo) nhưng hiện tại không còn thư mục nào:
   // Tự động cung cấp 1 thư mục mặc định chứa toàn bộ học phần
   const hasCustomSets = sets.some((s) => !DEMO_SET_IDS.includes(s.id));
-  if (currentFolders.length === 0 && hasCustomSets) {
+  if (effectiveFolders.length === 0 && hasCustomSets) {
     return [
       {
-        id: `folder-default-${Date.now()}`,
+        id: DEFAULT_FOLDER_ID,
         name: DEFAULT_FOLDER_NAME,
         color: '#4255ff',
         setIds: sets.map((s) => s.id),
@@ -73,7 +98,7 @@ export function migrateAndEnsureFolders(sets = [], folders = []) {
 
   // Dọn dẹp setIds không còn tồn tại (self-healing).
   // KHÔNG bao giờ tự ý hồi sinh thư mục đã xóa hay ép buộc tạo thư mục demo.
-  const nextFolders = currentFolders.map((f) => {
+  const nextFolders = effectiveFolders.map((f) => {
     let setIds = Array.isArray(f.setIds) ? f.setIds.filter((id) => liveSetIds.has(id)) : [];
     return {
       ...f,
@@ -116,7 +141,7 @@ export function deleteFolderSafe(folders = [], folderId, allSets = []) {
       ? allSets.map((s) => s.id)
       : (target.setIds || []);
     const newDefaultFolder = {
-      id: `folder-default-${Date.now()}`,
+      id: DEFAULT_FOLDER_ID,
       name: DEFAULT_FOLDER_NAME,
       color: '#4255ff',
       setIds: Array.from(new Set(setIds)),

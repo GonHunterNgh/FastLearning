@@ -6,6 +6,7 @@ import json
 import time
 import math
 import logging
+import ipaddress
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
 from typing import Optional, List, Dict
@@ -189,6 +190,45 @@ def reset_lockout_state():
     _failed_login_attempts.clear()
     _account_lockout_until.clear()
 
+def get_client_ip(request: Request) -> str:
+    """Bóc tách client IP đáng tin cậy:
+    1. Ưu tiên CF-Connecting-IP (Cloudflare proxy, không thể giả mạo khi qua Cloudflare).
+    2. Kế đến X-Real-IP (reverse proxy chuẩn Nginx).
+    3. Kế đến phần tử đầu tiên hợp lệ trong X-Forwarded-For.
+    4. Fallback về request.client.host.
+    Mọi IP đều được validate nghiêm ngặt qua ipaddress.ip_address để chặn injection.
+    """
+    cf_ip = request.headers.get("cf-connecting-ip")
+    if cf_ip and cf_ip.strip():
+        try:
+            ipaddress.ip_address(cf_ip.strip())
+            return cf_ip.strip()
+        except ValueError:
+            pass
+
+    real_ip = request.headers.get("x-real-ip")
+    if real_ip and real_ip.strip():
+        try:
+            ipaddress.ip_address(real_ip.strip())
+            return real_ip.strip()
+        except ValueError:
+            pass
+
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        for p in [x.strip() for x in forwarded.split(",") if x.strip()]:
+            try:
+                ipaddress.ip_address(p)
+                return p
+            except ValueError:
+                continue
+
+    if request.client and request.client.host:
+        return request.client.host
+
+    return "unknown"
+
+
 @router.post("/auth/login")
 @rate_limit(max_requests=10, window_seconds=60, endpoint_name="auth_login", bypass_authenticated=False)
 def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
@@ -209,7 +249,8 @@ def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db
                 _account_lockout_until.pop(k, None)
 
     # 1. Check if account is temporarily locked (keyed by ip + username)
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
+
     lock_key = (client_ip, clean_username)
     lock_until = _account_lockout_until.get(lock_key, 0)
     if now < lock_until:
