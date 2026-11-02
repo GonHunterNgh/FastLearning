@@ -131,6 +131,33 @@ def test_sync_delete_study_sets(auth_user):
     finally:
         db.close()
 
+    # N8 test: Khách gửi full sync /data chứa lại test-set-01 (đã có tombstone trong DeletedSet)
+    # Backend PHẢI chặn, không cho test-set-01 hồi sinh!
+    res_stale = client.post("/api/sync/data", json={
+        "sets": [
+            {
+                "id": "test-set-01",
+                "title": "Stale Resurrection Attempt",
+                "description": "",
+                "cards": [{"term": "ghost", "definition": "ma"}],
+            },
+            {
+                "id": "test-set-02",
+                "title": "Set 02 - Daily Conversation Updated",
+                "description": "Financial & Marketing terms",
+                "cards": [{"term": "revenue", "definition": "doanh thu"}],
+            }
+        ],
+        "folders": []
+    }, headers=headers)
+    assert res_stale.status_code == 200
+    db = SessionLocal()
+    try:
+        assert db.query(models.StudySet).filter(models.StudySet.id == "test-set-01", models.StudySet.user_id == user_id).first() is None, \
+            "N8: Bộ từ có tombstone không được phép hồi sinh qua POST /api/sync/data!"
+    finally:
+        db.close()
+
 
 def test_sync_delete_folders(auth_user):
     """
@@ -319,3 +346,31 @@ def test_permanent_folder_deletion_preserves_sets_and_records_tombstone(auth_use
     assert res_get.status_code == 200
     data = res_get.json()
     assert "folder-to-delete" in data.get("deleted_folder_ids", [])
+
+    # 5. B1 test: Hoàn tác (Undo) với restored_folder_ids gỡ tombstone và khôi phục folder
+    res_restore = client.post("/api/sync/delta", json={
+        "sets": [],
+        "folders": [
+            {"id": "folder-to-delete", "name": "Thư mục khôi phục", "color": "#4255ff", "setIds": ["set-preserve-1"]}
+        ],
+        "restored_folder_ids": ["folder-to-delete"]
+    }, headers=headers)
+    assert res_restore.status_code == 200
+
+    db = SessionLocal()
+    try:
+        f_restored = db.query(models.Folder).filter(models.Folder.id == "folder-to-delete", models.Folder.user_id == user_id).first()
+        assert f_restored is not None, "Folder phải được khôi phục sau khi truyền restored_folder_ids!"
+        assert f_restored.name == "Thư mục khôi phục"
+
+        tombstone_after = db.query(models.DeletedFolder).filter(models.DeletedFolder.folder_id == "folder-to-delete", models.DeletedFolder.user_id == user_id).first()
+        assert tombstone_after is None, "Tombstone phải bị xóa khỏi deleted_folders khi hoàn tác!"
+    finally:
+        db.close()
+
+    # GET /api/sync/data sau khi F5: folder vẫn còn và không nằm trong deleted_folder_ids
+    res_get_after = client.get("/api/sync/data", headers=headers)
+    assert res_get_after.status_code == 200
+    data_after = res_get_after.json()
+    assert "folder-to-delete" not in data_after.get("deleted_folder_ids", [])
+    assert any(f["id"] == "folder-to-delete" for f in data_after.get("folders", []))

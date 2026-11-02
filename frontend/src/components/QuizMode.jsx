@@ -137,7 +137,14 @@ export default function QuizMode({
       setIsPlayingAudio(true);
       await playAudio(text);
     } catch (e) {
-      toast('Không phát được âm thanh. Kiểm tra kết nối mạng.', { type: 'error', key: 'tts' });
+      const msg = (typeof navigator !== 'undefined' && !navigator.onLine)
+        ? 'Mất kết nối mạng. Vui lòng kiểm tra lại.'
+        : (e?.status === 429 || e?.message?.includes('429'))
+          ? 'Đã đạt giới hạn lượt phát âm. Thử lại sau.'
+          : (e?.message?.includes('Kokoro') || e?.message?.includes('model'))
+            ? 'Giọng đọc trên thiết bị chưa sẵn sàng.'
+            : (e?.message || 'Máy chủ chưa sẵn sàng phát âm thanh.');
+      toast(msg, { type: 'error', key: 'tts' });
     } finally {
       setIsPlayingAudio(false);
     }
@@ -482,7 +489,7 @@ export default function QuizMode({
           <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
             Câu {currentIndex + 1} / {questions.length}
           </span>
-          <span className="quiz-badge-type" style={{ fontSize: 11, background: 'var(--accent-blue-light)', color: 'var(--accent-blue)', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>
+          <span className="quiz-badge-type">
             {currentQuestion?.type === 'multiple_choice'
               ? 'Trắc nghiệm'
               : currentQuestion?.type === 'true_false'

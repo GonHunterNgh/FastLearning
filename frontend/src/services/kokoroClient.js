@@ -199,15 +199,22 @@ export class KokoroClient {
 
   /**
    * Phát hiện chế độ tiết kiệm dữ liệu (Data Saver) hoặc kết nối di động (3G/4G/Cellular)
+   * Trên iOS / Safari (không hỗ trợ Network Information API), mặc định coi thiết bị di động
+   * là mạng có tính phí/giới hạn dung lượng để yêu cầu người dùng xác nhận trước khi tải model 290MB (B3 fix).
    */
   isDataSaverOrMetered() {
     if (typeof navigator === 'undefined') return false;
     const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-    if (!conn) return false;
-    if (conn.saveData === true) return true;
-    if (conn.type === 'cellular') return true;
-    if (['slow-2g', '2g', '3g'].includes(conn.effectiveType)) return true;
-    return false;
+    if (conn) {
+      if (conn.saveData === true) return true;
+      if (conn.type === 'cellular') return true;
+      if (['slow-2g', '2g', '3g'].includes(conn.effectiveType)) return true;
+      return false;
+    }
+    // Safari / iOS fallback: không có Network Information API -> nhận diện mobile
+    const ua = navigator.userAgent || '';
+    const isMobile = /iPhone|iPad|iPod|Android|Mobile/i.test(ua) || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+    return isMobile;
   }
 
   hasConfirmedModelDownload() {

@@ -6,6 +6,7 @@ import json
 import time
 import math
 import logging
+import ipaddress
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
 from typing import Optional, List, Dict
@@ -209,7 +210,27 @@ def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db
                 _account_lockout_until.pop(k, None)
 
     # 1. Check if account is temporarily locked (keyed by ip + username)
-    client_ip = request.client.host if request.client else "unknown"
+    real_ip = request.headers.get("x-real-ip")
+    client_ip = None
+    if real_ip and real_ip.strip():
+        try:
+            ipaddress.ip_address(real_ip.strip())
+            client_ip = real_ip.strip()
+        except ValueError:
+            pass
+    if not client_ip:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            for p in [x.strip() for x in forwarded.split(",") if x.strip()]:
+                try:
+                    ipaddress.ip_address(p)
+                    client_ip = p
+                    break
+                except ValueError:
+                    continue
+    if not client_ip:
+        client_ip = request.client.host if request.client else "unknown"
+
     lock_key = (client_ip, clean_username)
     lock_until = _account_lockout_until.get(lock_key, 0)
     if now < lock_until:

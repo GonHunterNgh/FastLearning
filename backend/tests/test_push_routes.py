@@ -33,6 +33,34 @@ def test_subscribe_success():
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
 
+def test_subscribe_ssrf_and_auth_protection():
+    payload = {
+        "endpoint": "https://fcm.googleapis.com/fcm/send/test_device_token_123",
+        "keys": {"p256dh": "test_p256dh", "auth": "test_auth"}
+    }
+    token = create_access_token({"sub": "1", "username": "testuser", "role": "user"})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # 2. HTTP not allowed -> 400
+    res_http = client.post("/api/push/subscribe", json={**payload, "endpoint": "http://fcm.googleapis.com/send"}, headers=headers)
+    assert res_http.status_code == 400
+    assert "HTTPS" in res_http.json()["detail"]
+
+    # 3. Metadata IP SSRF blocked -> 400
+    res_metadata = client.post("/api/push/subscribe", json={**payload, "endpoint": "https://169.254.169.254/latest"}, headers=headers)
+    assert res_metadata.status_code == 400
+    assert "nội bộ" in res_metadata.json()["detail"]
+
+    # 4. Localhost IP SSRF blocked -> 400
+    res_local = client.post("/api/push/subscribe", json={**payload, "endpoint": "https://127.0.0.1:8000/evil"}, headers=headers)
+    assert res_local.status_code == 400
+    assert "nội bộ" in res_local.json()["detail"]
+
+    # 5. Non-allowed domain -> 400
+    res_unsupported = client.post("/api/push/subscribe", json={**payload, "endpoint": "https://evil-domain.com/push"}, headers=headers)
+    assert res_unsupported.status_code == 400
+    assert "hỗ trợ" in res_unsupported.json()["detail"]
+
 def test_send_student_reminder():
     from database import SessionLocal
     from models import User

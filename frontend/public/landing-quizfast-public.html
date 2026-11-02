@@ -19,7 +19,7 @@
       try {
         _hasSession = !!localStorage.getItem('quizfast_user_v1') && !!localStorage.getItem('quizfast_token_v1');
       } catch (e) {}
-      if (!_skip && !_isAuth && !_loggedOut && _hasSession) window.location.replace('/home');
+      if (!_skip && !_isAuth && !_loggedOut && _hasSession) window.location.replace('/home' + _q);
     } catch (e) {}
   </script>
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=3">

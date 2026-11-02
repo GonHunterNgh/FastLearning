@@ -5,7 +5,7 @@ services:
     region: singapore
     plan: free
     buildCommand: "./build.sh"
-    startCommand: "uvicorn main:app --app-dir backend --host 0.0.0.0 --port $PORT --loop uvloop --http httptools --limit-concurrency 300 --timeout-keep-alive 10"
+    startCommand: "uvicorn main:app --app-dir backend --host 0.0.0.0 --port $PORT --loop uvloop --http httptools --limit-concurrency 300 --timeout-keep-alive 10 --proxy-headers --forwarded-allow-ips='*'"
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.0
