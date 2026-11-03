@@ -12,13 +12,11 @@ import { getLocalAudio, hasLocalAudio, saveLocalAudio, requestPersistentStorage,
 import { downloadModelParallel, isModelCached } from './parallelModelDownloader.js';
 
 export const KOKORO_VOICES = [
-  { id: 'af_heart', label: '🇺🇸 Heart (Nữ Mỹ - Chuẩn Studio)', lang: 'en-us', gender: 'female' },
-  { id: 'am_adam', label: '🇺🇸 Adam (Nam Mỹ - Rõ âm)', lang: 'en-us', gender: 'male' },
-  { id: 'bf_emma', label: '🇬🇧 Emma (Nữ Anh - Thanh lịch)', lang: 'en-gb', gender: 'female' },
-  { id: 'bm_george', label: '🇬🇧 George (Nam Anh - Trầm ấm)', lang: 'en-gb', gender: 'male' },
+  { id: 'af_bella', label: '🇺🇸 Bella (Nữ Mỹ - Điểm nhấn rõ, nội lực)', lang: 'en-us', gender: 'female' },
+  { id: 'bf_emma', label: '🇬🇧 Emma (Nữ Anh - Ngữ điệu bổng trầm)', lang: 'en-gb', gender: 'female' },
 ];
 
-export const DEFAULT_KOKORO_VOICE = 'af_heart';
+export const DEFAULT_KOKORO_VOICE = 'af_bella';
 export const KOKORO_MODEL_SIZE_MB = 290;
 export const KOKORO_CONFIRM_STORAGE_KEY = 'quizfast_kokoro_q4_confirmed_v2';
 export const LEGACY_KOKORO_CONFIRM_KEYS = [
@@ -73,6 +71,20 @@ export function rateToKokoroSpeed(rateOrSpeed = '0%') {
 }
 
 /**
+ * Định dạng văn bản tối ưu cho Kokoro: thêm dấu câu ngắt nhịp để kích hoạt trọng âm và ngữ điệu tự nhiên
+ */
+export function formatTextForKokoro(text) {
+  if (!text) return '';
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  // Nếu từ/câu chưa có dấu kết thúc, thêm dấu . để Kokoro phát âm rõ trọng âm và âm đuôi
+  if (!/[.!?…]$/.test(trimmed)) {
+    return `${trimmed}.`;
+  }
+  return trimmed;
+}
+
+/**
  * Tải trước các file binary giọng đọc Kokoro vào cache 'kokoro-voices' từ origin nội bộ
  * Tránh hoàn toàn việc bị nghẽn mạng hoặc phụ thuộc Hugging Face khi phát âm.
  */
@@ -80,7 +92,7 @@ export async function precacheKokoroVoices() {
   if (typeof caches === 'undefined') return;
   try {
     const cache = await caches.open('kokoro-voices');
-    const voiceIds = ['af_heart', 'am_adam', 'bf_emma', 'bm_george'];
+    const voiceIds = ['af_bella', 'bf_emma'];
     const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || '/';
     const cleanBase = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
 
@@ -481,7 +493,7 @@ export class KokoroClient {
   /**
    * Sinh giọng đọc cho một từ hoặc câu
    * @param {string} text - Từ cần đọc
-   * @param {string} voice - ID giọng (bf_emma, af_heart, ...)
+   * @param {string} voice - ID giọng (af_bella, bf_emma)
    * @param {string|number} rateOrSpeed - Tốc độ đọc ('-20%', '0%', '+20%' hoặc 0.8..1.2)
    * @param {boolean} [isPrefetch=false] - Cờ đánh dấu yêu cầu từ hàng đợi prefetch ngầm
    * @returns {Promise<Blob>}
@@ -492,7 +504,8 @@ export class KokoroClient {
       return Promise.reject(new Error('Văn bản rỗng'));
     }
 
-    const selectedVoice = voice || DEFAULT_KOKORO_VOICE;
+    const validVoiceIds = KOKORO_VOICES.map((v) => v.id);
+    const selectedVoice = validVoiceIds.includes(voice) ? voice : DEFAULT_KOKORO_VOICE;
     const numericSpeed = rateToKokoroSpeed(rateOrSpeed);
     const cacheKey = this._buildCacheKey(cleanWord, selectedVoice);
 
@@ -547,7 +560,7 @@ export class KokoroClient {
               type: 'generate',
               text: cleanWord,
               voice: selectedVoice,
-              speed: 1.0,
+              speed: numericSpeed,
             });
           });
         } else {
@@ -559,9 +572,9 @@ export class KokoroClient {
           }
           // In-thread fallback
           const tts = await this._getInThreadInstance();
-          const audio = await tts.generate(cleanWord, {
+          const audio = await tts.generate(formatTextForKokoro(cleanWord), {
             voice: selectedVoice,
-            speed: 1.0,
+            speed: numericSpeed,
           });
           blob = audio.toBlob();
         }

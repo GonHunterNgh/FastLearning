@@ -473,7 +473,7 @@ export function getAppSettings() {
       autoPlayAudio: false,
       cardFrontSide: 'term', // 'term': Tiếng Anh trước, 'definition': Tiếng Việt trước
       useLocalKokoroTTS: isBrowser,
-      kokoroVoice: 'af_heart',
+      kokoroVoice: 'af_bella',
     };
     const parsed = raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
     if (!parsed.groqApiKey && parsed.opencodeApiKey) {
@@ -493,6 +493,14 @@ export function getAppSettings() {
       } catch (_) {}
     }
 
+    // Chuẩn hóa giọng Kokoro về 2 giọng chuẩn: af_bella (mặc định) và bf_emma
+    if (!['af_bella', 'bf_emma'].includes(parsed.kokoroVoice)) {
+      parsed.kokoroVoice = 'af_bella';
+      try {
+        safeSetItem(STORAGE_KEY_SETTINGS, parsed);
+      } catch (_) {}
+    }
+
     return parsed;
   } catch (e) {
     return {
@@ -507,7 +515,7 @@ export function getAppSettings() {
       autoPlayAudio: false,
       cardFrontSide: 'term',
       useLocalKokoroTTS: isBrowser,
-      kokoroVoice: 'af_heart',
+      kokoroVoice: 'af_bella',
     };
   }
 }

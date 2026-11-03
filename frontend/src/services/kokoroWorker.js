@@ -106,7 +106,7 @@ async function precacheWorkerVoices() {
   if (typeof caches === 'undefined') return;
   try {
     const cache = await caches.open('kokoro-voices');
-    const voiceIds = ['bf_emma', 'bm_george', 'af_heart', 'am_adam'];
+    const voiceIds = ['af_bella', 'bf_emma'];
     await Promise.all(
       voiceIds.map(async (v) => {
         const hfUrl = `https://huggingface.co/onnx-community/Kokoro-82M-ONNX/resolve/main/voices/${v}.bin`;
@@ -175,8 +175,11 @@ self.onmessage = async (e) => {
     try {
       const tts = await getTTS();
       const numericSpeed = typeof speed === 'number' && Number.isFinite(speed) ? speed : 1.0;
-      const audio = await tts.generate(text, {
-        voice: voice || 'af_heart',
+      const textToSpeak = typeof text === 'string' && text.trim() && !/[.!?…]$/.test(text.trim())
+        ? `${text.trim()}.`
+        : text;
+      const audio = await tts.generate(textToSpeak, {
+        voice: voice || 'af_bella',
         speed: numericSpeed,
       });
       const blob = audio.toBlob();

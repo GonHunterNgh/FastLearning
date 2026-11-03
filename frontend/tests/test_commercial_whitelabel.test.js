@@ -7,7 +7,7 @@ import { KOKORO_VOICES, DEFAULT_KOKORO_VOICE, rateToKokoroSpeed } from '../src/s
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-test('commercial: 4 pre-recorded voice preview files exist and match KOKORO_VOICES IDs exactly', () => {
+test('commercial: pre-recorded voice preview files exist and match KOKORO_VOICES IDs exactly', () => {
   const previewDir = path.resolve(__dirname, '../public/audio/previews');
   assert.ok(fs.existsSync(previewDir), 'Directory public/audio/previews must exist');
 

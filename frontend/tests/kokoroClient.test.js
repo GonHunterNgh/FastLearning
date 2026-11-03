@@ -8,15 +8,13 @@ import {
 } from '../src/services/kokoroClient.js';
 
 test('kokoroClient: defines curated voices and default voice', () => {
-  assert.equal(DEFAULT_KOKORO_VOICE, 'af_heart');
+  assert.equal(DEFAULT_KOKORO_VOICE, 'af_bella');
   assert.ok(Array.isArray(KOKORO_VOICES));
-  assert.equal(KOKORO_VOICES.length, 4);
+  assert.equal(KOKORO_VOICES.length, 2);
 
   const voiceIds = KOKORO_VOICES.map((v) => v.id);
+  assert.ok(voiceIds.includes('af_bella'));
   assert.ok(voiceIds.includes('bf_emma'));
-  assert.ok(voiceIds.includes('bm_george'));
-  assert.ok(voiceIds.includes('af_heart'));
-  assert.ok(voiceIds.includes('am_adam'));
 });
 
 test('kokoroClient: initial state is idle and handles subscriber', () => {
