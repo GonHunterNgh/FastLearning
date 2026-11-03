@@ -46,7 +46,7 @@ import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDue
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder, createFolder, updateFolder, deleteFolder, removeSetFromFolder, migrateAndEnsureFolders, deleteFolderSafe } from './services/exportFolderEngine';
 import { parseCardTerm } from './services/termParser';
-import { Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2 } from 'lucide-react';
+import { Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2, RefreshCw } from 'lucide-react';
 import ErrorBoundary from './components/ErrorBoundary';
 import ToastStack from './components/ToastStack';
 import { toast } from './services/toast';
@@ -435,7 +435,9 @@ export default function App() {
   useEffect(() => {
     const onAuthExpired = () => {
       handleLogout({ redirect: false });
-      window.location.replace('/?auth=login');
+      const currentPath = typeof window !== 'undefined' ? (window.location.pathname + window.location.search) : '';
+      const returnUrlQuery = currentPath && currentPath !== '/' ? `&returnUrl=${encodeURIComponent(currentPath)}` : '';
+      window.location.replace(`/?auth=login&expired=1${returnUrlQuery}`);
     };
     window.addEventListener('auth:expired', onAuthExpired);
     return () => window.removeEventListener('auth:expired', onAuthExpired);
@@ -520,12 +522,11 @@ export default function App() {
       })
       .catch((err) => {
         if (err?.status === 401) {
-          // TH1: Phiên đăng nhập hết hạn -> Đăng xuất luôn từ đầu
+          // TH1: Phiên đăng nhập hết hạn -> Đăng xuất và tự động chuyển về trang đăng nhập
           handleLogout({ redirect: false });
-          toast('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', {
-            type: 'error',
-            key: 'auth-expired',
-          });
+          const currentPath = typeof window !== 'undefined' ? (window.location.pathname + window.location.search) : '';
+          const returnUrlQuery = currentPath && currentPath !== '/' ? `&returnUrl=${encodeURIComponent(currentPath)}` : '';
+          window.location.replace(`/?auth=login&expired=1${returnUrlQuery}`);
         } else if (err?.isNetworkError || (typeof navigator !== 'undefined' && !navigator.onLine)) {
           // TH4: Ngoại tuyến / Mất kết nối mạng
           toast('Bạn đang ngoại tuyến hoặc kết nối mạng không ổn định. Dữ liệu trên máy vẫn an toàn.', {
@@ -1695,7 +1696,7 @@ export default function App() {
   const isGameModeActive = activeMode === 'match' || activeMode === 'quiz' || activeMode === 'spelling';
   const isStudyActive = !showLibrary;
   const hasOtherModalsOpen = isCreateSetOpen || isCreateVocabOpen || isImportOpen || isSettingsOpen ||
-    isHandsFreeOpen || isAnalyticsOpen || isAdminOpen || isDailyGreetingOpen || isFeedbackOpen || isAuthModalOpen;
+    isHandsFreeOpen || isAnalyticsOpen || isAdminOpen || isDailyGreetingOpen || isFeedbackOpen;
 
   const [canShowInstallCard, setCanShowInstallCard] = useState(false);
   useEffect(() => {

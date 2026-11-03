@@ -139,7 +139,7 @@ def test_admin_change_password_revokes_old_admin_sessions():
             admin = db.query(User).filter(User.username == "admin").first()
             if admin:
                 admin.hashed_password = hash_password("123456789")
-                admin.token_version = (admin.token_version or 0) + 1
+                admin.token_version = 0
                 db.commit()
         finally:
             db.close()
@@ -240,5 +240,15 @@ def test_seed_admin_production_does_not_log_password(monkeypatch, caplog):
         monkeypatch.setattr(config, "is_production", False)
         db.query(User).filter(User.username == "admin").delete()
         db.commit()
-        seed_admin_user()
+        admin = User(
+            id=1,
+            username="admin",
+            full_name="Quản trị viên",
+            hashed_password=hash_password("123456789"),
+            role="admin",
+            is_approved=True,
+            token_version=0,
+        )
+        db.merge(admin)
+        db.commit()
         db.close()

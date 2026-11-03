@@ -32,6 +32,8 @@ test('Landing page: auto opens modal, handles invite & username, preserves retur
   assert.match(landingHtml, /params\.get\(['"]returnUrl['"]\)/);
   assert.match(landingHtml, /showForgotForm/);
   assert.match(landingHtml, /\/api\/auth\/forgot-password/);
+  assert.match(landingHtml, /loginExpiredNotice/, 'Landing page must contain expired notice container');
+  assert.match(landingHtml, /params\.get\(['"]expired['"]\)/, 'Landing page must detect expired parameter');
 });
 
 test('Header & App.jsx: clean removal of AuthModal, no leftover setters, redirect on approve and invite', () => {
@@ -45,6 +47,8 @@ test('Header & App.jsx: clean removal of AuthModal, no leftover setters, redirec
   assert.doesNotMatch(appContent, /const AuthModal = React\.lazy/, 'Must not lazy import AuthModal in App.jsx');
   assert.doesNotMatch(appContent, /setAuthNotice/, 'Must not call deleted setAuthNotice');
   assert.doesNotMatch(appContent, /setAuthInitialMode/, 'Must not call deleted setAuthInitialMode');
-  assert.doesNotMatch(appContent, /setIsAuthOpen/, 'Must not call deleted setIsAuthOpen');
+  assert.doesNotMatch(appContent, /isAuthModalOpen/, 'Must not reference undeclared isAuthModalOpen');
+  assert.match(appContent, /RefreshCw/, 'Must import RefreshCw from lucide-react');
+  assert.match(appContent, /auth=login&expired=1/, 'Must redirect with expired=1 on auth expiration');
   assert.match(appContent, /window\.location\.replace\(['"]\/\?auth=login['"]\)/, 'App.jsx must redirect unauthenticated visitors to /?auth=login');
 });

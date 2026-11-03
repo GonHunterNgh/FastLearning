@@ -256,15 +256,17 @@ def test_secret_key_production_warning(monkeypatch):
     """
     import auth
     import dotenv
+    saved_secret = auth.SECRET_KEY
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *args, **kwargs: None)
     monkeypatch.delenv("JWT_SECRET", raising=False)
 
-    with pytest.raises(RuntimeError, match="JWT_SECRET env var is required"):
+    try:
+        with pytest.raises(RuntimeError, match="JWT_SECRET env var is required"):
+            importlib.reload(auth)
+    finally:
+        # Khôi phục module auth cho các test chạy sau về chính xác key ban đầu
+        monkeypatch.setenv("JWT_SECRET", saved_secret)
         importlib.reload(auth)
-
-    # Khôi phục module auth cho các test chạy sau (reload dở để lại module hỏng)
-    monkeypatch.setenv("JWT_SECRET", "test-restore-secret-key-32bytes-entropy-secure-2026")
-    importlib.reload(auth)
 
 
 def test_permanent_folder_deletion_preserves_sets_and_records_tombstone(auth_user):

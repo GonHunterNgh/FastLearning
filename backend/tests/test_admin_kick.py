@@ -197,12 +197,15 @@ def test_logout_revokes_token():
     assert logout_resp.json()["success"] is True
     assert is_token_revoked(token) is True
 
-    # C2b: token_version TĂNG (persist qua restart, không chỉ in-memory)
+    # C2b: DB-backed RevokedToken persist qua restart, KHÔNG bump token_version để giữ các thiết bị khác
     _db = SessionLocal()
     try:
+        from auth import decode_access_token
+        p = decode_access_token(token)
+        revoked_row = _db.query(models.RevokedToken).filter(models.RevokedToken.jti == p["jti"]).first()
+        assert revoked_row is not None, "RevokedToken phải được lưu vào database"
         _admin = _db.query(models.User).filter(models.User.username == "admin").first()
-        assert (admin_tv := (_admin.token_version or 0)) == tv_before + 1, \
-            "C2b: logout phải bump token_version (DB-backed)"
+        assert (_admin.token_version or 0) == tv_before, "Logout thiết bị hiện tại không được bump token_version của các thiết bị khác"
     finally:
         _db.close()
 

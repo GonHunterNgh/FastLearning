@@ -6,7 +6,7 @@ DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
 # True nếu KHÔNG có DATABASE_URL env hoặc URL trỏ sqlite scheme -> dùng SQLite local (ephemeral trên Render)
 USING_SQLITE_FALLBACK = not DATABASE_URL or DATABASE_URL.startswith("sqlite")
 
-if DATABASE_URL:
+if DATABASE_URL and not DATABASE_URL.startswith("sqlite"):
     # Fix postgres:// or postgresql:// -> postgresql+psycopg2:// for SQLAlchemy with psycopg2 driver
     if DATABASE_URL.startswith("postgres://"):
         DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg2://", 1)
@@ -14,12 +14,13 @@ if DATABASE_URL:
         DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
     engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 else:
-    # Local fallback to SQLite
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    data_dir = os.path.join(base_dir, "data")
-    os.makedirs(data_dir, exist_ok=True)
-    sqlite_path = os.path.join(data_dir, "quizfast.db")
-    DATABASE_URL = f"sqlite:///{sqlite_path}"
+    # Local fallback to SQLite or custom SQLite DATABASE_URL (for tests)
+    if not DATABASE_URL:
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        data_dir = os.path.join(base_dir, "data")
+        os.makedirs(data_dir, exist_ok=True)
+        sqlite_path = os.path.join(data_dir, "quizfast.db")
+        DATABASE_URL = f"sqlite:///{sqlite_path}"
     engine = create_engine(
         DATABASE_URL,
         connect_args={"check_same_thread": False, "timeout": 15},

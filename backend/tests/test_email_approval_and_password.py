@@ -83,6 +83,14 @@ def test_admin_change_password_and_no_seed_overwrite():
         headers={"Authorization": f"Bearer {new_token}"}
     )
     assert restore_res.status_code == 200
+    db = SessionLocal()
+    try:
+        admin = db.query(models.User).filter(models.User.username == "admin").first()
+        if admin:
+            admin.token_version = 0
+            db.commit()
+    finally:
+        db.close()
 
 def test_token_approval_flow():
     # Clean up token_student if exists

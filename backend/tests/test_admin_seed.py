@@ -58,6 +58,9 @@ def test_admin_login_wrong_password():
     assert response.status_code == 401
 
 
+from auth import hash_password
+
+
 def _delete_admin():
     db = SessionLocal()
     try:
@@ -79,7 +82,24 @@ def _reset_admin_to_test_default():
     """
     os.environ["ADMIN_INITIAL_PASSWORD"] = "123456789"
     _delete_admin()
-    seed_admin_user()
+    db = SessionLocal()
+    try:
+        admin = User(
+            id=1,
+            username="admin",
+            full_name="Quản trị viên",
+            hashed_password=hash_password("123456789"),
+            role="admin",
+            is_approved=True,
+            token_version=0,
+        )
+        db.merge(admin)
+        db.commit()
+    except Exception:
+        db.rollback()
+        seed_admin_user()
+    finally:
+        db.close()
 
 
 def test_admin_seed_uses_admin_initial_password_env(monkeypatch):

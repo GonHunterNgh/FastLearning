@@ -980,6 +980,9 @@
       </div>
 
       <form onsubmit="handleLoginSubmit(event)" id="loginForm">
+        <div id="loginExpiredNotice" style="display: none; padding: 10px 14px; margin-bottom: 14px; border-radius: 6px; background: #fff2f0; border: 1px solid #ffccc7; color: #cf1322; font-size: 13px; font-weight: 600; text-align: center;">
+          ⚠️ Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.
+        </div>
         <div style="margin-bottom: 14px;">
           <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Tên đăng nhập</label>
           <input id="loginUsername" type="text" required placeholder="nguyenvana" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
@@ -1455,6 +1458,11 @@
         } else if (auth === 'login' || login === '1') {
           openRegister();
           switchAuthTab('login');
+          var expired = params.get('expired') === '1' || params.get('reason') === 'expired';
+          if (expired) {
+            var notice = document.getElementById('loginExpiredNotice');
+            if (notice) notice.style.display = 'block';
+          }
           if (username) {
             var userInput = document.getElementById('loginUsername');
             if (userInput) userInput.value = username;

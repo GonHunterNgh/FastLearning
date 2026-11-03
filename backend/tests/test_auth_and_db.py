@@ -181,13 +181,15 @@ def test_jwt_secret_rejects_under_32_bytes(monkeypatch):
     import importlib
     import auth
 
-    monkeypatch.setenv("JWT_SECRET", "short-insecure-key")
-    with pytest.raises(ValueError, match="độ dài tối thiểu 32 bytes"):
+    saved_secret = auth.SECRET_KEY
+    try:
+        monkeypatch.setenv("JWT_SECRET", "short-insecure-key")
+        with pytest.raises(ValueError, match="độ dài tối thiểu 32 bytes"):
+            importlib.reload(auth)
+    finally:
+        # Khôi phục an toàn về chính xác key ban đầu
+        monkeypatch.setenv("JWT_SECRET", saved_secret)
         importlib.reload(auth)
-
-    # Khôi phục an toàn
-    monkeypatch.setenv("JWT_SECRET", "test-restore-secret-key-32bytes-entropy-secure-2026")
-    importlib.reload(auth)
     assert len(auth.SECRET_KEY.encode("utf-8")) >= 32
 
 

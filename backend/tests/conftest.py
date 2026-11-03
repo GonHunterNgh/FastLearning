@@ -2,6 +2,17 @@ import os
 import sys
 from pathlib import Path
 
+# Đặt database test riêng biệt để không bao giờ ghi đè lên backend/data/quizfast.db thật
+TEST_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+TEST_DATA_DIR.mkdir(parents=True, exist_ok=True)
+TEST_DB_PATH = TEST_DATA_DIR / "test_quizfast.db"
+if TEST_DB_PATH.exists():
+    try:
+        TEST_DB_PATH.unlink()
+    except Exception:
+        pass
+os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH}"
+
 # Mật khẩu admin ổn định cho toàn bộ test (các test login admin/123456789 phụ thuộc vào đây)
 os.environ.setdefault("ADMIN_INITIAL_PASSWORD", "123456789")
 
@@ -10,9 +21,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import pytest
 from middleware.rate_limiter import limiter
-from database import SessionLocal
+from database import SessionLocal, engine, Base
 import models
 from auth import create_access_token, hash_password
+from main import seed_admin_user
+
+# Đảm bảo bảng và admin được tạo trên test DB
+Base.metadata.create_all(bind=engine)
+seed_admin_user()
 
 SHARED_SET_ID = "set-shared-privacy-test"
 
@@ -21,6 +37,38 @@ def reset_rate_limiter_each_test():
     limiter.reset()
     yield
     limiter.reset()
+    db = SessionLocal()
+    try:
+        user1 = db.query(models.User).filter(models.User.id == 1).first()
+        admin = db.query(models.User).filter(models.User.username == "admin").first()
+        if not user1 or not admin or user1.id != admin.id:
+            db.query(models.User).filter((models.User.id == 1) | (models.User.username == "admin")).delete()
+            db.commit()
+            admin = models.User(
+                id=1,
+                username="admin",
+                full_name="Quản trị viên",
+                hashed_password=hash_password("123456789"),
+                role="admin",
+                is_approved=True,
+                token_version=0,
+            )
+            db.merge(admin)
+            db.commit()
+        else:
+            changed = False
+            if (admin.token_version or 0) != 0:
+                admin.token_version = 0
+                changed = True
+            if not admin.is_approved:
+                admin.is_approved = True
+                changed = True
+            if changed:
+                db.commit()
+    except Exception:
+        pass
+    finally:
+        db.close()
 
 
 @pytest.fixture

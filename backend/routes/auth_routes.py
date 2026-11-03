@@ -564,23 +564,13 @@ def logout_user(
     auth: Optional[HTTPAuthorizationCredentials] = Depends(security),
     db: Session = Depends(get_db),
 ):
-    """Thu hồi token hiện tại. Token sẽ bị từ chối bởi get_current_user/get_optional_user."""
+    """Thu hồi token hiện tại. Chỉ thiết bị gửi request bị đăng xuất, các thiết bị khác vẫn giữ phiên 90 ngày."""
     if auth and auth.credentials:
-        revoke_token(auth.credentials)
-        # R3: dọn token đã hết hạn ngay sau mỗi logout để set không phình vô hạn.
-        clean_expired_revoked_tokens()
-        # C2b: bump token_version -> vô hiệu toàn bộ token của user (persist qua restart,
-        # không phụ thuộc in-memory set). Chấp nhận: logout = đăng xuất mọi thiết bị.
+        revoke_token(auth.credentials, db=db)
+        clean_expired_revoked_tokens(db=db)
         payload = decode_access_token(auth.credentials)
         if payload and payload.get("sub"):
-            try:
-                user = db.query(User).filter(User.id == int(payload["sub"])).first()
-            except (TypeError, ValueError):
-                user = None
-            if user:
-                user.token_version = (user.token_version or 0) + 1
-                db.commit()
-                logger.info("User %s logged out", user.id)
+            logger.info("User %s logged out from current device (jti: %s)", payload.get("sub"), payload.get("jti"))
     return {"success": True, "message": "Đã đăng xuất thành công."}
 
 @router.post("/auth/change-password")

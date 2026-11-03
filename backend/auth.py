@@ -34,19 +34,65 @@ security = HTTPBearer(auto_error=False)
 # In-memory token revocation set
 _revoked_tokens: set = set()
 
-def revoke_token(token: str) -> None:
-    """Add a token to the revocation list."""
+def revoke_token(token: str, db: Optional[Session] = None) -> None:
+    """Add a token to the revocation list and persist to database."""
     _revoked_tokens.add(token)
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        jti = payload.get("jti")
+        sub = payload.get("sub")
+        exp = payload.get("exp")
+        if jti:
+            _revoked_tokens.add(jti)
+        if jti and sub and exp:
+            from database import SessionLocal
+            from models import RevokedToken
+            close_db = False
+            target_db = db
+            if target_db is None:
+                target_db = SessionLocal()
+                close_db = True
+            try:
+                exp_dt = datetime.fromtimestamp(exp, tz=timezone.utc)
+                revoked_record = RevokedToken(
+                    jti=jti,
+                    user_id=int(sub),
+                    expires_at=exp_dt,
+                )
+                target_db.merge(revoked_record)
+                target_db.commit()
+            finally:
+                if close_db:
+                    target_db.close()
+    except Exception as e:
+        logger.warning("Failed to persist revoked token to db: %s", e)
 
-def is_token_revoked(token: str) -> bool:
-    """Check if a token has been revoked."""
-    return token in _revoked_tokens
+def is_token_revoked(token: str, db: Optional[Session] = None) -> bool:
+    """Check if a token has been revoked in-memory or in database."""
+    if token in _revoked_tokens:
+        return True
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        jti = payload.get("jti")
+        if not jti:
+            return False
+        if jti in _revoked_tokens:
+            return True
+        if db is not None:
+            from models import RevokedToken
+            exists = db.query(RevokedToken).filter(RevokedToken.jti == jti).first()
+            if exists:
+                _revoked_tokens.add(jti)
+                return True
+    except Exception:
+        pass
+    return False
 
-def clean_expired_revoked_tokens() -> None:
-    """Remove expired tokens from the revocation list."""
+def clean_expired_revoked_tokens(db: Optional[Session] = None) -> None:
+    """Remove expired tokens from the revocation list and database."""
     now = datetime.now(timezone.utc)
     to_remove = []
-    for token in _revoked_tokens:
+    for token in list(_revoked_tokens):
         try:
             payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
             exp = payload.get("exp")
@@ -58,6 +104,14 @@ def clean_expired_revoked_tokens() -> None:
             to_remove.append(token)
     for token in to_remove:
         _revoked_tokens.discard(token)
+
+    if db is not None:
+        try:
+            from models import RevokedToken
+            db.query(RevokedToken).filter(RevokedToken.expires_at <= now).delete(synchronize_session=False)
+            db.commit()
+        except Exception:
+            pass
 
 def hash_password(password: str) -> str:
     salt = bcrypt.gensalt()
@@ -144,7 +198,7 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    if is_token_revoked(auth.credentials):
+    if is_token_revoked(auth.credentials, db=db):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Phiên đăng nhập đã hết hạn.",
@@ -206,7 +260,7 @@ async def get_optional_user(
         if not payload or "sub" not in payload:
             return None
         # C3: Revocation check — đồng bộ với get_current_user
-        if is_token_revoked(auth.credentials):
+        if is_token_revoked(auth.credentials, db=db):
             return None
         user_id = payload.get("sub")
         try:

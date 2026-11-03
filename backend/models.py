@@ -184,6 +184,15 @@ class UsedApprovalToken(Base):
     used_at = Column(DateTime, default=utcnow)
 
 
+class RevokedToken(Base):
+    __tablename__ = "revoked_tokens"
+
+    jti = Column(String(64), primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    revoked_at = Column(DateTime, default=utcnow)
+    expires_at = Column(DateTime, nullable=False, index=True)
+
+
 try:
     Base.metadata.create_all(bind=engine)
 except Exception:

@@ -558,6 +558,12 @@ async function fetchUserDataOnce() {
   }
 
   if (!res.ok) {
+    if (res.status === 401) {
+      clearAuthSession();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('auth:expired'));
+      }
+    }
     // Trước đây !res.ok trả về null → App hiểu nhầm là "lần đầu sync" và upload ngược lên.
     // Bây giờ ném lỗi để App hiện toast thay vì âm thầm sai nhánh.
     // Snapshot chỉ được commit ở nhánh res.ok bên dưới — throw tại đây không đụng vào nó.
