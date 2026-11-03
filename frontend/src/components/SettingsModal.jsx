@@ -221,20 +221,6 @@ export default function SettingsModal({
     }
   };
 
-  const [kokoroState, setKokoroState] = useState(() => ({
-    status: kokoroClient.status,
-    progress: kokoroClient.progress,
-    error: kokoroClient.error,
-  }));
-  const kokoroPercent = typeof kokoroState.progress?.progress === 'number' && Number.isFinite(kokoroState.progress.progress)
-    ? Math.min(100, Math.max(0, Math.round(kokoroState.progress.progress)))
-    : 0;
-
-  useEffect(() => {
-    const unsub = kokoroClient.subscribe(setKokoroState);
-    return unsub;
-  }, []);
-
   const stopAllTestingAudio = () => {
     stopAudio();
     if (kokoroAudioRef.current) {
@@ -457,53 +443,6 @@ export default function SettingsModal({
               </h3>
             </div>
 
-            {/* Visual progress bar when loading model */}
-            {kokoroState.status === 'loading' && (
-              <div
-                className="kokoro-progress-card"
-                style={{
-                  background: 'rgba(59, 130, 246, 0.08)',
-                  border: '1px solid rgba(59, 130, 246, 0.3)',
-                  borderRadius: 'var(--radius-sm, 6px)',
-                  padding: '8px 12px',
-                  marginBottom: 10,
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    fontSize: 12,
-                    fontWeight: 600,
-                    color: 'var(--text-primary)',
-                    marginBottom: 6,
-                  }}
-                >
-                  <span>Đang tải gói AI ngoại tuyến: {kokoroPercent}%</span>
-                </div>
-                <div
-                  style={{
-                    width: '100%',
-                    height: 6,
-                    background: 'rgba(148, 163, 184, 0.25)',
-                    borderRadius: 3,
-                    overflow: 'hidden',
-                  }}
-                >
-                  <div
-                    style={{
-                      width: `${kokoroPercent}%`,
-                      height: '100%',
-                      background: 'linear-gradient(90deg, #3b82f6, #10b981)',
-                      borderRadius: 3,
-                      transition: 'width 0.25s ease',
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-
             <div className="settings-dual-grid" style={{ marginBottom: 10 }}>
               <div className="form-group" style={{ gap: 4 }}>
                 <label className="form-label" style={{ fontSize: 12 }}>Chọn giọng</label>
@@ -587,7 +526,7 @@ export default function SettingsModal({
                 <div style={{ fontSize: 11, color: isAppInstalled ? '#10b981' : 'var(--text-secondary)', marginTop: 2, lineHeight: 1.4 }}>
                   {isAppInstalled
                     ? '✓ Đang chạy trong ứng dụng QuizFast đã cài đặt.'
-                    : 'Cài app lên màn hình chính để học mượt hơn, truy cập nhanh 1 chạm và hỗ trợ phát âm ngoại tuyến.'}
+                    : 'Cài app lên màn hình chính để học mượt hơn, truy cập nhanh 1 chạm và hỗ trợ phát âm chuẩn bản xứ.'}
                 </div>
               </div>
               {!isAppInstalled && (

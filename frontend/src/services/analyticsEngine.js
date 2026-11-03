@@ -1,18 +1,35 @@
 import { formatDate, getTodayDateString, parseDate, addDays } from './srsEngine.js';
+import { syncStudyActivity } from './api.js';
 
 const ACTIVITY_STORAGE_KEY = 'quizfast_daily_activity_v1';
 
 /**
  * Ghi nhận số lượng thẻ học vào ngày hôm nay để vẽ Heatmap chính xác
+ * và đồng bộ hoạt động học lên server (N4 fix).
  */
-export function recordDailyActivity(cardsCount = 1) {
+export function recordDailyActivity(cardsCount = 1, options = {}) {
   try {
     const today = getTodayDateString();
-    const raw = localStorage.getItem(ACTIVITY_STORAGE_KEY);
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(ACTIVITY_STORAGE_KEY) : null;
     const history = raw ? JSON.parse(raw) : {};
 
     history[today] = (history[today] || 0) + cardsCount;
-    localStorage.setItem(ACTIVITY_STORAGE_KEY, JSON.stringify(history));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ACTIVITY_STORAGE_KEY, JSON.stringify(history));
+    }
+
+    try {
+      if (typeof syncStudyActivity === 'function') {
+        syncStudyActivity({
+          date: today,
+          cards_studied: cardsCount,
+          reviews_count: cardsCount,
+          correct_count: options?.correct ? cardsCount : 0,
+          incorrect_count: options?.incorrect ? cardsCount : 0,
+        }).catch(() => {});
+      }
+    } catch {}
+
     return history;
   } catch (e) {
     return {};

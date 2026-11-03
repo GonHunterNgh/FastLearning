@@ -23,14 +23,13 @@ export function buildChatGPTVocabPrompt(topic, level, count) {
 5. Ưu tiên từ vựng có tính ứng dụng cao, giúp người học hiểu và diễn đạt về chủ đề trong giao tiếp và IELTS.
 6. Không lặp từ, không thêm từ ngoài chủ đề chỉ để đủ số lượng, không chọn từ quá cơ bản nếu có lựa chọn hữu ích hơn ở cùng trình độ.
 7. Mỗi từ phải có ví dụ tiếng Anh ngắn, tự nhiên, đúng ngữ pháp và phù hợp với trình độ người học. Không dùng ví dụ quá khó.
-8. Dịch nghĩa tiếng Việt chính xác theo ngữ cảnh. Nếu từ có nghĩa đặc biệt trong chủ đề, ghi đúng nghĩa đó.
-9. Ghi rõ loại từ: noun (n.), verb (v.), adjective (adj.), adverb (adv.), phrasal verb (phr. v.) hoặc phrase (phr.).
-10. Đánh số thứ tự từ 1 đến đúng số lượng được yêu cầu. Không tự ý thêm hoặc bớt từ.
+8. Dịch nghĩa tiếng Việt chính xác, tự nhiên theo ngữ cảnh bài học.
+9. Đánh số thứ tự từ 1 đến đúng số lượng được yêu cầu. Không tự ý thêm hoặc bớt từ.
 
-**Định dạng bảng bắt buộc:**
+**Định dạng bảng bắt buộc (4 cột chuẩn):**
 
-| No. | Vocabulary | Part of Speech | Vietnamese Meaning | Example Sentence |
-|---|---|---|---|---|
+| No. | Vocabulary | Vietnamese Meaning | Example Sentence |
+|---|---|---|---|
 
 Hãy kiểm tra lại chủ đề, trình độ, số lượng, tính chính xác và độ tự nhiên của ví dụ trước khi xuất kết quả.`;
 }

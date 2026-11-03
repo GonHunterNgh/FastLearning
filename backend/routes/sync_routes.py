@@ -39,6 +39,7 @@ class SyncDataRequest(BaseModel):
     folders: List[Dict[str, Any]] = Field(default_factory=list)
     deleted_set_ids: List[str] = Field(default_factory=list)
     deleted_folder_ids: List[str] = Field(default_factory=list)
+    restored_folder_ids: List[str] = Field(default_factory=list)
 
     @field_validator("sets")
     @classmethod
@@ -76,6 +77,8 @@ def get_user_data(
             "description": s.description or "",
             "createdAt": s.created_at.isoformat() if s.created_at else "",
             "cards": cards,
+            "isShared": bool(getattr(s, "is_shared", False)),
+            "is_shared": bool(getattr(s, "is_shared", False)),
         })
 
     formatted_folders = []
@@ -118,14 +121,17 @@ def save_user_data(
 ):
     # Upsert sets
     existing_sets = {s.id: s for s in db.query(StudySet).filter(StudySet.user_id == current_user.id).all()}
+    tombstone_set_ids = {d.set_id for d in db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).all()}
+    target_deleted_set_ids = {str(x) for x in payload.deleted_set_ids}
     payload_set_ids = set()
 
     for s_data in payload.sets:
         s_id = str(s_data.get("id"))
-        if not s_id:
+        if not s_id or s_id in target_deleted_set_ids or s_id in tombstone_set_ids:
             continue
         payload_set_ids.add(s_id)
         cards_json = json.dumps(s_data.get("cards", []), ensure_ascii=False)
+        is_shared_flag = bool(s_data.get("is_shared", s_data.get("isShared", False)))
 
         if s_id in existing_sets:
             # Update
@@ -133,6 +139,8 @@ def save_user_data(
             db_set.title = s_data.get("title", db_set.title)
             db_set.description = s_data.get("description", db_set.description)
             db_set.cards = cards_json
+            if "is_shared" in s_data or "isShared" in s_data:
+                db_set.is_shared = is_shared_flag
         else:
             # Insert
             new_set = StudySet(
@@ -141,12 +149,12 @@ def save_user_data(
                 title=s_data.get("title", "Bộ từ mới"),
                 description=s_data.get("description", ""),
                 cards=cards_json,
+                is_shared=is_shared_flag,
             )
             db.add(new_set)
 
     # Chỉ xóa những bộ client khai báo tường minh đã xóa — KHÔNG suy diễn từ payload thiếu
     # (suy diễn đó từng khiến 2 tab xóa sạch học phần của nhau)
-    target_deleted_set_ids = {str(x) for x in payload.deleted_set_ids}
     deleted_sets_count = 0
     for s_id in target_deleted_set_ids:
         s_obj = existing_sets.get(s_id)
@@ -158,14 +166,32 @@ def save_user_data(
 
     # Upsert folders
     existing_folders = {f.id: f for f in db.query(Folder).filter(Folder.user_id == current_user.id).all()}
-    tombstone_folder_ids = {d.folder_id for d in db.query(DeletedFolder).filter(DeletedFolder.user_id == current_user.id).all()}
     target_deleted_folder_ids = {str(x) for x in payload.deleted_folder_ids}
+    restored_folder_ids = {str(x) for x in payload.restored_folder_ids}
+
+    # B1 fix: gỡ tombstone khi Undo hoặc phục hồi thư mục
+    if restored_folder_ids:
+        db.query(DeletedFolder).filter(
+            DeletedFolder.user_id == current_user.id,
+            DeletedFolder.folder_id.in_(restored_folder_ids)
+        ).delete(synchronize_session=False)
+
+    tombstone_folder_ids = {d.folder_id for d in db.query(DeletedFolder).filter(DeletedFolder.user_id == current_user.id).all()} - restored_folder_ids
 
     payload_folder_ids = set()
     for f_data in payload.folders:
         f_id = str(f_data.get("id"))
-        if not f_id or f_id in target_deleted_folder_ids or f_id in tombstone_folder_ids:
+        if not f_id or f_id in target_deleted_folder_ids:
             continue
+        if f_id in tombstone_folder_ids:
+            if f_id == "folder-default":
+                db.query(DeletedFolder).filter(
+                    DeletedFolder.user_id == current_user.id,
+                    DeletedFolder.folder_id == f_id
+                ).delete(synchronize_session=False)
+                tombstone_folder_ids.discard(f_id)
+            else:
+                continue
         payload_folder_ids.add(f_id)
         set_ids_json = json.dumps(f_data.get("setIds", []), ensure_ascii=False)
 
@@ -264,6 +290,7 @@ class SyncDeltaRequest(BaseModel):
     # Id là chuỗi (như POST /data): client phát 'set-' + Date.now(), PK String(100)
     deleted_set_ids: List[str] = Field(default_factory=list)
     deleted_folder_ids: List[str] = Field(default_factory=list)
+    restored_folder_ids: List[str] = Field(default_factory=list)
 
     @field_validator("sets")
     @classmethod
@@ -298,6 +325,13 @@ def save_user_data_delta(
     # bị "đã sync" ở client nhưng server không có → fetchUserData full-replace xóa mất.
     # Quyền sở hữu vẫn được đảm bảo: mọi UPDATE/DELETE đều scoped theo user_id bên dưới.
 
+    restored_folder_ids = {str(x) for x in payload.restored_folder_ids}
+    if restored_folder_ids:
+        db.query(DeletedFolder).filter(
+            DeletedFolder.user_id == current_user.id,
+            DeletedFolder.folder_id.in_(restored_folder_ids)
+        ).delete(synchronize_session=False)
+
     sets_count = 0
     existing_sets = {s.id: s for s in db.query(StudySet).filter(StudySet.user_id == current_user.id).all()}
     tombstone_ids = {d.set_id for d in db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).all()}
@@ -309,12 +343,15 @@ def save_user_data_delta(
             continue
         sets_count += 1
         cards_json = json.dumps(s_data.get("cards", []), ensure_ascii=False)
+        is_shared_flag = bool(s_data.get("is_shared", s_data.get("isShared", False)))
 
         if s_id in existing_sets:
             db_set = existing_sets[s_id]
             db_set.title = s_data.get("title", db_set.title)
             db_set.description = s_data.get("description", db_set.description)
             db_set.cards = cards_json
+            if "is_shared" in s_data or "isShared" in s_data:
+                db_set.is_shared = is_shared_flag
         else:
             new_set = StudySet(
                 id=s_id,
@@ -322,6 +359,7 @@ def save_user_data_delta(
                 title=s_data.get("title", "Bộ từ mới"),
                 description=s_data.get("description", ""),
                 cards=cards_json,
+                is_shared=is_shared_flag,
             )
             db.add(new_set)
             existing_sets[s_id] = new_set
@@ -337,11 +375,20 @@ def save_user_data_delta(
 
     folders_count = 0
     existing_folders = {f.id: f for f in db.query(Folder).filter(Folder.user_id == current_user.id).all()}
-    tombstone_folder_ids = {d.folder_id for d in db.query(DeletedFolder).filter(DeletedFolder.user_id == current_user.id).all()}
+    tombstone_folder_ids = {d.folder_id for d in db.query(DeletedFolder).filter(DeletedFolder.user_id == current_user.id).all()} - restored_folder_ids
     for f_data in payload.folders:
         f_id = str(f_data.get("id"))
-        if not f_id or f_id in target_deleted_folder_ids or f_id in tombstone_folder_ids:
+        if not f_id or f_id in target_deleted_folder_ids:
             continue
+        if f_id in tombstone_folder_ids:
+            if f_id == "folder-default":
+                db.query(DeletedFolder).filter(
+                    DeletedFolder.user_id == current_user.id,
+                    DeletedFolder.folder_id == f_id
+                ).delete(synchronize_session=False)
+                tombstone_folder_ids.discard(f_id)
+            else:
+                continue
         folders_count += 1
         set_ids_json = json.dumps(f_data.get("setIds", []), ensure_ascii=False)
 

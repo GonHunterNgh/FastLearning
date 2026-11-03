@@ -1,6 +1,9 @@
 import base64
 import json
 import logging
+import ipaddress
+import re
+from urllib.parse import urlparse
 from typing import Optional, Dict, Any
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -14,6 +17,39 @@ import config
 logger = logging.getLogger("push_notification")
 
 router = APIRouter(prefix="/api/push", tags=["Push Notifications"])
+
+ALLOWED_PUSH_HOST_PATTERNS = [
+    r"^fcm\.googleapis\.com$",
+    r"^.*\.push\.apple\.com$",
+    r"^updates\.push\.services\.mozilla\.com$",
+    r"^.*\.notify\.windows\.com$",
+    r"^.*\.wns\.windows\.com$",
+]
+
+def _validate_push_endpoint(endpoint: str) -> None:
+    """Validate push endpoint URL against SSRF attacks (N2 fix)."""
+    if not endpoint:
+        raise HTTPException(status_code=400, detail="Thông tin subscription không đầy đủ.")
+    
+    parsed = urlparse(endpoint)
+    if parsed.scheme.lower() != "https":
+        raise HTTPException(status_code=400, detail="Push endpoint phải sử dụng giao thức HTTPS.")
+
+    hostname = (parsed.hostname or "").lower()
+    if not hostname:
+        raise HTTPException(status_code=400, detail="Push endpoint không hợp lệ.")
+
+    # Reject private/loopback/cloud metadata IP addresses
+    try:
+        ip = ipaddress.ip_address(hostname)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            raise HTTPException(status_code=400, detail="Push endpoint không được trỏ đến địa chỉ IP nội bộ.")
+    except ValueError:
+        pass
+
+    # Match against allowed push vendor hosts
+    if not any(re.match(pattern, hostname) for pattern in ALLOWED_PUSH_HOST_PATTERNS):
+        raise HTTPException(status_code=400, detail="Nhà cung cấp push endpoint không nằm trong danh sách được hỗ trợ.")
 
 class SubscribeRequest(BaseModel):
     endpoint: str = Field(..., description="Push subscription endpoint URL")
@@ -45,6 +81,8 @@ def register_subscription(
 
     if not payload.endpoint or not p256dh or not auth:
         raise HTTPException(status_code=400, detail="Thông tin subscription không đầy đủ.")
+
+    _validate_push_endpoint(payload.endpoint)
 
     user_agent = request.headers.get("user-agent", "")[:250]
 
@@ -441,6 +479,16 @@ def send_web_push(subscription_info: Dict[str, Any], payload_data: Dict[str, Any
     Returns "ok" | "failed" | "expired" (sub chết: 404/410 hoặc lệch VAPID key,
     caller nên xóa để khỏi báo fail oan).
     """
+    endpoint = subscription_info.get("endpoint") if isinstance(subscription_info, dict) else None
+    if not endpoint:
+        logger.warning("WebPush blocked: subscription endpoint thiếu hoặc không hợp lệ.")
+        return "expired"
+    try:
+        _validate_push_endpoint(str(endpoint))
+    except Exception as e:
+        logger.warning(f"WebPush blocked: subscription endpoint không hợp lệ hoặc nghi vấn SSRF ({endpoint}): {e}")
+        return "expired"
+
     if not config.VAPID_PRIVATE_KEY_B64:
         logger.warning("WebPush disabled: VAPID_PRIVATE_KEY_B64 chưa cấu hình, bỏ qua gửi push.")
         return "failed"

@@ -334,7 +334,15 @@ function LearnMode({
         await playAudio(text);
       } catch (err) {
         console.error('Audio error:', err);
-        setAudioError(err.message || 'Lỗi kết nối âm thanh');
+        const msg = (typeof navigator !== 'undefined' && !navigator.onLine)
+          ? 'Mất kết nối mạng. Vui lòng kiểm tra lại.'
+          : (err?.status === 429 || err?.message?.includes('429'))
+            ? 'Đã đạt giới hạn lượt phát âm. Thử lại sau.'
+            : (err?.message?.includes('Kokoro') || err?.message?.includes('model'))
+              ? 'Giọng đọc trên thiết bị chưa sẵn sàng.'
+              : (err?.message || 'Máy chủ chưa sẵn sàng phát âm thanh.');
+        setAudioError(msg);
+        toast(msg, { type: 'error', key: 'tts' });
       } finally {
         setIsPlayingAudio(false);
       }
@@ -574,10 +582,10 @@ function LearnMode({
       } catch {
         // Non-blocking: audio prewarm failure never stops study session
       }
-      if (isKnown && currentCard?.id && !recordedActivityCardIdsRef.current.has(currentCard.id)) {
+      if (currentCard?.id && !recordedActivityCardIdsRef.current.has(currentCard.id)) {
         recordedActivityCardIdsRef.current.add(currentCard.id);
         recordStudyActivity(1);
-        recordDailyActivity(1);
+        recordDailyActivity(1, isKnown ? { correct: true } : { incorrect: true });
       }
       if (!isKnown && !hasNotifiedRelearningRef.current) {
         hasNotifiedRelearningRef.current = true;

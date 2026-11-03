@@ -89,7 +89,7 @@ test('parseImportText: trả về mảng rỗng khi input rỗng', () => {
   assert.deepEqual(parseImportText(null, '\t', '\n'), []);
 });
 
-test('parseImportText: bóc tách bảng Markdown từ ChatGPT (No., Vocabulary, Part of Speech, Vietnamese, Example)', () => {
+test('parseImportText: bóc tách bảng Markdown từ ChatGPT (No., Vocabulary, Part of Speech, Vietnamese, Example) không bị dính pos vào nghĩa tiếng Việt', () => {
   const markdownTable = `
 | No. | Vocabulary | Part of Speech | Vietnamese Meaning | Example Sentence |
 |---|---|---|---|---|
@@ -102,16 +102,71 @@ test('parseImportText: bóc tách bảng Markdown từ ChatGPT (No., Vocabulary,
   assert.equal(result.length, 3);
 
   assert.equal(result[0].term, 'conservation');
-  assert.equal(result[0].definition, '(n.) bảo tồn thiên nhiên');
+  assert.equal(result[0].definition, 'bảo tồn thiên nhiên');
+  assert.equal(result[0].pos, 'n.');
   assert.equal(result[0].example, 'Conservation of forests is essential to protect wildlife.');
 
   assert.equal(result[1].term, 'biodegradable');
-  assert.equal(result[1].definition, '(adj.) có thể phân hủy sinh học');
+  assert.equal(result[1].definition, 'có thể phân hủy sinh học');
+  assert.equal(result[1].pos, 'adj.');
   assert.equal(result[1].example, 'Plastic bags are not biodegradable and pollute oceans.');
 
   assert.equal(result[2].term, 'emit');
-  assert.equal(result[2].definition, '(v.) phát ra, thải ra');
+  assert.equal(result[2].definition, 'phát ra, thải ra');
+  assert.equal(result[2].pos, 'v.');
   assert.equal(result[2].example, 'Factories emit large amounts of harmful gases every day.');
+});
+
+test('parseImportText: bóc tách bảng Markdown 4 cột chuẩn ChatGPT mới (No., Vocabulary, Vietnamese Meaning, Example Sentence)', () => {
+  const markdownTable = `
+| No. | Vocabulary | Vietnamese Meaning | Example Sentence |
+|---|---|---|---|
+| 1 | pitch a tent | Dựng lều | We pitched a tent near the lake. |
+| 2 | renewable energy | Năng lượng tái tạo | Renewable energy is the future of power. |
+`;
+
+  const result = parseImportText(markdownTable, 'auto', '\n');
+  assert.equal(result.length, 2);
+
+  assert.equal(result[0].term, 'pitch a tent');
+  assert.equal(result[0].definition, 'Dựng lều');
+  assert.equal(result[0].example, 'We pitched a tent near the lake.');
+  assert.equal(result[0].example_vi, '');
+
+  assert.equal(result[1].term, 'renewable energy');
+  assert.equal(result[1].definition, 'Năng lượng tái tạo');
+  assert.equal(result[1].example, 'Renewable energy is the future of power.');
+});
+
+test('parseImportText: bóc tách bảng ChatGPT với cụm từ (phr.) không bị dính vào nghĩa tiếng Việt', () => {
+  const table = `
+| No. | Vocabulary | Part of Speech | Vietnamese Meaning | Example Sentence |
+|---|---|---|---|---|
+| 1 | pitch a tent | (phr.) | Dựng lều | We pitched a tent near the lake. |
+`;
+
+  const result = parseImportText(table, 'auto', '\n');
+  assert.equal(result.length, 1);
+  assert.equal(result[0].term, 'pitch a tent');
+  assert.equal(result[0].definition, 'Dựng lều');
+  assert.equal(result[0].pos, 'phr.');
+  assert.equal(result[0].example, 'We pitched a tent near the lake.');
+});
+
+test('parseImportText: bóc tách bảng 6 cột kèm dịch câu ví dụ (No., Vocabulary, POS, Meaning, Example, Example_VI)', () => {
+  const table = `
+| No. | Vocabulary | Part of Speech | Vietnamese Meaning | Example Sentence | Example Meaning |
+|---|---|---|---|---|---|
+| 1 | pitch a tent | phr. | Dựng lều | We pitched a tent near the lake. | Chúng tôi đã dựng lều gần hồ. |
+`;
+
+  const result = parseImportText(table, 'auto', '\n');
+  assert.equal(result.length, 1);
+  assert.equal(result[0].term, 'pitch a tent');
+  assert.equal(result[0].definition, 'Dựng lều');
+  assert.equal(result[0].pos, 'phr.');
+  assert.equal(result[0].example, 'We pitched a tent near the lake.');
+  assert.equal(result[0].example_vi, 'Chúng tôi đã dựng lều gần hồ.');
 });
 
 test('parseImportText: bóc tách bảng ChatGPT khi copy dạng TSV từ trình duyệt', () => {
@@ -123,11 +178,13 @@ test('parseImportText: bóc tách bảng ChatGPT khi copy dạng TSV từ trình
   assert.equal(result.length, 2);
 
   assert.equal(result[0].term, 'sustainable');
-  assert.equal(result[0].definition, '(adj.) bền vững');
+  assert.equal(result[0].definition, 'bền vững');
+  assert.equal(result[0].pos, 'adj.');
   assert.equal(result[0].example, 'We need to find sustainable sources of energy.');
 
   assert.equal(result[1].term, 'deforestation');
-  assert.equal(result[1].definition, '(n.) nạn phá rừng');
+  assert.equal(result[1].definition, 'nạn phá rừng');
+  assert.equal(result[1].pos, 'n.');
   assert.equal(result[1].example, 'Deforestation threatens many endangered species.');
 });
 
@@ -140,8 +197,60 @@ test('parseImportText: tự động nhận diện bảng Markdown ngay cả khi 
   const result = parseImportText(markdownTable, '\t', '\n');
   assert.equal(result.length, 1);
   assert.equal(result[0].term, 'ecosystem');
-  assert.equal(result[0].definition, '(n.) hệ sinh thái');
+  assert.equal(result[0].definition, 'hệ sinh thái');
+  assert.equal(result[0].pos, 'n.');
   assert.equal(result[0].example, 'Pollution damages the fragile marine ecosystem.');
+});
+
+test('parseImportText: bóc tách POS prefix dính liền trong definition "(phr.) Dựng lều"', () => {
+  const markdownTable = `
+| No. | Vocabulary | Vietnamese Meaning | Example Sentence |
+|---|---|---|---|
+| 1 | pitch a tent | (phr.) Dựng lều | We pitched a tent near the lake. |
+`;
+  const result = parseImportText(markdownTable, 'auto', '\n');
+  assert.equal(result.length, 1);
+  assert.equal(result[0].term, 'pitch a tent');
+  assert.equal(result[0].pos, 'phr.');
+  assert.equal(result[0].definition, 'Dựng lều');
+  assert.equal(result[0].example, 'We pitched a tent near the lake.');
+});
+
+test('parseImportText: bóc tách POS tổ hợp [n., v.] và giữ nguyên ô rỗng giữa dòng bảng Markdown pipe', () => {
+  const markdownTable = `
+| No. | Vocabulary | Part of Speech | Vietnamese Meaning | Example Sentence |
+|---|---|---|---|---|
+| 1 | work | (n., v.) | làm việc | I work hard every day. |
+| 2 | apple | | quả táo | An apple a day keeps the doctor away. |
+`;
+  const result = parseImportText(markdownTable, 'auto', '\n');
+  assert.equal(result.length, 2);
+
+  // Row 1: combination POS
+  assert.equal(result[0].term, 'work');
+  assert.equal(result[0].pos, 'n., v.');
+  assert.equal(result[0].definition, 'làm việc');
+  assert.equal(result[0].example, 'I work hard every day.');
+
+  // Row 2: empty POS cell should NOT collapse/shift meaning into POS
+  assert.equal(result[1].term, 'apple');
+  assert.equal(result[1].pos, '');
+  assert.equal(result[1].definition, 'quả táo');
+  assert.equal(result[1].example, 'An apple a day keeps the doctor away.');
+});
+
+test('parseImportText: ánh xạ chuẩn theo header schema khi thứ tự cột bị đảo', () => {
+  const nonStandardTable = `
+| No. | Part of Speech | Vocabulary | Example Sentence | Vietnamese Meaning |
+|---|---|---|---|---|
+| 1 | v. | run | He runs fast. | chạy bộ |
+`;
+  const result = parseImportText(nonStandardTable, 'auto', '\n');
+  assert.equal(result.length, 1);
+  assert.equal(result[0].term, 'run');
+  assert.equal(result[0].pos, 'v.');
+  assert.equal(result[0].definition, 'chạy bộ');
+  assert.equal(result[0].example, 'He runs fast.');
 });
 
 
