@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { KOKORO_VOICES, DEFAULT_KOKORO_VOICE, rateToKokoroSpeed } from '../src/services/kokoroClient.js';
+import { KOKORO_VOICES, DEFAULT_KOKORO_VOICE, KOKORO_EMOTIONS, rateToKokoroSpeed } from '../src/services/kokoroClient.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -31,6 +31,15 @@ test('commercial: pre-recorded voice preview files exist and match KOKORO_VOICES
     fs.closeSync(fd);
     assert.equal(header.toString('ascii', 0, 4), 'RIFF', `${filename} must start with RIFF header`);
     assert.equal(header.toString('ascii', 8, 12), 'WAVE', `${filename} must have WAVE format identifier`);
+
+    // Verify each emotion has its own distinct preview audio file
+    for (const emotion of KOKORO_EMOTIONS) {
+      const emoFilename = `${voice.id}_${emotion.id}.wav`;
+      const emoFile = path.join(previewDir, emoFilename);
+      assert.ok(fs.existsSync(emoFile), `Emotion preview ${emoFilename} must exist`);
+      const emoStat = fs.statSync(emoFile);
+      assert.ok(emoStat.size > 10000, `Emotion preview ${emoFilename} must not be empty`);
+    }
   }
 });
 

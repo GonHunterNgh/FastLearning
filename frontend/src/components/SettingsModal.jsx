@@ -326,10 +326,10 @@ export default function SettingsModal({
         }
       }
 
-      // Fallback phát audio preview tĩnh
+      // Phát audio preview tĩnh tương ứng chính xác theo Giọng và Sắc thái đã chọn
       const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || '/';
       const cleanBase = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
-      const previewUrl = `${cleanBase}/audio/previews/${voice}.wav`;
+      const previewUrl = `${cleanBase}/audio/previews/${voice}_${emotion}.wav`;
       const audio = new Audio(previewUrl);
       previewAudioRef.current = audio;
 
@@ -350,7 +350,15 @@ export default function SettingsModal({
         previewAudioRef.current = null;
       };
       audio.onerror = () => {
-        handleError('Không thể tải file nghe thử');
+        // Fallback sang preview chung nếu file emotion riêng chưa tải được
+        const fallbackAudio = new Audio(`${cleanBase}/audio/previews/${voice}.wav`);
+        previewAudioRef.current = fallbackAudio;
+        fallbackAudio.onended = () => {
+          setIsTestingAudio(false);
+          previewAudioRef.current = null;
+        };
+        fallbackAudio.onerror = () => handleError('Không thể tải file nghe thử');
+        fallbackAudio.play().catch(() => handleError('Không thể phát âm thanh nghe thử'));
       };
       await audio.play();
     } catch (err) {

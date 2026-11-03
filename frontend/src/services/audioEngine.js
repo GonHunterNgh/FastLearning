@@ -704,8 +704,13 @@ export class AudioEngine {
       (useKokoro && (kokoroVoice !== lastKokoroVoice || kokoroEmotion !== lastKokoroEmotion))
     );
 
-    if (kokoroChanged && kokoroClient && typeof kokoroClient.clearPrefetchQueue === 'function') {
-      kokoroClient.clearPrefetchQueue();
+    if (kokoroChanged) {
+      if (kokoroClient && typeof kokoroClient.clearPrefetchQueue === 'function') {
+        kokoroClient.clearPrefetchQueue();
+      }
+      this.audioBufferCache.clear();
+      this.blobCache.clear();
+      this.prefetchedCacheKeys.clear();
     }
 
     if (!voiceChanged && !kokoroChanged && !this.isTrialMode) return;
@@ -974,9 +979,10 @@ export class AudioEngine {
   async ingestAudioBlob(text, voice, blob, isKokoro = true, explicitCacheKey = null) {
     if (!blob) return null;
     const cleanStr = cleanTextForTTS(text) || (text || '').trim();
+    const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
     const cacheKey = explicitCacheKey || (
       isKokoro
-        ? `kokoro:${voice || DEFAULT_KOKORO_VOICE}:${cleanStr.toLowerCase()}`
+        ? kokoroClient._buildCacheKey(cleanStr, voice || DEFAULT_KOKORO_VOICE, settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION)
         : this.getCacheKey(cleanStr, voice)
     );
 
@@ -1128,11 +1134,12 @@ export class AudioEngine {
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
     const useKokoro = Boolean(settings.useLocalKokoroTTS);
     const kokoroVoice = customOptions.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+    const kokoroEmotion = customOptions.kokoroEmotion || settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
     const azureVoice = customOptions.voice || settings.speechVoice || this.activeVoice || 'en-GB-SoniaNeural';
     const voice = useKokoro ? kokoroVoice : azureVoice;
     const rate = customOptions.rate || settings.speechRate || this.activeRate;
-    const numericSpeed = rateToKokoroSpeed(rate);
-    const kokoroKey = `kokoro:${kokoroVoice}:${text.trim().toLowerCase()}`;
+    const numericSpeed = rateToKokoroSpeed(rate, kokoroEmotion);
+    const kokoroKey = kokoroClient._buildCacheKey(text.trim(), kokoroVoice, kokoroEmotion);
     const azureKey = this.getCacheKey(text, azureVoice, rate);
     const cacheKey = useKokoro ? kokoroKey : azureKey;
 
@@ -1244,7 +1251,7 @@ export class AudioEngine {
 
             // Lưu vào IndexedDB vĩnh viễn (Offline TTS Cache):
             // Dù tải từ server hay sinh local, đều lưu để lần sau nghe 0ms và cập nhật "Dữ liệu đã lưu"
-            const kokoroKey = `kokoro:${kokoroVoice}:${text.trim().toLowerCase()}`;
+            const kokoroKey = kokoroClient._buildCacheKey(text.trim(), kokoroVoice, kokoroEmotion);
             saveLocalAudio(kokoroKey, kokoroVoice, text.trim(), blob).catch(() => {});
             if (cacheKey !== kokoroKey) {
               saveLocalAudio(cacheKey, azureVoice, text.trim(), blob).catch(() => {});
