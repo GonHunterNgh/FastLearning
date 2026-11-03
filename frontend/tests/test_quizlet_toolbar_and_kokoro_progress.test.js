@@ -40,14 +40,11 @@ test('LearnMode.jsx & SettingsModal.jsx: Dải phím tắt đã được xóa kh
   assert.match(settingsContent, /Thuộc/, 'Cẩm nang phím tắt có Thuộc');
 });
 
-test('SettingsModal.jsx: Thanh tiến trình % tải AI, badge Đã sẵn sàng ngoại tuyến, ẩn 290MB, gom 1 nút Xoá bộ nhớ đệm', () => {
-  // Khi loading hiển thị nhãn Đang tải gói AI ngoại tuyến: {kokoroPercent}%
-  assert.match(settingsContent, /kokoroState\.status === 'loading'/, 'Phải kiểm tra trạng thái loading của Kokoro');
-  assert.match(settingsContent, /kokoroPercent\s*=\s*typeof kokoroState\.progress\?\.progress/, 'Phải định nghĩa biến làm tròn kokoroPercent');
-  assert.match(settingsContent, /Đang tải gói AI ngoại tuyến: \{kokoroPercent\}%/, 'Nhãn % tiến trình tải Kokoro đã được làm tròn');
-
-  // Có thanh progress bar hiển thị trực quan dùng kokoroPercent
-  assert.match(settingsContent, /width:\s*`\$\{kokoroPercent\}%`/, 'Thanh progress bar tính % đúng theo kokoroPercent');
+test('SettingsModal.jsx: Ẩn hoàn toàn tiến trình cài đặt tải AI, xóa nhãn ngoại tuyến, gom 1 nút Xoá bộ nhớ đệm', () => {
+  // Quá trình cài đặt / thanh tiến trình tải AI đã được ẩn hoàn toàn để không làm phiền người học
+  assert.doesNotMatch(settingsContent, /kokoro-progress-card/, 'Đã ẩn hoàn toàn thanh tiến trình cài đặt');
+  assert.doesNotMatch(settingsContent, /Đang tải gói AI ngoại tuyến/, 'Đã ẩn hoàn toàn nhãn Đang tải gói AI ngoại tuyến');
+  assert.doesNotMatch(settingsContent, /phát âm ngoại tuyến/, 'Đã xóa chữ ngoại tuyến khỏi phần phát âm/cài đặt');
 
   // Dung lượng hiển thị đã ẩn hoàn toàn kích thước 290MB & KOKORO_MODEL_SIZE_MB để tránh đoán ra mô hình
   assert.doesNotMatch(settingsContent, /~42 MB/, 'Không còn hardcode ~42 MB');

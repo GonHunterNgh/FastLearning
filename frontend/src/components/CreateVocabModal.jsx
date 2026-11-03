@@ -504,7 +504,7 @@ export default function CreateVocabModal({
             <textarea
               ref={pasteInputRef}
               className="form-textarea"
-              placeholder={`Bảng kết quả từ ChatGPT sẽ dán vào đây...\nVí dụ định dạng bảng Markdown:\n| No. | Vocabulary | Part of Speech | Vietnamese Meaning | Example Sentence |\n| 1 | conservation | n. | bảo tồn thiên nhiên | Conservation of forests is essential. |\n| 2 | biodegradable | adj. | có thể phân hủy sinh học | Plastic bags are not biodegradable. |`}
+              placeholder={`Bảng kết quả từ ChatGPT sẽ dán vào đây...\nVí dụ định dạng bảng Markdown:\n| No. | Vocabulary | Vietnamese Meaning | Example Sentence |\n| 1 | conservation | bảo tồn thiên nhiên | Conservation of forests is essential. |\n| 2 | biodegradable | có thể phân hủy sinh học | Plastic bags are not biodegradable. |`}
               value={pastedText}
               onChange={(e) => setPastedText(e.target.value)}
               style={{

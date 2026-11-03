@@ -15,11 +15,21 @@ export function cleanField(str) {
 }
 
 /**
+ * Helper to check whether a string looks like a Part of Speech tag.
+ */
+function isPosTag(val) {
+  if (!val || typeof val !== 'string') return false;
+  const clean = val.trim();
+  return /^(?:\(?\s*(?:n|v|adj|adv|prep|conj|pron|phr|phrase|phr\s*v|phrasal\s*verb|idiom|noun|verb|adjective|adverb|cụm\s*từ|danh\s*từ|động\s*từ|tính\s*từ|trạng\s*từ)\.?\s*\)?)$/i.test(clean);
+}
+
+/**
  * Parses raw text from Quizlet export, Google Sheets, Excel, or ChatGPT Markdown tables.
  * Supports:
  * - 2 columns: Term - Definition
  * - 3 columns: Term - Definition - Example
- * - 4/5 columns: No. - Term - Part of Speech - Vietnamese Meaning - Example
+ * - 4 columns: No. - Term - Vietnamese Meaning - Example (Standard ChatGPT format)
+ * - 5/6 columns: No. - Term - Part of Speech - Vietnamese Meaning - Example - [Example_VI]
  * - Markdown table formats (| No. | Vocabulary | ... |)
  *
  * @param {string} text - Raw text copied from clipboard or export
@@ -70,45 +80,52 @@ export function parseImportText(text, termSep = '\t', cardSep = '\n') {
 
     // Skip table header rows (e.g., No. | Vocabulary | Part of Speech...)
     const isHeaderRow = parts.some((p) =>
-      /^(no\.?|stt|vocabulary|từ\s*vựng|part\s*of\s*speech|loại\s*từ|vietnamese\s*meaning|nghĩa|example\s*sentence|ví\s*dụ)$/i.test(p.trim())
+      /^(no\.?|stt|vocabulary|từ\s*vựng|part\s*of\s*speech|loại\s*từ|vietnamese\s*meaning|nghĩa|example\s*sentence|ví\s*dụ|example\s*meaning|dịch\s*ví\s*dụ)$/i.test(p.trim())
     );
     if (isHeaderRow) continue;
 
     if (parts.length >= 2) {
       let term = '';
       let definition = '';
+      let pos = '';
       let example = '';
+      let example_vi = '';
 
       const isFirstColNumber = /^(#|no\.?\s*)?\d+[\.\)]?$/i.test(parts[0]);
 
       if (isFirstColNumber && parts.length >= 3) {
         term = parts[1];
         if (parts.length >= 5) {
-          const pos = parts[2];
-          const meaning = parts[3];
-          example = parts.slice(4).join(' ');
-          const cleanPos = pos.replace(/^\(|\)$/g, '').trim();
-          definition = cleanPos ? `(${cleanPos}) ${meaning}` : meaning;
+          // Check if parts[2] is a Part of Speech tag
+          if (isPosTag(parts[2])) {
+            pos = parts[2].replace(/^\(|\)$/g, '').trim();
+            definition = parts[3];
+            example = parts[4];
+            example_vi = parts.length >= 6 ? parts.slice(5).join(' ') : '';
+          } else {
+            // parts[2] is meaning (e.g. 4-column + example_vi)
+            definition = parts[2];
+            example = parts[3];
+            example_vi = parts.slice(4).join(' ');
+          }
         } else if (parts.length === 4) {
+          // Standard ChatGPT 4-column format: No. | Vocabulary | Vietnamese Meaning | Example Sentence
           definition = parts[2];
           example = parts[3];
         } else {
           definition = parts[2];
         }
-      } else if (
-        parts.length >= 4 &&
-        /^(n\.|v\.|adj\.|adv\.|phr\.|noun|verb|adjective|adverb|phrase|\(n\.?\)|\(v\.?\)|\(adj\.?\)|\(adv\.?\))/i.test(parts[1])
-      ) {
+      } else if (parts.length >= 3 && isPosTag(parts[1])) {
         term = parts[0];
-        const pos = parts[1];
-        const meaning = parts[2];
-        example = parts.slice(3).join(' ');
-        const cleanPos = pos.replace(/^\(|\)$/g, '').trim();
-        definition = cleanPos ? `(${cleanPos}) ${meaning}` : meaning;
+        pos = parts[1].replace(/^\(|\)$/g, '').trim();
+        definition = parts[2];
+        example = parts[3] || '';
+        example_vi = parts.length >= 5 ? parts.slice(4).join(' ') : '';
       } else {
         term = parts[0];
         definition = parts[1];
-        example = parts.length >= 3 ? parts.slice(2).join(' ') : '';
+        example = parts[2] || '';
+        example_vi = parts.length >= 4 ? parts.slice(3).join(' ') : '';
       }
 
       if (term && definition) {
@@ -116,9 +133,10 @@ export function parseImportText(text, termSep = '\t', cardSep = '\n') {
           id: `c-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
           term,
           definition,
+          pos: pos ? pos.trim() : '',
           ipa: '',
           example,
-          example_vi: '',
+          example_vi: example_vi || '',
           isStarred: false,
         });
       }

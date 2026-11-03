@@ -1047,7 +1047,7 @@ export default function ImportModal({
 
                 <textarea
                   className="form-textarea"
-                  placeholder={`Dán kết quả từ ChatGPT vào đây...\nVí dụ định dạng bảng Markdown:\n| No. | Vocabulary | Part of Speech | Vietnamese Meaning | Example Sentence |\n| 1 | conservation | n. | bảo tồn thiên nhiên | Conservation of forests is essential. |`}
+                  placeholder={`Dán kết quả từ ChatGPT vào đây...\nVí dụ định dạng bảng Markdown:\n| No. | Vocabulary | Vietnamese Meaning | Example Sentence |\n| 1 | conservation | bảo tồn thiên nhiên | Conservation of forests is essential. |`}
                   value={rawText}
                   onChange={(e) => setRawText(e.target.value)}
                   style={{ minHeight: 140, fontFamily: 'monospace', fontSize: 12.5 }}

@@ -9,8 +9,8 @@ test('buildChatGPTVocabPrompt: tạo đúng cấu trúc prompt với chủ đề
   assert.ok(prompt.includes('- Trình độ: B2'));
   assert.ok(prompt.includes('- Số lượng: 25'));
   assert.ok(prompt.includes('Bạn là một giáo viên tiếng Anh chuyên xây dựng bảng từ vựng theo chủ đề, phù hợp với người học IELTS.'));
-  assert.ok(prompt.includes('| No. | Vocabulary | Part of Speech | Vietnamese Meaning | Example Sentence |'));
-  assert.ok(prompt.includes('|---|---|---|---|---|'));
+  assert.ok(prompt.includes('| No. | Vocabulary | Vietnamese Meaning | Example Sentence |'));
+  assert.ok(prompt.includes('|---|---|---|---|'));
   assert.ok(prompt.includes('Chỉ xuất ra **một bảng từ vựng hoàn chỉnh**'));
 });
 

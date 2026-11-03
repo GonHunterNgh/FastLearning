@@ -14,6 +14,7 @@ const POS_MAP = [
   { pattern: /\((?:conj|conj\.|conjunction)\)/i, tag: 'conj', label: 'liên từ', full: 'conjunction' },
   { pattern: /\((?:pron|pron\.|pronoun)\)/i, tag: 'pron', label: 'đại từ', full: 'pronoun' },
   { pattern: /\((?:phr\s*v|phrasal\s*verb)\)/i, tag: 'phr v', label: 'cụm động từ', full: 'phrasal verb' },
+  { pattern: /\((?:phr\.|phr|phrase|cụm\s*từ)\)/i, tag: 'phr', label: 'cụm từ', full: 'phrase' },
   { pattern: /\((?:idiom)\)/i, tag: 'idiom', label: 'thành ngữ', full: 'idiom' },
 ];
 
