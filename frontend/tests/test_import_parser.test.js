@@ -202,4 +202,55 @@ test('parseImportText: tự động nhận diện bảng Markdown ngay cả khi 
   assert.equal(result[0].example, 'Pollution damages the fragile marine ecosystem.');
 });
 
+test('parseImportText: bóc tách POS prefix dính liền trong definition "(phr.) Dựng lều"', () => {
+  const markdownTable = `
+| No. | Vocabulary | Vietnamese Meaning | Example Sentence |
+|---|---|---|---|
+| 1 | pitch a tent | (phr.) Dựng lều | We pitched a tent near the lake. |
+`;
+  const result = parseImportText(markdownTable, 'auto', '\n');
+  assert.equal(result.length, 1);
+  assert.equal(result[0].term, 'pitch a tent');
+  assert.equal(result[0].pos, 'phr.');
+  assert.equal(result[0].definition, 'Dựng lều');
+  assert.equal(result[0].example, 'We pitched a tent near the lake.');
+});
+
+test('parseImportText: bóc tách POS tổ hợp [n., v.] và giữ nguyên ô rỗng giữa dòng bảng Markdown pipe', () => {
+  const markdownTable = `
+| No. | Vocabulary | Part of Speech | Vietnamese Meaning | Example Sentence |
+|---|---|---|---|---|
+| 1 | work | (n., v.) | làm việc | I work hard every day. |
+| 2 | apple | | quả táo | An apple a day keeps the doctor away. |
+`;
+  const result = parseImportText(markdownTable, 'auto', '\n');
+  assert.equal(result.length, 2);
+
+  // Row 1: combination POS
+  assert.equal(result[0].term, 'work');
+  assert.equal(result[0].pos, 'n., v.');
+  assert.equal(result[0].definition, 'làm việc');
+  assert.equal(result[0].example, 'I work hard every day.');
+
+  // Row 2: empty POS cell should NOT collapse/shift meaning into POS
+  assert.equal(result[1].term, 'apple');
+  assert.equal(result[1].pos, '');
+  assert.equal(result[1].definition, 'quả táo');
+  assert.equal(result[1].example, 'An apple a day keeps the doctor away.');
+});
+
+test('parseImportText: ánh xạ chuẩn theo header schema khi thứ tự cột bị đảo', () => {
+  const nonStandardTable = `
+| No. | Part of Speech | Vocabulary | Example Sentence | Vietnamese Meaning |
+|---|---|---|---|---|
+| 1 | v. | run | He runs fast. | chạy bộ |
+`;
+  const result = parseImportText(nonStandardTable, 'auto', '\n');
+  assert.equal(result.length, 1);
+  assert.equal(result[0].term, 'run');
+  assert.equal(result[0].pos, 'v.');
+  assert.equal(result[0].definition, 'chạy bộ');
+  assert.equal(result[0].example, 'He runs fast.');
+});
+
 

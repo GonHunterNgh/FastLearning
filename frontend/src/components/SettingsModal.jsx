@@ -221,20 +221,6 @@ export default function SettingsModal({
     }
   };
 
-  const [kokoroState, setKokoroState] = useState(() => ({
-    status: kokoroClient.status,
-    progress: kokoroClient.progress,
-    error: kokoroClient.error,
-  }));
-  const kokoroPercent = typeof kokoroState.progress?.progress === 'number' && Number.isFinite(kokoroState.progress.progress)
-    ? Math.min(100, Math.max(0, Math.round(kokoroState.progress.progress)))
-    : 0;
-
-  useEffect(() => {
-    const unsub = kokoroClient.subscribe(setKokoroState);
-    return unsub;
-  }, []);
-
   const stopAllTestingAudio = () => {
     stopAudio();
     if (kokoroAudioRef.current) {

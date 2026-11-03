@@ -192,25 +192,25 @@ def reset_lockout_state():
 
 def get_client_ip(request: Request) -> str:
     """Bóc tách client IP đáng tin cậy:
-    1. Ưu tiên CF-Connecting-IP (Cloudflare proxy, không thể giả mạo khi qua Cloudflare).
-    2. Kế đến X-Real-IP (reverse proxy chuẩn Nginx).
+    1. Ưu tiên X-Real-IP (reverse proxy chuẩn Nginx luôn ghi đè từ $remote_addr, client không thể spoof).
+    2. Kế đến CF-Connecting-IP (khi đứng sau Cloudflare).
     3. Kế đến phần tử đầu tiên hợp lệ trong X-Forwarded-For.
     4. Fallback về request.client.host.
-    Mọi IP đều được validate nghiêm ngặt qua ipaddress.ip_address để chặn injection.
+    Mọi IP đều được validate nghiêm ngặt qua ipaddress.ip_address để chặn injection/spoofing.
     """
-    cf_ip = request.headers.get("cf-connecting-ip")
-    if cf_ip and cf_ip.strip():
-        try:
-            ipaddress.ip_address(cf_ip.strip())
-            return cf_ip.strip()
-        except ValueError:
-            pass
-
     real_ip = request.headers.get("x-real-ip")
     if real_ip and real_ip.strip():
         try:
             ipaddress.ip_address(real_ip.strip())
             return real_ip.strip()
+        except ValueError:
+            pass
+
+    cf_ip = request.headers.get("cf-connecting-ip")
+    if cf_ip and cf_ip.strip():
+        try:
+            ipaddress.ip_address(cf_ip.strip())
+            return cf_ip.strip()
         except ValueError:
             pass
 

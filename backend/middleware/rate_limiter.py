@@ -35,23 +35,23 @@ class SlidingWindowRateLimiter:
             from_proxy = True
 
         if from_proxy:
-            # 1. Cloudflare header có độ tin cậy cao nhất khi đứng sau Cloudflare proxy
-            cf_ip = request.headers.get("cf-connecting-ip")
-            if cf_ip and cf_ip.strip():
-                clean_cf = cf_ip.strip()
-                try:
-                    ipaddress.ip_address(clean_cf)
-                    return clean_cf
-                except ValueError:
-                    pass
-
-            # 2. X-Real-IP từ reverse proxy (Nginx / Ingress)
+            # 1. X-Real-IP từ reverse proxy (Nginx / Ingress luôn ghi đè từ $remote_addr, client không thể spoof)
             real_ip = request.headers.get("x-real-ip")
             if real_ip and real_ip.strip():
                 clean_real = real_ip.strip()
                 try:
                     ipaddress.ip_address(clean_real)
                     return clean_real
+                except ValueError:
+                    pass
+
+            # 2. Cloudflare header khi đứng sau Cloudflare proxy
+            cf_ip = request.headers.get("cf-connecting-ip")
+            if cf_ip and cf_ip.strip():
+                clean_cf = cf_ip.strip()
+                try:
+                    ipaddress.ip_address(clean_cf)
+                    return clean_cf
                 except ValueError:
                     pass
 

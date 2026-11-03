@@ -19,7 +19,7 @@ def _mock_request(headers=None, client_host=None):
     return Request(scope)
 
 
-def test_cf_connecting_ip_highest_precedence():
+def test_x_real_ip_highest_precedence_over_untrusted_cf():
     req = _mock_request(
         headers={
             "CF-Connecting-IP": "103.21.244.2",
@@ -28,18 +28,18 @@ def test_cf_connecting_ip_highest_precedence():
         },
         client_host="127.0.0.1",
     )
-    assert get_client_ip(req) == "103.21.244.2"
+    assert get_client_ip(req) == "198.51.100.10"
 
 
-def test_x_real_ip_when_cf_absent():
+def test_cf_connecting_ip_when_x_real_ip_absent():
     req = _mock_request(
         headers={
-            "X-Real-IP": "198.51.100.10",
+            "CF-Connecting-IP": "103.21.244.2",
             "X-Forwarded-For": "203.0.113.195, 198.51.100.10",
         },
         client_host="127.0.0.1",
     )
-    assert get_client_ip(req) == "198.51.100.10"
+    assert get_client_ip(req) == "103.21.244.2"
 
 
 def test_x_forwarded_for_first_valid_ip():
