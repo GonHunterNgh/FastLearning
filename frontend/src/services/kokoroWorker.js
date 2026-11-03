@@ -173,11 +173,26 @@ self.onmessage = async (e) => {
   if (type === 'generate') {
     cancelIdleTimer();
     try {
+      const { voice, speed, emotion } = e.data;
       const tts = await getTTS();
       const numericSpeed = typeof speed === 'number' && Number.isFinite(speed) ? speed : 1.0;
-      const textToSpeak = typeof text === 'string' && text.trim() && !/[.!?…]$/.test(text.trim())
-        ? `${text.trim()}.`
-        : text;
+      const targetEmotion = emotion || 'articulate';
+      let textToSpeak = typeof text === 'string' ? text.trim() : '';
+      if (textToSpeak) {
+        if (targetEmotion === 'energetic') {
+          if (textToSpeak.endsWith('.')) {
+            textToSpeak = `${textToSpeak.slice(0, -1)}!`;
+          } else if (!/[.!?…]$/.test(textToSpeak)) {
+            textToSpeak = `${textToSpeak}!`;
+          }
+        } else {
+          if (!/[.!?…]$/.test(textToSpeak)) {
+            textToSpeak = `${textToSpeak}.`;
+          }
+        }
+      } else {
+        textToSpeak = text;
+      }
       const audio = await tts.generate(textToSpeak, {
         voice: voice || 'af_bella',
         speed: numericSpeed,

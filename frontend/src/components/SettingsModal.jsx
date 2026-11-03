@@ -5,6 +5,8 @@ import { stopAudio, updateUserReminderTime } from '../services/api';
 import {
   KOKORO_VOICES,
   DEFAULT_KOKORO_VOICE,
+  KOKORO_EMOTIONS,
+  DEFAULT_KOKORO_EMOTION,
   kokoroClient,
   rateToKokoroSpeed,
 } from '../services/kokoroClient';
@@ -293,7 +295,38 @@ export default function SettingsModal({
 
     try {
       const voice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
-      const speed = rateToKokoroSpeed(settings.speechRate || '0%');
+      const emotion = settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
+      const speed = rateToKokoroSpeed(settings.speechRate || '0%', emotion);
+
+      // Nếu Kokoro client đã ready, sinh âm thanh trực tiếp để nghe rõ từng sắc thái đã chọn
+      if (kokoroClient && kokoroClient.status === 'ready') {
+        const testText = emotion === 'energetic' ? 'Extraordinary resilience!' : 'Extraordinary resilience.';
+        const blob = await kokoroClient.synthesize(
+          testText,
+          voice,
+          settings.speechRate || '0%',
+          false,
+          emotion
+        );
+        if (blob) {
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          kokoroAudioRef.current = audio;
+          audio.onended = () => {
+            setIsTestingAudio(false);
+            URL.revokeObjectURL(url);
+            kokoroAudioRef.current = null;
+          };
+          audio.onerror = () => {
+            URL.revokeObjectURL(url);
+            handleError('Không thể phát âm thanh thử');
+          };
+          await audio.play();
+          return;
+        }
+      }
+
+      // Fallback phát audio preview tĩnh
       const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || '/';
       const cleanBase = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
       const previewUrl = `${cleanBase}/audio/previews/${voice}.wav`;
@@ -476,6 +509,25 @@ export default function SettingsModal({
                   <option value="+20%">1.2x (Nhanh)</option>
                 </select>
               </div>
+            </div>
+
+            <div className="form-group" style={{ gap: 4, marginBottom: 10 }}>
+              <label className="form-label" style={{ fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>Sắc thái phát âm (Emotion)</span>
+                <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 'normal' }}>
+                  {KOKORO_EMOTIONS.find((e) => e.id === (settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION))?.description}
+                </span>
+              </label>
+              <select
+                className="form-input"
+                value={settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION}
+                onChange={(e) => handleChange('kokoroEmotion', e.target.value)}
+                style={{ fontSize: 13, padding: '7px 10px' }}
+              >
+                {KOKORO_EMOTIONS.map((e) => (
+                  <option key={e.id} value={e.id}>{e.label}</option>
+                ))}
+              </select>
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8, gap: 8 }}>

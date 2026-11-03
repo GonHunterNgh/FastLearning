@@ -1,7 +1,7 @@
 import { createLruCache } from './lruCache.js';
 import { parseCardTerm, parseDefinitionContent, cleanTextForTTS, cleanExampleForTTS } from './termParser.js';
 import { getAppSettings } from './storage.js';
-import { kokoroClient, DEFAULT_KOKORO_VOICE, rateToKokoroSpeed } from './kokoroClient.js';
+import { kokoroClient, DEFAULT_KOKORO_VOICE, DEFAULT_KOKORO_EMOTION, rateToKokoroSpeed } from './kokoroClient.js';
 import { saveLocalAudio } from './localAudioStorage.js';
 
 /**
@@ -690,12 +690,18 @@ export class AudioEngine {
     const cleanVoice = typeof newVoice === 'string' ? newVoice.trim() : '';
     const useKokoro = Boolean(settings.useLocalKokoroTTS);
     const kokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+    const kokoroEmotion = settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
+    if (kokoroClient && typeof kokoroClient.setEmotion === 'function') {
+      kokoroClient.setEmotion(kokoroEmotion);
+    }
 
     const voiceChanged = Boolean(cleanVoice && cleanVoice !== this.activeVoice);
     const lastUseKokoro = this._lastUseKokoro ?? false;
     const lastKokoroVoice = this._lastKokoroVoice || DEFAULT_KOKORO_VOICE;
+    const lastKokoroEmotion = this._lastKokoroEmotion || DEFAULT_KOKORO_EMOTION;
     const kokoroChanged = (
-      useKokoro !== lastUseKokoro || (useKokoro && kokoroVoice !== lastKokoroVoice)
+      useKokoro !== lastUseKokoro ||
+      (useKokoro && (kokoroVoice !== lastKokoroVoice || kokoroEmotion !== lastKokoroEmotion))
     );
 
     if (kokoroChanged && kokoroClient && typeof kokoroClient.clearPrefetchQueue === 'function') {
@@ -707,6 +713,7 @@ export class AudioEngine {
     if (cleanVoice) this.activeVoice = cleanVoice;
     this._lastUseKokoro = useKokoro;
     this._lastKokoroVoice = kokoroVoice;
+    this._lastKokoroEmotion = kokoroEmotion;
 
     const targetIndex = typeof currentCardIndex === 'number' && currentCardIndex >= 0
       ? currentCardIndex
@@ -1168,7 +1175,8 @@ export class AudioEngine {
             // lập tức ném KOKORO_SYNTHESIS_TIMEOUT để fallback sang Server TTS mà không để người dùng chờ lâu!
             const isBusy = Boolean(kokoroClient && typeof kokoroClient.isWorkerBusy === 'function' && kokoroClient.isWorkerBusy());
             const timeoutMs = isBusy ? 400 : 700;
-            const kokoroPromise = kokoroClient.synthesize(text, kokoroVoice, rate, false);
+            const kokoroEmotion = settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
+            const kokoroPromise = kokoroClient.synthesize(text, kokoroVoice, rate, false, kokoroEmotion);
             const timeoutPromise = new Promise((_, reject) =>
               setTimeout(() => reject(new Error('KOKORO_SYNTHESIS_TIMEOUT')), timeoutMs)
             );

@@ -17,6 +17,33 @@ export const KOKORO_VOICES = [
 ];
 
 export const DEFAULT_KOKORO_VOICE = 'af_bella';
+
+export const KOKORO_EMOTIONS = [
+  {
+    id: 'articulate',
+    label: '🎯 Luyện phát âm (Rõ âm đuôi & trọng âm)',
+    shortLabel: 'Rõ âm chuẩn',
+    description: 'Ngắt nhịp chuẩn, nhấn rõ âm cuối và trọng âm để dễ bắt chước',
+    speedMultiplier: 0.92,
+  },
+  {
+    id: 'energetic',
+    label: '⚡ Hào hứng (Nhấn mạnh & Năng lượng)',
+    shortLabel: 'Hào hứng',
+    description: 'Ngữ điệu dứt khoát, âm vực cao, giọng truyền cảm hứng',
+    speedMultiplier: 1.05,
+  },
+  {
+    id: 'natural',
+    label: '🌿 Tự nhiên (Đàm thoại hàng ngày)',
+    shortLabel: 'Tự nhiên',
+    description: 'Nhịp điệu mềm mại, nói tự nhiên như người bản xứ',
+    speedMultiplier: 1.0,
+  },
+];
+
+export const DEFAULT_KOKORO_EMOTION = 'articulate';
+
 export const KOKORO_MODEL_SIZE_MB = 290;
 export const KOKORO_CONFIRM_STORAGE_KEY = 'quizfast_kokoro_q4_confirmed_v2';
 export const LEGACY_KOKORO_CONFIRM_KEYS = [
@@ -49,35 +76,54 @@ export function isKokoroAutoDisabled() {
 }
 
 /**
- * Chuyển đổi chuỗi tốc độ (예: '-20%', '0%', '+20%') hoặc số sang hệ số speed chuẩn (0.5 -> 2.0)
+ * Chuyển đổi chuỗi tốc độ (vd: '-20%', '0%', '+20%') hoặc số sang hệ số speed chuẩn (0.5 -> 2.0)
+ * Kết hợp với hệ số sắc thái (emotion) nếu có.
  */
-export function rateToKokoroSpeed(rateOrSpeed = '0%') {
+export function rateToKokoroSpeed(rateOrSpeed = '0%', emotion = null) {
+  let base = 1.0;
   if (typeof rateOrSpeed === 'number' && Number.isFinite(rateOrSpeed)) {
-    return Math.min(2.0, Math.max(0.5, Number(rateOrSpeed.toFixed(2))));
-  }
-  if (typeof rateOrSpeed === 'string') {
+    base = Math.min(2.0, Math.max(0.5, Number(rateOrSpeed.toFixed(2))));
+  } else if (typeof rateOrSpeed === 'string') {
     const trimmed = rateOrSpeed.trim();
     const pctMatch = trimmed.match(/^([+-]?\d+(?:\.\d+)?)%$/);
     if (pctMatch) {
       const pct = parseFloat(pctMatch[1]);
-      return Math.min(2.0, Math.max(0.5, Number((1 + pct / 100).toFixed(2))));
-    }
-    const num = parseFloat(trimmed);
-    if (Number.isFinite(num) && num > 0) {
-      return Math.min(2.0, Math.max(0.5, Number(num.toFixed(2))));
+      base = Math.min(2.0, Math.max(0.5, Number((1 + pct / 100).toFixed(2))));
+    } else {
+      const num = parseFloat(trimmed);
+      if (Number.isFinite(num) && num > 0) {
+        base = Math.min(2.0, Math.max(0.5, Number(num.toFixed(2))));
+      }
     }
   }
-  return 1.0;
+
+  if (!emotion) return base;
+  const emoConfig = KOKORO_EMOTIONS.find((e) => e.id === emotion);
+  const mult = emoConfig ? emoConfig.speedMultiplier : 1.0;
+  return Math.min(2.0, Math.max(0.5, Number((base * mult).toFixed(2))));
 }
 
 /**
- * Định dạng văn bản tối ưu cho Kokoro: thêm dấu câu ngắt nhịp để kích hoạt trọng âm và ngữ điệu tự nhiên
+ * Định dạng văn bản tối ưu cho Kokoro theo sắc thái cảm xúc:
+ * - energetic: Thêm dấu ! để nâng cao độ và gia tăng năng lượng
+ * - articulate / natural: Thêm dấu . ngắt nhịp để bật rõ trọng âm và âm đuôi
  */
-export function formatTextForKokoro(text) {
+export function formatTextForKokoro(text, emotion = 'articulate') {
   if (!text) return '';
   const trimmed = text.trim();
   if (!trimmed) return '';
-  // Nếu từ/câu chưa có dấu kết thúc, thêm dấu . để Kokoro phát âm rõ trọng âm và âm đuôi
+
+  if (emotion === 'energetic') {
+    if (trimmed.endsWith('.')) {
+      return `${trimmed.slice(0, -1)}!`;
+    }
+    if (!/[.!?…]$/.test(trimmed)) {
+      return `${trimmed}!`;
+    }
+    return trimmed;
+  }
+
+  // articulate hoặc natural:
   if (!/[.!?…]$/.test(trimmed)) {
     return `${trimmed}.`;
   }
@@ -163,6 +209,12 @@ export class KokoroClient {
     );
     this._throttleDelayMs = isMobile ? 1200 : 1000;
     this._priorityYieldDelayMs = 300;
+    this.currentEmotion = DEFAULT_KOKORO_EMOTION;
+  }
+
+  setEmotion(emotion) {
+    const valid = KOKORO_EMOTIONS.some((e) => e.id === emotion);
+    this.currentEmotion = valid ? emotion : DEFAULT_KOKORO_EMOTION;
   }
 
   addWordListener(callback) {
@@ -485,9 +537,23 @@ export class KokoroClient {
     }
   }
 
-  _buildCacheKey(cleanWord, selectedVoice) {
+  _buildCacheKey(cleanWord, selectedVoice, speedOrEmotion = null, maybeEmotion = null) {
     const lower = (cleanWord || '').trim().toLowerCase();
-    return `kokoro:${selectedVoice}:${lower}`;
+    const voice = selectedVoice || DEFAULT_KOKORO_VOICE;
+
+    let targetEmotion = null;
+    if (typeof speedOrEmotion === 'string' && ['articulate', 'energetic', 'natural'].includes(speedOrEmotion)) {
+      targetEmotion = speedOrEmotion;
+    } else if (typeof maybeEmotion === 'string' && ['articulate', 'energetic', 'natural'].includes(maybeEmotion)) {
+      targetEmotion = maybeEmotion;
+    } else {
+      targetEmotion = this.currentEmotion || DEFAULT_KOKORO_EMOTION;
+    }
+
+    if (!targetEmotion || targetEmotion === DEFAULT_KOKORO_EMOTION) {
+      return `kokoro:${voice}:${lower}`;
+    }
+    return `kokoro:${voice}:${targetEmotion}:${lower}`;
   }
 
   /**
@@ -496,9 +562,10 @@ export class KokoroClient {
    * @param {string} voice - ID giọng (af_bella, bf_emma)
    * @param {string|number} rateOrSpeed - Tốc độ đọc ('-20%', '0%', '+20%' hoặc 0.8..1.2)
    * @param {boolean} [isPrefetch=false] - Cờ đánh dấu yêu cầu từ hàng đợi prefetch ngầm
+   * @param {string} [emotion=null] - Sắc thái (articulate | energetic | natural)
    * @returns {Promise<Blob>}
    */
-  synthesize(text, voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%', isPrefetch = false) {
+  synthesize(text, voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%', isPrefetch = false, emotion = null) {
     const cleanWord = (text || '').trim();
     if (!cleanWord) {
       return Promise.reject(new Error('Văn bản rỗng'));
@@ -506,8 +573,9 @@ export class KokoroClient {
 
     const validVoiceIds = KOKORO_VOICES.map((v) => v.id);
     const selectedVoice = validVoiceIds.includes(voice) ? voice : DEFAULT_KOKORO_VOICE;
-    const numericSpeed = rateToKokoroSpeed(rateOrSpeed);
-    const cacheKey = this._buildCacheKey(cleanWord, selectedVoice);
+    const selectedEmotion = emotion || this.currentEmotion || DEFAULT_KOKORO_EMOTION;
+    const numericSpeed = rateToKokoroSpeed(rateOrSpeed, selectedEmotion);
+    const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, selectedEmotion);
 
     // 1. In-Flight Request Deduplication: Nếu cùng cacheKey đang được sinh, trả về ngay Promise đang chạy
     if (this.inFlightPromises.has(cacheKey)) {
@@ -561,6 +629,7 @@ export class KokoroClient {
               text: cleanWord,
               voice: selectedVoice,
               speed: numericSpeed,
+              emotion: selectedEmotion,
             });
           });
         } else {
@@ -572,7 +641,7 @@ export class KokoroClient {
           }
           // In-thread fallback
           const tts = await this._getInThreadInstance();
-          const audio = await tts.generate(formatTextForKokoro(cleanWord), {
+          const audio = await tts.generate(formatTextForKokoro(cleanWord, selectedEmotion), {
             voice: selectedVoice,
             speed: numericSpeed,
           });
@@ -648,7 +717,8 @@ export class KokoroClient {
     }
 
     const selectedVoice = voice || DEFAULT_KOKORO_VOICE;
-    const numericSpeed = rateToKokoroSpeed(rateOrSpeed);
+    const selectedEmotion = options.emotion || this.currentEmotion || DEFAULT_KOKORO_EMOTION;
+    const numericSpeed = rateToKokoroSpeed(rateOrSpeed, selectedEmotion);
     const defaultIsHeadword = options.isHeadword ?? true;
     let enqueuedCount = 0;
     let enqueuedHeadwordCount = 0;
@@ -673,7 +743,7 @@ export class KokoroClient {
       const itemWord = words[i];
       const cleanWord = (typeof itemWord === 'object' && itemWord !== null ? itemWord.word || itemWord.text : itemWord || '').trim();
       if (!cleanWord) continue;
-      const cacheKey = this._buildCacheKey(cleanWord, selectedVoice);
+      const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, selectedEmotion);
       const isHeadword = (typeof itemWord === 'object' && itemWord !== null && typeof itemWord.isHeadword === 'boolean')
         ? itemWord.isHeadword
         : defaultIsHeadword;
@@ -719,6 +789,7 @@ export class KokoroClient {
         voice: selectedVoice,
         speed: numericSpeed,
         cacheKey,
+        emotion: selectedEmotion,
         isHeadword,
         cardIndex,
         urgency: itemUrgency,
@@ -835,7 +906,7 @@ export class KokoroClient {
         if (!item) continue;
         try {
           // Gọi synthesize với cờ isPrefetch = true để không chiếm quyền ưu tiên của user
-          await this.synthesize(item.word, item.voice, item.speed, true);
+          await this.synthesize(item.word, item.voice, item.speed, true, item.emotion);
         } catch (err) {
           console.warn(`Smart prefetch failed for "${item.word}":`, err);
         }

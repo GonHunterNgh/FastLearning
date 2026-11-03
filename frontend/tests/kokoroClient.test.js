@@ -402,3 +402,36 @@ test('kokoroClient: skips in-thread prefetch and returns null if worker is not a
   const result = await client.synthesize('test_word', 'bf_emma', '0%', true);
   assert.equal(result, null, 'Prefetch không được kích hoạt in-thread fallback nếu worker không tồn tại');
 });
+
+test('kokoroClient: emotion definitions and formatTextForKokoro behaviors', async () => {
+  const {
+    KOKORO_EMOTIONS,
+    DEFAULT_KOKORO_EMOTION,
+    formatTextForKokoro,
+    rateToKokoroSpeed,
+  } = await import('../src/services/kokoroClient.js');
+
+  assert.equal(DEFAULT_KOKORO_EMOTION, 'articulate');
+  assert.equal(KOKORO_EMOTIONS.length, 3);
+  const emotionIds = KOKORO_EMOTIONS.map((e) => e.id);
+  assert.deepEqual(emotionIds, ['articulate', 'energetic', 'natural']);
+
+  // Punctuation prosody test
+  assert.equal(formatTextForKokoro('resilience', 'articulate'), 'resilience.');
+  assert.equal(formatTextForKokoro('resilience', 'natural'), 'resilience.');
+  assert.equal(formatTextForKokoro('resilience', 'energetic'), 'resilience!');
+  assert.equal(formatTextForKokoro('extraordinary.', 'energetic'), 'extraordinary!');
+  assert.equal(formatTextForKokoro('How are you?', 'energetic'), 'How are you?');
+
+  // Speed multiplier test
+  assert.equal(rateToKokoroSpeed('0%', 'energetic'), 1.05);
+  assert.equal(rateToKokoroSpeed('0%', 'articulate'), 0.92);
+  assert.equal(rateToKokoroSpeed('0%', 'natural'), 1.0);
+
+  // Cache key separation test
+  const client = new KokoroClient();
+  const kArticulate = client._buildCacheKey('resilience', 'af_bella', 'articulate');
+  const kEnergetic = client._buildCacheKey('resilience', 'af_bella', 'energetic');
+  assert.equal(kArticulate, 'kokoro:af_bella:resilience');
+  assert.equal(kEnergetic, 'kokoro:af_bella:energetic:resilience');
+});

@@ -474,6 +474,7 @@ export function getAppSettings() {
       cardFrontSide: 'term', // 'term': Tiếng Anh trước, 'definition': Tiếng Việt trước
       useLocalKokoroTTS: isBrowser,
       kokoroVoice: 'af_bella',
+      kokoroEmotion: 'articulate',
     };
     const parsed = raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
     if (!parsed.groqApiKey && parsed.opencodeApiKey) {
@@ -501,6 +502,14 @@ export function getAppSettings() {
       } catch (_) {}
     }
 
+    // Chuẩn hóa sắc thái cảm xúc Kokoro
+    if (!['articulate', 'energetic', 'natural'].includes(parsed.kokoroEmotion)) {
+      parsed.kokoroEmotion = 'articulate';
+      try {
+        safeSetItem(STORAGE_KEY_SETTINGS, parsed);
+      } catch (_) {}
+    }
+
     return parsed;
   } catch (e) {
     return {
@@ -516,6 +525,7 @@ export function getAppSettings() {
       cardFrontSide: 'term',
       useLocalKokoroTTS: isBrowser,
       kokoroVoice: 'af_bella',
+      kokoroEmotion: 'articulate',
     };
   }
 }
