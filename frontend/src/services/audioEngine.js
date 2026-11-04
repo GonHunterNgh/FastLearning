@@ -440,6 +440,7 @@ export class AudioEngine {
 
     if (settings.useLocalKokoroTTS) {
       const kokoroVoice = customOptions.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+      const kokoroEmotion = customOptions.kokoroEmotion || settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
       const kokoroRate = customOptions.rate || settings.speechRate || this.activeRate;
       const cleanHeadwords = [];
       const cleanExamples = [];
@@ -456,7 +457,9 @@ export class AudioEngine {
       }
 
       if (cleanHeadwords.length > 0 || cleanExamples.length > 0) {
-        return kokoroClient.prefetchWordsPriority(cleanHeadwords, cleanExamples, kokoroVoice, kokoroRate).catch(() => {});
+        return kokoroClient.prefetchWordsPriority(cleanHeadwords, cleanExamples, kokoroVoice, kokoroRate, {
+          emotion: kokoroEmotion,
+        }).catch(() => {});
       }
       return;
     }
@@ -795,12 +798,18 @@ export class AudioEngine {
 
       if (hw.length > 0 || ex.length > 0) {
         const kokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+        const kokoroEmotion = settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
         const kokoroRate = settings.speechRate || this.activeRate;
         // Prefetch v2 — Pha 1: nghỉ 2000ms/mục; khi khoảng cách dẫn trước
         // (thẻ đích − vị trí user) từ 10 thẻ trở lên thì nghỉ 4000ms/mục.
         const lead = targetIndex - this.currentIndex;
         const delayMs = lead >= 10 ? 4000 : 2000;
-        const enqueued = await kokoroClient.prefetchWordsPriority(hw, ex, kokoroVoice, kokoroRate, { urgency: 'low', delayMs, freezeOrder: true }).catch(() => 0);
+        const enqueued = await kokoroClient.prefetchWordsPriority(hw, ex, kokoroVoice, kokoroRate, {
+          urgency: 'low',
+          delayMs,
+          freezeOrder: true,
+          emotion: kokoroEmotion,
+        }).catch(() => 0);
         // Nếu enqueued !== 0 (có từ đưa vào queue hoặc mock không trả về 0), dừng chờ worker hoàn thành
         if (enqueued !== 0) {
           return;
@@ -868,6 +877,7 @@ export class AudioEngine {
 
     const gen = this._cascadeGen;
     const kokoroVoice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+    const kokoroEmotion = settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
     const kokoroRate = settings.speechRate || this.activeRate;
 
     const buildPairs = (cardsWithDelay) => {
@@ -914,6 +924,7 @@ export class AudioEngine {
             urgency: 'low',
             cardPairs,
             freezeOrder: true,
+            emotion: kokoroEmotion,
           })
           .catch(() => 0);
         if (gen !== this._cascadeGen) return;
@@ -935,7 +946,7 @@ export class AudioEngine {
             frozen.map((it) => ({ word: it.word, isHeadword: it.isHeadword, delayMs: 10000 })),
             kokoroVoice,
             kokoroRate,
-            { freezeOrder: true }
+            { freezeOrder: true, emotion: kokoroEmotion }
           )
           .catch(() => 0);
         if (gen !== this._cascadeGen) return;
@@ -963,6 +974,7 @@ export class AudioEngine {
             urgency: 'low',
             cardPairs,
             freezeOrder: true,
+            emotion: kokoroEmotion,
           })
           .catch(() => 0);
         if (gen !== this._cascadeGen) return;
@@ -1178,10 +1190,10 @@ export class AudioEngine {
             // synthesize() với isPrefetch = false:
             // 1. Nếu từ đó đang gen dở trong worker ngầm: gắn Promise dùng chung ngay
             // 2. Nếu từ đó đang nằm trong prefetch queue: pre-empt ưu tiên gen ngay lập tức
-            // 3. Fast-Fallback sang Azure TTS: Nếu worker bận (timeout 400ms) hoặc bình thường (timeout 700ms),
-            // lập tức ném KOKORO_SYNTHESIS_TIMEOUT để fallback sang Server TTS mà không để người dùng chờ lâu!
+            // 3. Cho Kokoro đủ thời gian (5000ms, nếu busy 3000ms) để hoàn tất tổng hợp giọng chính xác
+            // Chỉ fallback sang server khi worker thực sự bị treo hoặc lỗi.
             const isBusy = Boolean(kokoroClient && typeof kokoroClient.isWorkerBusy === 'function' && kokoroClient.isWorkerBusy());
-            const timeoutMs = isBusy ? 400 : 700;
+            const timeoutMs = isBusy ? 3000 : 5000;
             const kokoroEmotion = settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
             const kokoroPromise = kokoroClient.synthesize(text, kokoroVoice, rate, false, kokoroEmotion);
             const timeoutPromise = new Promise((_, reject) =>
@@ -1236,7 +1248,7 @@ export class AudioEngine {
         if (audioCtx && typeof audioCtx.decodeAudioData === 'function') {
           try {
             const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
-            this.audioBufferCache.set(cacheKey, decoded);
+            this.audioBufferCache.set(azureKey, decoded);
           } catch (decodeErr) {
             console.warn('AudioContext decodeAudioData error:', decodeErr);
           }
@@ -1247,18 +1259,13 @@ export class AudioEngine {
           try {
             const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
             createdUrl = URL.createObjectURL(blob);
-            this.blobCache.set(cacheKey, createdUrl);
+            this.blobCache.set(azureKey, createdUrl);
 
-            // Lưu vào IndexedDB vĩnh viễn (Offline TTS Cache):
-            // Dù tải từ server hay sinh local, đều lưu để lần sau nghe 0ms và cập nhật "Dữ liệu đã lưu"
-            const kokoroKey = kokoroClient._buildCacheKey(text.trim(), kokoroVoice, kokoroEmotion);
-            saveLocalAudio(kokoroKey, kokoroVoice, text.trim(), blob).catch(() => {});
-            if (cacheKey !== kokoroKey) {
-              saveLocalAudio(cacheKey, azureVoice, text.trim(), blob).catch(() => {});
-            }
+            // TUYỆT ĐỐI CHỈ lưu vào azureKey: Không lưu âm thanh Azure vào kokoroKey để tránh lẫn giọng
+            saveLocalAudio(azureKey, azureVoice, text.trim(), blob).catch(() => {});
           } catch (_) {}
         }
-        this.prefetchedCacheKeys.add(cacheKey);
+        this.prefetchedCacheKeys.add(azureKey);
         return createdUrl;
       })();
 

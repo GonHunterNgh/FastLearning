@@ -300,7 +300,9 @@ export default function SettingsModal({
 
       // Nếu Kokoro client đã ready, sinh âm thanh trực tiếp để nghe rõ từng sắc thái đã chọn
       if (kokoroClient && kokoroClient.status === 'ready') {
-        const testText = emotion === 'energetic' ? 'Extraordinary resilience!' : 'Extraordinary resilience.';
+        const testText = emotion === 'energetic'
+          ? "Welcome to QuizFast! Let's practice English!"
+          : "Welcome to QuizFast! Let's practice English.";
         const blob = await kokoroClient.synthesize(
           testText,
           voice,

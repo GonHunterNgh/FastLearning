@@ -209,7 +209,19 @@ export class KokoroClient {
     );
     this._throttleDelayMs = isMobile ? 1200 : 1000;
     this._priorityYieldDelayMs = 300;
-    this.currentEmotion = DEFAULT_KOKORO_EMOTION;
+    let initialEmotion = DEFAULT_KOKORO_EMOTION;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const rawSettings = localStorage.getItem('quizfast_app_settings');
+        if (rawSettings) {
+          const parsed = JSON.parse(rawSettings);
+          if (parsed && parsed.kokoroEmotion && KOKORO_EMOTIONS.some((e) => e.id === parsed.kokoroEmotion)) {
+            initialEmotion = parsed.kokoroEmotion;
+          }
+        }
+      }
+    } catch (_) {}
+    this.currentEmotion = initialEmotion;
   }
 
   setEmotion(emotion) {
