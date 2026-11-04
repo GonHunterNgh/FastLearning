@@ -743,22 +743,47 @@
     }
     .container, .public-header { position: relative; z-index: 1; }
     #spaceCat {
-      position: fixed; z-index: 500; font-size: 46px; cursor: pointer; user-select: none;
-      left: 0; top: 0; filter: drop-shadow(0 6px 12px rgba(192,57,43,.3));
+      position: fixed; z-index: 500; cursor: pointer; user-select: none;
+      left: 0; top: 0;
       transition: transform 3.2s cubic-bezier(.45,.05,.35,1);
       animation: cat-bob 2.4s ease-in-out infinite;
     }
     @keyframes cat-bob {
       0%, 100% { margin-top: 0; }
-      50% { margin-top: -14px; }
+      50% { margin-top: -12px; }
     }
-    #spaceCat.angry { animation: cat-shake .5s ease; }
-    @keyframes cat-shake {
-      0%, 100% { margin-left: 0; }
-      20% { margin-left: -9px; }
-      40% { margin-left: 8px; }
-      60% { margin-left: -6px; }
-      80% { margin-left: 5px; }
+    .popcat-wrap {
+      position: relative;
+      display: inline-block;
+      transition: transform 0.15s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    }
+    .popcat-wrap:hover {
+      transform: scale(1.12);
+    }
+    .popcat-wrap:active {
+      transform: scale(0.92);
+    }
+    .popcat-counter {
+      position: absolute;
+      top: -10px;
+      right: -8px;
+      background: linear-gradient(135deg, #c0392b 0%, #e74c3c 100%);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      border-radius: 999px;
+      padding: 3px 8px;
+      box-shadow: 0 4px 12px rgba(192, 57, 43, 0.45);
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(6px) scale(0.7);
+      transition: all 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      white-space: nowrap;
+    }
+    .popcat-counter.show {
+      opacity: 1;
+      transform: translateY(0) scale(1);
     }
     #confettiCanvas { position: fixed; inset: 0; z-index: 600; pointer-events: none; }
     .auth-tabs {
@@ -781,7 +806,12 @@
 </head>
 <body>
   <div class="space-grid" aria-hidden="true"></div>
-  <div id="spaceCat" title="Bấm mèo kêu meo meo" role="button" tabindex="0"><svg width="58" height="58" viewBox="0 0 64 64"><path d="M12 26 L8 8 L24 16 Z" fill="#e8a04c"/><path d="M52 26 L56 8 L40 16 Z" fill="#e8a04c"/><path d="M14 24 L11 12 L22 17 Z" fill="#f7c98b"/><path d="M50 24 L53 12 L42 17 Z" fill="#f7c98b"/><circle cx="32" cy="36" r="22" fill="#f7c98b"/><circle cx="24" cy="34" r="2.6" fill="#1a2a3a"/><circle cx="40" cy="34" r="2.6" fill="#1a2a3a"/><circle cx="24.8" cy="33.2" r="0.9" fill="#fff"/><circle cx="40.8" cy="33.2" r="0.9" fill="#fff"/><ellipse cx="17" cy="41" rx="3.4" ry="2.2" fill="#f5a3a3" opacity=".8"/><ellipse cx="47" cy="41" rx="3.4" ry="2.2" fill="#f5a3a3" opacity=".8"/><path d="M28 42 Q32 46 36 42" stroke="#1a2a3a" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M32 46 L32 50" stroke="#1a2a3a" stroke-width="2" stroke-linecap="round"/><g stroke="#c9a06a" stroke-width="1.6" stroke-linecap="round"><line x1="4" y1="36" x2="14" y2="38"/><line x1="4" y1="44" x2="14" y2="42"/><line x1="60" y1="36" x2="50" y2="38"/><line x1="60" y1="44" x2="50" y2="42"/></g><rect x="24" y="54" width="16" height="5" rx="2.5" fill="#c0392b"/><circle cx="32" cy="59" r="2.6" fill="#f5c107"/></svg></div>
+  <div id="spaceCat" title="Bấm Popcat meme xả stress!" role="button" tabindex="0">
+    <div class="popcat-wrap">
+      <img id="popcatImg" src="/assets/popcat/popcat_closed.webp" alt="Popcat meme" width="70" height="82" style="display: block; pointer-events: none; filter: drop-shadow(0 8px 16px rgba(0,0,0,0.22)); transition: transform 0.08s ease;" onerror="this.onerror=null; this.src='/assets/popcat/popcat_closed.png';" />
+      <span id="popcatCounter" class="popcat-counter">POP! 🐱</span>
+    </div>
+  </div>
   <canvas id="confettiCanvas" aria-hidden="true"></canvas>
 
   <!-- Top Navbar -->
@@ -792,7 +822,7 @@
       <ul class="nav-menu">
         <li><a href="#features">Phương pháp</a></li>
         <li><a href="#compare">So sánh</a></li>
-        <li><a href="#decks">Học thử</a></li>
+        <li><a href="#decks">Bộ từ mẫu</a></li>
       </ul>
 
       <div class="header-actions">
@@ -821,8 +851,8 @@
           Mỗi ngày vài phút: nghe giọng bản xứ, lật thẻ, ôn đúng lúc sắp quên — từ vựng ở lại trong đầu.
         </p>
         <div class="hero-action-group">
-          <button class="btn-hero-primary" onclick="scrollToDecks()">
-            <span>Bắt đầu học thử</span>
+          <button class="btn-hero-primary" onclick="openRegister(); switchAuthTab('register');">
+            <span>Bắt đầu học ngay</span>
             <span>⚡</span>
           </button>
           <button class="btn-hero-secondary" onclick="playAudioDemo()">
@@ -840,7 +870,7 @@
       <div class="card-scene">
         <div class="card-3d-box" id="mainCard" onclick="flipCard()">
           <div class="card-meta-line">
-            <span>BỘ TỪ: OXFORD 3000 ESSENTIAL (3.000 TỪ CỐT LÕI)</span>
+            <span>BỘ TỪ MẪU: TỪ VỰNG THỰC TẾ HÀNG NGÀY</span>
             <span>TỪ PHỔ BIẾN</span>
           </div>
           <div class="card-word-line">
@@ -936,22 +966,22 @@
       </div>
     </section>
 
-    <!-- CURATED DECKS (TRY BEFORE SIGN-UP) -->
+    <!-- CURATED DECKS (EXPLORE SETS) -->
     <section class="decks-section" id="decks">
       <div class="section-head">
         <span class="section-tag">BẮT ĐẦU TRONG 10 GIÂY</span>
         <h2 class="section-title">Mở máy là học ngay</h2>
-        <p class="section-desc">Chưa cần tài khoản. Học thử 6 từ mẫu với đầy đủ tính năng.</p>
+        <p class="section-desc">Học ngay với bộ từ thông dụng hoặc mang toàn bộ dữ liệu từ Quizlet về tài khoản của bạn.</p>
       </div>
 
       <div class="decks-grid">
         <div class="deck-item">
           <div>
-            <span class="deck-category">Học thử • 6 từ</span>
+            <span class="deck-category">Bộ từ mẫu • Giao tiếp</span>
             <h4>Trải nghiệm nhanh</h4>
-            <p>6 từ mẫu: nghe giọng bản xứ, lật thẻ, ghép thẻ, chính tả — thử hết rồi hẵng đăng ký.</p>
+            <p>Bộ từ cốt lõi với đầy đủ 4 chế độ: nghe giọng bản xứ, lật thẻ Flashcard (thẻ 2 mặt), ghép thẻ và chính tả.</p>
           </div>
-          <a href="/home" class="btn-study-card">Vào học ngay →</a>
+          <button type="button" onclick="openRegister(); switchAuthTab('register');" class="btn-study-card" style="border: none; cursor: pointer; text-align: center;">Đăng ký để học ngay →</button>
         </div>
 
         <div class="deck-item">
@@ -960,7 +990,7 @@
             <h4>Mang link Quizlet về</h4>
             <p>Có sẵn bộ từ trên Quizlet? Dán link vào app là học tiếp, khỏi gõ lại từng từ.</p>
           </div>
-          <a href="/home" class="btn-study-card">Vào app nhập link →</a>
+          <button type="button" onclick="openRegister(); switchAuthTab('login');" class="btn-study-card" style="border: none; cursor: pointer; text-align: center;">Đăng nhập để nhập link →</button>
         </div>
       </div>
     </section>
@@ -1110,84 +1140,100 @@
       els.forEach(function (el) { io.observe(el); });
     })();
 
-    // Mèo bay ngẫu nhiên + kêu meo + pháo giấy
+    // Popcat Meme bay ngẫu nhiên + POP! âm thanh + pháo sao
     (function () {
       var cat = document.getElementById('spaceCat');
+      if (!cat) return;
+      var popImg = document.getElementById('popcatImg');
+      var counterEl = document.getElementById('popcatCounter');
       var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var popCount = 0;
+      var counterTimer = null;
+      var closeTimer = null;
+
       function hop() {
         var x = 4 + Math.random() * 88;
         var y = 8 + Math.random() * 76;
-        var r = Math.round(Math.random() * 50 - 25);
+        var r = Math.round(Math.random() * 30 - 15);
         cat.style.transform = 'translate(' + x + 'vw,' + y + 'vh) rotate(' + r + 'deg)';
       }
       hop();
-      setInterval(hop, 4200);
-      var actx = null;
-      function meow() {
+      setInterval(hop, 4800);
+
+      function playPopSound() {
         try {
-          actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-          var t = actx.currentTime;
-          // Meo 2 âm "mi-AOU": cưa + lọc formant quét theo cao độ
-          var osc = actx.createOscillator();
-          var osc2 = actx.createOscillator();
-          var bp = actx.createBiquadFilter();
-          var gain = actx.createGain();
-          osc.type = 'sawtooth'; osc2.type = 'square';
-          osc.frequency.setValueAtTime(620, t);
-          osc.frequency.linearRampToValueAtTime(980, t + 0.18);
-          osc.frequency.linearRampToValueAtTime(430, t + 0.5);
-          osc2.frequency.setValueAtTime(312, t);
-          osc2.frequency.linearRampToValueAtTime(492, t + 0.18);
-          osc2.frequency.linearRampToValueAtTime(216, t + 0.5);
-          bp.type = 'bandpass'; bp.Q.value = 2.2;
-          bp.frequency.setValueAtTime(1100, t);
-          bp.frequency.linearRampToValueAtTime(1900, t + 0.18);
-          bp.frequency.linearRampToValueAtTime(850, t + 0.5);
-          var g2 = actx.createGain(); g2.gain.value = 0.35;
-          gain.gain.setValueAtTime(0.0001, t);
-          gain.gain.exponentialRampToValueAtTime(0.3, t + 0.06);
-          gain.gain.setValueAtTime(0.3, t + 0.3);
-          gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
-          osc.connect(bp); osc2.connect(g2); g2.connect(bp);
-          bp.connect(gain); gain.connect(actx.destination);
-          osc.start(t); osc2.start(t); osc.stop(t + 0.6); osc2.stop(t + 0.6);
-        } catch (e) {}
-      }
-      // Mèo giận: cào 3 vệt đỏ tại điểm bấm
-      function scratch(cx, cy) {
-        var cv = document.getElementById('confettiCanvas');
-        var ctx = cv.getContext('2d');
-        cv.width = window.innerWidth; cv.height = window.innerHeight;
-        var claws = [];
-        for (var i = -1; i <= 1; i++) {
-          claws.push({ ox: i * 26, len: 130 + Math.random() * 30, prog: 0, alpha: 1 });
+          var a = new Audio('/assets/popcat/pop.mp3');
+          var p = a.play();
+          if (p && typeof p.catch === 'function') {
+            p.catch(function () {
+              var m = new Audio('/audio/meow.ogg');
+              m.play().catch(function () {});
+            });
+          }
+          a.onerror = function () {
+            var m = new Audio('/audio/meow.ogg');
+            m.play().catch(function () {});
+          };
+        } catch (err) {
+          try {
+            var m = new Audio('/audio/meow.ogg');
+            m.play().catch(function () {});
+          } catch (_) {}
         }
-        var tilt = -0.5 + Math.random() * 0.24;
+      }
+
+      function burstConfetti(cx, cy) {
+        var cv = document.getElementById('confettiCanvas');
+        if (!cv) return;
+        var ctx = cv.getContext('2d');
+        cv.width = window.innerWidth;
+        cv.height = window.innerHeight;
+        var particles = [];
+        var colors = ['#c0392b', '#f39c12', '#2ecc71', '#3498db', '#9b59b6', '#e74c3c'];
+        for (var i = 0; i < 24; i++) {
+          var angle = Math.random() * Math.PI * 2;
+          var speed = 3 + Math.random() * 6;
+          particles.push({
+            x: cx,
+            y: cy,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 1.5,
+            size: 4 + Math.random() * 5,
+            color: colors[Math.floor(Math.random() * colors.length)],
+            alpha: 1,
+            rotation: Math.random() * 360,
+            vRot: (Math.random() - 0.5) * 12
+          });
+        }
         (function tick() {
           ctx.clearRect(0, 0, cv.width, cv.height);
-          ctx.save();
-          ctx.translate(cx, cy); ctx.rotate(tilt);
-          ctx.lineCap = 'round';
-          claws.forEach(function (c) {
-            var drawn = c.len * Math.min(c.prog, 1);
-            ctx.globalAlpha = Math.max(c.alpha, 0);
-            ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 8;
-            ctx.beginPath(); ctx.moveTo(c.ox - 45, -70); ctx.lineTo(c.ox - 45 + drawn * 0.7, -70 + drawn); ctx.stroke();
-            ctx.globalAlpha = Math.max(c.alpha * 0.45, 0);
-            ctx.strokeStyle = '#e88'; ctx.lineWidth = 3;
-            ctx.beginPath(); ctx.moveTo(c.ox - 45 + 7, -70); ctx.lineTo(c.ox - 45 + 7 + drawn * 0.7, -70 + drawn); ctx.stroke();
+          var active = false;
+          particles.forEach(function (p) {
+            if (p.alpha <= 0) return;
+            active = true;
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vy += 0.15;
+            p.alpha -= 0.025;
+            p.rotation += p.vRot;
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, p.alpha);
+            ctx.fillStyle = p.color;
+            ctx.translate(p.x, p.y);
+            ctx.rotate((p.rotation * Math.PI) / 180);
+            ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+            ctx.restore();
           });
-          ctx.restore();
-          claws.forEach(function (c) { c.prog += 0.22; if (c.prog > 1) c.alpha -= 0.06; });
-          if (claws.some(function (c) { return c.alpha > 0; })) requestAnimationFrame(tick);
+          if (active) requestAnimationFrame(tick);
           else ctx.clearRect(0, 0, cv.width, cv.height);
         })();
       }
+
       function curPos() {
-        var m = /translate\(([-\d.]+)vw,([-\d.]+)vh\)/.exec(cat.style.transform || '');
+        var m = /translate\(([-\d.]+)vw,([-\\d.]+)vh\)/.exec(cat.style.transform || '');
         return m ? { x: +m[1], y: +m[2] } : { x: 46, y: 40 };
       }
-      // Điểm mới: né vùng giữa màn hình, cách chỗ cũ ít nhất ~25vw/vh
+
       function farSpot(cur) {
         var x = 46, y = 40;
         for (var i = 0; i < 10; i++) {
@@ -1198,33 +1244,49 @@
         }
         return { x: x, y: y };
       }
-      function playMeow() {
-        try {
-          var a = new Audio('/audio/meow.ogg');
-          var p = a.play();
-          if (p && typeof p.catch === 'function') p.catch(function () { meow(); });
-          a.onerror = function () { meow(); };
-        } catch (err) { meow(); }
-      }
-      function pat(e) {
+
+      function pop(e) {
+        popCount++;
+        playPopSound();
+
+        if (popImg) {
+          popImg.src = '/assets/popcat/popcat_open.webp';
+        }
+
+        if (counterEl) {
+          counterEl.textContent = 'POP! ' + popCount;
+          counterEl.classList.add('show');
+          clearTimeout(counterTimer);
+          counterTimer = setTimeout(function () {
+            counterEl.classList.remove('show');
+          }, 1200);
+        }
+
         var r = cat.getBoundingClientRect();
-        playMeow();
-        if (!reduce) scratch(r.left + r.width / 2, r.top + r.height / 2);
-        cat.classList.remove('angry');
-        void cat.offsetWidth;
-        cat.classList.add('angry');
-        setTimeout(function () { cat.classList.remove('angry'); }, 650);
+        if (!reduce) burstConfetti(r.left + r.width / 2, r.top + r.height / 2);
+
+        clearTimeout(closeTimer);
+        closeTimer = setTimeout(function () {
+          if (popImg) popImg.src = '/assets/popcat/popcat_closed.webp';
+        }, 180);
+
         var to = farSpot(curPos());
-        var rot = Math.round(360 + Math.random() * 360);
-        cat.style.transitionDuration = '0.55s';
-        cat.style.transform = 'translate(' + to.x + 'vw,' + to.y + 'vh) rotate(' + rot + 'deg) scale(1.3)';
+        var rot = Math.round(Math.random() * 20 - 10);
+        cat.style.transitionDuration = '0.45s';
+        cat.style.transform = 'translate(' + to.x + 'vw,' + to.y + 'vh) rotate(' + rot + 'deg) scale(1.15)';
         setTimeout(function () {
-          cat.style.transform = 'translate(' + to.x + 'vw,' + to.y + 'vh) rotate(' + (rot % 360) + 'deg) scale(1)';
-          setTimeout(function () { cat.style.transitionDuration = ''; }, 600);
-        }, 560);
+          cat.style.transform = 'translate(' + to.x + 'vw,' + to.y + 'vh) rotate(' + rot + 'deg) scale(1)';
+          setTimeout(function () { cat.style.transitionDuration = ''; }, 450);
+        }, 400);
       }
-      cat.addEventListener('click', pat);
-      cat.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') pat(e); });
+
+      cat.addEventListener('click', pop);
+      cat.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          pop(e);
+        }
+      });
     })();
 
     function switchAuthTab(which) {
@@ -1326,7 +1388,7 @@
         if (btn) {
           btn.innerHTML = '<span>Đang đăng nhập thành công! Đang vào học...</span>';
         }
-        var targetUrl = '/home';
+        var targetUrl = "/home";
         try {
           var params = new URLSearchParams(window.location.search);
           var ret = params.get('returnUrl');
@@ -1411,7 +1473,7 @@
         if (btn) {
           btn.innerHTML = '<span>Đăng ký thành công! Đang vào học...</span>';
         }
-        var targetUrl = '/home';
+        var targetUrl = "/home";
         try {
           var params = new URLSearchParams(window.location.search);
           var ret = params.get('returnUrl');
