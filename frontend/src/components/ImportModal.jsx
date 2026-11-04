@@ -721,7 +721,7 @@ export default function ImportModal({
             }}
           >
             <FileSpreadsheet size={16} />
-            <span>Google Sheets</span>
+            <span>Google Sheets (Danh sách link)</span>
           </button>
         </div>
 
@@ -873,7 +873,7 @@ export default function ImportModal({
                 <input
                   type="text"
                   className="form-input"
-                  placeholder="Ví dụ: 3000 Từ vựng Oxford thông dụng"
+                  placeholder="Ví dụ: Từ vựng IELTS Writing Task 2..."
                   value={setTitle}
                   onChange={(e) => setSetTitle(e.target.value)}
                 />
@@ -1389,6 +1389,52 @@ export default function ImportModal({
           {/* TAB 4: Google Sheets Tracker */}
           {activeTab === 'sheet' && (
             <>
+              <div
+                style={{
+                  background: 'rgba(66, 85, 255, 0.08)',
+                  border: '1px solid rgba(66, 85, 255, 0.25)',
+                  borderRadius: 10,
+                  padding: '12px 14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  fontSize: 13,
+                  lineHeight: 1.5,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, color: '#6366f1' }}>
+                  <FileSpreadsheet size={16} />
+                  <span>Lưu ý về tính năng Quét Google Sheets</span>
+                </div>
+                <div style={{ color: 'var(--text-secondary, #939bb4)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div>
+                    • <strong>Mục đích:</strong> Dùng để quét và nhập <strong>danh sách các link Quizlet</strong> được tổng hợp trong Google Sheets (thích hợp khi giáo viên/lớp học share file tổng hợp nhiều bài).
+                  </div>
+                  <div>
+                    • <strong>Tên học phần sau khi nhập:</strong> Hệ thống sẽ <strong>tự động lấy theo tên gốc trên Quizlet</strong> (hoặc tiêu đề bài trong cột Sheet). Sau khi nhập xong bạn hoàn toàn có thể chỉnh sửa tên lại tùy ý.
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, paddingTop: 4, borderTop: '1px dashed rgba(255, 255, 255, 0.1)' }}>
+                    <span>👉 <em>Nếu bạn có bảng từ vựng dạng bảng (Từ - Nghĩa - Ví dụ):</em></span>
+                    <button
+                      type="button"
+                      onClick={() => { setActiveTab('text'); setErrorMsg(''); }}
+                      style={{
+                        background: 'var(--accent-blue, #4255ff)',
+                        color: '#fff',
+                        border: 'none',
+                        borderRadius: 6,
+                        padding: '4px 10px',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Sang tab Dán danh sách từ
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <div className="form-group">
                 <label className="form-label">Đường dẫn (URL) Google Spreadsheet</label>
                 <div className="sheet-scan-box">

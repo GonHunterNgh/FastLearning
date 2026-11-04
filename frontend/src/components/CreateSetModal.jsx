@@ -710,7 +710,7 @@ export default function CreateSetModal({
                 type="text"
                 id="create-set-title-input"
                 className="input-field"
-                placeholder='Ví dụ: "IELTS Core Vocabulary", "Oxford 3000"'
+                placeholder='Ví dụ: "IELTS Core Vocabulary", "Từ vựng Giao tiếp hàng ngày"'
                 value={title}
                 onChange={(e) => {
                   setTitle(e.target.value);

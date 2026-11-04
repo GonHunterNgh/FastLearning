@@ -1017,27 +1017,42 @@ export default function App() {
     updateSets(updatedSets);
   }, [activeSet, sets, updateSets]);
 
-  // Global shortcut: Key 'I' opens Import Modal, Key 'N' opens Create Set Modal
+  // Global shortcut: Alt+I opens Import Modal, Alt+N opens Create Set Modal
   useEffect(() => {
     const handleKeyDown = (e) => {
+      // 1. Do not trigger if typing in any form input or contentEditable
       if (
         ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) ||
-        e.target.isContentEditable
+        e.target.isContentEditable ||
+        e.target.closest?.('input, textarea, select, [contenteditable="true"]')
       ) {
         return;
       }
-      if (e.key === 'i' || e.key === 'I') {
-        e.preventDefault();
-        handleOpenImport();
+
+      // 2. Do not trigger if any modal or overlay dialog is open in DOM
+      if (document.querySelector('.modal-backdrop, .modal-dialog, [role="dialog"], .raised-dialog')) {
+        return;
       }
-      if (e.key === 'n' || e.key === 'N') {
-        e.preventDefault();
-        handleOpenCreateSet();
+
+      // 3. Do not trigger if in active study mode
+      if (activeMode) {
+        return;
+      }
+
+      // 4. Require Alt key (Alt+I for Import, Alt+N for Create Set) to avoid accidental interception
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.key === 'i' || e.key === 'I') {
+          e.preventDefault();
+          handleOpenImport();
+        } else if (e.key === 'n' || e.key === 'N') {
+          e.preventDefault();
+          handleOpenCreateSet();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [activeMode, handleOpenImport, handleOpenCreateSet]);
 
   const handleToggleStar = useCallback((cardId) => {
     if (!activeSet) return;

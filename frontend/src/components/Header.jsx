@@ -412,7 +412,7 @@ export default function Header({
                     <div className="create-dropdown-text">
                       <div className="create-dropdown-title">
                         <span>Tạo bộ từ</span>
-                        <span className="kbd">N</span>
+                        <span className="kbd">Alt+N</span>
                       </div>
                       <div className="create-dropdown-desc">Tự nhập từ và nghĩa thủ công</div>
                     </div>
@@ -432,7 +432,7 @@ export default function Header({
                     <div className="create-dropdown-text">
                       <div className="create-dropdown-title">
                         <span>Nhập từ Quizlet / Sheet</span>
-                        <span className="kbd">I</span>
+                        <span className="kbd">Alt+I</span>
                       </div>
                       <div className="create-dropdown-desc">Lấy từ link Quizlet, Google Sheets hoặc văn bản</div>
                     </div>
