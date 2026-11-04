@@ -10,8 +10,8 @@ import {
 
 test('migrateAndEnsureFolders does not auto-create Demo folder for orphaned demo sets', () => {
   const sets = [
-    { id: 'set-guest-trial', title: 'Trải nghiệm nhanh (Demo 6 từ)' },
-    { id: 'set-guest-fun-daily', title: 'Từ vựng Giao tiếp Hàng ngày (Demo 6 từ)' },
+    { id: 'set-guest-trial', title: 'Trải nghiệm nhanh (6 từ mẫu)' },
+    { id: 'set-guest-fun-daily', title: 'Từ vựng Giao tiếp Hàng ngày (6 từ mẫu)' },
   ];
   const folders = [];
 

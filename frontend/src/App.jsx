@@ -401,7 +401,7 @@ export default function App() {
     // Reset guest view to 6 trial demo words
     const guestFolders = [{
       id: 'folder-demo',
-      name: 'Thư mục Demo',
+      name: 'Thư mục Mẫu',
       color: '#7282ff',
       setIds: DEFAULT_GUEST_SETS.map((s) => s.id),
       createdAt: new Date().toISOString(),

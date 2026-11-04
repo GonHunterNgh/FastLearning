@@ -4,7 +4,7 @@ import { Gamepad2, Headphones, Flame, FileQuestion, ArrowLeft } from 'lucide-rea
 const GAME_TABS = [
   { mode: 'match', label: 'Ghép thẻ', Icon: Gamepad2, title: 'Ghép từ nhanh' },
   { mode: 'spelling', label: 'Chính tả', Icon: Headphones, title: 'Luyện nghe & viết từ' },
-  { mode: 'quiz', label: 'Luyện thi', Icon: FileQuestion, title: 'Trắc nghiệm & Đúng/Sai' },
+  { mode: 'quiz', label: 'Trắc nghiệm', Icon: FileQuestion, title: 'Luyện thi trắc nghiệm (Chọn 1 trong 4 đáp án & Đúng/Sai)' },
 ];
 
 function ModeNavigation({

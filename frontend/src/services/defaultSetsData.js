@@ -4,7 +4,7 @@
 export const QUICK_TRIAL_SET = [
   {
     "id": "set-guest-trial",
-    "title": "Trải nghiệm nhanh (Demo 6 từ)",
+    "title": "Trải nghiệm nhanh (6 từ mẫu)",
     "description": "Bộ từ mẫu cơ bản dành cho khách trải nghiệm tính năng phát âm và thẻ lật.",
     "createdAt": "2026-09-20T10:00:00.000Z",
     "cards": [
@@ -72,7 +72,7 @@ export const QUICK_TRIAL_SET = [
   },
   {
     "id": "set-guest-fun-daily",
-    "title": "Từ vựng Giao tiếp Hàng ngày (Demo 6 từ)",
+    "title": "Từ vựng Giao tiếp Hàng ngày (6 từ mẫu)",
     "description": "Bộ từ vựng giao tiếp thực tế, vui nhộn và thông dụng mỗi ngày.",
     "createdAt": "2026-09-22T08:00:00.000Z",
     "cards": [
@@ -307,7 +307,7 @@ export const GUEST_TWO_SETS = [KOKORO_TRIAL_SET, ...QUICK_TRIAL_SET];
 export const ALL_TEST_SETS = [
   {
     "id": "set-guest-trial",
-    "title": "Trải nghiệm nhanh (Demo 6 từ)",
+    "title": "Trải nghiệm nhanh (6 từ mẫu)",
     "description": "Bộ từ mẫu cơ bản dành cho khách trải nghiệm tính năng phát âm và thẻ lật.",
     "createdAt": "2026-09-20T10:00:00.000Z",
     "cards": [

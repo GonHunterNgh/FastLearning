@@ -48,7 +48,7 @@ export function removeSetFromFolder(folders = [], folderId, setId) {
 export const DEFAULT_FOLDER_ID = 'folder-default';
 export const DEFAULT_FOLDER_NAME = 'Thư mục mặc định';
 export const DEMO_FOLDER_ID = 'folder-demo';
-export const DEMO_FOLDER_NAME = 'Thư mục Demo';
+export const DEMO_FOLDER_NAME = 'Thư mục Mẫu';
 export const DEMO_SET_IDS = ['set-kokoro-trial', 'set-guest-trial', 'set-guest-fun-daily'];
 
 export function migrateAndEnsureFolders(sets = [], folders = []) {

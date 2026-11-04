@@ -890,10 +890,11 @@
           <div class="card-hint-row">
             <span>💡 Bấm vào thẻ để lật xem giải nghĩa chi tiết</span>
             <div style="display: flex; gap: 8px;" onclick="event.stopPropagation();">
-              <button style="background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: 700; cursor: pointer;" onclick="alert('⚡ Đã ghi nhận! Thẻ này sẽ được lặp lại sau 2 thẻ nữa để bạn ghi nhớ sâu hơn.')">✕ Chưa thuộc</button>
-              <button style="background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: 700; cursor: pointer;" onclick="alert('🎉 Xuất sắc! Từ này đã thuộc và sẽ được nhắc ôn lại sau 1 ngày.')">✓ Đã thuộc</button>
+              <button type="button" style="background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: 700; cursor: pointer; transition: all 0.15s ease;" onclick="showCardFeedback('unlearned')">✕ Chưa thuộc</button>
+              <button type="button" style="background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: 700; cursor: pointer; transition: all 0.15s ease;" onclick="showCardFeedback('learned')">✓ Đã thuộc</button>
             </div>
           </div>
+          <div id="cardFeedbackToast" style="padding: 10px 14px; margin-top: 10px; border-radius: 6px; font-size: 12px; line-height: 1.4; border: 1px solid transparent; display: none; text-align: center; font-weight: 500; transition: all 0.25s ease;"></div>
         </div>
       </div>
     </section>
@@ -1119,6 +1120,28 @@
         u.rate = 0.9;
         window.speechSynthesis.speak(u);
       } catch (e) { /* bỏ qua khi trình duyệt không hỗ trợ */ }
+    }
+
+    var cardFeedbackTimer = null;
+    function showCardFeedback(type) {
+      var fb = document.getElementById('cardFeedbackToast');
+      if (!fb) return;
+      clearTimeout(cardFeedbackTimer);
+      if (type === 'unlearned') {
+        fb.innerHTML = '⚡ <strong>Đã ghi nhận!</strong> Thẻ này sẽ được lặp lại sau 2 thẻ nữa để bạn ghi nhớ sâu hơn.';
+        fb.style.background = '#fef2f2';
+        fb.style.borderColor = '#fecaca';
+        fb.style.color = '#991b1b';
+      } else {
+        fb.innerHTML = '🎉 <strong>Xuất sắc!</strong> Thẻ đã thuộc và thuật toán sẽ tự động nhắc ôn lại vào ngày mai.';
+        fb.style.background = '#ecfdf5';
+        fb.style.borderColor = '#a7f3d0';
+        fb.style.color = '#065f46';
+      }
+      fb.style.display = 'block';
+      cardFeedbackTimer = setTimeout(function () {
+        fb.style.display = 'none';
+      }, 4000);
     }
 
     // Hiện dần các khối khi cuộn tới

@@ -313,7 +313,7 @@ export default function LibraryHome({
             onClick={() => onOpenImport && onOpenImport()}
           >
             <FolderPlus size={15} />
-            <span>Nhập từ Quizlet</span>
+            <span>Nhập từ Quizlet / Sheet</span>
           </button>
         </div>
       )}
