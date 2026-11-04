@@ -1018,6 +1018,20 @@ export default function App() {
   }, [activeSet, sets, updateSets]);
 
   // Global shortcut: Alt+I opens Import Modal, Alt+N opens Create Set Modal
+  const isAnyModalOpenForShortcut =
+    isCreateSetOpen ||
+    isCreateVocabOpen ||
+    isImportOpen ||
+    isSettingsOpen ||
+    isHandsFreeOpen ||
+    isAnalyticsOpen ||
+    isAdminOpen ||
+    isDailyGreetingOpen ||
+    isFeedbackOpen ||
+    isVoiceOnboardOpen ||
+    isPushOnboardOpen ||
+    isHelpOpen;
+
   useEffect(() => {
     const handleKeyDown = (e) => {
       // 1. Do not trigger if typing in any form input or contentEditable
@@ -1029,22 +1043,28 @@ export default function App() {
         return;
       }
 
-      // 2. Do not trigger if any modal or overlay dialog is open in DOM
-      if (document.querySelector('.modal-backdrop, .modal-dialog, [role="dialog"], .raised-dialog')) {
+      // 2. Do not trigger if any modal or overlay dialog is open (in state or DOM)
+      if (
+        isAnyModalOpenForShortcut ||
+        document.querySelector('.modal-backdrop, .modal-dialog, [role="dialog"], .raised-dialog')
+      ) {
         return;
       }
 
-      // 3. Do not trigger if in active study mode
-      if (activeMode) {
+      // 3. Do not trigger if in active mini-game study mode (where keys might be used for game interaction)
+      if (activeSet && !showLibrary && (activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz')) {
         return;
       }
 
-      // 4. Require Alt key (Alt+I for Import, Alt+N for Create Set) to avoid accidental interception
+      // 4. Require Alt key (Alt+I for Import, Alt+N for Create Set)
+      // Check both e.code ('KeyI', 'KeyN') and e.key to support macOS Option key dead-keys
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
-        if (e.key === 'i' || e.key === 'I') {
+        const isI = e.code === 'KeyI' || e.key === 'i' || e.key === 'I';
+        const isN = e.code === 'KeyN' || e.key === 'n' || e.key === 'N';
+        if (isI) {
           e.preventDefault();
           handleOpenImport();
-        } else if (e.key === 'n' || e.key === 'N') {
+        } else if (isN) {
           e.preventDefault();
           handleOpenCreateSet();
         }
@@ -1052,7 +1072,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeMode, handleOpenImport, handleOpenCreateSet]);
+  }, [isAnyModalOpenForShortcut, activeSet, showLibrary, activeMode, handleOpenImport, handleOpenCreateSet]);
 
   const handleToggleStar = useCallback((cardId) => {
     if (!activeSet) return;

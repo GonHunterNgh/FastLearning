@@ -1406,14 +1406,14 @@ export default function ImportModal({
                   <FileSpreadsheet size={16} />
                   <span>Lưu ý về tính năng Quét Google Sheets</span>
                 </div>
-                <div style={{ color: 'var(--text-secondary, #939bb4)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div>
                     • <strong>Mục đích:</strong> Dùng để quét và nhập <strong>danh sách các link Quizlet</strong> được tổng hợp trong Google Sheets (thích hợp khi giáo viên/lớp học share file tổng hợp nhiều bài).
                   </div>
                   <div>
                     • <strong>Tên học phần sau khi nhập:</strong> Hệ thống sẽ <strong>tự động lấy theo tên gốc trên Quizlet</strong> (hoặc tiêu đề bài trong cột Sheet). Sau khi nhập xong bạn hoàn toàn có thể chỉnh sửa tên lại tùy ý.
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, paddingTop: 4, borderTop: '1px dashed rgba(255, 255, 255, 0.1)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, paddingTop: 4, borderTop: '1px dashed var(--border-color, rgba(120, 130, 160, 0.25))' }}>
                     <span>👉 <em>Nếu bạn có bảng từ vựng dạng bảng (Từ - Nghĩa - Ví dụ):</em></span>
                     <button
                       type="button"

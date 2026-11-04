@@ -1161,39 +1161,84 @@
       setInterval(hop, 4800);
 
       function playPopSound() {
+        var fallbackFired = false;
+        function triggerFallback() {
+          if (fallbackFired) return;
+          fallbackFired = true;
+          try {
+            var m = new Audio('/audio/meow.ogg');
+            m.play().catch(function () {});
+          } catch (_) {}
+        }
+
         try {
           var a = new Audio('/assets/popcat/pop.mp3');
           var p = a.play();
           if (p && typeof p.catch === 'function') {
             p.catch(function () {
-              var m = new Audio('/audio/meow.ogg');
-              m.play().catch(function () {});
+              triggerFallback();
             });
           }
           a.onerror = function () {
-            var m = new Audio('/audio/meow.ogg');
-            m.play().catch(function () {});
+            triggerFallback();
           };
         } catch (err) {
-          try {
-            var m = new Audio('/audio/meow.ogg');
-            m.play().catch(function () {});
-          } catch (_) {}
+          triggerFallback();
+        }
+      }
+
+      var confettiParticles = [];
+      var confettiRafId = null;
+
+      function renderConfetti() {
+        var cv = document.getElementById('confettiCanvas');
+        if (!cv) return;
+        var ctx = cv.getContext('2d');
+        ctx.clearRect(0, 0, cv.width, cv.height);
+
+        for (var i = confettiParticles.length - 1; i >= 0; i--) {
+          var p = confettiParticles[i];
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.15;
+          p.alpha -= 0.025;
+          p.rotation += p.vRot;
+
+          if (p.alpha <= 0) {
+            confettiParticles.splice(i, 1);
+            continue;
+          }
+
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, p.alpha);
+          ctx.fillStyle = p.color;
+          ctx.translate(p.x, p.y);
+          ctx.rotate((p.rotation * Math.PI) / 180);
+          ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+          ctx.restore();
+        }
+
+        if (confettiParticles.length > 0) {
+          confettiRafId = requestAnimationFrame(renderConfetti);
+        } else {
+          ctx.clearRect(0, 0, cv.width, cv.height);
+          confettiRafId = null;
         }
       }
 
       function burstConfetti(cx, cy) {
         var cv = document.getElementById('confettiCanvas');
         if (!cv) return;
-        var ctx = cv.getContext('2d');
-        cv.width = window.innerWidth;
-        cv.height = window.innerHeight;
-        var particles = [];
+        if (cv.width !== window.innerWidth || cv.height !== window.innerHeight) {
+          cv.width = window.innerWidth;
+          cv.height = window.innerHeight;
+        }
+
         var colors = ['#c0392b', '#f39c12', '#2ecc71', '#3498db', '#9b59b6', '#e74c3c'];
         for (var i = 0; i < 24; i++) {
           var angle = Math.random() * Math.PI * 2;
           var speed = 3 + Math.random() * 6;
-          particles.push({
+          confettiParticles.push({
             x: cx,
             y: cy,
             vx: Math.cos(angle) * speed,
@@ -1205,32 +1250,14 @@
             vRot: (Math.random() - 0.5) * 12
           });
         }
-        (function tick() {
-          ctx.clearRect(0, 0, cv.width, cv.height);
-          var active = false;
-          particles.forEach(function (p) {
-            if (p.alpha <= 0) return;
-            active = true;
-            p.x += p.vx;
-            p.y += p.vy;
-            p.vy += 0.15;
-            p.alpha -= 0.025;
-            p.rotation += p.vRot;
-            ctx.save();
-            ctx.globalAlpha = Math.max(0, p.alpha);
-            ctx.fillStyle = p.color;
-            ctx.translate(p.x, p.y);
-            ctx.rotate((p.rotation * Math.PI) / 180);
-            ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
-            ctx.restore();
-          });
-          if (active) requestAnimationFrame(tick);
-          else ctx.clearRect(0, 0, cv.width, cv.height);
-        })();
+
+        if (!confettiRafId) {
+          confettiRafId = requestAnimationFrame(renderConfetti);
+        }
       }
 
       function curPos() {
-        var m = /translate\(([-\d.]+)vw,([-\\d.]+)vh\)/.exec(cat.style.transform || '');
+        var m = /translate\(([-\d.]+)vw,([-\d.]+)vh\)/.exec(cat.style.transform || '');
         return m ? { x: +m[1], y: +m[2] } : { x: 46, y: 40 };
       }
 
@@ -1245,11 +1272,17 @@
         return { x: x, y: y };
       }
 
+      var transTimer1 = null;
+      var transTimer2 = null;
+
       function pop(e) {
         popCount++;
         playPopSound();
 
         if (popImg) {
+          popImg.onerror = function () {
+            this.src = '/assets/popcat/popcat_open.png';
+          };
           popImg.src = '/assets/popcat/popcat_open.webp';
         }
 
@@ -1267,16 +1300,23 @@
 
         clearTimeout(closeTimer);
         closeTimer = setTimeout(function () {
-          if (popImg) popImg.src = '/assets/popcat/popcat_closed.webp';
+          if (popImg) {
+            popImg.onerror = function () {
+              this.src = '/assets/popcat/popcat_closed.png';
+            };
+            popImg.src = '/assets/popcat/popcat_closed.webp';
+          }
         }, 180);
 
         var to = farSpot(curPos());
         var rot = Math.round(Math.random() * 20 - 10);
+        clearTimeout(transTimer1);
+        clearTimeout(transTimer2);
         cat.style.transitionDuration = '0.45s';
         cat.style.transform = 'translate(' + to.x + 'vw,' + to.y + 'vh) rotate(' + rot + 'deg) scale(1.15)';
-        setTimeout(function () {
+        transTimer1 = setTimeout(function () {
           cat.style.transform = 'translate(' + to.x + 'vw,' + to.y + 'vh) rotate(' + rot + 'deg) scale(1)';
-          setTimeout(function () { cat.style.transitionDuration = ''; }, 450);
+          transTimer2 = setTimeout(function () { cat.style.transitionDuration = ''; }, 450);
         }, 400);
       }
 
