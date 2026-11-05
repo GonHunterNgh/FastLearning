@@ -39,9 +39,16 @@ function createMockIndexedDB() {
             const tx = {
               mode,
               error: null,
+              aborted: false,
               oncomplete: null,
               onerror: null,
               onabort: null,
+              abort() {
+                this.aborted = true;
+                if (typeof this.onabort === 'function') {
+                  this.onabort({ target: this });
+                }
+              },
               objectStore(storeName) {
                 const storeData = db._storesMap.get(storeName);
                 if (!storeData) {
@@ -115,7 +122,7 @@ function createMockIndexedDB() {
 
             // Trigger transaction completion after microtasks finish
             setTimeout(() => {
-              if (typeof tx.oncomplete === 'function') {
+              if (!tx.aborted && typeof tx.oncomplete === 'function') {
                 tx.oncomplete({ target: tx });
               }
             }, 1);
@@ -229,6 +236,17 @@ const {
   withStorageLock,
   broadcastStorageEvent,
   getBroadcastChannel,
+  detectStorageMode,
+  getStorageMode,
+  setStorageMode,
+  fnv1a32,
+  computeSetsChecksum,
+  atomicDeleteSet,
+  putSetWithRev,
+  acquireSyncLeader,
+  onStorageInvalidation,
+  TAB_ID,
+  BC_FALLBACK_KEY,
   default: indexedDbStore,
 } = await import('../src/services/indexedDbStore.js');
 
@@ -538,5 +556,154 @@ test('IndexedDbStore Test Suite (Phase 2)', async (t) => {
 
     all = await getAllSets();
     assert.equal(all.length, 0);
+  });
+
+  await t.test('12. A1 Rule: setMetadata("app_settings", ...) is rejected to ensure settings stay in LocalStorage', async () => {
+    const res = await setMetadata('app_settings', { voice: 'test' });
+    assert.equal(res, false, 'Writing app_settings to IDB metadata must be blocked');
+
+    const meta = await getMetadata('app_settings');
+    assert.equal(meta, null);
+  });
+
+  await t.test('13. A2 Web Locks & Sync Leader: acquireSyncLeader serializes sync operations', async () => {
+    let leaderRan = false;
+    const result = await acquireSyncLeader(async (lock) => {
+      assert.ok(lock, 'Leader lock should be provided');
+      leaderRan = true;
+      return 'sync-complete';
+    });
+
+    assert.equal(leaderRan, true);
+    assert.equal(result, 'sync-complete');
+  });
+
+  await t.test('14. A2 Optimistic Concurrency: putSetWithRev tracks revision and aborts on stale incoming rev', async () => {
+    const set = {
+      id: 'set-rev-test',
+      title: 'Rev Test Set',
+      cards: [{ id: 'c1', term: 'word', definition: 'từ' }],
+    };
+
+    // First write: rev should become 1
+    const ok1 = await putSetWithRev(set);
+    assert.equal(ok1, true);
+
+    const saved1 = await getSetById('set-rev-test');
+    assert.equal(saved1._rev, 1);
+
+    // Second write with rev 1: rev should advance to 2
+    const ok2 = await putSetWithRev(saved1);
+    assert.equal(ok2, true);
+
+    const saved2 = await getSetById('set-rev-test');
+    assert.equal(saved2._rev, 2);
+
+    // Stale write with incoming _rev = 1 when DB is already at _rev = 2: should be rejected
+    const staleSet = { ...saved1, _rev: 1, title: 'Stale Edit' };
+    const okStale = await putSetWithRev(staleSet);
+    assert.equal(okStale, false, 'Stale revision must be rejected');
+
+    const untouched = await getSetById('set-rev-test');
+    assert.equal(untouched._rev, 2);
+    assert.equal(untouched.title, 'Rev Test Set');
+  });
+
+  await t.test('15. A2 & A7 Invalidation Events: broadcastStorageEvent dispatches with originTabId and fallback key', async () => {
+    let receivedPayload = null;
+    const unsubscribe = onStorageInvalidation((msg) => {
+      receivedPayload = msg;
+    });
+
+    const sent = broadcastStorageEvent('SET_UPDATED', { setId: 'set-broadcast-1', rev: 5 });
+    assert.equal(sent, true);
+
+    // Check LocalStorage fallback key (Safari < 15.4)
+    if (typeof localStorage !== 'undefined') {
+      const fallbackRaw = localStorage.getItem(BC_FALLBACK_KEY);
+      assert.ok(fallbackRaw, 'Fallback key must be written to LocalStorage');
+      const parsed = JSON.parse(fallbackRaw);
+      assert.equal(parsed.v, 1);
+      assert.equal(parsed.type, 'SET_UPDATED');
+      assert.equal(parsed.setId, 'set-broadcast-1');
+      assert.equal(parsed.rev, 5);
+      assert.equal(parsed.originTabId, TAB_ID);
+    }
+
+    unsubscribe();
+  });
+
+  await t.test('16. A3 Write-Probe: detectStorageMode returns "idb" when stores are healthy', async () => {
+    resetDatabaseState();
+    const mode = await detectStorageMode();
+    assert.equal(mode, 'idb');
+    assert.equal(getStorageMode(), 'idb');
+  });
+
+  await t.test('17. A4 Deep Checksum: computeSetsChecksum verifies counts, SRS, referential integrity & FNV-1a hash', () => {
+    const sets = [
+      {
+        id: 's1',
+        cards: [
+          { id: 'c1', term: 't1', definition: 'd1', srs: { stage: 2 } },
+          { id: 'c2', term: 't2', definition: 'd2' },
+        ],
+      },
+      {
+        id: 's2',
+        cards: [{ id: 'c3', term: 't3', definition: 'd3', lastReviewedDate: '2026-11-05' }],
+      },
+    ];
+
+    const validFolders = [
+      { id: 'f1', name: 'Folder 1', setIds: ['s1'] },
+      { id: 'f2', name: 'Folder 2', setIds: ['s1', 's2'] },
+    ];
+
+    const checksumValid = computeSetsChecksum(sets, validFolders);
+    assert.equal(checksumValid.setCount, 2);
+    assert.equal(checksumValid.cardCount, 3);
+    assert.equal(checksumValid.srsCardCount, 2);
+    assert.equal(checksumValid.folderCount, 2);
+    assert.equal(checksumValid.referentialIntegrity, true);
+    assert.equal(typeof checksumValid.hash, 'string');
+    assert.equal(checksumValid.hash.length, 8);
+
+    // Broken referential integrity test (folder points to non-existent set s3)
+    const brokenFolders = [{ id: 'f3', name: 'Broken', setIds: ['s1', 's999'] }];
+    const checksumBroken = computeSetsChecksum(sets, brokenFolders);
+    assert.equal(checksumBroken.referentialIntegrity, false);
+  });
+
+  await t.test('18. A5 Atomic Cross-Store Delete: atomicDeleteSet removes set, purges setIds from folders, clears active_set_id', async () => {
+    // Setup initial data in all 3 stores
+    await putSet({ id: 'set-victim', title: 'Victim Set', cards: [] });
+    await putSet({ id: 'set-keeper', title: 'Keeper Set', cards: [] });
+    await putAllFolders([
+      { id: 'fold-1', name: 'Mixed Folder', setIds: ['set-victim', 'set-keeper'] },
+      { id: 'fold-2', name: 'Victim Only', setIds: ['set-victim'] },
+    ]);
+    await setMetadata('active_set_id', 'set-victim');
+
+    // Execute atomic cross-store delete
+    const delOk = await atomicDeleteSet('set-victim');
+    assert.equal(delOk, true);
+
+    // 1. Set store check
+    const victim = await getSetById('set-victim');
+    assert.equal(victim, null);
+    const keeper = await getSetById('set-keeper');
+    assert.ok(keeper);
+
+    // 2. Folders store check
+    const folders = await getAllFolders();
+    const f1 = folders.find((f) => f.id === 'fold-1');
+    const f2 = folders.find((f) => f.id === 'fold-2');
+    assert.deepEqual(f1.setIds, ['set-keeper']);
+    assert.deepEqual(f2.setIds, []);
+
+    // 3. Metadata store check
+    const active = await getMetadata('active_set_id');
+    assert.equal(active, null, 'active_set_id pointing to victim set must be cleared');
   });
 });

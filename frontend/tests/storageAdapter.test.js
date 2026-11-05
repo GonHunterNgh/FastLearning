@@ -46,6 +46,8 @@ const {
   getAppSettingsAsync,
   saveAppSettingsAsync,
   updateCardSRSAsync,
+  deleteSetAsync,
+  isBackupDegradedStatus,
   getActiveStorageSource,
   resetAdapterState,
   getSetsSync,
@@ -211,5 +213,54 @@ test('StorageAdapter Test Suite', async (t) => {
     const parsed = JSON.parse(lsRaw);
     assert.ok(Array.isArray(parsed));
     assert.ok(parsed.some((s) => s.id === 'dual-write-set'));
+  });
+
+  await t.test('11. deleteSetAsync() removes set from storage and cleans references in folders', async () => {
+    mockStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 'u1', username: 'tester' }));
+    const sets = [
+      { id: 'del-set-1', title: 'To Delete', cards: [] },
+      { id: 'del-set-2', title: 'To Keep', cards: [] },
+    ];
+    await saveSetsAsync(sets);
+
+    const folders = [
+      { id: 'fol-1', name: 'My Folder', setIds: ['del-set-1', 'del-set-2'] },
+    ];
+    await saveFoldersAsync(folders);
+
+    const deleted = await deleteSetAsync('del-set-1');
+    assert.equal(deleted, true);
+
+    const remainingSets = await getSetsAsync();
+    assert.equal(remainingSets.some((s) => s.id === 'del-set-1'), false);
+    assert.ok(remainingSets.some((s) => s.id === 'del-set-2'));
+
+    const remainingFolders = await getFoldersAsync();
+    const fol = remainingFolders.find((f) => f.id === 'fol-1');
+    assert.ok(fol);
+    assert.deepEqual(fol.setIds, ['del-set-2']);
+  });
+
+  await t.test('12. A6 Boot Reconciliation: data_rev is tracked on updates', async () => {
+    const sets = [{ id: 'set-rev-tracker', title: 'Rev Tracker', cards: [] }];
+    await saveSetsAsync(sets);
+
+    const revStr = mockStorage.getItem('quizfast_data_rev');
+    assert.ok(revStr, 'quizfast_data_rev must be stored in localStorage');
+    const revNum = parseInt(revStr, 10);
+    assert.ok(!isNaN(revNum) && revNum >= 1);
+  });
+
+  await t.test('13. A5 QuotaExceeded safety: isBackupDegradedStatus reports state cleanly', () => {
+    assert.equal(typeof isBackupDegradedStatus(), 'boolean');
+  });
+
+  await t.test('14. A1 Parity: active_set_id sync read keeps localStorage consistent', async () => {
+    await setActiveSetIdAsync('set-active-123');
+    const directLs = mockStorage.getItem('quizlet_jenny_active_set_id_v1');
+    assert.equal(directLs, 'set-active-123', 'active_set_id must be synchronously in LocalStorage');
+
+    const readAsync = await getActiveSetIdAsync([{ id: 'set-active-123', title: 'Active' }]);
+    assert.equal(readAsync, 'set-active-123');
   });
 });
