@@ -46,6 +46,8 @@ const {
   getAppSettingsAsync,
   saveAppSettingsAsync,
   updateCardSRSAsync,
+  getActiveStorageSource,
+  resetAdapterState,
   getSetsSync,
   saveSetsSync,
   getFoldersSync,
@@ -187,5 +189,27 @@ test('StorageAdapter Test Suite', async (t) => {
     assert.equal(updated[0].cards[0].srs.interval, 3);
     assert.equal(updated[0].cards[0].srs.easeFactor, 2.6);
     assert.equal(updated[0].cards[0].srs.nextReviewDate, '2026-11-06');
+  });
+
+  await t.test('9. getActiveStorageSource() returns active source (indexedDB or localStorage)', () => {
+    const src = getActiveStorageSource();
+    assert.ok(src === 'localStorage' || src === 'indexedDB', `Source must be localStorage or indexedDB, got: ${src}`);
+  });
+
+  await t.test('10. Dual-Write safety (G2): saving sets always preserves localStorage backup', async () => {
+    const sets = [
+      {
+        id: 'dual-write-set',
+        title: 'Dual Write Set',
+        cards: [{ id: 'c1', term: 'sun', definition: 'mặt trời' }],
+      },
+    ];
+
+    await saveSetsAsync(sets);
+    const lsRaw = mockStorage.getItem('quizlet_jenny_sets_v1');
+    assert.ok(lsRaw, 'LocalStorage backup must be preserved after saveSetsAsync');
+    const parsed = JSON.parse(lsRaw);
+    assert.ok(Array.isArray(parsed));
+    assert.ok(parsed.some((s) => s.id === 'dual-write-set'));
   });
 });

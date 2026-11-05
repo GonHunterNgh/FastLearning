@@ -101,3 +101,30 @@ flowchart TD
   - Không có Long Task nào > 50ms khi lật hoặc chấm thẻ (Đạt 60fps/120fps mượt mà).
   - Tương tác INP (Interaction to Next Paint) < 200ms.
   - Audio cache hit phát lại < 50ms.
+
+---
+
+## PHẦN 4: TIẾN TRÌNH THỰC THI & PHẢN BIỆN THEO TỪNG GIAI ĐOẠN
+
+### Phase 0: Hoàn thành & Verified
+- **Commit:** `96b3e02` (`fix(core): resolve TB-1 kokoro emotion settings and TB-2 sync demo folder parity`).
+- **Nghiệm thu:**
+  - TB-1: Đọc settings qua `getAppSettings()` trong `kokoroClient.js`, cô lập key cache, watchdog timeout 3000ms/4000ms, dọn cache độc cũ `ensureAudioCacheVersion()`.
+  - TB-2: Đồng bộ `DEMO_FOLDER_NAME = "Thư mục Mẫu"` ở `sync_routes.py` và auto rename-on-load ở `exportFolderEngine.js`.
+  - Tests: Frontend 438/438 passed, Backend 319/319 passed. Build thành công. Đã push `origin develop`.
+
+### Phase 1: Hoàn thành & Verified
+- **Commit:** `57e57c5` (`feat(storage): implement async storage adapter and hydration gate (Phase 1)`).
+- **Nghiệm thu:**
+  - Xây dựng `frontend/src/services/storageAdapter.js`: Cung cấp Async Interface (`initStorageAdapter`, `getSetsAsync`, `saveSetsAsync`, `updateCardSRSAsync`, `getFoldersAsync`, `saveFoldersAsync`, `getAppSettingsAsync`, `saveAppSettingsAsync`) và giữ Synchronous Bridge cho tương thích ngược.
+  - Xây dựng `frontend/src/components/HydrationGate.jsx`: Skeleton loader tinh tế, chuẩn a11y (`role="status"`, `aria-busy="true"`), ngăn chặn 100% FOUC lúc khởi động.
+  - Tích hợp `HydrationGate` vào `frontend/src/App.jsx`.
+  - Tests: Frontend 451/451 passed (tăng 13 test cases, 0 lỗi), Backend 319/319 passed. Build Vite: 2.83s. Đã push `origin develop`.
+
+### Phase 2: Thống nhất Kiến Trúc (Consensus với Muse AI Red Team)
+- **Verdict từ Muse AI:** **PASS WITH CONDITIONS** (Đồng thuận kiến trúc per-set IndexedDB + Dual-Write + WebLock + Safari Fallback).
+- **Điều kiện sửa đổi thiết kế bắt buộc (C1 & C2):**
+  1. **C1 (Giữ nguyên `app_settings` trong LocalStorage):** `getAppSettings()` là API đồng bộ bị gọi từ constructor của nhiều service (như `kokoroClient.js`, `audioEngine.js`). KHÔNG đưa `app_settings` vào IndexedDB bất đồng bộ để tránh phá vỡ các constructor này.
+  2. **C2 (Web Locks API + BroadcastChannel):** BroadcastChannel chỉ dùng làm notification event. Để serialize concurrent writes giữa nhiều tab mở cùng lúc, BẮT BUỘC dùng `navigator.locks.request` (Web Locks API) với graceful fallback nếu trình duyệt không hỗ trợ Web Locks.
+  3. **C3 (Dual-Write An Toàn):** Ghi vào IndexedDB trước, sau đó debounce ghi vào LocalStorage làm bản sao backup. Không xóa LocalStorage key cũ trong suốt Phase 2.
+  4. **C4 (Safari Private Fallback):** Bọc toàn bộ tương tác IndexedDB trong safe-wrapper. Nếu ném QuotaExceeded hoặc SecurityError (Safari Private), cắm cờ `isIdbAvailable = false` và fallback trong suốt về LocalStorage.
