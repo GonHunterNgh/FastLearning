@@ -60,7 +60,13 @@ test('Regression A3 & A4: AuthModal.jsx không mâu thuẫn và có toast chào 
 
 test('Regression A5 & A6: LearnMode.jsx có nhãn chữ nút thuộc, toast shuffle, loa cả 2 mặt và nút thoát Focus', () => {
   const learnPath = path.join(ROOT, 'src/components/LearnMode.jsx');
-  const src = fs.readFileSync(learnPath, 'utf-8');
+  const cardPath = path.join(ROOT, 'src/components/Card3DContainer.jsx');
+  const srsPath = path.join(ROOT, 'src/components/SRSFeedbackBar.jsx');
+  const src = [
+    fs.readFileSync(learnPath, 'utf-8'),
+    fs.existsSync(cardPath) ? fs.readFileSync(cardPath, 'utf-8') : '',
+    fs.existsSync(srsPath) ? fs.readFileSync(srsPath, 'utf-8') : '',
+  ].join('\n');
 
   // Nút tròn có nhãn chữ
   assert.ok(src.includes('Chưa thuộc'), 'Phải có chữ Chưa thuộc dưới nút đỏ');
