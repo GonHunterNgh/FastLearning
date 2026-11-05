@@ -48,6 +48,10 @@ else:
     AUDIO_CACHE_DIR = (base_dir.parent / "cache" / "audio").resolve()
 AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
+# Zero-CPU Audio Serving qua Nginx X-Accel-Redirect (Phase 4)
+ENABLE_X_ACCEL_REDIRECT = os.getenv("ENABLE_X_ACCEL_REDIRECT", "false").lower() in ("true", "1", "yes")
+X_ACCEL_PREFIX = os.getenv("X_ACCEL_PREFIX", "/internal-cache/audio")
+
 # VAPID Keys for Web Push Notifications (PWA iOS/Android/Desktop)
 # Public key được client dùng để subscribe nên không bí mật; private key
 # BẮT BUỘC qua env, không default trong source (từng lộ trên git).

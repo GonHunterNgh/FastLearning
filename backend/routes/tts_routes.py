@@ -68,6 +68,25 @@ class PrefetchRequest(BaseModel):
     speech_key: Optional[str] = Field(None, description="Azure Speech API key")
     speech_region: Optional[str] = Field(None, description="Azure Speech Region")
 
+def make_cached_audio_response(file_path: Path, request: Request) -> Response:
+    """
+    Trả file audio cache. Hỗ trợ X-Accel-Redirect (Phase 4) khi chạy sau Nginx reverse proxy
+    để đạt 0ms Python CPU bằng cách ủy quyền cho Linux kernel sendfile.
+    Tự động fallback về FileResponse tiêu chuẩn nếu không bật Nginx internal redirect.
+    """
+    headers = {
+        "X-Audio-Cached": "true",
+        "Cache-Control": "public, max-age=31536000, immutable",
+    }
+    use_accel = getattr(config, "ENABLE_X_ACCEL_REDIRECT", False) or (
+        request.headers.get("X-Accel-Support", "").lower() in ("true", "1")
+    )
+    if use_accel:
+        prefix = getattr(config, "X_ACCEL_PREFIX", "/internal-cache/audio").rstrip("/")
+        headers["X-Accel-Redirect"] = f"{prefix}/{Path(file_path).name}"
+        return Response(content=b"", media_type="audio/mpeg", headers=headers)
+    return FileResponse(path=file_path, media_type="audio/mpeg", headers=headers)
+
 @router.post("/api/tts")
 async def text_to_speech(req: TTSRequest, request: Request):
     if not req.text or not req.text.strip():
@@ -110,27 +129,13 @@ async def text_to_speech(req: TTSRequest, request: Request):
         # Tầng 1: Disk Cache
         if farm_disk_file.exists():
             check_cached_playback_rate_limit(request)
-            return FileResponse(
-                path=farm_disk_file,
-                media_type="audio/mpeg",
-                headers={
-                    "X-Audio-Cached": "true",
-                    "Cache-Control": "public, max-age=31536000",
-                },
-            )
+            return make_cached_audio_response(farm_disk_file, request)
 
         if not is_local_voice(voice):
             cached_file = service.get_cached_file(text=cleaned_input, voice=voice, rate=rate, pitch=pitch)
             if cached_file:
                 check_cached_playback_rate_limit(request)
-                return FileResponse(
-                    path=cached_file,
-                    media_type="audio/mpeg",
-                    headers={
-                        "X-Audio-Cached": "true",
-                        "Cache-Control": "public, max-age=31536000",
-                    },
-                )
+                return make_cached_audio_response(cached_file, request)
 
         # Tầng 2: Database Cache
         db = SessionLocal()
@@ -156,26 +161,12 @@ async def text_to_speech(req: TTSRequest, request: Request):
                 azure_farm_disk = disk_path(Path(config.AUDIO_CACHE_DIR), azure_key)
                 if azure_farm_disk.exists():
                     check_cached_playback_rate_limit(request)
-                    return FileResponse(
-                        path=azure_farm_disk,
-                        media_type="audio/mpeg",
-                        headers={
-                            "X-Audio-Cached": "true",
-                            "Cache-Control": "public, max-age=31536000",
-                        },
-                    )
+                    return make_cached_audio_response(azure_farm_disk, request)
 
                 azure_cached_file = service.get_cached_file(text=cleaned_input, voice=AZURE_FALLBACK_VOICE, rate=rate, pitch=pitch)
                 if azure_cached_file:
                     check_cached_playback_rate_limit(request)
-                    return FileResponse(
-                        path=azure_cached_file,
-                        media_type="audio/mpeg",
-                        headers={
-                            "X-Audio-Cached": "true",
-                            "Cache-Control": "public, max-age=31536000",
-                        },
-                    )
+                    return make_cached_audio_response(azure_cached_file, request)
 
                 azure_db_bytes = lookup_db(db, azure_key)
                 if azure_db_bytes:

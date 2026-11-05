@@ -35,6 +35,9 @@ import {
   initCardSRS,
 } from '../services/srsEngine';
 import TermsList from './TermsList';
+import Card3DContainer from './Card3DContainer';
+import SRSFeedbackBar from './SRSFeedbackBar';
+import StudyActionBar from './StudyActionBar';
 import { recordStudyActivity } from '../services/streakService';
 import { recordDailyActivity } from '../services/analyticsEngine';
 import { toast } from '../services/toast';
@@ -1112,600 +1115,56 @@ function LearnMode({
               <span>Đã thuộc 1/2 — thuộc thêm 1 lần nữa để hoàn thành từ này</span>
             </div>
           )}
-          <div
-            ref={cardPerspectiveBoxRef}
-            className={`card-perspective-box ${isDragging && dragOffset !== 0 ? 'is-dragging' : ''}`}
-            onClick={handleCardClick}
-            onTouchStart={handleTouchStart}
-            onTouchEnd={handleTouchEnd}
-          >
-            <div
-              key={currentCard?.id}
-              className={`flashcard-inner card-enter ${isFlipped ? 'is-flipped' : ''} ${isDragging && dragOffset !== 0 ? 'is-dragging' : ''} ${swipeDirection ? `swipe-fly-${swipeDirection}` : ''} ${dragOffset > 15 ? 'swipe-tint-right' : dragOffset < -15 ? 'swipe-tint-left' : ''}`}
-              style={{
-                transform: swipeDirection
-                  ? undefined
-                  : dragOffset !== 0
-                  ? `${isFlipped ? 'rotateY(180deg) ' : ''}translateX(${dragOffset}px) rotate(${dragOffset * 0.05}deg)`
-                  : undefined,
-                transition: isDragging ? 'none' : undefined,
-              }}
-            >
-              {/* FACE 1: FRONT */}
-              <div className="card-face card-front">
-                <div className="card-header-bar" style={{ justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    {currentCard?.originSetTitle && (
-                      <span
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 600,
-                          color: '#7282ff',
-                          background: 'rgba(66, 85, 255, 0.12)',
-                          padding: '2px 8px',
-                          borderRadius: 12,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                        }}
-                      >
-                        📚 {currentCard.originSetTitle}
-                      </span>
-                    )}
-                    {/* Pill "Củng cố x/2" ẩn theo yêu cầu — logic 2-flag giữ nguyên */}
+          <Card3DContainer
+            currentCard={currentCard}
+            isFlipped={isFlipped}
+            isDefinitionFirst={isDefinitionFirst}
+            cardPerspectiveBoxRef={cardPerspectiveBoxRef}
+            isDragging={isDragging}
+            dragOffset={dragOffset}
+            swipeDirection={swipeDirection}
+            handleCardClick={handleCardClick}
+            handleTouchStart={handleTouchStart}
+            handleTouchEnd={handleTouchEnd}
+            handleSpeak={handleSpeak}
+            isPlayingAudio={isPlayingAudio}
+            isCurrentStarred={isCurrentStarred}
+            handleToggleCardStar={handleToggleCardStar}
+            handleStartEditCard={handleStartEditCard}
+            handleOpenCardFeedback={handleOpenCardFeedback}
+            parsedFront={parsedFront}
+            effectiveWord={effectiveWord}
+            effectivePos={effectivePos}
+            displayIpa={displayIpa}
+            loadingIpaId={loadingIpaId}
+            handleCreateIpa={handleCreateIpa}
+            effectiveExample={effectiveExample}
+            effectiveExampleVi={effectiveExampleVi}
+            translatingCardId={translatingCardId}
+            handleTranslateCardExample={handleTranslateCardExample}
+          />
 
-                  </div>
-                  <div
-                    style={{ display: 'flex', gap: '8px', alignItems: 'center' }}
-                    onClick={(e) => e.stopPropagation()}
-                    onTouchStart={(e) => e.stopPropagation()}
-                  >
-                    {/* Only show audio button on English face */}
-                    {!isDefinitionFirst && (
-                      <button
-                        type="button"
-                        className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
-                        onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
-                        onTouchStart={(e) => e.stopPropagation()}
-                        title="Nghe phát âm (S)"
-                      >
-                        <Volume2 size={22} />
-                      </button>
-                    )}
+          <SRSFeedbackBar
+            handleUndo={handleUndo}
+            canUndo={canUndo}
+            handleRate={handleRate}
+            currentIndex={currentIndex}
+            totalCards={totalCards}
+            handleShuffle={handleShuffle}
+            setIsFocusMode={setIsFocusMode}
+          />
 
-                    <button
-                      type="button"
-                      className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
-                      onClick={(e) => handleToggleCardStar(currentCard.id, e)}
-                      title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}
-                    >
-                      <Star
-                        size={22}
-                        fill={isCurrentStarred ? '#ffcd1f' : 'none'}
-                        color={isCurrentStarred ? '#ffcd1f' : 'currentColor'}
-                      />
-                    </button>
-
-                    <button
-                      type="button"
-                      className="btn btn-icon btn-ghost btn-card-edit-top"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleStartEditCard();
-                      }}
-                      onTouchStart={(e) => e.stopPropagation()}
-                      title="Sửa nhanh thẻ này"
-                    >
-                      <Pencil size={18} />
-                    </button>
-
-                    <button
-                      type="button"
-                      className="btn btn-icon btn-ghost btn-card-flag"
-                      onClick={handleOpenCardFeedback}
-                      onTouchStart={(e) => e.stopPropagation()}
-                      title="Báo lỗi thẻ này (phát âm, nghĩa, chính tả)"
-                    >
-                      <Flag size={18} />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="card-center-content">
-                  {isDefinitionFirst ? (
-                    <div className="card-term-container" style={{ textAlign: 'center' }}>
-                      {currentCard.imageUrl && (
-                        <div className="card-image-box">
-                          <img
-                            src={currentCard.imageUrl}
-                            alt=""
-                            className="card-image-media"
-                            onError={(e) => {
-                              e.target.style.display = 'none';
-                            }}
-                          />
-                        </div>
-                      )}
-                      <div className="card-def-text" style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.4 }}>
-                        {currentCard.definition}
-                      </div>
-                      {/* English example on front if present */}
-                      {currentCard.example && (
-                        <div className="card-example-box" style={{ marginTop: 14 }}>
-                          <div className="example-en">
-                            <span>"{currentCard.example}"</span>
-                            <button
-                              type="button"
-                              className="btn btn-icon btn-ghost"
-                              style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
-                              onClick={(e) => handleSpeak(currentCard.example, e)}
-                              onTouchStart={(e) => e.stopPropagation()}
-                              title="Nghe ví dụ (E)"
-                            >
-                              <Volume2 size={16} />
-                            </button>
-                          </div>
-                          {currentCard.example_vi ? (
-                            <div className="example-vi" style={{ marginTop: 4, color: '#939bb4', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
-                              {currentCard.example_vi}
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn-translate-example"
-                              style={{ marginTop: 4, alignSelf: 'flex-start' }}
-                              onClick={(e) => handleTranslateCardExample(currentCard, e, currentCard.example)}
-                              onTouchStart={(e) => e.stopPropagation()}
-                              disabled={translatingCardId === currentCard.id}
-                              title="Dịch câu ví dụ sang tiếng Việt"
-                            >
-                              {translatingCardId === currentCard.id ? (
-                                <>
-                                  <Loader2 size={12} className="spin-icon" />
-                                  <span>Đang dịch...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Languages size={12} />
-                                  <span>Dịch ví dụ</span>
-                                </>
-                              )}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="card-term-container">
-                      <div className="card-main-word-row">
-                        <span className="card-main-word">{effectiveWord}</span>
-                        {effectivePos && (
-                          <span className="pos-pill-badge" title={effectivePos.full}>
-                            <span className="pos-tag">({effectivePos.tag})</span>
-                            <span className="pos-label-vi">{effectivePos.label}</span>
-                          </span>
-                        )}
-                      </div>
-
-                      {displayIpa ? (
-                        <div className="card-ipa-text">{displayIpa}</div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn-create-ipa"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleCreateIpa(currentCard, e);
-                          }}
-                          onTouchStart={(e) => e.stopPropagation()}
-                          disabled={loadingIpaId === currentCard.id}
-                          title="Tạo cách đọc"
-                        >
-                          <Sparkles size={14} />
-                          <span>{loadingIpaId === currentCard.id ? 'Đang tạo...' : 'Thêm cách đọc'}</span>
-                        </button>
-                      )}
-
-                      {/* English example on front if present */}
-                      {effectiveExample && (
-                        <div className="card-example-box" style={{ marginTop: 14 }}>
-                          <div className="example-en">
-                            <span>"{effectiveExample}"</span>
-                            <button
-                              type="button"
-                              className="btn btn-icon btn-ghost"
-                              style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
-                              onClick={(e) => handleSpeak(effectiveExample, e)}
-                              onTouchStart={(e) => e.stopPropagation()}
-                              title="Nghe ví dụ (E)"
-                            >
-                              <Volume2 size={16} />
-                            </button>
-                          </div>
-                          {effectiveExampleVi ? (
-                            <div className="example-vi" style={{ marginTop: 4, color: 'var(--text-secondary, #939bb4)', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
-                              <strong style={{ fontStyle: 'normal', color: 'var(--text-secondary)' }}>Dịch: </strong>
-                              {effectiveExampleVi}
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn-translate-example"
-                              style={{ marginTop: 4, alignSelf: 'flex-start' }}
-                              onClick={(e) => handleTranslateCardExample(currentCard, e, effectiveExample)}
-                              onTouchStart={(e) => e.stopPropagation()}
-                              disabled={translatingCardId === currentCard.id}
-                              title="Dịch câu ví dụ sang tiếng Việt"
-                            >
-                              {translatingCardId === currentCard.id ? (
-                                <>
-                                  <Loader2 size={12} className="spin-icon" />
-                                  <span>Đang dịch...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Languages size={12} />
-                                  <span>Dịch ví dụ</span>
-                                </>
-                              )}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* FACE 2: BACK */}
-              <div className="card-face card-back">
-                <div className="card-header-bar" style={{ justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    {currentCard?.originSetTitle && (
-                      <span
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 600,
-                          color: '#7282ff',
-                          background: 'rgba(66, 85, 255, 0.12)',
-                          padding: '2px 8px',
-                          borderRadius: 12,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                        }}
-                      >
-                        📚 {currentCard.originSetTitle}
-                      </span>
-                    )}
-                    {/* Pill "Củng cố x/2" ẩn theo yêu cầu — logic 2-flag giữ nguyên */}
-
-                  </div>
-                  <div
-                    style={{ display: 'flex', gap: '8px', alignItems: 'center' }}
-                    onClick={(e) => e.stopPropagation()}
-                    onTouchStart={(e) => e.stopPropagation()}
-                  >
-                    {/* Audio button available on both card faces */}
-                    <button
-                      type="button"
-                      className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
-                      onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
-                      onTouchStart={(e) => e.stopPropagation()}
-                      title="Nghe phát âm (S)"
-                    >
-                      <Volume2 size={22} />
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
-                      onClick={(e) => handleToggleCardStar(currentCard.id, e)}
-                      title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}
-                    >
-                      <Star
-                        size={22}
-                        fill={isCurrentStarred ? '#ffcd1f' : 'none'}
-                        color={isCurrentStarred ? '#ffcd1f' : 'currentColor'}
-                      />
-                    </button>
-
-                    <button
-                      type="button"
-                      className="btn btn-icon btn-ghost btn-card-edit-top"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleStartEditCard();
-                      }}
-                      onTouchStart={(e) => e.stopPropagation()}
-                      title="Sửa nhanh thẻ này"
-                    >
-                      <Pencil size={18} />
-                    </button>
-
-                    <button
-                      type="button"
-                      className="btn btn-icon btn-ghost btn-card-flag"
-                      onClick={handleOpenCardFeedback}
-                      onTouchStart={(e) => e.stopPropagation()}
-                      title="Báo lỗi thẻ này (phát âm, nghĩa, chính tả)"
-                    >
-                      <Flag size={18} />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="card-center-content">
-                  {isDefinitionFirst ? (
-                    <div className="card-term-container">
-                      <div className="card-main-word-row">
-                        <span className="card-main-word">{effectiveWord}</span>
-                        {effectivePos && (
-                          <span className="pos-pill-badge" title={effectivePos.full}>
-                            <span className="pos-tag">({effectivePos.tag})</span>
-                            <span className="pos-label-vi">{effectivePos.label}</span>
-                          </span>
-                        )}
-                      </div>
-
-                      {displayIpa && <div className="card-ipa-text">{displayIpa}</div>}
-
-                      {effectiveExample && (
-                        <div className="card-example-box" style={{ marginTop: 12 }}>
-                          <div className="example-en">
-                            <span>"{effectiveExample}"</span>
-                            <button
-                              type="button"
-                              className="btn btn-icon btn-ghost"
-                              style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
-                              onClick={(e) => handleSpeak(effectiveExample, e)}
-                              onTouchStart={(e) => e.stopPropagation()}
-                              title="Nghe ví dụ (E)"
-                            >
-                              <Volume2 size={16} />
-                            </button>
-                          </div>
-                          {effectiveExampleVi ? (
-                            <div className="example-vi" style={{ marginTop: 4, color: 'var(--text-secondary, #939bb4)', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
-                              <strong style={{ fontStyle: 'normal', color: 'var(--text-secondary)' }}>Dịch: </strong>
-                              {effectiveExampleVi}
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn-translate-example"
-                              style={{ marginTop: 4, alignSelf: 'flex-start' }}
-                              onClick={(e) => handleTranslateCardExample(currentCard, e, effectiveExample)}
-                              onTouchStart={(e) => e.stopPropagation()}
-                              disabled={translatingCardId === currentCard.id}
-                              title="Dịch câu ví dụ sang tiếng Việt"
-                            >
-                              {translatingCardId === currentCard.id ? (
-                                <>
-                                  <Loader2 size={12} className="spin-icon" />
-                                  <span>Đang dịch...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Languages size={12} />
-                                  <span>Dịch ví dụ</span>
-                                </>
-                              )}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <>
-                      {currentCard.imageUrl && (
-                        <div className="card-image-box">
-                          <img
-                            src={currentCard.imageUrl}
-                            alt=""
-                            className="card-image-media"
-                            onError={(e) => {
-                              e.target.style.display = 'none';
-                            }}
-                          />
-                        </div>
-                      )}
-                      <div className="card-def-text">
-                        {effectiveDefinition}
-                        {effectivePos && !parsedFront?.pos && (
-                          <span className="pos-pill-badge" style={{ marginLeft: 8, verticalAlign: 'middle' }} title={effectivePos.full}>
-                            <span className="pos-tag">({effectivePos.tag})</span>
-                            <span className="pos-label-vi">{effectivePos.label}</span>
-                          </span>
-                        )}
-                      </div>
-
-                      {effectiveExample && (
-                        <div className="card-example-box">
-                          <div className="example-en">
-                            <span>"{effectiveExample}"</span>
-                            <button
-                              type="button"
-                              className="btn btn-icon btn-ghost"
-                              style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
-                              onClick={(e) => handleSpeak(effectiveExample, e)}
-                              onTouchStart={(e) => e.stopPropagation()}
-                              title="Nghe ví dụ (E)"
-                            >
-                              <Volume2 size={16} />
-                            </button>
-                          </div>
-                          {effectiveExampleVi ? (
-                            <div className="example-vi" style={{ marginTop: 4, color: 'var(--text-secondary, #939bb4)', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
-                              <strong style={{ fontStyle: 'normal', color: 'var(--text-secondary)' }}>Dịch: </strong>
-                              {effectiveExampleVi}
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn-translate-example"
-                              style={{ marginTop: 4, alignSelf: 'flex-start' }}
-                              onClick={(e) => handleTranslateCardExample(currentCard, e, effectiveExample)}
-                              onTouchStart={(e) => e.stopPropagation()}
-                              disabled={translatingCardId === currentCard.id}
-                              title="Dịch câu ví dụ sang tiếng Việt"
-                            >
-                              {translatingCardId === currentCard.id ? (
-                                <>
-                                  <Loader2 size={12} className="spin-icon" />
-                                  <span>Đang dịch...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Languages size={12} />
-                                  <span>Dịch ví dụ</span>
-                                </>
-                              )}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Quizlet Control Bar */}
-          <div className="srs-action-bar-wrapper">
-            <div className="quizlet-control-bar">
-              {/* Bên trái: Nút Hoàn tác (nằm bên trái nút [ ✕ Chưa thuộc ]) */}
-              <div className="quizlet-ctrl-side quizlet-ctrl-left">
-                <button
-                  type="button"
-                  className="quizlet-action-round-btn btn-card-undo"
-                  onClick={handleUndo}
-                  disabled={!canUndo}
-                  title="Hoàn tác (Ctrl+Z)"
-                  aria-label="Hoàn tác (Ctrl+Z)"
-                >
-                  <RotateCcw size={18} />
-                </button>
-              </div>
-
-              {/* Cụm giữa: Nút tròn đỏ [ ✕ ] kèm chữ Chưa thuộc, Bộ đếm, Nút tròn xanh [ ✓ ] kèm chữ Thuộc */}
-              <div className="quizlet-ctrl-center" style={{ alignItems: 'flex-start', gap: 16 }}>
-                <div className="srs-btn-wrapper" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-                  <button
-                    type="button"
-                    className="srs-round-btn btn-again"
-                    onClick={() => handleRate(false)}
-                    title="Chưa thuộc (1 / ←)"
-                    aria-label="Chưa thuộc (1 / ←)"
-                  >
-                    <X size={22} strokeWidth={2.5} />
-                  </button>
-                  <span className="srs-round-btn-label" style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-red)' }}>
-                    Chưa thuộc
-                  </span>
-                </div>
-
-                <div className="quizlet-counter" style={{ marginTop: 8 }}>
-                  {currentIndex + 1} / {totalCards || 1}
-                </div>
-
-                <div className="srs-btn-wrapper" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-                  <button
-                    type="button"
-                    className="srs-round-btn btn-good"
-                    onClick={() => handleRate(true)}
-                    title="Thuộc (2 / →)"
-                    aria-label="Thuộc (2 / →)"
-                  >
-                    <Check size={22} strokeWidth={2.5} />
-                  </button>
-                  <span className="srs-round-btn-label" style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-green)' }}>
-                    Thuộc
-                  </span>
-                </div>
-              </div>
-
-              {/* Cụm bên phải: Xáo trộn, Toàn màn hình */}
-              <div className="quizlet-ctrl-side quizlet-ctrl-right">
-                <button
-                  type="button"
-                  className="quizlet-action-round-btn"
-                  onClick={handleShuffle}
-                  title="Xáo trộn thứ tự thẻ"
-                  aria-label="Xáo trộn thứ tự thẻ"
-                >
-                  <Shuffle size={18} />
-                </button>
-
-                <button
-                  type="button"
-                  className="quizlet-action-round-btn"
-                  onClick={() => setIsFocusMode(true)}
-                  title="Toàn màn hình / Chế độ tập trung"
-                  aria-label="Toàn màn hình / Chế độ tập trung"
-                >
-                  <Maximize2 size={18} />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Secondary Controls Bar (Hidden in Focus Mode) */}
-          {!isFocusMode && (
-            <div
-              className="secondary-controls-bar"
-              style={{
-                display: 'flex',
-                justifyContent: 'center',
-                gap: 10,
-                marginTop: 10,
-                flexWrap: 'wrap',
-              }}
-            >
-              {(reviewedCount > 0 || reviewQueue.length < initialQueueCount) && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={handleRestartSession}
-                  title="Bỏ qua tiến trình dở dang, học lại từ đầu toàn bộ thẻ"
-                >
-                  <RotateCcw size={14} />
-                  <span>Học lại từ đầu</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                className={`btn btn-sm ${autoPlay ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => {
-                  const nextVal = !autoPlay;
-                  setAutoPlay(nextVal);
-                  try {
-                    localStorage.setItem('fastlearning_autoplay', String(nextVal));
-                  } catch {}
-                  toast(nextVal ? 'Đã bật tự động phát âm.' : 'Đã tắt tự động phát âm.', { type: 'info', key: 'autoplay_toggle' });
-                }}
-                title="Tự động phát âm từ vựng khi chuyển sang thẻ mới hoặc lật về tiếng Anh"
-              >
-                {autoPlay ? <Volume2 size={14} /> : <VolumeX size={14} />}
-                <span>{autoPlay ? 'Tự động phát âm: Đang bật' : 'Tự động phát âm'}</span>
-              </button>
-
-              {onOpenHandsFree && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={onOpenHandsFree}
-                  title="Luyện nghe rảnh tay — tự động lướt và phát âm từng từ kèm ví dụ"
-                  style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-                >
-                  <Headphones size={14} />
-                  <span>Rảnh tay</span>
-                </button>
-              )}
-            </div>
-          )}
+          <StudyActionBar
+            isFocusMode={isFocusMode}
+            reviewedCount={reviewedCount}
+            reviewQueueLength={reviewQueue.length}
+            initialQueueCount={initialQueueCount}
+            handleRestartSession={handleRestartSession}
+            autoPlay={autoPlay}
+            setAutoPlay={setAutoPlay}
+            toast={toast}
+            onOpenHandsFree={onOpenHandsFree}
+          />
         </>
       )}
 

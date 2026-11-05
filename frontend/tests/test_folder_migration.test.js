@@ -80,3 +80,17 @@ test('deleteFolderSafe when deleting last folder and no sets exist returns empty
   const updated = deleteFolderSafe(folders, 'f-empty', sets);
   assert.equal(updated.length, 0);
 });
+
+test('migrateAndEnsureFolders renames legacy "Thư mục Demo" to "Thư mục Mẫu" on load for DEMO_FOLDER_ID', () => {
+  const sets = [
+    { id: 'set-guest-trial', title: '6 từ mẫu' },
+  ];
+  const folders = [
+    { id: DEMO_FOLDER_ID, name: 'Thư mục Demo', setIds: ['set-guest-trial'] },
+  ];
+
+  const updated = migrateAndEnsureFolders(sets, folders);
+  assert.equal(updated.length, 1);
+  assert.equal(updated[0].id, DEMO_FOLDER_ID);
+  assert.equal(updated[0].name, 'Thư mục Mẫu');
+});

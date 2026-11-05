@@ -50,7 +50,7 @@ class SyncDataRequest(BaseModel):
         return v
 
 DEFAULT_FOLDER_NAME = "Thư mục mặc định"
-DEMO_FOLDER_NAME = "Thư mục Demo"
+DEMO_FOLDER_NAME = "Thư mục Mẫu"
 DEMO_SET_IDS = {"set-guest-trial", "set-guest-fun-daily"}
 
 

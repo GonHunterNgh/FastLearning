@@ -12,8 +12,25 @@ const DB_NAME = 'quizfast_local_tts_v1';
 const DB_VERSION = 1;
 const STORE_NAME = 'audio_cache';
 export const MAX_LOCAL_AUDIO_ITEMS = 3000;
+export const AUDIO_CACHE_VERSION_KEY = 'quizfast_audio_cache_version_v2';
 
 let dbPromise = null;
+let cacheVersionChecked = false;
+
+/**
+ * Đảm bảo cache audio IndexedDB được nâng cấp/purge sạch sẽ các entry cũ bị nhiễm trước commit a878067
+ */
+export async function ensureAudioCacheVersion() {
+  if (cacheVersionChecked || typeof localStorage === 'undefined') return;
+  cacheVersionChecked = true;
+  try {
+    const version = localStorage.getItem(AUDIO_CACHE_VERSION_KEY);
+    if (!version) {
+      await clearLocalAudioCache();
+      localStorage.setItem(AUDIO_CACHE_VERSION_KEY, '2');
+    }
+  } catch (_) {}
+}
 
 /**
  * Khởi tạo hoặc lấy kết nối IndexedDB (Singleton)
@@ -22,6 +39,7 @@ export function openLocalAudioDb() {
   if (typeof indexedDB === 'undefined') {
     return Promise.resolve(null);
   }
+  ensureAudioCacheVersion().catch(() => {});
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);

@@ -10,6 +10,7 @@
 
 import { getLocalAudio, hasLocalAudio, saveLocalAudio, requestPersistentStorage, getLocalAudioStats, clearLocalAudioCache } from './localAudioStorage.js';
 import { downloadModelParallel, isModelCached } from './parallelModelDownloader.js';
+import { getAppSettings } from './storage.js';
 
 export const KOKORO_VOICES = [
   { id: 'af_bella', label: '🇺🇸 Bella (Nữ Mỹ - Điểm nhấn rõ, nội lực)', lang: 'en-us', gender: 'female' },
@@ -211,14 +212,9 @@ export class KokoroClient {
     this._priorityYieldDelayMs = 300;
     let initialEmotion = DEFAULT_KOKORO_EMOTION;
     try {
-      if (typeof localStorage !== 'undefined') {
-        const rawSettings = localStorage.getItem('quizfast_app_settings');
-        if (rawSettings) {
-          const parsed = JSON.parse(rawSettings);
-          if (parsed && parsed.kokoroEmotion && KOKORO_EMOTIONS.some((e) => e.id === parsed.kokoroEmotion)) {
-            initialEmotion = parsed.kokoroEmotion;
-          }
-        }
+      const settings = typeof getAppSettings === 'function' ? getAppSettings() : null;
+      if (settings && settings.kokoroEmotion && KOKORO_EMOTIONS.some((e) => e.id === settings.kokoroEmotion)) {
+        initialEmotion = settings.kokoroEmotion;
       }
     } catch (_) {}
     this.currentEmotion = initialEmotion;

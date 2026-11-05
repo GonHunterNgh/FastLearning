@@ -7,7 +7,12 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 
-const learnContent = fs.readFileSync(path.join(ROOT, 'src/components/LearnMode.jsx'), 'utf8');
+const learnContent = [
+  fs.readFileSync(path.join(ROOT, 'src/components/LearnMode.jsx'), 'utf8'),
+  fs.existsSync(path.join(ROOT, 'src/components/Card3DContainer.jsx')) ? fs.readFileSync(path.join(ROOT, 'src/components/Card3DContainer.jsx'), 'utf8') : '',
+  fs.existsSync(path.join(ROOT, 'src/components/SRSFeedbackBar.jsx')) ? fs.readFileSync(path.join(ROOT, 'src/components/SRSFeedbackBar.jsx'), 'utf8') : '',
+  fs.existsSync(path.join(ROOT, 'src/components/StudyActionBar.jsx')) ? fs.readFileSync(path.join(ROOT, 'src/components/StudyActionBar.jsx'), 'utf8') : '',
+].join('\n');
 const settingsContent = fs.readFileSync(path.join(ROOT, 'src/components/SettingsModal.jsx'), 'utf8');
 const cssContent = fs.readFileSync(path.join(ROOT, 'src/index.css'), 'utf8');
 
