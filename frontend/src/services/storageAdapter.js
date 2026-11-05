@@ -166,7 +166,9 @@ export async function initStorageAdapter() {
         readBackChecksum.hash === sourceChecksum.hash &&
         readBackChecksum.setCount === sourceChecksum.setCount &&
         readBackChecksum.cardCount === sourceChecksum.cardCount &&
-        readBackChecksum.srsCardCount === sourceChecksum.srsCardCount;
+        readBackChecksum.srsCardCount === sourceChecksum.srsCardCount &&
+        readBackChecksum.folderCount === sourceChecksum.folderCount &&
+        readBackChecksum.referentialIntegrity === true;
 
       if (isVerified) {
         await setMetadata('migration_status', 'completed');
@@ -375,26 +377,41 @@ export async function updateCardSRSAsync(sets, setId, cardId, srsData) {
     const targetSet = updatedSets.find((s) => s.id === setId);
     if (targetSet) {
       try {
+        let putSuccess = false;
         await withStorageLock('quizfast_set_update_lock', async () => {
-          await putSetWithRev(targetSet);
-          const prevRev = (await getMetadata('data_rev')) || 0;
-          const nextRev = prevRev + 1;
-          await setMetadata('data_rev', nextRev);
-          if (typeof localStorage !== 'undefined') {
-            try {
-              localStorage.setItem('quizfast_data_rev', String(nextRev));
-            } catch (_) {}
+          putSuccess = await putSetWithRev(targetSet);
+          if (putSuccess) {
+            const prevRev = (await getMetadata('data_rev')) || 0;
+            const nextRev = prevRev + 1;
+            await setMetadata('data_rev', nextRev);
+            if (typeof localStorage !== 'undefined') {
+              try {
+                localStorage.setItem('quizfast_data_rev', String(nextRev));
+              } catch (_) {}
+            }
           }
         });
-        broadcastStorageEvent('SET_UPDATED', { setId, cardId, rev: targetSet._rev });
+
+        if (putSuccess) {
+          broadcastStorageEvent('SET_UPDATED', { setId, cardId, rev: targetSet._rev });
+          // Backup LocalStorage debounce với QuotaExceeded guard
+          safeSaveLocalStorage(() => scheduleSaveSets(updatedSets));
+        } else {
+          // N1: Revision conflict - không bump data_rev, không broadcast, đọc lại set tươi từ IDB
+          console.warn(`[storageAdapter] updateCardSRSAsync rev conflict on ${setId}, reloading fresh set from IDB`);
+          const freshSet = await getSetById(setId);
+          if (freshSet) {
+            return sets.map((s) => (s.id === setId ? freshSet : s));
+          }
+        }
       } catch (err) {
         console.warn('[storageAdapter] updateCardSRSAsync putSet error:', err);
       }
     }
+  } else {
+    // Backup LocalStorage debounce với QuotaExceeded guard
+    safeSaveLocalStorage(() => scheduleSaveSets(updatedSets));
   }
-
-  // Backup LocalStorage debounce với QuotaExceeded guard
-  safeSaveLocalStorage(() => scheduleSaveSets(updatedSets));
   return updatedSets;
 }
 
@@ -535,6 +552,20 @@ export const saveSetsSync = saveSets;
 export const getFoldersSync = getFolders;
 export const saveFoldersSync = saveFolders;
 export { scheduleSaveSets, flushPendingSets, updateCardSRS };
+
+// N3: Flush đồng bộ khẩn cấp khi tab bị ẩn hoặc đóng trang
+if (typeof window !== 'undefined') {
+  try {
+    window.addEventListener('pagehide', () => flushPendingSets());
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+          flushPendingSets();
+        }
+      });
+    }
+  } catch (_) {}
+}
 
 const storageAdapter = {
   initStorageAdapter,
