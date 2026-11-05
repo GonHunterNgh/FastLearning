@@ -11,6 +11,8 @@ import { toast } from '../services/toast';
 
 import DeleteFolderModal from './DeleteFolderModal.jsx';
 import BatchFillModal from './BatchFillModal.jsx';
+import QuizFastHeroStage from '../stageshow/QuizFastHeroStage.jsx';
+import QuizFastModeShowcase from '../stageshow/QuizFastModeShowcase.jsx';
 
 export default function LibraryHome({
   folders = [], sets = [], activeSetId,
@@ -152,6 +154,23 @@ export default function LibraryHome({
           </button>
         </div>
       )}
+
+      {/* Stageshow Faux Product Showcase & 3D Flashcard Hero */}
+      <QuizFastHeroStage
+        onStartStudy={() => activeSet && onOpenSet && onOpenSet(activeSet.id)}
+      />
+
+      {/* Stageshow Bento Grid: 4 Study Modes Showcase */}
+      <div className="lib-section-head" style={{ marginTop: 8 }}>
+        <div className="lib-section-title" style={{ marginBottom: 0 }}>Chế độ học tập</div>
+      </div>
+      <QuizFastModeShowcase
+        onSelectMode={(mode) => {
+          if (activeSet && onOpenSet) {
+            onOpenSet(activeSet.id, mode);
+          }
+        }}
+      />
 
       <div className="lib-section-head">
         <div className="lib-section-title" style={{ marginBottom: 0 }}>Thư mục</div>

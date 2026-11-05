@@ -45,11 +45,14 @@ function Card3DContainer({
       onClick={handleCardClick}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
+      style={{ WebkitTapHighlightColor: 'transparent', outline: 'none' }}
     >
       <div
         key={currentCard.id}
         className={`flashcard-inner card-enter ${isFlipped ? 'is-flipped' : ''} ${isDragging && dragOffset !== 0 ? 'is-dragging' : ''} ${swipeDirection ? `swipe-fly-${swipeDirection}` : ''} ${dragOffset > 15 ? 'swipe-tint-right' : dragOffset < -15 ? 'swipe-tint-left' : ''}`}
         style={{
+          WebkitTapHighlightColor: 'transparent',
+          outline: 'none',
           transform: swipeDirection
             ? undefined
             : dragOffset !== 0

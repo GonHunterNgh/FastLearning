@@ -1059,6 +1059,8 @@ body {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
   overscroll-behavior: contain;
   overflow-x: clip;
   transform: translate3d(0, 0, 0);
@@ -1074,6 +1076,9 @@ body {
   transform-style: preserve-3d;
   -webkit-transform-style: preserve-3d;
   border-radius: var(--radius-lg);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  outline: none;
 }
 
 .flashcard-inner.is-dragging,
@@ -1187,7 +1192,20 @@ body {
   transition: border-color 0.2s, box-shadow 0.2s;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
   -webkit-font-smoothing: subpixel-antialiased;
+}
+
+.card-perspective-box:focus,
+.card-perspective-box:active,
+.flashcard-inner:focus,
+.flashcard-inner:active,
+.card-face:focus,
+.card-face:active {
+  outline: none !important;
+  -webkit-tap-highlight-color: transparent !important;
 }
 
 .card-perspective-box.is-dragging .card-face,
@@ -4928,6 +4946,8 @@ select:focus {
     user-select: none !important;
     -webkit-user-select: none !important;
     -webkit-touch-callout: none !important;
+    -webkit-tap-highlight-color: transparent !important;
+    outline: none !important;
     overscroll-behavior: contain !important;
     overflow-x: clip !important;
   }
@@ -4937,6 +4957,9 @@ select:focus {
     touch-action: pan-y !important;
     user-select: none !important;
     -webkit-user-select: none !important;
+    -webkit-touch-callout: none !important;
+    -webkit-tap-highlight-color: transparent !important;
+    outline: none !important;
   }
 
   .card-main-word {

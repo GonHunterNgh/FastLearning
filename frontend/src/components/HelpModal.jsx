@@ -1,6 +1,7 @@
 import React from 'react';
 import { X, Flame, Gamepad2, Headphones, ClipboardCheck, Star, Volume2, Keyboard, Sparkles } from 'lucide-react';
 import { useModalGuards } from '../hooks/useModalGuards';
+import QuizFastModeShowcase from '../stageshow/QuizFastModeShowcase.jsx';
 
 const MODES = [
   { icon: Flame, color: '#ff725b', title: 'Flashcard', desc: 'Học tập trung các từ đã đến hạn. Nếu không có từ nào đến hạn, bạn vẫn có thể bấm để học toàn bộ học phần.' },
@@ -29,6 +30,7 @@ export default function HelpModal({ isOpen, onClose }) {
             <h3 style={{ margin: '0 0 10px', fontSize: 13.5, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
               <Keyboard size={15} color="#4255ff" /> Các chế độ học
             </h3>
+            <QuizFastModeShowcase onSelectMode={onClose} />
             <div className="help-modes-grid">
               {MODES.map((m) => (
                 <div key={m.title} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>

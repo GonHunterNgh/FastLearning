@@ -2068,9 +2068,12 @@ export default function App() {
                 sets={sets}
                 activeSetId={activeSet?.id}
                 activeFolderId={activeFolderId}
-                onOpenSet={(id) => {
+                onOpenSet={(id, mode) => {
                   const targetFolder = folders.find((f) => (f.setIds || []).includes(id));
                   if (targetFolder) setActiveFolderId(targetFolder.id);
+                  if (mode) {
+                    setActiveMode(mode);
+                  }
                   handleSelectSet(id);
                 }}
                 onOpenFolder={setActiveFolderId}
