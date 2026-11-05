@@ -1,38 +1,103 @@
-# Dual-Brain Debate & Exchange Log: Batch Fill Missing Examples & Auto-IPA Fix
+# DUAL_BRAIN_MUSE_EXCHANGE_LOG.md — Antigravity ↔ Muse AI Red Team Arena
 
-> **Thời gian:** 2026-10-28 20:02 (GMT+7)  
-> **Hai bộ não tham gia:** **Antigravity (Lead Architect & Orchestrator)** ↔ **Muse AI (Red Team & Chaos Reviewer)**  
-> **Phiên chat:** Thread mới trên Muse AI (`muse-spark-1.3`)  
-> **Chủ đề:** Tính năng Tự động Bù Câu Ví Dụ (Batch Fill Missing Examples), Tùy chọn Import tạo ví dụ, và Sửa lỗi thiếu IPA khi Edit thẻ.
-
----
-
-## 1. Đề xuất ban đầu (Plan A - Antigravity)
-- **Vấn đề 1:** Thêm/sửa ví dụ mà không bù IPA ➔ Tự động fetch IPA khi mở/lưu edit.
-- **Vấn đề 2 & 3:** Tạo endpoint `POST /api/ai/batch-fill-examples`, nhận danh sách từ khuyết ví dụ. Prompt neo chặt `definition` tiếng Việt, câu B1 8-16 từ. Runner frontend chia chunk 10-15 từ/lô, gọi tuần tự, patch in-place.
-- **UI:** Thêm nút `+ Ví dụ (X)` trên `LibraryHome` và `TermsList`. Bộ thẻ đủ 100% thì im lặng hoàn toàn.
+> **Ngày thực hiện:** 05/11/2026  
+> **Các bộ não tham gia:**  
+> - 🏗️ **Antigravity (Lead Architect & Orchestrator)**  
+> - 🛡️ **Muse AI (Red Team & Chaos Reviewer via `Muse-Chat-MCP`)**  
+> **Chủ đề:** Rà soát các commit gần đây trên nhánh `develop` & Phản biện Kế hoạch Refactor toàn diện hệ thống QuizFast (giữ nguyên stack FastAPI + React 18).
 
 ---
 
-## 2. Phản biện & Mổ xẻ từ Red Team (Plan B - Muse AI)
-Muse AI đưa ra verdict: **APPROVE WITH BINDING REVISIONS** và chỉ ra 10 điểm ràng buộc sống còn:
+## PHẦN 1: BÁO CÁO AUDIT CÁC COMMIT GẦN NHẤT TRÊN DEVELOP (`a878067` → `c3b18ce`)
 
-1. **Auth & Quota:** Endpoint bắt buộc có `get_current_approved_user` + `@rate_limit` (handler phải có `request: Request`, tránh bài học L1 rate limit thành no-op) + Cost Guard.
-2. **Stateless Endpoint:** Endpoint chỉ tính toán và trả về, KHÔNG ghi database để tránh race condition và bypass ownership. Frontend patch và lưu qua luồng sửa set hiện có.
-3. **Validation Deterministic:**
-   - ID trả về ⊆ ID gửi lên (ID lạ bỏ, ID thiếu đưa vào failures).
-   - `example_vi` không trùng `definition`.
-   - Lọc ký tự lạ (Chinese characters).
-   - Cache key = `hash(term + definition + pos)`.
-4. **Inflection Matching cho từ vựng:** Chấp nhận biến thể hình thái (*run ➔ ran/running, study ➔ studied*), không so sánh cứng nguyên văn từ vựng để tránh loại oan câu ví dụ đúng.
-5. **Pin cứng Chunk Size = 15:** Cả frontend và backend thống nhất lô 15 từ. Max 50 items/request (trên 50 trả 400).
-6. **Không đụng N+1 Query trên LibraryHome:** Tính `example_missing_count` trực tiếp từ mảng thẻ của set đã tải hoặc state local, sau khi bù xong cập nhật count về 0 thì nút/tag biến mất tức thì không cần reload.
-7. **Component dùng chung `BatchFillModal`:** Một modal duy nhất hiển thị xác nhận, tiến trình theo lô, nút Hủy, tổng kết thành công/thất bại và Hoàn tác.
-8. **Sửa trigger bù IPA khi Edit:** CHỈ xử lý khi Lưu (không xử lý khi Mở form để tránh mutate bừa bãi). Nếu term đổi mà CMUdict tra không ra thì xóa IPA cũ (chống stale IPA).
-9. **Checkbox ImportModal:** Đặt ở bước Preview với nhãn động `Tự động tạo ví dụ AI cho N thẻ thiếu`. N=0 ẩn hẳn checkbox.
-10. **Quy trình kiểm thử & P6 Gate:** Chạy full suite frontend + backend; OpenCode/Hermes chỉ test báo PASS/FAIL; merge develop và gửi diff cho Muse rà soát trước khi squash merge sang main.
+### 1. Tổng quan & Kết luận sơ bộ
+- **Phạm vi rà soát:** 5 commit gần nhất trên `develop`:
+  1. `a878067`: `fix(tts): restore welcome preview audio, increase Kokoro timeout, and fix voice mismatch`
+  2. `e70ed89`: `fix(landing): remove Oxford 3000 claim, remove guest demo redirect loop, replace cat mascot with Popcat meme`
+  3. `7c45350`: `fix(ux): resolve typing 'i' modal collision and overhaul Google Sheets import UX`
+  4. `59ea400`: `fix(core): address Muse audit findings for macOS shortcuts, confetti rAF loop, and modal guards`
+  5. `c3b18ce`: `fix(ui): polish copy, standardize import button labels, replace alert popup, and rename demo labels`
+- **Phán quyết tổng (Verdict):** **CONDITIONAL PASS** (Chưa đủ điều kiện squash merge lên `main` do còn 1 lỗi mức Trung bình [TB-1] và 1 điểm desync giữa FE và BE).
 
 ---
 
-## 3. Đồng thuận tối hậu (Unanimous Consensus)
-Hai bộ não đạt đồng thuận tuyệt đối 100%. Antigravity tổng hợp 10 ràng buộc này thành `PLAN.md` để trình User duyệt 1 lần duy nhất theo đúng quy tắc Autonomy.
+### 2. Chi tiết các phát hiện từ Muse AI (Red Team)
+
+#### 🔴 TB-1 [Trung bình — CÒN MỞ, CHẶN MERGE LÊN MAIN]:
+- **Vị trí:** `frontend/src/services/kokoroClient.js` (dòng 215).
+- **Hiện tượng:** Trong commit `a878067`, phần sửa "voice mismatch" ở constructor `kokoroClient` đọc cấu hình từ `localStorage.getItem('quizfast_app_settings')`. Tuy nhiên, trong toàn bộ mã nguồn của dự án, key lưu cấu hình người dùng thực tế là `'quizlet_jenny_settings_v1'` (thông qua hàm `getAppSettings()` trong `storage.js`).
+- **Hậu quả thực tế:**
+  1. `localStorage.getItem('quizfast_app_settings')` luôn trả về `null`.
+  2. Người dùng đã chọn giọng biểu cảm (emotion) `energetic` hoặc `natural` vẫn bị đọc thành giọng mặc định `articulate` ở các lần phát âm đầu tiên trước khi `audioEngine` kịp gọi `setEmotion`.
+  3. **Nhiễm độc Cache IndexedDB cũ:** Cache IndexedDB trước đó đã lưu blob âm thanh Azure dưới key của Kokoro vẫn được `audioEngine` ưu tiên tìm kiếm (`audioEngine.js:1164-1167`) mà chưa được version-bump hay dọn dẹp (purge).
+  4. **Timeout không có watchdog:** Nâng timeout fallback của Kokoro từ 400/700ms lên 3000/5000ms mà không có cơ chế hủy (abort/cancel) khiến khi WebWorker bị treo, người dùng phải chịu tới ~5 giây im lặng.
+- **Biện pháp khắc phục bắt buộc:**
+  - Sửa `kokoroClient.js` constructor đọc trực tiếp qua `getAppSettings()`.
+  - Version-bump cache audio trong IndexedDB hoặc dọn dẹp các key Kokoro sinh trước commit `a878067`.
+  - Bổ sung cơ chế watchdog timeout kèm AbortController cho tác vụ synthesize.
+
+#### 🟡 TB-2 [Nhẹ → Tiềm ẩn]: Bất đồng bộ định danh "Demo" vs "Mẫu" giữa Frontend và Backend
+- **Vị trí:** `frontend/src/services/exportFolderEngine.js` vs `backend/routes/sync_routes.py` (dòng 53).
+- **Hiện tượng:** Commit `c3b18ce` đổi nhãn `DEMO_FOLDER_NAME` từ `"Thư mục Demo"` thành `"Thư mục Mẫu"`. Nhưng ở backend `sync_routes.py:53`, hằng số vẫn giữ nguyên `DEMO_FOLDER_NAME = "Thư mục Demo"`.
+- **Hậu quả:** Đối với các thư mục của người dùng cũ đã lưu trên DB hoặc LocalStorage mang tên cũ, việc đổi tên này chỉ đổi nhãn hiển thị mà không có cơ chế rename-on-load, dẫn đến việc cùng một thư mục mẫu tồn tại 2 tên gọi khác nhau giữa client và server khi đồng bộ đám mây.
+- **Biện pháp khắc phục:** Đồng bộ hằng số ở backend `sync_routes.py`, định danh duy nhất bằng `DEMO_FOLDER_ID = 'folder-demo'` và bổ sung hàm rename-on-load tự động.
+
+#### 🟡 TB-3 [Nhẹ]: Modal Guard Heuristic & Mã JS Inline thiếu Test tự động
+- **Vị trí:** `frontend/public/landing-quizfast-public.html` & `frontend/src/App.jsx`.
+- **Nhận định của Muse:**
+  - Trong chùm 5 commit, có tới 2 commit (`59ea400` và `c3b18ce`) là để đi vá các lỗi do các commit trước đó sinh ra (lỗi dead-key trên Mac Option+I, lỗi regex `curPos()`, lỗi Popcat fallback).
+  - Nguyên nhân gốc: Mã JavaScript inline trong `landing-quizfast-public.html` hiện có **0 test tự động**.
+  - Modal guard hiện tại phụ thuộc vào cả 12 biến state lẫn DOM query `[role="dialog"]`. Cần chuẩn hóa về một Modal Registry duy nhất để tránh lệch pha.
+
+---
+
+## PHẦN 2: TRANH BIỆN KẾ HOẠCH REFACTOR HỆ THỐNG (PLAN A vs PLAN A′)
+
+### 1. Đồng thuận cốt lõi (Unanimous Baseline)
+- **Không đổi ngôn ngữ / Không đập đi xây lại (No Rewrite):**
+  - Cả Antigravity và Muse đều nhất trí 100%: Nút thắt hiệu năng nằm ở **phía client** (parse/stringify JSON 542KB trên Main Thread, sync tải lại toàn bộ dữ liệu 2 lần/45 giây, re-render thrashing khi lật thẻ).
+  - Backend FastAPI + Python 3.12 + uvloop là I/O bound và đã xử lý đĩa/mạng rất tốt (~2-5ms cache hit). Viết lại bằng Go/Rust không giúp Azure TTS hay LLM nhanh hơn, mà lại đánh mất thư viện chuẩn `eng-to-ipa` (CMUdict).
+
+### 2. Bắt bẻ của Muse (Pre-Mortem & Chaos Critique) trên Plan A ban đầu
+Muse đưa ra 7 phản biện sắc bén và bác bỏ cách tiếp cận "Big-Bang Refactor":
+1. **Trụ 0 (Bị bỏ sót lớn nhất) — Giao thức Sync:**
+   - Hệ thống hiện tại gọi `/api/sync/data` tải toàn bộ dữ liệu (542KB) 2 lần mỗi 45 giây mà không có header `ETag / If-None-Match`. Trong khi backend đã viết sẵn endpoint `/api/sync/delta`. Đây là thủ phạm gây nghẽn băng thông và giật lag lớn nhất đã đo được, cần giải quyết đầu tiên.
+2. **Trụ 1 (IndexedDB Storage):**
+   - Nếu chuyển từ LocalStorage sang IndexedDB mà vẫn lưu **1 blob JSON khổng lồ** thì `JSON.parse` vẫn chạy trên Main Thread và vẫn gây khựng UI! Thắng lợi thực sự chỉ có khi lưu từng `set` thành các record riêng biệt qua Structured Clone.
+   - Chuyển sang async sẽ thay đổi contract của toàn bộ UI: Nguy cơ chớp trắng giao diện (FOUC) hoặc mất dữ liệu nếu người dùng tạo thẻ mới trong khi IDB chưa load xong. Bắt buộc phải có **Hydration Gate**.
+   - Cấm xóa LocalStorage ngay: Phải chạy cơ chế Dual-Write (ghi song song cả 2 nơi) trong ít nhất 2 release để đảm bảo an toàn 100%, kèm Web Lock / BroadcastChannel chống xung đột đa tab.
+3. **Trụ 2 (Virtualization cho `TermsList`):**
+   - Không nên vội vã đưa Virtualization vào ngay. Chiều cao của thẻ từ vựng là biến thiên (có thẻ có câu ví dụ, có thẻ không, có thẻ có ghi chú), đưa virtualization vào sẽ làm hỏng Ctrl+F và tính năng scroll tìm từ.
+   - Thủ phạm thực sự làm chậm là **re-render cả cây component**. Ưu tiên số 1 là **tách state `isFlipped` / audio và memoize**. Chỉ kích hoạt virtualization nếu sau khi memoize mà profiler vẫn ghi nhận long task > 50ms.
+4. **Trụ 3 (Phục vụ tĩnh Audio):**
+   - Nginx serve trực tiếp `cache/audio/` sẽ vô tình bỏ qua lớp kiểm tra quyền (Authentication/Rate limiting) của API TTS.
+   - Giải pháp chuẩn: Dùng cơ chế **`X-Accel-Redirect`** (FastAPI kiểm tra token <1ms, sau đó trả header nội bộ để Nginx đẩy file qua kernel `sendfile` 0ms CPU Python).
+5. **Trụ 4 (PostgreSQL):**
+   - Tạm hoãn (PARK) khỏi đợt refactor giao diện này để tập trung 100% tài nguyên làm mượt trải nghiệm học viên.
+
+---
+
+## PHẦN 3: KẾ HOẠCH HỢP NHẤT TỐI HẬU (PLAN A′ — 5 PHASES)
+
+Được thông qua với sự đồng thuận tuyệt đối (**UNANIMOUS CONSENSUS**) giữa Antigravity và Muse:
+
+```mermaid
+flowchart TD
+    P0["Phase 0: Quick Wins & Chốt chặn an toàn<br>(Sửa TB-1 + Sync ETag/Delta + Memoize state lật thẻ + Đo baseline)"]
+    P1["Phase 1: Async Storage Adapter<br>(Chuẩn hóa async contract + Hydration Gate chống chớp trắng)"]
+    P2["Phase 2: Di cư sang IndexedDB Độc Lập<br>(Lưu per-set record, Dual-write, WebLock đa tab, Safari Private Fallback)"]
+    P3["Phase 3: Tối ưu UI & Virtualization có điều kiện<br>(Xé nhỏ LearnMode/App, Virtualize chỉ khi profile còn long task)"]
+    P4["Phase 4: Tối ưu Audio Cache qua X-Accel-Redirect<br>(Bảo toàn JWT Auth + Nginx kernel sendfile 0ms CPU)"]
+
+    P0 --> P1 --> P2 --> P3 --> P4
+```
+
+### Các chốt chặn an toàn (Guards G1–G5) bắt buộc tuân thủ:
+- **G1 (Không xóa dữ liệu cũ):** Không bao giờ xóa sạch `localStorage` ở release đầu tiên chuyển sang IndexedDB. Giữ bản backup read-only.
+- **G2 (Data Integrity Checksum):** Quá trình di cư từ LocalStorage sang IndexedDB phải so khớp số lượng sets/cards và hash kiểm tra trước khi chuyển cờ đọc.
+- **G3 (Hydration Gate):** Giao diện chỉ bắt đầu render nội dung học khi Storage Adapter đã tải xong 100% dữ liệu vào bộ nhớ, hiển thị Skeleton loader thanh lịch chống chớp trắng.
+- **G4 (Graceful Fallback):** Khi chạy trên Safari Private Browsing hoặc trình duyệt vô hiệu hóa IndexedDB, tự động fallback an toàn về LocalStorage/In-Memory mà không văng lỗi.
+- **G5 (Thước đo hiệu năng thực tế):**
+  - Không có Long Task nào > 50ms khi lật hoặc chấm thẻ (Đạt 60fps/120fps mượt mà).
+  - Tương tác INP (Interaction to Next Paint) < 200ms.
+  - Audio cache hit phát lại < 50ms.

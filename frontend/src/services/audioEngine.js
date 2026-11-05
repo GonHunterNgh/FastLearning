@@ -1160,18 +1160,18 @@ export class AudioEngine {
     const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
     this.activeAbortController = abortController;
 
-    // Tìm buffer hoặc blob cache (hỗ trợ cả kokoroKey lẫn azureKey để không bị miss cache)
-    const effectiveBufferKey = this.audioBufferCache.has(kokoroKey)
-      ? kokoroKey
+    // Tìm buffer hoặc blob cache (ưu tiên đúng voice/emotion key để tránh lẫn giọng)
+    const effectiveBufferKey = useKokoro
+      ? (this.audioBufferCache.has(kokoroKey) ? kokoroKey : cacheKey)
       : (this.audioBufferCache.has(azureKey) ? azureKey : cacheKey);
-    const existingBlobUrl = this.blobCache.get(effectiveBufferKey) || this.blobCache.get(kokoroKey) || this.blobCache.get(azureKey) || null;
+    const existingBlobUrl = this.blobCache.get(effectiveBufferKey) || (useKokoro ? this.blobCache.get(kokoroKey) : this.blobCache.get(azureKey)) || null;
 
     if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(effectiveBufferKey)) {
       if (currentToken !== this.playbackToken) return;
       return this._playFromBuffer(effectiveBufferKey, useKokoro, numericSpeed, audioCtx, existingBlobUrl);
     }
 
-    let audioUrl = this.blobCache.get(effectiveBufferKey) || this.blobCache.get(kokoroKey) || this.blobCache.get(azureKey) || null;
+    let audioUrl = this.blobCache.get(effectiveBufferKey) || (useKokoro ? this.blobCache.get(kokoroKey) : this.blobCache.get(azureKey)) || null;
 
     if (!audioUrl && this.inFlightAudioPromises.has(cacheKey)) {
       try {
@@ -1190,16 +1190,29 @@ export class AudioEngine {
             // synthesize() với isPrefetch = false:
             // 1. Nếu từ đó đang gen dở trong worker ngầm: gắn Promise dùng chung ngay
             // 2. Nếu từ đó đang nằm trong prefetch queue: pre-empt ưu tiên gen ngay lập tức
-            // 3. Cho Kokoro đủ thời gian (5000ms, nếu busy 3000ms) để hoàn tất tổng hợp giọng chính xác
-            // Chỉ fallback sang server khi worker thực sự bị treo hoặc lỗi.
+            // 3. Ngân sách timeout hợp lý:
+            // Khi rảnh: 3000ms là đủ để worker tổng hợp xong.
+            // Khi worker đang bận (isBusy): cho 4000ms để preemption kịp nhường hàng đợi, tránh cascade fallback.
+            // Kèm watchdog dọn dẹp timeout và giải phóng queue worker khi timeout.
             const isBusy = Boolean(kokoroClient && typeof kokoroClient.isWorkerBusy === 'function' && kokoroClient.isWorkerBusy());
-            const timeoutMs = isBusy ? 3000 : 5000;
+            const timeoutMs = isBusy ? 4000 : 3000;
             const kokoroEmotion = settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
+            let timeoutId = null;
             const kokoroPromise = kokoroClient.synthesize(text, kokoroVoice, rate, false, kokoroEmotion);
-            const timeoutPromise = new Promise((_, reject) =>
-              setTimeout(() => reject(new Error('KOKORO_SYNTHESIS_TIMEOUT')), timeoutMs)
-            );
-            const blob = await Promise.race([kokoroPromise, timeoutPromise]);
+            const timeoutPromise = new Promise((_, reject) => {
+              timeoutId = setTimeout(() => {
+                if (kokoroClient && typeof kokoroClient.clearPrefetchQueue === 'function') {
+                  kokoroClient.clearPrefetchQueue();
+                }
+                reject(new Error('KOKORO_SYNTHESIS_TIMEOUT'));
+              }, timeoutMs);
+            });
+            let blob;
+            try {
+              blob = await Promise.race([kokoroPromise, timeoutPromise]);
+            } finally {
+              if (timeoutId) clearTimeout(timeoutId);
+            }
             if (currentToken !== this.playbackToken) return null;
             const createdUrl = await this.ingestAudioBlob(text, kokoroVoice, blob, true, cacheKey);
             return createdUrl;

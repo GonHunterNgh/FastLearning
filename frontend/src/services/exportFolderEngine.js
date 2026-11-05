@@ -97,11 +97,17 @@ export function migrateAndEnsureFolders(sets = [], folders = []) {
   }
 
   // Dọn dẹp setIds không còn tồn tại (self-healing).
+  // Tự động rename-on-load cho DEMO_FOLDER_ID từ "Thư mục Demo" cũ sang "Thư mục Mẫu" chuẩn.
   // KHÔNG bao giờ tự ý hồi sinh thư mục đã xóa hay ép buộc tạo thư mục demo.
   const nextFolders = effectiveFolders.map((f) => {
+    let name = f.name;
+    if (f.id === DEMO_FOLDER_ID && f.name === 'Thư mục Demo') {
+      name = DEMO_FOLDER_NAME;
+    }
     let setIds = Array.isArray(f.setIds) ? f.setIds.filter((id) => liveSetIds.has(id)) : [];
     return {
       ...f,
+      name,
       setIds,
     };
   });
