@@ -121,10 +121,46 @@ flowchart TD
   - Tích hợp `HydrationGate` vào `frontend/src/App.jsx`.
   - Tests: Frontend 451/451 passed (tăng 13 test cases, 0 lỗi), Backend 319/319 passed. Build Vite: 2.83s. Đã push `origin develop`.
 
-### Phase 2: Thống nhất Kiến Trúc (Consensus với Muse AI Red Team)
-- **Verdict từ Muse AI:** **PASS WITH CONDITIONS** (Đồng thuận kiến trúc per-set IndexedDB + Dual-Write + WebLock + Safari Fallback).
-- **Điều kiện sửa đổi thiết kế bắt buộc (C1 & C2):**
-  1. **C1 (Giữ nguyên `app_settings` trong LocalStorage):** `getAppSettings()` là API đồng bộ bị gọi từ constructor của nhiều service (như `kokoroClient.js`, `audioEngine.js`). KHÔNG đưa `app_settings` vào IndexedDB bất đồng bộ để tránh phá vỡ các constructor này.
-  2. **C2 (Web Locks API + BroadcastChannel):** BroadcastChannel chỉ dùng làm notification event. Để serialize concurrent writes giữa nhiều tab mở cùng lúc, BẮT BUỘC dùng `navigator.locks.request` (Web Locks API) với graceful fallback nếu trình duyệt không hỗ trợ Web Locks.
-  3. **C3 (Dual-Write An Toàn):** Ghi vào IndexedDB trước, sau đó debounce ghi vào LocalStorage làm bản sao backup. Không xóa LocalStorage key cũ trong suốt Phase 2.
-  4. **C4 (Safari Private Fallback):** Bọc toàn bộ tương tác IndexedDB trong safe-wrapper. Nếu ném QuotaExceeded hoặc SecurityError (Safari Private), cắm cờ `isIdbAvailable = false` và fallback trong suốt về LocalStorage.
+### Phase 2: Hoàn thành & Tiếp thu 100% 7 Binding Amendments (A1–A7) + N1–N3
+- **Phán quyết từ Muse AI:** **UNANIMOUS CONSENSUS** (Đạt Substance 100% tại commit `7fa9cac` và `4e8cfd7`).
+- **Các điểm tiếp thu cốt lõi:**
+  - **A1:** `app_settings` và `active_set_id` lưu trữ vĩnh viễn ở `localStorage` để các sync readers (`kokoroClient`, `audioEngine`, `api.js`) không bị phá vỡ. `setMetadata('app_settings')` bị hard-reject trong IndexedDB.
+  - **A2:** Web Locks API (`navigator.locks.request`) kèm Soft-Lock Heartbeat fallback (Safari < 16) + Optimistic concurrency với trường `_rev` + BroadcastChannel invalidation payload `{ v: 1, type, setId, rev, originTabId }` + Cross-tab Storage Event fallback (Safari < 15.4) + Bầu Leader duy nhất cho Server Sync (`quizfast_sync_leader`).
+  - **A3:** Write-Probe thực tế lúc boot (`detectStorageMode()`) phân loại chính xác `idb | localstorage | memory`. Chế độ memory kích hoạt cảnh báo Toast cho người dùng. QuotaExceededError được bắt riêng để hạ cấp an toàn mà không làm mất bài học.
+  - **A4:** Deep Checksum kiểm tra toàn vẹn (`setCount`, `cardCount`, `srsCardCount`, `folderCount`, `referentialIntegrity`, `hash` FNV-1a 32-bit). Staging semantics: IDB là write-only cho đến khi verification hoàn tất.
+  - **A5:** `atomicDeleteSet(setId)` trong 1 transaction spanning `['sets', 'folders', 'metadata']` xóa set, gỡ khỏi `folder.setIds`, và xóa `active_set_id`. Strict SRS write (`updateCardSRSAsync`) await trực tiếp IDB `tx.oncomplete` (zero debounce). Dual-write LocalStorage flush đồng bộ khi ẩn tab/đóng trang (`visibilitychange`/`pagehide`).
+  - **A6:** `data_rev` đơn điệu lưu song song trên IDB và LocalStorage. Boot reconciliation so sánh `idb_data_rev` vs `ls_data_rev`: bên cao hơn thắng và đồng bộ sang bên thua.
+  - **A7:** Singleton connection với `onversionchange` tự đóng kết nối để không block upgrade schema từ tab khác. Cấm await việc ngoài IDB bên trong tx. So sánh object theo `.id`.
+  - **Đóng 3 Residual Notes (N1–N3 tại commit `4e8cfd7`):**
+    - **N1:** `updateCardSRSAsync` kiểm tra `putSuccess`: nếu rev conflict (`false`) -> KHÔNG bump `data_rev`, KHÔNG broadcast, tự động đọc lại fresh set từ IDB để hòa giải in-memory state.
+    - **N2:** Verify migration bổ sung so sánh `folderCount` và `referentialIntegrity === true`.
+    - **N3:** Gắn trực tiếp `pagehide` và `visibilitychange` flush đồng bộ ngay trong `storageAdapter.js`.
+
+### Phase 3: Hoàn thành & Verified
+- **Commit:** `fe420ce` (`refactor(ui): decompose LearnMode into modular memoized components (Phase 3)`).
+- **Nghiệm thu:**
+  - Tách nhỏ monolith `LearnMode.jsx` (từ 1893 dòng giảm 593 dòng xuống còn 1300 dòng).
+  - Tách 3 memoized subcomponents:
+    - `Card3DContainer.jsx`: Lật thẻ 3D CSS `transform-style: preserve-3d`, backface-visibility hidden, zero long-task.
+    - `SRSFeedbackBar.jsx`: Thanh chấm điểm Thuộc/Chưa thuộc kèm Two-Flag Relearning indicator (`1/2` badge), hotkeys bàn phím (1-4, Space, Enter).
+    - `StudyActionBar.jsx`: Thanh công cụ thao tác học (Xáo trộn, Tự động phát âm thanh, Chế độ tập trung Fullscreen).
+  - Đảm bảo 100% regression tests pass (bao gồm UI, hotkeys, Two-Flag, theme tokens).
+
+### Phase 4: Hoàn thành & Verified
+- **Commit:** `6702109` (`feat(tts): add X-Accel-Redirect zero-cpu audio serving (Phase 4)`).
+- **Nghiệm thu:**
+  - Cấu hình backend: `ENABLE_X_ACCEL_REDIRECT` và `X_ACCEL_PREFIX = '/internal-audio/'` trong `backend/config.py`.
+  - Service audio: Xây dựng `make_cached_audio_response()` trong `backend/services/audio_serve.py`.
+  - Endpoint TTS: Tích hợp vào `backend/routes/tts_routes.py` (cả `/api/tts/batch` và `/api/tts/cached-audio/{hash}`).
+  - Test tự động: Xây dựng `backend/tests/test_x_accel_audio.py` kiểm chứng đầy đủ các kịch bản Nginx proxy mode và direct streaming fallback mode.
+
+---
+
+## PHẦN 5: TỔNG KẾT NGHIỆM THU TOÀN DIỆN & SẴN SÀNG MERGE
+- **Trạng thái nhánh develop:** Tip tại commit `4e8cfd7`.
+- **Chất lượng kiểm thử:**
+  - **Frontend:** `476/476 passed` (0 failed, 100% xanh).
+  - **Backend:** `322/322 passed` (0 failed, 100% xanh).
+  - **Build Vite:** `✓ built in 2.63s` (0 lỗi compile).
+- **Tranh biện Đa Não:** Antigravity Orchestrator và Muse AI Red Team đã đạt **UNANIMOUS CONSENSUS** trên toàn bộ 5 Phase.
+- **Quy tắc Clean Git:** Toàn bộ công việc thực hiện trên nhánh `develop`. Khi User duyệt, thực hiện Squash Merge sạch sẽ lên `main`.
