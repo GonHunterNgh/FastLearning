@@ -48,10 +48,17 @@ import { assignSetToFolder, createFolder, updateFolder, deleteFolder, removeSetF
 import { parseCardTerm } from './services/termParser';
 import { Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2, RefreshCw } from 'lucide-react';
 import ErrorBoundary from './components/ErrorBoundary';
+import HydrationGate from './components/HydrationGate';
 import ToastStack from './components/ToastStack';
 import { toast } from './services/toast';
 import HelpModal from './components/HelpModal';
 import { useConfirm } from './components/ConfirmProvider';
+import {
+  initStorageAdapter,
+  getSetsAsync,
+  getFoldersAsync,
+  getAppSettingsAsync,
+} from './services/storageAdapter';
 import {
   hasCompletedPushOnboarding,
   markPushOnboardingDone,
@@ -100,6 +107,47 @@ export default function App() {
     return migrated[0]?.id || null;
   });
   const [showLibrary, setShowLibrary] = useState(false);
+  const [isHydrated, setIsHydrated] = useState(false);
+
+  // Hydration Gate: nạp dữ liệu bất đồng bộ từ Storage Adapter (IndexedDB/LocalStorage)
+  useEffect(() => {
+    let mounted = true;
+    initStorageAdapter()
+      .then(async () => {
+        if (!mounted) return;
+        try {
+          const [loadedSets, loadedFolders, loadedSettings] = await Promise.all([
+            getSetsAsync(),
+            getFoldersAsync(),
+            getAppSettingsAsync(),
+          ]);
+          if (mounted) {
+            if (Array.isArray(loadedSets) && loadedSets.length > 0) {
+              setSets(loadedSets);
+            }
+            if (Array.isArray(loadedFolders) && loadedFolders.length > 0) {
+              setFolders(migrateAndEnsureFolders(loadedSets || sets, loadedFolders));
+            }
+            if (loadedSettings) {
+              setAppSettings(loadedSettings);
+            }
+          }
+        } catch (err) {
+          console.warn('Hydration load warning:', err);
+        } finally {
+          if (mounted) {
+            setIsHydrated(true);
+          }
+        }
+      })
+      .catch(() => {
+        if (mounted) setIsHydrated(true);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const setsRef = useRef(sets);
   useEffect(() => {
@@ -1810,7 +1858,8 @@ export default function App() {
   };
 
   return (
-    <div className="app-layout">
+    <HydrationGate isHydrated={isHydrated}>
+      <div className="app-layout">
       <Header
         sets={filteredSets}
         activeSetId={activeSet?.id}
@@ -2288,6 +2337,7 @@ export default function App() {
 
       <ToastStack />
     </div>
+  </HydrationGate>
   );
 }
 
