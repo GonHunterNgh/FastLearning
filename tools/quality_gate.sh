@@ -28,6 +28,7 @@ const standardGlobals = new Set([
   'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'fetch', 'Headers',
   'Request', 'Response', 'URL', 'URLSearchParams', 'CustomEvent', 'Date', 'Math',
   'Number', 'String', 'Boolean', 'Array', 'Object', 'Set', 'Map', 'Promise', 'Error',
+  'TypeError', 'RangeError', 'BroadcastChannel',
   'JSON', 'encodeURIComponent', 'decodeURIComponent', 'parseInt', 'parseFloat',
   'isNaN', 'isFinite', 'event', 'alert', 'confirm', 'prompt', 'requestAnimationFrame',
   'cancelAnimationFrame', 'location', 'history', 'undefined', 'Notification',
