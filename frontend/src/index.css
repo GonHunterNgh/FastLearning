@@ -1180,8 +1180,6 @@ body {
   height: 100%;
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
-  -webkit-transform-style: preserve-3d;
-  transform-style: preserve-3d;
   border-radius: var(--radius-lg);
   display: flex;
   flex-direction: column;
@@ -1761,6 +1759,8 @@ button svg,
 }
 
 .term-card-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 84px;
   background: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
@@ -1772,6 +1772,10 @@ button svg,
   gap: 24px;
   align-items: center;
   transition: all 0.2s ease;
+}
+
+.term-card-row.is-searching {
+  content-visibility: visible !important;
 }
 
 .term-card-row:hover {
@@ -4610,6 +4614,34 @@ select:focus {
 }
 
 @media (max-width: 768px) {
+  /* Tối ưu 60-120fps trên iPhone & Android: tắt backdrop-filter GPU shader trong không gian 3D */
+  [data-theme="light"] .card-face,
+  [data-theme="light"] .card-face.card-back {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: #ffffff !important;
+  }
+
+  /* Anti-Zoom iOS Safari & Touch Target Ergonomics */
+  input, textarea, select, .form-input, .form-textarea, .lobby-deck-select {
+    font-size: 16px !important;
+  }
+
+  /* QuizMode: Ẩn deck selector trên header khi đang làm bài trên mobile để chống tràn thanh điều hướng */
+  .quiz-header-deck-select {
+    display: none !important;
+  }
+
+  /* LibraryHome: gom gọn action bar cho mobile */
+  .lib-action-bar {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  .lib-action-bar .btn {
+    flex: 1 1 calc(50% - 8px) !important;
+    min-height: 44px !important;
+  }
+
   /* Header adjustments */
   .header-container {
     padding: 0 12px;
@@ -4827,11 +4859,20 @@ select:focus {
     display: none !important;
   }
 
-  /* Logo header đã về được Thư viện nên ẩn hẳn nút mũi tên trên mobile.
-     Desktop giữ nguyên. */
-  .mode-back-btn,
+  /* Mobile: Hiển thị lại nút Back về Thư viện cho PWA Standalone */
+  .mode-back-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    padding: 0 10px !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    border-radius: var(--radius-md) !important;
+  }
   .mode-back-btn .mode-label {
-    display: none !important;
+    display: inline-block !important;
   }
 
   /* Grid 2x2 cho 4 chức năng: hàng 1 Flashcard + Ghép thẻ, hàng 2 Chính tả + Luyện thi */
@@ -5127,10 +5168,16 @@ select:focus {
     gap: 6px !important;
   }
 
+  .modal-dialog {
+    max-height: 94vh !important;
+    max-height: 94dvh !important;
+  }
+
   .modal-body {
     padding: 12px !important;
     overflow-y: auto !important;
     max-height: calc(94vh - 100px) !important;
+    max-height: calc(94dvh - 100px) !important;
   }
 
   .create-set-modal-body,
@@ -5140,7 +5187,7 @@ select:focus {
   }
 
   .modal-footer {
-    padding: 10px 14px !important;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)) 14px !important;
     gap: 8px !important;
   }
 

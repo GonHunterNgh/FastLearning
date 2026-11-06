@@ -181,8 +181,19 @@ function LearnMode({
   const [isDragging, setIsDragging] = useState(false);
   const [swipeDirection, setSwipeDirection] = useState(null);
 
-  const prevCardIdRef = useRef(null);
+  const prevOccurrenceKeyRef = useRef(null);
+  const cardPresentationIdRef = useRef(0);
+  const lastCardIdRef = useRef(null);
   const prevShowingEnglishRef = useRef(false);
+  const cardInnerRef = useRef(null);
+  const dragOffsetRef = useRef(0);
+  const ratingLockRef = useRef(false);
+
+  // Đếm sequence trình chiếu đơn điệu (chỉ tăng, không đi lùi kể cả khi undo hoặc lặp thẻ) (D3)
+  if (currentCard?.id && currentCard.id !== lastCardIdRef.current) {
+    lastCardIdRef.current = currentCard.id;
+    cardPresentationIdRef.current += 1;
+  }
 
   // Prefetch: nạp danh sách thẻ vào engine khi mở học phần hoặc khi đổi phạm vi lọc (scope)
   useEffect(() => {
@@ -390,14 +401,15 @@ function LearnMode({
   useEffect(() => {
     if (!autoPlay || !currentCard) return;
 
+    const occurrenceKey = `${currentCard.id}:pres_${cardPresentationIdRef.current}`;
     const isShowingEnglish = !isDefinitionFirst ? !isFlipped : isFlipped;
-    const isNewCard = prevCardIdRef.current !== currentCard.id;
+    const isNewOccurrence = prevOccurrenceKeyRef.current !== occurrenceKey;
     const justAppearedEnglish =
       (!prevShowingEnglishRef.current && isShowingEnglish) ||
-      (isNewCard && isShowingEnglish);
+      (isNewOccurrence && isShowingEnglish);
 
     // Update state tracking refs
-    prevCardIdRef.current = currentCard.id;
+    prevOccurrenceKeyRef.current = occurrenceKey;
     prevShowingEnglishRef.current = isShowingEnglish;
 
     if (justAppearedEnglish) {
@@ -407,7 +419,7 @@ function LearnMode({
   }, [currentCard?.id, isFlipped, autoPlay, isDefinitionFirst, parsedFront?.cleanWord, currentCard?.term, handleSpeak]);
 
   // Generate IPA on-demand
-  const handleCreateIpa = async (card, e) => {
+  const handleCreateIpa = useCallback(async (card, e) => {
     if (e) e.stopPropagation();
     if (!card || loadingIpaId === card.id) return;
 
@@ -427,7 +439,7 @@ function LearnMode({
     } finally {
       setLoadingIpaId(null);
     }
-  };
+  }, [loadingIpaId, onUpdateCardIpa, updateCardInSession]);
 
   // Wrapped onUpdateCardIpa handler to immediately update local reviewQueue when triggered from TermsList
   const handleUpdateCardIpaLocal = useCallback(
@@ -467,7 +479,7 @@ function LearnMode({
   );
 
   // Translate example sentence on-demand
-  const handleTranslateCardExample = async (card, e, customSentence = null) => {
+  const handleTranslateCardExample = useCallback(async (card, e, customSentence = null) => {
     if (e) {
       e.stopPropagation();
     }
@@ -491,7 +503,7 @@ function LearnMode({
     } finally {
       setTranslatingCardId(null);
     }
-  };
+  }, [translatingCardId, parsedFront?.exampleText, handleUpdateCardLocal]);
 
   // Quick Edit Card Modal State
   const [editingCard, setEditingCard] = useState(null);
@@ -600,8 +612,26 @@ function LearnMode({
     [sessionRecordAnswer, currentCard?.id]
   );
 
+  // Safely rate card with concurrency / double-rate lock (L3)
+  const attemptRate = useCallback(
+    (isKnown) => {
+      if (ratingLockRef.current) return;
+      ratingLockRef.current = true;
+      cardPresentationIdRef.current += 1;
+      try {
+        handleRate(isKnown);
+      } finally {
+        setTimeout(() => {
+          ratingLockRef.current = false;
+        }, 600);
+      }
+    },
+    [handleRate]
+  );
+
   // Undo last rated card (Ctrl+Z / button)
   const handleUndo = useCallback(() => {
+    cardPresentationIdRef.current += 1;
     if (sessionUndoLastAnswer && sessionUndoLastAnswer()) {
       toast('↩ Đã hoàn tác thẻ vừa chấm', { type: 'info', key: 'undo-card', duration: 2000 });
     }
@@ -655,7 +685,19 @@ function LearnMode({
         if (e.cancelable) {
           e.preventDefault();
         }
-        setDragOffset(diffX);
+        dragOffsetRef.current = diffX;
+        if (cardInnerRef.current) {
+          cardInnerRef.current.style.transform = `translateX(${diffX}px) rotate(${diffX * 0.08}deg)`;
+          if (diffX > 15) {
+            cardInnerRef.current.classList.add('swipe-tint-right');
+            cardInnerRef.current.classList.remove('swipe-tint-left');
+          } else if (diffX < -15) {
+            cardInnerRef.current.classList.add('swipe-tint-left');
+            cardInnerRef.current.classList.remove('swipe-tint-right');
+          } else {
+            cardInnerRef.current.classList.remove('swipe-tint-right', 'swipe-tint-left');
+          }
+        }
       }
       // If user is scrolling vertically -> do not block, allow smooth native browser scroll
     };
@@ -670,30 +712,47 @@ function LearnMode({
 
     const isHorizontalSwipe = touchDirectionRef.current === 'horizontal';
     const threshold = 65; // px threshold for swipe
+    const currentDrag = dragOffsetRef.current;
 
-    if (isHorizontalSwipe && dragOffset > threshold) {
+    if (isHorizontalSwipe && currentDrag > threshold) {
       // Swiped Right -> THUỘC (Know)
       setSwipeDirection('right');
+      if (cardInnerRef.current) {
+        cardInnerRef.current.style.transform = '';
+      }
       setTimeout(() => {
-        handleRate(true);
-        setDragOffset(0);
+        attemptRate(true);
+        dragOffsetRef.current = 0;
         setSwipeDirection(null);
         touchMovedRef.current = false;
         touchDirectionRef.current = null;
+        if (cardInnerRef.current) {
+          cardInnerRef.current.classList.remove('swipe-tint-right', 'swipe-tint-left');
+        }
       }, 220);
-    } else if (isHorizontalSwipe && dragOffset < -threshold) {
+    } else if (isHorizontalSwipe && currentDrag < -threshold) {
       // Swiped Left -> CHƯA THUỘC (Still Learning)
       setSwipeDirection('left');
+      if (cardInnerRef.current) {
+        cardInnerRef.current.style.transform = '';
+      }
       setTimeout(() => {
-        handleRate(false);
-        setDragOffset(0);
+        attemptRate(false);
+        dragOffsetRef.current = 0;
         setSwipeDirection(null);
         touchMovedRef.current = false;
         touchDirectionRef.current = null;
+        if (cardInnerRef.current) {
+          cardInnerRef.current.classList.remove('swipe-tint-right', 'swipe-tint-left');
+        }
       }, 220);
     } else {
       // Released without reaching threshold or vertical scroll -> Spring back to center
-      setDragOffset(0);
+      dragOffsetRef.current = 0;
+      if (cardInnerRef.current) {
+        cardInnerRef.current.style.transform = '';
+        cardInnerRef.current.classList.remove('swipe-tint-right', 'swipe-tint-left');
+      }
       setTimeout(() => {
         touchMovedRef.current = false;
         touchDirectionRef.current = null;
@@ -731,6 +790,7 @@ function LearnMode({
     handleStudyAllCards,
     handleFlip,
     handleRate,
+    attemptRate,
     handleSpeak,
     handleToggleCardStar,
   };
@@ -739,9 +799,11 @@ function LearnMode({
     const handleKeyDown = (e) => {
       const state = keydownStateRef.current;
       if (
+        e.isComposing ||
         ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) ||
         e.target.isContentEditable ||
-        state.editingCard
+        state.editingCard ||
+        document.querySelector('.modal-overlay, .modal-backdrop, [role="dialog"]')
       ) {
         return;
       }
@@ -771,10 +833,10 @@ function LearnMode({
         state.handleFlip();
       } else if (e.key === '1' || e.key === 'ArrowLeft') {
         e.preventDefault();
-        state.handleRate(false); // Chưa thuộc
+        state.attemptRate ? state.attemptRate(false) : state.handleRate(false); // Chưa thuộc
       } else if (e.key === '2' || e.key === 'ArrowRight') {
         e.preventDefault();
-        state.handleRate(true); // Thuộc
+        state.attemptRate ? state.attemptRate(true) : state.handleRate(true); // Thuộc
       } else if (e.key === 's' || e.key === 'S') {
         e.preventDefault();
         // Speak English word
@@ -1122,6 +1184,7 @@ function LearnMode({
             isDefinitionFirst={isDefinitionFirst}
             examplePlacement={examplePlacement}
             cardPerspectiveBoxRef={cardPerspectiveBoxRef}
+            cardInnerRef={cardInnerRef}
             isDragging={isDragging}
             dragOffset={dragOffset}
             swipeDirection={swipeDirection}
@@ -1149,7 +1212,8 @@ function LearnMode({
           <SRSFeedbackBar
             handleUndo={handleUndo}
             canUndo={canUndo}
-            handleRate={handleRate}
+            handleRate={attemptRate}
+            disabled={Boolean(swipeDirection)}
             currentIndex={currentIndex}
             totalCards={totalCards}
             handleShuffle={handleShuffle}

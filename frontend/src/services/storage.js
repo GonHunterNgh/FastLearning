@@ -745,10 +745,87 @@ export function saveRecentLearnedCards(cards) {
 
 const SESSION_PROGRESS_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 ngày TTL
 
+export const sessionProgressMemoryCache = new Map();
+let sessionProgressWriteTimer = null;
+let pendingSessionProgressWrites = false;
+
+export function flushPendingSessionProgress() {
+  if (!pendingSessionProgressWrites || typeof localStorage === 'undefined') return;
+  if (sessionProgressWriteTimer) {
+    clearTimeout(sessionProgressWriteTimer);
+    sessionProgressWriteTimer = null;
+  }
+  pendingSessionProgressWrites = false;
+
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_SESSION_PROGRESS);
+    let all = {};
+    if (raw) {
+      try {
+        all = JSON.parse(raw) || {};
+      } catch {
+        all = {};
+      }
+    }
+
+    for (const [k, p] of sessionProgressMemoryCache.entries()) {
+      if (p === null) {
+        delete all[k];
+      } else {
+        all[k] = p;
+      }
+    }
+
+    try {
+      localStorage.setItem(STORAGE_KEY_SESSION_PROGRESS, JSON.stringify(all));
+    } catch (quotaErr) {
+      console.warn('Quota exceeded saving session progress, pruning stale sets:', quotaErr);
+      try {
+        const entries = Object.entries(all).sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
+        const pruned = Object.fromEntries(entries.slice(0, 5));
+        localStorage.setItem(STORAGE_KEY_SESSION_PROGRESS, JSON.stringify(pruned));
+      } catch {
+        try {
+          localStorage.removeItem(STORAGE_KEY_SESSION_PROGRESS);
+        } catch {}
+      }
+    }
+  } catch (e) {
+    console.error('Error flushing session progress', e);
+  }
+}
+
+// Auto-flush on visibilitychange (hidden state) and pagehide
+if (typeof window !== 'undefined') {
+  window.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushPendingSessionProgress();
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    flushPendingSessionProgress();
+  });
+}
+
 export function getSessionProgress(setId) {
   if (!setId || (typeof setId !== 'string' && typeof setId !== 'number') || typeof localStorage === 'undefined') return null;
   const key = String(setId).trim();
   if (!key) return null;
+
+  // 1. Kiểm tra RAM cache trước
+  if (sessionProgressMemoryCache.has(key)) {
+    const cached = sessionProgressMemoryCache.get(key);
+    if (!cached || typeof cached !== 'object') return null;
+    const age = Date.now() - (cached.updatedAt || 0);
+    if (age > SESSION_PROGRESS_MAX_AGE_MS) {
+      sessionProgressMemoryCache.delete(key);
+      clearSessionProgress(key);
+      return null;
+    }
+    return JSON.parse(JSON.stringify(cached));
+  }
+
+  // 2. Nếu RAM chưa có, đọc từ localStorage
   try {
     const raw = localStorage.getItem(STORAGE_KEY_SESSION_PROGRESS);
     if (!raw) return null;
@@ -782,7 +859,9 @@ export function getSessionProgress(setId) {
       } catch {}
       return null;
     }
-    return progress;
+
+    sessionProgressMemoryCache.set(key, progress);
+    return JSON.parse(JSON.stringify(progress));
   } catch (e) {
     console.error('Error getting session progress', e);
     return null;
@@ -802,15 +881,6 @@ export function saveSessionProgress(setId, options = {}) {
     date = null,
   } = options || {};
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_SESSION_PROGRESS);
-    let all = {};
-    if (raw) {
-      try {
-        all = JSON.parse(raw) || {};
-      } catch {
-        all = {};
-      }
-    }
     const todayStr = new Date().toISOString().split('T')[0];
     const today = (typeof date === 'string' && date.trim()) ? date.trim() : todayStr;
     const isExplicitPastDate = Boolean(typeof date === 'string' && date.trim() && date.trim() < todayStr);
@@ -840,7 +910,7 @@ export function saveSessionProgress(setId, options = {}) {
       ? masteryFlagsById
       : {};
 
-    all[key] = {
+    const progressData = {
       remainingCardIds: cleanRemaining,
       studiedCardIds: cleanStudied,
       forgottenCardIds: cleanForgotten,
@@ -849,20 +919,16 @@ export function saveSessionProgress(setId, options = {}) {
       date: today,
       updatedAt: pastTimestamp,
     };
-    try {
-      localStorage.setItem(STORAGE_KEY_SESSION_PROGRESS, JSON.stringify(all));
-    } catch (quotaErr) {
-      console.warn('Quota exceeded saving session progress, pruning stale sets:', quotaErr);
-      try {
-        // Cắt tỉa giữ duy nhất set hiện tại
-        localStorage.setItem(STORAGE_KEY_SESSION_PROGRESS, JSON.stringify({ [key]: all[key] }));
-      } catch (secondErr) {
-        // Phòng hộ tối đa: nếu vẫn tràn, xóa key để giải phóng bộ nhớ
-        try {
-          localStorage.removeItem(STORAGE_KEY_SESSION_PROGRESS);
-        } catch {}
-      }
+
+    sessionProgressMemoryCache.set(key, progressData);
+    pendingSessionProgressWrites = true;
+
+    if (sessionProgressWriteTimer) {
+      clearTimeout(sessionProgressWriteTimer);
     }
+    sessionProgressWriteTimer = setTimeout(() => {
+      flushPendingSessionProgress();
+    }, 150);
   } catch (e) {
     console.error('Error saving session progress', e);
   }
@@ -872,6 +938,7 @@ export function clearSessionProgress(setId) {
   if (!setId || (typeof setId !== 'string' && typeof setId !== 'number') || typeof localStorage === 'undefined') return;
   const key = String(setId).trim();
   if (!key) return;
+  sessionProgressMemoryCache.delete(key);
   try {
     const raw = localStorage.getItem(STORAGE_KEY_SESSION_PROGRESS);
     if (!raw) return;

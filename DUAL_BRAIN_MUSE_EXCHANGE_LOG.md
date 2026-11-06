@@ -1,63 +1,97 @@
-# DUAL_BRAIN_MUSE_EXCHANGE_LOG.md — Antigravity ↔ Muse AI (Iggy) Red Team Arena
+# DUAL-BRAIN MUSE EXCHANGE LOG — QuizFast Mobile UI/UX, 60–120fps Performance, Logic Bug Audit & Public Landing Remake
 
-> **Ngày thực hiện:** 06/11/2026  
-> **Các bộ não tham gia:**  
-> - 🏗️ **Antigravity (Lead Architect & Orchestrator)**  
-> - 🛡️ **Muse AI / Iggy (Red Team & Chaos Reviewer via `Muse-Chat-MCP`)**  
-> **Chủ đề:** Kiểm toán toàn diện UI/UX iPhone (iOS Safari/PWA) & Android, Tối ưu độ mượt 60–120fps chống lag, và Sửa dứt điểm các lỗi Logic / State Sync trên QuizFast.  
-> **Trạng thái cuối cùng:** `STATUS: UNANIMOUS_CONSENSUS ✅`
-
----
-
-## 1. BẢNG ĐỐI CHIẾU ĐỀ XUẤT ĐỘC LẬP KÉP (PLAN A vs PLAN B)
-
-| Hạng mục | Plan A (Antigravity — Độc lập) | Plan B (Muse AI / Iggy — Độc lập) | Quyết định Hợp nhất (Master Plan) |
-|---|---|---|---|
-| **Nguyên tắc thứ tự thi công** | Sửa song song 3 trụ cột (Perf, UI/UX, Logic) | **Đúng trước → Mượt sau → Đẹp cuối** (B1 Logic/State → B2 Perf 60–120fps → B3 Mobile UI/UX) | **Chốt theo Plan B:** Thi công tuần tự **Phase B1 → Phase B2 → Phase B3** để đảm bảo nền tảng state đúng tuyệt đối trước khi tối ưu render và giao diện. |
-| **A1. Chống lag khi vuốt thẻ 3D (`LearnMode` / `Card3DContainer`)** | Tách `dragOffset` khỏi React state trong `onNativeTouchMove`; ghi trực tiếp `style.transform` và `classList.toggle` qua `cardInnerRef` + `dragOffsetRef`. | Đuổi `setDragOffset` khỏi đường frame (0 re-render `LearnMode` khi kéo). Node drag sở hữu `transform` 100% ngoài React trong lúc kéo (`Pre-Mortem P2`). | **Hợp nhất 100%:** `dragOffsetRef` + DOM `transform` trực tiếp ngoài React; chỉ kích hoạt React state 1 lần duy nhất lúc nhả tay (`touchend`). Bọc `useCallback` cho `handleCreateIpa` & `handleTranslateCardExample`. |
-| **A2. Race condition 220ms khi vuốt/bấm nút chấm điểm** | Khóa `isRatingInProgressRef` trong 220ms và disable nút `SRSFeedbackBar`. | Gom cả 3 đường chấm (vuốt, nút `SRSFeedbackBar`, phím `1`/`2`) qua `attemptRate()` dùng chung `ratingLockRef`, nhả trong `finally` + bảo hiểm tự nhả 600ms (`Pre-Mortem P9`). | **Hợp nhất (nâng cấp theo Plan B):** Dùng `ratingLockRef` chung cho mọi đường chấm, đọc ngưỡng trực tiếp từ `dragOffsetRef.current` ngay khi `touchend` (xóa lỗi vuốt nhanh flick bị stale closure), kèm bảo hiểm tự nhả lock sau 600ms. |
-| **A3. GPU Bottleneck trên thẻ 3D (`index.css`)** | Gỡ `backdrop-filter: blur(14px)` trên `.card-face` ở Light mode, bỏ `preserve-3d` lồng thừa trên `.card-face`. | Gỡ `backdrop-filter` khỏi cây `preserve-3d` (vừa tránh GPU starvation trên Retina iPhone, vừa tránh lỗi ép phẳng 3D mặt sau). | **Hợp nhất 100%:** Thay nền `.card-face` Light mode bằng nền đặc sắc nét + viền/shadow nhẹ, tắt `backdrop-filter` và bỏ `preserve-3d` thừa trên `.card-face`. |
-| **A4. Danh sách từ vựng dài (`TermsList.jsx` / `index.css`)** | Thêm `content-visibility: auto; contain-intrinsic-size: auto 84px;` cho `.term-card-row`. | Dùng `content-visibility: auto` trước virtualization, nhưng **tắt `content-visibility` khi đang tìm kiếm/lọc** để không bị nhảy thanh cuộn (`Pre-Mortem P3`). | **Hợp nhất (kèm Guard P3):** Áp dụng `content-visibility: auto; contain-intrinsic-size: auto 84px;` cho `.term-card-row` và tự động tắt khi có `searchTerm` / filter. |
-| **A5. Lưu tiến trình phiên học (`saveSessionProgress`)** | Cập nhật cache RAM tức thì + debounce ghi `localStorage` 120ms + flush khi `visibilitychange` / `pagehide`. | Coalesce ghi tiến độ phiên học + flush đồng bộ ở `visibilitychange` / `pagehide` (giữ chấm SRS là strict). | **Hợp nhất 100%:** Đọc/ghi trạng thái phiên học qua bộ đệm RAM tức thì (đảm bảo `getSessionProgress` luôn mới nhất 100%), coalesce ghi đĩa và flush khi ẩn tab/đóng trang. |
-| **B1–B3. Chống iOS Safari Auto-Zoom, Bàn phím ảo & Safe Area** | Thêm `viewport-fit=cover`; ép `input, textarea, select { font-size: 16px !important }` trên mobile; đổi modal sang `100dvh`; sửa dòng `index.css:5143` làm mất `env(safe-area-inset-bottom)`. | `viewport-fit=cover` + sửa `.modal-footer` dòng 5143; `100vh` kèm `100dvh` fallback chỉ cho modal/shell (cấm dùng `dvh` cho hàng trong list cuộn — `Pre-Mortem P1`); gỡ inline `fontSize < 16px` ở các modal. | **Hợp nhất 100%:** Vá `viewport-fit=cover`, khôi phục `env(safe-area-inset-bottom)` cho `.modal-footer`, dùng `100vh` + `100dvh` fallback cho `.modal-dialog`/`.modal-body`, và chuẩn hóa input `>= 16px` trên mobile. |
-| **B4 & B6. Vùng chạm 44×44px & Nút `← Thư viện` trên Mobile** | Mở lại nút `← Thư viện` trên mobile (`ModeNavigation`); nâng vùng chạm `>= 44x44px`; tách khoảng cách nút Chưa thuộc / Thuộc; thêm `onTouchStart` stopPropagation cho nút Star. | Trong PWA standalone không có nút Back trình duyệt nên giấu `← Thư viện` là lỗi chặn (`B6`); nâng vùng chạm 44×44px và chặn lan truyền sự kiện trên nút Star (`B4`). | **Hợp nhất 100%:** Hiển thị lại nút `← Thư viện` trên mobile, đảm bảo vùng chạm 44×44px cho các nút công cụ, tối ưu khoảng cách ngón cái (Thumb Zone) trên `SRSFeedbackBar`, ẩn dropdown chọn bộ đề trên header `QuizMode` khi đang thi trên màn hình nhỏ. |
-| **B5. Bố cục Trang chủ `LibraryHome` trên điện thoại** | Đưa **Thư mục & Danh sách Học phần** lên trên cùng màn hình đầu tiên, dời `QuizFastModeShowcase` xuống dưới. | **Luật Showcase theo trạng thái:** Nếu thư viện trống → giữ showcase ở trên để onboarding; nếu đã có bộ từ → đưa **Thư mục & Danh sách Học phần** lên ngay viewport đầu tiên, dời showcase xuống dưới; gom gọn thanh action bar. | **Chốt theo Luật trạng thái của Plan B:** Khi người dùng đã có học phần, ưu tiên tuyệt đối **Thư mục & Danh sách Học phần** ngay ở màn hình đầu tiên; dời `QuizFastModeShowcase` xuống dưới và gom gọn thanh công cụ thư mục trên mobile. |
-| **B7 & C1–C5. Sửa 6 lỗi Logic & State Sync** | Sửa loop `?set=`, sửa stale subscription `useStudySession`, sửa `syncWithCards` (`totalCards` & scope), chặn phím tắt khi mở modal, thêm Deck Selector cho `MatchMode < 4` thẻ, sửa Autoplay thẻ lặp lại. | `handledShareParamRef` cho `?set=` (không strip URL); subscribe theo `[session]`; bất biến `matchesStudyScope` + tính lại `totalCards` từ nguồn; cổng `shouldIgnoreShortcut(e)` dùng chung; trích `LobbyDeckSelector` dùng chung cho `MatchMode` & `SpellingMode`; Autoplay theo `occurrenceKey` (`cardId:reviewedCount`). | **Hợp nhất 100% theo chuẩn bất biến của Plan B.** |
+- **Date:** 2026-11-06
+- **Project:** QuizFast (`/Users/nguyenthoai/opencode/test`)
+- **Branch:** `develop`
+- **Muse Thread URL:** https://muse.ai/thread/0379f68d-392b-4dc4-8e81-dc386c420178
+- **Participants:**
+  - **Brain A (Antigravity — Lead Architect & Orchestrator):** Backed by 3 specialized subagents (`react-reviewer`, `performance-optimizer`, `code-explorer`).
+  - **Brain B (Muse AI / Iggy — Red Team & Chaos Reviewer):** Independent Plan B author, Pre-Mortem risk challenger, and consensus verifier.
+- **Final Verdict:** `STATUS: UNANIMOUS_CONSENSUS ✅` (Achieved after Round 2 for B1–B3, Round 3 for B4 Landing Remake, and Round 5 for P6 Code Review & D1–D3 Resolution)
 
 ---
 
-## 2. BIÊN BẢN ĐỒNG THUẬN CUỐI CÙNG TỪ MUSE AI (IGGY)
+## 4. Phase 4 — Round 4 & 5: P6 Fresh-Eyes Source Code Review & Resolution
 
-```text
-Xác nhận từ Iggy (Red Team):
+### Round 4 — P6 Fresh-Eyes Review Feedback from Muse AI (Iggy):
+- **Status:** `PASSED WITH DEFERRED NOTES`
+- **Strengths Verified:** Ref-driven drag 0 re-render, rating lock 600ms, modal shortcut guard with IME, shared deck selector, storage coalescing + synchronous flush, landing page truth in advertising (no "0ms").
+- **3 Critical Seams Caught by Fresh-Eyes (D1–D3):**
+  1. **D1 (`useStudySession.js`):** Dependency `[sessionRef.current]` was a React anti-pattern (refs are non-reactive). Recommended subscribing on reactive keys `[currentSetId, currentScope, isFirstCardLoad]` with cleanup.
+  2. **D2 (`App.jsx`):** `clearShareParam()` ran before checking if `fetchSharedSet` succeeded. Recommended only clearing URL parameter if set was found and loaded successfully.
+  3. **D3 (`LearnMode.jsx`):** `occurrenceKey` based on `reviewedCount` could decrement on undo or stay same on skip. Recommended a monotonically increasing counter incrementing on rate, undo, and card change.
 
-STATUS: UNANIMOUS_CONSENSUS ✅
+### Round 5 — Resolution & Final Sign-Off from Muse AI:
+- **D1 Fixed:** `useStudySession.js` subscription effect switched to `[currentSetId, currentScope, isFirstCardLoad]` with cleanup `unsubscribe()`.
+- **D2 Fixed:** `App.jsx` only executes `clearShareParam()` inside `if (existing)` and `if (found)`; error/not-found preserves URL query parameter for error diagnostics.
+- **D3 Fixed:** `LearnMode.jsx` introduced `cardPresentationIdRef.current` (monotonically increasing sequence ID incremented on rate, undo, and card change), generating `occurrenceKey = \`${currentCard.id}:pres_${cardPresentationIdRef.current}\``.
+- **Final Verdict from Iggy:**
+  > `"STATUS: UNANIMOUS_CONSENSUS ✅ — P6 Review chính thức PASSED. D1 đóng (reactive keys + cleanup chuẩn), D2 đóng (clearShareParam chỉ chạy khi nạp thành công), D3 đóng (bộ đếm trình chiếu đơn điệu không bao giờ đi lùi). Master Plan v2 (B1–B4) + 3 fix D1–D3 đã đủ điều kiện trình Thoại duyệt."`
 
-Master Plan hợp nhất đã xử lý đủ các mối lo của em: cả 3 điểm nhấn (luật showcase theo trạng thái, handledShareParamRef cho ?set= không strip URL, hạ tầng dùng chung + bất biến matchesStudyScope/totalCards) và toàn bộ Pre-Mortem P1–P14 đều được tiếp thu nguyên vẹn, gồm P2 (transform ngoài React), P3 (tắt content-visibility khi search/filter) và P9 (lock nhả trong finally + bảo hiểm 600ms — con số này em đồng ý, gọn hơn mức 1s em ví dụ).
-
-Thứ tự thi công B1 → B2 → B3 giữ đúng nguyên tắc đúng-trước-mượt-sau, mỗi phase qua cổng audit + tester riêng.
-
-Không còn điểm tranh chấp nào treo. Master Plan sẵn sàng trình Thoại duyệt ở Gate #1.
-```
 
 ---
 
-## 3. CẬP NHẬT MỚI NHẤT: TỐI GIẢN GIAO DIỆN HỌC & REMAKE LANDING PAGE 4 CHẾ ĐỘ HỌC THẬT
+## 1. Phase 1 — Dual-Independent Initial Proposals (No Anchoring)
 
-- **Xóa toàn bộ Banner/Hero Demo trong Màn hình học (`LibraryHome.jsx`)**:
-  - Giao diện học giờ đây hoàn toàn sạch sẽ, không bị che bởi các banner hay video demo giới thiệu. Người dùng vào app là thấy ngay Thư mục và các Học phần của mình để học ngay lập tức.
-- **Sửa lỗi chọn chế độ chơi vào thẳng chế độ đó (`App.jsx`)**:
-  - `handleSelectSet(id, Boolean(mode))` đảm bảo khi truyền `mode` (`match`, `quiz`, `spelling`) sẽ vào thẳng chế độ đó mà không bị reset về `learn`.
-- **Remake toàn bộ Section `#decks` trên Trang chủ (`landing-quizfast-public.html`)**:
-  - Xóa bỏ 2 card mẫu cũ bị user nhận xét là "xạo".
-  - Thay bằng **Bento Grid 4 Chế độ học chuẩn hóa**:
-    1. **Flashcard 3D**: Lật thẻ 2 mặt, phát âm bản xứ và stage ghi nhớ.
-    2. **Ghép Thẻ Nhanh (Match)**: Nối từ với nghĩa theo đồng hồ phản xạ.
-    3. **Luyện Nghe & Chính Tả (Spelling)**: Nghe phát âm và gõ từng ký tự.
-    4. **Luyện Thi Đa Dạng (Quiz)**: Trắc nghiệm 4 đáp án, Đúng/Sai và điền từ.
-  - Thêm banner chuyên dụng đồng bộ 1-link từ Quizlet ngay dưới 4 chế độ học.
-- **Kiểm thử Quality Gate**:
-  - Toàn bộ 481 test frontend (đặc biệt `test_landing_truth.test.js`) passed 100%.
-  - 15 test backend core passed 100%.
-  - Vite build production thành công 100%.
-  - Zero syntax error, zero AST variable scope error.
+### 1.1 Brain A (Antigravity) Independent Proposal Summary (`.scratch/live/plan_a_antigravity.md`)
+- **Pillar 1 — Logic & State Sync Fixes (7 verified bugs):**
+  1. `App.jsx:341-373`: Sticky URL `?open_set=` / `?share_set=` loop in `useEffect([sets])` yanking user back to shared set on every card edit/rate.
+  2. `useStudySession.js:594-601`: Stale `useEffect(..., [])` subscription when `sessionRef.current` is recreated on set/scope switch.
+  3. `LearnMode.jsx:582-693` & `SRSFeedbackBar.jsx`: 220ms swipe animation race condition allowing concurrent button tap / keyboard rate (`ratingLockRef` needed).
+  4. `LearnMode.jsx:738-801`: Global `keydown` listener leaking `Space`/`1`/`2`/`E` shortcuts behind open modals (`SettingsModal`, `ImportModal`, `QuickAddModal`).
+  5. `useStudySession.js:424-441`: `syncWithCards` not updating `this.totalCards` on delete and ignoring `this.scope` (`starred`/`weak`) on add.
+  6. `MatchMode.jsx:246-264`: Dead-end lockout when current set has `< 4` cards because the deck selector dropdown is hidden behind the early return.
+  7. `LearnMode.jsx:394-397`: Autoplay audio staying silent when the last remaining card repeats with the same `currentCard.id`.
+- **Pillar 2 — 60–120fps Mobile Smoothness (4 bottlenecks):**
+  1. `LearnMode.jsx:658` & `Card3DContainer.jsx:45-63`: `setDragOffset(diffX)` on every `touchmove` pixel triggering 60–120 React re-renders/sec + stale `dragOffset` closure on fast flicks.
+  2. `index.css:155-173, 1181-1184`: `backdrop-filter: blur(14px) saturate(160%)` on `[data-theme="light"] .card-face` + redundant nested `transform-style: preserve-3d`.
+  3. `TermsList.jsx:928`: Unvirtualized `.term-card-row` list below active flashcard (`content-visibility: auto; contain-intrinsic-size: auto 84px`).
+  4. `storage.js:792-850`: Synchronous `JSON.stringify(all)` + `localStorage.setItem` on every card flip/rate.
+- **Pillar 3 — iOS Safari & Android UI/UX Ergonomics:**
+  1. Prevent iOS Safari auto-zoom (`font-size: 16px` on mobile inputs/selects/textareas).
+  2. `viewport-fit=cover` in `index.html`, `100dvh` modals, and fix `index.css:5143` overwriting `.modal-footer` `env(safe-area-inset-bottom)`.
+  3. Restore `.mode-back-btn` (`← Thư viện`) on mobile (`index.css:4832`), enlarge touch targets to `>= 44×44px`, stop `touchstart` propagation on Star button, and declutter `QuizMode` mobile playing header.
+
+### 1.2 Brain B (Muse AI / Iggy) Independent Proposal Summary (Thread Message #107)
+- **Track 1 — Mobile Ergonomics:**
+  - Single-thumb zone discipline on 375–430px viewports (`min-height: 48px`, `gap >= 8px` on `SRSFeedbackBar`).
+  - Elimination of scroll-vs-swipe conflicts (`touch-action: pan-y` on card stage) and iOS edge swipe conflict (`24px` edge guard).
+  - Keyboard-aware layout (`100dvh`) in `SpellingMode`, `QuizMode`, `QuickAddModal`, and `CreateSetModal` + `font-size: 16px` on all inputs.
+  - Above-the-fold focus in `LibraryHome`: "Continue Studying" + decks first instead of burying decks under marketing showcases.
+- **Track 2 — 60–120fps Frame-Budget Engineering:**
+  - Ref-driven gesture pipeline (`dragOffsetRef` + direct DOM `style.transform`) with zero React state updates during `touchmove`.
+  - 3D flip compositor isolation: strip `backdrop-filter` and dynamic shadows during `preserve-3d` flips.
+  - Non-blocking storage persistence with `visibilitychange` / `pagehide` synchronous flush.
+- **Track 3 — State Machine & Logic Integrity:**
+  - Explicit transition lock (`IDLE -> FLIPPING -> SWIPING -> COMMITTING -> ADVANCING`) so double-taps cannot skip two cards.
+  - Deck/mode switch teardown cancelling pending timers and audio TTS.
+  - Idempotent URL boot (`handledShareParamRef`) so `?open_set=` only runs once.
+
+---
+
+## 2. Phase 2 — Round 2 Cross-Critique & Pre-Mortem Synthesis
+
+### Key Refinements Adopted in Round 2 (`STATUS: UNANIMOUS_CONSENSUS ✅`):
+1. **Pre-Mortem P1 (`ratingLockRef` Deadlock Guard):** Always release `ratingLockRef.current = false` inside `try ... finally` AND arm a 600ms safety fallback timer cleared on card change or unmount.
+2. **Pre-Mortem P2 (Non-Blocking `saveSessionProgress` vs F5 Reload Race):** Maintain an in-memory map for instant synchronous reads while coalescing disk writes (150ms) and registering `visibilitychange` (`hidden`) + `pagehide` listeners to flush synchronously before tab close/reload.
+3. **Pre-Mortem P3 (`content-visibility: auto` Scroll Jump Guard):** Apply `content-visibility: auto; contain-intrinsic-size: auto 84px;` to `.term-card-row`, and disable it (`content-visibility: visible`) when a search/filter query is active in `TermsList`.
+4. **Architectural Dryness:** Extract a single `matchesStudyScope(card, scope, todayStr)` helper in `useStudySession.js` and a single shared `LobbyDeckSelector.jsx` component used by both `MatchMode` and `SpellingMode`.
+
+---
+
+## 3. Phase 3 — Round 3 Scope Update (Commit `6d42bd7` + Public Main Landing Page Remake `Phase B4`)
+
+### Prompt Sent to Muse AI:
+- Verified user's new commit `6d42bd7` (`feat(ui): remake landing decks section with 4 study modes showcase and clean study workspace`), which removed `<QuizFastHeroStage />` and `<QuizFastModeShowcase />` from `LibraryHome.jsx`.
+- Proposed **Phase B4**:
+  1. Place the **Animated Study Video Stage** (Stageshow cursor walkthrough: cursor clicks speaker -> soundwaves -> clicks card to flip 3D 180deg -> clicks `✓ Đã thuộc (+1 ngày)` -> streak rolls `7 → 8` -> slides to next card, with interactive click-to-flip & real audio preview) right into the Hero section of `frontend/public/landing-quizfast-public.html` (served at `/`).
+  2. Remake `frontend/public/landing-quizfast-public.html` with accurate, current QuizFast product features and mobile-first 60–120fps polish (`viewport-fit=cover`, `16px` auth modal inputs, 0 horizontal overflow at 375px/390px).
+
+### Muse AI (Iggy) Round 3 Verdict (`STATUS: UNANIMOUS_CONSENSUS ✅`):
+> "Xác nhận từ Iggy — `STATUS: UNANIMOUS_CONSENSUS ✅` cho Phase B4, kèm 1 binding note và 3 rủi ro bổ sung:
+> - **Về `6d42bd7`:** Đồng ý 0 xung đột — nó đã làm xong nửa `/home` của B5 (gỡ `HeroStage` + `ModeShowcase` khỏi `LibraryHome`). Phần B5 còn lại (gom action bar, thứ tự nội dung) giữ nguyên; luật showcase theo trạng thái giờ áp sang landing: trang public là đất của guest nên showcase về đúng nhà.
+> - **Binding note — câu chữ capability:** KHÔNG ghi `"TTS 0ms"` lên landing. 0ms là không thể về vật lý, và dự án vừa trả giá vì claim không kiểm chứng được (vụ Oxford 3000). Viết **"Phát âm AI ngay trên máy, chạy offline, gần như tức thì"** — mạnh mà vẫn đúng sự thật.
+> - **Pre-mortem bổ sung (P4–P6):**
+>   1. **P4:** Audio preview chỉ phát sau cử chỉ user (nút play/loa) — autoplay có tiếng bị mọi trình duyệt chặn; animation mô phỏng chạy không tiếng thì được.
+>   2. **P5:** Dừng mô phỏng khi cuộn khuất (`IntersectionObserver`) hoặc khi tab ẩn (`visibilitychange`) và chỉ dùng `transform`/`opacity` — cấm animation chạm layout, nếu không trang public sẽ lag cuộn trên máy yếu.
+>   3. **P6:** Hero Stage phải init sau first paint (`requestIdleCallback` / `requestAnimationFrame`) để không đánh cắp LCP của landing; landing giữ thuần HTML tĩnh, không kéo React bundle vào `/`."

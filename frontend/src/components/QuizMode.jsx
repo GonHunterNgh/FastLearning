@@ -500,8 +500,8 @@ export default function QuizMode({
 
         {/* Deck Selector */}
         <select
-          className="lobby-deck-select"
-          style={{ maxWidth: 220, fontSize: 12, padding: '4px 10px' }}
+          className="lobby-deck-select quiz-header-deck-select"
+          style={{ maxWidth: 220, padding: '4px 10px' }}
           value={selectedDeckSource}
           onChange={(e) => {
             setSelectedDeckSource(e.target.value);
@@ -527,8 +527,8 @@ export default function QuizMode({
           value={questionCountChoice}
           onChange={(e) => setQuestionCountChoice(Number(e.target.value))}
           title="Chọn số câu hỏi"
-          style={{ maxWidth: 150, fontSize: 12, padding: '4px 10px' }}
-          className="lobby-deck-select"
+          style={{ maxWidth: 150, padding: '4px 10px' }}
+          className="lobby-deck-select quiz-header-count-select"
         >
           <option value={5}>5 câu</option>
           <option value={10}>10 câu</option>

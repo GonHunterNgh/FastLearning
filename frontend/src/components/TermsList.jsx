@@ -1148,7 +1148,7 @@ function TermsList({
           const rowIpa = sanitizeDisplayIpa(card.ipa || parsedDef.ipa || '', displayWord);
           const srsSummary = getCardSrsSummary(card);
           return (
-            <div key={card.id} className="term-card-row">
+            <div key={card.id} className={`term-card-row ${searchQuery.trim() ? 'is-searching' : ''}`}>
               {/* Left: Term + POS + IPA + Audio */}
               <div className="term-col-left">
                 {card.imageUrl && (

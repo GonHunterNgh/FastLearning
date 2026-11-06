@@ -12,6 +12,26 @@ import {
 } from '../services/srsEngine.js';
 
 /**
+ * Helper kiểm tra thẻ có phù hợp với phạm vi học (scope) đang chọn không
+ */
+export function matchesStudyScope(card, scope, todayStr = getTodayDateString(), session = null) {
+  if (!card) return false;
+  if (scope === 'starred') {
+    return Boolean(card.isStarred);
+  }
+  if (scope === 'due') {
+    return getDueCards([card], todayStr).length > 0;
+  }
+  if (scope === 'weak') {
+    if (session?.forgottenIds) {
+      return session.forgottenIds.has(card.id) || session.forgottenIds.has(String(card.id));
+    }
+    return Boolean(card.isWeak);
+  }
+  return true;
+}
+
+/**
  * Pure Study Session State Machine & Controller
  * Hỗ trợ:
  * - Cơ chế 2 Cờ (Two-Flag Relearning): Thẻ từng bấm "Chưa thuộc" phải được bấm "Thuộc" 2 lần liên tiếp (masteryFlags: 2/2) mới hoàn thành phiên.
@@ -432,11 +452,15 @@ export class StudySession {
       .map((c) => ({ ...c, ...cardMap.get(c.id), masteryFlags: c.masteryFlags }));
 
     if (newCards.length > 0) {
-      const initializedNew = newCards.map((c) => initCardSRS(c, this.todayStr));
-      this.activeQueue = [...this.activeQueue, ...initializedNew];
-      this.totalCards += newCards.length;
+      const initializedNew = newCards
+        .map((c) => initCardSRS(c, this.todayStr))
+        .filter((c) => matchesStudyScope(c, this.scope, this.todayStr, this));
+      if (initializedNew.length > 0) {
+        this.activeQueue = [...this.activeQueue, ...initializedNew];
+      }
     }
     this.allCards = liveCards.map((c) => initCardSRS(c, this.todayStr));
+    this.totalCards = this.activeQueue.length + this.learnedIds.size;
     this.notify();
   }
 
@@ -591,14 +615,17 @@ export function useStudySession(arg1, arg2) {
     sessionRef.current.todayStr = options.todayStr || getTodayDateString();
   }
 
+  // L2: Luôn subscribe reactive theo đúng chu kỳ tạo session (đổi bộ thẻ, đổi scope, load thẻ lần đầu) kèm cleanup
   useEffect(() => {
     const session = sessionRef.current;
     if (!session) return;
     const unsubscribe = session.subscribe(() => {
       setTick((t) => t + 1);
     });
-    return unsubscribe;
-  }, []);
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, [currentSetId, currentScope, isFirstCardLoad]);
 
   useEffect(() => {
     if (sessionRef.current && (options.cards || options.set?.cards)) {

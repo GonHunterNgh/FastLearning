@@ -14,6 +14,7 @@ function Card3DContainer({
   isDefinitionFirst,
   examplePlacement = 'back_only',
   cardPerspectiveBoxRef,
+  cardInnerRef,
   isDragging,
   dragOffset,
   swipeDirection,
@@ -49,6 +50,7 @@ function Card3DContainer({
       style={{ WebkitTapHighlightColor: 'transparent', outline: 'none' }}
     >
       <div
+        ref={cardInnerRef}
         key={currentCard.id}
         className={`flashcard-inner card-enter ${isFlipped ? 'is-flipped' : ''} ${isDragging && dragOffset !== 0 ? 'is-dragging' : ''} ${swipeDirection ? `swipe-fly-${swipeDirection}` : ''} ${dragOffset > 15 ? 'swipe-tint-right' : dragOffset < -15 ? 'swipe-tint-left' : ''}`}
         style={{
@@ -106,6 +108,8 @@ function Card3DContainer({
                 type="button"
                 className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
                 onClick={(e) => handleToggleCardStar(currentCard.id, e)}
+                onTouchStart={(e) => e.stopPropagation()}
+                style={{ minWidth: 44, minHeight: 44, width: 44, height: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                 title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}
               >
                 <Star
@@ -166,7 +170,7 @@ function Card3DContainer({
                       <button
                         type="button"
                         className="btn btn-icon btn-ghost"
-                        style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
+                        style={{ padding: 10, width: 44, height: 44, minWidth: 44, minHeight: 44, borderRadius: '50%', color: '#7282ff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                         onClick={(e) => handleSpeak(currentCard.example, e)}
                         onTouchStart={(e) => e.stopPropagation()}
                         title="Nghe ví dụ (E)"
@@ -243,7 +247,7 @@ function Card3DContainer({
                       <button
                         type="button"
                         className="btn btn-icon btn-ghost"
-                        style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
+                        style={{ padding: 10, width: 44, height: 44, minWidth: 44, minHeight: 44, borderRadius: '50%', color: '#7282ff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                         onClick={(e) => handleSpeak(effectiveExample, e)}
                         onTouchStart={(e) => e.stopPropagation()}
                         title="Nghe ví dụ (E)"
@@ -384,7 +388,7 @@ function Card3DContainer({
                       <button
                         type="button"
                         className="btn btn-icon btn-ghost"
-                        style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
+                        style={{ padding: 10, width: 44, height: 44, minWidth: 44, minHeight: 44, borderRadius: '50%', color: '#7282ff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                         onClick={(e) => handleSpeak(effectiveExample, e)}
                         onTouchStart={(e) => e.stopPropagation()}
                         title="Nghe ví dụ (E)"
@@ -445,7 +449,7 @@ function Card3DContainer({
                       <button
                         type="button"
                         className="btn btn-icon btn-ghost"
-                        style={{ padding: 4, width: 28, height: 28, minWidth: 28, borderRadius: '50%', color: '#7282ff' }}
+                        style={{ padding: 10, width: 44, height: 44, minWidth: 44, minHeight: 44, borderRadius: '50%', color: '#7282ff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                         onClick={(e) => handleSpeak(effectiveExample, e)}
                         onTouchStart={(e) => e.stopPropagation()}
                         title="Nghe ví dụ (E)"

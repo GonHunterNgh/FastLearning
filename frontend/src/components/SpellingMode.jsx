@@ -25,6 +25,7 @@ import {
   maskTargetWordInSentence,
   shouldRecordAttempt,
 } from '../services/spellingEngine';
+import LobbyDeckSelector from './LobbyDeckSelector';
 
 export default function SpellingMode({
   set,
@@ -311,40 +312,18 @@ export default function SpellingMode({
           <AlertCircle size={48} color="#fa8c16" style={{ margin: '0 auto 16px' }} />
           <h2 className="resume-title">Chưa có từ vựng nào trong danh sách này</h2>
 
-          <div className="lobby-deck-selector-box" style={{ maxWidth: 420, margin: '16px auto' }}>
-            <label className="lobby-deck-label" htmlFor="spelling-empty-deck-select">
-              <Sparkles size={15} color="#23c289" />
-              <span>Chọn bộ từ khác để luyện chính tả:</span>
-            </label>
-            <select
-              id="spelling-empty-deck-select"
-              className="lobby-deck-select"
-              value={selectedDeckSource}
-              onChange={(e) => {
-                const val = e.target.value;
-                setSelectedDeckSource(val);
-                if (val !== 'current' && val !== 'recent' && onSelectSet) {
-                  onSelectSet(val);
-                }
-              }}
-            >
-              <option value="current">
-                📁 Bộ hiện tại: {set?.title || 'Chưa chọn'} ({set?.cards?.length || 0} từ)
-              </option>
-              {recentLearnedCards.length >= 1 && (
-                <option value="recent">
-                  ⭐ Các từ vừa học gần nhất ({recentLearnedCards.length} từ)
-                </option>
-              )}
-              {sets
-                .filter((s) => s.id !== set?.id && Array.isArray(s.cards) && s.cards.length >= 1)
-                .map((s) => (
-                  <option key={s.id} value={s.id}>
-                    📚 {s.title} ({s.cards.length} từ)
-                  </option>
-                ))}
-            </select>
-          </div>
+          <LobbyDeckSelector
+            id="spelling-empty-deck-select"
+            label="Chọn bộ từ khác để luyện chính tả:"
+            selectedDeckSource={selectedDeckSource}
+            setSelectedDeckSource={setSelectedDeckSource}
+            set={set}
+            sets={sets}
+            recentLearnedCards={recentLearnedCards}
+            minCards={1}
+            onSelectSet={onSelectSet}
+            style={{ maxWidth: 420, margin: '16px auto' }}
+          />
 
           <div className="resume-actions" style={{ marginTop: 20 }}>
             <button type="button" className="btn btn-secondary" onClick={onBackToLearn}>

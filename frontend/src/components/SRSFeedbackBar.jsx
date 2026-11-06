@@ -15,6 +15,7 @@ function SRSFeedbackBar({
   totalCards,
   handleShuffle,
   setIsFocusMode,
+  disabled = false,
 }) {
   return (
     <div className="srs-action-bar-wrapper">
@@ -25,7 +26,7 @@ function SRSFeedbackBar({
             type="button"
             className="quizlet-action-round-btn btn-card-undo"
             onClick={handleUndo}
-            disabled={!canUndo}
+            disabled={!canUndo || disabled}
             title="Hoàn tác (Ctrl+Z)"
             aria-label="Hoàn tác (Ctrl+Z)"
           >
@@ -34,14 +35,16 @@ function SRSFeedbackBar({
         </div>
 
         {/* Cụm giữa: Nút tròn đỏ [ ✕ ] kèm chữ Chưa thuộc, Bộ đếm, Nút tròn xanh [ ✓ ] kèm chữ Thuộc */}
-        <div className="quizlet-ctrl-center" style={{ alignItems: 'flex-start', gap: 16 }}>
+        <div className="quizlet-ctrl-center" style={{ alignItems: 'flex-start', gap: 'clamp(18px, 4.5vw, 28px)' }}>
           <div className="srs-btn-wrapper" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
             <button
               type="button"
               className="srs-round-btn btn-again"
               onClick={() => handleRate(false)}
+              disabled={disabled}
               title="Chưa thuộc (1 / ←)"
               aria-label="Chưa thuộc (1 / ←)"
+              style={{ minHeight: 48, minWidth: 48 }}
             >
               <X size={22} strokeWidth={2.5} />
             </button>
@@ -59,8 +62,10 @@ function SRSFeedbackBar({
               type="button"
               className="srs-round-btn btn-good"
               onClick={() => handleRate(true)}
+              disabled={disabled}
               title="Thuộc (2 / →)"
               aria-label="Thuộc (2 / →)"
+              style={{ minHeight: 48, minWidth: 48 }}
             >
               <Check size={22} strokeWidth={2.5} />
             </button>

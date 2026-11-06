@@ -21,6 +21,7 @@ import {
   getSetHighScore,
   saveSetHighScore,
 } from '../services/matchEngine';
+import LobbyDeckSelector from './LobbyDeckSelector';
 
 export default function MatchMode({
   set,
@@ -250,8 +251,21 @@ export default function MatchMode({
           <AlertCircle size={48} color="#fa8c16" style={{ margin: '0 auto 16px' }} />
           <h2 className="resume-title">Cần ít nhất 4 thẻ</h2>
           <p className="resume-desc">
-            Vui lòng thêm thêm từ vựng vào học phần <strong>{set?.title}</strong> để bắt đầu trò chơi ghép thẻ nối từ!
+            Học phần <strong>{set?.title || 'này'}</strong> hiện có ít hơn 4 từ. Bạn có thể chọn học phần khác bên dưới hoặc quay lại Flashcard!
           </p>
+          <div style={{ margin: '16px 0', textAlign: 'left' }}>
+            <LobbyDeckSelector
+              id="match-few-cards-deck-select"
+              label="Đổi sang học phần khác có từ vựng:"
+              selectedDeckSource={selectedDeckSource}
+              setSelectedDeckSource={setSelectedDeckSource}
+              set={set}
+              sets={sets}
+              recentLearnedCards={recentLearnedCards}
+              minCards={4}
+              onSelectSet={onSelectSet}
+            />
+          </div>
           <div className="resume-actions" style={{ marginTop: 20 }}>
             <button type="button" className="btn btn-primary" onClick={onBackToLearn}>
               <ArrowLeft size={16} />
@@ -278,40 +292,17 @@ export default function MatchMode({
           </p>
 
           {/* Flexible Deck Selector */}
-          <div className="lobby-deck-selector-box">
-            <label className="lobby-deck-label" htmlFor="match-deck-select">
-              <Sparkles size={15} color="#4255ff" />
-              <span>Bộ từ dùng để ghép thẻ:</span>
-            </label>
-            <select
-              id="match-deck-select"
-              className="lobby-deck-select"
-              value={selectedDeckSource}
-              onChange={(e) => {
-                const val = e.target.value;
-                setSelectedDeckSource(val);
-                if (val !== 'current' && val !== 'recent' && onSelectSet) {
-                  onSelectSet(val);
-                }
-              }}
-            >
-              <option value="current">
-                📁 Bộ hiện tại: {set?.title || 'Chưa chọn'} ({set?.cards?.length || 0} từ)
-              </option>
-              {recentLearnedCards.length >= 2 && (
-                <option value="recent">
-                  ⭐ Các từ vừa học gần nhất ({recentLearnedCards.length} từ)
-                </option>
-              )}
-              {sets
-                .filter((s) => s.id !== set?.id && Array.isArray(s.cards) && s.cards.length >= 2)
-                .map((s) => (
-                  <option key={s.id} value={s.id}>
-                    📚 {s.title} ({s.cards.length} từ)
-                  </option>
-                ))}
-            </select>
-          </div>
+          <LobbyDeckSelector
+            id="match-deck-select"
+            label="Bộ từ dùng để ghép thẻ:"
+            selectedDeckSource={selectedDeckSource}
+            setSelectedDeckSource={setSelectedDeckSource}
+            set={set}
+            sets={sets}
+            recentLearnedCards={recentLearnedCards}
+            minCards={2}
+            onSelectSet={onSelectSet}
+          />
 
           {/* Pair count selector */}
           <div className="lobby-deck-selector-box">

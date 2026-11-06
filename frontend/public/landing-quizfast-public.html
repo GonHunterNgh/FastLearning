@@ -2,7 +2,7 @@
 <html lang="vi" data-theme="light">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>QuizFast — Học từ vựng nhớ lâu</title>
   <script>
     /* Đã đăng nhập (còn session trong localStorage) mà mở link gốc "/" thì vào thẳng /home,
@@ -139,6 +139,12 @@
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease; }
+
+    html, body {
+      width: 100%;
+      overflow-x: hidden;
+      position: relative;
+    }
 
     body {
       font-family: var(--font-sans);
@@ -350,109 +356,474 @@
     .trust-bullet { display: flex; align-items: center; gap: 6px; }
 
     /* ------------------------------------------------------------- */
-    /* 3D INTERACTIVE FLASHCARD SIMULATOR                            */
+    /* HERO STAGESHOW INTERACTIVE STUDY VIDEO STAGE                   */
     /* ------------------------------------------------------------- */
-    .card-scene {
-      perspective: 1000px;
+    .hero-stage-wrapper {
+      position: relative;
+      width: 100%;
+      max-width: 530px;
+      margin: 0 auto;
     }
-    .card-3d-box {
-      background: rgba(255, 255, 255, 0.6);
-      border: 1px solid rgba(255, 255, 255, 0.65);
-      backdrop-filter: blur(18px) saturate(160%);
-      -webkit-backdrop-filter: blur(18px) saturate(160%);
-      border-radius: var(--radius-card);
-      padding: 38px 34px;
-      box-shadow: var(--shadow-float);
-      transform-style: preserve-3d;
-      transition: transform 0.15s ease-out, box-shadow 0.2s ease;
-      cursor: pointer;
+    .stage-window-frame {
+      background: #ffffff;
+      border: 1px solid rgba(226, 232, 240, 0.9);
+      border-radius: 18px;
+      box-shadow: 0 20px 48px -12px rgba(15, 23, 42, 0.14), 0 4px 16px -4px rgba(15, 23, 42, 0.06);
+      overflow: hidden;
+      position: relative;
       user-select: none;
+      -webkit-user-select: none;
+      transition: box-shadow 0.3s ease;
     }
-    .card-3d-box:hover {
-      border-color: var(--orange-accent);
+    .stage-window-frame:hover {
+      box-shadow: 0 24px 56px -12px rgba(192, 57, 43, 0.18), 0 6px 20px -4px rgba(15, 23, 42, 0.08);
     }
-    .card-meta-line {
+    .stage-window-topbar {
       display: flex;
+      align-items: center;
       justify-content: space-between;
+      padding: 12px 18px;
+      background: #f8fafc;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .stage-window-dots {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .stage-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .stage-dot.red { background: #ff5f56; }
+    .stage-dot.yellow { background: #ffbd2e; }
+    .stage-dot.green { background: #27c93f; }
+    .stage-window-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #475569;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .stage-badge-live {
+      font-size: 11px;
+      font-weight: 700;
+      color: #047857;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .stage-mode-tabs {
+      display: flex;
+      gap: 4px;
+      padding: 8px 16px;
+      background: #ffffff;
+      border-bottom: 1px solid #f1f5f9;
+      overflow-x: auto;
+    }
+    .stage-mode-tab {
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #64748b;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.2s ease;
+      background: transparent;
+      border: none;
+    }
+    .stage-mode-tab:hover {
+      color: #c0392b;
+      background: #fef2f2;
+    }
+    .stage-mode-tab.active {
+      background: rgba(192, 57, 43, 0.1);
+      color: #c0392b;
+    }
+    .stage-status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 18px;
+      background: #fafafa;
+      border-bottom: 1px solid #f1f5f9;
+      font-size: 12px;
+    }
+    .stage-progress-info {
+      font-weight: 700;
+      color: #334155;
+      white-space: nowrap;
+      font-size: 12px;
+    }
+    .stage-progress-track {
+      flex: 1;
+      height: 6px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .stage-progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #c0392b, #e74c3c);
+      border-radius: 999px;
+      width: 70%;
+      transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .stage-streak-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #fff7ed;
+      color: #c2410c;
+      border: 1px solid #ffedd5;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 800;
+      transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .stage-streak-badge.bump {
+      transform: scale(1.18);
+      background: #ffedd5;
+    }
+    .stage-card-stage {
+      padding: 22px 18px 18px;
+      perspective: 1200px;
+      position: relative;
+      min-height: 280px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .stage-card-inner {
+      position: relative;
+      width: 100%;
+      min-height: 250px;
+      border-radius: 14px;
+      transform-style: preserve-3d;
+      transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.35s ease;
+      cursor: pointer;
+    }
+    .stage-card-inner.flipped {
+      transform: rotateY(180deg);
+    }
+    .stage-card-inner.slide-out {
+      transform: translateX(-120%) scale(0.9);
+      opacity: 0;
+    }
+    .stage-card-inner.slide-in {
+      transform: translateX(120%) scale(0.9);
+      opacity: 0;
+    }
+    .stage-card-face {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      border-radius: 14px;
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: #ffffff;
+      border: 1.5px solid #e2e8f0;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.04);
+      box-sizing: border-box;
+    }
+    .stage-face-back {
+      transform: rotateY(180deg);
+      background: #fafcff;
+      border-color: #cbd5e1;
+    }
+    .stage-face-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .stage-set-tag {
       font-size: 11px;
       font-weight: 800;
-      color: var(--text-muted);
-      text-transform: uppercase;
-      letter-spacing: 0.8px;
-      margin-bottom: 20px;
-      font-family: 'Inter', 'Segoe UI', Roboto, sans-serif;
+      color: #64748b;
+      background: #f1f5f9;
+      padding: 3px 8px;
+      border-radius: 6px;
+      letter-spacing: 0.3px;
     }
-    .card-word-line {
+    .stage-top-actions {
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      margin-bottom: 6px;
+      gap: 8px;
     }
-    .card-word-title {
-      font-size: 38px;
-      font-weight: 800;
-      color: var(--text-main);
-      letter-spacing: -0.5px;
+    .stage-audio-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #fee2e2;
+      color: #b91c1c;
+      border: 1px solid #fecaca;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s ease;
     }
-    .btn-speaker-round {
-      width: 44px;
-      height: 44px;
-      border-radius: 50%;
-      background: var(--orange-accent);
-      color: white;
+    .stage-audio-btn:hover, .stage-audio-btn.playing {
+      background: #c0392b;
+      color: #ffffff;
+      border-color: #c0392b;
+    }
+    .stage-soundwave {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 12px;
+    }
+    .stage-soundwave span {
+      display: block;
+      width: 2.5px;
+      height: 12px;
+      background: currentColor;
+      border-radius: 1px;
+      transform-origin: bottom;
+      transform: scaleY(0.25);
+      transition: transform 0.15s ease;
+    }
+    .stage-audio-btn.playing .stage-soundwave span:nth-child(1) {
+      animation: wave-bar 0.4s ease-in-out infinite alternate;
+    }
+    .stage-audio-btn.playing .stage-soundwave span:nth-child(2) {
+      animation: wave-bar 0.4s ease-in-out infinite alternate 0.15s;
+    }
+    .stage-audio-btn.playing .stage-soundwave span:nth-child(3) {
+      animation: wave-bar 0.4s ease-in-out infinite alternate 0.3s;
+    }
+    @keyframes wave-bar {
+      0% { transform: scaleY(0.25); }
+      100% { transform: scaleY(1); }
+    }
+    .stage-star-btn {
+      background: none;
       border: none;
+      font-size: 16px;
+      color: #f59e0b;
+      cursor: pointer;
+      line-height: 1;
+    }
+    .stage-card-body {
+      text-align: center;
+      margin: auto 0;
+      padding: 4px 0;
+    }
+    .stage-card-term {
+      font-size: 34px;
+      font-weight: 800;
+      color: #0f172a;
+      letter-spacing: -0.5px;
+      margin-bottom: 4px;
+      line-height: 1.15;
+    }
+    .stage-card-meta {
+      font-size: 13.5px;
+      color: #c0392b;
+      font-weight: 600;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 16px;
-      cursor: pointer;
-      box-shadow: 0 4px 12px var(--orange-glow);
-      transition: transform 0.2s ease;
+      gap: 6px;
+      margin-bottom: 6px;
     }
-    .btn-speaker-round:hover { transform: scale(1.1); }
-    .card-ipa-text {
-      font-family: 'Inter', 'Segoe UI', Roboto, sans-serif;
-      font-size: 14px;
-      color: var(--orange-accent);
-      font-weight: 600;
-      margin-bottom: 16px;
-    }
-    .card-definition-text {
-      font-size: 16px;
-      color: var(--text-body);
-      font-weight: 600;
-      margin-bottom: 14px;
-      line-height: 1.5;
-    }
-    .card-tag-pill {
-      display: inline-block;
-      background: var(--orange-light);
-      color: var(--orange-accent);
+    .stage-card-phrase {
+      font-size: 12px;
+      color: #64748b;
+      background: #f8fafc;
       padding: 4px 10px;
+      border-radius: 6px;
+      display: inline-block;
+      margin-top: 2px;
+      max-width: 88%;
+    }
+    .stage-face-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid #f1f5f9;
+      font-size: 11.5px;
+    }
+    .stage-srs-status {
+      font-weight: 700;
+      color: #047857;
+      background: #ecfdf5;
+      padding: 2px 7px;
       border-radius: 4px;
+      border: 1px solid #a7f3d0;
+      font-size: 11px;
+    }
+    .stage-flip-hint {
+      color: #94a3b8;
+      font-weight: 600;
+    }
+
+    /* Back Face specifics */
+    .stage-card-meaning {
+      font-size: 16px;
+      font-weight: 700;
+      color: #1e293b;
+      margin-bottom: 8px;
+      line-height: 1.4;
+    }
+    .stage-example-box {
+      background: #f1f5f9;
+      border-left: 3px solid #c0392b;
+      padding: 8px 12px;
+      border-radius: 0 6px 6px 0;
+      text-align: left;
+      margin-top: 4px;
+    }
+    .stage-example-en {
+      font-size: 13px;
+      font-weight: 600;
+      color: #334155;
+      font-style: italic;
+      line-height: 1.4;
+    }
+    .stage-example-vi {
+      font-size: 12px;
+      color: #64748b;
+      margin-top: 2px;
+      line-height: 1.35;
+    }
+    .stage-srs-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .stage-btn-unlearned {
+      background: #fef2f2;
+      color: #991b1b;
+      border: 1px solid #fecaca;
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .stage-btn-learned {
+      background: #ecfdf5;
+      color: #047857;
+      border: 1px solid #a7f3d0;
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .stage-btn-learned.simulated-press {
+      transform: scale(0.92);
+      background: #10b981;
+      color: #ffffff;
+    }
+
+    /* Interactive Bottom Bar: Word Pills & Voice Test */
+    .stage-interactive-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 16px;
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+      flex-wrap: wrap;
+    }
+    .stage-word-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .stage-pill {
       font-size: 12px;
       font-weight: 700;
-      margin-bottom: 12px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      color: #475569;
+      cursor: pointer;
+      transition: all 0.18s ease;
     }
-    .card-example-box {
-      font-size: 14px;
-      color: var(--text-muted);
-      background: var(--navy-subtle);
-      border-left: 3px solid var(--orange-accent);
-      padding: 12px 14px;
-      border-radius: 0 6px 6px 0;
-      font-style: italic;
+    .stage-pill:hover {
+      border-color: #c0392b;
+      color: #c0392b;
     }
-    .card-hint-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-top: 24px;
-      padding-top: 16px;
-      border-top: 1px solid var(--border-subtle);
+    .stage-pill.active {
+      background: #c0392b;
+      color: #ffffff;
+      border-color: #c0392b;
+      box-shadow: 0 2px 6px rgba(192, 57, 43, 0.3);
+    }
+    .stage-listen-demo-btn {
+      background: #ffffff;
+      border: 1.5px solid #cbd5e1;
+      color: #0f172a;
+      padding: 5px 12px;
+      border-radius: 6px;
       font-size: 12px;
-      color: var(--text-muted);
-      font-weight: 600;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: all 0.18s ease;
+    }
+    .stage-listen-demo-btn:hover {
+      border-color: #c0392b;
+      color: #c0392b;
+      background: #fff5f5;
+    }
+
+    /* Simulated SVG Cursor */
+    .stageshow-cursor {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 26px;
+      height: 26px;
+      pointer-events: none;
+      z-index: 50;
+      transform: translate3d(240px, 140px, 0);
+      transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .cursor-svg {
+      filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.35));
+    }
+    .cursor-click-ring {
+      position: absolute;
+      top: -2px;
+      left: -2px;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 2px solid #c0392b;
+      opacity: 0;
+      pointer-events: none;
+      transform: scale(0.4);
+      transition: transform 0.4s ease-out, opacity 0.4s ease-out;
+    }
+    .cursor-click-ring.clicked {
+      opacity: 0.85;
+      transform: scale(1.6);
     }
 
     /* ------------------------------------------------------------- */
@@ -788,16 +1159,34 @@
     }
 
     @media (max-width: 900px) {
-      .hero-layout { grid-template-columns: 1fr; }
+      .hero-layout { grid-template-columns: 1fr; gap: 36px; }
       .nav-menu { display: none; }
       .features-grid { grid-template-columns: 1fr; }
       .decks-grid { grid-template-columns: 1fr 1fr; }
+      .hero-stage-wrapper { max-width: 100%; }
+    }
+    @media (max-width: 768px) {
+      input, textarea, select,
+      .modal-dialog input,
+      .modal-dialog textarea,
+      .modal-dialog select {
+        font-size: 16px !important;
+      }
+      .modal-dialog {
+        padding-bottom: max(32px, env(safe-area-inset-bottom));
+      }
     }
     @media (max-width: 600px) {
       .hero-heading { font-size: 32px; }
       .decks-grid { grid-template-columns: 1fr; }
       .table-wrapper { padding: 12px; border-radius: 14px; }
       table.compare-tbl th, table.compare-tbl td { padding: 10px 8px; font-size: 12.5px; }
+      .stage-card-term { font-size: 28px; }
+      .stage-card-inner { min-height: 240px; }
+      .stage-interactive-bar { flex-direction: column; align-items: stretch; gap: 8px; }
+      .stage-word-pills { justify-content: center; }
+      .stage-listen-demo-btn { justify-content: center; }
+      .stage-status-bar { padding: 8px 12px; gap: 8px; }
     }
     /* Hiệu ứng: vào trang, hiện dần khi cuộn, nút bóng lướt */
     html { scroll-behavior: smooth; }
@@ -810,10 +1199,10 @@
     .hero-layout > div:first-child > *:nth-child(3) { animation-delay: .16s; }
     .hero-layout > div:first-child > *:nth-child(4) { animation-delay: .24s; }
     .hero-layout > div:first-child > *:nth-child(5) { animation-delay: .32s; }
-    .card-scene { animation: float-y 7s ease-in-out infinite; }
+    .hero-stage-wrapper { animation: float-y 8s ease-in-out infinite; }
     @keyframes float-y {
       0%, 100% { transform: translateY(0); }
-      50% { transform: translateY(-10px); }
+      50% { transform: translateY(-8px); }
     }
     .reveal { opacity: 0; transform: translateY(24px); transition: opacity .6s ease, transform .6s cubic-bezier(.2,.7,.2,1); }
     .reveal.visible { opacity: 1; transform: none; }
@@ -944,80 +1333,169 @@
     <section class="hero-layout">
       <div>
         <div class="hero-badge-tag">
-          <span>⚡ Học từ vựng nhớ lâu, không học vẹt</span>
+          <span>⚡ Học từ vựng thông minh · Ghi nhớ sâu</span>
         </div>
         <h1 class="hero-heading">
           Học ít.<br>
           Nhớ <span class="italic-highlight">lâu</span>!
         </h1>
         <p class="hero-desc">
-          Mỗi ngày vài phút: nghe giọng bản xứ, lật thẻ, ôn đúng lúc sắp quên — từ vựng ở lại trong đầu.
+          Phát âm AI ngay trên máy, chạy offline, phản hồi gần như tức thì. Quản lý Thư mục thông minh, tự lưu tiến độ học tập và ôn đúng lúc sắp quên.
         </p>
         <div class="hero-action-group">
           <button class="btn-hero-primary" onclick="openRegister(); switchAuthTab('register');">
             <span>Bắt đầu học ngay</span>
             <span>⚡</span>
           </button>
-          <button class="btn-hero-secondary" onclick="playAudioDemo()">
-            <span>🔊 Nghe giọng đọc bản xứ</span>
+          <button class="btn-hero-secondary" onclick="playCurrentCardAudio()">
+            <span>🔊 Nghe giọng AI mẫu</span>
           </button>
         </div>
         <div class="hero-trust-row">
-          <div class="trust-bullet">✓ Giọng bản xứ Mỹ & Anh</div>
-          <div class="trust-bullet">✓ 4 cách học: lật thẻ Flashcard (thẻ 2 mặt), ghép thẻ, chính tả, trắc nghiệm</div>
-          <div class="trust-bullet">✓ Mang bộ từ Quizlet về học</div>
+          <div class="trust-bullet">✓ Giọng đọc bản xứ chuẩn US/UK</div>
+          <div class="trust-bullet">✓ Quản lý Thư mục & Tự lưu tiến độ</div>
+          <div class="trust-bullet">✓ Nhập 1 chạm Quizlet, Excel, ChatGPT</div>
+          <div class="trust-bullet">✓ 4 chế độ: Flashcard (thẻ 2 mặt), ghép thẻ, chính tả, trắc nghiệm</div>
         </div>
       </div>
 
-      <!-- 3D Interactive Flashcard Simulator -->
-      <div class="card-scene">
-        <div class="card-3d-box" id="mainCard" onclick="flipCard()">
-          <div class="card-meta-line">
-            <span>BỘ TỪ MẪU: TỪ VỰNG THỰC TẾ HÀNG NGÀY</span>
-            <span>TỪ PHỔ BIẾN</span>
+      <!-- Stageshow Interactive Study Video Stage -->
+      <div class="hero-stage-wrapper" id="heroStage">
+        <div class="stage-window-frame" id="stageWindowFrame">
+          <!-- Window Title Bar -->
+          <div class="stage-window-topbar">
+            <div class="stage-window-dots">
+              <span class="stage-dot red"></span>
+              <span class="stage-dot yellow"></span>
+              <span class="stage-dot green"></span>
+            </div>
+            <div class="stage-window-title">
+              <span>⚡</span>
+              <span>QuizFast — Học từ vựng thông minh</span>
+            </div>
+            <span class="stage-badge-live">● Trực quan</span>
           </div>
-          <div class="card-word-line">
-            <span class="card-word-title" id="headword">Persist</span>
-            <button class="btn-speaker-round" onclick="event.stopPropagation(); playAudioDemo();" title="Nghe phát âm chuẩn bản xứ">🔊</button>
+
+          <!-- Study Mode Tabs -->
+          <div class="stage-mode-tabs">
+            <button type="button" class="stage-mode-tab active">Thẻ ghi nhớ 3D</button>
+            <button type="button" class="stage-mode-tab" onclick="scrollToDecks()">Ghép thẻ</button>
+            <button type="button" class="stage-mode-tab" onclick="scrollToDecks()">Chính tả</button>
+            <button type="button" class="stage-mode-tab" onclick="scrollToDecks()">Kiểm tra</button>
           </div>
-          <div class="card-ipa-text">Phiên âm: /pəˈsɪst/ • (động từ)</div>
-          <div class="card-definition-text" id="meaning">
-            Kiên trì, không bỏ cuộc dù khó khăn.
+
+          <!-- Progress and Streak Bar -->
+          <div class="stage-status-bar">
+            <span class="stage-progress-info" id="stageProgressText">14 / 20 thẻ</span>
+            <div class="stage-progress-track">
+              <div class="stage-progress-fill" id="stageProgressFill" style="width: 70%;"></div>
+            </div>
+            <span class="stage-streak-badge" id="stageStreakBadge">🔥 7 ngày</span>
           </div>
-          <div class="card-tag-pill">
-            Cụm từ hay gặp: persist in doing something, persist with
-          </div>
-          <div class="card-example-box" id="exampleSentence">
-            "If you persist with your daily vocabulary study, your English fluency will improve tremendously."
-          </div>
-          <div class="card-hint-row">
-            <span>💡 Bấm vào thẻ để lật xem giải nghĩa chi tiết</span>
-            <div style="display: flex; gap: 8px;" onclick="event.stopPropagation();">
-              <button type="button" style="background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: 700; cursor: pointer; transition: all 0.15s ease;" onclick="showCardFeedback('unlearned')">✕ Chưa thuộc</button>
-              <button type="button" style="background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: 700; cursor: pointer; transition: all 0.15s ease;" onclick="showCardFeedback('learned')">✓ Đã thuộc</button>
+
+          <!-- 3D Card Stage Area -->
+          <div class="stage-card-stage" id="stageCardViewport">
+            <!-- Simulated Cursor -->
+            <div class="stageshow-cursor" id="stageshowCursor" aria-hidden="true">
+              <svg class="cursor-svg" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M5.5 3.5L18.5 11.5L12 13.5L9.5 20L5.5 3.5Z" fill="#1e293b" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>
+              </svg>
+              <span class="cursor-click-ring" id="cursorClickRing"></span>
+            </div>
+
+            <!-- 3D Card Container with preserve-3d -->
+            <div class="stage-card-inner" id="stageCardInner" onclick="toggleStageCardFlip()">
+              <!-- FRONT FACE -->
+              <div class="stage-card-face stage-face-front">
+                <div class="stage-face-topbar">
+                  <span class="stage-set-tag">📚 Từ vựng thực tế</span>
+                  <div class="stage-top-actions">
+                    <button type="button" class="stage-audio-btn" id="stageAudioBtn" onclick="handleStageSpeakerClick(event)" title="Phát âm AI chuẩn bản xứ">
+                      <span>🔊</span>
+                      <span class="stage-audio-label">Phát âm</span>
+                      <span class="stage-soundwave" id="stageSoundwave">
+                        <span></span><span></span><span></span>
+                      </span>
+                    </button>
+                    <button type="button" class="stage-star-btn" id="stageStarBtn" onclick="event.stopPropagation();" title="Đánh dấu sao">★</button>
+                  </div>
+                </div>
+
+                <div class="stage-card-body" id="stageCardBody">
+                  <h2 class="stage-card-term" id="stageCardTerm">persist</h2>
+                  <div class="stage-card-meta">
+                    <span class="stage-card-pos" id="stageCardPos">(v.)</span>
+                    <span class="stage-card-ipa" id="stageCardIpa">/pəˈsɪst/</span>
+                  </div>
+                  <div class="stage-card-phrase" id="stageCardPhrase">Cụm từ: persist in doing something, persist with</div>
+                </div>
+
+                <div class="stage-face-footer">
+                  <span class="stage-srs-status" id="stageSrsBadge">SRS Cấp độ 3</span>
+                  <span class="stage-flip-hint">👆 Bấm vào thẻ để lật xem giải nghĩa</span>
+                </div>
+              </div>
+
+              <!-- BACK FACE -->
+              <div class="stage-card-face stage-face-back">
+                <div class="stage-face-topbar">
+                  <span class="stage-set-tag">💡 Giải nghĩa & Ví dụ ngữ cảnh</span>
+                  <span class="stage-srs-status" id="stageCardSrsLabel">Giai đoạn 3 (Ôn sau 3 ngày)</span>
+                </div>
+
+                <div class="stage-card-body">
+                  <h3 class="stage-card-meaning" id="stageCardMeaning">Kiên trì, bền bỉ, không bỏ cuộc dù khó khăn.</h3>
+                  <div class="stage-example-box">
+                    <div class="stage-example-en" id="stageCardExampleEn">"If the symptoms persist, consult your doctor."</div>
+                    <div class="stage-example-vi" id="stageCardExampleVi">(Nếu các triệu chứng vẫn kéo dài, hãy tham khảo ý kiến bác sĩ)</div>
+                  </div>
+                </div>
+
+                <div class="stage-face-footer">
+                  <span class="stage-flip-hint">👆 Bấm lật lại mặt trước</span>
+                  <div class="stage-srs-actions" onclick="event.stopPropagation();">
+                    <button type="button" class="stage-btn-unlearned" id="stageBtnUnlearned" onclick="handleStageRateClick(event, 'unlearned')">✕ Chưa thuộc</button>
+                    <button type="button" class="stage-btn-learned" id="stageBtnLearned" onclick="handleStageRateClick(event, 'learned')">✓ Đã thuộc (+1 ngày)</button>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
-          <div id="cardFeedbackToast" style="padding: 10px 14px; margin-top: 10px; border-radius: 6px; font-size: 12px; line-height: 1.4; border: 1px solid transparent; display: none; text-align: center; font-weight: 500; transition: all 0.25s ease;"></div>
+
+          <!-- Interactive Bottom Control Bar -->
+          <div class="stage-interactive-bar">
+            <div class="stage-word-pills">
+              <span class="stage-pill active" id="stagePill0" onclick="switchSampleCard(0)">persist</span>
+              <span class="stage-pill" id="stagePill1" onclick="switchSampleCard(1)">ephemeral</span>
+              <span class="stage-pill" id="stagePill2" onclick="switchSampleCard(2)">resilience</span>
+            </div>
+            <button type="button" class="stage-listen-demo-btn" onclick="playCurrentCardAudio()">
+              <span>🔊 Nghe giọng AI mẫu</span>
+            </button>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- 3 PILLARS: NGHIÊN CỨU - ỨNG DỤNG - BỨT PHÁ -->
+    <!-- 3 CORE PILLARS: THƯ MỤC - PHÁT ÂM AI - NHẬP 1 CHẠM -->
     <section class="features-section" id="features">
       <div class="features-grid">
         <div class="feature-card">
-          <h3>Tự nhắc khi sắp quên</h3>
-          <p>Máy nhớ giùm bạn: từ nào sắp quên thì nó nhắc ôn đúng hôm đó.</p>
+          <div class="feature-step">QUẢN LÝ FOLDER-FIRST</div>
+          <h3>Quản lý Thư mục & Tự lưu tiến độ</h3>
+          <p>Tổ chức Thư mục → Học phần ngăn nắp. Hệ thống tự động ghi nhớ từng thẻ đang học dở, F5 hay tắt trình duyệt mở lại học tiếp ngay lập tức.</p>
         </div>
 
         <div class="feature-card">
-          <h3>Học cả câu, không học từ lẻ</h3>
-          <p>Mỗi thẻ có sẵn cách đọc, cụm từ hay gặp và một câu ví dụ dễ hiểu.</p>
+          <div class="feature-step">PHÁT ÂM CHUẨN BẢN XỨ</div>
+          <h3>Phát âm AI ngay trên máy, chạy offline</h3>
+          <p>Phản hồi gần như tức thì với giọng đọc bản xứ US/UK cùng 3 sắc thái cảm xúc, giúp bạn rèn phản xạ nghe tự nhiên không cần mạng.</p>
         </div>
 
         <div class="feature-card">
-          <h3>Nghe – đoán – gõ</h3>
-          <p>Lật thẻ, ghép thẻ, nghe rồi gõ — tay quen thì nhớ, khỏi học vẹt.</p>
+          <div class="feature-step">TỰ ĐỘNG LÀM GIÀU THẺ</div>
+          <h3>Nhập 1 chạm từ Quizlet, Excel, ChatGPT</h3>
+          <p>Dán liên kết Quizlet, file Excel, Google Sheets hoặc bảng từ ChatGPT — QuizFast tự động tách từ, điền phiên âm IPA và sinh câu ví dụ song ngữ.</p>
         </div>
       </div>
     </section>
@@ -1035,35 +1513,41 @@
           <thead>
             <tr>
               <th>Tính năng</th>
-              <th>Học vẹt</th>
+              <th>Học truyền thống</th>
               <th>Quizlet</th>
               <th class="col-star">⭐ QuizFast</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><strong>Giọng bản xứ</strong></td>
+              <td><strong>Phát âm AI</strong></td>
               <td><span class="tick-no">—</span> Không có</td>
-              <td><span class="tick-no">—</span> Giọng máy</td>
-              <td class="col-star"><span class="tick-yes">✓</span> 4 giọng Mỹ & Anh</td>
+              <td><span class="tick-no">—</span> Giọng đọc robot</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Phát âm AI ngay trên máy, chạy offline, phản hồi gần như tức thì, chuẩn US/UK</td>
             </tr>
             <tr>
-              <td><strong>Nhắc ôn</strong></td>
-              <td><span class="tick-no">—</span> Hay quên</td>
-              <td><span class="tick-no">—</span> Tự nhớ lịch</td>
-              <td class="col-star"><span class="tick-yes">✓</span> Máy nhắc mỗi ngày</td>
+              <td><strong>Lưu tiến độ & Thư mục</strong></td>
+              <td><span class="tick-no">—</span> Dễ mất dấu bài</td>
+              <td><span class="tick-no">—</span> Danh sách đơn giản</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Quản lý Thư mục khoa học, F5 không mất bài học</td>
             </tr>
             <tr>
-              <td><strong>Lấy bộ từ</strong></td>
-              <td><span class="tick-no">—</span> Chép tay</td>
-              <td><span class="tick-no">—</span> Gõ tay</td>
-              <td class="col-star"><span class="tick-yes">✓</span> Dán link là học</td>
+              <td><strong>Nhập bộ từ</strong></td>
+              <td><span class="tick-no">—</span> Chép tay thủ công</td>
+              <td><span class="tick-no">—</span> Gõ tay từng từ</td>
+              <td class="col-star"><span class="tick-yes">✓</span> 1 chạm từ Quizlet, Excel, ChatGPT kèm IPA & ví dụ song ngữ</td>
             </tr>
             <tr>
-              <td><strong>Chính tả</strong></td>
-              <td><span class="tick-no">—</span> Viết vở</td>
-              <td><span class="tick-no">—</span> Có, giới hạn</td>
-              <td class="col-star"><span class="tick-yes">✓</span> Nghe–gõ thoải mái</td>
+              <td><strong>4 Chế độ học tập</strong></td>
+              <td><span class="tick-no">—</span> Chỉ đọc nhẩm</td>
+              <td><span class="tick-no">—</span> Giới hạn tính năng</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Thẻ 3D lọc sao/hay quên, Ghép thẻ tính giờ, Chính tả, Kiểm tra</td>
+            </tr>
+            <tr>
+              <td><strong>Nhắc nhở học tập</strong></td>
+              <td><span class="tick-no">—</span> Nhanh quên sau 1 tuần</td>
+              <td><span class="tick-no">—</span> Tự nhớ lịch ôn</td>
+              <td class="col-star"><span class="tick-yes">✓</span> Thuật toán SRS thông minh + Thông báo đẩy Web Push trên iPhone & Android</td>
             </tr>
           </tbody>
         </table>
@@ -1240,79 +1724,354 @@
   </div>
 
   <script>
-    // 3D Tilt Effect on Flashcard
-    const card = document.getElementById('mainCard');
-    card.addEventListener('mousemove', (e) => {
-      const rect = card.getBoundingClientRect();
-      const x = e.clientX - rect.left - rect.width / 2;
-      const y = e.clientY - rect.top - rect.height / 2;
-      const rotateX = (-y / rect.height) * 12;
-      const rotateY = (x / rect.width) * 12;
-      card.style.transform = `rotateX(${rotateX}deg) rotateY(${rotateY}deg)`;
-    });
-    card.addEventListener('mouseleave', () => {
-      card.style.transform = 'rotateX(0deg) rotateY(0deg)';
-    });
-
-    // Interactive Card Flip
-    let isFlipped = false;
-    function flipCard() {
-      isFlipped = !isFlipped;
-      const word = document.getElementById('headword');
-      const def = document.getElementById('meaning');
-      if (isFlipped) {
-        word.textContent = 'Kiên trì, không bỏ cuộc';
-        word.style.fontSize = '26px';
-        def.textContent = 'Tiếng Anh: Persist /pəˈsɪst/ (v) - Kiên trì, không bỏ cuộc dù khó khăn.';
-      } else {
-        word.textContent = 'Persist';
-        word.style.fontSize = '38px';
-        def.textContent = 'Kiên trì, không bỏ cuộc dù khó khăn.';
+    // =============================================================
+    // STAGESHOW HERO INTERACTIVE CONTROLLER (5-STEP SIMULATION LOOP)
+    // =============================================================
+    var sampleCards = [
+      {
+        term: 'persist',
+        pos: '(v.)',
+        ipa: '/pəˈsɪst/',
+        phrase: 'Cụm từ: persist in doing something, persist with',
+        meaning: 'Kiên trì, bền bỉ, không bỏ cuộc dù khó khăn.',
+        exampleEn: '"If the symptoms persist, consult your doctor."',
+        exampleVi: '(Nếu các triệu chứng vẫn kéo dài, hãy tham khảo ý kiến bác sĩ)',
+        srsLabel: 'Giai đoạn 3 (Ôn sau 3 ngày)'
+      },
+      {
+        term: 'ephemeral',
+        pos: '(adj.)',
+        ipa: '/ɪˈfem.ər.əl/',
+        phrase: 'Cụm từ: ephemeral fame, ephemeral art',
+        meaning: 'Phù du, chóng tàn, ngắn ngủi trong chốc lát.',
+        exampleEn: '"Fame in the digital age can be ephemeral."',
+        exampleVi: '(Sự nổi tiếng trong thời đại số có thể chỉ là phù du)',
+        srsLabel: 'Giai đoạn 3 (Ôn sau 3 ngày)'
+      },
+      {
+        term: 'resilience',
+        pos: '(n.)',
+        ipa: '/rɪˈzɪl.jəns/',
+        phrase: 'Cụm từ: emotional resilience, build resilience',
+        meaning: 'Khả năng phục hồi, sự kiên cường vượt qua nghịch cảnh.',
+        exampleEn: '"Courage and resilience help overcome adversity."',
+        exampleVi: '(Lòng dũng cảm và sự kiên cường giúp vượt qua nghịch cảnh)',
+        srsLabel: 'Giai đoạn 3 (Ôn sau 3 ngày)'
       }
+    ];
+
+    var currentIndex = 0;
+    var isFlipped = false;
+    var streakCount = 7;
+    var cardProgress = 14;
+    var totalCards = 20;
+
+    var stageCardInner = document.getElementById('stageCardInner');
+    var cursorEl = document.getElementById('stageshowCursor');
+    var clickRing = document.getElementById('cursorClickRing');
+    var audioBtn = document.getElementById('stageAudioBtn');
+    var btnLearned = document.getElementById('stageBtnLearned');
+    var streakBadge = document.getElementById('stageStreakBadge');
+    var progressText = document.getElementById('stageProgressText');
+    var progressFill = document.getElementById('stageProgressFill');
+
+    function renderCurrentCard() {
+      var card = sampleCards[currentIndex];
+      if (!card) return;
+      var termEl = document.getElementById('stageCardTerm');
+      var ipaEl = document.getElementById('stageCardIpa');
+      var posEl = document.getElementById('stageCardPos');
+      var phraseEl = document.getElementById('stageCardPhrase');
+      var meaningEl = document.getElementById('stageCardMeaning');
+      var exEnEl = document.getElementById('stageCardExampleEn');
+      var exViEl = document.getElementById('stageCardExampleVi');
+      var srsLabelEl = document.getElementById('stageCardSrsLabel');
+
+      if (termEl) termEl.textContent = card.term;
+      if (ipaEl) ipaEl.textContent = card.ipa;
+      if (posEl) posEl.textContent = card.pos;
+      if (phraseEl) phraseEl.textContent = card.phrase;
+      if (meaningEl) meaningEl.textContent = card.meaning;
+      if (exEnEl) exEnEl.textContent = card.exampleEn;
+      if (exViEl) exViEl.textContent = card.exampleVi;
+      if (srsLabelEl) srsLabelEl.textContent = card.srsLabel;
+
+      for (var i = 0; i < 3; i++) {
+        var pill = document.getElementById('stagePill' + i);
+        if (pill) pill.classList.toggle('active', i === currentIndex);
+      }
+    }
+
+    function toggleStageCardFlip() {
+      isFlipped = !isFlipped;
+      if (stageCardInner) {
+        stageCardInner.classList.toggle('flipped', isFlipped);
+      }
+      userInterrupt();
+    }
+
+    function switchSampleCard(idx) {
+      if (idx < 0 || idx >= sampleCards.length) return;
+      currentIndex = idx;
+      isFlipped = false;
+      if (stageCardInner) {
+        stageCardInner.classList.remove('flipped');
+      }
+      renderCurrentCard();
+      userInterrupt();
     }
 
     // Audio Voice Preview — file giọng bản xứ tạo sẵn, fallback giọng máy khi lỗi
     function playAudioDemo() {
+      playCurrentCardAudio();
+    }
+
+    function playCurrentCardAudio() {
+      var card = sampleCards[currentIndex] || sampleCards[0];
       try {
-        const audio = new Audio('/audio/demo-persist-nova.mp3');
-        const p = audio.play();
+        var audio = new Audio('/audio/demo-persist-nova.mp3');
+        var p = audio.play();
         if (p && typeof p.catch === 'function') {
-          p.catch(() => fallbackSpeak());
+          p.catch(function () { fallbackSpeak(card); });
         }
-        audio.onerror = () => fallbackSpeak();
+        audio.onerror = function () { fallbackSpeak(card); };
       } catch (e) {
-        fallbackSpeak();
+        fallbackSpeak(card);
       }
     }
-    function fallbackSpeak() {
+
+    function fallbackSpeak(card) {
       try {
-        const u = new SpeechSynthesisUtterance('Persist. If you persist with your daily vocabulary study, your English fluency will improve tremendously.');
+        var text = card ? (card.term + '. ' + card.exampleEn) : 'Persist. If you persist with your daily vocabulary study, your English fluency will improve tremendously.';
+        var u = new SpeechSynthesisUtterance(text);
         u.lang = 'en-US';
         u.rate = 0.9;
         window.speechSynthesis.speak(u);
       } catch (e) { /* bỏ qua khi trình duyệt không hỗ trợ */ }
     }
 
-    var cardFeedbackTimer = null;
-    function showCardFeedback(type) {
-      var fb = document.getElementById('cardFeedbackToast');
-      if (!fb) return;
-      clearTimeout(cardFeedbackTimer);
-      if (type === 'unlearned') {
-        fb.innerHTML = '⚡ <strong>Đã ghi nhận!</strong> Thẻ này sẽ được lặp lại sau 2 thẻ nữa để bạn ghi nhớ sâu hơn.';
-        fb.style.background = '#fef2f2';
-        fb.style.borderColor = '#fecaca';
-        fb.style.color = '#991b1b';
+    function handleStageSpeakerClick(e) {
+      if (e) e.stopPropagation();
+      playCurrentCardAudio();
+      if (audioBtn) audioBtn.classList.add('playing');
+      setTimeout(function () {
+        if (audioBtn) audioBtn.classList.remove('playing');
+      }, 1600);
+      userInterrupt();
+    }
+
+    function handleStageRateClick(e, type) {
+      if (e) e.stopPropagation();
+      if (type === 'learned') {
+        streakCount = 8;
+        cardProgress = 15;
       } else {
-        fb.innerHTML = '🎉 <strong>Xuất sắc!</strong> Thẻ đã thuộc và thuật toán sẽ tự động nhắc ôn lại vào ngày mai.';
-        fb.style.background = '#ecfdf5';
-        fb.style.borderColor = '#a7f3d0';
-        fb.style.color = '#065f46';
+        cardProgress = Math.min(cardProgress + 1, totalCards);
       }
-      fb.style.display = 'block';
-      cardFeedbackTimer = setTimeout(function () {
-        fb.style.display = 'none';
-      }, 4000);
+      updateStats();
+      setTimeout(function () {
+        nextCardSlide();
+      }, 500);
+      userInterrupt();
+    }
+
+    function updateStats() {
+      if (streakBadge) {
+        streakBadge.textContent = '🔥 ' + streakCount + ' ngày';
+        streakBadge.classList.add('bump');
+        setTimeout(function () {
+          if (streakBadge) streakBadge.classList.remove('bump');
+        }, 500);
+      }
+      if (progressText) {
+        progressText.textContent = cardProgress + ' / ' + totalCards + ' thẻ';
+      }
+      if (progressFill) {
+        progressFill.style.width = Math.round((cardProgress / totalCards) * 100) + '%';
+      }
+    }
+
+    function nextCardSlide() {
+      if (!stageCardInner) return;
+      stageCardInner.classList.add('slide-out');
+      setTimeout(function () {
+        currentIndex = (currentIndex + 1) % sampleCards.length;
+        isFlipped = false;
+        stageCardInner.classList.remove('flipped');
+        renderCurrentCard();
+        stageCardInner.classList.remove('slide-out');
+        stageCardInner.classList.add('slide-in');
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            if (stageCardInner) stageCardInner.classList.remove('slide-in');
+          });
+        });
+      }, 350);
+    }
+
+    // Stageshow Cursor Simulation
+    var loopTimer = null;
+    var userInterrupted = false;
+    var userInterruptTimer = null;
+    var isTabHidden = false;
+    var isOffscreen = false;
+    var beat = 0;
+
+    function userInterrupt() {
+      userInterrupted = true;
+      clearTimeout(userInterruptTimer);
+      userInterruptTimer = setTimeout(function () {
+        userInterrupted = false;
+        if (!isTabHidden && !isOffscreen) {
+          scheduleNextBeat(1500);
+        }
+      }, 5000);
+    }
+
+    function moveCursorTo(el, offsetX, offsetY) {
+      if (!cursorEl || !el) return;
+      var frame = document.getElementById('stageCardViewport') || document.getElementById('stageWindowFrame');
+      if (!frame) return;
+      var frameRect = frame.getBoundingClientRect();
+      var elRect = el.getBoundingClientRect();
+      var x = (elRect.left - frameRect.left) + (offsetX !== undefined ? offsetX : elRect.width / 2);
+      var y = (elRect.top - frameRect.top) + (offsetY !== undefined ? offsetY : elRect.height / 2);
+      cursorEl.style.transform = 'translate3d(' + Math.round(x) + 'px, ' + Math.round(y) + 'px, 0)';
+    }
+
+    function triggerClickRing() {
+      if (!clickRing) return;
+      clickRing.classList.remove('clicked');
+      void clickRing.offsetWidth;
+      clickRing.classList.add('clicked');
+      setTimeout(function () {
+        if (clickRing) clickRing.classList.remove('clicked');
+      }, 400);
+    }
+
+    function runSimulationStep() {
+      if (isTabHidden || isOffscreen || userInterrupted) return;
+      var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduce) return;
+
+      if (beat === 0) {
+        // Beat 1: Bắt đầu nhìn mặt trước thẻ
+        if (isFlipped) {
+          isFlipped = false;
+          if (stageCardInner) stageCardInner.classList.remove('flipped');
+        }
+        var targetCard = document.getElementById('stageCardBody');
+        moveCursorTo(targetCard, 20, 30);
+        beat = 1;
+        scheduleNextBeat(1200);
+      } else if (beat === 1) {
+        // Beat 2: Con trỏ di chuyển tới nút loa phát âm -> kích hoạt sóng âm thanh chuyển động (chạy không tiếng)
+        if (audioBtn) {
+          moveCursorTo(audioBtn);
+          setTimeout(function () {
+            if (isTabHidden || isOffscreen || userInterrupted) return;
+            triggerClickRing();
+            audioBtn.classList.add('playing');
+            setTimeout(function () {
+              if (audioBtn) audioBtn.classList.remove('playing');
+            }, 1200);
+          }, 450);
+        }
+        beat = 2;
+        scheduleNextBeat(1900);
+      } else if (beat === 2) {
+        // Beat 3: Di chuyển vào giữa thẻ -> bấm click -> lật thẻ 3D 180°
+        var targetBody = document.getElementById('stageCardBody');
+        moveCursorTo(targetBody);
+        setTimeout(function () {
+          if (isTabHidden || isOffscreen || userInterrupted) return;
+          triggerClickRing();
+          isFlipped = true;
+          if (stageCardInner) stageCardInner.classList.add('flipped');
+        }, 450);
+        beat = 3;
+        scheduleNextBeat(2200);
+      } else if (beat === 3) {
+        // Beat 4: Di chuyển xuống nút [ ✓ Đã thuộc (+1 ngày) ] -> bấm nút, nhảy Streak & tiến độ
+        if (btnLearned) {
+          moveCursorTo(btnLearned);
+          setTimeout(function () {
+            if (isTabHidden || isOffscreen || userInterrupted) return;
+            triggerClickRing();
+            btnLearned.classList.add('simulated-press');
+            streakCount = 8;
+            cardProgress = 15;
+            updateStats();
+            setTimeout(function () {
+              if (btnLearned) btnLearned.classList.remove('simulated-press');
+            }, 350);
+          }, 450);
+        }
+        beat = 4;
+        scheduleNextBeat(2000);
+      } else if (beat === 4) {
+        // Beat 5: Thẻ trượt mượt sang trái, thẻ tiếp theo trượt vào từ bên phải và lặp lại
+        nextCardSlide();
+        beat = 0;
+        scheduleNextBeat(1400);
+      }
+    }
+
+    function scheduleNextBeat(delay) {
+      clearTimeout(loopTimer);
+      loopTimer = setTimeout(runSimulationStep, delay);
+    }
+
+    function pauseStageLoop() {
+      isOffscreen = true;
+      clearTimeout(loopTimer);
+    }
+
+    function resumeStageLoop() {
+      isOffscreen = false;
+      if (!isTabHidden && !userInterrupted) {
+        scheduleNextBeat(800);
+      }
+    }
+
+    // Observer: Tạm dừng khi Hero cuộn khuất khỏi màn hình
+    if ('IntersectionObserver' in window) {
+      var heroObserver = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          if (en.isIntersecting) {
+            resumeStageLoop();
+          } else {
+            pauseStageLoop();
+          }
+        });
+      }, { threshold: 0.12 });
+      var heroWrap = document.getElementById('heroStage');
+      if (heroWrap) heroObserver.observe(heroWrap);
+    }
+
+    // Tạm dừng khi ẩn tab
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) {
+        isTabHidden = true;
+        clearTimeout(loopTimer);
+      } else {
+        isTabHidden = false;
+        if (!isOffscreen && !userInterrupted) {
+          scheduleNextBeat(800);
+        }
+      }
+    });
+
+    // Khởi tạo sau First Paint
+    renderCurrentCard();
+    if (window.requestIdleCallback) {
+      window.requestIdleCallback(function () {
+        scheduleNextBeat(1000);
+      }, { timeout: 1500 });
+    } else {
+      requestAnimationFrame(function () {
+        scheduleNextBeat(1000);
+      });
     }
 
     // Hiện dần các khối khi cuộn tới

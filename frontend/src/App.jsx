@@ -336,22 +336,41 @@ export default function App() {
   }, []);
 
   const { confirmDialog } = useConfirm();
+  const handledShareParamRef = useRef(false);
 
   // Share Set & Notification Link URL Parameter Detection
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       const shareId = params.get('open_set') || params.get('share_set') || params.get('set') || params.get('set_id');
-      if (!shareId) return;
+      if (!shareId || handledShareParamRef.current) return;
+
+      const clearShareParam = () => {
+        handledShareParamRef.current = true;
+        try {
+          const nextUrl = new URL(window.location.href);
+          nextUrl.searchParams.delete('open_set');
+          nextUrl.searchParams.delete('share_set');
+          nextUrl.searchParams.delete('set');
+          nextUrl.searchParams.delete('set_id');
+          const cleanPath = nextUrl.pathname + (nextUrl.search ? nextUrl.search : '') + nextUrl.hash;
+          window.history.replaceState({}, '', cleanPath);
+        } catch {
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+      };
 
       const existing = sets.find((s) => s.id === shareId);
       if (existing) {
+        clearShareParam();
         setActiveId(shareId);
         setActiveSetId(shareId);
         setShowLibrary(false);
       } else {
+        handledShareParamRef.current = true;
         fetchSharedSet(shareId).then((found) => {
           if (found) {
+            clearShareParam();
             setSets((prev) => {
               if (prev.some((p) => p.id === found.id)) return prev;
               const next = [found, ...prev];
@@ -362,6 +381,8 @@ export default function App() {
             setActiveSetId(found.id);
             setShowLibrary(false);
             toast(`Đã nạp học phần: "${found.title}"!`, { type: 'success' });
+          } else {
+            toast('Không tìm thấy học phần được chia sẻ.', { type: 'error' });
           }
         }).catch((err) => {
           toast(err.message || 'Không thể tải học phần được chia sẻ.', { type: 'error' });
