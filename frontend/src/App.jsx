@@ -2076,8 +2076,6 @@ export default function App() {
             {/* Mode Navigation Tabs (Học & Ôn tập / Ghép thẻ / Chính tả) */}
             {showLibrary ? (
               <LibraryHome
-                currentUser={currentUser}
-                theme={theme}
                 folders={folders}
                 sets={sets}
                 activeSetId={activeSet?.id}
@@ -2087,8 +2085,9 @@ export default function App() {
                   if (targetFolder) setActiveFolderId(targetFolder.id);
                   if (mode) {
                     setActiveMode(mode);
+                    setActiveStudyMode(mode);
                   }
-                  handleSelectSet(id);
+                  handleSelectSet(id, Boolean(mode));
                 }}
                 onOpenFolder={setActiveFolderId}
                 onToggleSetInFolder={handleToggleSetInFolder}

@@ -7,17 +7,11 @@ import {
 import { useConfirm } from './ConfirmProvider';
 import { getSRSStats, getTodayDateString } from '../services/srsEngine';
 import { exportFolderToCSV, triggerBrowserDownload } from '../services/exportFolderEngine';
-import { toast } from '../services/toast';
-import { hasSeenHeroIntro, markHeroIntroSeen } from '../services/storage';
-
 import DeleteFolderModal from './DeleteFolderModal.jsx';
 import BatchFillModal from './BatchFillModal.jsx';
-import QuizFastHeroStage from '../stageshow/QuizFastHeroStage.jsx';
-import QuizFastModeShowcase from '../stageshow/QuizFastModeShowcase.jsx';
+import { toast } from '../services/toast';
 
 export default function LibraryHome({
-  currentUser,
-  theme,
   folders = [], sets = [], activeSetId,
   activeFolderId, onOpenSet, onOpenFolder,
   onClearFolderFilter, onToggleSetInFolder,
@@ -25,26 +19,6 @@ export default function LibraryHome({
   onDeleteSet, onRenameSet, onCreateSet, onOpenCreateVocab, onOpenImport,
   onUpdateSet,
 }) {
-  const currentUserId = currentUser?.id || currentUser?.username;
-  const [showHeroStage, setShowHeroStage] = useState(() => {
-    if (!currentUser) return false;
-    return !hasSeenHeroIntro(currentUserId);
-  });
-
-  useEffect(() => {
-    if (!currentUser) {
-      setShowHeroStage(false);
-    } else {
-      setShowHeroStage(!hasSeenHeroIntro(currentUserId));
-    }
-  }, [currentUserId, currentUser]);
-
-  const handleDismissHero = () => {
-    if (currentUserId) {
-      markHeroIntroSeen(currentUserId);
-    }
-    setShowHeroStage(false);
-  };
 
   const [isCreating, setIsCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -178,32 +152,6 @@ export default function LibraryHome({
           </button>
         </div>
       )}
-
-      {/* Stageshow Faux Product Showcase & 3D Flashcard Hero — Only after login and only once */}
-      {showHeroStage && (
-        <QuizFastHeroStage
-          theme={theme}
-          onStartStudy={() => {
-            handleDismissHero();
-            if (activeSet && onOpenSet) {
-              onOpenSet(activeSet.id);
-            }
-          }}
-          onDismiss={handleDismissHero}
-        />
-      )}
-
-      {/* Stageshow Bento Grid: 4 Study Modes Showcase */}
-      <div className="lib-section-head" style={{ marginTop: 8 }}>
-        <div className="lib-section-title" style={{ marginBottom: 0 }}>Chế độ học tập</div>
-      </div>
-      <QuizFastModeShowcase
-        onSelectMode={(mode) => {
-          if (activeSet && onOpenSet) {
-            onOpenSet(activeSet.id, mode);
-          }
-        }}
-      />
 
       <div className="lib-section-head">
         <div className="lib-section-title" style={{ marginBottom: 0 }}>Thư mục</div>
