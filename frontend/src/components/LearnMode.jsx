@@ -56,6 +56,7 @@ function LearnMode({
   autoPlayDefault = false,
   onCardChange,
   cardFrontSide = 'term',
+  examplePlacement = 'back_only',
   onUpdateCardIpa,
   onDeleteCard,
   onAddCard,
@@ -1119,6 +1120,7 @@ function LearnMode({
             currentCard={currentCard}
             isFlipped={isFlipped}
             isDefinitionFirst={isDefinitionFirst}
+            examplePlacement={examplePlacement}
             cardPerspectiveBoxRef={cardPerspectiveBoxRef}
             isDragging={isDragging}
             dragOffset={dragOffset}

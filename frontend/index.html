@@ -5,6 +5,16 @@
     <script>
       (function() {
         try {
+          var t = localStorage.getItem('fastlearning_theme');
+          if (t === 'dark' || t === 'light') {
+            document.documentElement.setAttribute('data-theme', t);
+          }
+        } catch (_) {}
+      })();
+    </script>
+    <script>
+      (function() {
+        try {
           var pathname = window.location.pathname || '';
           if (pathname === '/' || pathname === '/index.html' || pathname === '') {
             return;

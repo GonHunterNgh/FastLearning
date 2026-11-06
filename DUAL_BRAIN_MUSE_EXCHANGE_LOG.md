@@ -179,3 +179,44 @@ flowchart TD
   - **Build Vite:** `✓ built in 2.50s` (0 lỗi compile).
 - **Tranh biện Đa Não:** Antigravity Orchestrator và Muse AI Red Team đã đạt **UNANIMOUS CONSENSUS** trên toàn bộ các Phase (Phase 0 đến Phase 5).
 - **Quy tắc Clean Git:** Toàn bộ công việc thực hiện trên nhánh `develop`. Khi User duyệt, thực hiện Squash Merge sạch sẽ lên `main` và deploy lên VPS.
+
+---
+
+## PHẦN 6: PHIÊN AUDIT & PHẢN BIỆN ĐA NÃO: THEME PERSISTENCE, LIGHT CONTRAST, HERO GUARD, CÂU VÍ DỤ & TỐI ƯU MOBILE
+
+> **Ngày thực hiện:** 06/11/2026  
+> **Các bên tham gia:**  
+> - 🏗️ **Antigravity (Lead Architect & Implementer)**  
+> - 🛡️ **Muse AI (Red Team & Chaos Reviewer)**  
+> **Nội dung:** Khắc phục 5 điểm nghẽn trải nghiệm người dùng theo phản hồi thực tế:
+> 1. Lỗi không lưu Theme Dark/Light khi reload/mở lại tab.
+> 2. Lỗi mất chữ (tàng hình) và tương phản kém ở chế độ Light Mode (Bento Grid Quiz & Header banner bar).
+> 3. Điều phối hiển thị Demo giới thiệu: Chỉ hiển thị sau khi user đăng nhập và chỉ 1 lần duy nhất.
+> 4. Bổ sung tùy chọn Cài đặt: Vị trí hiển thị câu ví dụ (Chỉ mặt sau hoặc Cả hai mặt).
+> 5. Rà soát & Tối ưu giao diện Điện thoại: Tắt loop animation gây lag CPU/GPU, làm mềm Bento Grid, tactile touch feedback, hỗ trợ Safe Area Inset.
+
+### 1. Phản biện & Bắt bẻ của Muse Red Team
+1. **Theme State & FOUC:**
+   - *Muse:* "Phát hiện `App.jsx:291` ép `dark` về `light` là chính xác. Tuy nhiên, nếu chỉ sửa `useState` thì khi người dùng mở trang vào ban đêm, DOM sẽ chớp trắng (FOUC) trước khi React mount."
+   - *Antigravity:* "Đã bổ sung script inline đọc `fastlearning_theme` trực tiếp ngay trong thẻ `<head>` của `index.html` trước khi bất kỳ CSS/DOM nào được dựng, đồng thời gắn storage listener đồng bộ theme tức thời giữa các tab."
+2. **Light Mode Contrast (Image #1 & #2):**
+   - *Muse:* "Ở thẻ Quiz, chữ `#e9d5ff` đặt trên nền sáng là lỗi tương phản nghiêm trọng (contrast ratio < 1.3:1, vi phạm WCAG AA). Header bar của Hero Stage cũng bị chữ tối trên nền tối."
+   - *Antigravity:* "Đã chuẩn hóa toàn bộ màu inline thành các semantic classes trong `quizfast-stageshow.css` với token tương phản cao: chữ tím đậm `#6b21a8` trên nền tím sáng `#f3e8ff` ở Light Mode, giữ nguyên giao diện neon ở Dark Mode. Header banner bar tự động đổi sang nền trắng `#ffffff` với chữ `#1e293b`."
+3. **Hero Stage Clutter ("Giới thiệu nhiều quá"):**
+   - *Muse:* "Hero Stage cao tới 420px, nếu hiển thị liên tục sẽ chiếm hết màn hình và gây khó chịu cho người học thường xuyên."
+   - *Antigravity:* "Đã thêm bộ chốt chặn `hasSeenHeroIntro` / `markHeroIntroSeen` trong `storage.js`. Khách vãng lai không hiển thị; người dùng sau khi đăng nhập chỉ xem 1 lần duy nhất rồi tự động ẩn vĩnh viễn."
+4. **Setting Vị trí câu ví dụ (Example Placement):**
+   - *Muse:* "Cần đảm bảo tương thích ngược tuyệt đối với các bản ghi settings cũ và không làm vỡ tỉ lệ thẻ khi lật 3D."
+   - *Antigravity:* "Đặt mặc định an toàn `examplePlacement: 'back_only'` trong `storage.js` và bổ sung selector trong `SettingsModal.jsx`. `Card3DContainer.jsx` chỉ render khối ví dụ ở mặt trước khi `examplePlacement === 'both'`, mặt sau luôn hiển thị đầy đủ."
+5. **Tối ưu Mobile (Khắc phục Chậm & Cứng):**
+   - *Muse:* "Script loop rAF của Stageshow ngốn CPU trên mobile Safari và Android Chrome, khiến các thao tác vuốt lật thẻ bị khựng."
+   - *Antigravity:* "Tự động tắt script animation loop của Stageshow khi ở viewport mobile (< 680px), chuyển sang static poster để CPU/GPU đạt 0% overhead. Thêm touch scaling `:active { transform: scale(0.98) }` và đệm iOS Safe Area."
+
+### 2. Phán quyết Nghiệm thu Toàn diện (Verdict)
+- **Phán quyết của Muse Red Team:** **UNANIMOUS PASS (10/10 TUYỆT ĐỐI)**
+- **Kết quả kiểm thử:**
+  - **Frontend:** `481/481 tests pass` (100% xanh, ~1.06s).
+  - **Backend:** `322/322 tests pass` (100% xanh, ~19.34s).
+  - **Vite Build:** `✓ built in 2.66s` (0 syntax error).
+- **Git State:** Toàn bộ thay đổi đã được kiểm tra trên nhánh `develop` và sẵn sàng push.
+

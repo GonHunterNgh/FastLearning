@@ -472,6 +472,7 @@ export function getAppSettings() {
       opencodeModel: 'zen-default',
       autoPlayAudio: false,
       cardFrontSide: 'term', // 'term': Tiếng Anh trước, 'definition': Tiếng Việt trước
+      examplePlacement: 'back_only', // 'back_only': Chỉ đặt ví dụ ở mặt sau, 'both': Đặt ví dụ ở cả mặt trước và mặt sau
       useLocalKokoroTTS: isBrowser,
       kokoroVoice: 'af_bella',
       kokoroEmotion: 'articulate',
@@ -892,4 +893,20 @@ export function clearSessionProgress(setId) {
   } catch (e) {
     console.error('Error clearing session progress', e);
   }
+}
+
+export function hasSeenHeroIntro(userId) {
+  if (!userId || typeof localStorage === 'undefined') return false;
+  try {
+    return localStorage.getItem(`quizfast_hero_intro_seen_${userId}`) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function markHeroIntroSeen(userId) {
+  if (!userId || typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(`quizfast_hero_intro_seen_${userId}`, 'true');
+  } catch {}
 }

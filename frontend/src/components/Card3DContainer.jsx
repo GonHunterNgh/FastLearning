@@ -12,6 +12,7 @@ function Card3DContainer({
   currentCard,
   isFlipped,
   isDefinitionFirst,
+  examplePlacement = 'back_only',
   cardPerspectiveBoxRef,
   isDragging,
   dragOffset,
@@ -157,8 +158,8 @@ function Card3DContainer({
                 <div className="card-def-text" style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.4 }}>
                   {currentCard.definition}
                 </div>
-                {/* English example on front if present */}
-                {currentCard.example && (
+                {/* English example on front if present and enabled */}
+                {examplePlacement === 'both' && currentCard.example && (
                   <div className="card-example-box" style={{ marginTop: 14 }}>
                     <div className="example-en">
                       <span>"{currentCard.example}"</span>
@@ -234,8 +235,8 @@ function Card3DContainer({
                   </button>
                 )}
 
-                {/* English example on front if present */}
-                {effectiveExample && (
+                {/* English example on front if present and enabled */}
+                {examplePlacement === 'both' && effectiveExample && (
                   <div className="card-example-box" style={{ marginTop: 14 }}>
                     <div className="example-en">
                       <span>"{effectiveExample}"</span>

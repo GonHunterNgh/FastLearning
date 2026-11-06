@@ -289,12 +289,11 @@ export default function App() {
   const [pendingUsersCount, setPendingUsersCount] = useState(0);
   const [recentLearnedCards, setRecentLearnedCards] = useState(() => getRecentLearnedCards());
   const [theme, setTheme] = useState(() => {
-    const stored = localStorage.getItem('fastlearning_theme');
-    if (!stored || stored === 'dark') {
-      try { localStorage.setItem('fastlearning_theme', 'light'); } catch {}
-      return 'light';
-    }
-    return stored;
+    try {
+      const stored = localStorage.getItem('fastlearning_theme');
+      if (stored === 'dark' || stored === 'light') return stored;
+    } catch {}
+    return 'light';
   });
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isDailyGreetingOpen, setIsDailyGreetingOpen] = useState(() => {
@@ -434,8 +433,21 @@ export default function App() {
   // Sync theme to document element
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('fastlearning_theme', theme);
+    try {
+      localStorage.setItem('fastlearning_theme', theme);
+    } catch (_) {}
   }, [theme]);
+
+  // Listen for theme changes across browser tabs
+  useEffect(() => {
+    const handleStorageChange = (e) => {
+      if (e.key === 'fastlearning_theme' && (e.newValue === 'dark' || e.newValue === 'light')) {
+        setTheme(e.newValue);
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, []);
 
   const handleLogout = useCallback((options = { redirect: true }) => {
     // C2: Gọi backend logout để thu hồi token trước khi xóa localStorage
@@ -2064,6 +2076,8 @@ export default function App() {
             {/* Mode Navigation Tabs (Học & Ôn tập / Ghép thẻ / Chính tả) */}
             {showLibrary ? (
               <LibraryHome
+                currentUser={currentUser}
+                theme={theme}
                 folders={folders}
                 sets={sets}
                 activeSetId={activeSet?.id}
@@ -2153,6 +2167,7 @@ export default function App() {
                 autoPlayDefault={appSettings.autoPlayAudio}
                 onCardChange={handleCardChange}
                 cardFrontSide={appSettings.cardFrontSide || 'term'}
+                examplePlacement={appSettings.examplePlacement || 'back_only'}
                 onUpdateCardIpa={handleUpdateCardIpa}
                 onDeleteCard={handleDeleteCard}
                 onAddCard={handleAddCard}

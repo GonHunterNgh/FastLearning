@@ -624,10 +624,13 @@ export default function SettingsModal({
           {/* 2. Mặt thẻ hiển thị */}
           <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
             <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>
-              2. Mặt thẻ hiển thị
+              2. Mặt thẻ hiển thị & Câu ví dụ
             </h3>
 
-            <div className="form-group" style={{ gap: 4 }}>
+            <div className="form-group" style={{ gap: 4, marginBottom: 10 }}>
+              <label className="form-label" style={{ fontSize: 11 }}>
+                Mặt xuất hiện đầu tiên:
+              </label>
               <select
                 className="form-input"
                 value={settings.cardFrontSide || 'term'}
@@ -637,6 +640,24 @@ export default function SettingsModal({
                 <option value="term">Từ tiếng Anh trước</option>
                 <option value="definition">Nghĩa tiếng Việt trước</option>
               </select>
+            </div>
+
+            <div className="form-group" style={{ gap: 4 }}>
+              <label className="form-label" style={{ fontSize: 11 }}>
+                Vị trí hiển thị câu ví dụ (Example):
+              </label>
+              <select
+                className="form-input"
+                value={settings.examplePlacement || 'back_only'}
+                onChange={(e) => handleChange('examplePlacement', e.target.value)}
+                style={{ fontSize: 13, padding: '7px 10px' }}
+              >
+                <option value="back_only">Chỉ hiển thị ở mặt sau (Mặc định)</option>
+                <option value="both">Hiển thị ở cả mặt trước & mặt sau</option>
+              </select>
+              <span style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
+                Giúp mặt trước thoáng mắt, tập trung ghi nhớ từ vựng cốt lõi trước khi lật.
+              </span>
             </div>
           </div>
 

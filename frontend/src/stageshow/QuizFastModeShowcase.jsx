@@ -30,22 +30,10 @@ export default function QuizFastModeShowcase({ onSelectMode }) {
           Lật thẻ 3D mượt mà, phát âm Azure Speech bản xứ và thuật toán giãn cách thông minh.
         </p>
         <div className="qf-bento-preview-box">
-          <div
-            style={{
-              width: '85%',
-              background: '#1e2448',
-              border: '1px solid #3e4b7a',
-              borderRadius: 6,
-              padding: '6px 10px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.25)',
-            }}
-          >
+          <div className="qf-preview-card-item">
             <div>
-              <div style={{ fontSize: 13, fontWeight: 700, color: '#fff' }}>ephemeral</div>
-              <div style={{ fontSize: 10, color: '#9cb0d9' }}>[ɪˈfem.ər.əl] · (adj)</div>
+              <div className="qf-preview-word">ephemeral</div>
+              <div className="qf-preview-ipa">[ɪˈfem.ər.əl] · (adj)</div>
             </div>
             <span style={{ fontSize: 10, padding: '2px 6px', borderRadius: 4, background: '#23b26d', color: '#fff', fontWeight: 700 }}>
               Stage 1
@@ -73,10 +61,10 @@ export default function QuizFastModeShowcase({ onSelectMode }) {
           Nối từ với nghĩa nhanh chóng dưới áp lực thời gian để củng cố phản xạ tự nhiên.
         </p>
         <div className="qf-bento-preview-box" style={{ gap: 8 }}>
-          <div style={{ flex: 1, background: '#1c3327', border: '1px solid #22c55e', borderRadius: 6, padding: '6px 8px', fontSize: 11, fontWeight: 700, color: '#4ade80', textAlign: 'center' }}>
+          <div className="qf-preview-match-pill">
             resilience
           </div>
-          <div style={{ flex: 1, background: '#1c3327', border: '1px solid #22c55e', borderRadius: 6, padding: '6px 8px', fontSize: 11, fontWeight: 700, color: '#4ade80', textAlign: 'center' }}>
+          <div className="qf-preview-match-pill">
             sự kiên cường
           </div>
         </div>
@@ -101,11 +89,11 @@ export default function QuizFastModeShowcase({ onSelectMode }) {
           Nghe phát âm chuẩn Native rồi gõ chính xác từng ký tự — luyện cả tai lẫn tay.
         </p>
         <div className="qf-bento-preview-box" style={{ gap: 8 }}>
-          <div style={{ background: 'rgba(6, 182, 212, 0.2)', border: '1px solid #06b6d4', borderRadius: 6, padding: '6px 10px', display: 'flex', alignItems: 'center', gap: 6, color: '#38bdf8' }}>
+          <div className="qf-preview-spelling-audio">
             <Volume2 size={14} />
             <span style={{ fontSize: 11, fontWeight: 700 }}>Nghe</span>
           </div>
-          <div style={{ flex: 1, background: '#171c38', border: '1px solid #334175', borderRadius: 6, padding: '6px 8px', fontSize: 12, color: '#fff', letterSpacing: 2, fontFamily: 'monospace' }}>
+          <div className="qf-preview-spelling-input">
             e p h e m e r a l <span style={{ color: '#06b6d4', animation: 'blink 1s infinite' }}>|</span>
           </div>
         </div>
@@ -131,11 +119,11 @@ export default function QuizFastModeShowcase({ onSelectMode }) {
         </p>
         <div className="qf-bento-preview-box">
           <div style={{ width: '90%', display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', background: 'rgba(168, 85, 247, 0.15)', border: '1px solid #a855f7', borderRadius: 4, padding: '4px 8px', fontSize: 10, color: '#e9d5ff', fontWeight: 600 }}>
+            <div className="qf-preview-quiz-opt-active">
               <span>C. Phù du, chóng tàn</span>
               <Check size={12} color="#a855f7" />
             </div>
-            <div style={{ background: '#1a1f3d', border: '1px solid #2a3461', borderRadius: 4, padding: '4px 8px', fontSize: 10, color: '#6a79a6' }}>
+            <div className="qf-preview-quiz-opt">
               D. Vĩnh cửu, trường tồn
             </div>
           </div>

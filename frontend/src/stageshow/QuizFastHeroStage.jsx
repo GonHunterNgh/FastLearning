@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Volume2, Star, Sparkles, Flame, CheckCircle, ChevronDown, ChevronUp, Play } from 'lucide-react';
+import { Volume2, Star, Sparkles, Flame, CheckCircle, ChevronDown, ChevronUp, Play, X } from 'lucide-react';
 import { Stage } from './kit/stage';
 import { Window } from './kit/window';
 import './quizfast-stageshow.css';
@@ -51,13 +51,19 @@ async function script(a) {
   await a.snap(initial);
 }
 
-export default function QuizFastHeroStage({ onStartStudy, defaultExpanded = true }) {
+export default function QuizFastHeroStage({
+  onStartStudy,
+  onDismiss,
+  theme = 'dark',
+  defaultExpanded = true,
+}) {
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 680;
   const [isExpanded, setIsExpanded] = useState(() => {
     try {
       const saved = localStorage.getItem('quizfast_hero_stage_expanded');
-      return saved !== null ? saved === 'true' : defaultExpanded;
+      return saved !== null ? saved === 'true' : (!isMobile && defaultExpanded);
     } catch (_) {
-      return defaultExpanded;
+      return !isMobile && defaultExpanded;
     }
   });
 
@@ -78,12 +84,15 @@ export default function QuizFastHeroStage({ onStartStudy, defaultExpanded = true
           <Sparkles size={16} color="#ffcd1f" />
           <span>Trải Nghiệm Học Chuẩn QuizFast (3D Flashcards & Azure TTS)</span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {onStartStudy && (
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              onClick={onStartStudy}
+              onClick={() => {
+                if (onDismiss) onDismiss();
+                onStartStudy();
+              }}
               style={{ padding: '3px 10px', fontSize: 11.5 }}
             >
               <Play size={12} />
@@ -100,6 +109,18 @@ export default function QuizFastHeroStage({ onStartStudy, defaultExpanded = true
             {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
             <span>{isExpanded ? 'Thu gọn' : 'Xem mô phỏng'}</span>
           </button>
+          {onDismiss && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={onDismiss}
+              style={{ padding: '2px 6px', fontSize: 11.5 }}
+              title="Đóng / Bỏ qua giới thiệu"
+              aria-label="Đóng giới thiệu"
+            >
+              <X size={15} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -109,10 +130,10 @@ export default function QuizFastHeroStage({ onStartStudy, defaultExpanded = true
             width={760}
             height={420}
             compact={{ below: 760, width: 358, height: 420 }}
-            theme="dark"
+            theme={theme || "dark"}
             initial={initial}
             poster={poster}
-            script={script}
+            script={isMobile ? undefined : script}
             cursor={{
               at: { wide: { x: 580, y: 350 }, compact: { x: 280, y: 350 } },
               style: 'arrow',
