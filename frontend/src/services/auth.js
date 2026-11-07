@@ -81,6 +81,15 @@ export function getCurrentUser() {
 }
 
 export function setAuthSession(token, user) {
+  const previousUser = getCurrentUser();
+  if (previousUser && user && String(previousUser.id) !== String(user.id)) {
+    // Chuyển đổi giữa 2 tài khoản khác nhau: Xóa sạch dữ liệu của user trước để không bị leak sang user mới
+    localStorage.removeItem('quizlet_jenny_sets_v1');
+    localStorage.removeItem('quizlet_folders_v1');
+    localStorage.removeItem('quizlet_jenny_active_set_id_v1');
+    localStorage.removeItem('quizlet_deleted_set_ids_v1');
+    localStorage.removeItem('quizlet_deleted_folder_ids_v1');
+  }
   if (token) localStorage.setItem(TOKEN_KEY, token);
   if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
   // Đổi tài khoản không reload → không được kế thừa snapshot/payload sync của user trước
@@ -92,6 +101,9 @@ export function clearAuthSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
   localStorage.removeItem(SYNC_ETAG_KEY);
+  localStorage.removeItem('quizlet_jenny_sets_v1');
+  localStorage.removeItem('quizlet_folders_v1');
+  localStorage.removeItem('quizlet_jenny_active_set_id_v1');
   clearOfflineSyncQueue();
   syncSnapshot = snapshotFromCloudData(null);
   pendingSyncPayload = null;

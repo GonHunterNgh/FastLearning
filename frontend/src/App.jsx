@@ -623,19 +623,33 @@ export default function App() {
 
         const cloudFolders = rawCloudFolders.filter((f) => f && f.id && !localDeletedFolderIds.has(f.id));
 
-        if (cloudSets && (cloudSets.length > 0 || currentLocalSets.length === 0)) {
-          // BẢO VỆ DỮ LIỆU LOCAL: Nếu máy đang có học phần/thư mục chưa kịp lên cloud (do sync fail/offline),
-          // BẮT BUỘC gộp (merge) thay vì ghi đè làm mất sạch của user!
+        if (cloudSets !== null) {
+          // BẢO VỆ DỮ LIỆU TÀI KHOẢN VÀ CHỐNG RÒ RỈ:
+          // Đối với tài khoản đã đăng nhập, dữ liệu đám mây (cloudSets) là nguồn sự thật.
+          // Tuyệt đối không tự động dắp bộ từ mẫu (Guest Demo) hoặc bộ từ của tài khoản khác vào nick mới!
+          const systemDemoSetIds = new Set([
+            ...DEFAULT_GUEST_SETS.map((s) => s.id),
+            ...ALL_TEST_SETS.map((s) => s.id),
+            'set-guest-trial',
+            'set-guest-fun-daily',
+            'set-kokoro-trial',
+            'set-demo',
+          ]);
+
           const cloudSetIds = new Set(cloudSets.map((s) => s.id));
-          const guestSetIds = new Set(DEFAULT_GUEST_SETS.map((s) => s.id));
-          const localOnlySets = currentLocalSets.filter((s) => s && s.id && !cloudSetIds.has(s.id) && !guestSetIds.has(s.id));
+          // Chỉ giữ lại những bộ từ THỰC SỰ do người dùng tự tạo khi chưa kịp sync (không thuộc demo/test)
+          const localOnlySets = currentLocalSets.filter(
+            (s) => s && s.id && !cloudSetIds.has(s.id) && !systemDemoSetIds.has(s.id)
+          );
           const rawMergedSets = [...cloudSets, ...localOnlySets];
           const { sanitized: mergedSets, hasModifications: hasCleanMods } = sanitizeSetsData(rawMergedSets);
 
-          // Giữ lại thư mục local chưa có trên server (loại trừ các thư mục đã xóa)
+          // Giữ lại thư mục local do người dùng tự tạo (loại trừ thư mục mẫu 'folder-demo')
           const cloudFolderIds = new Set(cloudFolders.map((f) => f.id));
-          const localOnlyFolders = currentLocalFolders.filter((f) => f && f.id && !cloudFolderIds.has(f.id) && !localDeletedFolderIds.has(f.id));
-          // Gộp setIds của các thư mục cùng ID
+          const localOnlyFolders = currentLocalFolders.filter(
+            (f) => f && f.id && !cloudFolderIds.has(f.id) && !localDeletedFolderIds.has(f.id) && f.id !== 'folder-demo'
+          );
+
           const rawMergedFolders = cloudFolders.map((cf) => {
             const matchingLocal = currentLocalFolders.find((lf) => lf.id === cf.id);
             if (!matchingLocal || !Array.isArray(matchingLocal.setIds)) return cf;
@@ -653,22 +667,10 @@ export default function App() {
           setFolders(mergedFolders);
           saveFolders(mergedFolders);
 
-          // Nếu phát hiện có dữ liệu local chưa lên server hoặc dữ liệu vừa được làm sạch chuẩn hóa, kích hoạt đồng bộ ngay
-          if (localOnlySets.length > 0 || localOnlyFolders.length > 0 || mergedFolders.length !== rawMergedFolders.length || hasCleanMods) {
+          // Chỉ kích hoạt đồng bộ lên cloud nếu CÓ HỌC PHẦN TỰ TẠO THẬT SỰ
+          if (localOnlySets.length > 0 || localOnlyFolders.length > 0 || hasCleanMods) {
             syncUserData(mergedSets, mergedFolders);
           }
-        } else {
-          // Server trống + máy có dữ liệu: giữ nguyên máy và đẩy lên server
-          const effectiveFolders = migrateAndEnsureFolders(
-            currentLocalSets,
-            currentLocalFolders.filter((f) => f && f.id && !localDeletedFolderIds.has(f.id))
-          );
-          if (effectiveFolders !== currentLocalFolders) {
-            foldersRef.current = effectiveFolders;
-            setFolders(effectiveFolders);
-            saveFolders(effectiveFolders);
-          }
-          syncUserData(currentLocalSets, effectiveFolders);
         }
       })
       .catch((err) => {

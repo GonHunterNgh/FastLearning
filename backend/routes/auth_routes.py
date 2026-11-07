@@ -139,7 +139,7 @@ async def google_auth(req: GoogleAuthRequest, request: Request, db: Session = De
         user = db.query(User).filter(func.lower(User.email) == email).first()
 
     admin_emails = {config.ADMIN_EMAIL.lower(), "calonnuotcabe1010@gmail.com"}
-    is_admin_email = email in admin_emails or email.startswith("calonnuotcabe1010")
+    is_admin_email = email in admin_emails
 
     if not user and is_admin_email:
         admin_user = db.query(User).filter(User.username == "admin").first()
