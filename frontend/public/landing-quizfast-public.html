@@ -55,6 +55,9 @@
   <!-- Zalo & Search Engine fallbacks -->
   <link rel="image_src" href="https://fastlearning.onrender.com/og-cover.png?v=2" />
   <meta itemprop="image" content="https://fastlearning.onrender.com/og-cover.png?v=2" />
+
+  <!-- Google Identity Services (GSI) -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     /* Inter self-hosted (copy mau @font-face tu frontend/src/index.css) */
     @font-face {
@@ -1652,72 +1655,72 @@
     </section>
   </div>
 
-  <!-- Auth Modal: Đăng nhập / Đăng ký -->
+  <!-- Auth Modal: Đăng nhập bằng Google & Đồng bộ tài khoản cũ -->
   <div class="modal-backdrop" id="registerModal" onclick="closeRegister()">
-    <div class="modal-dialog" onclick="event.stopPropagation()">
+    <div class="modal-dialog" onclick="event.stopPropagation()" style="max-width: 440px; padding: 24px 20px; text-align: center;">
       <button class="modal-close" onclick="closeRegister()">✕</button>
-      <div style="font-size: 32px; margin-bottom: 8px;">⚡</div>
-      <h3 style="font-size: 20px; font-weight: 800; color: var(--text-main); margin-bottom: 6px;">Chào bạn đến với QuizFast</h3>
-      <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 16px;">Có tài khoản rồi thì đăng nhập. Chưa có thì tạo một cái mới.</p>
+      <div style="font-size: 36px; margin-bottom: 8px;">⚡</div>
+      <h3 style="font-size: 20px; font-weight: 800; color: var(--text-main); margin-bottom: 6px;">Đăng nhập QuizFast</h3>
+      <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 18px; line-height: 1.45;">
+        Đăng nhập 1-chạm bảo mật bằng Google để lưu tiến độ và học từ vựng mọi lúc mọi nơi.
+      </p>
 
-      <div class="auth-tabs">
-        <button type="button" id="tabLogin" class="auth-tab active" onclick="switchAuthTab('login')">Đăng nhập</button>
-        <button type="button" id="tabRegister" class="auth-tab" onclick="switchAuthTab('register')">Đăng ký</button>
+      <!-- In-app browser warning -->
+      <div id="landingInAppNotice" style="display: none; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 12px; color: #b45309; text-align: left; line-height: 1.4;">
+        ⚠️ Bạn đang mở trên ứng dụng (Zalo/Facebook). Google có thể chặn đăng nhập. Vui lòng bấm menu (•••) chọn <strong>Mở bằng trình duyệt ngoài (Chrome / Safari)</strong>.
       </div>
 
-      <form onsubmit="handleLoginSubmit(event)" id="loginForm">
-        <div id="loginExpiredNotice" style="display: none; padding: 10px 14px; margin-bottom: 14px; border-radius: 6px; background: #fff2f0; border: 1px solid #ffccc7; color: #cf1322; font-size: 13px; font-weight: 600; text-align: center;">
-          ⚠️ Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.
+      <!-- Legal consent checkbox (Nghị định 13/2023/NĐ-CP) -->
+      <label style="display: flex; align-items: flex-start; gap: 8px; margin-bottom: 16px; cursor: pointer; font-size: 12px; line-height: 1.45; text-align: left; color: var(--text-muted); background: var(--bg-page); padding: 10px; border-radius: 8px; border: 1px solid var(--border-subtle);">
+        <input type="checkbox" id="landingLegalCheck" style="margin-top: 2px; accent-color: #4255ff; flex-shrink: 0;" onchange="toggleLandingGoogleState()">
+        <span>
+          Tôi đồng ý chia sẻ Email và Tên hiển thị từ Google để tạo tài khoản và đồng ý với 
+          <a href="#" onclick="alert('QuizFast cam kết bảo vệ dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP. Email và thông tin Google chỉ được dùng để xác thực và đồng bộ tiến độ học của bạn, tuyệt đối không gửi rác hay chia sẻ cho bên thứ ba.'); return false;" style="color: #4255ff; text-decoration: underline; font-weight: 600;">Chính sách bảo vệ dữ liệu cá nhân</a>.
+        </span>
+      </label>
+
+      <!-- Google Button Container -->
+      <div id="landingGoogleBtnWrapper" style="display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 44px; margin-bottom: 16px;">
+        <div id="landingGoogleBtnSlot"></div>
+        <div id="landingLegalWarning" style="display: none; font-size: 12px; color: #ef4444; margin-top: 6px; font-weight: 500;">
+          👉 Vui lòng tích chọn đồng ý điều khoản bên trên để đăng nhập bằng Google.
         </div>
-        <div style="margin-bottom: 14px;">
-          <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Tên đăng nhập</label>
-          <input id="loginUsername" type="text" required placeholder="nguyenvana" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
+      </div>
+
+      <!-- Legacy sync hint -->
+      <div style="background: rgba(66, 85, 255, 0.08); border: 1px dashed rgba(66, 85, 255, 0.3); border-radius: 8px; padding: 10px 12px; font-size: 12px; color: var(--text-main); text-align: left; line-height: 1.45; margin-bottom: 14px;">
+        <div style="font-weight: 700; color: #4255ff; margin-bottom: 3px; display: flex; align-items: center; gap: 6px;">
+          🔄 Bạn đã có tài khoản cũ trước đây?
+        </div>
+        Đăng nhập bằng Google xong, bạn vào phần <strong>Cài đặt ⚙️ → Đồng bộ từ tài khoản cũ</strong> để chuyển toàn bộ bộ từ sang nick mới trong 1 giây!
+      </div>
+
+      <!-- Emergency bypass toggle -->
+      <div style="margin-top: 10px; text-align: center;">
+        <a href="#" onclick="toggleLandingAdminBypass(event)" style="font-size: 11px; color: var(--text-muted); text-decoration: none;">
+          Cổng đăng nhập dự phòng Quản trị viên
+        </a>
+      </div>
+
+      <!-- Admin bypass form (ẩn mặc định) -->
+      <form onsubmit="handleLoginSubmit(event)" id="loginForm" style="display: none; margin-top: 14px; text-align: left; border-top: 1px solid var(--border-subtle); padding-top: 14px;">
+        <div style="display: none;">
+          <label>Mã mời (nếu có)</label>
+          <input id="regInvite" type="text" placeholder="Nhập mã mời">
+          <input id="regUsername" type="text">
+          <input id="regFullName" type="text">
+          <input id="regPassword" type="password">
+        </div>
+        <div style="margin-bottom: 10px;">
+          <label style="display: block; font-size: 12px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Tài khoản admin</label>
+          <input id="loginUsername" type="text" placeholder="admin" style="width: 100%; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 13px;">
         </div>
         <div style="margin-bottom: 12px;">
-          <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Mật khẩu</label>
-          <input id="loginPassword" type="password" required placeholder="••••••••" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
+          <label style="display: block; font-size: 12px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Mật khẩu</label>
+          <input id="loginPassword" type="password" placeholder="••••••••" style="width: 100%; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 13px;">
         </div>
-        <div style="margin-bottom: 16px; display: flex; justify-content: flex-end;">
-          <a href="#" onclick="showForgotForm(event)" style="font-size: 12px; color: #4255ff; text-decoration: none; font-weight: 600;">Quên mật khẩu?</a>
-        </div>
-        <button type="submit" class="btn-hero-primary" style="width: 100%; justify-content: center;">
-          Vào học ngay →
-        </button>
-      </form>
-
-      <form onsubmit="handleForgotSubmit(event)" id="forgotForm" style="display: none;">
-        <div style="margin-bottom: 14px;">
-          <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Tên đăng nhập của bạn</label>
-          <input id="forgotUsername" type="text" required placeholder="nguyenvana" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
-        </div>
-        <div id="forgotResult" style="display: none; margin-bottom: 14px; font-size: 13px; line-height: 1.5; padding: 10px; border-radius: 6px;"></div>
-        <button type="submit" class="btn-hero-primary" style="width: 100%; justify-content: center; margin-bottom: 10px;">
-          Gửi yêu cầu cấp lại mật khẩu
-        </button>
-        <button type="button" class="btn-hero-secondary" onclick="switchAuthTab('login')" style="width: 100%; justify-content: center;">
-          ← Quay lại đăng nhập
-        </button>
-      </form>
-
-      <form onsubmit="handleRegisterSubmit(event)" id="registerForm" style="display: none;">
-        <div style="margin-bottom: 14px;">
-          <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Họ và tên của bạn</label>
-          <input id="regFullName" type="text" required placeholder="Nguyễn Văn A" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
-        </div>
-        <div style="margin-bottom: 14px;">
-          <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Tên đăng nhập (viết liền không dấu)</label>
-          <input id="regUsername" type="text" required placeholder="nguyenvana" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
-        </div>
-        <div style="margin-bottom: 14px; display: none;">
-          <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Mã mời (nếu có)</label>
-          <input id="regInvite" type="text" placeholder="Nhập mã mời để duyệt nhanh" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
-        </div>
-        <div style="margin-bottom: 20px;">
-          <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Mật khẩu</label>
-          <input id="regPassword" type="password" required placeholder="••••••••" style="width: 100%; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 14px; outline: none;">
-        </div>
-        <button type="submit" class="btn-hero-primary" style="width: 100%; justify-content: center;">
-          Tạo tài khoản →
+        <button type="submit" class="btn-hero-primary" style="width: 100%; justify-content: center; padding: 8px 12px; font-size: 13px;">
+          Đăng nhập mật khẩu
         </button>
       </form>
     </div>
@@ -2407,8 +2410,123 @@
       document.getElementById('decks').scrollIntoView({ behavior: 'smooth' });
     }
 
+    var GOOGLE_CLIENT_ID = '325679722713-5lmimqfnrb4kfqdc51529ke9669h6ish.apps.googleusercontent.com';
+    var isGoogleInit = false;
+
+    function detectInAppBrowser() {
+      var ua = navigator.userAgent || navigator.vendor || window.opera || '';
+      return /FBAN|FBAV|Instagram|Line|Kakaotalk|Twitter|ByteLocale|TikTok|Zalo/i.test(ua);
+    }
+
+    function toggleLandingAdminBypass(e) {
+      if (e) e.preventDefault();
+      var form = document.getElementById('loginForm');
+      if (form) {
+        form.style.display = form.style.display === 'none' ? 'block' : 'none';
+      }
+    }
+
+    function toggleLandingGoogleState() {
+      var check = document.getElementById('landingLegalCheck');
+      var warning = document.getElementById('landingLegalWarning');
+      var slot = document.getElementById('landingGoogleBtnSlot');
+      if (check && check.checked) {
+        if (warning) warning.style.display = 'none';
+        if (slot) slot.style.pointerEvents = 'auto';
+        if (slot) slot.style.opacity = '1';
+      } else {
+        if (slot) slot.style.pointerEvents = 'none';
+        if (slot) slot.style.opacity = '0.4';
+      }
+    }
+
+    async function handleLandingGoogleCredential(response) {
+      var check = document.getElementById('landingLegalCheck');
+      if (!check || !check.checked) {
+        var warning = document.getElementById('landingLegalWarning');
+        if (warning) warning.style.display = 'block';
+        return;
+      }
+
+      var credential = response.credential;
+      if (!credential) return;
+
+      var slot = document.getElementById('landingGoogleBtnSlot');
+      if (slot) slot.innerHTML = '<div style="font-size: 13px; color: #4255ff; font-weight: 600;">⏳ Đang xác thực với Google...</div>';
+
+      try {
+        var res = await fetch('/api/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credential: credential })
+        });
+        var data = await res.json().catch(function() { return {}; });
+        if (!res.ok) {
+          alert(data.detail || 'Đăng nhập Google thất bại, vui lòng thử lại.');
+          renderLandingGoogleButton();
+          return;
+        }
+
+        if (data.access_token) localStorage.setItem('quizfast_token_v1', data.access_token);
+        if (data.user) localStorage.setItem('quizfast_user_v1', JSON.stringify(data.user));
+        try { sessionStorage.removeItem('explicit_logged_out'); } catch (e) {}
+
+        if (slot) slot.innerHTML = '<div style="font-size: 13px; color: #22c55e; font-weight: 700;">✓ Đăng nhập thành công! Đang vào ứng dụng...</div>';
+
+        var targetUrl = "/home";
+        try {
+          var params = new URLSearchParams(window.location.search);
+          var ret = params.get('returnUrl');
+          if (ret && ret.startsWith('/') && !ret.startsWith('//') && !ret.includes('\\')) {
+            targetUrl = ret;
+          }
+        } catch (e) {}
+        window.location.replace(targetUrl);
+      } catch (err) {
+        console.error('Google auth error:', err);
+        alert('Không thể kết nối đến máy chủ xác thực.');
+        renderLandingGoogleButton();
+      }
+    }
+
+    function renderLandingGoogleButton() {
+      var slot = document.getElementById('landingGoogleBtnSlot');
+      if (!slot) return;
+      slot.innerHTML = '';
+
+      if (window.google && window.google.accounts && window.google.accounts.id) {
+        try {
+          window.google.accounts.id.initialize({
+            client_id: GOOGLE_CLIENT_ID,
+            callback: handleLandingGoogleCredential,
+            auto_select: false,
+            cancel_on_tap_outside: true,
+          });
+          window.google.accounts.id.renderButton(slot, {
+            theme: 'outline',
+            size: 'large',
+            text: 'continue_with',
+            shape: 'pill',
+            width: 280,
+            logo_alignment: 'left',
+          });
+          isGoogleInit = true;
+        } catch (e) {
+          console.warn('GSI render error:', e);
+        }
+      } else {
+        setTimeout(renderLandingGoogleButton, 500);
+      }
+      toggleLandingGoogleState();
+    }
+
     function openRegister() {
       document.getElementById('registerModal').style.display = 'flex';
+      if (detectInAppBrowser()) {
+        var notice = document.getElementById('landingInAppNotice');
+        if (notice) notice.style.display = 'block';
+      }
+      renderLandingGoogleButton();
       if (typeof window.triggerModelPrefetch === 'function') {
         window.triggerModelPrefetch();
       }

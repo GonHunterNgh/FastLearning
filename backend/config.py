@@ -59,6 +59,13 @@ VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "BG5taCzeV2UBWJrMiLH-chdI-cbzfT
 VAPID_PRIVATE_KEY_B64 = os.getenv("VAPID_PRIVATE_KEY_B64", "")
 VAPID_CLAIMS_SUB = os.getenv("VAPID_CLAIMS_SUB", "mailto:admin@quizfast.app")
 
+# Google OAuth 2.0 / Google Identity Services (GIS)
+GOOGLE_CLIENT_ID = os.getenv(
+    "GOOGLE_CLIENT_ID",
+    "325679722713-5lmimqfnrb4kfqdc51529ke9669h6ish.apps.googleusercontent.com"
+).strip()
+ADMIN_EMAIL = os.getenv("ADMIN_NOTIFICATION_EMAIL", "calonnuotcabe1010@gmail.com").strip().lower()
+
 # JWT Secret Key for HMAC-SHA256 (minimum 32 bytes / 256 bits entropy)
 DEFAULT_JWT_SECRET = "quizfast-secret-key-2026-super-secure-production"
 JWT_SECRET = os.getenv("JWT_SECRET", DEFAULT_JWT_SECRET)

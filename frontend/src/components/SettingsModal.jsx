@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Download, Smartphone } from 'lucide-react';
+import { X, Download, Smartphone, ArrowRightLeft, Trash2, UserCheck, ShieldAlert, Sparkles } from 'lucide-react';
+import LegacyAccountMigrationModal from './LegacyAccountMigrationModal';
+import { deleteCurrentAccount } from '../services/auth';
+import { useConfirm } from './ConfirmProvider';
 import { getAppSettings, saveAppSettings } from '../services/storage';
 import { stopAudio, updateUserReminderTime } from '../services/api';
 import {
@@ -98,6 +101,42 @@ export default function SettingsModal({
   const reminderTime = reminderTimes[0] || '21:00';
   const [isAppInstalled, setIsAppInstalled] = useState(() => isRunningAsInstalledApp());
   const [installGuideType, setInstallGuideType] = useState(null); // 'android' | 'ios' | 'inapp' | null
+  const [isMigrationOpen, setIsMigrationOpen] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const { confirmDialog, promptDialog } = useConfirm();
+
+  const handleDeleteAccount = async () => {
+    const confirmed = await confirmDialog({
+      title: 'Xóa tài khoản cá nhân',
+      message: 'CẢNH BÁO: Bạn có chắc chắn muốn xóa vĩnh viễn tài khoản và toàn bộ dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP? Hành động này không thể hoàn tác!',
+      confirmLabel: 'Tôi muốn xóa',
+      cancelLabel: 'Giữ lại tài khoản',
+      danger: true,
+    });
+    if (!confirmed) return;
+
+    const secondConfirm = await promptDialog({
+      title: 'Xác nhận lần cuối',
+      message: 'Vui lòng nhập chữ "XOA" để xóa vĩnh viễn tài khoản:',
+      placeholder: 'XOA',
+      confirmLabel: 'Xóa vĩnh viễn',
+      cancelLabel: 'Hủy bỏ',
+    });
+    if (secondConfirm !== 'XOA') {
+      toast('Đã hủy thao tác xóa tài khoản.', { type: 'info' });
+      return;
+    }
+    try {
+      setIsDeletingAccount(true);
+      await deleteCurrentAccount();
+      toast('Đã xóa tài khoản và dữ liệu thành công.', { type: 'success' });
+      window.location.reload();
+    } catch (err) {
+      toast(err.message || 'Lỗi khi xóa tài khoản', { type: 'error' });
+    } finally {
+      setIsDeletingAccount(false);
+    }
+  };
 
   useEffect(() => {
     if (isOpen) {
@@ -769,6 +808,51 @@ export default function SettingsModal({
                 </label>
               </div>
             </div>
+
+            {/* Đồng bộ / Chuyển dữ liệu từ tài khoản cũ (Dành riêng cho 2-3 bạn user cũ chuyển sang Google) */}
+            <div style={{
+              marginTop: 12,
+              padding: '12px 14px',
+              borderRadius: 'var(--radius-sm)',
+              background: 'linear-gradient(135deg, rgba(66, 85, 255, 0.08) 0%, rgba(139, 92, 246, 0.08) 100%)',
+              border: '1px solid rgba(66, 85, 255, 0.3)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13, color: '#4255ff' }}>
+                  <ArrowRightLeft size={16} />
+                  <span>Đồng bộ dữ liệu từ tài khoản cũ</span>
+                </div>
+                <span style={{ fontSize: 10, padding: '2px 6px', background: 'rgba(66, 85, 255, 0.15)', borderRadius: 4, color: '#4255ff', fontWeight: 600 }}>
+                  Đồng bộ nick cũ
+                </span>
+              </div>
+              <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                Bạn từng có học phần, từ vựng hoặc thư mục ở nick cũ? Bấm nút bên dưới, gõ tên đăng nhập tài khoản cũ để chuyển toàn bộ dữ liệu sang nick Google này!
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{
+                  width: '100%',
+                  padding: '9px 14px',
+                  fontSize: 13,
+                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  background: 'linear-gradient(135deg, #4255ff 0%, #6366f1 100%)',
+                  boxShadow: '0 2px 8px rgba(66, 85, 255, 0.35)',
+                }}
+                onClick={() => setIsMigrationOpen(true)}
+              >
+                <ArrowRightLeft size={15} />
+                <span>🔄 Nhập tên tài khoản cũ để đồng bộ qua đây</span>
+              </button>
+            </div>
           </div>
 
           {/* 4. Cẩm nang phím tắt */}
@@ -958,6 +1042,55 @@ export default function SettingsModal({
               </div>
             )}
           </div>
+
+          {/* 6. Tài khoản & Dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP) */}
+          {currentUser && (
+            <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', marginTop: 10 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <UserCheck size={16} color="var(--accent-blue)" />
+                <span>6. Tài khoản & Dữ liệu cá nhân</span>
+              </div>
+              
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 10px', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)', marginBottom: 10 }}>
+                {currentUser.avatar_url ? (
+                  <img
+                    src={currentUser.avatar_url}
+                    alt={currentUser.full_name || currentUser.username}
+                    style={{ width: 38, height: 38, borderRadius: '50%', objectFit: 'cover' }}
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div style={{ width: 38, height: 38, borderRadius: '50%', background: '#4255ff', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700 }}>
+                    {(currentUser.full_name || currentUser.username || 'U')[0].toUpperCase()}
+                  </div>
+                )}
+                <div style={{ overflow: 'hidden' }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
+                    {currentUser.full_name || currentUser.username}
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary)', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                    {currentUser.email || `@${currentUser.username}`} • Quyền: {currentUser.role === 'admin' ? 'Quản trị viên' : 'Học viên'}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 4 }}>
+                <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                  Bảo vệ dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP)
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ color: '#ef4444', fontSize: 11, padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                  onClick={handleDeleteAccount}
+                  disabled={isDeletingAccount}
+                >
+                  <Trash2 size={13} />
+                  <span>{isDeletingAccount ? 'Đang xóa...' : 'Xóa tài khoản'}</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="modal-footer" style={{ padding: '12px 20px' }}>
@@ -1097,6 +1230,17 @@ export default function SettingsModal({
           </div>
         </div>
       )}
+
+      {/* Modal đồng bộ tài khoản cũ sang Google */}
+      <LegacyAccountMigrationModal
+        isOpen={isMigrationOpen}
+        onClose={() => setIsMigrationOpen(false)}
+        onMigrationSuccess={() => {
+          setIsMigrationOpen(false);
+          if (onRestoreBackup) onRestoreBackup();
+          window.location.reload();
+        }}
+      />
     </div>
   );
 }

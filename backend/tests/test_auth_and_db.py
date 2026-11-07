@@ -372,9 +372,108 @@ def test_apply_schema_migrations_idempotent():
     assert "must_change_password" in user_cols
     assert "class_name" in user_cols
     assert "reminder_time" in user_cols
+    assert "google_sub" in user_cols
+    assert "email" in user_cols
 
     set_cols = {c["name"] for c in inspector.get_columns("study_sets")}
     assert "is_shared" in set_cols
+
+
+def test_link_legacy_account_migrates_data():
+    """Kiểm tra tính năng chuyển dữ liệu từ nick cũ sang tài khoản Google mới."""
+    from database import SessionLocal
+    from auth import hash_password, create_access_token
+    import models
+
+    db = SessionLocal()
+    try:
+        # 1. Tạo nick cũ
+        old_user = models.User(
+            username="old_friend_123",
+            hashed_password=hash_password("secret123"),
+            full_name="Old Friend",
+            role="user",
+            is_approved=True,
+        )
+        db.add(old_user)
+        db.commit()
+        db.refresh(old_user)
+
+        # Tạo học phần cho nick cũ
+        study_set = models.StudySet(
+            id="set_legacy_001",
+            user_id=old_user.id,
+            title="Bộ từ cũ của bạn",
+            cards="[]",
+        )
+        db.add(study_set)
+
+        # Tạo thư mục cho nick cũ
+        folder = models.Folder(
+            id="folder_legacy_001",
+            user_id=old_user.id,
+            name="Thư mục cũ",
+            set_ids='["set_legacy_001"]',
+        )
+        db.add(folder)
+        db.commit()
+
+        # 2. Tạo nick mới (đăng nhập Google)
+        new_user = models.User(
+            username="google_user_999",
+            email="google_user_999@gmail.com",
+            google_sub="g_sub_999",
+            auth_provider="google",
+            hashed_password=hash_password("random"),
+            full_name="New Google User",
+            role="user",
+            is_approved=True,
+        )
+        db.add(new_user)
+        db.commit()
+        db.refresh(new_user)
+
+        new_token = create_access_token({
+            "sub": str(new_user.id),
+            "username": new_user.username,
+            "role": new_user.role,
+            "tv": 0,
+        })
+
+        # 3. Gọi API link-legacy-account không cần mật khẩu (hoặc có mật khẩu)
+        res = client.post(
+            "/api/auth/link-legacy-account",
+            headers={"Authorization": f"Bearer {new_token}"},
+            json={"legacy_username": "old_friend_123"},
+        )
+        assert res.status_code == 200, res.text
+        data = res.json()
+        assert data["success"] is True
+        assert data["sets_count"] == 1
+        assert data["folders_count"] == 1
+
+        # 4. Xác nhận học phần và thư mục đã chuyển sang new_user
+        transferred_set = db.query(models.StudySet).filter(models.StudySet.id == "set_legacy_001").first()
+        assert transferred_set is not None
+        assert transferred_set.user_id == new_user.id
+
+        transferred_folder = db.query(models.Folder).filter(models.Folder.id == "folder_legacy_001").first()
+        assert transferred_folder is not None
+        assert transferred_folder.user_id == new_user.id
+
+        # 5. Kiểm tra tự xóa tài khoản theo Nghị định 13
+        res_del = client.delete(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {new_token}"},
+        )
+        assert res_del.status_code == 200
+        assert res_del.json()["success"] is True
+
+        deleted_user = db.query(models.User).filter(models.User.id == new_user.id).first()
+        assert deleted_user is None
+    finally:
+        db.close()
+
 
 
 

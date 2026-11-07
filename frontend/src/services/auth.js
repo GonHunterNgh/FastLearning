@@ -111,6 +111,66 @@ export async function logout() {
   }
 }
 
+export async function loginWithGoogle(credential) {
+  const res = await fetch('/api/auth/google', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ credential, privacy_accepted: true }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || `Đăng nhập Google thất bại (${res.status})`);
+  }
+
+  setAuthSession(data.access_token, data.user);
+  return data;
+}
+
+export async function linkLegacyAccount(legacyUsername, legacyPassword = '') {
+  const token = getAuthToken();
+  if (!token) throw new Error('Chưa đăng nhập');
+
+  const res = await fetch('/api/auth/link-legacy-account', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      legacy_username: legacyUsername,
+      legacy_password: legacyPassword || null,
+    }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || 'Lỗi khi đồng bộ dữ liệu tài khoản cũ');
+  }
+
+  return data;
+}
+
+export async function deleteCurrentAccount() {
+  const token = getAuthToken();
+  if (!token) throw new Error('Chưa đăng nhập');
+
+  const res = await fetch('/api/auth/me', {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || 'Không thể xóa tài khoản');
+  }
+
+  clearAuthSession();
+  return data;
+}
+
 export async function login(username, password) {
   const res = await fetch('/api/auth/login', {
     method: 'POST',

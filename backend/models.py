@@ -12,8 +12,14 @@ class User(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String(50), unique=True, index=True, nullable=False)
-    hashed_password = Column(String(255), nullable=False)
+    hashed_password = Column(String(255), nullable=True, default="")
     full_name = Column(String(100), nullable=False, default="")
+    email = Column(String(255), unique=True, index=True, nullable=True)
+    google_sub = Column(String(128), unique=True, index=True, nullable=True)
+    avatar_url = Column(String(500), nullable=True)
+    auth_provider = Column(String(20), nullable=False, default="local") # "google" | "local"
+    privacy_accepted_at = Column(DateTime, nullable=True)
+    privacy_version = Column(String(20), nullable=True, default="v1.0")
     role = Column(String(20), nullable=False, default="user") # "admin" | "user"
     is_approved = Column(Boolean, nullable=False, default=False)
     token_version = Column(Integer, default=0, nullable=False)

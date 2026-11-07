@@ -7,6 +7,7 @@ import time
 import math
 import logging
 import ipaddress
+import httpx
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
 from typing import Optional, List, Dict
@@ -67,6 +68,237 @@ class AdminResetPasswordRequest(BaseModel):
 
 class ApproveByTokenRequest(BaseModel):
     token: str = Field(..., min_length=1)
+
+class GoogleAuthRequest(BaseModel):
+    credential: str = Field(..., min_length=10)
+    privacy_accepted: bool = Field(True)
+
+class LinkLegacyAccountRequest(BaseModel):
+    legacy_username: str = Field(..., min_length=1)
+    legacy_password: Optional[str] = Field(None)
+
+@router.post("/auth/google")
+@rate_limit(max_requests=25, window_seconds=60, endpoint_name="auth_google", bypass_authenticated=False)
+async def google_auth(req: GoogleAuthRequest, request: Request, db: Session = Depends(get_db)):
+    if not req.privacy_accepted:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Bạn cần đồng ý với Điều khoản dịch vụ và Chính sách bảo mật dữ liệu để tiếp tục.",
+        )
+
+    # 1. Gọi Google tokeninfo để verify token an toàn và bảo mật
+    google_url = f"https://oauth2.googleapis.com/tokeninfo?id_token={req.credential}"
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(google_url)
+            if resp.status_code != 200:
+                logger.warning("Google token verification failed: HTTP %s - %s", resp.status_code, resp.text)
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Xác thực tài khoản Google không thành công. Token không hợp lệ hoặc đã hết hạn.",
+                )
+            payload = resp.json()
+    except httpx.RequestError as e:
+        logger.error("Lỗi kết nối tới máy chủ xác thực Google: %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể kết nối đến máy chủ Google. Vui lòng thử lại sau.",
+        )
+
+    import config
+    expected_client_id = config.GOOGLE_CLIENT_ID
+    aud = payload.get("aud")
+    if aud != expected_client_id:
+        logger.warning("Google token aud mismatch: got %s, expected %s", aud, expected_client_id)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Mã xác thực Google không khớp với ứng dụng này.",
+        )
+
+    email_verified = payload.get("email_verified")
+    if str(email_verified).lower() not in ("true", "1"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tài khoản Google của bạn chưa được xác minh địa chỉ email.",
+        )
+
+    google_sub = payload.get("sub")
+    email = (payload.get("email") or "").strip().lower()
+    full_name = (payload.get("name") or payload.get("given_name") or "").strip()
+    avatar_url = payload.get("picture", "").strip()
+
+    if not google_sub or not email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Dữ liệu tài khoản Google thiếu thông tin định danh hoặc email.",
+        )
+
+    # 2. Tìm kiếm user trong DB:
+    user = db.query(User).filter(User.google_sub == google_sub).first()
+    if not user and email:
+        user = db.query(User).filter(func.lower(User.email) == email).first()
+
+    admin_emails = {config.ADMIN_EMAIL.lower(), "calonnuotcabe1010@gmail.com"}
+    is_admin_email = email in admin_emails or email.startswith("calonnuotcabe1010")
+
+    if not user and is_admin_email:
+        admin_user = db.query(User).filter(User.username == "admin").first()
+        if admin_user:
+            user = admin_user
+            logger.info("Auto-linking Google email %s to admin user (id: %s)", email, admin_user.id)
+
+    # Nếu chưa có user -> Đăng ký tài khoản mới tự động
+    if not user:
+        email_prefix = re.sub(r"[^a-zA-Z0-9_]", "", email.split("@")[0])[:30] or "user"
+        candidate_username = email_prefix
+        counter = 1
+        while db.query(User.id).filter(User.username == candidate_username).first():
+            candidate_username = f"{email_prefix}_{secrets.token_hex(2)}"
+            counter += 1
+            if counter > 5:
+                candidate_username = f"u_{secrets.token_hex(4)}"
+
+        is_first_user = db.query(User.id).first() is None
+        role = "admin" if (is_first_user or is_admin_email) else "user"
+        random_pwd_hash = hash_password(secrets.token_urlsafe(32))
+
+        user = User(
+            username=candidate_username,
+            email=email,
+            google_sub=google_sub,
+            full_name=full_name or candidate_username,
+            avatar_url=avatar_url,
+            auth_provider="google",
+            hashed_password=random_pwd_hash,
+            role=role,
+            is_approved=True,
+            class_name="Tự do",
+            privacy_accepted_at=datetime.now(timezone.utc),
+            privacy_version="v1.0",
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        logger.info("Created new user via Google: %s (%s)", user.username, user.email)
+    else:
+        updated = False
+        if not user.google_sub:
+            user.google_sub = google_sub
+            updated = True
+        if not user.email:
+            user.email = email
+            updated = True
+        if avatar_url and user.avatar_url != avatar_url:
+            user.avatar_url = avatar_url
+            updated = True
+        if full_name and not user.full_name:
+            user.full_name = full_name
+            updated = True
+        if not user.privacy_accepted_at:
+            user.privacy_accepted_at = datetime.now(timezone.utc)
+            updated = True
+        if is_admin_email and user.role != "admin":
+            user.role = "admin"
+            updated = True
+        if not user.is_approved:
+            user.is_approved = True
+            updated = True
+        if updated:
+            db.commit()
+            db.refresh(user)
+
+    token = create_access_token({
+        "sub": str(user.id),
+        "username": user.username,
+        "role": user.role,
+        "tv": user.token_version or 0,
+    })
+    user_times = get_user_reminder_times_list(user)
+
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {
+            "id": user.id,
+            "username": user.username,
+            "full_name": user.full_name,
+            "email": user.email,
+            "avatar_url": user.avatar_url,
+            "role": user.role,
+            "is_approved": user.is_approved,
+            "class_name": user.class_name,
+            "auth_provider": user.auth_provider,
+            "reminder_time": user_times[0],
+            "reminder_times": user_times,
+        },
+    }
+
+@router.post("/auth/link-legacy-account")
+def link_legacy_account(
+    req: LinkLegacyAccountRequest,
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    target_username = req.legacy_username.strip().lower()
+    if not target_username:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập tên tài khoản cũ.")
+
+    legacy_user = db.query(User).filter(func.lower(User.username) == target_username).first()
+    if not legacy_user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Không tìm thấy tài khoản cũ có tên đăng nhập '@{target_username}'.",
+        )
+
+    if legacy_user.id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tài khoản này chính là tài khoản hiện tại của bạn.",
+        )
+
+    if req.legacy_password:
+        if not verify_password(req.legacy_password, legacy_user.hashed_password):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Mật khẩu của tài khoản cũ không chính xác.",
+            )
+
+    transferred_sets = db.query(StudySet).filter(StudySet.user_id == legacy_user.id).all()
+    transferred_folders = db.query(Folder).filter(Folder.user_id == legacy_user.id).all()
+
+    for s in transferred_sets:
+        existing = db.query(StudySet).filter(StudySet.id == s.id, StudySet.user_id == current_user.id).first()
+        if not existing:
+            s.user_id = current_user.id
+        else:
+            db.delete(existing)
+            s.user_id = current_user.id
+
+    for f in transferred_folders:
+        existing = db.query(Folder).filter(Folder.id == f.id, Folder.user_id == current_user.id).first()
+        if not existing:
+            f.user_id = current_user.id
+        else:
+            db.delete(existing)
+            f.user_id = current_user.id
+
+    db.query(UserActivityLog).filter(UserActivityLog.user_id == legacy_user.id).update(
+        {UserActivityLog.user_id: current_user.id},
+        synchronize_session=False,
+    )
+
+    legacy_user.username = f"{legacy_user.username}_migrated_{current_user.id}"
+    legacy_user.is_approved = False
+    legacy_user.token_version = (legacy_user.token_version or 0) + 1
+
+    db.commit()
+
+    return {
+        "success": True,
+        "message": f"Đồng bộ thành công! Đã chuyển {len(transferred_sets)} bộ từ và {len(transferred_folders)} thư mục từ tài khoản @{target_username} sang tài khoản Google của bạn.",
+        "sets_count": len(transferred_sets),
+        "folders_count": len(transferred_folders),
+    }
 
 @router.post("/auth/register")
 @rate_limit(max_requests=5, window_seconds=60, endpoint_name="auth_register", bypass_authenticated=False)
@@ -318,6 +550,9 @@ def get_me(current_user: User = Depends(get_current_user)):
         "id": current_user.id,
         "username": current_user.username,
         "full_name": current_user.full_name,
+        "email": current_user.email or "",
+        "avatar_url": current_user.avatar_url or "",
+        "auth_provider": current_user.auth_provider or "local",
         "role": current_user.role,
         "is_approved": current_user.is_approved,
         "class_name": current_user.class_name,
@@ -325,6 +560,28 @@ def get_me(current_user: User = Depends(get_current_user)):
         "reminder_times": user_times,
         "created_at": current_user.created_at.isoformat() if current_user.created_at else "",
     }
+
+@router.delete("/auth/me")
+def delete_my_account(
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    """Quyền xóa dữ liệu cá nhân (Tuân thủ Nghị định 13/2023/NĐ-CP)."""
+    if current_user.role == "admin":
+        admin_count = db.query(User).filter(User.role == "admin").count()
+        if admin_count <= 1:
+            raise HTTPException(status_code=400, detail="Không thể xóa tài khoản Quản trị viên duy nhất của hệ thống.")
+
+    from models import StudySet, Folder, UserActivityLog, Feedback, PushSubscription
+    db.query(StudySet).filter(StudySet.user_id == current_user.id).delete(synchronize_session=False)
+    db.query(Folder).filter(Folder.user_id == current_user.id).delete(synchronize_session=False)
+    db.query(UserActivityLog).filter(UserActivityLog.user_id == current_user.id).delete(synchronize_session=False)
+    db.query(PushSubscription).filter(PushSubscription.user_id == current_user.id).delete(synchronize_session=False)
+    db.query(Feedback).filter(Feedback.user_id == current_user.id).delete(synchronize_session=False)
+
+    db.delete(current_user)
+    db.commit()
+    return {"success": True, "message": "Đã xóa toàn bộ tài khoản và dữ liệu cá nhân theo yêu cầu."}
 
 @router.post("/auth/refresh")
 def refresh_access_token(

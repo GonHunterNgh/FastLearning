@@ -12,7 +12,15 @@ if DATABASE_URL and not DATABASE_URL.startswith("sqlite"):
         DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg2://", 1)
     elif DATABASE_URL.startswith("postgresql://") and not DATABASE_URL.startswith("postgresql+"):
         DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
-    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    pool_size = int(os.getenv("DB_POOL_SIZE", "20"))
+    max_overflow = int(os.getenv("DB_MAX_OVERFLOW", "30"))
+    engine = create_engine(
+        DATABASE_URL,
+        pool_pre_ping=True,
+        pool_size=pool_size,
+        max_overflow=max_overflow,
+        pool_timeout=30,
+    )
 else:
     # Local fallback to SQLite or custom SQLite DATABASE_URL (for tests)
     if not DATABASE_URL:
@@ -132,6 +140,12 @@ def apply_schema_migrations(target_engine=None) -> None:
     # Mapping: table_name -> list of (column_name, column_ddl)
     columns_to_ensure = {
         "users": [
+            ("email", "VARCHAR(255)"),
+            ("google_sub", "VARCHAR(128)"),
+            ("avatar_url", "VARCHAR(500)"),
+            ("auth_provider", "VARCHAR(20) DEFAULT 'local'"),
+            ("privacy_accepted_at", "TIMESTAMP"),
+            ("privacy_version", "VARCHAR(20) DEFAULT 'v1.0'"),
             ("class_name", "VARCHAR(50) DEFAULT 'Lớp A'"),
             ("reminder_time", "VARCHAR(10) DEFAULT '20:00'"),
             ("reminder_times", "VARCHAR(32)"),
@@ -173,6 +187,8 @@ def apply_schema_migrations(target_engine=None) -> None:
         try:
             with eng.begin() as conn:
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_reminder_time ON users (reminder_time)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_email ON users (email)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_google_sub ON users (google_sub)"))
                 # One-time migration: Kích hoạt 1 lần duy nhất cho các tài khoản học viên cũ đang chờ duyệt
                 conn.execute(text("CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(100) PRIMARY KEY, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"))
                 marker = conn.execute(text("SELECT version FROM schema_migrations WHERE version = 'auto_approve_legacy_users_v1'")).fetchone()
