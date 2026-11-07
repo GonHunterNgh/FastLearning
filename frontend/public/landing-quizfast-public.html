@@ -2427,13 +2427,223 @@
       }, 350);
     }
 
-    // Stageshow Cursor Simulation
+    // Stageshow Multi-Mode Controller
+    var currentStageMode = 'flashcard';
+    var matchSelectedCard = null;
+    var matchMatchedPairs = 0;
     var loopTimer = null;
     var userInterrupted = false;
     var userInterruptTimer = null;
     var isTabHidden = false;
     var isOffscreen = false;
     var beat = 0;
+
+    function switchStageMode(mode) {
+      if (!mode) return;
+      currentStageMode = mode;
+      beat = 0;
+
+      // Update tabs
+      var tabs = ['Flashcard', 'Match', 'Spelling', 'Quiz'];
+      tabs.forEach(function(t) {
+        var tabEl = document.getElementById('stageTab' + t);
+        if (tabEl) tabEl.classList.toggle('active', t.toLowerCase() === mode);
+      });
+
+      // Update subviews
+      var views = ['Flashcard', 'Match', 'Spelling', 'Quiz'];
+      views.forEach(function(v) {
+        var viewEl = document.getElementById('stageView' + v);
+        if (viewEl) viewEl.classList.toggle('active', v.toLowerCase() === mode);
+      });
+
+      // Update bottom action pill label
+      var pillsContainer = document.getElementById('stagePillsContainer');
+      var actionLabel = document.getElementById('stageActionDemoLabel');
+      if (mode === 'flashcard') {
+        if (pillsContainer) {
+          pillsContainer.innerHTML = '<span class="stage-pill active" id="stagePill0" onclick="switchSampleCard(0)">persist</span>' +
+            '<span class="stage-pill" id="stagePill1" onclick="switchSampleCard(1)">ephemeral</span>' +
+            '<span class="stage-pill" id="stagePill2" onclick="switchSampleCard(2)">resilience</span>';
+        }
+        if (actionLabel) actionLabel.textContent = '🔊 Nghe giọng AI mẫu';
+      } else if (mode === 'match') {
+        if (pillsContainer) {
+          pillsContainer.innerHTML = '<span class="stage-pill active">⏱️ 3 cặp thẻ</span>' +
+            '<span class="stage-pill">⚡ Nhanh tay</span>' +
+            '<span class="stage-pill">🏆 Kỷ lục 4.8s</span>';
+        }
+        if (actionLabel) actionLabel.textContent = '🔄 Trộn ván mới';
+        resetStageMatchGame();
+      } else if (mode === 'spelling') {
+        if (pillsContainer) {
+          pillsContainer.innerHTML = '<span class="stage-pill active">🔊 Giọng US</span>' +
+            '<span class="stage-pill">💡 Gợi ý ngữ cảnh</span>' +
+            '<span class="stage-pill">⌨️ Phím Enter</span>';
+        }
+        if (actionLabel) actionLabel.textContent = '🔊 Nghe lại từ';
+        resetStageSpelling();
+      } else if (mode === 'quiz') {
+        if (pillsContainer) {
+          pillsContainer.innerHTML = '<span class="stage-pill active">🎯 4 đáp án</span>' +
+            '<span class="stage-pill">⚡ Đúng / Sai</span>' +
+            '<span class="stage-pill">📊 Chấm điểm tức thì</span>';
+        }
+        if (actionLabel) actionLabel.textContent = 'Chuyển câu tiếp ➜';
+        resetStageQuiz();
+      }
+
+      userInterrupt();
+    }
+
+    // MATCH GAME INTERACTIVE HANDLERS
+    function handleStageMatchCardClick(cardEl) {
+      if (!cardEl || cardEl.classList.contains('matched')) return;
+      userInterrupt();
+      if (!matchSelectedCard) {
+        matchSelectedCard = cardEl;
+        cardEl.classList.add('selected');
+        return;
+      }
+      if (matchSelectedCard === cardEl) {
+        cardEl.classList.remove('selected');
+        matchSelectedCard = null;
+        return;
+      }
+      var pair1 = matchSelectedCard.getAttribute('data-pair');
+      var pair2 = cardEl.getAttribute('data-pair');
+      if (pair1 === pair2) {
+        cardEl.classList.add('matched');
+        matchSelectedCard.classList.add('matched');
+        matchSelectedCard.classList.remove('selected');
+        matchSelectedCard = null;
+        matchMatchedPairs++;
+        var countEl = document.getElementById('stageMatchCount');
+        if (countEl) countEl.textContent = matchMatchedPairs;
+        if (matchMatchedPairs >= 3) {
+          var victoryEl = document.getElementById('stageMatchVictory');
+          var gridEl = document.getElementById('stageMatchGrid');
+          if (victoryEl) victoryEl.classList.add('show');
+          if (gridEl) gridEl.style.display = 'none';
+        }
+      } else {
+        cardEl.classList.add('wrong');
+        matchSelectedCard.classList.add('wrong');
+        var penaltyEl = document.getElementById('stageMatchPenalty');
+        if (penaltyEl) {
+          penaltyEl.style.display = 'block';
+          setTimeout(function() { penaltyEl.style.display = 'none'; }, 600);
+        }
+        var prev = matchSelectedCard;
+        setTimeout(function() {
+          if (cardEl) cardEl.classList.remove('wrong', 'selected');
+          if (prev) prev.classList.remove('wrong', 'selected');
+        }, 400);
+        matchSelectedCard = null;
+      }
+    }
+
+    function resetStageMatchGame() {
+      matchSelectedCard = null;
+      matchMatchedPairs = 0;
+      var countEl = document.getElementById('stageMatchCount');
+      if (countEl) countEl.textContent = '0';
+      var victoryEl = document.getElementById('stageMatchVictory');
+      var gridEl = document.getElementById('stageMatchGrid');
+      if (victoryEl) victoryEl.classList.remove('show');
+      if (gridEl) gridEl.style.display = 'grid';
+      var cards = document.querySelectorAll('.stage-match-card');
+      cards.forEach(function(c) {
+        c.classList.remove('matched', 'selected', 'wrong');
+      });
+    }
+
+    // SPELLING INTERACTIVE HANDLERS
+    function handleStageSpellAudioClick() {
+      playCurrentCardAudio();
+      var speakerBtn = document.getElementById('stageSpellSpeaker');
+      if (speakerBtn) speakerBtn.classList.add('playing');
+      setTimeout(function() {
+        if (speakerBtn) speakerBtn.classList.remove('playing');
+      }, 1500);
+      userInterrupt();
+    }
+
+    function handleStageSpellSubmit() {
+      var inputEl = document.getElementById('stageSpellInput');
+      var bannerEl = document.getElementById('stageSpellBanner');
+      var blankEl = document.getElementById('stageSpellBlank');
+      if (!inputEl) return;
+      var val = (inputEl.value || '').trim().toLowerCase();
+      if (val === 'persist') {
+        inputEl.classList.add('correct');
+        if (bannerEl) bannerEl.classList.add('show');
+        if (blankEl) {
+          blankEl.textContent = 'persist';
+          blankEl.style.color = '#10b981';
+          blankEl.style.borderBottom = 'none';
+        }
+      } else if (val.length > 0) {
+        inputEl.classList.add('wrong');
+        setTimeout(function() { inputEl.classList.remove('wrong'); }, 500);
+      }
+      userInterrupt();
+    }
+
+    function resetStageSpelling() {
+      var inputEl = document.getElementById('stageSpellInput');
+      var bannerEl = document.getElementById('stageSpellBanner');
+      var blankEl = document.getElementById('stageSpellBlank');
+      if (inputEl) {
+        inputEl.value = '';
+        inputEl.classList.remove('correct', 'wrong', 'focused');
+      }
+      if (bannerEl) bannerEl.classList.remove('show');
+      if (blankEl) {
+        blankEl.textContent = '_______';
+        blankEl.style.color = '#4255ff';
+        blankEl.style.borderBottom = '2px dashed #4255ff';
+      }
+    }
+
+    // QUIZ INTERACTIVE HANDLERS
+    function handleStageQuizSelect(btn, isCorrect) {
+      if (!btn) return;
+      var opts = document.querySelectorAll('.stage-quiz-opt');
+      opts.forEach(function(o) { o.classList.remove('correct', 'wrong'); });
+      if (isCorrect) {
+        btn.classList.add('correct');
+        var badge = document.getElementById('quizBadgeB');
+        if (badge) badge.textContent = ' ✓';
+        var scoreEl = document.getElementById('stageQuizScore');
+        if (scoreEl) scoreEl.textContent = 'Điểm: 350 (+100đ)';
+      } else {
+        btn.classList.add('wrong');
+      }
+      userInterrupt();
+    }
+
+    function resetStageQuiz() {
+      var opts = document.querySelectorAll('.stage-quiz-opt');
+      opts.forEach(function(o) { o.classList.remove('correct', 'wrong'); });
+      var badge = document.getElementById('quizBadgeB');
+      if (badge) badge.textContent = '';
+      var scoreEl = document.getElementById('stageQuizScore');
+      if (scoreEl) scoreEl.textContent = 'Điểm: 250';
+    }
+
+    function handleStageActionDemo() {
+      if (currentStageMode === 'flashcard') {
+        playCurrentCardAudio();
+      } else if (currentStageMode === 'match') {
+        resetStageMatchGame();
+      } else if (currentStageMode === 'spelling') {
+        handleStageSpellAudioClick();
+      } else if (currentStageMode === 'quiz') {
+        var optB = document.getElementById('stageQuizOptB');
+        if (optB) handleStageQuizSelect(optB, true);
+      }
+    }
 
     function userInterrupt() {
       userInterrupted = true;
@@ -2472,66 +2682,242 @@
       var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (reduce) return;
 
-      if (beat === 0) {
-        // Beat 1: Bắt đầu nhìn mặt trước thẻ
-        if (isFlipped) {
-          isFlipped = false;
-          if (stageCardInner) stageCardInner.classList.remove('flipped');
-        }
-        var targetCard = document.getElementById('stageCardBody');
-        moveCursorTo(targetCard, 20, 30);
-        beat = 1;
-        scheduleNextBeat(1200);
-      } else if (beat === 1) {
-        // Beat 2: Con trỏ di chuyển tới nút loa phát âm -> kích hoạt sóng âm thanh chuyển động (chạy không tiếng)
-        if (audioBtn) {
-          moveCursorTo(audioBtn);
+      // MODE 1: FLASHCARD (3D CARD FLIP)
+      if (currentStageMode === 'flashcard') {
+        if (beat === 0) {
+          if (isFlipped) {
+            isFlipped = false;
+            if (stageCardInner) stageCardInner.classList.remove('flipped');
+          }
+          var targetCard = document.getElementById('stageCardBody');
+          moveCursorTo(targetCard, 20, 30);
+          beat = 1;
+          scheduleNextBeat(1200);
+        } else if (beat === 1) {
+          if (audioBtn) {
+            moveCursorTo(audioBtn);
+            setTimeout(function () {
+              if (isTabHidden || isOffscreen || userInterrupted) return;
+              triggerClickRing();
+              audioBtn.classList.add('playing');
+              setTimeout(function () {
+                if (audioBtn) audioBtn.classList.remove('playing');
+              }, 1200);
+            }, 450);
+          }
+          beat = 2;
+          scheduleNextBeat(1900);
+        } else if (beat === 2) {
+          var targetBody = document.getElementById('stageCardBody');
+          moveCursorTo(targetBody);
           setTimeout(function () {
             if (isTabHidden || isOffscreen || userInterrupted) return;
             triggerClickRing();
-            audioBtn.classList.add('playing');
-            setTimeout(function () {
-              if (audioBtn) audioBtn.classList.remove('playing');
-            }, 1200);
+            isFlipped = true;
+            if (stageCardInner) stageCardInner.classList.add('flipped');
           }, 450);
+          beat = 3;
+          scheduleNextBeat(2200);
+        } else if (beat === 3) {
+          if (btnLearned) {
+            moveCursorTo(btnLearned);
+            setTimeout(function () {
+              if (isTabHidden || isOffscreen || userInterrupted) return;
+              triggerClickRing();
+              btnLearned.classList.add('simulated-press');
+              streakCount = 8;
+              cardProgress = 15;
+              updateStats();
+              setTimeout(function () {
+                if (btnLearned) btnLearned.classList.remove('simulated-press');
+              }, 350);
+            }, 450);
+          }
+          beat = 4;
+          scheduleNextBeat(2000);
+        } else if (beat === 4) {
+          nextCardSlide();
+          beat = 0;
+          scheduleNextBeat(1400);
         }
-        beat = 2;
-        scheduleNextBeat(1900);
-      } else if (beat === 2) {
-        // Beat 3: Di chuyển vào giữa thẻ -> bấm click -> lật thẻ 3D 180°
-        var targetBody = document.getElementById('stageCardBody');
-        moveCursorTo(targetBody);
-        setTimeout(function () {
-          if (isTabHidden || isOffscreen || userInterrupted) return;
+      }
+
+      // MODE 2: MATCH (GHÉP THẺ)
+      else if (currentStageMode === 'match') {
+        var card1 = document.getElementById('matchCard1'); // persist
+        var card4 = document.getElementById('matchCard4'); // kiên trì, bền bỉ
+        var card3 = document.getElementById('matchCard3'); // resilience
+        var card6 = document.getElementById('matchCard6'); // sự kiên cường
+
+        if (beat === 0) {
+          resetStageMatchGame();
+          moveCursorTo(card1);
+          setTimeout(function() {
+            if (isTabHidden || isOffscreen || userInterrupted) return;
+            triggerClickRing();
+            if (card1) card1.classList.add('selected');
+          }, 400);
+          beat = 1;
+          scheduleNextBeat(1500);
+        } else if (beat === 1) {
+          moveCursorTo(card4);
+          setTimeout(function() {
+            if (isTabHidden || isOffscreen || userInterrupted) return;
+            triggerClickRing();
+            if (card1) { card1.classList.remove('selected'); card1.classList.add('matched'); }
+            if (card4) card4.classList.add('matched');
+            var countEl = document.getElementById('stageMatchCount');
+            if (countEl) countEl.textContent = '1';
+          }, 400);
+          beat = 2;
+          scheduleNextBeat(1800);
+        } else if (beat === 2) {
+          moveCursorTo(card3);
+          setTimeout(function() {
+            if (isTabHidden || isOffscreen || userInterrupted) return;
+            triggerClickRing();
+            if (card3) card3.classList.add('selected');
+          }, 400);
+          beat = 3;
+          scheduleNextBeat(1500);
+        } else if (beat === 3) {
+          moveCursorTo(card6);
+          setTimeout(function() {
+            if (isTabHidden || isOffscreen || userInterrupted) return;
+            triggerClickRing();
+            if (card3) { card3.classList.remove('selected'); card3.classList.add('matched'); }
+            if (card6) card6.classList.add('matched');
+            var countEl = document.getElementById('stageMatchCount');
+            if (countEl) countEl.textContent = '2';
+          }, 400);
+          beat = 4;
+          scheduleNextBeat(1800);
+        } else if (beat === 4) {
+          // Final match: ephemeral pair
+          var card5 = document.getElementById('matchCard5');
+          var card2 = document.getElementById('matchCard2');
+          moveCursorTo(card5);
+          setTimeout(function() {
+            if (isTabHidden || isOffscreen || userInterrupted) return;
+            triggerClickRing();
+            if (card5) card5.classList.add('matched');
+            if (card2) card2.classList.add('matched');
+            var countEl = document.getElementById('stageMatchCount');
+            if (countEl) countEl.textContent = '3';
+            var victoryEl = document.getElementById('stageMatchVictory');
+            var gridEl = document.getElementById('stageMatchGrid');
+            if (victoryEl) victoryEl.classList.add('show');
+            if (gridEl) gridEl.style.display = 'none';
+          }, 400);
+          beat = 5;
+          scheduleNextBeat(2800);
+        } else if (beat === 5) {
+          resetStageMatchGame();
+          beat = 0;
+          scheduleNextBeat(1200);
+        }
+      }
+
+      // MODE 3: SPELLING (CHÍNH TẢ)
+      else if (currentStageMode === 'spelling') {
+        var spellSpeaker = document.getElementById('stageSpellSpeaker');
+        var spellInput = document.getElementById('stageSpellInput');
+        var spellSubmit = document.getElementById('stageSpellSubmit');
+        var spellBlank = document.getElementById('stageSpellBlank');
+        var spellBanner = document.getElementById('stageSpellBanner');
+
+        if (beat === 0) {
+          resetStageSpelling();
+          moveCursorTo(spellSpeaker);
+          setTimeout(function() {
+            if (isTabHidden || isOffscreen || userInterrupted) return;
+            triggerClickRing();
+            if (spellSpeaker) spellSpeaker.classList.add('playing');
+            setTimeout(function() { if (spellSpeaker) spellSpeaker.classList.remove('playing'); }, 1200);
+          }, 400);
+          beat = 1;
+          scheduleNextBeat(1600);
+        } else if (beat === 1) {
+          moveCursorTo(spellInput);
+          setTimeout(function() {
+            if (isTabHidden || isOffscreen || userInterrupted) return;
+            triggerClickRing();
+            if (spellInput) spellInput.classList.add('focused');
+          }, 350);
+          beat = 2;
+          scheduleNextBeat(800);
+        } else if (beat === 2) {
+          // Simulate typing "persist"
+          var word = 'persist';
+          var i = 0;
+          var typeInterval = setInterval(function() {
+            if (isTabHidden || isOffscreen || userInterrupted || currentStageMode !== 'spelling') {
+              clearInterval(typeInterval);
+              return;
+            }
+            i++;
+            if (spellInput) spellInput.value = word.slice(0, i);
+            if (spellBlank) spellBlank.textContent = word.slice(0, i) + '___'.slice(0, Math.max(0, 7 - i));
+            if (i >= word.length) {
+              clearInterval(typeInterval);
+            }
+          }, 110);
+          beat = 3;
+          scheduleNextBeat(1400);
+        } else if (beat === 3) {
+          moveCursorTo(spellSubmit);
+          setTimeout(function() {
+            if (isTabHidden || isOffscreen || userInterrupted) return;
+            triggerClickRing();
+            if (spellInput) {
+              spellInput.classList.remove('focused');
+              spellInput.classList.add('correct');
+            }
+            if (spellBanner) spellBanner.classList.add('show');
+            if (spellBlank) {
+              spellBlank.textContent = 'persist';
+              spellBlank.style.color = '#10b981';
+              spellBlank.style.borderBottom = 'none';
+            }
+          }, 350);
+          beat = 4;
+          scheduleNextBeat(2600);
+        } else if (beat === 4) {
+          resetStageSpelling();
+          beat = 0;
+          scheduleNextBeat(1200);
+        }
+      }
+
+      // MODE 4: QUIZ (KIỂM TRA TRẮC NGHIỆM)
+      else if (currentStageMode === 'quiz') {
+        var optB = document.getElementById('stageQuizOptB');
+        if (beat === 0) {
+          resetStageQuiz();
+          var qBox = document.querySelector('.stage-quiz-question-box');
+          moveCursorTo(qBox, 0, 10);
+          beat = 1;
+          scheduleNextBeat(1200);
+        } else if (beat === 1) {
+          moveCursorTo(optB);
+          beat = 2;
+          scheduleNextBeat(1100);
+        } else if (beat === 2) {
           triggerClickRing();
-          isFlipped = true;
-          if (stageCardInner) stageCardInner.classList.add('flipped');
-        }, 450);
-        beat = 3;
-        scheduleNextBeat(2200);
-      } else if (beat === 3) {
-        // Beat 4: Di chuyển xuống nút [ ✓ Đã thuộc (+1 ngày) ] -> bấm nút, nhảy Streak & tiến độ
-        if (btnLearned) {
-          moveCursorTo(btnLearned);
-          setTimeout(function () {
-            if (isTabHidden || isOffscreen || userInterrupted) return;
-            triggerClickRing();
-            btnLearned.classList.add('simulated-press');
-            streakCount = 8;
-            cardProgress = 15;
-            updateStats();
-            setTimeout(function () {
-              if (btnLearned) btnLearned.classList.remove('simulated-press');
-            }, 350);
-          }, 450);
+          if (optB) {
+            optB.classList.add('correct');
+            var badge = document.getElementById('quizBadgeB');
+            if (badge) badge.textContent = ' ✓';
+            var scoreEl = document.getElementById('stageQuizScore');
+            if (scoreEl) scoreEl.textContent = 'Điểm: 350 (+100đ)';
+          }
+          beat = 3;
+          scheduleNextBeat(2600);
+        } else if (beat === 3) {
+          resetStageQuiz();
+          beat = 0;
+          scheduleNextBeat(1200);
         }
-        beat = 4;
-        scheduleNextBeat(2000);
-      } else if (beat === 4) {
-        // Beat 5: Thẻ trượt mượt sang trái, thẻ tiếp theo trượt vào từ bên phải và lặp lại
-        nextCardSlide();
-        beat = 0;
-        scheduleNextBeat(1400);
       }
     }
 
