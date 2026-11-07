@@ -13,6 +13,40 @@ const STORAGE_KEY_RECENT_LEARNED = 'quizlet_recent_learned_cards_v1';
 const STORAGE_KEY_SESSION_PROGRESS = 'quizfast_session_progress_v1';
 const STORAGE_KEY_SPELLING_PROGRESS = 'quizfast_spelling_progress_v1';
 
+export function getEffectiveUserId(explicitUserId = null) {
+  if (explicitUserId) return String(explicitUserId);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const userRaw = localStorage.getItem('quizfast_user_v1');
+      if (userRaw) {
+        const u = JSON.parse(userRaw);
+        if (u && u.id) return String(u.id);
+      }
+    }
+  } catch {}
+  return 'guest';
+}
+
+export function getUserSetsKey(userId = null) {
+  const uid = getEffectiveUserId(userId);
+  return `quizfast_sets_u_${uid}`;
+}
+
+export function getUserFoldersKey(userId = null) {
+  const uid = getEffectiveUserId(userId);
+  return `quizfast_folders_u_${uid}`;
+}
+
+export function getUserActiveSetKey(userId = null) {
+  const uid = getEffectiveUserId(userId);
+  return `quizfast_active_set_u_${uid}`;
+}
+
+export function getUserDeletedFoldersKey(userId = null) {
+  const uid = getEffectiveUserId(userId);
+  return `quizfast_deleted_folders_u_${uid}`;
+}
+
 export const AUXILIARY_CACHE_KEYS = [
   'quizfast_search_cache',
   'quizfast_ai_cache',
@@ -217,37 +251,34 @@ export { DEFAULT_GUEST_SETS, ALL_TEST_SETS, KOKORO_TRIAL_SET };
 
 export const DEFAULT_INITIAL_SETS = DEFAULT_GUEST_SETS;
 
-export function getSets() {
+export function getSets(userId = null) {
   try {
-    const userRaw = localStorage.getItem('quizfast_user_v1');
-    const isLoggedIn = !!userRaw;
-    let currentUser = null;
-    try {
-      if (userRaw) currentUser = JSON.parse(userRaw);
-    } catch {}
+    const uid = getEffectiveUserId(userId);
+    const isLoggedIn = uid !== 'guest';
 
-    const defaultSets = (currentUser && currentUser.role === 'admin') ? ALL_TEST_SETS : DEFAULT_GUEST_SETS;
-
-    const raw = localStorage.getItem(STORAGE_KEY_SETS);
-    if (!raw) {
-      saveSets(defaultSets);
-      return defaultSets;
-    }
-    let parsed = json_safe_parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      saveSets(defaultSets);
-      return defaultSets;
-    }
-
-    // Deleted set ids tracked so auto-inject (guest/admin) never resurrects them
+    // Deleted set ids tracked so auto-inject (guest) never resurrects them
     let deletedIds = new Set();
     try {
       const rawDeleted = localStorage.getItem('quizlet_deleted_set_ids_v1');
       if (rawDeleted) deletedIds = new Set(JSON.parse(rawDeleted));
     } catch {}
 
-    // For Guest (not logged in): strictly keep only the guest sample sets, preventing stale cached sets
+    // 1. Phân vùng Khách (Guest Partition)
     if (!isLoggedIn) {
+      const guestKey = getUserSetsKey('guest');
+      let raw = localStorage.getItem(guestKey);
+      if (!raw) {
+        raw = localStorage.getItem(STORAGE_KEY_SETS);
+      }
+      if (!raw) {
+        saveSets(DEFAULT_GUEST_SETS, 'guest');
+        return DEFAULT_GUEST_SETS;
+      }
+      let parsed = json_safe_parse(raw);
+      if (!Array.isArray(parsed) || parsed.length === 0) {
+        saveSets(DEFAULT_GUEST_SETS, 'guest');
+        return DEFAULT_GUEST_SETS;
+      }
       const guestIds = new Set(DEFAULT_GUEST_SETS.map((s) => s.id).filter((id) => !deletedIds.has(id)));
       const filtered = parsed.filter((s) => guestIds.has(s.id));
       const availableGuest = DEFAULT_GUEST_SETS.filter((s) => !deletedIds.has(s.id));
@@ -261,32 +292,32 @@ export function getSets() {
       if (availableGuest.length === 0) {
         return filtered;
       }
-      // KHÔNG saveSets ở đây: ghi đè sẽ xóa vĩnh viễn bộ từ local chưa sync của user
-      // (mất data như vụ hoang_minh) — chỉ trả defaults trong bộ nhớ, dữ liệu gốc còn nguyên cho lần login sau.
       return availableGuest;
     }
 
-    // For Admin: ensure all test sets are present in local storage
-    if (currentUser?.role === 'admin') {
-      const existingIds = new Set(parsed.map((s) => s.id));
-      const missingSets = ALL_TEST_SETS.filter((s) => !existingIds.has(s.id) && !deletedIds.has(s.id));
-      if (missingSets.length > 0) {
-        parsed = [...parsed, ...missingSets];
-        saveSets(parsed);
-      }
+    // 2. Phân vùng Tài khoản đã đăng nhập (Strict User Namespacing)
+    const userSetsKey = getUserSetsKey(uid);
+    const raw = localStorage.getItem(userSetsKey);
+    if (!raw) {
+      // Tài khoản mới tinh trên máy này: KHÔNG đọc trộm dữ liệu của user khác
+      return [];
+    }
+    let parsed = json_safe_parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
     }
 
     // Auto-clean sets and cards (Sheet title recovery, IPA unsticking, bracketed IPA extraction)
     const { sanitized, hasModifications } = sanitizeSetsData(parsed);
     if (hasModifications) {
       parsed = sanitized;
-      saveSets(parsed);
+      saveSets(parsed, uid);
     }
 
     return parsed;
   } catch (e) {
     console.error('Error loading sets from localStorage', e);
-    return DEFAULT_GUEST_SETS;
+    return [];
   }
 }
 
@@ -401,9 +432,14 @@ function json_safe_parse(str) {
   }
 }
 
-export function saveSets(sets) {
+export function saveSets(sets, userId = null) {
   try {
-    return safeSetItem(STORAGE_KEY_SETS, sets);
+    const uid = getEffectiveUserId(userId);
+    const key = getUserSetsKey(uid);
+    const success = safeSetItem(key, sets);
+    // Luôn ghi đè đồng bộ sang key legacy cho tương thích ngược test suite
+    safeSetItem(STORAGE_KEY_SETS, sets);
+    return success;
   } catch (e) {
     console.error('Error saving sets to localStorage', e);
     return false;
@@ -414,17 +450,21 @@ export function saveSets(sets) {
 // thành 1 lần stringify. State thật nằm ở React state + sync cloud, localStorage chỉ
 // để reload nên delay 500ms an toàn. Flush khi ẩn tab/đóng trang (mobile Safari dùng pagehide).
 let pendingSetsToSave = null;
+let pendingSetsUserId = null;
 let saveSetsTimer = null;
 
-export function scheduleSaveSets(sets, delayMs = 500) {
+export function scheduleSaveSets(sets, delayMs = 500, userId = null) {
   pendingSetsToSave = sets;
+  pendingSetsUserId = userId;
   if (saveSetsTimer) clearTimeout(saveSetsTimer);
   saveSetsTimer = setTimeout(() => {
     saveSetsTimer = null;
     if (pendingSetsToSave) {
       const toSave = pendingSetsToSave;
+      const targetUid = pendingSetsUserId;
       pendingSetsToSave = null;
-      saveSets(toSave);
+      pendingSetsUserId = null;
+      saveSets(toSave, targetUid);
     }
   }, delayMs);
 }
@@ -436,8 +476,10 @@ export function flushPendingSets() {
   }
   if (pendingSetsToSave) {
     const toSave = pendingSetsToSave;
+    const targetUid = pendingSetsUserId;
     pendingSetsToSave = null;
-    saveSets(toSave);
+    pendingSetsUserId = null;
+    saveSets(toSave, targetUid);
   }
 }
 
@@ -448,21 +490,26 @@ if (typeof window !== 'undefined') {
   });
 }
 
-export function getActiveSetId(currentSets = null) {
-  const saved = localStorage.getItem(STORAGE_KEY_ACTIVE);
-  const sets = Array.isArray(currentSets) && currentSets.length > 0 ? currentSets : getSets();
+export function getActiveSetId(currentSets = null, userId = null) {
+  const uid = getEffectiveUserId(userId);
+  const key = getUserActiveSetKey(uid);
+  const saved = localStorage.getItem(key) || (uid === 'guest' ? localStorage.getItem(STORAGE_KEY_ACTIVE) : null);
+  const sets = Array.isArray(currentSets) && currentSets.length > 0 ? currentSets : getSets(uid);
   if (saved) {
     if (saved === '__global_due__') return saved;
     if (Array.isArray(sets) && sets.some((s) => s.id === saved)) {
       return saved;
     }
   }
-  return sets[0]?.id || 'set-kokoro-trial';
+  return sets[0]?.id || (uid === 'guest' ? 'set-kokoro-trial' : (sets[0]?.id || null));
 }
 
-export function setActiveSetId(id) {
+export function setActiveSetId(id, userId = null) {
   try {
-    return safeSetItem(STORAGE_KEY_ACTIVE, id);
+    const uid = getEffectiveUserId(userId);
+    const key = getUserActiveSetKey(uid);
+    safeSetItem(STORAGE_KEY_ACTIVE, id);
+    return safeSetItem(key, id);
   } catch (e) {
     console.error('Error saving active set id', e);
     return false;
@@ -672,9 +719,11 @@ export function resetSetSRS(sets, setId, defaultTodayStr) {
   return updatedSets;
 }
 
-export function getDeletedFolderIds() {
+export function getDeletedFolderIds(userId = null) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_DELETED_FOLDERS);
+    const uid = getEffectiveUserId(userId);
+    const key = getUserDeletedFoldersKey(uid);
+    const raw = localStorage.getItem(key) || (uid === 'guest' ? localStorage.getItem(STORAGE_KEY_DELETED_FOLDERS) : null);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -683,32 +732,54 @@ export function getDeletedFolderIds() {
   }
 }
 
-export function addDeletedFolderId(folderId) {
+export function addDeletedFolderId(folderId, userId = null) {
   if (!folderId) return;
   try {
-    const list = getDeletedFolderIds();
+    const uid = getEffectiveUserId(userId);
+    const list = getDeletedFolderIds(uid);
     if (!list.includes(folderId)) {
       list.push(folderId);
+      safeSetItem(getUserDeletedFoldersKey(uid), list);
       safeSetItem(STORAGE_KEY_DELETED_FOLDERS, list);
     }
   } catch {}
 }
 
-export function unmarkDeletedFolderId(folderId) {
+export function unmarkDeletedFolderId(folderId, userId = null) {
   if (!folderId) return;
   try {
-    const list = getDeletedFolderIds().filter((id) => id !== folderId);
+    const uid = getEffectiveUserId(userId);
+    const list = getDeletedFolderIds(uid).filter((id) => id !== folderId);
+    safeSetItem(getUserDeletedFoldersKey(uid), list);
     safeSetItem(STORAGE_KEY_DELETED_FOLDERS, list);
   } catch {}
 }
 
-export function getFolders() {
+export function getFolders(userId = null) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_FOLDERS);
+    const uid = getEffectiveUserId(userId);
+    if (uid === 'guest') {
+      const guestKey = getUserFoldersKey('guest');
+      let raw = localStorage.getItem(guestKey) || localStorage.getItem(STORAGE_KEY_FOLDERS);
+      if (!raw) {
+        return [{
+          id: 'folder-demo',
+          name: 'Thư mục Mẫu',
+          color: '#7282ff',
+          setIds: DEFAULT_GUEST_SETS.map((s) => s.id),
+          createdAt: new Date().toISOString(),
+        }];
+      }
+      const parsed = json_safe_parse(raw);
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : [];
+    }
+
+    const key = getUserFoldersKey(uid);
+    const raw = localStorage.getItem(key);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
+    const parsed = json_safe_parse(raw);
     const folders = Array.isArray(parsed) ? parsed : [];
-    const deletedIds = new Set(getDeletedFolderIds());
+    const deletedIds = new Set(getDeletedFolderIds(uid));
     if (deletedIds.size > 0) {
       return folders.filter((f) => f && f.id && !deletedIds.has(f.id));
     }
@@ -719,13 +790,15 @@ export function getFolders() {
   }
 }
 
-export function saveFolders(folders) {
+export function saveFolders(folders, userId = null) {
   try {
-    const deletedIds = new Set(getDeletedFolderIds());
+    const uid = getEffectiveUserId(userId);
+    const deletedIds = new Set(getDeletedFolderIds(uid));
     const cleanFolders = Array.isArray(folders)
       ? (deletedIds.size > 0 ? folders.filter((f) => f && f.id && !deletedIds.has(f.id)) : folders)
       : [];
-    return safeSetItem(STORAGE_KEY_FOLDERS, cleanFolders);
+    safeSetItem(STORAGE_KEY_FOLDERS, cleanFolders);
+    return safeSetItem(getUserFoldersKey(uid), cleanFolders);
   } catch (e) {
     console.error('Error saving folders to localStorage', e);
     return false;

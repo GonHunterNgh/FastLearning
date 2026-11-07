@@ -197,10 +197,11 @@ export default function App() {
             getAppSettingsAsync(),
           ]);
           if (mounted) {
-            if (Array.isArray(loadedSets) && loadedSets.length > 0) {
+            const hasUser = Boolean(getCurrentUser());
+            if (Array.isArray(loadedSets) && (loadedSets.length > 0 || hasUser)) {
               setSets(loadedSets);
             }
-            if (Array.isArray(loadedFolders) && loadedFolders.length > 0) {
+            if (Array.isArray(loadedFolders) && (loadedFolders.length > 0 || hasUser)) {
               setFolders(migrateAndEnsureFolders(loadedSets || sets, loadedFolders));
             }
             if (loadedSettings) {
@@ -561,10 +562,10 @@ export default function App() {
     }];
     setSets(DEFAULT_GUEST_SETS);
     setActiveId(DEFAULT_GUEST_SETS[0].id);
-    setActiveSetId(DEFAULT_GUEST_SETS[0].id);
-    saveSets(DEFAULT_GUEST_SETS);
+    setActiveSetId(DEFAULT_GUEST_SETS[0].id, 'guest');
+    saveSets(DEFAULT_GUEST_SETS, 'guest');
     setFolders(guestFolders);
-    saveFolders(guestFolders);
+    saveFolders(guestFolders, 'guest');
     setActiveFolderId('folder-demo');
     if (options?.redirect !== false) {
       window.location.href = '/';
@@ -608,9 +609,9 @@ export default function App() {
         // delta của lần đẩy queue tính đúng cả phần đã xóa. Hàng đợi rỗng thì
         // hàm tự return ngay, không tốn request.
         await processOfflineSyncQueue();
-        const currentLocalSets = setsRef.current || sets || [];
-        const localDeletedFolderIds = new Set(getDeletedFolderIds());
-        const currentLocalFolders = (foldersRef.current || folders || []).filter((f) => f && f.id && !localDeletedFolderIds.has(f.id));
+        const currentLocalSets = getSets(currentUser.id);
+        const localDeletedFolderIds = new Set(getDeletedFolderIds(currentUser.id));
+        const currentLocalFolders = getFolders(currentUser.id).filter((f) => f && f.id && !localDeletedFolderIds.has(f.id));
 
         // Server báo dữ liệu chưa đổi (ETag 304): snapshot local đã khớp cloud —
         // nhưng vẫn kiểm tra phòng hờ nếu máy có học phần local chưa kịp sync
@@ -629,7 +630,7 @@ export default function App() {
 
         // Lưu vết các thư mục đã xóa trên cloud vào local storage để không bao giờ bị hồi sinh
         for (const dfId of cloudDeletedFolderIds) {
-          addDeletedFolderId(dfId);
+          addDeletedFolderId(dfId, currentUser.id);
         }
 
         const cloudFolders = rawCloudFolders.filter((f) => f && f.id && !localDeletedFolderIds.has(f.id));
@@ -637,7 +638,7 @@ export default function App() {
         if (cloudSets !== null) {
           // BẢO VỆ DỮ LIỆU TÀI KHOẢN VÀ CHỐNG RÒ RỈ:
           // Đối với tài khoản đã đăng nhập, dữ liệu đám mây (cloudSets) là nguồn sự thật.
-          // Tuyệt đối không tự động dắp bộ từ mẫu (Guest Demo) hoặc bộ từ của tài khoản khác vào nick mới!
+          // Tuyệt đối không tự động đắp bộ từ mẫu (Guest Demo) hoặc bộ từ của tài khoản khác vào nick mới!
           const systemDemoSetIds = new Set([
             ...DEFAULT_GUEST_SETS.map((s) => s.id),
             ...ALL_TEST_SETS.map((s) => s.id),
@@ -672,11 +673,11 @@ export default function App() {
 
           setsRef.current = mergedSets;
           setSets(mergedSets);
-          saveSets(mergedSets);
+          saveSets(mergedSets, currentUser.id);
 
           foldersRef.current = mergedFolders;
           setFolders(mergedFolders);
-          saveFolders(mergedFolders);
+          saveFolders(mergedFolders, currentUser.id);
 
           // Chỉ kích hoạt đồng bộ lên cloud nếu CÓ HỌC PHẦN TỰ TẠO THẬT SỰ
           if (localOnlySets.length > 0 || localOnlyFolders.length > 0 || hasCleanMods) {

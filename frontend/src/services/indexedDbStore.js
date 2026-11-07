@@ -566,10 +566,11 @@ export function computeSetsChecksum(sets = [], folders = []) {
    ========================================================================== */
 
 /**
- * Lấy tất cả bộ từ từ IndexedDB
+ * Lấy tất cả bộ từ từ IndexedDB (có hỗ trợ lọc theo userId)
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<Array>}
  */
-export async function getAllSets() {
+export async function getAllSets(userId = null) {
   try {
     const db = await openDatabase();
     if (!db) return [];
@@ -581,7 +582,20 @@ export async function getAllSets() {
         const req = store.getAll();
 
         req.onsuccess = () => {
-          resolve(Array.isArray(req.result) ? req.result : []);
+          const all = Array.isArray(req.result) ? req.result : [];
+          if (userId === undefined || userId === null) {
+            resolve(all);
+            return;
+          }
+          const targetUid = String(userId);
+          const filtered = all.filter((s) => {
+            if (!s) return false;
+            if (targetUid === 'guest') {
+              return !s.user_id || String(s.user_id) === 'guest';
+            }
+            return String(s.user_id) === targetUid;
+          });
+          resolve(filtered);
         };
         req.onerror = () => {
           console.warn('[indexedDbStore] getAllSets error:', req.error);
@@ -637,13 +651,16 @@ export async function getSetById(id) {
  * Lưu hoặc cập nhật một bộ từ (Structured Clone)
  * A3: Tự động bắt lỗi QuotaExceeded và kích hoạt cờ suy biến an toàn
  * @param {Object} set
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<boolean>}
  */
-export async function putSet(set) {
+export async function putSet(set, userId = null) {
   if (!set || typeof set !== 'object' || !set.id) {
     console.warn('[indexedDbStore] putSet invalid set:', set);
     return false;
   }
+  const effectiveUid = userId !== null && userId !== undefined ? String(userId) : (set.user_id ? String(set.user_id) : null);
+  const setToSave = effectiveUid ? { ...set, user_id: effectiveUid } : { ...set };
   try {
     const db = await openDatabase();
     if (!db) return false;
@@ -652,7 +669,7 @@ export async function putSet(set) {
       try {
         const tx = db.transaction(SETS_STORE, 'readwrite');
         const store = tx.objectStore(SETS_STORE);
-        const req = store.put(set);
+        const req = store.put(setToSave);
 
         let resolved = false;
         req.onsuccess = () => {
@@ -700,12 +717,14 @@ export async function putSet(set) {
  * Đọc bản ghi hiện tại trong transaction, kiểm tra _rev: nếu _rev đang ghi nhỏ hơn _rev trong DB -> hủy ghi.
  * CẤM await ngoài IDB bên trong tx (A7).
  * @param {Object} set
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<boolean>}
  */
-export async function putSetWithRev(set) {
+export async function putSetWithRev(set, userId = null) {
   if (!set || typeof set !== 'object' || !set.id) {
     return false;
   }
+  const effectiveUid = userId !== null && userId !== undefined ? String(userId) : (set.user_id ? String(set.user_id) : null);
   try {
     const db = await openDatabase();
     if (!db) return false;
@@ -736,6 +755,7 @@ export async function putSetWithRev(set) {
 
           const setToSave = {
             ...set,
+            ...(effectiveUid ? { user_id: effectiveUid } : {}),
             _rev: Math.max(currentRev, incomingRev) + 1,
             updatedAt: Date.now(),
           };
@@ -782,9 +802,10 @@ export async function putSetWithRev(set) {
  * @param {Array<Object>} sets
  * @param {Object} [options]
  * @param {boolean} [options.clearFirst=false]
+ * @param {string|number|null} [options.userId=null]
  * @returns {Promise<boolean>}
  */
-export async function putAllSets(sets, { clearFirst = false } = {}) {
+export async function putAllSets(sets, { clearFirst = false, userId = null } = {}) {
   if (!Array.isArray(sets)) return false;
   try {
     const db = await openDatabase();
@@ -794,15 +815,41 @@ export async function putAllSets(sets, { clearFirst = false } = {}) {
       try {
         const tx = db.transaction(SETS_STORE, 'readwrite');
         const store = tx.objectStore(SETS_STORE);
+        const targetUid = userId !== null && userId !== undefined ? String(userId) : null;
 
-        if (clearFirst && typeof store.clear === 'function') {
-          store.clear();
-        }
-
-        for (const set of sets) {
-          if (set && set.id) {
-            store.put(set);
+        const writeSets = () => {
+          for (const set of sets) {
+            if (set && set.id) {
+              const setToPut = targetUid ? { ...set, user_id: targetUid } : set;
+              store.put(setToPut);
+            }
           }
+        };
+
+        if (clearFirst) {
+          if (targetUid) {
+            // Targeted clearing: chỉ xóa bộ từ thuộc user này
+            const getAllReq = store.getAll();
+            getAllReq.onsuccess = () => {
+              const items = Array.isArray(getAllReq.result) ? getAllReq.result : [];
+              for (const item of items) {
+                if (item && item.id) {
+                  const itemUid = item.user_id ? String(item.user_id) : 'guest';
+                  if (itemUid === targetUid) {
+                    store.delete(item.id);
+                  }
+                }
+              }
+              writeSets();
+            };
+          } else {
+            if (typeof store.clear === 'function') {
+              store.clear();
+            }
+            writeSets();
+          }
+        } else {
+          writeSets();
         }
 
         let resolved = false;
@@ -976,10 +1023,11 @@ export async function atomicDeleteSet(setId) {
    ========================================================================== */
 
 /**
- * Lấy tất cả thư mục từ IndexedDB
+ * Lấy tất cả thư mục từ IndexedDB (có hỗ trợ lọc theo userId)
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<Array>}
  */
-export async function getAllFolders() {
+export async function getAllFolders(userId = null) {
   try {
     const db = await openDatabase();
     if (!db) return [];
@@ -991,7 +1039,20 @@ export async function getAllFolders() {
         const req = store.getAll();
 
         req.onsuccess = () => {
-          resolve(Array.isArray(req.result) ? req.result : []);
+          const all = Array.isArray(req.result) ? req.result : [];
+          if (userId === undefined || userId === null) {
+            resolve(all);
+            return;
+          }
+          const targetUid = String(userId);
+          const filtered = all.filter((f) => {
+            if (!f) return false;
+            if (targetUid === 'guest') {
+              return !f.user_id || String(f.user_id) === 'guest';
+            }
+            return String(f.user_id) === targetUid;
+          });
+          resolve(filtered);
         };
         req.onerror = () => {
           console.warn('[indexedDbStore] getAllFolders error:', req.error);
@@ -1013,9 +1074,10 @@ export async function getAllFolders() {
  * @param {Array<Object>} folders
  * @param {Object} [options]
  * @param {boolean} [options.clearFirst=false]
+ * @param {string|number|null} [options.userId=null]
  * @returns {Promise<boolean>}
  */
-export async function putAllFolders(folders, { clearFirst = false } = {}) {
+export async function putAllFolders(folders, { clearFirst = false, userId = null } = {}) {
   if (!Array.isArray(folders)) return false;
   try {
     const db = await openDatabase();
@@ -1025,15 +1087,41 @@ export async function putAllFolders(folders, { clearFirst = false } = {}) {
       try {
         const tx = db.transaction(FOLDERS_STORE, 'readwrite');
         const store = tx.objectStore(FOLDERS_STORE);
+        const targetUid = userId !== null && userId !== undefined ? String(userId) : null;
 
-        if (clearFirst && typeof store.clear === 'function') {
-          store.clear();
-        }
-
-        for (const folder of folders) {
-          if (folder && folder.id) {
-            store.put(folder);
+        const writeFolders = () => {
+          for (const folder of folders) {
+            if (folder && folder.id) {
+              const folderToPut = targetUid ? { ...folder, user_id: targetUid } : folder;
+              store.put(folderToPut);
+            }
           }
+        };
+
+        if (clearFirst) {
+          if (targetUid) {
+            // Targeted clearing: chỉ xóa thư mục thuộc user này
+            const getAllReq = store.getAll();
+            getAllReq.onsuccess = () => {
+              const items = Array.isArray(getAllReq.result) ? getAllReq.result : [];
+              for (const item of items) {
+                if (item && item.id) {
+                  const itemUid = item.user_id ? String(item.user_id) : 'guest';
+                  if (itemUid === targetUid) {
+                    store.delete(item.id);
+                  }
+                }
+              }
+              writeFolders();
+            };
+          } else {
+            if (typeof store.clear === 'function') {
+              store.clear();
+            }
+            writeFolders();
+          }
+        } else {
+          writeFolders();
         }
 
         let resolved = false;

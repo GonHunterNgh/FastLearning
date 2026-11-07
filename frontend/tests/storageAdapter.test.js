@@ -88,12 +88,13 @@ test('StorageAdapter Test Suite', async (t) => {
       },
     ];
 
+    // Simulate user login so custom test sets are scoped and read under user session
+    mockStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 'u1', username: 'tester' }));
+
     const saved = await saveSetsAsync(customSets);
     assert.equal(saved, true);
 
     // Read back via getSetsAsync
-    // Simulate user login so guest filter doesn't override custom test set
-    mockStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 'u1', username: 'tester' }));
     const retrieved = await getSetsAsync();
     assert.ok(Array.isArray(retrieved));
     const found = retrieved.find((s) => s.id === 'test-set-1');

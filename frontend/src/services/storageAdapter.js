@@ -29,6 +29,7 @@ import {
   saveAppSettings,
   updateCardSRS,
   isQuotaExceededError,
+  getEffectiveUserId,
 } from './storage.js';
 
 import {
@@ -85,12 +86,18 @@ function safeSaveLocalStorage(saveFn) {
 
 /**
  * Khởi tạo Storage Adapter (Phase 2: IndexedDB backend với Dual-Write, Checksum & Boot Reconciliation)
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<{ isReady: boolean, source: string, storageMode: string }>}
  */
-export async function initStorageAdapter() {
+export async function initStorageAdapter(userId = null) {
   if (isInitialized) {
     return { isReady: true, source: activeSource };
   }
+
+  const uid = getEffectiveUserId(userId);
+  const revKey = uid ? `data_rev_${uid}` : 'data_rev';
+  const lsRevKey = uid ? `quizfast_data_rev_${uid}` : 'quizfast_data_rev';
+  const migrationKey = uid ? `migration_version_${uid}` : 'last_migration_version';
 
   // A3: Phân loại môi trường lưu trữ qua Write-Probe thực tế
   const detectedMode = await detectStorageMode();
@@ -123,23 +130,26 @@ export async function initStorageAdapter() {
     }
 
     // A6: Boot Reconciliation qua data_rev đơn điệu
-    const idbDataRev = (await getMetadata('data_rev')) || 0;
+    const idbDataRev = (await getMetadata(revKey)) || (uid === 'guest' ? (await getMetadata('data_rev')) : 0) || 0;
     let lsDataRev = 0;
     if (typeof localStorage !== 'undefined') {
       try {
-        lsDataRev = parseInt(localStorage.getItem('quizfast_data_rev') || '0', 10) || 0;
+        lsDataRev = parseInt(
+          localStorage.getItem(lsRevKey) || (uid === 'guest' ? localStorage.getItem('quizfast_data_rev') : null) || '0',
+          10
+        ) || 0;
       } catch (_) {}
     }
 
     // Kiểm tra trạng thái di cư (A4 Migration & Staging Semantics)
-    const lastMigrationVersion = await getMetadata('last_migration_version');
+    const lastMigrationVersion = (await getMetadata(migrationKey)) || (uid === 'guest' ? (await getMetadata('last_migration_version')) : null);
     const isMigrationDone = lastMigrationVersion === 1 || lastMigrationVersion === '1';
 
     if (!isMigrationDone) {
       // A4: Staging Semantics - Trong lúc di cư, IDB là vùng chỉ-ghi, activeSource vẫn là localStorage
       activeSource = 'localStorage';
-      const localSets = getSets();
-      const localFolders = getFolders();
+      const localSets = getSets(uid);
+      const localFolders = getFolders(uid);
       const sourceChecksum = computeSetsChecksum(localSets, localFolders);
 
       // Ghi theo từng set độc lập (1 set hỏng không giết cả đợt, cấp id nếu thiếu)
@@ -150,16 +160,16 @@ export async function initStorageAdapter() {
           safeSet.id = 'set_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
           console.warn('[storageAdapter] Set missing id, auto-assigned:', safeSet.id);
         }
-        await putSet(safeSet);
+        await putSet(safeSet, uid);
       }
 
       if (localFolders.length > 0) {
-        await putAllFolders(localFolders);
+        await putAllFolders(localFolders, { userId: uid });
       }
 
       // Xác thực kiểm chứng sâu (Deep Checksum) sau khi ghi
-      const readBackSets = await getAllSets();
-      const readBackFolders = await getAllFolders();
+      const readBackSets = await getAllSets(uid);
+      const readBackFolders = await getAllFolders(uid);
       const readBackChecksum = computeSetsChecksum(readBackSets, readBackFolders);
 
       const isVerified =
@@ -171,14 +181,22 @@ export async function initStorageAdapter() {
         readBackChecksum.referentialIntegrity === true;
 
       if (isVerified) {
-        await setMetadata('migration_status', 'completed');
-        await setMetadata('migration_stage', 'verified');
-        await setMetadata('last_migration_version', 1);
-        await setMetadata('migration_checksum', sourceChecksum);
-        await setMetadata('data_rev', Math.max(idbDataRev, lsDataRev, 1));
+        await setMetadata(`migration_status_${uid}`, 'completed');
+        await setMetadata(`migration_stage_${uid}`, 'verified');
+        await setMetadata(migrationKey, 1);
+        if (uid === 'guest') {
+          await setMetadata('last_migration_version', 1);
+          await setMetadata('migration_status', 'completed');
+        }
+        await setMetadata(`migration_checksum_${uid}`, sourceChecksum);
+        const nextRev = Math.max(idbDataRev, lsDataRev, 1);
+        await setMetadata(revKey, nextRev);
         if (typeof localStorage !== 'undefined') {
           try {
-            localStorage.setItem('quizfast_data_rev', String(Math.max(idbDataRev, lsDataRev, 1)));
+            localStorage.setItem(lsRevKey, String(nextRev));
+            if (uid === 'guest') {
+              localStorage.setItem('quizfast_data_rev', String(nextRev));
+            }
           } catch (_) {}
         }
         activeSource = 'indexedDB';
@@ -192,31 +210,34 @@ export async function initStorageAdapter() {
     } else {
       // Đã di cư trước đó -> Thực hiện Boot Reconciliation nếu có lệch revision (A6)
       if (idbDataRev > lsDataRev) {
-        // IDB mới hơn (ví dụ tab trước crash trước khi LocalStorage debounce flush) -> đồng bộ IDB sang LS
-        const idbSets = await getAllSets();
-        const idbFolders = await getAllFolders();
+        // IDB mới hơn -> đồng bộ IDB sang LS
+        const idbSets = await getAllSets(uid);
+        const idbFolders = await getAllFolders(uid);
         if (Array.isArray(idbSets) && idbSets.length > 0) {
-          safeSaveLocalStorage(() => saveSets(idbSets));
+          safeSaveLocalStorage(() => saveSets(idbSets, uid));
         }
         if (Array.isArray(idbFolders) && idbFolders.length > 0) {
-          safeSaveLocalStorage(() => saveFolders(idbFolders));
+          safeSaveLocalStorage(() => saveFolders(idbFolders, uid));
         }
         if (typeof localStorage !== 'undefined') {
           try {
-            localStorage.setItem('quizfast_data_rev', String(idbDataRev));
+            localStorage.setItem(lsRevKey, String(idbDataRev));
+            if (uid === 'guest') {
+              localStorage.setItem('quizfast_data_rev', String(idbDataRev));
+            }
           } catch (_) {}
         }
       } else if (lsDataRev > idbDataRev) {
-        // LocalStorage mới hơn (ví dụ import dữ liệu từ bản build cũ) -> đồng bộ LS sang IDB
-        const localSets = getSets();
-        const localFolders = getFolders();
+        // LocalStorage mới hơn -> đồng bộ LS sang IDB
+        const localSets = getSets(uid);
+        const localFolders = getFolders(uid);
         if (localSets.length > 0) {
-          await putAllSets(localSets, { clearFirst: true });
+          await putAllSets(localSets, { clearFirst: true, userId: uid });
         }
         if (localFolders.length > 0) {
-          await putAllFolders(localFolders, { clearFirst: true });
+          await putAllFolders(localFolders, { clearFirst: true, userId: uid });
         }
-        await setMetadata('data_rev', lsDataRev);
+        await setMetadata(revKey, lsDataRev);
       }
       activeSource = 'indexedDB';
     }
@@ -269,12 +290,14 @@ export function resetAdapterState() {
 
 /**
  * Lấy danh sách bộ từ bất đồng bộ (Ưu tiên IndexedDB, fallback LocalStorage)
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<Array>}
  */
-export async function getSetsAsync() {
+export async function getSetsAsync(userId = null) {
+  const uid = getEffectiveUserId(userId);
   if (activeSource === 'indexedDB') {
     try {
-      const idbSets = await getAllSets();
+      const idbSets = await getAllSets(uid);
       if (Array.isArray(idbSets) && idbSets.length > 0) {
         return idbSets;
       }
@@ -282,70 +305,82 @@ export async function getSetsAsync() {
       console.warn('[storageAdapter] getSetsAsync error, fallback to LS:', err);
     }
   }
-  return getSets();
+  return getSets(uid);
 }
 
 /**
  * Lưu danh sách bộ từ bất đồng bộ (G2: Dual-Write ghi cả IndexedDB lẫn LocalStorage)
  * @param {Array} sets
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<boolean>}
  */
-export async function saveSetsAsync(sets) {
+export async function saveSetsAsync(sets, userId = null) {
+  const uid = getEffectiveUserId(userId);
   if (activeSource === 'indexedDB') {
     try {
       await withStorageLock('quizfast_sets_lock', async () => {
-        await putAllSets(sets, { clearFirst: true });
-        const prevRev = (await getMetadata('data_rev')) || 0;
+        await putAllSets(sets, { clearFirst: true, userId: uid });
+        const revKey = uid ? `data_rev_${uid}` : 'data_rev';
+        const lsRevKey = uid ? `quizfast_data_rev_${uid}` : 'quizfast_data_rev';
+        const prevRev = (await getMetadata(revKey)) || 0;
         const nextRev = prevRev + 1;
-        await setMetadata('data_rev', nextRev);
+        await setMetadata(revKey, nextRev);
         if (typeof localStorage !== 'undefined') {
           try {
+            localStorage.setItem(lsRevKey, String(nextRev));
             localStorage.setItem('quizfast_data_rev', String(nextRev));
           } catch (_) {}
         }
       });
-      broadcastStorageEvent('SETS_SAVED', { count: sets.length });
+      broadcastStorageEvent('SETS_SAVED', { count: sets.length, userId: uid });
     } catch (err) {
       console.warn('[storageAdapter] saveSetsAsync IDB write error:', err);
     }
   } else {
     if (typeof localStorage !== 'undefined') {
       try {
-        const curRev = parseInt(localStorage.getItem('quizfast_data_rev') || '0', 10) || 0;
+        const lsRevKey = uid ? `quizfast_data_rev_${uid}` : 'quizfast_data_rev';
+        const curRev = parseInt(localStorage.getItem(lsRevKey) || localStorage.getItem('quizfast_data_rev') || '0', 10) || 0;
+        localStorage.setItem(lsRevKey, String(curRev + 1));
         localStorage.setItem('quizfast_data_rev', String(curRev + 1));
       } catch (_) {}
     }
   }
-  return safeSaveLocalStorage(() => saveSets(sets));
+  return safeSaveLocalStorage(() => saveSets(sets, uid));
 }
 
 /**
  * Lên lịch lưu bộ từ có debounce bất đồng bộ
  * @param {Array} sets
  * @param {number} [delayMs=500]
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<boolean>}
  */
-export async function scheduleSaveSetsAsync(sets, delayMs = 500) {
+export async function scheduleSaveSetsAsync(sets, delayMs = 500, userId = null) {
+  const uid = getEffectiveUserId(userId);
   if (pendingSaveTimer) {
     clearTimeout(pendingSaveTimer);
   }
-  scheduleSaveSets(sets, delayMs); // Cập nhật debounce LocalStorage backup
+  scheduleSaveSets(sets, delayMs, uid); // Cập nhật debounce LocalStorage backup
 
   if (activeSource === 'indexedDB') {
     pendingSaveTimer = setTimeout(async () => {
       try {
         await withStorageLock('quizfast_sets_lock', async () => {
-          await putAllSets(sets, { clearFirst: true });
-          const prevRev = (await getMetadata('data_rev')) || 0;
+          await putAllSets(sets, { clearFirst: true, userId: uid });
+          const revKey = uid ? `data_rev_${uid}` : 'data_rev';
+          const lsRevKey = uid ? `quizfast_data_rev_${uid}` : 'quizfast_data_rev';
+          const prevRev = (await getMetadata(revKey)) || 0;
           const nextRev = prevRev + 1;
-          await setMetadata('data_rev', nextRev);
+          await setMetadata(revKey, nextRev);
           if (typeof localStorage !== 'undefined') {
             try {
+              localStorage.setItem(lsRevKey, String(nextRev));
               localStorage.setItem('quizfast_data_rev', String(nextRev));
             } catch (_) {}
           }
         });
-        broadcastStorageEvent('SETS_SAVED', { count: sets.length });
+        broadcastStorageEvent('SETS_SAVED', { count: sets.length, userId: uid });
       } catch (err) {
         console.warn('[storageAdapter] scheduleSaveSetsAsync IDB write error:', err);
       }
@@ -361,9 +396,11 @@ export async function scheduleSaveSetsAsync(sets, delayMs = 500) {
  * @param {string} setId
  * @param {string} cardId
  * @param {Object} srsData
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<Array>}
  */
-export async function updateCardSRSAsync(sets, setId, cardId, srsData) {
+export async function updateCardSRSAsync(sets, setId, cardId, srsData, userId = null) {
+  const uid = getEffectiveUserId(userId);
   const updatedSets = sets.map((s) => {
     if (s.id !== setId) return s;
     const updatedCards = (s.cards || []).map((c) =>
@@ -379,13 +416,16 @@ export async function updateCardSRSAsync(sets, setId, cardId, srsData) {
       try {
         let putSuccess = false;
         await withStorageLock('quizfast_set_update_lock', async () => {
-          putSuccess = await putSetWithRev(targetSet);
+          putSuccess = await putSetWithRev(targetSet, uid);
           if (putSuccess) {
-            const prevRev = (await getMetadata('data_rev')) || 0;
+            const revKey = uid ? `data_rev_${uid}` : 'data_rev';
+            const lsRevKey = uid ? `quizfast_data_rev_${uid}` : 'quizfast_data_rev';
+            const prevRev = (await getMetadata(revKey)) || 0;
             const nextRev = prevRev + 1;
-            await setMetadata('data_rev', nextRev);
+            await setMetadata(revKey, nextRev);
             if (typeof localStorage !== 'undefined') {
               try {
+                localStorage.setItem(lsRevKey, String(nextRev));
                 localStorage.setItem('quizfast_data_rev', String(nextRev));
               } catch (_) {}
             }
@@ -393,9 +433,9 @@ export async function updateCardSRSAsync(sets, setId, cardId, srsData) {
         });
 
         if (putSuccess) {
-          broadcastStorageEvent('SET_UPDATED', { setId, cardId, rev: targetSet._rev });
+          broadcastStorageEvent('SET_UPDATED', { setId, cardId, rev: targetSet._rev, userId: uid });
           // Backup LocalStorage debounce với QuotaExceeded guard
-          safeSaveLocalStorage(() => scheduleSaveSets(updatedSets));
+          safeSaveLocalStorage(() => scheduleSaveSets(updatedSets, 500, uid));
         } else {
           // N1: Revision conflict - không bump data_rev, không broadcast, đọc lại set tươi từ IDB
           console.warn(`[storageAdapter] updateCardSRSAsync rev conflict on ${setId}, reloading fresh set from IDB`);
@@ -410,7 +450,7 @@ export async function updateCardSRSAsync(sets, setId, cardId, srsData) {
     }
   } else {
     // Backup LocalStorage debounce với QuotaExceeded guard
-    safeSaveLocalStorage(() => scheduleSaveSets(updatedSets));
+    safeSaveLocalStorage(() => scheduleSaveSets(updatedSets, 500, uid));
   }
   return updatedSets;
 }
@@ -418,25 +458,30 @@ export async function updateCardSRSAsync(sets, setId, cardId, srsData) {
 /**
  * A5: Xóa bộ từ bất đồng bộ liên store (Atomic Delete)
  * @param {string} setId
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<boolean>}
  */
-export async function deleteSetAsync(setId) {
+export async function deleteSetAsync(setId, userId = null) {
   if (!setId) return false;
+  const uid = getEffectiveUserId(userId);
 
   if (activeSource === 'indexedDB') {
     try {
       await withStorageLock('quizfast_sets_lock', async () => {
         await atomicDeleteSet(setId);
-        const prevRev = (await getMetadata('data_rev')) || 0;
+        const revKey = uid ? `data_rev_${uid}` : 'data_rev';
+        const lsRevKey = uid ? `quizfast_data_rev_${uid}` : 'quizfast_data_rev';
+        const prevRev = (await getMetadata(revKey)) || 0;
         const nextRev = prevRev + 1;
-        await setMetadata('data_rev', nextRev);
+        await setMetadata(revKey, nextRev);
         if (typeof localStorage !== 'undefined') {
           try {
+            localStorage.setItem(lsRevKey, String(nextRev));
             localStorage.setItem('quizfast_data_rev', String(nextRev));
           } catch (_) {}
         }
       });
-      broadcastStorageEvent('SET_DELETED', { setId });
+      broadcastStorageEvent('SET_DELETED', { setId, userId: uid });
     } catch (err) {
       console.warn('[storageAdapter] deleteSetAsync IDB error:', err);
     }
@@ -444,16 +489,16 @@ export async function deleteSetAsync(setId) {
 
   // Dual-write LocalStorage: xóa set và gỡ khỏi folders
   safeSaveLocalStorage(() => {
-    const sets = getSets().filter((s) => s.id !== setId);
-    saveSets(sets);
+    const sets = getSets(uid).filter((s) => s.id !== setId);
+    saveSets(sets, uid);
 
-    const folders = getFolders().map((f) => {
+    const folders = getFolders(uid).map((f) => {
       if (Array.isArray(f.setIds) && f.setIds.includes(setId)) {
         return { ...f, setIds: f.setIds.filter((id) => id !== setId) };
       }
       return f;
     });
-    saveFolders(folders);
+    saveFolders(folders, uid);
   });
 
   return true;
@@ -461,13 +506,14 @@ export async function deleteSetAsync(setId) {
 
 /**
  * Lấy danh sách thư mục bất đồng bộ
- * @param {Array} [sets]
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<Array>}
  */
-export async function getFoldersAsync(sets) {
+export async function getFoldersAsync(userId = null) {
+  const uid = getEffectiveUserId(userId);
   if (activeSource === 'indexedDB') {
     try {
-      const idbFolders = await getAllFolders();
+      const idbFolders = await getAllFolders(uid);
       if (Array.isArray(idbFolders) && idbFolders.length > 0) {
         return idbFolders;
       }
@@ -475,57 +521,68 @@ export async function getFoldersAsync(sets) {
       console.warn('[storageAdapter] getFoldersAsync error:', err);
     }
   }
-  return getFolders();
+  return getFolders(uid);
 }
 
 /**
  * Lưu danh sách thư mục bất đồng bộ
  * @param {Array} folders
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<boolean>}
  */
-export async function saveFoldersAsync(folders) {
+export async function saveFoldersAsync(folders, userId = null) {
+  const uid = getEffectiveUserId(userId);
   if (activeSource === 'indexedDB') {
     try {
       await withStorageLock('quizfast_folders_lock', async () => {
-        await putAllFolders(folders);
-        const prevRev = (await getMetadata('data_rev')) || 0;
+        await putAllFolders(folders, { clearFirst: true, userId: uid });
+        const revKey = uid ? `data_rev_${uid}` : 'data_rev';
+        const lsRevKey = uid ? `quizfast_data_rev_${uid}` : 'quizfast_data_rev';
+        const prevRev = (await getMetadata(revKey)) || 0;
         const nextRev = prevRev + 1;
-        await setMetadata('data_rev', nextRev);
+        await setMetadata(revKey, nextRev);
         if (typeof localStorage !== 'undefined') {
           try {
+            localStorage.setItem(lsRevKey, String(nextRev));
             localStorage.setItem('quizfast_data_rev', String(nextRev));
           } catch (_) {}
         }
       });
-      broadcastStorageEvent('FOLDERS_SAVED', { count: folders.length });
+      broadcastStorageEvent('FOLDERS_SAVED', { count: folders.length, userId: uid });
     } catch (err) {
       console.warn('[storageAdapter] saveFoldersAsync error:', err);
     }
   }
-  return safeSaveLocalStorage(() => saveFolders(folders));
+  return safeSaveLocalStorage(() => saveFolders(folders, uid));
 }
 
 /**
  * A1: Lấy ID bộ từ đang học bất đồng bộ (Đọc đồng bộ từ LocalStorage)
  * @param {Array} [sets]
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<string>}
  */
-export async function getActiveSetIdAsync(sets) {
-  return getActiveSetId(sets);
+export async function getActiveSetIdAsync(sets, userId = null) {
+  return getActiveSetId(sets, userId);
 }
 
 /**
  * A1: Lưu ID bộ từ đang học bất đồng bộ (Ghi vào LocalStorage và IDB metadata)
  * @param {string} id
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<boolean>}
  */
-export async function setActiveSetIdAsync(id) {
+export async function setActiveSetIdAsync(id, userId = null) {
+  const uid = getEffectiveUserId(userId);
   if (activeSource === 'indexedDB') {
     try {
-      await setMetadata('active_set_id', id);
+      await setMetadata(`active_set_${uid}`, id);
+      if (uid === 'guest') {
+        await setMetadata('active_set_id', id);
+      }
     } catch (_) {}
   }
-  return safeSaveLocalStorage(() => setActiveSetId(id));
+  return safeSaveLocalStorage(() => setActiveSetId(id, uid));
 }
 
 /**
