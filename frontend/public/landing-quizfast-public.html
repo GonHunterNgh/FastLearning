@@ -2387,6 +2387,25 @@
       userInterrupt();
     }
 
+    // Tự động mở khoá AudioContext/HTMLAudioElement ngay khi user chạm hoặc cuộn lần đầu
+    (function () {
+      var unlocked = false;
+      function unlockAudio() {
+        if (unlocked) return;
+        unlocked = true;
+        try {
+          var silent = new Audio('data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA');
+          silent.play().catch(function () {});
+        } catch (_) {}
+        ['touchstart', 'touchend', 'click', 'keydown', 'scroll'].forEach(function (ev) {
+          window.removeEventListener(ev, unlockAudio, { passive: true, capture: true });
+        });
+      }
+      ['touchstart', 'touchend', 'click', 'keydown', 'scroll'].forEach(function (ev) {
+        window.addEventListener(ev, unlockAudio, { passive: true, capture: true });
+      });
+    })();
+
     // Audio Voice Preview — file giọng bản xứ tạo sẵn cho từng từ, fallback giọng máy khi lỗi
     function playAudioDemo() {
       playCurrentCardAudio();
@@ -2790,10 +2809,7 @@
             setTimeout(function () {
               if (isTabHidden || isOffscreen || userInterrupted) return;
               triggerClickRing();
-              audioBtn.classList.add('playing');
-              setTimeout(function () {
-                if (audioBtn) audioBtn.classList.remove('playing');
-              }, 1200);
+              playCurrentCardAudio();
             }, 450);
           }
           beat = 2;
@@ -2923,8 +2939,7 @@
           setTimeout(function() {
             if (isTabHidden || isOffscreen || userInterrupted) return;
             triggerClickRing();
-            if (spellSpeaker) spellSpeaker.classList.add('playing');
-            setTimeout(function() { if (spellSpeaker) spellSpeaker.classList.remove('playing'); }, 1200);
+            playCurrentCardAudio();
           }, 400);
           beat = 1;
           scheduleNextBeat(1600);
