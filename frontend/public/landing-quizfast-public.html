@@ -1558,9 +1558,9 @@
       .stage-word-pills { justify-content: center; }
       .stage-listen-demo-btn { justify-content: center; }
       .stage-status-bar { padding: 8px 12px; gap: 8px; }
-      #spaceCat { z-index: 10 !important; pointer-events: none; }
+      #spaceCat { z-index: 500; }
       .popcat-wrap { pointer-events: auto; }
-      #popcatImg { width: 50px !important; height: auto !important; }
+      #popcatImg { width: 56px !important; height: auto !important; }
     }
     /* Hiệu ứng: vào trang, hiện dần khi cuộn, nút bóng lướt */
     html { scroll-behavior: smooth; }
@@ -2387,20 +2387,44 @@
       userInterrupt();
     }
 
-    // Audio Voice Preview — file giọng bản xứ tạo sẵn, fallback giọng máy khi lỗi
+    // Audio Voice Preview — file giọng bản xứ tạo sẵn cho từng từ, fallback giọng máy khi lỗi
     function playAudioDemo() {
       playCurrentCardAudio();
     }
 
+    var _activeAudio = null;
     function playCurrentCardAudio() {
       var card = sampleCards[currentIndex] || sampleCards[0];
+      var term = (card && card.term) ? card.term.toLowerCase() : 'persist';
       try {
-        var audio = new Audio('/audio/demo-persist-nova.mp3');
+        if (_activeAudio) {
+          try { _activeAudio.pause(); } catch (_) {}
+          _activeAudio = null;
+        }
+        // Phát file âm thanh tương ứng chính xác với thẻ từ đang xem (demo-persist.mp3, demo-ephemeral.mp3, demo-resilience.mp3)
+        // hoặc fallback file demo-persist-nova.mp3
+        var audioSrc = '/audio/demo-' + term + '.mp3';
+        var audio = new Audio(audioSrc);
+        _activeAudio = audio;
         var p = audio.play();
         if (p && typeof p.catch === 'function') {
-          p.catch(function () { fallbackSpeak(card); });
+          p.catch(function () {
+            // Thử fallback file gốc demo-persist-nova.mp3
+            var fallbackA = new Audio('/audio/demo-persist-nova.mp3');
+            _activeAudio = fallbackA;
+            var fp = fallbackA.play();
+            if (fp && typeof fp.catch === 'function') {
+              fp.catch(function () { fallbackSpeak(card); });
+            }
+            fallbackA.onerror = function () { fallbackSpeak(card); };
+          });
         }
-        audio.onerror = function () { fallbackSpeak(card); };
+        audio.onerror = function () {
+          var fallbackA = new Audio('/audio/demo-persist-nova.mp3');
+          _activeAudio = fallbackA;
+          fallbackA.play().catch(function () { fallbackSpeak(card); });
+          fallbackA.onerror = function () { fallbackSpeak(card); };
+        };
       } catch (e) {
         fallbackSpeak(card);
       }
@@ -2408,6 +2432,8 @@
 
     function fallbackSpeak(card) {
       try {
+        if (!('speechSynthesis' in window)) return;
+        window.speechSynthesis.cancel();
         var text = card ? (card.term + '. ' + card.exampleEn) : 'Persist. If you persist with your daily vocabulary study, your English fluency will improve tremendously.';
         var u = new SpeechSynthesisUtterance(text);
         u.lang = 'en-US';
@@ -3057,16 +3083,9 @@
       var closeTimer = null;
 
       function hop() {
-        var isMobile = window.innerWidth <= 600;
-        var x, y;
-        if (isMobile) {
-          x = Math.random() > 0.5 ? (70 + Math.random() * 18) : (4 + Math.random() * 16);
-          y = 70 + Math.random() * 18;
-        } else {
-          x = 4 + Math.random() * 88;
-          y = 8 + Math.random() * 76;
-        }
-        var r = Math.round(Math.random() * 24 - 12);
+        var x = 4 + Math.random() * 88;
+        var y = 8 + Math.random() * 78;
+        var r = Math.round(Math.random() * 30 - 15);
         cat.style.transform = 'translate(' + x + 'vw,' + y + 'vh) rotate(' + r + 'deg)';
       }
       hop();
