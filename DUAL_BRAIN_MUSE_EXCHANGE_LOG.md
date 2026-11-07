@@ -3,12 +3,24 @@
 - **Date:** 2026-11-07
 - **Project:** QuizFast (`/Users/nguyenthoai/opencode/test`)
 - **Branch:** `develop`
-- **Topic:** Large Deck Import Optimization (Quizlet, Sheets, Excel), Mobile Resilience (iOS WebKit / Safari & Android), and Zero-Loss IPA Architecture
-- **Muse Thread URL:** https://muse.ai/thread/831aed14-e9a0-4433-8c61-06c0c0b3bd31
-- **Participants:**
-  - **Brain A (Antigravity — Lead Architect & Orchestrator):** Author of Plan A, codebase synthesizer, manager of implementation.
-  - **Brain B (Muse AI / Iggy — Red Team & Chaos Reviewer):** Author of Plan B, pre-mortem challenger, discoverer of P0 IPA contract breakage and Uvicorn 2-worker in-memory queue collision.
-- **Final Verdict:** `STATUS: UNANIMOUS_CONSENSUS ✅` (Achieved after Round 2 with 10 binding amendments A1–A10)
+- **Topic:** Large Deck Import Optimization, Mobile Resilience, and Red Team Post-Overhaul Code Audit
+- **Final Verdict:** `STATUS: UNANIMOUS_CONSENSUS ✅` (Achieved after Round 2 with 10 binding amendments A1–A10 and Session 6 Red Team fixes P1–P5)
+
+---
+
+## 6. Session 2026-11-07 — Muse AI Post-Overhaul Red Team Audit & Edge-Case Elimination
+
+### 6.1 Findings Caught by Muse AI (Iggy Red Team) on Commit `5d01bde`:
+1. **P1 (Mobile Dual-Hamburger & Inactive Left Toggle):** On viewports `<= 768px`, both left `header-sidebar-toggle` and right `mobile-menu-toggle` were visible. Left button only toggled desktop `isSidebarCollapsed` in localStorage, doing nothing visible on mobile, while right hamburger opened the drawer.
+   - *Fix:* Unified routing in `Header.jsx`: on `<= 768px`, clicking left toggle opens the mobile drawer (`setIsDrawerOpen(prev => !prev)`). Right duplicate `.mobile-menu-toggle` hidden via CSS. Admin pending badge added to left toggle.
+2. **P2 (iOS Safari Dropdown Touch-Outside Deadlock):** In `LibraryHome.jsx`, `isCreateMenuOpen` only attached a `mousedown` listener. On iOS Safari touch devices, background taps outside buttons do not fire `mousedown`, leaving dropdown stuck open.
+   - *Fix:* Added `touchstart` and `Escape` keyboard listeners alongside `mousedown`.
+3. **P3 (Lingering Quizlet Purples `#4255ff` in Light Theme):** Multiple elements still hardcoded `#4255ff` (Header drawer icons, moon toggle, search focus ring, QuizMode results score/explanation, CreateSetModal folder icon, HelpModal border).
+   - *Fix:* Replaced all with semantic variables `var(--accent-blue)`, `var(--accent-blue-light)`, rendering clean Crimson Red in Light theme and Sapphire Indigo in Dark theme.
+4. **P4 (Sidebar Items Squishing on Tablet Horizontal Scroll):** At `<= 960px`, `.quizlet-sidebar` shifts to horizontal scroll (`overflow-x: auto`), but `.quizlet-sidebar-item-row` and `.quizlet-sidebar-new-folder` lacked `flex-shrink: 0`.
+   - *Fix:* Added `flex-shrink: 0` to prevent horizontal squishing.
+5. **P5 (Empty Folder UX Disconnect):** When active folder had 0 sets, `LibraryHome` hid the "Tạo học phần mới" and "Nhập từ Quizlet" action buttons.
+   - *Fix:* Always render action buttons in the empty state.
 
 ---
 
