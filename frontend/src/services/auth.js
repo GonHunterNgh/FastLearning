@@ -1,5 +1,6 @@
 import { buildSyncDelta, snapshotFromCloudData } from './syncDiff.js';
 import { toast } from './toast.js';
+import { clearUserData } from './storage.js';
 
 const TOKEN_KEY = 'quizfast_token_v1';
 const USER_KEY = 'quizfast_user_v1';
@@ -98,6 +99,10 @@ export function setAuthSession(token, user) {
 }
 
 export function clearAuthSession() {
+  const user = getCurrentUser();
+  if (user?.id) {
+    clearUserData(user.id);
+  }
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
   localStorage.removeItem(SYNC_ETAG_KEY);
@@ -167,6 +172,8 @@ export async function deleteCurrentAccount() {
   const token = getAuthToken();
   if (!token) throw new Error('Chưa đăng nhập');
 
+  const user = getCurrentUser();
+
   const res = await fetch('/api/auth/me', {
     method: 'DELETE',
     headers: {
@@ -179,7 +186,36 @@ export async function deleteCurrentAccount() {
     throw new Error(data.detail || 'Không thể xóa tài khoản');
   }
 
+  if (user?.id) {
+    clearUserData(user.id);
+  }
   clearAuthSession();
+  return data;
+}
+
+export async function resetAccountData() {
+  const token = getAuthToken();
+  if (!token) throw new Error('Chưa đăng nhập');
+
+  const res = await fetch('/api/sync/reset-account-data', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || 'Không thể reset dữ liệu học phần');
+  }
+
+  const user = getCurrentUser();
+  if (user?.id) {
+    clearUserData(user.id);
+  }
+  syncSnapshot = snapshotFromCloudData(null);
+  pendingSyncPayload = null;
   return data;
 }
 

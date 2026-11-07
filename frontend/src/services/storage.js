@@ -47,6 +47,20 @@ export function getUserDeletedFoldersKey(userId = null) {
   return `quizfast_deleted_folders_u_${uid}`;
 }
 
+export function clearUserData(userId = null) {
+  if (typeof localStorage === 'undefined') return;
+  const uid = getEffectiveUserId(userId);
+  localStorage.removeItem(getUserSetsKey(uid));
+  localStorage.removeItem(getUserFoldersKey(uid));
+  localStorage.removeItem(getUserActiveSetKey(uid));
+  localStorage.removeItem(getUserDeletedFoldersKey(uid));
+  // Đồng thời dọn dẹp khóa cũ nếu có
+  localStorage.removeItem(STORAGE_KEY_SETS);
+  localStorage.removeItem(STORAGE_KEY_FOLDERS);
+  localStorage.removeItem(STORAGE_KEY_ACTIVE);
+  localStorage.removeItem(STORAGE_KEY_DELETED_FOLDERS);
+}
+
 export const AUXILIARY_CACHE_KEYS = [
   'quizfast_search_cache',
   'quizfast_ai_cache',
@@ -485,9 +499,11 @@ export function flushPendingSets() {
 
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => flushPendingSets());
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushPendingSets();
-  });
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushPendingSets();
+    });
+  }
 }
 
 export function getActiveSetId(currentSets = null, userId = null) {

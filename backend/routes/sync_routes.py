@@ -579,6 +579,26 @@ def get_all_system_sets(
     }
 
 
+@router.post("/reset-account-data")
+def reset_account_data(
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Xóa sạch toàn bộ học phần và thư mục trên đám mây của tài khoản hiện tại.
+    Dành cho việc reset tài khoản về trạng thái trống (0 bộ từ) để kiểm thử đồng bộ.
+    """
+    db.query(StudySet).filter(StudySet.user_id == current_user.id).delete(synchronize_session=False)
+    db.query(Folder).filter(Folder.user_id == current_user.id).delete(synchronize_session=False)
+    db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).delete(synchronize_session=False)
+    db.query(DeletedFolder).filter(DeletedFolder.user_id == current_user.id).delete(synchronize_session=False)
+    db.commit()
+    return {
+        "success": True,
+        "message": "Đã xóa toàn bộ học phần và thư mục trên đám mây của tài khoản.",
+    }
+
+
 @router.get("/shared-set/{set_id}")
 def get_shared_set(set_id: str, db: Session = Depends(get_db), current_user: Optional[User] = Depends(get_optional_user)):
     """

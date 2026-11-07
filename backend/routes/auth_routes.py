@@ -579,9 +579,11 @@ def delete_my_account(
         if admin_count <= 1:
             raise HTTPException(status_code=400, detail="Không thể xóa tài khoản Quản trị viên duy nhất của hệ thống.")
 
-    from models import StudySet, Folder, UserActivityLog, Feedback, PushSubscription
+    from models import StudySet, Folder, UserActivityLog, Feedback, PushSubscription, DeletedSet, DeletedFolder
     db.query(StudySet).filter(StudySet.user_id == current_user.id).delete(synchronize_session=False)
     db.query(Folder).filter(Folder.user_id == current_user.id).delete(synchronize_session=False)
+    db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).delete(synchronize_session=False)
+    db.query(DeletedFolder).filter(DeletedFolder.user_id == current_user.id).delete(synchronize_session=False)
     db.query(UserActivityLog).filter(UserActivityLog.user_id == current_user.id).delete(synchronize_session=False)
     db.query(PushSubscription).filter(PushSubscription.user_id == current_user.id).delete(synchronize_session=False)
     db.query(Feedback).filter(Feedback.user_id == current_user.id).delete(synchronize_session=False)
@@ -789,9 +791,11 @@ def delete_user(user_id: int, admin: User = Depends(get_admin_user), db: Session
             raise HTTPException(status_code=400, detail="Không thể thao tác admin cuối cùng.")
 
     # cascade cleanup
-    from models import StudySet, Folder, UserActivityLog, Feedback, PushSubscription
+    from models import StudySet, Folder, UserActivityLog, Feedback, PushSubscription, DeletedSet, DeletedFolder
     db.query(StudySet).filter(StudySet.user_id == user.id).delete(synchronize_session=False)
     db.query(Folder).filter(Folder.user_id == user.id).delete(synchronize_session=False)
+    db.query(DeletedSet).filter(DeletedSet.user_id == user.id).delete(synchronize_session=False)
+    db.query(DeletedFolder).filter(DeletedFolder.user_id == user.id).delete(synchronize_session=False)
     db.query(UserActivityLog).filter(UserActivityLog.user_id == user.id).delete(synchronize_session=False)
     db.query(PushSubscription).filter(PushSubscription.user_id == user.id).delete(synchronize_session=False)
     db.query(Feedback).filter(Feedback.user_id == user.id).delete(synchronize_session=False)

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Download, Smartphone, ArrowRightLeft, Trash2, UserCheck, ShieldAlert, Sparkles } from 'lucide-react';
+import { X, Download, Smartphone, ArrowRightLeft, Trash2, UserCheck, ShieldAlert, Sparkles, RotateCcw } from 'lucide-react';
 import LegacyAccountMigrationModal from './LegacyAccountMigrationModal';
-import { deleteCurrentAccount } from '../services/auth';
+import { deleteCurrentAccount, resetAccountData } from '../services/auth';
 import { useConfirm } from './ConfirmProvider';
 import { getAppSettings, saveAppSettings } from '../services/storage';
 import { stopAudio, updateUserReminderTime } from '../services/api';
@@ -103,7 +103,30 @@ export default function SettingsModal({
   const [installGuideType, setInstallGuideType] = useState(null); // 'android' | 'ios' | 'inapp' | null
   const [isMigrationOpen, setIsMigrationOpen] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [isResettingData, setIsResettingData] = useState(false);
   const { confirmDialog, promptDialog } = useConfirm();
+
+  const handleResetAccountData = async () => {
+    const confirmed = await confirmDialog({
+      title: 'Reset dữ liệu học phần về 0',
+      message: 'Bạn có chắc chắn muốn xóa sạch toàn bộ học phần và thư mục của tài khoản này trên đám mây? Dữ liệu tài khoản sẽ trở về 0 để bạn kiểm thử đồng bộ từ đầu.',
+      confirmLabel: 'Reset về 0',
+      cancelLabel: 'Hủy bỏ',
+      danger: true,
+    });
+    if (!confirmed) return;
+
+    try {
+      setIsResettingData(true);
+      await resetAccountData();
+      toast('Đã reset toàn bộ dữ liệu học phần về 0 thành công.', { type: 'success' });
+      window.location.reload();
+    } catch (err) {
+      toast(err.message || 'Lỗi khi reset dữ liệu', { type: 'error' });
+    } finally {
+      setIsResettingData(false);
+    }
+  };
 
   const handleDeleteAccount = async () => {
     const confirmed = await confirmDialog({
@@ -1074,20 +1097,33 @@ export default function SettingsModal({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 4 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 4, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
                   Bảo vệ dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP)
                 </span>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  style={{ color: '#ef4444', fontSize: 11, padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                  onClick={handleDeleteAccount}
-                  disabled={isDeletingAccount}
-                >
-                  <Trash2 size={13} />
-                  <span>{isDeletingAccount ? 'Đang xóa...' : 'Xóa tài khoản'}</span>
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    style={{ color: '#f59e0b', fontSize: 11, padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    onClick={handleResetAccountData}
+                    disabled={isResettingData || isDeletingAccount}
+                    title="Xóa toàn bộ học phần và thư mục trên Cloud của tài khoản này"
+                  >
+                    <RotateCcw size={13} />
+                    <span>{isResettingData ? 'Đang reset...' : 'Reset học phần về 0'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    style={{ color: '#ef4444', fontSize: 11, padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    onClick={handleDeleteAccount}
+                    disabled={isDeletingAccount || isResettingData}
+                  >
+                    <Trash2 size={13} />
+                    <span>{isDeletingAccount ? 'Đang xóa...' : 'Xóa tài khoản'}</span>
+                  </button>
+                </div>
               </div>
             </div>
           )}
