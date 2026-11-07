@@ -294,7 +294,7 @@ export default function MatchMode({
           {/* Pair count selector */}
           <div className="lobby-deck-selector-box">
             <label className="lobby-deck-label" htmlFor="match-pair-count-select">
-              <Gamepad2 size={15} color="#4255ff" />
+              <Gamepad2 size={15} color="var(--accent-blue)" />
               <span>Số cặp mỗi ván:</span>
             </label>
             <select

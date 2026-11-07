@@ -150,7 +150,13 @@ export default function Header({
             <button
               type="button"
               className="btn btn-icon btn-ghost header-sidebar-toggle"
-              onClick={onToggleSidebar}
+              onClick={(e) => {
+                if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+                  setIsDrawerOpen((prev) => !prev);
+                } else if (onToggleSidebar) {
+                  onToggleSidebar(e);
+                }
+              }}
               title={isSidebarCollapsed ? 'Hiện thanh điều hướng' : 'Ẩn/Giấu thanh điều hướng'}
               aria-label="Ẩn hoặc hiện thanh bên"
               style={{
@@ -163,9 +169,13 @@ export default function Header({
                 borderRadius: 8,
                 marginRight: 4,
                 flexShrink: 0,
+                position: 'relative',
               }}
             >
               <Menu size={20} />
+              {pendingUsersCount > 0 && user?.role === 'admin' && (
+                <span className="mobile-menu-badge">{pendingUsersCount}</span>
+              )}
             </button>
           )}
 
@@ -214,7 +224,7 @@ export default function Header({
               <div className="set-select-dropdown" role="listbox">
                 <div className="set-dropdown-header">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <BookOpen size={14} color="#7282ff" />
+                    <BookOpen size={14} color="var(--accent-blue)" />
                     <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
                       Danh sách học phần ({folderSets.length})
                     </span>
@@ -280,7 +290,7 @@ export default function Header({
                         >
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
                             {isActive ? (
-                              <Check size={14} color="#4255ff" style={{ flexShrink: 0 }} />
+                              <Check size={14} color="var(--accent-blue)" style={{ flexShrink: 0 }} />
                             ) : (
                               <div style={{ width: 14, flexShrink: 0 }} />
                             )}
@@ -289,7 +299,7 @@ export default function Header({
                                 style={{
                                   fontSize: 13,
                                   fontWeight: isActive ? 700 : 500,
-                                  color: isActive ? '#7282ff' : 'var(--text-primary)',
+                                  color: isActive ? 'var(--accent-blue)' : 'var(--text-primary)',
                                   whiteSpace: 'nowrap',
                                   overflow: 'hidden',
                                   textOverflow: 'ellipsis',
@@ -532,7 +542,7 @@ export default function Header({
                                 style={{
                                   width: '100%',
                                   justifyContent: 'center',
-                                  background: 'linear-gradient(135deg, #4255ff, #7c3aed)',
+                                  background: 'var(--accent-blue)',
                                   fontWeight: 700,
                                   padding: '9px 12px',
                                 }}
@@ -695,7 +705,7 @@ export default function Header({
                 title={theme === 'dark' ? 'Chuyển sang giao diện Sáng (Light Mode)' : 'Chuyển sang giao diện Tối (Dark Mode)'}
                 aria-label="Chuyển đổi giao diện Sáng / Tối"
               >
-                {theme === 'dark' ? <Sun size={18} color="#ffcd1f" /> : <Moon size={18} color="#4255ff" />}
+                {theme === 'dark' ? <Sun size={18} color="#ffcd1f" /> : <Moon size={18} color="var(--accent-blue)" />}
               </button>
 
               {/* Feedback / Bug Report Button (Logged-in users only) */}
@@ -913,7 +923,7 @@ export default function Header({
                   onOpenFolders();
                 }}
               >
-                <Folder size={18} color="#4255ff" />
+                <Folder size={18} color="var(--accent-blue)" />
                 <span>Thư mục học phần</span>
                 {activeFolder && <span className="drawer-badge">{activeFolder.name}</span>}
               </button>
@@ -1013,7 +1023,7 @@ export default function Header({
                   onToggleTheme();
                 }}
               >
-                {theme === 'dark' ? <Sun size={18} color="#ffcd1f" /> : <Moon size={18} color="#4255ff" />}
+                {theme === 'dark' ? <Sun size={18} color="#ffcd1f" /> : <Moon size={18} color="var(--accent-blue)" />}
                 <span>Giao diện: {theme === 'dark' ? 'Tối (Dark Mode)' : 'Sáng (Light Mode)'}</span>
               </button>
 
@@ -1039,7 +1049,7 @@ export default function Header({
                   onOpenHelp();
                 }}
               >
-                <HelpCircle size={18} color="#4255ff" />
+                <HelpCircle size={18} color="var(--accent-blue)" />
                 <span>Trợ giúp &amp; Hướng dẫn</span>
               </button>
 

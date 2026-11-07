@@ -2181,7 +2181,7 @@ export default function App() {
                       title="Sao chép link chia sẻ học phần này để gửi cho người khác"
                       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, padding: '6px 14px' }}
                     >
-                      <Share2 size={15} color="#4255ff" />
+                      <Share2 size={15} color="var(--accent-blue)" />
                       <span>Chia sẻ link</span>
                     </button>
                     <button

@@ -21,7 +21,7 @@ export default function HelpModal({ isOpen, onClose, onSelectMode }) {
         <div className="modal-body help-modal-body">
           <section>
             <h3 style={{ margin: '0 0 10px', fontSize: 13.5, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Keyboard size={15} color="#4255ff" /> Các chế độ học
+              <Keyboard size={15} color="var(--accent-blue)" /> Các chế độ học
             </h3>
             <QuizFastModeShowcase onSelectMode={(mode) => {
               if (typeof onSelectMode === 'function') {
@@ -34,7 +34,7 @@ export default function HelpModal({ isOpen, onClose, onSelectMode }) {
           </section>
 
           {/* Mẹo nhanh & Phím tắt cốt lõi: Đặt ngay trên nếp gấp dưới các chế độ học để người dùng thấy ngay */}
-          <section className="help-quick-tips" style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-color)', borderLeft: '4px solid #4255ff', borderRadius: 10, padding: '12px 14px' }}>
+          <section className="help-quick-tips" style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-color)', borderLeft: '4px solid var(--accent-blue)', borderRadius: 10, padding: '12px 14px' }}>
             <h3 style={{ margin: '0 0 6px', fontSize: 13.5, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
               <Sparkles size={15} color="#eab308" /> Mẹo nhanh & Phím tắt
             </h3>

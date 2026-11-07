@@ -287,13 +287,13 @@ export default function QuizMode({
                 quizResults.percentage >= 80
                   ? 'rgba(35, 194, 137, 0.15)'
                   : quizResults.percentage >= 60
-                  ? 'rgba(66, 85, 255, 0.15)'
+                  ? 'var(--accent-blue-light)'
                   : 'rgba(255, 114, 91, 0.15)',
               color:
                 quizResults.percentage >= 80
                   ? '#23c289'
                   : quizResults.percentage >= 60
-                  ? '#4255ff'
+                  ? 'var(--accent-blue)'
                   : '#ff725b',
             }}
           >
@@ -331,7 +331,7 @@ export default function QuizMode({
                     quizResults.percentage >= 80
                       ? '#23c289'
                       : quizResults.percentage >= 60
-                      ? '#4255ff'
+                      ? 'var(--accent-blue)'
                       : '#ff725b',
                   fontSize: 24,
                   fontWeight: 800,
@@ -452,7 +452,7 @@ export default function QuizMode({
                       </div>
 
                       {q.type === 'true_false' && q.displayedDefinition && (
-                        <div style={{ fontSize: 13, color: '#4255ff', fontWeight: 600, marginBottom: 6 }}>
+                        <div style={{ fontSize: 13, color: 'var(--accent-blue)', fontWeight: 600, marginBottom: 6 }}>
                           👉 {q.displayedDefinition}
                           {wrongInfo.tfNote ? ` — ${wrongInfo.tfNote}` : ''}
                         </div>
@@ -621,7 +621,7 @@ export default function QuizMode({
               )}
 
               {currentQuestion.type === 'true_false' && (
-                <div style={{ marginTop: 10, fontSize: 16, color: '#4255ff', fontWeight: 600 }}>
+                <div style={{ marginTop: 10, fontSize: 16, color: 'var(--accent-blue)', fontWeight: 600 }}>
                   👉 {currentQuestion.displayedDefinition}
                 </div>
               )}
@@ -750,7 +750,7 @@ export default function QuizMode({
               </div>
               <div>{checkedWrongInfo.reason}</div>
               {checkedWrongInfo.tfNote && (
-                <div style={{ marginTop: 4, color: '#4255ff', fontWeight: 600 }}>
+                <div style={{ marginTop: 4, color: 'var(--accent-blue)', fontWeight: 600 }}>
                   👉 {checkedWrongInfo.tfNote}
                 </div>
               )}

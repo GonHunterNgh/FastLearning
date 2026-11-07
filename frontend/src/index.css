@@ -9489,8 +9489,8 @@ select:focus {
 }
 
 [data-theme="light"] .quiz-badge-type {
-  background: rgba(66, 85, 255, 0.1);
-  color: #4255ff;
+  background: var(--accent-blue-light, rgba(192, 57, 43, 0.08));
+  color: var(--accent-blue, #c0392b);
 }
 
 /* WCAG Contrast Overrides (U4 & U7) */
@@ -9705,8 +9705,8 @@ select:focus {
 }
 
 .quizlet-top-search-input:focus {
-  border-color: #4255ff;
-  box-shadow: 0 0 0 3px rgba(66, 85, 255, 0.15);
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 3px var(--accent-blue-light);
   background: var(--bg-card);
 }
 
@@ -9824,7 +9824,7 @@ select:focus {
 }
 
 .quizlet-jump-title:hover {
-  color: #4255ff;
+  color: var(--accent-blue);
 }
 
 .quizlet-jump-more-btn {
@@ -10027,7 +10027,7 @@ select:focus {
 }
 
 .quizlet-carousel-dot.active {
-  background: #4255ff;
+  background: var(--accent-blue);
   transform: scale(1.25);
 }
 
@@ -10115,7 +10115,7 @@ select:focus {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #4255ff;
+  color: var(--accent-blue);
 }
 
 .quizlet-mode-nav .mode-tab-btn.active .mode-icon-box {
@@ -10129,16 +10129,16 @@ select:focus {
   border-radius: 999px;
   font-size: 12px;
   font-weight: 700;
-  color: #4255ff;
-  background: rgba(66, 85, 255, 0.12);
-  border: 1px solid rgba(66, 85, 255, 0.28);
+  color: var(--accent-blue);
+  background: var(--accent-blue-light, rgba(66, 85, 255, 0.12));
+  border: 1px solid var(--accent-blue-light, rgba(66, 85, 255, 0.28));
   white-space: nowrap;
 }
 
 [data-theme="light"] .quizlet-sort-pill {
-  background: #f4f5ff;
-  color: #4255ff;
-  border-color: #c7d2fe;
+  background: var(--accent-blue-light, rgba(192, 57, 43, 0.08));
+  color: var(--accent-blue, #c0392b);
+  border-color: rgba(192, 57, 43, 0.2);
 }
 
 @media (max-width: 960px) {
@@ -10171,9 +10171,18 @@ select:focus {
     white-space: nowrap;
     padding: 8px 12px;
   }
+
+  .quizlet-sidebar-item-row,
+  .quizlet-sidebar-new-folder {
+    flex-shrink: 0;
+  }
 }
 
 @media (max-width: 768px) {
+  .mobile-menu-toggle {
+    display: none !important;
+  }
+
   .quizlet-recent-grid {
     grid-template-columns: 1fr !important;
   }

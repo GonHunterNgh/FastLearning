@@ -769,7 +769,7 @@ export default function CreateSetModal({
                   marginBottom: 6,
                 }}
               >
-                <Folder size={14} style={{ color: '#4255ff' }} />
+                <Folder size={14} style={{ color: 'var(--accent-blue)' }} />
                 <span>Thư mục lưu trữ <span style={{ color: '#ef4444' }}>*</span></span>
               </label>
               {folders.length === 0 ? (

@@ -47,9 +47,20 @@ export default function LibraryHome({
         setIsCreateMenuOpen(false);
       }
     }
+    function handleKeyDown(e) {
+      if (e.key === 'Escape') {
+        setIsCreateMenuOpen(false);
+      }
+    }
     if (isCreateMenuOpen) {
       document.addEventListener('mousedown', handleClickOutside);
-      return () => document.removeEventListener('mousedown', handleClickOutside);
+      document.addEventListener('touchstart', handleClickOutside);
+      window.addEventListener('keydown', handleKeyDown);
+      return () => {
+        document.removeEventListener('mousedown', handleClickOutside);
+        document.removeEventListener('touchstart', handleClickOutside);
+        window.removeEventListener('keydown', handleKeyDown);
+      };
     }
   }, [isCreateMenuOpen]);
 
@@ -625,18 +636,16 @@ export default function LibraryHome({
                 ? `Thư mục "${activeFolder.name}" chưa có học phần nào.`
                 : 'Chưa có học phần nào.'}
             </div>
-            {!activeFolder && (
-              <div className="lib-action-bar" style={{ justifyContent: 'center' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => onCreateSet && onCreateSet()}>
-                  <PlusCircle size={15} />
-                  <span>Tạo học phần mới</span>
-                </button>
-                <button type="button" className="btn btn-secondary" onClick={() => onOpenImport && onOpenImport()}>
-                  <FolderPlus size={15} />
-                  <span>Nhập từ Quizlet</span>
-                </button>
-              </div>
-            )}
+            <div className="lib-action-bar" style={{ justifyContent: 'center' }}>
+              <button type="button" className="btn btn-secondary" onClick={() => onCreateSet && onCreateSet()}>
+                <PlusCircle size={15} />
+                <span>Tạo học phần mới</span>
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={() => onOpenImport && onOpenImport()}>
+                <FolderPlus size={15} />
+                <span>Nhập từ Quizlet</span>
+              </button>
+            </div>
           </div>
         ) : filteredMainSets.length === 0 ? (
           <div className="lib-empty-box">
