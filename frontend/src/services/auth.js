@@ -193,32 +193,6 @@ export async function deleteCurrentAccount() {
   return data;
 }
 
-export async function resetAccountData() {
-  const token = getAuthToken();
-  if (!token) throw new Error('Chưa đăng nhập');
-
-  const res = await fetch('/api/sync/reset-account-data', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-  });
-
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.detail || 'Không thể reset dữ liệu học phần');
-  }
-
-  const user = getCurrentUser();
-  if (user?.id) {
-    clearUserData(user.id);
-  }
-  syncSnapshot = snapshotFromCloudData(null);
-  pendingSyncPayload = null;
-  return data;
-}
-
 export async function login(username, password) {
   const res = await fetch('/api/auth/login', {
     method: 'POST',
