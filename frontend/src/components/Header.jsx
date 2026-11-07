@@ -906,7 +906,7 @@ export default function Header({
                   }}
                 >
                   <LogIn size={16} />
-                  <span>Đăng nhập / Đăng ký</span>
+                  <span>Đăng nhập</span>
                 </button>
               )}
             </div>

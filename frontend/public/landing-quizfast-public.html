@@ -1668,11 +1668,8 @@
       </ul>
 
       <div class="header-actions">
-        <button class="btn-hero-secondary" style="padding: 10px 20px; font-size: 14px;" onclick="openRegister()">
-          <span>Đăng nhập</span>
-        </button>
-        <button class="btn-nav-signup" onclick="openRegister();switchAuthTab('register')">
-          <span>Đăng ký tài khoản</span>
+        <button class="btn-hero-primary" style="padding: 9px 22px; font-size: 14px; font-weight: 700; border-radius: 999px;" onclick="openRegister()">
+          <span>Đăng nhập với Google</span>
         </button>
       </div>
 
@@ -1688,9 +1685,10 @@
         <li><a href="#compare" onclick="toggleMobileNav()" style="color: var(--text-main); text-decoration: none;">So sánh</a></li>
         <li><a href="#decks" onclick="toggleMobileNav()" style="color: var(--text-main); text-decoration: none;">4 Chế độ học</a></li>
       </ul>
-      <div style="display: flex; gap: 10px;">
-        <button class="btn-hero-secondary" style="flex: 1; padding: 8px 14px; font-size: 13px;" onclick="toggleMobileNav(); openRegister();">Đăng nhập</button>
-        <button class="btn-nav-signup" style="flex: 1; padding: 8px 14px; font-size: 13px;" onclick="toggleMobileNav(); openRegister(); switchAuthTab('register');">Đăng ký</button>
+      <div style="display: flex;">
+        <button class="btn-hero-primary" style="width: 100%; padding: 10px 16px; font-size: 14px; font-weight: 700; justify-content: center; border-radius: 999px;" onclick="toggleMobileNav(); openRegister();">
+          <span>Đăng nhập với Google</span>
+        </button>
       </div>
     </div>
   </header>
@@ -2160,8 +2158,8 @@
           <div>
             <h5 style="font-size: 13px; font-weight: 700; color: var(--text-main); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.5px;">Pháp lý & Bảo mật</h5>
             <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
-              <li><a href="#" onclick="alert('Chính sách bảo mật tuân thủ Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân.'); return false;" style="color: var(--text-muted); text-decoration: none;">Bảo vệ dữ liệu (NĐ 13)</a></li>
-              <li><a href="#" onclick="alert('Điều khoản dịch vụ QuizFast: Dành cho cộng đồng người học tiếng Anh cá nhân.'); return false;" style="color: var(--text-muted); text-decoration: none;">Điều khoản sử dụng</a></li>
+              <li><a href="javascript:void(0)" onclick="openLandingPrivacyModal()" style="color: var(--text-muted); text-decoration: none;">Bảo vệ dữ liệu (NĐ 13)</a></li>
+              <li><a href="javascript:void(0)" onclick="openLandingPrivacyModal()" style="color: var(--text-muted); text-decoration: none;">Điều khoản sử dụng</a></li>
               <li><a href="mailto:support@quizfast.app" style="color: var(--text-muted); text-decoration: none;">Liên hệ hỗ trợ</a></li>
             </ul>
           </div>
@@ -2192,21 +2190,14 @@
         ⚠️ Bạn đang mở trên ứng dụng (Zalo/Facebook). Google có thể chặn đăng nhập. Vui lòng bấm menu (•••) chọn <strong>Mở bằng trình duyệt ngoài (Chrome / Safari)</strong>.
       </div>
 
-      <!-- Legal consent checkbox (Nghị định 13/2023/NĐ-CP) -->
-      <label style="display: flex; align-items: flex-start; gap: 8px; margin-bottom: 16px; cursor: pointer; font-size: 12px; line-height: 1.45; text-align: left; color: var(--text-muted); background: var(--bg-page); padding: 10px; border-radius: 8px; border: 1px solid var(--border-subtle);">
-        <input type="checkbox" id="landingLegalCheck" style="margin-top: 2px; accent-color: #4255ff; flex-shrink: 0;" onchange="toggleLandingGoogleState()">
-        <span>
-          Tôi đồng ý chia sẻ Email và Tên hiển thị từ Google để tạo tài khoản và đồng ý với 
-          <a href="#" onclick="alert('QuizFast cam kết bảo vệ dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP. Email và thông tin Google chỉ được dùng để xác thực và đồng bộ tiến độ học của bạn, tuyệt đối không gửi rác hay chia sẻ cho bên thứ ba.'); return false;" style="color: #4255ff; text-decoration: underline; font-weight: 600;">Chính sách bảo vệ dữ liệu cá nhân</a>.
-        </span>
-      </label>
-
       <!-- Google Button Container -->
-      <div id="landingGoogleBtnWrapper" style="display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 44px; margin-bottom: 16px;">
-        <div id="landingGoogleBtnSlot"></div>
-        <div id="landingLegalWarning" style="display: none; font-size: 12px; color: #ef4444; margin-top: 6px; font-weight: 500;">
-          👉 Vui lòng tích chọn đồng ý điều khoản bên trên để đăng nhập bằng Google.
-        </div>
+      <div id="landingGoogleBtnWrapper" style="display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 44px; margin-bottom: 14px;">
+        <div id="landingGoogleBtnSlot" style="opacity: 1; pointer-events: auto;"></div>
+      </div>
+
+      <!-- Legal consent notice (Clickwrap - Nghị định 13/2023/NĐ-CP) -->
+      <div style="font-size: 12px; color: var(--text-muted); line-height: 1.5; margin-bottom: 18px; text-align: center;">
+        Bằng việc tiếp tục với Google, bạn đồng ý với <a href="javascript:void(0)" onclick="openLandingPrivacyModal()" style="color: #4255ff; text-decoration: underline; font-weight: 600;">Điều khoản &amp; Chính sách bảo mật</a> của QuizFast.
       </div>
 
       <!-- Legacy sync hint -->
@@ -2224,6 +2215,52 @@
         <input id="regUsername" type="text">
         <input id="regFullName" type="text">
         <input id="regPassword" type="password">
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Điều khoản & Chính sách bảo mật dữ liệu (Nghị định 13/2023/NĐ-CP) -->
+  <div class="modal-backdrop" id="landingPrivacyModal" onclick="closeLandingPrivacyModal()" style="display: none; z-index: 10000;">
+    <div class="modal-dialog" onclick="event.stopPropagation()" style="max-width: 580px; width: 92%; max-height: 85vh; display: flex; flex-direction: column; padding: 0; text-align: left; border-radius: 16px; overflow: hidden; background: var(--bg-card); box-shadow: 0 20px 40px rgba(0,0,0,0.3);">
+      <div style="padding: 16px 20px; border-bottom: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center; background: var(--bg-card);">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div style="width: 36px; height: 36px; border-radius: 8px; background: rgba(66, 85, 255, 0.12); display: flex; align-items: center; justify-content: center; font-size: 18px;">
+            🛡️
+          </div>
+          <div>
+            <h3 style="font-size: 16px; font-weight: 800; color: var(--text-main); margin: 0;">Điều khoản &amp; Bảo vệ dữ liệu</h3>
+            <span style="font-size: 12px; color: var(--text-muted);">Tuân thủ Nghị định 13/2023/NĐ-CP</span>
+          </div>
+        </div>
+        <button class="modal-close" onclick="closeLandingPrivacyModal()" style="font-size: 20px; color: var(--text-muted); cursor: pointer; border: none; background: transparent; padding: 4px 8px;">✕</button>
+      </div>
+      
+      <div style="padding: 20px; overflow-y: auto; font-size: 13px; line-height: 1.65; color: var(--text-muted); display: flex; flex-direction: column; gap: 14px;">
+        <div style="background: rgba(66, 85, 255, 0.05); padding: 12px; border-radius: 8px; border-left: 3px solid #4255ff; color: var(--text-main);">
+          <strong>QuizFast</strong> tôn trọng và bảo vệ quyền riêng tư tuyệt đối của người dùng. Dưới đây là thông tin minh bạch về việc thu thập và sử dụng dữ liệu:
+        </div>
+        <div>
+          <strong style="color: var(--text-main); font-size: 13.5px; display: block; margin-bottom: 4px;">1. Dữ liệu Google chúng tôi thu thập</strong>
+          Khi bạn đăng nhập bằng Google, hệ thống chỉ nhận thông tin cơ bản: <strong>Email</strong>, <strong>Họ tên</strong> và <strong>Ảnh đại diện</strong>. QuizFast <u>tuyệt đối không</u> yêu cầu quyền xem Google Drive, Danh bạ, tin nhắn hay mật khẩu Google của bạn.
+        </div>
+        <div>
+          <strong style="color: var(--text-main); font-size: 13.5px; display: block; margin-bottom: 4px;">2. Mục đích sử dụng dữ liệu</strong>
+          Thông tin được dùng duy nhất để định danh tài khoản, đồng bộ từ vựng và tiến độ ôn tập ghi nhớ trên mọi thiết bị. QuizFast <u>không bao giờ</u> bán, cho thuê hay chia sẻ dữ liệu cho bên thứ ba.
+        </div>
+        <div>
+          <strong style="color: var(--text-main); font-size: 13.5px; display: block; margin-bottom: 4px;">3. Bảo mật &amp; Quyền xóa dữ liệu</strong>
+          Dữ liệu của bạn được mã hóa an toàn trên máy chủ. Bạn có quyền yêu cầu xóa hoàn toàn dữ liệu và tài khoản bất cứ lúc nào trong mục Cài đặt hoặc liên hệ qua email hỗ trợ.
+        </div>
+        <div>
+          <strong style="color: var(--text-main); font-size: 13.5px; display: block; margin-bottom: 4px;">4. Liên hệ hỗ trợ</strong>
+          Email: <a href="mailto:support@quizfast.app" style="color: #4255ff; text-decoration: underline;">support@quizfast.app</a>
+        </div>
+      </div>
+
+      <div style="padding: 14px 20px; border-top: 1px solid var(--border-subtle); display: flex; justify-content: flex-end; background: var(--bg-card);">
+        <button class="btn-hero-primary" style="padding: 8px 20px; font-size: 13px; font-weight: 700; border-radius: 8px;" onclick="closeLandingPrivacyModal()">
+          Tôi đã hiểu và đồng ý
+        </button>
       </div>
     </div>
   </div>
@@ -3178,10 +3215,14 @@
     function switchAuthTab(which) {
       var isLogin = which === 'login';
       var isRegister = which === 'register';
-      document.getElementById('tabLogin').classList.toggle('active', isLogin);
-      document.getElementById('tabRegister').classList.toggle('active', isRegister);
-      document.getElementById('loginForm').style.display = isLogin ? '' : 'none';
-      document.getElementById('registerForm').style.display = isRegister ? '' : 'none';
+      var tl = document.getElementById('tabLogin');
+      if (tl) tl.classList.toggle('active', isLogin);
+      var tr = document.getElementById('tabRegister');
+      if (tr) tr.classList.toggle('active', isRegister);
+      var lf = document.getElementById('loginForm');
+      if (lf) lf.style.display = isLogin ? '' : 'none';
+      var rf = document.getElementById('registerForm');
+      if (rf) rf.style.display = isRegister ? '' : 'none';
       var forgot = document.getElementById('forgotForm');
       if (forgot) forgot.style.display = 'none';
     }
@@ -3308,28 +3349,24 @@
       return /FBAN|FBAV|Instagram|Line|Kakaotalk|Twitter|ByteLocale|TikTok|Zalo/i.test(ua);
     }
 
+    function openLandingPrivacyModal() {
+      var modal = document.getElementById('landingPrivacyModal');
+      if (modal) modal.style.display = 'flex';
+    }
+    function closeLandingPrivacyModal() {
+      var modal = document.getElementById('landingPrivacyModal');
+      if (modal) modal.style.display = 'none';
+    }
+
     function toggleLandingGoogleState() {
-      var check = document.getElementById('landingLegalCheck');
-      var warning = document.getElementById('landingLegalWarning');
       var slot = document.getElementById('landingGoogleBtnSlot');
-      if (check && check.checked) {
-        if (warning) warning.style.display = 'none';
-        if (slot) slot.style.pointerEvents = 'auto';
-        if (slot) slot.style.opacity = '1';
-      } else {
-        if (slot) slot.style.pointerEvents = 'none';
-        if (slot) slot.style.opacity = '0.4';
+      if (slot) {
+        slot.style.pointerEvents = 'auto';
+        slot.style.opacity = '1';
       }
     }
 
     async function handleLandingGoogleCredential(response) {
-      var check = document.getElementById('landingLegalCheck');
-      if (!check || !check.checked) {
-        var warning = document.getElementById('landingLegalWarning');
-        if (warning) warning.style.display = 'block';
-        return;
-      }
-
       var credential = response.credential;
       if (!credential) return;
 

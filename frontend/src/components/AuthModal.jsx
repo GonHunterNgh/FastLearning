@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, ShieldCheck, AlertCircle, Loader2, ExternalLink, Sparkles, CheckCircle2 } from 'lucide-react';
+import { X, AlertCircle, Loader2, Sparkles } from 'lucide-react';
 import { loginWithGoogle } from '../services/auth';
 import { useModalGuards } from '../hooks/useModalGuards';
 import { toast } from '../services/toast';
@@ -13,7 +13,6 @@ export default function AuthModal({
   onLoginSuccess,
   notice = '',
 }) {
-  const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
@@ -120,28 +119,7 @@ export default function AuthModal({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, privacyAccepted]);
-
-  // Fallback trigger khi click nút Google tự tạo
-  const handleCustomGoogleClick = () => {
-    if (!privacyAccepted) {
-      setErrorMsg('Vui lòng tích chọn đồng ý Điều khoản & Chính sách bảo mật trước khi tiếp tục.');
-      return;
-    }
-    if (window.google?.accounts?.id) {
-      window.google.accounts.id.prompt((notification) => {
-        if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
-          // Thử lại render click
-          if (googleBtnRef.current) {
-            const innerBtn = googleBtnRef.current.querySelector('div[role="button"]');
-            if (innerBtn) innerBtn.click();
-          }
-        }
-      });
-    } else {
-      setErrorMsg('Đang tải tiện ích Google Sign-In... Vui lòng thử lại sau vài giây.');
-    }
-  };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -239,102 +217,17 @@ export default function AuthModal({
             </div>
           )}
 
-          {/* Checkbox Pháp lý bắt buộc (Nghị định 13/2023/NĐ-CP) */}
-          <div style={{
-            background: 'var(--bg-card-hover)',
-            border: '1px solid var(--border-color)',
-            borderRadius: 10,
-            padding: '12px 14px',
-            marginBottom: 20,
-            textAlign: 'left',
-          }}>
-            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', fontSize: 12.5, lineHeight: 1.5, userSelect: 'none' }}>
-              <input
-                type="checkbox"
-                checked={privacyAccepted}
-                onChange={(e) => {
-                  setPrivacyAccepted(e.target.checked);
-                  setErrorMsg('');
-                }}
-                style={{
-                  marginTop: 2,
-                  width: 17,
-                  height: 17,
-                  accentColor: '#4255ff',
-                  cursor: 'pointer',
-                  flexShrink: 0,
-                }}
-              />
-              <span style={{ color: 'var(--text-secondary)' }}>
-                Tôi đồng ý với{' '}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsPrivacyOpen(true);
-                  }}
-                  style={{
-                    color: '#4255ff',
-                    background: 'none',
-                    border: 'none',
-                    padding: 0,
-                    textDecoration: 'underline',
-                    cursor: 'pointer',
-                    fontWeight: 600,
-                    fontSize: 'inherit',
-                  }}
-                >
-                  Điều khoản &amp; Chính sách bảo mật dữ liệu
-                </button>
-                {' '}của QuizFast theo Nghị định 13/2023/NĐ-CP, đồng ý cấp quyền Email và Tên hiển thị từ Google để đồng bộ tiến độ học tập.
-              </span>
-            </label>
-          </div>
-
           {/* Nút Google Sign-In Container */}
-          <div style={{ minHeight: 48, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+          <div style={{ minHeight: 48, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', position: 'relative', marginBottom: 16 }}>
             {/* Official Google GSI Render Target */}
             <div
               ref={googleBtnRef}
               style={{
-                display: privacyAccepted ? 'flex' : 'none',
+                display: 'flex',
                 justifyContent: 'center',
                 width: '100%',
               }}
             />
-
-            {/* Nút mờ khi CHƯA tích Checkbox (Click vào để nhắc tích) */}
-            {!privacyAccepted && (
-              <button
-                type="button"
-                onClick={handleCustomGoogleClick}
-                style={{
-                  width: '100%',
-                  maxWidth: 320,
-                  height: 44,
-                  borderRadius: 24,
-                  border: '1px solid #dadce0',
-                  background: 'rgba(66, 85, 255, 0.05)',
-                  color: 'var(--text-secondary)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 12,
-                  fontSize: 14,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  transition: 'all 0.2s',
-                }}
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24">
-                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                </svg>
-                <span>Tiếp tục với Google</span>
-              </button>
-            )}
 
             {isLoading && (
               <div style={{
@@ -353,6 +246,35 @@ export default function AuthModal({
                 <span>Đang xác thực tài khoản Google...</span>
               </div>
             )}
+          </div>
+
+          {/* Legal consent notice (Clickwrap - Nghị định 13/2023/NĐ-CP) */}
+          <div style={{
+            fontSize: 12,
+            color: 'var(--text-secondary)',
+            lineHeight: 1.5,
+            textAlign: 'center',
+            padding: '0 8px',
+          }}>
+            Bằng việc tiếp tục với Google, bạn đồng ý với{' '}
+            <button
+              type="button"
+              onClick={() => setIsPrivacyOpen(true)}
+              style={{
+                color: '#4255ff',
+                background: 'none',
+                border: 'none',
+                padding: 0,
+                textDecoration: 'underline',
+                cursor: 'pointer',
+                fontWeight: 600,
+                fontSize: 'inherit',
+                display: 'inline',
+              }}
+            >
+              Điều khoản &amp; Chính sách bảo mật dữ liệu
+            </button>
+            {' '}của QuizFast theo Nghị định 13/2023/NĐ-CP, đồng ý cấp quyền Email và Tên hiển thị từ Google để đồng bộ tiến độ học tập.
           </div>
         </div>
       </div>
