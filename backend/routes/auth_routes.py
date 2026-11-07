@@ -7,6 +7,7 @@ import time
 import math
 import logging
 import ipaddress
+import asyncio
 import httpx
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
@@ -18,7 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
-from database import get_db
+from database import get_db, SessionLocal
 from models import User, StudySet, Folder, UserActivityLog, UsedApprovalToken
 from middleware.rate_limiter import rate_limit, limiter
 from services.email_service import (
@@ -77,9 +78,112 @@ class LinkLegacyAccountRequest(BaseModel):
     legacy_username: str = Field(..., min_length=1)
     legacy_password: Optional[str] = Field(None)
 
+def _sync_upsert_google_user(
+    google_sub: str,
+    email: str,
+    full_name: str,
+    avatar_url: str,
+) -> Dict[str, Any]:
+    """Isolated unit-of-work handling Google OAuth user creation or update (BN3).
+    Ensures safe, threadpool-dispatched sync database access without cross-thread session leakage.
+    """
+    import config
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.google_sub == google_sub).first()
+        if not user and email:
+            user = db.query(User).filter(func.lower(User.email) == email).first()
+
+        admin_emails = {config.ADMIN_EMAIL.lower(), "calonnuotcabe1010@gmail.com"}
+        is_admin_email = email in admin_emails
+
+        if not user and is_admin_email:
+            admin_user = db.query(User).filter(User.username == "admin").first()
+            if admin_user:
+                user = admin_user
+                logger.info("Auto-linking Google email %s to admin user (id: %s)", email, admin_user.id)
+
+        # Nếu chưa có user -> Đăng ký tài khoản mới tự động
+        if not user:
+            email_prefix = re.sub(r"[^a-zA-Z0-9_]", "", email.split("@")[0])[:30] or "user"
+            candidate_username = email_prefix
+            counter = 1
+            while db.query(User.id).filter(User.username == candidate_username).first():
+                candidate_username = f"{email_prefix}_{secrets.token_hex(2)}"
+                counter += 1
+                if counter > 5:
+                    candidate_username = f"u_{secrets.token_hex(4)}"
+
+            is_first_user = db.query(User.id).first() is None
+            role = "admin" if (is_first_user or is_admin_email) else "user"
+            random_pwd_hash = hash_password(secrets.token_urlsafe(32))
+
+            user = User(
+                username=candidate_username,
+                email=email,
+                google_sub=google_sub,
+                full_name=full_name or candidate_username,
+                avatar_url=avatar_url,
+                auth_provider="google",
+                hashed_password=random_pwd_hash,
+                role=role,
+                is_approved=True,
+                class_name="Tự do",
+                privacy_accepted_at=datetime.now(timezone.utc),
+                privacy_version="v1.0",
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+            logger.info("Created new user via Google: %s (%s)", user.username, user.email)
+        else:
+            updated = False
+            if not user.google_sub:
+                user.google_sub = google_sub
+                updated = True
+            if not user.email:
+                user.email = email
+                updated = True
+            if avatar_url and user.avatar_url != avatar_url:
+                user.avatar_url = avatar_url
+                updated = True
+            if full_name and not user.full_name:
+                user.full_name = full_name
+                updated = True
+            if not user.privacy_accepted_at:
+                user.privacy_accepted_at = datetime.now(timezone.utc)
+                updated = True
+            if is_admin_email and user.role != "admin":
+                user.role = "admin"
+                updated = True
+            if not user.is_approved:
+                user.is_approved = True
+                updated = True
+            if updated:
+                db.commit()
+                db.refresh(user)
+
+        user_times = get_user_reminder_times_list(user)
+        return {
+            "id": user.id,
+            "username": user.username,
+            "role": user.role,
+            "token_version": user.token_version or 0,
+            "full_name": user.full_name,
+            "email": user.email,
+            "avatar_url": user.avatar_url,
+            "is_approved": user.is_approved,
+            "class_name": user.class_name,
+            "auth_provider": user.auth_provider,
+            "reminder_times": user_times,
+        }
+    finally:
+        db.close()
+
+
 @router.post("/auth/google")
 @rate_limit(max_requests=25, window_seconds=60, endpoint_name="auth_google", bypass_authenticated=False)
-async def google_auth(req: GoogleAuthRequest, request: Request, db: Session = Depends(get_db)):
+async def google_auth(req: GoogleAuthRequest, request: Request, db: Optional[Session] = Depends(get_db)):
     if not req.privacy_accepted:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -133,101 +237,36 @@ async def google_auth(req: GoogleAuthRequest, request: Request, db: Session = De
             detail="Dữ liệu tài khoản Google thiếu thông tin định danh hoặc email.",
         )
 
-    # 2. Tìm kiếm user trong DB:
-    user = db.query(User).filter(User.google_sub == google_sub).first()
-    if not user and email:
-        user = db.query(User).filter(func.lower(User.email) == email).first()
-
-    admin_emails = {config.ADMIN_EMAIL.lower(), "calonnuotcabe1010@gmail.com"}
-    is_admin_email = email in admin_emails
-
-    if not user and is_admin_email:
-        admin_user = db.query(User).filter(User.username == "admin").first()
-        if admin_user:
-            user = admin_user
-            logger.info("Auto-linking Google email %s to admin user (id: %s)", email, admin_user.id)
-
-    # Nếu chưa có user -> Đăng ký tài khoản mới tự động
-    if not user:
-        email_prefix = re.sub(r"[^a-zA-Z0-9_]", "", email.split("@")[0])[:30] or "user"
-        candidate_username = email_prefix
-        counter = 1
-        while db.query(User.id).filter(User.username == candidate_username).first():
-            candidate_username = f"{email_prefix}_{secrets.token_hex(2)}"
-            counter += 1
-            if counter > 5:
-                candidate_username = f"u_{secrets.token_hex(4)}"
-
-        is_first_user = db.query(User.id).first() is None
-        role = "admin" if (is_first_user or is_admin_email) else "user"
-        random_pwd_hash = hash_password(secrets.token_urlsafe(32))
-
-        user = User(
-            username=candidate_username,
-            email=email,
-            google_sub=google_sub,
-            full_name=full_name or candidate_username,
-            avatar_url=avatar_url,
-            auth_provider="google",
-            hashed_password=random_pwd_hash,
-            role=role,
-            is_approved=True,
-            class_name="Tự do",
-            privacy_accepted_at=datetime.now(timezone.utc),
-            privacy_version="v1.0",
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-        logger.info("Created new user via Google: %s (%s)", user.username, user.email)
-    else:
-        updated = False
-        if not user.google_sub:
-            user.google_sub = google_sub
-            updated = True
-        if not user.email:
-            user.email = email
-            updated = True
-        if avatar_url and user.avatar_url != avatar_url:
-            user.avatar_url = avatar_url
-            updated = True
-        if full_name and not user.full_name:
-            user.full_name = full_name
-            updated = True
-        if not user.privacy_accepted_at:
-            user.privacy_accepted_at = datetime.now(timezone.utc)
-            updated = True
-        if is_admin_email and user.role != "admin":
-            user.role = "admin"
-            updated = True
-        if not user.is_approved:
-            user.is_approved = True
-            updated = True
-        if updated:
-            db.commit()
-            db.refresh(user)
+    # 2. Xử lý User trong DB qua sync threadpool riêng biệt (BN3: chống block event loop & chống race condition)
+    user_data = await asyncio.to_thread(
+        _sync_upsert_google_user,
+        google_sub=google_sub,
+        email=email,
+        full_name=full_name,
+        avatar_url=avatar_url,
+    )
 
     token = create_access_token({
-        "sub": str(user.id),
-        "username": user.username,
-        "role": user.role,
-        "tv": user.token_version or 0,
+        "sub": str(user_data["id"]),
+        "username": user_data["username"],
+        "role": user_data["role"],
+        "tv": user_data["token_version"],
     })
-    user_times = get_user_reminder_times_list(user)
+    user_times = user_data["reminder_times"]
 
     return {
         "access_token": token,
         "token_type": "bearer",
         "user": {
-            "id": user.id,
-            "username": user.username,
-            "full_name": user.full_name,
-            "email": user.email,
-            "avatar_url": user.avatar_url,
-            "role": user.role,
-            "is_approved": user.is_approved,
-            "class_name": user.class_name,
-            "auth_provider": user.auth_provider,
+            "id": user_data["id"],
+            "username": user_data["username"],
+            "full_name": user_data["full_name"],
+            "email": user_data["email"],
+            "avatar_url": user_data["avatar_url"],
+            "role": user_data["role"],
+            "is_approved": user_data["is_approved"],
+            "class_name": user_data["class_name"],
+            "auth_provider": user_data["auth_provider"],
             "reminder_time": user_times[0],
             "reminder_times": user_times,
         },

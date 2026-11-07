@@ -3,8 +3,42 @@
 - **Date:** 2026-11-07
 - **Project:** QuizFast (`/Users/nguyenthoai/opencode/test`)
 - **Branch:** `develop`
-- **Topic:** Large Deck Import Optimization, Mobile Resilience, and Red Team Post-Overhaul Code Audit
-- **Final Verdict:** `STATUS: UNANIMOUS_CONSENSUS ✅` (Achieved after Round 2 with 10 binding amendments A1–A10 and Session 6 Red Team fixes P1–P5)
+- **Topic:** Tech Stack Modernization vs. Ponytail Philosophy (Dual-Brain Debate to the Death)
+- **Final Verdict:** `STATUS: UNANIMOUS_CONSENSUS ✅` (Gói 6 mục rewrite bị bác bỏ theo Ponytail Rung 1; Chốt gói Phẫu thuật 3 mục tinh gọn kèm 3 Binding Notes BN1–BN3)
+
+---
+
+## 7. Session 2026-11-07 (Đêm) — Tech Stack Modernization vs. Ponytail Philosophy
+
+### 7.1 Bối Cảnh & Đề Xuất Ban Đầu (Plan A từ Antigravity)
+- Người dùng yêu cầu đánh giá công nghệ cũ/lỗi thời và hỏi có công cụ mới/nhanh hơn thay thế không.
+- Antigravity đã liệt kê danh sách 6 công nghệ: CSS 10k dòng -> Tailwind; Plain JS -> TypeScript; Sync SQLAlchemy -> Async SQLAlchemy; eng-to-ipa -> g2p_en; Playwright Chromium -> curl_cffi; bcrypt -> Argon2id.
+- Người dùng ra lệnh: *"ok làm đi, nhớ bắt buộc làm vs ponytail!!!"*
+- Antigravity triệu hồi Muse AI (Red Team & Chaos Reviewer) vào Dual-Brain Arena để lọc danh sách qua lăng kính Ponytail.
+
+### 7.2 Đề Xuất Độc Lập Của Muse AI (Plan B — Iggy Red Team)
+- **STATUS:** `REJECT_AS_PROPOSED` cho toàn bộ gói rewrite 6 mục.
+- **Lập luận cốt lõi:**
+  1. *Bằng chứng thực tế:* Commit Ponytail của Thoại hôm nay (`52b45aa`) là một commit **XÓA tính năng thừa**, không phải thêm stack mới. Gói 6 mục đi ngược hoàn toàn Ponytail.
+  2. *CSS 10.200 dòng -> Tailwind:* **CHẶN CỨNG.** Không có nỗi đau về tốc độ hay lỗi; rewrite className sẽ phá vỡ UI audit vừa xong và 540 test node `--test` soi class/copy. Thay vào đó: Chỉ deletion pass (quét selector chết).
+  3. *JSX -> TypeScript:* **CHẶN CỨNG.** Speculative churn kinh điển, phá vỡ 540 test đang xanh. App.jsx tuân thủ boy-scout rule: chỉ tách khi tiện sửa bug ở đoạn đó.
+  4. *Sync SQLAlchemy -> Async rewrite:* **CHẶN CỨNG.** Nguy hiểm nhất. `database.py` dùng sync engine + `ensure_composite_pk()` boot migration trên PostgreSQL. FastAPI `def` endpoints vốn tự chạy trên threadpool, không block event loop.
+  5. *eng-to-ipa 0.0.2:* Fail-safe (từ không có thì trả `""` chứ không trả sai). Giữ nguyên, chỉ đo OOV trên import thật.
+  6. *Playwright Chromium:* Giữ nguyên vì Quizlet chặn bot, nhưng rủi ro OOM trên VPS 1GB là thật -> Phẫu thuật thêm `asyncio.Semaphore(1)` + hard timeout.
+  7. *bcrypt -> Argon2id:* **CHẶN CỨNG.** bcrypt không vỡ, đổi thuật toán cần dual-verify nguy cơ lockout user sống.
+
+### 7.3 Vòng Phản Biện & Xác Minh Mã Nguồn (Antigravity -> Muse AI)
+Antigravity đã kiểm chứng trực tiếp trên mã nguồn:
+1. Grep toàn bộ `backend/routes/`: 99% các endpoint gọi DB đều đã là `def` chuẩn (FastAPI threadpool). Điểm duy nhất là `google_auth` (async def) có gọi DB.
+2. Grep toàn bộ `backend/`: Code app chỉ dùng `psycopg2-binary`. Gói `psycopg[binary]>=3.1.0` trong `requirements.txt` là **100% DEAD WEIGHT**.
+3. `_fetch_html_playwright()` (dòng 500-528): Hoàn toàn không có Semaphore. Hai request cào đồng thời sẽ launch 2 Chromium và làm sập VPS 1GB.
+4. Đồng thuận đóng băng 100% Tailwind, TypeScript, Async rewrite, Argon2id.
+
+### 7.4 Đồng Thuận Tuyệt Đối (UNANIMOUS CONSENSUS ✅) & 3 Binding Notes
+Muse AI đã phê chuẩn gói Ponytail 3 mục tinh gọn với **3 Điều Khoản Ràng Buộc (Binding Notes)** bắt buộc:
+- **BN1 (Semaphore Process Scope):** `asyncio.Semaphore(1)` là per-worker/per-event-loop. Trên `uvicorn --workers 2`, trần thực tế là 2 Chromium đồng thời (1 per worker), giảm từ không giới hạn xuống $\le 2$. Phải là module-level lazy-bind theo running loop. Cần test chứng minh 2 call bị serialize.
+- **BN2 (Timeout & Cleanup Zombie Process):** Ngân sách timeout nội bộ của Playwright là ~9s (`goto timeout 8000` + `sleep 1`). Outer timeout phải là hằng số an toàn $\ge 12s$ (đặt $15s$). Khi timeout nổ, `browser` và `context` BẮT BUỘC phải được đóng sạch sẽ trong `finally` để triệt tiêu Chromium zombie ăn RAM.
+- **BN3 (Thread-Safe DB Call trong google_auth):** Không chuyền `Session` mở dở qua luồng khác. Viết hàm sync riêng mở `SessionLocal()`, query/commit, close và trả về dữ liệu thuần (dict/id), sau đó gọi qua `await asyncio.to_thread(...)`. Không trả ORM object ra ngoài để tránh `DetachedInstanceError`.
 
 ---
 

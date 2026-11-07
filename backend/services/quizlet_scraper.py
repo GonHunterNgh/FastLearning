@@ -188,8 +188,13 @@ VIETNAMESE_ACCENTS = set(
 def is_valid_ipa_candidate(cand: str) -> bool:
     if not cand:
         return False
-    if any(ch in VIETNAMESE_ACCENTS for ch in cand):
+    # Check individual slash segments /.../ so connector words like "hoặc" don't reject valid IPA
+    segments = re.findall(r"/([^/\n]+)/", cand)
+    if not segments:
         return False
+    for seg in segments:
+        if any(ch in VIETNAMESE_ACCENTS for ch in seg):
+            return False
     return any(ch in IPA_CHARS for ch in cand)
 
 def decompose_definition(defn: str, term: str = "") -> dict:
@@ -497,34 +502,72 @@ def _fetch_html_sync(url: str) -> str:
     except Exception as e:
         raise RuntimeError(f"Không thể kết nối đến URL Quizlet: {str(e)}")
 
-async def _fetch_html_playwright(url: str) -> str:
+_PLAYWRIGHT_SEMAPHORE: Optional[asyncio.Semaphore] = None
+_PLAYWRIGHT_LOOP: Optional[asyncio.AbstractEventLoop] = None
+PLAYWRIGHT_TIMEOUT_SECONDS: float = float(os.getenv("PLAYWRIGHT_TIMEOUT_SECONDS", "15.0"))
+DISABLE_PLAYWRIGHT: bool = os.getenv("DISABLE_PLAYWRIGHT", "0").lower() in ("1", "true", "yes")
+
+def _get_playwright_semaphore() -> asyncio.Semaphore:
+    """Module-level lazy-bound semaphore ensuring max 1 concurrent Chromium per worker (BN1)."""
+    global _PLAYWRIGHT_SEMAPHORE, _PLAYWRIGHT_LOOP
+    try:
+        current_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        current_loop = None
+    if _PLAYWRIGHT_SEMAPHORE is None or _PLAYWRIGHT_LOOP != current_loop:
+        _PLAYWRIGHT_SEMAPHORE = asyncio.Semaphore(1)
+        _PLAYWRIGHT_LOOP = current_loop
+    return _PLAYWRIGHT_SEMAPHORE
+
+async def _fetch_html_playwright(url: str, timeout: Optional[float] = None) -> str:
+    """Fetch Quizlet HTML via headless Chromium with strict concurrency cap (BN1) and zombie cleanup (BN2)."""
+    if DISABLE_PLAYWRIGHT:
+        raise RuntimeError("Playwright scraper bị vô hiệu hóa trên môi trường cấu hình thấp (DISABLE_PLAYWRIGHT=1).")
+    
     safe_url = validate_quizlet_url(url)
-    from playwright.async_api import async_playwright
-    async with async_playwright() as p:
-        browser = None
-        try:
-            browser = await p.chromium.launch(
-                headless=True,
-                args=[
-                    '--disable-blink-features=AutomationControlled',
-                    '--no-sandbox',
-                    '--disable-setuid-sandbox',
-                ]
-            )
-            context = await browser.new_context(
-                viewport={'width': 1280, 'height': 800},
-                locale='vi-VN',
-            )
-            page = await context.new_page()
-            await page.add_init_script('''
-                Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-            ''')
-            await page.goto(safe_url, wait_until='domcontentloaded', timeout=8000)
-            await asyncio.sleep(1)
-            return await page.content()
-        finally:
-            if browser is not None:
-                await browser.close()
+    effective_timeout = timeout if timeout is not None else PLAYWRIGHT_TIMEOUT_SECONDS
+    sem = _get_playwright_semaphore()
+
+    async with sem:
+        async def _do_fetch() -> str:
+            from playwright.async_api import async_playwright
+            async with async_playwright() as p:
+                browser = None
+                context = None
+                try:
+                    browser = await p.chromium.launch(
+                        headless=True,
+                        args=[
+                            '--disable-blink-features=AutomationControlled',
+                            '--no-sandbox',
+                            '--disable-setuid-sandbox',
+                            '--disable-dev-shm-usage',
+                        ]
+                    )
+                    context = await browser.new_context(
+                        viewport={'width': 1280, 'height': 800},
+                        locale='vi-VN',
+                    )
+                    page = await context.new_page()
+                    await page.add_init_script('''
+                        Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+                    ''')
+                    await page.goto(safe_url, wait_until='domcontentloaded', timeout=8000)
+                    await asyncio.sleep(1)
+                    return await page.content()
+                finally:
+                    if context is not None:
+                        try:
+                            await asyncio.shield(context.close())
+                        except Exception:
+                            pass
+                    if browser is not None:
+                        try:
+                            await asyncio.shield(browser.close())
+                        except Exception:
+                            pass
+
+        return await asyncio.wait_for(_do_fetch(), timeout=effective_timeout)
 
 def get_scraper_api_keys() -> List[str]:
     """Retrieves list of ScraperAPI keys from SCRAPER_API_KEYS or SCRAPER_API_KEY env vars."""

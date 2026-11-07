@@ -183,15 +183,18 @@ def test_required_columns_enforced(db):
     u = _make_user()
     db.add(u)
     db.commit()
-    # missing username / missing hashed_password
+    # missing username -> IntegrityError
     db.add(User(hashed_password="h"))
     with pytest.raises(IntegrityError):
         db.commit()
     db.rollback()
-    db.add(User(username="nopass"))
-    with pytest.raises(IntegrityError):
-        db.commit()
-    db.rollback()
+    # hashed_password is nullable (defaults to "") to support OAuth Google users
+    u_oauth = User(username="oauth_user_1")
+    db.add(u_oauth)
+    db.commit()
+    assert u_oauth.hashed_password == ""
+    db.delete(u_oauth)
+    db.commit()
     # StudySet without title, Folder without name, Feedback without message
     db.add(StudySet(id="no-title", user_id=u.id))
     with pytest.raises(IntegrityError):
