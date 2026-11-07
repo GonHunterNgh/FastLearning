@@ -793,14 +793,14 @@ body {
   width: 32px;
   height: 32px;
   object-fit: contain;
-  filter: drop-shadow(0 2px 8px rgba(66, 85, 255, 0.45));
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: crisp-edges;
   flex-shrink: 0;
-  transition: transform 0.2s ease, filter 0.2s ease;
+  transition: transform 0.2s ease;
 }
 
 .logo-brand:hover .logo-icon-img {
   transform: scale(1.06);
-  filter: drop-shadow(0 2px 12px rgba(0, 229, 255, 0.65));
 }
 
 .logo-icon {

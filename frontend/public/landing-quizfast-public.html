@@ -196,6 +196,18 @@
       letter-spacing: -0.5px;
       color: var(--orange-accent);
     }
+    .logo-img {
+      width: 28px;
+      height: 28px;
+      object-fit: contain;
+      image-rendering: -webkit-optimize-contrast;
+      image-rendering: crisp-edges;
+      flex-shrink: 0;
+      transition: transform 0.2s ease;
+    }
+    .logo-brand:hover .logo-img {
+      transform: scale(1.05);
+    }
     .logo-mark {
       width: 30px;
       height: 30px;
@@ -1532,11 +1544,23 @@
       .table-wrapper { padding: 12px; border-radius: 14px; }
       table.compare-tbl th, table.compare-tbl td { padding: 10px 8px; font-size: 12.5px; }
       .stage-card-term { font-size: 28px; }
-      .stage-card-inner { min-height: 240px; }
+      .stage-card-inner { min-height: 250px; }
+      .stage-card-face { padding: 14px 14px; }
+      .stage-face-topbar { flex-direction: column; align-items: flex-start; gap: 6px; }
+      .stage-card-meaning { font-size: 15px; margin-bottom: 6px; }
+      .stage-example-box { padding: 6px 10px; margin-top: 4px; }
+      .stage-example-en { font-size: 12px; }
+      .stage-example-vi { font-size: 11px; }
+      .stage-face-footer { flex-wrap: wrap; gap: 8px; justify-content: center; }
+      .stage-srs-actions { width: 100%; justify-content: center; }
+      .stage-btn-unlearned, .stage-btn-learned { flex: 1; padding: 7px 8px; text-align: center; }
       .stage-interactive-bar { flex-direction: column; align-items: stretch; gap: 8px; }
       .stage-word-pills { justify-content: center; }
       .stage-listen-demo-btn { justify-content: center; }
       .stage-status-bar { padding: 8px 12px; gap: 8px; }
+      #spaceCat { z-index: 10 !important; pointer-events: none; }
+      .popcat-wrap { pointer-events: auto; }
+      #popcatImg { width: 50px !important; height: auto !important; }
     }
     /* Hiệu ứng: vào trang, hiện dần khi cuộn, nút bóng lướt */
     html { scroll-behavior: smooth; }
@@ -1659,7 +1683,7 @@
   <!-- Top Navbar -->
   <header class="public-header">
     <div class="container header-inner">
-      <a href="#" class="logo-brand"><img src="/logo.png" alt="QuizFast Logo" style="width: 28px; height: 28px; object-fit: contain; vertical-align: middle; margin-right: 8px; filter: drop-shadow(0 2px 8px rgba(66,85,255,0.45));" />QuizFast</a>
+      <a href="#" class="logo-brand"><img src="/logo.png" alt="QuizFast Logo" class="logo-img" />QuizFast</a>
 
       <ul class="nav-menu">
         <li><a href="#features">Phương pháp</a></li>
@@ -3033,9 +3057,16 @@
       var closeTimer = null;
 
       function hop() {
-        var x = 4 + Math.random() * 88;
-        var y = 8 + Math.random() * 76;
-        var r = Math.round(Math.random() * 30 - 15);
+        var isMobile = window.innerWidth <= 600;
+        var x, y;
+        if (isMobile) {
+          x = Math.random() > 0.5 ? (70 + Math.random() * 18) : (4 + Math.random() * 16);
+          y = 70 + Math.random() * 18;
+        } else {
+          x = 4 + Math.random() * 88;
+          y = 8 + Math.random() * 76;
+        }
+        var r = Math.round(Math.random() * 24 - 12);
         cat.style.transform = 'translate(' + x + 'vw,' + y + 'vh) rotate(' + r + 'deg)';
       }
       hop();
