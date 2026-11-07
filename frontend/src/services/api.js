@@ -117,18 +117,43 @@ export async function getQuizletImportStatus(jobId, signal = null) {
 
   if (!response.ok) {
     const err = await response.json().catch(() => ({ detail: 'Lỗi lấy trạng thái tiến trình' }));
-    throw new Error(err.detail || `Lỗi trạng thái (${response.status})`);
+    const errorObj = new Error(err.detail || `Lỗi trạng thái (${response.status})`);
+    errorObj.status = response.status;
+    throw errorObj;
   }
 
   return await response.json();
 }
 
 // Poll queue job tới terminal, trả về job.result ({title, count, terms}).
+// Kháng lỗi 404 do Nginx round-robin giữa 2 workers Uvicorn.
 export async function pollQuizletImportUntilDone(jobId, { signal = null, intervalMs = 1500, timeoutMs = 120000 } = {}) {
   const started = Date.now();
+  let consecutive404Count = 0;
+  const MAX_CONSECUTIVE_404 = 4;
+
   for (;;) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    const st = await getQuizletImportStatus(jobId, signal);
+    let st;
+    try {
+      st = await getQuizletImportStatus(jobId, signal);
+      consecutive404Count = 0;
+    } catch (err) {
+      if (err.name === 'AbortError') throw err;
+      if (err.status === 404) {
+        consecutive404Count++;
+        if (consecutive404Count <= MAX_CONSECUTIVE_404 && (Date.now() - started < timeoutMs)) {
+          // Thử lại nếu lệch worker uvicorn
+          await new Promise((resolve, reject) => {
+            const t = setTimeout(resolve, intervalMs);
+            signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')); }, { once: true });
+          });
+          continue;
+        }
+      }
+      throw err;
+    }
+
     if (st.status === 'completed') return st.result || {};
     if (st.status === 'failed' || st.status === 'cancelled') throw new Error(st.error || 'Nhập Quizlet thất bại.');
     if (Date.now() - started > timeoutMs) throw new Error('Hết thời gian chờ Quizlet.');
@@ -153,25 +178,114 @@ export async function cancelQuizletImport(jobId) {
   }
 }
 
-export async function fetchBatchPhonetics(terms, signal) {
+export async function fetchBatchPhonetics(terms, signal, { onProgress } = {}) {
   if (!Array.isArray(terms) || terms.length === 0) return {};
-  try {
-    const res = await fetch('/api/phonetics/batch', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ terms }),
-      signal,
-    });
-    if (!res.ok) return {};
+
+  // Dedupe terms giữ nguyên thứ tự ban đầu
+  const uniqueTerms = [];
+  const seen = new Set();
+  for (const raw of terms) {
+    if (typeof raw !== 'string') continue;
+    const clean = raw.trim();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      uniqueTerms.push(clean);
+    }
+  }
+
+  if (uniqueTerms.length === 0) return {};
+
+  const CHUNK_SIZE = 50;
+  const chunks = [];
+  for (let i = 0; i < uniqueTerms.length; i += CHUNK_SIZE) {
+    chunks.push(uniqueTerms.slice(i, i + CHUNK_SIZE));
+  }
+
+  const resultMap = {};
+  let failedCount = 0;
+  let aborted = false;
+
+  async function fetchChunkWithRetry(chunk) {
+    const doFetch = async () => {
+      return await fetch('/api/phonetics/batch', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ terms: chunk }),
+        signal,
+      });
+    };
+
+    let res;
+    try {
+      res = await doFetch();
+    } catch (err) {
+      if (err.name === 'AbortError') throw err;
+      await new Promise((r) => setTimeout(r, 500));
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      res = await doFetch();
+    }
+
+    if (!res.ok) {
+      // Retry 1 lần nếu 5xx hoặc 429
+      if (res.status === 429 || res.status >= 500) {
+        const retryAfterSec = parseInt(res.headers.get('Retry-After') || '1', 10);
+        await new Promise((r) => setTimeout(r, Math.min(Math.max(retryAfterSec, 1), 3) * 1000));
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        const retryRes = await doFetch();
+        if (retryRes.ok) {
+          const data = await retryRes.json();
+          return data.phonetics || {};
+        }
+      }
+      throw new Error(`Phonetics server error: ${res.status}`);
+    }
+
     const data = await res.json();
     return data.phonetics || {};
-  } catch (e) {
-    if (e.name === 'AbortError') return {};
-    toast('Không tải được phiên âm từ máy chủ. Kiểm tra kết nối mạng.', { type: 'error', key: 'phonetics' });
-    return {};
   }
+
+  // Tối đa 2 request song song để không nghẽn connection trên di động
+  const CONCURRENCY = 2;
+  let activeIndex = 0;
+
+  async function worker() {
+    while (activeIndex < chunks.length) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      const idx = activeIndex++;
+      const currentChunk = chunks[idx];
+      try {
+        const chunkRes = await fetchChunkWithRetry(currentChunk);
+        Object.assign(resultMap, chunkRes);
+      } catch (err) {
+        if (err.name === 'AbortError') {
+          aborted = true;
+          throw err;
+        }
+        failedCount += currentChunk.length;
+      }
+      if (typeof onProgress === 'function') {
+        onProgress(Math.min(100, Math.round((activeIndex / chunks.length) * 100)));
+      }
+    }
+  }
+
+  try {
+    const workers = [];
+    for (let w = 0; w < Math.min(CONCURRENCY, chunks.length); w++) {
+      workers.push(worker());
+    }
+    await Promise.all(workers);
+  } catch (err) {
+    if (err.name === 'AbortError') return {};
+  }
+
+  if (failedCount > 0 && !aborted) {
+    toast(`Không tải được phiên âm cho ${failedCount} từ.`, { type: 'warning', key: 'phonetics' });
+  }
+
+  return resultMap;
 }
 
 export async function suggestWord(word) {

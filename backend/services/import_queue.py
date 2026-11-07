@@ -211,7 +211,8 @@ class ImportQueueManager:
                     missing = [t["term"] for t in cards_terms if not t.get("ipa")]
                     if missing:
                         try:
-                            ipa_map = get_batch_ipa(missing)
+                            # Chạy qua threadpool để không khóa event loop của worker khi bộ thẻ lớn
+                            ipa_map = await asyncio.to_thread(get_batch_ipa, missing)
                             for t in cards_terms:
                                 if not t.get("ipa") and t["term"] in ipa_map:
                                     t["ipa"] = ipa_map[t["term"]]

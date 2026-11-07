@@ -672,7 +672,7 @@ export default function Header({
                 title={`Chuỗi học tập liên tiếp: ${streakCount || 0} ngày`}
               >
                 <Flame size={14} color="#ff725b" />
-                <span>{streakCount || 0}</span>
+                <span>{streakCount || 0} ngày</span>
               </div>
             )}
 

@@ -364,8 +364,9 @@ export default function MatchMode({
           </div>
 
           {isNewRecord && (
-            <div className="match-new-record-tag">
-              🏆 KỶ LỤC MỚI ĐÃ ĐƯỢC THIẾT LẬP!
+            <div className="match-new-record-tag" style={{ margin: '14px auto 16px', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: 16 }}>👑</span>
+              <span>KỶ LỤC MỚI ĐÃ ĐƯỢC THIẾT LẬP!</span>
             </div>
           )}
 

@@ -829,6 +829,364 @@
       transform: scale(1.6);
     }
 
+    /* Subviews for Study Modes */
+    .stage-subview {
+      display: none;
+      width: 100%;
+    }
+    .stage-subview.active {
+      display: flex;
+      flex-direction: column;
+      animation: stageFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    @keyframes stageFadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* MATCH MODE SUBVIEW */
+    .stage-match-container {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 4px 0;
+    }
+    .stage-match-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 4px;
+    }
+    .stage-match-timer-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 800;
+      color: #0f172a;
+      font-family: 'JetBrains Mono', monospace, sans-serif;
+      position: relative;
+    }
+    .stage-match-penalty {
+      position: absolute;
+      top: -12px;
+      right: -8px;
+      background: #ef4444;
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 1px 5px;
+      border-radius: 4px;
+      animation: floatPenalty 0.6s ease-out forwards;
+    }
+    .stage-match-count {
+      font-size: 12.5px;
+      color: #64748b;
+      font-weight: 600;
+    }
+    .stage-match-count strong {
+      color: #0f172a;
+    }
+    .stage-match-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      width: 100%;
+      min-height: 190px;
+    }
+    .stage-match-card {
+      background: #ffffff;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 14px 10px;
+      min-height: 84px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      cursor: pointer;
+      user-select: none;
+      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
+    }
+    .stage-match-card:hover:not(.matched) {
+      border-color: rgba(66, 85, 255, 0.5);
+      transform: translateY(-2px);
+      box-shadow: 0 4px 12px rgba(66, 85, 255, 0.1);
+    }
+    .stage-match-card.selected {
+      border-color: #4255ff;
+      background: rgba(66, 85, 255, 0.08);
+      box-shadow: 0 0 0 2px rgba(66, 85, 255, 0.25);
+      transform: scale(1.02);
+    }
+    .stage-match-card.matched {
+      border-color: #10b981;
+      background: #ecfdf5;
+      color: #047857;
+      transform: scale(0.9);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.35s ease;
+    }
+    .stage-match-card.wrong {
+      border-color: #ef4444;
+      background: #fef2f2;
+      animation: shakeWrong 0.4s ease;
+    }
+    .stage-match-word {
+      font-size: 15px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .stage-match-def {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #475569;
+      line-height: 1.3;
+    }
+    .stage-match-victory {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+      background: #f8fafc;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 12px;
+      text-align: center;
+      gap: 8px;
+    }
+    .stage-match-victory.show {
+      display: flex;
+      animation: stageFadeIn 0.3s ease;
+    }
+
+    /* SPELLING MODE SUBVIEW */
+    .stage-spell-container {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 4px 0;
+    }
+    .stage-spell-audio-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .stage-spell-speaker-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 16px;
+      background: linear-gradient(135deg, #10b981, #4255ff);
+      color: #ffffff;
+      border: none;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(66, 85, 255, 0.25);
+      transition: transform 0.15s ease;
+    }
+    .stage-spell-speaker-btn:hover, .stage-spell-speaker-btn.playing {
+      transform: scale(1.04);
+    }
+    .stage-spell-hint-pill {
+      font-size: 11px;
+      font-weight: 700;
+      color: #d97706;
+      background: #fef3c7;
+      border: 1px solid #fde68a;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .stage-spell-context-card {
+      width: 100%;
+      background: #ffffff;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 16px;
+      text-align: center;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.03);
+    }
+    .stage-spell-sentence {
+      font-size: 14.5px;
+      font-weight: 600;
+      color: #1e293b;
+      margin-bottom: 6px;
+      line-height: 1.4;
+    }
+    .stage-spell-blank {
+      color: #4255ff;
+      font-weight: 800;
+      border-bottom: 2px dashed #4255ff;
+      padding: 0 4px;
+      letter-spacing: 1px;
+    }
+    .stage-spell-vi {
+      font-size: 12.5px;
+      color: #64748b;
+    }
+    .stage-spell-input-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      max-width: 360px;
+      position: relative;
+    }
+    .stage-spell-input {
+      width: 100%;
+      padding: 10px 14px;
+      padding-right: 90px;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #0f172a;
+      background: #ffffff;
+      outline: none;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+      text-align: center;
+      font-family: inherit;
+    }
+    .stage-spell-input:focus, .stage-spell-input.focused {
+      border-color: #4255ff;
+      box-shadow: 0 0 0 3px rgba(66, 85, 255, 0.15);
+    }
+    .stage-spell-input.correct {
+      border-color: #10b981;
+      background: #ecfdf5;
+      color: #047857;
+    }
+    .stage-spell-submit-btn {
+      position: absolute;
+      right: 6px;
+      padding: 6px 12px;
+      background: #4255ff;
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .stage-spell-submit-btn:hover {
+      background: #3142e6;
+    }
+    .stage-spell-banner {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #047857;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      padding: 6px 14px;
+      border-radius: 999px;
+    }
+    .stage-spell-banner.show {
+      display: inline-flex;
+      animation: stageFadeIn 0.3s ease;
+    }
+
+    /* QUIZ MODE SUBVIEW */
+    .stage-quiz-container {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 4px 0;
+    }
+    .stage-quiz-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      color: #64748b;
+    }
+    .stage-quiz-score-badge {
+      color: #d97706;
+      background: #fef3c7;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid #fde68a;
+    }
+    .stage-quiz-question-box {
+      background: #ffffff;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 14px 16px;
+      text-align: center;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.03);
+    }
+    .stage-quiz-question-title {
+      font-size: 16px;
+      font-weight: 800;
+      color: #0f172a;
+      margin-bottom: 4px;
+    }
+    .stage-quiz-question-hint {
+      font-size: 12.5px;
+      color: #64748b;
+      font-style: italic;
+    }
+    .stage-quiz-options-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      width: 100%;
+    }
+    .stage-quiz-opt {
+      background: #ffffff;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 10px 12px;
+      text-align: left;
+      font-size: 13px;
+      font-weight: 600;
+      color: #1e293b;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      transition: all 0.15s ease;
+      font-family: inherit;
+    }
+    .stage-quiz-opt:hover {
+      border-color: rgba(66, 85, 255, 0.5);
+      background: rgba(66, 85, 255, 0.04);
+      transform: translateY(-1px);
+    }
+    .stage-quiz-opt.correct {
+      border-color: #10b981;
+      background: #ecfdf5;
+      color: #047857;
+      font-weight: 700;
+    }
+    .stage-quiz-opt.wrong {
+      border-color: #ef4444;
+      background: #fef2f2;
+      color: #b91c1c;
+    }
+
+    @media (max-width: 600px) {
+      .stage-match-grid { grid-template-columns: repeat(2, 1fr); }
+      .stage-quiz-options-grid { grid-template-columns: 1fr; }
+    }
+
     /* ------------------------------------------------------------- */
     /* 3 CORE PILLARS (NGHIÊN CỨU - ỨNG DỤNG - BỨT PHÁ)              */
     /* ------------------------------------------------------------- */
@@ -1164,6 +1522,8 @@
     @media (max-width: 900px) {
       .hero-layout { grid-template-columns: 1fr; gap: 36px; }
       .nav-menu { display: none; }
+      .header-actions { display: none; }
+      .btn-mobile-nav { display: inline-flex !important; }
       .features-grid { grid-template-columns: 1fr; }
       .decks-grid { grid-template-columns: 1fr 1fr; }
       .hero-stage-wrapper { max-width: 100%; }
@@ -1317,7 +1677,7 @@
       <ul class="nav-menu">
         <li><a href="#features">Phương pháp</a></li>
         <li><a href="#compare">So sánh</a></li>
-        <li><a href="#decks">Bộ từ mẫu</a></li>
+        <li><a href="#decks">4 Chế độ học</a></li>
       </ul>
 
       <div class="header-actions">
@@ -1327,6 +1687,23 @@
         <button class="btn-nav-signup" onclick="openRegister();switchAuthTab('register')">
           <span>Đăng ký tài khoản</span>
         </button>
+      </div>
+
+      <button class="btn-mobile-nav" id="btnMobileNav" onclick="toggleMobileNav()" aria-label="Mở menu điều hướng" style="display: none; background: transparent; border: 1px solid var(--border-subtle); color: var(--text-main); padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 16px;">
+        ☰
+      </button>
+    </div>
+
+    <!-- Mobile Nav Dropdown (E4) -->
+    <div id="mobileNavDropdown" style="display: none; border-top: 1px solid var(--border-subtle); background: var(--bg-card); padding: 16px 20px;">
+      <ul style="list-style: none; padding: 0; margin: 0 0 16px; display: flex; flex-direction: column; gap: 12px; font-size: 15px; font-weight: 600;">
+        <li><a href="#features" onclick="toggleMobileNav()" style="color: var(--text-main); text-decoration: none;">Phương pháp</a></li>
+        <li><a href="#compare" onclick="toggleMobileNav()" style="color: var(--text-main); text-decoration: none;">So sánh</a></li>
+        <li><a href="#decks" onclick="toggleMobileNav()" style="color: var(--text-main); text-decoration: none;">4 Chế độ học</a></li>
+      </ul>
+      <div style="display: flex; gap: 10px;">
+        <button class="btn-hero-secondary" style="flex: 1; padding: 8px 14px; font-size: 13px;" onclick="toggleMobileNav(); openRegister();">Đăng nhập</button>
+        <button class="btn-nav-signup" style="flex: 1; padding: 8px 14px; font-size: 13px;" onclick="toggleMobileNav(); openRegister(); switchAuthTab('register');">Đăng ký</button>
       </div>
     </div>
   </header>
@@ -1380,11 +1757,11 @@
           </div>
 
           <!-- Study Mode Tabs -->
-          <div class="stage-mode-tabs">
-            <button type="button" class="stage-mode-tab active">Thẻ ghi nhớ 3D</button>
-            <button type="button" class="stage-mode-tab" onclick="scrollToDecks()">Ghép thẻ</button>
-            <button type="button" class="stage-mode-tab" onclick="scrollToDecks()">Chính tả</button>
-            <button type="button" class="stage-mode-tab" onclick="scrollToDecks()">Kiểm tra</button>
+          <div class="stage-mode-tabs" id="stageModeTabs">
+            <button type="button" class="stage-mode-tab active" id="stageTabFlashcard" onclick="switchStageMode('flashcard')">Thẻ ghi nhớ 3D</button>
+            <button type="button" class="stage-mode-tab" id="stageTabMatch" onclick="switchStageMode('match')">Ghép thẻ</button>
+            <button type="button" class="stage-mode-tab" id="stageTabSpelling" onclick="switchStageMode('spelling')">Chính tả</button>
+            <button type="button" class="stage-mode-tab" id="stageTabQuiz" onclick="switchStageMode('quiz')">Kiểm tra</button>
           </div>
 
           <!-- Progress and Streak Bar -->
@@ -1396,7 +1773,7 @@
             <span class="stage-streak-badge" id="stageStreakBadge">🔥 7 ngày</span>
           </div>
 
-          <!-- 3D Card Stage Area -->
+          <!-- Multi-Mode Stage Area -->
           <div class="stage-card-stage" id="stageCardViewport">
             <!-- Simulated Cursor -->
             <div class="stageshow-cursor" id="stageshowCursor" aria-hidden="true">
@@ -1406,60 +1783,175 @@
               <span class="cursor-click-ring" id="cursorClickRing"></span>
             </div>
 
-            <!-- 3D Card Container with preserve-3d -->
-            <div class="stage-card-inner" id="stageCardInner" onclick="toggleStageCardFlip()">
-              <!-- FRONT FACE -->
-              <div class="stage-card-face stage-face-front">
-                <div class="stage-face-topbar">
-                  <span class="stage-set-tag">📚 Từ vựng thực tế</span>
-                  <div class="stage-top-actions">
-                    <button type="button" class="stage-audio-btn" id="stageAudioBtn" onclick="handleStageSpeakerClick(event)" title="Phát âm AI chuẩn bản xứ">
-                      <span>🔊</span>
-                      <span class="stage-audio-label">Phát âm</span>
-                      <span class="stage-soundwave" id="stageSoundwave">
-                        <span></span><span></span><span></span>
-                      </span>
-                    </button>
-                    <button type="button" class="stage-star-btn" id="stageStarBtn" onclick="event.stopPropagation();" title="Đánh dấu sao">★</button>
+            <!-- VIEW 1: FLASHCARD (Active by default) -->
+            <div class="stage-subview active" id="stageViewFlashcard">
+              <!-- 3D Card Container with preserve-3d -->
+              <div class="stage-card-inner" id="stageCardInner" onclick="toggleStageCardFlip()">
+                <!-- FRONT FACE -->
+                <div class="stage-card-face stage-face-front">
+                  <div class="stage-face-topbar">
+                    <span class="stage-set-tag">📚 Từ vựng thực tế</span>
+                    <div class="stage-top-actions">
+                      <button type="button" class="stage-audio-btn" id="stageAudioBtn" onclick="handleStageSpeakerClick(event)" title="Phát âm AI chuẩn bản xứ">
+                        <span>🔊</span>
+                        <span class="stage-audio-label">Phát âm</span>
+                        <span class="stage-soundwave" id="stageSoundwave">
+                          <span></span><span></span><span></span>
+                        </span>
+                      </button>
+                      <button type="button" class="stage-star-btn" id="stageStarBtn" onclick="event.stopPropagation();" title="Đánh dấu sao">★</button>
+                    </div>
+                  </div>
+
+                  <div class="stage-card-body" id="stageCardBody">
+                    <h2 class="stage-card-term" id="stageCardTerm">persist</h2>
+                    <div class="stage-card-meta">
+                      <span class="stage-card-pos" id="stageCardPos">(v.)</span>
+                      <span class="stage-card-ipa" id="stageCardIpa">/pəˈsɪst/</span>
+                    </div>
+                    <div class="stage-card-phrase" id="stageCardPhrase">Cụm từ: persist in doing something, persist with</div>
+                  </div>
+
+                  <div class="stage-face-footer">
+                    <span class="stage-srs-status" id="stageSrsBadge">SRS Cấp độ 3</span>
+                    <span class="stage-flip-hint">👆 Bấm vào thẻ để lật xem giải nghĩa</span>
                   </div>
                 </div>
 
-                <div class="stage-card-body" id="stageCardBody">
-                  <h2 class="stage-card-term" id="stageCardTerm">persist</h2>
-                  <div class="stage-card-meta">
-                    <span class="stage-card-pos" id="stageCardPos">(v.)</span>
-                    <span class="stage-card-ipa" id="stageCardIpa">/pəˈsɪst/</span>
+                <!-- BACK FACE -->
+                <div class="stage-card-face stage-face-back">
+                  <div class="stage-face-topbar">
+                    <span class="stage-set-tag">💡 Giải nghĩa & Ví dụ ngữ cảnh</span>
+                    <span class="stage-srs-status" id="stageCardSrsLabel">Giai đoạn 3 (Ôn sau 3 ngày)</span>
                   </div>
-                  <div class="stage-card-phrase" id="stageCardPhrase">Cụm từ: persist in doing something, persist with</div>
-                </div>
 
-                <div class="stage-face-footer">
-                  <span class="stage-srs-status" id="stageSrsBadge">SRS Cấp độ 3</span>
-                  <span class="stage-flip-hint">👆 Bấm vào thẻ để lật xem giải nghĩa</span>
+                  <div class="stage-card-body">
+                    <h3 class="stage-card-meaning" id="stageCardMeaning">Kiên trì, bền bỉ, không bỏ cuộc dù khó khăn.</h3>
+                    <div class="stage-example-box">
+                      <div class="stage-example-en" id="stageCardExampleEn">"If the symptoms persist, consult your doctor."</div>
+                      <div class="stage-example-vi" id="stageCardExampleVi">(Nếu các triệu chứng vẫn kéo dài, hãy tham khảo ý kiến bác sĩ)</div>
+                    </div>
+                  </div>
+
+                  <div class="stage-face-footer">
+                    <span class="stage-flip-hint">👆 Bấm lật lại mặt trước</span>
+                    <div class="stage-srs-actions" onclick="event.stopPropagation();">
+                      <button type="button" class="stage-btn-unlearned" id="stageBtnUnlearned" onclick="handleStageRateClick(event, 'unlearned')">✕ Chưa thuộc</button>
+                      <button type="button" class="stage-btn-learned" id="stageBtnLearned" onclick="handleStageRateClick(event, 'learned')">✓ Đã thuộc (+1 ngày)</button>
+                    </div>
+                  </div>
                 </div>
               </div>
+            </div>
 
-              <!-- BACK FACE -->
-              <div class="stage-card-face stage-face-back">
-                <div class="stage-face-topbar">
-                  <span class="stage-set-tag">💡 Giải nghĩa & Ví dụ ngữ cảnh</span>
-                  <span class="stage-srs-status" id="stageCardSrsLabel">Giai đoạn 3 (Ôn sau 3 ngày)</span>
-                </div>
-
-                <div class="stage-card-body">
-                  <h3 class="stage-card-meaning" id="stageCardMeaning">Kiên trì, bền bỉ, không bỏ cuộc dù khó khăn.</h3>
-                  <div class="stage-example-box">
-                    <div class="stage-example-en" id="stageCardExampleEn">"If the symptoms persist, consult your doctor."</div>
-                    <div class="stage-example-vi" id="stageCardExampleVi">(Nếu các triệu chứng vẫn kéo dài, hãy tham khảo ý kiến bác sĩ)</div>
+            <!-- VIEW 2: MATCH (Ghép thẻ) -->
+            <div class="stage-subview" id="stageViewMatch">
+              <div class="stage-match-container">
+                <div class="stage-match-header">
+                  <div class="stage-match-timer-badge">
+                    <span>⏱️</span>
+                    <span id="stageMatchTimer">0:04.2</span>
+                    <span class="stage-match-penalty" id="stageMatchPenalty" style="display:none;">+1.0s</span>
+                  </div>
+                  <div class="stage-match-count">
+                    Đã ghép: <strong id="stageMatchCount">0</strong> / 3 cặp
                   </div>
                 </div>
 
-                <div class="stage-face-footer">
-                  <span class="stage-flip-hint">👆 Bấm lật lại mặt trước</span>
-                  <div class="stage-srs-actions" onclick="event.stopPropagation();">
-                    <button type="button" class="stage-btn-unlearned" id="stageBtnUnlearned" onclick="handleStageRateClick(event, 'unlearned')">✕ Chưa thuộc</button>
-                    <button type="button" class="stage-btn-learned" id="stageBtnLearned" onclick="handleStageRateClick(event, 'learned')">✓ Đã thuộc (+1 ngày)</button>
+                <div class="stage-match-grid" id="stageMatchGrid">
+                  <div class="stage-match-card" id="matchCard1" onclick="handleStageMatchCardClick(this)" data-pair="persist">
+                    <span class="stage-match-word">persist</span>
                   </div>
+                  <div class="stage-match-card" id="matchCard2" onclick="handleStageMatchCardClick(this)" data-pair="ephemeral">
+                    <span class="stage-match-def">phù du, ngắn ngủi</span>
+                  </div>
+                  <div class="stage-match-card" id="matchCard3" onclick="handleStageMatchCardClick(this)" data-pair="resilience">
+                    <span class="stage-match-word">resilience</span>
+                  </div>
+                  <div class="stage-match-card" id="matchCard4" onclick="handleStageMatchCardClick(this)" data-pair="persist">
+                    <span class="stage-match-def">kiên trì, bền bỉ</span>
+                  </div>
+                  <div class="stage-match-card" id="matchCard5" onclick="handleStageMatchCardClick(this)" data-pair="ephemeral">
+                    <span class="stage-match-word">ephemeral</span>
+                  </div>
+                  <div class="stage-match-card" id="matchCard6" onclick="handleStageMatchCardClick(this)" data-pair="resilience">
+                    <span class="stage-match-def">sự kiên cường</span>
+                  </div>
+                </div>
+
+                <div class="stage-match-victory" id="stageMatchVictory">
+                  <span style="font-size: 28px;">👑</span>
+                  <strong style="color: #0f172a; font-size: 16px;">KỶ LỤC MỚI: 4.8 GIÂY!</strong>
+                  <span style="font-size: 12.5px; color: #64748b;">Bạn đã ghép nối chuẩn xác cả 3 cặp từ vựng.</span>
+                  <button type="button" class="stage-btn-learned" style="margin-top: 6px;" onclick="resetStageMatchGame()">🔄 Chơi lại ván mới</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- VIEW 3: SPELLING (Chính tả) -->
+            <div class="stage-subview" id="stageViewSpelling">
+              <div class="stage-spell-container">
+                <div class="stage-spell-audio-row">
+                  <button type="button" class="stage-spell-speaker-btn" id="stageSpellSpeaker" onclick="handleStageSpellAudioClick()">
+                    <span>🔊</span>
+                    <span>Nghe từ</span>
+                    <span class="stage-soundwave" id="stageSpellSoundwave"><span></span><span></span><span></span></span>
+                  </button>
+                  <span class="stage-spell-hint-pill">Gợi ý: 7 chữ cái (p......)</span>
+                </div>
+
+                <div class="stage-spell-context-card">
+                  <div class="stage-spell-sentence">
+                    "If the symptoms <span class="stage-spell-blank" id="stageSpellBlank">_______</span>, consult your doctor."
+                  </div>
+                  <div class="stage-spell-vi">
+                    (Kiên trì, bền bỉ, kéo dài không dứt)
+                  </div>
+                </div>
+
+                <div class="stage-spell-input-row">
+                  <input type="text" class="stage-spell-input" id="stageSpellInput" placeholder="Gõ từ bạn nghe được..." autocomplete="off" onkeydown="if(event.key==='Enter')handleStageSpellSubmit()">
+                  <button type="button" class="stage-spell-submit-btn" id="stageSpellSubmit" onclick="handleStageSpellSubmit()">Kiểm tra ↵</button>
+                </div>
+
+                <div class="stage-spell-banner" id="stageSpellBanner">
+                  <span>✓</span>
+                  <span>Chính xác tuyệt đối! (+10đ, 1st Try) — /pəˈsɪst/</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- VIEW 4: QUIZ (Kiểm tra) -->
+            <div class="stage-subview" id="stageViewQuiz">
+              <div class="stage-quiz-container">
+                <div class="stage-quiz-header">
+                  <span>Câu hỏi 3 / 10</span>
+                  <span class="stage-quiz-score-badge" id="stageQuizScore">Điểm: 250</span>
+                </div>
+
+                <div class="stage-quiz-question-box">
+                  <div class="stage-quiz-question-title">
+                    Từ nào đồng nghĩa với "kiên trì, bền bỉ"?
+                  </div>
+                  <div class="stage-quiz-question-hint">
+                    "Courage and _______ help overcome adversity."
+                  </div>
+                </div>
+
+                <div class="stage-quiz-options-grid" id="stageQuizOptions">
+                  <button type="button" class="stage-quiz-opt" id="stageQuizOptA" onclick="handleStageQuizSelect(this, false)">
+                    <span>A. ephemeral (phù du)</span>
+                  </button>
+                  <button type="button" class="stage-quiz-opt" id="stageQuizOptB" onclick="handleStageQuizSelect(this, true)">
+                    <span>B. persist (kiên trì)</span>
+                    <span id="quizBadgeB"></span>
+                  </button>
+                  <button type="button" class="stage-quiz-opt" id="stageQuizOptC" onclick="handleStageQuizSelect(this, false)">
+                    <span>C. vulnerable (dễ vỡ)</span>
+                  </button>
+                  <button type="button" class="stage-quiz-opt" id="stageQuizOptD" onclick="handleStageQuizSelect(this, false)">
+                    <span>D. stagnant (trì trệ)</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -1467,13 +1959,13 @@
 
           <!-- Interactive Bottom Control Bar -->
           <div class="stage-interactive-bar">
-            <div class="stage-word-pills">
+            <div class="stage-word-pills" id="stagePillsContainer">
               <span class="stage-pill active" id="stagePill0" onclick="switchSampleCard(0)">persist</span>
               <span class="stage-pill" id="stagePill1" onclick="switchSampleCard(1)">ephemeral</span>
               <span class="stage-pill" id="stagePill2" onclick="switchSampleCard(2)">resilience</span>
             </div>
-            <button type="button" class="stage-listen-demo-btn" onclick="playCurrentCardAudio()">
-              <span>🔊 Nghe giọng AI mẫu</span>
+            <button type="button" class="stage-listen-demo-btn" id="stageActionDemoBtn" onclick="handleStageActionDemo()">
+              <span id="stageActionDemoLabel">🔊 Nghe giọng AI mẫu</span>
             </button>
           </div>
         </div>
@@ -1654,6 +2146,49 @@
       </div>
     </section>
   </div>
+
+  <!-- Standard Landing Footer (L2) -->
+  <footer class="public-footer" style="border-top: 1px solid var(--border-subtle); background: var(--bg-card); padding: 48px 0 32px; margin-top: 48px;">
+    <div class="container" style="display: flex; flex-direction: column; gap: 24px;">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 24px;">
+        <div style="max-width: 360px;">
+          <div style="display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 800; color: var(--text-main); margin-bottom: 8px;">
+            <img src="/logo.png" alt="QuizFast Logo" style="width: 24px; height: 24px; object-fit: contain;" />
+            <span>QuizFast</span>
+          </div>
+          <p style="font-size: 13px; color: var(--text-muted); line-height: 1.6; margin: 0;">
+            Nền tảng học từ vựng tiếng Anh thông minh với chu kỳ ôn tập khoa học và phát âm bản xứ chuẩn xác.
+          </p>
+        </div>
+
+        <div style="display: flex; gap: 40px; flex-wrap: wrap;">
+          <div>
+            <h5 style="font-size: 13px; font-weight: 700; color: var(--text-main); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.5px;">Khám phá</h5>
+            <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
+              <li><a href="#features" style="color: var(--text-muted); text-decoration: none;">Phương pháp học</a></li>
+              <li><a href="#compare" style="color: var(--text-muted); text-decoration: none;">So sánh tính năng</a></li>
+              <li><a href="#decks" style="color: var(--text-muted); text-decoration: none;">4 Chế độ học tập</a></li>
+            </ul>
+          </div>
+          <div>
+            <h5 style="font-size: 13px; font-weight: 700; color: var(--text-main); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.5px;">Pháp lý & Bảo mật</h5>
+            <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
+              <li><a href="#" onclick="alert('Chính sách bảo mật tuân thủ Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân.'); return false;" style="color: var(--text-muted); text-decoration: none;">Bảo vệ dữ liệu (NĐ 13)</a></li>
+              <li><a href="#" onclick="alert('Điều khoản dịch vụ QuizFast: Dành cho cộng đồng người học tiếng Anh cá nhân.'); return false;" style="color: var(--text-muted); text-decoration: none;">Điều khoản sử dụng</a></li>
+              <li><a href="mailto:support@quizfast.app" style="color: var(--text-muted); text-decoration: none;">Liên hệ hỗ trợ</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div style="border-top: 1px solid var(--border-subtle); padding-top: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--text-muted);">
+        <div>© 2026 QuizFast. Bảo lưu mọi quyền.</div>
+        <div style="display: flex; gap: 16px;">
+          <span>Phát triển cho người học tiếng Anh Việt Nam</span>
+        </div>
+      </div>
+    </div>
+  </footer>
 
   <!-- Auth Modal: Đăng nhập bằng Google & Đồng bộ tài khoản cũ -->
   <div class="modal-backdrop" id="registerModal" onclick="closeRegister()">
@@ -2097,29 +2632,24 @@
       setInterval(hop, 4800);
 
       function playPopSound() {
-        var fallbackFired = false;
-        function triggerFallback() {
-          if (fallbackFired) return;
-          fallbackFired = true;
-          try {
-            var m = new Audio('/audio/meow.ogg');
-            m.play().catch(function () {});
-          } catch (_) {}
-        }
-
         try {
-          var a = new Audio('/assets/popcat/pop.mp3');
+          var a = new Audio('/assets/popcat/meow.mp3');
           var p = a.play();
           if (p && typeof p.catch === 'function') {
             p.catch(function () {
-              triggerFallback();
+              var ogg = new Audio('/audio/meow.ogg');
+              ogg.play().catch(function () {});
             });
           }
           a.onerror = function () {
-            triggerFallback();
+            var ogg = new Audio('/audio/meow.ogg');
+            ogg.play().catch(function () {});
           };
         } catch (err) {
-          triggerFallback();
+          try {
+            var fallback = new Audio('/audio/meow.ogg');
+            fallback.play().catch(function () {});
+          } catch (_) {}
         }
       }
 
@@ -2264,6 +2794,13 @@
         }
       });
     })();
+
+    function toggleMobileNav() {
+      var d = document.getElementById('mobileNavDropdown');
+      if (d) {
+        d.style.display = d.style.display === 'none' || !d.style.display ? 'block' : 'none';
+      }
+    }
 
     function switchAuthTab(which) {
       var isLogin = which === 'login';

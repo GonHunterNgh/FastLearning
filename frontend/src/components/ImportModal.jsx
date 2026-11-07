@@ -26,7 +26,7 @@ import {
   fetchBatchPhonetics,
   parseGoogleSheet,
 } from '../services/api';
-import { parseImportText, parseQuizletSlug } from '../services/importParser';
+import { parseImportText, parseImportTextAsync, parseQuizletSlug } from '../services/importParser';
 export { parseQuizletSlug };
 import { parseCardTerm } from '../services/termParser';
 import { useModalGuards } from '../hooks/useModalGuards';
@@ -156,6 +156,46 @@ export default function ImportModal({
   const [rawText, setRawText] = useState('');
   const [termSeparator, setTermSeparator] = useState('\t'); // Tab by default
   const [cardSeparator, setCardSeparator] = useState('\n'); // Newline by default
+  const [previewData, setPreviewData] = useState({ cards: [], errors: [], isParsing: false });
+  const parseAbortRef = useRef(null);
+  const parseGenerationTokenRef = useRef(0);
+
+  // Debounced non-blocking parse để tránh input lag trên Mobile (iPhone & Android)
+  useEffect(() => {
+    if (!rawText.trim()) {
+      setPreviewData({ cards: [], errors: [], isParsing: false });
+      return;
+    }
+
+    setPreviewData((prev) => ({ ...prev, isParsing: true }));
+    const currentGen = ++parseGenerationTokenRef.current;
+    if (parseAbortRef.current) {
+      parseAbortRef.current.abort();
+    }
+    const ac = new AbortController();
+    parseAbortRef.current = ac;
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await parseImportTextAsync(rawText, termSeparator, cardSeparator, {
+          chunkSize: 100,
+          signal: ac.signal,
+        });
+        if (parseGenerationTokenRef.current === currentGen && !ac.signal.aborted) {
+          setPreviewData({ cards: res.cards, errors: res.errors, isParsing: false });
+        }
+      } catch {
+        if (parseGenerationTokenRef.current === currentGen) {
+          setPreviewData((prev) => ({ ...prev, isParsing: false }));
+        }
+      }
+    }, 200);
+
+    return () => {
+      clearTimeout(timer);
+      ac.abort();
+    };
+  }, [rawText, termSeparator, cardSeparator]);
 
   // Tab 3: AI ChatGPT Generator
   const [aiTopic, setAiTopic] = useState('');
@@ -391,7 +431,9 @@ export default function ImportModal({
     }
 
     setErrorMsg('');
-    const parsed = parseImportText(rawText, termSeparator, cardSeparator);
+    const parsed = (previewData.cards.length > 0 && !previewData.isParsing)
+      ? previewData.cards
+      : parseImportText(rawText, termSeparator, cardSeparator);
     if (parsed.length === 0) {
       setErrorMsg('Không thể nhận diện từ vựng. Vui lòng kiểm tra lại định dạng phân cách.');
       return;
@@ -657,7 +699,7 @@ export default function ImportModal({
     }
   };
 
-  const previewCards = parseImportText(rawText, termSeparator, cardSeparator);
+  const previewCards = previewData.cards;
 
   const isJobRunning = Boolean(activeImportJob && (activeImportJob.status === 'queued' || activeImportJob.status === 'processing'));
   const isJobCompleted = Boolean(activeImportJob && activeImportJob.status === 'completed' && initialJobStatusRef.current !== 'completed');
@@ -1051,6 +1093,10 @@ export default function ImportModal({
                   value={rawText}
                   onChange={(e) => setRawText(e.target.value)}
                   style={{ minHeight: 140, fontFamily: 'monospace', fontSize: 12.5 }}
+                  spellCheck={false}
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  autoComplete="off"
                 />
 
                 {previewCards.length > 0 && (
@@ -1128,7 +1174,26 @@ export default function ImportModal({
                   value={rawText}
                   onChange={(e) => setRawText(e.target.value)}
                   style={{ minHeight: 180 }}
+                  spellCheck={false}
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  autoComplete="off"
                 />
+                {previewData.errors.length > 0 && (
+                  <div
+                    style={{
+                      marginTop: 8,
+                      padding: '8px 12px',
+                      background: 'rgba(239, 68, 68, 0.08)',
+                      border: '1px solid rgba(239, 68, 68, 0.25)',
+                      borderRadius: 6,
+                      fontSize: 12,
+                      color: 'var(--danger-color, #ef4444)',
+                    }}
+                  >
+                    ⚠️ Có {previewData.errors.length} dòng không nhận diện được cột (bị bỏ qua).
+                  </div>
+                )}
                 <span className="form-hint">
                   Mẹo: Hỗ trợ dán 2 cột (Từ - Nghĩa) hoặc 3 cột (Từ - Nghĩa - Câu ví dụ) copy trực tiếp từ Quizlet, Excel hoặc Google Sheets!
                 </span>

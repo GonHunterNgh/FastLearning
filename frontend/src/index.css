@@ -8834,8 +8834,8 @@ select:focus {
 
 /* Task 5: Light Mode Mini-Games (Match / Spelling / Quiz) */
 [data-theme="light"] .match-tile {
-  background: #fafbfc;
-  border: 1px solid var(--border-color);
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
 }
 
@@ -8848,25 +8848,38 @@ select:focus {
 }
 
 [data-theme="light"] .match-tile:hover:not(.matched) {
-  border-color: rgba(192, 57, 43, 0.5);
-  box-shadow: 0 4px 14px rgba(192, 57, 43, 0.1);
+  border-color: rgba(66, 85, 255, 0.5);
+  box-shadow: 0 4px 14px rgba(66, 85, 255, 0.12);
+  transform: translateY(-3px);
 }
 
 [data-theme="light"] .match-tile.selected {
-  border-color: var(--accent-red);
-  background: var(--red-soft);
-  box-shadow: 0 0 0 2px rgba(192, 57, 43, 0.3);
+  border-color: #4255ff;
+  background: rgba(66, 85, 255, 0.08);
+  box-shadow: 0 0 0 2px rgba(66, 85, 255, 0.25), 0 6px 18px rgba(66, 85, 255, 0.12);
+  transform: scale(1.02);
 }
 
 [data-theme="light"] .match-tile.matched {
-  border-color: var(--accent-green);
-  background: var(--green-soft);
-  color: var(--accent-green);
+  border-color: #10b981;
+  background: #ecfdf5;
+  color: #047857;
 }
 
 [data-theme="light"] .match-tile.wrong {
-  border-color: var(--accent-red);
-  background: #fdeeec;
+  border-color: #ef4444;
+  background: #fef2f2;
+}
+
+[data-theme="light"] .match-timer-badge {
+  background: #f1f5f9;
+  border: 1.5px solid #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="light"] .match-timer-badge.penalty {
+  background: #fee2e2;
+  border-color: #ef4444;
 }
 
 [data-theme="light"] .spelling-main-card {
@@ -8880,12 +8893,13 @@ select:focus {
 }
 
 [data-theme="light"] .spelling-speaker-btn {
-  background: var(--accent-red);
-  box-shadow: 0 6px 24px rgba(192, 57, 43, 0.25);
+  background: linear-gradient(135deg, #10b981, #4255ff);
+  box-shadow: 0 6px 24px rgba(66, 85, 255, 0.25);
+  color: #ffffff;
 }
 
 [data-theme="light"] .spelling-speaker-btn:hover {
-  box-shadow: 0 8px 28px rgba(192, 57, 43, 0.4);
+  box-shadow: 0 8px 28px rgba(66, 85, 255, 0.35);
 }
 
 [data-theme="light"] .spelling-input {
@@ -8895,28 +8909,28 @@ select:focus {
 }
 
 [data-theme="light"] .spelling-input:focus {
-  border-color: var(--accent-red);
-  box-shadow: 0 0 0 3px rgba(192, 57, 43, 0.15);
+  border-color: #4255ff;
+  box-shadow: 0 0 0 3px rgba(66, 85, 255, 0.18);
 }
 
 [data-theme="light"] .spelling-input.correct {
-  border-color: var(--accent-green);
-  background: var(--green-soft);
-  color: var(--accent-green);
+  border-color: #10b981;
+  background: #ecfdf5;
+  color: #047857;
 }
 
 [data-theme="light"] .spelling-input.wrong {
-  border-color: var(--accent-red);
-  background: #fdeeec;
-  color: var(--accent-red);
+  border-color: #ef4444;
+  background: #fef2f2;
+  color: #b91c1c;
 }
 
 [data-theme="light"] .spelling-submit-btn {
-  background: var(--accent-red);
+  background: #4255ff;
 }
 
 [data-theme="light"] .spelling-submit-btn:hover {
-  background: var(--accent-blue-hover);
+  background: #3142e6;
 }
 
 [data-theme="light"] .quiz-question-box {
@@ -8932,24 +8946,24 @@ select:focus {
 }
 
 [data-theme="light"] .quiz-option-btn:not(:disabled):hover {
-  border-color: var(--accent-red) !important;
-  background: var(--red-soft) !important;
+  border-color: rgba(66, 85, 255, 0.5) !important;
+  background: rgba(66, 85, 255, 0.06) !important;
 }
 
 [data-theme="light"] .quiz-option-btn.right {
-  border-color: var(--accent-green) !important;
-  background: var(--green-soft) !important;
-  color: var(--accent-green) !important;
+  border-color: #10b981 !important;
+  background: #ecfdf5 !important;
+  color: #047857 !important;
 }
 
 [data-theme="light"] .quiz-option-btn.wrong {
-  border-color: var(--accent-red) !important;
-  background: #fdeeec !important;
-  color: var(--accent-red) !important;
+  border-color: #ef4444 !important;
+  background: #fef2f2 !important;
+  color: #b91c1c !important;
 }
 
 [data-theme="light"] .test-progress-fill {
-  background: var(--accent-blue) !important;
+  background: #4255ff !important;
 }
 
 /* Study empty/skeleton states — LearnMode + TermsList */
@@ -9470,8 +9484,8 @@ select:focus {
 }
 
 [data-theme="light"] .quiz-badge-type {
-  background: rgba(192, 57, 43, 0.1);
-  color: #96281b;
+  background: rgba(66, 85, 255, 0.1);
+  color: #4255ff;
 }
 
 /* WCAG Contrast Overrides (U4 & U7) */

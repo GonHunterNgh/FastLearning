@@ -1,4 +1,5 @@
 import re
+from functools import lru_cache
 
 def _ipa(word: str) -> str:
     try:
@@ -78,6 +79,7 @@ def clean_term_for_phonetics(raw_term: str) -> str:
         
     return re.sub(r"\s+", " ", cleaned).strip()
 
+@lru_cache(maxsize=16384)
 def get_word_ipa(raw_term: str) -> str:
     """
     Converts a word or phrase to international phonetic alphabet (IPA) /.../

@@ -1,4 +1,51 @@
-# DUAL-BRAIN MUSE EXCHANGE LOG — QuizFast Mobile UI/UX, 60–120fps Performance, Logic Bug Audit & Public Landing Remake
+# DUAL-BRAIN MUSE EXCHANGE LOG — QuizFast Architecture, Mobile Optimization & Stability
+
+- **Date:** 2026-11-07
+- **Project:** QuizFast (`/Users/nguyenthoai/opencode/test`)
+- **Branch:** `develop`
+- **Topic:** Large Deck Import Optimization (Quizlet, Sheets, Excel), Mobile Resilience (iOS WebKit / Safari & Android), and Zero-Loss IPA Architecture
+- **Muse Thread URL:** https://muse.ai/thread/831aed14-e9a0-4433-8c61-06c0c0b3bd31
+- **Participants:**
+  - **Brain A (Antigravity — Lead Architect & Orchestrator):** Author of Plan A, codebase synthesizer, manager of implementation.
+  - **Brain B (Muse AI / Iggy — Red Team & Chaos Reviewer):** Author of Plan B, pre-mortem challenger, discoverer of P0 IPA contract breakage and Uvicorn 2-worker in-memory queue collision.
+- **Final Verdict:** `STATUS: UNANIMOUS_CONSENSUS ✅` (Achieved after Round 2 with 10 binding amendments A1–A10)
+
+---
+
+## 5. Session 2026-11-07 — Large Deck Import & Mobile Resilience Debate
+
+### 5.1 Three Major Premise Corrections (Muse Red Team)
+1. **Database is PostgreSQL (fallback SQLite), NOT TiDB/MySQL.** Architecture must adhere to `database.py`.
+2. **"Bulk insert DB" solves a non-existent problem.** `StudySet.cards` is stored as a single `Text` JSON column. Upserting a 500-card deck = 1 single row commit via `save_user_data_delta`. No N-row SQL insert exists. Refactoring to a separate cards table was REJECTED as over-engineering and disruptive to existing SRS/sync semantics.
+3. **QuizletCache already exists on the backend** with incomplete-cache guard and deduplication.
+
+### 5.2 Real Bottlenecks Discovered
+1. **P0 Data Loss Bug in IPA Batching:**
+   - Backend `POST /api/phonetics/batch` enforces strict `len(terms) <= 50 -> 400`.
+   - Client `fetchBatchPhonetics` in `api.js` was sending ALL missing terms in one un-chunked array and swallowed errors silently: `if (!res.ok) return {}`.
+   - **Consequence:** Any deck with > 50 terms silently lost 100% of its IPA pronunciations upon import!
+2. **Quadratic O(N²) LocalStorage & Diff Overhead in Batch Import:**
+   - In `handleStartBatchImport` (`App.jsx`), every iteration called `saveSets(all)` and `syncUserData(all)` with the entire library.
+3. **Multiprocess Uvicorn In-Memory Queue Collision (Verified):**
+   - Production runs `uvicorn --workers 2`.
+   - `ImportQueueManager` kept `self._jobs = {}` in process RAM.
+   - Poll requests routed by Nginx round-robin to the other worker resulted in 404 `"Không tìm thấy tiến trình"`, causing client `getQuizletImportStatus` to abort healthy jobs.
+
+### 5.3 Ten Binding Amendments (A1–A10) Approved by Consensus
+- **A1:** Split Phase 0 into `0a` (immediate client hotfix: chunking IPA 50 terms + 404-resilient polling) and `0b` (server IpaCache + rate limiting).
+- **A2:** Offload synchronous Python regex/lookup (`get_batch_ipa`) from FastAPI async defs using `asyncio.to_thread` or standard def (threadpool) to prevent locking worker event loops.
+- **A3:** Strict chunking at exactly 50 terms, deduplicate by clean term, retry only on 5xx/429/network errors (never retry 400).
+- **A4:** Preserve `fetchBatchPhonetics` signature (return map), surface partial failure once via single toast.
+- **A5:** Rate limiting keyed primarily by user_id, secondary by internal X-Forwarded-For IP to avoid penalizing shared school NATs.
+- **A6:** Server IpaCache specification: key = clean term + clean function version + dictionary version; cache only non-empty results; concurrency handling via ON CONFLICT DO NOTHING.
+- **A7:** Mobile main-thread yield via macrotasks (`setTimeout(0)` / `requestIdleCallback`), NOT microtasks. Generation token must abort in-flight IPA requests of stale generations.
+- **A8:** Sanitizer preserves user content: only normalize structural whitespace (`\u00A0`, zero-width, CRLF). Never alter smart quotes inside saved card definitions. Anti-rule SC1: Never merge consecutive tabs (`\t\t` represents valid empty columns).
+- **A9:** Rewrite batch sync: eliminate per-iteration `saveSets(all)` and `syncUserData(all)`; execute single consolidated sync and flush at batch completion. Handle `QuotaExceededError` at the storage layer.
+- **A10:** Persistent Quizlet job store in DB, using existing `QuizletCache` as result payload store; interim 404-tolerant client polling deployed in Phase 0a.
+
+---
+
+# DUAL-BRAIN MUSE EXCHANGE LOG — QuizFast Mobile UI/UX, 60–120fps Performance, Logic Bug Audit & Public Landing Remake (Session 2026-11-06)
 
 - **Date:** 2026-11-06
 - **Project:** QuizFast (`/Users/nguyenthoai/opencode/test`)
@@ -808,3 +855,86 @@ Brain A đã hoàn tất kiểm chứng từng mục trong audit report của b�
 
 ---
 *Ghi nhận bởi Antigravity (Brain A) — Chờ Muse AI (Iggy) phản biện và Thoại duyệt Gate.*
+
+
+---
+
+## 14. Phase 14 — Master Implementation Sign-Off: All 4 Batches Completed & 100% Verified
+
+- **Date:** 2026-11-07T16:50:00+07:00
+- **Participants:** Brain A (Antigravity — Lead Architect) & Brain B (Muse AI / Iggy — Tester & Reviewer)
+- **Status:** `STATUS: UNANIMOUS_CONSENSUS ✅ (531/531 TESTS PASSING, 0 FAILS)`
+
+### 14.1 Summary of Changes Executed Across All Batches:
+
+1. **Batch 0 (P0 — Showstoppers & Thoại's Core Directives):**
+   - **U1 & Lệnh Thoại:**
+     - Xóa vĩnh viễn nút `Học lại từ đầu` khỏi `StudyActionBar.jsx` trong lúc đang học.
+     - Nâng cấp nút Undo trong `SRSFeedbackBar.jsx` thành `.btn-card-undo-pill` nổi bật: `↩ Quay lại 1 thẻ` kèm phím tắt `Ctrl+Z` / `Backspace`.
+     - Bổ sung nút `.zen-undo-btn` vào top bar của Focus mode (`LearnMode.jsx`).
+   - **B1 (Focus Flashcard & Color bug):**
+     - Sửa `.zen-back-btn` trong `index.css` thành pill bo tròn tự co giãn.
+     - Xóa override màu xanh lá cưỡng bức ở light theme, trả lại màu đỏ `#dc2626` / `#ff5263` cho nhãn "Chưa thuộc".
+     - Nới rộng thanh điều khiển dưới `max-width: 820px` chống đè nút trong Focus mode.
+   - **C1 (Layout thẻ Home sụp dải dọc):**
+     - Chuyển `.quizlet-recent-grid` sang `repeat(auto-fill, minmax(330px, 1fr))`.
+     - Bảo vệ `.lib-set-meta > span` không bao giờ bị bẻ gãy từng từ xuống dòng.
+   - **C2 (Carousel Học tiếp):**
+     - Tăng độ tương phản `.quizlet-jump-progress-label`, căn chỉnh nút mũi tên carousel không cắt đè card.
+
+2. **Batch 1 (P1 — Trùng lặp & Dư thừa Nhóm A):**
+   - **A2:** Xóa 3 nút tạo học phần dư thừa ở footer dropdown `Header.jsx`.
+   - **A3:** Dọn dẹp hàng icon nhỏ vụn ở đầu thư mục `LibraryHome.jsx`, thay bằng nút chữ "Đổi tên" và "Xóa" chuẩn mực.
+   - **A4:** Xóa nút `MoreVertical` đổi tên thẻ thừa trên card carousel "Học tiếp".
+   - **A5:** Chuẩn hóa nút quay lại trong `MatchMode.jsx` thành `← Về Flashcard` duy nhất có chữ rõ ràng.
+   - **A6:** Rút gọn mô tả kết quả Quiz, tránh lặp lại từ "Xếp loại Xuất sắc".
+   - **A8:** Ẩn bộ đếm trùng `1/28` ở thanh dưới trong Focus mode.
+   - **A9 & C8:** Ẩn khối list mode trùng lặp trong `HelpModal.jsx`, giải thích rõ SRS, sửa triệt để các đoạn dính chữ.
+
+3. **Batch 2 (P2 — Thiết kế & Trải nghiệm Nhóm B & C):**
+   - **C4 & C5:** Sửa form Tạo học phần (`CreateSetModal.jsx`):
+     - Đếm chuẩn xác thẻ đã nhập nội dung; bỏ `textTransform: 'uppercase'` la hét trên tất cả các nhãn.
+     - Thay đổi toàn bộ placeholder ví dụ thành dạng gợi ý mềm mại (`vd: resilient...`).
+     - Tên thư mục rút gọn `(X bộ)` chống cắt cụt.
+   - **C6:** `QuizMode.jsx`: Thanh tiến độ tính chuẩn theo `answeredCount / questions.length` (không nhảy 50% trước khi trả lời câu 1); lọc các option số câu hỏi (5, 10, 20) nếu vượt quá số thẻ thực tế.
+   - **C7:** `quizEngine.js` & `QuizMode.jsx`: Sửa hàm `explainWrongAnswer` không gán nhầm nghĩa card hỏi cho card đáp án; thêm khoảng trắng chống dính chữ trong màn hình kết quả và live error box.
+   - **C9:** Tăng `width: 360px` cho panel Thông báo header, khống chế `max-height` và thêm `overflow-y: auto`, sửa nút "Đã đọc" không bị cắt chữ.
+   - **C10:** `TermsList.jsx`: Đổi badge kết quả tìm kiếm thành `Tìm thấy X / Y từ` rõ ràng; bổ sung tooltip đầy đủ cho 5 nút icon thao tác.
+   - **C11:** `MatchMode.jsx`: Tách riêng khoảng cách cho tag kỷ lục mới (`👑 KỶ LỤC MỚI ĐÃ ĐƯỢC THIẾT LẬP!`), không để cúp đè lên pill cam.
+   - **C12:** `Card3DContainer.jsx`: Bổ sung từ tiếng Anh + loại từ + IPA mờ nhỏ ở mặt sau thẻ để người học dễ liên kết nghĩa.
+   - **B2:** `Header.jsx`: Thêm chữ `ngày` vào streak badge (`{streakCount} ngày`).
+
+4. **Batch 3 (P3 — Landing L1–L9 & Auth/Onboarding E1–E4):**
+   - **L1 Popcat Meme Sound (Thoại đã chốt):**
+     - Giữ nguyên toàn bộ meme bay tự do và animation.
+     - Bổ sung `meow.mp3`, `meow.m4a`, `meow.ogg` vào cả `public/` và `dist/`.
+     - Cập nhật script phát âm thanh tiếng mèo kêu trong trẻo, vui nhộn khi click Popcat.
+   - **L2:** Bổ sung Footer chuẩn mực đầy đủ bản quyền QuizFast, điều khoản, chính sách bảo vệ dữ liệu (Nghị định 13) và liên hệ; đổi link nav `#decks` thành `4 Chế độ học`.
+   - **E3:** Giảm tải Onboarding: Mặc định giọng đọc chất lượng cao, không tự động bung liên hoàn 3 modal chặn màn hình sau khi đăng nhập.
+   - **E4:** Bổ sung nút hamburger mobile menu (`btn-mobile-nav`) và dropdown điều hướng khi bề rộng màn hình `<= 900px`.
+
+### 14.2 Test Suite Verification:
+- **`node --test tests/test_batch0_u1_c1_b1_c2.test.js`:** 6/6 tests PASS.
+- **`node --test tests/test_batch1_batch2_batch3.test.js`:** 16/16 tests PASS.
+- **Full Suite (`npm test`):** **531/531 tests PASS (100%)**, 0 fail, 0 skipped.
+
+---
+
+## 15. CẤU HÌNH HỆ THỐNG & QUY TẮC TRIỂN KHAI MỚI (LỆNH THOẠI 2026-11-07)
+
+### 15.1 Vô hiệu hóa Auto-deploy VPS Oracle (`168.110.4.12`):
+- **Nguyên nhân:** Trước đây VPS có `quizfast-deploy.timer` chạy định kỳ gọi `/opt/quizfast/quizfast-deploy.sh`, tự động `git fetch origin/main` và `git reset --hard` rồi rebuild.
+- **Thực thi:**
+  - Đã thực thi lệnh `sudo systemctl stop quizfast-deploy.timer && sudo systemctl disable quizfast-deploy.timer`.
+  - Timer đã bị gỡ khỏi `timers.target.wants` và chuyển sang trạng thái `inactive (dead)`.
+  - Service chính `quizfast.service` vẫn hoạt động ổn định bình thường.
+  - **Kết quả:** VPS Oracle KHÔNG CÒN tự động clone hay pull code khi push `main`.
+
+### 15.2 Quy tắc triển khai (Deployment Rules):
+1. **Không push tự động vào VPS:** Chỉ can thiệp vào VPS khi Thoại có chỉ thị cụ thể ("khi nào cần gì t bảo m thì m vô đó đẩy xuống giúp t").
+2. **Quy trình deploy VPS thủ công (khi Thoại yêu cầu):** SSH vào VPS bằng `~/Downloads/quizfast-oracle` và chạy `/opt/quizfast/quizfast-deploy.sh`.
+3. **Phân cấp môi trường:**
+   - **Main repository (`origin main`):** Là nguồn chân lý (Source of Truth).
+   - **Render:** Dùng làm môi trường phụ để test.
+   - **Web chính mới mua:** Nơi mọi thứ hoạt động chính thức và trơn tru.
+

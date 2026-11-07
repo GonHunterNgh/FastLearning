@@ -502,7 +502,7 @@ class AIService:
         })
         if terms_needing_ipa:
             try:
-                ipa_results = get_batch_ipa(terms_needing_ipa)
+                ipa_results = await asyncio.to_thread(get_batch_ipa, terms_needing_ipa)
             except Exception as e:
                 print(f"IPA generation warning in batch_fill_examples: {e}")
 
