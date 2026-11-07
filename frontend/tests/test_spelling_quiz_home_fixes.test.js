@@ -151,7 +151,7 @@ test('LibraryHome.jsx & App.jsx: Quizlet Home Dashboard layout and BN2 showLibra
   assert.match(libSrc, /quizlet-dashboard-layout/, 'LibraryHome must use Quizlet dashboard layout');
   assert.match(libSrc, /quizlet-sidebar/, 'LibraryHome must render left sidebar');
   assert.match(libSrc, /Học tiếp/, 'LibraryHome must render Học tiếp section');
-  assert.match(libSrc, /Đã sắp xếp \{sorted\}\/\{total\} thẻ/, 'LibraryHome must display sorted card progress');
+  assert.match(libSrc, /Đã học được \{sorted\}\/\{total\} thẻ/, 'LibraryHome must display learned card progress');
   assert.match(libSrc, /quizlet-recent-grid/, 'LibraryHome must render 2-column Gần đây grid');
 
   assert.match(appSrc, /quizfast_in_study_view_v1/, 'App.jsx must track active study view in sessionStorage (BN2)');

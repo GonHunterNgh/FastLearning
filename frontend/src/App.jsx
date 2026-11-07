@@ -152,6 +152,23 @@ export default function App() {
   const [studyBoundaryKey, setStudyBoundaryKey] = useState(0);
   const modeSwitchGenerationRef = useRef(0);
   const [isHydrated, setIsHydrated] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('quizfast_sidebar_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleSidebar = () => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('quizfast_sidebar_collapsed', String(next));
+      } catch {}
+      return next;
+    });
+  };
 
   // Mark Boot Watchdog as booted once App mounts cleanly, and clear ?recovery=1 URL param if present
   useEffect(() => {
@@ -2021,9 +2038,11 @@ export default function App() {
         onOpenFeedback={() => handleOpenFeedback(null)}
         onOpenAnalytics={() => setIsAnalyticsOpen(true)}
         onLogout={handleLogout}
+        onToggleSidebar={handleToggleSidebar}
+        isSidebarCollapsed={isSidebarCollapsed}
       />
 
-      <main className="main-content">
+      <main className={`main-content ${showLibrary ? 'has-dashboard' : ''}`}>
         {currentUser && currentUser.role === 'admin' && adminViewMode === 'dashboard' ? (
           <ErrorBoundary>
             <Suspense fallback={null}>
@@ -2218,6 +2237,7 @@ export default function App() {
                 onUpdateSet={handleUpdateSet}
                 onOpenNotifications={() => setIsDailyGreetingOpen(true)}
                 currentUser={currentUser}
+                isSidebarCollapsed={isSidebarCollapsed}
               />
             ) : (
             <>

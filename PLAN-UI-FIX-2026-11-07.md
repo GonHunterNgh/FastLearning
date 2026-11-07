@@ -8,6 +8,23 @@
 
 ---
 
+## 0. CHỈ ĐẠO TRỰC TIẾP TỪ THOẠI (10 ẢNH AUDIT GIAO DIỆN — 07/11/2026)
+
+| Ảnh | Yêu cầu trực tiếp của Thoại | File / Component thực tế | Dòng code | Hướng xử lý kỹ thuật |
+| :---: | :--- | :--- | :--- | :--- |
+| **Ảnh 1** | - Xóa ảnh minh họa flashcard (copy Quizlet)<br>- Đổi thành `Đã học được X/Y thẻ` (bỏ chữ `Đã sắp xếp`) | `frontend/src/components/LibraryHome.jsx`<br>`frontend/src/index.css` | `LibraryHome.jsx:368`<br>`LibraryHome.jsx:380-399`<br>`index.css:9845-9875` | - Xóa block `.quizlet-jump-art` và style minh họa flashcard `✕`/`✓`.<br>- Sửa chuỗi hiển thị thành `Đã học được {sorted}/{total} thẻ`. |
+| **Ảnh 2** | Cho thanh sidebar ra ngoài cùng mép trái trên máy tính (desktop) | `frontend/src/index.css`<br>`frontend/src/components/LibraryHome.jsx` | `index.css:646`<br>`index.css:9061`<br>`index.css:9514` | - Gỡ bỏ co hẹp `max-width: 860px` của `.lib-home` và `max-width: 980px` của `.main-content` trên desktop (>=1024px).<br>- Cho layout mở rộng chuẩn màn hình lớn (`max-width: 1440px` hoặc 100%), sidebar dính sát mép trái (`left: 0`, padding lề 24-32px). |
+| **Ảnh 3** | Xóa mục `Bắt đầu tại đây` (Thẻ ghi nhớ, Trò chơi) ở sidebar | `frontend/src/components/LibraryHome.jsx` | `LibraryHome.jsx:240-266` | - Xóa bỏ hoàn toàn cụm `.quizlet-sidebar-group` chứa tiêu đề "Bắt đầu tại đây" cùng 2 nút "Thẻ ghi nhớ" và "Trò chơi". |
+| **Ảnh 4** | Thêm nút 3 gạch ngang (`☰`) ở header để ấn ẩn/giấu thanh bên (toggle collapse sidebar) | `frontend/src/components/Header.jsx`<br>`frontend/src/components/LibraryHome.jsx`<br>`frontend/src/App.jsx` | `Header.jsx:822`<br>`App.jsx:2000` | - Đưa nút hamburger menu `☰` (`Menu` icon) ra góc trên cùng bên trái của Header (cạnh Logo) hiển thị cả trên Desktop lẫn Mobile.<br>- Nhấn nút này sẽ kích hoạt trạng thái ẩn/hiện (`isSidebarCollapsed`) của Sidebar, giúp mở rộng tối đa không gian học khi cần tập trung. |
+| **Ảnh 5** | Xóa nguyên cụm thư mục ở giữa trang chính, cho người dùng thao tác trực tiếp ở thanh bên trái | `frontend/src/components/LibraryHome.jsx` | `LibraryHome.jsx:440-545` | - Xóa bỏ toàn bộ `.lib-section-head` (Thư mục), `.lib-folder-grid` (các card thư mục ngang) và `.lib-folder-head` (Đổi tên, Xóa) ở khu vực nội dung chính.<br>- Thêm menu thao tác nhanh (`•••` hoặc icon Đổi tên / Xóa) ngay trên từng dòng thư mục tại Sidebar trái. |
+| **Ảnh 6** | - Xóa nút `[📁 Thư mục]` ở header trên cùng.<br>- Đồng bộ màu sắc Light Theme: chuyển toàn bộ màu tím copy Quizlet sang màu đỏ chủ đạo của app. | `frontend/src/components/Header.jsx`<br>`frontend/src/index.css`<br>`frontend/src/components/LibraryHome.jsx` | `Header.jsx:320-335`<br>`index.css:9578-9582`<br>`index.css:9831`<br>`LibraryHome.jsx:279` | - Xóa nút `[📁 Thư mục]` ở line 320-335 trong `Header.jsx`.<br>- Thay thế toàn bộ mã màu tím `#4255ff`, `#edefff` bằng biến theme `var(--accent-blue)` (`#c0392b` ở Light Theme, đỏ thuần) cho: nút "Tiếp tục", item active sidebar, folder dots, badge. |
+| **Ảnh 7** | - Xóa nút `Xuất thư mục (Excel)` (đã có trong Cài đặt).<br>- Xóa nút `Thêm học phần từ bộ đã có`.<br>- Gộp các nút import/tạo thành 1 nút duy nhất tên là `Tạo bộ từ mới`. | `frontend/src/components/LibraryHome.jsx` | `LibraryHome.jsx:550-610` | - Xóa nút "Xuất thư mục (Excel)".<br>- Xóa nút "Thêm học phần từ bộ đã có" cùng sub-view picker.<br>- Gộp 3 nút còn lại thành **1 nút duy nhất**: `+ Tạo bộ từ mới`. Bấm vào sẽ mở popup menu gọn gàng: *Tự soạn*, *Tạo bằng AI*, hoặc *Nhập Quizlet / Sheets*. |
+| **Ảnh 8** | Xóa chữ `Trắc nghiệm` (badge) và xóa nút `Thoát` trong giao diện làm bài Quiz | `frontend/src/components/QuizMode.jsx` | `QuizMode.jsx:528-548` | - Xóa nút `<button><span>Thoát</span></button>` ở top bar của QuizMode.<br>- Xóa badge `<span className="quiz-badge-type">Trắc nghiệm</span>`, chỉ giữ lại hiển thị `Câu X / Y` và dropdown chọn số câu. |
+| **Ảnh 9** | Xóa nút `Play` (Tự động phát âm) ở thanh điều khiển Flashcard | `frontend/src/components/SRSFeedbackBar.jsx` | `SRSFeedbackBar.jsx:96-107` | - Xóa nút Play/Pause (`quizlet-action-round-btn`) trong cụm điều khiển bên phải của Flashcard. |
+| **Ảnh 10** | Xóa nút `Quay lại` ở thanh trên của giao diện phóng to (Zen Focus mode) | `frontend/src/components/LearnMode.jsx` | `LearnMode.jsx:955-967` | - Xóa nút `.zen-undo-btn` (`↺ Quay lại`) ở top bar trong Zen Focus mode. Thanh trên chỉ giữ nút `Thoát` và bộ đếm `1 / 30`. |
+
+---
+
 ## 1. BẢNG KIỂM CHỨNG TỪNG MỤC TRÊN CODE THẬT (COMMIT `7bd9617`)
 
 | Mã mục | Tên mục | Kết luận | Bằng chứng code thật (File, dòng, cơ chế) | Ghi chú kỹ thuật |

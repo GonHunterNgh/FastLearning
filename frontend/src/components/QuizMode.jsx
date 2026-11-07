@@ -524,26 +524,9 @@ export default function QuizMode({
     <div className="study-mode-container quiz-mode-wrapper">
       {/* Quiz Header Bar */}
       <div className="study-mode-header" style={{ marginBottom: 16 }}>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={onBackToLearn}
-          title="Quay lại Ôn tập"
-        >
-          <ArrowLeft size={16} />
-          <span>Thoát</span>
-        </button>
-
         <div className="study-mode-meta" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
             Câu {currentIndex + 1} / {questions.length}
-          </span>
-          <span className="quiz-badge-type">
-            {currentQuestion?.type === 'multiple_choice'
-              ? 'Trắc nghiệm'
-              : currentQuestion?.type === 'true_false'
-              ? 'Đúng / Sai'
-              : 'Điền từ khuyết'}
           </span>
         </div>
 

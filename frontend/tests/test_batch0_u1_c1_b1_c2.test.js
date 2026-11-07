@@ -26,12 +26,11 @@ test('Batch 0 (B1): Light theme Chưa thuộc label must be red, not forced gree
   assert.ok(!css.match(/\[data-theme="light"\]\s+\.srs-round-btn-label\s*\{\s*color:\s*#15803d/i), 'Unqualified label must not be forced green');
 });
 
-test('Batch 0 (B1 & U1): Focus mode top bar must have zen-undo-btn and flexible zen-back-btn', () => {
+test('Batch 0 (B1 & U1): Focus mode top bar must remove zen-undo-btn (Ảnh 10) and have flexible zen-back-btn', () => {
   const learnCode = fs.readFileSync(path.join(SRC_DIR, 'components/LearnMode.jsx'), 'utf-8');
-  assert.ok(learnCode.includes('zen-undo-btn'), 'LearnMode zen-focus-top-bar must have zen-undo-btn');
+  assert.ok(!learnCode.includes('zen-undo-btn'), 'LearnMode zen-focus-top-bar must remove zen-undo-btn as directly requested in Ảnh 10');
 
   const css = fs.readFileSync(path.join(SRC_DIR, 'index.css'), 'utf-8');
-  assert.ok(css.includes('.zen-undo-btn'), 'index.css must define .zen-undo-btn');
   // zen-back-btn should not be a rigid 44px 50% circle when holding text
   assert.ok(css.includes('.zen-back-btn'), 'index.css must define .zen-back-btn');
 });

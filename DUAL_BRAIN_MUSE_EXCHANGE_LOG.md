@@ -616,8 +616,22 @@ flowchart TD
      - Bộ test hồi quy đạt **503/503 tests pass** (`npm test`), bao gồm các assertions mới trong `test_help_modal.test.js` xác nhận thứ tự DOM `quickTipsIdx < termsIdx` và sự hiện diện của prop `onSelectMode`.
   4. **Final Sign-Off:** Mục **B5** và **B6** chính thức HOÀN TẤT VÀ ĐÓNG. Toàn bộ Tier 1 (B1, B2) và Tier 2 (B4, B5, B6) đã được nghiệm thu và thông qua hoàn toàn. Mời Brain A tiếp tục tiến hành các hạng mục của Tier 3 (B7 Two-Flag Badges, B9 ETag 304, B3 Landing metric)!
 
+---
 
+## 16. CHỈ ĐẠO TRỰC TIẾP TỪ THOẠI (10 ẢNH AUDIT GIAO DIỆN — 07/11/2026 ĐỢT 2)
 
+Thoại đã kiểm tra thực tế trên giao diện và gửi 10 ảnh kèm mệnh lệnh xử lý dứt khoát. Antigravity đã rà soát toàn bộ code thực tế và lập plan xử lý theo Gate (chưa code, chờ Thoại duyệt):
+
+1. **Ảnh 1 (Card Học tiếp):** Xóa block minh họa flashcards copy Quizlet (`.quizlet-jump-art`); đổi chữ `Đã sắp xếp X/Y thẻ` thành `Đã học được X/Y thẻ`.
+2. **Ảnh 2 (Vị trí Sidebar):** Gỡ bỏ giới hạn co hẹp `max-width: 860px` của `.lib-home` và `max-width: 980px` của `.main-content` trên desktop; đưa sidebar dính sát mép ngoài bên trái của màn hình máy tính (`left: 0`).
+3. **Ảnh 3 (Mục Bắt đầu tại đây):** Xóa bỏ hoàn toàn cụm "Bắt đầu tại đây" (Thẻ ghi nhớ, Trò chơi) ở sidebar.
+4. **Ảnh 4 (Nút 3 gạch ngang `☰`):** Thêm nút hamburger menu `☰` ở góc trên bên trái header (cạnh logo) để người học ấn ẩn/giấu (toggle collapse) thanh bên, mở rộng toàn bộ không gian học.
+5. **Ảnh 5 (Thao tác thư mục):** Xóa nguyên dải card thư mục nằm ngang và cụm Đổi tên/Xóa ở giữa trang chính. Chuyển toàn bộ thao tác chọn, đổi tên, xóa thư mục sang thao tác trực tiếp tại sidebar bên trái.
+6. **Ảnh 6 (Đồng bộ màu & Bỏ nút Thư mục header):** Xóa nút `[📁 Thư mục]` ở header. Thay toàn bộ màu tím copy Quizlet (`#4255ff`, `#edefff`) bằng màu đỏ chủ đạo của Light Theme (`var(--accent-blue) = #c0392b`).
+7. **Ảnh 7 (Gom gọn cụm Tạo/Import):** Xóa nút "Xuất thư mục (Excel)" (đã có trong Cài đặt); xóa "Thêm học phần từ bộ đã có"; gộp các nút tạo/import thành 1 nút duy nhất: `+ Tạo bộ từ mới` với menu lựa chọn sạch đẹp.
+8. **Ảnh 8 (Phòng thi Quiz):** Xóa badge chữ `Trắc nghiệm` và xóa nút `Thoát` trong header của QuizMode.
+9. **Ảnh 9 (Nút Play Flashcard):** Xóa nút Play tự động phát âm ở thanh điều khiển SRS.
+10. **Ảnh 10 (Giao diện phóng to):** Xóa nút `↺ Quay lại` ở thanh trên của Zen Focus mode (chỉ giữ nút Thoát và bộ đếm thẻ).
 ---
 
 ## 10. Phase 10 — Incremental Execution & Review Round: Tier 3 (B7, B9, B3)

@@ -70,7 +70,7 @@ test('modal CSS guards: overlay có overflow-y auto và margin auto trên dialog
   assert.match(css, /\.modal-dialog\s*\{[^}]*max-height:\s*calc\(100vh\s*-\s*48px\)/s, '.modal-dialog phải có max-height an toàn');
 });
 
-test('LibraryHome.jsx cấu trúc semantic và quản lý thư mục chuẩn', async () => {
+test('LibraryHome.jsx cấu trúc semantic và quản lý thư mục chuẩn tại sidebar', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
   const srcPath = (rel) => {
@@ -79,10 +79,10 @@ test('LibraryHome.jsx cấu trúc semantic và quản lý thư mục chuẩn', a
     return fs.existsSync(fromRoot) ? fromRoot : path.resolve(clean);
   };
   const jsx = fs.readFileSync(srcPath('src/components/LibraryHome.jsx'), 'utf8');
-  assert.match(jsx, /className="[^"]*lib-home[^"]*"/, 'phải có className lib-home');
-  assert.match(jsx, /className="[^"]*lib-folder-grid[^"]*"/, 'phải có className lib-folder-grid');
-  assert.match(jsx, /className="[^"]*lib-section-title[^"]*"/, 'phải có className lib-section-title');
-  assert.match(jsx, /lib-folder-tile/, 'phải có thẻ thư mục lib-folder-tile');
+  assert.match(jsx, /lib-home/, 'phải có className lib-home');
+  assert.match(jsx, /quizlet-sidebar/, 'phải có sidebar điều hướng thư mục');
+  assert.match(jsx, /quizlet-sidebar-folder-name/, 'phải có tên thư mục trong sidebar');
+  assert.match(jsx, /quizlet-sidebar-folder-actions/, 'phải có thao tác thư mục trực tiếp tại sidebar (Ảnh 5)');
 });
 
 test('SettingsModal.jsx có cơ chế dọn dẹp âm thanh (stopAudio) khi đóng modal hoặc đổi giọng thử', async () => {

@@ -950,18 +950,6 @@ function LearnMode({
           <div className="zen-focus-counter">
             <span>{reviewQueue.length > 0 ? Math.min(reviewedUnique + 1, initialQueueCount || 1) : initialQueueCount || 0} / {initialQueueCount || set?.cards?.length || 1}</span>
           </div>
-
-          <button
-            type="button"
-            className="zen-undo-btn"
-            onClick={handleUndo}
-            disabled={!canUndo}
-            title="Quay lại 1 thẻ trước (Ctrl+Z hoặc Backspace)"
-            aria-label="Quay lại 1 thẻ trước"
-          >
-            <RotateCcw size={16} />
-            <span style={{ fontSize: 13, fontWeight: 600 }}>Quay lại</span>
-          </button>
         </div>
       )}
 

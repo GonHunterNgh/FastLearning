@@ -37,6 +37,8 @@ export default function Header({
   onOpenFeedback,
   onOpenAnalytics,
   onOpenLibrary = () => {},
+  onToggleSidebar = null,
+  isSidebarCollapsed = false,
 }) {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
@@ -144,6 +146,29 @@ export default function Header({
     <header className="app-header">
       <div className="header-container">
         <div className="header-left">
+          {onToggleSidebar && (
+            <button
+              type="button"
+              className="btn btn-icon btn-ghost header-sidebar-toggle"
+              onClick={onToggleSidebar}
+              title={isSidebarCollapsed ? 'Hiện thanh điều hướng' : 'Ẩn/Giấu thanh điều hướng'}
+              aria-label="Ẩn hoặc hiện thanh bên"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: 36,
+                height: 36,
+                padding: 0,
+                borderRadius: 8,
+                marginRight: 4,
+                flexShrink: 0,
+              }}
+            >
+              <Menu size={20} />
+            </button>
+          )}
+
           <div className="logo-brand" onClick={onOpenLibrary} style={{ cursor: 'pointer' }}>
             <img src="/logo.png" alt="QuizFast Logo" className="logo-icon-img" />
             <span>QuizFast</span>
@@ -317,23 +342,6 @@ export default function Header({
         <div className="header-right">
           {/* Desktop Actions (Hidden on screens <= 768px via CSS) */}
           <div className="header-desktop-actions">
-            <div style={{ display: 'flex', alignItems: 'center' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={onOpenFolders}
-                title="Quản lý thư mục học phần"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                }}
-              >
-                <Folder size={17} color={activeFolder ? (activeFolder.color || 'var(--accent-blue)') : '#939bb4'} />
-                <span>Thư mục</span>
-              </button>
-            </div>
-
             {/* Unified Create / Import Dropdown */}
             <div className="header-create-wrapper" ref={createMenuRef} style={{ position: 'relative' }}>
               <button

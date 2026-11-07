@@ -19,6 +19,7 @@ export default function LibraryHome({
   onCreateFolder, onRenameFolder, onDeleteFolder, onMoveSets,
   onDeleteSet, onRenameSet, onCreateSet, onOpenCreateVocab, onOpenImport,
   onUpdateSet, onOpenNotifications, currentUser,
+  isSidebarCollapsed = false,
 }) {
   const [isCreating, setIsCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -34,9 +35,23 @@ export default function LibraryHome({
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'due' | 'unlearned'
   const [sidebarTab, setSidebarTab] = useState('home'); // 'home' | 'library'
   const [carouselIndex, setCarouselIndex] = useState(0);
+  const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
+  const createMenuRef = useRef(null);
   const carouselRef = useRef(null);
   const { confirmDialog } = useConfirm();
   const todayStr = useMemo(() => getTodayDateString(), []);
+
+  useEffect(() => {
+    function handleClickOutside(e) {
+      if (createMenuRef.current && !createMenuRef.current.contains(e.target)) {
+        setIsCreateMenuOpen(false);
+      }
+    }
+    if (isCreateMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => document.removeEventListener('mousedown', handleClickOutside);
+    }
+  }, [isCreateMenuOpen]);
 
   const activeFolder = folders.find((f) => f.id === activeFolderId) || folders[0] || null;
 
@@ -195,103 +210,170 @@ export default function LibraryHome({
   };
 
   return (
-    <div className="lib-home quizlet-dashboard-layout">
-      {/* Left Sidebar Navigation (Quizlet Home Style - Ảnh 1) */}
-      <aside className="quizlet-sidebar" aria-label="Điều hướng trang chủ">
-        <div className="quizlet-sidebar-group">
-          <button
-            type="button"
-            className={`quizlet-sidebar-item ${sidebarTab === 'home' ? 'active' : ''}`}
-            onClick={() => setSidebarTab('home')}
-          >
-            <Home size={18} />
-            <span>Trang chủ</span>
-          </button>
-          <button
-            type="button"
-            className={`quizlet-sidebar-item ${sidebarTab === 'library' ? 'active' : ''}`}
-            onClick={() => {
-              setSidebarTab('library');
-              const el = document.getElementById('quizlet-recent-section');
-              if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth' });
-            }}
-          >
-            <Folder size={18} />
-            <span>Thư viện của bạn</span>
-          </button>
-          <button
-            type="button"
-            className="quizlet-sidebar-item"
-            onClick={() => {
-              if (onOpenNotifications) {
-                onOpenNotifications();
-              } else {
-                setStatusFilter((prev) => (prev === 'due' ? 'all' : 'due'));
-              }
-            }}
-          >
-            <Bell size={18} />
-            <span>Thông báo</span>
-          </button>
-        </div>
+    <div className={"lib-home quizlet-dashboard-layout" + (isSidebarCollapsed ? " sidebar-collapsed" : "")}>
+      {/* Left Sidebar Navigation */}
+      {!isSidebarCollapsed && (
+        <aside className="quizlet-sidebar" aria-label="Điều hướng trang chủ">
+          <div className="quizlet-sidebar-group">
+            <button
+              type="button"
+              className={`quizlet-sidebar-item ${sidebarTab === 'home' ? 'active' : ''}`}
+              onClick={() => setSidebarTab('home')}
+            >
+              <Home size={18} />
+              <span>Trang chủ</span>
+            </button>
+            <button
+              type="button"
+              className={`quizlet-sidebar-item ${sidebarTab === 'library' ? 'active' : ''}`}
+              onClick={() => {
+                setSidebarTab('library');
+                const el = document.getElementById('quizlet-recent-section');
+                if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth' });
+              }}
+            >
+              <Folder size={18} />
+              <span>Thư viện của bạn</span>
+            </button>
+            <button
+              type="button"
+              className="quizlet-sidebar-item"
+              onClick={() => {
+                if (onOpenNotifications) {
+                  onOpenNotifications();
+                } else {
+                  setStatusFilter((prev) => (prev === 'due' ? 'all' : 'due'));
+                }
+              }}
+            >
+              <Bell size={18} />
+              <span>Thông báo</span>
+            </button>
+          </div>
 
-        <div className="quizlet-sidebar-divider" />
+          <div className="quizlet-sidebar-divider" />
 
-        <div className="quizlet-sidebar-group">
-          <div className="quizlet-sidebar-heading">Bắt đầu tại đây</div>
-          <button
-            type="button"
-            className="quizlet-sidebar-item"
-            onClick={() => {
-              const target = activeSet || visibleSets[0] || sets[0];
-              if (target && onOpenSet) onOpenSet(target.id, 'due');
-            }}
-          >
-            <Layers size={18} />
-            <span>Thẻ ghi nhớ</span>
-          </button>
-          <button
-            type="button"
-            className="quizlet-sidebar-item"
-            onClick={() => {
-              const target = activeSet || visibleSets[0] || sets[0];
-              if (target && onOpenSet) onOpenSet(target.id, 'match');
-            }}
-          >
-            <Gamepad2 size={18} />
-            <span>Trò chơi</span>
-          </button>
-        </div>
-
-        <div className="quizlet-sidebar-divider" />
-
-        <div className="quizlet-sidebar-group">
-          <div className="quizlet-sidebar-heading">Thư mục của bạn</div>
-          {folders.map((f) => {
-            const isSelected = f.id === (activeFolder?.id || activeFolderId);
-            return (
+          {/* Thư mục của bạn — Thao tác trực tiếp tại Sidebar (Ảnh 3, 5, 6) */}
+          <div className="quizlet-sidebar-group">
+            <div className="quizlet-sidebar-heading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span>Thư mục của bạn</span>
               <button
-                key={f.id}
                 type="button"
-                className={`quizlet-sidebar-item ${isSelected ? 'folder-active' : ''}`}
-                onClick={() => onOpenFolder && onOpenFolder(f.id)}
+                className="btn btn-ghost btn-xs"
+                onClick={() => setIsCreating((v) => !v)}
+                title="Tạo thư mục mới"
+                style={{ padding: '2px 6px', fontSize: 11 }}
               >
-                <Folder size={18} color={isSelected ? '#4255ff' : (f.color || 'currentColor')} />
-                <span className="quizlet-sidebar-folder-name">{f.name}</span>
-                <span className="quizlet-sidebar-folder-count">{folderCount(f)}</span>
+                <Plus size={13} />
               </button>
-            );
-          })}
-          <button
-            type="button"
-            className="quizlet-sidebar-item quizlet-sidebar-new-folder"
-            onClick={() => setIsCreating((v) => !v)}
-          >
-            <Plus size={18} />
-            <span>Thư mục mới</span>
-          </button>
-        </div>
-      </aside>
+            </div>
+
+            {/* Form tạo thư mục mới ngay tại Sidebar */}
+            {isCreating && (
+              <form onSubmit={submitCreate} className="lib-inline-form" style={{ margin: '4px 0 8px 0', padding: 4 }}>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Tên thư mục mới..."
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  autoFocus
+                  style={{ fontSize: 12, padding: '4px 8px' }}
+                />
+                <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={!newName.trim()} style={{ fontSize: 11, padding: '2px 8px' }}>
+                    <Check size={12} />
+                    <span>Tạo</span>
+                  </button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setIsCreating(false)} style={{ fontSize: 11, padding: '2px 8px' }}>
+                    <X size={12} />
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {folders.length === 0 && (
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', padding: '6px 8px' }}>
+                Bạn chưa có thư mục nào. Hãy tạo thư mục đầu tiên để bắt đầu thêm học phần!
+              </div>
+            )}
+
+            {folders.map((f) => {
+              const isSelected = f.id === (activeFolder?.id || activeFolderId);
+              if (editingId === f.id) {
+                return (
+                  <form key={f.id} onSubmit={submitRename} className="lib-inline-form" style={{ padding: '4px 6px', margin: '4px 0' }}>
+                    <input
+                      type="text"
+                      className="form-input"
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      autoFocus
+                      style={{ fontSize: 12, padding: '4px 6px' }}
+                    />
+                    <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
+                      <button type="submit" className="btn btn-primary btn-sm" disabled={!editName.trim()} style={{ fontSize: 11, padding: '2px 8px' }}>
+                        <Check size={12} />
+                      </button>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingId(null)} style={{ fontSize: 11, padding: '2px 8px' }}>
+                        <X size={12} />
+                      </button>
+                    </div>
+                  </form>
+                );
+              }
+              return (
+                <div
+                  key={f.id}
+                  className={`quizlet-sidebar-item-row ${isSelected ? 'folder-active' : ''}`}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderRadius: 8 }}
+                >
+                  <button
+                    type="button"
+                    className={`quizlet-sidebar-item ${isSelected ? 'folder-active' : ''}`}
+                    onClick={() => onOpenFolder && onOpenFolder(f.id)}
+                    style={{ flex: 1, minWidth: 0, paddingRight: 4 }}
+                  >
+                    <Folder size={18} color={isSelected ? 'var(--accent-blue)' : (f.color || 'currentColor')} />
+                    <span className="quizlet-sidebar-folder-name">{f.name}</span>
+                    <span className="quizlet-sidebar-folder-count">{folderCount(f)}</span>
+                  </button>
+                  {isSelected && (
+                    <div className="quizlet-sidebar-folder-actions" style={{ display: 'flex', alignItems: 'center', gap: 2, paddingRight: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon btn-xs"
+                        title="Đổi tên thư mục"
+                        onClick={(e) => { e.stopPropagation(); setEditingId(f.id); setEditName(f.name); }}
+                        style={{ padding: 4 }}
+                      >
+                        <Pencil size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon btn-xs lib-danger"
+                        title="Xóa thư mục"
+                        onClick={(e) => { e.stopPropagation(); handleDeleteFolder(f); }}
+                        style={{ padding: 4 }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              className="quizlet-sidebar-item quizlet-sidebar-new-folder"
+              onClick={() => setIsCreating((v) => !v)}
+            >
+              <Plus size={18} />
+              <span>Thư mục mới</span>
+            </button>
+          </div>
+        </aside>
+      )}
 
       {/* Main Content Area */}
       <div className="quizlet-dashboard-main">
@@ -365,7 +447,7 @@ export default function LibraryHome({
                             />
                           </div>
                           <div className="quizlet-jump-progress-label">
-                            Đã sắp xếp {sorted}/{total} thẻ
+                            Đã học được {sorted}/{total} thẻ
                           </div>
                         </div>
 
@@ -375,28 +457,8 @@ export default function LibraryHome({
                             className="quizlet-jump-cta-btn"
                             onClick={() => onOpenSet && onOpenSet(s.id)}
                           >
-                            {sorted > 0 ? 'Tiếp tục' : 'Tiếp tục'}
+                            Tiếp tục
                           </button>
-                        </div>
-                      </div>
-
-                      {/* Decorative Flashcard Illustration (matching Ảnh 1 right side) */}
-                      <div
-                        className="quizlet-jump-art"
-                        aria-hidden="true"
-                        onClick={() => onOpenSet && onOpenSet(s.id)}
-                      >
-                        <div className="quizlet-art-backdrop">
-                          <div className="quizlet-art-card card-left">
-                            <span>✕</span>
-                          </div>
-                          <div className="quizlet-art-card card-right">
-                            <span>✓</span>
-                            <div className="quizlet-art-lines">
-                              <span />
-                              <span />
-                            </div>
-                          </div>
                         </div>
                       </div>
                     </div>
@@ -432,226 +494,91 @@ export default function LibraryHome({
           </section>
         )}
 
-        {/* Folder Strip & Creation Form */}
-        <div className="lib-section-head" style={{ marginTop: 8 }}>
-          <div className="lib-section-title" style={{ marginBottom: 0 }}>Thư mục</div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => setIsCreating((v) => !v)}
-          >
-            <Plus size={14} />
-            <span>Thư mục</span>
-          </button>
+        {/* Cụm hành động Tạo bộ từ mới duy nhất (Ảnh 7) */}
+        <div className="lib-unified-action-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', margin: '14px 0 18px 0' }}>
+          <div className="lib-create-wrapper" ref={createMenuRef} style={{ position: 'relative' }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setIsCreateMenuOpen((prev) => !prev)}
+              title="Tạo bộ từ mới"
+              aria-expanded={isCreateMenuOpen}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', borderRadius: 999, fontWeight: 700, fontSize: 14 }}
+            >
+              <Plus size={18} />
+              <span>Tạo bộ từ mới</span>
+            </button>
+
+            {isCreateMenuOpen && (
+              <div
+                className="header-create-dropdown"
+                style={{
+                  position: 'absolute',
+                  top: 'calc(100% + 8px)',
+                  left: 0,
+                  minWidth: 260,
+                  zIndex: 60,
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 12,
+                  boxShadow: 'var(--shadow-card)',
+                  padding: 6,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                <button
+                  type="button"
+                  className="header-create-item"
+                  onClick={() => {
+                    setIsCreateMenuOpen(false);
+                    if (onCreateSet) onCreateSet();
+                  }}
+                  style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 8, border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', width: '100%' }}
+                >
+                  <PlusCircle size={18} color="var(--accent-blue)" style={{ flexShrink: 0 }} />
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>Tạo học phần mới</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Tự soạn danh sách từ vựng và định nghĩa</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className="header-create-item"
+                  onClick={() => {
+                    setIsCreateMenuOpen(false);
+                    if (onOpenCreateVocab) onOpenCreateVocab();
+                  }}
+                  style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 8, border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', width: '100%' }}
+                >
+                  <Sparkles size={18} color="#10b981" style={{ flexShrink: 0 }} />
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>Tạo bộ từ vựng (AI)</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Nhập chủ đề để AI tự động soạn từ & ví dụ</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className="header-create-item"
+                  onClick={() => {
+                    setIsCreateMenuOpen(false);
+                    if (onOpenImport) onOpenImport();
+                  }}
+                  style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 8, border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', width: '100%' }}
+                >
+                  <FolderPlus size={18} color="#f59e0b" style={{ flexShrink: 0 }} />
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>Nhập từ Quizlet / Sheet</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Dán link Quizlet hoặc file Excel / CSV</div>
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
-
-        {isCreating && (
-          <form onSubmit={submitCreate} className="lib-inline-form">
-            <input
-              type="text"
-              className="form-input"
-              placeholder="Tên thư mục mới..."
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              autoFocus
-            />
-            <button type="submit" className="btn btn-primary btn-sm" disabled={!newName.trim()}>
-              <Check size={14} />
-              <span>Thêm</span>
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setIsCreating(false)}>
-              <X size={14} />
-            </button>
-          </form>
-        )}
-
-        {folders.length === 0 ? (
-          <div className="lib-empty-box" style={{ margin: '12px 0 24px' }}>
-            <div className="lib-empty-text">
-              Bạn chưa có thư mục nào. Hãy tạo thư mục đầu tiên để bắt đầu thêm học phần!
-            </div>
-            {!isCreating && (
-              <div className="lib-action-bar" style={{ justifyContent: 'center', marginTop: 10 }}>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => setIsCreating(true)}
-                >
-                  <Plus size={14} />
-                  <span>Tạo thư mục đầu tiên</span>
-                </button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="lib-folder-grid">
-            {folders.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                className={`lib-folder-tile${f.id === (activeFolder?.id || activeFolderId) ? ' selected' : ''}`}
-                onClick={() => onOpenFolder && onOpenFolder(f.id)}
-              >
-                <span className="lib-folder-dot" style={{ background: f.color || 'var(--accent-blue)' }} />
-                <span className="lib-folder-name">{f.name}</span>
-                <span className="lib-folder-count">{folderCount(f)} bộ</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {activeFolder && (
-          <div className="lib-folder-head">
-            {editingId === activeFolder.id ? (
-              <form onSubmit={submitRename} className="lib-inline-form" style={{ flex: 1 }}>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  autoFocus
-                />
-                <button type="submit" className="btn btn-primary btn-sm" disabled={!editName.trim()}>
-                  <Check size={14} />
-                </button>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingId(null)}>
-                  <X size={14} />
-                </button>
-              </form>
-            ) : (
-              <>
-                <span className="lib-folder-dot" style={{ background: activeFolder.color || 'var(--accent-blue)' }} />
-                <span className="lib-folder-head-name">{activeFolder.name}</span>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  title="Đổi tên thư mục"
-                  onClick={() => { setEditingId(activeFolder.id); setEditName(activeFolder.name); }}
-                  style={{ fontSize: 12, padding: '4px 8px', gap: 4 }}
-                >
-                  <Pencil size={13} />
-                  <span>Đổi tên</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm lib-danger"
-                  title="Xóa thư mục"
-                  onClick={() => handleDeleteFolder(activeFolder)}
-                  style={{ fontSize: 12, padding: '4px 8px', gap: 4 }}
-                >
-                  <Trash2 size={13} />
-                  <span>Xóa</span>
-                </button>
-              </>
-            )}
-          </div>
-        )}
-
-        {activeFolder && (
-          <div className="lib-action-bar">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              title="Xuất toàn bộ học phần trong thư mục này ra file CSV / Excel"
-              onClick={() => handleExportFolder(activeFolder)}
-              style={{ color: 'var(--accent-blue)', borderColor: 'rgba(66, 85, 255, 0.3)' }}
-            >
-              <Download size={15} />
-              <span>Xuất thư mục (Excel)</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => onOpenCreateVocab && onOpenCreateVocab()}
-              style={{ color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.3)' }}
-            >
-              <Sparkles size={15} />
-              <span>Tạo bộ từ vựng (AI)</span>
-            </button>
-            <button
-              type="button"
-              className={`btn ${showPicker ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setShowPicker((v) => !v)}
-            >
-              <Plus size={15} />
-              <span>{showPicker ? '← Quay lại' : 'Thêm học phần từ bộ đã có'}</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => onCreateSet && onCreateSet()}
-            >
-              <PlusCircle size={15} />
-              <span>Tạo học phần mới</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => onOpenImport && onOpenImport()}
-            >
-              <FolderPlus size={15} />
-              <span>Nhập từ Quizlet / Sheet</span>
-            </button>
-          </div>
-        )}
-
-        {activeFolder && showPicker && (
-          <div className="lib-picker">
-            <div className="lib-picker-head">
-              <div>
-                <div className="lib-picker-title">Thêm học phần có sẵn vào &ldquo;{activeFolder.name}&rdquo;</div>
-                <div className="lib-picker-sub">Chạm để thêm vào, chạm lại để gỡ ra.</div>
-              </div>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setShowPicker(false)}
-              >
-                Xong
-              </button>
-            </div>
-            {sets.length > 4 && (
-              <div style={{ position: 'relative' }}>
-                <Search
-                  size={14}
-                  color="#939bb4"
-                  style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }}
-                />
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="Tìm kiếm học phần..."
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  style={{ paddingLeft: 32, fontSize: 16 }}
-                />
-              </div>
-            )}
-            <div className="lib-picker-list">
-              {pickerSets.length === 0 ? (
-                <div className="lib-empty-text">Không tìm thấy học phần nào phù hợp.</div>
-              ) : (
-                pickerSets.map((s) => {
-                  const assigned = (activeFolder.setIds || []).includes(s.id);
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      className={`lib-check-row${assigned ? ' assigned' : ''}`}
-                      onClick={() => onToggleSetInFolder && onToggleSetInFolder(activeFolder.id, s.id)}
-                    >
-                      <span className="lib-check-box">{assigned ? <Check size={14} /> : null}</span>
-                      <span className="lib-check-text">
-                        <span className="lib-set-title">{s.title}</span>
-                        <span className="lib-set-meta">{s.cards?.length || 0} thẻ</span>
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        )}
 
         {/* Section 2: "Gần đây" (Recent / Folder Sets 2-Column Grid — Ảnh 1) */}
         <div

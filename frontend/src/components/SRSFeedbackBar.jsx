@@ -91,18 +91,6 @@ function SRSFeedbackBar({
             <Shuffle size={18} />
           </button>
 
-          {toggleAutoPlay && (
-            <button
-              type="button"
-              className={`quizlet-action-round-btn ${autoPlay ? 'active' : ''}`}
-              onClick={toggleAutoPlay}
-              title={autoPlay ? 'Dừng tự động phát âm' : 'Bật tự động phát âm (Play)'}
-              aria-label={autoPlay ? 'Dừng tự động phát âm' : 'Bật tự động phát âm (Play)'}
-            >
-              {autoPlay ? <Pause size={17} /> : <Play size={17} />}
-            </button>
-          )}
-
           {onOpenSettings && (
             <button
               type="button"
