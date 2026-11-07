@@ -1252,9 +1252,12 @@ body {
 }
 
 .zen-back-btn {
-  min-height: 40px;
-  padding: 0 16px;
-  border-radius: 999px;
+  width: auto !important;
+  min-width: 44px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 14px !important;
+  border-radius: 999px !important;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid var(--border-color);
   color: var(--text-primary);
@@ -4739,11 +4742,17 @@ select:focus {
     min-height: 44px !important;
   }
 
-  /* Header adjustments */
+  /* Header adjustments & iPhone Dynamic Island / Safe Area Top */
+  .app-header {
+    padding-top: env(safe-area-inset-top, 0px) !important;
+    height: auto !important;
+  }
+
   .header-container {
-    padding: 0 12px;
+    padding: 8px 12px !important;
     gap: 8px;
-    height: 56px;
+    min-height: 54px;
+    height: auto !important;
   }
 
   .header-left {
@@ -10179,7 +10188,13 @@ select:focus {
 }
 
 @media (max-width: 768px) {
+  /* Cho phép nút hamburger hiển thị chuẩn trên màn hình nhỏ */
   .mobile-menu-toggle {
+    display: flex !important;
+  }
+
+  /* Ẩn nút toggle sidebar desktop trên màn hình nhỏ để tránh trùng lặp nút */
+  .header-sidebar-toggle {
     display: none !important;
   }
 
@@ -10199,4 +10214,52 @@ select:focus {
   .quizlet-sort-pill {
     display: none;
   }
+
+  /* Đổi thẻ học phần sang xếp dọc trên mobile để tên bộ không bị ép cụt 71px */
+  .quizlet-recent-item {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+    padding: 12px !important;
+  }
+
+  .quizlet-recent-clickable {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .lib-set-info {
+    flex: 1 !important;
+    min-width: 0 !important;
+  }
+
+  .lib-set-title {
+    white-space: normal !important; /* Cho phép tiêu đề xuống dòng tự nhiên thay vì bị cắt cụt I... */
+    font-size: 15px !important;
+    line-height: 1.35 !important;
+  }
+
+  /* Đưa hàng nút thao tác (+ Ví dụ, Sửa, Xoá) xuống hàng phụ */
+  .lib-row-actions {
+    width: 100% !important;
+    justify-content: flex-end !important;
+    padding-top: 8px !important;
+    margin-left: 0 !important;
+    border-top: 1px dashed var(--border-color, rgba(255, 255, 255, 0.1)) !important;
+  }
+
+  /* Thanh điều khiển SRS đáy màn hình trong chế độ Focus */
+  .zen-focus-active .srs-action-bar-wrapper {
+    max-width: 100% !important;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .srs-rating-buttons-grid {
+    gap: 8px !important;
+  }
+
+  /* ==========================================================================
+     MÈO LÀ LINH VẬT - TUYỆT ĐỐI GIỮ NGUYÊN POPCAT THEO YÊU CẦU CỦA THOẠI
+     Không ẩn, không can thiệp vào component hay animation của chú mèo!
+     ========================================================================== */
 }

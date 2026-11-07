@@ -151,9 +151,7 @@ export default function Header({
               type="button"
               className="btn btn-icon btn-ghost header-sidebar-toggle"
               onClick={(e) => {
-                if (typeof window !== 'undefined' && window.innerWidth <= 768) {
-                  setIsDrawerOpen((prev) => !prev);
-                } else if (onToggleSidebar) {
+                if (onToggleSidebar) {
                   onToggleSidebar(e);
                 }
               }}
