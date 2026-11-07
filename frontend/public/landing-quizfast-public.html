@@ -1757,11 +1757,11 @@
           </div>
 
           <!-- Study Mode Tabs -->
-          <div class="stage-mode-tabs">
-            <button type="button" class="stage-mode-tab active">Thẻ ghi nhớ 3D</button>
-            <button type="button" class="stage-mode-tab" onclick="scrollToDecks()">Ghép thẻ</button>
-            <button type="button" class="stage-mode-tab" onclick="scrollToDecks()">Chính tả</button>
-            <button type="button" class="stage-mode-tab" onclick="scrollToDecks()">Kiểm tra</button>
+          <div class="stage-mode-tabs" id="stageModeTabs">
+            <button type="button" class="stage-mode-tab active" id="stageTabFlashcard" onclick="switchStageMode('flashcard')">Thẻ ghi nhớ 3D</button>
+            <button type="button" class="stage-mode-tab" id="stageTabMatch" onclick="switchStageMode('match')">Ghép thẻ</button>
+            <button type="button" class="stage-mode-tab" id="stageTabSpelling" onclick="switchStageMode('spelling')">Chính tả</button>
+            <button type="button" class="stage-mode-tab" id="stageTabQuiz" onclick="switchStageMode('quiz')">Kiểm tra</button>
           </div>
 
           <!-- Progress and Streak Bar -->
@@ -1773,7 +1773,7 @@
             <span class="stage-streak-badge" id="stageStreakBadge">🔥 7 ngày</span>
           </div>
 
-          <!-- 3D Card Stage Area -->
+          <!-- Multi-Mode Stage Area -->
           <div class="stage-card-stage" id="stageCardViewport">
             <!-- Simulated Cursor -->
             <div class="stageshow-cursor" id="stageshowCursor" aria-hidden="true">
@@ -1783,60 +1783,175 @@
               <span class="cursor-click-ring" id="cursorClickRing"></span>
             </div>
 
-            <!-- 3D Card Container with preserve-3d -->
-            <div class="stage-card-inner" id="stageCardInner" onclick="toggleStageCardFlip()">
-              <!-- FRONT FACE -->
-              <div class="stage-card-face stage-face-front">
-                <div class="stage-face-topbar">
-                  <span class="stage-set-tag">📚 Từ vựng thực tế</span>
-                  <div class="stage-top-actions">
-                    <button type="button" class="stage-audio-btn" id="stageAudioBtn" onclick="handleStageSpeakerClick(event)" title="Phát âm AI chuẩn bản xứ">
-                      <span>🔊</span>
-                      <span class="stage-audio-label">Phát âm</span>
-                      <span class="stage-soundwave" id="stageSoundwave">
-                        <span></span><span></span><span></span>
-                      </span>
-                    </button>
-                    <button type="button" class="stage-star-btn" id="stageStarBtn" onclick="event.stopPropagation();" title="Đánh dấu sao">★</button>
+            <!-- VIEW 1: FLASHCARD (Active by default) -->
+            <div class="stage-subview active" id="stageViewFlashcard">
+              <!-- 3D Card Container with preserve-3d -->
+              <div class="stage-card-inner" id="stageCardInner" onclick="toggleStageCardFlip()">
+                <!-- FRONT FACE -->
+                <div class="stage-card-face stage-face-front">
+                  <div class="stage-face-topbar">
+                    <span class="stage-set-tag">📚 Từ vựng thực tế</span>
+                    <div class="stage-top-actions">
+                      <button type="button" class="stage-audio-btn" id="stageAudioBtn" onclick="handleStageSpeakerClick(event)" title="Phát âm AI chuẩn bản xứ">
+                        <span>🔊</span>
+                        <span class="stage-audio-label">Phát âm</span>
+                        <span class="stage-soundwave" id="stageSoundwave">
+                          <span></span><span></span><span></span>
+                        </span>
+                      </button>
+                      <button type="button" class="stage-star-btn" id="stageStarBtn" onclick="event.stopPropagation();" title="Đánh dấu sao">★</button>
+                    </div>
+                  </div>
+
+                  <div class="stage-card-body" id="stageCardBody">
+                    <h2 class="stage-card-term" id="stageCardTerm">persist</h2>
+                    <div class="stage-card-meta">
+                      <span class="stage-card-pos" id="stageCardPos">(v.)</span>
+                      <span class="stage-card-ipa" id="stageCardIpa">/pəˈsɪst/</span>
+                    </div>
+                    <div class="stage-card-phrase" id="stageCardPhrase">Cụm từ: persist in doing something, persist with</div>
+                  </div>
+
+                  <div class="stage-face-footer">
+                    <span class="stage-srs-status" id="stageSrsBadge">SRS Cấp độ 3</span>
+                    <span class="stage-flip-hint">👆 Bấm vào thẻ để lật xem giải nghĩa</span>
                   </div>
                 </div>
 
-                <div class="stage-card-body" id="stageCardBody">
-                  <h2 class="stage-card-term" id="stageCardTerm">persist</h2>
-                  <div class="stage-card-meta">
-                    <span class="stage-card-pos" id="stageCardPos">(v.)</span>
-                    <span class="stage-card-ipa" id="stageCardIpa">/pəˈsɪst/</span>
+                <!-- BACK FACE -->
+                <div class="stage-card-face stage-face-back">
+                  <div class="stage-face-topbar">
+                    <span class="stage-set-tag">💡 Giải nghĩa & Ví dụ ngữ cảnh</span>
+                    <span class="stage-srs-status" id="stageCardSrsLabel">Giai đoạn 3 (Ôn sau 3 ngày)</span>
                   </div>
-                  <div class="stage-card-phrase" id="stageCardPhrase">Cụm từ: persist in doing something, persist with</div>
-                </div>
 
-                <div class="stage-face-footer">
-                  <span class="stage-srs-status" id="stageSrsBadge">SRS Cấp độ 3</span>
-                  <span class="stage-flip-hint">👆 Bấm vào thẻ để lật xem giải nghĩa</span>
+                  <div class="stage-card-body">
+                    <h3 class="stage-card-meaning" id="stageCardMeaning">Kiên trì, bền bỉ, không bỏ cuộc dù khó khăn.</h3>
+                    <div class="stage-example-box">
+                      <div class="stage-example-en" id="stageCardExampleEn">"If the symptoms persist, consult your doctor."</div>
+                      <div class="stage-example-vi" id="stageCardExampleVi">(Nếu các triệu chứng vẫn kéo dài, hãy tham khảo ý kiến bác sĩ)</div>
+                    </div>
+                  </div>
+
+                  <div class="stage-face-footer">
+                    <span class="stage-flip-hint">👆 Bấm lật lại mặt trước</span>
+                    <div class="stage-srs-actions" onclick="event.stopPropagation();">
+                      <button type="button" class="stage-btn-unlearned" id="stageBtnUnlearned" onclick="handleStageRateClick(event, 'unlearned')">✕ Chưa thuộc</button>
+                      <button type="button" class="stage-btn-learned" id="stageBtnLearned" onclick="handleStageRateClick(event, 'learned')">✓ Đã thuộc (+1 ngày)</button>
+                    </div>
+                  </div>
                 </div>
               </div>
+            </div>
 
-              <!-- BACK FACE -->
-              <div class="stage-card-face stage-face-back">
-                <div class="stage-face-topbar">
-                  <span class="stage-set-tag">💡 Giải nghĩa & Ví dụ ngữ cảnh</span>
-                  <span class="stage-srs-status" id="stageCardSrsLabel">Giai đoạn 3 (Ôn sau 3 ngày)</span>
-                </div>
-
-                <div class="stage-card-body">
-                  <h3 class="stage-card-meaning" id="stageCardMeaning">Kiên trì, bền bỉ, không bỏ cuộc dù khó khăn.</h3>
-                  <div class="stage-example-box">
-                    <div class="stage-example-en" id="stageCardExampleEn">"If the symptoms persist, consult your doctor."</div>
-                    <div class="stage-example-vi" id="stageCardExampleVi">(Nếu các triệu chứng vẫn kéo dài, hãy tham khảo ý kiến bác sĩ)</div>
+            <!-- VIEW 2: MATCH (Ghép thẻ) -->
+            <div class="stage-subview" id="stageViewMatch">
+              <div class="stage-match-container">
+                <div class="stage-match-header">
+                  <div class="stage-match-timer-badge">
+                    <span>⏱️</span>
+                    <span id="stageMatchTimer">0:04.2</span>
+                    <span class="stage-match-penalty" id="stageMatchPenalty" style="display:none;">+1.0s</span>
+                  </div>
+                  <div class="stage-match-count">
+                    Đã ghép: <strong id="stageMatchCount">0</strong> / 3 cặp
                   </div>
                 </div>
 
-                <div class="stage-face-footer">
-                  <span class="stage-flip-hint">👆 Bấm lật lại mặt trước</span>
-                  <div class="stage-srs-actions" onclick="event.stopPropagation();">
-                    <button type="button" class="stage-btn-unlearned" id="stageBtnUnlearned" onclick="handleStageRateClick(event, 'unlearned')">✕ Chưa thuộc</button>
-                    <button type="button" class="stage-btn-learned" id="stageBtnLearned" onclick="handleStageRateClick(event, 'learned')">✓ Đã thuộc (+1 ngày)</button>
+                <div class="stage-match-grid" id="stageMatchGrid">
+                  <div class="stage-match-card" id="matchCard1" onclick="handleStageMatchCardClick(this)" data-pair="persist">
+                    <span class="stage-match-word">persist</span>
                   </div>
+                  <div class="stage-match-card" id="matchCard2" onclick="handleStageMatchCardClick(this)" data-pair="ephemeral">
+                    <span class="stage-match-def">phù du, ngắn ngủi</span>
+                  </div>
+                  <div class="stage-match-card" id="matchCard3" onclick="handleStageMatchCardClick(this)" data-pair="resilience">
+                    <span class="stage-match-word">resilience</span>
+                  </div>
+                  <div class="stage-match-card" id="matchCard4" onclick="handleStageMatchCardClick(this)" data-pair="persist">
+                    <span class="stage-match-def">kiên trì, bền bỉ</span>
+                  </div>
+                  <div class="stage-match-card" id="matchCard5" onclick="handleStageMatchCardClick(this)" data-pair="ephemeral">
+                    <span class="stage-match-word">ephemeral</span>
+                  </div>
+                  <div class="stage-match-card" id="matchCard6" onclick="handleStageMatchCardClick(this)" data-pair="resilience">
+                    <span class="stage-match-def">sự kiên cường</span>
+                  </div>
+                </div>
+
+                <div class="stage-match-victory" id="stageMatchVictory">
+                  <span style="font-size: 28px;">👑</span>
+                  <strong style="color: #0f172a; font-size: 16px;">KỶ LỤC MỚI: 4.8 GIÂY!</strong>
+                  <span style="font-size: 12.5px; color: #64748b;">Bạn đã ghép nối chuẩn xác cả 3 cặp từ vựng.</span>
+                  <button type="button" class="stage-btn-learned" style="margin-top: 6px;" onclick="resetStageMatchGame()">🔄 Chơi lại ván mới</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- VIEW 3: SPELLING (Chính tả) -->
+            <div class="stage-subview" id="stageViewSpelling">
+              <div class="stage-spell-container">
+                <div class="stage-spell-audio-row">
+                  <button type="button" class="stage-spell-speaker-btn" id="stageSpellSpeaker" onclick="handleStageSpellAudioClick()">
+                    <span>🔊</span>
+                    <span>Nghe từ</span>
+                    <span class="stage-soundwave" id="stageSpellSoundwave"><span></span><span></span><span></span></span>
+                  </button>
+                  <span class="stage-spell-hint-pill">Gợi ý: 7 chữ cái (p......)</span>
+                </div>
+
+                <div class="stage-spell-context-card">
+                  <div class="stage-spell-sentence">
+                    "If the symptoms <span class="stage-spell-blank" id="stageSpellBlank">_______</span>, consult your doctor."
+                  </div>
+                  <div class="stage-spell-vi">
+                    (Kiên trì, bền bỉ, kéo dài không dứt)
+                  </div>
+                </div>
+
+                <div class="stage-spell-input-row">
+                  <input type="text" class="stage-spell-input" id="stageSpellInput" placeholder="Gõ từ bạn nghe được..." autocomplete="off" onkeydown="if(event.key==='Enter')handleStageSpellSubmit()">
+                  <button type="button" class="stage-spell-submit-btn" id="stageSpellSubmit" onclick="handleStageSpellSubmit()">Kiểm tra ↵</button>
+                </div>
+
+                <div class="stage-spell-banner" id="stageSpellBanner">
+                  <span>✓</span>
+                  <span>Chính xác tuyệt đối! (+10đ, 1st Try) — /pəˈsɪst/</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- VIEW 4: QUIZ (Kiểm tra) -->
+            <div class="stage-subview" id="stageViewQuiz">
+              <div class="stage-quiz-container">
+                <div class="stage-quiz-header">
+                  <span>Câu hỏi 3 / 10</span>
+                  <span class="stage-quiz-score-badge" id="stageQuizScore">Điểm: 250</span>
+                </div>
+
+                <div class="stage-quiz-question-box">
+                  <div class="stage-quiz-question-title">
+                    Từ nào đồng nghĩa với "kiên trì, bền bỉ"?
+                  </div>
+                  <div class="stage-quiz-question-hint">
+                    "Courage and _______ help overcome adversity."
+                  </div>
+                </div>
+
+                <div class="stage-quiz-options-grid" id="stageQuizOptions">
+                  <button type="button" class="stage-quiz-opt" id="stageQuizOptA" onclick="handleStageQuizSelect(this, false)">
+                    <span>A. ephemeral (phù du)</span>
+                  </button>
+                  <button type="button" class="stage-quiz-opt" id="stageQuizOptB" onclick="handleStageQuizSelect(this, true)">
+                    <span>B. persist (kiên trì)</span>
+                    <span id="quizBadgeB"></span>
+                  </button>
+                  <button type="button" class="stage-quiz-opt" id="stageQuizOptC" onclick="handleStageQuizSelect(this, false)">
+                    <span>C. vulnerable (dễ vỡ)</span>
+                  </button>
+                  <button type="button" class="stage-quiz-opt" id="stageQuizOptD" onclick="handleStageQuizSelect(this, false)">
+                    <span>D. stagnant (trì trệ)</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -1844,13 +1959,13 @@
 
           <!-- Interactive Bottom Control Bar -->
           <div class="stage-interactive-bar">
-            <div class="stage-word-pills">
+            <div class="stage-word-pills" id="stagePillsContainer">
               <span class="stage-pill active" id="stagePill0" onclick="switchSampleCard(0)">persist</span>
               <span class="stage-pill" id="stagePill1" onclick="switchSampleCard(1)">ephemeral</span>
               <span class="stage-pill" id="stagePill2" onclick="switchSampleCard(2)">resilience</span>
             </div>
-            <button type="button" class="stage-listen-demo-btn" onclick="playCurrentCardAudio()">
-              <span>🔊 Nghe giọng AI mẫu</span>
+            <button type="button" class="stage-listen-demo-btn" id="stageActionDemoBtn" onclick="handleStageActionDemo()">
+              <span id="stageActionDemoLabel">🔊 Nghe giọng AI mẫu</span>
             </button>
           </div>
         </div>
