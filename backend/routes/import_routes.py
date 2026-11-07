@@ -1,3 +1,4 @@
+import asyncio
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -107,16 +108,18 @@ async def cancel_quizlet_import(
     }
 
 @router.post("/api/phonetics/batch")
-@rate_limit(max_requests=60, window_seconds=60, endpoint_name="phonetics_batch")
+@rate_limit(max_requests=120, window_seconds=60, endpoint_name="phonetics_batch")
 async def get_phonetics_batch(req: PhoneticsBatchRequest, request: Request):
     if len(req.terms) > 50:
         raise HTTPException(status_code=400, detail="Tối đa 50 từ mỗi lần tra phiên âm.")
-    return {"success": True, "phonetics": get_batch_ipa(req.terms)}
+    phonetics = await asyncio.to_thread(get_batch_ipa, req.terms)
+    return {"success": True, "phonetics": phonetics}
 
 @router.get("/api/phonetics")
-@rate_limit(max_requests=60, window_seconds=60, endpoint_name="phonetics_single")
+@rate_limit(max_requests=120, window_seconds=60, endpoint_name="phonetics_single")
 async def get_single_phonetic(word: str, request: Request):
-    return {"word": word, "ipa": get_word_ipa(word)}
+    ipa = await asyncio.to_thread(get_word_ipa, word)
+    return {"word": word, "ipa": ipa}
 
 @router.post("/api/parse-google-sheet")
 @rate_limit(max_requests=10, window_seconds=60, endpoint_name="parse_google_sheet", bypass_authenticated=False)

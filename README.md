@@ -234,7 +234,7 @@ Dự án hiện đang vận hành chính thức trên máy chủ đám mây **Or
 ### 1. Kiến Trúc Triển Khai VPS
 - **Nginx**: Đóng vai trò Reverse Proxy, quản lý SSL/TLS và phục vụ file tĩnh đã được nén trước (`.gz` pre-compression).
 - **Systemd**: Quản lý dịch vụ nền `quizfast.service` chạy FastAPI dưới Uvicorn workers đa luồng (`uvloop` + `httptools`).
-- **CI/CD Tự Động**: Script `/opt/quizfast/quizfast-deploy.sh` kích hoạt qua systemd timer, tự động phát hiện commit mới từ nhánh `main`, thực thi `npm run build`, nén static file và khởi động lại dịch vụ không gián đoạn.
+- **Deploy Thủ Công (Theo Lệnh)**: Script `/opt/quizfast/quizfast-deploy.sh` được kích hoạt thủ công khi cần triển khai bản mới từ nhánh `main`, thực thi `npm run build`, nén static file và khởi động lại dịch vụ không gián đoạn. Auto-timer đã được tắt để bảo toàn môi trường.
 
 ### 2. File Dịch Vụ Systemd Mẫu (`/etc/systemd/system/quizfast.service`)
 ```ini

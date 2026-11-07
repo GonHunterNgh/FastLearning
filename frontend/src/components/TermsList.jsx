@@ -441,8 +441,8 @@ function TermsList({
           <span>Danh sách từ vựng</span>
           <span className="terms-count-badge">
             {searchQuery.trim() || filterStarred
-              ? `${filteredCards.length}/${cards.length} kết quả`
-              : cards.length}
+              ? `Tìm thấy ${filteredCards.length} / ${cards.length} từ`
+              : `${cards.length} từ`}
           </span>
         </div>
 

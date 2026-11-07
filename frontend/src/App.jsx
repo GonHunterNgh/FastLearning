@@ -233,13 +233,7 @@ export default function App() {
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
   const [isPushOnboardOpen, setIsPushOnboardOpen] = useState(false);
-  const [isVoiceOnboardOpen, setIsVoiceOnboardOpen] = useState(() => {
-    try {
-      return !localStorage.getItem('quizfast_user_voice_selected');
-    } catch (_) {
-      return false;
-    }
-  });
+  const [isVoiceOnboardOpen, setIsVoiceOnboardOpen] = useState(false);
   const currentUserRef = useRef(currentUser);
   useEffect(() => {
     currentUserRef.current = currentUser;
@@ -1658,7 +1652,8 @@ export default function App() {
           const updatedSets = [newSet, ...currentSets.filter((s) => s.id !== newSetId)];
           setsRef.current = updatedSets;
           setSets(updatedSets);
-          saveSets(updatedSets);
+          // Dùng scheduleSaveSets debounced trong vòng lặp để tránh O(N^2) JSON.stringify đơ trình duyệt di động
+          scheduleSaveSets(updatedSets);
 
           if (selectedFolderId) {
             const currentFolders = foldersRef.current;
@@ -1669,10 +1664,8 @@ export default function App() {
             setActiveFolderId(selectedFolderId);
           }
 
-          // Đồng bộ cuốn chiếu từng bộ mới lên cloud ngay khi tải xong
-          if (currentUserRef.current) {
-            syncUserData(updatedSets, foldersRef.current);
-          }
+          // Xóa bỏ syncUserData từng nhịp lặp (tránh O(N^2) delta diff trên mạng di động).
+          // Toàn bộ batch sẽ được syncUserData gom 1 lần duy nhất ở cuối batch (dòng 1727).
 
           completed.push({
             id: newSetId,
@@ -1725,6 +1718,7 @@ export default function App() {
     }
 
     if (completed.length > 0) {
+      saveSets(setsRef.current);
       if (lastCreatedSetId) {
         setActiveId(lastCreatedSetId);
         setActiveSetId(lastCreatedSetId);
@@ -1890,13 +1884,8 @@ export default function App() {
     setIsPushOnboardOpen(false);
   };
 
-  // Onboarding: mở HelpModal 1 lần đầu tiên (L16) — đặt sau khi dueSets tồn tại
+  // Onboarding: Trợ giúp luôn truy cập được qua icon '?' ở Header, không tự động bung đè màn hình
   const greetingVisible = Boolean(currentUser && isDailyGreetingOpen && dueSets.length > 0 && !isVoiceOnboardOpen && !isPushOnboardOpen);
-  useEffect(() => {
-    if (isHelpOpen || hasSeenHelp()) return;
-    if (greetingVisible || isVoiceOnboardOpen || isPushOnboardOpen) return; // chờ đóng modal trước
-    setIsHelpOpen(true);
-  }, [greetingVisible, isHelpOpen, isVoiceOnboardOpen, isPushOnboardOpen]);
 
   const handleCloseHelp = () => {
     setIsHelpOpen(false);

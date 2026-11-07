@@ -435,6 +435,12 @@ function Card3DContainer({
                     />
                   </div>
                 )}
+                {/* C12: English word and IPA hint on back to help mnemonic linkage */}
+                <div className="card-back-headword-hint" style={{ marginBottom: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: 0.7 }}>
+                  <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-secondary)' }}>{effectiveWord}</span>
+                  {effectivePos && <span style={{ fontSize: 11, color: '#7282ff', fontWeight: 600 }}>({effectivePos.tag})</span>}
+                  {displayIpa && <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontFamily: 'monospace' }}>{displayIpa}</span>}
+                </div>
                 <div className="card-def-text">{currentCard.definition}</div>
                 {effectiveExample && (
                   <div className="card-example-box" style={{ marginTop: 12 }}>
