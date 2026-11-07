@@ -124,7 +124,31 @@ export default function App() {
     }
     return migrated[0]?.id || null;
   });
-  const [showLibrary, setShowLibrary] = useState(() => isBootingInSafeMode);
+  const [showLibrary, setShowLibrary] = useState(() => {
+    if (isBootingInSafeMode) return true;
+    try {
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('open_set') || params.get('share_set') || params.get('set') || params.get('set_id')) {
+          return false;
+        }
+      }
+      if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('quizfast_in_study_view_v1') === '1') {
+        return false;
+      }
+    } catch {}
+    return true;
+  });
+
+  useEffect(() => {
+    try {
+      if (showLibrary) {
+        sessionStorage.removeItem('quizfast_in_study_view_v1');
+      } else {
+        sessionStorage.setItem('quizfast_in_study_view_v1', '1');
+      }
+    } catch {}
+  }, [showLibrary]);
   const [studyBoundaryKey, setStudyBoundaryKey] = useState(0);
   const modeSwitchGenerationRef = useRef(0);
   const [isHydrated, setIsHydrated] = useState(false);
@@ -509,7 +533,10 @@ export default function App() {
     if (options?.redirect !== false) {
       logout().catch((e) => console.error('Logout failed:', e));
     }
-    sessionStorage.setItem('explicit_logged_out', 'true');
+    try {
+      sessionStorage.setItem('explicit_logged_out', 'true');
+      sessionStorage.removeItem('quizfast_in_study_view_v1');
+    } catch {}
     clearAuthSession();
     setCurrentUser(null);
     setPendingUsersCount(0);
@@ -1960,6 +1987,7 @@ export default function App() {
       <Header
         sets={filteredSets}
         activeSetId={activeSet?.id}
+        hideSetSelector={showLibrary || isGameModeActive}
         onSelectSet={handleSelectSet}
         onOpenLibrary={() => { setShowLibrary(true); scrollToTop(); }}
         onOpenCreateSet={handleOpenCreateSet}
@@ -2111,52 +2139,54 @@ export default function App() {
             )}
 
 
-            {/* Set Overview Title & Actions */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
-              <h1
-                style={{
-                  fontSize: 26,
-                  fontWeight: 800,
-                  color: 'var(--text-primary)',
-                  letterSpacing: '-0.5px',
-                  margin: 0,
-                }}
-              >
-                {activeSet?.title}
-              </h1>
-              {activeSet && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={handleShareSet}
-                    title="Sao chép link chia sẻ học phần này để gửi cho người khác"
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, padding: '6px 14px' }}
-                  >
-                    <Share2 size={15} color="#4255ff" />
-                    <span>Chia sẻ link</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={handleDeleteActiveSet}
-                    title="Xóa vĩnh viễn học phần này"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      fontSize: 13,
-                      padding: '6px 12px',
-                      color: '#ff725b',
-                      borderColor: 'rgba(255, 114, 91, 0.3)',
-                    }}
-                  >
-                    <Trash2 size={15} color="#ff725b" />
-                    <span>Xóa</span>
-                  </button>
-                </div>
-              )}
-            </div>
+            {/* Set Overview Title & Actions (Only shown inside Study View, hidden on Home Dashboard) */}
+            {!showLibrary && (
+              <div className="study-set-header-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
+                <h1
+                  style={{
+                    fontSize: 26,
+                    fontWeight: 800,
+                    color: 'var(--text-primary)',
+                    letterSpacing: '-0.5px',
+                    margin: 0,
+                  }}
+                >
+                  {activeSet?.title}
+                </h1>
+                {activeSet && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={handleShareSet}
+                      title="Sao chép link chia sẻ học phần này để gửi cho người khác"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, padding: '6px 14px' }}
+                    >
+                      <Share2 size={15} color="#4255ff" />
+                      <span>Chia sẻ link</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={handleDeleteActiveSet}
+                      title="Xóa vĩnh viễn học phần này"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        fontSize: 13,
+                        padding: '6px 12px',
+                        color: '#ff725b',
+                        borderColor: 'rgba(255, 114, 91, 0.3)',
+                      }}
+                    >
+                      <Trash2 size={15} color="#ff725b" />
+                      <span>Xóa</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Mode Navigation Tabs (Học & Ôn tập / Ghép thẻ / Chính tả) */}
             {showLibrary ? (
@@ -2186,6 +2216,8 @@ export default function App() {
                 onOpenCreateVocab={handleOpenCreateVocab}
                 onOpenImport={handleOpenImport}
                 onUpdateSet={handleUpdateSet}
+                onOpenNotifications={() => setIsDailyGreetingOpen(true)}
+                currentUser={currentUser}
               />
             ) : (
             <>

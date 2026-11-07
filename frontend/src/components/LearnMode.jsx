@@ -182,6 +182,15 @@ function LearnMode({
     } catch {}
     return autoPlayDefault;
   });
+
+  const handleToggleAutoPlay = useCallback(() => {
+    const nextVal = !autoPlay;
+    setAutoPlay(nextVal);
+    try {
+      localStorage.setItem('fastlearning_autoplay', String(nextVal));
+    } catch {}
+    toast(nextVal ? 'Đã bật tự động phát âm.' : 'Đã tắt tự động phát âm.', { type: 'info', key: 'autoplay_toggle' });
+  }, [autoPlay]);
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [swipeDirection, setSwipeDirection] = useState(null);
@@ -1244,6 +1253,9 @@ function LearnMode({
             totalCards={totalCards}
             handleShuffle={handleShuffle}
             setIsFocusMode={setIsFocusMode}
+            onOpenSettings={onOpenSettings}
+            autoPlay={autoPlay}
+            toggleAutoPlay={handleToggleAutoPlay}
           />
 
           <StudyActionBar

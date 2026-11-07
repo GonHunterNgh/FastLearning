@@ -5,6 +5,7 @@ import { Zap, Plus, PlusCircle, Sparkles, Settings, Folder, Sun, Moon, LogIn, Lo
 export default function Header({
   sets = [],
   activeSetId,
+  hideSetSelector = false,
   onSelectSet,
   onOpenCreateSet,
   onOpenCreateVocab,
@@ -148,7 +149,16 @@ export default function Header({
             <span>QuizFast</span>
           </div>
 
-          <div className="set-selector-wrap" ref={setSelectorRef} style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
+          <div
+            className="set-selector-wrap"
+            ref={setSelectorRef}
+            style={{
+              display: hideSetSelector ? 'none' : 'flex',
+              alignItems: 'center',
+              gap: 6,
+              position: 'relative',
+            }}
+          >
             <button
               type="button"
               className={`set-select-btn ${isSetSelectorOpen ? 'active' : ''}`}

@@ -11,6 +11,7 @@ export const STORAGE_KEY_DELETED_FOLDERS = 'quizlet_deleted_folder_ids_v1';
 const STORAGE_KEY_HELP_SEEN = 'quizfast_help_seen_v1';
 const STORAGE_KEY_RECENT_LEARNED = 'quizlet_recent_learned_cards_v1';
 const STORAGE_KEY_SESSION_PROGRESS = 'quizfast_session_progress_v1';
+const STORAGE_KEY_SPELLING_PROGRESS = 'quizfast_spelling_progress_v1';
 
 export const AUXILIARY_CACHE_KEYS = [
   'quizfast_search_cache',
@@ -987,4 +988,133 @@ export function markHeroIntroSeen(userId) {
   try {
     localStorage.setItem(`quizfast_hero_intro_seen_${userId}`, 'true');
   } catch {}
+}
+
+function resolveSpellingProgressKey(setId) {
+  if (!setId || (typeof setId !== 'string' && typeof setId !== 'number')) return '';
+  const cleanSetId = String(setId).trim();
+  if (!cleanSetId) return '';
+  let uid = 'guest';
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const rawUser = localStorage.getItem('quizfast_user_v1');
+      if (rawUser) {
+        const user = JSON.parse(rawUser);
+        if (user && (user.id || user.username)) {
+          uid = String(user.id || user.username).trim();
+        }
+      }
+    }
+  } catch {}
+  return `${uid}:${cleanSetId}`;
+}
+
+export function getSpellingProgress(setId) {
+  if (typeof localStorage === 'undefined') return null;
+  const compositeKey = resolveSpellingProgressKey(setId);
+  if (!compositeKey) return null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_SPELLING_PROGRESS);
+    if (!raw) return null;
+    let all = null;
+    try {
+      all = JSON.parse(raw);
+    } catch {
+      try {
+        localStorage.removeItem(STORAGE_KEY_SPELLING_PROGRESS);
+      } catch {}
+      return null;
+    }
+    if (!all || typeof all !== 'object') return null;
+    const progress = all[compositeKey];
+    if (!progress || typeof progress !== 'object') return null;
+    if (!Array.isArray(progress.queueCardIds) || progress.queueCardIds.length === 0) return null;
+    const age = Date.now() - (progress.updatedAt || 0);
+    if (age > SESSION_PROGRESS_MAX_AGE_MS) {
+      delete all[compositeKey];
+      try {
+        localStorage.setItem(STORAGE_KEY_SPELLING_PROGRESS, JSON.stringify(all));
+      } catch {}
+      return null;
+    }
+    return {
+      queueCardIds: progress.queueCardIds.map((id) => String(id).trim()).filter(Boolean),
+      currentIndex: Math.max(0, Number(progress.currentIndex) || 0),
+      initialTotal: Math.max(1, Number(progress.initialTotal) || progress.queueCardIds.length),
+      firstTryCorrectCount: Math.max(0, Number(progress.firstTryCorrectCount) || 0),
+      attemptedFirstTimeIds: Array.isArray(progress.attemptedFirstTimeIds)
+        ? progress.attemptedFirstTimeIds.map((id) => String(id).trim()).filter(Boolean)
+        : [],
+      updatedAt: progress.updatedAt || Date.now(),
+    };
+  } catch (e) {
+    console.error('Error getting spelling progress', e);
+    return null;
+  }
+}
+
+export function saveSpellingProgress(setId, options = {}) {
+  if (typeof localStorage === 'undefined') return;
+  const compositeKey = resolveSpellingProgressKey(setId);
+  if (!compositeKey) return;
+  const {
+    queueCardIds = [],
+    currentIndex = 0,
+    initialTotal = 0,
+    firstTryCorrectCount = 0,
+    attemptedFirstTimeIds = [],
+  } = options || {};
+  try {
+    const cleanQueue = Array.isArray(queueCardIds)
+      ? queueCardIds.filter((id) => id !== null && id !== undefined && String(id).trim() !== '').map((id) => String(id).trim())
+      : [];
+    if (cleanQueue.length === 0) return;
+    const cleanAttempted = Array.isArray(attemptedFirstTimeIds)
+      ? [...new Set(attemptedFirstTimeIds.filter((id) => id !== null && id !== undefined && String(id).trim() !== '').map((id) => String(id).trim()))]
+      : [];
+
+    let all = {};
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_SPELLING_PROGRESS);
+      if (raw) all = JSON.parse(raw) || {};
+    } catch {
+      all = {};
+    }
+    all[compositeKey] = {
+      queueCardIds: cleanQueue,
+      currentIndex: Math.max(0, Number(currentIndex) || 0),
+      initialTotal: Math.max(1, Number(initialTotal) || cleanQueue.length),
+      firstTryCorrectCount: Math.max(0, Number(firstTryCorrectCount) || 0),
+      attemptedFirstTimeIds: cleanAttempted,
+      updatedAt: Date.now(),
+    };
+    safeSetItem(STORAGE_KEY_SPELLING_PROGRESS, all);
+  } catch (e) {
+    console.error('Error saving spelling progress', e);
+  }
+}
+
+export function clearSpellingProgress(setId) {
+  if (typeof localStorage === 'undefined') return;
+  const compositeKey = resolveSpellingProgressKey(setId);
+  if (!compositeKey) return;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_SPELLING_PROGRESS);
+    if (!raw) return;
+    let all = null;
+    try {
+      all = JSON.parse(raw);
+    } catch {
+      try {
+        localStorage.removeItem(STORAGE_KEY_SPELLING_PROGRESS);
+      } catch {}
+      return;
+    }
+    if (all && all[compositeKey]) {
+      delete all[compositeKey];
+      safeSetItem(STORAGE_KEY_SPELLING_PROGRESS, all);
+    }
+  } catch (e) {
+    console.error('Error clearing spelling progress', e);
+  }
 }

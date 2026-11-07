@@ -105,3 +105,25 @@ def test_normalize_single_card_multiline_and_ipa_brackets():
     assert res5["ipa"] == ""
 
 
+def test_phonetics_service_strips_inline_ipa_and_oov_returns_empty():
+    from services.phonetics_service import clean_term_for_phonetics
+    from services.quizlet_scraper import decompose_definition
+
+    # Bracketed and slash-enclosed IPA must not pollute get_word_ipa into duplicate tokens
+    assert get_word_ipa("phenomenon [fəˈnɑməˌnɑn] (n)") == "/fəˈnɑməˌnɑn/"
+    assert get_word_ipa("fluid [ˈfluːɪd] (n)") == "/fluɪd/"
+    assert get_word_ipa("fluid /ˈfluːɪd/ (n)") == "/fluɪd/"
+
+    # OOV words must return empty string "", never wrap raw English word as "/electroreception/"
+    assert get_word_ipa("electroreception (n)") == ""
+
+    # Legitimate slash compounds like "and/or" must survive clean_term_for_phonetics
+    assert clean_term_for_phonetics("and/or") == "and or"
+
+    # decompose_definition must not treat Vietnamese slash-separated meanings as IPA
+    d_vn = decompose_definition("nhựa cây / chất lỏng / dung dịch", "fluid")
+    assert d_vn["ipa"] is None
+    assert "chất lỏng" in d_vn["definition"]
+
+
+

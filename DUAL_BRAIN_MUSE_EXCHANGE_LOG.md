@@ -122,3 +122,123 @@
 - **Round 3 (Consensus Confirmation)**:
   - Antigravity tiếp thu 100% 7 điểm B1–B7.
   - Muse AI chính thức cấp: **`STATUS: UNANIMOUS_CONSENSUS ✅`**.
+
+
+---
+
+## 5. Phase 5 — Verification of Iggy's 12-Item Brief (2026-11-07), Codebase Audit at HEAD `ca925e0`, Counter-Analyses & Master Implementation Plan
+
+- **Date:** 2026-11-07
+- **Source:** `/Users/nguyenthoai/opencode/test/IGGY-BRIEF-2026-11-07.md`
+- **Audit Target:** HEAD commit `ca925e0e84fbc26a02d97e6ac12c2137465bcf4a`
+- **Lead Architect:** Brain A (Antigravity)
+- **Reviewer:** Brain B (Muse AI / Iggy)
+
+### 5.1 Verification Matrix: Reality vs. Iggy's Verdict
+
+| Item | Iggy's Assessment | Codebase Audit (at `ca925e0`) | Verdict & Seam Analysis |
+| :--- | :--- | :--- | :--- |
+| **B1** | `dragOffset` state dead (always 0); DOM drag lacks `rotateY(180deg)` on flipped card; `Card3DContainer` React transform never runs. | `LearnMode.jsx:185`: `setDragOffset` declared but 0 call sites. Native `touchmove` sets inline `translateX + rotate` without checking `isFlipped`. `Card3DContainer.jsx:55`: `dragOffset !== 0` dead condition. | **100% VERIFIED**. Flipped cards snap to front face during drag. Unify on ref-based direct DOM manipulation preserving `rotateY(180deg)`. |
+| **B2** | Autoplay silent when last card repeats because `cardPresentationIdRef.current` is not in effect deps; `handleSpeak` is stable (`deps []`). | `LearnMode.jsx:403-424`: deps array is `[currentCard?.id, isFlipped, autoPlay, isDefinitionFirst, parsedFront?.cleanWord, currentCard?.term, handleSpeak]`. When last card repeats and rated from front face, 0 deps change. | **100% VERIFIED**. Monotonically increasing presentation counter must be reactive state to force effect execution. |
+| **B3** | Mock metric `⏱ 12.4s • Đã ghép hoàn tất 6/6` still present under sample deck on landing. | `frontend/public/landing-quizfast-public.html:1598`: `<div style="...">⏱ 12.4s • Đã ghép hoàn tất 6/6</div>`. | **100% VERIFIED**. Fabricated metric remnant from old mockup. Needs replacement with authentic copy. |
+| **B4** | Crash Guard 4 seams: (1) `__APP_VERSION__` undefined; (2) `recordCrashAndCheckSafeMode` drops `setId`; (3) `boundaryKey=1` freezes key; (4) `sanitizeSetsData` non-array returns `hasModifications: false`. | (1) `vite.config.js` only defines `__BUILD_ID__`, not `__APP_VERSION__`.<br>(2) `ErrorBoundary.jsx:90` passes 3 args, `crashRecovery.js:17` only accepts 2.<br>(3) `StudyModeErrorBoundary.jsx:11` `key={boundaryKey \|\| ...}` evaluates to `1` forever once set.<br>(4) `storage.js:293` returns `{ sanitized: [], hasModifications: false }`. | **100% VERIFIED** on all 4 seams. |
+| **B5** | Dead code: `QuizFastHeroStage.jsx` + `hasSeenHeroIntro`/`markHeroIntroSeen` unimported. `HelpModal` bento tiles pass `onSelectMode={onClose}`. | `QuizFastHeroStage.jsx` has 0 imports in `src/`. `HelpModal.jsx:33` passes `onSelectMode={onClose}` because `App.jsx:2360` does not pass `onSelectMode` to `HelpModal`. | **100% VERIFIED**. Clicking showcase tiles closes modal without switching study mode. |
+| **B6** | HelpModal "💡 Mẹo nhanh" rendered below the fold on initial open despite commit 3288204. | `HelpModal.jsx:95-103`: "Mẹo nhanh" is the 5th section out of 5 stacked vertically (~770px total dialog height). On standard mobile (375-430px) and laptop viewports, it is strictly below the scroll fold. | **100% VERIFIED**. High-value shortcuts hidden behind scroll. |
+| **B7** | Two-Flag pill "Đã thuộc 1/2" appears on 2nd return instead of 1st return. Suspected 1-turn state lag. | `useStudySession.js:237-314`: Upon 1st failure, card has `masteryFlags = 0/2`. On 1st return, user hasn't pressed "Thuộc" yet, so showing "Đã thuộc 1/2" would be **factually false**. After 1st "Thuộc", flags become 1, and on 2nd return it correctly shows 1/2. | **DEBATE / COUNTER-ANALYSIS**: Logic is mathematically sound. UX flaw is that 0/2 state has NO pill, creating the illusion of a missed turn. |
+| **B8** | Prefetch Phase 3 queues all remaining cards (hours long); frozen items resumption has 0 asserting tests. | `audioEngine.js:936-965`: Phase 3 queues all remaining cards with 10000ms delay. `audioEngine.test.js` tests Phase 2/3 ordering but has 0 assertions on `_frozenPrefetchItems` restoration. | **100% VERIFIED**. Queue bloat and unverified frozen item restoration. |
+| **B9** | ETag 304 branch returns early, bypassing merge/upload of `localOnlySets`. | `App.jsx:575`: `if (cloudData?.unchanged) return;` runs after `processOfflineSyncQueue()`. If a set was created outside queue or queue was flushed, local sets are not merged into cloud. | **100% VERIFIED**. Mitigated by startup queue processing, but architectural seam remains. |
+| **B10** | Auth modal missing from shortcut blocker; backend `DEMO_FOLDER_NAME` is still "Thư mục Demo". | Fact 1: `backend/routes/sync_routes.py:53` is ALREADY `DEMO_FOLDER_NAME = "Thư mục Mẫu"` (updated Nov 5).<br>Fact 2: `AuthModal` in SPA was intentionally removed from `App.jsx` (auth redirects to `/?auth=login`), verified by `test_home_auth_guard.test.js`. | **DEBATE / REBUTTAL**: Backend constant is already synchronized. SPA AuthModal is obsolete/dead code, protected by DOM dialog checks. |
+| **B11** | Batch Fill 28 terms live test unverified. | `backend/data/quizfast.db` contains deck `BT18` with exactly 28 cards (`c-1789037365856-1..29`). `batchExampleRunner.js` configured with `MAX_ITEMS_PER_REQUEST = 50`. | **VERIFIED READY FOR TEST**. 28 terms <= 50 fits in exactly 1 request. |
+| **B12** | Test deck "Iggy PR9 verify" has incomplete examples: `apple`, `cat` (empty) and `book` ("old book"). | Missing examples cause app to flag "Thiếu 2 ví dụ". | **VERIFIED**. Needs full, natural English sentences. |
+
+---
+
+### 5.2 Key Counter-Analyses & Dual-Brain Debate Points with Muse (Iggy)
+
+#### 1. Debate on B7 (Two-Flag Relearning Pill Timing):
+- **Iggy's Hypothesis:** `masteryFlags` or `forgottenIds` update is delayed by 1 presentation cycle.
+- **Antigravity's Counter-Analysis & Code Proof:**
+  - Let Card X be failed at $T_0$. Card X is pushed to queue with `masteryFlags = 0`.
+  - At $T_1$ (1st return), Card X appears. It has achieved **0 successes out of 2**. Showing a badge saying *"Đã thuộc 1/2"* would be incorrect and dishonest to the learner.
+  - At $T_1$, learner presses "Thuộc". `masteryFlags` increments from 0 to 1. Card X is re-inserted into the queue.
+  - At $T_2$ (2nd return), Card X appears. It now has `masteryFlags = 1`. The pill *"Đã thuộc 1/2 — thuộc thêm 1 lần nữa để hoàn thành"* displays.
+  - **The Real UX Problem:** At $T_1$ (0/2), the card looks like an ordinary first-time card because no badge appears. The user expects the system to acknowledge: *"This card is currently in relearning mode"*.
+  - **Proposed Solution:** Render a Stage 0 badge on 1st return:
+    - When `masteryFlags === 0 && forgottenIds.has(id)`: Show badge `🔄 Cần ôn lại (0/2) — cần thuộc 2 lần liên tiếp`.
+    - When `masteryFlags === 1 && forgottenIds.has(id)`: Show badge `✨ Đã thuộc 1/2 — thuộc thêm 1 lần nữa để hoàn thành`.
+    This resolves the mental model gap permanently.
+
+#### 2. Debate on B10 (Auth Modal Shortcuts & `DEMO_FOLDER_NAME`):
+- **Iggy's Note:** Auth modal is not in shortcut state array; backend constant is still "Thư mục Demo".
+- **Antigravity's Audit:**
+  - `backend/routes/sync_routes.py:53`: `DEMO_FOLDER_NAME = "Thư mục Mẫu"` has been live since commit `e844884` (Nov 5). Backend and frontend are already in 100% string parity.
+  - `App.jsx`: `AuthModal` was removed from the SPA root tree in `test_home_auth_guard.test.js` because authentication is delegated to `/` landing page (`/?auth=login`).
+  - Therefore, `isAuthModalOpen` state does not exist in `App.jsx`. The global shortcut guard relies on `document.querySelector('.modal-backdrop, .modal-dialog, [role="dialog"], .raised-dialog')` which correctly prevents shortcut interception when any modal/dialog is mounted.
+
+---
+
+### 5.3 Master Implementation Plan (Prioritized Roadmap)
+
+```mermaid
+flowchart TD
+    subgraph Tier 1: Core Touch & Audio Fixes
+        B1["B1: Ref-based Drag with rotateY(180deg) preservation & Dead Props Cleanup"]
+        B2["B2: Reactive cardPresentationId for Autoplay Repeat Loop"]
+    end
+
+    subgraph Tier 2: Crash Guard & Navigation Integrity
+        B4["B4: Fix 4 Crash Guard Seams (__APP_VERSION__, setId, boundaryKey, sanitizeSetsData)"]
+        B5["B5: Connect HelpModal Bento to onSelectMode & Archive Dead Hero Code"]
+        B6["B6: Reorder HelpModal - Move Quick Tips above the fold"]
+    end
+
+    subgraph Tier 3: UX & Sync Hardening
+        B7["B7: Two-Flag Badges: Add 0/2 Relearning Badge to complement 1/2"]
+        B9["B9: ETag 304 Guard: Check localOnlySets before early return"]
+        B3["B3: Remove Mock Metrics from Landing Page"]
+    end
+
+    subgraph Tier 4: Engine Boundaries & Content
+        B8["B8: AudioEngine Phase 3 Test & Queue Cap"]
+        B11["B11: Batch Fill 28 Live Test Execution"]
+        B12["B12: Complete Example Sentences for apple, cat, book"]
+    end
+
+    Tier 1 --> Tier 2
+    Tier 2 --> Tier 3
+    Tier 3 --> Tier 4
+```
+
+#### Detailed Execution Steps:
+1. **Tier 1 — Core Study Interaction (B1 + B2):**
+   - **B1 (`LearnMode.jsx`, `Card3DContainer.jsx`):**
+     - Track `isFlippedRef.current = isFlipped`.
+     - In native `touchmove`, apply `transform = `${isFlippedRef.current ? 'rotateY(180deg) ' : ''}translateX(${diffX}px) rotate(${diffX * 0.08}deg)``.
+     - Remove unused `dragOffset` state in `LearnMode.jsx` and dead props/inline styles in `Card3DContainer.jsx`.
+   - **B2 (`LearnMode.jsx`):**
+     - Add `const [cardPresentationId, setCardPresentationId] = useState(0)`.
+     - Increment `setCardPresentationId(c => c + 1)` in `attemptRate`, undo handler, and on card changes.
+     - Add `cardPresentationId` to autoplay `useEffect` dependencies.
+
+2. **Tier 2 — Crash Guard & HelpModal Integrity (B4, B5, B6):**
+   - **B4:**
+     - `frontend/vite.config.js`: Define `__APP_VERSION__: JSON.stringify(process.env.npm_package_version || '3.0.0')`.
+     - `frontend/src/services/crashRecovery.js`: Update `recordCrashAndCheckSafeMode(error, scope = 'root', setId = null)` to include `setId` in fingerprint.
+     - `frontend/src/components/StudyModeErrorBoundary.jsx`: Set `key={`${boundaryKey || 0}-${activeSetId || 'none'}-${activeMode || 'learn'}`}`.
+     - `frontend/src/services/storage.js`: In `sanitizeSetsData`, if `!Array.isArray(sets)`, set `hasModifications: sets != null`.
+   - **B5 & B6:**
+     - `frontend/src/App.jsx`: Pass `onSelectMode={(mode) => { handleSelectMode(mode); handleCloseHelp(); }}` to `<HelpModal />`.
+     - `frontend/src/components/HelpModal.jsx`: Move `"💡 Mẹo nhanh"` section directly below `"Các chế độ học"` showcase so it renders above the fold.
+
+3. **Tier 3 — Relearning UX, Sync & Public Landing (B7, B9, B3):**
+   - **B7:** Add `isRelearnStageZero` badge when `masteryFlags === 0 && forgottenIds.has(currentCard.id)`.
+   - **B9:** In `App.jsx:575`, only return on `cloudData?.unchanged` if `localOnlySets.length === 0`.
+   - **B3:** In `frontend/public/landing-quizfast-public.html:1598`, replace `⏱ 12.4s • Đã ghép hoàn tất 6/6` with `Ghép nhanh từ vựng và định nghĩa để tôi luyện phản xạ tức thì`.
+
+4. **Tier 4 — Engine Verification & Content (B8, B11, B12):**
+   - **B8:** Add test in `frontend/tests/audioEngine.test.js` validating `_frozenPrefetchItems` resumption when Phase 3 runs, and cap Phase 3 queue depth.
+   - **B11:** Validate runner on 28-card deck `BT18`.
+   - **B12:** Update test set entries with full sentences:
+     - `apple`: *"She ate a crisp red apple for breakfast."*
+     - `cat`: *"The cat slept peacefully in the warm sunlight."*
+     - `book`: *"She spent the rainy afternoon reading an old book."*

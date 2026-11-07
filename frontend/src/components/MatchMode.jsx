@@ -291,19 +291,6 @@ export default function MatchMode({
             Nhiệm vụ của bạn là ghép nối các cặp <strong>Từ tiếng Anh</strong> và <strong>Nghĩa tiếng Việt</strong> tương ứng càng nhanh càng tốt.
           </p>
 
-          {/* Flexible Deck Selector */}
-          <LobbyDeckSelector
-            id="match-deck-select"
-            label="Bộ từ dùng để ghép thẻ:"
-            selectedDeckSource={selectedDeckSource}
-            setSelectedDeckSource={setSelectedDeckSource}
-            set={set}
-            sets={sets}
-            recentLearnedCards={recentLearnedCards}
-            minCards={2}
-            onSelectSet={onSelectSet}
-          />
-
           {/* Pair count selector */}
           <div className="lobby-deck-selector-box">
             <label className="lobby-deck-label" htmlFor="match-pair-count-select">

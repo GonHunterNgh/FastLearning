@@ -1,5 +1,5 @@
 import React, { memo } from 'react';
-import { RotateCcw, X, Check, Shuffle, Maximize2 } from 'lucide-react';
+import { RotateCcw, X, Check, Shuffle, Maximize2, Settings, Play, Pause } from 'lucide-react';
 
 /**
  * SRSFeedbackBar.jsx
@@ -15,12 +15,15 @@ function SRSFeedbackBar({
   totalCards,
   handleShuffle,
   setIsFocusMode,
+  onOpenSettings,
+  autoPlay = false,
+  toggleAutoPlay = null,
   disabled = false,
 }) {
   return (
     <div className="srs-action-bar-wrapper">
       <div className="quizlet-control-bar">
-        {/* Bên trái: Nút Hoàn tác (nằm bên trái nút [ ✕ Chưa thuộc ]) */}
+        {/* Bên trái: Nút Hoàn tác + Nhãn Sắp xếp thẻ ghi nhớ (Ảnh 5) */}
         <div className="quizlet-ctrl-side quizlet-ctrl-left">
           <button
             type="button"
@@ -32,6 +35,9 @@ function SRSFeedbackBar({
           >
             <RotateCcw size={18} />
           </button>
+          <span className="quizlet-sort-pill" title="Chế độ sắp xếp thẻ ghi nhớ thông minh (SRS)">
+            Sắp xếp thẻ ghi nhớ
+          </span>
         </div>
 
         {/* Cụm giữa: Nút tròn đỏ [ ✕ ] kèm chữ Chưa thuộc, Bộ đếm, Nút tròn xanh [ ✓ ] kèm chữ Thuộc */}
@@ -75,7 +81,7 @@ function SRSFeedbackBar({
           </div>
         </div>
 
-        {/* Cụm bên phải: Xáo trộn, Toàn màn hình */}
+        {/* Cụm bên phải: Xáo trộn, Tự động phát âm, Cài đặt, Toàn màn hình */}
         <div className="quizlet-ctrl-side quizlet-ctrl-right">
           <button
             type="button"
@@ -86,6 +92,30 @@ function SRSFeedbackBar({
           >
             <Shuffle size={18} />
           </button>
+
+          {toggleAutoPlay && (
+            <button
+              type="button"
+              className={`quizlet-action-round-btn ${autoPlay ? 'active' : ''}`}
+              onClick={toggleAutoPlay}
+              title={autoPlay ? 'Dừng tự động phát âm' : 'Bật tự động phát âm (Play)'}
+              aria-label={autoPlay ? 'Dừng tự động phát âm' : 'Bật tự động phát âm (Play)'}
+            >
+              {autoPlay ? <Pause size={17} /> : <Play size={17} />}
+            </button>
+          )}
+
+          {onOpenSettings && (
+            <button
+              type="button"
+              className="quizlet-action-round-btn"
+              onClick={onOpenSettings}
+              title="Cài đặt thẻ ghi nhớ"
+              aria-label="Cài đặt thẻ ghi nhớ"
+            >
+              <Settings size={18} />
+            </button>
+          )}
 
           <button
             type="button"

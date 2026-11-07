@@ -178,6 +178,20 @@ SCRAPER_POS_MAP = [
     (r"\((?:idiom)\)", "idiom", "thành ngữ", "idiom"),
 ]
 
+# Characteristic IPA characters (Unicode IPA Extensions & Modifiers, including script g U+0261)
+IPA_CHARS = set("əɪʊæʌɔɒɑɜɛɐɤɨʉɯɵθðʃʒŋɡʔɹɾɲɬɮʋɣχʁˈˌːˑ")
+VIETNAMESE_ACCENTS = set(
+    "àáảãạâầấẩẫậăằắẳẵặđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ"
+    "ÀÁẢÃẠÂẦẤẨẪẬĂẰẮẲẴẶĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ"
+)
+
+def is_valid_ipa_candidate(cand: str) -> bool:
+    if not cand:
+        return False
+    if any(ch in VIETNAMESE_ACCENTS for ch in cand):
+        return False
+    return any(ch in IPA_CHARS for ch in cand)
+
 def decompose_definition(defn: str, term: str = "") -> dict:
     """
     Decomposes an embedded definition string into:
@@ -201,10 +215,10 @@ def decompose_definition(defn: str, term: str = "") -> dict:
             text = text[:m.start()] + " " + text[m.end():]
             break
 
-    # 2. Extract IPA: /.../ or /.../ hoặc /.../
+    # 2. Extract IPA: /.../ or /.../ hoặc /.../ (must pass IPA validation so Vietnamese slashes are preserved)
     extracted_ipa = None
-    ipa_match = re.search(r"/(?:[^/]+)/(?:\s*(?:hoặc|or|,)\s*/(?:[^/]+)/)*", text)
-    if ipa_match:
+    ipa_match = re.search(r"/(?:[^/\n]+)/(?:\s*(?:hoặc|or|,)\s*/(?:[^/\n]+)/)*", text)
+    if ipa_match and is_valid_ipa_candidate(ipa_match.group(0)):
         extracted_ipa = ipa_match.group(0).strip()
         text = text[:ipa_match.start()] + " " + text[ipa_match.end():]
 
@@ -679,20 +693,6 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
     raise QuizletBlockedException(
         "Quizlet yêu cầu xác thực bot hoặc học phần bị khóa. Vui lòng dùng tab 'Dán text Quizlet' (Trên Quizlet bấm '...' -> 'Xuất/Export' -> Copy text) để nhập ngay tức thì!"
     )
-
-# Characteristic IPA characters (Unicode IPA Extensions & Modifiers)
-IPA_CHARS = set("əɪʊæʌɔɒɑɜɛɐɤɨʉɯɵθðʃʒŋʔɹɾɲɬɮʋɣχʁˈˌːˑ")
-VIETNAMESE_ACCENTS = set(
-    "àáảãạâầấẩẫậăằắẳẵặđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ"
-    "ÀÁẢÃẠÂẦẤẨẪẬĂẰẮẲẴẶĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ"
-)
-
-def is_valid_ipa_candidate(cand: str) -> bool:
-    if not cand:
-        return False
-    if any(ch in VIETNAMESE_ACCENTS for ch in cand):
-        return False
-    return any(ch in IPA_CHARS for ch in cand)
 
 def normalize_single_card(card: dict) -> tuple[dict, bool]:
     """

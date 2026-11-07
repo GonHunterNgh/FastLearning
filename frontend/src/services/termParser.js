@@ -18,6 +18,29 @@ const POS_MAP = [
   { pattern: /\((?:idiom)\)/i, tag: 'idiom', label: 'thành ngữ', full: 'idiom' },
 ];
 
+// Characteristic IPA characters (including script g U+0261)
+const IPA_SPECIAL_CHAR_RE = /[əɪʊæʌɔɒɑɜɛɐɤɨʉɯɵθðʃʒŋɡʔɹɾɲɬɮʋɣχʁˈˌːˑ]/;
+const VIETNAMESE_CHAR_RE = /[àáảãạâầấẩẫậăằắẳẵặđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i;
+const NON_IPA_ANNOTATION_RE = /^(?:n|v|adj|adv|prep|conj|pron|phr|noun|verb|adjective|adverb|u|c|countable|uncountable|singular|plural|formal|informal|slang|br|us|uk|am|him|her|them|it|sb|sth|someone|something)$/i;
+
+function isValidInlineIpaCandidate(rawCandidate, isSlashWrapped = false) {
+  if (!rawCandidate || typeof rawCandidate !== 'string') return false;
+  const cleaned = rawCandidate.replace(/^\/+|\/+$/g, '').trim();
+  if (!cleaned || cleaned.length > 60) return false;
+  // Reject digits (e.g. [C1], [B2], [see p.12], 24/7)
+  if (/[0-9]/.test(cleaned)) return false;
+  // Reject Vietnamese accents (except separator word 'hoặc')
+  const withoutHoac = cleaned.replace(/\bhoặc\b/gi, '');
+  if (VIETNAMESE_CHAR_RE.test(withoutHoac)) return false;
+  if (NON_IPA_ANNOTATION_RE.test(cleaned)) return false;
+  if (IPA_SPECIAL_CHAR_RE.test(cleaned)) return true;
+  // Allow slash-wrapped broad ASCII phonetic transcriptions e.g. [/hit/], /kæt/, /bed/
+  if (isSlashWrapped && /^[a-z.\-'\s]+$/i.test(cleaned) && cleaned.split(/\s+/).length <= 3) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Parses raw term string from Quizlet cards into structured:
  * - cleanWord (headword without POS tag)
@@ -38,15 +61,25 @@ export function parseCardTerm(rawTerm) {
   let primary = normalized;
   let exampleText = '';
 
-  // 1a. Extract bracketed inline IPA e.g. [fəˈnɑməˌnɑn] or [/əkˈwɑtɪk/]
+  // 1a. Extract bracketed or slash-enclosed inline IPA ONLY from the first line
+  const firstLine = normalized.split(/\r?\n/)[0] || '';
   let inlineIpa = '';
-  const bracketMatch = normalized.match(/\[([a-zA-Z0-9ˈˌːθðʃʒŋæɑɔəɛɪʊʌ\s\.\,\-\'\/\:]+)\]/);
+  const bracketMatch = firstLine.match(/\[([^\][\r\n]+)\]/);
   if (bracketMatch) {
     const candidate = bracketMatch[1].trim();
-    const isPosTag = /^(?:n|v|adj|adv|prep|conj|pron|phr|noun|verb|adjective|adverb)$/i.test(candidate.toLowerCase());
-    if (!isPosTag) {
+    const hasInnerSlashes = candidate.startsWith('/') && candidate.endsWith('/');
+    if (isValidInlineIpaCandidate(candidate, hasInnerSlashes)) {
       inlineIpa = '/' + candidate.replace(/^\/+|\/+$/g, '').trim() + '/';
       primary = primary.replace(bracketMatch[0], '').replace(/\s+/g, ' ').trim();
+    }
+  } else {
+    const slashMatch = firstLine.match(/(?:^|\s)\/([^/\r\n]+)\/(?=\s|$|\()/);
+    if (slashMatch) {
+      const candidate = slashMatch[1].trim();
+      if (isValidInlineIpaCandidate(candidate, true)) {
+        inlineIpa = '/' + candidate.replace(/^\/+|\/+$/g, '').trim() + '/';
+        primary = primary.replace(`/${slashMatch[1]}/`, '').replace(/\s+/g, ' ').trim();
+      }
     }
   }
 
@@ -227,10 +260,10 @@ export function parseDefinitionContent(rawDef, term = '') {
     }
   }
 
-  // 2. Extract IPA: /.../ or /.../ hoặc /.../
+  // 2. Extract IPA: /.../ or /.../ hoặc /.../ (must pass IPA validation so Vietnamese slashes are preserved)
   let extractedIpa = null;
-  const ipaMatch = text.match(/\/(?:[^\/]+)\/(?:\s*(?:hoặc|or|,)\s*\/(?:[^\/]+)\/)*/);
-  if (ipaMatch) {
+  const ipaMatch = text.match(/\/(?:[^\/\r\n]+)\/(?:\s*(?:hoặc|or|,)\s*\/(?:[^\/\r\n]+)\/)*/);
+  if (ipaMatch && isValidInlineIpaCandidate(ipaMatch[0], true)) {
     extractedIpa = ipaMatch[0].trim();
     text = text.slice(0, ipaMatch.index) + ' ' + text.slice(ipaMatch.index + ipaMatch[0].length);
   }
@@ -321,28 +354,66 @@ export function resolvePos(posInput) {
 }
 
 /**
- * Sanitizes an IPA transcription string so it never contains full sentences.
+ * Sanitizes an IPA transcription string so it never contains full sentences,
+ * Vietnamese slash meanings, or raw OOV English words wrapped in slashes.
  * If the IPA string contains more words than the target headword, it slices
  * down to the exact number of words in the headword.
  */
 export function sanitizeDisplayIpa(rawIpa, word) {
   if (!rawIpa || typeof rawIpa !== 'string') return '';
-  const trimmed = rawIpa.trim();
+  const trimmed = rawIpa.split(/\r?\n/)[0].trim();
   if (!trimmed) return '';
-  if (!word || typeof word !== 'string') return trimmed;
 
-  const cleanWord = word.split(/\r?\n/)[0].replace(/\([^)]*\)/g, '').trim();
-  if (!cleanWord) return trimmed;
+  // Reject Vietnamese accented text accidentally captured as IPA (except 'hoặc')
+  const withoutHoac = trimmed.replace(/\bhoặc\b/gi, '');
+  if (VIETNAMESE_CHAR_RE.test(withoutHoac)) return '';
+
+  const inner = trimmed.replace(/^[\[/]+|[\]/]+$/g, '').trim();
+  if (!inner) return '';
+
+  if (!word || typeof word !== 'string') {
+    return trimmed.startsWith('/') ? trimmed : `/${inner}/`;
+  }
+
+  const cleanWord = word
+    .split(/\r?\n/)[0]
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\[[^\]]*\]/g, '')
+    .replace(/\/[^\/\n]+\//g, '')
+    .trim();
+  if (!cleanWord) {
+    return trimmed.startsWith('/') ? trimmed : `/${inner}/`;
+  }
+
+  // Reject fake OOV IPA where raw English word (length >= 4, no IPA symbols) was wrapped as /word/
+  if (
+    inner.toLowerCase() === cleanWord.toLowerCase() &&
+    cleanWord.length >= 4 &&
+    !IPA_SPECIAL_CHAR_RE.test(inner)
+  ) {
+    return '';
+  }
+
+  // Preserve multi-variant pronunciation strings e.g. "/ə/ hoặc /eɪ/"
+  if (/\b(?:hoặc|or)\b|(?:\/\s*,\s*\/)/i.test(inner)) {
+    return trimmed;
+  }
+
   const wordTokens = cleanWord.split(/\s+/).filter(Boolean);
-  if (wordTokens.length === 0) return trimmed;
+  if (wordTokens.length === 0) {
+    return trimmed.startsWith('/') ? trimmed : `/${inner}/`;
+  }
 
-  const inner = trimmed.replace(/^\/|\/$/g, '').trim();
-  const ipaWords = inner.split(/\s+/).filter(Boolean);
+  const ipaWords = inner
+    .split(/\s+/)
+    .map((tok) => tok.replace(/^\/+|\/+$/g, ''))
+    .filter(Boolean);
+  if (ipaWords.length === 0) return '';
 
   // If IPA has strictly more words than the headword, take only the headword's IPA count
   if (ipaWords.length > wordTokens.length) {
     return `/${ipaWords.slice(0, wordTokens.length).join(' ')}/`;
   }
-  return trimmed;
+  return `/${ipaWords.join(' ')}/`;
 }
 

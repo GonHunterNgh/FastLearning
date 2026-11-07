@@ -16,9 +16,9 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { generateQuiz, checkAnswer, evaluateQuizResults, explainWrongAnswer } from '../services/quizEngine';
-import { playAudio } from '../services/api';
+import { playAudio, fetchBatchPhonetics } from '../services/api';
 import { getTargetSpellingWord, diffSpelling } from '../services/spellingEngine';
-import { cleanTextForTTS } from '../services/termParser';
+import { cleanTextForTTS, parseCardTerm, parseDefinitionContent, sanitizeDisplayIpa } from '../services/termParser';
 import { audioPrefetchManager } from '../services/audioPrefetchManager';
 import { toast } from '../services/toast';
 
@@ -63,6 +63,7 @@ export default function QuizMode({
   const [selectedOption, setSelectedOption] = useState(null);
   const [answerState, setAnswerState] = useState('answering'); // 'answering' | 'checked'
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [fetchedIpaMap, setFetchedIpaMap] = useState({});
   const [isFinished, setIsFinished] = useState(false);
   const [quizResults, setQuizResults] = useState(null);
 
@@ -117,6 +118,48 @@ export default function QuizMode({
   }, []);
 
   const currentQuestion = questions[currentIndex] || null;
+
+  const questionHeadword = useMemo(() => {
+    if (!currentQuestion) return '';
+    return (
+      currentQuestion.headword ||
+      parseCardTerm(currentQuestion.card?.term || '')?.cleanWord ||
+      currentQuestion.card?.term ||
+      ''
+    );
+  }, [currentQuestion]);
+
+  const questionIpa = useMemo(() => {
+    if (!currentQuestion?.card) return '';
+    const card = currentQuestion.card;
+    const rawIpa =
+      fetchedIpaMap[card.id] ||
+      card.ipa ||
+      parseCardTerm(card.term || '')?.inlineIpa ||
+      parseDefinitionContent(card.definition || '', card.term || '')?.ipa ||
+      '';
+    return sanitizeDisplayIpa(rawIpa, questionHeadword);
+  }, [currentQuestion, fetchedIpaMap, questionHeadword]);
+
+  useEffect(() => {
+    const cardId = currentQuestion?.card?.id;
+    if (!cardId || !questionHeadword || questionIpa) return;
+    const wordCount = questionHeadword.trim().split(/\s+/).filter(Boolean).length;
+    if (wordCount === 0 || wordCount > 3) return;
+    let cancelled = false;
+    fetchBatchPhonetics([questionHeadword])
+      .then((res) => {
+        if (cancelled || !res) return;
+        const cleanIpa = sanitizeDisplayIpa(res[questionHeadword] || '', questionHeadword);
+        if (cleanIpa) {
+          setFetchedIpaMap((prev) => (prev[cardId] === cleanIpa ? prev : { ...prev, [cardId]: cleanIpa }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentQuestion?.card?.id, questionHeadword, questionIpa]);
 
   // Giải thích ngay lúc sai (dùng chung helper với màn xem lại cuối bài)
   const selectedAnswerValue = selectedOption
@@ -361,7 +404,13 @@ export default function QuizMode({
                   .map((item, idx) => {
                     const q = item.question || {};
                     const headword = q.headword || getTargetSpellingWord(q.card?.term || '') || q.prompt;
-                    const ipa = q.card?.ipa || '';
+                    const rawReviewIpa =
+                      fetchedIpaMap[q.card?.id] ||
+                      q.card?.ipa ||
+                      parseCardTerm(q.card?.term || '')?.inlineIpa ||
+                      parseDefinitionContent(q.card?.definition || '', q.card?.term || '')?.ipa ||
+                      '';
+                    const ipa = sanitizeDisplayIpa(rawReviewIpa, headword);
                     const wrongInfo = explainWrongAnswer(q, item.userAnswer, effectiveCards);
                     const userAns = wrongInfo.userAns || '(Bỏ trống)';
                     const correctAns = wrongInfo.correctAns;
@@ -498,30 +547,6 @@ export default function QuizMode({
           </span>
         </div>
 
-        {/* Deck Selector */}
-        <select
-          className="lobby-deck-select quiz-header-deck-select"
-          style={{ maxWidth: 220, padding: '4px 10px' }}
-          value={selectedDeckSource}
-          onChange={(e) => {
-            setSelectedDeckSource(e.target.value);
-            if (e.target.value !== 'current' && e.target.value !== 'recent' && onSelectSet) {
-              onSelectSet(e.target.value);
-            }
-          }}
-        >
-          <option value="current">📁 {set?.title || 'Bộ hiện tại'}</option>
-          {recentLearnedCards.length >= 1 && (
-            <option value="recent">⭐ Vừa học ({recentLearnedCards.length})</option>
-          )}
-          {sets
-            .filter((s) => s.id !== set?.id && Array.isArray(s.cards) && s.cards.length >= 1)
-            .map((s) => (
-              <option key={s.id} value={s.id}>
-                📚 {s.title}
-              </option>
-            ))}
-        </select>
         {/* Số câu hỏi — gắn state questionCountChoice có sẵn */}
         <select
           value={questionCountChoice}
@@ -596,6 +621,21 @@ export default function QuizMode({
               >
                 {currentQuestion.prompt}
               </div>
+
+              {questionIpa && (currentQuestion.type !== 'fill_blank' || answerState === 'checked') && (
+                <div
+                  className="quiz-prompt-ipa"
+                  style={{
+                    marginTop: 4,
+                    fontSize: 15,
+                    color: 'var(--text-secondary)',
+                    fontFamily: 'system-ui, -apple-system, sans-serif',
+                    fontWeight: 500,
+                  }}
+                >
+                  {questionIpa}
+                </div>
+              )}
 
               {currentQuestion.type === 'true_false' && (
                 <div style={{ marginTop: 10, fontSize: 16, color: '#4255ff', fontWeight: 600 }}>

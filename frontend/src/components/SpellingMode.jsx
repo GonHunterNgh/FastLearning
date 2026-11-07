@@ -13,8 +13,11 @@ import {
   HelpCircle,
   Eye,
 } from 'lucide-react';
-import { parseCardTerm, resolvePos } from '../services/termParser';
-import { playAudio } from '../services/api';
+import { parseCardTerm, parseDefinitionContent, resolvePos, sanitizeDisplayIpa } from '../services/termParser';
+import { playAudio, fetchBatchPhonetics } from '../services/api';
+import { getSpellingProgress, saveSpellingProgress, clearSpellingProgress } from '../services/storage';
+import { recordStudyActivity } from '../services/streakService';
+import { recordDailyActivity } from '../services/analyticsEngine';
 import { audioPrefetchManager } from '../services/audioPrefetchManager';
 import { toast } from '../services/toast';
 import {
@@ -56,9 +59,36 @@ export default function SpellingMode({
 
   const effectiveCards = effectiveDeck?.cards || [];
 
-  // Session cards queue
-  const [queue, setQueue] = useState(() => [...effectiveCards]);
-  const [currentIndex, setCurrentIndex] = useState(0);
+  // Helper to compute initial restored state synchronously on mount (zero race condition)
+  const initialSpellingSnapshot = useMemo(() => {
+    const saved = effectiveDeck?.id ? getSpellingProgress(effectiveDeck.id) : null;
+    const cardMap = new Map(effectiveCards.map((c) => [String(c.id), c]));
+    if (saved && Array.isArray(saved.queueCardIds) && saved.queueCardIds.length > 0) {
+      const mapped = saved.queueCardIds.map((id) => cardMap.get(String(id))).filter(Boolean);
+      if (mapped.length > 0 && saved.currentIndex >= 0 && saved.currentIndex < mapped.length) {
+        return {
+          queue: mapped,
+          currentIndex: saved.currentIndex,
+          initialTotal: saved.initialTotal || effectiveCards.length,
+          firstTryCorrectCount: saved.firstTryCorrectCount || 0,
+          attemptedFirstTimeSet: new Set(saved.attemptedFirstTimeIds || []),
+          isRestored: true,
+        };
+      }
+    }
+    return {
+      queue: [...effectiveCards],
+      currentIndex: 0,
+      initialTotal: effectiveCards.length,
+      firstTryCorrectCount: 0,
+      attemptedFirstTimeSet: new Set(),
+      isRestored: false,
+    };
+  }, [effectiveDeck?.id, effectiveCards]);
+
+  // Session cards queue (initialized directly from restored snapshot synchronously)
+  const [queue, setQueue] = useState(() => initialSpellingSnapshot.queue);
+  const [currentIndex, setCurrentIndex] = useState(() => initialSpellingSnapshot.currentIndex);
   const [userInput, setUserInput] = useState('');
   const [hintLevel, setHintLevel] = useState(0);
 
@@ -67,13 +97,14 @@ export default function SpellingMode({
   const [diffTokens, setDiffTokens] = useState([]);
   const [showAnswer, setShowAnswer] = useState(false);
 
-  // Audio playing indicator
+  // Audio playing indicator & fetched IPA cache
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [fetchedIpaMap, setFetchedIpaMap] = useState({});
 
   // Statistics
-  const [initialTotal, setInitialTotal] = useState(() => effectiveCards.length);
-  const [firstTryCorrectCount, setFirstTryCorrectCount] = useState(0);
-  const [attemptedFirstTimeSet, setAttemptedFirstTimeSet] = useState(new Set());
+  const [initialTotal, setInitialTotal] = useState(() => initialSpellingSnapshot.initialTotal);
+  const [firstTryCorrectCount, setFirstTryCorrectCount] = useState(() => initialSpellingSnapshot.firstTryCorrectCount);
+  const [attemptedFirstTimeSet, setAttemptedFirstTimeSet] = useState(() => initialSpellingSnapshot.attemptedFirstTimeSet);
   const [isFinished, setIsFinished] = useState(false);
 
   // Sync queue when deck identity changes (string key — không reset theo object identity)
@@ -81,26 +112,69 @@ export default function SpellingMode({
   const advanceTimerRef = useRef(null);
   const evalStateRef = useRef('answering');
   const advancedForRef = useRef(null);
+  const hasMountedRef = useRef(false);
+
+  useEffect(() => {
+    hasMountedRef.current = true;
+  }, []);
 
   const deckKey = `${effectiveDeck?.id || 'none'}-${effectiveCards.length}-${selectedDeckSource}`;
-  const prevDeckKeyRef = useRef('');
+  const prevDeckKeyRef = useRef(deckKey);
   useEffect(() => {
     if (prevDeckKeyRef.current === deckKey) return;
     prevDeckKeyRef.current = deckKey;
-    setQueue([...effectiveCards]);
-    setInitialTotal(effectiveCards.length);
-    setCurrentIndex(0);
+
+    const saved = effectiveDeck?.id ? getSpellingProgress(effectiveDeck.id) : null;
+    const cardMap = new Map(effectiveCards.map((c) => [String(c.id), c]));
+    let restoredQueue = null;
+    if (saved && Array.isArray(saved.queueCardIds) && saved.queueCardIds.length > 0) {
+      const mapped = saved.queueCardIds.map((id) => cardMap.get(String(id))).filter(Boolean);
+      if (mapped.length > 0 && saved.currentIndex >= 0 && saved.currentIndex < mapped.length) {
+        restoredQueue = mapped;
+      } else if (effectiveDeck?.id) {
+        clearSpellingProgress(effectiveDeck.id);
+      }
+    }
+
+    if (restoredQueue) {
+      setQueue(restoredQueue);
+      setInitialTotal(saved.initialTotal || effectiveCards.length);
+      setCurrentIndex(saved.currentIndex);
+      setFirstTryCorrectCount(saved.firstTryCorrectCount || 0);
+      setAttemptedFirstTimeSet(new Set(saved.attemptedFirstTimeIds || []));
+    } else {
+      setQueue([...effectiveCards]);
+      setInitialTotal(effectiveCards.length);
+      setCurrentIndex(0);
+      setFirstTryCorrectCount(0);
+      setAttemptedFirstTimeSet(new Set());
+    }
+
     setUserInput('');
     setHintLevel(0);
     setEvalState('answering');
     setDiffTokens([]);
     setShowAnswer(false);
-    setFirstTryCorrectCount(0);
-    setAttemptedFirstTimeSet(new Set());
     setIsFinished(false);
     evalStateRef.current = 'answering';
     advancedForRef.current = null;
-  }, [deckKey]);
+  }, [deckKey, effectiveDeck?.id, effectiveCards]);
+
+  // Persist spelling session progress whenever queue/index/stats change (guarded by hasMountedRef against mount race)
+  useEffect(() => {
+    if (!hasMountedRef.current) return;
+    if (!effectiveDeck?.id || isFinished || queue.length === 0) return;
+    if (currentIndex === 0 && attemptedFirstTimeSet.size === 0 && queue.length === effectiveCards.length) {
+      return;
+    }
+    saveSpellingProgress(effectiveDeck.id, {
+      queueCardIds: queue.map((c) => c?.id).filter(Boolean),
+      currentIndex,
+      initialTotal,
+      firstTryCorrectCount,
+      attemptedFirstTimeIds: Array.from(attemptedFirstTimeSet),
+    });
+  }, [effectiveDeck?.id, queue, currentIndex, initialTotal, firstTryCorrectCount, attemptedFirstTimeSet, isFinished, effectiveCards.length]);
 
   // Prefetch: nạp deck Chính tả vào manager (chỉ nạp headwords để tránh tốn 70% CPU cho ví dụ không dùng đến)
   useEffect(() => {
@@ -122,10 +196,46 @@ export default function SpellingMode({
 
   const currentCard = queue[currentIndex] || null;
   const parsed = currentCard ? parseCardTerm(currentCard.term) : null;
+  const parsedDef = useMemo(
+    () => (currentCard ? parseDefinitionContent(currentCard.definition, currentCard.term) : null),
+    [currentCard?.definition, currentCard?.term]
+  );
   const targetWord = useMemo(() => {
     if (!currentCard) return '';
     return getTargetSpellingWord(currentCard.term);
   }, [currentCard]);
+
+  const displayIpa = useMemo(() => {
+    if (!currentCard) return '';
+    const rawIpa =
+      fetchedIpaMap[currentCard.id] ||
+      currentCard.ipa ||
+      parsed?.inlineIpa ||
+      parsedDef?.ipa ||
+      '';
+    return sanitizeDisplayIpa(rawIpa, targetWord);
+  }, [currentCard, fetchedIpaMap, parsed?.inlineIpa, parsedDef?.ipa, targetWord]);
+
+  // On-demand IPA fetch if card has no valid IPA yet (race-safe per cardId, <= 3 words)
+  useEffect(() => {
+    if (!currentCard?.id || !targetWord || displayIpa) return;
+    const wordCount = targetWord.trim().split(/\s+/).filter(Boolean).length;
+    if (wordCount === 0 || wordCount > 3) return;
+    let cancelled = false;
+    const cardId = currentCard.id;
+    fetchBatchPhonetics([targetWord])
+      .then((res) => {
+        if (cancelled || !res) return;
+        const cleanIpa = sanitizeDisplayIpa(res[targetWord] || '', targetWord);
+        if (cleanIpa) {
+          setFetchedIpaMap((prev) => (prev[cardId] === cleanIpa ? prev : { ...prev, [cardId]: cleanIpa }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentCard?.id, targetWord, displayIpa]);
 
   // Audio pronunciation handler
   const handleSpeak = useCallback(
@@ -188,7 +298,10 @@ export default function SpellingMode({
     if (currentIndex < queue.length - 1) {
       setCurrentIndex((prev) => prev + 1);
     } else {
-      // Completed all words in queue
+      // Completed all words in queue -> clear saved progress
+      if (effectiveDeck?.id) {
+        clearSpellingProgress(effectiveDeck.id);
+      }
       try {
         confetti({
           particleCount: 80,
@@ -199,7 +312,7 @@ export default function SpellingMode({
       } catch (e) {}
       setIsFinished(true);
     }
-  }, [currentIndex, queue.length, currentCard?.id]);
+  }, [currentIndex, queue.length, currentCard?.id, effectiveDeck?.id]);
 
   // Submit answer
   const handleSubmit = useCallback(
@@ -223,31 +336,29 @@ export default function SpellingMode({
 
       const isCorrect = checkSpelling(userInput, targetWord);
 
-      // Track first-try stats
+      // Track first-try stats & record study activity strictly once per card (BN5)
       const cardId = currentCard.id;
       if (!attemptedFirstTimeSet.has(cardId)) {
         setAttemptedFirstTimeSet((prev) => new Set(prev).add(cardId));
         if (isCorrect && hintLevel === 0) {
           setFirstTryCorrectCount((prev) => prev + 1);
         }
+        try {
+          recordStudyActivity(1);
+          recordDailyActivity(1, { correct: isCorrect });
+        } catch {}
       }
 
       if (isCorrect) {
         setEvalState('correct');
         evalStateRef.current = 'correct';
-        // Auto-advance after 1 second
-        advanceTimerRef.current = setTimeout(() => {
-          handleAdvance();
-        }, 1000);
+        // Pause on correct banner so learner can review word + IPA and press Enter / click "Từ tiếp theo →"
       } else {
         const diff = diffSpelling(userInput, targetWord);
         setDiffTokens(diff);
         setEvalState('wrong');
         evalStateRef.current = 'wrong';
         setShowAnswer(false);
-        // Sai thì tự lộ chữ sai đầu tiên, khỏi cần bấm gợi ý
-        const firstWrong = diff.findIndex((t) => t.status !== 'correct');
-        if (firstWrong >= 0) setHintLevel(Math.min(targetWord.length, firstWrong + 1));
 
         // Re-queue this card for reinforcement — sai là bắt lặp lại tới khi
         // đúng 1 phát; còn đúng 1 mình nó thì thôi (khỏi loop vô tận).
@@ -267,8 +378,23 @@ export default function SpellingMode({
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (typeof document !== 'undefined' && document.querySelector('.modal-overlay, [role="dialog"]')) {
+        return;
+      }
+
+      const tag = e.target?.tagName;
+      if (e.key === 'Enter' && (evalStateRef.current === 'correct' || evalStateRef.current === 'wrong')) {
+        if (tag === 'BUTTON' || tag === 'A' || tag === 'SELECT' || tag === 'TEXTAREA' || e.target?.isContentEditable) {
+          return;
+        }
+        e.preventDefault();
+        handleAdvance();
+        return;
+      }
+
       // Space or S outside input triggers audio
-      if (e.target.tagName !== 'INPUT') {
+      if (tag !== 'INPUT') {
         if (e.key === ' ' || e.key === 's' || e.key === 'S') {
           e.preventDefault();
           handleSpeak(targetWord);
@@ -283,7 +409,7 @@ export default function SpellingMode({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleSpeak, targetWord]);
+  }, [handleSpeak, targetWord, handleAdvance]);
 
   // Restart session
   const handleRestart = () => {
@@ -292,14 +418,19 @@ export default function SpellingMode({
       clearTimeout(advanceTimerRef.current);
       advanceTimerRef.current = null;
     }
+    if (effectiveDeck?.id) {
+      clearSpellingProgress(effectiveDeck.id);
+    }
     evalStateRef.current = 'answering';
     advancedForRef.current = null;
     setQueue([...effectiveCards]);
+    setInitialTotal(effectiveCards.length);
     setCurrentIndex(0);
     setUserInput('');
     setHintLevel(0);
     setEvalState('answering');
     setDiffTokens([]);
+    setShowAnswer(false);
     setFirstTryCorrectCount(0);
     setAttemptedFirstTimeSet(new Set());
     setIsFinished(false);
@@ -351,41 +482,6 @@ export default function SpellingMode({
           <p className="resume-desc">
             Toàn bộ từ vựng trong <strong>{effectiveDeck?.title || set?.title}</strong> đã được kiểm tra và củng cố cách viết chính xác!
           </p>
-
-          <div className="lobby-deck-selector-box" style={{ maxWidth: 460, margin: '16px auto' }}>
-            <label className="lobby-deck-label" htmlFor="spelling-finish-deck-select">
-              <Sparkles size={15} color="#23c289" />
-              <span>Luyện tiếp với bộ từ khác:</span>
-            </label>
-            <select
-              id="spelling-finish-deck-select"
-              className="lobby-deck-select"
-              value={selectedDeckSource}
-              onChange={(e) => {
-                const val = e.target.value;
-                setSelectedDeckSource(val);
-                if (val !== 'current' && val !== 'recent' && onSelectSet) {
-                  onSelectSet(val);
-                }
-              }}
-            >
-              <option value="current">
-                📁 Bộ hiện tại: {set?.title || 'Chưa chọn'} ({set?.cards?.length || 0} từ)
-              </option>
-              {recentLearnedCards.length >= 1 && (
-                <option value="recent">
-                  ⭐ Các từ vừa học gần nhất ({recentLearnedCards.length} từ)
-                </option>
-              )}
-              {sets
-                .filter((s) => s.id !== set?.id && Array.isArray(s.cards) && s.cards.length >= 1)
-                .map((s) => (
-                  <option key={s.id} value={s.id}>
-                    📚 {s.title} ({s.cards.length} từ)
-                  </option>
-                ))}
-            </select>
-          </div>
 
           <div className="srs-stats-pills-row" style={{ margin: '24px 0' }}>
             <div className="srs-stat-pill">
@@ -454,42 +550,6 @@ export default function SpellingMode({
         </div>
       </div>
 
-      {/* Deck Selector in active session */}
-      <div className="spelling-deck-pill-row">
-        <label className="spelling-deck-pill-label" htmlFor="spelling-active-deck-select">
-          <Sparkles size={13} color="#23c289" />
-          <span>Bộ từ:</span>
-        </label>
-        <select
-          id="spelling-active-deck-select"
-          className="spelling-deck-mini-select"
-          value={selectedDeckSource}
-          onChange={(e) => {
-            const val = e.target.value;
-            setSelectedDeckSource(val);
-            if (val !== 'current' && val !== 'recent' && onSelectSet) {
-              onSelectSet(val);
-            }
-          }}
-        >
-          <option value="current">
-            📁 {set?.title || 'Bộ hiện tại'} ({set?.cards?.length || 0})
-          </option>
-          {recentLearnedCards.length >= 1 && (
-            <option value="recent">
-              ⭐ Các từ vừa học ({recentLearnedCards.length})
-            </option>
-          )}
-          {sets
-            .filter((s) => s.id !== set?.id && Array.isArray(s.cards) && s.cards.length >= 1)
-            .map((s) => (
-              <option key={s.id} value={s.id}>
-                📚 {s.title} ({s.cards.length})
-              </option>
-            ))}
-        </select>
-      </div>
-
       {/* Progress Bar */}
       <div className="test-progress-bar-container" style={{ margin: '8px 0 20px 0' }}>
         <div
@@ -530,7 +590,7 @@ export default function SpellingMode({
           )}
 
           <div className="spelling-def-text">
-            {currentCard?.definition}
+            {parsedDef?.cleanDef || currentCard?.definition}
           </div>
 
           {(parsed?.pos || resolvePos(currentCard?.pos)) && (
@@ -604,7 +664,13 @@ export default function SpellingMode({
               <span>Gợi ý chữ cái</span>
             </button>
 
-            <span className="spelling-enter-hint">Nhấn <strong>Enter</strong> để kiểm tra</span>
+            <span className="spelling-enter-hint">
+              {evalState === 'answering' ? (
+                <>Nhấn <strong>Enter</strong> để kiểm tra</>
+              ) : (
+                <>Nhấn <strong>Enter</strong> để sang từ tiếp theo</>
+              )}
+            </span>
           </div>
         </form>
 
@@ -617,7 +683,7 @@ export default function SpellingMode({
                 <div className="feedback-title">Chính xác xuất sắc! 🎉</div>
                 <div className="feedback-details">
                   <strong>{targetWord}</strong>
-                  {currentCard?.ipa && <span className="feedback-ipa">{currentCard.ipa}</span>}
+                  {displayIpa && <span className="feedback-ipa">{displayIpa}</span>}
                 </div>
               </div>
             </div>
@@ -650,7 +716,7 @@ export default function SpellingMode({
               </button>
             </div>
 
-            {/* Visual Character Diff Highlight */}
+            {/* Visual Character Diff Highlight (Positional feedback without spoiling expected letters) */}
             <div className="spelling-diff-tokens-row">
               <span className="diff-label">Bạn đã gõ:</span>
               <div className="diff-tokens-container">
@@ -662,13 +728,17 @@ export default function SpellingMode({
                       token.status === 'correct'
                         ? 'Ký tự đúng'
                         : token.status === 'wrong'
-                        ? `Sai ký tự! Đúng phải là '${token.expected}'`
+                        ? 'Sai ký tự'
                         : token.status === 'missing'
-                        ? `Thiếu ký tự '${token.expected}'`
+                        ? 'Thiếu ký tự'
                         : 'Thừa ký tự'
                     }
                   >
-                    {token.status === 'missing' ? `[${token.expected}]` : token.char}
+                    {token.status === 'missing'
+                      ? token.expected === ' ' || token.expected === '-'
+                        ? token.expected
+                        : '_'
+                      : token.char}
                   </span>
                 ))}
               </div>
@@ -689,7 +759,7 @@ export default function SpellingMode({
             <div className="spelling-expected-box">
               <span>Đáp án đúng:</span>
               <strong className="expected-word">{targetWord}</strong>
-              {currentCard?.ipa && <span className="feedback-ipa">{currentCard.ipa}</span>}
+              {displayIpa && <span className="feedback-ipa">{displayIpa}</span>}
               <button
                 type="button"
                 className="btn btn-icon btn-ghost"
