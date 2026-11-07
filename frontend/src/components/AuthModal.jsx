@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, ShieldCheck, AlertCircle, Loader2, KeyRound, ExternalLink, Sparkles, CheckCircle2 } from 'lucide-react';
-import { loginWithGoogle, login } from '../services/auth';
+import { X, ShieldCheck, AlertCircle, Loader2, ExternalLink, Sparkles, CheckCircle2 } from 'lucide-react';
+import { loginWithGoogle } from '../services/auth';
 import { useModalGuards } from '../hooks/useModalGuards';
 import { toast } from '../services/toast';
 import PrivacyModal from './PrivacyModal';
@@ -17,9 +17,6 @@ export default function AuthModal({
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
-  const [showAdminBypass, setShowAdminBypass] = useState(false);
-  const [adminUsername, setAdminUsername] = useState('admin');
-  const [adminPassword, setAdminPassword] = useState('');
   const [isInAppBrowser, setIsInAppBrowser] = useState(false);
   const googleBtnRef = useRef(null);
 
@@ -146,29 +143,6 @@ export default function AuthModal({
     }
   };
 
-  // Đăng nhập Admin khẩn cấp (Emergency Bypass)
-  const handleAdminBypassSubmit = async (e) => {
-    e.preventDefault();
-    if (!adminUsername.trim() || !adminPassword.trim()) {
-      setErrorMsg('Vui lòng nhập tên đăng nhập và mật khẩu Quản trị viên.');
-      return;
-    }
-    setIsLoading(true);
-    setErrorMsg('');
-    try {
-      const data = await login(adminUsername.trim(), adminPassword);
-      if (onLoginSuccess) {
-        onLoginSuccess(data.user, data.access_token);
-      }
-      toast(`Đăng nhập Quản trị viên thành công!`, { type: 'success', key: 'auth_success' });
-      onClose();
-    } catch (err) {
-      setErrorMsg(err.message || 'Sai tên đăng nhập hoặc mật khẩu Quản trị viên.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   if (!isOpen) return null;
 
   return (
@@ -265,190 +239,121 @@ export default function AuthModal({
             </div>
           )}
 
-          {showAdminBypass ? (
-            /* Emergency Admin Door */
-            <form onSubmit={handleAdminBypassSubmit} style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: '#f59e0b', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <KeyRound size={15} /> Đăng nhập cứu hộ dành riêng cho Quản trị viên
-              </div>
-              <div className="form-group">
-                <label className="form-label">Tên đăng nhập Admin</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={adminUsername}
-                  onChange={(e) => setAdminUsername(e.target.value)}
-                  disabled={isLoading}
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Mật khẩu Admin</label>
-                <input
-                  type="password"
-                  className="form-input"
-                  placeholder="Mật khẩu admin"
-                  value={adminPassword}
-                  onChange={(e) => setAdminPassword(e.target.value)}
-                  disabled={isLoading}
-                  autoFocus
-                />
-              </div>
-              <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+          {/* Checkbox Pháp lý bắt buộc (Nghị định 13/2023/NĐ-CP) */}
+          <div style={{
+            background: 'var(--bg-card-hover)',
+            border: '1px solid var(--border-color)',
+            borderRadius: 10,
+            padding: '12px 14px',
+            marginBottom: 20,
+            textAlign: 'left',
+          }}>
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', fontSize: 12.5, lineHeight: 1.5, userSelect: 'none' }}>
+              <input
+                type="checkbox"
+                checked={privacyAccepted}
+                onChange={(e) => {
+                  setPrivacyAccepted(e.target.checked);
+                  setErrorMsg('');
+                }}
+                style={{
+                  marginTop: 2,
+                  width: 17,
+                  height: 17,
+                  accentColor: '#4255ff',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              />
+              <span style={{ color: 'var(--text-secondary)' }}>
+                Tôi đồng ý với{' '}
                 <button
                   type="button"
-                  className="btn btn-ghost"
-                  style={{ flex: 1 }}
-                  onClick={() => setShowAdminBypass(false)}
-                  disabled={isLoading}
-                >
-                  Quay lại Google
-                </button>
-                <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={isLoading}>
-                  {isLoading ? 'Đang xác thực...' : 'Đăng nhập'}
-                </button>
-              </div>
-            </form>
-          ) : (
-            <>
-              {/* Checkbox Pháp lý bắt buộc (Nghị định 13/2023/NĐ-CP) */}
-              <div style={{
-                background: 'var(--bg-card-hover)',
-                border: '1px solid var(--border-color)',
-                borderRadius: 10,
-                padding: '12px 14px',
-                marginBottom: 20,
-                textAlign: 'left',
-              }}>
-                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', fontSize: 12.5, lineHeight: 1.5, userSelect: 'none' }}>
-                  <input
-                    type="checkbox"
-                    checked={privacyAccepted}
-                    onChange={(e) => {
-                      setPrivacyAccepted(e.target.checked);
-                      setErrorMsg('');
-                    }}
-                    style={{
-                      marginTop: 2,
-                      width: 17,
-                      height: 17,
-                      accentColor: '#4255ff',
-                      cursor: 'pointer',
-                      flexShrink: 0,
-                    }}
-                  />
-                  <span style={{ color: 'var(--text-secondary)' }}>
-                    Tôi đồng ý với{' '}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsPrivacyOpen(true);
-                      }}
-                      style={{
-                        color: '#4255ff',
-                        background: 'none',
-                        border: 'none',
-                        padding: 0,
-                        textDecoration: 'underline',
-                        cursor: 'pointer',
-                        fontWeight: 600,
-                        fontSize: 'inherit',
-                      }}
-                    >
-                      Điều khoản &amp; Chính sách bảo mật dữ liệu
-                    </button>
-                    {' '}của QuizFast theo Nghị định 13/2023/NĐ-CP, đồng ý cấp quyền Email và Tên hiển thị từ Google để đồng bộ tiến độ học tập.
-                  </span>
-                </label>
-              </div>
-
-              {/* Nút Google Sign-In Container */}
-              <div style={{ minHeight: 48, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
-                {/* Official Google GSI Render Target */}
-                <div
-                  ref={googleBtnRef}
-                  style={{
-                    display: privacyAccepted ? 'flex' : 'none',
-                    justifyContent: 'center',
-                    width: '100%',
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsPrivacyOpen(true);
                   }}
-                />
-
-                {/* Nút mờ khi CHƯA tích Checkbox (Click vào để nhắc tích) */}
-                {!privacyAccepted && (
-                  <button
-                    type="button"
-                    onClick={handleCustomGoogleClick}
-                    style={{
-                      width: '100%',
-                      maxWidth: 320,
-                      height: 44,
-                      borderRadius: 24,
-                      border: '1px solid #dadce0',
-                      background: 'rgba(66, 85, 255, 0.05)',
-                      color: 'var(--text-secondary)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 12,
-                      fontSize: 14,
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      transition: 'all 0.2s',
-                    }}
-                  >
-                    <svg width="20" height="20" viewBox="0 0 24 24">
-                      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                      <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                    </svg>
-                    <span>Tiếp tục với Google</span>
-                  </button>
-                )}
-
-                {isLoading && (
-                  <div style={{
-                    position: 'absolute',
-                    inset: 0,
-                    background: 'var(--bg-card)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                    fontSize: 13,
-                    color: 'var(--text-primary)',
-                    borderRadius: 24,
-                  }}>
-                    <Loader2 size={18} className="animate-spin" color="#4255ff" />
-                    <span>Đang xác thực tài khoản Google...</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Lối tắt Admin Bypass */}
-              <div style={{ marginTop: 24, paddingTop: 14, borderTop: '1px dashed var(--border-color)', display: 'flex', justifyContent: 'center' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowAdminBypass(true)}
                   style={{
+                    color: '#4255ff',
                     background: 'none',
                     border: 'none',
-                    color: '#939bb4',
-                    fontSize: 11.5,
-                    cursor: 'pointer',
                     padding: 0,
-                    textDecoration: 'none',
-                    opacity: 0.7,
+                    textDecoration: 'underline',
+                    cursor: 'pointer',
+                    fontWeight: 600,
+                    fontSize: 'inherit',
                   }}
-                  onMouseEnter={(e) => (e.target.style.opacity = '1')}
-                  onMouseLeave={(e) => (e.target.style.opacity = '0.7')}
                 >
-                  🔐 Quản trị viên hệ thống? Đăng nhập tại đây
+                  Điều khoản &amp; Chính sách bảo mật dữ liệu
                 </button>
+                {' '}của QuizFast theo Nghị định 13/2023/NĐ-CP, đồng ý cấp quyền Email và Tên hiển thị từ Google để đồng bộ tiến độ học tập.
+              </span>
+            </label>
+          </div>
+
+          {/* Nút Google Sign-In Container */}
+          <div style={{ minHeight: 48, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+            {/* Official Google GSI Render Target */}
+            <div
+              ref={googleBtnRef}
+              style={{
+                display: privacyAccepted ? 'flex' : 'none',
+                justifyContent: 'center',
+                width: '100%',
+              }}
+            />
+
+            {/* Nút mờ khi CHƯA tích Checkbox (Click vào để nhắc tích) */}
+            {!privacyAccepted && (
+              <button
+                type="button"
+                onClick={handleCustomGoogleClick}
+                style={{
+                  width: '100%',
+                  maxWidth: 320,
+                  height: 44,
+                  borderRadius: 24,
+                  border: '1px solid #dadce0',
+                  background: 'rgba(66, 85, 255, 0.05)',
+                  color: 'var(--text-secondary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 12,
+                  fontSize: 14,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  transition: 'all 0.2s',
+                }}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24">
+                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                </svg>
+                <span>Tiếp tục với Google</span>
+              </button>
+            )}
+
+            {isLoading && (
+              <div style={{
+                position: 'absolute',
+                inset: 0,
+                background: 'var(--bg-card)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                fontSize: 13,
+                color: 'var(--text-primary)',
+                borderRadius: 24,
+              }}>
+                <Loader2 size={18} className="animate-spin" color="#4255ff" />
+                <span>Đang xác thực tài khoản Google...</span>
               </div>
-            </>
-          )}
+            )}
+          </div>
         </div>
       </div>
 

@@ -23,21 +23,19 @@ function SRSFeedbackBar({
   return (
     <div className="srs-action-bar-wrapper">
       <div className="quizlet-control-bar">
-        {/* Bên trái: Nút Hoàn tác + Nhãn Sắp xếp thẻ ghi nhớ (Ảnh 5) */}
+        {/* Bên trái: Nút Quay lại 1 thẻ (Undo) nổi bật có nhãn rõ ràng (Thoại & U1) */}
         <div className="quizlet-ctrl-side quizlet-ctrl-left">
           <button
             type="button"
-            className="quizlet-action-round-btn btn-card-undo"
+            className="btn-card-undo-pill"
             onClick={handleUndo}
             disabled={!canUndo || disabled}
-            title="Hoàn tác (Ctrl+Z)"
-            aria-label="Hoàn tác (Ctrl+Z)"
+            title="Quay lại 1 thẻ trước để sửa kết quả (Ctrl+Z hoặc Backspace)"
+            aria-label="Quay lại 1 thẻ trước (Ctrl+Z)"
           >
-            <RotateCcw size={18} />
+            <RotateCcw size={15} />
+            <span className="btn-card-undo-label">Quay lại 1 thẻ</span>
           </button>
-          <span className="quizlet-sort-pill" title="Chế độ sắp xếp thẻ ghi nhớ thông minh (SRS)">
-            Sắp xếp thẻ ghi nhớ
-          </span>
         </div>
 
         {/* Cụm giữa: Nút tròn đỏ [ ✕ ] kèm chữ Chưa thuộc, Bộ đếm, Nút tròn xanh [ ✓ ] kèm chữ Thuộc */}
@@ -54,7 +52,7 @@ function SRSFeedbackBar({
             >
               <X size={22} strokeWidth={2.5} />
             </button>
-            <span className="srs-round-btn-label" style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-red)' }}>
+            <span className="srs-round-btn-label label-again" style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-red)' }}>
               Chưa thuộc
             </span>
           </div>
@@ -75,7 +73,7 @@ function SRSFeedbackBar({
             >
               <Check size={22} strokeWidth={2.5} />
             </button>
-            <span className="srs-round-btn-label" style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-green)' }}>
+            <span className="srs-round-btn-label label-good" style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-green)' }}>
               Thuộc
             </span>
           </div>

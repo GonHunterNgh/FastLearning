@@ -328,7 +328,8 @@ export function explainWrongAnswer(question = {}, userAnswer = '', cards = []) {
 
   const meaning = (q.card && q.card.definition) || '';
   const showMeaning = meaning && meaning !== correctAns ? ` (nghĩa: ${meaning})` : '';
-  const reason = `Vì sao sai: bạn chọn ${userAns || '(Bỏ trống)'}, đáp án là ${correctAns}${showMeaning}`;
+  const userExtraText = userExtra ? ` ${userExtra.trim()}` : '';
+  const reason = `Vì sao sai: bạn chọn ${userAns || '(Bỏ trống)'}${userExtraText}, đáp án đúng là ${correctAns}${showMeaning}`;
   return { userAns, correctAns, userExtra, tfNote, reason };
 }
 

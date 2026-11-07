@@ -309,43 +309,6 @@ export default function Header({
                     })
                   )}
                 </div>
-
-                <div className="set-dropdown-footer">
-                  <button
-                    type="button"
-                    className="btn btn-ghost set-dropdown-footer-btn"
-                    onClick={() => {
-                      setIsSetSelectorOpen(false);
-                      if (onOpenCreateVocab) onOpenCreateVocab();
-                    }}
-                    style={{ color: '#10b981' }}
-                  >
-                    <Sparkles size={13} />
-                    <span>Tạo bằng AI</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost set-dropdown-footer-btn"
-                    onClick={() => {
-                      setIsSetSelectorOpen(false);
-                      if (onOpenCreateSet) onOpenCreateSet();
-                    }}
-                  >
-                    <Plus size={13} />
-                    <span>Tạo mới</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost set-dropdown-footer-btn"
-                    onClick={() => {
-                      setIsSetSelectorOpen(false);
-                      if (onOpenImport) onOpenImport();
-                    }}
-                  >
-                    <Folder size={13} />
-                    <span>Nhập Quizlet</span>
-                  </button>
-                </div>
               </div>
             )}
           </div>

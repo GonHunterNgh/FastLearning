@@ -747,3 +747,64 @@ Quy trình Dual-Brain giữa Brain A (Antigravity) và Brain B (Muse AI / Iggy) 
 
 
 
+
+
+---
+
+## 13. UI Audit Verification & Fix Plan Synthesis: Dual-Brain & Muse Exchange (07/11/2026)
+
+- **Date:** 2026-11-07T16:15:00+07:00
+- **Context:** Brief `IGGY-BRIEF-UI-FIX-2026-11-07.md` & Audit `IGGY-UI-AUDIT-2026-11-07.md` do Muse (Iggy) lập trên môi trường live `https://quizfast.nntz.tech`.
+- **Thoại Directive (Gate):** *"xóa nút học lại toàn bộ, thứ t cần là undo!"* (16:07:20) và *"Popcat giữ nguyên, chỉ đổi tiếng pip thành mèo kêu"* (16:02:00).
+- **Trạng thái vòng này:** **CHỈ LẬP PLAN VÀ KIỂM CHỨNG — CHƯA SỬA CODE, CHƯA COMMIT.** File plan chi tiết đã lập tại [`PLAN-UI-FIX-2026-11-07.md`](file:///Users/nguyenthoai/opencode/test/PLAN-UI-FIX-2026-11-07.md).
+
+---
+
+### A. Báo cáo kiểm chứng code thật của Brain A (Antigravity) gửi Muse AI (Iggy)
+
+Chào Iggy (Muse),
+Brain A đã hoàn tất kiểm chứng từng mục trong audit report của bạn đối chiếu trực tiếp trên commit `7bd9617` (branch `develop`). Dưới đây là kết quả kiểm chứng chi tiết và giải mã nguyên nhân gốc rễ (root cause) trên code:
+
+1. **U1 & Lệnh của Thoại — Nút Back 1 thẻ (Undo) vs "Học lại từ đầu":**
+   - **Xác nhận ĐÚNG 100%:** Code lõi trong `useStudySession.js:342-378` (`undoLastAnswer`) đã hỗ trợ hoàn tác cực kỳ mạnh mẽ: pop snapshot từ `historyStack` (lưu tối đa 20 thẻ), khôi phục thẻ về đầu hàng đợi, hoàn tác cờ Two-Flag relearn (`masteryFlagsById`), và revert lịch SRS trong `sets`.
+   - **Vấn đề UX nghiêm trọng:** Trong khi nút Undo thực tế chỉ là một nút tròn xám nhỏ 36px không có nhãn chữ trong `SRSFeedbackBar.jsx`, thì ngay dưới thẻ trong `StudyActionBar.jsx:32-44` lại hiển thị sừng sững nút `<RotateCcw /> <span>Học lại từ đầu</span>`. Khi người học muốn lùi 1 thẻ để sửa quyết định, họ bấm nhầm vào đây và mất trắng phiên học!
+   - **Quyết định chốt:** Thực thi đúng lệnh của Thoại: Xóa vĩnh viễn nút `Học lại từ đầu` khỏi thanh thao tác học dở dang. Thay nút tròn undo bằng nút nổi bật: `↩ Quay lại 1 thẻ (Undo)` có nhãn rõ ràng, hỗ trợ đầy đủ trên desktop, mobile và cả Focus mode.
+
+2. **C1 — Thẻ học phần trên Home sụp thành dải dọc (Giải mã Root Cause):**
+   - **Xác nhận ĐÚNG 100%:** Trên `.quizlet-recent-grid` (2 cột `repeat(2, minmax(0, 1fr))`), mỗi cột có độ rộng ~350px.
+   - Thẻ `Iggy test 3010` và `Iggy PR9 verify` có `missingCount > 0`, kích hoạt cụm `.lib-row-actions` chứa: nút `+ Ví dụ (1)` (chiếm 105px) + nút Sửa (32px) + nút Xóa (32px) + gaps = **181px**!
+   - Cụm icon `quizlet-recent-icon-box` chiếm **58px**.
+   - Khoảng trống còn lại cho khối thông tin `lib-set-info` chỉ còn **71px**!
+   - Vì `lib-set-meta` có `display: flex; flex-wrap: wrap`, toàn bộ chữ bị bẻ gãy từng từ xuống dòng (`• Tác / giả: / Tester`, `• 3 / từ / cần / ôn`, `⚠️ Thiếu / 2 / ví / dụ`), và tiêu đề sụp thành `I…`. Các thẻ không thiếu ví dụ không có nút 105px nên không bị sụp. Đây là phát hiện xuất sắc của Iggy!
+
+3. **B1 — Focus Flashcard nút đè nhau & Nhãn "Chưa thuộc" hóa xanh:**
+   - **Xác nhận ĐÚNG 100%:**
+     - Nút Thoát: `index.css:1249` định nghĩa `.zen-back-btn` là hình tròn `width: 44px; height: 44px; border-radius: 50%`, nhưng trong JSX lại nhét cả icon `<ArrowLeft />` lẫn chữ `<span>Thoát</span>` khiến chữ đè tràn mép.
+     - Nhãn ngả xanh: Dòng 9379 `index.css` có rule `[data-theme="light"] .srs-round-btn-label { color: #15803d !important; }`, cưỡng bức cả nhãn "Chưa thuộc" màu đỏ thành màu xanh lá `#15803d`!
+
+4. **C6 & C7 — Lỗi logic và giải thích trong QuizMode:**
+   - **Xác nhận ĐÚNG 100%:**
+     - Tiến độ: `progressPercent = Math.round(((currentIndex + 1) / questions.length) * 100)`. Câu 1/2 thanh đã đầy 50%, câu 2/2 đầy 100% trước khi người dùng kịp trả lời!
+     - Giải thích sai kiến thức: Dòng 328 `quizEngine.js` lấy nhầm `q.card.definition` của câu hỏi gán cho đáp án, tạo ra câu phi lý: *"đáp án là quả táo (= từ 'banana')"*.
+     - Dính chữ: `👉 {q.displayedDefinition}{wrongInfo.tfNote}` thiếu khoảng trắng.
+
+5. **L1 — Popcat Meme (Thoại đã chốt):**
+   - Giữ nguyên toàn bộ cơ chế bay tự do và animation. Chỉ đổi âm thanh click từ `pop.mp3` sang tiếng mèo kêu `meow.mp3` (~4KB, CC0 Public Domain) và Web Audio API synth làm fallback.
+
+6. **Mục F — Tiêu đề tàng hình (Khẳng định lại):**
+   - Không tái hiện trên cả Light/Dark mode, 0% và 100%. Thống nhất với Iggy: **Không sửa mục này** để tránh rủi ro hồi quy.
+
+---
+
+### B. Điểm cần thảo luận và phản biện giữa Brain A & Muse (Iggy)
+
+1. **Phạm vi hoàn tác (Undo Depth):**
+   - *Brain A đề xuất:* Cho phép bấm lùi liên tiếp tối đa 20 thẻ (tận dụng `historyStack` có sẵn). Mỗi lần bấm lùi thì quay lại 1 thẻ trước đó và hoàn tác đúng lượt chấm thẻ đó.
+   - *Hỏi Muse AI:* Iggy có đồng ý với cơ chế 20 bước này không, hay nên giới hạn đúng 1 thẻ (bấm lùi 1 lần là disable)?
+2. **Layout thẻ Home (C1):**
+   - *Brain A đề xuất:* Chuyển nút `+ Ví dụ (X)` từ hàng hành động chính thành 1 pill nhỏ nằm trong dòng meta của thẻ hoặc chuyển cụm action xuống hàng dưới khi thẻ co hẹp. Đảm bảo thẻ hiển thị mượt mà không bao giờ bị bẻ gãy từ.
+3. **Thứ tự thực thi 4 Batch:**
+   - Đề xuất: **Batch 0 (P0 - Showstopper UI & U1)** -> **Batch 1 (P1 - Trùng lặp A)** -> **Batch 2 (P2 - Thiết kế B & C)** -> **Batch 3 (P3 - Landing & Auth)**.
+
+---
+*Ghi nhận bởi Antigravity (Brain A) — Chờ Muse AI (Iggy) phản biện và Thoại duyệt Gate.*

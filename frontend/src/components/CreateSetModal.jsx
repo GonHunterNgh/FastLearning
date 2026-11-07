@@ -698,8 +698,6 @@ export default function CreateSetModal({
                   display: 'block',
                   fontSize: 12,
                   fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.5px',
                   color: 'var(--text-secondary)',
                   marginBottom: 6,
                 }}
@@ -710,7 +708,7 @@ export default function CreateSetModal({
                 type="text"
                 id="create-set-title-input"
                 className="input-field"
-                placeholder='Ví dụ: "IELTS Core Vocabulary", "Từ vựng Giao tiếp hàng ngày"'
+                placeholder='vd: "IELTS Core Vocabulary", "Từ vựng Giao tiếp hàng ngày"'
                 value={title}
                 onChange={(e) => {
                   setTitle(e.target.value);
@@ -736,8 +734,6 @@ export default function CreateSetModal({
                   display: 'block',
                   fontSize: 12,
                   fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.5px',
                   color: 'var(--text-secondary)',
                   marginBottom: 6,
                 }}
@@ -747,7 +743,7 @@ export default function CreateSetModal({
               <input
                 type="text"
                 className="input-field"
-                placeholder="Ví dụ: Bộ từ vựng chủ đề Kinh tế..."
+                placeholder="vd: Bộ từ vựng chủ đề Kinh tế..."
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 style={{
@@ -769,8 +765,6 @@ export default function CreateSetModal({
                   gap: 6,
                   fontSize: 12,
                   fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.5px',
                   color: 'var(--text-secondary)',
                   marginBottom: 6,
                 }}
@@ -832,7 +826,7 @@ export default function CreateSetModal({
                 >
                   {folders.map((f) => (
                     <option key={f.id} value={f.id}>
-                      📁 {f.name} ({(f.setIds || []).filter((id) => liveSetIds.has(id)).length} học phần)
+                      📁 {f.name} ({(f.setIds || []).filter((id) => liveSetIds.has(id)).length} bộ)
                     </option>
                   ))}
                 </select>
@@ -854,8 +848,7 @@ export default function CreateSetModal({
                   fontSize: 14,
                   fontWeight: 700,
                   color: 'var(--text-primary)',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.5px',
+                  letterSpacing: '0.2px',
                 }}
               >
                 Danh sách thẻ ({cards.filter((c) => (c.term?.trim() || c.definition?.trim())).length})
@@ -955,7 +948,7 @@ export default function CreateSetModal({
                           const defEl = document.getElementById(`def-input-${card.id}`);
                           if (defEl) defEl.focus();
                         }}
-                        placeholder="Ví dụ: resilient, accommodate..."
+                        placeholder="vd: resilient, accommodate..."
                         style={{
                           width: '100%',
                           padding: '8px 12px',
@@ -979,7 +972,6 @@ export default function CreateSetModal({
                           fontWeight: 700,
                           color: 'var(--text-secondary)',
                           marginBottom: 4,
-                          textTransform: 'uppercase',
                         }}
                       >
                         Loại từ (POS)
@@ -1014,14 +1006,13 @@ export default function CreateSetModal({
                           fontWeight: 700,
                           color: 'var(--text-secondary)',
                           marginBottom: 4,
-                          textTransform: 'uppercase',
                         }}
                       >
                         Cách đọc (tùy chọn)
                       </label>
                       <input
                         type="text"
-                        placeholder="/rɪˈzɪliənt/"
+                        placeholder="vd: /rɪˈzɪliənt/ (tự điền)"
                         value={card.ipa}
                         onChange={(e) => handleUpdateCard(card.id, 'ipa', e.target.value)}
                         style={{
@@ -1047,7 +1038,6 @@ export default function CreateSetModal({
                         fontWeight: 700,
                         color: 'var(--text-secondary)',
                         marginBottom: 4,
-                        textTransform: 'uppercase',
                       }}
                     >
                       Nghĩa tiếng Việt <span style={{ color: '#ef4444' }}>*</span>
@@ -1055,7 +1045,7 @@ export default function CreateSetModal({
                     <input
                       id={`def-input-${card.id}`}
                       type="text"
-                      placeholder="Ví dụ: kiên cường, có khả năng phục hồi nhanh..."
+                      placeholder="vd: kiên cường, bền bỉ..."
                       value={card.definition}
                       onChange={(e) => handleUpdateCard(card.id, 'definition', e.target.value)}
                       onKeyDown={(e) => {
@@ -1192,7 +1182,6 @@ export default function CreateSetModal({
                           fontWeight: 700,
                           color: 'var(--text-secondary)',
                           marginBottom: 4,
-                          textTransform: 'uppercase',
                         }}
                       >
                         Câu ví dụ (Tiếng Anh)
@@ -1200,7 +1189,7 @@ export default function CreateSetModal({
                       <textarea
                         id={`example-input-${card.id}`}
                         rows={2}
-                        placeholder="She showed a resilient spirit in the face of adversity."
+                        placeholder="vd: She showed a resilient spirit in the face of adversity."
                         value={card.example}
                         onChange={(e) => handleUpdateCard(card.id, 'example', e.target.value)}
                         onKeyDown={(e) => {
@@ -1232,7 +1221,6 @@ export default function CreateSetModal({
                           fontWeight: 700,
                           color: 'var(--text-secondary)',
                           marginBottom: 4,
-                          textTransform: 'uppercase',
                         }}
                       >
                         Dịch câu ví dụ (Tiếng Việt)
@@ -1240,7 +1228,7 @@ export default function CreateSetModal({
                       <textarea
                         id={`example-vi-input-${card.id}`}
                         rows={2}
-                        placeholder="Cô ấy đã thể hiện một tinh thần kiên cường khi đối mặt với nghịch cảnh."
+                        placeholder="vd: Cô ấy đã thể hiện một tinh thần kiên cường khi đối mặt với nghịch cảnh."
                         value={card.example_vi}
                         onChange={(e) => handleUpdateCard(card.id, 'example_vi', e.target.value)}
                         onKeyDown={(e) => {

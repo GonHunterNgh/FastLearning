@@ -1,10 +1,10 @@
 import React, { memo } from 'react';
-import { RotateCcw, Volume2, VolumeX, Headphones } from 'lucide-react';
+import { Volume2, VolumeX, Headphones } from 'lucide-react';
 
 /**
  * StudyActionBar.jsx
  * 
- * Thanh thao tác phụ trong LearnMode (Học lại từ đầu, Bật/Tắt tự động phát âm, Chế độ rảnh tay).
+ * Thanh thao tác phụ trong LearnMode (Bật/Tắt tự động phát âm, Chế độ rảnh tay).
  * Ẩn khi ở chế độ tập trung (Focus Mode). Memoize để tránh re-render khi lật thẻ.
  */
 function StudyActionBar({
@@ -31,17 +31,6 @@ function StudyActionBar({
         flexWrap: 'wrap',
       }}
     >
-      {(reviewedCount > 0 || reviewQueueLength < initialQueueCount) && (
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={handleRestartSession}
-          title="Bỏ qua tiến trình dở dang, học lại từ đầu toàn bộ thẻ"
-        >
-          <RotateCcw size={14} />
-          <span>Học lại từ đầu</span>
-        </button>
-      )}
 
       <button
         type="button"

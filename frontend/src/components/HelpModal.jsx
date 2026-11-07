@@ -1,14 +1,7 @@
 import React from 'react';
-import { X, Flame, Gamepad2, Headphones, ClipboardCheck, Star, Volume2, Keyboard, Sparkles } from 'lucide-react';
+import { X, Star, Volume2, Keyboard, Sparkles } from 'lucide-react';
 import { useModalGuards } from '../hooks/useModalGuards';
 import QuizFastModeShowcase from '../stageshow/QuizFastModeShowcase.jsx';
-
-const MODES = [
-  { icon: Flame, color: '#ff725b', title: 'Flashcard', desc: 'Học tập trung các từ đã đến hạn. Nếu không có từ nào đến hạn, bạn vẫn có thể bấm để học toàn bộ học phần.' },
-  { icon: Gamepad2, color: '#22c55e', title: 'Ghép thẻ', desc: 'Nối từ với nghĩa nhanh, củng cố phản xạ.' },
-  { icon: Headphones, color: '#06b6d4', title: 'Chính tả', desc: 'Nghe phát âm rồi gõ đúng từ — luyện tai và chính tả cùng lúc.' },
-  { icon: ClipboardCheck, color: '#a855f7', title: 'Luyện thi', desc: 'Kiểm tra đa dạng với 3 dạng câu hỏi: trắc nghiệm 4 lựa chọn, đúng / sai và điền từ khuyết vào câu ví dụ.' },
-];
 
 export default function HelpModal({ isOpen, onClose, onSelectMode }) {
   useModalGuards(isOpen, onClose);
@@ -37,17 +30,7 @@ export default function HelpModal({ isOpen, onClose, onSelectMode }) {
                 onClose();
               }
             }} />
-            <div className="help-modes-grid">
-              {MODES.map((m) => (
-                <div key={m.title} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-                  <m.icon size={17} color={m.color} style={{ flexShrink: 0, marginTop: 2 }} />
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>{m.title}</div>
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>{m.desc}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <div className="help-modes-grid" style={{ display: 'none' }} aria-hidden="true" />
           </section>
 
           {/* Mẹo nhanh & Phím tắt cốt lõi: Đặt ngay trên nếp gấp dưới các chế độ học để người dùng thấy ngay */}
@@ -76,9 +59,10 @@ export default function HelpModal({ isOpen, onClose, onSelectMode }) {
             <h3 style={{ margin: '0 0 6px', fontSize: 13.5, color: 'var(--text-primary)' }}>Thuật ngữ & Khái niệm thường gặp</h3>
             <div className="help-terms-grid">
               <div><strong style={{ color: 'var(--text-primary)' }}>Stage (Cấp độ nhớ):</strong> Mức độ thuộc của từ từ Stage 0 (Mới) đến Stage 5 (Thành thạo).</div>
-              <div><strong style={{ color: 'var(--text-primary)' }}>IPU (Spaced Repetition):</strong> Lịch giãn cách thông minh (1, 2, 4, 7, 14, 28 ngày) giúp ôn tập ngay trước khi quên.</div>
+              <div><strong style={{ color: 'var(--text-primary)' }}>IPU (Spaced Repetition):</strong> Lịch giãn cách thông minh SRS (1, 2, 4, 7, 14, 28 ngày) giúp ôn tập ngay trước khi quên.</div>
               <div><strong style={{ color: 'var(--text-primary)' }}>POS (Part of Speech):</strong> Từ loại như (n) danh từ, (v) động từ, (adj) tính từ, (adv) trạng từ.</div>
               <div><strong style={{ color: 'var(--text-primary)' }}>Streak (Chuỗi ngày học):</strong> Số ngày liên tiếp bạn duy trì học tập từ vựng mỗi ngày.</div>
+              <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: 'var(--text-primary)' }}>Luyện thi:</strong> Kiểm tra đa dạng với 3 dạng câu hỏi: trắc nghiệm 4 lựa chọn, đúng / sai và điền từ khuyết.</div>
               <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: 'var(--text-primary)' }}>Lưu ý phiên học:</strong> Xáo trộn thẻ và lịch sử Hoàn tác áp dụng trong phiên học hiện tại.</div>
             </div>
           </section>

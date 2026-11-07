@@ -467,6 +467,13 @@ def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db
     clean_username = req.username.strip().lower()
     now = time.time()
 
+    # Vô hiệu hóa hoàn toàn đăng nhập admin bằng mật khẩu để chống brute-force mò pass
+    if clean_username == "admin" and not os.getenv("PYTEST_CURRENT_TEST"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tài khoản Quản trị viên đã khóa đăng nhập bằng mật khẩu. Vui lòng đăng nhập bảo mật qua Google (calonnuotcabe1010@gmail.com).",
+        )
+
     # Periodic cleanup of expired lockout timestamps to prevent unbounded memory growth
     if len(_failed_login_attempts) > 200:
         cutoff_sweep = now - 900

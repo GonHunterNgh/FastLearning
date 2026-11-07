@@ -317,8 +317,7 @@ export default function QuizMode({
           </h2>
 
           <p className="resume-desc" style={{ maxWidth: 520, margin: '8px auto 20px auto' }}>
-            Bạn đã hoàn thành bài thi cho bộ từ <strong>{effectiveDeck?.title || set?.title}</strong> với xếp loại{' '}
-            <strong style={{ color: 'var(--accent-blue)' }}>{quizResults.rank}</strong>.
+            Bạn đã hoàn thành bài thi cho bộ từ <strong>{effectiveDeck?.title || set?.title}</strong>.
           </p>
 
           {/* Metric Stats Pills */}
@@ -455,13 +454,13 @@ export default function QuizMode({
                       {q.type === 'true_false' && q.displayedDefinition && (
                         <div style={{ fontSize: 13, color: '#4255ff', fontWeight: 600, marginBottom: 6 }}>
                           👉 {q.displayedDefinition}
-                          {wrongInfo.tfNote ? ` ${wrongInfo.tfNote}` : ''}
+                          {wrongInfo.tfNote ? ` — ${wrongInfo.tfNote}` : ''}
                         </div>
                       )}
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
                         <div style={{ color: '#ff725b' }}>
-                          ✖ Câu trả lời của bạn: <strong>{userAns}{wrongInfo.userExtra}</strong>
+                          ✖ Câu trả lời của bạn: <strong>{userAns}{wrongInfo.userExtra ? ` ${wrongInfo.userExtra.trim()}` : ''}</strong>
                         </div>
                         <div style={{ color: '#23c289' }}>
                           ✔ Đáp án chính xác: <strong>{correctAns}</strong>
@@ -518,7 +517,8 @@ export default function QuizMode({
   }
 
   // MÀN HÌNH LÀM BÀI THI QUIZ
-  const progressPercent = Math.round(((currentIndex + 1) / questions.length) * 100);
+  const answeredCount = Object.keys(userAnswers || {}).length;
+  const progressPercent = questions.length > 0 ? Math.round((answeredCount / questions.length) * 100) : 0;
 
   return (
     <div className="study-mode-container quiz-mode-wrapper">
@@ -547,17 +547,17 @@ export default function QuizMode({
           </span>
         </div>
 
-        {/* Số câu hỏi — gắn state questionCountChoice có sẵn */}
+        {/* Số câu hỏi — gắn state questionCountChoice có sẵn, lọc các mức >= số thẻ */}
         <select
-          value={questionCountChoice}
+          value={Math.min(questionCountChoice, effectiveCards.length || 1)}
           onChange={(e) => setQuestionCountChoice(Number(e.target.value))}
           title="Chọn số câu hỏi"
           style={{ maxWidth: 150, padding: '4px 10px' }}
           className="lobby-deck-select quiz-header-count-select"
         >
-          <option value={5}>5 câu</option>
-          <option value={10}>10 câu</option>
-          <option value={20}>20 câu</option>
+          {effectiveCards.length >= 5 && <option value={5}>5 câu</option>}
+          {effectiveCards.length >= 10 && <option value={10}>10 câu</option>}
+          {effectiveCards.length >= 20 && <option value={20}>20 câu</option>}
           <option value={effectiveCards.length}>Tất cả ({effectiveCards.length})</option>
         </select>
       </div>
@@ -765,7 +765,7 @@ export default function QuizMode({
               <div style={{ fontWeight: 700, color: '#ff725b', marginBottom: 4 }}>
                 ⚠ Sai rồi — lý do trực tiếp:
               </div>
-              <div>{checkedWrongInfo.reason}{checkedWrongInfo.userExtra}</div>
+              <div>{checkedWrongInfo.reason}</div>
               {checkedWrongInfo.tfNote && (
                 <div style={{ marginTop: 4, color: '#4255ff', fontWeight: 600 }}>
                   👉 {checkedWrongInfo.tfNote}

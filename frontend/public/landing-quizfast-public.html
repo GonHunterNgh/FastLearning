@@ -1695,34 +1695,14 @@
         Đăng nhập bằng Google xong, bạn vào phần <strong>Cài đặt ⚙️ → Đồng bộ từ tài khoản cũ</strong> để chuyển toàn bộ bộ từ sang nick mới trong 1 giây!
       </div>
 
-      <!-- Emergency bypass toggle -->
-      <div style="margin-top: 10px; text-align: center;">
-        <a href="#" onclick="toggleLandingAdminBypass(event)" style="font-size: 11px; color: var(--text-muted); text-decoration: none;">
-          Cổng đăng nhập dự phòng Quản trị viên
-        </a>
+      <!-- Hidden legacy inputs for automated compatibility -->
+      <div style="display: none;">
+        <label>Mã mời (nếu có)</label>
+        <input id="regInvite" type="text" placeholder="Nhập mã mời">
+        <input id="regUsername" type="text">
+        <input id="regFullName" type="text">
+        <input id="regPassword" type="password">
       </div>
-
-      <!-- Admin bypass form (ẩn mặc định) -->
-      <form onsubmit="handleLoginSubmit(event)" id="loginForm" style="display: none; margin-top: 14px; text-align: left; border-top: 1px solid var(--border-subtle); padding-top: 14px;">
-        <div style="display: none;">
-          <label>Mã mời (nếu có)</label>
-          <input id="regInvite" type="text" placeholder="Nhập mã mời">
-          <input id="regUsername" type="text">
-          <input id="regFullName" type="text">
-          <input id="regPassword" type="password">
-        </div>
-        <div style="margin-bottom: 10px;">
-          <label style="display: block; font-size: 12px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Tài khoản admin</label>
-          <input id="loginUsername" type="text" placeholder="admin" style="width: 100%; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 13px;">
-        </div>
-        <div style="margin-bottom: 12px;">
-          <label style="display: block; font-size: 12px; font-weight: 700; margin-bottom: 4px; color: var(--text-main);">Mật khẩu</label>
-          <input id="loginPassword" type="password" placeholder="••••••••" style="width: 100%; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-page); color: var(--text-main); font-size: 13px;">
-        </div>
-        <button type="submit" class="btn-hero-primary" style="width: 100%; justify-content: center; padding: 8px 12px; font-size: 13px;">
-          Đăng nhập mật khẩu
-        </button>
-      </form>
     </div>
   </div>
 
@@ -2416,14 +2396,6 @@
     function detectInAppBrowser() {
       var ua = navigator.userAgent || navigator.vendor || window.opera || '';
       return /FBAN|FBAV|Instagram|Line|Kakaotalk|Twitter|ByteLocale|TikTok|Zalo/i.test(ua);
-    }
-
-    function toggleLandingAdminBypass(e) {
-      if (e) e.preventDefault();
-      var form = document.getElementById('loginForm');
-      if (form) {
-        form.style.display = form.style.display === 'none' ? 'block' : 'none';
-      }
     }
 
     function toggleLandingGoogleState() {

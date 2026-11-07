@@ -422,22 +422,12 @@ export default function MatchMode({
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button
             type="button"
-            className="btn btn-icon btn-ghost"
-            onClick={() => {
-              setTimerActive(false);
-              setGameState('lobby');
-            }}
-            title="Dừng trận đấu về sảnh"
-          >
-            <ArrowLeft size={18} />
-          </button>
-          <button
-            type="button"
             className="btn btn-ghost"
             onClick={onBackToLearn}
-            style={{ fontSize: 13, gap: 4, padding: '6px 10px' }}
-            title="Quay lại Flashcard"
+            style={{ fontSize: 13, gap: 6, padding: '6px 12px' }}
+            title="Dừng trận và quay lại Flashcard"
           >
+            <ArrowLeft size={16} />
             <span>Về Flashcard</span>
           </button>
         </div>

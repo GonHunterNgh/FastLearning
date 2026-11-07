@@ -627,7 +627,7 @@ export default function SettingsModal({
                 <div style={{ fontSize: 11, color: isAppInstalled ? '#10b981' : 'var(--text-secondary)', marginTop: 2, lineHeight: 1.4 }}>
                   {isAppInstalled
                     ? '✓ Đang chạy trong ứng dụng QuizFast đã cài đặt.'
-                    : 'Cài app lên màn hình chính để học mượt hơn, truy cập nhanh 1 chạm và hỗ trợ phát âm chuẩn bản xứ.'}
+                    : 'Thêm app lên màn hình chính để học mượt hơn, truy cập nhanh 1 chạm và hỗ trợ phát âm chuẩn bản xứ.'}
                 </div>
               </div>
               {!isAppInstalled && (
@@ -651,7 +651,7 @@ export default function SettingsModal({
                     cursor: 'pointer',
                     boxShadow: '0 2px 8px rgba(66, 85, 255, 0.35)',
                   }}
-                  title="Cài đặt QuizFast lên thiết bị"
+                  title="Cài đặt QuizFast lên thiết bị (PWA)"
                 >
                   <Download size={14} />
                   <span>Cài đặt ngay</span>

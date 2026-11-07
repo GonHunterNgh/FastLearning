@@ -355,19 +355,6 @@ export default function LibraryHome({
                           >
                             {s.title}
                           </h3>
-                          <button
-                            type="button"
-                            className="quizlet-jump-more-btn"
-                            title="Đổi tên học phần"
-                            onClick={() => {
-                              setEditingSetId(s.id);
-                              setEditSetTitle(s.title);
-                              const el = document.getElementById('quizlet-recent-section');
-                              if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth' });
-                            }}
-                          >
-                            <MoreVertical size={18} />
-                          </button>
                         </div>
 
                         <div className="quizlet-jump-progress-wrap">
@@ -537,27 +524,23 @@ export default function LibraryHome({
                 <span className="lib-folder-head-name">{activeFolder.name}</span>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-sm lib-icon-btn"
-                  title="Xuất thư mục ra CSV / Excel"
-                  onClick={() => handleExportFolder(activeFolder)}
-                >
-                  <Download size={14} />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm lib-icon-btn"
+                  className="btn btn-ghost btn-sm"
                   title="Đổi tên thư mục"
                   onClick={() => { setEditingId(activeFolder.id); setEditName(activeFolder.name); }}
+                  style={{ fontSize: 12, padding: '4px 8px', gap: 4 }}
                 >
-                  <Pencil size={14} />
+                  <Pencil size={13} />
+                  <span>Đổi tên</span>
                 </button>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-sm lib-icon-btn lib-danger"
+                  className="btn btn-ghost btn-sm lib-danger"
                   title="Xóa thư mục"
                   onClick={() => handleDeleteFolder(activeFolder)}
+                  style={{ fontSize: 12, padding: '4px 8px', gap: 4 }}
                 >
-                  <Trash2 size={14} />
+                  <Trash2 size={13} />
+                  <span>Xóa</span>
                 </button>
               </>
             )}

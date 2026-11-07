@@ -854,7 +854,7 @@ function LearnMode({
         return;
       }
 
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
+      if (((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) || (e.key === 'Backspace' && !state.isFlipped && state.canUndo)) {
         if (state.canUndo) {
           e.preventDefault();
           state.handleUndo();
@@ -951,7 +951,17 @@ function LearnMode({
             <span>{reviewQueue.length > 0 ? Math.min(reviewedUnique + 1, initialQueueCount || 1) : initialQueueCount || 0} / {initialQueueCount || set?.cards?.length || 1}</span>
           </div>
 
-          <div style={{ width: 44 }} />
+          <button
+            type="button"
+            className="zen-undo-btn"
+            onClick={handleUndo}
+            disabled={!canUndo}
+            title="Quay lại 1 thẻ trước (Ctrl+Z hoặc Backspace)"
+            aria-label="Quay lại 1 thẻ trước"
+          >
+            <RotateCcw size={16} />
+            <span style={{ fontSize: 13, fontWeight: 600 }}>Quay lại</span>
+          </button>
         </div>
       )}
 
