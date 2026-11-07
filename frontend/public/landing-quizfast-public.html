@@ -1736,7 +1736,7 @@
             <span>Bắt đầu học ngay</span>
             <span>⚡</span>
           </button>
-          <button class="btn-hero-secondary" onclick="playCurrentCardAudio()">
+          <button class="btn-hero-secondary" id="btnHeroAudio" onclick="playCurrentCardAudio()">
             <span>🔊 Nghe giọng AI mẫu</span>
           </button>
         </div>
@@ -2393,7 +2393,28 @@
     }
 
     var _activeAudio = null;
+    var _lastAudioPlayTime = 0;
+    var _AUDIO_COOLDOWN_MS = 600; // Chặn spam bấm đè liên tục
     function playCurrentCardAudio() {
+      var now = Date.now();
+      if (now - _lastAudioPlayTime < _AUDIO_COOLDOWN_MS) {
+        return; // Bỏ qua lượt bấm spam liên tục trong khoảng thời gian giãn cách
+      }
+      _lastAudioPlayTime = now;
+
+      // Kích hoạt hiệu ứng visual trên các nút loa đang hiển thị
+      var heroBtn = document.getElementById('btnHeroAudio');
+      if (heroBtn) {
+        heroBtn.classList.add('playing');
+        setTimeout(function() { heroBtn.classList.remove('playing'); }, 1400);
+      }
+      if (audioBtn) {
+        audioBtn.classList.add('playing');
+        setTimeout(function () {
+          if (audioBtn) audioBtn.classList.remove('playing');
+        }, 1400);
+      }
+
       var card = sampleCards[currentIndex] || sampleCards[0];
       var term = (card && card.term) ? card.term.toLowerCase() : 'persist';
       try {
@@ -2445,10 +2466,6 @@
     function handleStageSpeakerClick(e) {
       if (e) e.stopPropagation();
       playCurrentCardAudio();
-      if (audioBtn) audioBtn.classList.add('playing');
-      setTimeout(function () {
-        if (audioBtn) audioBtn.classList.remove('playing');
-      }, 1600);
       userInterrupt();
     }
 

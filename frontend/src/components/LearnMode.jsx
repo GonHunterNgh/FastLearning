@@ -362,11 +362,17 @@ function LearnMode({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentCard?.id, onCardChange, set?.id]);
 
-  // Speak handler
+  const lastSpeakTimeRef = useRef(0);
+  // Speak handler with 500ms spam cooldown
   const handleSpeak = useCallback(
     async (text, e) => {
       if (e) e.stopPropagation();
       if (!text) return;
+      const now = Date.now();
+      if (now - lastSpeakTimeRef.current < 500) {
+        return;
+      }
+      lastSpeakTimeRef.current = now;
 
       setIsPlayingAudio(true);
       setAudioError(null);
