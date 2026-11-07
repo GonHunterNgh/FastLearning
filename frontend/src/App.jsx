@@ -47,7 +47,12 @@ import { getStreakData } from './services/streakService';
 import { assignSetToFolder, createFolder, updateFolder, deleteFolder, removeSetFromFolder, migrateAndEnsureFolders, deleteFolderSafe } from './services/exportFolderEngine';
 import { parseCardTerm } from './services/termParser';
 import { Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2, RefreshCw } from 'lucide-react';
-import ErrorBoundary from './components/ErrorBoundary';
+import ErrorBoundary, {
+  SAFE_MODE_KEY,
+  MODE_BREADCRUMB_KEY,
+  clearCrashGuard,
+} from './components/ErrorBoundary';
+import StudyModeErrorBoundary from './components/StudyModeErrorBoundary';
 import HydrationGate from './components/HydrationGate';
 import ToastStack from './components/ToastStack';
 import { toast } from './services/toast';
@@ -86,9 +91,22 @@ const BackgroundImportWidget = React.lazy(() => import('./components/BackgroundI
 const InstallAppCard = React.lazy(() => import('./components/InstallAppCard'));
 
 export default function App() {
+  const isBootingInSafeMode = useMemo(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('recovery') === '1') return true;
+      }
+      if (typeof localStorage !== 'undefined' && localStorage.getItem(SAFE_MODE_KEY) === '1') {
+        return true;
+      }
+    } catch {}
+    return false;
+  }, []);
+
   const [sets, setSets] = useState(() => getSets());
   const [activeSetId, setActiveId] = useState(() => getActiveSetId());
-  const [activeMode, setActiveMode] = useState(() => getActiveStudyMode());
+  const [activeMode, setActiveMode] = useState(() => (isBootingInSafeMode ? 'learn' : getActiveStudyMode()));
   const [appSettings, setAppSettings] = useState(() => getAppSettings());
   const [folders, setFolders] = useState(() => {
     const loaded = getFolders();
@@ -106,8 +124,24 @@ export default function App() {
     }
     return migrated[0]?.id || null;
   });
-  const [showLibrary, setShowLibrary] = useState(false);
+  const [showLibrary, setShowLibrary] = useState(() => isBootingInSafeMode);
+  const [studyBoundaryKey, setStudyBoundaryKey] = useState(0);
+  const modeSwitchGenerationRef = useRef(0);
   const [isHydrated, setIsHydrated] = useState(false);
+
+  // Mark Boot Watchdog as booted once App mounts cleanly, and clear ?recovery=1 URL param if present
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.__QF_BOOTED__ = true;
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('recovery')) {
+          url.searchParams.delete('recovery');
+          window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+        }
+      } catch {}
+    }
+  }, []);
 
   // Hydration Gate: nạp dữ liệu bất đồng bộ từ Storage Adapter (IndexedDB/LocalStorage)
   useEffect(() => {
@@ -987,10 +1021,40 @@ export default function App() {
     if (document.body) document.body.scrollTop = 0;
   }, []);
 
-  // Switch study mode and persist to localStorage
+  // Switch study mode with Two-Phase Commit (persist to localStorage only after render commits)
   const handleSelectMode = useCallback((mode) => {
+    try {
+      localStorage.setItem(
+        MODE_BREADCRUMB_KEY,
+        JSON.stringify({ from: activeMode, to: mode, setId: activeSetId, ts: Date.now() })
+      );
+    } catch {}
+    modeSwitchGenerationRef.current += 1;
     setActiveMode(mode);
-    setActiveStudyMode(mode);
+    scrollToTop();
+  }, [activeMode, activeSetId, scrollToTop]);
+
+  // Phase 2 of Two-Phase Commit: only persist activeMode to localStorage and clear CrashGuard
+  // after the study mode view has mounted and committed its first animation frame without crashing
+  useEffect(() => {
+    if (showLibrary) return;
+    const currentGen = modeSwitchGenerationRef.current;
+    const rafId = requestAnimationFrame(() => {
+      if (modeSwitchGenerationRef.current === currentGen) {
+        setActiveStudyMode(activeMode);
+        clearCrashGuard();
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [activeMode, activeSet?.id, showLibrary]);
+
+  // Safe Recovery callback from StudyModeErrorBoundary (resets RAM state without full page reload)
+  const handleSafeRecoveryFromBoundary = useCallback(() => {
+    modeSwitchGenerationRef.current += 1;
+    setShowLibrary(true);
+    setActiveMode('learn');
+    setActiveStudyMode('learn');
+    setStudyBoundaryKey((k) => k + 1);
     scrollToTop();
   }, [scrollToTop]);
 
@@ -999,9 +1063,9 @@ export default function App() {
     setActiveId(id);
     setActiveSetId(id);
     setShowLibrary(false);
+    modeSwitchGenerationRef.current += 1;
     if (!preserveMode) {
       setActiveMode('learn');
-      setActiveStudyMode('learn');
     }
     // Set focus: ensure activeFolderId contains this set so user is never locked out
     if (id && id !== '__global_due__') {
@@ -2147,7 +2211,13 @@ export default function App() {
               onBackToLibrary={() => { setShowLibrary(true); scrollToTop(); }}
             />
 
-            {/* Conditional Study Mode Views */}
+            {/* Conditional Study Mode Views (Isolated inside StudyModeErrorBoundary so Header & Logout remain alive) */}
+            <StudyModeErrorBoundary
+              activeMode={activeMode}
+              activeSetId={activeSet?.id}
+              boundaryKey={studyBoundaryKey}
+              onSafeRecovery={handleSafeRecoveryFromBoundary}
+            >
             {activeMode === 'match' ? (
               <MatchMode
                 set={activeSet}
@@ -2199,6 +2269,7 @@ export default function App() {
                 onSaveRecentLearned={handleSaveRecentLearned}
               />
             )}
+            </StudyModeErrorBoundary>
             </>
         )}
       </>

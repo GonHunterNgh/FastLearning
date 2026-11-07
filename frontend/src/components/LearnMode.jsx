@@ -90,10 +90,12 @@ function LearnMode({
 
   const [isFocusMode, setIsFocusMode] = useState(false);
 
-  // Initialize all cards with IPU SRS metadata if missing
+  // Initialize all cards with IPU SRS metadata if missing (filter out null/corrupted cards)
   const initializedCards = useMemo(() => {
     if (!set || !Array.isArray(set.cards)) return [];
-    return set.cards.map((c) => initCardSRS(c, todayStr));
+    return set.cards
+      .filter((c) => c && typeof c === 'object' && c.id !== null && c.id !== undefined)
+      .map((c) => initCardSRS(c, todayStr));
   }, [set, todayStr]);
 
   const dueCardsList = useMemo(() => {
@@ -101,7 +103,10 @@ function LearnMode({
   }, [initializedCards, todayStr]);
 
   const starredCardsList = useMemo(() => {
-    const liveById = new Map((set?.cards || []).map((c) => [c.id, c]));
+    const validRawCards = Array.isArray(set?.cards)
+      ? set.cards.filter((c) => c && typeof c === 'object' && c.id)
+      : [];
+    const liveById = new Map(validRawCards.map((c) => [c.id, c]));
     return initializedCards.filter((c) => {
       const live = liveById.get(c.id);
       return live ? live.isStarred : c.isStarred;
@@ -189,12 +194,6 @@ function LearnMode({
   const dragOffsetRef = useRef(0);
   const ratingLockRef = useRef(false);
 
-  // Đếm sequence trình chiếu đơn điệu (chỉ tăng, không đi lùi kể cả khi undo hoặc lặp thẻ) (D3)
-  if (currentCard?.id && currentCard.id !== lastCardIdRef.current) {
-    lastCardIdRef.current = currentCard.id;
-    cardPresentationIdRef.current += 1;
-  }
-
   // Prefetch: nạp danh sách thẻ vào engine khi mở học phần hoặc khi đổi phạm vi lọc (scope)
   useEffect(() => {
     if (reviewQueue && reviewQueue.length > 0) {
@@ -244,24 +243,30 @@ function LearnMode({
   // Current active card in queue, merged with liveCardData (hỗ trợ cả bộ gộp __global_due__)
   const rawCurrentCard = reviewQueue[0] || null;
   const liveCardData = useMemo(() => {
-    if (!rawCurrentCard) return null;
+    if (!rawCurrentCard || !rawCurrentCard.id) return null;
     if (set?.id === '__global_due__' && Array.isArray(sets)) {
-      const originSet = sets.find((s) => s.id === rawCurrentCard.originSetId);
+      const originSet = sets.find((s) => s && s.id === rawCurrentCard.originSetId);
       if (originSet && Array.isArray(originSet.cards)) {
-        const found = originSet.cards.find((c) => c.id === rawCurrentCard.id);
+        const found = originSet.cards.find((c) => c && c.id === rawCurrentCard.id);
         if (found) return found;
       }
     }
-    return set?.cards?.find((c) => c.id === rawCurrentCard.id) ?? null;
+    return set?.cards?.find((c) => c && c.id === rawCurrentCard.id) ?? null;
   }, [set?.id, set?.cards, sets, rawCurrentCard]);
   const currentCard = useMemo(() => {
-    if (!rawCurrentCard) return null;
+    if (!rawCurrentCard || !rawCurrentCard.id) return null;
     return {
       ...rawCurrentCard,
       ...(liveCardData || {}),
       ipa: liveCardData?.ipa || rawCurrentCard?.ipa || '',
     };
   }, [rawCurrentCard, liveCardData]);
+
+  // Đếm sequence trình chiếu đơn điệu (chỉ tăng, không đi lùi kể cả khi undo hoặc lặp thẻ) (D3)
+  if (currentCard?.id && currentCard.id !== lastCardIdRef.current) {
+    lastCardIdRef.current = currentCard.id;
+    cardPresentationIdRef.current += 1;
+  }
   // Two-Flag Relearning: thẻ hiện tại từng bấm "Chưa thuộc" trong phiên và đã bấm
   // "Thuộc" được 1/2 lần — hiện nhãn để người học biết cần thuộc thêm 1 lần nữa.
   const isRelearnHalfway = Boolean(
@@ -981,6 +986,27 @@ function LearnMode({
               </button>
             </div>
           </div>
+        ) : studyScope === 'due' && dueCardsList.length === 0 && reviewedCount === 0 && sessionLearnedCards.length === 0 ? (
+          /* Empty Due Cards Screen: Hôm nay không có từ nào đến hạn ôn tập */
+          <div className="srs-complete-card" data-testid="learn-empty-due">
+            <div className="resume-icon-badge" style={{ background: 'rgba(35, 194, 137, 0.15)', color: '#23c289' }}>
+              <CheckCircle2 size={44} />
+            </div>
+            <h2 className="resume-title">🎉 Bạn đã hoàn thành tất cả các từ đến hạn ôn tập hôm nay!</h2>
+            <p className="resume-desc">
+              Không có thẻ nào trong học phần <strong>{set?.title}</strong> cần ôn tập vào hôm nay. Bạn có thể tự do ôn lại toàn bộ bộ thẻ hoặc nghỉ ngơi chờ lịch nhắc tiếp theo.
+            </p>
+            <div className="resume-actions" style={{ marginTop: 20, display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-primary full-restart-btn"
+                onClick={handleStudyAllCards}
+                title="Chuyển sang ôn tập toàn bộ thẻ trong học phần này"
+              >
+                Ôn tập toàn bộ thẻ ({initializedCards.length} từ)
+              </button>
+            </div>
+          </div>
         ) : reviewedCount === 0 && sessionLearnedCards.length === 0 ? (
           /* Skeleton: queue rỗng nhưng bộ vẫn còn cards (đang chuyển bộ/khởi tạo) */
           <div className="card-perspective-box" data-testid="learn-skeleton">
@@ -1171,7 +1197,7 @@ function LearnMode({
 
           </div>
         )
-      ) : (
+      ) : currentCard && currentCard.id ? (
         <>
           {isRelearnHalfway && (
             <div className="relearn-flag-badge" role="status">
@@ -1232,7 +1258,7 @@ function LearnMode({
             onOpenHandsFree={onOpenHandsFree}
           />
         </>
-      )}
+      ) : null}
 
       {/* Terms List Below Flashcard (Shown in normal mode, hidden in focus mode) */}
       {!isFocusMode && (

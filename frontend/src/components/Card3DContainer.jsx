@@ -38,7 +38,7 @@ function Card3DContainer({
   translatingCardId,
   handleTranslateCardExample,
 }) {
-  if (!currentCard) return null;
+  if (!currentCard || !currentCard.id) return null;
 
   return (
     <div
@@ -51,7 +51,7 @@ function Card3DContainer({
     >
       <div
         ref={cardInnerRef}
-        key={currentCard.id}
+        key={currentCard?.id || 'empty-card'}
         className={`flashcard-inner card-enter ${isFlipped ? 'is-flipped' : ''} ${isDragging && dragOffset !== 0 ? 'is-dragging' : ''} ${swipeDirection ? `swipe-fly-${swipeDirection}` : ''} ${dragOffset > 15 ? 'swipe-tint-right' : dragOffset < -15 ? 'swipe-tint-left' : ''}`}
         style={{
           WebkitTapHighlightColor: 'transparent',
@@ -68,7 +68,7 @@ function Card3DContainer({
         <div className="card-face card-front">
           <div className="card-header-bar" style={{ justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              {currentCard.originSetTitle && (
+              {currentCard?.originSetTitle && (
                 <span
                   style={{
                     fontSize: 11,
@@ -82,7 +82,7 @@ function Card3DContainer({
                     gap: 4,
                   }}
                 >
-                  📚 {currentCard.originSetTitle}
+                  📚 {currentCard?.originSetTitle}
                 </span>
               )}
             </div>
@@ -96,7 +96,7 @@ function Card3DContainer({
                 <button
                   type="button"
                   className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
-                  onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
+                  onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard?.term, e)}
                   onTouchStart={(e) => e.stopPropagation()}
                   title="Nghe phát âm (S)"
                 >
@@ -107,7 +107,7 @@ function Card3DContainer({
               <button
                 type="button"
                 className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
-                onClick={(e) => handleToggleCardStar(currentCard.id, e)}
+                onClick={(e) => handleToggleCardStar(currentCard?.id, e)}
                 onTouchStart={(e) => e.stopPropagation()}
                 style={{ minWidth: 44, minHeight: 44, width: 44, height: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                 title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}

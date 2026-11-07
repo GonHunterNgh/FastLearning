@@ -77,6 +77,11 @@ export default function SpellingMode({
   const [isFinished, setIsFinished] = useState(false);
 
   // Sync queue when deck identity changes (string key — không reset theo object identity)
+  const inputRef = useRef(null);
+  const advanceTimerRef = useRef(null);
+  const evalStateRef = useRef('answering');
+  const advancedForRef = useRef(null);
+
   const deckKey = `${effectiveDeck?.id || 'none'}-${effectiveCards.length}-${selectedDeckSource}`;
   const prevDeckKeyRef = useRef('');
   useEffect(() => {
@@ -106,11 +111,6 @@ export default function SpellingMode({
   useEffect(() => {
     audioPrefetchManager.onCardChange(currentIndex);
   }, [currentIndex]);
-
-  const inputRef = useRef(null);
-  const advanceTimerRef = useRef(null);
-  const evalStateRef = useRef('answering');
-  const advancedForRef = useRef(null);
 
   useEffect(() => {
     return () => {

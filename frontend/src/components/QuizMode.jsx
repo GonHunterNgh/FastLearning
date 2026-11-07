@@ -66,6 +66,9 @@ export default function QuizMode({
   const [isFinished, setIsFinished] = useState(false);
   const [quizResults, setQuizResults] = useState(null);
 
+  const advanceTimerRef = useRef(null);
+  const advancedForQuestionRef = useRef(null);
+
   // Khởi tạo bài thi mới
   const initQuiz = useCallback(() => {
     if (!effectiveCards || effectiveCards.length === 0) {
@@ -104,9 +107,6 @@ export default function QuizMode({
     const next = questions[currentIndex + 1];
     audioPrefetchManager.prefetchCardsNow([current?.card, next?.card]);
   }, [currentIndex, questions]);
-
-  const advanceTimerRef = useRef(null);
-  const advancedForQuestionRef = useRef(null);
 
   useEffect(() => {
     return () => {

@@ -413,12 +413,14 @@ function TermsList({
   }, [isAddingNew]);
 
   const filteredCards = useMemo(() => {
+    if (!Array.isArray(cards)) return [];
     return cards.filter((card) => {
+      if (!card || typeof card !== 'object' || !card.id) return false;
       if (filterStarred && !card.isStarred) return false;
       if (searchQuery.trim()) {
         const q = normalizeSearchText(searchQuery);
-        const matchTerm = normalizeSearchText(card.term).includes(q);
-        const matchDef = normalizeSearchText(card.definition).includes(q);
+        const matchTerm = normalizeSearchText(card.term || '').includes(q);
+        const matchDef = normalizeSearchText(card.definition || '').includes(q);
         return matchTerm || matchDef;
       }
       return true;

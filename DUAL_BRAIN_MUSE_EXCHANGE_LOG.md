@@ -95,3 +95,30 @@
 >   1. **P4:** Audio preview chỉ phát sau cử chỉ user (nút play/loa) — autoplay có tiếng bị mọi trình duyệt chặn; animation mô phỏng chạy không tiếng thì được.
 >   2. **P5:** Dừng mô phỏng khi cuộn khuất (`IntersectionObserver`) hoặc khi tab ẩn (`visibilitychange`) và chỉ dùng `transform`/`opacity` — cấm animation chạm layout, nếu không trang public sẽ lag cuộn trên máy yếu.
 >   3. **P6:** Hero Stage phải init sau first paint (`requestIdleCallback` / `requestAnimationFrame`) để không đánh cắp LCP của landing; landing giữ thuần HTML tĩnh, không kéo React bundle vào `/`."
+
+
+---
+
+## 4. Phase 4 — Crash Guard, Emergency Recovery & Defense-in-Depth (Post-Deploy Production Incident)
+
+### 4.1 Bối Cảnh Sự Cố & Triệu Chứng
+- **Hiện tượng**: User đăng nhập vào chế độ Chính tả (`SpellingMode`), sau đó bấm tab "Flashcard" trong thanh điều hướng `ModeNavigation`. Ngay lập tức màn hình bị crash sập về ErrorBoundary trắng với thông báo: *"Đã xảy ra lỗi giao diện (có thể do bản cập nhật vừa được tải). Vui lòng tải lại trang để tiếp tục."*
+- **Điểm nghẽn nghiêm trọng**: Bấm F5 hoặc bấm nút "Tải lại trang" không giải quyết được (bị kẹt vĩnh viễn trong vòng lặp reload), không có nút Đăng xuất (Logout) hay nút Khôi phục an toàn.
+
+### 4.2 Tiến Trình Đề Xuất Độc Lập & Tranh Luận (Rounds 1–3)
+- **Round 1 (Dual-Independent Initial Proposals)**:
+  - **Antigravity (Plan A)**: Đề xuất hệ thống cứu hộ trong ErrorBoundary (nút Logout, Reset safe mode, copy mã lỗi), bọc `StudyModeErrorBoundary` riêng quanh vùng học để bảo vệ Header/Navigation, và vá lỗi dereference `currentCard.id` trong `Card3DContainer.jsx` & `TermsList.jsx`.
+  - **Muse AI (Plan B - Red Team)**: Độc lập đề xuất hệ thống phòng vệ 4 tầng: Tầng -1 Boot Watchdog ngoài React, Tầng 0 Crash Guard chống lặp vô hạn bằng cờ `qf_safe_mode=1`, Tầng 1 Granular Boundaries tách biệt, Tầng 2 Fallback UI 3 nút độc lập. Vạch trần 5 giả thuyết gốc rễ (RC1-RC5), yêu cầu cơ chế Two-Phase Commit khi chuyển mode và namespacing session progress.
+- **Round 2 (Cross-Examination & Binding Amendments)**:
+  - Antigravity hợp nhất Plan A & Plan B.
+  - Muse AI phản biện gắt gao và đưa ra **7 Binding Amendments (B1–B7)**:
+    1. **B1**: Safe Mode phải là Library-only, tuyệt đối không mount bất kỳ study mode nào.
+    2. **B2**: Two-Phase Commit phải có `modeSwitchGenerationRef` chống race condition khi user click chuyển tab nhanh; fallback reset cả RAM state của `App.jsx`.
+    3. **B3**: EmptyState tường minh cho scope 'due' rỗng ("Không có từ nào đến hạn hôm nay 🎉" + CTA "Ôn tập toàn bộ thẻ"), không tự ý đổi mode hay đổ toàn bộ thẻ phá vỡ chu kỳ SRS.
+    4. **B4**: Sanitize 2 tuyến (Tuyến 1 tại biên nạp dữ liệu `filter(c => c && c.id)` + Tuyến 2 tại consumer).
+    5. **B5**: Hard reload dùng chuẩn Promise `caches.keys().then(keys => Promise.all(...))` và await hoàn tất mới reload; flag chống loop theo `build_version` + 60s cooldown.
+    6. **B6**: Watchdog không dùng timeout cố định gây báo động giả do mạng chậm, chỉ kích hoạt khi có `window.onerror` từ bundle nội bộ trước `window.__QF_BOOTED__`.
+    7. **B7**: Crash Guard đếm theo fingerprint `(tên lỗi + mode + setId)` tại StudyModeErrorBoundary/Root; cả 3 nút thoát đều dọn counter khi khôi phục thành công.
+- **Round 3 (Consensus Confirmation)**:
+  - Antigravity tiếp thu 100% 7 điểm B1–B7.
+  - Muse AI chính thức cấp: **`STATUS: UNANIMOUS_CONSENSUS ✅`**.

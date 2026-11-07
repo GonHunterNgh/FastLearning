@@ -73,6 +73,33 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      (function() {
+        window.__QF_BOOTED__ = false;
+        function showBootRecovery() {
+          if (window.__QF_BOOTED__) return;
+          var root = document.getElementById('root');
+          if (!root || (root.children && root.children.length > 0)) return;
+          root.innerHTML =
+            '<div role="alert" data-testid="boot-watchdog-recovery" style="max-width:480px;margin:48px auto;padding:28px 20px;text-align:center;font-family:system-ui,-apple-system,sans-serif;border:1px solid rgba(148,163,184,0.3);border-radius:16px;background:#fff;color:#1e293b;box-shadow:0 10px 25px rgba(0,0,0,0.08)">' +
+            '<h3 style="margin:0 0 8px;font-size:18px">Không thể khởi động giao diện</h3>' +
+            '<p style="margin:0 0 18px;font-size:14px;color:#64748b">Hệ thống đã giữ an toàn toàn bộ dữ liệu học của bạn. Hãy chọn thao tác khôi phục bên dưới:</p>' +
+            '<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">' +
+            '<button type="button" onclick="try{localStorage.setItem(\'quizlet_study_mode_v1\',\'learn\');localStorage.removeItem(\'quizfast_session_progress_v1\');localStorage.setItem(\'qf_safe_mode\',\'1\');}catch(e){}location.replace(\'/home?recovery=1\')" style="padding:10px 16px;border-radius:10px;border:none;background:#4255ff;color:#fff;font-weight:600;cursor:pointer">🏠 Về trang chủ an toàn</button>' +
+            '<button type="button" onclick="try{localStorage.removeItem(\'quizfast_token_v1\');localStorage.removeItem(\'quizfast_user_v1\');sessionStorage.setItem(\'explicit_logged_out\',\'1\');}catch(e){}location.replace(\'/?auth=login\')" style="padding:10px 16px;border-radius:10px;border:1px solid #ef4444;background:transparent;color:#ef4444;font-weight:600;cursor:pointer">🚪 Đăng xuất khẩn</button>' +
+            '</div>' +
+            '</div>';
+        }
+        window.addEventListener('error', function(ev) {
+          if (window.__QF_BOOTED__) return;
+          var src = String((ev && ev.filename) || (ev && ev.target && ev.target.src) || '');
+          if (src && (src.indexOf('chrome-extension://') === 0 || src.indexOf('moz-extension://') === 0 || src.indexOf('safari-extension://') === 0)) return;
+          if (!src || src.indexOf(location.origin) === 0 || src.indexOf('/assets/') !== -1 || src.indexOf('/src/') !== -1) {
+            setTimeout(showBootRecovery, 300);
+          }
+        }, true);
+      })();
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

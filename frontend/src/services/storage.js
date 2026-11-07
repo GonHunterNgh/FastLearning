@@ -290,10 +290,15 @@ export function getSets() {
 }
 
 export function sanitizeSetsData(sets) {
-  if (!Array.isArray(sets)) return { sanitized: sets, hasModifications: false };
+  if (!Array.isArray(sets)) return { sanitized: [], hasModifications: false };
   let hasModifications = false;
 
-  const sanitized = sets.map((set) => {
+  const validSets = sets.filter((s) => s && typeof s === 'object' && s.id);
+  if (validSets.length !== sets.length) {
+    hasModifications = true;
+  }
+
+  const sanitized = validSets.map((set) => {
     let setChanged = false;
     let newTitle = set.title;
 
@@ -309,10 +314,16 @@ export function sanitizeSetsData(sets) {
       setChanged = true;
     }
 
-    // 2. Sanitize cards (term, ipa, example)
-    let newCards = set.cards;
-    if (Array.isArray(set.cards)) {
-      newCards = set.cards.map((card) => {
+    // 2. Sanitize cards (filter out null/invalid entries, clean term, ipa, example)
+    let newCards = Array.isArray(set.cards) ? set.cards : [];
+    if (!Array.isArray(set.cards)) {
+      setChanged = true;
+    } else {
+      const validCards = set.cards.filter((c) => c && typeof c === 'object' && c.id !== null && c.id !== undefined && String(c.id).trim() !== '');
+      if (validCards.length !== set.cards.length) {
+        setChanged = true;
+      }
+      newCards = validCards.map((card) => {
         let cardChanged = false;
         let term = card.term || '';
         let ipa = card.ipa || '';
