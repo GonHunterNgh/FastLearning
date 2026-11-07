@@ -83,6 +83,7 @@ export default function AuthModal({
             callback: handleGoogleCredentialResponse,
             auto_select: false,
             cancel_on_tap_outside: true,
+            ux_mode: 'popup',
           });
 
           if (googleBtnRef.current && isMounted) {

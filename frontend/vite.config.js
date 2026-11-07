@@ -15,7 +15,7 @@ export default defineConfig({
     host: true,
     port: 5173,
     headers: {
-      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
       'Cross-Origin-Embedder-Policy': 'credentialless',
     },
     proxy: {
@@ -27,7 +27,7 @@ export default defineConfig({
   },
   preview: {
     headers: {
-      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
       'Cross-Origin-Embedder-Policy': 'credentialless',
     },
   },

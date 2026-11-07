@@ -156,7 +156,7 @@ def test_security_headers_present():
     assert res.headers.get("X-Frame-Options") == "SAMEORIGIN"
     assert res.headers.get("X-Content-Type-Options") == "nosniff"
     assert res.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
-    assert res.headers.get("Cross-Origin-Opener-Policy") == "same-origin"
+    assert res.headers.get("Cross-Origin-Opener-Policy") == "same-origin-allow-popups"
     assert res.headers.get("Cross-Origin-Embedder-Policy") == "credentialless"
 
 
