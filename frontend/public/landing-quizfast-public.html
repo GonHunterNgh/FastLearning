@@ -193,8 +193,13 @@
       text-decoration: none;
       font-weight: 800;
       font-size: 22px;
+      line-height: 1.35;
+      padding-top: 4px; /* Dịch nhẹ xuống 4px khử mờ subpixel mép đỉnh theo phản hồi người dùng */
+      padding-bottom: 2px;
       letter-spacing: -0.5px;
       color: var(--orange-accent);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
     }
     .logo-img {
       width: 28px;
@@ -204,6 +209,7 @@
       image-rendering: crisp-edges;
       flex-shrink: 0;
       transition: transform 0.2s ease;
+      margin-top: 1px;
     }
     .logo-brand:hover .logo-img {
       transform: scale(1.05);
@@ -389,11 +395,13 @@
       padding: 12px 18px;
       background: #f8fafc;
       border-bottom: 1px solid #e2e8f0;
+      gap: 8px;
     }
     .stage-window-dots {
       display: flex;
       align-items: center;
       gap: 7px;
+      min-width: 65px;
     }
     .stage-dot {
       width: 11px;
@@ -410,7 +418,13 @@
       color: #475569;
       display: flex;
       align-items: center;
+      justify-content: center;
       gap: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+      text-align: center;
     }
     .stage-badge-live {
       font-size: 11px;
@@ -504,6 +518,8 @@
       display: flex;
       flex-direction: column;
       justify-content: center;
+      align-items: center;
+      background: #f8fafc;
     }
     .stage-card-inner {
       position: relative;
@@ -740,21 +756,21 @@
       color: #ffffff;
     }
 
-    /* Interactive Bottom Bar: Word Pills & Voice Test */
+    /* Interactive Bottom Bar: Word Pills */
     .stage-interactive-bar {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 10px 16px;
+      justify-content: center;
+      padding: 12px 16px;
       background: #f8fafc;
       border-top: 1px solid #e2e8f0;
-      flex-wrap: wrap;
     }
     .stage-word-pills {
       display: flex;
       align-items: center;
-      gap: 6px;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
     .stage-pill {
       font-size: 12px;
@@ -1543,20 +1559,28 @@
       .decks-grid { grid-template-columns: 1fr; }
       .table-wrapper { padding: 12px; border-radius: 14px; }
       table.compare-tbl th, table.compare-tbl td { padding: 10px 8px; font-size: 12.5px; }
-      .stage-card-term { font-size: 28px; }
-      .stage-card-inner { min-height: 250px; }
-      .stage-card-face { padding: 14px 14px; }
-      .stage-face-topbar { flex-direction: column; align-items: flex-start; gap: 6px; }
-      .stage-card-meaning { font-size: 15px; margin-bottom: 6px; }
-      .stage-example-box { padding: 6px 10px; margin-top: 4px; }
-      .stage-example-en { font-size: 12px; }
-      .stage-example-vi { font-size: 11px; }
-      .stage-face-footer { flex-wrap: wrap; gap: 8px; justify-content: center; }
+      .stage-window-topbar { padding: 10px 14px; position: relative; justify-content: center; }
+      .stage-window-dots { position: absolute; left: 14px; }
+      .stage-window-title { font-size: 12px; justify-content: center; text-align: center; }
+      .stage-badge-live { display: none; }
+      .stage-card-stage { padding: 16px 12px; min-height: 270px; }
+      .stage-card-term { font-size: 26px; margin: 4px 0; }
+      .stage-card-inner { min-height: 260px; }
+      .stage-card-face { padding: 14px 14px; justify-content: space-between; }
+      .stage-face-topbar { display: flex; flex-direction: row; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 6px; }
+      .stage-set-tag { font-size: 10.5px; padding: 2px 6px; }
+      .stage-audio-btn { font-size: 11px; padding: 3px 8px; }
+      .stage-card-meaning { font-size: 14px; margin-bottom: 4px; }
+      .stage-example-box { padding: 6px 8px; margin-top: 4px; }
+      .stage-example-en { font-size: 11.5px; }
+      .stage-example-vi { font-size: 10.5px; }
+      .stage-face-footer { display: flex; flex-direction: row; align-items: center; justify-content: space-between; width: 100%; margin-top: 6px; }
+      .stage-flip-hint { font-size: 10.5px; }
+      .stage-srs-status { font-size: 10.5px; }
       .stage-srs-actions { width: 100%; justify-content: center; }
-      .stage-btn-unlearned, .stage-btn-learned { flex: 1; padding: 7px 8px; text-align: center; }
-      .stage-interactive-bar { flex-direction: column; align-items: stretch; gap: 8px; }
-      .stage-word-pills { justify-content: center; }
-      .stage-listen-demo-btn { justify-content: center; }
+      .stage-btn-unlearned, .stage-btn-learned { flex: 1; padding: 6px 8px; text-align: center; font-size: 11.5px; }
+      .stage-interactive-bar { justify-content: center; padding: 10px 12px; }
+      .stage-word-pills { justify-content: center; gap: 8px; }
       .stage-status-bar { padding: 8px 12px; gap: 8px; }
       #spaceCat { z-index: 500; }
       .popcat-wrap { pointer-events: auto; }
@@ -1973,9 +1997,6 @@
               <span class="stage-pill" id="stagePill1" onclick="switchSampleCard(1)">ephemeral</span>
               <span class="stage-pill" id="stagePill2" onclick="switchSampleCard(2)">resilience</span>
             </div>
-            <button type="button" class="stage-listen-demo-btn" id="stageActionDemoBtn" onclick="handleStageActionDemo()">
-              <span id="stageActionDemoLabel">🔊 Nghe giọng AI mẫu</span>
-            </button>
           </div>
         </div>
       </div>
