@@ -10,7 +10,7 @@ const MODES = [
   { icon: ClipboardCheck, color: '#a855f7', title: 'Luyện thi', desc: 'Kiểm tra đa dạng với 3 dạng câu hỏi: trắc nghiệm 4 lựa chọn, đúng / sai và điền từ khuyết vào câu ví dụ.' },
 ];
 
-export default function HelpModal({ isOpen, onClose }) {
+export default function HelpModal({ isOpen, onClose, onSelectMode }) {
   useModalGuards(isOpen, onClose);
 
   if (!isOpen) return null;
@@ -30,7 +30,13 @@ export default function HelpModal({ isOpen, onClose }) {
             <h3 style={{ margin: '0 0 10px', fontSize: 13.5, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
               <Keyboard size={15} color="#4255ff" /> Các chế độ học
             </h3>
-            <QuizFastModeShowcase onSelectMode={onClose} />
+            <QuizFastModeShowcase onSelectMode={(mode) => {
+              if (typeof onSelectMode === 'function') {
+                onSelectMode(mode);
+              } else {
+                onClose();
+              }
+            }} />
             <div className="help-modes-grid">
               {MODES.map((m) => (
                 <div key={m.title} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
@@ -42,6 +48,18 @@ export default function HelpModal({ isOpen, onClose }) {
                 </div>
               ))}
             </div>
+          </section>
+
+          {/* Mẹo nhanh & Phím tắt cốt lõi: Đặt ngay trên nếp gấp dưới các chế độ học để người dùng thấy ngay */}
+          <section className="help-quick-tips" style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-color)', borderLeft: '4px solid #4255ff', borderRadius: 10, padding: '12px 14px' }}>
+            <h3 style={{ margin: '0 0 6px', fontSize: 13.5, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Sparkles size={15} color="#eab308" /> Mẹo nhanh & Phím tắt
+            </h3>
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+              {' '}<Volume2 size={13} style={{ verticalAlign: -2 }} />{' '} bấm 🔊 để nghe phát âm ·{' '}
+              <kbd className="kbd">1</kbd> / <kbd className="kbd">←</kbd> Chưa thuộc · <kbd className="kbd">2</kbd> / <kbd className="kbd">→</kbd> Thuộc ·{' '}
+              mở lại hộp thoại này bất cứ lúc nào bằng nút <b>?</b> ở thanh công cụ.
+            </p>
           </section>
 
           <section style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-color)', borderRadius: 10, padding: '12px 14px' }}>
@@ -70,17 +88,6 @@ export default function HelpModal({ isOpen, onClose }) {
             <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
               Chế độ học chính: lọc đúng các từ cần ôn hôm nay (số trong huy hiệu là số từ chờ bạn ôn).
               Bấm vào vẫn học được toàn bộ học phần khi bạn muốn học tự do — không bị ép buộc.
-            </p>
-          </section>
-
-          <section className="help-quick-tips" style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-color)', borderLeft: '4px solid #4255ff', borderRadius: 10, padding: '12px 14px' }}>
-            <h3 style={{ margin: '0 0 6px', fontSize: 13.5, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Sparkles size={15} color="#eab308" /> Mẹo nhanh
-            </h3>
-            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-              {' '}<Volume2 size={13} style={{ verticalAlign: -2 }} />{' '} bấm 🔊 để nghe phát âm ·{' '}
-              <kbd className="kbd">1</kbd> / <kbd className="kbd">←</kbd> Chưa thuộc · <kbd className="kbd">2</kbd> / <kbd className="kbd">→</kbd> Thuộc ·{' '}
-              mở lại hộp thoại này bất cứ lúc nào bằng nút <b>?</b> ở thanh công cụ.
             </p>
           </section>
         </div>

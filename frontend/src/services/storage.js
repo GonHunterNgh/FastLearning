@@ -291,7 +291,7 @@ export function getSets() {
 }
 
 export function sanitizeSetsData(sets) {
-  if (!Array.isArray(sets)) return { sanitized: [], hasModifications: false };
+  if (!Array.isArray(sets)) return { sanitized: [], hasModifications: sets != null };
   let hasModifications = false;
 
   const validSets = sets.filter((s) => s && typeof s === 'object' && s.id);

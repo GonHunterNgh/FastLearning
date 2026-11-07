@@ -34,4 +34,22 @@ test('HelpModal layout & Mẹo nhanh visibility enhancements', () => {
   assert.ok(cssSrc.includes('.help-quick-tips'), 'index.css phải định nghĩa .help-quick-tips');
   assert.ok(cssSrc.includes('padding: 18px 24px 28px;'), 'help-modal-body phải có padding-bottom >= 24px chống tràn');
   assert.ok(cssSrc.includes('flex-shrink: 0;'), 'modal-footer phải có flex-shrink: 0');
+
+  // 4. B5: onSelectMode connection in App.jsx and HelpModal.jsx
+  const appPath = path.join(ROOT, 'src/App.jsx');
+  const appSrc = fs.readFileSync(appPath, 'utf-8');
+  assert.match(appSrc, /<HelpModal[^>]+onSelectMode=\{/, 'App.jsx phải truyền onSelectMode cho HelpModal');
+  assert.match(helpSrc, /onSelectMode/, 'HelpModal phải nhận prop onSelectMode');
+  assert.match(helpSrc, /QuizFastModeShowcase\s+onSelectMode=\{/, 'QuizFastModeShowcase phải nhận callback onSelectMode');
+
+  // 5. B6: Mẹo nhanh section positioned above the fold (before IPU and terms sections)
+  const quickTipsIdx = helpSrc.indexOf('className="help-quick-tips"');
+  const termsIdx = helpSrc.indexOf('className="help-terms-grid"');
+  assert.ok(quickTipsIdx > 0, 'help-quick-tips must be present');
+  assert.ok(termsIdx > 0, 'help-terms-grid must be present');
+  assert.ok(
+    quickTipsIdx < termsIdx,
+    `Mẹo nhanh (offset ${quickTipsIdx}) phải nằm TRƯỚC thuật ngữ (offset ${termsIdx}) để hiển thị ngay trên nếp gấp`
+  );
 });
+

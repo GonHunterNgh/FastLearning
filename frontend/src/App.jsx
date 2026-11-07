@@ -597,9 +597,21 @@ export default function App() {
         // delta của lần đẩy queue tính đúng cả phần đã xóa. Hàng đợi rỗng thì
         // hàm tự return ngay, không tốn request.
         await processOfflineSyncQueue();
+        const currentLocalSets = setsRef.current || sets || [];
+        const localDeletedFolderIds = new Set(getDeletedFolderIds());
+        const currentLocalFolders = (foldersRef.current || folders || []).filter((f) => f && f.id && !localDeletedFolderIds.has(f.id));
+
         // Server báo dữ liệu chưa đổi (ETag 304): snapshot local đã khớp cloud —
-        // bỏ qua toàn bộ merge/upload bên dưới (tránh bị hiểu nhầm là "server trống").
-        if (cloudData?.unchanged) return;
+        // nhưng vẫn kiểm tra phòng hờ nếu máy có học phần local chưa kịp sync
+        if (cloudData?.unchanged) {
+          const guestSetIds = new Set(DEFAULT_GUEST_SETS.map((s) => s.id));
+          const cachedSetIds = new Set(Array.isArray(cloudData.cachedSetIds) ? cloudData.cachedSetIds : []);
+          const localOnlySets = currentLocalSets.filter((s) => s && s.id && !cachedSetIds.has(s.id) && !guestSetIds.has(s.id));
+          if (localOnlySets.length > 0) {
+            syncUserData(currentLocalSets, currentLocalFolders);
+          }
+          return;
+        }
         const cloudSets = cloudData && Array.isArray(cloudData.sets) ? cloudData.sets : null;
         const rawCloudFolders = cloudData && Array.isArray(cloudData.folders) ? cloudData.folders : [];
         const cloudDeletedFolderIds = cloudData && Array.isArray(cloudData.deleted_folder_ids) ? cloudData.deleted_folder_ids : [];
@@ -609,10 +621,7 @@ export default function App() {
           addDeletedFolderId(dfId);
         }
 
-        const localDeletedFolderIds = new Set(getDeletedFolderIds());
         const cloudFolders = rawCloudFolders.filter((f) => f && f.id && !localDeletedFolderIds.has(f.id));
-        const currentLocalSets = setsRef.current || sets || [];
-        const currentLocalFolders = (foldersRef.current || folders || []).filter((f) => f && f.id && !localDeletedFolderIds.has(f.id));
 
         if (cloudSets && (cloudSets.length > 0 || currentLocalSets.length === 0)) {
           // BẢO VỆ DỮ LIỆU LOCAL: Nếu máy đang có học phần/thư mục chưa kịp lên cloud (do sync fail/offline),
@@ -2389,7 +2398,14 @@ export default function App() {
           </Suspense>
         )}
 
-        <HelpModal isOpen={isHelpOpen} onClose={handleCloseHelp} />
+        <HelpModal
+          isOpen={isHelpOpen}
+          onClose={handleCloseHelp}
+          onSelectMode={(mode) => {
+            handleSelectMode(mode);
+            handleCloseHelp();
+          }}
+        />
 
         {isVoiceOnboardOpen && (
           <Suspense fallback={null}>

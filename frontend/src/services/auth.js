@@ -554,7 +554,14 @@ async function fetchUserDataOnce() {
 
   if (res.status === 304) {
     // Dữ liệu trên server giống hệt bản client đã nhận lần trước.
-    return { unchanged: true };
+    let cachedSetIds = [];
+    try {
+      if (userId) {
+        const raw = localStorage.getItem(`quizfast_synced_set_ids_${userId}`);
+        if (raw) cachedSetIds = JSON.parse(raw);
+      }
+    } catch {}
+    return { unchanged: true, cachedSetIds };
   }
 
   if (!res.ok) {
@@ -575,6 +582,11 @@ async function fetchUserDataOnce() {
   if (data && Array.isArray(data.sets)) {
     // Lưu ETag của đúng payload vừa nhận để lần tải sau được 304 khi chưa đổi
     storeSyncEtag(userId, res.headers?.get?.('ETag'));
+    try {
+      if (userId) {
+        localStorage.setItem(`quizfast_synced_set_ids_${userId}`, JSON.stringify(data.sets.map((s) => s.id)));
+      }
+    } catch {}
     // Nạp snapshot (side effect nội bộ): sync kế tiếp với cùng data sẽ không delta nào phát sinh
     syncSnapshot = snapshotFromCloudData(data);
   }

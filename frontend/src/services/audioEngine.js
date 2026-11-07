@@ -4,6 +4,8 @@ import { getAppSettings } from './storage.js';
 import { kokoroClient, DEFAULT_KOKORO_VOICE, DEFAULT_KOKORO_EMOTION, rateToKokoroSpeed } from './kokoroClient.js';
 import { saveLocalAudio } from './localAudioStorage.js';
 
+export const MAX_PHASE3_CARDS = 30;
+
 /**
  * Deep AudioEngine Module
  */
@@ -965,7 +967,9 @@ export class AudioEngine {
         .sort((a, b) => a.dueTime - b.dueTime);
       const dueSet = new Set(dueCards.map((r) => r.card));
       const restCards = remaining.filter((r) => !dueSet.has(r.card));
-      const orderedRemaining = [...dueCards, ...restCards].map((r) => ({ card: r.card, delayMs: 10000 }));
+      const orderedRemaining = [...dueCards, ...restCards]
+        .slice(0, MAX_PHASE3_CARDS)
+        .map((r) => ({ card: r.card, delayMs: 10000 }));
 
       const { headwords, examples, cardPairs } = buildPairs(orderedRemaining);
       if (cardPairs.length > 0) {

@@ -784,8 +784,48 @@ export const ALL_TEST_SETS = [
         "isStarred": false
       }
     ]
+  },
+  {
+    "id": "set-iggy-pr9-verify",
+    "title": "Iggy PR9 verify",
+    "description": "Bộ thẻ kiểm chứng PR9 với câu ví dụ hoàn chỉnh cho apple, cat và book.",
+    "createdAt": "2026-11-07T12:00:00.000Z",
+    "cards": [
+      {
+        "id": "c-iggy-1",
+        "term": "apple (n)",
+        "ipa": "/ˈæp.əl/",
+        "definition": "quả táo",
+        "example": "She ate a crisp red apple for breakfast.",
+        "example_vi": "Cô ấy đã ăn một quả táo đỏ giòn cho bữa sáng.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-iggy-2",
+        "term": "cat (n)",
+        "ipa": "/kæt/",
+        "definition": "con mèo",
+        "example": "The cat slept peacefully in the warm sunlight.",
+        "example_vi": "Con mèo ngủ yên bình dưới ánh nắng ấm áp.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-iggy-3",
+        "term": "book (n)",
+        "ipa": "/bʊk/",
+        "definition": "cuốn sách",
+        "example": "She spent the rainy afternoon reading an old book.",
+        "example_vi": "Cô ấy dành cả buổi chiều mưa để đọc một cuốn sách cũ.",
+        "isStarred": false,
+        "testStatus": "untested"
+      }
+    ]
   }
 ];
+
+export const IGGY_PR9_VERIFY_SET = ALL_TEST_SETS.find((s) => s.id === 'set-iggy-pr9-verify');
 
 export const DEFAULT_GUEST_SETS = GUEST_TWO_SETS;
 export const DEFAULT_INITIAL_SETS = GUEST_TWO_SETS;

@@ -16,7 +16,6 @@ function Card3DContainer({
   cardPerspectiveBoxRef,
   cardInnerRef,
   isDragging,
-  dragOffset,
   swipeDirection,
   handleCardClick,
   handleTouchStart,
@@ -43,7 +42,7 @@ function Card3DContainer({
   return (
     <div
       ref={cardPerspectiveBoxRef}
-      className={`card-perspective-box ${isDragging && dragOffset !== 0 ? 'is-dragging' : ''}`}
+      className={`card-perspective-box ${isDragging ? 'is-dragging' : ''}`}
       onClick={handleCardClick}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
@@ -52,15 +51,10 @@ function Card3DContainer({
       <div
         ref={cardInnerRef}
         key={currentCard?.id || 'empty-card'}
-        className={`flashcard-inner card-enter ${isFlipped ? 'is-flipped' : ''} ${isDragging && dragOffset !== 0 ? 'is-dragging' : ''} ${swipeDirection ? `swipe-fly-${swipeDirection}` : ''} ${dragOffset > 15 ? 'swipe-tint-right' : dragOffset < -15 ? 'swipe-tint-left' : ''}`}
+        className={`flashcard-inner card-enter ${isFlipped ? 'is-flipped' : ''} ${isDragging ? 'is-dragging' : ''} ${swipeDirection ? `swipe-fly-${swipeDirection}` : ''}`}
         style={{
           WebkitTapHighlightColor: 'transparent',
           outline: 'none',
-          transform: swipeDirection
-            ? undefined
-            : dragOffset !== 0
-            ? `${isFlipped ? 'rotateY(180deg) ' : ''}translateX(${dragOffset}px) rotate(${dragOffset * 0.05}deg)`
-            : undefined,
           transition: isDragging ? 'none' : undefined,
         }}
       >

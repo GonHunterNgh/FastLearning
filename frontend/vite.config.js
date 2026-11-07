@@ -9,6 +9,7 @@ export default defineConfig({
   },
   define: {
     __BUILD_ID__: JSON.stringify(Date.now().toString(36)),
+    __APP_VERSION__: JSON.stringify(process.env.npm_package_version || '1.0.0'),
   },
   server: {
     host: true,

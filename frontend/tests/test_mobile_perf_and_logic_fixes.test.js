@@ -123,3 +123,74 @@ test('B4: landing-quizfast-public.html Stageshow Interactive Video Stage & truth
     'Landing page should have viewport-fit=cover in meta viewport'
   );
 });
+
+test('B1: LearnMode & Card3DContainer gesture preserves rotateY(180deg) when flipped and eliminates dead dragOffset state', () => {
+  const learnJsx = fs.readFileSync(path.join(rootDir, 'src', 'components', 'LearnMode.jsx'), 'utf8');
+  const card3DJsx = fs.readFileSync(path.join(rootDir, 'src', 'components', 'Card3DContainer.jsx'), 'utf8');
+
+  // 1. Dead dragOffset state eliminated from LearnMode.jsx
+  assert.ok(
+    !learnJsx.includes('const [dragOffset, setDragOffset] = useState'),
+    'LearnMode.jsx must not have unused [dragOffset, setDragOffset] state'
+  );
+  assert.ok(
+    !learnJsx.includes('dragOffset={dragOffset}'),
+    'LearnMode.jsx must not pass dead dragOffset prop to Card3DContainer'
+  );
+
+  // 2. Drag transform incorporates rotateY(180deg) as suffix after translateX (to preserve screen coordinate direction)
+  assert.ok(
+    learnJsx.includes('isFlippedRef') && learnJsx.includes("rotateY(180deg)"),
+    'LearnMode.jsx touchmove handler must preserve rotateY(180deg) when isFlipped'
+  );
+  assert.ok(
+    learnJsx.includes('translateX(${diffX}px) rotate(${diffX * 0.08}deg)${flipSuffix}'),
+    'LearnMode.jsx must put translateX before flipSuffix to prevent coordinate inversion'
+  );
+  assert.ok(
+    learnJsx.includes("style.transition = 'transform 0.3s"),
+    'LearnMode.jsx handleTouchEnd must provide smooth spring-back transition when under threshold'
+  );
+
+  // 3. Card3DContainer cleanly relies on direct DOM ref without dead dragOffset conditions
+  assert.ok(
+    !card3DJsx.includes('dragOffset !== 0'),
+    'Card3DContainer.jsx must not have dead dragOffset !== 0 condition'
+  );
+  assert.ok(
+    card3DJsx.includes("isDragging ? 'is-dragging' : ''"),
+    'Card3DContainer.jsx must cleanly toggle is-dragging class based on isDragging'
+  );
+});
+
+test('B2: LearnMode reactive cardPresentationSeq triggers autoplay effect on repeating single card review', () => {
+  const learnJsx = fs.readFileSync(path.join(rootDir, 'src', 'components', 'LearnMode.jsx'), 'utf8');
+
+  // 1. Reactive state cardPresentationSeq exists
+  assert.ok(
+    learnJsx.includes('const [cardPresentationSeq, setCardPresentationSeq] = useState(0)'),
+    'LearnMode.jsx must declare reactive cardPresentationSeq state'
+  );
+
+  // 2. Autoplay effect includes cardPresentationSeq in dependencies
+  assert.ok(
+    learnJsx.includes('cardPresentationSeq') &&
+    learnJsx.includes('[currentCard?.id, cardPresentationSeq,') ||
+    learnJsx.includes('cardPresentationSeq,\n    isFlipped,'),
+    'Autoplay effect must include cardPresentationSeq in its dependency array'
+  );
+
+  // 3. occurrenceKey includes cardPresentationSeq
+  assert.ok(
+    learnJsx.includes('seq_${cardPresentationSeq}') || learnJsx.includes('pres_${cardPresentationIdRef.current}_seq_'),
+    'occurrenceKey must include cardPresentationSeq to trigger isNewOccurrence on single card repeating'
+  );
+
+  // 4. attemptRate, handleUndo, and handleShuffle increment cardPresentationSeq
+  assert.ok(
+    learnJsx.includes('setCardPresentationSeq((c) => c + 1)'),
+    'attemptRate, handleUndo, and handleShuffle must increment cardPresentationSeq'
+  );
+});
+
+

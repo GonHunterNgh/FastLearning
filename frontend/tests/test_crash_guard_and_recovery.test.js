@@ -177,3 +177,38 @@ test('B6 Boot Watchdog & Chunk Error detection work accurately', () => {
   assert.match(indexHtml, /window\.__QF_BOOTED__/, 'index.html must include Tier -1 Boot Watchdog checking window.__QF_BOOTED__');
   assert.match(indexHtml, /data-testid="boot-watchdog-recovery"/, 'index.html must include boot rescue overlay');
 });
+
+test('B4: Crash Guard 4 seams resolution (__APP_VERSION__, setId in fingerprint, boundaryKey composite, sanitize non-array)', () => {
+  // 1. vite.config.js defines __APP_VERSION__
+  const viteConfig = fs.readFileSync(getFilePath('vite.config.js'), 'utf8');
+  assert.match(viteConfig, /__APP_VERSION__:/, 'vite.config.js must define __APP_VERSION__');
+
+  // 2. recordCrashAndCheckSafeMode incorporates setId into fingerprint
+  clearCrashGuard();
+  const resWithSet = recordCrashAndCheckSafeMode(new Error('Sample set error'), 'StudyMode:match', 'set-custom-123');
+  assert.ok(
+    resWithSet.fingerprint.includes('set-custom-123'),
+    'fingerprint must include setId to prevent cross-deck fingerprint collisions'
+  );
+
+  // 3. StudyModeErrorBoundary uses composite key format
+  const boundaryJsx = fs.readFileSync(getFilePath('src/components/StudyModeErrorBoundary.jsx'), 'utf8');
+  assert.match(
+    boundaryJsx,
+    /key=\{`\$\{boundaryKey\}-\$\{activeSetId \|\| 'none'\}-\$\{activeMode \|\| 'learn'\}`\}/,
+    'StudyModeErrorBoundary must use composite key to ensure remount on mode or set changes'
+  );
+
+  // 4. sanitizeSetsData returns hasModifications true for non-array corrupted inputs
+  const corrupt1 = sanitizeSetsData('not an array');
+  assert.strictEqual(corrupt1.hasModifications, true, 'Corrupted string must return hasModifications: true');
+  assert.deepStrictEqual(corrupt1.sanitized, [], 'Corrupted string must sanitize to empty array');
+
+  const corrupt2 = sanitizeSetsData({ foo: 'bar' });
+  assert.strictEqual(corrupt2.hasModifications, true, 'Corrupted object must return hasModifications: true');
+  assert.deepStrictEqual(corrupt2.sanitized, [], 'Corrupted object must sanitize to empty array');
+
+  const cleanNull = sanitizeSetsData(null);
+  assert.strictEqual(cleanNull.hasModifications, false, 'null input hasModifications should be false');
+});
+

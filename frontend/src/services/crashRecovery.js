@@ -14,10 +14,11 @@ export const EPHEMERAL_RECOVERY_KEYS = [
   MODE_BREADCRUMB_KEY,
 ];
 
-export function recordCrashAndCheckSafeMode(error, scope = 'root') {
+export function recordCrashAndCheckSafeMode(error, scope = 'root', setId = null) {
   try {
     const now = Date.now();
-    const fingerprint = `${scope}:${error?.name || 'Error'}:${String(error?.message || '').slice(0, 80)}`;
+    const setTag = setId && setId !== 'none' ? `:${setId}` : '';
+    const fingerprint = `${scope}${setTag}:${error?.name || 'Error'}:${String(error?.message || '').slice(0, 80)}`;
     let guard = null;
     try {
       const raw = localStorage.getItem(CRASH_GUARD_KEY);

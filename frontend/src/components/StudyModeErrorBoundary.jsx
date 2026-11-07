@@ -6,11 +6,11 @@ export default function StudyModeErrorBoundary({
   activeMode,
   activeSetId,
   onSafeRecovery,
-  boundaryKey,
+  boundaryKey = 0,
 }) {
   return (
     <ErrorBoundary
-      key={boundaryKey || `${activeSetId || 'none'}-${activeMode || 'learn'}`}
+      key={`${boundaryKey}-${activeSetId || 'none'}-${activeMode || 'learn'}`}
       variant="study"
       activeMode={activeMode}
       activeSetId={activeSetId}
