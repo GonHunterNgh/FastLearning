@@ -191,7 +191,7 @@ def is_valid_ipa_candidate(cand: str) -> bool:
     # Check individual slash segments /.../ so connector words like "hoặc" don't reject valid IPA
     segments = re.findall(r"/([^/\n]+)/", cand)
     if not segments:
-        return False
+        segments = [cand]
     for seg in segments:
         if any(ch in VIETNAMESE_ACCENTS for ch in seg):
             return False
