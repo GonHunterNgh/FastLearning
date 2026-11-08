@@ -591,6 +591,14 @@ export function getAppSettings() {
       } catch (_) {}
     }
 
+    // Tốc độ mặc định 1.0x: loại bỏ 1.1x (+10%) cũ, đưa về 1.0x cho mọi giá trị lạ
+    if (!['-20%', '-10%', '0%', '+20%'].includes(parsed.speechRate)) {
+      parsed.speechRate = '0%';
+      try {
+        safeSetItem(STORAGE_KEY_SETTINGS, parsed);
+      } catch (_) {}
+    }
+
     return parsed;
   } catch (e) {
     return {

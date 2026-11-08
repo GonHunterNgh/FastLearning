@@ -142,7 +142,7 @@ test('StorageAdapter Test Suite', async (t) => {
 
     const updated = {
       ...currentSettings,
-      speechRate: '+10%',
+      speechRate: '+20%',
       cardFrontSide: 'definition',
       useLocalKokoroTTS: true,
       kokoroVoice: 'bf_emma',
@@ -152,7 +152,7 @@ test('StorageAdapter Test Suite', async (t) => {
     assert.equal(saved, true);
 
     const reloaded = await getAppSettingsAsync();
-    assert.equal(reloaded.speechRate, '+10%');
+    assert.equal(reloaded.speechRate, '+20%');
     assert.equal(reloaded.cardFrontSide, 'definition');
     assert.equal(reloaded.kokoroVoice, 'bf_emma');
     assert.equal(reloaded.speechVoice, 'en-GB-SoniaNeural'); // Normalized

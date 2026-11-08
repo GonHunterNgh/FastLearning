@@ -556,7 +556,6 @@ export default function SettingsModal({
                   <option value="-20%">0.8x (Chậm)</option>
                   <option value="-10%">0.9x</option>
                   <option value="0%">1.0x (Chuẩn)</option>
-                  <option value="+10%">1.1x</option>
                   <option value="+20%">1.2x (Nhanh)</option>
                 </select>
               </div>
