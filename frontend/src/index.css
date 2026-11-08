@@ -4841,8 +4841,6 @@ select:focus {
     position: fixed;
     inset: 0;
     background: rgba(0, 0, 0, 0.65);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
     z-index: 9999;
     display: flex;
     justify-content: flex-end;
@@ -4857,7 +4855,10 @@ select:focus {
     border-left: 1px solid var(--border-color);
     display: flex;
     flex-direction: column;
-    padding: 20px 16px;
+    padding-top: max(20px, calc(16px + env(safe-area-inset-top, 0px)));
+    padding-bottom: max(20px, calc(16px + env(safe-area-inset-bottom, 0px)));
+    padding-left: 16px;
+    padding-right: 16px;
     overflow-y: auto;
     box-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
     animation: slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1);
@@ -10270,6 +10271,15 @@ select:focus {
 @media (max-width: 768px) {
   .quizlet-ctrl-center {
     gap: 8px !important;
+    flex: 1 1 auto !important;
+    justify-content: center !important;
+  }
+  .quizlet-ctrl-left,
+  .quizlet-ctrl-right {
+    flex: 0 0 auto !important;
+  }
+  .srs-round-btn-label {
+    white-space: nowrap !important;
   }
   .quizlet-counter {
     min-width: 36px !important;
