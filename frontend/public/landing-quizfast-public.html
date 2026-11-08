@@ -521,8 +521,6 @@
       display: flex;
       flex-direction: column;
       justify-content: center;
-      align-items: center;
-      background: #f8fafc;
     }
     .stage-card-inner {
       position: relative;
@@ -2462,7 +2460,7 @@
 
     var _lastAudioPlayTime = 0;
     var _AUDIO_COOLDOWN_MS = 600; // Chặn spam bấm đè liên tục
-    function playCurrentCardAudio() {
+    function playCurrentCardAudio(cardOverride) {
       var now = Date.now();
       if (now - _lastAudioPlayTime < _AUDIO_COOLDOWN_MS) {
         return; // Bỏ qua lượt bấm spam liên tục trong khoảng thời gian giãn cách
@@ -2482,7 +2480,7 @@
         }, 1400);
       }
 
-      var card = sampleCards[currentIndex] || sampleCards[0];
+      var card = cardOverride || (currentStageMode === 'spelling' ? sampleCards[0] : (sampleCards[currentIndex] || sampleCards[0]));
       var term = (card && card.term) ? card.term.toLowerCase() : 'journey';
       var primarySrc = '/audio/demo-' + term + '.mp3';
       var fallbackSrc = '/audio/demo-journey.mp3';
@@ -2739,7 +2737,7 @@
 
     // SPELLING INTERACTIVE HANDLERS
     function handleStageSpellAudioClick() {
-      playCurrentCardAudio();
+      playCurrentCardAudio(sampleCards[0]);
       var speakerBtn = document.getElementById('stageSpellSpeaker');
       if (speakerBtn) speakerBtn.classList.add('playing');
       setTimeout(function() {
@@ -3008,7 +3006,7 @@
           setTimeout(function() {
             if (isTabHidden || isOffscreen || userInterrupted) return;
             triggerClickRing();
-            playCurrentCardAudio();
+            playCurrentCardAudio(sampleCards[0]);
           }, 400);
           beat = 1;
           scheduleNextBeat(1600);
