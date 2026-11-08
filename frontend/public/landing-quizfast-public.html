@@ -3145,10 +3145,34 @@
       var closeTimer = null;
 
       function hop() {
-        var x = 4 + Math.random() * 88;
-        var y = 8 + Math.random() * 78;
-        var r = Math.round(Math.random() * 30 - 15);
-        cat.style.transform = 'translate(' + x + 'vw,' + y + 'vh) rotate(' + r + 'deg)';
+        if (reduce) {
+          cat.style.transform = 'translate(84vw, 82vh)';
+          return;
+        }
+        var mobile = window.innerWidth <= 768;
+        var frame = document.querySelector('.stage-window-frame');
+        var catW = cat.offsetWidth || 70;
+        var catH = cat.offsetHeight || 82;
+        for (var tries = 0; tries < 10; tries++) {
+          var x = 4 + Math.random() * 88;
+          var y = mobile ? (76 + Math.random() * 14) : (8 + Math.random() * 78);
+          var px = x / 100 * window.innerWidth;
+          var py = y / 100 * window.innerHeight;
+          var blocked = false;
+          if (frame) {
+            var fr = frame.getBoundingClientRect();
+            if (fr.bottom > 0 && fr.top < window.innerHeight &&
+                px < fr.right && px + catW > fr.left && py < fr.bottom && py + catH > fr.top) {
+              blocked = true;
+            }
+          }
+          if (!blocked) {
+            var r = Math.round(Math.random() * 30 - 15);
+            cat.style.transform = 'translate(' + x + 'vw,' + y + 'vh) rotate(' + r + 'deg)';
+            return;
+          }
+        }
+        // Sau 10 lan van trung vung cam thi giu nguyen vi tri hien tai
       }
       hop();
       setInterval(hop, 4800);
