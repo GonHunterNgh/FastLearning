@@ -37,7 +37,7 @@ function getBrowserUnsyncedSets(currentUserId) {
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && k.startsWith('quizfast_sets_u_') && k !== `quizfast_sets_u_${currentUserId}`) {
+      if (k && k.startsWith('quizfast_sets_')) {
         scanKey(k);
       }
     }
@@ -51,11 +51,50 @@ export default function LegacyAccountMigrationModal({ isOpen, onClose, onMigrati
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successInfo, setSuccessInfo] = useState(null);
+  const [browserSets, setBrowserSets] = useState([]);
 
   const currentUser = propUser || getCurrentUser();
-  const browserSets = useMemo(() => {
-    if (!isOpen) return [];
-    return getBrowserUnsyncedSets(currentUser?.id);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setBrowserSets([]);
+      return;
+    }
+    const lsSets = getBrowserUnsyncedSets(currentUser?.id);
+    setBrowserSets(lsSets);
+
+    if (typeof indexedDB !== 'undefined') {
+      try {
+        const req = indexedDB.open('quizfast_user_data_v2');
+        req.onsuccess = () => {
+          const db = req.result;
+          if (db.objectStoreNames.contains('sets')) {
+            const tx = db.transaction('sets', 'readonly');
+            const store = tx.objectStore('sets');
+            const getAllReq = store.getAll();
+            getAllReq.onsuccess = () => {
+              const idbSets = getAllReq.result || [];
+              const systemDemoSetIds = new Set(['set-guest-trial', 'set-guest-fun-daily', 'set-kokoro-trial', 'set-demo']);
+              setBrowserSets((prev) => {
+                const merged = [...prev];
+                const seen = new Set(prev.map((s) => s.id));
+                for (const s of idbSets) {
+                  if (s && s.id && !systemDemoSetIds.has(s.id) && !seen.has(s.id)) {
+                    seen.add(s.id);
+                    merged.push(s);
+                  }
+                }
+                return merged;
+              });
+              db.close();
+            };
+            getAllReq.onerror = () => db.close();
+          } else {
+            db.close();
+          }
+        };
+      } catch {}
+    }
   }, [isOpen, currentUser]);
 
   useModalGuards(isOpen, onClose);
