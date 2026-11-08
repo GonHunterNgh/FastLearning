@@ -527,6 +527,7 @@ function TermsList({
             display: 'flex',
             flexDirection: 'column',
             gap: 12,
+            scrollMarginTop: 80,
           }}
         >
           <div className="terms-add-form-grid">

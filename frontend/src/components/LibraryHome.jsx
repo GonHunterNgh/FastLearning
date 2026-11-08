@@ -64,7 +64,7 @@ export default function LibraryHome({
     }
   }, [isCreateMenuOpen]);
 
-  const activeFolder = folders.find((f) => f.id === activeFolderId) || folders[0] || null;
+  const activeFolder = activeFolderId ? (folders.find((f) => f.id === activeFolderId) || folders[0] || null) : null;
 
   useEffect(() => {
     setShowPicker(false);
@@ -574,14 +574,17 @@ export default function LibraryHome({
           <button
             type="button"
             className={`btn btn-sm ${!activeFolderId ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => onClearFolderFilter && onClearFolderFilter()}
+            onClick={() => {
+              if (onClearFolderFilter) onClearFolderFilter();
+              else if (onOpenFolder) onOpenFolder(null);
+            }}
             style={{ borderRadius: 999, fontSize: 12, padding: '5px 12px', whiteSpace: 'nowrap', flexShrink: 0 }}
           >
             <Folder size={14} style={{ marginRight: 4 }} />
             <span>Tất cả ({sets.length})</span>
           </button>
           {folders.map((f) => {
-            const isSelected = f.id === (activeFolder?.id || activeFolderId);
+            const isSelected = f.id === activeFolderId;
             return (
               <button
                 key={f.id}
@@ -595,16 +598,51 @@ export default function LibraryHome({
               </button>
             );
           })}
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => setIsCreating(true)}
-            style={{ borderRadius: 999, fontSize: 12, padding: '5px 10px', whiteSpace: 'nowrap', flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-            title="Tạo thư mục mới"
-          >
-            <Plus size={13} />
-            <span>Thư mục mới</span>
-          </button>
+          {isCreating ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = newName.trim();
+                if (!trimmed) return;
+                if (onCreateFolder) onCreateFolder(trimmed);
+                setNewName('');
+                setIsCreating(false);
+              }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}
+            >
+              <input
+                type="text"
+                className="form-input form-input-sm"
+                placeholder="Tên thư mục..."
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                autoFocus
+                style={{ width: 130, fontSize: 12, height: 30, padding: '2px 8px', borderRadius: 999 }}
+              />
+              <button type="submit" className="btn btn-primary btn-sm" style={{ height: 30, padding: '0 8px', borderRadius: 999, fontSize: 12 }}>
+                Lưu
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => { setIsCreating(false); setNewName(''); }}
+                style={{ height: 30, padding: '0 6px', borderRadius: 999 }}
+              >
+                ✕
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setIsCreating(true)}
+              style={{ borderRadius: 999, fontSize: 12, padding: '5px 10px', whiteSpace: 'nowrap', flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+              title="Tạo thư mục mới"
+            >
+              <Plus size={13} />
+              <span>Thư mục mới</span>
+            </button>
+          )}
         </div>
 
         {/* Section 2: "Gần đây" (Recent / Folder Sets 2-Column Grid — Ảnh 1) */}

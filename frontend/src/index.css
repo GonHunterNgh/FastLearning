@@ -760,7 +760,8 @@ body {
   position: sticky;
   top: 0;
   z-index: 100;
-  backdrop-filter: blur(12px);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .header-container {
@@ -4765,17 +4766,23 @@ select:focus {
 
   /* Header adjustments & iPhone Dynamic Island / Safe Area Top */
   .app-header {
-    padding-top: env(safe-area-inset-top, 0px) !important;
+    padding-top: max(10px, calc(10px + env(safe-area-inset-top, 0px))) !important;
+    padding-bottom: 10px !important;
     height: auto !important;
-    background: var(--bg-surface, #ffffff) !important;
+    background: #ffffff !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05) !important;
+  }
+
+  [data-theme="dark"] .app-header {
+    background: var(--bg-secondary, #1a1e2e) !important;
   }
 
   .header-container {
-    padding: 8px 12px !important;
+    padding: 4px 12px !important;
     gap: 8px;
-    min-height: 54px;
+    min-height: 48px;
     height: auto !important;
   }
 
@@ -4789,8 +4796,6 @@ select:focus {
     font-size: 16px;
   }
 
-  /* Header co lại được trên màn hình hẹp: selector nút min-width:140px
-     từng đẩy nút hamburger tràn 20px khỏi viewport */
   .header-left {
     min-width: 0 !important;
     flex: 1 1 auto !important;
@@ -4800,20 +4805,10 @@ select:focus {
     flex-shrink: 0 !important;
   }
 
+  /* Make header on mobile in study view clean and identical to home view:
+     the set title is already shown in the page body, so hide redundant selector in compact header */
   .set-selector-wrap {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .set-select-btn {
-    width: 100%;
-    max-width: 170px;
-    min-width: 0;
-    font-size: 13px;
-    padding: 6px 20px 6px 8px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    overflow: hidden;
+    display: none !important;
   }
 
   .header-desktop-actions {
@@ -5237,26 +5232,32 @@ select:focus {
     padding: 6px 12px !important;
   }
 
-  /* Modals responsiveness - Zero padding on dialog to prevent contents from popping out */
+  /* Modals responsiveness - Safe Area & Dynamic Island Notch Protection for iPhone 15/16 */
   .modal-overlay {
-    padding: 12px 8px !important;
+    padding-top: max(20px, calc(16px + env(safe-area-inset-top, 0px))) !important;
+    padding-bottom: max(20px, calc(16px + env(safe-area-inset-bottom, 0px))) !important;
+    padding-left: max(8px, calc(8px + env(safe-area-inset-left, 0px))) !important;
+    padding-right: max(8px, calc(8px + env(safe-area-inset-right, 0px))) !important;
     overflow-y: auto !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: rgba(15, 23, 42, 0.75) !important;
   }
 
   .modal-dialog {
     width: 96vw !important;
     max-width: 96vw !important;
-    max-height: calc(100vh - 24px) !important;
+    max-height: calc(100dvh - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
     padding: 0 !important;
     margin: auto !important;
-    border-radius: 12px !important;
+    border-radius: 16px !important;
     overflow: hidden !important;
     display: flex !important;
     flex-direction: column !important;
   }
 
   .modal-header {
-    padding: 10px 14px !important;
+    padding: 12px 16px !important;
   }
 
   .modal-title {

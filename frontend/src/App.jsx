@@ -2247,6 +2247,7 @@ export default function App() {
                   handleSelectSet(id, Boolean(mode));
                 }}
                 onOpenFolder={setActiveFolderId}
+                onClearFolderFilter={() => setActiveFolderId(null)}
                 onToggleSetInFolder={handleToggleSetInFolder}
                 onCreateFolder={handleCreateFolder}
                 onRenameFolder={handleRenameFolder}
