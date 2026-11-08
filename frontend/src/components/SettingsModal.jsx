@@ -1235,9 +1235,12 @@ export default function SettingsModal({
       <LegacyAccountMigrationModal
         isOpen={isMigrationOpen}
         onClose={() => setIsMigrationOpen(false)}
+        currentUser={currentUser}
         onMigrationSuccess={() => {
           setIsMigrationOpen(false);
-          if (onRestoreBackup) onRestoreBackup();
+          try {
+            localStorage.removeItem('quizfast_sync_etag');
+          } catch {}
           window.location.reload();
         }}
       />

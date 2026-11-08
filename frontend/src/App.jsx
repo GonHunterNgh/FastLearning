@@ -1843,6 +1843,7 @@ export default function App() {
   };
 
   const handleRestoreBackup = (backupData) => {
+    if (!backupData || typeof backupData !== 'object') return;
     if (backupData.sets && Array.isArray(backupData.sets) && backupData.sets.length > 0) {
       updateSets(backupData.sets);
       setActiveId(backupData.sets[0].id);

@@ -1,15 +1,62 @@
-import React, { useState } from 'react';
-import { X, ArrowRightLeft, CheckCircle2, AlertCircle, Loader2, Sparkles, ShieldCheck } from 'lucide-react';
-import { linkLegacyAccount } from '../services/auth';
+import React, { useState, useMemo } from 'react';
+import { X, ArrowRightLeft, CheckCircle2, AlertCircle, Loader2, Sparkles, HardDrive, RefreshCw } from 'lucide-react';
+import { linkLegacyAccount, syncUserData, getCurrentUser } from '../services/auth';
+import { getUserSetsKey } from '../services/storage';
 import { useModalGuards } from '../hooks/useModalGuards';
 import { toast } from '../services/toast';
 
-export default function LegacyAccountMigrationModal({ isOpen, onClose, onMigrationSuccess }) {
+function getBrowserUnsyncedSets(currentUserId) {
+  if (typeof localStorage === 'undefined') return [];
+  const systemDemoSetIds = new Set([
+    'set-guest-trial',
+    'set-guest-fun-daily',
+    'set-kokoro-trial',
+    'set-demo',
+  ]);
+  const foundSets = [];
+  const seenIds = new Set();
+
+  const scanKey = (k) => {
+    try {
+      const raw = localStorage.getItem(k);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const s of parsed) {
+          if (s && s.id && !systemDemoSetIds.has(s.id) && !seenIds.has(s.id)) {
+            seenIds.add(s.id);
+            foundSets.push(s);
+          }
+        }
+      }
+    } catch {}
+  };
+
+  scanKey('quizlet_jenny_sets_v1');
+  scanKey('quizfast_sets_u_guest');
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('quizfast_sets_u_') && k !== `quizfast_sets_u_${currentUserId}`) {
+        scanKey(k);
+      }
+    }
+  } catch {}
+  return foundSets;
+}
+
+export default function LegacyAccountMigrationModal({ isOpen, onClose, onMigrationSuccess, currentUser: propUser }) {
   const [legacyUsername, setLegacyUsername] = useState('');
   const [legacyPassword, setLegacyPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successInfo, setSuccessInfo] = useState(null);
+
+  const currentUser = propUser || getCurrentUser();
+  const browserSets = useMemo(() => {
+    if (!isOpen) return [];
+    return getBrowserUnsyncedSets(currentUser?.id);
+  }, [isOpen, currentUser]);
 
   useModalGuards(isOpen, onClose);
 
@@ -28,11 +75,12 @@ export default function LegacyAccountMigrationModal({ isOpen, onClose, onMigrati
     setIsLoading(true);
     try {
       const res = await linkLegacyAccount(cleanUser, legacyPassword);
+      try {
+        localStorage.removeItem('quizfast_sync_etag');
+      } catch {}
       setSuccessInfo(res);
-      toast(res.message || 'Chuyển dữ liệu thành công!', { type: 'success' });
-      if (onMigrationSuccess) {
-        onMigrationSuccess();
-      }
+      const isActuallyMigrated = (res.sets_count > 0 || res.folders_count > 0);
+      toast(res.message || 'Chuyển dữ liệu hoàn tất!', { type: isActuallyMigrated ? 'success' : 'info' });
     } catch (err) {
       console.error('Migration error:', err);
       setErrorMsg(err.message || 'Không thể chuyển dữ liệu. Vui lòng kiểm tra lại tên đăng nhập hoặc mật khẩu cũ.');
@@ -40,6 +88,33 @@ export default function LegacyAccountMigrationModal({ isOpen, onClose, onMigrati
       setIsLoading(false);
     }
   };
+
+  const handleImportBrowserSets = () => {
+    if (browserSets.length === 0) return;
+    try {
+      const uid = currentUser?.id || 'guest';
+      const userKey = getUserSetsKey(uid);
+      let existingSets = [];
+      try {
+        const raw = localStorage.getItem(userKey);
+        if (raw) existingSets = JSON.parse(raw);
+      } catch {}
+      const existingIds = new Set(existingSets.map((s) => s.id));
+      const newMerged = [...existingSets, ...browserSets.filter((s) => !existingIds.has(s.id))];
+      localStorage.setItem(userKey, JSON.stringify(newMerged));
+      localStorage.removeItem('quizfast_sync_etag');
+      syncUserData(newMerged, []);
+      toast(`Đã khôi phục thành công ${browserSets.length} học phần từ trình duyệt!`, { type: 'success' });
+      if (onMigrationSuccess) onMigrationSuccess();
+      onClose();
+      window.location.reload();
+    } catch (err) {
+      console.error('Import browser sets failed:', err);
+      toast('Không thể khôi phục bộ từ từ trình duyệt.', { type: 'error' });
+    }
+  };
+
+  const isDataFound = successInfo && (successInfo.sets_count > 0 || successInfo.folders_count > 0);
 
   return (
     <div className="modal-overlay" onClick={onClose} style={{ zIndex: 1300 }}>
@@ -77,30 +152,73 @@ export default function LegacyAccountMigrationModal({ isOpen, onClose, onMigrati
               width: 56,
               height: 56,
               borderRadius: '50%',
-              background: 'rgba(34, 197, 94, 0.15)',
+              background: isDataFound ? 'rgba(34, 197, 94, 0.15)' : 'rgba(234, 179, 8, 0.15)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               margin: '0 auto 16px auto',
             }}>
-              <CheckCircle2 size={32} color="#22c55e" />
+              {isDataFound ? (
+                <CheckCircle2 size={32} color="#22c55e" />
+              ) : (
+                <AlertCircle size={32} color="#eab308" />
+              )}
             </div>
             <h3 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px 0', color: 'var(--text-primary)' }}>
-              Đồng bộ dữ liệu thành công!
+              {isDataFound ? 'Đồng bộ dữ liệu thành công!' : 'Tài khoản cũ chưa có học phần trên máy chủ'}
             </h3>
             <p style={{ fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.5, margin: '0 0 20px 0' }}>
-              Toàn bộ <strong>{successInfo.sets_count || 0} bộ từ</strong> và <strong>{successInfo.folders_count || 0} thư mục</strong> từ tài khoản cũ đã được hợp nhất an toàn vào tài khoản Google của bạn.
+              {isDataFound ? (
+                <>
+                  Toàn bộ <strong>{successInfo.sets_count} bộ từ</strong> và{' '}
+                  <strong>{successInfo.folders_count} thư mục</strong> từ tài khoản cũ đã được hợp nhất an toàn vào tài khoản Google của bạn.
+                </>
+              ) : (
+                <>
+                  Tài khoản cũ <strong>@{legacyUsername.trim()}</strong> đã được liên kết nhưng trên hệ thống đám mây chưa có bộ từ nào được lưu.
+                </>
+              )}
             </p>
+
+            {/* Nếu tìm thấy học phần lưu trên trình duyệt của máy này */}
+            {browserSets.length > 0 && (
+              <div style={{
+                background: 'rgba(66, 85, 255, 0.08)',
+                border: '1px solid rgba(66, 85, 255, 0.25)',
+                borderRadius: 8,
+                padding: '12px 14px',
+                textAlign: 'left',
+                marginBottom: 16,
+                fontSize: 13,
+              }}>
+                <div style={{ fontWeight: 600, color: '#4255ff', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                  <HardDrive size={15} /> Phát hiện {browserSets.length} học phần lưu trên máy này
+                </div>
+                <div style={{ color: 'var(--text-secondary)', marginBottom: 10, lineHeight: 1.4 }}>
+                  Có thể trước đây bạn học offline hoặc chưa đồng bộ lên mây. Bạn có muốn nhập các học phần từ máy này vào nick Google không?
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ width: '100%', padding: '8px 12px', fontSize: 13 }}
+                  onClick={handleImportBrowserSets}
+                >
+                  Khôi phục {browserSets.length} học phần từ máy này
+                </button>
+              </div>
+            )}
+
             <button
               type="button"
-              className="btn btn-primary"
+              className={isDataFound ? 'btn btn-primary' : 'btn btn-secondary'}
               style={{ width: '100%', padding: '10px' }}
               onClick={() => {
+                if (onMigrationSuccess) onMigrationSuccess();
                 onClose();
                 window.location.reload();
               }}
             >
-              Xem ngay bộ từ của tôi
+              {isDataFound ? 'Xem ngay bộ từ của tôi' : 'Đóng'}
             </button>
           </div>
         ) : (

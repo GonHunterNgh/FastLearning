@@ -332,11 +332,19 @@ def link_legacy_account(
 
     db.commit()
 
+    transferred_sets_count = len(transferred_sets)
+    transferred_folders_count = len(transferred_folders)
+
+    if transferred_sets_count > 0 or transferred_folders_count > 0:
+        msg = f"Đồng bộ thành công! Đã chuyển {transferred_sets_count} bộ từ và {transferred_folders_count} thư mục từ tài khoản @{target_username} sang tài khoản Google của bạn."
+    else:
+        msg = f"Tài khoản @{target_username} không có bộ từ hoặc thư mục nào trên đám mây để chuyển."
+
     return {
         "success": True,
-        "message": f"Đồng bộ thành công! Đã chuyển {len(transferred_sets)} bộ từ và {len(transferred_folders)} thư mục từ tài khoản @{target_username} sang tài khoản Google của bạn.",
-        "sets_count": len(transferred_sets),
-        "folders_count": len(transferred_folders),
+        "message": msg,
+        "sets_count": transferred_sets_count,
+        "folders_count": transferred_folders_count,
     }
 
 @router.post("/auth/register")
