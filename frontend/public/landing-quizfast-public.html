@@ -2233,35 +2233,50 @@
 
   <!-- Auth Modal: Đăng nhập bằng Google & Đồng bộ tài khoản cũ -->
   <div class="modal-backdrop" id="registerModal" onclick="closeRegister()">
-    <div class="modal-dialog" onclick="event.stopPropagation()" style="max-width: 440px; padding: 24px 20px; text-align: center;">
-      <button class="modal-close" onclick="closeRegister()">✕</button>
-      <div style="font-size: 36px; margin-bottom: 8px;">⚡</div>
-      <h3 style="font-size: 20px; font-weight: 800; color: var(--text-main); margin-bottom: 6px;">Đăng nhập QuizFast</h3>
-      <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 18px; line-height: 1.45;">
+    <div class="modal-dialog" onclick="event.stopPropagation()" style="max-width: 440px; width: 92%; padding: 32px 26px 26px; text-align: center; border-radius: 22px; background: #ffffff !important; border: 1px solid #e2e8f0; box-shadow: 0 25px 60px -15px rgba(15, 23, 42, 0.22); position: relative; overflow: hidden;">
+      <div style="position: absolute; top: -60px; left: 50%; transform: translateX(-50%); width: 260px; height: 140px; background: radial-gradient(circle, rgba(66, 85, 255, 0.14) 0%, rgba(99, 102, 241, 0) 70%); pointer-events: none;"></div>
+      <button class="modal-close" onclick="closeRegister()" style="position: absolute; top: 16px; right: 16px; width: 32px; height: 32px; border-radius: 50%; border: none; background: #f1f5f9; color: #64748b; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.15s ease;" onmouseover="this.style.background='#e2e8f0';this.style.color='#0f172a'" onmouseout="this.style.background='#f1f5f9';this.style.color='#64748b'">✕</button>
+      
+      <!-- Brand Icon Badge -->
+      <div style="width: 52px; height: 52px; border-radius: 16px; background: linear-gradient(135deg, #4255ff 0%, #6366f1 100%); display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 10px 20px -5px rgba(66, 85, 255, 0.38); margin-bottom: 14px;">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+        </svg>
+      </div>
+      
+      <h3 style="font-size: 21px; font-weight: 800; color: #0f172a; margin: 0 0 6px 0; letter-spacing: -0.3px;">Đăng nhập QuizFast</h3>
+      <p style="font-size: 13.5px; color: #64748b; margin: 0 0 16px 0; line-height: 1.55;">
         Đăng nhập 1-chạm bảo mật bằng Google để lưu tiến độ và học từ vựng mọi lúc mọi nơi.
       </p>
 
+      <!-- Trust highlights -->
+      <div style="display: flex; justify-content: center; gap: 8px; margin-bottom: 18px;">
+        <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #475569; background: #f1f5f9; padding: 4px 10px; border-radius: 12px;">🔒 Bảo mật Google GIS</span>
+        <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #475569; background: #f1f5f9; padding: 4px 10px; border-radius: 12px;">⚡ Đồng bộ đám mây</span>
+      </div>
+
       <!-- In-app browser warning -->
-      <div id="landingInAppNotice" style="display: none; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 12px; color: #b45309; text-align: left; line-height: 1.4;">
+      <div id="landingInAppNotice" style="display: none; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; font-size: 12px; color: #b45309; text-align: left; line-height: 1.4;">
         ⚠️ Bạn đang mở trên ứng dụng (Zalo/Facebook). Google có thể chặn đăng nhập. Vui lòng bấm menu (•••) chọn <strong>Mở bằng trình duyệt ngoài (Chrome / Safari)</strong>.
       </div>
 
       <!-- Google Button Container -->
-      <div id="landingGoogleBtnWrapper" style="display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 44px; margin-bottom: 14px;">
+      <div id="landingGoogleBtnWrapper" style="display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 46px; margin-bottom: 14px;">
         <div id="landingGoogleBtnSlot" style="opacity: 1; pointer-events: auto;"></div>
       </div>
 
       <!-- Legal consent notice (Clickwrap - Nghị định 13/2023/NĐ-CP) -->
-      <div style="font-size: 12px; color: var(--text-muted); line-height: 1.5; margin-bottom: 18px; text-align: center;">
+      <div style="font-size: 12px; color: #64748b; line-height: 1.5; margin-bottom: 16px; text-align: center;">
         Bằng việc tiếp tục với Google, bạn đồng ý với <a href="javascript:void(0)" onclick="openLandingPrivacyModal()" style="color: #4255ff; text-decoration: underline; font-weight: 600;">Điều khoản &amp; Chính sách bảo mật</a> của QuizFast.
       </div>
 
-      <!-- Legacy sync hint -->
-      <div style="background: rgba(66, 85, 255, 0.08); border: 1px dashed rgba(66, 85, 255, 0.3); border-radius: 8px; padding: 10px 12px; font-size: 12px; color: var(--text-main); text-align: left; line-height: 1.45; margin-bottom: 14px;">
-        <div style="font-weight: 700; color: #4255ff; margin-bottom: 3px; display: flex; align-items: center; gap: 6px;">
-          🔄 Bạn đã có tài khoản cũ trước đây?
+      <!-- Legacy sync hint (Redesigned sleek card) -->
+      <div style="background: linear-gradient(135deg, rgba(66, 85, 255, 0.06) 0%, rgba(99, 102, 241, 0.03) 100%); border: 1px solid rgba(66, 85, 255, 0.2); border-radius: 14px; padding: 12px 14px; font-size: 12.5px; color: #334155; text-align: left; line-height: 1.45;">
+        <div style="font-weight: 700; color: #4338ca; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
+          <span style="display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; background: rgba(66, 85, 255, 0.12); font-size: 12px;">🔄</span>
+          Bạn đã có tài khoản cũ trước đây?
         </div>
-        Đăng nhập bằng Google xong, bạn vào phần <strong>Cài đặt ⚙️ → Đồng bộ từ tài khoản cũ</strong> để chuyển toàn bộ bộ từ sang nick mới trong 1 giây!
+        Đăng nhập bằng Google xong, bạn vào phần <strong style="color: #0f172a;">Cài đặt ⚙️ → Đồng bộ từ tài khoản cũ</strong> để chuyển toàn bộ bộ từ sang nick mới trong 1 giây!
       </div>
 
       <!-- Hidden legacy inputs for automated compatibility -->
@@ -2276,45 +2291,45 @@
   </div>
 
   <!-- Modal: Điều khoản & Chính sách bảo mật dữ liệu (Nghị định 13/2023/NĐ-CP) -->
-  <div class="modal-backdrop" id="landingPrivacyModal" onclick="closeLandingPrivacyModal()" style="display: none; z-index: 10000;">
-    <div class="modal-dialog" onclick="event.stopPropagation()" style="max-width: 580px; width: 92%; max-height: 85vh; display: flex; flex-direction: column; padding: 0; text-align: left; border-radius: 16px; overflow: hidden; background: var(--bg-card); box-shadow: 0 20px 40px rgba(0,0,0,0.3);">
-      <div style="padding: 16px 20px; border-bottom: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center; background: var(--bg-card);">
-        <div style="display: flex; align-items: center; gap: 10px;">
-          <div style="width: 36px; height: 36px; border-radius: 8px; background: rgba(66, 85, 255, 0.12); display: flex; align-items: center; justify-content: center; font-size: 18px;">
+  <div class="modal-backdrop" id="landingPrivacyModal" onclick="closeLandingPrivacyModal()" style="display: none; z-index: 10000; background: rgba(15, 23, 42, 0.75);">
+    <div class="modal-dialog" onclick="event.stopPropagation()" style="max-width: 580px; width: 92%; max-height: 85vh; display: flex; flex-direction: column; padding: 0; text-align: left; border-radius: 20px; overflow: hidden; background: #ffffff !important; border: 1px solid #e2e8f0; box-shadow: 0 25px 60px -15px rgba(15, 23, 42, 0.35);">
+      <div style="padding: 18px 24px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; background: #ffffff;">
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <div style="width: 40px; height: 40px; border-radius: 12px; background: rgba(66, 85, 255, 0.1); display: flex; align-items: center; justify-content: center; font-size: 20px;">
             🛡️
           </div>
           <div>
-            <h3 style="font-size: 16px; font-weight: 800; color: var(--text-main); margin: 0;">Điều khoản &amp; Bảo vệ dữ liệu</h3>
-            <span style="font-size: 12px; color: var(--text-muted);">Tuân thủ Nghị định 13/2023/NĐ-CP</span>
+            <h3 style="font-size: 17px; font-weight: 800; color: #0f172a; margin: 0 0 2px 0;">Điều khoản &amp; Bảo vệ dữ liệu</h3>
+            <span style="font-size: 12.5px; color: #64748b;">Tuân thủ Nghị định 13/2023/NĐ-CP</span>
           </div>
         </div>
-        <button class="modal-close" onclick="closeLandingPrivacyModal()" style="font-size: 20px; color: var(--text-muted); cursor: pointer; border: none; background: transparent; padding: 4px 8px;">✕</button>
+        <button class="modal-close" onclick="closeLandingPrivacyModal()" style="position: static; width: 32px; height: 32px; border-radius: 50%; border: none; background: #f1f5f9; color: #64748b; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.15s ease;" onmouseover="this.style.background='#e2e8f0';this.style.color='#0f172a'" onmouseout="this.style.background='#f1f5f9';this.style.color='#64748b'">✕</button>
       </div>
       
-      <div style="padding: 20px; overflow-y: auto; font-size: 13px; line-height: 1.65; color: var(--text-muted); display: flex; flex-direction: column; gap: 14px;">
-        <div style="background: rgba(66, 85, 255, 0.05); padding: 12px; border-radius: 8px; border-left: 3px solid #4255ff; color: var(--text-main);">
-          <strong>QuizFast</strong> tôn trọng và bảo vệ quyền riêng tư tuyệt đối của người dùng. Dưới đây là thông tin minh bạch về việc thu thập và sử dụng dữ liệu:
+      <div style="padding: 24px; overflow-y: auto; font-size: 13.5px; line-height: 1.7; color: #334155; display: flex; flex-direction: column; gap: 16px; background: #ffffff;">
+        <div style="background: #f0f4ff; padding: 14px 16px; border-radius: 10px; border-left: 4px solid #4255ff; color: #1e293b; font-size: 13.5px; line-height: 1.6;">
+          <strong style="color: #4255ff;">QuizFast</strong> tôn trọng và bảo vệ quyền riêng tư tuyệt đối của người dùng. Dưới đây là thông tin minh bạch về việc thu thập và sử dụng dữ liệu:
         </div>
         <div>
-          <strong style="color: var(--text-main); font-size: 13.5px; display: block; margin-bottom: 4px;">1. Dữ liệu Google chúng tôi thu thập</strong>
-          Khi bạn đăng nhập bằng Google, hệ thống chỉ nhận thông tin cơ bản: <strong>Email</strong>, <strong>Họ tên</strong> và <strong>Ảnh đại diện</strong>. QuizFast <u>tuyệt đối không</u> yêu cầu quyền xem Google Drive, Danh bạ, tin nhắn hay mật khẩu Google của bạn.
+          <strong style="color: #0f172a; font-size: 14.5px; font-weight: 700; display: block; margin-bottom: 5px;">1. Dữ liệu Google chúng tôi thu thập</strong>
+          Khi bạn đăng nhập bằng Google, hệ thống chỉ nhận thông tin cơ bản: <strong style="color: #0f172a;">Email</strong>, <strong style="color: #0f172a;">Họ tên</strong> và <strong style="color: #0f172a;">Ảnh đại diện</strong>. QuizFast <u style="color: #4255ff; font-weight: 600;">tuyệt đối không</u> yêu cầu quyền xem Google Drive, Danh bạ, tin nhắn hay mật khẩu Google của bạn.
         </div>
         <div>
-          <strong style="color: var(--text-main); font-size: 13.5px; display: block; margin-bottom: 4px;">2. Mục đích sử dụng dữ liệu</strong>
-          Thông tin được dùng duy nhất để định danh tài khoản, đồng bộ từ vựng và tiến độ ôn tập ghi nhớ trên mọi thiết bị. QuizFast <u>không bao giờ</u> bán, cho thuê hay chia sẻ dữ liệu cho bên thứ ba.
+          <strong style="color: #0f172a; font-size: 14.5px; font-weight: 700; display: block; margin-bottom: 5px;">2. Mục đích sử dụng dữ liệu</strong>
+          Thông tin được dùng duy nhất để định danh tài khoản, đồng bộ từ vựng và tiến độ ôn tập ghi nhớ trên mọi thiết bị. QuizFast <u style="color: #4255ff; font-weight: 600;">không bao giờ</u> bán, cho thuê hay chia sẻ dữ liệu cho bên thứ ba.
         </div>
         <div>
-          <strong style="color: var(--text-main); font-size: 13.5px; display: block; margin-bottom: 4px;">3. Bảo mật &amp; Quyền xóa dữ liệu</strong>
+          <strong style="color: #0f172a; font-size: 14.5px; font-weight: 700; display: block; margin-bottom: 5px;">3. Bảo mật &amp; Quyền xóa dữ liệu</strong>
           Dữ liệu của bạn được mã hóa an toàn trên máy chủ. Bạn có quyền yêu cầu xóa hoàn toàn dữ liệu và tài khoản bất cứ lúc nào trong mục Cài đặt hoặc liên hệ qua email hỗ trợ.
         </div>
         <div>
-          <strong style="color: var(--text-main); font-size: 13.5px; display: block; margin-bottom: 4px;">4. Liên hệ hỗ trợ</strong>
-          Email: <a href="mailto:support@quizfast.app" style="color: #4255ff; text-decoration: underline;">support@quizfast.app</a>
+          <strong style="color: #0f172a; font-size: 14.5px; font-weight: 700; display: block; margin-bottom: 5px;">4. Liên hệ hỗ trợ</strong>
+          Email: <a href="mailto:support@quizfast.app" style="color: #4255ff; text-decoration: underline; font-weight: 600;">support@quizfast.app</a>
         </div>
       </div>
 
-      <div style="padding: 14px 20px; border-top: 1px solid var(--border-subtle); display: flex; justify-content: flex-end; background: var(--bg-card);">
-        <button class="btn-hero-primary" style="padding: 8px 20px; font-size: 13px; font-weight: 700; border-radius: 8px;" onclick="closeLandingPrivacyModal()">
+      <div style="padding: 16px 24px; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; background: #f8fafc;">
+        <button style="padding: 10px 24px; font-size: 13.5px; font-weight: 700; border-radius: 10px; background: #4255ff; color: #ffffff; border: none; cursor: pointer; box-shadow: 0 4px 12px rgba(66, 85, 255, 0.28); transition: all 0.15s ease;" onmouseover="this.style.background='#3645db'" onmouseout="this.style.background='#4255ff'" onclick="closeLandingPrivacyModal()">
           Tôi đã hiểu và đồng ý
         </button>
       </div>
