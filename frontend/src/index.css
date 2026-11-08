@@ -161,9 +161,11 @@
   -webkit-backdrop-filter: blur(14px) saturate(160%);
 }
 
-[data-theme="light"] .card-face:hover {
-  border-color: var(--border-active);
-  box-shadow: 0 12px 36px -4px rgba(26, 42, 58, 0.1), 0 4px 12px -2px rgba(26, 42, 58, 0.06);
+@media (hover: hover) {
+  [data-theme="light"] .card-face:hover {
+    border-color: var(--border-active);
+    box-shadow: 0 12px 36px -4px rgba(26, 42, 58, 0.1), 0 4px 12px -2px rgba(26, 42, 58, 0.06);
+  }
 }
 
 [data-theme="light"] .card-face.card-back {
@@ -1076,15 +1078,12 @@ body {
   transition: transform 0.3s cubic-bezier(0.2, 0, 0, 1); /* motion: MD3 Standard on-screen */
   transform-style: preserve-3d;
   -webkit-transform-style: preserve-3d;
+  /* Giữ layer compositor thường trực: tránh promote/demote mỗi lần lật gây hitch trên iOS */
+  will-change: transform;
   border-radius: var(--radius-lg);
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
   outline: none;
-}
-
-.flashcard-inner.is-dragging,
-.flashcard-inner.is-flipped {
-  will-change: transform;
 }
 
 .flashcard-inner.is-flipped {
@@ -1194,7 +1193,8 @@ body {
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
   outline: none;
-  -webkit-font-smoothing: subpixel-antialiased;
+  /* Grayscale AA: subpixel-antialiased bắt iOS raster lại chữ mỗi frame khi lật 3D -> giật */
+  -webkit-font-smoothing: antialiased;
 }
 
 .card-perspective-box:focus,
@@ -1212,9 +1212,12 @@ body {
   transition: none !important;
 }
 
-.card-face:hover {
-  border-color: var(--border-active);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+/* Chỉ áp hover trên thiết bị có chuột: iOS giữ :hover sau chạm -> transition box-shadow repaint mỗi lần lật */
+@media (hover: hover) {
+  .card-face:hover {
+    border-color: var(--border-active);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+  }
 }
 
 /* ==========================================================================
