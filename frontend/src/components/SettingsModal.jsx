@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Download, Smartphone, ArrowRightLeft, Trash2, UserCheck, ShieldAlert, Sparkles } from 'lucide-react';
+import { X, Download, Smartphone, ArrowRightLeft, Trash2, UserCheck, ShieldAlert, Sparkles, RefreshCw } from 'lucide-react';
 import LegacyAccountMigrationModal from './LegacyAccountMigrationModal';
-import { deleteCurrentAccount } from '../services/auth';
+import { deleteCurrentAccount, fetchUserData } from '../services/auth';
 import { useConfirm } from './ConfirmProvider';
 import { getAppSettings, saveAppSettings } from '../services/storage';
 import { stopAudio, updateUserReminderTime } from '../services/api';
@@ -103,7 +103,30 @@ export default function SettingsModal({
   const [installGuideType, setInstallGuideType] = useState(null); // 'android' | 'ios' | 'inapp' | null
   const [isMigrationOpen, setIsMigrationOpen] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [isRefreshingCloud, setIsRefreshingCloud] = useState(false);
   const { confirmDialog, promptDialog } = useConfirm();
+
+  const handleForceFetchCloud = async () => {
+    setIsRefreshingCloud(true);
+    try {
+      localStorage.removeItem('quizfast_sync_etag');
+      const cloudData = await fetchUserData();
+      if (cloudData && Array.isArray(cloudData.sets)) {
+        if (cloudData.sets.length > 0) {
+          toast(`Đã tìm thấy và tải về ${cloudData.sets.length} học phần từ máy chủ!`, { type: 'success' });
+          setTimeout(() => window.location.reload(), 500);
+        } else {
+          toast('Tài khoản này hiện có 0 học phần được lưu trên máy chủ đám mây.', { type: 'info' });
+        }
+      } else {
+        toast('Không tìm thấy dữ liệu trên máy chủ đám mây.', { type: 'info' });
+      }
+    } catch (e) {
+      toast('Lỗi kết nối máy chủ đám mây: ' + (e.message || ''), { type: 'error' });
+    } finally {
+      setIsRefreshingCloud(false);
+    }
+  };
 
   const handleDeleteAccount = async () => {
     const confirmed = await confirmDialog({
@@ -851,6 +874,25 @@ export default function SettingsModal({
               >
                 <ArrowRightLeft size={15} />
                 <span>🔄 Nhập tên tài khoản cũ để đồng bộ qua đây</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={isRefreshingCloud}
+                style={{
+                  width: '100%',
+                  padding: '8px 14px',
+                  fontSize: 12.5,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  marginTop: 2,
+                }}
+                onClick={handleForceFetchCloud}
+              >
+                <RefreshCw size={14} className={isRefreshingCloud ? 'animate-spin' : ''} />
+                <span>{isRefreshingCloud ? 'Đang kiểm tra đám mây...' : 'Kiểm tra & Tải lại dữ liệu từ đám mây'}</span>
               </button>
             </div>
           </div>
