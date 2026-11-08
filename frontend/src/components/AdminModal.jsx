@@ -113,7 +113,7 @@ export default function AdminModal({
       const data = await fetchAllUsers();
       setUsers(data);
       if (onUsersUpdated) {
-        const pendingCount = data.filter((u) => !u.is_approved).length;
+        const pendingCount = data.filter((u) => !u.is_approved && !u.username?.includes('_migrated_')).length;
         onUsersUpdated(pendingCount);
       }
     } catch (err) {
@@ -438,7 +438,7 @@ export default function AdminModal({
     }
   };
 
-  const pendingUsers = users.filter((u) => !u.is_approved);
+  const pendingUsers = users.filter((u) => !u.is_approved && !u.username?.includes('_migrated_'));
   const approvedUsers = users.filter((u) => u.is_approved);
 
   return (

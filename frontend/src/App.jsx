@@ -718,11 +718,11 @@ export default function App() {
         }
       });
 
-    // 2. If Admin, check pending users count
+    // 2. If Admin, check pending users count (bỏ qua tài khoản cũ đã chuyển sang Google _migrated_)
     if (currentUser.role === 'admin') {
       fetchAllUsers()
         .then((users) => {
-          const pending = users.filter((u) => !u.is_approved).length;
+          const pending = users.filter((u) => !u.is_approved && !u.username?.includes('_migrated_')).length;
           setPendingUsersCount(pending);
         })
         .catch(() => {});
