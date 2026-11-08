@@ -624,7 +624,7 @@ export default function SpellingMode({
               ref={inputRef}
               type="text"
               className={`spelling-input ${evalState}`}
-              placeholder="Gõ từ tiếng Anh bạn nghe được..."
+              placeholder="Gõ từ bạn nghe được..."
               value={userInput}
               onChange={(e) => {
                 setUserInput(e.target.value);

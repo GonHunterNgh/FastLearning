@@ -10320,3 +10320,37 @@ select:focus {
     background: radial-gradient(circle, var(--accent-blue) 0 4px, transparent 4.5px) !important;
   }
 }
+
+@media (max-width: 768px) {
+  .btn-card-undo-label {
+    display: none !important;
+  }
+  .btn-card-undo-pill {
+    width: 40px !important;
+    height: 40px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+  }
+  .srs-round-btn-label {
+    white-space: nowrap !important;
+  }
+  .btn-sm {
+    min-height: 40px !important;
+  }
+  .quizlet-jump-cta-btn {
+    min-height: 40px !important;
+  }
+  .lib-unified-action-bar .btn {
+    min-height: 44px !important;
+  }
+  .btn-icon {
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+  .admin-tab-btn {
+    flex-shrink: 0 !important;
+  }
+  .admin-workspace-tabs {
+    -webkit-overflow-scrolling: touch !important;
+  }
+}
