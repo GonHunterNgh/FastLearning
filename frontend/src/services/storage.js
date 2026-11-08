@@ -47,6 +47,11 @@ export function getUserDeletedFoldersKey(userId = null) {
   return `quizfast_deleted_folders_u_${uid}`;
 }
 
+export function getUserDeletedSetsKey(userId = null) {
+  const uid = getEffectiveUserId(userId);
+  return `quizfast_deleted_sets_u_${uid}`;
+}
+
 export function clearUserData(userId = null) {
   if (typeof localStorage === 'undefined') return;
   const uid = getEffectiveUserId(userId);
@@ -768,6 +773,32 @@ export function unmarkDeletedFolderId(folderId, userId = null) {
     const list = getDeletedFolderIds(uid).filter((id) => id !== folderId);
     safeSetItem(getUserDeletedFoldersKey(uid), list);
     safeSetItem(STORAGE_KEY_DELETED_FOLDERS, list);
+  } catch {}
+}
+
+export function getDeletedSetIds(userId = null) {
+  try {
+    const uid = getEffectiveUserId(userId);
+    const key = getUserDeletedSetsKey(uid);
+    const raw = localStorage.getItem(key) || localStorage.getItem('quizlet_deleted_set_ids_v1');
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+export function addDeletedSetId(setId, userId = null) {
+  if (!setId) return;
+  try {
+    const uid = getEffectiveUserId(userId);
+    const list = getDeletedSetIds(uid);
+    if (!list.includes(setId)) {
+      list.push(setId);
+      safeSetItem(getUserDeletedSetsKey(uid), list);
+      safeSetItem('quizlet_deleted_set_ids_v1', list);
+    }
   } catch {}
 }
 

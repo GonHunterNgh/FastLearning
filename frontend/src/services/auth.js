@@ -339,7 +339,17 @@ async function executeCloudSync(payload, options = {}) {
     // giữ ngữ nghĩa send-time của P0 (chặn race add-then-delete): payload xếp hàng
     // khi snapshot còn cũ mà gửi khi snapshot đã chứa set vừa thêm thì vẫn báo
     // đúng phần dirty và id cần xóa tại thời điểm request đi.
-    const delta = buildSyncDelta(syncSnapshot, payload.sets, payload.folders);
+    // Chống ô nhiễm Cloud: Tuyệt đối không gửi các bộ từ demo hệ thống và folder-demo lên server
+    const systemDemoSetIds = new Set(['set-guest-trial', 'set-guest-fun-daily', 'set-kokoro-trial', 'set-demo']);
+    const setsForSync = (payload.sets || []).filter((s) => s && s.id && !systemDemoSetIds.has(s.id));
+    const foldersForSync = (payload.folders || [])
+      .filter((f) => f && f.id !== 'folder-demo')
+      .map((f) => ({
+        ...f,
+        setIds: (f.setIds || []).filter((id) => !systemDemoSetIds.has(id)),
+      }));
+
+    const delta = buildSyncDelta(syncSnapshot, setsForSync, foldersForSync);
     const restoredFolderIds = Array.isArray(options?.restoredFolderIds) ? options.restoredFolderIds : [];
     // State không đổi so với server -> đừng gửi request thừa
     if (!delta.changed && restoredFolderIds.length === 0) return;

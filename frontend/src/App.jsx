@@ -24,6 +24,8 @@ import {
   getDeletedFolderIds,
   addDeletedFolderId,
   unmarkDeletedFolderId,
+  getDeletedSetIds,
+  addDeletedSetId,
   getRecentLearnedCards,
   saveRecentLearnedCards,
   hasSeenHelp,
@@ -152,22 +154,11 @@ export default function App() {
   const [studyBoundaryKey, setStudyBoundaryKey] = useState(0);
   const modeSwitchGenerationRef = useRef(0);
   const [isHydrated, setIsHydrated] = useState(false);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem('quizfast_sidebar_collapsed') === 'true';
-    } catch {
-      return false;
-    }
-  });
+  // Taskbar/Sidebar mặc định LUÔN MỞ trên Trang chủ Desktop, chỉ đóng khi người dùng chủ động bấm thu gọn
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
   const handleToggleSidebar = () => {
-    setIsSidebarCollapsed((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem('quizfast_sidebar_collapsed', String(next));
-      } catch {}
-      return next;
-    });
+    setIsSidebarCollapsed((prev) => !prev);
   };
 
   // Mark Boot Watchdog as booted once App mounts cleanly, and clear ?recovery=1 URL param if present
@@ -653,7 +644,14 @@ export default function App() {
           const localOnlySets = currentLocalSets.filter(
             (s) => s && s.id && !cloudSetIds.has(s.id) && !systemDemoSetIds.has(s.id)
           );
-          const rawMergedSets = [...cloudSets, ...localOnlySets];
+
+          // Cung cấp các bộ từ mẫu (DEFAULT_GUEST_SETS) để người dùng luôn có sẵn 2-3 bộ từ demo luyện tập (trừ khi đã bấm xóa)
+          const userDeletedSetIds = new Set(getDeletedSetIds(currentUser?.id));
+          const availableDemoSets = DEFAULT_GUEST_SETS.filter(
+            (s) => !userDeletedSetIds.has(s.id) && !cloudSetIds.has(s.id)
+          );
+
+          const rawMergedSets = [...cloudSets, ...localOnlySets, ...availableDemoSets];
           const { sanitized: mergedSets, hasModifications: hasCleanMods } = sanitizeSetsData(rawMergedSets);
 
           // Giữ lại thư mục local do người dùng tự tạo (loại trừ thư mục mẫu 'folder-demo')
@@ -662,12 +660,35 @@ export default function App() {
             (f) => f && f.id && !cloudFolderIds.has(f.id) && !localDeletedFolderIds.has(f.id) && f.id !== 'folder-demo'
           );
 
-          const rawMergedFolders = cloudFolders.map((cf) => {
+          let rawMergedFolders = cloudFolders.map((cf) => {
             const matchingLocal = currentLocalFolders.find((lf) => lf.id === cf.id);
             if (!matchingLocal || !Array.isArray(matchingLocal.setIds)) return cf;
             const combinedSetIds = Array.from(new Set([...(cf.setIds || []), ...matchingLocal.setIds]));
             return { ...cf, setIds: combinedSetIds };
           }).concat(localOnlyFolders);
+
+          // Đảm bảo Thư mục Mẫu (folder-demo) luôn hiển thị chứa các bộ từ demo cho người dùng (trừ khi đã bị xóa)
+          if (!localDeletedFolderIds.has('folder-demo') && availableDemoSets.length > 0) {
+            const existingDemoFolder = rawMergedFolders.find((f) => f.id === 'folder-demo');
+            if (!existingDemoFolder) {
+              const demoFolder = {
+                id: 'folder-demo',
+                name: 'Thư mục Mẫu',
+                color: '#7282ff',
+                setIds: availableDemoSets.map((s) => s.id),
+                createdAt: new Date().toISOString(),
+              };
+              rawMergedFolders = [demoFolder, ...rawMergedFolders];
+            } else {
+              rawMergedFolders = rawMergedFolders.map((f) => {
+                if (f.id === 'folder-demo') {
+                  const combined = Array.from(new Set([...(f.setIds || []), ...availableDemoSets.map((s) => s.id)]));
+                  return { ...f, setIds: combined };
+                }
+                return f;
+              });
+            }
+          }
 
           const mergedFolders = migrateAndEnsureFolders(mergedSets, rawMergedFolders);
 

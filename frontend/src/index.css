@@ -9538,11 +9538,14 @@ select:focus {
   gap: 36px;
   align-items: start;
   width: 100%;
-  margin-top: 4px;
+  max-width: 1360px;
+  margin: 4px auto 0 auto;
 }
 
 .quizlet-dashboard-layout.sidebar-collapsed {
   grid-template-columns: minmax(0, 1fr);
+  max-width: 1040px;
+  margin: 4px auto 0 auto;
 }
 
 @media (min-width: 1024px) {
@@ -9557,9 +9560,13 @@ select:focus {
     padding-right: clamp(20px, 2.5vw, 40px) !important;
   }
   .lib-home.quizlet-dashboard-layout {
-    max-width: 100% !important;
-    margin: 0 !important;
+    max-width: 1360px !important;
+    margin: 0 auto !important;
     padding: 0 !important;
+  }
+  .lib-home.quizlet-dashboard-layout.sidebar-collapsed {
+    max-width: 1040px !important;
+    margin: 0 auto !important;
   }
 }
 
@@ -9676,6 +9683,9 @@ select:focus {
   flex-direction: column;
   gap: 20px;
   min-width: 0;
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
 }
 
 /* Centered Search Pill (Ảnh 1) */
