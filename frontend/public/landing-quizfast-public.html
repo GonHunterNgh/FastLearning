@@ -2415,15 +2415,36 @@
       userInterrupt();
     }
 
-    // Tự động mở khoá AudioContext/HTMLAudioElement ngay khi user chạm hoặc cuộn lần đầu
+    // Tự động mở khoá AudioContext/HTMLAudioElement cố định cho demo ngay khi user chạm hoặc cuộn lần đầu
+    var _demoAudio = null;
+    try {
+      _demoAudio = new Audio();
+      _demoAudio.preload = 'auto';
+    } catch (_) {}
+
     (function () {
       var unlocked = false;
       function unlockAudio() {
         if (unlocked) return;
         unlocked = true;
         try {
-          var silent = new Audio('data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA');
-          silent.play().catch(function () {});
+          if (_demoAudio) {
+            _demoAudio.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+            var p = _demoAudio.play();
+            if (p && typeof p.then === 'function') {
+              p.then(function () {
+                try {
+                  _demoAudio.pause();
+                  _demoAudio.currentTime = 0;
+                } catch (_) {}
+              }).catch(function () {});
+            } else {
+              try {
+                _demoAudio.pause();
+                _demoAudio.currentTime = 0;
+              } catch (_) {}
+            }
+          }
         } catch (_) {}
         ['touchstart', 'touchend', 'click', 'keydown', 'scroll'].forEach(function (ev) {
           window.removeEventListener(ev, unlockAudio, { passive: true, capture: true });
@@ -2439,7 +2460,6 @@
       playCurrentCardAudio();
     }
 
-    var _activeAudio = null;
     var _lastAudioPlayTime = 0;
     var _AUDIO_COOLDOWN_MS = 600; // Chặn spam bấm đè liên tục
     function playCurrentCardAudio() {
@@ -2464,35 +2484,55 @@
 
       var card = sampleCards[currentIndex] || sampleCards[0];
       var term = (card && card.term) ? card.term.toLowerCase() : 'journey';
+      var primarySrc = '/audio/demo-' + term + '.mp3';
+      var fallbackSrc = '/audio/demo-journey.mp3';
+
       try {
-        if (_activeAudio) {
-          try { _activeAudio.pause(); } catch (_) {}
-          _activeAudio = null;
+        if (!_demoAudio) {
+          _demoAudio = new Audio();
+          _demoAudio.preload = 'auto';
         }
-        // Phát file âm thanh tương ứng chính xác với thẻ từ đang xem (demo-journey.mp3, demo-borrow.mp3, demo-healthy.mp3)
-        // hoặc fallback file demo-journey.mp3
-        var audioSrc = '/audio/demo-' + term + '.mp3';
-        var audio = new Audio(audioSrc);
-        _activeAudio = audio;
-        var p = audio.play();
-        if (p && typeof p.catch === 'function') {
-          p.catch(function () {
-            // Thử fallback file gốc demo-journey.mp3
-            var fallbackA = new Audio('/audio/demo-journey.mp3');
-            _activeAudio = fallbackA;
-            var fp = fallbackA.play();
+        try {
+          _demoAudio.pause();
+          _demoAudio.currentTime = 0;
+        } catch (_) {}
+
+        var fallbackAttempted = false;
+        function handleAudioFailure() {
+          if (fallbackAttempted) {
+            fallbackSpeak(card);
+            return;
+          }
+          fallbackAttempted = true;
+          if (primarySrc === fallbackSrc || (_demoAudio.src && _demoAudio.src.indexOf('demo-journey.mp3') !== -1)) {
+            fallbackSpeak(card);
+            return;
+          }
+          try {
+            _demoAudio.onerror = function () {
+              fallbackSpeak(card);
+            };
+            _demoAudio.src = fallbackSrc;
+            var fp = _demoAudio.play();
             if (fp && typeof fp.catch === 'function') {
               fp.catch(function () { fallbackSpeak(card); });
             }
-            fallbackA.onerror = function () { fallbackSpeak(card); };
+          } catch (_) {
+            fallbackSpeak(card);
+          }
+        }
+
+        _demoAudio.onerror = function () {
+          handleAudioFailure();
+        };
+
+        _demoAudio.src = primarySrc;
+        var p = _demoAudio.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(function () {
+            handleAudioFailure();
           });
         }
-        audio.onerror = function () {
-          var fallbackA = new Audio('/audio/demo-journey.mp3');
-          _activeAudio = fallbackA;
-          fallbackA.play().catch(function () { fallbackSpeak(card); });
-          fallbackA.onerror = function () { fallbackSpeak(card); };
-        };
       } catch (e) {
         fallbackSpeak(card);
       }

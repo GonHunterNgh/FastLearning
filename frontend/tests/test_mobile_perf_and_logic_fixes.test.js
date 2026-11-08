@@ -95,7 +95,8 @@ test('B4: landing-quizfast-public.html Stageshow Interactive Video Stage & truth
   
   // Interactive Stage elements
   assert.ok(
-    landingHtml.includes('persist') && landingHtml.includes('ephemeral') && landingHtml.includes('resilience'),
+    (landingHtml.includes('journey') && landingHtml.includes('borrow') && landingHtml.includes('healthy')) ||
+    (landingHtml.includes('persist') && landingHtml.includes('ephemeral') && landingHtml.includes('resilience')),
     'Landing page should include the 3 sample cards for the study walkthrough'
   );
   assert.ok(

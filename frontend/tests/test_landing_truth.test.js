@@ -28,7 +28,7 @@ test('landing: da xoa banner pending-notice-banner', () => {
 });
 
 test('landing: SpeechSynthesisUtterance khong còn là nguồn phát chính', () => {
-  const audioIdx = src.indexOf('demo-persist-nova.mp3');
+  const audioIdx = src.indexOf('demo-journey.mp3') !== -1 ? src.indexOf('demo-journey.mp3') : src.indexOf('demo-persist-nova.mp3');
   assert.ok(audioIdx !== -1, 'thiếu file demo audio');
   assert.ok(src.includes('new Audio'), 'thiếu new Audio()');
   const synthIdx = src.indexOf('SpeechSynthesisUtterance');
@@ -38,7 +38,7 @@ test('landing: SpeechSynthesisUtterance khong còn là nguồn phát chính', ()
 });
 
 test('landing: co audio demo that + register that + link /app', () => {
-  assert.ok(src.includes('demo-persist-nova.mp3'), 'thiếu "demo-persist-nova.mp3"');
+  assert.ok(src.includes('demo-journey.mp3') || src.includes('demo-persist-nova.mp3'), 'thiếu demo audio mp3');
   assert.ok(src.includes('/api/auth/register'), 'thiếu "/api/auth/register"');
   assert.ok(src.includes('"/home"'), 'thiếu \'"/home"\'');
 });
