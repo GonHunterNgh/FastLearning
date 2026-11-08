@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Download, Smartphone, ArrowRightLeft, Trash2, UserCheck, ShieldAlert, Sparkles, RefreshCw } from 'lucide-react';
+import { X, Download, Smartphone, ArrowRightLeft, Trash2, UserCheck, ShieldAlert, Sparkles, RefreshCw, HardDrive } from 'lucide-react';
 import LegacyAccountMigrationModal from './LegacyAccountMigrationModal';
 import { deleteCurrentAccount, fetchUserData } from '../services/auth';
 import { useConfirm } from './ConfirmProvider';
