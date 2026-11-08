@@ -2636,38 +2636,29 @@
 
       // Update bottom action pill label
       var pillsContainer = document.getElementById('stagePillsContainer');
+      var interactiveBar = document.querySelector('.stage-interactive-bar');
       var actionLabel = document.getElementById('stageActionDemoLabel');
       if (mode === 'flashcard') {
+        if (interactiveBar) interactiveBar.style.display = 'flex';
         if (pillsContainer) {
           pillsContainer.innerHTML = '<span class="stage-pill active" id="stagePill0" onclick="switchSampleCard(0)">journey</span>' +
             '<span class="stage-pill" id="stagePill1" onclick="switchSampleCard(1)">borrow</span>' +
             '<span class="stage-pill" id="stagePill2" onclick="switchSampleCard(2)">healthy</span>';
         }
         if (actionLabel) actionLabel.textContent = '🔊 Nghe giọng AI mẫu';
-      } else if (mode === 'match') {
-        if (pillsContainer) {
-          pillsContainer.innerHTML = '<span class="stage-pill active">⏱️ 3 cặp thẻ</span>' +
-            '<span class="stage-pill">⚡ Nhanh tay</span>' +
-            '<span class="stage-pill">🏆 Kỷ lục 4.8s</span>';
+      } else {
+        if (interactiveBar) interactiveBar.style.display = 'none';
+        if (pillsContainer) pillsContainer.innerHTML = '';
+        if (mode === 'match') {
+          if (actionLabel) actionLabel.textContent = '🔄 Trộn ván mới';
+          resetStageMatchGame();
+        } else if (mode === 'spelling') {
+          if (actionLabel) actionLabel.textContent = '🔊 Nghe lại từ';
+          resetStageSpelling();
+        } else if (mode === 'quiz') {
+          if (actionLabel) actionLabel.textContent = 'Chuyển câu tiếp ➔';
+          resetStageQuiz();
         }
-        if (actionLabel) actionLabel.textContent = '🔄 Trộn ván mới';
-        resetStageMatchGame();
-      } else if (mode === 'spelling') {
-        if (pillsContainer) {
-          pillsContainer.innerHTML = '<span class="stage-pill active">🔊 Giọng US</span>' +
-            '<span class="stage-pill">💡 Gợi ý ngữ cảnh</span>' +
-            '<span class="stage-pill">⌨️ Phím Enter</span>';
-        }
-        if (actionLabel) actionLabel.textContent = '🔊 Nghe lại từ';
-        resetStageSpelling();
-      } else if (mode === 'quiz') {
-        if (pillsContainer) {
-          pillsContainer.innerHTML = '<span class="stage-pill active">🎯 4 đáp án</span>' +
-            '<span class="stage-pill">⚡ Đúng / Sai</span>' +
-            '<span class="stage-pill">📊 Chấm điểm tức thì</span>';
-        }
-        if (actionLabel) actionLabel.textContent = 'Chuyển câu tiếp ➜';
-        resetStageQuiz();
       }
 
       userInterrupt();
