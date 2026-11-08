@@ -37,6 +37,7 @@ export default function LibraryHome({
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
   const createMenuRef = useRef(null);
+  const folderInputRef = useRef(null);
   const carouselRef = useRef(null);
   const { confirmDialog } = useConfirm();
   const todayStr = useMemo(() => getTodayDateString(), []);
@@ -483,8 +484,8 @@ export default function LibraryHome({
           </section>
         )}
 
-        {/* Cụm hành động Tạo bộ từ mới duy nhất (Ảnh 7) */}
-        <div className="lib-unified-action-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', margin: '14px 0 18px 0' }}>
+        {/* Cụm hành động: Tạo bộ từ mới & Tạo thư mục mới (Khung đỏ cùng kiểu) */}
+        <div className="lib-unified-action-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 10, flexWrap: 'wrap', margin: '14px 0 18px 0' }}>
           <div className="lib-create-wrapper" ref={createMenuRef} style={{ position: 'relative' }}>
             <button
               type="button"
@@ -567,7 +568,116 @@ export default function LibraryHome({
               </div>
             )}
           </div>
+
+          {/* Nút Tạo thư mục mới (Khung đỏ y chang, ấn vô ra giao diện focus và hiển thị bàn phím) */}
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setIsCreating(true);
+              setTimeout(() => {
+                if (folderInputRef.current) {
+                  folderInputRef.current.focus();
+                  folderInputRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+              }, 50);
+            }}
+            title="Tạo thư mục mới"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '10px 20px',
+              borderRadius: 999,
+              fontWeight: 700,
+              fontSize: 14,
+              border: '2px solid var(--accent-red, #ff5263)',
+              background: 'rgba(255, 82, 99, 0.08)',
+              color: 'var(--accent-red, #ff5263)',
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <FolderPlus size={18} color="var(--accent-red, #ff5263)" />
+            <span>Tạo thư mục mới</span>
+          </button>
         </div>
+
+        {/* Khung tạo thư mục mới Inline nổi bật với auto-focus và bật bàn phím */}
+        {isCreating && (
+          <div style={{
+            background: 'var(--bg-card)',
+            border: '2px solid var(--accent-red, #ff5263)',
+            borderRadius: 14,
+            padding: '12px 14px',
+            marginBottom: 12,
+            boxShadow: '0 4px 16px rgba(255, 82, 99, 0.15)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            animation: 'fadeInOverlay 0.2s ease',
+          }}>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = newName.trim();
+                if (!trimmed) return;
+                if (onCreateFolder) onCreateFolder(trimmed);
+                setNewName('');
+                setIsCreating(false);
+              }}
+              style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', flexWrap: 'wrap' }}
+            >
+              <Folder size={18} color="var(--accent-red, #ff5263)" style={{ flexShrink: 0 }} />
+              <input
+                ref={folderInputRef}
+                type="text"
+                className="form-input"
+                placeholder="Nhập tên thư mục mới..."
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                autoFocus
+                inputMode="text"
+                enterKeyHint="done"
+                style={{
+                  flex: 1,
+                  minWidth: 160,
+                  fontSize: 14,
+                  height: 38,
+                  borderRadius: 8,
+                  padding: '6px 12px',
+                  border: '1.5px solid var(--accent-red, #ff5263)',
+                }}
+              />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                <button
+                  type="submit"
+                  className="btn btn-sm"
+                  style={{
+                    height: 36,
+                    padding: '0 14px',
+                    borderRadius: 8,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    background: 'var(--accent-red, #ff5263)',
+                    color: '#ffffff',
+                    border: 'none',
+                  }}
+                >
+                  Lưu thư mục
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => { setIsCreating(false); setNewName(''); }}
+                  style={{ height: 36, padding: '0 10px', borderRadius: 8, fontSize: 13 }}
+                >
+                  Hủy
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         {/* Mobile / Responsive Folder Access Bar */}
         <div className="quizlet-mobile-folders-bar" style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', padding: '4px 0 10px', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch', margin: '-4px 0 6px 0' }}>
@@ -598,51 +708,6 @@ export default function LibraryHome({
               </button>
             );
           })}
-          {isCreating ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const trimmed = newName.trim();
-                if (!trimmed) return;
-                if (onCreateFolder) onCreateFolder(trimmed);
-                setNewName('');
-                setIsCreating(false);
-              }}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}
-            >
-              <input
-                type="text"
-                className="form-input form-input-sm"
-                placeholder="Tên thư mục..."
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                autoFocus
-                style={{ width: 130, fontSize: 12, height: 30, padding: '2px 8px', borderRadius: 999 }}
-              />
-              <button type="submit" className="btn btn-primary btn-sm" style={{ height: 30, padding: '0 8px', borderRadius: 999, fontSize: 12 }}>
-                Lưu
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => { setIsCreating(false); setNewName(''); }}
-                style={{ height: 30, padding: '0 6px', borderRadius: 999 }}
-              >
-                ✕
-              </button>
-            </form>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setIsCreating(true)}
-              style={{ borderRadius: 999, fontSize: 12, padding: '5px 10px', whiteSpace: 'nowrap', flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-              title="Tạo thư mục mới"
-            >
-              <Plus size={13} />
-              <span>Thư mục mới</span>
-            </button>
-          )}
         </div>
 
         {/* Section 2: "Gần đây" (Recent / Folder Sets 2-Column Grid — Ảnh 1) */}
