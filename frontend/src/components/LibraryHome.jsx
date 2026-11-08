@@ -86,6 +86,30 @@ export default function LibraryHome({
       const cards = Array.isArray(s.cards) ? s.cards : [];
       const totalCards = cards.length;
       const stats = getSRSStats(cards, todayStr);
+
+      let sortedCount = Math.max(0, totalCards - (stats.stage0Count || 0));
+      let hasSavedSession = false;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          const rawSession = localStorage.getItem(`quizlet_study_session_${s.id}`);
+          if (rawSession) {
+            const parsed = JSON.parse(rawSession);
+            if (Array.isArray(parsed?.learnedCardIds) && parsed.learnedCardIds.length > 0) {
+              sortedCount = Math.max(sortedCount, Math.min(totalCards, parsed.learnedCardIds.length));
+              hasSavedSession = true;
+            } else if (typeof parsed?.reviewedCount === 'number' && parsed.reviewedCount > 0) {
+              sortedCount = Math.max(sortedCount, Math.min(totalCards, parsed.reviewedCount));
+              hasSavedSession = true;
+            }
+          }
+        }
+        const spellingProg = getSpellingProgress(s.id);
+        if (spellingProg && typeof spellingProg.currentIndex === 'number' && spellingProg.currentIndex > 0) {
+          sortedCount = Math.max(sortedCount, Math.min(totalCards, spellingProg.currentIndex));
+          hasSavedSession = true;
+        }
+      } catch {}
+
       // Fix status filter:
       // 'due' (Cần ôn hôm nay): Chỉ lấy các bộ có từ đã học đến hạn ôn tập thật sự
       const isDue = Boolean((stats.reviewDueCount || 0) > 0 || ((stats.dueCount || 0) > 0 && sortedCount > 0));

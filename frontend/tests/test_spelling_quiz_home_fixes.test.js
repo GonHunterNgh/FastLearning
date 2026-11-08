@@ -155,4 +155,11 @@ test('LibraryHome.jsx & App.jsx: Quizlet Home Dashboard layout and BN2 showLibra
   assert.match(libSrc, /quizlet-recent-grid/, 'LibraryHome must render 2-column Gần đây grid');
 
   assert.match(appSrc, /quizfast_in_study_view_v1/, 'App.jsx must track active study view in sessionStorage (BN2)');
+
+  // Verify sortedCount is declared before isDue / isUnlearned to prevent ReferenceError
+  const sortedCountIdx = libSrc.indexOf('let sortedCount =');
+  const isDueIdx = libSrc.indexOf('const isDue =');
+  assert.ok(sortedCountIdx !== -1, 'sortedCount must be declared in setStatsMap');
+  assert.ok(isDueIdx !== -1, 'isDue must be declared in setStatsMap');
+  assert.ok(sortedCountIdx < isDueIdx, 'sortedCount must be declared before isDue to avoid ReferenceError');
 });
