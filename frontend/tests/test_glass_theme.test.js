@@ -85,10 +85,10 @@ test('dark-mode base tokens stay untouched', () => {
 
 test("Header.jsx has no hardcoded white text/bg on light surfaces (intentional glyph whites kept)", () => {
   const header = fs.readFileSync(resolveHeaderPath(), 'utf8');
-  // Intentional logo (/logo.png or SVG glyph)
+  // Brand text or intentional glyph
   assert.ok(
-    header.includes('logo.png') || header.includes('fill="#ffffff"'),
-    'Intentional logo (/logo.png or SVG glyph) must be kept',
+    header.includes('QuizFast') || header.includes('fill="#ffffff"'),
+    'Brand QuizFast must be kept',
   );
   // No translucent-white pill backgrounds left (invisible on light theme).
   assert.doesNotMatch(

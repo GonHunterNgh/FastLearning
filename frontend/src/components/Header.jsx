@@ -178,7 +178,6 @@ export default function Header({
           )}
 
           <div className="logo-brand" onClick={onOpenLibrary} style={{ cursor: 'pointer' }}>
-            <img src="/logo.png" alt="QuizFast Logo" className="logo-icon-img" />
             <span>QuizFast</span>
           </div>
 
@@ -857,7 +856,6 @@ export default function Header({
           <div className="mobile-drawer-content" onClick={(e) => e.stopPropagation()}>
             <div className="mobile-drawer-header">
           <div className="logo-brand" onClick={onOpenLibrary} style={{ cursor: 'pointer' }}>
-                <img src="/logo.png" alt="QuizFast Logo" className="logo-icon-img" />
                 <span>QuizFast</span>
               </div>
               <button className="btn btn-icon btn-ghost" onClick={() => setIsDrawerOpen(false)} aria-label="Đóng menu">

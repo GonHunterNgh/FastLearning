@@ -10266,3 +10266,47 @@ select:focus {
      Không ẩn, không can thiệp vào component hay animation của chú mèo!
      ========================================================================== */
 }
+
+@media (max-width: 768px) {
+  .quizlet-ctrl-center {
+    gap: 8px !important;
+  }
+  .quizlet-counter {
+    min-width: 36px !important;
+    font-size: 13px !important;
+  }
+  .quizlet-ctrl-right {
+    gap: 4px !important;
+  }
+  .quizlet-action-round-btn {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+  .modal-overlay {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .mode-tabs-grid .mode-tab-btn {
+    min-height: 44px !important;
+  }
+  .quizlet-mobile-folders-bar .btn {
+    min-height: 40px !important;
+  }
+  [aria-label="Bộ lọc trạng thái học phần"] .btn {
+    min-height: 40px !important;
+  }
+  .quizlet-carousel-dots {
+    gap: 0 !important;
+  }
+  .quizlet-carousel-dot {
+    width: 40px !important;
+    height: 40px !important;
+    background: radial-gradient(circle, rgba(148, 163, 184, 0.45) 0 3.5px, transparent 4px) !important;
+    transform: none !important;
+  }
+  .quizlet-carousel-dot.active {
+    background: radial-gradient(circle, var(--accent-blue) 0 4px, transparent 4.5px) !important;
+  }
+}
