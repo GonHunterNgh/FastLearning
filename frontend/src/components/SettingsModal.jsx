@@ -4,14 +4,13 @@ import LegacyAccountMigrationModal from './LegacyAccountMigrationModal';
 import { deleteCurrentAccount, fetchUserData } from '../services/auth';
 import { useConfirm } from './ConfirmProvider';
 import { getAppSettings, saveAppSettings } from '../services/storage';
-import { stopAudio, updateUserReminderTime } from '../services/api';
+import { stopAudio, playAudio, updateUserReminderTime } from '../services/api';
 import {
   KOKORO_VOICES,
   DEFAULT_KOKORO_VOICE,
   KOKORO_EMOTIONS,
   DEFAULT_KOKORO_EMOTION,
   kokoroClient,
-  rateToKokoroSpeed,
 } from '../services/kokoroClient';
 import {
   exportToAnkiTSV,
@@ -57,7 +56,6 @@ export default function SettingsModal({
   const [isTestingAudio, setIsTestingAudio] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const kokoroAudioRef = useRef(null);
-  const previewAudioRef = kokoroAudioRef;
   const kokoroUrlRef = useRef(null);
   const SYSTEM_FIXED_REMINDER_TIMES = ['07:59', '12:29', '20:29'];
   const MAX_DAILY_REMINDERS = 3;
@@ -345,93 +343,74 @@ export default function SettingsModal({
   const handleTestKokoroVoice = async () => {
     if (isTestingAudio) return;
     stopAllTestingAudio();
-
+    // Prime audio ĐỒNG BỘ ngay trong cử chỉ chạm để mở khóa iOS Safari trước mọi lệnh await,
+    // nếu không audio.play() sau synthesize/fetch sẽ bị NotAllowedError.
+    try { audioEngine.prewarm(); } catch (_) {}
     setIsTestingAudio(true);
-    let hasHandledError = false;
-    const handleError = (msg) => {
-      if (hasHandledError) return;
-      hasHandledError = true;
-      setIsTestingAudio(false);
-      toast(msg, { type: 'error' });
+
+    const voice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+    const emotion = settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
+    const rate = settings.speechRate || '0%';
+    const testText = emotion === 'energetic'
+      ? "Welcome to QuizFast! Let's practice English!"
+      : "Welcome to QuizFast! Let's practice English.";
+
+    // Cổng an toàn: Kokoro chưa ready hoặc sinh lỗi -> 100% phát Azure server TTS (Sonia).
+    let azureStarted = false;
+    const playAzure = async (showNotice) => {
+      if (azureStarted) return;
+      azureStarted = true;
+      if (showNotice) {
+        toast('Kokoro chưa sẵn sàng — đang phát bằng giọng Azure (Sonia).', { type: 'info', key: 'kokoro-preview-azure' });
+      }
+      try {
+        await playAudio(testText, { forceAzure: true, voice: 'en-GB-SoniaNeural', rate });
+      } catch (err) {
+        if (err?.name !== 'AbortError') {
+          toast('Không thể phát âm thanh nghe thử. Kiểm tra kết nối mạng.', { type: 'error', key: 'kokoro-preview' });
+        }
+      } finally {
+        setIsTestingAudio(false);
+      }
     };
 
-    try {
-      const voice = settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
-      const emotion = settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
-      const speed = rateToKokoroSpeed(settings.speechRate || '0%', emotion);
-
-      // Nếu Kokoro client đã ready, sinh âm thanh trực tiếp để nghe rõ từng sắc thái đã chọn
-      if (kokoroClient && kokoroClient.status === 'ready') {
-        const testText = emotion === 'energetic'
-          ? "Welcome to QuizFast! Let's practice English!"
-          : "Welcome to QuizFast! Let's practice English.";
-        const blob = await kokoroClient.synthesize(
-          testText,
-          voice,
-          settings.speechRate || '0%',
-          false,
-          emotion
-        );
+    // Kokoro đã ready: thử sinh trực tiếp để nghe đúng giọng + sắc thái đã chọn.
+    if (kokoroClient && kokoroClient.status === 'ready') {
+      let url = null;
+      try {
+        const blob = await kokoroClient.synthesize(testText, voice, rate, false, emotion);
         if (blob) {
-          const url = URL.createObjectURL(blob);
+          url = URL.createObjectURL(blob);
           const audio = new Audio(url);
           kokoroAudioRef.current = audio;
           audio.onended = () => {
             setIsTestingAudio(false);
-            URL.revokeObjectURL(url);
+            if (url) URL.revokeObjectURL(url);
             kokoroAudioRef.current = null;
           };
           audio.onerror = () => {
-            URL.revokeObjectURL(url);
-            handleError('Không thể phát âm thanh thử');
+            if (url) URL.revokeObjectURL(url);
+            kokoroAudioRef.current = null;
+            playAzure(false);
           };
           await audio.play();
           return;
         }
-      }
-
-      // Phát audio preview tĩnh tương ứng chính xác theo Giọng và Sắc thái đã chọn
-      const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || '/';
-      const cleanBase = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
-      const previewUrl = `${cleanBase}/audio/previews/${voice}_${emotion}.wav`;
-      const audio = new Audio(previewUrl);
-      previewAudioRef.current = audio;
-
-      if (typeof audio.preservesPitch !== 'undefined') {
-        audio.preservesPitch = true;
-      } else if (typeof audio.webkitPreservesPitch !== 'undefined') {
-        audio.webkitPreservesPitch = true;
-      }
-
-      if (speed && speed !== 1.0 && typeof audio.playbackRate === 'number') {
-        try {
-          audio.playbackRate = speed;
-        } catch (_) {}
-      }
-
-      audio.onended = () => {
-        setIsTestingAudio(false);
-        previewAudioRef.current = null;
-      };
-      audio.onerror = () => {
-        // Fallback sang preview chung nếu file emotion riêng chưa tải được
-        const fallbackAudio = new Audio(`${cleanBase}/audio/previews/${voice}.wav`);
-        previewAudioRef.current = fallbackAudio;
-        fallbackAudio.onended = () => {
+      } catch (err) {
+        if (url) URL.revokeObjectURL(url);
+        kokoroAudioRef.current = null;
+        if (err?.name === 'AbortError') {
           setIsTestingAudio(false);
-          previewAudioRef.current = null;
-        };
-        fallbackAudio.onerror = () => handleError('Không thể tải file nghe thử');
-        fallbackAudio.play().catch(() => handleError('Không thể phát âm thanh nghe thử'));
-      };
-      await audio.play();
-    } catch (err) {
-      if (err?.name === 'AbortError') {
-        setIsTestingAudio(false);
-        return;
+          return;
+        }
+        // synthesize ném lỗi -> rơi xuống Azure, không báo lỗi cho người dùng
       }
-      handleError('Lỗi khi nghe thử giọng: ' + (err.message || String(err)));
+      await playAzure(false);
+      return;
     }
+
+    // Kokoro chưa ready (idle / loading / error) -> 100% Azure
+    await playAzure(true);
   };
 
   useModalGuards(isOpen, handleModalClose);

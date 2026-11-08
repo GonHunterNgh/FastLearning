@@ -1148,7 +1148,8 @@ export class AudioEngine {
     }
 
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
-    const useKokoro = Boolean(settings.useLocalKokoroTTS);
+    // forceAzure: cổng nghe thử giọng khi Kokoro chưa ready -> đi thẳng server TTS, không tải model
+    const useKokoro = !customOptions.forceAzure && Boolean(settings.useLocalKokoroTTS);
     const kokoroVoice = customOptions.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
     const kokoroEmotion = customOptions.kokoroEmotion || settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
     const azureVoice = customOptions.voice || settings.speechVoice || this.activeVoice || 'en-GB-SoniaNeural';
