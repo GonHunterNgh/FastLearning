@@ -830,9 +830,6 @@
       transform: translate3d(240px, 140px, 0);
       transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
     }
-    @media (hover: none), (max-width: 768px) {
-      .stageshow-cursor { display: none !important; }
-    }
     .cursor-svg {
       filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.35));
     }
@@ -2832,7 +2829,7 @@
           var targetCard = document.getElementById('stageCardBody');
           moveCursorTo(targetCard, 20, 30);
           beat = 1;
-          scheduleNextBeat(1200);
+          scheduleNextBeat(600);
         } else if (beat === 1) {
           if (audioBtn) {
             moveCursorTo(audioBtn);
@@ -3070,7 +3067,7 @@
     function resumeStageLoop() {
       isOffscreen = false;
       if (!isTabHidden && !userInterrupted) {
-        scheduleNextBeat(800);
+        scheduleNextBeat(250);
       }
     }
 
