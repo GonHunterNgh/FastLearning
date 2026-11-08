@@ -373,7 +373,10 @@
       width: 100%;
       max-width: 530px;
       margin: 0 auto;
+      min-width: 0;
     }
+    .hero-layout > * { min-width: 0; }
+    html, body { overflow-x: clip; }
     .stage-window-frame {
       background: #ffffff;
       border: 1px solid rgba(226, 232, 240, 0.9);
@@ -442,6 +445,7 @@
       background: #ffffff;
       border-bottom: 1px solid #f1f5f9;
       overflow-x: auto;
+      scrollbar-width: none;
     }
     .stage-mode-tab {
       padding: 5px 12px;
@@ -451,6 +455,7 @@
       color: #64748b;
       cursor: pointer;
       white-space: nowrap;
+      flex-shrink: 0;
       transition: all 0.2s ease;
       background: transparent;
       border: none;
