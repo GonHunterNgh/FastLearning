@@ -86,38 +86,18 @@ export default function LibraryHome({
       const cards = Array.isArray(s.cards) ? s.cards : [];
       const totalCards = cards.length;
       const stats = getSRSStats(cards, todayStr);
-      const isUnlearned = totalCards === 0 || stats.stage0Count === totalCards || stats.stage0Count > 0;
-
-      // Calculate sorted / learned cards count from saved session or SRS stage > 0
-      let sortedCount = Math.max(0, totalCards - (stats.stage0Count || 0));
-      let hasSavedSession = false;
-      try {
-        if (typeof localStorage !== 'undefined') {
-          const rawSession = localStorage.getItem(`quizlet_study_session_${s.id}`);
-          if (rawSession) {
-            const parsed = JSON.parse(rawSession);
-            if (Array.isArray(parsed?.learnedCardIds) && parsed.learnedCardIds.length > 0) {
-              sortedCount = Math.max(sortedCount, Math.min(totalCards, parsed.learnedCardIds.length));
-              hasSavedSession = true;
-            } else if (typeof parsed?.reviewedCount === 'number' && parsed.reviewedCount > 0) {
-              sortedCount = Math.max(sortedCount, Math.min(totalCards, parsed.reviewedCount));
-              hasSavedSession = true;
-            }
-          }
-        }
-        const spellingProg = getSpellingProgress(s.id);
-        if (spellingProg && typeof spellingProg.currentIndex === 'number' && spellingProg.currentIndex > 0) {
-          sortedCount = Math.max(sortedCount, Math.min(totalCards, spellingProg.currentIndex));
-          hasSavedSession = true;
-        }
-      } catch {}
+      // Fix status filter:
+      // 'due' (Cần ôn hôm nay): Chỉ lấy các bộ có từ đã học đến hạn ôn tập thật sự
+      const isDue = Boolean((stats.reviewDueCount || 0) > 0 || ((stats.dueCount || 0) > 0 && sortedCount > 0));
+      // 'unlearned' (Chưa học): Chỉ lấy các bộ từ hoàn toàn chưa học (sortedCount === 0)
+      const isUnlearned = totalCards > 0 && (sortedCount === 0 || stats.stage0Count === totalCards);
 
       map.set(s.id, {
         dueCount: stats.dueCount || 0,
         reviewDueCount: stats.reviewDueCount || 0,
         newDueCount: stats.newDueCount || 0,
         stage0Count: stats.stage0Count || 0,
-        isDue: (stats.dueCount || 0) > 0,
+        isDue,
         isUnlearned,
         sortedCount,
         totalCards,
@@ -208,8 +188,21 @@ export default function LibraryHome({
     toast(`Đã xuất thư mục "${folderToExport.name}" ra CSV thành công!`, { type: 'success' });
   };
 
+  const handleCarouselScroll = () => {
+    if (!carouselRef.current || !continueSets.length) return;
+    const el = carouselRef.current;
+    const scrollLeft = el.scrollLeft;
+    const card = el.firstElementChild;
+    if (!card) return;
+    const cardWidth = card.offsetWidth + 16;
+    const nextIdx = Math.min(continueSets.length - 1, Math.max(0, Math.round(scrollLeft / cardWidth)));
+    if (nextIdx !== carouselIndex) {
+      setCarouselIndex(nextIdx);
+    }
+  };
+
   const scrollCarousel = (dir) => {
-    if (! continueSets.length) return;
+    if (!continueSets.length) return;
     const nextIdx = Math.max(0, Math.min(continueSets.length - 1, carouselIndex + dir));
     setCarouselIndex(nextIdx);
     if (carouselRef.current) {
@@ -222,49 +215,10 @@ export default function LibraryHome({
 
   return (
     <div className={"lib-home quizlet-dashboard-layout" + (isSidebarCollapsed ? " sidebar-collapsed" : "")}>
-      {/* Left Sidebar Navigation */}
+      {/* Left Sidebar Navigation (Desktop only) */}
       {!isSidebarCollapsed && (
-        <aside className="quizlet-sidebar" aria-label="Điều hướng trang chủ">
-          <div className="quizlet-sidebar-group">
-            <button
-              type="button"
-              className={`quizlet-sidebar-item ${sidebarTab === 'home' ? 'active' : ''}`}
-              onClick={() => setSidebarTab('home')}
-            >
-              <Home size={18} />
-              <span>Trang chủ</span>
-            </button>
-            <button
-              type="button"
-              className={`quizlet-sidebar-item ${sidebarTab === 'library' ? 'active' : ''}`}
-              onClick={() => {
-                setSidebarTab('library');
-                const el = document.getElementById('quizlet-recent-section');
-                if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth' });
-              }}
-            >
-              <Folder size={18} />
-              <span>Thư viện của bạn</span>
-            </button>
-            <button
-              type="button"
-              className="quizlet-sidebar-item"
-              onClick={() => {
-                if (onOpenNotifications) {
-                  onOpenNotifications();
-                } else {
-                  setStatusFilter((prev) => (prev === 'due' ? 'all' : 'due'));
-                }
-              }}
-            >
-              <Bell size={18} />
-              <span>Thông báo</span>
-            </button>
-          </div>
-
-          <div className="quizlet-sidebar-divider" />
-
-          {/* Thư mục của bạn — Thao tác trực tiếp tại Sidebar (Ảnh 3, 5, 6) */}
+        <aside className="quizlet-sidebar" aria-label="Thư mục học tập">
+          {/* Thư mục của bạn — Thao tác trực tiếp tại Sidebar */}
           <div className="quizlet-sidebar-group">
             <div className="quizlet-sidebar-heading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span>Thư mục của bạn</span>
@@ -428,7 +382,7 @@ export default function LibraryHome({
                 </button>
               )}
 
-              <div className="quizlet-carousel-track" ref={carouselRef}>
+              <div className="quizlet-carousel-track" ref={carouselRef} onScroll={handleCarouselScroll}>
                 {continueSets.map((s, idx) => {
                   const st = setStatsMap.get(s.id) || {};
                   const total = st.totalCards || s.cards?.length || 0;
@@ -589,6 +543,44 @@ export default function LibraryHome({
               </div>
             )}
           </div>
+        </div>
+
+        {/* Mobile / Responsive Folder Access Bar */}
+        <div className="quizlet-mobile-folders-bar" style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', padding: '4px 0 10px', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch', margin: '-4px 0 6px 0' }}>
+          <button
+            type="button"
+            className={`btn btn-sm ${!activeFolderId ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => onClearFolderFilter && onClearFolderFilter()}
+            style={{ borderRadius: 999, fontSize: 12, padding: '5px 12px', whiteSpace: 'nowrap', flexShrink: 0 }}
+          >
+            <Folder size={14} style={{ marginRight: 4 }} />
+            <span>Tất cả ({sets.length})</span>
+          </button>
+          {folders.map((f) => {
+            const isSelected = f.id === (activeFolder?.id || activeFolderId);
+            return (
+              <button
+                key={f.id}
+                type="button"
+                className={`btn btn-sm ${isSelected ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => onOpenFolder && onOpenFolder(f.id)}
+                style={{ borderRadius: 999, fontSize: 12, padding: '5px 12px', whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                <Folder size={14} color={isSelected ? 'currentColor' : (f.color || 'currentColor')} style={{ marginRight: 4 }} />
+                <span>{f.name} ({folderCount(f)})</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setIsCreating(true)}
+            style={{ borderRadius: 999, fontSize: 12, padding: '5px 10px', whiteSpace: 'nowrap', flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+            title="Tạo thư mục mới"
+          >
+            <Plus size={13} />
+            <span>Thư mục mới</span>
+          </button>
         </div>
 
         {/* Section 2: "Gần đây" (Recent / Folder Sets 2-Column Grid — Ảnh 1) */}

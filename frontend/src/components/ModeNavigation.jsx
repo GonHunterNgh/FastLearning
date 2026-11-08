@@ -19,22 +19,6 @@ function ModeNavigation({
   return (
     <nav className="mode-navigation-bar quizlet-mode-nav" aria-label="Chế độ học tập">
       <div className="mode-tabs-container">
-        {onBackToLibrary && (
-          <>
-            <button
-              type="button"
-              className="mode-tab-btn mode-back-btn"
-              onClick={onBackToLibrary}
-              title="Về Trang chủ / Thư viện"
-              aria-label="Về Thư viện"
-              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-            >
-              <ArrowLeft size={15} color="currentColor" />
-              <span className="mode-label">Trang chủ</span>
-            </button>
-            <div className="mode-tab-divider" aria-hidden="true" />
-          </>
-        )}
         <div className="mode-tabs-grid">
           {/* Tab 1: Thẻ ghi nhớ / Flashcard (Chế độ học chính) */}
           <button

@@ -4767,6 +4767,9 @@ select:focus {
   .app-header {
     padding-top: env(safe-area-inset-top, 0px) !important;
     height: auto !important;
+    background: var(--bg-surface, #ffffff) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 
   .header-container {
@@ -10167,6 +10170,10 @@ select:focus {
   border-color: rgba(192, 57, 43, 0.2);
 }
 
+.quizlet-mobile-folders-bar {
+  display: none !important;
+}
+
 @media (max-width: 960px) {
   .quizlet-dashboard-layout {
     grid-template-columns: 1fr;
@@ -10174,33 +10181,11 @@ select:focus {
   }
 
   .quizlet-sidebar {
-    position: static;
-    flex-direction: row;
-    overflow-x: auto;
-    padding-bottom: 4px;
-    gap: 8px;
+    display: none !important;
   }
 
-  .quizlet-sidebar-divider,
-  .quizlet-sidebar-heading,
-  .quizlet-sidebar-group:nth-of-type(3) {
-    display: none;
-  }
-
-  .quizlet-sidebar-group {
-    flex-direction: row;
-    gap: 6px;
-  }
-
-  .quizlet-sidebar-item {
-    width: auto;
-    white-space: nowrap;
-    padding: 8px 12px;
-  }
-
-  .quizlet-sidebar-item-row,
-  .quizlet-sidebar-new-folder {
-    flex-shrink: 0;
+  .quizlet-mobile-folders-bar {
+    display: flex !important;
   }
 }
 

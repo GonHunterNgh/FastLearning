@@ -34,7 +34,7 @@ function SRSFeedbackBar({
             aria-label="Quay lại 1 thẻ trước (Ctrl+Z)"
           >
             <RotateCcw size={15} />
-            <span className="btn-card-undo-label">Quay lại 1 thẻ</span>
+            <span className="btn-card-undo-label">Quay lại</span>
           </button>
         </div>
 

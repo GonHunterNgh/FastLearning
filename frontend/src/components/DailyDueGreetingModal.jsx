@@ -69,14 +69,19 @@ export default function DailyDueGreetingModal({
         className="modal-dialog daily-greeting-dialog"
         onClick={(e) => e.stopPropagation()}
         style={{
-          maxWidth: 540,
+          maxWidth: 520,
+          width: '94%',
+          maxHeight: 'min(88dvh, 620px)',
+          display: 'flex',
+          flexDirection: 'column',
           textAlign: 'center',
           overflow: 'hidden',
+          borderRadius: 20,
         }}
       >
-        <div style={{ padding: '24px 22px 20px' }}>
+        <div style={{ padding: '16px 18px 18px', overflowY: 'auto', WebkitOverflowScrolling: 'touch', flex: 1 }}>
           {/* Close button */}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: -10, marginRight: -10 }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: -4, marginRight: -4, marginBottom: 4 }}>
             <button
               className="btn btn-icon btn-ghost"
               onClick={onClose}
@@ -88,25 +93,11 @@ export default function DailyDueGreetingModal({
             </button>
           </div>
 
-          {/* Hero Mascot / Badge */}
-          <img
-            src="/logo192.png"
-            alt="QuizFast"
-            style={{
-              width: 64,
-              height: 64,
-              borderRadius: '50%',
-              display: 'block',
-              margin: '0 auto 12px',
-              boxShadow: '0 8px 24px rgba(255, 114, 91, 0.25)',
-            }}
-          />
-
           {/* Title & Greeting */}
           <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent-star)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>
             {getTimeGreeting()}
           </div>
-          <h2 style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 8px 0', letterSpacing: '-0.5px' }}>
+          <h2 style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 6px 0', letterSpacing: '-0.5px' }}>
             Mục tiêu học tập hôm nay
           </h2>
 
