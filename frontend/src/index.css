@@ -10353,4 +10353,8 @@ select:focus {
   .admin-workspace-tabs {
     -webkit-overflow-scrolling: touch !important;
   }
+  html, body {
+    overflow-x: clip !important;
+    overscroll-behavior-x: none !important;
+  }
 }
