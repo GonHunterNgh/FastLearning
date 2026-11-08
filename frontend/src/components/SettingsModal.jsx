@@ -872,8 +872,8 @@ export default function SettingsModal({
                 }}
                 onClick={() => setIsMigrationOpen(true)}
               >
-                <ArrowRightLeft size={15} />
-                <span>🔄 Nhập tên tài khoản cũ để đồng bộ qua đây</span>
+                <HardDrive size={15} />
+                <span>Khôi phục học phần từ máy này lên đám mây</span>
               </button>
               <button
                 type="button"

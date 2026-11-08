@@ -1,11 +1,11 @@
-import React, { useState, useMemo } from 'react';
-import { X, ArrowRightLeft, CheckCircle2, AlertCircle, Loader2, Sparkles, HardDrive, RefreshCw } from 'lucide-react';
-import { linkLegacyAccount, syncUserData, getCurrentUser } from '../services/auth';
+import React, { useState, useEffect } from 'react';
+import { X, CheckCircle2, Sparkles, HardDrive } from 'lucide-react';
+import { syncUserData, getCurrentUser } from '../services/auth';
 import { getUserSetsKey } from '../services/storage';
 import { useModalGuards } from '../hooks/useModalGuards';
 import { toast } from '../services/toast';
 
-function getBrowserUnsyncedSets(currentUserId) {
+export function getBrowserUnsyncedSets(currentUserId) {
   if (typeof localStorage === 'undefined') return [];
   const systemDemoSetIds = new Set([
     'set-guest-trial',
@@ -46,12 +46,8 @@ function getBrowserUnsyncedSets(currentUserId) {
 }
 
 export default function LegacyAccountMigrationModal({ isOpen, onClose, onMigrationSuccess, currentUser: propUser }) {
-  const [legacyUsername, setLegacyUsername] = useState('');
-  const [legacyPassword, setLegacyPassword] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [successInfo, setSuccessInfo] = useState(null);
   const [browserSets, setBrowserSets] = useState([]);
+  const [isRestoring, setIsRestoring] = useState(false);
 
   const currentUser = propUser || getCurrentUser();
 
@@ -101,36 +97,10 @@ export default function LegacyAccountMigrationModal({ isOpen, onClose, onMigrati
 
   if (!isOpen) return null;
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setErrorMsg('');
-
-    const cleanUser = legacyUsername.trim();
-    if (!cleanUser) {
-      setErrorMsg('Vui lòng nhập tên đăng nhập của tài khoản cũ.');
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      const res = await linkLegacyAccount(cleanUser, legacyPassword);
-      try {
-        localStorage.removeItem('quizfast_sync_etag');
-      } catch {}
-      setSuccessInfo(res);
-      const isActuallyMigrated = (res.sets_count > 0 || res.folders_count > 0);
-      toast(res.message || 'Chuyển dữ liệu hoàn tất!', { type: isActuallyMigrated ? 'success' : 'info' });
-    } catch (err) {
-      console.error('Migration error:', err);
-      setErrorMsg(err.message || 'Không thể chuyển dữ liệu. Vui lòng kiểm tra lại tên đăng nhập hoặc mật khẩu cũ.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   const handleImportBrowserSets = () => {
     if (browserSets.length === 0) return;
     try {
+      setIsRestoring(true);
       const uid = currentUser?.id || 'guest';
       const userKey = getUserSetsKey(uid);
       let existingSets = [];
@@ -143,17 +113,17 @@ export default function LegacyAccountMigrationModal({ isOpen, onClose, onMigrati
       localStorage.setItem(userKey, JSON.stringify(newMerged));
       localStorage.removeItem('quizfast_sync_etag');
       syncUserData(newMerged, []);
-      toast(`Đã khôi phục thành công ${browserSets.length} học phần từ trình duyệt!`, { type: 'success' });
+      toast(`Đã khôi phục thành công ${browserSets.length} học phần và đồng bộ lên đám mây!`, { type: 'success' });
       if (onMigrationSuccess) onMigrationSuccess();
       onClose();
       window.location.reload();
     } catch (err) {
       console.error('Import browser sets failed:', err);
       toast('Không thể khôi phục bộ từ từ trình duyệt.', { type: 'error' });
+    } finally {
+      setIsRestoring(false);
     }
   };
-
-  const isDataFound = successInfo && (successInfo.sets_count > 0 || successInfo.folders_count > 0);
 
   return (
     <div className="modal-overlay" onClick={onClose} style={{ zIndex: 1300 }}>
@@ -169,208 +139,77 @@ export default function LegacyAccountMigrationModal({ isOpen, onClose, onMigrati
               alignItems: 'center',
               justifyContent: 'center',
             }}>
-              <ArrowRightLeft size={20} color="#4255ff" />
+              <HardDrive size={20} color="#4255ff" />
             </div>
             <div>
               <h2 className="modal-title" style={{ fontSize: 17, margin: 0 }}>
-                Chuyển dữ liệu từ tài khoản cũ
+                Khôi phục học phần từ máy này
               </h2>
               <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Đồng bộ các bộ từ cũ sang tài khoản Google mới
+                Đồng bộ học phần lưu trên thiết bị lên đám mây
               </span>
             </div>
           </div>
-          <button className="btn btn-icon btn-ghost" onClick={onClose} disabled={isLoading}>
+          <button className="btn btn-icon btn-ghost" onClick={onClose}>
             <X size={20} />
           </button>
         </div>
 
-        {successInfo ? (
-          <div style={{ padding: '24px 20px', textAlign: 'center' }}>
+        <div className="modal-body" style={{ gap: 14 }}>
+          {browserSets.length > 0 ? (
             <div style={{
-              width: 56,
-              height: 56,
-              borderRadius: '50%',
-              background: isDataFound ? 'rgba(34, 197, 94, 0.15)' : 'rgba(234, 179, 8, 0.15)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              margin: '0 auto 16px auto',
+              background: 'rgba(66, 85, 255, 0.1)',
+              border: '1.5px solid #4255ff',
+              borderRadius: 10,
+              padding: '16px 18px',
+              fontSize: 13,
             }}>
-              {isDataFound ? (
-                <CheckCircle2 size={32} color="#22c55e" />
-              ) : (
-                <AlertCircle size={32} color="#eab308" />
-              )}
-            </div>
-            <h3 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px 0', color: 'var(--text-primary)' }}>
-              {isDataFound ? 'Đồng bộ dữ liệu thành công!' : 'Tài khoản cũ chưa có học phần trên máy chủ'}
-            </h3>
-            <p style={{ fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.5, margin: '0 0 20px 0' }}>
-              {isDataFound ? (
-                <>
-                  Toàn bộ <strong>{successInfo.sets_count} bộ từ</strong> và{' '}
-                  <strong>{successInfo.folders_count} thư mục</strong> từ tài khoản cũ đã được hợp nhất an toàn vào tài khoản Google của bạn.
-                </>
-              ) : (
-                <>
-                  Tài khoản cũ <strong>@{legacyUsername.trim()}</strong> đã được liên kết nhưng trên hệ thống đám mây chưa có bộ từ nào được lưu.
-                </>
-              )}
-            </p>
-
-            {/* Nếu tìm thấy học phần lưu trên trình duyệt của máy này */}
-            {browserSets.length > 0 && (
-              <div style={{
-                background: 'rgba(66, 85, 255, 0.08)',
-                border: '1px solid rgba(66, 85, 255, 0.25)',
-                borderRadius: 8,
-                padding: '12px 14px',
-                textAlign: 'left',
-                marginBottom: 16,
-                fontSize: 13,
-              }}>
-                <div style={{ fontWeight: 600, color: '#4255ff', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                  <HardDrive size={15} /> Phát hiện {browserSets.length} học phần lưu trên máy này
-                </div>
-                <div style={{ color: 'var(--text-secondary)', marginBottom: 10, lineHeight: 1.4 }}>
-                  Có thể trước đây bạn học offline hoặc chưa đồng bộ lên mây. Bạn có muốn nhập các học phần từ máy này vào nick Google không?
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ width: '100%', padding: '8px 12px', fontSize: 13 }}
-                  onClick={handleImportBrowserSets}
-                >
-                  Khôi phục {browserSets.length} học phần từ máy này
-                </button>
+              <div style={{ fontWeight: 700, color: '#4255ff', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, fontSize: 15 }}>
+                <HardDrive size={18} /> Phát hiện {browserSets.length} học phần đang lưu trên máy này
               </div>
-            )}
-
-            <button
-              type="button"
-              className={isDataFound ? 'btn btn-primary' : 'btn btn-secondary'}
-              style={{ width: '100%', padding: '10px' }}
-              onClick={() => {
-                if (onMigrationSuccess) onMigrationSuccess();
-                onClose();
-                window.location.reload();
-              }}
-            >
-              {isDataFound ? 'Xem ngay bộ từ của tôi' : 'Đóng'}
-            </button>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit}>
-            <div className="modal-body" style={{ gap: 14 }}>
-              {/* Nếu tìm thấy học phần lưu trên trình duyệt của máy này -> Hiển thị NGAY LẬP TỨC để khôi phục 1 chạm */}
-              {browserSets.length > 0 && (
-                <div style={{
-                  background: 'rgba(66, 85, 255, 0.1)',
-                  border: '1.5px solid #4255ff',
-                  borderRadius: 10,
-                  padding: '14px 16px',
-                  fontSize: 13,
-                }}>
-                  <div style={{ fontWeight: 700, color: '#4255ff', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, fontSize: 14 }}>
-                    <HardDrive size={16} /> Phát hiện {browserSets.length} học phần đang lưu trên máy này
-                  </div>
-                  <div style={{ color: 'var(--text-secondary)', marginBottom: 12, lineHeight: 1.5 }}>
-                    Các học phần này được tìm thấy trong bộ nhớ của trình duyệt. Bạn có thể khôi phục ngay vào tài khoản Google và tự động đồng bộ lên đám mây:
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    style={{ width: '100%', padding: '10px 14px', fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
-                    onClick={handleImportBrowserSets}
-                  >
-                    <Sparkles size={16} />
-                    <span>Khôi phục {browserSets.length} học phần từ máy này</span>
-                  </button>
-                </div>
-              )}
-
-              <div style={{
-                background: 'rgba(255, 255, 255, 0.03)',
-                border: '1px solid var(--border-color)',
-                borderRadius: 8,
-                padding: '12px 14px',
-                fontSize: 13,
-                lineHeight: 1.5,
-                color: 'var(--text-secondary)',
-              }}>
-                <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, color: 'var(--text-primary)' }}>
-                  <ArrowRightLeft size={15} /> Hoặc nhập tên tài khoản cũ trên đám mây
-                </div>
-                Nếu học phần cũ của bạn được tạo trên một tài khoản khác (ví dụ: nguyenthoai), hãy nhập tên tài khoản cũ bên dưới để chuyển sang tài khoản này.
+              <div style={{ color: 'var(--text-secondary)', marginBottom: 16, lineHeight: 1.5, fontSize: 13 }}>
+                Tìm thấy {browserSets.length} học phần trong bộ nhớ trình duyệt của thiết bị này. Bấm nút bên dưới để khôi phục toàn bộ vào tài khoản và tự động đồng bộ lên đám mây:
               </div>
-
-              {errorMsg && (
-                <div style={{
-                  background: 'rgba(239, 68, 68, 0.15)',
-                  border: '1px solid var(--accent-red)',
-                  color: '#f87171',
-                  padding: '10px 14px',
-                  borderRadius: 8,
-                  fontSize: 13,
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 8,
-                }}>
-                  <AlertCircle size={17} style={{ flexShrink: 0, marginTop: 2 }} />
-                  <div>{errorMsg}</div>
-                </div>
-              )}
-
-              <div className="form-group">
-                <label className="form-label">Tên đăng nhập tài khoản cũ (*)</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="Ví dụ: thoai_nguyen hoặc an_nguyen"
-                  value={legacyUsername}
-                  onChange={(e) => setLegacyUsername(e.target.value)}
-                  disabled={isLoading}
-                  autoFocus
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Mật khẩu cũ (nếu có)</label>
-                <input
-                  type="password"
-                  className="form-input"
-                  placeholder="Mật khẩu của tài khoản cũ"
-                  value={legacyPassword}
-                  onChange={(e) => setLegacyPassword(e.target.value)}
-                  disabled={isLoading}
-                />
-                <span className="form-hint" style={{ fontSize: 11, color: '#939bb4' }}>
-                  Nhập mật khẩu cũ để xác thực bảo mật quyền sở hữu bộ từ.
-                </span>
-              </div>
-            </div>
-
-            <div className="modal-footer">
-              <button type="button" className="btn btn-ghost" onClick={onClose} disabled={isLoading}>
-                Bỏ qua
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={isLoading || !legacyUsername.trim()}>
-                {isLoading ? (
-                  <>
-                    <Loader2 size={16} className="animate-spin" />
-                    <span>Đang chuyển dữ liệu...</span>
-                  </>
-                ) : (
-                  <>
-                    <ArrowRightLeft size={16} />
-                    <span>Bắt đầu chuyển dữ liệu</span>
-                  </>
-                )}
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ width: '100%', padding: '12px 16px', fontSize: 14, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+                onClick={handleImportBrowserSets}
+                disabled={isRestoring}
+              >
+                <Sparkles size={17} />
+                <span>{isRestoring ? 'Đang khôi phục...' : `Khôi phục ngay ${browserSets.length} học phần từ máy này`}</span>
               </button>
             </div>
-          </form>
-        )}
+          ) : (
+            <div style={{ padding: '24px 16px', textAlign: 'center' }}>
+              <div style={{
+                width: 52,
+                height: 52,
+                borderRadius: '50%',
+                background: 'rgba(66, 85, 255, 0.1)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '0 auto 14px auto',
+              }}>
+                <CheckCircle2 size={28} color="#4255ff" />
+              </div>
+              <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 6px 0', color: 'var(--text-primary)' }}>
+                Dữ liệu trên máy đã được đồng bộ đầy đủ
+              </h3>
+              <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
+                Không phát hiện học phần ngoại tuyến nào chưa được lưu. Toàn bộ học phần của bạn đang được lưu trữ an toàn trên đám mây.
+              </p>
+            </div>
+          )}
+        </div>
+
+        <div className="modal-footer">
+          <button type="button" className="btn btn-secondary" onClick={onClose} style={{ width: '100%' }}>
+            Đóng
+          </button>
+        </div>
       </div>
     </div>
   );
