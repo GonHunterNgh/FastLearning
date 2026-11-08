@@ -263,19 +263,46 @@ export default function LegacyAccountMigrationModal({ isOpen, onClose, onMigrati
         ) : (
           <form onSubmit={handleSubmit}>
             <div className="modal-body" style={{ gap: 14 }}>
+              {/* Nếu tìm thấy học phần lưu trên trình duyệt của máy này -> Hiển thị NGAY LẬP TỨC để khôi phục 1 chạm */}
+              {browserSets.length > 0 && (
+                <div style={{
+                  background: 'rgba(66, 85, 255, 0.1)',
+                  border: '1.5px solid #4255ff',
+                  borderRadius: 10,
+                  padding: '14px 16px',
+                  fontSize: 13,
+                }}>
+                  <div style={{ fontWeight: 700, color: '#4255ff', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, fontSize: 14 }}>
+                    <HardDrive size={16} /> Phát hiện {browserSets.length} học phần đang lưu trên máy này
+                  </div>
+                  <div style={{ color: 'var(--text-secondary)', marginBottom: 12, lineHeight: 1.5 }}>
+                    Các học phần này được tìm thấy trong bộ nhớ của trình duyệt. Bạn có thể khôi phục ngay vào tài khoản Google và tự động đồng bộ lên đám mây:
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ width: '100%', padding: '10px 14px', fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+                    onClick={handleImportBrowserSets}
+                  >
+                    <Sparkles size={16} />
+                    <span>Khôi phục {browserSets.length} học phần từ máy này</span>
+                  </button>
+                </div>
+              )}
+
               <div style={{
-                background: 'rgba(66, 85, 255, 0.08)',
-                border: '1px solid rgba(66, 85, 255, 0.25)',
+                background: 'rgba(255, 255, 255, 0.03)',
+                border: '1px solid var(--border-color)',
                 borderRadius: 8,
                 padding: '12px 14px',
                 fontSize: 13,
                 lineHeight: 1.5,
-                color: 'var(--text-primary)',
+                color: 'var(--text-secondary)',
               }}>
-                <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, color: '#4255ff' }}>
-                  <Sparkles size={15} /> Dành cho thành viên đã có tài khoản trước đây
+                <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, color: 'var(--text-primary)' }}>
+                  <ArrowRightLeft size={15} /> Hoặc nhập tên tài khoản cũ trên đám mây
                 </div>
-                Hệ thống QuizFast đã chuyển sang đăng nhập 1-chạm bằng Google. Bạn chỉ cần nhập tên tài khoản cũ bên dưới, toàn bộ từ vựng và tiến độ học sẽ được chuyển ngay sang tài khoản Google này!
+                Nếu học phần cũ của bạn được tạo trên một tài khoản khác (ví dụ: nguyenthoai), hãy nhập tên tài khoản cũ bên dưới để chuyển sang tài khoản này.
               </div>
 
               {errorMsg && (
