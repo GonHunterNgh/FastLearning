@@ -202,11 +202,9 @@
       -moz-osx-font-smoothing: grayscale;
     }
     .logo-img {
-      width: 28px;
-      height: 28px;
+      width: 32px;
+      height: 32px;
       object-fit: contain;
-      image-rendering: -webkit-optimize-contrast;
-      image-rendering: crisp-edges;
       flex-shrink: 0;
       transition: transform 0.2s ease;
       margin-top: 1px;
@@ -373,7 +371,10 @@
       width: 100%;
       max-width: 530px;
       margin: 0 auto;
+      min-width: 0;
     }
+    .hero-layout > * { min-width: 0; }
+    html, body { overflow-x: clip; }
     .stage-window-frame {
       background: #ffffff;
       border: 1px solid rgba(226, 232, 240, 0.9);
@@ -442,6 +443,7 @@
       background: #ffffff;
       border-bottom: 1px solid #f1f5f9;
       overflow-x: auto;
+      scrollbar-width: none;
     }
     .stage-mode-tab {
       padding: 5px 12px;
@@ -451,6 +453,7 @@
       color: #64748b;
       cursor: pointer;
       white-space: nowrap;
+      flex-shrink: 0;
       transition: all 0.2s ease;
       background: transparent;
       border: none;
@@ -736,6 +739,7 @@
       border-radius: 6px;
       font-size: 11.5px;
       font-weight: 700;
+      white-space: nowrap;
       cursor: pointer;
       transition: all 0.15s ease;
     }
@@ -747,6 +751,7 @@
       border-radius: 6px;
       font-size: 11.5px;
       font-weight: 700;
+      white-space: nowrap;
       cursor: pointer;
       transition: all 0.15s ease;
     }
@@ -824,6 +829,9 @@
       z-index: 50;
       transform: translate3d(240px, 140px, 0);
       transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @media (hover: none), (max-width: 768px) {
+      .stageshow-cursor { display: none !important; }
     }
     .cursor-svg {
       filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.35));
@@ -1567,18 +1575,18 @@
       .stage-card-term { font-size: 26px; margin: 4px 0; }
       .stage-card-inner { min-height: 260px; }
       .stage-card-face { padding: 14px 14px; justify-content: space-between; }
-      .stage-face-topbar { display: flex; flex-direction: row; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 6px; }
+      .stage-face-topbar { display: flex; flex-direction: row; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 6px; }
       .stage-set-tag { font-size: 10.5px; padding: 2px 6px; }
       .stage-audio-btn { font-size: 11px; padding: 3px 8px; }
       .stage-card-meaning { font-size: 14px; margin-bottom: 4px; }
       .stage-example-box { padding: 6px 8px; margin-top: 4px; }
       .stage-example-en { font-size: 11.5px; }
       .stage-example-vi { font-size: 10.5px; }
-      .stage-face-footer { display: flex; flex-direction: row; align-items: center; justify-content: space-between; width: 100%; margin-top: 6px; }
+      .stage-face-footer { display: flex; flex-direction: row; flex-wrap: wrap; row-gap: 8px; align-items: center; justify-content: space-between; width: 100%; margin-top: 6px; }
       .stage-flip-hint { font-size: 10.5px; }
       .stage-srs-status { font-size: 10.5px; }
       .stage-srs-actions { width: 100%; justify-content: center; }
-      .stage-btn-unlearned, .stage-btn-learned { flex: 1; padding: 6px 8px; text-align: center; font-size: 11.5px; }
+      .stage-btn-unlearned, .stage-btn-learned { flex: 1; padding: 6px 8px; text-align: center; font-size: 11.5px; white-space: nowrap; }
       .stage-interactive-bar { justify-content: center; padding: 10px 12px; }
       .stage-word-pills { justify-content: center; gap: 8px; }
       .stage-status-bar { padding: 8px 12px; gap: 8px; }
@@ -1707,7 +1715,7 @@
   <!-- Top Navbar -->
   <header class="public-header">
     <div class="container header-inner">
-      <a href="#" class="logo-brand"><img src="/logo.png" alt="QuizFast Logo" class="logo-img" />QuizFast</a>
+      <a href="#" class="logo-brand"><img src="/logo.png" srcset="/logo192.png 192w, /logo.png 512w" sizes="32px" width="32" height="32" alt="QuizFast Logo" class="logo-img" />QuizFast</a>
 
       <ul class="nav-menu">
         <li><a href="#features">Phương pháp</a></li>
@@ -3137,10 +3145,34 @@
       var closeTimer = null;
 
       function hop() {
-        var x = 4 + Math.random() * 88;
-        var y = 8 + Math.random() * 78;
-        var r = Math.round(Math.random() * 30 - 15);
-        cat.style.transform = 'translate(' + x + 'vw,' + y + 'vh) rotate(' + r + 'deg)';
+        if (reduce) {
+          cat.style.transform = 'translate(84vw, 82vh)';
+          return;
+        }
+        var mobile = window.innerWidth <= 768;
+        var frame = document.querySelector('.stage-window-frame');
+        var catW = cat.offsetWidth || 70;
+        var catH = cat.offsetHeight || 82;
+        for (var tries = 0; tries < 10; tries++) {
+          var x = 4 + Math.random() * 88;
+          var y = mobile ? (76 + Math.random() * 14) : (8 + Math.random() * 78);
+          var px = x / 100 * window.innerWidth;
+          var py = y / 100 * window.innerHeight;
+          var blocked = false;
+          if (frame) {
+            var fr = frame.getBoundingClientRect();
+            if (fr.bottom > 0 && fr.top < window.innerHeight &&
+                px < fr.right && px + catW > fr.left && py < fr.bottom && py + catH > fr.top) {
+              blocked = true;
+            }
+          }
+          if (!blocked) {
+            var r = Math.round(Math.random() * 30 - 15);
+            cat.style.transform = 'translate(' + x + 'vw,' + y + 'vh) rotate(' + r + 'deg)';
+            return;
+          }
+        }
+        // Sau 10 lan van trung vung cam thi giu nguyen vi tri hien tai
       }
       hop();
       setInterval(hop, 4800);
