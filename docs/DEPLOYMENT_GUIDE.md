@@ -158,3 +158,86 @@ Render Free tự động tắt server (vào chế độ ngủ / spin down) sau *
   phát lại Azure TTS cho đến khi cache ấm lại (chi phí rất nhỏ). Không có TTL/xóa cache theo quy tắc
   AGENTS.md 2.5. Nếu muốn cache sống qua redeploy: nâng instance trả phí + gắn disk (xem `render.yaml`)
   và đặt `AUDIO_CACHE_DIR=/var/data/cache/audio`.
+
+---
+
+## 4. Triển Khai Trên VPS (Máy Chủ Chính) & Cấu Hình Nginx X-Accel-Redirect (Zero-CPU Audio)
+
+Khi sử dụng VPS làm máy chủ chính (Render làm máy chủ phụ/dự phòng), tính năng **X-Accel-Redirect** giúp chuyển toàn bộ tải phát âm thanh tĩnh từ Python sang Linux kernel của Nginx (`sendfile`), giúp server chịu tải hàng nghìn người cùng học mà không tốn CPU/RAM của backend.
+
+### 4.1 Cấu hình file Nginx trên VPS (`/etc/nginx/sites-available/quizfast`)
+
+```nginx
+server {
+    listen 80;
+    server_name quizfast.nntz.tech; # Thay bằng domain của bạn hoặc _ nếu dùng IP
+
+    # 1. Internal Location phục vụ Audio Cache (Bảo mật: chỉ Nginx nội bộ truy cập được)
+    location /internal-cache/audio/ {
+        internal;
+        alias /var/www/FastLearning/cache/audio/; # Thay bằng đường dẫn tuyệt đối tới thư mục cache/audio
+        add_header Content-Type audio/mpeg;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Audio-Accel "hit-nginx";
+    }
+
+    # 2. Proxy toàn bộ request vào Backend FastAPI
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # KÍCH HOẠT X-ACCEL-REDIRECT CHO VPS (Mục 16)
+        proxy_set_header X-Accel-Support "true";
+
+        # Tối ưu buffer proxy
+        proxy_buffering on;
+        proxy_buffers 8 64k;
+        proxy_buffer_size 128k;
+    }
+}
+```
+
+### 4.2 Cấu hình `.env` trên VPS
+
+Trên VPS, mở file `backend/.env` và bổ sung 2 dòng:
+```env
+# Bật X-Accel-Redirect Zero-CPU
+ENABLE_X_ACCEL_REDIRECT=true
+X_ACCEL_PREFIX=/internal-cache/audio
+```
+
+*(Lưu ý: Trên Render làm server phụ, KHÔNG cần thêm biến này hoặc để `false` — Backend sẽ tự động fallback sang `FileResponse` an toàn 100%).*
+
+### 4.3 Cấu hình Systemd Service trên VPS (`/etc/systemd/system/quizfast.service`)
+
+```ini
+[Unit]
+Description=QuizFast FastAPI Backend Service
+After=network.target
+
+[Service]
+User=root
+WorkingDirectory=/var/www/FastLearning
+ExecStart=/var/www/FastLearning/backend/venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 --workers 2
+Restart=always
+RestartSec=5
+EnvironmentFile=/var/www/FastLearning/backend/.env
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Kích hoạt và khởi động:
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable quizfast
+sudo systemctl restart quizfast
+sudo nginx -t && sudo systemctl reload nginx
+```
+

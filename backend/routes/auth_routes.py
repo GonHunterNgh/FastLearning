@@ -76,7 +76,7 @@ class GoogleAuthRequest(BaseModel):
 
 class LinkLegacyAccountRequest(BaseModel):
     legacy_username: str = Field(..., min_length=1)
-    legacy_password: Optional[str] = Field(None)
+    legacy_password: str = Field(..., min_length=1, description="Mật khẩu của tài khoản cũ")
 
 def _sync_upsert_google_user(
     google_sub: str,
@@ -273,8 +273,10 @@ async def google_auth(req: GoogleAuthRequest, request: Request, db: Optional[Ses
     }
 
 @router.post("/auth/link-legacy-account")
+@rate_limit(max_requests=5, window_seconds=60, endpoint_name="auth_link_legacy", bypass_authenticated=False)
 def link_legacy_account(
     req: LinkLegacyAccountRequest,
+    request: Request,
     current_user: User = Depends(get_current_approved_user),
     db: Session = Depends(get_db),
 ):
@@ -295,31 +297,64 @@ def link_legacy_account(
             detail="Tài khoản này chính là tài khoản hiện tại của bạn.",
         )
 
-    if req.legacy_password:
-        if not verify_password(req.legacy_password, legacy_user.hashed_password):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Mật khẩu của tài khoản cũ không chính xác.",
-            )
+    # Chỉ cho phép liên kết tài khoản cũ dạng local (đăng ký bằng mật khẩu)
+    if legacy_user.auth_provider != "local" or legacy_user.google_sub:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Chỉ có thể liên kết tài khoản cũ được đăng ký bằng mật khẩu.",
+        )
+
+    # Bắt buộc kiểm tra mật khẩu tài khoản cũ
+    if not legacy_user.hashed_password or not verify_password(req.legacy_password, legacy_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mật khẩu của tài khoản cũ không chính xác.",
+        )
 
     transferred_sets = db.query(StudySet).filter(StudySet.user_id == legacy_user.id).all()
     transferred_folders = db.query(Folder).filter(Folder.user_id == legacy_user.id).all()
 
+    migrated_sets_count = 0
     for s in transferred_sets:
         existing = db.query(StudySet).filter(StudySet.id == s.id, StudySet.user_id == current_user.id).first()
         if not existing:
             s.user_id = current_user.id
+            migrated_sets_count += 1
         else:
-            db.delete(existing)
-            s.user_id = current_user.id
+            # Tài khoản đích đã có bộ thẻ này: hợp nhất thẻ thiếu, TUYỆT ĐỐI KHÔNG xóa bản ghi đích!
+            merge_ok = True
+            try:
+                existing_cards = json.loads(existing.cards or "[]")
+                legacy_cards = json.loads(s.cards or "[]")
+                existing_ids = {c.get("id") for c in existing_cards if isinstance(c, dict)}
+                new_cards = [c for c in legacy_cards if isinstance(c, dict) and c.get("id") not in existing_ids]
+                if new_cards:
+                    existing.cards = json.dumps(existing_cards + new_cards, ensure_ascii=False)
+            except Exception as e:
+                merge_ok = False
+                logger.warning(f"Lỗi khi hợp nhất bộ thẻ trùng {s.id}: {e}")
+            if merge_ok:
+                db.delete(s)
 
+    migrated_folders_count = 0
     for f in transferred_folders:
         existing = db.query(Folder).filter(Folder.id == f.id, Folder.user_id == current_user.id).first()
         if not existing:
             f.user_id = current_user.id
+            migrated_folders_count += 1
         else:
-            db.delete(existing)
-            f.user_id = current_user.id
+            # Tài khoản đích đã có thư mục này: hợp nhất set_ids, TUYỆT ĐỐI KHÔNG xóa bản ghi đích!
+            merge_folder_ok = True
+            try:
+                existing_set_ids = set(json.loads(existing.set_ids or "[]"))
+                legacy_set_ids = set(json.loads(f.set_ids or "[]"))
+                merged_ids = list(existing_set_ids | legacy_set_ids)
+                existing.set_ids = json.dumps(merged_ids, ensure_ascii=False)
+            except Exception as e:
+                merge_folder_ok = False
+                logger.warning(f"Lỗi khi hợp nhất thư mục trùng {f.id}: {e}")
+            if merge_folder_ok:
+                db.delete(f)
 
     db.query(UserActivityLog).filter(UserActivityLog.user_id == legacy_user.id).update(
         {UserActivityLog.user_id: current_user.id},
@@ -332,19 +367,16 @@ def link_legacy_account(
 
     db.commit()
 
-    transferred_sets_count = len(transferred_sets)
-    transferred_folders_count = len(transferred_folders)
-
-    if transferred_sets_count > 0 or transferred_folders_count > 0:
-        msg = f"Đồng bộ thành công! Đã chuyển {transferred_sets_count} bộ từ và {transferred_folders_count} thư mục từ tài khoản @{target_username} sang tài khoản Google của bạn."
+    if migrated_sets_count > 0 or migrated_folders_count > 0:
+        msg = f"Đồng bộ thành công! Đã chuyển {migrated_sets_count} bộ từ và {migrated_folders_count} thư mục từ tài khoản @{target_username} sang tài khoản Google của bạn."
     else:
-        msg = f"Tài khoản @{target_username} không có bộ từ hoặc thư mục nào trên đám mây để chuyển."
+        msg = f"Tài khoản @{target_username} không có bộ từ hoặc thư mục mới nào trên đám mây để chuyển."
 
     return {
         "success": True,
         "message": msg,
-        "sets_count": transferred_sets_count,
-        "folders_count": transferred_folders_count,
+        "sets_count": migrated_sets_count,
+        "folders_count": migrated_folders_count,
     }
 
 @router.post("/auth/register")

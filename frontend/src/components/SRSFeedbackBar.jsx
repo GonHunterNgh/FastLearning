@@ -1,10 +1,10 @@
 import React, { memo } from 'react';
-import { RotateCcw, X, Check, Shuffle, Maximize2, Settings, Play, Pause } from 'lucide-react';
+import { RotateCcw, X, Check, Shuffle, Settings, Play, Pause } from 'lucide-react';
 
 /**
  * SRSFeedbackBar.jsx
  * 
- * Thanh điều khiển và phản hồi SRS (Chưa thuộc / Thuộc / Hoàn tác / Xáo trộn / Focus).
+ * Thanh điều khiển và phản hồi SRS (Chưa thuộc / Thuộc / Hoàn tác / Xáo trộn / Cài đặt).
  * Tách biệt và memoize để ngăn re-render không cần thiết khi các state khác thay đổi.
  */
 function SRSFeedbackBar({
@@ -23,7 +23,7 @@ function SRSFeedbackBar({
   return (
     <div className="srs-action-bar-wrapper">
       <div className="quizlet-control-bar">
-        {/* Bên trái: Nút Quay lại 1 thẻ (Undo) nổi bật có nhãn rõ ràng (Thoại & U1) */}
+        {/* Bên trái: Nút Quay lại 1 thẻ (Undo) & Nút Xáo trộn (Shuffle) */}
         <div className="quizlet-ctrl-side quizlet-ctrl-left">
           <button
             type="button"
@@ -35,6 +35,16 @@ function SRSFeedbackBar({
           >
             <RotateCcw size={15} />
             <span className="btn-card-undo-label">Quay lại</span>
+          </button>
+
+          <button
+            type="button"
+            className="quizlet-action-round-btn"
+            onClick={handleShuffle}
+            title="Xáo trộn thứ tự thẻ"
+            aria-label="Xáo trộn thứ tự thẻ"
+          >
+            <Shuffle size={18} />
           </button>
         </div>
 
@@ -79,18 +89,8 @@ function SRSFeedbackBar({
           </div>
         </div>
 
-        {/* Cụm bên phải: Xáo trộn, Tự động phát âm, Cài đặt, Toàn màn hình */}
+        {/* Cụm bên phải: Cài đặt thẻ */}
         <div className="quizlet-ctrl-side quizlet-ctrl-right">
-          <button
-            type="button"
-            className="quizlet-action-round-btn"
-            onClick={handleShuffle}
-            title="Xáo trộn thứ tự thẻ"
-            aria-label="Xáo trộn thứ tự thẻ"
-          >
-            <Shuffle size={18} />
-          </button>
-
           {onOpenSettings && (
             <button
               type="button"
@@ -102,16 +102,6 @@ function SRSFeedbackBar({
               <Settings size={18} />
             </button>
           )}
-
-          <button
-            type="button"
-            className="quizlet-action-round-btn"
-            onClick={() => setIsFocusMode(true)}
-            title="Toàn màn hình / Chế độ tập trung"
-            aria-label="Toàn màn hình / Chế độ tập trung"
-          >
-            <Maximize2 size={18} />
-          </button>
         </div>
       </div>
     </div>

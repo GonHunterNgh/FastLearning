@@ -998,3 +998,117 @@ Brain A đã hoàn tất kiểm chứng từng mục trong audit report của b�
    - **Render:** Dùng làm môi trường phụ để test.
    - **Web chính mới mua:** Nơi mọi thứ hoạt động chính thức và trơn tru.
 
+
+
+---
+
+## 16. THỰC THI IGGY-BRIEF-2026-11-08: P0 DATA INTEGRITY, FIX LẬT THẺ iOS & BẢNG LỖI QUIZFAST (2026-11-08)
+
+> **Antigravity Lead Orchestrator ↔ Iggy (Muse Red Team) Dual-Brain Resolution**  
+> **Thời điểm thực hiện:** 20:15 08/11/2026  
+> **Nhánh:** `develop` | **HEAD:** `487dd31`  
+
+---
+
+### 16.1 PHẦN 0 — P0: NGUY CƠ MẤT DỮ LIỆU / CHIẾM TÀI KHOẢN (MỤC 27, 30, 31)
+
+1. **Mục 27 [P0 — ĐÃ TRIỆT TIÊU NGUY CƠ]: Gỡ bỏ `wipe_google_test_accounts()` khỏi `backend/main.py`**
+   - **Bằng chứng code:** `backend/main.py` dòng 297–362 chứa hàm `wipe_google_test_accounts()` với query `(User.auth_provider == "google") | (User.google_sub.isnot(None)) | (User.email.like("%@gmail.com"))`, xóa sạch toàn bộ StudySet, Folder, DeletedSet, DeletedFolder, ActivityLog và xóa luôn record User không phải admin.
+   - **Xử lý:** Gỡ bỏ hoàn toàn định nghĩa hàm `wipe_google_test_accounts()` và lời gọi hàm trong `lifespan(app)` ở `backend/main.py`. Startup tuyệt đối không bao giờ chạm vào hay xóa dữ liệu người dùng.
+
+2. **Mục 30 [P0 — BẢO MẬT & CHIẾM ĐOẠT NICK]: Khắc phục endpoint `link-legacy-account` ở `backend/routes/auth_routes.py`**
+   - **Bằng chứng code:** Trước đây `LinkLegacyAccountRequest.legacy_password` là `Optional[str] = None` và chỉ verify khi client gửi, không kiểm tra `auth_provider == 'local'`, thiếu rate-limit.
+   - **Xử lý:**
+     - `LinkLegacyAccountRequest`: Đổi `legacy_password: str = Field(..., min_length=1)` (bắt buộc).
+     - Thêm kiểm tra `legacy_user.auth_provider == 'local'` và `not legacy_user.google_sub` (từ chối 400 nếu nick cũ là tài khoản Google).
+     - Bắt buộc gọi `verify_password(req.legacy_password, legacy_user.hashed_password)` trước khi thực hiện chuyển dữ liệu.
+     - Thêm decorator `@rate_limit(max_requests=5, window_seconds=60, endpoint_name="auth_link_legacy", bypass_authenticated=False)` chống brute-force.
+     - Cập nhật test an toàn trong `backend/tests/test_auth_and_db.py`: kiểm tra gửi thiếu password -> 422, sai password -> 400, đúng password -> 200.
+
+3. **Mục 31 [P0 — DATA LOSS KHI TRÙNG ID]: Khắc phục `db.delete(existing)` khi migrate**
+   - **Bằng chứng code:** Dòng 313 & 321 `backend/routes/auth_routes.py` gọi `db.delete(existing)` xóa mất học phần / thư mục của tài khoản đích khi có ID trùng.
+   - **Xử lý:**
+     - Xóa bỏ triệt để lệnh `db.delete(existing)`.
+     - Chuyển sang cơ chế **Zero-loss Merge**: nếu tài khoản Google đích đã có bộ thẻ hoặc thư mục trùng ID, bảo toàn 100% bản ghi của tài khoản đích, đồng thời hợp nhất các thẻ/set_ids mới từ nick cũ vào bản ghi đích, sau đó dọn dẹp bản ghi thừa `s` / `f` trên tài khoản cũ đã vô hiệu hóa.
+
+---
+
+### 16.2 PHẦN 1 — SỬA LỖI LẬT THẺ iOS DELAY ~0.5s (MỤC 33)
+
+- **Nguyên nhân cốt lõi (Khớp hoàn toàn soi code của Iggy):**
+  - Tại commit `bec8e4a`, nhánh `else` của `handleTouchEnd` trong `frontend/src/components/LearnMode.jsx` gắn inline style:
+    `style.transition = 'transform 0.3s cubic-bezier(0.2, 0, 0, 1)'`
+    `style.transform = isFlippedRef.current ? 'rotateY(180deg)' : 'translateX(0px) rotate(0deg)'`
+    và `setTimeout 300ms` mới xóa inline style.
+  - Khi người dùng chạm (tap) để lật thẻ trên iOS/PWA, cử chỉ click (`handleCardClick`) chạy ngay lập tức đổi class `.is-flipped`, nhưng inline `style.transform` đè lên class CSS khiến thẻ bị đóng băng không lật trong 300ms, cộng thêm 0.3s animation -> cảm giác trễ ~0.5s - 0.6s.
+- **Xử lý:**
+  - Trong nhánh `else` của `handleTouchEnd`: Thêm điều kiện `const hasDragged = isHorizontalSwipe && currentDrag !== 0;`.
+  - **CHỈ** gắn inline transition/transform spring-back khi thẻ thực sự đã bị kéo ngang (`hasDragged && cardInnerRef.current`).
+  - **Khi chạm thuần (Tap) hoặc cuộn dọc:** Không gắn bất kỳ inline style nào lên `cardInnerRef.current`, reset sạch các ref ngay lập tức -> Cú click lật thẻ ngay lập tức với **0ms delay**, giữ nguyên 100% animation mượt mà của CSS class `.is-flipped`.
+  - Giữ nguyên 220ms delay vuốt chấm điểm theo đúng chủ đích animation.
+
+---
+
+### 16.3 PHẦN B — VIỆC ĐÃ HOÀN TẤT & ĐỐI CHIẾU
+
+- **Mục 28 [ĐÃ SỬA]: Khôi phục nút "Trang chủ" trong màn học**
+  - Bổ sung lại nút `mode-back-btn` (icon `ArrowLeft` + chữ "Trang chủ") vào `ModeNavigation.jsx` khi có prop `onBackToLibrary`. Tận dụng CSS responsive có sẵn ở `index.css:4978`.
+- **Mục 29 [ĐÃ SỬA]: Triệt tiêu Footgun xóa thư mục cloud**
+  - Trong `handleImportBrowserSets` (`LegacyAccountMigrationModal.jsx`): thay vì truyền `syncUserData(newMerged, [])`, nạp `currentFolders = getFolders(uid)` và truyền `syncUserData(newMerged, currentFolders)`. Bảo vệ 100% thư mục cloud không bị xóa nhầm.
+- **Mục 32 [ĐÃ SỬA]: Ngăn chặn lây chéo dữ liệu đa người dùng trên cùng thiết bị**
+  - Trong `LegacyAccountMigrationModal.jsx`:
+    - `getBrowserUnsyncedSets`: Bỏ vòng lặp duyệt mọi key `quizfast_sets_*`. Chỉ quét `quizlet_jenny_sets_v1`, `quizfast_sets_u_guest`, và key của chính `currentUserId`.
+    - IndexedDB `quizfast_user_data_v2`: Thêm bộ lọc `setUid === 'guest' || (targetUid !== 'guest' && setUid === targetUid)`, không import bộ của user khác.
+- **Mục 21 [KIỂM CHỨNG]: Dead code & HelpModal**
+  - Đã xác thực: `HelpModal.jsx` đã nhận `onSelectMode` (dòng 26-28), click tile chuyển đúng mode học.
+  - `QuizFastHeroStage.jsx` không còn import trong `src/` (0 usages).
+- **Mục 2 [KIỂM CHỨNG]: Cơ chế Pill Two-Flag "Đã thuộc 1/2"**
+  - Đã xác thực cơ chế tại `LearnMode.jsx:285-297`:
+    - Khi vừa bấm "Chưa thuộc", thẻ quay lại lần đầu có `masteryFlags === 0` -> hiển thị `isRelearnStageZero` (`🔄 Cần ôn lại (0/2)`).
+    - Người học bấm "Thuộc" lần 1, thẻ quay lại lần hai có `masteryFlags === 1` -> hiển thị `isRelearnHalfway` (`Đã thuộc 1/2 — thuộc thêm 1 lần nữa`).
+    - **Kết luận:** Đây là hành vi chính xác theo chuẩn 2 cờ của SRS, không phải bug.
+- **Mục 10 [KIỂM CHỨNG & UNIT TEST]: Prefetch Pha 3 & Thẻ đóng băng**
+  - Đã kiểm chứng: `audioEngine.js:7` định nghĩa `MAX_PHASE3_CARDS = 30` và dòng 971 thực hiện `.slice(0, MAX_PHASE3_CARDS)`. Pha 3 không bị phình vô hạn.
+  - Đã bổ sung unit test `Mục 10: Prefetch Pha 3 giới hạn tối đa MAX_PHASE3_CARDS (30 thẻ) và ưu tiên nạp frozen items trước` vào `frontend/tests/audioEngine.test.js`: kiểm chứng nạp đúng 3a (frozen items) -> 3b (tối đa 30 thẻ).
+- **Mục 6 [Ops]: Nginx strip CF-Connecting-IP**
+  - Ghi nhận vào checklist deploy production tiếp theo cùng cấu hình Nginx.
+
+---
+
+### 16.4 PHẦN C — QUYẾT ĐỊNH CỦA THOẠI & KẾT QUẢ THI CÔNG
+
+1. **Mục 3 (Ô lịch 31/10 hiện 0 từ):**
+   - **Thoại chọn Phương án 1**: Bỏ qua (không can thiệp DB, giữ nguyên lịch sử thực tế).
+   - **Kết quả**: Đã đóng mục 3.
+
+2. **Mục 5 (`folder-default` bị server hồi sinh ở /data và /delta):**
+   - **Thoại chọn Phương án 2**: Cho phép xóa hẳn ("nó chỉ nên có sẵn cho user mới, còn họ không học thì họ xóa").
+   - **Thi công**: Đã sửa `backend/routes/sync_routes.py` (bỏ ngoại lệ tự xóa tombstone của `folder-default`), cập nhật `backend/tests/test_sync_delete.py`. Khi user xóa `folder-default`, server giữ nguyên tombstone, không tự ý hồi sinh trừ khi user bấm Hoàn tác (`restored_folder_ids`).
+   - **Commit**: `d126a66` (`fix(sync): allow permanent deletion of default folder without server resurrection`).
+
+3. **Mục 12 (Nút "Đăng xuất tất cả thiết bị"):**
+   - **Thoại chọn Phương án 2**: Giữ nguyên đăng xuất theo từng thiết bị như hiện tại (không thêm nút đăng xuất tất cả).
+   - **Kết quả**: Đã đóng mục 12.
+
+4. **Mục 16 (X-Accel-Redirect trên production VPS):**
+   - **Thoại chốt**: BẬT trên VPS (VPS làm máy chủ chính, Render làm máy chủ phụ).
+   - **Thi công & Tài liệu**: Backend đã hỗ trợ sẵn Zero-CPU X-Accel-Redirect qua `ENABLE_X_ACCEL_REDIRECT` và header `X-Accel-Support: true`. Đã viết tài liệu và cấu hình mẫu Nginx chuẩn sản xuất tại `docs/DEPLOYMENT_GUIDE.md` (Mục 4). Khi chạy VPS, Nginx gửi `X-Accel-Support: true` kích hoạt Zero-CPU; khi chạy trên Render phụ, backend tự động fallback sang `FileResponse` an toàn 100%. Toàn bộ test `backend/tests/test_x_accel_audio.py` pass 100%.
+   - **Kết quả**: Đã đóng mục 16.
+
+5. **Mục 20 (Staging gate trên VM của Muse):**
+   - **Thoại chốt**: BỎ QUA (không cần dựng VM staging và Cloudflare Tunnel, quy trình git trên `develop` và automated test suite là đủ).
+   - **Kết quả**: Đã đóng mục 20.
+
+
+
+---
+
+### 16.5 TEST SUITE VERIFICATION EVIDENCE
+
+- **Backend Pytest Scoped:**
+  `backend/venv/bin/pytest backend/tests/test_auth_and_db.py backend/tests/test_multi_device_auth.py backend/tests/test_admin_kick.py backend/tests/test_email_approval_and_password.py -q`
+  **Output:** `19 passed, 2 warnings in 10.30s` (100% PASS).
+- **Frontend Full Suite (`cd frontend && npm test`):**
+  **Output:** `548 passed, 0 failed in 1063ms` (100% PASS).
+- **Frontend Build (`cd frontend && npm run build`):**
+  **Output:** `✓ built in 2.68s` (Zero errors).

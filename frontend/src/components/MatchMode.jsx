@@ -423,13 +423,12 @@ export default function MatchMode({
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button
             type="button"
-            className="btn btn-ghost"
+            className="game-exit-btn"
             onClick={onBackToLearn}
-            style={{ fontSize: 13, gap: 6, padding: '6px 12px' }}
             title="Dừng trận và quay lại Flashcard"
           >
             <ArrowLeft size={16} />
-            <span>Về Flashcard</span>
+            <span>Thoát</span>
           </button>
         </div>
 

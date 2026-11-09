@@ -184,14 +184,7 @@ def save_user_data(
         if not f_id or f_id in target_deleted_folder_ids:
             continue
         if f_id in tombstone_folder_ids:
-            if f_id == "folder-default":
-                db.query(DeletedFolder).filter(
-                    DeletedFolder.user_id == current_user.id,
-                    DeletedFolder.folder_id == f_id
-                ).delete(synchronize_session=False)
-                tombstone_folder_ids.discard(f_id)
-            else:
-                continue
+            continue
         payload_folder_ids.add(f_id)
         set_ids_json = json.dumps(f_data.get("setIds", []), ensure_ascii=False)
 
@@ -381,14 +374,7 @@ def save_user_data_delta(
         if not f_id or f_id in target_deleted_folder_ids:
             continue
         if f_id in tombstone_folder_ids:
-            if f_id == "folder-default":
-                db.query(DeletedFolder).filter(
-                    DeletedFolder.user_id == current_user.id,
-                    DeletedFolder.folder_id == f_id
-                ).delete(synchronize_session=False)
-                tombstone_folder_ids.discard(f_id)
-            else:
-                continue
+            continue
         folders_count += 1
         set_ids_json = json.dumps(f_data.get("setIds", []), ensure_ascii=False)
 

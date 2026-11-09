@@ -48,7 +48,7 @@ import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDue
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder, createFolder, updateFolder, deleteFolder, removeSetFromFolder, migrateAndEnsureFolders, deleteFolderSafe } from './services/exportFolderEngine';
 import { parseCardTerm } from './services/termParser';
-import { Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2, RefreshCw } from 'lucide-react';
+import { Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2, RefreshCw, ArrowLeft } from 'lucide-react';
 import ErrorBoundary, {
   SAFE_MODE_KEY,
   MODE_BREADCRUMB_KEY,
@@ -125,7 +125,7 @@ export default function App() {
       const parentFolder = migrated.find((f) => Array.isArray(f.setIds) && f.setIds.includes(initialActiveSetId));
       if (parentFolder) return parentFolder.id;
     }
-    return migrated[0]?.id || null;
+    return null;
   });
   const [showLibrary, setShowLibrary] = useState(() => {
     if (isBootingInSafeMode) return true;
@@ -827,8 +827,8 @@ export default function App() {
     foldersRef.current = migrated;
     setFolders(migrated);
     saveFolders(migrated);
-    if (!activeFolderId || !migrated.some((f) => f.id === activeFolderId)) {
-      setActiveFolderId(migrated[0]?.id || null);
+    if (activeFolderId && !migrated.some((f) => f.id === activeFolderId)) {
+      setActiveFolderId(null);
     }
     setCurrentUser(user);
     if (isPushNotificationSupported() && getNotificationPermissionState() === 'granted') {
@@ -1057,7 +1057,7 @@ export default function App() {
         cards,
       };
     }
-    return filteredSets.find((s) => s.id === activeSetId) || filteredSets[0] || null;
+    return sets.find((s) => s.id === activeSetId) || filteredSets.find((s) => s.id === activeSetId) || filteredSets[0] || sets[0] || null;
   }, [filteredSets, activeSetId, sets]);
 
   const handleShareSet = useCallback(() => {
@@ -1085,14 +1085,12 @@ export default function App() {
   // Auto-sync activeSetId when filteredSets changes so selection is never orphaned
   useEffect(() => {
     if (activeSetId === '__global_due__') return;
-    if (filteredSets.length > 0) {
-      const isCurrentInFiltered = filteredSets.some((s) => s.id === activeSetId);
-      if (!isCurrentInFiltered) {
-        setActiveId(filteredSets[0].id);
-        setActiveSetId(filteredSets[0].id);
-      }
+    const existsInAllSets = sets.some((s) => s.id === activeSetId);
+    if (!existsInAllSets && filteredSets.length > 0) {
+      setActiveId(filteredSets[0].id);
+      setActiveSetId(filteredSets[0].id);
     }
-  }, [filteredSets, activeSetId]);
+  }, [filteredSets, activeSetId, sets]);
 
   // Student keeps their last active set (no auto-forcing activeSetId when new schedule arrives)
   // The new schedule is prominently announced via Notification Bell and can be opened with 1 click.
@@ -2001,9 +1999,7 @@ export default function App() {
       // nút "Học" ở màn hình hoàn thành mở nhầm bộ đầu tiên của thư mục cũ khi
       // bộ đích nằm ở thư mục khác (báo cáo tester 01/11/2026).
       const parentFolder = foldersRef.current?.find((f) => Array.isArray(f.setIds) && f.setIds.includes(targetSetId));
-      if (parentFolder) {
-        setActiveFolderId(parentFolder.id);
-      }
+      setActiveFolderId(parentFolder ? parentFolder.id : null);
     }
     setShowLibrary(false);
     setActiveMode('due');
@@ -2201,19 +2197,48 @@ export default function App() {
             {/* Set Overview Title & Actions (Only shown inside Study View, hidden on Home Dashboard) */}
             {!showLibrary && (
               <div className="study-set-header-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
-                <h1
-                  style={{
-                    fontSize: 26,
-                    fontWeight: 800,
-                    color: 'var(--text-primary)',
-                    letterSpacing: '-0.5px',
-                    margin: 0,
-                  }}
-                >
-                  {activeSet?.title}
-                </h1>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: '1 1 auto' }}>
+                  <button
+                    type="button"
+                    className="btn btn-icon study-back-btn"
+                    onClick={() => { setShowLibrary(true); scrollToTop(); }}
+                    title="Về Thư viện / Trang chủ"
+                    aria-label="Về Thư viện"
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: '50%',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      background: 'var(--bg-secondary)',
+                      border: '1px solid var(--border-color)',
+                      color: 'var(--text-primary)',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <ArrowLeft size={18} />
+                  </button>
+                  <h1
+                    style={{
+                      fontSize: 24,
+                      fontWeight: 800,
+                      color: 'var(--text-primary)',
+                      letterSpacing: '-0.5px',
+                      margin: 0,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                    title={activeSet?.title}
+                  >
+                    {activeSet?.title}
+                  </h1>
+                </div>
                 {activeSet && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -2301,7 +2326,6 @@ export default function App() {
               activeMode={activeMode}
               onSelectMode={handleSelectMode}
               srsStats={activeSetSRSStats}
-              onBackToLibrary={() => { setShowLibrary(true); scrollToTop(); }}
             />
 
             {/* Conditional Study Mode Views (Isolated inside StudyModeErrorBoundary so Header & Logout remain alive) */}

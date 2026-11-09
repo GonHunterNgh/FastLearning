@@ -294,74 +294,6 @@ async def periodic_due_reminders_worker():
             logger.exception(f"Lỗi trong vòng lặp periodic_due_reminders_worker: {e}")
             await asyncio.sleep(5)
 
-def wipe_google_test_accounts():
-    """
-    Dọn dẹp toàn bộ dữ liệu học phần và các tài khoản Google test trên database.
-    - Chạy 1 lần duy nhất khi deploy bản fix này (được đánh dấu qua bảng system_migrations).
-    - Tài khoản Admin (calonnuotcabe1010@gmail.com): Giữ nguyên User record và quyền admin,
-      nhưng xóa sạch StudySet, Folder, DeletedSet, DeletedFolder, UserActivityLog
-      để tài khoản trở về trạng thái trống (0 decks) cho kiểm thử đồng bộ.
-    - Các tài khoản Google test khác (role != 'admin'):
-      Xóa toàn bộ StudySet, Folder, DeletedSet, DeletedFolder, UserActivityLog,
-      PushSubscription, Feedback và xóa luôn User record để tài khoản hoàn toàn mới.
-    """
-    from database import SessionLocal
-    from models import (
-        User, StudySet, Folder, DeletedSet, DeletedFolder,
-        UserActivityLog, PushSubscription, Feedback, UsedApprovalToken
-    )
-    from sqlalchemy import text
-    db = SessionLocal()
-    try:
-        db.execute(text("""
-            CREATE TABLE IF NOT EXISTS system_migrations (
-                name VARCHAR(100) PRIMARY KEY,
-                applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """))
-        db.commit()
-
-        res = db.execute(text("SELECT name FROM system_migrations WHERE name = 'wipe_google_test_20261107'")).first()
-        if res:
-            return
-
-        google_users = db.query(User).filter(
-            (User.auth_provider == "google") |
-            (User.google_sub.isnot(None)) |
-            (User.email.like("%@gmail.com"))
-        ).all()
-
-        cleaned_count = 0
-        deleted_user_count = 0
-
-        for u in google_users:
-            db.query(StudySet).filter(StudySet.user_id == u.id).delete(synchronize_session=False)
-            db.query(Folder).filter(Folder.user_id == u.id).delete(synchronize_session=False)
-            db.query(DeletedSet).filter(DeletedSet.user_id == u.id).delete(synchronize_session=False)
-            db.query(DeletedFolder).filter(DeletedFolder.user_id == u.id).delete(synchronize_session=False)
-            db.query(UserActivityLog).filter(UserActivityLog.user_id == u.id).delete(synchronize_session=False)
-            db.query(PushSubscription).filter(PushSubscription.user_id == u.id).delete(synchronize_session=False)
-            db.query(Feedback).filter(Feedback.user_id == u.id).delete(synchronize_session=False)
-            db.query(UsedApprovalToken).filter(UsedApprovalToken.user_id == u.id).delete(synchronize_session=False)
-            cleaned_count += 1
-
-            is_admin = u.role == "admin" or (u.email or "").lower() == "calonnuotcabe1010@gmail.com"
-            if not is_admin:
-                db.delete(u)
-                deleted_user_count += 1
-
-        db.execute(text("INSERT INTO system_migrations (name) VALUES ('wipe_google_test_20261107')"))
-        db.commit()
-        info = f"🧹 [Cleanup] Đã dọn dẹp dữ liệu {cleaned_count} tài khoản Google (đã xóa trắng {deleted_user_count} tài khoản test phụ)."
-        logger.info(info)
-        print(info)
-    except Exception as e:
-        db.rollback()
-        logger.warning(f"⚠️ [Cleanup] Lỗi khi dọn dẹp Google test accounts: {e}")
-    finally:
-        db.close()
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from database import ensure_durable_storage
@@ -375,10 +307,6 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"Lỗi khi chạy migration lúc khởi động: {e}")
     seed_admin_user()
-    try:
-        wipe_google_test_accounts()
-    except Exception as e:
-        logger.warning(f"Lỗi khi chạy wipe_google_test_accounts: {e}")
     try:
         from services.quizlet_scraper import normalize_all_cached_and_saved_sets
         normalize_all_cached_and_saved_sets()

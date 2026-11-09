@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, CheckCircle2, Sparkles, HardDrive } from 'lucide-react';
 import { syncUserData, getCurrentUser } from '../services/auth';
-import { getUserSetsKey } from '../services/storage';
+import { getUserSetsKey, getFolders } from '../services/storage';
 import { useModalGuards } from '../hooks/useModalGuards';
 import { toast } from '../services/toast';
 
@@ -32,16 +32,13 @@ export function getBrowserUnsyncedSets(currentUserId) {
     } catch {}
   };
 
+  // Chỉ quét key legacy và key của guest hoặc của chính user hiện tại
   scanKey('quizlet_jenny_sets_v1');
   scanKey('quizfast_sets_u_guest');
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith('quizfast_sets_')) {
-        scanKey(k);
-      }
-    }
-  } catch {}
+  if (currentUserId && currentUserId !== 'guest') {
+    scanKey(getUserSetsKey(currentUserId));
+    scanKey(`quizfast_sets_u_${currentUserId}`);
+  }
   return foundSets;
 }
 
@@ -69,7 +66,13 @@ export default function LegacyAccountMigrationModal({ isOpen, onClose, onMigrati
             const store = tx.objectStore('sets');
             const getAllReq = store.getAll();
             getAllReq.onsuccess = () => {
-              const idbSets = getAllReq.result || [];
+              const targetUid = currentUser?.id ? String(currentUser.id) : 'guest';
+              const idbSets = (getAllReq.result || []).filter((s) => {
+                if (!s || !s.id) return false;
+                const setUid = s.user_id ? String(s.user_id) : 'guest';
+                // Chỉ nhận bộ thẻ thuộc chính user này hoặc của guest / legacy không có user_id
+                return setUid === 'guest' || (targetUid !== 'guest' && setUid === targetUid);
+              });
               const systemDemoSetIds = new Set(['set-guest-trial', 'set-guest-fun-daily', 'set-kokoro-trial', 'set-demo']);
               setBrowserSets((prev) => {
                 const merged = [...prev];
@@ -112,7 +115,8 @@ export default function LegacyAccountMigrationModal({ isOpen, onClose, onMigrati
       const newMerged = [...existingSets, ...browserSets.filter((s) => !existingIds.has(s.id))];
       localStorage.setItem(userKey, JSON.stringify(newMerged));
       localStorage.removeItem('quizfast_sync_etag');
-      syncUserData(newMerged, []);
+      const currentFolders = getFolders(uid);
+      syncUserData(newMerged, currentFolders);
       toast(`Đã khôi phục thành công ${browserSets.length} học phần và đồng bộ lên đám mây!`, { type: 'success' });
       if (onMigrationSuccess) onMigrationSuccess();
       onClose();

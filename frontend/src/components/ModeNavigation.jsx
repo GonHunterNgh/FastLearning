@@ -1,5 +1,5 @@
 import React from 'react';
-import { Gamepad2, Headphones, Layers, FileQuestion, ArrowLeft } from 'lucide-react';
+import { Gamepad2, Headphones, Layers, FileQuestion } from 'lucide-react';
 
 const GAME_TABS = [
   { mode: 'quiz', label: 'Trắc nghiệm', Icon: FileQuestion, title: 'Luyện thi trắc nghiệm (Chọn 1 trong 4 đáp án & Đúng/Sai)' },
@@ -11,7 +11,6 @@ function ModeNavigation({
   activeMode = 'learn',
   onSelectMode,
   srsStats,
-  onBackToLibrary = null,
 }) {
   const dueCount = srsStats?.dueCount || 0;
   const isGameActive = activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz';

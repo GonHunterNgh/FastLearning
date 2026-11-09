@@ -983,3 +983,77 @@ test('Prefetch v2 Pha 3: thẻ đến hạn (srs.dueDate) được gen trước,
     globalThis.localStorage.getItem = origGetItem;
   }
 });
+
+test('Mục 10: Prefetch Pha 3 giới hạn tối đa MAX_PHASE3_CARDS (30 thẻ) và ưu tiên nạp frozen items trước', async () => {
+  const engine = new AudioEngine();
+  const mk = (id, count) => ({
+    id,
+    title: id,
+    cards: Array.from({ length: count }, (_, i) => ({ term: `${id}_word_${i}\nexample ${i}` })),
+  });
+  // Tạo bộ thẻ lớn với 50 thẻ (2 thẻ đầu cho Pha 2, 48 thẻ cho Pha 3)
+  const bigSet = mk('bigSet', 50);
+  const current = mk('cur', 1);
+
+  const priorityCalls = [];
+  const wordsCalls = [];
+  const origPrefetchPriority = kokoroClient.prefetchWordsPriority;
+  const origPrefetchWords = kokoroClient.prefetchWords;
+  const origProcessQueue = kokoroClient._processPrefetchQueue;
+
+  kokoroClient.prefetchWordsPriority = async (hw, ex, voice, rate, options) => {
+    priorityCalls.push({ hw, ex, options });
+    return (hw?.length || 0);
+  };
+  kokoroClient.prefetchWords = async (items, voice, rate, options) => {
+    wordsCalls.push({ items, options });
+    return items.length;
+  };
+  kokoroClient._processPrefetchQueue = async () => {};
+
+  const origGetItem = globalThis.localStorage.getItem;
+  globalThis.localStorage.getItem = (key) => {
+    if (key === 'quizlet_jenny_settings_v1') {
+      return JSON.stringify({ useLocalKokoroTTS: true, speechVoice: 'bf_emma' });
+    }
+    return origGetItem ? origGetItem(key) : null;
+  };
+
+  try {
+    // 1. Giả lập hàng đợi bộ cũ đang có 2 từ chưa sinh
+    kokoroClient._prefetchQueue = [
+      { word: 'frozen_1', isHeadword: true },
+      { word: 'frozen_2', isHeadword: false },
+    ];
+    // Chuyển sang bộ current -> setCards đóng băng 2 từ vào _frozenPrefetchItems
+    engine.setCards(current.cards);
+    assert.equal(engine._frozenPrefetchItems.length, 2);
+    assert.equal(engine._frozenPrefetchItems[0].word, 'frozen_1');
+
+    // Cài đặt thư viện gồm current và bigSet
+    engine.setAllSets([current, bigSet], 'cur');
+    engine.lookaheadIndex = 1;
+
+    // Reset priorityCalls ghi nhận từ setCards (prefetchCurrentWindow)
+    priorityCalls.length = 0;
+
+    // Pha 2: nạp 2 thẻ đầu của bigSet
+    await engine.startCrossDeckCascade();
+    assert.equal(priorityCalls.length, 1);
+    assert.equal(priorityCalls[0].hw.length, 2);
+
+    // Pha 3: nạp frozen items trước (3a), sau đó nạp phần còn lại có capping (3b)
+    await engine.startCrossDeckCascade();
+    assert.equal(wordsCalls.length, 1, 'Pha 3a phải gọi prefetchWords cho frozen items');
+    assert.deepEqual(wordsCalls[0].items.map((it) => it.word), ['frozen_1', 'frozen_2']);
+
+    assert.equal(priorityCalls.length, 2, 'Pha 3b phải gọi prefetchWordsPriority cho các thẻ còn lại');
+    // 48 thẻ còn lại bị cắt bởi MAX_PHASE3_CARDS = 30
+    assert.equal(priorityCalls[1].options.cardPairs.length, 30, 'Pha 3b phải giới hạn tối đa 30 thẻ (MAX_PHASE3_CARDS)');
+  } finally {
+    kokoroClient.prefetchWordsPriority = origPrefetchPriority;
+    kokoroClient.prefetchWords = origPrefetchWords;
+    kokoroClient._processPrefetchQueue = origProcessQueue;
+    globalThis.localStorage.getItem = origGetItem;
+  }
+});

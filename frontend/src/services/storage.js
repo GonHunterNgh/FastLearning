@@ -537,6 +537,15 @@ export function setActiveSetId(id, userId = null) {
   }
 }
 
+export const SPEED_OPTIONS = [
+  { value: '-20%', label: '0.8x (Chậm)' },
+  { value: '-10%', label: '0.9x' },
+  { value: '0%', label: '1.0x (Chuẩn)' },
+  { value: '+20%', label: '1.2x (Nhanh)' },
+];
+
+export const ALLOWED_SPEED_RATES = SPEED_OPTIONS.map((opt) => opt.value);
+
 export function getAppSettings() {
   const isBrowser = typeof window !== 'undefined';
   try {
@@ -591,8 +600,8 @@ export function getAppSettings() {
       } catch (_) {}
     }
 
-    // Tốc độ mặc định 1.0x: loại bỏ 1.1x (+10%) cũ, đưa về 1.0x cho mọi giá trị lạ
-    if (!['-20%', '-10%', '0%', '+20%'].includes(parsed.speechRate)) {
+    // Tốc độ mặc định 1.0x: chỉ chấp nhận giá trị nằm trong ALLOWED_SPEED_RATES
+    if (!ALLOWED_SPEED_RATES.includes(parsed.speechRate)) {
       parsed.speechRate = '0%';
       try {
         safeSetItem(STORAGE_KEY_SETTINGS, parsed);

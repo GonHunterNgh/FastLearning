@@ -374,7 +374,7 @@ export default function QuizMode({
               style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px' }}
             >
               <ArrowLeft size={17} />
-              <span>Quay lại học thẻ</span>
+              <span>Về Flashcard</span>
             </button>
           </div>
 
@@ -525,6 +525,15 @@ export default function QuizMode({
       {/* Quiz Header Bar */}
       <div className="study-mode-header" style={{ marginBottom: 16 }}>
         <div className="study-mode-meta" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button
+            type="button"
+            className="game-exit-btn"
+            onClick={onBackToLearn}
+            title="Dừng bài thi và quay lại Flashcard"
+          >
+            <ArrowLeft size={16} />
+            <span>Thoát</span>
+          </button>
           <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
             Câu {currentIndex + 1} / {questions.length}
           </span>

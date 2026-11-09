@@ -61,17 +61,15 @@ test('commercial: SettingsModal.jsx does not display Kokoro or ONNX in user-faci
   assert.equal(content.includes('ONNX'), false, 'UI text must not contain ONNX');
 });
 
-test('commercial: SettingsModal.jsx plays instant preview audio with speed, pitch and unmount cleanup', () => {
+test('commercial: SettingsModal.jsx primes iOS audio on tap, plays live preview and falls back to Azure', () => {
   const modalPath = path.resolve(__dirname, '../src/components/SettingsModal.jsx');
   const content = fs.readFileSync(modalPath, 'utf8');
 
-  assert.ok(content.includes('/audio/previews/'), 'Must use instant preview audio file');
-  assert.ok(content.includes('rateToKokoroSpeed'), 'Must import and apply rateToKokoroSpeed');
-  assert.ok(content.includes('audio.playbackRate = speed'), 'Must set audio playbackRate to user selected speed');
-  assert.ok(content.includes('previewAudioRef'), 'Must track audio ref for unmount cleanup');
+  assert.ok(content.includes('audioEngine.prewarm()'), 'Must prime audio synchronously on tap for iOS');
+  assert.ok(content.includes('kokoroAudioRef'), 'Must track audio ref for unmount cleanup');
   assert.ok(content.includes('if (isTestingAudio) return'), 'Must guard against rapid re-clicks');
   assert.ok(content.includes('AbortError'), 'Must ignore AbortError from interrupted preview playback');
-  assert.ok(content.includes('import.meta.env.BASE_URL'), 'Must resolve BASE_URL for subpath deployments');
+  assert.ok(content.includes('forceAzure: true'), 'Must fall back to Azure server TTS when Kokoro not ready');
 });
 
 test('commercial: kokoroWorker enforces Q4 for mobile and implements 3-minute idle RAM unload', () => {

@@ -156,7 +156,7 @@ export async function linkLegacyAccount(legacyUsername, legacyPassword = '') {
     },
     body: JSON.stringify({
       legacy_username: legacyUsername,
-      legacy_password: legacyPassword || null,
+      legacy_password: legacyPassword || '',
     }),
   });
 

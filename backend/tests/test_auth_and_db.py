@@ -440,22 +440,54 @@ def test_link_legacy_account_migrates_data():
             "tv": 0,
         })
 
-        # 3. Gọi API link-legacy-account không cần mật khẩu (hoặc có mật khẩu)
-        res = client.post(
+        # 3a. Gọi API không gửi mật khẩu -> Phải bị từ chối (422 Unprocessable Entity)
+        res_no_pass = client.post(
             "/api/auth/link-legacy-account",
             headers={"Authorization": f"Bearer {new_token}"},
             json={"legacy_username": "old_friend_123"},
         )
+        assert res_no_pass.status_code == 422
+
+        # 3b. Gọi API với mật khẩu sai -> Phải bị từ chối 400
+        res_wrong_pass = client.post(
+            "/api/auth/link-legacy-account",
+            headers={"Authorization": f"Bearer {new_token}"},
+            json={"legacy_username": "old_friend_123", "legacy_password": "wrong_password"},
+        )
+        assert res_wrong_pass.status_code == 400
+        assert "Mật khẩu của tài khoản cũ không chính xác" in res_wrong_pass.json()["detail"]
+
+        # 3c. Thêm một bộ thẻ trùng ID trên nick mới để kiểm tra KHÔNG bị xóa (Mục 31)
+        collision_set = models.StudySet(
+            id="set_legacy_001",
+            user_id=new_user.id,
+            title="Bộ thẻ sẵn có của New User",
+            cards='[{"id":"card_1","term":"new"}]',
+        )
+        db.add(collision_set)
+        db.commit()
+
+        # 3d. Gọi API với đúng mật khẩu -> Thành công 200
+        res = client.post(
+            "/api/auth/link-legacy-account",
+            headers={"Authorization": f"Bearer {new_token}"},
+            json={"legacy_username": "old_friend_123", "legacy_password": "secret123"},
+        )
         assert res.status_code == 200, res.text
         data = res.json()
         assert data["success"] is True
-        assert data["sets_count"] == 1
+        # Do set_legacy_001 đã có trên new_user nên giữ nguyên (migrated 0), folder migrated 1
+        assert data["sets_count"] == 0
         assert data["folders_count"] == 1
 
-        # 4. Xác nhận học phần và thư mục đã chuyển sang new_user
-        transferred_set = db.query(models.StudySet).filter(models.StudySet.id == "set_legacy_001").first()
-        assert transferred_set is not None
-        assert transferred_set.user_id == new_user.id
+        # 4. Xác nhận học phần của new_user KHÔNG bị xóa và được hợp nhất thẻ an toàn
+        preserved_set = db.query(models.StudySet).filter(
+            models.StudySet.id == "set_legacy_001",
+            models.StudySet.user_id == new_user.id,
+        ).first()
+        assert preserved_set is not None
+        assert preserved_set.user_id == new_user.id
+        assert preserved_set.title == "Bộ thẻ sẵn có của New User"
 
         transferred_folder = db.query(models.Folder).filter(models.Folder.id == "folder_legacy_001").first()
         assert transferred_folder is not None

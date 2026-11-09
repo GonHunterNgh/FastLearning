@@ -380,10 +380,10 @@ def test_permanent_folder_deletion_preserves_sets_and_records_tombstone(auth_use
 
 def test_default_folder_resurrection_after_deletion(auth_user):
     """
-    Kiểm tra chống silent failure:
-    Khi người dùng xóa DEFAULT_FOLDER_ID nhưng vẫn còn học phần mồ côi,
-    client tự tái tạo DEFAULT_FOLDER_ID thì backend PHẢI gỡ tombstone
-    và lưu thành công, KHÔNG được âm thầm drop.
+    Kiểm tra tôn trọng quyết định xóa thư mục mặc định (Mục 5 - Phương án 2):
+    Khi người dùng đã xóa folder-default:
+    - Backend lưu tombstone và KHÔNG được tự ý hồi sinh folder-default nếu không có restored_folder_ids.
+    - Chỉ khi người dùng bấm Hoàn tác (gửi restored_folder_ids) thì mới gỡ tombstone và khôi phục.
     """
     headers = {"Authorization": f"Bearer {auth_user['token']}"}
     user_id = auth_user["user_id"]
@@ -396,7 +396,7 @@ def test_default_folder_resurrection_after_deletion(auth_user):
     }, headers=headers)
     assert res_del.status_code == 200
 
-    # 2. Client gửi lại folder-default để chứa các set mồ côi
+    # 2. Đồng bộ gửi lại folder-default khi chưa có restored_folder_ids -> Backend phải bỏ qua (không hồi sinh)
     res_recreate = client.post("/api/sync/delta", json={
         "sets": [],
         "folders": [
@@ -405,19 +405,43 @@ def test_default_folder_resurrection_after_deletion(auth_user):
     }, headers=headers)
     assert res_recreate.status_code == 200
 
-    # 3. Backend PHẢI lưu thư mục, không được âm thầm drop
     db = SessionLocal()
     try:
         f = db.query(models.Folder).filter(
             models.Folder.user_id == user_id,
             models.Folder.id == "folder-default"
         ).first()
-        assert f is not None, "Thư mục mặc định tái tạo khi còn học phần không được phép bị tombstone nuốt chửng âm thầm!"
+        assert f is None, "Thư mục mặc định đã bị xóa không được phép hồi sinh nếu không có restored_folder_ids!"
         tombstone = db.query(models.DeletedFolder).filter(
             models.DeletedFolder.user_id == user_id,
             models.DeletedFolder.folder_id == "folder-default"
         ).first()
-        assert tombstone is None, "Tombstone folder-default phải được gỡ bỏ khi tái tạo!"
+        assert tombstone is not None, "Tombstone folder-default phải được giữ nguyên khi user đã xóa!"
+    finally:
+        db.close()
+
+    # 3. Khi client gửi restored_folder_ids (User bấm Hoàn tác) -> Backend gỡ tombstone và phục hồi
+    res_restore = client.post("/api/sync/delta", json={
+        "sets": [],
+        "folders": [
+            {"id": "folder-default", "name": "Thư mục mặc định", "color": "#4255ff", "setIds": ["set-preserve-1"]}
+        ],
+        "restored_folder_ids": ["folder-default"],
+    }, headers=headers)
+    assert res_restore.status_code == 200
+
+    db = SessionLocal()
+    try:
+        f = db.query(models.Folder).filter(
+            models.Folder.user_id == user_id,
+            models.Folder.id == "folder-default"
+        ).first()
+        assert f is not None, "Thư mục mặc định phải được phục hồi khi có restored_folder_ids!"
+        tombstone = db.query(models.DeletedFolder).filter(
+            models.DeletedFolder.user_id == user_id,
+            models.DeletedFolder.folder_id == "folder-default"
+        ).first()
+        assert tombstone is None, "Tombstone folder-default phải được xóa khi có restored_folder_ids!"
     finally:
         db.close()
 

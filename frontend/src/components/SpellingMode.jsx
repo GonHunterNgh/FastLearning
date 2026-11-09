@@ -527,11 +527,12 @@ export default function SpellingMode({
         <div className="srs-header-left">
           <button
             type="button"
-            className="btn btn-icon btn-ghost"
+            className="game-exit-btn"
             onClick={onBackToLearn}
-            title="Quay lại Flashcard"
+            title="Dừng luyện chính tả và quay lại Flashcard"
           >
-            <ArrowLeft size={18} />
+            <ArrowLeft size={16} />
+            <span>Thoát</span>
           </button>
           <div>
             <div className="srs-mode-badge" style={{ color: 'var(--accent-green)' }}>

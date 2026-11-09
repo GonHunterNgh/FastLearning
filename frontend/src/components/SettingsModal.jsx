@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Download, Smartphone, ArrowRightLeft, Trash2, UserCheck, ShieldAlert, Sparkles, RefreshCw, HardDrive } from 'lucide-react';
+import { X, Download, Smartphone, ArrowRightLeft, Trash2, UserCheck, ShieldAlert, Sparkles, RefreshCw, HardDrive, Clock } from 'lucide-react';
+import CustomTimePickerModal from './CustomTimePickerModal';
 import LegacyAccountMigrationModal from './LegacyAccountMigrationModal';
 import { deleteCurrentAccount, fetchUserData } from '../services/auth';
 import { useConfirm } from './ConfirmProvider';
-import { getAppSettings, saveAppSettings } from '../services/storage';
+import { getAppSettings, saveAppSettings, saveSets, saveFolders, SPEED_OPTIONS } from '../services/storage';
 import { stopAudio, playAudio, updateUserReminderTime } from '../services/api';
 import {
   KOKORO_VOICES,
@@ -96,7 +97,13 @@ export default function SettingsModal({
   const [isPushSubscribing, setIsPushSubscribing] = useState(false);
   const [pushMsg, setPushMsg] = useState('');
   const [reminderTimes, setReminderTimes] = useState(() => parseStoredReminderTimes());
+  const [pickingSlotIndex, setPickingSlotIndex] = useState(null);
   const reminderTime = reminderTimes[0] || '21:00';
+  const reminderSyncTimerRef = useRef(null);
+  const latestReminderTimesRef = useRef(reminderTimes);
+  useEffect(() => {
+    latestReminderTimesRef.current = reminderTimes;
+  }, [reminderTimes]);
   const [isAppInstalled, setIsAppInstalled] = useState(() => isRunningAsInstalledApp());
   const [installGuideType, setInstallGuideType] = useState(null); // 'android' | 'ios' | 'inapp' | null
   const [isMigrationOpen, setIsMigrationOpen] = useState(false);
@@ -111,6 +118,10 @@ export default function SettingsModal({
       const cloudData = await fetchUserData();
       if (cloudData && Array.isArray(cloudData.sets)) {
         if (cloudData.sets.length > 0) {
+          saveSets(cloudData.sets, currentUser?.id);
+          if (Array.isArray(cloudData.folders)) {
+            saveFolders(cloudData.folders, currentUser?.id);
+          }
           toast(`Đã tìm thấy và tải về ${cloudData.sets.length} học phần từ máy chủ!`, { type: 'success' });
           setTimeout(() => window.location.reload(), 500);
         } else {
@@ -206,12 +217,14 @@ export default function SettingsModal({
     const cleaned = Array.from(new Set(nextTimes.map((t) => String(t).trim()).filter((t) => Boolean(t) && !SYSTEM_FIXED_REMINDER_TIMES.includes(t)))).slice(0, MAX_CUSTOM_REMINDERS);
     if (cleaned.length === 0) return;
     setReminderTimes(cleaned);
+    latestReminderTimesRef.current = cleaned;
     handleChange('reminderTime', cleaned[0]);
     handleChange('reminderTimes', cleaned);
     try {
       const res = await updateUserReminderTime(cleaned);
       const savedList = Array.isArray(res?.reminder_times) && res.reminder_times.length > 0 ? res.reminder_times : cleaned;
       setReminderTimes(savedList);
+      latestReminderTimesRef.current = savedList;
       try {
         const u = JSON.parse(localStorage.getItem('quizfast_user_v1') || '{}');
         u.reminder_time = savedList[0];
@@ -221,8 +234,8 @@ export default function SettingsModal({
       if (pushStatus === 'granted') {
         ensurePushSubscription(currentUser?.id).catch((err) => console.warn(err));
       }
-      // Lược bỏ thông báo in ra màn hình gây phiền toái
-      setPushMsg('');
+      setPushMsg(`✅ Đã lưu giờ nhắc học: ${savedList.join(', ')}`);
+      toast(`✅ Đã lưu giờ nhắc học: ${savedList.join(', ')}`, { type: 'success' });
     } catch (err) {
       setPushMsg(`❌ ${err.message || 'Không lưu được giờ nhắc học.'}`);
       console.warn('Could not sync reminder times:', err);
@@ -235,18 +248,42 @@ export default function SettingsModal({
       setPushMsg(`⚠️ Khung giờ ${val} là giờ cố định của hệ thống. Vui lòng chọn giờ khác.`);
       return;
     }
-    if (reminderTimes.some((t, idx) => idx !== index && t === val)) {
+    const currentList = latestReminderTimesRef.current || reminderTimes;
+    if (currentList.some((t, idx) => idx !== index && t === val)) {
       setPushMsg(`⚠️ Khung giờ ${val} đã có sẵn. Vui lòng chọn giờ khác.`);
       return;
     }
     setPushMsg('');
-    const next = reminderTimes.map((t, idx) => (idx === index ? val : t));
-    // Cập nhật state nội bộ mượt mà, không gọi API hay re-render App để không bị văng picker trên iPhone
+    const next = currentList.map((t, idx) => (idx === index ? val : t));
     setReminderTimes(next);
+    latestReminderTimesRef.current = next;
+
+    // Tự động debounced sync 600ms chống mất dữ liệu khi iOS Safari không bắn blur
+    if (reminderSyncTimerRef.current) {
+      clearTimeout(reminderSyncTimerRef.current);
+    }
+    reminderSyncTimerRef.current = setTimeout(() => {
+      reminderSyncTimerRef.current = null;
+      syncReminderTimes(latestReminderTimesRef.current);
+    }, 600);
   };
 
   const handleSlotBlur = async () => {
-    await syncReminderTimes(reminderTimes);
+    if (reminderSyncTimerRef.current) {
+      clearTimeout(reminderSyncTimerRef.current);
+      reminderSyncTimerRef.current = null;
+    }
+    await syncReminderTimes(latestReminderTimesRef.current || reminderTimes);
+  };
+
+  const handleCustomTimeSave = async (newTime) => {
+    if (pickingSlotIndex === null || !newTime) return;
+    const currentList = latestReminderTimesRef.current || reminderTimes;
+    const next = currentList.map((t, idx) => (idx === pickingSlotIndex ? newTime : t));
+    setReminderTimes(next);
+    latestReminderTimesRef.current = next;
+    setPickingSlotIndex(null);
+    await syncReminderTimes(next);
   };
 
   const handleAddReminderSlot = async () => {
@@ -296,12 +333,21 @@ export default function SettingsModal({
   };
 
   const handleModalClose = () => {
+    if (reminderSyncTimerRef.current) {
+      clearTimeout(reminderSyncTimerRef.current);
+      reminderSyncTimerRef.current = null;
+      syncReminderTimes(latestReminderTimesRef.current || reminderTimes).catch((err) => console.warn(err));
+    }
     stopAllTestingAudio();
     onClose();
   };
 
   useEffect(() => {
     return () => {
+      if (reminderSyncTimerRef.current) {
+        clearTimeout(reminderSyncTimerRef.current);
+        reminderSyncTimerRef.current = null;
+      }
       stopAllTestingAudio();
     };
   }, [isOpen]);
@@ -553,10 +599,11 @@ export default function SettingsModal({
                   onChange={(e) => handleChange('speechRate', e.target.value)}
                   style={{ fontSize: 13, padding: '7px 10px' }}
                 >
-                  <option value="-20%">0.8x (Chậm)</option>
-                  <option value="-10%">0.9x</option>
-                  <option value="0%">1.0x (Chuẩn)</option>
-                  <option value="+20%">1.2x (Nhanh)</option>
+                  {SPEED_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -1003,24 +1050,30 @@ export default function SettingsModal({
                         Giờ nhắc {idx + 1} <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-secondary)' }}>• {getDaypartLabel(slotTime)}</span>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <input
-                          type="time"
-                          value={slotTime}
+                        <button
+                          type="button"
+                          onClick={() => setPickingSlotIndex(idx)}
                           aria-label={`Giờ nhắc riêng ${idx + 1}`}
-                          onChange={(e) => handleSlotTimeChange(idx, e.target.value)}
-                          onBlur={handleSlotBlur}
                           style={{
-                            width: '106px',
-                            padding: '4px 6px',
-                            fontSize: '13px',
-                            fontWeight: 600,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 6,
+                            minWidth: '106px',
+                            padding: '6px 10px',
+                            fontSize: '14px',
+                            fontWeight: 700,
                             borderRadius: 'var(--radius-sm)',
                             background: 'var(--bg-primary)',
                             color: 'var(--text-primary)',
                             border: '1px solid var(--border-color)',
+                            cursor: 'pointer',
                             textAlign: 'center',
                           }}
-                        />
+                        >
+                          <Clock size={13} color="#7282ff" />
+                          <span>{slotTime}</span>
+                        </button>
                         {reminderTimes.length > 1 && (
                           <button
                             type="button"
@@ -1264,6 +1317,17 @@ export default function SettingsModal({
           window.location.reload();
         }}
       />
+
+      {/* Modal chọn giờ nhắc riêng (In-App Custom Time Picker) */}
+      {pickingSlotIndex !== null && (
+        <CustomTimePickerModal
+          isOpen={pickingSlotIndex !== null}
+          initialTime={reminderTimes[pickingSlotIndex] || '21:00'}
+          existingTimes={reminderTimes}
+          onSave={handleCustomTimeSave}
+          onClose={() => setPickingSlotIndex(null)}
+        />
+      )}
     </div>
   );
 }

@@ -282,6 +282,29 @@ export default function LibraryHome({
               </form>
             )}
 
+            {/* Nút xem Tất cả học phần trên Sidebar Desktop */}
+            <div
+              className={`quizlet-sidebar-item-row ${!activeFolderId ? 'folder-active' : ''}`}
+              style={{ display: 'flex', alignItems: 'center', borderRadius: 8, marginBottom: 4 }}
+            >
+              <button
+                type="button"
+                className={`quizlet-sidebar-item ${!activeFolderId ? 'folder-active' : ''}`}
+                onClick={() => {
+                  if (onClearFolderFilter) onClearFolderFilter();
+                  else if (onOpenFolder) onOpenFolder(null);
+                }}
+                style={{ flex: 1, minWidth: 0, paddingRight: 4 }}
+                title="Xem tất cả học phần của bạn"
+              >
+                <Layers size={18} color={!activeFolderId ? 'var(--accent-blue)' : 'var(--text-secondary)'} />
+                <span className="quizlet-sidebar-folder-name" style={{ fontWeight: !activeFolderId ? 700 : 500 }}>
+                  Tất cả học phần
+                </span>
+                <span className="quizlet-sidebar-folder-count">{sets.length}</span>
+              </button>
+            </div>
+
             {folders.length === 0 && (
               <div style={{ fontSize: 12, color: 'var(--text-secondary)', padding: '6px 8px' }}>
                 Bạn chưa có thư mục nào. Hãy tạo thư mục đầu tiên để bắt đầu thêm học phần!
@@ -321,8 +344,16 @@ export default function LibraryHome({
                   <button
                     type="button"
                     className={`quizlet-sidebar-item ${isSelected ? 'folder-active' : ''}`}
-                    onClick={() => onOpenFolder && onOpenFolder(f.id)}
+                    onClick={() => {
+                      if (isSelected) {
+                        if (onClearFolderFilter) onClearFolderFilter();
+                        else if (onOpenFolder) onOpenFolder(null);
+                      } else {
+                        onOpenFolder && onOpenFolder(f.id);
+                      }
+                    }}
                     style={{ flex: 1, minWidth: 0, paddingRight: 4 }}
+                    title={isSelected ? 'Bấm để bỏ lọc (Xem tất cả)' : `Mở thư mục ${f.name}`}
                   >
                     <Folder size={18} color={isSelected ? 'var(--accent-blue)' : (f.color || 'currentColor')} />
                     <span className="quizlet-sidebar-folder-name">{f.name}</span>

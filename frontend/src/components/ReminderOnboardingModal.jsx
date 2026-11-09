@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Bell, Clock, Share } from 'lucide-react';
+import CustomTimePickerModal from './CustomTimePickerModal';
 import {
   requestAndSubscribePush,
   needsPwaInstallGuide,
@@ -17,6 +18,7 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
   const [isWorking, setIsWorking] = useState(false);
   const [errMsg, setErrMsg] = useState('');
   const [reminderTimes, setReminderTimes] = useState(['21:00']);
+  const [pickingSlotIndex, setPickingSlotIndex] = useState(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -65,6 +67,12 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
       return;
     }
     setReminderTimes((prev) => prev.map((t, i) => (i === index ? val : t)));
+  };
+
+  const handleCustomTimeSave = (newTime) => {
+    if (pickingSlotIndex === null || !newTime) return;
+    handleSlotChange(pickingSlotIndex, newTime);
+    setPickingSlotIndex(null);
   };
 
   const handleAddSlot = () => {
@@ -203,21 +211,27 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
                   <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', minWidth: 46 }}>
                     Lần {idx + 1}:
                   </span>
-                  <input
-                    type="time"
-                    value={tVal}
-                    onChange={(e) => handleSlotChange(idx, e.target.value)}
+                  <button
+                    type="button"
+                    onClick={() => setPickingSlotIndex(idx)}
+                    aria-label={`Giờ nhắc ${idx + 1}: ${tVal}`}
                     style={{
-                      padding: '8px 12px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '8px 16px',
                       fontSize: 16,
                       fontWeight: 700,
                       borderRadius: 'var(--radius-md)',
                       background: 'var(--bg-secondary)',
                       color: 'var(--text-primary)',
                       border: '1px solid var(--border-color)',
-                      textAlign: 'center',
+                      cursor: 'pointer',
+                      minWidth: '100px',
                     }}
-                  />
+                  >
+                    {tVal}
+                  </button>
                   {reminderTimes.length > 1 && (
                     <button
                       type="button"
@@ -252,6 +266,16 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
               {isWorking ? 'Đang lưu...' : 'Xong, vào học! 🚀'}
             </button>
           </>
+        )}
+
+        {pickingSlotIndex !== null && (
+          <CustomTimePickerModal
+            isOpen={pickingSlotIndex !== null}
+            initialTime={reminderTimes[pickingSlotIndex] || '21:00'}
+            existingTimes={reminderTimes}
+            onSave={handleCustomTimeSave}
+            onClose={() => setPickingSlotIndex(null)}
+          />
         )}
       </div>
     </div>

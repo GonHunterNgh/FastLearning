@@ -69,11 +69,12 @@ test('SettingsModal.jsx: Ẩn hoàn toàn tiến trình cài đặt tải AI, x�
   assert.doesNotMatch(settingsContent, /Đã sẵn sàng ngoại tuyến/, 'Đã xóa hoàn toàn nhãn Đã sẵn sàng ngoại tuyến thừa thãi');
 });
 
-test('LearnMode.jsx: Nút Hoàn tác (RotateCcw) nằm ở quizlet-ctrl-left (bên trái nút Chưa thuộc) chống dính nút trên mobile', () => {
-  // Nút RotateCcw nằm bên trong khối quizlet-ctrl-left
+test('LearnMode.jsx: Nút Hoàn tác (RotateCcw) và Xáo trộn (Shuffle) nằm ở quizlet-ctrl-left, bên phải có Cài đặt', () => {
+  // Nút RotateCcw và Shuffle nằm bên trong khối quizlet-ctrl-left
   assert.match(learnContent, /<div className="quizlet-ctrl-side quizlet-ctrl-left">\s*<button[^>]*btn-card-undo[^>]*>[\s\S]*?<RotateCcw/s, 'Nút Hoàn tác phải nằm ở cụm quizlet-ctrl-left');
-  // Cụm quizlet-ctrl-right chỉ chứa Shuffle và Maximize2
-  assert.match(learnContent, /<div className="quizlet-ctrl-side quizlet-ctrl-right">\s*<button[^>]*handleShuffle[\s\S]*?<Maximize2/s, 'Cụm bên phải chỉ còn Shuffle và Maximize2');
+  assert.match(learnContent, /<div className="quizlet-ctrl-side quizlet-ctrl-left">[\s\S]*?<Shuffle/s, 'Nút Xáo trộn phải nằm ở cụm quizlet-ctrl-left');
+  // Cụm quizlet-ctrl-right chứa Settings
+  assert.match(learnContent, /<div className="quizlet-ctrl-side quizlet-ctrl-right">[\s\S]*?<Settings/s, 'Cụm bên phải chứa Settings');
 });
 
 test('index.css: CSS cho .srs-round-btn, .quizlet-control-bar, dark/light mode và responsive', () => {

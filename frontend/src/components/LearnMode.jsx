@@ -792,9 +792,12 @@ function LearnMode({
         }
       }, 220);
     } else {
-      // Released without reaching threshold or vertical scroll -> Smooth spring back to center
+      // Released without reaching threshold or vertical scroll:
+      // CHỈ gắn transition & transform spring-back nếu thẻ thật sự đã bị kéo ngang
+      const hasDragged = isHorizontalSwipe && currentDrag !== 0;
       dragOffsetRef.current = 0;
-      if (cardInnerRef.current) {
+
+      if (hasDragged && cardInnerRef.current) {
         cardInnerRef.current.style.transition = 'transform 0.3s cubic-bezier(0.2, 0, 0, 1)';
         cardInnerRef.current.style.transform = isFlippedRef.current ? 'rotateY(180deg)' : 'translateX(0px) rotate(0deg)';
         cardInnerRef.current.classList.remove('swipe-tint-right', 'swipe-tint-left');
@@ -804,11 +807,19 @@ function LearnMode({
             cardInnerRef.current.style.transform = '';
           }
         }, 300);
-      }
-      setTimeout(() => {
+        setTimeout(() => {
+          touchMovedRef.current = false;
+          touchDirectionRef.current = null;
+        }, 60);
+      } else {
+        // Chạm thuần (Tap) hoặc cuộn dọc -> KHÔNG gắn inline style nào đè class lật thẻ (.is-flipped),
+        // dọn sạch ref ngay lập tức để handleCardClick chạy ngay sau đó lật thẻ 0ms delay!
         touchMovedRef.current = false;
         touchDirectionRef.current = null;
-      }, 60);
+        if (cardInnerRef.current) {
+          cardInnerRef.current.classList.remove('swipe-tint-right', 'swipe-tint-left');
+        }
+      }
     }
 
     touchStartXRef.current = null;
