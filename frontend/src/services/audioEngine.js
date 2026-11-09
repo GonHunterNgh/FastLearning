@@ -85,6 +85,15 @@ export class AudioEngine {
       });
     }
 
+    // Khi model tải xong hoặc reset về ready: dọn dẹp negative cache lỗi để thử lại Kokoro
+    if (kokoroClient && typeof kokoroClient.subscribe === 'function') {
+      this._unsubKokoroStatus = kokoroClient.subscribe((status) => {
+        if (status === 'ready') {
+          this.clearKokoroErrorCache();
+        }
+      });
+    }
+
     if (typeof window !== 'undefined') {
       this.initAutoUnlock();
       this.initMobilePriming();
@@ -224,6 +233,9 @@ export class AudioEngine {
     if (this.audioBufferCache && typeof this.audioBufferCache.clear === 'function') {
       this.audioBufferCache.clear();
     }
+    if (this._kokoroErrorCache) {
+      this._kokoroErrorCache.clear();
+    }
     this._mobilePrimed = false;
     this._needsContextRebirth = false;
     if (this._dummyAudio) {
@@ -232,6 +244,12 @@ export class AudioEngine {
         this._dummyAudio.src = '';
       } catch (_) {}
       this._dummyAudio = null;
+    }
+  }
+
+  clearKokoroErrorCache() {
+    if (this._kokoroErrorCache) {
+      this._kokoroErrorCache.clear();
     }
   }
 
@@ -724,6 +742,9 @@ export class AudioEngine {
       this.audioBufferCache.clear();
       this.blobCache.clear();
       this.prefetchedCacheKeys.clear();
+      if (this._kokoroErrorCache) {
+        this._kokoroErrorCache.clear();
+      }
     }
 
     if (!voiceChanged && !kokoroChanged && !this.isTrialMode) return;
@@ -1176,21 +1197,21 @@ export class AudioEngine {
     this.activeAbortController = abortController;
 
     // Tìm buffer hoặc blob cache (ưu tiên đúng voice/emotion key để tránh lẫn giọng)
-    const effectiveBufferKey = useKokoro
-      ? (this.audioBufferCache.has(kokoroKey) ? kokoroKey : cacheKey)
-      : (this.audioBufferCache.has(azureKey) ? azureKey : cacheKey);
-    const existingBlobUrl = this.blobCache.get(effectiveBufferKey) || (useKokoro ? this.blobCache.get(kokoroKey) : this.blobCache.get(azureKey)) || null;
+    const hasKokoroError = Boolean(this._kokoroErrorCache && this._kokoroErrorCache.has(kokoroKey));
+    const targetKey = (useKokoro && !hasKokoroError) ? kokoroKey : azureKey;
+    const effectiveBufferKey = this.audioBufferCache.has(targetKey) ? targetKey : (this.audioBufferCache.has(cacheKey) ? cacheKey : targetKey);
+    const existingBlobUrl = this.blobCache.get(targetKey) || this.blobCache.get(cacheKey) || null;
 
     if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(effectiveBufferKey)) {
       if (currentToken !== this.playbackToken) return;
-      return this._playFromBuffer(effectiveBufferKey, useKokoro, numericSpeed, audioCtx, existingBlobUrl);
+      return this._playFromBuffer(effectiveBufferKey, (effectiveBufferKey === kokoroKey), numericSpeed, audioCtx, existingBlobUrl);
     }
 
-    let audioUrl = this.blobCache.get(effectiveBufferKey) || (useKokoro ? this.blobCache.get(kokoroKey) : this.blobCache.get(azureKey)) || null;
+    let audioUrl = existingBlobUrl;
 
-    if (!audioUrl && this.inFlightAudioPromises.has(cacheKey)) {
+    if (!audioUrl && this.inFlightAudioPromises.has(targetKey)) {
       try {
-        audioUrl = await this.inFlightAudioPromises.get(cacheKey);
+        audioUrl = await this.inFlightAudioPromises.get(targetKey);
       } catch (e) {
         console.warn('In-flight audio wait failed:', e);
       }
@@ -1200,7 +1221,7 @@ export class AudioEngine {
 
     if (!audioUrl) {
       const fetchPromise = (async () => {
-        if (useKokoro) {
+        if (useKokoro && !hasKokoroError) {
           try {
             // synthesize() với isPrefetch = false:
             // 1. Nếu từ đó đang gen dở trong worker ngầm: gắn Promise dùng chung ngay
@@ -1220,8 +1241,10 @@ export class AudioEngine {
             const kokoroPromise = kokoroClient.synthesize(text, kokoroVoice, rate, false, kokoroEmotion);
             const timeoutPromise = new Promise((_, reject) => {
               timeoutId = setTimeout(() => {
-                if (kokoroClient && typeof kokoroClient.clearPrefetchQueue === 'function') {
-                  kokoroClient.clearPrefetchQueue({ keepInFlight: true });
+                if (currentToken === this.playbackToken) {
+                  if (kokoroClient && typeof kokoroClient.clearPrefetchQueue === 'function') {
+                    kokoroClient.clearPrefetchQueue({ keepInFlight: true });
+                  }
                 }
                 reject(new Error('KOKORO_SYNTHESIS_TIMEOUT'));
               }, timeoutMs);
@@ -1233,10 +1256,17 @@ export class AudioEngine {
               if (timeoutId) clearTimeout(timeoutId);
             }
             if (currentToken !== this.playbackToken) return null;
+            if (this._kokoroErrorCache && this._kokoroErrorCache.has(kokoroKey)) {
+              this._kokoroErrorCache.delete(kokoroKey);
+            }
             const createdUrl = await this.ingestAudioBlob(text, kokoroVoice, blob, true, cacheKey, { numericSpeed, emotion: kokoroEmotion });
             return createdUrl;
           } catch (kokoroErr) {
-            // Fast fallback to server voice without noisy console logs
+            // Ghi nhận lỗi thật sự từ worker để không hammer lại Azure; bỏ qua timeout tạm thời
+            if (kokoroErr && kokoroErr.message !== 'KOKORO_SYNTHESIS_TIMEOUT') {
+              this._kokoroErrorCache = this._kokoroErrorCache || new Set();
+              this._kokoroErrorCache.add(kokoroKey);
+            }
           }
         }
 
@@ -1281,9 +1311,6 @@ export class AudioEngine {
           try {
             const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
             this.audioBufferCache.set(azureKey, decoded);
-            if (useKokoro) {
-              this.audioBufferCache.set(kokoroKey, decoded);
-            }
           } catch (decodeErr) {
             console.warn('AudioContext decodeAudioData error:', decodeErr);
           }
@@ -1295,9 +1322,6 @@ export class AudioEngine {
             const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
             createdUrl = URL.createObjectURL(blob);
             this.blobCache.set(azureKey, createdUrl);
-            if (useKokoro) {
-              this.blobCache.set(kokoroKey, createdUrl);
-            }
 
             // TUYỆT ĐỐI CHỈ lưu vào azureKey: Không lưu âm thanh Azure vào kokoroKey để tránh lẫn giọng
             saveLocalAudio(azureKey, azureVoice, text.trim(), blob).catch(() => {});
@@ -1307,17 +1331,19 @@ export class AudioEngine {
         return createdUrl;
       })();
 
-      this.inFlightAudioPromises.set(cacheKey, fetchPromise);
+      this.inFlightAudioPromises.set(targetKey, fetchPromise);
       try {
         audioUrl = await fetchPromise;
       } finally {
-        this.inFlightAudioPromises.delete(cacheKey);
+        this.inFlightAudioPromises.delete(targetKey);
       }
     }
 
     if (currentToken !== this.playbackToken) return;
 
-    if (audioCtx && audioCtx.state !== 'running' && this.audioBufferCache.has(cacheKey)) {
+    const playBufferKey = this.audioBufferCache.has(targetKey) ? targetKey : (this.audioBufferCache.has(cacheKey) ? cacheKey : null);
+
+    if (audioCtx && audioCtx.state !== 'running' && playBufferKey) {
       try {
         await audioCtx.resume();
         this.needsResumeOnUserGesture = false;
@@ -1331,8 +1357,8 @@ export class AudioEngine {
 
     if (currentToken !== this.playbackToken) return;
 
-    if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(cacheKey)) {
-      return this._playFromBuffer(cacheKey, useKokoro, numericSpeed, audioCtx, audioUrl);
+    if (audioCtx && audioCtx.state === 'running' && playBufferKey) {
+      return this._playFromBuffer(playBufferKey, (playBufferKey === kokoroKey), numericSpeed, audioCtx, audioUrl);
     }
 
     if (!audioUrl || currentToken !== this.playbackToken) return;

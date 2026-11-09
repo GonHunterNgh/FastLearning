@@ -505,3 +505,73 @@ test('K4: play() của user timeout phải gọi clearPrefetchQueue({ keepInFlig
               kokoroClient.clearPrefetchQueue = orig.clear; restoreAll(snap); }
 
 });
+
+test('F1: Azure fallback never populates kokoroKey cache and error marks are transient in RAM', async () => {
+  const snap = snapshotGlobals(); mockLocalStorage(); stubAudio([]);
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(8) });
+  const { kokoroClient } = await import('../src/services/kokoroClient.js');
+  const engine = new AudioEngine();
+  const orig = { status: kokoroClient.status, synthesize: kokoroClient.synthesize };
+
+  try {
+    kokoroClient.status = 'ready';
+    kokoroClient.synthesize = async () => { throw new Error('Worker OOM'); };
+    await engine.play('f1-test-word', { kokoroTimeoutMs: 100 });
+
+    const speed = rateToKokoroSpeed('0%', 'articulate');
+    const kokoroKey = engine.getKokoroBufferKey('f1-test-word', 'bf_emma', speed, 'articulate');
+    const azureVoice = engine.activeVoice || 'en-GB-SoniaNeural';
+    const azureKey = engine.getCacheKey('f1-test-word', azureVoice, '0%');
+
+    assert.equal(engine.blobCache.has(kokoroKey), false, 'kokoroKey must not have Azure blob');
+    assert.equal(engine.audioBufferCache.has(kokoroKey), false, 'kokoroKey must not have Azure audioBuffer');
+    assert.equal(engine.blobCache.has(azureKey), true, 'azureKey must have Azure blob');
+    assert.ok(engine._kokoroErrorCache.has(kokoroKey), '_kokoroErrorCache records worker error in RAM');
+
+    // When model recovers and error cache is cleared, synthesize succeeds and kokoroKey is populated
+    kokoroClient.synthesize = async () => new Blob([new Uint8Array(8)], { type: 'audio/wav' });
+    engine.AudioContextClass = class {
+      constructor() { this.state = 'running'; this.destination = {}; }
+      async decodeAudioData() { return { duration: 1 }; }
+      createBufferSource() {
+        return { buffer: null, playbackRate: { value: 1 }, connect() {}, disconnect() {}, stop() {}, start() { queueMicrotask(() => this.onended && this.onended()); } };
+      }
+    };
+    engine.audioCtx = new engine.AudioContextClass();
+    engine.clearKokoroErrorCache();
+    await engine.play('f1-test-word');
+    assert.equal(engine._kokoroErrorCache.has(kokoroKey), false, '_kokoroErrorCache mark cleared on synthesis success');
+    assert.equal(engine.audioBufferCache.has(kokoroKey), true, 'kokoroKey now cached with Kokoro audioBuffer');
+  } finally {
+    kokoroClient.status = orig.status;
+    kokoroClient.synthesize = orig.synthesize;
+    restoreAll(snap);
+  }
+});
+
+test('F2: Synthesis timeout callback does not clear queue if token has changed', async () => {
+  const snap = snapshotGlobals(); mockLocalStorage(); stubAudio([]);
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(8) });
+  const { kokoroClient } = await import('../src/services/kokoroClient.js');
+  const engine = new AudioEngine();
+  const orig = { status: kokoroClient.status, synthesize: kokoroClient.synthesize, clear: kokoroClient.clearPrefetchQueue.bind(kokoroClient) };
+  let clearCalls = 0;
+
+  try {
+    kokoroClient.status = 'ready';
+    kokoroClient.synthesize = () => new Promise((_, rej) => setTimeout(() => rej(new Error('KOKORO_SYNTHESIS_TIMEOUT')), 50));
+    kokoroClient.clearPrefetchQueue = () => { clearCalls++; };
+
+    const p = engine.play('stale-word', { kokoroTimeoutMs: 20 });
+    engine.stop();
+    await p.catch(() => {});
+    await new Promise(r => setTimeout(r, 40));
+
+    assert.equal(clearCalls, 0, 'Timeout timer of stale playback must not clear prefetch queue of new card');
+  } finally {
+    kokoroClient.status = orig.status;
+    kokoroClient.synthesize = orig.synthesize;
+    kokoroClient.clearPrefetchQueue = orig.clear;
+    restoreAll(snap);
+  }
+});
