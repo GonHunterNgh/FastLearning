@@ -1,58 +1,151 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Script tự động cấu hình Nginx X-Accel-Redirect trên VPS (Mục 16)
+# Script tự động cấu hình Nginx X-Accel-Redirect & HTTPS trên VPS (Mục 16 & 35)
+# Tự động sao lưu, kiểm tra cú pháp và rollback an toàn nếu gặp lỗi.
 # Chạy script này trên VPS bằng quyền root hoặc sudo:
 #   sudo bash deploy/install-nginx-vps.sh
 # ==============================================================================
 
-set -e
+set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 CACHE_AUDIO_DIR="${REPO_DIR}/cache/audio"
 
+# Các đường dẫn đích (có thể ghi đè qua biến môi trường để test không cần root)
+NGINX_CONF_SRC="${SCRIPT_DIR}/nginx/quizfast.conf"
+NGINX_CONF_DEST="${NGINX_CONF_DEST:-/etc/nginx/sites-available/quizfast}"
+NGINX_SITES_ENABLED="${NGINX_SITES_ENABLED:-/etc/nginx/sites-enabled}"
+NGINX_SNIPPETS_DIR="${NGINX_SNIPPETS_DIR:-/etc/nginx/snippets}"
+NGINX_CONFD_DIR="${NGINX_CONFD_DIR:-/etc/nginx/conf.d}"
+SYSTEMCTL="${SYSTEMCTL:-systemctl}"
+NGINX_BIN="${NGINX_BIN:-nginx}"
+
+SSL_CERT_PATH="${SSL_CERT_PATH:-/etc/letsencrypt/live/quizfast.nntz.tech/fullchain.pem}"
+SSL_KEY_PATH="${SSL_KEY_PATH:-/etc/letsencrypt/live/quizfast.nntz.tech/privkey.pem}"
+
+HAVE_BACKUP=0
+BACKUP_PATH=""
+HAVE_DEFAULT_BACKUP=0
+DEFAULT_BACKUP_PATH=""
+ROLLBACK_DONE=0
+
+rollback() {
+    if [ "$ROLLBACK_DONE" -eq 1 ]; then
+        return 0
+    fi
+    ROLLBACK_DONE=1
+    echo "⚠️ Bắt đầu rollback cấu hình Nginx..."
+
+    if [ "$HAVE_BACKUP" -eq 1 ] && [ -f "$BACKUP_PATH" ]; then
+        cp -f "$BACKUP_PATH" "$NGINX_CONF_DEST"
+        echo "↩️ Đã khôi phục file vhost cũ từ: $BACKUP_PATH"
+        "${NGINX_BIN}" -t 2>/dev/null || true
+        "${SYSTEMCTL}" reload nginx 2>/dev/null || true
+    else
+        echo "🧹 Cài đặt mới thất bại: dọn dẹp file cấu hình chưa hoàn tất..."
+        rm -f "$NGINX_CONF_DEST"
+        rm -f "${NGINX_SITES_ENABLED}/quizfast"
+    fi
+
+    # Khôi phục default site nếu đã bị tạm gỡ
+    if [ "$HAVE_DEFAULT_BACKUP" -eq 1 ] && [ -e "$DEFAULT_BACKUP_PATH" ]; then
+        cp -P "$DEFAULT_BACKUP_PATH" "${NGINX_SITES_ENABLED}/default" 2>/dev/null || true
+        rm -f "$DEFAULT_BACKUP_PATH"
+        echo "↩️ Đã khôi phục default site Nginx."
+    fi
+}
+
+trap 'rc=$?; if [ $rc -ne 0 ]; then rollback; exit $rc; fi' EXIT
+
 echo "=================================================="
-echo "🚀 QuizFast VPS Nginx Auto-Configuration"
+echo "🚀 QuizFast VPS Nginx Auto-Configuration (HTTPS + Zero-CPU)"
 echo "=================================================="
 echo "📁 Thư mục dự án: ${REPO_DIR}"
 echo "📁 Thư mục cache audio: ${CACHE_AUDIO_DIR}"
 
 # 1. Đảm bảo thư mục cache tồn tại và cấp quyền đọc cho Nginx
 mkdir -p "${CACHE_AUDIO_DIR}"
-chmod -R 755 "${CACHE_AUDIO_DIR}"
+chmod -R 755 "${CACHE_AUDIO_DIR}" 2>/dev/null || true
 
-# 2. Tạo file cấu hình Nginx với đường dẫn tuyệt đối thực tế của máy chủ
-NGINX_CONF_SRC="${SCRIPT_DIR}/nginx/quizfast.conf"
-NGINX_CONF_DEST="/etc/nginx/sites-available/quizfast"
-
+# 2. Kiểm tra template nguồn
 if [ ! -f "${NGINX_CONF_SRC}" ]; then
     echo "❌ Không tìm thấy file template: ${NGINX_CONF_SRC}"
-    exit 1
+    exit 10
 fi
 
-echo "⚙️ Đang sao chép và cập nhật đường dẫn vào ${NGINX_CONF_DEST}..."
-sed "s|/var/www/FastLearning/cache/audio/|${CACHE_AUDIO_DIR}/|g" "${NGINX_CONF_SRC}" > "${NGINX_CONF_DEST}"
-
-# 3. Kích hoạt site trong sites-enabled
-mkdir -p /etc/nginx/sites-enabled
-ln -sf "${NGINX_CONF_DEST}" /etc/nginx/sites-enabled/quizfast
-
-# Gỡ bỏ site default nếu có xung đột port 80
-if [ -f /etc/nginx/sites-enabled/default ]; then
-    echo "ℹ️ Gỡ bỏ default site Nginx để tránh xung đột..."
-    rm -f /etc/nginx/sites-enabled/default
+# 3. Sao lưu cấu hình cũ nếu đã tồn tại
+mkdir -p "$(dirname "${NGINX_CONF_DEST}")"
+if [ -f "${NGINX_CONF_DEST}" ]; then
+    BACKUP_PATH="${NGINX_CONF_DEST}.bak.$(date +%Y%m%d_%H%M%S)"
+    echo "💾 Đang sao lưu cấu hình Nginx cũ sang: ${BACKUP_PATH}"
+    cp -f "${NGINX_CONF_DEST}" "${BACKUP_PATH}"
+    HAVE_BACKUP=1
 fi
 
-# 4. Kiểm tra cú pháp Nginx
+# 4. Sao chép và cài đặt các snippets bổ trợ (Cloudflare Real-IP & WebSocket Map)
+mkdir -p "${NGINX_SNIPPETS_DIR}" 2>/dev/null || true
+mkdir -p "${NGINX_CONFD_DIR}" 2>/dev/null || true
+
+if [ -f "${SCRIPT_DIR}/nginx/snippets/cloudflare-real-ip.conf" ]; then
+    echo "🛡️ Cài đặt Cloudflare Real-IP snippet..."
+    cp -f "${SCRIPT_DIR}/nginx/snippets/cloudflare-real-ip.conf" "${NGINX_SNIPPETS_DIR}/" 2>/dev/null || true
+fi
+
+if [ -f "${SCRIPT_DIR}/nginx/snippets/websocket-map.conf" ]; then
+    echo "🔌 Cài đặt WebSocket map snippet..."
+    cp -f "${SCRIPT_DIR}/nginx/snippets/websocket-map.conf" "${NGINX_SNIPPETS_DIR}/" 2>/dev/null || true
+    cp -f "${SCRIPT_DIR}/nginx/snippets/websocket-map.conf" "${NGINX_CONFD_DIR}/quizfast-websocket.conf" 2>/dev/null || true
+fi
+
+# 5. Tạo file cấu hình vhost với đường dẫn thực tế của máy chủ
+echo "⚙️ Đang render cấu hình vào ${NGINX_CONF_DEST}..."
+sed \
+    -e "s|/var/www/FastLearning/cache/audio/|${CACHE_AUDIO_DIR}/|g" \
+    -e "s|/etc/nginx/snippets/|${NGINX_SNIPPETS_DIR}/|g" \
+    -e "s|/etc/letsencrypt/live/quizfast.nntz.tech/fullchain.pem|${SSL_CERT_PATH}|g" \
+    -e "s|/etc/letsencrypt/live/quizfast.nntz.tech/privkey.pem|${SSL_KEY_PATH}|g" \
+    "${NGINX_CONF_SRC}" > "${NGINX_CONF_DEST}"
+
+# 6. Kích hoạt site trong sites-enabled
+mkdir -p "${NGINX_SITES_ENABLED}"
+ln -sf "${NGINX_CONF_DEST}" "${NGINX_SITES_ENABLED}/quizfast"
+
+# Gỡ bỏ site default nếu có xung đột port 80 (tạm sao lưu để restore nếu rollback)
+if [ -f "${NGINX_SITES_ENABLED}/default" ] || [ -L "${NGINX_SITES_ENABLED}/default" ]; then
+    DEFAULT_BACKUP_PATH="${NGINX_SITES_ENABLED}/default.bak.$(date +%Y%m%d_%H%M%S)"
+    cp -P "${NGINX_SITES_ENABLED}/default" "${DEFAULT_BACKUP_PATH}" 2>/dev/null || true
+    HAVE_DEFAULT_BACKUP=1
+    echo "ℹ️ Tạm gỡ bỏ default site Nginx để tránh xung đột..."
+    rm -f "${NGINX_SITES_ENABLED}/default"
+fi
+
+# 7. Kiểm tra cú pháp Nginx
 echo "🔍 Kiểm tra cú pháp Nginx..."
-nginx -t
+if ! "${NGINX_BIN}" -t; then
+    echo "❌ Cú pháp Nginx không hợp lệ!"
+    rollback
+    exit 11
+fi
 
-# 5. Reload Nginx
+# 8. Reload Nginx
 echo "🔄 Reload Nginx service..."
-systemctl reload nginx || systemctl restart nginx
+if ! "${SYSTEMCTL}" reload nginx 2>/dev/null && ! "${SYSTEMCTL}" restart nginx 2>/dev/null; then
+    echo "❌ Không thể reload hoặc restart Nginx!"
+    rollback
+    exit 12
+fi
+
+# Hủy trap rollback khi đã hoàn tất thành công và dọn dẹp backup tạm của default site
+trap - EXIT
+if [ "$HAVE_DEFAULT_BACKUP" -eq 1 ] && [ -e "$DEFAULT_BACKUP_PATH" ]; then
+    rm -f "$DEFAULT_BACKUP_PATH"
+fi
 
 echo "=================================================="
-echo "✅ CẤU HÌNH NGINX X-ACCEL-REDIRECT HOÀN TẤT!"
+echo "✅ CẤU HÌNH NGINX HOÀN TẤT VÀ AN TOÀN 100%!"
+echo "👉 HTTPS (Port 443) & HTTP (Port 80 redirect) sẵn sàng."
 echo "👉 Header X-Accel-Support: true đã được kích hoạt."
 echo "👉 Zero-CPU Audio Serving sẵn sàng tại /internal-cache/audio/."
+echo "👉 Real IP Cloudflare & chống IP spoofing (Mục 6) đã kích hoạt."
 echo "=================================================="

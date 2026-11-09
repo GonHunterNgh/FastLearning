@@ -7,6 +7,67 @@ from functools import wraps
 from typing import Callable, Dict, List, Optional
 from fastapi import Request, HTTPException, status
 
+def resolve_client_ip(request: Request) -> str:
+    """
+    Trích xuất địa chỉ IP thực của client theo chuẩn Defense in Depth:
+    - Chỉ tin các header proxy (X-Real-IP, CF-Connecting-IP, X-Forwarded-For) khi kết nối
+      trực tiếp (direct peer) tới từ loopback (127.0.0.1, ::1) hoặc testclient (môi trường test).
+    - Khi kết nối trực tiếp từ Internet công cộng hoặc LAN, tuyệt đối KHÔNG tin các header proxy
+      do client gửi lên để chống spoofing vượt rate limit hoặc xoay lockout đăng nhập.
+    """
+    if not request.client or not request.client.host:
+        return "unknown"
+
+    direct = request.client.host.strip()
+    is_trusted_hop = False
+
+    if direct == "testclient":
+        is_trusted_hop = True
+    else:
+        try:
+            ip_obj = ipaddress.ip_address(direct)
+            is_trusted_hop = ip_obj.is_loopback
+        except ValueError:
+            is_trusted_hop = False
+
+    if is_trusted_hop:
+        # 1. X-Real-IP từ Nginx reverse proxy (sau module real_ip, Nginx ghi đè $remote_addr)
+        real_ip = request.headers.get("x-real-ip")
+        if real_ip and real_ip.strip():
+            clean_real = real_ip.strip()
+            try:
+                ipaddress.ip_address(clean_real)
+                return clean_real
+            except ValueError:
+                pass
+
+        # 2. Cloudflare header khi đứng sau Cloudflare proxy (nếu X-Real-IP không có)
+        cf_ip = request.headers.get("cf-connecting-ip")
+        if cf_ip and cf_ip.strip():
+            clean_cf = cf_ip.strip()
+            try:
+                ipaddress.ip_address(clean_cf)
+                return clean_cf
+            except ValueError:
+                pass
+
+        # 3. X-Forwarded-For: duyệt từ phần tử đầu tiên (client-origin ban đầu)
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+            for p in parts:
+                try:
+                    ipaddress.ip_address(p)
+                    return p
+                except ValueError:
+                    continue
+
+    if direct:
+        return direct
+
+    return "unknown"
+
+
 class SlidingWindowRateLimiter:
     """
     Bộ giới hạn tần suất request (Rate Limiter) sử dụng thuật toán Sliding Window.
@@ -25,51 +86,7 @@ class SlidingWindowRateLimiter:
 
     def get_client_ip(self, request: Request) -> str:
         """Trích xuất địa chỉ IP thực của client an toàn kể cả khi đứng sau Proxy / Cloudflare / Render."""
-        direct = request.client.host.strip() if request.client and request.client.host else ""
-        # Chỉ tin header proxy khi kết nối trực tiếp tới từ mạng nội bộ (Render/Cloudflare/proxy),
-        # nếu không attacker tự gửi X-Forwarded-For giả để xoay IP né limit.
-        try:
-            from_proxy = (not direct) or ipaddress.ip_address(direct).is_private or ipaddress.ip_address(direct).is_loopback
-        except ValueError:
-            # direct không phải IP (ví dụ hostname "testclient" của TestClient) → coi như dev sau proxy, tin XFF.
-            from_proxy = True
-
-        if from_proxy:
-            # 1. X-Real-IP từ reverse proxy (Nginx / Ingress luôn ghi đè từ $remote_addr, client không thể spoof)
-            real_ip = request.headers.get("x-real-ip")
-            if real_ip and real_ip.strip():
-                clean_real = real_ip.strip()
-                try:
-                    ipaddress.ip_address(clean_real)
-                    return clean_real
-                except ValueError:
-                    pass
-
-            # 2. Cloudflare header khi đứng sau Cloudflare proxy
-            cf_ip = request.headers.get("cf-connecting-ip")
-            if cf_ip and cf_ip.strip():
-                clean_cf = cf_ip.strip()
-                try:
-                    ipaddress.ip_address(clean_cf)
-                    return clean_cf
-                except ValueError:
-                    pass
-
-            # 3. X-Forwarded-For: duyệt và lấy IP hợp lệ
-            forwarded = request.headers.get("x-forwarded-for")
-            if forwarded:
-                parts = [p.strip() for p in forwarded.split(",") if p.strip()]
-                for p in parts:
-                    try:
-                        ipaddress.ip_address(p)
-                        return p
-                    except ValueError:
-                        continue
-
-        if direct:
-            return direct
-
-        return "127.0.0.1"
+        return resolve_client_ip(request)
 
     def is_rate_limited(self, key: str, max_requests: int, window_seconds: int) -> bool:
         """

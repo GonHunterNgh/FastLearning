@@ -1,0 +1,71 @@
+import re
+from pathlib import Path
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+NGINX_CONF_PATH = REPO_ROOT / "deploy" / "nginx" / "quizfast.conf"
+SNIPPETS_DIR = REPO_ROOT / "deploy" / "nginx" / "snippets"
+
+
+def test_nginx_conf_file_exists():
+    assert NGINX_CONF_PATH.is_file(), f"Nginx config not found at {NGINX_CONF_PATH}"
+
+
+def test_nginx_conf_has_port_80_and_acme_challenge():
+    content = NGINX_CONF_PATH.read_text(encoding="utf-8")
+    # Must listen on 80
+    assert "listen 80;" in content or "listen 80 " in content
+    # ACME challenge for certbot
+    assert "location /.well-known/acme-challenge/" in content
+    # 301 redirect must be inside location /, not at server scope (so acme is reachable)
+    assert re.search(r"location\s+/\s*\{[^}]*return\s+301\s+https://", content, re.DOTALL)
+
+
+def test_nginx_conf_has_port_443_ssl():
+    content = NGINX_CONF_PATH.read_text(encoding="utf-8")
+    assert re.search(r"listen\s+443\s+ssl", content), "Must listen on 443 ssl"
+    assert "ssl_certificate" in content, "Must configure ssl_certificate"
+    assert "ssl_certificate_key" in content, "Must configure ssl_certificate_key"
+
+
+def test_nginx_conf_includes_cloudflare_real_ip_snippet():
+    content = NGINX_CONF_PATH.read_text(encoding="utf-8")
+    assert "cloudflare-real-ip.conf" in content
+    # websocket-map.conf contains 'map' directive so it must be placed in /etc/nginx/conf.d/ (http context), NOT included inside server {}
+    assert "websocket-map.conf" not in content, "websocket-map contains 'map' and cannot be included inside server {}"
+
+
+def test_nginx_conf_no_inline_map_in_server():
+    content = NGINX_CONF_PATH.read_text(encoding="utf-8")
+    # 'map' directive cannot be placed inside server block
+    assert not re.search(r"server\s*\{[^}]*map\s+\$", content, re.DOTALL), "map directive cannot be inside server block"
+
+
+def test_nginx_conf_strips_untrusted_cf_connecting_ip_at_proxy():
+    content = NGINX_CONF_PATH.read_text(encoding="utf-8")
+    # proxy_set_header CF-Connecting-IP ""; to prevent spoofing
+    assert 'proxy_set_header CF-Connecting-IP "";' in content
+
+
+def test_nginx_conf_internal_audio_cache_and_x_accel():
+    content = NGINX_CONF_PATH.read_text(encoding="utf-8")
+    assert "location /internal-cache/audio/" in content
+    assert "internal;" in content
+    assert 'proxy_set_header X-Accel-Support "true";' in content
+
+
+def test_snippets_files_exist_and_contain_required_directives():
+    cf_snippet = SNIPPETS_DIR / "cloudflare-real-ip.conf"
+    ws_snippet = SNIPPETS_DIR / "websocket-map.conf"
+    assert cf_snippet.is_file(), "cloudflare-real-ip.conf snippet must exist"
+    assert ws_snippet.is_file(), "websocket-map.conf snippet must exist"
+
+    cf_text = cf_snippet.read_text(encoding="utf-8")
+    assert "real_ip_header CF-Connecting-IP;" in cf_text
+    assert "set_real_ip_from" in cf_text
+    # Check that at least 10 CIDRs are present
+    assert cf_text.count("set_real_ip_from") >= 15
+
+    ws_text = ws_snippet.read_text(encoding="utf-8")
+    assert "map $http_upgrade $connection_upgrade" in ws_text
+    assert "default upgrade;" in ws_text

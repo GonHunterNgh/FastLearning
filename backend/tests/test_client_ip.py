@@ -81,3 +81,42 @@ def test_fallback_to_client_host():
 def test_fallback_to_unknown_when_no_client():
     req = _mock_request(headers={}, client_host=None)
     assert get_client_ip(req) == "unknown"
+
+
+def test_no_client_fails_closed_even_with_headers():
+    req = _mock_request(headers={"X-Real-IP": "1.2.3.4", "CF-Connecting-IP": "5.6.7.8"}, client_host=None)
+    assert get_client_ip(req) == "unknown"
+
+
+def test_untrusted_direct_peer_cannot_spoof_x_real_ip():
+    # Direct public connection trying to spoof X-Real-IP to bypass rate limit
+    req = _mock_request(
+        headers={"X-Real-IP": "1.1.1.1", "CF-Connecting-IP": "2.2.2.2"},
+        client_host="203.0.113.50",
+    )
+    assert get_client_ip(req) == "203.0.113.50"
+
+
+def test_untrusted_direct_peer_cannot_spoof_cf_connecting_ip():
+    req = _mock_request(
+        headers={"CF-Connecting-IP": "8.8.8.8"},
+        client_host="198.51.100.99",
+    )
+    assert get_client_ip(req) == "198.51.100.99"
+
+
+def test_trusted_testclient_honors_x_real_ip():
+    req = _mock_request(
+        headers={"X-Real-IP": "198.51.100.10"},
+        client_host="testclient",
+    )
+    assert get_client_ip(req) == "198.51.100.10"
+
+
+def test_trusted_ipv6_loopback_honors_x_real_ip():
+    req = _mock_request(
+        headers={"X-Real-IP": "198.51.100.10"},
+        client_host="::1",
+    )
+    assert get_client_ip(req) == "198.51.100.10"
+

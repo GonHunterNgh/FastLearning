@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from database import get_db, SessionLocal
 from models import User, StudySet, Folder, UserActivityLog, UsedApprovalToken
-from middleware.rate_limiter import rate_limit, limiter
+from middleware.rate_limiter import rate_limit, limiter, resolve_client_ip
 from services.email_service import (
     send_new_user_notification_sync,
     send_password_reset_request_notification_sync,
@@ -502,42 +502,8 @@ def reset_lockout_state():
     _account_lockout_until.clear()
 
 def get_client_ip(request: Request) -> str:
-    """Bóc tách client IP đáng tin cậy:
-    1. Ưu tiên X-Real-IP (reverse proxy chuẩn Nginx luôn ghi đè từ $remote_addr, client không thể spoof).
-    2. Kế đến CF-Connecting-IP (khi đứng sau Cloudflare).
-    3. Kế đến phần tử đầu tiên hợp lệ trong X-Forwarded-For.
-    4. Fallback về request.client.host.
-    Mọi IP đều được validate nghiêm ngặt qua ipaddress.ip_address để chặn injection/spoofing.
-    """
-    real_ip = request.headers.get("x-real-ip")
-    if real_ip and real_ip.strip():
-        try:
-            ipaddress.ip_address(real_ip.strip())
-            return real_ip.strip()
-        except ValueError:
-            pass
-
-    cf_ip = request.headers.get("cf-connecting-ip")
-    if cf_ip and cf_ip.strip():
-        try:
-            ipaddress.ip_address(cf_ip.strip())
-            return cf_ip.strip()
-        except ValueError:
-            pass
-
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        for p in [x.strip() for x in forwarded.split(",") if x.strip()]:
-            try:
-                ipaddress.ip_address(p)
-                return p
-            except ValueError:
-                continue
-
-    if request.client and request.client.host:
-        return request.client.host
-
-    return "unknown"
+    """Bóc tách client IP đáng tin cậy theo chuẩn Defense-in-Depth, ủy quyền cho resolve_client_ip."""
+    return resolve_client_ip(request)
 
 
 @router.post("/auth/login")
