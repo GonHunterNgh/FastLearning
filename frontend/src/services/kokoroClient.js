@@ -545,23 +545,30 @@ export class KokoroClient {
     }
   }
 
-  _buildCacheKey(cleanWord, selectedVoice, speedOrEmotion = null, maybeEmotion = null) {
+  _buildCacheKey(cleanWord, selectedVoice, speedOrRate = null, maybeEmotion = null) {
     const lower = (cleanWord || '').trim().toLowerCase();
     const voice = selectedVoice || DEFAULT_KOKORO_VOICE;
 
-    let targetEmotion = null;
-    if (typeof speedOrEmotion === 'string' && ['articulate', 'energetic', 'natural'].includes(speedOrEmotion)) {
-      targetEmotion = speedOrEmotion;
-    } else if (typeof maybeEmotion === 'string' && ['articulate', 'energetic', 'natural'].includes(maybeEmotion)) {
-      targetEmotion = maybeEmotion;
+    let targetEmotion = (typeof maybeEmotion === 'string' && maybeEmotion.trim())
+      ? maybeEmotion.trim()
+      : (this.currentEmotion || DEFAULT_KOKORO_EMOTION);
+
+    let targetSpeed = 1.0;
+    if (typeof speedOrRate === 'number' && Number.isFinite(speedOrRate)) {
+      targetSpeed = speedOrRate;
+    } else if (typeof speedOrRate === 'string') {
+      const trimmed = speedOrRate.trim();
+      if (['articulate', 'energetic', 'natural'].includes(trimmed)) {
+        targetEmotion = trimmed;
+        targetSpeed = rateToKokoroSpeed('0%', targetEmotion);
+      } else {
+        targetSpeed = rateToKokoroSpeed(trimmed, targetEmotion);
+      }
     } else {
-      targetEmotion = this.currentEmotion || DEFAULT_KOKORO_EMOTION;
+      targetSpeed = rateToKokoroSpeed('0%', targetEmotion);
     }
 
-    if (!targetEmotion || targetEmotion === DEFAULT_KOKORO_EMOTION) {
-      return `kokoro:${voice}:${lower}`;
-    }
-    return `kokoro:${voice}:${targetEmotion}:${lower}`;
+    return `kokoro:${voice}:${targetSpeed}:${targetEmotion}:${lower}`;
   }
 
   /**
@@ -583,7 +590,7 @@ export class KokoroClient {
     const selectedVoice = validVoiceIds.includes(voice) ? voice : DEFAULT_KOKORO_VOICE;
     const selectedEmotion = emotion || this.currentEmotion || DEFAULT_KOKORO_EMOTION;
     const numericSpeed = rateToKokoroSpeed(rateOrSpeed, selectedEmotion);
-    const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, selectedEmotion);
+    const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, numericSpeed, selectedEmotion);
 
     // 1. In-Flight Request Deduplication: Nếu cùng cacheKey đang được sinh, trả về ngay Promise đang chạy
     if (this.inFlightPromises.has(cacheKey)) {
@@ -703,8 +710,11 @@ export class KokoroClient {
   /**
    * Xoá sạch toàn bộ hàng đợi prefetch (triệt tiêu Zombie Queue khi đổi bộ từ hoặc tắt Kokoro)
    */
-  clearPrefetchQueue() {
-    this._prefetchQueue = [];
+  clearPrefetchQueue(options = {}) {
+    const keepInFlight = Boolean(options && options.keepInFlight);
+    if (!keepInFlight) {
+      this._prefetchQueue = [];
+    }
     this._prefetchGen = (this._prefetchGen || 0) + 1;
   }
 
@@ -751,7 +761,7 @@ export class KokoroClient {
       const itemWord = words[i];
       const cleanWord = (typeof itemWord === 'object' && itemWord !== null ? itemWord.word || itemWord.text : itemWord || '').trim();
       if (!cleanWord) continue;
-      const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, selectedEmotion);
+      const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, numericSpeed, selectedEmotion);
       const isHeadword = (typeof itemWord === 'object' && itemWord !== null && typeof itemWord.isHeadword === 'boolean')
         ? itemWord.isHeadword
         : defaultIsHeadword;
@@ -795,7 +805,7 @@ export class KokoroClient {
       const queueItem = {
         word: cleanWord,
         voice: selectedVoice,
-        speed: numericSpeed,
+        speed: rateOrSpeed,
         cacheKey,
         emotion: selectedEmotion,
         isHeadword,

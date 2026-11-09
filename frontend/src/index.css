@@ -4730,6 +4730,13 @@ select:focus {
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
 }
 
+@media (min-width: 769px) {
+  /* Guard: Ẩn triệt để drawer overlay khi viewport mở rộng ra desktop, chống rò rỉ unstyled DOM */
+  .mobile-drawer-overlay {
+    display: none !important;
+  }
+}
+
 /* ==========================================================================
    Mobile-First Responsive System (Screens <= 768px)
    ========================================================================== */
@@ -10219,6 +10226,11 @@ select:focus {
   }
 
   .quizlet-sidebar {
+    display: none !important;
+  }
+
+  /* Đồng bộ ẩn nút toggle sidebar desktop khi sidebar không còn hiển thị (triệt tiêu dead-zone 769-960px) */
+  .header-sidebar-toggle {
     display: none !important;
   }
 

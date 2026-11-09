@@ -16,6 +16,7 @@ export default function AuthModal({
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
+  const [privacyTab, setPrivacyTab] = useState('terms');
   const [isInAppBrowser, setIsInAppBrowser] = useState(false);
   const googleBtnRef = useRef(null);
 
@@ -259,7 +260,10 @@ export default function AuthModal({
             Bằng việc tiếp tục với Google, bạn đồng ý với{' '}
             <button
               type="button"
-              onClick={() => setIsPrivacyOpen(true)}
+              onClick={() => {
+                setPrivacyTab('terms');
+                setIsPrivacyOpen(true);
+              }}
               style={{
                 color: '#4255ff',
                 background: 'none',
@@ -272,7 +276,28 @@ export default function AuthModal({
                 display: 'inline',
               }}
             >
-              Điều khoản &amp; Chính sách bảo mật dữ liệu
+              Điều khoản
+            </button>
+            {' & '}
+            <button
+              type="button"
+              onClick={() => {
+                setPrivacyTab('privacy');
+                setIsPrivacyOpen(true);
+              }}
+              style={{
+                color: '#4255ff',
+                background: 'none',
+                border: 'none',
+                padding: 0,
+                textDecoration: 'underline',
+                cursor: 'pointer',
+                fontWeight: 600,
+                fontSize: 'inherit',
+                display: 'inline',
+              }}
+            >
+              Chính sách bảo mật
             </button>
             {' '}của QuizFast theo Nghị định 13/2023/NĐ-CP, đồng ý cấp quyền Email và Tên hiển thị từ Google để đồng bộ tiến độ học tập.
           </div>
@@ -280,7 +305,11 @@ export default function AuthModal({
       </div>
 
       {/* Modal Điều khoản & Chính sách bảo mật */}
-      <PrivacyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+      <PrivacyModal
+        isOpen={isPrivacyOpen}
+        onClose={() => setIsPrivacyOpen(false)}
+        initialTab={privacyTab}
+      />
     </>
   );
 }

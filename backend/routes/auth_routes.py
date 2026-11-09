@@ -641,7 +641,7 @@ def delete_my_account(
 def refresh_access_token(
     current_user: User = Depends(get_current_approved_user),
 ):
-    """Gia hạn trượt (sliding token refresh): cấp access token mới kéo dài thêm 90 ngày."""
+    """Gia hạn trượt (sliding token refresh): cấp access token mới kéo dài thêm 14 ngày."""
     token = create_access_token({
         "sub": str(current_user.id),
         "username": current_user.username,

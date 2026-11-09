@@ -154,13 +154,13 @@ def test_auth_full_flow():
     assert ref_res.status_code == 200
     new_token = ref_res.json()["access_token"]
     assert new_token != student_token
-    # Kiểm tra hạn token mới ~90 ngày (tối thiểu 89 ngày)
+    # Kiểm tra hạn token mới ~14 ngày (tối thiểu 13 ngày)
     from auth import decode_access_token
     payload = decode_access_token(new_token)
     assert payload is not None
     import time
     rem_days = (payload["exp"] - time.time()) / 86400
-    assert rem_days >= 89
+    assert rem_days >= 13
 
 
 def test_jwt_secret_minimum_length():

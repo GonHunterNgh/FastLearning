@@ -1052,8 +1052,8 @@ export default function App() {
       }
       return {
         id: '__global_due__',
-        title: '⚡ Ôn gộp tất cả từ đến hạn hôm nay',
-        description: 'Gộp toàn bộ từ vựng đến hạn hôm nay từ các học phần của bạn',
+        title: '⚡ Học tất cả từ đến hạn hôm nay',
+        description: 'Tổng hợp từ cần ôn và từ mới đến hạn hôm nay từ các học phần của bạn',
         cards,
       };
     }
@@ -2074,8 +2074,8 @@ export default function App() {
         onOpenFeedback={() => handleOpenFeedback(null)}
         onOpenAnalytics={() => setIsAnalyticsOpen(true)}
         onLogout={handleLogout}
-        onToggleSidebar={handleToggleSidebar}
-        isSidebarCollapsed={isSidebarCollapsed}
+        onToggleSidebar={showLibrary && adminViewMode !== 'dashboard' ? handleToggleSidebar : null}
+        isSidebarCollapsed={showLibrary && adminViewMode !== 'dashboard' ? isSidebarCollapsed : false}
       />
 
       <main className={`main-content ${showLibrary ? 'has-dashboard' : ''}`}>

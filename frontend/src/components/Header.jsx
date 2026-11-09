@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Zap, Plus, PlusCircle, Sparkles, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle, Check, CheckCheck, Search, BookOpen } from 'lucide-react';
+import { Zap, Plus, PlusCircle, Sparkles, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle, Check, CheckCheck, Search, BookOpen, PanelLeftClose, PanelLeft } from 'lucide-react';
 
 export default function Header({
   sets = [],
@@ -89,6 +89,23 @@ export default function Header({
   const unreadCount = unreadDueSets.length + unreadSchedules.length;
   const activeTopDueSet = unreadDueSets[0] || null;
 
+  const unreadReviewDueCount = unreadDueSets.reduce((sum, s) => sum + (s.reviewDueCount || 0), 0);
+  const unreadNewDueCount = unreadDueSets.reduce((sum, s) => sum + (s.newCount || Math.max(0, (s.dueCount || 0) - (s.reviewDueCount || 0))), 0);
+  const unreadTotalDueCount = totalDueCount || (unreadReviewDueCount + unreadNewDueCount) || unreadDueSets.reduce((sum, s) => sum + (s.dueCount || 0), 0);
+
+  const globalDueButtonLabel = React.useMemo(() => {
+    if (unreadReviewDueCount > 0 && unreadNewDueCount > 0) {
+      return `⚡ Học hôm nay: ${unreadReviewDueCount} từ cần ôn • ${unreadNewDueCount} từ mới (tổng ${unreadTotalDueCount} từ)`;
+    }
+    if (unreadReviewDueCount > 0) {
+      return `⚡ Ôn tập hôm nay (${unreadReviewDueCount} từ cần ôn)`;
+    }
+    if (unreadNewDueCount > 0) {
+      return `⚡ Học từ mới hôm nay (${unreadNewDueCount} từ mới)`;
+    }
+    return `⚡ Bắt đầu học hôm nay (${unreadTotalDueCount} từ)`;
+  }, [unreadReviewDueCount, unreadNewDueCount, unreadTotalDueCount]);
+
   const activeFolder = folders.find((f) => f.id === activeFolderId);
   const activeSet = sets.find((s) => s.id === activeSetId) || sets[0];
 
@@ -128,18 +145,30 @@ export default function Header({
     };
   }, [isNotifOpen, isCreateMenuOpen, isSetSelectorOpen]);
 
-  // Escape key closes open dropdowns
+  // Escape key closes open dropdowns & mobile drawer
   useEffect(() => {
     function handleKeyDown(e) {
       if (e.key === 'Escape') {
         setIsSetSelectorOpen(false);
         setIsNotifOpen(false);
         setIsCreateMenuOpen(false);
+        setIsDrawerOpen(false);
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  // Tự động đóng mobile drawer nếu màn hình được phóng to ra desktop (>768px)
+  useEffect(() => {
+    function handleResize() {
+      if (typeof window !== 'undefined' && window.innerWidth > 768 && isDrawerOpen) {
+        setIsDrawerOpen(false);
+      }
+    }
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [isDrawerOpen]);
 
 
   return (
@@ -155,8 +184,10 @@ export default function Header({
                   onToggleSidebar(e);
                 }
               }}
-              title={isSidebarCollapsed ? 'Hiện thanh điều hướng' : 'Ẩn/Giấu thanh điều hướng'}
-              aria-label="Ẩn hoặc hiện thanh bên"
+              title={isSidebarCollapsed ? 'Mở rộng thanh thư mục' : 'Thu gọn thanh thư mục'}
+              aria-label={isSidebarCollapsed ? 'Mở rộng thanh thư mục' : 'Thu gọn thanh thư mục'}
+              aria-controls="quizlet-sidebar"
+              aria-expanded={!isSidebarCollapsed}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -170,10 +201,7 @@ export default function Header({
                 position: 'relative',
               }}
             >
-              <Menu size={20} />
-              {pendingUsersCount > 0 && user?.role === 'admin' && (
-                <span className="mobile-menu-badge">{pendingUsersCount}</span>
-              )}
+              {isSidebarCollapsed ? <PanelLeft size={20} /> : <PanelLeftClose size={20} />}
             </button>
           )}
 
@@ -550,7 +578,7 @@ export default function Header({
                                 }}
                               >
                                 <Zap size={14} />
-                                <span>⚡ Ôn gộp tất cả từ đến hạn hôm nay ({totalDueCount || unreadDueSets.reduce((sum, s) => sum + (s.dueCount || 0), 0)} từ)</span>
+                                <span>{globalDueButtonLabel}</span>
                               </button>
                             </div>
                           )}
@@ -840,6 +868,9 @@ export default function Header({
             className="btn btn-icon mobile-menu-toggle"
             onClick={() => setIsDrawerOpen(true)}
             aria-label="Mở menu điều hướng"
+            aria-haspopup="dialog"
+            aria-expanded={isDrawerOpen}
+            aria-controls="mobile-nav-drawer"
             style={{ position: 'relative' }}
           >
             <Menu size={22} />
@@ -853,7 +884,14 @@ export default function Header({
       {/* Mobile Slide-Out Drawer Portaled to document.body */}
       {isDrawerOpen && typeof document !== 'undefined' && createPortal(
         <div className="mobile-drawer-overlay" onClick={() => setIsDrawerOpen(false)}>
-          <div className="mobile-drawer-content" onClick={(e) => e.stopPropagation()}>
+          <div
+            id="mobile-nav-drawer"
+            className="mobile-drawer-content"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu điều hướng di động"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="mobile-drawer-header">
           <div className="logo-brand" onClick={onOpenLibrary} style={{ cursor: 'pointer' }}>
                 <span>QuizFast</span>

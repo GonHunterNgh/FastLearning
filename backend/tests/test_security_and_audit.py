@@ -158,9 +158,26 @@ def test_security_headers_present():
     assert res.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
     assert res.headers.get("Cross-Origin-Opener-Policy") == "same-origin-allow-popups"
     assert res.headers.get("Cross-Origin-Embedder-Policy") == "credentialless"
+    assert "default-src 'self'" in res.headers.get("Content-Security-Policy-Report-Only", "")
+    assert "frame-ancestors 'self'" in res.headers.get("Content-Security-Policy-Report-Only", "")
 
 
-# 8. CSV Formula Injection Sanitization Tests
+# 8. Sitemap and Robots Route Verification
+def test_sitemap_and_robots_served_successfully():
+    sitemap_res = client.get("/sitemap.xml")
+    assert sitemap_res.status_code == 200
+    assert "application/xml" in sitemap_res.headers.get("content-type", "")
+    assert "<urlset" in sitemap_res.text
+    assert "https://quizfast.nntz.tech/" in sitemap_res.text
+
+    robots_res = client.get("/robots.txt")
+    assert robots_res.status_code == 200
+    assert "text/plain" in robots_res.headers.get("content-type", "")
+    assert "User-agent: *" in robots_res.text
+    assert "Sitemap: https://quizfast.nntz.tech/sitemap.xml" in robots_res.text
+
+
+# 9. CSV Formula Injection Sanitization Tests
 def test_csv_cell_sanitization_blocks_formula_injection():
     # Safe values
     assert _sanitize_csv_cell("Nguyen Van A") == "Nguyen Van A"

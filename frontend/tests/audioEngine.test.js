@@ -463,7 +463,7 @@ test('Decoupled per-word instant emit: Khi 1 từ sinh xong, lập tức giải 
 
   // Ingest 1 từ đơn lẻ
   const blobUrl = await engine.ingestAudioBlob('instantWord', 'bf_emma', mockBlob, true);
-  const cacheKey = 'kokoro:bf_emma:instantword';
+  const cacheKey = engine.getKokoroBufferKey('instantWord', 'bf_emma', 1.0, 'articulate');
 
   assert.ok(blobUrl, 'Phải tạo blob URL');
   assert.equal(engine.blobCache.has(cacheKey), true, 'Phải lưu vào blobCache');
@@ -494,8 +494,8 @@ test('Preemption & In-flight Sharing: Bấm play từ đang nằm trong prefetch
 
   // Nạp 2 từ vào prefetch queue
   kokoroClient._prefetchQueue.push(
-    { word: 'queuedFirst', voice: 'bf_emma', speed: 1.0, cacheKey: 'kokoro:bf_emma:queuedfirst', isHeadword: true },
-    { word: 'queuedSecond', voice: 'bf_emma', speed: 1.0, cacheKey: 'kokoro:bf_emma:queuedsecond', isHeadword: true }
+    { word: 'queuedFirst', voice: 'bf_emma', speed: '0%', cacheKey: kokoroClient._buildCacheKey('queuedFirst', 'bf_emma', '0%'), isHeadword: true },
+    { word: 'queuedSecond', voice: 'bf_emma', speed: '0%', cacheKey: kokoroClient._buildCacheKey('queuedSecond', 'bf_emma', '0%'), isHeadword: true }
   );
 
   // Người dùng bấm play trực tiếp vào queuedSecond (đang chờ trong queue)

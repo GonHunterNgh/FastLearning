@@ -376,6 +376,16 @@ async def add_security_and_isolation_headers(request: Request, call_next):
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Content-Security-Policy-Report-Only"] = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://accounts.google.com https://cdn.jsdelivr.net; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com data:; "
+        "img-src 'self' data: https: blob:; "
+        "media-src 'self' blob: data:; "
+        "connect-src 'self' https: wss:; "
+        "object-src 'none'; base-uri 'self'; frame-ancestors 'self';"
+    )
     return response
 
 @app.get("/api/health")
@@ -396,6 +406,26 @@ async def get_config():
 
 
 frontend_dist = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend", "dist")
+frontend_public = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend", "public")
+
+@app.get("/sitemap.xml")
+async def serve_sitemap():
+    path = os.path.join(frontend_dist, "sitemap.xml") if os.path.isdir(frontend_dist) else None
+    if not path or not os.path.isfile(path):
+        path = os.path.join(frontend_public, "sitemap.xml")
+    if os.path.isfile(path):
+        return FileResponse(path, media_type="application/xml", headers={"Cache-Control": "public, max-age=3600"})
+    return Response(status_code=404)
+
+@app.get("/robots.txt")
+async def serve_robots():
+    path = os.path.join(frontend_dist, "robots.txt") if os.path.isdir(frontend_dist) else None
+    if not path or not os.path.isfile(path):
+        path = os.path.join(frontend_public, "robots.txt")
+    if os.path.isfile(path):
+        return FileResponse(path, media_type="text/plain", headers={"Cache-Control": "public, max-age=3600"})
+    return Response(status_code=404)
+
 if os.path.isdir(frontend_dist):
     @app.get("/")
     async def serve_landing():

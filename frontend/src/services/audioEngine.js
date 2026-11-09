@@ -360,6 +360,14 @@ export class AudioEngine {
     return `${cleanStr}__${voice}__${rate}`;
   }
 
+  getKokoroBufferKey(text, voice = DEFAULT_KOKORO_VOICE, speed = 1.0, emotion = DEFAULT_KOKORO_EMOTION) {
+    if (kokoroClient && typeof kokoroClient._buildCacheKey === 'function') {
+      return kokoroClient._buildCacheKey(text, voice, speed, emotion);
+    }
+    const cleanStr = (text || '').trim().toLowerCase();
+    return `kokoro:${voice}:${speed}:${emotion}:${cleanStr}`;
+  }
+
   extractWords(card, options = {}) {
     if (!card) return [];
     const term = typeof card === 'string' ? card : card.term;
@@ -992,13 +1000,15 @@ export class AudioEngine {
    * tạo BlobURL đưa vào this.blobCache, và lưu IndexedDB ngay.
    * Người dùng bấm vào từ đó là phát được ngay 0ms, KHÔNG BAO GIỜ chờ cả batch.
    */
-  async ingestAudioBlob(text, voice, blob, isKokoro = true, explicitCacheKey = null) {
+  async ingestAudioBlob(text, voice, blob, isKokoro = true, explicitCacheKey = null, customOptions = {}) {
     if (!blob) return null;
     const cleanStr = cleanTextForTTS(text) || (text || '').trim();
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+    const speed = customOptions.numericSpeed || customOptions.speed || 1.0;
+    const emotion = customOptions.emotion || customOptions.kokoroEmotion || settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
     const cacheKey = explicitCacheKey || (
       isKokoro
-        ? kokoroClient._buildCacheKey(cleanStr, voice || DEFAULT_KOKORO_VOICE, settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION)
+        ? this.getKokoroBufferKey(cleanStr, voice || DEFAULT_KOKORO_VOICE, speed, emotion)
         : this.getCacheKey(cleanStr, voice)
     );
 
@@ -1156,7 +1166,7 @@ export class AudioEngine {
     const voice = useKokoro ? kokoroVoice : azureVoice;
     const rate = customOptions.rate || settings.speechRate || this.activeRate;
     const numericSpeed = rateToKokoroSpeed(rate, kokoroEmotion);
-    const kokoroKey = kokoroClient._buildCacheKey(text.trim(), kokoroVoice, kokoroEmotion);
+    const kokoroKey = this.getKokoroBufferKey(text.trim(), kokoroVoice, numericSpeed, kokoroEmotion);
     const azureKey = this.getCacheKey(text, azureVoice, rate);
     const cacheKey = useKokoro ? kokoroKey : azureKey;
 
@@ -1200,14 +1210,18 @@ export class AudioEngine {
             // Khi worker đang bận (isBusy): cho 4000ms để preemption kịp nhường hàng đợi, tránh cascade fallback.
             // Kèm watchdog dọn dẹp timeout và giải phóng queue worker khi timeout.
             const isBusy = Boolean(kokoroClient && typeof kokoroClient.isWorkerBusy === 'function' && kokoroClient.isWorkerBusy());
-            const timeoutMs = isBusy ? 4000 : 3000;
-            const kokoroEmotion = settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
+            const isModelLoading = Boolean(kokoroClient && kokoroClient.status === 'loading');
+            const customTimeout = typeof customOptions.kokoroTimeoutMs === 'number' ? customOptions.kokoroTimeoutMs : null;
+            const timeoutMs = isModelLoading
+              ? 120000
+              : (customTimeout !== null ? customTimeout : (isBusy ? 4000 : 3000));
+            const kokoroEmotion = customOptions.kokoroEmotion || settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
             let timeoutId = null;
             const kokoroPromise = kokoroClient.synthesize(text, kokoroVoice, rate, false, kokoroEmotion);
             const timeoutPromise = new Promise((_, reject) => {
               timeoutId = setTimeout(() => {
                 if (kokoroClient && typeof kokoroClient.clearPrefetchQueue === 'function') {
-                  kokoroClient.clearPrefetchQueue();
+                  kokoroClient.clearPrefetchQueue({ keepInFlight: true });
                 }
                 reject(new Error('KOKORO_SYNTHESIS_TIMEOUT'));
               }, timeoutMs);
@@ -1219,7 +1233,7 @@ export class AudioEngine {
               if (timeoutId) clearTimeout(timeoutId);
             }
             if (currentToken !== this.playbackToken) return null;
-            const createdUrl = await this.ingestAudioBlob(text, kokoroVoice, blob, true, cacheKey);
+            const createdUrl = await this.ingestAudioBlob(text, kokoroVoice, blob, true, cacheKey, { numericSpeed, emotion: kokoroEmotion });
             return createdUrl;
           } catch (kokoroErr) {
             // Fast fallback to server voice without noisy console logs
@@ -1267,6 +1281,9 @@ export class AudioEngine {
           try {
             const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
             this.audioBufferCache.set(azureKey, decoded);
+            if (useKokoro) {
+              this.audioBufferCache.set(kokoroKey, decoded);
+            }
           } catch (decodeErr) {
             console.warn('AudioContext decodeAudioData error:', decodeErr);
           }
@@ -1278,6 +1295,9 @@ export class AudioEngine {
             const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
             createdUrl = URL.createObjectURL(blob);
             this.blobCache.set(azureKey, createdUrl);
+            if (useKokoro) {
+              this.blobCache.set(kokoroKey, createdUrl);
+            }
 
             // TUYỆT ĐỐI CHỈ lưu vào azureKey: Không lưu âm thanh Azure vào kokoroKey để tránh lẫn giọng
             saveLocalAudio(azureKey, azureVoice, text.trim(), blob).catch(() => {});
@@ -1316,7 +1336,7 @@ export class AudioEngine {
     }
 
     if (!audioUrl || currentToken !== this.playbackToken) return;
-    return this.fallbackHTML5Play(audioUrl, useKokoro ? numericSpeed : 1.0);
+    return this.fallbackHTML5Play(audioUrl, 1.0);
   }
 
   _playFromBuffer(cacheKey, useKokoro, numericSpeed, audioCtx, audioUrl = null) {
@@ -1324,11 +1344,7 @@ export class AudioEngine {
       try {
         const source = audioCtx.createBufferSource();
         source.buffer = this.audioBufferCache.get(cacheKey);
-        if (useKokoro && source.playbackRate) {
-          try {
-            source.playbackRate.value = numericSpeed;
-          } catch (_) {}
-        }
+        // Worker đã render PCM ở đúng speed (baked-in), KHÔNG gán playbackRate vì sẽ nhân đôi speed và méo cao độ (pitch distortion)
         source.connect(audioCtx.destination);
         this.currentSourceNode = source;
         this.currentPlaybackResolve = resolve;
@@ -1344,7 +1360,7 @@ export class AudioEngine {
         if (this.currentPlaybackResolve === resolve) this.currentPlaybackResolve = null;
         const fallbackUrl = audioUrl || this.blobCache.get(cacheKey);
         if (fallbackUrl) {
-          this.fallbackHTML5Play(fallbackUrl, useKokoro ? numericSpeed : 1.0).then(resolve).catch((err2) => {
+          this.fallbackHTML5Play(fallbackUrl, 1.0).then(resolve).catch((err2) => {
             if (this.isNotAllowedError(err2)) {
               this.needsResumeOnUserGesture = true;
               this.initAutoUnlock();
