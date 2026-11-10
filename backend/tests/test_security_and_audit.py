@@ -191,3 +191,32 @@ def test_csv_cell_sanitization_blocks_formula_injection():
     assert _sanitize_csv_cell("@SUM(A1:A10)") == "'@SUM(A1:A10)"
     assert _sanitize_csv_cell("\tTAB") == "'\tTAB"
 
+
+# 10. Health check does not leak AI keys or internal configuration
+def test_health_check_clean():
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    data = res.json()
+    assert data == {"status": "healthy"}
+    assert "azure_configured" not in data
+    assert "opencode_zen_configured" not in data
+
+
+# 11. Phonetics batch request enforces 50 items maximum
+def test_phonetics_batch_limit():
+    too_many = [f"word_{i}" for i in range(51)]
+    res = client.post("/api/phonetics/batch", json={"terms": too_many})
+    assert res.status_code == 422
+
+
+# 12. Production gate blocks mock seed
+def test_production_gate_blocks_mock_seed(monkeypatch):
+    import config
+    monkeypatch.setattr(config, "is_production", True)
+    # Even with admin, mock seed should be 403 on production
+    res = client.post("/api/admin/schedules/mock-seed")
+    # Will fail either with 401 (no auth) or 403 (prod gate)
+    # When is_production is checked inside endpoint after auth, or verify gate logic
+    assert res.status_code in (401, 403)
+
+

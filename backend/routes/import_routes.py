@@ -22,7 +22,7 @@ class EnqueueImportRequest(BaseModel):
     bypass_cache: bool = Field(False, description="Whether to force refetch without using cached result")
 
 class PhoneticsBatchRequest(BaseModel):
-    terms: List[str] = Field(..., description="List of terms to get IPA transcription for")
+    terms: List[str] = Field(..., max_length=50, description="List of terms to get IPA transcription for")
 
 class ParseGoogleSheetRequest(BaseModel):
     url: str = Field(..., min_length=10, description="Google Sheet public URL")

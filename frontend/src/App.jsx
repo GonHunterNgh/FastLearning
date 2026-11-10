@@ -1160,7 +1160,31 @@ export default function App() {
         setActiveFolderId(parentFolder.id);
       }
     }
+    try {
+      if (typeof window !== 'undefined' && window.history) {
+        window.history.pushState({ qfView: 'study', setId: id }, '', window.location.pathname);
+      }
+    } catch (_) {}
     scrollToTop();
+  }, [scrollToTop]);
+
+  // SPA History & Browser Back Button (Điều hướng quay lại Thư viện không văng app)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handlePopState = (e) => {
+      if (e.state && e.state.qfView === 'study' && e.state.setId) {
+        setActiveId(e.state.setId);
+        setActiveSetId(e.state.setId);
+        setShowLibrary(false);
+      } else {
+        setShowLibrary(true);
+      }
+      scrollToTop();
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
   }, [scrollToTop]);
 
   // Service Worker push notification click postMessage listener
@@ -2004,6 +2028,11 @@ export default function App() {
     setShowLibrary(false);
     setActiveMode('due');
     setActiveStudyMode('due');
+    try {
+      if (typeof window !== 'undefined' && window.history) {
+        window.history.pushState({ qfView: 'study', setId: targetSetId }, '', window.location.pathname);
+      }
+    } catch (_) {}
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
     setIsDailyGreetingOpen(false);
     scrollToTop();
@@ -2024,6 +2053,11 @@ export default function App() {
     setShowLibrary(false);
     setActiveMode('due');
     setActiveStudyMode('due');
+    try {
+      if (typeof window !== 'undefined' && window.history) {
+        window.history.pushState({ qfView: 'study', setId: targetSetId }, '', window.location.pathname);
+      }
+    } catch (_) {}
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
     setIsDailyGreetingOpen(false);
     scrollToTop();

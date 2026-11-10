@@ -1112,3 +1112,40 @@ Brain A đã hoàn tất kiểm chứng từng mục trong audit report của b�
   **Output:** `548 passed, 0 failed in 1063ms` (100% PASS).
 - **Frontend Build (`cd frontend && npm run build`):**
   **Output:** `✓ built in 2.68s` (Zero errors).
+
+
+---
+
+# PHIÊN TRANH BIỆN TAM NÃO ĐỈNH CAO: ANTIGRAVITY ↔ QODER AI ↔ MUSE AI (10/11/2026)
+### Chủ đề: Khắc phục triệt để Báo cáo Kiểm thử của Claude trên QuizFast
+
+## 1. Bản Đề Xuất Ban Đầu từ Antigravity (Lead Architect)
+- **Sprint 1 (P0)**: Tắt Swagger/OpenAPI; rút gọn `/api/health`; gỡ text 'vượt bot/captcha' trong `ImportModal`; nâng trần `PhoneticsBatchRequest` lên 100 từ.
+- **Sprint 2 (P1)**: Sửa `srsEngine` tính `oldestOverdueDays`; fix cuộn ngang 855px; thêm SPA History `pushState`; dọn dẹp key `quizlet_jenny_sets_v1` khi đăng nhập; nạp `audioEngine` ngay khi import.
+- **Sprint 3 (P2)**: Ẩn Time-Travel trên Admin UI; làm rõ nhãn 33 học viên; bổ sung A11y.
+
+---
+
+## 2. Phản Biện & Săn Edge Case từ Qoder AI (Chief QA & TDD Hunter)
+- 🔴 **B1 (Parity FE↔BE)**: `import_routes.py` đã chặn cứng `len > 50 -> 400`, frontend `api.js` đã chunk size 50. Nâng lên 100 ở backend gây mâu thuẫn nội bộ. Đề xuất giữ 50, đưa vào Pydantic `max_length=50`.
+- 🔴 **B2 (Mất dữ liệu P0)**: `quizlet_jenny_sets_v1` chứa dữ liệu của phiên guest. `LegacyAccountMigrationModal` cần đọc key này để khôi phục. Xóa ngay khi login sẽ làm mất dữ liệu học viên chưa sync!
+- 🔴 **B3 (SPA Back Trap)**: Bổ sung `popstate` đụng độ 3 vị trí `location.replace('/?auth=login')` và cleanup `?share_set=`. Đề xuất state machine chỉ bắt back khi chuyển mode học về library.
+- 🔴 **B4 (Audio Thrashing)**: Prefetch ngay 200–500 từ khi import sẽ làm nghẽn worker và tốn quota. Chỉ nạp khi user thực sự mở học.
+
+---
+
+## 3. Pre-Mortem & Phủ Quyết từ Muse AI (Red Team & Chaos Reviewer)
+- ⛔ **VETO 1.4**: Viết sai kỹ thuật và mâu thuẫn với handler 50 từ hiện hành. Giữ trần 50 từ để fail-fast bằng HTTP 422.
+- ⛔ **VETO 2.5**: Tự động prefetch khi import sẽ phá vỡ token guard và hàng đợi vừa vá ở commit `2acdcc7`. Chỉ warm-up khi mở bộ.
+- ⚠️ **Cảnh báo cực hạn 2.4**: Dọn LocalStorage mù quáng là rủi ro mất dữ liệu không thể hoàn tác. Phải giữ nguyên dữ liệu cho đến khi migration hoàn tất 100%.
+- ⚠️ **Chuẩn hóa biến môi trường**: Dùng đúng `config.is_production` của codebase thay vì tạo biến mới `ENVIRONMENT != 'development'`.
+- ⚠️ **Backend Gate cho Admin Tool**: Ẩn Time-Travel ở UI là chưa đủ, backend phải trả 403 trên production.
+
+---
+
+## 4. Phán Quyết Tối Hậu của Antigravity Lead & Đồng Thuận Tuyệt Đối (Unanimous Consensus)
+- Tiếp thu 100% các ý kiến xác đáng từ Qoder AI và Muse AI.
+- Hủy bỏ việc nâng trần 100 từ (giữ 50 từ).
+- Hủy bỏ việc xóa mù key guest `quizlet_jenny_sets_v1`.
+- Hủy bỏ việc tự động prefetch hàng loạt khi import.
+- Thống nhất toàn bộ giải pháp thiết kế vào `PLAN.md`.

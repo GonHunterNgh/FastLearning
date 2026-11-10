@@ -323,6 +323,9 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="QuizFast Spaced Repetition API",
     lifespan=lifespan,
+    docs_url=None if config.is_production else "/docs",
+    redoc_url=None if config.is_production else "/redoc",
+    openapi_url=None if config.is_production else "/openapi.json",
 )
 
 # Include Routers
@@ -392,8 +395,6 @@ async def add_security_and_isolation_headers(request: Request, call_next):
 async def health():
     return {
         "status": "healthy",
-        "azure_configured": bool(config.SPEECH_KEY),
-        "opencode_zen_configured": bool(config.OPENCODE_API_KEY),
     }
 
 @app.get("/api/config")

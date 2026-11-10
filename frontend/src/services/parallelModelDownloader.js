@@ -111,7 +111,7 @@ export async function downloadModelParallel({
   const chunkBuffers = new Array(chunkCount);
   let loadedBytes = 0;
 
-  const origin = (typeof location !== 'undefined' && location.origin) || 'https://quizfast.local';
+  const origin = (typeof location !== 'undefined' && location.origin) || '';
   const getChunkKey = (idx, s, e) => `${origin}/__kokoro_chunk_${idx}_${s}_${e}`;
 
   // 4. Kiểm tra các chunks đã tải sẵn từ trước (Resumable Download)
