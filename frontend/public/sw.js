@@ -6,7 +6,7 @@ const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/favicon.ico',
+  '/favicon.svg',
 ];
 
 // Install: Pre-cache static shell assets
@@ -124,8 +124,8 @@ self.addEventListener('push', (event) => {
 
   const options = {
     body: data.body,
-    icon: data.icon || '/logo-192.png',
-    badge: data.badge || '/logo-192.png',
+    icon: data.icon || '/favicon.svg',
+    badge: data.badge || '/favicon.svg',
     tag: data.tag || 'quizfast-reminder',
     renotify: true,
     data: {

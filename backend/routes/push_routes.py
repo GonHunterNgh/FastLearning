@@ -316,8 +316,8 @@ def build_daily_due_notification_payload(
             "body": pick_item(streak_bodies, 2),
             "url": "/",
             "tag": "quizfast-streak-done",
-            "icon": "/logo192.png",
-            "badge": "/logo192.png",
+            "icon": "/favicon.svg",
+            "badge": "/favicon.svg",
         }
 
     # Chọn bộ từ ưu tiên nhất và 2-3 từ mẫu
@@ -361,8 +361,8 @@ def build_daily_due_notification_payload(
                 "body": pick_item(slacking_bodies, 4),
                 "url": "/",
                 "tag": tag,
-                "icon": "/logo-192.png",
-                "badge": "/logo-192.png",
+                "icon": "/favicon.svg",
+                "badge": "/favicon.svg",
             }
         else:
             slacking_empty_titles = [
@@ -384,8 +384,8 @@ def build_daily_due_notification_payload(
                 "body": pick_item(slacking_empty_bodies, 6),
                 "url": "/",
                 "tag": tag,
-                "icon": "/logo-192.png",
-                "badge": "/logo-192.png",
+                "icon": "/favicon.svg",
+                "badge": "/favicon.svg",
             }
 
     # 3. TRƯỜNG HỢP: KHÔNG CÓ TỪ DUE & CHƯA HỌC HÔM NAY (Chưa đến hạn, dịu dàng khích lệ)
@@ -405,8 +405,8 @@ def build_daily_due_notification_payload(
             "body": pick_item(gentle_empty_bodies, 8),
             "url": "/",
             "tag": tag,
-            "icon": "/logo-192.png",
-            "badge": "/logo-192.png",
+            "icon": "/favicon.svg",
+            "badge": "/favicon.svg",
         }
 
     # 4. TRƯỜNG HỢP: ĐÃ HỌC MỘT PHẦN TRONG NGÀY, CÒN TỪ CẦN ÔN (Dịu dàng, khích lệ về đích)
@@ -432,8 +432,8 @@ def build_daily_due_notification_payload(
             "body": pick_item(gentle_progress_bodies, 10),
             "url": "/",
             "tag": tag,
-            "icon": "/logo-192.png",
-            "badge": "/logo-192.png",
+            "icon": "/favicon.svg",
+            "badge": "/favicon.svg",
         }
 
     # 5. TRƯỜNG HỢP: CHƯA HỌC HÔM NAY NHƯNG HỌC ĐỀU ĐẶN, ĐẾN GIỜ NHẮC ÔN (Dịu dàng theo buổi)
@@ -468,8 +468,8 @@ def build_daily_due_notification_payload(
         "body": body,
         "url": "/",
         "tag": tag,
-        "icon": "/logo-192.png",
-        "badge": "/logo-192.png",
+        "icon": "/favicon.svg",
+        "badge": "/favicon.svg",
     }
 
 
@@ -567,8 +567,8 @@ def broadcast_notification(
         "body": payload.body,
         "url": payload.url or "/",
         "tag": payload.tag or "quizfast-notif",
-        "icon": "/logo-192.png",
-        "badge": "/logo-192.png",
+        "icon": "/favicon.svg",
+        "badge": "/favicon.svg",
     }
 
     for s in subs:
@@ -778,8 +778,8 @@ def send_student_reminder(
         "body": payload.body.strip() if (payload.body and payload.body.strip()) else default_body,
         "url": payload.url or "/",
         "tag": f"student-remind-{target_user.id}",
-        "icon": "/logo-192.png",
-        "badge": "/logo-192.png",
+        "icon": "/favicon.svg",
+        "badge": "/favicon.svg",
     }
 
     queued_count = 0
@@ -833,8 +833,8 @@ def send_broadcast_reminder(
         "body": payload.body.strip() if (payload.body and payload.body.strip()) else default_body,
         "url": payload.url or "/",
         "tag": "broadcast-study-reminder",
-        "icon": "/logo192.png",
-        "badge": "/logo192.png",
+        "icon": "/favicon.svg",
+        "badge": "/favicon.svg",
     }
 
     queued_count = 0
