@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   BookOpen,
   Sparkles,
-  Zap,
 } from 'lucide-react';
 import {
   isNotificationSupported,
@@ -51,12 +50,12 @@ export default function DailyDueGreetingModal({
   ].filter(Boolean).join(' • ') || `${totalDueCount} từ`;
 
   const globalDueCtaLabel = totalReviewDueCount > 0 && totalNewDueCount > 0
-    ? `⚡ Học hôm nay: ${totalReviewDueCount} từ cần ôn • ${totalNewDueCount} từ mới (tổng ${totalDueCount} từ)`
+    ? `Học hôm nay: ${totalReviewDueCount} từ cần ôn • ${totalNewDueCount} từ mới`
     : totalReviewDueCount > 0
-      ? `⚡ Ôn tập hôm nay (${totalReviewDueCount} từ cần ôn)`
+      ? `Ôn tập hôm nay (${totalReviewDueCount} từ cần ôn)`
       : totalNewDueCount > 0
-        ? `⚡ Học từ mới hôm nay (${totalNewDueCount} từ mới)`
-        : `⚡ Bắt đầu học hôm nay (${totalDueCount} từ)`;
+        ? `Học từ mới hôm nay (${totalNewDueCount} từ mới)`
+        : `Bắt đầu học hôm nay (${totalDueCount} từ)`;
 
   const handleEnableNotification = async () => {
     setIsRequestingNotif(true);
@@ -113,7 +112,7 @@ export default function DailyDueGreetingModal({
             {dueSets.length > 0 ? (
               <>
                 Hôm nay bạn có{' '}
-                <strong style={{ color: 'var(--accent-red)' }}>{dueSets.length} học phần</strong> ({dueBreakdownLabel}) trên toàn bộ {totalSetsCount} học phần.
+                <strong>{dueSets.length} học phần</strong> ({dueBreakdownLabel}). Học từng chút một là được — từ mới sẽ chia dần vào các ngày sau.
               </>
             ) : (
               <>Tuyệt vời! Bạn đã hoàn thành toàn bộ bài ôn hôm nay.</>
@@ -138,7 +137,7 @@ export default function DailyDueGreetingModal({
                 Học phần tới hạn
               </div>
               <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--accent-red)', marginTop: 2 }}>
-                {dueSets.length} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>bộ ({totalDueCount} từ)</span>
+                {dueSets.length} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>bộ tới hạn</span>
               </div>
             </div>
 
@@ -147,7 +146,7 @@ export default function DailyDueGreetingModal({
                 Chuỗi Streak
               </div>
               <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--accent-star)', marginTop: 2 }}>
-                🔥 {streakData.currentStreak || 0} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>ngày</span>
+                {(streakData.currentStreak || 0) > 0 ? (<>🔥 {streakData.currentStreak} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>ngày</span></>) : (<span style={{ fontSize: 13, fontWeight: 700 }}>Bắt đầu hôm nay 🌱</span>)}
               </div>
             </div>
           </div>
@@ -160,7 +159,7 @@ export default function DailyDueGreetingModal({
                 className="btn btn-primary daily-featured-btn"
                 style={{
                   width: '100%',
-                  background: 'linear-gradient(135deg, #4255ff, #7c3aed)',
+                  
                   padding: '13px 16px',
                   fontSize: 14,
                   fontWeight: 700,
@@ -170,7 +169,6 @@ export default function DailyDueGreetingModal({
                   onStartGlobalDue();
                 }}
               >
-                <Zap size={17} />
                 <span>{globalDueCtaLabel}</span>
               </button>
             </div>
@@ -180,9 +178,9 @@ export default function DailyDueGreetingModal({
           {topDueSet && (
             <div className="daily-featured-set-box">
               <div className="daily-featured-set-header">
-                <span className="daily-featured-tag">⚡ BỘ TỪ ƯU TIÊN HỌC NGAY</span>
+                <span className="daily-featured-tag">BỘ TỪ ƯU TIÊN HỌC NGAY</span>
                 {topDueSet.oldestOverdueDays > 0 ? (
-                  <span className="daily-overdue-tag">Quá hạn {topDueSet.oldestOverdueDays} ngày</span>
+                  <span className="daily-overdue-tag">Đang chờ ôn</span>
                 ) : (
                   <span className="daily-ontime-tag">Đến hạn hôm nay</span>
                 )}
@@ -231,7 +229,7 @@ export default function DailyDueGreetingModal({
                     <div style={{ minWidth: 0, flex: 1, textAlign: 'left' }}>
                       <div className="daily-other-set-name">{s.title}</div>
                       <div className="daily-other-set-meta">
-                        {s.oldestOverdueDays > 0 ? `Quá hạn ${s.oldestOverdueDays} ngày` : 'Đến hạn'}
+                        {s.oldestOverdueDays > 0 ? 'Đang chờ ôn' : 'Đến hạn hôm nay'}
                       </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

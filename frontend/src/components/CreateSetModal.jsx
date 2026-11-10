@@ -11,7 +11,6 @@ import {
   ChevronDown,
   Folder,
   Volume2,
-  Zap,
   FileText,
 } from 'lucide-react';
 import { suggestWord, playAudio, fetchBatchPhonetics, generateSenseExamples } from '../services/api';
@@ -1270,9 +1269,9 @@ export default function CreateSetModal({
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
                         <span style={{ fontSize: 11, fontWeight: 700, color: '#10b981', display: 'flex', alignItems: 'center', gap: 5 }}>
-                          <Zap size={13} color="#10b981" /> ⚡ Gợi ý ví dụ có sẵn giọng đọc chuẩn:
+                          Gợi ý ví dụ có sẵn giọng đọc chuẩn:
                         </span>
-                        <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>⚡ Nghe tức thì</span>
+                        <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>Nghe tức thì</span>
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                         {card.matchedExamples.map((exObj, exIdx) => {

@@ -46,7 +46,7 @@ const ENGLISH_LEARNER_TIPS = [
     text: 'Não bộ nhớ từ vựng lâu hơn 80% khi bạn vừa nhìn mặt chữ vừa nghe phát âm và đọc câu ví dụ.',
   },
   {
-    icon: '⚡',
+    icon: '⏱️',
     title: 'Sức mạnh 15 phút mỗi ngày',
     text: 'Chỉ cần 15 phút lướt flashcard ngắt quãng mỗi ngày là đủ để bạn làm chủ 3.000 từ vựng sau 1 năm.',
   },
@@ -781,7 +781,7 @@ export default function ImportModal({
                       </span>
                     ) : activeImportJob.position === 0 ? (
                       <span className="queue-badge queue-badge-processing">
-                        <Sparkles size={14} className="spin-animate" /> ⚡ Đang xử lý
+                        <Sparkles size={14} className="spin-animate" /> Đang xử lý
                       </span>
                     ) : (
                       <span className="queue-badge queue-badge-waiting">
@@ -865,7 +865,7 @@ export default function ImportModal({
                   title="Trở về trang chủ để tiếp tục học hoặc làm việc khác. Tiến trình sẽ tiếp tục chạy ngầm!"
                 >
                   <Home size={16} />
-                  <span>🏠 Trở về trang chủ (Chạy ngầm)</span>
+                  <span>Trở về trang chủ (Chạy ngầm)</span>
                 </button>
 
                 <button
@@ -1337,7 +1337,7 @@ export default function ImportModal({
                         borderRadius: 10,
                       }}
                     >
-                      ⚡ Nhận diện {detectedUrls.length} link Quizlet
+                      Nhận diện {detectedUrls.length} link Quizlet
                     </span>
                   )}
                 </div>
@@ -1375,7 +1375,7 @@ export default function ImportModal({
                       transition: 'all 0.15s ease',
                     }}
                   >
-                    ⚡ BT18 (30 từ)
+                    BT18 (30 từ)
                   </button>
                   <button
                     type="button"
@@ -1396,7 +1396,7 @@ export default function ImportModal({
                       transition: 'all 0.15s ease',
                     }}
                   >
-                    ⚡ Academic (6 từ)
+                    Academic (6 từ)
                   </button>
                   <button
                     type="button"
@@ -1417,7 +1417,7 @@ export default function ImportModal({
                       transition: 'all 0.15s ease',
                     }}
                   >
-                    ⚡ IELTS Core (6 từ)
+                    IELTS Core (6 từ)
                   </button>
                 </div>
                 <span className="form-hint" style={{ marginTop: 6, display: 'block' }}>
@@ -1652,7 +1652,7 @@ export default function ImportModal({
           )}
         </div>
 
-        {!isLoading && (
+        {!showTheater && (
           <div className="modal-footer">
             <button className="btn btn-ghost" onClick={onClose} disabled={isLoading || sheetImportProgress.isImporting}>
               Hủy

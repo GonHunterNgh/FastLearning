@@ -46,7 +46,7 @@ export function sendDailyDueReminder(dueCount, topSetTitle = '') {
   const daySeed = now.getDate() + now.getMonth() * 31;
   const titles = [
     '🔥 QuizFast: Đã đến giờ ôn từ vựng hôm nay!',
-    '⚡ QuizFast: Dành 3 phút giữ chuỗi Streak nào!',
+    '⏰ QuizFast: Dành 3 phút giữ chuỗi Streak nào!',
     '🌟 QuizFast: Từ vựng hôm nay đã sẵn sàng!',
   ];
   const setHint = topSetTitle ? ` (ưu tiên bộ "${topSetTitle}")` : '';

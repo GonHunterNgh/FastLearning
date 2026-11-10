@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2, Zap, Languages } from 'lucide-react';
+import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2, Languages } from 'lucide-react';
 import { playAudio, fetchBatchPhonetics, suggestWord, translateExample, generateSenseExamples } from '../services/api';
 import { parseCardTerm, parseDefinitionContent, resolvePos, sanitizeDisplayIpa } from '../services/termParser';
 import { getCardSrsSummary } from '../services/srsEngine';
@@ -76,7 +76,11 @@ function TermsList({
     if (!isAddingNew || !newTerm.trim() || newTerm.trim().length < 2) return [];
     const cleanWord = newTerm.split('\n')[0].replace(/\([^)]*\)/g, '').trim();
     if (!cleanWord || cleanWord.length < 2) return [];
-    return findExistingExamples(cleanWord, null, newPos);
+    try {
+      return findExistingExamples(cleanWord, null, newPos);
+    } catch {
+      return [];
+    }
   }, [newTerm, newPos, isAddingNew]);
 
   const { confirmDialog } = useConfirm();
@@ -755,9 +759,9 @@ function TermsList({
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
                 <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-green)', display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <Zap size={13} color="var(--accent-green)" /> ⚡ Ví dụ có sẵn trong thư viện (kèm phát âm chuẩn 0ms):
+                  Ví dụ có sẵn trong thư viện (kèm phát âm chuẩn 0ms):
                 </span>
-                <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>⚡ Nghe tức thì</span>
+                <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>Nghe tức thì</span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {existingExamples.map((exObj, exIdx) => {

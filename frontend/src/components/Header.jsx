@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Zap, Plus, PlusCircle, Sparkles, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle, Check, CheckCheck, Search, BookOpen, PanelLeftClose, PanelLeft } from 'lucide-react';
+import { Plus, PlusCircle, Sparkles, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle, Check, CheckCheck, Search, BookOpen, PanelLeftClose, PanelLeft } from 'lucide-react';
 
 export default function Header({
   sets = [],
@@ -95,15 +95,15 @@ export default function Header({
 
   const globalDueButtonLabel = React.useMemo(() => {
     if (unreadReviewDueCount > 0 && unreadNewDueCount > 0) {
-      return `⚡ Học hôm nay: ${unreadReviewDueCount} từ cần ôn • ${unreadNewDueCount} từ mới (tổng ${unreadTotalDueCount} từ)`;
+      return `Học hôm nay: ${unreadReviewDueCount} từ cần ôn • ${unreadNewDueCount} từ mới`;
     }
     if (unreadReviewDueCount > 0) {
-      return `⚡ Ôn tập hôm nay (${unreadReviewDueCount} từ cần ôn)`;
+      return `Ôn tập hôm nay (${unreadReviewDueCount} từ cần ôn)`;
     }
     if (unreadNewDueCount > 0) {
-      return `⚡ Học từ mới hôm nay (${unreadNewDueCount} từ mới)`;
+      return `Học từ mới hôm nay (${unreadNewDueCount} từ mới)`;
     }
-    return `⚡ Bắt đầu học hôm nay (${unreadTotalDueCount} từ)`;
+    return `Bắt đầu học hôm nay (${unreadTotalDueCount} từ)`;
   }, [unreadReviewDueCount, unreadNewDueCount, unreadTotalDueCount]);
 
   const activeFolder = folders.find((f) => f.id === activeFolderId);
@@ -577,7 +577,6 @@ export default function Header({
                                   onStartGlobalDue();
                                 }}
                               >
-                                <Zap size={14} />
                                 <span>{globalDueButtonLabel}</span>
                               </button>
                             </div>
@@ -587,7 +586,7 @@ export default function Header({
                           {activeTopDueSet && (
                             <div className="notif-top-set-item">
                               <div className="notif-top-badge">
-                                <span>⚡ Ưu tiên ôn tập</span>
+                                <span>Ưu tiên ôn tập</span>
                                 {activeTopDueSet.oldestOverdueDays > 0 && (
                                   <span className="overdue-chip">Trễ {activeTopDueSet.oldestOverdueDays} ngày</span>
                                 )}
