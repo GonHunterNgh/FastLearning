@@ -1421,7 +1421,7 @@ export default function ImportModal({
                   </button>
                 </div>
                 <span className="form-hint" style={{ marginTop: 6, display: 'block' }}>
-                  Hệ thống tự động vượt kiểm tra bot/captcha để lấy toàn bộ từ vựng và tự động sinh phiên âm IPA chuẩn.
+                  Hệ thống tự động trích xuất từ vựng và tự động sinh phiên âm IPA chuẩn.
                 </span>
               </div>
 

@@ -103,8 +103,8 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
               width: '48px',
               height: '48px',
               borderRadius: '50%',
-              background: 'rgba(66, 85, 255, 0.1)',
-              color: '#4255ff',
+              background: 'rgba(192, 57, 43, 0.1)',
+              color: '#c0392b',
               marginBottom: '12px',
             }}
           >
@@ -135,13 +135,13 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
                   padding: '12px 14px',
                   borderRadius: '12px',
                   background: isSelected
-                    ? 'rgba(66, 85, 255, 0.06)'
+                    ? 'rgba(192, 57, 43, 0.06)'
                     : 'var(--bg-card, #ffffff)',
                   border: isSelected
-                    ? '2px solid #4255ff'
+                    ? '2px solid #c0392b'
                     : '1px solid var(--border-color, #e2e8f0)',
                   boxShadow: isSelected
-                    ? '0 2px 8px rgba(66, 85, 255, 0.12)'
+                    ? '0 2px 8px rgba(192, 57, 43, 0.12)'
                     : '0 1px 3px rgba(0, 0, 0, 0.03)',
                   cursor: 'pointer',
                   transition: 'all 0.15s ease',
@@ -153,7 +153,7 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
                       width: '20px',
                       height: '20px',
                       borderRadius: '50%',
-                      border: isSelected ? '6px solid #4255ff' : '2px solid var(--border-color, #cbd5e1)',
+                      border: isSelected ? '6px solid #c0392b' : '2px solid var(--border-color, #cbd5e1)',
                       background: '#ffffff',
                       boxSizing: 'border-box',
                       flexShrink: 0,
@@ -195,9 +195,9 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
                     gap: '6px',
                     padding: '7px 13px',
                     borderRadius: '8px',
-                    background: isPlaying ? '#4255ff' : 'rgba(66, 85, 255, 0.08)',
-                    color: isPlaying ? '#ffffff' : '#4255ff',
-                    border: isPlaying ? 'none' : '1px solid rgba(66, 85, 255, 0.22)',
+                    background: isPlaying ? '#c0392b' : 'rgba(192, 57, 43, 0.08)',
+                    color: isPlaying ? '#ffffff' : '#c0392b',
+                    border: isPlaying ? 'none' : '1px solid rgba(192, 57, 43, 0.22)',
                     fontSize: '12.5px',
                     fontWeight: '600',
                     cursor: 'pointer',
@@ -229,7 +229,7 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
               width: '100%',
               padding: '13px 20px',
               borderRadius: '12px',
-              background: 'linear-gradient(135deg, #4255ff 0%, #3142e6 100%)',
+              background: 'linear-gradient(135deg, #c0392b 0%, #96281b 100%)',
               color: '#ffffff',
               border: 'none',
               fontSize: '15px',

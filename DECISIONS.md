@@ -262,3 +262,21 @@
   7. **M7 Push**: Chuẩn hóa Streak và 30-day heatmap theo GMT+7, non-blocking push worker qua `asyncio.to_thread`, dọn subscription chết (404/410).
   8. **M8 Admin**: Thoát ký tự HTML `html.escape` chống Stored XSS trong feedback, cache 60s thống kê đĩa `GET /admin/disk`.
 - **Hệ quả**: Toàn bộ 58 tasks qua test 100%, hệ thống đạt độ ổn định và an toàn cấp độ production.
+
+---
+
+## ADR-020: Gia Cố Bảo Mật & Pháp Lý Hậu Kiểm Toán ChatGPT (6-Finding Audit Hardening)
+- **Ngày quyết định**: 2026-11-09
+- **Bối cảnh**: Sau đợt audit bên ngoài từ ChatGPT, hệ thống được ghi nhận 6 điểm: nhãn học gộp gây hiểu lầm, thiếu Điều khoản sử dụng trong modal pháp lý, thiếu sitemap.xml/robots.txt, token JWT hạn 90 ngày trong localStorage, thiếu header HSTS/CSP, và pytest.ini bỏ qua test browser.
+- **Phương án bị từ chối**:
+  - Chuyển token sang HttpOnly Cookie: Phá vỡ hàng chục test Playwright dùng `localStorage.setItem`, vô hiệu hóa cơ chế khẩn cấp Crash Recovery xóa token từ JS, và mở ra nguy cơ CSRF.
+  - Bật CSP enforce chặn inline scripts ngay: Làm tê liệt >50 tương tác inline của landing page và script boot watchdog ở `index.html`.
+  - Bỏ ignore test Playwright khỏi pytest.ini mặc định: Làm chậm mọi commit kiểm thử thường nhật và gây flaky test fatigue.
+- **Quyết định**:
+  1. **UX SRS**: Phân tách rõ ràng `{reviewDueCount} từ cần ôn • {newDueCount} từ mới ({totalDueCount} từ)` ở `Header.jsx` và `DailyDueGreetingModal.jsx`.
+  2. **Pháp lý**: Bổ sung tab "Điều khoản dịch vụ" (5 điều cốt lõi) vào modal pháp lý landing page và `PrivacyModal.jsx`, đồng bộ link email hỗ trợ thật `calonnuotcabe1010@gmail.com`.
+  3. **SEO**: Thêm file tĩnh `sitemap.xml` và `robots.txt` vào `frontend/public/` (Vite tự copy sang `dist`) kèm route phục vụ fallback trên FastAPI.
+  4. **Token Expiry**: Rút ngắn hạn token từ 90 ngày xuống 14 ngày (`ACCESS_TOKEN_EXPIRE_DAYS = 14`), ngưỡng sliding refresh < 5 ngày, duy trì `token_version` thu hồi tức thì trên database.
+  5. **Headers**: Thêm HSTS `max-age=15552000` vào Nginx & FastAPI, kích hoạt `Content-Security-Policy-Report-Only` thu thập log giám sát an toàn.
+  6. **Release Test Gate**: Giữ nguyên `pytest.ini` nhanh cho dev nội bộ; tạo script `scripts/test_release.sh` (`npm run test:release`) chuyên phục vụ kiểm thử toàn diện trước khi deploy.
+- **Hệ quả**: Khắc phục triệt để các cảnh báo kiểm toán mà không tạo ra bất kỳ rủi ro hồi quy (regression) hay làm sập các tính năng đang chạy ổn định.

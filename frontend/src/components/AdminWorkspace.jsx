@@ -777,27 +777,31 @@ export default function AdminWorkspace({
                   <span>{isAddScheduleOpen ? 'Đóng form đăng bài' : '➕ Đăng bài tập mới'}</span>
                 </button>
 
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-mock-seed"
-                  onClick={handleSeedMockSchedules}
-                  title="Sinh ngay 7 ngày lịch học mẫu (Hôm qua, Hôm nay, Ngày mai) để kiểm thử tức thì"
-                >
-                  <Sparkles size={16} color="#eab308" />
-                  <span>🎲 Tạo lịch mẫu 7 ngày</span>
-                </button>
+                {import.meta.env.DEV && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-mock-seed"
+                      onClick={handleSeedMockSchedules}
+                      title="Sinh ngay 7 ngày lịch học mẫu (Hôm qua, Hôm nay, Ngày mai) để kiểm thử tức thì"
+                    >
+                      <Sparkles size={16} color="#eab308" />
+                      <span>🎲 Tạo lịch mẫu 7 ngày</span>
+                    </button>
 
-                {schedules.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={handleClearAllSchedules}
-                    style={{ color: '#ef4444' }}
-                    title="Xóa toàn bộ lịch học"
-                  >
-                    <Trash2 size={16} />
-                    <span>Xóa sạch lịch</span>
-                  </button>
+                    {schedules.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={handleClearAllSchedules}
+                        style={{ color: '#ef4444' }}
+                        title="Xóa toàn bộ lịch học"
+                      >
+                        <Trash2 size={16} />
+                        <span>Xóa sạch lịch</span>
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -812,62 +816,64 @@ export default function AdminWorkspace({
               </button>
             </div>
 
-            {/* Time-Travel Tester Card */}
-            <div className="time-travel-card">
-              <div className="time-travel-title">
-                <Clock size={16} color="#f59e0b" />
-                <span>🕒 Bộ Công Cụ Giả Lập Ngày (Time-Travel Tester)</span>
-              </div>
-              <p className="time-travel-desc">
-                Mô phỏng ngày bất kỳ để kiểm tra xem bài học nào sẽ được <strong>tự động raise lên đầu trang và kích hoạt học ngay</strong> cho học viên!
-              </p>
-              <div className="time-travel-btn-row">
-                <button
-                  type="button"
-                  className={`btn-time-travel ${!simulatedDate || simulatedDate === getTodayISO() ? 'active' : ''}`}
-                  onClick={() => onSetSimulatedDate && onSetSimulatedDate('')}
-                >
-                  Hôm nay (Thực tế: {getTodayISO()})
-                </button>
-                <button
-                  type="button"
-                  className={`btn-time-travel ${simulatedDate === getOffsetDateISO(-1) ? 'active' : ''}`}
-                  onClick={() => onSetSimulatedDate && onSetSimulatedDate(getOffsetDateISO(-1))}
-                >
-                  Hôm qua (-1d)
-                </button>
-                <button
-                  type="button"
-                  className={`btn-time-travel ${simulatedDate === getOffsetDateISO(1) ? 'active' : ''}`}
-                  onClick={() => onSetSimulatedDate && onSetSimulatedDate(getOffsetDateISO(1))}
-                >
-                  Ngày mai (+1d)
-                </button>
-                <button
-                  type="button"
-                  className={`btn-time-travel ${simulatedDate === getOffsetDateISO(2) ? 'active' : ''}`}
-                  onClick={() => onSetSimulatedDate && onSetSimulatedDate(getOffsetDateISO(2))}
-                >
-                  Ngày kia (+2d)
-                </button>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
-                  <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Chọn ngày:</span>
-                  <input
-                    type="date"
-                    value={currentDateEffective}
-                    onChange={(e) => onSetSimulatedDate && onSetSimulatedDate(e.target.value)}
-                    style={{
-                      background: 'var(--bg-input)',
-                      border: '1px solid var(--border-color)',
-                      color: 'var(--text-primary)',
-                      borderRadius: 6,
-                      padding: '4px 8px',
-                      fontSize: 12,
-                    }}
-                  />
+            {/* Time-Travel Tester Card (Chỉ khả dụng trong môi trường Development) */}
+            {import.meta.env.DEV && (
+              <div className="time-travel-card">
+                <div className="time-travel-title">
+                  <Clock size={16} color="#f59e0b" />
+                  <span>🕒 Bộ Công Cụ Giả Lập Ngày (Time-Travel Tester)</span>
+                </div>
+                <p className="time-travel-desc">
+                  Mô phỏng ngày bất kỳ để kiểm tra xem bài học nào sẽ được <strong>tự động raise lên đầu trang và kích hoạt học ngay</strong> cho học viên!
+                </p>
+                <div className="time-travel-btn-row">
+                  <button
+                    type="button"
+                    className={`btn-time-travel ${!simulatedDate || simulatedDate === getTodayISO() ? 'active' : ''}`}
+                    onClick={() => onSetSimulatedDate && onSetSimulatedDate('')}
+                  >
+                    Hôm nay (Thực tế: {getTodayISO()})
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn-time-travel ${simulatedDate === getOffsetDateISO(-1) ? 'active' : ''}`}
+                    onClick={() => onSetSimulatedDate && onSetSimulatedDate(getOffsetDateISO(-1))}
+                  >
+                    Hôm qua (-1d)
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn-time-travel ${simulatedDate === getOffsetDateISO(1) ? 'active' : ''}`}
+                    onClick={() => onSetSimulatedDate && onSetSimulatedDate(getOffsetDateISO(1))}
+                  >
+                    Ngày mai (+1d)
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn-time-travel ${simulatedDate === getOffsetDateISO(2) ? 'active' : ''}`}
+                    onClick={() => onSetSimulatedDate && onSetSimulatedDate(getOffsetDateISO(2))}
+                  >
+                    Ngày kia (+2d)
+                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
+                    <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Chọn ngày:</span>
+                    <input
+                      type="date"
+                      value={currentDateEffective}
+                      onChange={(e) => onSetSimulatedDate && onSetSimulatedDate(e.target.value)}
+                      style={{
+                        background: 'var(--bg-input)',
+                        border: '1px solid var(--border-color)',
+                        color: 'var(--text-primary)',
+                        borderRadius: 6,
+                        padding: '4px 8px',
+                        fontSize: 12,
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Collapsible Create Form */}
             {isAddScheduleOpen && (
@@ -1049,8 +1055,8 @@ export default function AdminWorkspace({
             {/* 4 Metric Cards */}
             {classProgressData?.summary && (
               <div className="admin-stats-grid">
-                <div className="admin-stat-card">
-                  <div className="stat-label">Tổng học viên</div>
+                <div className="admin-stat-card" title="Học viên đang học thật tế (không tính tài khoản Quản trị viên và tài khoản chờ duyệt)">
+                  <div className="stat-label">Học viên đang học</div>
                   <div className="stat-value">{classProgressData.summary.total_students || 0}</div>
                   <div className="stat-sub">
                     {selectedClass === 'all' ? 'Toàn trung tâm' : selectedClass}
@@ -1782,8 +1788,8 @@ export default function AdminWorkspace({
                     <div className="metric-value" style={{ color: '#10b981' }}>
                       {reportData.summary?.total_sets || 0} bộ
                     </div>
-                    <div className="metric-sub">
-                      {reportData.summary?.total_students || 0} học viên trên hệ thống
+                    <div className="metric-sub" title="Tổng số tài khoản học viên và quản trị viên được lưu trữ trong hệ thống">
+                      {reportData.summary?.total_students || 0} tài khoản trên hệ thống
                     </div>
                   </div>
 

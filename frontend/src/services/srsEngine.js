@@ -333,7 +333,9 @@ export function getSetsWithDueSummary(sets = [], todayStr = getTodayDateString()
       if (isCardDue(initialized, todayStr)) {
         dueCards.push(initialized);
 
-        if (initialized.srs?.dueDate) {
+        // Chỉ tính số ngày quá hạn (overdue) đối với các thẻ ĐÃ TỪNG HỌC (!isCardNew).
+        // Thẻ mới chưa học (stage=0, lastReviewedDate=null) dù dueDate cũ cũng không bao giờ bị tính quá hạn.
+        if (!isCardNew(initialized) && initialized.srs?.dueDate) {
           const dueTime = parseDate(initialized.srs.dueDate).getTime();
           const overdueDays = Math.max(0, Math.floor((todayTime - dueTime) / ONE_DAY_MS));
           if (overdueDays > oldestOverdueDays) {

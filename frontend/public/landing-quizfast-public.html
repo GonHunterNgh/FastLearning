@@ -939,14 +939,14 @@
       box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
     }
     .stage-match-card:hover:not(.matched) {
-      border-color: rgba(66, 85, 255, 0.5);
+      border-color: rgba(192, 57, 43, 0.4);
       transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgba(66, 85, 255, 0.1);
+      box-shadow: 0 4px 12px rgba(192, 57, 43, 0.1);
     }
     .stage-match-card.selected {
-      border-color: #4255ff;
-      background: rgba(66, 85, 255, 0.08);
-      box-shadow: 0 0 0 2px rgba(66, 85, 255, 0.25);
+      border-color: #c0392b;
+      background: rgba(192, 57, 43, 0.08);
+      box-shadow: 0 0 0 2px rgba(192, 57, 43, 0.25);
       transform: scale(1.02);
     }
     .stage-match-card.matched {
@@ -1010,14 +1010,14 @@
       align-items: center;
       gap: 8px;
       padding: 7px 16px;
-      background: linear-gradient(135deg, #10b981, #4255ff);
+      background: linear-gradient(135deg, #c0392b, #96281b);
       color: #ffffff;
       border: none;
       border-radius: 999px;
       font-size: 12.5px;
       font-weight: 700;
       cursor: pointer;
-      box-shadow: 0 4px 14px rgba(66, 85, 255, 0.25);
+      box-shadow: 0 4px 14px rgba(192, 57, 43, 0.25);
       transition: transform 0.15s ease;
     }
     .stage-spell-speaker-btn:hover, .stage-spell-speaker-btn.playing {
@@ -1049,9 +1049,9 @@
       line-height: 1.4;
     }
     .stage-spell-blank {
-      color: #4255ff;
+      color: #c0392b;
       font-weight: 800;
-      border-bottom: 2px dashed #4255ff;
+      border-bottom: 2px dashed #c0392b;
       padding: 0 4px;
       letter-spacing: 1px;
     }
@@ -1083,8 +1083,8 @@
       font-family: inherit;
     }
     .stage-spell-input:focus, .stage-spell-input.focused {
-      border-color: #4255ff;
-      box-shadow: 0 0 0 3px rgba(66, 85, 255, 0.15);
+      border-color: #c0392b;
+      box-shadow: 0 0 0 3px rgba(192, 57, 43, 0.15);
     }
     .stage-spell-input.correct {
       border-color: #10b981;
@@ -1095,7 +1095,7 @@
       position: absolute;
       right: 6px;
       padding: 6px 12px;
-      background: #4255ff;
+      background: #c0392b;
       color: #ffffff;
       border: none;
       border-radius: 6px;
@@ -1105,7 +1105,7 @@
       transition: background 0.15s ease;
     }
     .stage-spell-submit-btn:hover {
-      background: #3142e6;
+      background: #96281b;
     }
     .stage-spell-banner {
       display: none;
@@ -1566,8 +1566,20 @@
       .table-wrapper { padding: 12px; border-radius: 14px; }
       table.compare-tbl th, table.compare-tbl td { padding: 10px 8px; font-size: 12.5px; }
       .stage-window-topbar { padding: 10px 14px; position: relative; justify-content: center; }
-      .stage-mode-tabs { padding: 8px 10px; gap: 2px; }
-      .stage-mode-tab { font-size: 11px; padding: 5px 8px; }
+      .stage-mode-tabs {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        padding: 6px 4px;
+        gap: 2px;
+      }
+      .stage-mode-tab {
+        font-size: 11px;
+        padding: 6px 2px;
+        text-align: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
       .stage-window-dots { position: absolute; left: 14px; }
       .stage-window-title { font-size: 12px; justify-content: center; text-align: center; }
       .stage-badge-live { display: none; }
@@ -1754,7 +1766,7 @@
     <section class="hero-layout">
       <div>
         <div class="hero-badge-tag">
-          <span>⚡ Học từ vựng thông minh · Ghi nhớ sâu</span>
+          <span>Học từ vựng thông minh · Ghi nhớ sâu</span>
         </div>
         <h1 class="hero-heading">
           Học ít.<br>
@@ -1766,10 +1778,9 @@
         <div class="hero-action-group">
           <button class="btn-hero-primary" onclick="openRegister(); switchAuthTab('register');">
             <span>Bắt đầu học ngay</span>
-            <span>⚡</span>
           </button>
           <button class="btn-hero-secondary" id="btnHeroAudio" onclick="playCurrentCardAudio()">
-            <span>🔊 Nghe giọng AI mẫu</span>
+            <span>🔊 Nghe thử voice</span>
           </button>
         </div>
         <div class="hero-trust-row">
@@ -1791,7 +1802,6 @@
               <span class="stage-dot green"></span>
             </div>
             <div class="stage-window-title">
-              <span>⚡</span>
               <span>QuizFast — Học từ vựng thông minh</span>
             </div>
             <span class="stage-badge-live">● Trực quan</span>
@@ -2177,7 +2187,7 @@
       <!-- Quizlet 1-link import banner -->
       <div class="quizlet-import-banner">
         <div>
-          <div class="quizlet-import-title">⚡ Đã có sẵn bộ từ vựng trên Quizlet?</div>
+          <div class="quizlet-import-title">Đã có sẵn bộ từ vựng trên Quizlet?</div>
           <div class="quizlet-import-desc">Chỉ cần dán link bộ từ vào QuizFast, hệ thống tự động đồng bộ sang tài khoản của bạn để học ngay.</div>
         </div>
         <button type="button" onclick="openRegister(); switchAuthTab('login');" class="btn-quizlet-import">Nhập link học ngay →</button>
@@ -2211,9 +2221,9 @@
           <div>
             <h5 style="font-size: 13px; font-weight: 700; color: var(--text-main); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.5px;">Pháp lý & Bảo mật</h5>
             <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
-              <li><a href="javascript:void(0)" onclick="openLandingPrivacyModal()" style="color: var(--text-muted); text-decoration: none;">Bảo vệ dữ liệu (NĐ 13)</a></li>
-              <li><a href="javascript:void(0)" onclick="openLandingPrivacyModal()" style="color: var(--text-muted); text-decoration: none;">Điều khoản sử dụng</a></li>
-              <li><a href="mailto:support@quizfast.app" style="color: var(--text-muted); text-decoration: none;">Liên hệ hỗ trợ</a></li>
+              <li><a href="javascript:void(0)" onclick="openLandingPrivacyModal('privacy')" style="color: var(--text-muted); text-decoration: none;">Bảo vệ dữ liệu (NĐ 13)</a></li>
+              <li><a href="javascript:void(0)" onclick="openLandingPrivacyModal('terms')" style="color: var(--text-muted); text-decoration: none;">Điều khoản sử dụng</a></li>
+              <li><a href="mailto:calonnuotcabe1010@gmail.com" style="color: var(--text-muted); text-decoration: none;">Liên hệ hỗ trợ</a></li>
             </ul>
           </div>
         </div>
@@ -2231,13 +2241,14 @@
   <!-- Auth Modal: Đăng nhập bằng Google & Đồng bộ tài khoản cũ -->
   <div class="modal-backdrop" id="registerModal" onclick="closeRegister()">
     <div class="modal-dialog" onclick="event.stopPropagation()" style="max-width: 440px; width: 92%; padding: 32px 26px 26px; text-align: center; border-radius: 22px; background: #ffffff !important; border: 1px solid #e2e8f0; box-shadow: 0 25px 60px -15px rgba(15, 23, 42, 0.22); position: relative; overflow: hidden;">
-      <div style="position: absolute; top: -60px; left: 50%; transform: translateX(-50%); width: 260px; height: 140px; background: radial-gradient(circle, rgba(66, 85, 255, 0.14) 0%, rgba(99, 102, 241, 0) 70%); pointer-events: none;"></div>
+      <div style="position: absolute; top: -60px; left: 50%; transform: translateX(-50%); width: 260px; height: 140px; background: radial-gradient(circle, rgba(192, 57, 43, 0.14) 0%, rgba(192, 57, 43, 0) 70%); pointer-events: none;"></div>
       <button class="modal-close" onclick="closeRegister()" style="position: absolute; top: 16px; right: 16px; width: 32px; height: 32px; border-radius: 50%; border: none; background: #f1f5f9; color: #64748b; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.15s ease;" onmouseover="this.style.background='#e2e8f0';this.style.color='#0f172a'" onmouseout="this.style.background='#f1f5f9';this.style.color='#64748b'">✕</button>
       
       <!-- Brand Icon Badge -->
-      <div style="width: 52px; height: 52px; border-radius: 16px; background: linear-gradient(135deg, #4255ff 0%, #6366f1 100%); display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 10px 20px -5px rgba(66, 85, 255, 0.38); margin-bottom: 14px;">
+      <div style="width: 52px; height: 52px; border-radius: 16px; background: linear-gradient(135deg, #c0392b 0%, #96281b 100%); display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 10px 20px -5px rgba(192, 57, 43, 0.38); margin-bottom: 14px;">
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
         </svg>
       </div>
       
@@ -2249,7 +2260,7 @@
       <!-- Trust highlights -->
       <div style="display: flex; justify-content: center; gap: 8px; margin-bottom: 18px;">
         <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #475569; background: #f1f5f9; padding: 4px 10px; border-radius: 12px;">🔒 Bảo mật Google GIS</span>
-        <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #475569; background: #f1f5f9; padding: 4px 10px; border-radius: 12px;">⚡ Đồng bộ đám mây</span>
+        <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #475569; background: #f1f5f9; padding: 4px 10px; border-radius: 12px;">Đồng bộ đám mây</span>
       </div>
 
       <!-- In-app browser warning -->
@@ -2264,60 +2275,101 @@
 
       <!-- Legal consent notice (Clickwrap - Nghị định 13/2023/NĐ-CP) -->
       <div style="font-size: 12px; color: #64748b; line-height: 1.5; text-align: center;">
-        Bằng việc tiếp tục với Google, bạn đồng ý với <a href="javascript:void(0)" onclick="openLandingPrivacyModal()" style="color: #4255ff; text-decoration: underline; font-weight: 600;">Điều khoản &amp; Chính sách bảo mật</a> của QuizFast.
+        Bằng việc tiếp tục với Google, bạn đồng ý với <a href="javascript:void(0)" onclick="openLandingPrivacyModal()" style="color: #c0392b; text-decoration: underline; font-weight: 600;">Điều khoản &amp; Chính sách bảo mật</a> của QuizFast.
       </div>
 
       <!-- Hidden legacy inputs for automated compatibility -->
-      <div style="display: none;">
-        <label>Mã mời (nếu có)</label>
-        <input id="regInvite" type="text" placeholder="Nhập mã mời">
-        <input id="regUsername" type="text">
-        <input id="regFullName" type="text">
-        <input id="regPassword" type="password">
+      <div style="display: none;" aria-hidden="true">
+        <label for="regInvite">Mã mời (nếu có)</label>
+        <input id="regInvite" type="text" placeholder="Nhập mã mời" autocomplete="off" aria-label="Mã mời">
+        <label for="regUsername">Tên đăng nhập</label>
+        <input id="regUsername" type="text" autocomplete="username" aria-label="Tên đăng nhập">
+        <label for="regFullName">Họ và tên</label>
+        <input id="regFullName" type="text" autocomplete="name" aria-label="Họ và tên">
+        <label for="regPassword">Mật khẩu</label>
+        <input id="regPassword" type="password" autocomplete="new-password" aria-label="Mật khẩu">
       </div>
     </div>
   </div>
 
-  <!-- Modal: Điều khoản & Chính sách bảo mật dữ liệu (Nghị định 13/2023/NĐ-CP) -->
+  <!-- Modal: Điều khoản dịch vụ & Chính sách bảo mật dữ liệu (Nghị định 13/2023/NĐ-CP) -->
   <div class="modal-backdrop" id="landingPrivacyModal" onclick="closeLandingPrivacyModal()" style="display: none; z-index: 10000; background: rgba(15, 23, 42, 0.75);">
-    <div class="modal-dialog" onclick="event.stopPropagation()" style="max-width: 580px; width: 92%; max-height: 85vh; display: flex; flex-direction: column; padding: 0; text-align: left; border-radius: 20px; overflow: hidden; background: #ffffff !important; border: 1px solid #e2e8f0; box-shadow: 0 25px 60px -15px rgba(15, 23, 42, 0.35);">
-      <div style="padding: 18px 24px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; background: #ffffff;">
-        <div style="display: flex; align-items: center; gap: 12px;">
-          <div style="width: 40px; height: 40px; border-radius: 12px; background: rgba(66, 85, 255, 0.1); display: flex; align-items: center; justify-content: center; font-size: 20px;">
+    <div class="modal-dialog" onclick="event.stopPropagation()" style="max-width: 620px; width: 92%; max-height: 88vh; display: flex; flex-direction: column; padding: 0; text-align: left; border-radius: 20px; overflow: hidden; background: #ffffff !important; border: 1px solid #e2e8f0; box-shadow: 0 25px 60px -15px rgba(15, 23, 42, 0.35);">
+      <div style="padding: 16px 20px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; background: #ffffff;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div style="width: 38px; height: 38px; border-radius: 12px; background: rgba(192, 57, 43, 0.1); display: flex; align-items: center; justify-content: center; font-size: 18px;">
             🛡️
           </div>
           <div>
-            <h3 style="font-size: 17px; font-weight: 800; color: #0f172a; margin: 0 0 2px 0;">Điều khoản &amp; Bảo vệ dữ liệu</h3>
-            <span style="font-size: 12.5px; color: #64748b;">Tuân thủ Nghị định 13/2023/NĐ-CP</span>
+            <h3 style="font-size: 16.5px; font-weight: 800; color: #0f172a; margin: 0 0 2px 0;">Pháp lý &amp; Bảo mật QuizFast</h3>
+            <span style="font-size: 12px; color: #64748b;">Điều khoản dịch vụ &amp; Tuân thủ Nghị định 13/2023/NĐ-CP</span>
           </div>
         </div>
         <button class="modal-close" onclick="closeLandingPrivacyModal()" style="position: static; width: 32px; height: 32px; border-radius: 50%; border: none; background: #f1f5f9; color: #64748b; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.15s ease;" onmouseover="this.style.background='#e2e8f0';this.style.color='#0f172a'" onmouseout="this.style.background='#f1f5f9';this.style.color='#64748b'">✕</button>
       </div>
+
+      <!-- Segmented Tab Controls -->
+      <div style="display: flex; background: #f1f5f9; padding: 4px; border-bottom: 1px solid #e2e8f0; gap: 4px;">
+        <button type="button" id="landingTermsTabBtn" onclick="switchLandingLegalTab('terms')" style="flex: 1; padding: 8px 12px; border-radius: 8px; border: none; background: #ffffff; color: #c0392b; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.15s ease; box-shadow: 0 1px 3px rgba(0,0,0,0.06);">
+          📄 Điều khoản dịch vụ
+        </button>
+        <button type="button" id="landingPrivacyTabBtn" onclick="switchLandingLegalTab('privacy')" style="flex: 1; padding: 8px 12px; border-radius: 8px; border: none; background: transparent; color: #64748b; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.15s ease;">
+          🔒 Bảo vệ dữ liệu (NĐ 13)
+        </button>
+      </div>
       
-      <div style="padding: 24px; overflow-y: auto; font-size: 13.5px; line-height: 1.7; color: #334155; display: flex; flex-direction: column; gap: 16px; background: #ffffff;">
-        <div style="background: #f0f4ff; padding: 14px 16px; border-radius: 10px; border-left: 4px solid #4255ff; color: #1e293b; font-size: 13.5px; line-height: 1.6;">
-          <strong style="color: #4255ff;">QuizFast</strong> tôn trọng và bảo vệ quyền riêng tư tuyệt đối của người dùng. Dưới đây là thông tin minh bạch về việc thu thập và sử dụng dữ liệu:
+      <!-- Tab Content 1: Điều khoản dịch vụ -->
+      <div id="landingTermsTabContent" style="padding: 22px; overflow-y: auto; font-size: 13.5px; line-height: 1.7; color: #334155; display: flex; flex-direction: column; gap: 14px; background: #ffffff;">
+        <div style="background: #f0fdf4; padding: 12px 14px; border-radius: 10px; border-left: 4px solid #16a34a; color: #166534; font-size: 13px; line-height: 1.55;">
+          <strong>Chào mừng bạn đến với QuizFast!</strong> Khi tạo tài khoản hoặc sử dụng dịch vụ, bạn đồng ý với các điều khoản minh bạch sau đây nhằm xây dựng một môi trường học tập hiệu quả và văn minh.
         </div>
         <div>
-          <strong style="color: #0f172a; font-size: 14.5px; font-weight: 700; display: block; margin-bottom: 5px;">1. Dữ liệu Google chúng tôi thu thập</strong>
-          Khi bạn đăng nhập bằng Google, hệ thống chỉ nhận thông tin cơ bản: <strong style="color: #0f172a;">Email</strong>, <strong style="color: #0f172a;">Họ tên</strong> và <strong style="color: #0f172a;">Ảnh đại diện</strong>. QuizFast <u style="color: #4255ff; font-weight: 600;">tuyệt đối không</u> yêu cầu quyền xem Google Drive, Danh bạ, tin nhắn hay mật khẩu Google của bạn.
+          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">1. Quyền sử dụng dịch vụ</strong>
+          QuizFast cung cấp nền tảng học tiếng Anh theo phương pháp ghi nhớ khoa học (SRS) cho mục đích học tập cá nhân và phi thương mại. Bạn chịu trách nhiệm bảo mật thiết bị đăng nhập của mình.
         </div>
         <div>
-          <strong style="color: #0f172a; font-size: 14.5px; font-weight: 700; display: block; margin-bottom: 5px;">2. Mục đích sử dụng dữ liệu</strong>
-          Thông tin được dùng duy nhất để định danh tài khoản, đồng bộ từ vựng và tiến độ ôn tập ghi nhớ trên mọi thiết bị. QuizFast <u style="color: #4255ff; font-weight: 600;">không bao giờ</u> bán, cho thuê hay chia sẻ dữ liệu cho bên thứ ba.
+          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">2. Quyền sở hữu nội dung người dùng</strong>
+          Toàn bộ danh sách từ vựng, flashcard, câu ví dụ và ghi chú cá nhân do bạn tạo ra thuộc toàn quyền sở hữu của bạn. QuizFast tôn trọng bản quyền nội dung và không bao giờ chiếm đoạt dữ liệu học tập của học viên.
         </div>
         <div>
-          <strong style="color: #0f172a; font-size: 14.5px; font-weight: 700; display: block; margin-bottom: 5px;">3. Bảo mật &amp; Quyền xóa dữ liệu</strong>
-          Dữ liệu của bạn được mã hóa an toàn trên máy chủ. Bạn có quyền yêu cầu xóa hoàn toàn dữ liệu và tài khoản bất cứ lúc nào trong mục Cài đặt hoặc liên hệ qua email hỗ trợ.
+          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">3. Hành vi nghiêm cấm</strong>
+          Nghiêm cấm: (a) Sử dụng bot, crawler tự động gây quá tải hoặc tấn công DDoS hệ thống; (b) Đảo ngược mã nguồn (reverse-engineering) trái phép; (c) Tải lên nội dung xúc phạm, đồi trụy hoặc vi phạm pháp luật Việt Nam.
         </div>
         <div>
-          <strong style="color: #0f172a; font-size: 14.5px; font-weight: 700; display: block; margin-bottom: 5px;">4. Liên hệ hỗ trợ</strong>
-          Email: <a href="mailto:support@quizfast.app" style="color: #4255ff; text-decoration: underline; font-weight: 600;">support@quizfast.app</a>
+          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">4. Giới hạn trách nhiệm</strong>
+          Dịch vụ được cung cấp trên tinh thần nỗ lực tối đa vì người học. QuizFast không chịu trách nhiệm bồi thường cho các trục trặc ngoài ý muốn do sự cố viễn thông diện rộng hoặc nguyên nhân bất khả kháng.
+        </div>
+        <div>
+          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">5. Chấm dứt &amp; Quyền xóa tài khoản</strong>
+          Bạn có toàn quyền ngừng sử dụng và yêu cầu xóa toàn bộ dữ liệu tài khoản vĩnh viễn bất kỳ lúc nào ngay trong phần Cài đặt ứng dụng.
         </div>
       </div>
 
-      <div style="padding: 16px 24px; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; background: #f8fafc;">
-        <button style="padding: 10px 24px; font-size: 13.5px; font-weight: 700; border-radius: 10px; background: #4255ff; color: #ffffff; border: none; cursor: pointer; box-shadow: 0 4px 12px rgba(66, 85, 255, 0.28); transition: all 0.15s ease;" onmouseover="this.style.background='#3645db'" onmouseout="this.style.background='#4255ff'" onclick="closeLandingPrivacyModal()">
+      <!-- Tab Content 2: Chính sách bảo vệ dữ liệu (Nghị định 13/2023/NĐ-CP) -->
+      <div id="landingPrivacyTabContent" style="padding: 22px; overflow-y: auto; font-size: 13.5px; line-height: 1.7; color: #334155; display: none; flex-direction: column; gap: 14px; background: #ffffff;">
+        <div style="background: #fdf2f2; padding: 12px 14px; border-radius: 10px; border-left: 4px solid #c0392b; color: #1e293b; font-size: 13px; line-height: 1.55;">
+          <strong style="color: #c0392b;">QuizFast</strong> tôn trọng và bảo vệ quyền riêng tư tuyệt đối của người dùng theo Nghị định 13/2023/NĐ-CP.
+        </div>
+        <div>
+          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">1. Dữ liệu Google chúng tôi thu thập</strong>
+          Khi bạn đăng nhập bằng Google, hệ thống chỉ nhận thông tin cơ bản: <strong style="color: #0f172a;">Email</strong>, <strong style="color: #0f172a;">Họ tên</strong> và <strong style="color: #0f172a;">Ảnh đại diện</strong>. QuizFast <u style="color: #c0392b; font-weight: 600;">tuyệt đối không</u> yêu cầu quyền xem Google Drive, Danh bạ, tin nhắn hay mật khẩu Google của bạn.
+        </div>
+        <div>
+          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">2. Mục đích sử dụng dữ liệu</strong>
+          Thông tin được dùng duy nhất để định danh tài khoản, đồng bộ từ vựng và tiến độ ôn tập ghi nhớ trên mọi thiết bị. QuizFast <u style="color: #c0392b; font-weight: 600;">không bao giờ</u> bán, cho thuê hay chia sẻ dữ liệu cho bên thứ ba.
+        </div>
+        <div>
+          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">3. Bảo mật &amp; Quyền xóa dữ liệu (Điều 9 NĐ 13/2023/NĐ-CP)</strong>
+          Dữ liệu của bạn được mã hóa an toàn trên máy chủ. Bạn có quyền yêu cầu trích xuất hoặc xóa hoàn toàn dữ liệu và tài khoản bất cứ lúc nào trong mục Cài đặt hoặc liên hệ qua email hỗ trợ.
+        </div>
+        <div>
+          <strong style="color: #0f172a; font-size: 14px; font-weight: 700; display: block; margin-bottom: 4px;">4. Thông tin liên hệ Ban Quản trị</strong>
+          Email hỗ trợ: <a href="mailto:calonnuotcabe1010@gmail.com" style="color: #c0392b; text-decoration: underline; font-weight: 600;">calonnuotcabe1010@gmail.com</a>
+        </div>
+      </div>
+
+      <div style="padding: 14px 20px; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; background: #f8fafc;">
+        <button style="padding: 9px 22px; font-size: 13.5px; font-weight: 700; border-radius: 10px; background: #c0392b; color: #ffffff; border: none; cursor: pointer; box-shadow: 0 4px 12px rgba(192, 57, 43, 0.28); transition: all 0.15s ease;" onmouseover="this.style.background='#96281b'" onmouseout="this.style.background='#c0392b'" onclick="closeLandingPrivacyModal()">
           Tôi đã hiểu và đồng ý
         </button>
       </div>
@@ -2654,7 +2706,7 @@
             '<span class="stage-pill" id="stagePill1" onclick="switchSampleCard(1)">borrow</span>' +
             '<span class="stage-pill" id="stagePill2" onclick="switchSampleCard(2)">healthy</span>';
         }
-        if (actionLabel) actionLabel.textContent = '🔊 Nghe giọng AI mẫu';
+        if (actionLabel) actionLabel.textContent = '🔊 Nghe thử voice';
       } else {
         if (interactiveBar) interactiveBar.style.display = 'none';
         if (pillsContainer) pillsContainer.innerHTML = '';
@@ -2778,8 +2830,8 @@
       if (bannerEl) bannerEl.classList.remove('show');
       if (blankEl) {
         blankEl.textContent = '_______';
-        blankEl.style.color = '#4255ff';
-        blankEl.style.borderBottom = '2px dashed #4255ff';
+        blankEl.style.color = '#c0392b';
+        blankEl.style.borderBottom = '2px dashed #c0392b';
       }
     }
 
@@ -3522,9 +3574,29 @@
       return /FBAN|FBAV|Instagram|Line|Kakaotalk|Twitter|ByteLocale|TikTok|Zalo/i.test(ua);
     }
 
-    function openLandingPrivacyModal() {
+    function openLandingPrivacyModal(tab) {
       var modal = document.getElementById('landingPrivacyModal');
-      if (modal) modal.style.display = 'flex';
+      if (modal) {
+        modal.style.display = 'flex';
+        switchLandingLegalTab(tab || 'terms');
+      }
+    }
+    function switchLandingLegalTab(tab) {
+      var termsContent = document.getElementById('landingTermsTabContent');
+      var privacyContent = document.getElementById('landingPrivacyTabContent');
+      var termsBtn = document.getElementById('landingTermsTabBtn');
+      var privacyBtn = document.getElementById('landingPrivacyTabBtn');
+      if (tab === 'privacy') {
+        if (termsContent) termsContent.style.display = 'none';
+        if (privacyContent) privacyContent.style.display = 'flex';
+        if (termsBtn) { termsBtn.style.background = 'transparent'; termsBtn.style.color = '#64748b'; termsBtn.style.fontWeight = '600'; }
+        if (privacyBtn) { privacyBtn.style.background = '#ffffff'; privacyBtn.style.color = '#c0392b'; privacyBtn.style.fontWeight = '700'; }
+      } else {
+        if (termsContent) termsContent.style.display = 'flex';
+        if (privacyContent) privacyContent.style.display = 'none';
+        if (termsBtn) { termsBtn.style.background = '#ffffff'; termsBtn.style.color = '#c0392b'; termsBtn.style.fontWeight = '700'; }
+        if (privacyBtn) { privacyBtn.style.background = 'transparent'; privacyBtn.style.color = '#64748b'; privacyBtn.style.fontWeight = '600'; }
+      }
     }
     function closeLandingPrivacyModal() {
       var modal = document.getElementById('landingPrivacyModal');
@@ -3544,7 +3616,7 @@
       if (!credential) return;
 
       var slot = document.getElementById('landingGoogleBtnSlot');
-      if (slot) slot.innerHTML = '<div style="font-size: 13px; color: #4255ff; font-weight: 600;">⏳ Đang xác thực với Google...</div>';
+      if (slot) slot.innerHTML = '<div style="font-size: 13px; color: #c0392b; font-weight: 600;">⏳ Đang xác thực với Google...</div>';
 
       try {
         var res = await fetch('/api/auth/google', {
@@ -3795,7 +3867,7 @@
           var tempCache = await caches.open('voice-chunks-temp');
           var chunkBuffers = new Array(chunkCount);
 
-          var origin = (typeof location !== 'undefined' && location.origin) || 'https://quizfast.local';
+          var origin = (typeof location !== 'undefined' && location.origin) || '';
           var getChunkKey = function(idx, s, e) {
             return origin + '/__voice_chunk_' + idx + '_' + s + '_' + e;
           };
@@ -3921,7 +3993,7 @@
         <div style="font-size: 11.5px; color: #cbd5e1; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Học mượt hơn, hỗ trợ phát âm offline</div>
       </div>
       <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
-        <button id="btnLandingInstall" type="button" style="background: linear-gradient(135deg, #4255ff 0%, #5b46f6 100%); color: #ffffff; font-weight: 600; font-size: 13px; border: none; border-radius: 12px; padding: 8px 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 14px rgba(66, 85, 255, 0.4);">
+        <button id="btnLandingInstall" type="button" style="background: linear-gradient(135deg, #c0392b 0%, #96281b 100%); color: #ffffff; font-weight: 600; font-size: 13px; border: none; border-radius: 12px; padding: 8px 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 14px rgba(192, 57, 43, 0.4);">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
           <span>Cài đặt</span>
         </button>
@@ -3944,7 +4016,7 @@
             <p id="landingGuideSubtitle" style="font-size: 12px; color: #94a3b8; margin: 2px 0 0 0;">Thêm vào Màn hình chính để học mượt mà</p>
           </div>
         </div>
-        <button id="btnLandingCloseSheet" type="button" style="background: transparent; border: none; color: #94a3b8; cursor: pointer; padding: 6px; border-radius: 8px;">
+        <button id="btnLandingCloseSheet" type="button" aria-label="Đóng hướng dẫn cài đặt" title="Đóng" style="background: transparent; border: none; color: #94a3b8; cursor: pointer; padding: 6px; border-radius: 8px;">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
         </button>
       </div>
@@ -4095,15 +4167,15 @@
         sheetContent.innerHTML =
           '<div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px;">' +
             '<div style="display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px 14px; font-size: 13px; color: #e2e8f0; line-height: 1.45;">' +
-              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #4255ff; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">1</span>' +
+              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #c0392b; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">1</span>' +
               '<div>Bấm vào biểu tượng menu <strong>3 chấm</strong> (<code>⋮</code>) ở góc trên bên phải trình duyệt Chrome</div>' +
             '</div>' +
             '<div style="display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px 14px; font-size: 13px; color: #e2e8f0; line-height: 1.45;">' +
-              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #4255ff; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">2</span>' +
+              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #c0392b; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">2</span>' +
               '<div>Chọn <strong>"Cài đặt ứng dụng"</strong> (hoặc <strong>"Thêm vào Màn hình chính"</strong>)</div>' +
             '</div>' +
             '<div style="display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px 14px; font-size: 13px; color: #e2e8f0; line-height: 1.45;">' +
-              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #4255ff; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">3</span>' +
+              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #c0392b; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">3</span>' +
               '<div>Bấm <strong>"Cài đặt"</strong> trong hộp thoại xác nhận để hoàn tất</div>' +
             '</div>' +
           '</div>' +
@@ -4122,15 +4194,15 @@
         sheetContent.innerHTML =
           '<div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px;">' +
             '<div style="display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px 14px; font-size: 13px; color: #e2e8f0; line-height: 1.45;">' +
-              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #4255ff; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">1</span>' +
+              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #c0392b; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">1</span>' +
               '<div>Bấm nút <strong>Chia sẻ</strong> (icon <code>⎋</code>) ở thanh công cụ dưới Safari</div>' +
             '</div>' +
             '<div style="display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px 14px; font-size: 13px; color: #e2e8f0; line-height: 1.45;">' +
-              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #4255ff; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">2</span>' +
+              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #c0392b; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">2</span>' +
               '<div>Cuộn xuống và chọn <strong>"Thêm vào Màn hình chính"</strong> (icon <code>⊞</code>)</div>' +
             '</div>' +
             '<div style="display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px 14px; font-size: 13px; color: #e2e8f0; line-height: 1.45;">' +
-              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #4255ff; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">3</span>' +
+              '<span style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #c0392b; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;">3</span>' +
               '<div>Bấm <strong>"Thêm"</strong> ở góc trên bên phải để hoàn tất</div>' +
             '</div>' +
           '</div>' +
@@ -4151,7 +4223,7 @@
             'Bạn đang mở link bên trong ứng dụng (Zalo/Facebook/TikTok). Hãy sao chép liên kết và mở bằng <strong>Chrome</strong> hoặc <strong>Safari</strong> để cài app.' +
           '</div>' +
           '<div style="display: flex; flex-direction: column; gap: 8px;">' +
-            '<button id="btnLandingCopyLink" type="button" style="width: 100%; padding: 11px 16px; border-radius: 12px; background: linear-gradient(135deg, #4255ff 0%, #5b46f6 100%); color: #fff; font-weight: 600; font-size: 13px; border: none; cursor: pointer;">Sao chép liên kết</button>' +
+            '<button id="btnLandingCopyLink" type="button" style="width: 100%; padding: 11px 16px; border-radius: 12px; background: linear-gradient(135deg, #c0392b 0%, #96281b 100%); color: #fff; font-weight: 600; font-size: 13px; border: none; cursor: pointer;">Sao chép liên kết</button>' +
             '<button id="btnLandingLater" type="button" style="width: 100%; padding: 8px 16px; background: transparent; border: none; color: #94a3b8; font-size: 12px; cursor: pointer;">Đóng</button>' +
           '</div>';
 

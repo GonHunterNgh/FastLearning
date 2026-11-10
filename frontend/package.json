@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test tests/"
+    "test": "node --test tests/",
+    "test:release": "bash ../scripts/test_release.sh"
   },
   "dependencies": {
     "canvas-confetti": "^1.9.4",

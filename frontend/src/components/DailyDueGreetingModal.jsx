@@ -50,6 +50,14 @@ export default function DailyDueGreetingModal({
     totalNewDueCount > 0 ? `${totalNewDueCount} từ mới` : null,
   ].filter(Boolean).join(' • ') || `${totalDueCount} từ`;
 
+  const globalDueCtaLabel = totalReviewDueCount > 0 && totalNewDueCount > 0
+    ? `⚡ Học hôm nay: ${totalReviewDueCount} từ cần ôn • ${totalNewDueCount} từ mới (tổng ${totalDueCount} từ)`
+    : totalReviewDueCount > 0
+      ? `⚡ Ôn tập hôm nay (${totalReviewDueCount} từ cần ôn)`
+      : totalNewDueCount > 0
+        ? `⚡ Học từ mới hôm nay (${totalNewDueCount} từ mới)`
+        : `⚡ Bắt đầu học hôm nay (${totalDueCount} từ)`;
+
   const handleEnableNotification = async () => {
     setIsRequestingNotif(true);
     try {
@@ -163,7 +171,7 @@ export default function DailyDueGreetingModal({
                 }}
               >
                 <Zap size={17} />
-                <span>⚡ Ôn gộp tất cả từ đến hạn hôm nay ({totalDueCount} từ)</span>
+                <span>{globalDueCtaLabel}</span>
               </button>
             </div>
           )}

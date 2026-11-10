@@ -242,7 +242,7 @@ export default function LibraryHome({
     <div className={"lib-home quizlet-dashboard-layout" + (isSidebarCollapsed ? " sidebar-collapsed" : "")}>
       {/* Left Sidebar Navigation (Desktop only) */}
       {!isSidebarCollapsed && (
-        <aside className="quizlet-sidebar" aria-label="Thư mục học tập">
+        <aside id="quizlet-sidebar" className="quizlet-sidebar" aria-label="Thư mục học tập">
           {/* Thư mục của bạn — Thao tác trực tiếp tại Sidebar */}
           <div className="quizlet-sidebar-group">
             <div className="quizlet-sidebar-heading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>

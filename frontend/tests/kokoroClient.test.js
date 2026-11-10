@@ -84,7 +84,7 @@ test('kokoroClient: deduplicates in-flight synthesis requests for the same text 
   // Cả 2 lần gọi đồng thời phải trả về cùng một Promise instance
   assert.strictEqual(p1, p2, 'Các cuộc gọi đồng thời cho cùng một từ phải dùng chung Promise');
 
-  const cacheKey = 'kokoro:bf_emma:serendipity';
+  const cacheKey = client._buildCacheKey('serendipity', 'bf_emma', '0%');
   assert.ok(client.inFlightPromises.has(cacheKey), 'inFlightPromises phải giữ cacheKey khi đang xử lý');
 
   const [res1, res2] = await Promise.all([p1, p2]);
@@ -182,14 +182,16 @@ test('kokoroClient: pausePrefetch stops prefetch execution and resumePrefetch re
   assert.deepEqual(processed, ['word1', 'word2']);
 });
 
-test('kokoroClient: _buildCacheKey produces unified key independent of speed', () => {
+test('kokoroClient: _buildCacheKey produces key distinguishing speeds and emotions', () => {
   const client = new KokoroClient();
   const k1 = client._buildCacheKey('Hello', 'bf_emma', 1.0);
   const k2 = client._buildCacheKey('Hello', 'bf_emma', 0.8);
   const k3 = client._buildCacheKey('Hello', 'bf_emma', 1.2);
-  assert.equal(k1, 'kokoro:bf_emma:hello');
-  assert.equal(k2, 'kokoro:bf_emma:hello', 'Cache key must be identical across speeds');
-  assert.equal(k3, 'kokoro:bf_emma:hello', 'Cache key must be identical across speeds');
+  assert.equal(k1, 'kokoro:bf_emma:1:articulate:hello');
+  assert.equal(k2, 'kokoro:bf_emma:0.8:articulate:hello');
+  assert.equal(k3, 'kokoro:bf_emma:1.2:articulate:hello');
+  assert.notEqual(k1, k2);
+  assert.notEqual(k2, k3);
 });
 
 test('kokoroClient: clearPrefetchQueue empties the prefetch queue immediately', () => {
@@ -432,6 +434,7 @@ test('kokoroClient: emotion definitions and formatTextForKokoro behaviors', asyn
   const client = new KokoroClient();
   const kArticulate = client._buildCacheKey('resilience', 'af_bella', 'articulate');
   const kEnergetic = client._buildCacheKey('resilience', 'af_bella', 'energetic');
-  assert.equal(kArticulate, 'kokoro:af_bella:resilience');
-  assert.equal(kEnergetic, 'kokoro:af_bella:energetic:resilience');
+  assert.equal(kArticulate, 'kokoro:af_bella:0.92:articulate:resilience');
+  assert.equal(kEnergetic, 'kokoro:af_bella:1.05:energetic:resilience');
+  assert.notEqual(kArticulate, kEnergetic);
 });

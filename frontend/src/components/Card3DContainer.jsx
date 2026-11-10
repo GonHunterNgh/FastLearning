@@ -59,7 +59,7 @@ function Card3DContainer({
         }}
       >
         {/* FACE 1: FRONT */}
-        <div className="card-face card-front">
+        <div className="card-face card-front" aria-hidden={isFlipped ? "true" : "false"}>
           <div className="card-header-bar" style={{ justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               {currentCard?.originSetTitle && (
@@ -285,7 +285,7 @@ function Card3DContainer({
         </div>
 
         {/* FACE 2: BACK */}
-        <div className="card-face card-back">
+        <div className="card-face card-back" aria-hidden={isFlipped ? "false" : "true"}>
           <div className="card-header-bar" style={{ justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               {currentCard.originSetTitle && (

@@ -1052,8 +1052,8 @@ export default function App() {
       }
       return {
         id: '__global_due__',
-        title: '⚡ Ôn gộp tất cả từ đến hạn hôm nay',
-        description: 'Gộp toàn bộ từ vựng đến hạn hôm nay từ các học phần của bạn',
+        title: '⚡ Học tất cả từ đến hạn hôm nay',
+        description: 'Tổng hợp từ cần ôn và từ mới đến hạn hôm nay từ các học phần của bạn',
         cards,
       };
     }
@@ -1160,7 +1160,35 @@ export default function App() {
         setActiveFolderId(parentFolder.id);
       }
     }
+    try {
+      if (typeof window !== 'undefined' && window.history) {
+        window.history.pushState({ qfView: 'study', setId: id }, '', window.location.pathname);
+      }
+    } catch (_) {}
     scrollToTop();
+  }, [scrollToTop]);
+
+  // SPA History & Browser Back Button (Điều hướng quay lại Thư viện không văng app)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handlePopState = (e) => {
+      if (e.state && e.state.qfView === 'study' && e.state.setId) {
+        setActiveId(e.state.setId);
+        setActiveSetId(e.state.setId);
+        if (e.state.setId === '__global_due__') {
+          setActiveMode('due');
+          setActiveStudyMode('due');
+        }
+        setShowLibrary(false);
+      } else {
+        setShowLibrary(true);
+      }
+      scrollToTop();
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
   }, [scrollToTop]);
 
   // Service Worker push notification click postMessage listener
@@ -2004,6 +2032,11 @@ export default function App() {
     setShowLibrary(false);
     setActiveMode('due');
     setActiveStudyMode('due');
+    try {
+      if (typeof window !== 'undefined' && window.history) {
+        window.history.pushState({ qfView: 'study', setId: targetSetId || activeSetId }, '', window.location.pathname);
+      }
+    } catch (_) {}
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
     setIsDailyGreetingOpen(false);
     scrollToTop();
@@ -2024,6 +2057,11 @@ export default function App() {
     setShowLibrary(false);
     setActiveMode('due');
     setActiveStudyMode('due');
+    try {
+      if (typeof window !== 'undefined' && window.history) {
+        window.history.pushState({ qfView: 'study', setId: '__global_due__' }, '', window.location.pathname);
+      }
+    } catch (_) {}
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
     setIsDailyGreetingOpen(false);
     scrollToTop();
@@ -2074,8 +2112,8 @@ export default function App() {
         onOpenFeedback={() => handleOpenFeedback(null)}
         onOpenAnalytics={() => setIsAnalyticsOpen(true)}
         onLogout={handleLogout}
-        onToggleSidebar={handleToggleSidebar}
-        isSidebarCollapsed={isSidebarCollapsed}
+        onToggleSidebar={showLibrary && adminViewMode !== 'dashboard' ? handleToggleSidebar : null}
+        isSidebarCollapsed={showLibrary && adminViewMode !== 'dashboard' ? isSidebarCollapsed : false}
       />
 
       <main className={`main-content ${showLibrary ? 'has-dashboard' : ''}`}>

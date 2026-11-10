@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import StudySchedule, User
 from auth import get_current_approved_user, get_admin_user, get_optional_user
+import config
 
 router = APIRouter(prefix="/api", tags=["schedules"])
 
@@ -197,6 +198,11 @@ def clear_all_schedules(
     """
     Xóa sạch toàn bộ lịch học (dùng cho dev/test reset).
     """
+    if config.is_production:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tính năng xóa toàn bộ lịch học chỉ khả dụng trong môi trường phát triển (Development)."
+        )
     db.query(StudySchedule).delete()
     db.commit()
     return {"status": "success", "message": "Đã xóa sạch toàn bộ lịch học."}
@@ -211,6 +217,11 @@ def seed_mock_schedules(
     Bộ công cụ sinh lịch học mẫu 7 ngày (Hôm qua, Hôm nay, Ngày mai, 4 ngày tiếp theo)
     để giáo viên / admin kiểm thử tức thì tính năng raise bài học và notification.
     """
+    if config.is_production:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tính năng sinh lịch mẫu chỉ khả dụng trong môi trường phát triển (Development)."
+        )
     try:
         if base_date:
             now = datetime.strptime(base_date.strip(), "%Y-%m-%d")

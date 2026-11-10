@@ -80,4 +80,18 @@ test('DailyDueGreetingModal tách tổng từ cần ôn và từ mới trong câ
   assert.match(src, /totalReviewDueCount/, 'Dialog chào phải tính tổng từ cần ôn riêng');
   assert.match(src, /totalNewDueCount/, 'Dialog chào phải tính tổng từ mới riêng');
   assert.doesNotMatch(src, /từ vựng cần ôn tập để nhớ lâu hơn/, 'Không còn câu gộp toàn bộ từ tới hạn thành "cần ôn tập"');
+  assert.doesNotMatch(src, /Ôn gộp tất cả từ đến hạn hôm nay/, 'Nút CTA chào không dùng nhãn Ôn gộp gây hiểu nhầm');
+  assert.match(src, /globalDueCtaLabel/, 'CTA modal chào phải dùng nhãn phân tách');
+});
+
+test('Header phân tách từ cần ôn và từ mới ở nút học tổng, bỏ nhãn Ôn gộp', () => {
+  const src = readSrc('src/components/Header.jsx');
+  assert.match(src, /globalDueButtonLabel/, 'Header phải tính nhãn riêng cho nút học tổng');
+  assert.doesNotMatch(src, /Ôn gộp tất cả từ đến hạn hôm nay/, 'Header không dùng nhãn Ôn gộp gây hiểu nhầm');
+});
+
+test('App.jsx không còn tiêu đề Ôn gộp tất cả từ đến hạn', () => {
+  const src = readSrc('src/App.jsx');
+  assert.doesNotMatch(src, /title:\s*['"]⚡ Ôn gộp tất cả từ đến hạn hôm nay['"]/, 'App.jsx không dùng tiêu đề Ôn gộp gây hiểu nhầm');
+  assert.match(src, /title:\s*['"]⚡ Học tất cả từ đến hạn hôm nay['"]/, 'App.jsx dùng tiêu đề Học tất cả từ đến hạn');
 });

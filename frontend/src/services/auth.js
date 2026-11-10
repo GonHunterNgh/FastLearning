@@ -554,16 +554,16 @@ export function getTokenRemainingDays() {
   if (!token) return 0;
   try {
     const parts = token.split('.');
-    if (parts.length !== 3) return 90;
+    if (parts.length !== 3) return 14;
     // Buffer / atob browser & node polyfill
     const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
     const jsonStr = typeof atob === 'function' ? atob(b64) : Buffer.from(b64, 'base64').toString('utf8');
     const payload = JSON.parse(jsonStr);
-    if (!payload.exp) return 90;
+    if (!payload.exp) return 14;
     const remainingSeconds = payload.exp - Math.floor(Date.now() / 1000);
     return Math.max(0, remainingSeconds / 86400);
   } catch {
-    return 90;
+    return 14;
   }
 }
 
@@ -682,8 +682,8 @@ async function fetchUserDataOnce() {
     // Nạp snapshot (side effect nội bộ): sync kế tiếp với cùng data sẽ không delta nào phát sinh
     syncSnapshot = snapshotFromCloudData(data);
   }
-  // Sliding session: Nếu token còn dưới 30 ngày (của hạn 90 ngày), âm thầm gia hạn thêm 90 ngày
-  if (getTokenRemainingDays() < 30) {
+  // Sliding session: Nếu token còn dưới 5 ngày (của hạn 14 ngày), âm thầm gia hạn thêm 14 ngày
+  if (getTokenRemainingDays() < 5) {
     refreshToken().catch(() => {});
   }
   return data;

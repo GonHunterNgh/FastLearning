@@ -165,43 +165,20 @@ Render Free tự động tắt server (vào chế độ ngủ / spin down) sau *
 
 Khi sử dụng VPS làm máy chủ chính (Render làm máy chủ phụ/dự phòng), tính năng **X-Accel-Redirect** giúp chuyển toàn bộ tải phát âm thanh tĩnh từ Python sang Linux kernel của Nginx (`sendfile`), giúp server chịu tải hàng nghìn người cùng học mà không tốn CPU/RAM của backend.
 
-### 4.1 Cấu hình file Nginx trên VPS (`/etc/nginx/sites-available/quizfast`)
+### 4.1 Cài đặt tự động Nginx (Khuyến nghị 1-click)
 
-```nginx
-server {
-    listen 80;
-    server_name quizfast.nntz.tech; # Thay bằng domain của bạn hoặc _ nếu dùng IP
-
-    # 1. Internal Location phục vụ Audio Cache (Bảo mật: chỉ Nginx nội bộ truy cập được)
-    location /internal-cache/audio/ {
-        internal;
-        alias /var/www/FastLearning/cache/audio/; # Thay bằng đường dẫn tuyệt đối tới thư mục cache/audio
-        add_header Content-Type audio/mpeg;
-        add_header Cache-Control "public, max-age=31536000, immutable";
-        add_header X-Audio-Accel "hit-nginx";
-    }
-
-    # 2. Proxy toàn bộ request vào Backend FastAPI
-    location / {
-        proxy_pass http://127.0.0.1:8000;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-
-        # KÍCH HOẠT X-ACCEL-REDIRECT CHO VPS (Mục 16)
-        proxy_set_header X-Accel-Support "true";
-
-        # Tối ưu buffer proxy
-        proxy_buffering on;
-        proxy_buffers 8 64k;
-        proxy_buffer_size 128k;
-    }
-}
+Trên VPS, chạy trực tiếp script tự động hóa đi kèm dự án:
+```bash
+sudo bash deploy/install-nginx-vps.sh
 ```
+Script sẽ tự động:
+1. Sao lưu cấu hình cũ (`quizfast.bak.<timestamp>`).
+2. Cài đặt các snippet chuẩn: Cloudflare Real-IP CIDRs (`/etc/nginx/snippets/cloudflare-real-ip.conf`) và WebSocket Connection upgrade map (`/etc/nginx/conf.d/quizfast-websocket.conf`).
+3. Cấu hình HTTPS Port 443 với SSL Let's Encrypt và Port 80 tự động redirect 301 sang HTTPS (giữ nguyên ACME challenge cho Certbot gia hạn).
+4. Kích hoạt header `X-Accel-Support: true` và strip untrusted `CF-Connecting-IP` gửi từ direct connection.
+5. Kiểm tra `nginx -t` và tự động rollback nếu gặp lỗi.
+
+Hoặc cấu hình thủ công file `/etc/nginx/sites-available/quizfast` theo mẫu tại `deploy/nginx/quizfast.conf`.
 
 ### 4.2 Cấu hình `.env` trên VPS
 
