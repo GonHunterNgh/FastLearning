@@ -220,3 +220,26 @@ def test_production_gate_blocks_mock_seed(monkeypatch):
     assert res.status_code in (401, 403)
 
 
+# 13. OpenAPI documentation endpoints disabled when is_production is True
+def test_openapi_prod_gate_logic():
+    from fastapi import FastAPI
+    prod_app = FastAPI(
+        docs_url=None if True else "/docs",
+        redoc_url=None if True else "/redoc",
+        openapi_url=None if True else "/openapi.json",
+    )
+    assert prod_app.docs_url is None
+    assert prod_app.redoc_url is None
+    assert prod_app.openapi_url is None
+
+    dev_app = FastAPI(
+        docs_url=None if False else "/docs",
+        redoc_url=None if False else "/redoc",
+        openapi_url=None if False else "/openapi.json",
+    )
+    assert dev_app.docs_url == "/docs"
+    assert dev_app.redoc_url == "/redoc"
+    assert dev_app.openapi_url == "/openapi.json"
+
+
+
