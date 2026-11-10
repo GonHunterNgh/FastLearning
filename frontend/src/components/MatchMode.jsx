@@ -312,7 +312,7 @@ export default function MatchMode({
 
           <div className="match-rules-box">
             <div className="rule-item">
-              <span className="rule-bullet">⚡</span>
+              <span className="rule-bullet">•</span>
               <span>Ghép đúng: 2 thẻ sẽ tự động biến mất.</span>
             </div>
             <div className="rule-item">

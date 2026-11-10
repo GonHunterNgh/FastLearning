@@ -227,10 +227,12 @@ export default function App() {
     foldersRef.current = folders;
   }, [folders]);
 
-  // Luôn duy trì activeFolderId hợp lệ: nếu activeFolderId là null nhưng folders.length > 0, tự động set về folders[0].id
+  // Giu activeFolderId hop le: null la trang thai hop le (view "Tat ca hoc phan")
+  // nen KHONG duoc ep ve folder dau. Chi khi activeFolderId la mot id khong con
+  // ton tai (thu muc da bi xoa / dong bo mat) moi roi ve folders[0].id.
   useEffect(() => {
     if (!folders || folders.length === 0) return;
-    if (!activeFolderId || !folders.some((f) => f.id === activeFolderId)) {
+    if (activeFolderId && !folders.some((f) => f.id === activeFolderId)) {
       setActiveFolderId(folders[0].id);
     }
   }, [folders, activeFolderId]);
@@ -1052,7 +1054,7 @@ export default function App() {
       }
       return {
         id: '__global_due__',
-        title: '⚡ Học tất cả từ đến hạn hôm nay',
+        title: 'Học tất cả từ đến hạn hôm nay',
         description: 'Tổng hợp từ cần ôn và từ mới đến hạn hôm nay từ các học phần của bạn',
         cards,
       };

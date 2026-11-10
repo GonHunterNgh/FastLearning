@@ -33,7 +33,7 @@ import {
   Award,
   Download,
   Search,
-  Zap,
+  Activity,
   BellRing,
 } from 'lucide-react';
 import {
@@ -1796,7 +1796,7 @@ export default function AdminWorkspace({
                   <div className="report-metric-card">
                     <div className="metric-card-header">
                       <span className="metric-title">TÀI NGUYÊN TIÊU THỤ</span>
-                      <Zap size={20} color="#a855f7" />
+                      <Activity size={20} color="#a855f7" />
                     </div>
                     <div className="metric-value" style={{ color: '#a855f7', fontSize: 20 }}>
                       {reportData.summary?.total_tts || 0} TTS • {reportData.summary?.total_ai || 0} AI

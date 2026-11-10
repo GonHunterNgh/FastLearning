@@ -5,20 +5,14 @@
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0a092d",
-  "theme_color": "#4255ff",
+  "theme_color": "#ff4757",
   "orientation": "portrait",
   "icons": [
     {
-      "src": "/logo192.png",
-      "type": "image/png",
-      "sizes": "192x192",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "/logo512.png",
-      "type": "image/png",
-      "sizes": "512x512",
-      "purpose": "any maskable"
+      "src": "/favicon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
+      "purpose": "any"
     }
   ]
 }
