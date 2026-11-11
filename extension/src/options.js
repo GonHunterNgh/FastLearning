@@ -1,13 +1,13 @@
-// Trang tuỳ chọn: đăng nhập QuizFast (JWT giữ ở chrome.storage.local qua background)
-// + quản lý danh sách trang đã tắt.
+// Trang tuỳ chọn: KẾT NỐI tài khoản bằng 1 mã duy nhất (không đăng nhập,
+// không mật khẩu) + quản lý danh sách trang đã tắt.
 const $ = (id) => document.getElementById(id);
 
-async function refreshAuth() {
+async function refreshConn() {
   const st = await chrome.runtime.sendMessage({ type: 'AUTH_STATE' });
-  const loggedIn = !!(st && st.loggedIn);
-  $('login-card').hidden = loggedIn;
-  $('account-card').hidden = !loggedIn;
-  if (loggedIn) $('qf-username').textContent = st.username || '';
+  const connected = !!(st && st.loggedIn);
+  $('pair-card').hidden = connected;
+  $('account-card').hidden = !connected;
+  if (connected) $('qf-username').textContent = st.username || '';
 }
 
 async function refreshHosts() {
@@ -31,43 +31,14 @@ async function refreshHosts() {
   }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-  refreshAuth();
-  refreshHosts();
-  $('qf-login').addEventListener('click', async () => {
-    const btn = $('qf-login');
-    const msg = $('qf-msg');
-    const username = $('qf-user').value.trim();
-    const password = $('qf-pass').value;
-    if (!username || !password) {
-      msg.className = 'msg err';
-      msg.textContent = 'Nhập đủ tên đăng nhập và mật khẩu nhé.';
-      return;
-    }
-    btn.disabled = true;
-    msg.className = 'msg';
-    msg.textContent = 'Đang đăng nhập…';
-    const res = await chrome.runtime.sendMessage({ type: 'LOGIN', username, password });
-    btn.disabled = false;
-    if (res && res.ok) {
-      msg.className = 'msg ok';
-      msg.textContent = 'Đăng nhập thành công!';
-      $('qf-pass').value = '';
-      refreshAuth();
-    } else {
-      msg.className = 'msg err';
-      msg.textContent = (res && res.error) || 'Đăng nhập chưa được.';
-    }
-  });
-  $('qf-logout').addEventListener('click', async () => {
-    await chrome.runtime.sendMessage({ type: 'LOGOUT' });
-    refreshAuth();
-  });
-});
-
-// ---------- Ghep doi bang ma (v1.1) ----------
+// ---------- Mã kết nối ----------
 let pairTimer = null;
 let pairCountTimer = null;
+
+function pairStopTimers() {
+  if (pairTimer) { clearInterval(pairTimer); pairTimer = null; }
+  if (pairCountTimer) { clearInterval(pairCountTimer); pairCountTimer = null; }
+}
 
 function pairShowPending(code, expiresAt) {
   $('pair-idle').hidden = true;
@@ -85,11 +56,6 @@ function pairShowPending(code, expiresAt) {
   pairTimer = setInterval(pairPollOnce, 3000);
 }
 
-function pairStopTimers() {
-  if (pairTimer) { clearInterval(pairTimer); pairTimer = null; }
-  if (pairCountTimer) { clearInterval(pairCountTimer); pairCountTimer = null; }
-}
-
 function pairShowIdle(msgText, isErr) {
   pairStopTimers();
   $('pair-idle').hidden = false;
@@ -104,9 +70,7 @@ async function pairPollOnce() {
   if (!res) return;
   if (res.status === 'ok') {
     pairStopTimers();
-    pairShowIdle('');
-    $('pair-card').hidden = true;
-    refreshAuth();
+    refreshConn();
   } else if (res.status === 'expired') {
     pairShowIdle('Mã đã hết hạn. Tạo mã mới nhé.', true);
   } else if (res.status === 'none') {
@@ -115,6 +79,8 @@ async function pairPollOnce() {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  refreshConn();
+  refreshHosts();
   const st = await chrome.runtime.sendMessage({ type: 'PAIR_STATE' });
   if (st && st.code && st.expiresAt > Date.now()) {
     pairShowPending(st.code, st.expiresAt);
@@ -140,13 +106,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     await chrome.runtime.sendMessage({ type: 'PAIR_CANCEL' });
     pairShowIdle('', false);
   });
+  $('qf-logout').addEventListener('click', async () => {
+    await chrome.runtime.sendMessage({ type: 'LOGOUT' });
+    pairShowIdle('', false);
+    refreshConn();
+  });
 });
-
-// An ca card ghep doi + card mat khau khi da dang nhap; hien lai khi dang xuat.
-const _refreshAuthOrig = refreshAuth;
-refreshAuth = async function () {
-  await _refreshAuthOrig();
-  const st = await chrome.runtime.sendMessage({ type: 'AUTH_STATE' });
-  const loggedIn = !!(st && st.loggedIn);
-  $('pair-card').hidden = loggedIn;
-};

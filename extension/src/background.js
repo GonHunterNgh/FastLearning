@@ -5,7 +5,7 @@
  * Bước 2: tra từ bằng dictionaryapi.dev (IPA/POS/định nghĩa/đồng nghĩa/MP3) + lemmatizer-lite + cache.
  * Bước 3: nghĩa Việt + dịch câu bằng MyMemory (free), lỗi/hết quota thì hạ cấp êm.
  * Bước 4: SAVE POST /api/extension/cards bằng JWT (token giữ ở chrome.storage.local);
- * LOGIN dùng POST /api/auth/login của chính QuizFast.
+ * Kết nối tài khoản bằng MÃ KẾT NỐI (pairing code) — không đăng nhập, không mật khẩu.
  */
 import { lemmaCandidates } from './lemmatize.js';
 
@@ -173,33 +173,12 @@ async function getToken() {
   return qfToken || '';
 }
 
-async function loginQuizfast(username, password) {
-  let res;
-  try {
-    res = await fetch(API_BASE + '/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
-    });
-  } catch (_) {
-    return { ok: false, error: 'Không kết nối được QuizFast. Kiểm tra mạng rồi thử lại.' };
-  }
-  let data = null;
-  try { data = await res.json(); } catch (_) { /* giữ null */ }
-  if (res.status === 200 && data && data.access_token) {
-    await chrome.storage.local.set({ qfToken: data.access_token, qfUsername: username });
-    return { ok: true, username };
-  }
-  if (res.status === 401) return { ok: false, error: 'Sai tài khoản hoặc mật khẩu.' };
-  return { ok: false, error: 'Đăng nhập chưa được (mã ' + res.status + '). Tài khoản mới cần được duyệt mới dùng được.' };
-}
-
 async function saveCard(payload) {
   if (!payload || payload.mode !== 'word') {
     return { ok: false, error: 'Chỉ lưu được từng từ ở bản này.' };
   }
   const token = await getToken();
-  if (!token) return { ok: false, needLogin: true, error: 'Chưa đăng nhập QuizFast.' };
+  if (!token) return { ok: false, needLogin: true, error: 'Chưa kết nối tài khoản QuizFast.' };
   const body = {
     term: payload.lemma || payload.term || '',
     pos: payload.posTag || 'other',
@@ -220,7 +199,7 @@ async function saveCard(payload) {
   }
   if (res.status === 401) {
     await chrome.storage.local.remove(['qfToken', 'qfUsername']);
-    return { ok: false, needLogin: true, error: 'Phiên đăng nhập hết hạn.' };
+    return { ok: false, needLogin: true, error: 'Kết nối đã hết hạn. Mở Tuỳ chọn extension để kết nối lại.' };
   }
   if (res.status === 403) return { ok: false, error: 'Tài khoản chưa được duyệt.' };
   if (res.status === 429) return { ok: false, error: 'Bộ từ đã đầy (tối đa 5000 thẻ).' };
@@ -318,10 +297,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       if (msg && msg.type === 'SAVE') {
         sendResponse(await saveCard(msg.payload));
-        return;
-      }
-      if (msg && msg.type === 'LOGIN') {
-        sendResponse(await loginQuizfast(msg.username || '', msg.password || ''));
         return;
       }
       if (msg && msg.type === 'PAIR_START') {
