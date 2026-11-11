@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, ForeignKey, LargeBinary
+from sqlalchemy import Column, Integer, BigInteger, String, Boolean, DateTime, Text, ForeignKey, LargeBinary
 from sqlalchemy.orm import relationship
 from database import Base, engine
 
@@ -197,6 +197,26 @@ class RevokedToken(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     revoked_at = Column(DateTime, default=utcnow)
     expires_at = Column(DateTime, nullable=False, index=True)
+
+
+
+class ExtensionPairCode(Base):
+    """Ma ghep doi extension (v1.1): extension tao ma 6 so, user nhap ma tren web
+    khi dang dang nhap (ke ca tai khoan Google khong co mat khau) de gan extension
+    voi tai khoan. Chi luu SHA-256 cua ma va cua pair_secret. Ma song 10 phut,
+    dung 1 lan. Thoi gian luu bang epoch giay (int) de tranh lech naive/aware
+    giua SQLite va Postgres."""
+    __tablename__ = "extension_pair_codes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    code_hash = Column(String(64), unique=True, index=True, nullable=False)
+    secret_hash = Column(String(64), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    ip = Column(String(64), nullable=True)
+    created_at = Column(BigInteger, nullable=False)
+    expires_at = Column(BigInteger, nullable=False, index=True)
+    claimed_at = Column(BigInteger, nullable=True)
+    consumed_at = Column(BigInteger, nullable=True)
 
 
 try:

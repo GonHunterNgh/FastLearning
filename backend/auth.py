@@ -277,3 +277,30 @@ async def get_optional_user(
         # C3b: log lỗi hạ tầng (DB) thay vì im lặng — vẫn fail-closed (trả None).
         logger.warning("get_optional_user error: %s", e)
         return None
+
+
+# ---------- Token rieng cho extension (ghep doi bang ma) ----------
+def create_extension_token(user) -> str:
+    """Token dai han (90 ngay) chi dung de extension luu tu sau khi ghep doi.
+    Co purpose='extension' nen decode_access_token() tu choi o moi endpoint web;
+    chi /api/extension/cards chap nhan qua dependency rieng. Van chiu
+    token_version va bang revoked nhu access token thuong."""
+    payload = {
+        "sub": str(user.id),
+        "role": getattr(user, "role", "user") or "user",
+        "tv": getattr(user, "token_version", 0) or 0,
+        "jti": secrets.token_hex(16),
+        "purpose": "extension",
+        "exp": datetime.now(timezone.utc) + timedelta(days=90),
+    }
+    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+
+def decode_extension_token(token: str) -> Optional[dict]:
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+    except Exception:
+        return None
+    if payload.get("purpose") != "extension":
+        return None
+    return payload

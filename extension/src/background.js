@@ -230,6 +230,64 @@ async function saveCard(payload) {
   return { ok: true, duplicate: !!(data && data.duplicate), setTitle: (data && data.setTitle) || DEFAULT_SET_TITLE };
 }
 
+
+// ---------- Ghep doi bang ma (v1.1) ----------
+async function pairStart() {
+  let res;
+  try {
+    res = await fetch(API_BASE + '/api/extension/pair/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+  } catch (_) {
+    return { ok: false, error: 'Không kết nối được QuizFast. Kiểm tra mạng rồi thử lại.' };
+  }
+  let data = null;
+  try { data = await res.json(); } catch (_) { /* giu null */ }
+  if (res.status === 200 && data && data.code && data.pair_secret) {
+    await chrome.storage.local.set({
+      qfPairCode: data.code,
+      qfPairSecret: data.pair_secret,
+      qfPairExpiresAt: Date.now() + (data.expires_in || 600) * 1000,
+    });
+    return { ok: true, code: data.code, expiresIn: data.expires_in || 600 };
+  }
+  if (res.status === 429) return { ok: false, error: 'Có quá nhiều mã đang chờ. Đợi vài phút rồi thử lại.' };
+  return { ok: false, error: 'Chưa tạo được mã (mã ' + res.status + ').' };
+}
+
+async function pairPoll() {
+  const st = await chrome.storage.local.get(['qfPairCode', 'qfPairSecret', 'qfPairExpiresAt']);
+  if (!st.qfPairCode || !st.qfPairSecret) return { ok: false, status: 'none' };
+  if (st.qfPairExpiresAt && Date.now() > st.qfPairExpiresAt) {
+    await chrome.storage.local.remove(['qfPairCode', 'qfPairSecret', 'qfPairExpiresAt']);
+    return { ok: true, status: 'expired' };
+  }
+  let res;
+  try {
+    res = await fetch(API_BASE + '/api/extension/pair/poll', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: st.qfPairCode, pair_secret: st.qfPairSecret }),
+    });
+  } catch (_) {
+    return { ok: true, status: 'pending' }; // loi mang tam thoi: cu cho tiep
+  }
+  let data = null;
+  try { data = await res.json(); } catch (_) { /* giu null */ }
+  if (res.status === 200 && data && data.status === 'ok' && data.access_token) {
+    await chrome.storage.local.set({ qfToken: data.access_token, qfUsername: data.username || '' });
+    await chrome.storage.local.remove(['qfPairCode', 'qfPairSecret', 'qfPairExpiresAt']);
+    return { ok: true, status: 'ok', username: data.username || '' };
+  }
+  if (res.status === 200 && data && data.status === 'expired') {
+    await chrome.storage.local.remove(['qfPairCode', 'qfPairSecret', 'qfPairExpiresAt']);
+    return { ok: true, status: 'expired' };
+  }
+  return { ok: true, status: 'pending' };
+}
+
 // ---------- Trang đã tắt ----------
 async function getDisabledHosts() {
   const { qfDisabledHosts } = await chrome.storage.local.get('qfDisabledHosts');
@@ -264,6 +322,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       if (msg && msg.type === 'LOGIN') {
         sendResponse(await loginQuizfast(msg.username || '', msg.password || ''));
+        return;
+      }
+      if (msg && msg.type === 'PAIR_START') {
+        sendResponse(await pairStart());
+        return;
+      }
+      if (msg && msg.type === 'PAIR_POLL') {
+        sendResponse(await pairPoll());
+        return;
+      }
+      if (msg && msg.type === 'PAIR_STATE') {
+        const st = await chrome.storage.local.get(['qfPairCode', 'qfPairExpiresAt']);
+        sendResponse({ ok: true, code: st.qfPairCode || '', expiresAt: st.qfPairExpiresAt || 0 });
+        return;
+      }
+      if (msg && msg.type === 'PAIR_CANCEL') {
+        await chrome.storage.local.remove(['qfPairCode', 'qfPairSecret', 'qfPairExpiresAt']);
+        sendResponse({ ok: true });
         return;
       }
       if (msg && msg.type === 'LOGOUT') {

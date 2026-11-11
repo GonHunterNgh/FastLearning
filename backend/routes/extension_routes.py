@@ -6,17 +6,26 @@ Bắt buộc JWT của tài khoản đã được duyệt (get_current_approved_
 Payload bị giới hạn kích thước bằng pydantic; user_id luôn lấy từ token,
 không bao giờ nhận từ client. Thẻ ghi đúng format createEmptyCard của frontend.
 """
+import hashlib
 import json
+import secrets
 import time
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import StudySet, User
-from auth import get_current_approved_user
+from models import ExtensionPairCode, StudySet, User
+from auth import (
+    create_extension_token,
+    decode_extension_token,
+    get_current_approved_user,
+    get_current_user,
+    is_token_revoked,
+)
 from routes.sync_routes import _enqueue_set_words
 
 router = APIRouter(prefix="/api/extension", tags=["Extension"])
@@ -24,6 +33,69 @@ router = APIRouter(prefix="/api/extension", tags=["Extension"])
 DEFAULT_SET_TITLE = "Từ vựng từ web"
 MAX_CARDS_PER_SET = 5000
 ALLOWED_POS = {"n", "v", "adj", "adv", "prep", "idiom", "phrase", "other"}
+
+
+# ---------- Ghep doi bang ma (extension v1.1) ----------
+# Van de: tai khoan dang nhap bang Google khong co mat khau nen khong dang nhap
+# thang vao extension duoc. Luong ghep doi: extension goi /pair/start lay ma
+# 6 so + pair_secret -> user nhap ma o trang web /extension/pair/ khi dang dang
+# nhap -> extension hoi /pair/poll bang pair_secret de nhan token rieng.
+# Ma chi la "so thu tu cong khai"; pair_secret (kho doan) moi la chiu khoa nhan
+# token, nen do ma chi gan extension vao nham tai khoan cua ke do (trang ghep
+# doi hien ro username + options cua extension hien tai khoan da ghep).
+security = HTTPBearer(auto_error=False)
+
+PAIR_TTL_SECONDS = 600
+PAIR_MAX_ACTIVE_PER_IP = 5
+PAIR_MAX_CLAIM_FAILS = 10
+_claim_fails: Dict[int, List[int]] = {}
+
+
+def _sha(s: str) -> str:
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()
+
+
+async def get_extension_user(
+    auth: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    db: Session = Depends(get_db),
+) -> User:
+    """Chap nhan ca 2 loai token: access token web thuong (qua get_current_user)
+    va token extension (purpose='extension', kiem tra thu cong cung cac dieu
+    kien: revoked, user ton tai + da duyet, token_version khop)."""
+    if not auth or not auth.credentials:
+        raise HTTPException(status_code=401, detail="Chưa đăng nhập. Vui lòng đăng nhập để tiếp tục.")
+    token = auth.credentials
+    payload = decode_extension_token(token)
+    if payload is None:
+        user = await get_current_user(auth, db)
+        if not user.is_approved:
+            raise HTTPException(status_code=403, detail="Tài khoản của bạn đang chờ Quản trị viên phê duyệt.")
+        return user
+    if is_token_revoked(token, db=db):
+        raise HTTPException(status_code=401, detail="Phiên đăng nhập đã hết hạn.")
+    try:
+        uid = int(payload.get("sub"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Phiên đăng nhập không hợp lệ hoặc đã hết hạn.")
+    user = db.query(User).filter(User.id == uid).first()
+    if not user or not user.is_approved:
+        raise HTTPException(status_code=401, detail="Người dùng không tồn tại hoặc chưa được phê duyệt.")
+    if payload.get("tv", 0) != (user.token_version or 0):
+        raise HTTPException(status_code=401, detail="Token revoked")
+    return user
+
+
+class PairStartRequest(BaseModel):
+    device_label: Optional[str] = Field(default=None, max_length=100)
+
+
+class PairClaimRequest(BaseModel):
+    code: str = Field(..., min_length=4, max_length=12)
+
+
+class PairPollRequest(BaseModel):
+    code: str = Field(..., min_length=4, max_length=12)
+    pair_secret: str = Field(..., min_length=10, max_length=200)
 
 
 class ExtensionCardRequest(BaseModel):
@@ -69,7 +141,7 @@ def find_duplicate(cards: List[Any], term: str) -> bool:
 @router.post("/cards")
 def add_extension_card(
     payload: ExtensionCardRequest,
-    current_user: User = Depends(get_current_approved_user),
+    current_user: User = Depends(get_extension_user),
     db: Session = Depends(get_db),
 ):
     title = (payload.set_title or "").strip() or DEFAULT_SET_TITLE
@@ -119,4 +191,97 @@ def add_extension_card(
         "setId": study_set.id,
         "setTitle": title,
         "cardId": card["id"],
+    }
+
+
+@router.post("/pair/start")
+def pair_start(
+    request: Request,
+    payload: Optional[PairStartRequest] = None,
+    db: Session = Depends(get_db),
+):
+    now = int(time.time())
+    ip = request.client.host if request.client else ""
+    db.query(ExtensionPairCode).filter(ExtensionPairCode.expires_at < now).delete()
+    db.commit()
+    active = (
+        db.query(ExtensionPairCode)
+        .filter(
+            ExtensionPairCode.ip == ip,
+            ExtensionPairCode.consumed_at.is_(None),
+            ExtensionPairCode.expires_at >= now,
+        )
+        .count()
+    )
+    if active >= PAIR_MAX_ACTIVE_PER_IP:
+        raise HTTPException(status_code=429, detail="Có quá nhiều mã đang chờ. Đợi mã cũ hết hạn rồi thử lại.")
+    code = ""
+    for _ in range(5):
+        cand = f"{secrets.randbelow(1000000):06d}"
+        if db.query(ExtensionPairCode).filter_by(code_hash=_sha(cand)).first() is None:
+            code = cand
+            break
+    if not code:
+        raise HTTPException(status_code=503, detail="Chưa tạo được mã, thử lại sau giây lát.")
+    pair_secret = secrets.token_urlsafe(32)
+    db.add(
+        ExtensionPairCode(
+            code_hash=_sha(code),
+            secret_hash=_sha(pair_secret),
+            user_id=None,
+            ip=ip,
+            created_at=now,
+            expires_at=now + PAIR_TTL_SECONDS,
+        )
+    )
+    db.commit()
+    return {"ok": True, "code": code, "pair_secret": pair_secret, "expires_in": PAIR_TTL_SECONDS}
+
+
+@router.post("/pair/claim")
+def pair_claim(
+    payload: PairClaimRequest,
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    now = int(time.time())
+    fails = [t for t in _claim_fails.get(current_user.id, []) if now - t < 900]
+    if len(fails) >= PAIR_MAX_CLAIM_FAILS:
+        raise HTTPException(status_code=429, detail="Bạn đã nhập sai quá nhiều lần. Chờ 15 phút rồi thử lại.")
+    row = db.query(ExtensionPairCode).filter_by(code_hash=_sha(payload.code.strip())).first()
+    if row is None or row.consumed_at is not None or row.expires_at < now:
+        fails.append(now)
+        _claim_fails[current_user.id] = fails
+        raise HTTPException(status_code=404, detail="Mã không đúng hoặc đã hết hạn. Tạo mã mới trong extension nhé.")
+    if row.user_id is not None and row.user_id != current_user.id:
+        raise HTTPException(status_code=409, detail="Mã này đã được ghép với một tài khoản khác.")
+    row.user_id = current_user.id
+    row.claimed_at = now
+    db.commit()
+    return {"ok": True, "username": current_user.username}
+
+
+@router.post("/pair/poll")
+def pair_poll(
+    payload: PairPollRequest,
+    db: Session = Depends(get_db),
+):
+    now = int(time.time())
+    row = db.query(ExtensionPairCode).filter_by(code_hash=_sha(payload.code.strip())).first()
+    if row is None or row.consumed_at is not None or row.expires_at < now:
+        return {"ok": True, "status": "expired"}
+    if not secrets.compare_digest(row.secret_hash, _sha(payload.pair_secret)):
+        raise HTTPException(status_code=403, detail="pair_secret không khớp.")
+    if row.user_id is None:
+        return {"ok": True, "status": "pending"}
+    user = db.query(User).filter(User.id == row.user_id).first()
+    if not user:
+        return {"ok": True, "status": "expired"}
+    row.consumed_at = now
+    db.commit()
+    return {
+        "ok": True,
+        "status": "ok",
+        "access_token": create_extension_token(user),
+        "username": user.username,
     }
