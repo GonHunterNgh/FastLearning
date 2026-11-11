@@ -708,6 +708,34 @@ export class KokoroClient {
   }
 
   /**
+   * Mục 43: text này có đang được worker sinh dở không (kể cả do prefetch ngầm)?
+   * Xây cacheKey đúng từng bước như synthesize() để engine biết mà chờ luôn audio sắp xong,
+   * thay vì hết timeout ngắn rồi rẽ sang Azure.
+   */
+  hasInFlightRequest(text, voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%', emotion = null) {
+    const cleanWord = (text || '').trim();
+    if (!cleanWord) return false;
+    const validVoiceIds = KOKORO_VOICES.map((v) => v.id);
+    const selectedVoice = validVoiceIds.includes(voice) ? voice : DEFAULT_KOKORO_VOICE;
+    const selectedEmotion = emotion || this.currentEmotion || DEFAULT_KOKORO_EMOTION;
+    const numericSpeed = rateToKokoroSpeed(rateOrSpeed, selectedEmotion);
+    const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, numericSpeed, selectedEmotion);
+    return this.inFlightPromises.has(cacheKey);
+  }
+
+  /**
+   * Mục 43: bỏ các mục prefetch ưu tiên thấp (tải lan liên bộ / pha 3) khỏi hàng đợi.
+   * Chỉ đụng mục đang CHỜ, không đụng mục đang sinh dở và không đụng high/medium
+   * (từ + ví dụ của các thẻ sắp học). Trả về số mục đã bỏ.
+   */
+  dropLowPriorityPrefetch() {
+    if (!Array.isArray(this._prefetchQueue) || this._prefetchQueue.length === 0) return 0;
+    const before = this._prefetchQueue.length;
+    this._prefetchQueue = this._prefetchQueue.filter((item) => item && item.urgency !== 'low');
+    return before - this._prefetchQueue.length;
+  }
+
+  /**
    * Xoá sạch toàn bộ hàng đợi prefetch (triệt tiêu Zombie Queue khi đổi bộ từ hoặc tắt Kokoro)
    */
   clearPrefetchQueue(options = {}) {

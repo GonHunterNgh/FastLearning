@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>QuizFast Extension — Tuỳ chọn</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 460px; margin: 32px auto; padding: 0 16px; color: #1c2333; }
+    h1 { font-size: 19px; margin: 0 0 4px; }
+    p { font-size: 13px; color: #5a6378; line-height: 1.5; }
+    label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 4px; }
+    input { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid #c9cfdd; border-radius: 8px; font-size: 14px; }
+    button { background: #e63329; color: #fff; border: none; border-radius: 9px; padding: 9px 16px; font-weight: 600; cursor: pointer; font-size: 14px; margin-top: 14px; }
+    button.ghost { background: #eef0f6; color: #1c2333; }
+    button:disabled { opacity: .6; cursor: default; }
+    .msg { font-size: 13px; margin-top: 10px; min-height: 18px; }
+    .err { color: #d92b3a; }
+    .ok { color: #0a7d4f; }
+    .card { border: 1px solid #e3e6ef; border-radius: 12px; padding: 16px; margin-top: 18px; }
+    ul { margin: 6px 0; padding-left: 18px; font-size: 13px; }
+    li button { margin: 0 0 0 8px; padding: 2px 9px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>QuizFast — Tra từ &amp; Lưu từ</h1>
+  <p>Đăng nhập bằng tài khoản QuizFast của bạn. Từ bấm lưu sẽ vào bộ <b>“Từ vựng từ web”</b> trong tài khoản của bạn.</p>
+
+  <div class="card" id="login-card">
+    <label for="qf-user">Tên đăng nhập QuizFast</label>
+    <input id="qf-user" autocomplete="username">
+    <label for="qf-pass">Mật khẩu</label>
+    <input id="qf-pass" type="password" autocomplete="current-password">
+    <div><button id="qf-login">Đăng nhập</button></div>
+    <div class="msg" id="qf-msg"></div>
+  </div>
+
+  <div class="card" id="account-card" hidden>
+    <p style="margin:0">Đã đăng nhập: <b id="qf-username"></b></p>
+    <div><button class="ghost" id="qf-logout">Đăng xuất</button></div>
+  </div>
+
+  <div class="card">
+    <p style="margin:0 0 4px"><b>Trang đã tắt extension</b></p>
+    <ul id="qf-hosts"></ul>
+    <p id="qf-hosts-empty">Chưa tắt trang nào.</p>
+  </div>
+
+  <script src="options.js"></script>
+</body>
+</html>

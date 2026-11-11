@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, PlusCircle, Sparkles, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle, Check, CheckCheck, Search, BookOpen, PanelLeftClose, PanelLeft } from 'lucide-react';
+import { Plus, PlusCircle, Sparkles, Settings, Folder, Sun, Moon, LogIn, LogOut, Shield, GraduationCap, User, Menu, X, Flame, Bell, Rocket, ArrowRight, MessageSquare, Calendar, Clock, ChevronDown, BarChart3, HelpCircle, Check, CheckCheck, Search, BookOpen, PanelLeftClose, PanelLeft, Puzzle } from 'lucide-react';
 
 export default function Header({
   sets = [],
@@ -43,6 +43,13 @@ export default function Header({
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
+  const [isDesktopDevice] = useState(() => {
+    try {
+      return window.matchMedia('(pointer: fine)').matches && window.innerWidth >= 1024;
+    } catch (_) {
+      return false;
+    }
+  });
   const [isSetSelectorOpen, setIsSetSelectorOpen] = useState(false);
   const [setSearchQuery, setSetSearchQuery] = useState('');
   const notifRef = useRef(null);
@@ -767,6 +774,21 @@ export default function Header({
               >
                 <Settings size={18} />
               </button>
+
+              {/* Tải extension: chỉ hiện khi ĐÃ ĐĂNG NHẬP + thiết bị desktop (chốt 11/11/2026) */}
+              {user && isDesktopDevice && (
+                <a
+                  href="/extension/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-icon btn-ghost"
+                  title="Tải extension QuizFast: bôi đen từ trên web, bấm Ctrl để tra & lưu"
+                  aria-label="Tải extension QuizFast"
+                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }}
+                >
+                  <Puzzle size={18} />
+                </a>
+              )}
 
               {/* Help / Onboarding Button */}
               <button

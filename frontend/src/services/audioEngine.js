@@ -1233,9 +1233,20 @@ export class AudioEngine {
             const isBusy = Boolean(kokoroClient && typeof kokoroClient.isWorkerBusy === 'function' && kokoroClient.isWorkerBusy());
             const isModelLoading = Boolean(kokoroClient && kokoroClient.status === 'loading');
             const customTimeout = typeof customOptions.kokoroTimeoutMs === 'number' ? customOptions.kokoroTimeoutMs : null;
+            // Mục 43: user bấm loa mà hàng đợi prefetch đang tồn đọng dài (tải lan liên bộ / pha 3)
+            // thì dọn ngay các mục ưu tiên thấp, tránh worker bị backlog nền chiếm chỗ.
+            const backlog = kokoroClient && Array.isArray(kokoroClient._prefetchQueue) ? kokoroClient._prefetchQueue.length : 0;
+            if (backlog > 6 && kokoroClient && typeof kokoroClient.dropLowPriorityPrefetch === 'function') {
+              kokoroClient.dropLowPriorityPrefetch();
+            }
+            // Mục 43: nếu chính text này đang được worker sinh dở (prefetch trùng, dedupe dùng chung
+            // promise) thì chờ luôn audio đó tối đa 20000ms thay vì cắt ngang ở 4000ms rồi rẽ Azure.
+            // Worker bận việc khác: nới 4000 -> 10000ms vì backlog nền đã được dọn ở trên.
+            const joinedInFlight = Boolean(kokoroClient && typeof kokoroClient.hasInFlightRequest === 'function'
+              && kokoroClient.hasInFlightRequest(text, kokoroVoice, rate, kokoroEmotion));
             const timeoutMs = isModelLoading
               ? 120000
-              : (customTimeout !== null ? customTimeout : (isBusy ? 4000 : 3000));
+              : (customTimeout !== null ? customTimeout : (joinedInFlight ? 20000 : (isBusy ? 10000 : 3000)));
             const kokoroEmotion = customOptions.kokoroEmotion || settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
             let timeoutId = null;
             const kokoroPromise = kokoroClient.synthesize(text, kokoroVoice, rate, false, kokoroEmotion);

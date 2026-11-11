@@ -1,0 +1,295 @@
+/**
+ * QuizFast Extension — background service worker.
+ * Mọi request API đều đi qua đây (tránh CORS ở content script; token chỉ giữ ở worker).
+ *
+ * Bước 2: tra từ bằng dictionaryapi.dev (IPA/POS/định nghĩa/đồng nghĩa/MP3) + lemmatizer-lite + cache.
+ * Bước 3: nghĩa Việt + dịch câu bằng MyMemory (free), lỗi/hết quota thì hạ cấp êm.
+ * Bước 4: SAVE POST /api/extension/cards bằng JWT (token giữ ở chrome.storage.local);
+ * LOGIN dùng POST /api/auth/login của chính QuizFast.
+ */
+import { lemmaCandidates } from './lemmatize.js';
+
+const DEFAULT_SET_TITLE = 'Từ vựng từ web';
+const DICT_API = 'https://api.dictionaryapi.dev/api/v2/entries/en/';
+const MYMEMORY_API = 'https://api.mymemory.translated.net/get';
+const FETCH_TIMEOUT_MS = 6000;
+const CACHE_MAX = 500;
+const API_BASE = 'https://quizfast.nntz.tech';
+
+// Loại từ: nhãn tiếng Việt cho popup + tag lưu vào QuizFast.
+// Tag chỉ dùng các giá trị đã kiểm chứng trong CreateSetModal (n/v/adj/adv/prep),
+// phần còn lại -> 'other' cho an toàn.
+const POS_MAP = {
+  noun: { tag: 'n', label: 'Danh từ' },
+  verb: { tag: 'v', label: 'Động từ' },
+  adjective: { tag: 'adj', label: 'Tính từ' },
+  adverb: { tag: 'adv', label: 'Trạng từ' },
+  preposition: { tag: 'prep', label: 'Giới từ' },
+  conjunction: { tag: 'other', label: 'Liên từ' },
+  interjection: { tag: 'other', label: 'Thán từ' },
+  pronoun: { tag: 'other', label: 'Đại từ' },
+  determiner: { tag: 'other', label: 'Từ hạn định' },
+  article: { tag: 'other', label: 'Mạo từ' },
+  abbreviation: { tag: 'other', label: 'Viết tắt' },
+};
+
+async function fetchJson(url, timeoutMs = FETCH_TIMEOUT_MS) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    let data = null;
+    try { data = await res.json(); } catch (_) { /* giữ null */ }
+    return { status: res.status, data };
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+// ---------- Cache (chrome.storage.local) ----------
+async function cacheGet(key) {
+  const obj = await chrome.storage.local.get('qfWordCache');
+  const cache = obj.qfWordCache || {};
+  return cache[key] || null;
+}
+
+async function cacheSet(key, value) {
+  const obj = await chrome.storage.local.get('qfWordCache');
+  const cache = obj.qfWordCache || {};
+  cache[key] = value;
+  const keys = Object.keys(cache);
+  if (keys.length > CACHE_MAX) {
+    for (const k of keys.slice(0, keys.length - CACHE_MAX + 100)) delete cache[k];
+  }
+  await chrome.storage.local.set({ qfWordCache: cache });
+}
+
+// ---------- MyMemory ----------
+async function translateVi(text) {
+  const url = `${MYMEMORY_API}?q=${encodeURIComponent(text)}&langpair=en|vi`;
+  const { status, data } = await fetchJson(url);
+  const translated = data && data.responseData && data.responseData.translatedText;
+  if (status !== 200 || !translated || /MYMEMORY WARNING|QUOTA/i.test(translated)) {
+    throw new Error('translate unavailable');
+  }
+  return translated.trim();
+}
+
+// ---------- Tra từ ----------
+function parseEntry(entry) {
+  const phonetics = Array.isArray(entry.phonetics) ? entry.phonetics : [];
+  let ipa = entry.phonetic || '';
+  if (!ipa) {
+    const p = phonetics.find((x) => x && x.text);
+    if (p) ipa = p.text;
+  }
+  let audioUrl = '';
+  const pa = phonetics.find((x) => x && x.audio);
+  if (pa) audioUrl = pa.audio;
+
+  const meanings = Array.isArray(entry.meanings) ? entry.meanings : [];
+  const first = meanings[0] || {};
+  const posInfo = POS_MAP[(first.partOfSpeech || '').toLowerCase()] || { tag: 'other', label: first.partOfSpeech || '' };
+
+  let definitionEn = '';
+  let example = '';
+  const synonyms = [];
+  for (const m of meanings) {
+    for (const s of (m.synonyms || [])) if (!synonyms.includes(s)) synonyms.push(s);
+    for (const d of (m.definitions || [])) {
+      if (!definitionEn && d.definition) definitionEn = d.definition;
+      if (!example && d.example) example = d.example;
+      for (const s of (d.synonyms || [])) if (!synonyms.includes(s)) synonyms.push(s);
+    }
+  }
+  return { ipa, audioUrl, posTag: posInfo.tag, posLabel: posInfo.label, definitionEn, example, synonyms: synonyms.slice(0, 6) };
+}
+
+async function lookupWord(rawText, contextSentence) {
+  const cacheKey = 'w:' + rawText.toLowerCase();
+  const cached = await cacheGet(cacheKey);
+  if (cached) return { ...cached, fromCache: true };
+
+  const candidates = lemmaCandidates(rawText);
+  let found = null;
+  let foundWord = '';
+  for (const cand of candidates) {
+    const { status, data } = await fetchJson(DICT_API + encodeURIComponent(cand));
+    if (status === 200 && Array.isArray(data) && data[0]) {
+      found = data[0];
+      foundWord = cand;
+      break;
+    }
+  }
+  if (!found) {
+    return { ok: false, error: 'Từ điển chưa có từ này. Thử bôi đen từ gốc xem sao.' };
+  }
+
+  const parsed = parseEntry(found);
+  let meaningVi = '';
+  try { meaningVi = await translateVi(foundWord); } catch (_) { /* hạ cấp: vẫn hiện thẻ từ điển */ }
+  let exampleVi = '';
+  const example = parsed.example || contextSentence || '';
+  if (example) {
+    try { exampleVi = await translateVi(example); } catch (_) { /* bỏ qua */ }
+  }
+
+  const result = {
+    ok: true,
+    mode: 'word',
+    term: rawText,
+    lemma: foundWord,
+    ipa: parsed.ipa,
+    posTag: parsed.posTag,
+    posLabel: parsed.posLabel,
+    meaningVi,
+    definitionEn: parsed.definitionEn,
+    synonyms: parsed.synonyms,
+    audioUrl: parsed.audioUrl,
+    example,
+    exampleVi,
+  };
+  await cacheSet(cacheKey, result);
+  return result;
+}
+
+async function lookupPhrase(text) {
+  const cacheKey = 'p:' + text.toLowerCase().slice(0, 200);
+  const cached = await cacheGet(cacheKey);
+  if (cached) return { ...cached, fromCache: true };
+  try {
+    const translation = await translateVi(text);
+    const result = { ok: true, mode: 'phrase', original: text, translation };
+    await cacheSet(cacheKey, result);
+    return result;
+  } catch (_) {
+    return { ok: false, error: 'Chưa dịch được (mạng hoặc hết lượt dịch free hôm nay).' };
+  }
+}
+
+// ---------- QuizFast account ----------
+async function getToken() {
+  const { qfToken } = await chrome.storage.local.get('qfToken');
+  return qfToken || '';
+}
+
+async function loginQuizfast(username, password) {
+  let res;
+  try {
+    res = await fetch(API_BASE + '/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+  } catch (_) {
+    return { ok: false, error: 'Không kết nối được QuizFast. Kiểm tra mạng rồi thử lại.' };
+  }
+  let data = null;
+  try { data = await res.json(); } catch (_) { /* giữ null */ }
+  if (res.status === 200 && data && data.access_token) {
+    await chrome.storage.local.set({ qfToken: data.access_token, qfUsername: username });
+    return { ok: true, username };
+  }
+  if (res.status === 401) return { ok: false, error: 'Sai tài khoản hoặc mật khẩu.' };
+  return { ok: false, error: 'Đăng nhập chưa được (mã ' + res.status + '). Tài khoản mới cần được duyệt mới dùng được.' };
+}
+
+async function saveCard(payload) {
+  if (!payload || payload.mode !== 'word') {
+    return { ok: false, error: 'Chỉ lưu được từng từ ở bản này.' };
+  }
+  const token = await getToken();
+  if (!token) return { ok: false, needLogin: true, error: 'Chưa đăng nhập QuizFast.' };
+  const body = {
+    term: payload.lemma || payload.term || '',
+    pos: payload.posTag || 'other',
+    ipa: payload.ipa || '',
+    definition: payload.meaningVi || payload.definitionEn || '',
+    example: payload.example || '',
+    example_vi: payload.exampleVi || '',
+  };
+  let res;
+  try {
+    res = await fetch(API_BASE + '/api/extension/cards', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify(body),
+    });
+  } catch (_) {
+    return { ok: false, error: 'Không kết nối được QuizFast khi lưu.' };
+  }
+  if (res.status === 401) {
+    await chrome.storage.local.remove(['qfToken', 'qfUsername']);
+    return { ok: false, needLogin: true, error: 'Phiên đăng nhập hết hạn.' };
+  }
+  if (res.status === 403) return { ok: false, error: 'Tài khoản chưa được duyệt.' };
+  if (res.status === 429) return { ok: false, error: 'Bộ từ đã đầy (tối đa 5000 thẻ).' };
+  if (res.status !== 200) return { ok: false, error: 'Lưu chưa được (mã ' + res.status + ').' };
+  let data = null;
+  try { data = await res.json(); } catch (_) { /* giữ null */ }
+  return { ok: true, duplicate: !!(data && data.duplicate), setTitle: (data && data.setTitle) || DEFAULT_SET_TITLE };
+}
+
+// ---------- Trang đã tắt ----------
+async function getDisabledHosts() {
+  const { qfDisabledHosts } = await chrome.storage.local.get('qfDisabledHosts');
+  return Array.isArray(qfDisabledHosts) ? qfDisabledHosts : [];
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  (async () => {
+    try {
+      if (msg && msg.type === 'LOOKUP') {
+        const host = msg.href ? new URL(msg.href).host : '';
+        const disabled = await getDisabledHosts();
+        if (host && disabled.includes(host)) { sendResponse({ disabled: true }); return; }
+        const text = (msg.text || '').trim();
+        const isWord = !/\s/.test(text) && text.length <= 45;
+        const res = isWord ? await lookupWord(text, msg.context || '') : await lookupPhrase(text);
+        sendResponse(res);
+        return;
+      }
+      if (msg && msg.type === 'DISABLE_SITE') {
+        const disabled = await getDisabledHosts();
+        if (msg.host && !disabled.includes(msg.host)) {
+          disabled.push(msg.host);
+          await chrome.storage.local.set({ qfDisabledHosts: disabled });
+        }
+        sendResponse({ ok: true });
+        return;
+      }
+      if (msg && msg.type === 'SAVE') {
+        sendResponse(await saveCard(msg.payload));
+        return;
+      }
+      if (msg && msg.type === 'LOGIN') {
+        sendResponse(await loginQuizfast(msg.username || '', msg.password || ''));
+        return;
+      }
+      if (msg && msg.type === 'LOGOUT') {
+        await chrome.storage.local.remove(['qfToken', 'qfUsername']);
+        sendResponse({ ok: true });
+        return;
+      }
+      if (msg && msg.type === 'AUTH_STATE') {
+        const st = await chrome.storage.local.get(['qfToken', 'qfUsername']);
+        sendResponse({ ok: true, loggedIn: !!st.qfToken, username: st.qfUsername || '' });
+        return;
+      }
+      if (msg && msg.type === 'ENABLE_SITE') {
+        const disabled = await getDisabledHosts();
+        await chrome.storage.local.set({ qfDisabledHosts: disabled.filter((h) => h !== msg.host) });
+        sendResponse({ ok: true });
+        return;
+      }
+      if (msg && msg.type === 'GET_DISABLED_HOSTS') {
+        sendResponse({ ok: true, hosts: await getDisabledHosts() });
+        return;
+      }
+      sendResponse({ ok: false, error: 'unknown message' });
+    } catch (err) {
+      sendResponse({ ok: false, error: String((err && err.message) || err) });
+    }
+  })();
+  return true; // giữ kênh async
+});
