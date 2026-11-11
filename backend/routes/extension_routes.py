@@ -45,7 +45,12 @@ ALLOWED_POS = {"n", "v", "adj", "adv", "prep", "idiom", "phrase", "other"}
 # doi hien ro username + options cua extension hien tai khoan da ghep).
 security = HTTPBearer(auto_error=False)
 
-PAIR_TTL_SECONDS = 600
+PAIR_TTL_SECONDS = 60
+PAIR_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # bo I, L, O, 0, 1 cho khoi nham
+
+
+def _norm_code(raw: str) -> str:
+    return "".join(ch for ch in (raw or "").upper() if ch.isalnum())
 PAIR_MAX_ACTIVE_PER_IP = 5
 PAIR_MAX_CLAIM_FAILS = 10
 _claim_fails: Dict[int, List[int]] = {}
@@ -217,7 +222,7 @@ def pair_start(
         raise HTTPException(status_code=429, detail="Có quá nhiều mã đang chờ. Đợi mã cũ hết hạn rồi thử lại.")
     code = ""
     for _ in range(5):
-        cand = f"{secrets.randbelow(1000000):06d}"
+        cand = "".join(secrets.choice(PAIR_CODE_ALPHABET) for _ in range(8))
         if db.query(ExtensionPairCode).filter_by(code_hash=_sha(cand)).first() is None:
             code = cand
             break
@@ -248,7 +253,7 @@ def pair_claim(
     fails = [t for t in _claim_fails.get(current_user.id, []) if now - t < 900]
     if len(fails) >= PAIR_MAX_CLAIM_FAILS:
         raise HTTPException(status_code=429, detail="Bạn đã nhập sai quá nhiều lần. Chờ 15 phút rồi thử lại.")
-    row = db.query(ExtensionPairCode).filter_by(code_hash=_sha(payload.code.strip())).first()
+    row = db.query(ExtensionPairCode).filter_by(code_hash=_sha(_norm_code(payload.code))).first()
     if row is None or row.consumed_at is not None or row.expires_at < now:
         fails.append(now)
         _claim_fails[current_user.id] = fails
@@ -267,7 +272,7 @@ def pair_poll(
     db: Session = Depends(get_db),
 ):
     now = int(time.time())
-    row = db.query(ExtensionPairCode).filter_by(code_hash=_sha(payload.code.strip())).first()
+    row = db.query(ExtensionPairCode).filter_by(code_hash=_sha(_norm_code(payload.code))).first()
     if row is None or row.consumed_at is not None or row.expires_at < now:
         return {"ok": True, "status": "expired"}
     if not secrets.compare_digest(row.secret_hash, _sha(payload.pair_secret)):

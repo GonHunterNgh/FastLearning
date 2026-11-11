@@ -40,10 +40,14 @@ function pairStopTimers() {
   if (pairCountTimer) { clearInterval(pairCountTimer); pairCountTimer = null; }
 }
 
+let currentPairCode = '';
+
 function pairShowPending(code, expiresAt) {
+  currentPairCode = code;
+  $('qf-pair-link').href = 'https://quizfast.nntz.tech/extension/pair/?code=' + encodeURIComponent(code);
   $('pair-idle').hidden = true;
   $('pair-pending').hidden = false;
-  $('qf-pair-code').textContent = code;
+  $('qf-pair-code').textContent = code.length === 8 ? code.slice(0, 4) + '-' + code.slice(4) : code;
   const tick = () => {
     const left = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
     const mm = String(Math.floor(left / 60)).padStart(2, '0');
@@ -96,10 +100,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (res && res.ok && res.code) {
       msg.textContent = '';
       const st2 = await chrome.runtime.sendMessage({ type: 'PAIR_STATE' });
-      pairShowPending(res.code, (st2 && st2.expiresAt) || (Date.now() + (res.expiresIn || 600) * 1000));
+      pairShowPending(res.code, (st2 && st2.expiresAt) || (Date.now() + (res.expiresIn || 60) * 1000));
     } else {
       msg.className = 'msg err';
       msg.textContent = (res && res.error) || 'Chưa tạo được mã.';
+    }
+  });
+  $('qf-pair-copy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(currentPairCode);
+      $('qf-pair-status').textContent = 'Đã copy mã — dán vào trang kết nối nếu cần.';
+    } catch (_) {
+      $('qf-pair-status').textContent = 'Không copy tự động được — mã của bạn: ' + currentPairCode;
     }
   });
   $('qf-pair-cancel').addEventListener('click', async () => {

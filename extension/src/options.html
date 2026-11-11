@@ -25,16 +25,16 @@
 
   <div class="card" id="pair-card">
     <p style="margin:0 0 4px"><b>Kết nối tài khoản</b></p>
-    <p style="margin:0">Bấm nút dưới để lấy mã 6 số, rồi nhập mã đó trên web QuizFast (nơi bạn đang đăng nhập sẵn, bằng Google cũng được).</p>
+    <p style="margin:0">Bấm nút dưới để lấy mã 8 ký tự, rồi nhập mã đó trên web QuizFast (nơi bạn đang đăng nhập sẵn, bằng Google cũng được).</p>
     <div id="pair-idle">
       <div><button id="qf-pair-start">Tạo mã kết nối</button></div>
     </div>
     <div id="pair-pending" hidden>
       <div class="paircode" id="qf-pair-code">------</div>
-      <p style="text-align:center;margin:0">Mã hết hạn sau <b id="qf-pair-count">10:00</b></p>
-      <p>Mở <a href="https://quizfast.nntz.tech/extension/pair/" target="_blank" rel="noopener"><b>trang kết nối QuizFast</b></a> rồi nhập mã này.</p>
+      <p style="text-align:center;margin:0">Mã hết hạn sau <b id="qf-pair-count">01:00</b></p>
+      <p>Mở <a id="qf-pair-link" href="https://quizfast.nntz.tech/extension/pair/" target="_blank" rel="noopener"><b>trang kết nối QuizFast</b></a> rồi nhập mã này.</p>
       <p class="msg" id="qf-pair-status">Đang chờ bạn nhập mã trên web…</p>
-      <div><button class="ghost" id="qf-pair-cancel">Huỷ mã này</button></div>
+      <div><button class="ghost" id="qf-pair-copy">📋 Copy mã</button> <button class="ghost" id="qf-pair-cancel">Huỷ mã này</button></div>
     </div>
     <div class="msg" id="qf-pair-msg"></div>
   </div>
