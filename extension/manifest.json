@@ -38,9 +38,11 @@
   },
   "manifest_version": 3,
   "name": "QuizFast — Tra từ & Lưu từ",
+  "options_page": "src/options.html",
   "permissions": [
-    "storage"
+    "storage",
+    "contextMenus",
+    "notifications"
   ],
-  "version": "1.2.0",
-  "options_page": "src/options.html"
+  "version": "1.3.0"
 }

@@ -1,13 +1,31 @@
-// Trang tuỳ chọn: KẾT NỐI tài khoản bằng 1 mã duy nhất (không đăng nhập,
-// không mật khẩu) + quản lý danh sách trang đã tắt.
+// Trang tuỳ chọn: kết nối 1 nút (không hiện mã) + trang đã tắt (v1.3.0).
 const $ = (id) => document.getElementById(id);
+const PAIR_PAGE = 'https://quizfast.nntz.tech/extension/pair/';
+let pairTimer = null;
+let currentCode = '';
+
+function stopPoll() { if (pairTimer) { clearInterval(pairTimer); pairTimer = null; } }
+function startPoll() { stopPoll(); pairTimer = setInterval(pairPollOnce, 3000); }
+function setPending(on) { $('pair-idle').hidden = on; $('pair-pending').hidden = !on; }
+function openPairTab() { if (currentCode) chrome.tabs.create({ url: PAIR_PAGE + '?code=' + encodeURIComponent(currentCode) }); }
 
 async function refreshConn() {
   const st = await chrome.runtime.sendMessage({ type: 'AUTH_STATE' });
   const connected = !!(st && st.loggedIn);
-  $('pair-card').hidden = connected;
+  $('connect-card').hidden = connected;
   $('account-card').hidden = !connected;
   if (connected) $('qf-username').textContent = st.username || '';
+}
+
+async function pairPollOnce() {
+  const res = await chrome.runtime.sendMessage({ type: 'PAIR_POLL' });
+  if (!res) return;
+  if (res.status === 'ok') { stopPoll(); refreshConn(); }
+  else if (res.status === 'expired' || res.status === 'none') {
+    stopPoll();
+    setPending(false);
+    $('connect-msg').textContent = 'Phiên kết nối đã hết hạn — bấm nút để tạo phiên mới.';
+  }
 }
 
 async function refreshHosts() {
@@ -31,96 +49,40 @@ async function refreshHosts() {
   }
 }
 
-// ---------- Mã kết nối ----------
-let pairTimer = null;
-let pairCountTimer = null;
-
-function pairStopTimers() {
-  if (pairTimer) { clearInterval(pairTimer); pairTimer = null; }
-  if (pairCountTimer) { clearInterval(pairCountTimer); pairCountTimer = null; }
-}
-
-let currentPairCode = '';
-
-function pairShowPending(code, expiresAt) {
-  currentPairCode = code;
-  $('qf-pair-link').href = 'https://quizfast.nntz.tech/extension/pair/?code=' + encodeURIComponent(code);
-  $('pair-idle').hidden = true;
-  $('pair-pending').hidden = false;
-  $('qf-pair-code').textContent = code.length === 8 ? code.slice(0, 4) + '-' + code.slice(4) : code;
-  const tick = () => {
-    const left = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
-    const mm = String(Math.floor(left / 60)).padStart(2, '0');
-    const ss = String(left % 60).padStart(2, '0');
-    $('qf-pair-count').textContent = mm + ':' + ss;
-    if (left <= 0) pairStopTimers();
-  };
-  tick();
-  pairCountTimer = setInterval(tick, 1000);
-  pairTimer = setInterval(pairPollOnce, 3000);
-}
-
-function pairShowIdle(msgText, isErr) {
-  pairStopTimers();
-  $('pair-idle').hidden = false;
-  $('pair-pending').hidden = true;
-  const msg = $('qf-pair-msg');
-  msg.className = 'msg ' + (isErr ? 'err' : 'ok');
-  msg.textContent = msgText || '';
-}
-
-async function pairPollOnce() {
-  const res = await chrome.runtime.sendMessage({ type: 'PAIR_POLL' });
-  if (!res) return;
-  if (res.status === 'ok') {
-    pairStopTimers();
-    refreshConn();
-  } else if (res.status === 'expired') {
-    pairShowIdle('Mã đã hết hạn. Tạo mã mới nhé.', true);
-  } else if (res.status === 'none') {
-    pairShowIdle('', false);
-  }
-}
-
 document.addEventListener('DOMContentLoaded', async () => {
   refreshConn();
   refreshHosts();
   const st = await chrome.runtime.sendMessage({ type: 'PAIR_STATE' });
   if (st && st.code && st.expiresAt > Date.now()) {
-    pairShowPending(st.code, st.expiresAt);
+    currentCode = st.code;
+    setPending(true);
+    startPoll();
+    pairPollOnce();
   }
-  $('qf-pair-start').addEventListener('click', async () => {
-    const btn = $('qf-pair-start');
-    const msg = $('qf-pair-msg');
+  $('btn-connect').addEventListener('click', async () => {
+    const btn = $('btn-connect');
     btn.disabled = true;
-    msg.className = 'msg';
-    msg.textContent = 'Đang tạo mã…';
+    $('connect-msg').textContent = 'Đang tạo phiên kết nối…';
     const res = await chrome.runtime.sendMessage({ type: 'PAIR_START' });
     btn.disabled = false;
     if (res && res.ok && res.code) {
-      msg.textContent = '';
-      const st2 = await chrome.runtime.sendMessage({ type: 'PAIR_STATE' });
-      pairShowPending(res.code, (st2 && st2.expiresAt) || (Date.now() + (res.expiresIn || 60) * 1000));
+      currentCode = res.code;
+      $('connect-msg').textContent = '';
+      setPending(true);
+      openPairTab();
+      startPoll();
     } else {
-      msg.className = 'msg err';
-      msg.textContent = (res && res.error) || 'Chưa tạo được mã.';
+      $('connect-msg').textContent = (res && res.error) || 'Chưa tạo được phiên kết nối.';
     }
   });
-  $('qf-pair-copy').addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(currentPairCode);
-      $('qf-pair-status').textContent = 'Đã copy mã — dán vào trang kết nối nếu cần.';
-    } catch (_) {
-      $('qf-pair-status').textContent = 'Không copy tự động được — mã của bạn: ' + currentPairCode;
-    }
-  });
-  $('qf-pair-cancel').addEventListener('click', async () => {
+  $('btn-reopen').addEventListener('click', openPairTab);
+  $('btn-cancel').addEventListener('click', async () => {
     await chrome.runtime.sendMessage({ type: 'PAIR_CANCEL' });
-    pairShowIdle('', false);
+    stopPoll();
+    setPending(false);
   });
   $('qf-logout').addEventListener('click', async () => {
     await chrome.runtime.sendMessage({ type: 'LOGOUT' });
-    pairShowIdle('', false);
     refreshConn();
   });
 });

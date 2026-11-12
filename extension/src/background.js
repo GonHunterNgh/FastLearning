@@ -187,6 +187,8 @@ async function saveCard(payload) {
     example: payload.example || '',
     example_vi: payload.exampleVi || '',
   };
+  const tgt = await chrome.storage.local.get(['qfTargetSetId']);
+  if (tgt.qfTargetSetId) body.set_id = tgt.qfTargetSetId;
   let res;
   try {
     res = await fetch(API_BASE + '/api/extension/cards', {
@@ -317,6 +319,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true });
         return;
       }
+      if (msg && msg.type === 'SETS_LIST') {
+        sendResponse(await apiAuthed('/api/extension/sets'));
+        return;
+      }
+      if (msg && msg.type === 'SET_CREATE') {
+        sendResponse(await apiAuthed('/api/extension/sets', { method: 'POST', body: JSON.stringify({ title: msg.title || '', folder_id: msg.folderId || null }) }));
+        return;
+      }
+      if (msg && msg.type === 'SET_TARGET') {
+        await chrome.storage.local.set({ qfTargetSetId: msg.setId || '', qfTargetSetTitle: msg.setTitle || '' });
+        sendResponse({ ok: true });
+        return;
+      }
+      if (msg && msg.type === 'TARGET_GET') {
+        const st = await chrome.storage.local.get(['qfTargetSetId', 'qfTargetSetTitle']);
+        sendResponse({ ok: true, setId: st.qfTargetSetId || '', setTitle: st.qfTargetSetTitle || '' });
+        return;
+      }
       if (msg && msg.type === 'LOGOUT') {
         await chrome.storage.local.remove(['qfToken', 'qfUsername']);
         sendResponse({ ok: true });
@@ -344,3 +364,72 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   })();
   return true; // giữ kênh async
 });
+
+// ---------- Bo tu dich + menu chuot phai (v1.3.0) ----------
+async function apiAuthed(path, opts) {
+  const token = await getToken();
+  if (!token) return { ok: false, needLogin: true, error: 'Chưa kết nối tài khoản QuizFast.' };
+  let res;
+  try {
+    res = await fetch(API_BASE + path, Object.assign({ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token } }, opts || {}));
+  } catch (_) {
+    return { ok: false, error: 'Không kết nối được QuizFast.' };
+  }
+  if (res.status === 401) {
+    await chrome.storage.local.remove(['qfToken', 'qfUsername']);
+    return { ok: false, needLogin: true, error: 'Kết nối đã hết hạn. Kết nối lại nhé.' };
+  }
+  let data = null;
+  try { data = await res.json(); } catch (_) { /* giu null */ }
+  if (res.status !== 200) return { ok: false, error: (data && data.detail) || ('Lỗi ' + res.status) };
+  return data || { ok: true };
+}
+
+function notify(message) {
+  try {
+    chrome.notifications.create({ type: 'basic', iconUrl: 'icons/icon-128.png', title: 'QuizFast', message: String(message || '') });
+  } catch (_) { /* bo qua */ }
+}
+
+function ensureContextMenu() {
+  try {
+    chrome.contextMenus.removeAll(() => {
+      try {
+        chrome.contextMenus.create({ id: 'qf-save-selection', title: 'Tra & lưu vào QuizFast: "%s"', contexts: ['selection'] });
+      } catch (_) { /* da ton tai */ }
+    });
+  } catch (_) { /* bo qua */ }
+}
+if (chrome.runtime.onInstalled) chrome.runtime.onInstalled.addListener(ensureContextMenu);
+if (chrome.runtime.onStartup) chrome.runtime.onStartup.addListener(ensureContextMenu);
+ensureContextMenu();
+
+if (chrome.contextMenus && chrome.contextMenus.onClicked) {
+  chrome.contextMenus.onClicked.addListener(async (info) => {
+    if (!info || info.menuItemId !== 'qf-save-selection') return;
+    const text = (info.selectionText || '').trim();
+    if (!text) return;
+    const token = await getToken();
+    if (!token) {
+      notify('Cần kết nối tài khoản trước — bấm icon QuizFast rồi bấm "Kết nối QuizFast".');
+      return;
+    }
+    const res = await lookupWord(text).catch(() => null);
+    if (!res || !res.ok) {
+      notify('Chưa tra được "' + text.slice(0, 40) + '".');
+      return;
+    }
+    if (res.mode !== 'word') {
+      notify('"' + (res.term || text) + '" — ' + (res.translation || res.meaningVi || res.definitionEn || 'chưa có nghĩa.'));
+      return;
+    }
+    const sv = await saveCard(res);
+    if (sv.ok) {
+      notify(sv.duplicate
+        ? 'Đã có "' + res.term + '" trong bộ ' + (sv.setTitle || '') + ' rồi.'
+        : '\u2713 Đã lưu "' + res.term + '" vào bộ ' + (sv.setTitle || '') + '.');
+    } else {
+      notify(sv.error || 'Lưu chưa được.');
+    }
+  });
+}

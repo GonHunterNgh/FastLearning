@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import ExtensionPairCode, StudySet, User
+from models import ExtensionPairCode, Folder, StudySet, User
 from auth import (
     create_extension_token,
     decode_extension_token,
@@ -111,6 +111,7 @@ class ExtensionCardRequest(BaseModel):
     example: str = Field(default="", max_length=1000)
     example_vi: str = Field(default="", max_length=1000)
     set_title: Optional[str] = Field(default=None, max_length=255)
+    set_id: Optional[str] = Field(default=None, max_length=100)
 
 
 def build_card(payload: ExtensionCardRequest, ts_ms: int) -> Dict[str, Any]:
@@ -149,23 +150,34 @@ def add_extension_card(
     current_user: User = Depends(get_extension_user),
     db: Session = Depends(get_db),
 ):
-    title = (payload.set_title or "").strip() or DEFAULT_SET_TITLE
-    study_set = (
-        db.query(StudySet)
-        .filter(StudySet.user_id == current_user.id, StudySet.title == title)
-        .first()
-    )
-    if study_set is None:
-        study_set = StudySet(
-            id=f"set-ext-{int(time.time() * 1000)}",
-            user_id=current_user.id,
-            title=title,
-            description="Từ vựng lưu từ extension QuizFast",
-            cards="[]",
-            is_shared=False,
+    study_set = None
+    if payload.set_id:
+        study_set = (
+            db.query(StudySet)
+            .filter(StudySet.user_id == current_user.id, StudySet.id == payload.set_id)
+            .first()
         )
-        db.add(study_set)
-        db.flush()
+        if study_set is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy bộ từ đích. Mở extension và chọn lại bộ nhé.")
+    if study_set is None:
+        title = (payload.set_title or "").strip() or DEFAULT_SET_TITLE
+        study_set = (
+            db.query(StudySet)
+            .filter(StudySet.user_id == current_user.id, StudySet.title == title)
+            .first()
+        )
+        if study_set is None:
+            study_set = StudySet(
+                id=f"set-ext-{int(time.time() * 1000)}",
+                user_id=current_user.id,
+                title=title,
+                description="Từ vựng lưu từ extension QuizFast",
+                cards="[]",
+                is_shared=False,
+            )
+            db.add(study_set)
+            db.flush()
+    title = study_set.title
 
     try:
         cards = json.loads(study_set.cards) if study_set.cards else []
@@ -196,6 +208,109 @@ def add_extension_card(
         "setId": study_set.id,
         "setTitle": title,
         "cardId": card["id"],
+    }
+
+
+# ---------- Bo tu & thu muc cho extension (v1.3.0) ----------
+class ExtensionSetCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=255)
+    folder_id: Optional[str] = Field(default=None, max_length=100)
+
+
+def _set_card_count(study_set: StudySet) -> int:
+    try:
+        cards = json.loads(study_set.cards) if study_set.cards else []
+        return len(cards) if isinstance(cards, list) else 0
+    except Exception:
+        return 0
+
+
+@router.get("/sets")
+def list_extension_sets(
+    current_user: User = Depends(get_extension_user),
+    db: Session = Depends(get_db),
+):
+    folders = db.query(Folder).filter(Folder.user_id == current_user.id).all()
+    set_to_folders: Dict[str, List[str]] = {}
+    folder_out = []
+    for f in folders:
+        try:
+            ids = json.loads(f.set_ids) if f.set_ids else []
+        except Exception:
+            ids = []
+        if not isinstance(ids, list):
+            ids = []
+        folder_out.append({"id": f.id, "name": f.name, "color": f.color or "", "setIds": [str(x) for x in ids]})
+        for sid in ids:
+            set_to_folders.setdefault(str(sid), []).append(f.id)
+    sets = (
+        db.query(StudySet)
+        .filter(StudySet.user_id == current_user.id)
+        .order_by(StudySet.updated_at.desc())
+        .all()
+    )
+    return {
+        "ok": True,
+        "sets": [
+            {
+                "id": s.id,
+                "title": s.title,
+                "cards": _set_card_count(s),
+                "folderIds": set_to_folders.get(str(s.id), []),
+            }
+            for s in sets
+        ],
+        "folders": folder_out,
+    }
+
+
+@router.post("/sets")
+def create_extension_set(
+    payload: ExtensionSetCreate,
+    current_user: User = Depends(get_extension_user),
+    db: Session = Depends(get_db),
+):
+    title = payload.title.strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Tên bộ từ đang trống.")
+    folder = None
+    if payload.folder_id:
+        folder = (
+            db.query(Folder)
+            .filter(Folder.user_id == current_user.id, Folder.id == payload.folder_id)
+            .first()
+        )
+        if folder is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy thư mục.")
+    new_set = StudySet(
+        id=f"set-ext-{int(time.time() * 1000)}",
+        user_id=current_user.id,
+        title=title,
+        description="Bộ từ tạo từ extension QuizFast",
+        cards="[]",
+        is_shared=False,
+    )
+    db.add(new_set)
+    db.flush()
+    if folder is not None:
+        try:
+            ids = json.loads(folder.set_ids) if folder.set_ids else []
+        except Exception:
+            ids = []
+        if not isinstance(ids, list):
+            ids = []
+        if new_set.id not in ids:
+            ids.append(new_set.id)
+            folder.set_ids = json.dumps(ids, ensure_ascii=False)
+    db.commit()
+    return {
+        "ok": True,
+        "set": {
+            "id": new_set.id,
+            "title": new_set.title,
+            "cards": 0,
+            "folderIds": [folder.id] if folder is not None else [],
+        },
     }
 
 

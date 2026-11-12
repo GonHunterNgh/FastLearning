@@ -10,34 +10,38 @@
     h1 { font-size: 24px; margin: 0 0 8px; }
     p { line-height: 1.6; color: #3d465e; }
     .card { background: #fff; border: 1px solid #e3e6ef; border-radius: 14px; padding: 20px 22px; margin-top: 20px; }
-    .codein { width: 100%; box-sizing: border-box; font-size: 28px; font-weight: 700; letter-spacing: 10px; text-align: center; padding: 12px; border: 2px solid #c9cfdd; border-radius: 12px; }
-    .codein:focus { outline: none; border-color: #e63329; }
     button, .btn { display: inline-block; background: #e63329; color: #fff; font-weight: 700; text-decoration: none; border: none; padding: 12px 24px; border-radius: 12px; font-size: 15px; margin-top: 14px; cursor: pointer; }
     button:disabled { opacity: .6; cursor: default; }
     .msg { font-size: 14px; margin-top: 12px; min-height: 20px; }
     .err { color: #d92b3a; }
     .ok { color: #0a7d4f; }
     .note { font-size: 13px; color: #7a8199; }
-    code { background: #eef0f6; padding: 1px 6px; border-radius: 6px; font-size: 13px; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <h1>🔗 Kết nối extension QuizFast</h1>
-    <p>Nhập mã 8 ký tự đang hiện trong extension (trang Tuỳ chọn của extension) để kết nối extension với tài khoản QuizFast của bạn. Từ nay bấm lưu trong extension là từ vào thẳng tài khoản này — kết nối 1 lần là dùng mãi, không cần mật khẩu.</p>
+    <p>Trang này dùng để gắn extension với tài khoản QuizFast của bạn — kết nối 1 lần là dùng mãi, không cần mật khẩu.</p>
 
     <div class="card" id="need-login" hidden>
-      <p style="margin-top:0">Bạn chưa đăng nhập QuizFast trên web. Đăng nhập trước (bằng Google cũng được), rồi quay lại trang này nhập mã nhé.</p>
+      <p style="margin-top:0">Bạn chưa đăng nhập QuizFast trên web. Đăng nhập trước (bằng Google cũng được), rồi bấm lại nút <b>Kết nối QuizFast</b> trong extension nhé.</p>
       <a class="btn" href="/home">Đăng nhập QuizFast</a>
     </div>
 
-    <div class="card" id="claim-card" hidden>
-      <p style="margin-top:0">Đang đăng nhập: <b id="who"></b></p>
-      <label for="code" style="font-weight:600;font-size:14px">Mã kết nối (8 ký tự)</label>
-      <input class="codein" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="--------" style="margin-top:8px">
+    <div class="card" id="confirm-card" hidden>
+      <p style="margin-top:0">Kết nối extension với tài khoản <b id="who"></b>?</p>
+      <p class="note">Từ lưu trong extension sẽ vào tài khoản này. Nếu đây không phải tài khoản của bạn, hãy đăng xuất và đăng nhập lại đúng tài khoản trước.</p>
       <div><button id="claim">Kết nối</button></div>
       <div class="msg" id="msg"></div>
-      <p class="note">Mã chỉ dùng được 1 lần và hết hạn sau 1 phút. Chưa có mã? Mở extension → biểu tượng mảnh ghép trên thanh công cụ → <b>Kết nối / Tuỳ chọn</b> → <b>Tạo mã kết nối</b>.</p>
+    </div>
+
+    <div class="card" id="done-card" hidden>
+      <p style="margin-top:0" class="ok"><b>✅ Đã kết nối xong!</b></p>
+      <p>Bạn có thể đóng tab này. Quay lại trang bạn đang đọc, bôi đen từ rồi bấm <b>Ctrl</b> (hoặc chuột phải → <b>Tra &amp; lưu vào QuizFast</b>) là từ vào thẳng tài khoản của bạn.</p>
+    </div>
+
+    <div class="card" id="nocode-card" hidden>
+      <p style="margin-top:0">Trang này cần được mở từ extension. Hãy bấm icon QuizFast trên thanh công cụ của trình duyệt rồi bấm nút <b>Kết nối QuizFast</b>.</p>
     </div>
 
     <p class="note" style="margin-top:20px">Chưa cài extension? <a href="/extension/">Tải tại đây</a>.</p>
@@ -51,30 +55,29 @@
         token = localStorage.getItem('quizfast_token_v1') || '';
         user = JSON.parse(localStorage.getItem('quizfast_user_v1') || 'null');
       } catch (e) { /* bỏ qua */ }
+      var code = '';
+      try {
+        code = new URLSearchParams(location.search).get('code') || '';
+        if (code) sessionStorage.setItem('qf_pair_code', code);
+        else code = sessionStorage.getItem('qf_pair_code') || '';
+      } catch (e) { /* bỏ qua */ }
+
       var needLogin = document.getElementById('need-login');
-      var claimCard = document.getElementById('claim-card');
-      if (!token) {
-        needLogin.hidden = false;
-        return;
-      }
-      claimCard.hidden = false;
+      var confirmCard = document.getElementById('confirm-card');
+      var doneCard = document.getElementById('done-card');
+      var nocodeCard = document.getElementById('nocode-card');
+
+      if (!token) { needLogin.hidden = false; return; }
+      if (!code) { nocodeCard.hidden = false; return; }
+      confirmCard.hidden = false;
       document.getElementById('who').textContent =
         (user && (user.full_name || user.username)) || 'tài khoản của bạn';
 
       var btn = document.getElementById('claim');
-      var input = document.getElementById('code');
       var msg = document.getElementById('msg');
-      try { var q = new URLSearchParams(location.search).get('code'); if (q) input.value = q; } catch (e) { /* bỏ qua */ }
-      input.focus();
       btn.addEventListener('click', async function () {
-        var code = (input.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-        msg.className = 'msg';
-        if (!/^[A-Z0-9]{8}$/.test(code)) {
-          msg.className = 'msg err';
-          msg.textContent = 'Mã gồm đúng 8 ký tự (chữ và số) nhé.';
-          return;
-        }
         btn.disabled = true;
+        msg.className = 'msg';
         msg.textContent = 'Đang kết nối…';
         try {
           var res = await fetch('/api/extension/pair/claim', {
@@ -85,24 +88,26 @@
           var data = null;
           try { data = await res.json(); } catch (e) { /* giữ null */ }
           if (res.status === 200 && data && data.ok) {
-            msg.className = 'msg ok';
-            msg.textContent = '✅ Đã kết nối thành công với tài khoản ' + (data.username || '') + '! Quay lại extension — nó sẽ tự đăng nhập trong vài giây. Bạn có thể đóng trang này.';
-            input.disabled = true;
+            try { sessionStorage.removeItem('qf_pair_code'); } catch (e) { /* bỏ qua */ }
+            confirmCard.hidden = true;
+            doneCard.hidden = false;
           } else if (res.status === 401) {
             msg.className = 'msg err';
-            msg.textContent = 'Phiên đăng nhập web đã hết hạn. Đăng nhập lại rồi thử nhé.';
-            needLogin.hidden = false;
+            msg.textContent = 'Phiên đăng nhập web đã hết hạn. Đăng nhập lại rồi bấm nút Kết nối QuizFast trong extension nhé.';
+          } else if (res.status === 404) {
+            msg.className = 'msg err';
+            msg.textContent = 'Phiên kết nối đã hết hạn (chỉ có hiệu lực 1 phút). Quay lại extension bấm nút Kết nối QuizFast để tạo phiên mới.';
           } else {
             msg.className = 'msg err';
             msg.textContent = (data && data.detail) || ('Chưa kết nối được (mã ' + res.status + ').');
+            btn.disabled = false;
           }
         } catch (e) {
           msg.className = 'msg err';
           msg.textContent = 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.';
+          btn.disabled = false;
         }
-        btn.disabled = false;
       });
-      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') btn.click(); });
     })();
   </script>
 </body>

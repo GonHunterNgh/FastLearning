@@ -1,25 +1,29 @@
-# QuizFast Extension — Tra từ & Lưu từ
+# QuizFast — Tra từ & Lưu từ (extension)
 
-Bôi đen từ tiếng Anh ở bất kỳ trang web nào → bấm **Ctrl** → popup hiện IPA, nghĩa Việt, đồng nghĩa → bấm **+ Thêm vào QuizFast** để lưu thẳng vào bộ từ của bạn.
+Bôi đen từ tiếng Anh trên bất kỳ trang web nào (kể cả trong file PDF) để tra nhanh IPA/nghĩa tiếng Việt và lưu thẳng vào bộ từ QuizFast của bạn.
 
-> Trạng thái: **v1.2.0**. Tra từ bằng dictionaryapi.dev (IPA/loại từ/định nghĩa/đồng nghĩa/MP3 + tự về từ gốc với từ biến thể), nghĩa Việt + dịch câu bằng MyMemory, có cache theo từ. Kết nối tài khoản bằng **mã kết nối 8 ký tự (chữ + số, sống 60 giây)** — mở trang Tuỳ chọn → Tạo mã kết nối → bấm link tự điền mã trên web QuizFast → xác nhận; kết nối 1 lần là dùng mãi, không đăng nhập, không mật khẩu. Nút lưu POST về `POST /api/extension/cards` — từ vào bộ “Từ vựng từ web” của chính bạn.
+> Trạng thái: **v1.3.0**. Tra từ bằng dictionaryapi.dev (IPA/loại từ/định nghĩa/đồng nghĩa + tự về từ gốc với từ biến thể), nghĩa Việt + dịch câu bằng MyMemory, có cache theo từ. Kết nối tài khoản bằng **đúng 1 nút bấm** trong popup (phía dưới chạy ngầm phiên kết nối 1 lần, sống 60 giây — người dùng không phải nhập mã nào). Lưu từ qua `POST /api/extension/cards`, vào đúng bộ từ người dùng đã chọn trong popup.
 
-## Cài thử (Load unpacked)
+## Cách dùng
 
-1. Mở Chrome → `chrome://extensions`
-2. Bật **Developer mode** (góc phải trên)
-3. Bấm **Load unpacked** → chọn thư mục `quizfast-extension` này
-4. Mở một bài báo tiếng Anh, bôi đen 1 từ, bấm **Ctrl**
+1. Cài extension (mục dưới).
+2. Bấm icon QuizFast trên thanh công cụ → bấm **Kết nối QuizFast**. Trang web QuizFast mở ra, bấm thêm nút **Kết nối** ở đó là xong — kết nối 1 lần, dùng mãi, không cần mật khẩu.
+3. Trong popup, chọn **bộ từ sẽ lưu vào**: thấy mọi bộ từ + số thẻ; bấm **＋ Bộ mới** để tạo bộ mới (đặt tên + chọn thư mục) ngay tại chỗ.
+4. Khi đọc web: bôi đen 1 từ tiếng Anh rồi bấm **Ctrl** → thẻ tra từ hiện ra → bấm **+ Thêm vào QuizFast**. Hoặc **chuột phải → Tra & lưu vào QuizFast** để tra và lưu luôn 1 chạm (chạy được cả trong trình xem PDF của Chrome).
 
-## Cấu trúc
+## Cài đặt
 
-```
-manifest.json       — cấu hình MV3, quyền tối thiểu (chỉ storage + 3 host API)
-src/content.js      — bắt bôi đen + Ctrl, vẽ popup (Shadow DOM)
-src/background.js   — service worker: tra cứu / lưu từ / tắt theo trang
-src/popup.html/js   — popup khi bấm icon extension
-src/options.html/js — kết nối tài khoản bằng mã kết nối + quản lý trang đã tắt
-icons/              — icon chữ Q 16/32/48/128
-```
+- Tải gói extension tại https://quizfast.nntz.tech/extension/ (đăng nhập QuizFast trước).
+- Giải nén, vào `chrome://extensions` (hoặc `edge://extensions`), bật **Chế độ nhà phát triển (Developer mode)**, bấm **Tải tiện ích đã giải nén (Load unpacked)** và chọn thư mục vừa giải nén.
 
-Plan đầy đủ: `~/workspace/goals/quizfast-bug-fixes/files/plan-extension-quizfast-v1-2026-11-11.md`
+## Quyền riêng tư
+
+- Extension chỉ gửi **từ bạn chọn lưu** (kèm IPA, nghĩa, ví dụ) về máy chủ QuizFast, gắn với tài khoản của bạn.
+- Phiên kết nối là token riêng cho extension (hết hạn sau 90 ngày), không phải mật khẩu của bạn. Ngắt kết nối bất cứ lúc nào trong popup hoặc trang Tuỳ chọn.
+- Extension không thu thập lịch sử duyệt web.
+
+## Giới hạn hiện tại
+
+- Trong trình xem PDF mặc định của Chrome, thẻ nổi (bôi đen + Ctrl) không hiện được — hãy dùng chuột phải → **Tra & lưu vào QuizFast** (giới hạn chung của Chrome với mọi extension).
+- Chỉ lưu từng từ đơn (chưa lưu cả cụm từ/câu).
+- Trang nội bộ của trình duyệt (chrome://, trang cửa hàng extension) không extension nào hoạt động được.

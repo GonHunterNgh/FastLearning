@@ -231,7 +231,7 @@
         el.disabled = true;
         el.textContent = 'Đang lưu…';
         chrome.runtime.sendMessage({ type: 'SAVE', payload: data }, (res) => {
-          if (res && res.ok) { el.textContent = res.duplicate ? 'Đã có trong bộ' : '✓ Đã lưu'; }
+          if (res && res.ok) { el.textContent = res.duplicate ? ('Đã có trong bộ ' + (res.setTitle || '')) : ('✓ Đã lưu vào bộ ' + (res.setTitle || '')); }
           else if (res && res.needLogin) { el.disabled = false; el.textContent = 'Cần kết nối — mở Tuỳ chọn extension'; el.title = 'Mở Tuỳ chọn extension để kết nối tài khoản QuizFast bằng mã kết nối'; }
           else { el.disabled = false; el.textContent = (res && res.error) ? res.error : '+ Thêm vào QuizFast'; }
         });

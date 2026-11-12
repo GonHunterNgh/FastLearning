@@ -14,29 +14,25 @@
     .err { color: #d92b3a; }
     .ok { color: #0a7d4f; }
     .card { border: 1px solid #e3e6ef; border-radius: 12px; padding: 16px; margin-top: 18px; }
-    .paircode { font-size: 36px; font-weight: 800; letter-spacing: 10px; text-align: center; margin: 12px 0 4px; color: #d92b3a; }
     ul { margin: 6px 0; padding-left: 18px; font-size: 13px; }
     li button { margin: 0 0 0 8px; padding: 2px 9px; font-size: 12px; }
   </style>
 </head>
 <body>
   <h1>QuizFast — Tra từ &amp; Lưu từ</h1>
-  <p>Kết nối extension với tài khoản QuizFast của bạn bằng <b>1 mã kết nối duy nhất</b> — kết nối 1 lần là dùng mãi, không có đăng nhập, không cần mật khẩu. Từ bấm lưu sẽ vào bộ <b>“Từ vựng từ web”</b> trong tài khoản của bạn.</p>
+  <p>Kết nối extension với tài khoản QuizFast của bạn bằng <b>1 nút duy nhất</b> — kết nối 1 lần là dùng mãi, không có đăng nhập, không cần mật khẩu. Bộ từ đích để lưu được chọn ngay trong popup của extension.</p>
 
-  <div class="card" id="pair-card">
+  <div class="card" id="connect-card">
     <p style="margin:0 0 4px"><b>Kết nối tài khoản</b></p>
-    <p style="margin:0">Bấm nút dưới để lấy mã 8 ký tự, rồi nhập mã đó trên web QuizFast (nơi bạn đang đăng nhập sẵn, bằng Google cũng được).</p>
     <div id="pair-idle">
-      <div><button id="qf-pair-start">Tạo mã kết nối</button></div>
+      <p style="margin:0">Bấm nút dưới — trang QuizFast sẽ mở ra, bạn chỉ cần bấm thêm 1 nút <b>Kết nối</b> ở đó là xong.</p>
+      <div><button id="btn-connect">Kết nối QuizFast</button></div>
     </div>
     <div id="pair-pending" hidden>
-      <div class="paircode" id="qf-pair-code">------</div>
-      <p style="text-align:center;margin:0">Mã hết hạn sau <b id="qf-pair-count">01:00</b></p>
-      <p>Mở <a id="qf-pair-link" href="https://quizfast.nntz.tech/extension/pair/" target="_blank" rel="noopener"><b>trang kết nối QuizFast</b></a> rồi nhập mã này.</p>
-      <p class="msg" id="qf-pair-status">Đang chờ bạn nhập mã trên web…</p>
-      <div><button class="ghost" id="qf-pair-copy">📋 Copy mã</button> <button class="ghost" id="qf-pair-cancel">Huỷ mã này</button></div>
+      <p>Đã mở trang kết nối — bấm nút <b>Kết nối</b> trên trang web vừa mở là xong.</p>
+      <div><button class="ghost" id="btn-reopen">Mở lại trang</button> <button class="ghost" id="btn-cancel">Huỷ</button></div>
     </div>
-    <div class="msg" id="qf-pair-msg"></div>
+    <div class="msg" id="connect-msg"></div>
   </div>
 
   <div class="card" id="account-card" hidden>
