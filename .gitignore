@@ -31,6 +31,7 @@ stop.sh
 audio_samples_preview/
 reports/
 *.png
+!extension/icons/*.png
 hermes/
 
 # AI planning & exchange logs

@@ -87,9 +87,12 @@ export async function runBatchFillExamples(cards = [], options = {}) {
 
   // 3. Group cards into API requests of APPLY_CHUNK_SIZE (10) so results
   //    stream back in small batches for realtime apply.
+  const chunkSize = typeof options?.chunkSize === 'number' && options.chunkSize > 0
+    ? options.chunkSize
+    : APPLY_CHUNK_SIZE;
   const chunks = [];
-  for (let i = 0; i < missingCards.length; i += APPLY_CHUNK_SIZE) {
-    chunks.push(missingCards.slice(i, i + CHUNK_SIZE));
+  for (let i = 0; i < missingCards.length; i += chunkSize) {
+    chunks.push(missingCards.slice(i, i + chunkSize));
   }
 
   const resultsMap = new Map(); // cardId -> { example, example_vi, ipa }
@@ -217,6 +220,7 @@ export async function runBatchFillExamples(cards = [], options = {}) {
     if (typeof onChunk === 'function') {
       onChunk({
         patchedCards: buildPatchedCards(),
+        resultsMap: new Map(resultsMap),
         updatedCount: resultsMap.size,
         processedCount,
         totalCount: missingCards.length,
@@ -293,9 +297,9 @@ export function startBatchFillJob({ set, applyPatch, apiKey, groqApiKey }) {
           job.total = tot;
           emitBatchFillJob();
         },
-        onChunk: ({ patchedCards, updatedCount }) => {
+        onChunk: ({ patchedCards, resultsMap, updatedCount }) => {
           job.updatedCount = updatedCount;
-          if (typeof applyPatch === 'function') applyPatch(patchedCards);
+          if (typeof applyPatch === 'function') applyPatch(patchedCards, resultsMap);
           emitBatchFillJob();
         },
       });

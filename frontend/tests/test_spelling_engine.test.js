@@ -145,7 +145,10 @@ test('Sprint 0 (A1): shouldRecordAttempt chỉ cho phép khi evalState là answe
 test('Sprint 0 (A1): SpellingMode.jsx có đầy đủ 4 lớp phòng vệ chống sai ma', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
-  const src = fs.readFileSync(path.resolve('src/components/SpellingMode.jsx'), 'utf-8');
+  const compPath = fs.existsSync(path.resolve('src/components/SpellingMode.jsx'))
+    ? path.resolve('src/components/SpellingMode.jsx')
+    : path.resolve('frontend/src/components/SpellingMode.jsx');
+  const src = fs.readFileSync(compPath, 'utf-8');
 
   // Lớp 1: Nút Từ tiếp theo trong banner đúng + disabled submit khi không answering
   assert.ok(src.includes('Từ tiếp theo →'), 'Phải có nút Từ tiếp theo trong banner đúng');
@@ -164,7 +167,10 @@ test('Sprint 0 (A1): SpellingMode.jsx có đầy đủ 4 lớp phòng vệ chố
 test('Audit U1 & U2: handleRestart reset evalStateRef, advancedForRef, advanceTimerRef và advanceKey có currentIndex', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
-  const src = fs.readFileSync(path.resolve('src/components/SpellingMode.jsx'), 'utf-8');
+  const compPath = fs.existsSync(path.resolve('src/components/SpellingMode.jsx'))
+    ? path.resolve('src/components/SpellingMode.jsx')
+    : path.resolve('frontend/src/components/SpellingMode.jsx');
+  const src = fs.readFileSync(compPath, 'utf-8');
 
   // Kiểm tra handleRestart có reset cả 2 ref và advanceTimerRef
   const restartStart = src.indexOf('const handleRestart =');

@@ -1237,18 +1237,39 @@ export default function App() {
   }, [scrollToTop]);
 
   // SPA History & Browser Back Button (Điều hướng quay lại Thư viện không văng app)
+  const pendingPopStateRef = useRef(null);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
     const handlePopState = (e) => {
+      if (!isHydrated) {
+        pendingPopStateRef.current = e.state;
+        return;
+      }
       if (e.state && e.state.qfView === 'study' && e.state.setId) {
-        setActiveId(e.state.setId);
-        setActiveSetId(e.state.setId);
         if (e.state.setId === '__global_due__') {
           setActiveMode('due');
           setActiveStudyMode('due');
+          setActiveId('__global_due__');
+          setActiveSetId('__global_due__');
+          setShowLibrary(false);
+        } else {
+          const targetSetId = e.state.setId;
+          const currentSets = setsRef.current || [];
+          const exists = currentSets.some((s) => s && s.id === targetSetId);
+          if (exists) {
+            setActiveId(targetSetId);
+            setActiveSetId(targetSetId);
+            if (e.state.mode) {
+              setActiveMode(e.state.mode);
+              setActiveStudyMode(e.state.mode);
+            }
+            setShowLibrary(false);
+          } else {
+            setShowLibrary(true);
+          }
         }
-        setShowLibrary(false);
       } else {
         setShowLibrary(true);
       }
@@ -1257,7 +1278,35 @@ export default function App() {
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [scrollToTop]);
+  }, [isHydrated, scrollToTop]);
+
+  useEffect(() => {
+    if (isHydrated && pendingPopStateRef.current) {
+      const state = pendingPopStateRef.current;
+      pendingPopStateRef.current = null;
+      if (state && state.qfView === 'study' && state.setId) {
+        const targetSetId = state.setId;
+        if (targetSetId === '__global_due__') {
+          setActiveId('__global_due__');
+          setActiveSetId('__global_due__');
+          setActiveMode('due');
+          setActiveStudyMode('due');
+          setShowLibrary(false);
+        } else {
+          const currentSets = setsRef.current || [];
+          if (currentSets.some((s) => s && s.id === targetSetId)) {
+            setActiveId(targetSetId);
+            setActiveSetId(targetSetId);
+            setShowLibrary(false);
+          } else {
+            setShowLibrary(true);
+          }
+        }
+      } else {
+        setShowLibrary(true);
+      }
+    }
+  }, [isHydrated]);
 
   // Service Worker push notification click postMessage listener
   useEffect(() => {

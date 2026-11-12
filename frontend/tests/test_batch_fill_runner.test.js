@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runBatchFillExamples, CHUNK_SIZE, MAX_ITEMS_PER_REQUEST } from '../src/services/batchExampleRunner.js';
+import { runBatchFillExamples, CHUNK_SIZE, MAX_ITEMS_PER_REQUEST, APPLY_CHUNK_SIZE } from '../src/services/batchExampleRunner.js';
 
 test('runBatchFillExamples returns immediately when no cards are missing examples', async () => {
   const cards = [
@@ -99,7 +99,7 @@ test('runner retries when backend returns 200 but every item is ai_generation_fa
   }
 });
 
-test('runner sends a whole 28-card set in ONE request (backend sub-chunks internally)', async () => {
+test('runner batches cards in chunks of APPLY_CHUNK_SIZE (10 words/request) for realtime apply', async () => {
   const cards = Array.from({ length: 28 }, (_, i) => ({
     id: String(i + 1),
     term: `word${i + 1}`,
@@ -110,12 +110,12 @@ test('runner sends a whole 28-card set in ONE request (backend sub-chunks intern
   globalThis.fetch = async (_url, opts) => {
     calls++;
     const items = JSON.parse(opts.body).items;
-    assert.equal(items.length, 28);
+    assert.ok(items.length <= APPLY_CHUNK_SIZE);
     return jsonResponse(200, successBody(items.map((it) => ({ id: it.id, term: it.term }))));
   };
   try {
     const result = await runBatchFillExamples(cards, FAST);
-    assert.equal(calls, 1);
+    assert.equal(calls, Math.ceil(28 / APPLY_CHUNK_SIZE));
     assert.equal(result.updatedCount, 28);
     assert.equal(result.failures.length, 0);
   } finally {
@@ -123,7 +123,7 @@ test('runner sends a whole 28-card set in ONE request (backend sub-chunks intern
   }
 });
 
-test('runner splits only above the 50-item API cap (60 cards -> 2 requests)', async () => {
+test('runner supports custom chunkSize up to MAX_ITEMS_PER_REQUEST (60 cards with chunkSize 50 -> 2 requests)', async () => {
   const cards = Array.from({ length: 60 }, (_, i) => ({
     id: String(i + 1),
     term: `word${i + 1}`,
@@ -137,7 +137,7 @@ test('runner splits only above the 50-item API cap (60 cards -> 2 requests)', as
     return jsonResponse(200, successBody(items.map((it) => ({ id: it.id, term: it.term }))));
   };
   try {
-    const result = await runBatchFillExamples(cards, FAST);
+    const result = await runBatchFillExamples(cards, { ...FAST, chunkSize: MAX_ITEMS_PER_REQUEST });
     assert.equal(calls, 2);
     assert.equal(result.updatedCount, 60);
     assert.equal(result.failures.length, 0);

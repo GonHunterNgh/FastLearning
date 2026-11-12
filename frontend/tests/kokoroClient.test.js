@@ -438,3 +438,52 @@ test('kokoroClient: emotion definitions and formatTextForKokoro behaviors', asyn
   assert.equal(kEnergetic, 'kokoro:af_bella:1.05:energetic:resilience');
   assert.notEqual(kArticulate, kEnergetic);
 });
+
+test('kokoroClient: dropLowPriorityPrefetch removes only low urgency items from prefetch queue', () => {
+  const client = new KokoroClient();
+  client._prefetchQueue = [
+    { text: 'apple', urgency: 'high' },
+    { text: 'banana', urgency: 'low' },
+    { text: 'cherry', urgency: 'medium' },
+    { text: 'date', urgency: 'low' },
+  ];
+
+  const droppedCount = client.dropLowPriorityPrefetch();
+  assert.equal(droppedCount, 2);
+  assert.equal(client._prefetchQueue.length, 2);
+  assert.deepEqual(client._prefetchQueue.map(item => item.text), ['apple', 'cherry']);
+
+  // Calling again when no low-urgency items exist
+  assert.equal(client.dropLowPriorityPrefetch(), 0);
+
+  // Calling on empty or non-array queue
+  client._prefetchQueue = [];
+  assert.equal(client.dropLowPriorityPrefetch(), 0);
+  client._prefetchQueue = null;
+  assert.equal(client.dropLowPriorityPrefetch(), 0);
+});
+
+test('kokoroClient: hasInFlightRequest checks if synthesis is currently underway', () => {
+  const client = new KokoroClient();
+
+  // Empty string or whitespace returns false
+  assert.equal(client.hasInFlightRequest(''), false);
+  assert.equal(client.hasInFlightRequest('   '), false);
+  assert.equal(client.hasInFlightRequest(null), false);
+
+  // Key not in flight
+  assert.equal(client.hasInFlightRequest('resilience', 'af_bella', '0%', 'natural'), false);
+
+  // Simulate an in-flight promise
+  const cacheKey = client._buildCacheKey('resilience', 'af_bella', 1.0, 'natural');
+  client.inFlightPromises.set(cacheKey, Promise.resolve(new Blob(['test'], { type: 'audio/wav' })));
+
+  assert.equal(client.hasInFlightRequest('resilience', 'af_bella', '0%', 'natural'), true);
+  // Different voice (bf_emma) or text returns false
+  assert.equal(client.hasInFlightRequest('resilience', 'bf_emma', '0%', 'natural'), false);
+  assert.equal(client.hasInFlightRequest('other', 'af_bella', '0%', 'natural'), false);
+
+  client.inFlightPromises.clear();
+  assert.equal(client.hasInFlightRequest('resilience', 'af_bella', '0%', 'natural'), false);
+});
+

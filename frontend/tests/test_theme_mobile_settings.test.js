@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getAppSettings, hasSeenHeroIntro, markHeroIntroSeen } from '../src/services/storage.js';
+import { getAppSettings } from '../src/services/storage.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,17 +23,7 @@ test('App Settings: examplePlacement default is back_only', () => {
   assert.equal(settings.examplePlacement, 'back_only');
 });
 
-test('Hero Intro Seen Guard: marks and remembers seen state per user', () => {
-  mockStorage.clear();
-  const userId = 'user_test_99';
-  assert.equal(hasSeenHeroIntro(userId), false);
 
-  markHeroIntroSeen(userId);
-  assert.equal(hasSeenHeroIntro(userId), true);
-
-  // Different user should still be false
-  assert.equal(hasSeenHeroIntro('user_other'), false);
-});
 
 test('App.jsx: Theme initialization preserves dark mode without forcing light', () => {
   const appJsxPath = path.resolve(__dirname, '../src/App.jsx');

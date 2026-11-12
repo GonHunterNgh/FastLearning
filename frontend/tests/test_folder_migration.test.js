@@ -55,7 +55,7 @@ test('deleteFolderSafe moves unique sets to remaining folder without creating im
   assert.equal(defaultFolder, undefined, 'Không được tự động sinh lại Thư mục mặc định khi đã có thư mục khác');
 });
 
-test('deleteFolderSafe fallback: when deleting last folder and sets exist, provides 1 default folder containing all sets', () => {
+test('deleteFolderSafe when deleting last folder: permanently deletes folder and returns empty array without recreating default folder', () => {
   const sets = [
     { id: 'set-1', title: 'Set 1' },
     { id: 'set-2', title: 'Set 2' },
@@ -65,10 +65,7 @@ test('deleteFolderSafe fallback: when deleting last folder and sets exist, provi
   ];
 
   const updated = deleteFolderSafe(folders, 'f-only', sets);
-  assert.equal(updated.length, 1);
-  assert.equal(updated[0].name, 'Thư mục mặc định');
-  assert.ok(updated[0].setIds.includes('set-1'));
-  assert.ok(updated[0].setIds.includes('set-2'));
+  assert.equal(updated.length, 0, 'Phải xóa hẳn thư mục, không được hồi sinh Thư mục mặc định');
 });
 
 test('deleteFolderSafe when deleting last folder and no sets exist returns empty array', () => {

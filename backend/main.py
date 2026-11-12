@@ -477,11 +477,11 @@ if os.path.isdir(frontend_dist):
 
     @app.get("/favicon.ico")
     async def serve_favicon():
-        path = os.path.join(frontend_dist, "favicon.ico")
-        if not os.path.isfile(path):
-            path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend", "public", "favicon.ico")
-        if os.path.isfile(path):
-            return FileResponse(path, media_type="image/x-icon", headers={"Cache-Control": "no-cache, must-revalidate"})
+        svg_path = os.path.join(frontend_dist, "favicon.svg")
+        if not os.path.isfile(svg_path):
+            svg_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend", "public", "favicon.svg")
+        if os.path.isfile(svg_path):
+            return FileResponse(svg_path, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
         return Response(status_code=404)
 
     app.mount("/home", StaticFiles(directory=frontend_dist, html=True), name="home")

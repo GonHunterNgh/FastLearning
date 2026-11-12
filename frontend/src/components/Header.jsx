@@ -43,13 +43,37 @@ export default function Header({
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
-  const [isDesktopDevice] = useState(() => {
+  const [isDesktopDevice, setIsDesktopDevice] = useState(() => {
     try {
-      return window.matchMedia('(pointer: fine)').matches && window.innerWidth >= 1024;
+      return window.matchMedia('(min-width: 1024px) and (pointer: fine)').matches;
     } catch (_) {
       return false;
     }
   });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(min-width: 1024px) and (pointer: fine)');
+    const update = () => {
+      try {
+        setIsDesktopDevice(mq.matches);
+      } catch (_) {}
+    };
+    if (mq.addEventListener) {
+      mq.addEventListener('change', update);
+    } else if (mq.addListener) {
+      mq.addListener(update);
+    }
+    window.addEventListener('resize', update);
+    return () => {
+      if (mq.removeEventListener) {
+        mq.removeEventListener('change', update);
+      } else if (mq.removeListener) {
+        mq.removeListener(update);
+      }
+      window.removeEventListener('resize', update);
+    };
+  }, []);
   const [isSetSelectorOpen, setIsSetSelectorOpen] = useState(false);
   const [setSearchQuery, setSetSearchQuery] = useState('');
   const notifRef = useRef(null);

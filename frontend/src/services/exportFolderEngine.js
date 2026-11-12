@@ -81,19 +81,10 @@ export function migrateAndEnsureFolders(sets = [], folders = []) {
     effectiveFolders = [canonicalDefault, ...currentFolders.filter((f) => !isDefaultLike(f))];
   }
 
-  // Nếu user có học phần thực tế (ngoài các bộ mẫu trial demo) nhưng hiện tại không còn thư mục nào:
-  // Tự động cung cấp 1 thư mục mặc định chứa toàn bộ học phần
-  const hasCustomSets = sets.some((s) => !DEMO_SET_IDS.includes(s.id));
-  if (effectiveFolders.length === 0 && hasCustomSets) {
-    return [
-      {
-        id: DEFAULT_FOLDER_ID,
-        name: DEFAULT_FOLDER_NAME,
-        color: '#4255ff',
-        setIds: sets.map((s) => s.id),
-        createdAt: new Date().toISOString(),
-      },
-    ];
+  // Nếu user không còn thư mục nào (đã xóa hết):
+  // TUYỆT ĐỐI KHÔNG tự động hồi sinh DEFAULT_FOLDER_ID. Các học phần sẽ hiển thị ở view "Tất cả học phần".
+  if (effectiveFolders.length === 0) {
+    return [];
   }
 
   // Dọn dẹp setIds không còn tồn tại (self-healing).
@@ -140,22 +131,7 @@ export function deleteFolderSafe(folders = [], folderId, allSets = []) {
   }
 
   // Nếu người dùng xóa hết toàn bộ thư mục (remainingFolders.length === 0):
-  // Chỉ khi người dùng còn học phần (> 0 sets) mới tạo 1 thư mục mặc định duy nhất chứa toàn bộ học phần.
-  const hasSets = (Array.isArray(allSets) && allSets.length > 0) || (target && Array.isArray(target.setIds) && target.setIds.length > 0);
-  if (hasSets) {
-    const setIds = Array.isArray(allSets) && allSets.length > 0
-      ? allSets.map((s) => s.id)
-      : (target.setIds || []);
-    const newDefaultFolder = {
-      id: DEFAULT_FOLDER_ID,
-      name: DEFAULT_FOLDER_NAME,
-      color: '#4255ff',
-      setIds: Array.from(new Set(setIds)),
-      createdAt: new Date().toISOString(),
-    };
-    return [newDefaultFolder];
-  }
-
+  // Xóa hẳn thư mục, KHÔNG tự hồi sinh DEFAULT_FOLDER_ID. Các học phần sẽ hiển thị ở "Tất cả học phần".
   return [];
 }
 

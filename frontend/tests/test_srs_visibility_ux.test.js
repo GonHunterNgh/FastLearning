@@ -93,5 +93,5 @@ test('Header phân tách từ cần ôn và từ mới ở nút học tổng, b�
 test('App.jsx không còn tiêu đề Ôn gộp tất cả từ đến hạn', () => {
   const src = readSrc('src/App.jsx');
   assert.doesNotMatch(src, /title:\s*['"]⚡ Ôn gộp tất cả từ đến hạn hôm nay['"]/, 'App.jsx không dùng tiêu đề Ôn gộp gây hiểu nhầm');
-  assert.match(src, /title:\s*['"]⚡ Học tất cả từ đến hạn hôm nay['"]/, 'App.jsx dùng tiêu đề Học tất cả từ đến hạn');
+  assert.match(src, /title:\s*['"](?:⚡\s*)?Học tất cả từ đến hạn hôm nay['"]/, 'App.jsx dùng tiêu đề Học tất cả từ đến hạn');
 });

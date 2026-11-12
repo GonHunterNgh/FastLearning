@@ -5,6 +5,7 @@ import {
   subscribeBatchFillJob,
   cancelBatchFillJob,
 } from '../services/batchExampleRunner.js';
+import { getSets } from '../services/storage.js';
 import { toast } from '../services/toast.js';
 
 // Tạo ví dụ bằng AI theo kiểu REALTIME: bấm Bắt đầu là job chạy ở tầng
@@ -53,8 +54,41 @@ export default function BatchFillModal({
     }
     startBatchFillJob({
       set,
-      applyPatch: (patchedCards) => {
-        if (onSaveSet) onSaveSet({ ...set, cards: patchedCards });
+      applyPatch: (patchedCards, resultsMap) => {
+        if (typeof onSaveSet !== 'function') return;
+        let latestSet = set;
+        try {
+          const allSets = getSets();
+          const found = allSets.find((s) => s.id === set.id);
+          if (found) latestSet = found;
+        } catch (_) {}
+
+        if (!latestSet || !Array.isArray(latestSet.cards)) return;
+
+        // Quy tắc xung đột 3 điểm (Muse VETO + plan):
+        // 1. Thẻ đã xoá khỏi set -> không hồi sinh.
+        // 2. Thẻ user vừa sửa tay -> giữ nguyên của user.
+        // 3. Chỉ điền khi trường ví dụ/ipa hiện tại còn rỗng.
+        const deltaMap = resultsMap || new Map();
+        if (deltaMap.size === 0 && Array.isArray(patchedCards)) {
+          for (const c of patchedCards) {
+            if (c.example || c.ipa) deltaMap.set(String(c.id), c);
+          }
+        }
+
+        const mergedCards = latestSet.cards.map((card) => {
+          const delta = deltaMap.get(String(card.id));
+          if (!delta) return card;
+          const hasUserExample = card.example && String(card.example).trim().length > 0;
+          return {
+            ...card,
+            example: hasUserExample ? card.example : (delta.example || card.example || ''),
+            example_vi: hasUserExample ? card.example_vi : (delta.example_vi || card.example_vi || ''),
+            ipa: card.ipa && String(card.ipa).trim().length > 0 ? card.ipa : (delta.ipa || card.ipa || ''),
+          };
+        });
+
+        onSaveSet({ ...latestSet, cards: mergedCards });
       },
     });
   };

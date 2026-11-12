@@ -103,6 +103,7 @@ graph TD
 │   │   ├── admin_disk.py                  # Thống kê dung lượng đĩa cache (Read-only, cache 60s)
 │   │   ├── ai_routes.py                   # AI Enrich, Suggest, Dịch nghĩa song ngữ, gợi ý từ
 │   │   ├── auth_routes.py                 # Đăng ký, đăng nhập, logout blacklist, duyệt thành viên, phân lớp
+│   │   ├── extension_routes.py            # Extension routes: nhận thẻ từ vựng từ extension trình duyệt QuizFast.
 │   │   ├── feedback_routes.py             # Gửi feedback, báo lỗi kèm lọc HTML escape chống XSS
 │   │   ├── import_routes.py               # Cào Quizlet chạy ngầm & nhập Google Sheets
 │   │   ├── push_routes.py                 # Web Push VAPID, subscribe, broadcast thông báo
@@ -187,8 +188,8 @@ graph TD
 │       │   ├── VoiceOnboardingModal.jsx       # Modal hướng dẫn và lựa chọn giọng đọc AI
 │       │
 │       ├── hooks/                     # Custom React Hooks
-│       │   ├── useModalGuards.js              # Khóa cuộn trang (body scroll lock) & bắt phím Esc đóng modal an toàn
-│       │   ├── useStudySession.js             # Quản lý trạng thái phiên học, vòng lặp học lại SRS & lưu vết F5
+│       │   ├── useModalGuards.js              # Mô đun thành phần hệ thống
+│       │   ├── useStudySession.js             # Mô đun thành phần hệ thống
 │       │
 │       └── services/                  # Business Logic & Client Services (Frontend)
 │           ├── analyticsEngine.js             # Đo lường thời gian học, số lượt lật thẻ và độ chính xác
@@ -213,6 +214,7 @@ graph TD
 │           ├── localAudioStorage.js           # Bộ nhớ IndexedDB lưu audio Kokoro on-device có LRU eviction
 │           ├── lruCache.js                    # Cache LRU 60 phần tử cho Blob URL
 │           ├── matchEngine.js                 # Thuật toán sinh cặp thẻ & tính điểm mini-game Ghép thẻ
+│           ├── navAffordance.js               # Mô đun thành phần hệ thống
 │           ├── notificationService.js         # Dịch vụ gửi thông báo in-app và push
 │           ├── parallelModelDownloader.js     # Tải song song đa luồng tệp trọng số ONNX Kokoro
 │           ├── prefetchWords.js               # Tải trước âm thanh từ tiếp theo theo hàng đợi ưu tiên

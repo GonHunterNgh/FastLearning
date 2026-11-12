@@ -1228,7 +1228,7 @@ export class AudioEngine {
             // 2. Nếu từ đó đang nằm trong prefetch queue: pre-empt ưu tiên gen ngay lập tức
             // 3. Ngân sách timeout hợp lý:
             // Khi rảnh: 3000ms là đủ để worker tổng hợp xong.
-            // Khi worker đang bận (isBusy): cho 4000ms để preemption kịp nhường hàng đợi, tránh cascade fallback.
+            // Khi worker đang bận (isBusy): cho 10000ms để preemption kịp nhường hàng đợi, tránh cascade fallback.
             // Kèm watchdog dọn dẹp timeout và giải phóng queue worker khi timeout.
             const isBusy = Boolean(kokoroClient && typeof kokoroClient.isWorkerBusy === 'function' && kokoroClient.isWorkerBusy());
             const isModelLoading = Boolean(kokoroClient && kokoroClient.status === 'loading');
@@ -1247,7 +1247,6 @@ export class AudioEngine {
             const timeoutMs = isModelLoading
               ? 120000
               : (customTimeout !== null ? customTimeout : (joinedInFlight ? 20000 : (isBusy ? 10000 : 3000)));
-            const kokoroEmotion = customOptions.kokoroEmotion || settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
             let timeoutId = null;
             const kokoroPromise = kokoroClient.synthesize(text, kokoroVoice, rate, false, kokoroEmotion);
             const timeoutPromise = new Promise((_, reject) => {

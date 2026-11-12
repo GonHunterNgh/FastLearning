@@ -1111,21 +1111,7 @@ export function clearSessionProgress(setId) {
   }
 }
 
-export function hasSeenHeroIntro(userId) {
-  if (!userId || typeof localStorage === 'undefined') return false;
-  try {
-    return localStorage.getItem(`quizfast_hero_intro_seen_${userId}`) === 'true';
-  } catch {
-    return false;
-  }
-}
 
-export function markHeroIntroSeen(userId) {
-  if (!userId || typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(`quizfast_hero_intro_seen_${userId}`, 'true');
-  } catch {}
-}
 
 function resolveSpellingProgressKey(setId) {
   if (!setId || (typeof setId !== 'string' && typeof setId !== 'number')) return '';

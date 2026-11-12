@@ -87,7 +87,7 @@ test('TDD: precache list đúng shell prod, KHÔNG chứa /src/* dev path', asyn
   const { listeners, getAddedAssets } = loadServiceWorker();
   await runWaitUntil(listeners.install);
   const assets = [...getAddedAssets()];
-  assert.deepEqual(assets, ['/', '/index.html', '/manifest.json', '/favicon.ico']);
+  assert.deepEqual(assets, ['/', '/index.html', '/manifest.json', '/favicon.svg']);
   assert.ok(!assets.includes('/src/main.jsx'));
   assert.ok(!assets.includes('/src/index.css'));
 });

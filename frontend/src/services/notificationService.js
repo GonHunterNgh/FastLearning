@@ -14,7 +14,7 @@ export async function requestNotificationPermission() {
     if (permission === 'granted') {
       sendLocalNotification('🎯 QuizFast: Thông báo đã kích hoạt!', {
         body: 'Bạn sẽ nhận được thông báo nhắc nhở ôn luyện từ vựng mỗi ngày.',
-        icon: '/favicon.ico',
+        icon: '/icon-192.png',
       });
       return true;
     }
@@ -31,8 +31,8 @@ export function sendLocalNotification(title, options = {}) {
   }
   try {
     new Notification(title, {
-      icon: '/favicon.ico',
-      badge: '/favicon.ico',
+      icon: '/icon-192.png',
+      badge: '/favicon.svg',
       ...options,
     });
   } catch (e) {

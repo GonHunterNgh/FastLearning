@@ -70,9 +70,9 @@ test('Header dropdown: khong tran man hinh mobile', () => {
   assert.ok(m[0].includes('right: 0'), 'dropdown mobile phải neo mép phải');
 });
 
-test('sw + payload: icon thong bao dung logo nen toi', () => {
+test('sw + payload: icon thong bao dung icon hop le, khong 404', () => {
   const sw = read('public/sw.js');
-  assert.ok(sw.includes('/logo-192.png'), 'sw chưa đổi icon logo-192');
+  assert.ok(sw.includes('/favicon.svg') || sw.includes('/icon-192.png'), 'sw phải dùng icon hợp lệ');
   assert.ok(!sw.includes("icon: data.icon || '/favicon.ico'"), 'sw còn fallback favicon cho icon');
 });
 

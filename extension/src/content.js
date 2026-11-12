@@ -67,16 +67,45 @@
     if (e.shiftKey || e.key === 'Shift') setTimeout(refreshSelection, 10);
   }, true);
 
-  // ---------- Kích hoạt bằng phím Ctrl ----------
+  // ---------- Kích hoạt bằng phím Ctrl / Cmd ----------
+  let ctrlDown = false;
+  let hasOtherKey = false;
+
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Control' || e.repeat) return;
-    const s = readSelection() || lastSelection;
-    if (!s || !s.text) return;
-    if (s.text.length > MAX_PHRASE_LEN) {
-      openPopup(s, { tooLong: true });
-      return;
+    if (e.key === 'Control' || e.key === 'Meta') {
+      if (!ctrlDown) {
+        ctrlDown = true;
+        hasOtherKey = false;
+      }
+    } else if (ctrlDown) {
+      hasOtherKey = true;
     }
-    openPopup(s, null);
+  }, true);
+
+  document.addEventListener('mousedown', () => {
+    if (ctrlDown) hasOtherKey = true;
+  }, true);
+
+  window.addEventListener('blur', () => {
+    ctrlDown = false;
+    hasOtherKey = false;
+  });
+
+  document.addEventListener('keyup', (e) => {
+    if (e.key === 'Control' || e.key === 'Meta') {
+      if (ctrlDown && !hasOtherKey) {
+        const s = readSelection() || lastSelection;
+        if (s && s.text) {
+          if (s.text.length > MAX_PHRASE_LEN) {
+            openPopup(s, { tooLong: true });
+          } else {
+            openPopup(s, null);
+          }
+        }
+      }
+      ctrlDown = false;
+      hasOtherKey = false;
+    }
   }, true);
 
   // ---------- Popup (Shadow DOM) ----------
@@ -171,7 +200,7 @@
         render(`<div class="qf-head"><div class="qf-term">${escapeHtml(sel.text)}</div>
           <button class="qf-close" data-act="close">✕</button></div>
           <div class="qf-error">${escapeHtml(res.error || 'Không tìm thấy.')}</div>
-          ${footerHtml()}`);
+          ${footerHtml(false)}`);
         wireButtons(res);
         positionPopup(sel.rect);
         return;
@@ -186,10 +215,10 @@
     return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
-  function footerHtml() {
+  function footerHtml(showSave = true) {
     return `<div class="qf-foot">
       <label class="qf-disable"><input type="checkbox" data-act="disable"> Tắt trên trang này</label>
-      <button class="qf-save" data-act="save">+ Thêm vào QuizFast</button>
+      ${showSave ? `<button class="qf-save" data-act="save">+ Thêm vào QuizFast</button>` : ''}
     </div>`;
   }
 
@@ -207,7 +236,7 @@
         <span class="qf-meaning">${escapeHtml(d.meaningVi || '')}</span></div>
       ${d.definitionEn ? `<div class="qf-def">${escapeHtml(d.definitionEn)}</div>` : ''}
       ${syn}
-      ${footerHtml()}`;
+      ${footerHtml(true)}`;
   }
 
   function phraseHtml(d) {
@@ -215,7 +244,7 @@
         <button class="qf-close" data-act="close">✕</button></div>
       <div class="qf-orig">${escapeHtml(d.original || '')}</div>
       <div class="qf-trans">${escapeHtml(d.translation || '')}</div>
-      ${footerHtml()}`;
+      ${footerHtml(false)}`;
   }
 
   function wireButtons(data) {

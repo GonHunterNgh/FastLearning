@@ -26,6 +26,7 @@ from auth import (
     get_current_user,
     is_token_revoked,
 )
+from middleware.rate_limiter import resolve_client_ip
 from routes.sync_routes import _enqueue_set_words
 
 router = APIRouter(prefix="/api/extension", tags=["Extension"])
@@ -38,8 +39,8 @@ ALLOWED_POS = {"n", "v", "adj", "adv", "prep", "idiom", "phrase", "other"}
 # ---------- Ghep doi bang ma (extension v1.1) ----------
 # Van de: tai khoan dang nhap bang Google khong co mat khau nen khong dang nhap
 # thang vao extension duoc. Luong ghep doi: extension goi /pair/start lay ma
-# 6 so + pair_secret -> user nhap ma o trang web /extension/pair/ khi dang dang
-# nhap -> extension hoi /pair/poll bang pair_secret de nhan token rieng.
+# 8 ky tu (PAIR_CODE_ALPHABET) + pair_secret -> user nhap ma o trang web /extension/pair/ khi dang dang
+# nhap -> extension hoi /pair/poll bang pair_secret de nhan token rieng. Ma song 60 giay.
 # Ma chi la "so thu tu cong khai"; pair_secret (kho doan) moi la chiu khoa nhan
 # token, nen do ma chi gan extension vao nham tai khoan cua ke do (trang ghep
 # doi hien ro username + options cua extension hien tai khoan da ghep).
@@ -117,8 +118,9 @@ class ExtensionCardRequest(BaseModel):
 def build_card(payload: ExtensionCardRequest, ts_ms: int) -> Dict[str, Any]:
     """Dựng thẻ đúng format createEmptyCard của frontend (pos luôn là chuỗi tag)."""
     pos = payload.pos if payload.pos in ALLOWED_POS else "other"
+    rand_suffix = secrets.token_hex(4)
     return {
-        "id": f"card-{ts_ms}-0",
+        "id": f"card-{ts_ms}-{rand_suffix}",
         "term": payload.term.strip(),
         "pos": pos,
         "ipa": payload.ipa.strip(),
@@ -167,8 +169,9 @@ def add_extension_card(
             .first()
         )
         if study_set is None:
+            rand_suffix = secrets.token_hex(4)
             study_set = StudySet(
-                id=f"set-ext-{int(time.time() * 1000)}",
+                id=f"set-ext-{int(time.time() * 1000)}-{rand_suffix}",
                 user_id=current_user.id,
                 title=title,
                 description="Từ vựng lưu từ extension QuizFast",
@@ -273,6 +276,14 @@ def create_extension_set(
     title = payload.title.strip()
     if not title:
         raise HTTPException(status_code=400, detail="Tên bộ từ đang trống.")
+    existing_set = (
+        db.query(StudySet)
+        .filter(StudySet.user_id == current_user.id, StudySet.title == title)
+        .first()
+    )
+    if existing_set is not None:
+        raise HTTPException(status_code=409, detail="Tên bộ từ đã tồn tại.")
+
     folder = None
     if payload.folder_id:
         folder = (
@@ -282,8 +293,9 @@ def create_extension_set(
         )
         if folder is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy thư mục.")
+    rand_suffix = secrets.token_hex(4)
     new_set = StudySet(
-        id=f"set-ext-{int(time.time() * 1000)}",
+        id=f"set-ext-{int(time.time() * 1000)}-{rand_suffix}",
         user_id=current_user.id,
         title=title,
         description="Bộ từ tạo từ extension QuizFast",
@@ -321,7 +333,7 @@ def pair_start(
     db: Session = Depends(get_db),
 ):
     now = int(time.time())
-    ip = request.client.host if request.client else ""
+    ip = resolve_client_ip(request)
     db.query(ExtensionPairCode).filter(ExtensionPairCode.expires_at < now).delete()
     db.commit()
     active = (

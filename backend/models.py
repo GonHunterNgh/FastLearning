@@ -201,9 +201,9 @@ class RevokedToken(Base):
 
 
 class ExtensionPairCode(Base):
-    """Ma ghep doi extension (v1.1): extension tao ma 6 so, user nhap ma tren web
-    khi dang dang nhap (ke ca tai khoan Google khong co mat khau) de gan extension
-    voi tai khoan. Chi luu SHA-256 cua ma va cua pair_secret. Ma song 10 phut,
+    """Ma ghep doi extension (v1.2+): extension tao ma 8 ky tu (chu+so khong gay nham),
+    user nhap ma tren web khi dang dang nhap (ke ca tai khoan Google khong co mat khau)
+    de gan extension voi tai khoan. Chi luu SHA-256 cua ma va cua pair_secret. Ma song 60 giay,
     dung 1 lan. Thoi gian luu bang epoch giay (int) de tranh lech naive/aware
     giua SQLite va Postgres."""
     __tablename__ = "extension_pair_codes"

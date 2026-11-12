@@ -312,7 +312,10 @@ test('Sprint 1 (A2): Quiz options must have unique id and isSelected strictly ma
   // Regression check QuizMode.jsx source: isSelected so theo opt.id, advancedForQuestionRef idempotent
   const fs = await import('node:fs');
   const path = await import('node:path');
-  const src = fs.readFileSync(path.resolve('src/components/QuizMode.jsx'), 'utf-8');
+  const compPath = fs.existsSync(path.resolve('src/components/QuizMode.jsx'))
+    ? path.resolve('src/components/QuizMode.jsx')
+    : path.resolve('frontend/src/components/QuizMode.jsx');
+  const src = fs.readFileSync(compPath, 'utf-8');
   assert.ok(src.includes('selectedOption.id === opt.id'), 'QuizMode.jsx must compare selectedOption by id');
   assert.ok(src.includes('advancedForQuestionRef'), 'QuizMode.jsx must have advancedForQuestionRef for idempotency');
   assert.ok(src.includes('sticky'), 'QuizMode.jsx action button row must be sticky');
