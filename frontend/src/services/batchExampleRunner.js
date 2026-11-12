@@ -178,42 +178,133 @@ export async function runBatchFillExamples(cards = [], options = {}) {
     if (typeof onProgress === 'function') {
       onProgress(processedCount, missingCards.length, chunkIdx + 1, chunks.length);
     }
+    if (typeof onChunk === 'function') {
+      onChunk({
+        patchedCards: buildPatchedCards(),
+        updatedCount: resultsMap.size,
+        processedCount,
+        totalCount: missingCards.length,
+      });
+    }
   }
 
-  // 4. Construct patched cards preserving unmodified cards
-  const patchedCards = cards.map((c) => {
-    const resItem = resultsMap.get(String(c.id));
-    if (resItem) {
-      const updated = {
-        ...c,
-        example: resItem.example || c.example || '',
-        example_vi: resItem.example_vi || c.example_vi || '',
-      };
-
-      // Also populate IPA if card lacked IPA and deterministic IPA was returned
-      if ((!c.ipa || !String(c.ipa).trim()) && resItem.ipa) {
-        updated.ipa = resItem.ipa;
-      }
-
-      return updated;
-    }
-
-    // F2: Even if example generation failed, apply CMUdict IPA if card lacked one
-    const failItem = allFailures.find((f) => String(f.id) === String(c.id));
-    if (failItem && failItem.ipa && (!c.ipa || !String(c.ipa).trim())) {
-      return {
-        ...c,
-        ipa: failItem.ipa,
-      };
-    }
-
-    return c;
-  });
-
+  // 4. Kết quả cuối: cùng helper đã dùng cho onChunk.
   return {
-    patchedCards,
+    patchedCards: buildPatchedCards(),
     updatedCount: resultsMap.size,
     failures: allFailures,
     undoSnapshot,
   };
+}
+
+// ---------- Job chay nen: tao vi du realtime ----------
+// Job song o tang module nen dong modal van chay tiep; moi chunk xong la
+// goi applyPatch de giao dien cap nhat danh sach ngay (realtime), khong
+// con buoc "ap dung" don o cuoi.
+let activeBatchFillJob = null;
+const batchFillJobListeners = new Set();
+
+function emitBatchFillJob() {
+  batchFillJobListeners.forEach((fn) => {
+    try {
+      fn(activeBatchFillJob);
+    } catch (_) {
+      /* listener loi khong duoc lam sap job */
+    }
+  });
+}
+
+export function subscribeBatchFillJob(fn) {
+  batchFillJobListeners.add(fn);
+  fn(activeBatchFillJob);
+  return () => batchFillJobListeners.delete(fn);
+}
+
+export function getBatchFillJob() {
+  return activeBatchFillJob;
+}
+
+export function startBatchFillJob({ set, applyPatch, apiKey, groqApiKey }) {
+  if (!set || !Array.isArray(set.cards)) return null;
+  if (activeBatchFillJob && activeBatchFillJob.status === 'running') {
+    return activeBatchFillJob;
+  }
+  const total = set.cards.filter(
+    (c) => !c.example || !String(c.example).trim()
+  ).length;
+  const controller = new AbortController();
+  const job = {
+    setId: set.id,
+    setTitle: set.title,
+    status: 'running', // 'running' | 'done' | 'error' | 'cancelled'
+    completed: 0,
+    total,
+    updatedCount: 0,
+    failures: [],
+    error: '',
+    controller,
+  };
+  activeBatchFillJob = job;
+  emitBatchFillJob();
+  (async () => {
+    try {
+      const res = await runBatchFillExamples(set.cards, {
+        signal: controller.signal,
+        apiKey,
+        groqApiKey,
+        onProgress: (completed, tot) => {
+          job.completed = completed;
+          job.total = tot;
+          emitBatchFillJob();
+        },
+        onChunk: ({ patchedCards, updatedCount }) => {
+          job.updatedCount = updatedCount;
+          if (typeof applyPatch === 'function') applyPatch(patchedCards);
+          emitBatchFillJob();
+        },
+      });
+      job.updatedCount = res.updatedCount;
+      job.failures = res.failures || [];
+      if (res.updatedCount === 0 && job.failures.length > 0) {
+        job.status = 'error';
+        job.error = `AI đang quá tải nên chưa tạo được ví dụ nào cho ${job.failures.length} từ. Đợi khoảng 30 giây rồi thử lại nhé — các từ đã có ví dụ không bị ảnh hưởng.`;
+      } else {
+        job.status = 'done';
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        job.status = 'cancelled';
+      } else {
+        job.status = 'error';
+        job.error = (err && err.message) || 'Lỗi không xác định khi tạo ví dụ.';
+      }
+    }
+    emitBatchFillJob();
+    if (job.status === 'done' || job.status === 'cancelled') {
+      setTimeout(() => {
+        if (activeBatchFillJob === job) {
+          activeBatchFillJob = null;
+          emitBatchFillJob();
+        }
+      }, 8000);
+    }
+  })();
+  return job;
+}
+
+export function cancelBatchFillJob() {
+  if (
+    activeBatchFillJob &&
+    activeBatchFillJob.status === 'running' &&
+    activeBatchFillJob.controller
+  ) {
+    activeBatchFillJob.controller.abort();
+  }
+}
+
+export function dismissBatchFillJob() {
+  if (activeBatchFillJob && activeBatchFillJob.status !== 'running') {
+    activeBatchFillJob = null;
+    emitBatchFillJob();
+  }
 }
