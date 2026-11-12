@@ -8,6 +8,10 @@ import { parseCardTerm } from './termParser.js';
 export const MAX_ITEMS_PER_REQUEST = 50;
 export const CHUNK_SIZE = MAX_ITEMS_PER_REQUEST; // tên cũ, giữ làm alias
 
+// Kích thước mỗi request khi chạy realtime: nhỏ hơn trần API để kết quả về
+// từng đợt ~10 từ, giao diện áp dụng ngay từng đợt thay vì chờ cả bộ 50 từ.
+export const APPLY_CHUNK_SIZE = 10;
+
 // Nghỉ nhịp giữa các request (chỉ còn gặp khi bộ > 50 từ phải gửi nhiều request).
 export const CHUNK_DELAY_MS = 1500;
 
@@ -58,7 +62,7 @@ function sleepWithAbort(ms, signal) {
  * }>}
  */
 export async function runBatchFillExamples(cards = [], options = {}) {
-  const { signal, apiKey, groqApiKey, onProgress, retryDelaysMs, chunkDelayMs } = options;
+  const { signal, apiKey, groqApiKey, onProgress, onChunk, retryDelaysMs, chunkDelayMs } = options;
   // Cho phép test ghi đè nhịp chờ; production dùng hằng số ở trên.
   const retryDelays = Array.isArray(retryDelaysMs) ? retryDelaysMs : RETRY_DELAYS_MS;
   const maxAttempts = retryDelays.length + 1;
@@ -81,16 +85,48 @@ export async function runBatchFillExamples(cards = [], options = {}) {
     };
   }
 
-  // 3. Group cards into API requests of MAX_ITEMS_PER_REQUEST (50);
-  //    bộ <= 50 từ (hầu hết trường hợp) = đúng 1 request.
+  // 3. Group cards into API requests of APPLY_CHUNK_SIZE (10) so results
+  //    stream back in small batches for realtime apply.
   const chunks = [];
-  for (let i = 0; i < missingCards.length; i += CHUNK_SIZE) {
+  for (let i = 0; i < missingCards.length; i += APPLY_CHUNK_SIZE) {
     chunks.push(missingCards.slice(i, i + CHUNK_SIZE));
   }
 
   const resultsMap = new Map(); // cardId -> { example, example_vi, ipa }
   const allFailures = [];
   let processedCount = 0;
+
+  // Dựng mảng thẻ đã vá từ kết quả tích luỹ — dùng cho cả áp dụng
+  // realtime theo từng chunk (onChunk) lẫn kết quả cuối cùng.
+  const buildPatchedCards = () =>
+    cards.map((c) => {
+    const resItem = resultsMap.get(String(c.id));
+    if (resItem) {
+      const updated = {
+        ...c,
+        example: resItem.example || c.example || '',
+        example_vi: resItem.example_vi || c.example_vi || '',
+      };
+
+      // Also populate IPA if card lacked IPA and deterministic IPA was returned
+      if ((!c.ipa || !String(c.ipa).trim()) && resItem.ipa) {
+        updated.ipa = resItem.ipa;
+      }
+
+      return updated;
+    }
+
+    // F2: Even if example generation failed, apply CMUdict IPA if card lacked one
+    const failItem = allFailures.find((f) => String(f.id) === String(c.id));
+    if (failItem && failItem.ipa && (!c.ipa || !String(c.ipa).trim())) {
+      return {
+        ...c,
+        ipa: failItem.ipa,
+      };
+    }
+
+    return c;
+    });
 
   for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
     if (signal?.aborted) {

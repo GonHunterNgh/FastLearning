@@ -30,7 +30,7 @@ export default function BatchFillModal({
 
   // Ước lượng thời gian: mỗi đợt ~5 từ là một request AI riêng.
   const estimate = useMemo(() => {
-    const batches = Math.max(1, Math.ceil(missingCards.length / 5));
+    const batches = Math.max(1, Math.ceil(missingCards.length / 10));
     return { low: batches * 5, high: batches * 10 };
   }, [missingCards.length]);
 
@@ -136,7 +136,7 @@ export default function BatchFillModal({
               </div>
 
               <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: 16 }}>
-                Ví dụ được tạo và <strong>điền trực tiếp vào danh sách ngay khi AI trả về</strong> — từng đợt khoảng 5 từ, không phải chờ xong cả bộ:
+                Ví dụ được tạo và <strong>điền trực tiếp vào danh sách ngay khi AI trả về</strong> — từng đợt khoảng 10 từ, không phải chờ xong cả bộ:
                 <ul style={{ margin: '8px 0 0 16px', padding: 0 }}>
                   <li>Tạo câu ví dụ tự nhiên (CEFR B1) bám sát đúng <strong>định nghĩa tiếng Việt</strong> đã có.</li>
                   <li>Kèm bản dịch nghĩa tiếng Việt hoàn chỉnh cho câu ví dụ.</li>
