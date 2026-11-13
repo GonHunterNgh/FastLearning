@@ -6,6 +6,7 @@ export default function Header({
   sets = [],
   activeSetId,
   hideSetSelector = false,
+  isStudyActive = false,
   onSelectSet,
   onOpenCreateSet,
   onOpenCreateVocab,
@@ -203,7 +204,7 @@ export default function Header({
 
 
   return (
-    <header className="app-header">
+    <header className={`app-header ${isStudyActive ? 'study-active-mobile' : ''}`}>
       <div className="header-container">
         <div className="header-left">
           {onToggleSidebar && (

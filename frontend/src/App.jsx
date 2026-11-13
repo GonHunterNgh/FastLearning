@@ -2192,6 +2192,7 @@ export default function App() {
         sets={filteredSets}
         activeSetId={activeSet?.id}
         hideSetSelector={showLibrary || isGameModeActive}
+        isStudyActive={!showLibrary}
         onSelectSet={handleSelectSet}
         onOpenLibrary={() => { setShowLibrary(true); scrollToTop(); }}
         onOpenCreateSet={handleOpenCreateSet}

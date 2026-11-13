@@ -4835,6 +4835,11 @@ select:focus {
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05) !important;
   }
 
+  /* Ẩn Header QuizFast trên mobile khi đang trong chế độ học (chỉ hiển thị ở trang thư viện/folder) */
+  .app-header.study-active-mobile {
+    display: none !important;
+  }
+
   [data-theme="dark"] .app-header {
     background: var(--bg-secondary, #1a1e2e) !important;
   }
