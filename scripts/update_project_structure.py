@@ -99,7 +99,6 @@ FILE_DESCRIPTIONS = {
     "frontend/src/components/TermAutocompleteInput.jsx": "Ô nhập từ vựng có gợi ý từ điển & tự điền nghĩa",
     "frontend/src/components/BatchFillModal.jsx": "Modal tự động bổ sung câu ví dụ và phiên âm hàng loạt",
     "frontend/src/components/CustomTimePickerModal.jsx": "Modal chọn giờ thông báo học tập tùy chỉnh",
-    "frontend/src/components/LegacyAccountMigrationModal.jsx": "Modal hỗ trợ nâng cấp tài khoản cũ",
     "frontend/src/components/InstallAppCard.jsx": "Card hướng dẫn cài đặt PWA Web App lên màn hình chính",
     "frontend/src/components/ErrorBoundary.jsx": "Bắt lỗi component React toàn cục tránh trắng trang",
     "frontend/src/components/StudyModeErrorBoundary.jsx": "Bắt lỗi chuyên biệt cho các chế độ học tập",

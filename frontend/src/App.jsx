@@ -86,7 +86,6 @@ const ReminderOnboardingModal = React.lazy(() => import('./components/ReminderOn
 const CreateSetModal = React.lazy(() => import('./components/CreateSetModal'));
 const CreateVocabModal = React.lazy(() => import('./components/CreateVocabModal'));
 const SettingsModal = React.lazy(() => import('./components/SettingsModal'));
-const LegacyAccountMigrationModal = React.lazy(() => import('./components/LegacyAccountMigrationModal'));
 const VoiceOnboardingModal = React.lazy(() => import('./components/VoiceOnboardingModal'));
 const FeedbackModal = React.lazy(() => import('./components/FeedbackModal'));
 const HandsFreeAudioModal = React.lazy(() => import('./components/HandsFreeAudioModal'));
@@ -306,7 +305,6 @@ export default function App() {
   const [isCreateVocabOpen, setIsCreateVocabOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isDeviceRecoveryOpen, setIsDeviceRecoveryOpen] = useState(false);
   const [isHandsFreeOpen, setIsHandsFreeOpen] = useState(false);
   const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
@@ -774,21 +772,6 @@ export default function App() {
           if (localOnlySets.length > 0 || localOnlyFolders.length > 0 || hasCleanMods) {
             syncUserData(mergedSets, mergedFolders);
           }
-
-          // Tự động gợi ý khôi phục khi vào web lần đầu nếu bộ từ trên máy nhiều hơn cloud
-          try {
-            const hasCheckedRecovery = sessionStorage.getItem('quizfast_device_recovery_prompted');
-            if (!hasCheckedRecovery) {
-              sessionStorage.setItem('quizfast_device_recovery_prompted', 'true');
-              import('./components/LegacyAccountMigrationModal').then(({ getBrowserUnsyncedSets }) => {
-                const browserSets = getBrowserUnsyncedSets(currentUser.id);
-                const cloudCount = (cloudSets || []).length;
-                if (browserSets.length > cloudCount && browserSets.length > 0) {
-                  setIsDeviceRecoveryOpen(true);
-                }
-              }).catch(() => {});
-            }
-          } catch {}
         }
       })
       .catch((err) => {
@@ -2623,19 +2606,6 @@ export default function App() {
               onRestoreBackup={handleRestoreBackup}
               onRestoreSets={handleRestoreSets}
               onSaveSettings={handleSaveSettings}
-            />
-          </Suspense>
-        )}
-
-        {isDeviceRecoveryOpen && (
-          <Suspense fallback={null}>
-            <LegacyAccountMigrationModal
-              isOpen={isDeviceRecoveryOpen}
-              onClose={() => setIsDeviceRecoveryOpen(false)}
-              currentUser={currentUser}
-              onMigrationSuccess={() => {
-                setIsDeviceRecoveryOpen(false);
-              }}
             />
           </Suspense>
         )}

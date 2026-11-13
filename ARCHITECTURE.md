@@ -169,7 +169,6 @@ graph TD
 │       │   ├── ImportModal.jsx                # Modal nhập từ Quizlet link, Google Sheets, text thuần
 │       │   ├── InstallAppCard.jsx             # Card hướng dẫn cài đặt PWA Web App lên màn hình chính
 │       │   ├── LearnMode.jsx                  # Trọng tâm: Thẻ 3D Flip, nút Nghe, Star, Quick Edit, Vuốt thẻ
-│       │   ├── LegacyAccountMigrationModal.jsx # Modal hỗ trợ nâng cấp tài khoản cũ
 │       │   ├── LibraryHome.jsx                # Thư viện học phần tổ chức theo kiến trúc Folder-First
 │       │   ├── LobbyDeckSelector.jsx          # Lobby chọn bộ từ vựng trước khi vào chơi mini-game
 │       │   ├── MatchMode.jsx                  # Mini-game Ghép thẻ (Match Game) có 4-card guard & dedup

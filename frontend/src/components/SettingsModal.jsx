@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Download, Smartphone, ArrowRightLeft, Trash2, UserCheck, ShieldAlert, Sparkles, RefreshCw, HardDrive, Clock } from 'lucide-react';
+import { X, Download, Smartphone, Trash2, UserCheck, ShieldAlert, Sparkles, Clock } from 'lucide-react';
 import CustomTimePickerModal from './CustomTimePickerModal';
-import LegacyAccountMigrationModal from './LegacyAccountMigrationModal';
-import { deleteCurrentAccount, fetchUserData } from '../services/auth';
+import { deleteCurrentAccount } from '../services/auth';
 import { useConfirm } from './ConfirmProvider';
 import { getAppSettings, saveAppSettings, saveSets, saveFolders, SPEED_OPTIONS } from '../services/storage';
 import { stopAudio, playAudio, updateUserReminderTime } from '../services/api';
@@ -106,36 +105,8 @@ export default function SettingsModal({
   }, [reminderTimes]);
   const [isAppInstalled, setIsAppInstalled] = useState(() => isRunningAsInstalledApp());
   const [installGuideType, setInstallGuideType] = useState(null); // 'android' | 'ios' | 'inapp' | null
-  const [isMigrationOpen, setIsMigrationOpen] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
-  const [isRefreshingCloud, setIsRefreshingCloud] = useState(false);
   const { confirmDialog, promptDialog } = useConfirm();
-
-  const handleForceFetchCloud = async () => {
-    setIsRefreshingCloud(true);
-    try {
-      localStorage.removeItem('quizfast_sync_etag');
-      const cloudData = await fetchUserData();
-      if (cloudData && Array.isArray(cloudData.sets)) {
-        if (cloudData.sets.length > 0) {
-          saveSets(cloudData.sets, currentUser?.id);
-          if (Array.isArray(cloudData.folders)) {
-            saveFolders(cloudData.folders, currentUser?.id);
-          }
-          toast(`Đã tìm thấy và tải về ${cloudData.sets.length} học phần từ máy chủ!`, { type: 'success' });
-          setTimeout(() => window.location.reload(), 500);
-        } else {
-          toast('Tài khoản này hiện có 0 học phần được lưu trên máy chủ đám mây.', { type: 'info' });
-        }
-      } else {
-        toast('Không tìm thấy dữ liệu trên máy chủ đám mây.', { type: 'info' });
-      }
-    } catch (e) {
-      toast('Lỗi kết nối máy chủ đám mây: ' + (e.message || ''), { type: 'error' });
-    } finally {
-      setIsRefreshingCloud(false);
-    }
-  };
 
   const handleDeleteAccount = async () => {
     const confirmed = await confirmDialog({
@@ -857,70 +828,7 @@ export default function SettingsModal({
               </div>
             </div>
 
-            {/* Đồng bộ / Chuyển dữ liệu từ tài khoản cũ (Dành riêng cho 2-3 bạn user cũ chuyển sang Google) */}
-            <div style={{
-              marginTop: 12,
-              padding: '12px 14px',
-              borderRadius: 'var(--radius-sm)',
-              background: 'linear-gradient(135deg, rgba(66, 85, 255, 0.08) 0%, rgba(139, 92, 246, 0.08) 100%)',
-              border: '1px solid rgba(66, 85, 255, 0.3)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13, color: '#4255ff' }}>
-                  <ArrowRightLeft size={16} />
-                  <span>Đồng bộ dữ liệu từ tài khoản cũ</span>
-                </div>
-                <span style={{ fontSize: 10, padding: '2px 6px', background: 'rgba(66, 85, 255, 0.15)', borderRadius: 4, color: '#4255ff', fontWeight: 600 }}>
-                  Đồng bộ nick cũ
-                </span>
-              </div>
-              <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                Bạn từng có học phần, từ vựng hoặc thư mục ở nick cũ? Bấm nút bên dưới, gõ tên đăng nhập tài khoản cũ để chuyển toàn bộ dữ liệu sang nick Google này!
-              </p>
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{
-                  width: '100%',
-                  padding: '9px 14px',
-                  fontSize: 13,
-                  fontWeight: 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                  background: 'linear-gradient(135deg, #4255ff 0%, #6366f1 100%)',
-                  boxShadow: '0 2px 8px rgba(66, 85, 255, 0.35)',
-                }}
-                onClick={() => setIsMigrationOpen(true)}
-              >
-                <HardDrive size={15} />
-                <span>Khôi phục học phần từ máy này lên đám mây</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={isRefreshingCloud}
-                style={{
-                  width: '100%',
-                  padding: '8px 14px',
-                  fontSize: 12.5,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 6,
-                  marginTop: 2,
-                }}
-                onClick={handleForceFetchCloud}
-              >
-                <RefreshCw size={14} className={isRefreshingCloud ? 'animate-spin' : ''} />
-                <span>{isRefreshingCloud ? 'Đang kiểm tra đám mây...' : 'Kiểm tra & Tải lại dữ liệu từ đám mây'}</span>
-              </button>
             </div>
-          </div>
 
           {/* 4. Cẩm nang phím tắt */}
           <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', marginTop: 10 }}>
@@ -1304,19 +1212,6 @@ export default function SettingsModal({
         </div>
       )}
 
-      {/* Modal đồng bộ tài khoản cũ sang Google */}
-      <LegacyAccountMigrationModal
-        isOpen={isMigrationOpen}
-        onClose={() => setIsMigrationOpen(false)}
-        currentUser={currentUser}
-        onMigrationSuccess={() => {
-          setIsMigrationOpen(false);
-          try {
-            localStorage.removeItem('quizfast_sync_etag');
-          } catch {}
-          window.location.reload();
-        }}
-      />
 
       {/* Modal chọn giờ nhắc riêng (In-App Custom Time Picker) */}
       {pickingSlotIndex !== null && (
