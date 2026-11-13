@@ -84,8 +84,15 @@ function parseEntry(entry) {
     if (p) ipa = p.text;
   }
   let audioUrl = '';
-  const pa = phonetics.find((x) => x && x.audio);
-  if (pa) audioUrl = pa.audio;
+  // Ưu tiên 1: file audio giọng Mỹ (-us.mp3)
+  const usAudio = phonetics.find((x) => x && x.audio && x.audio.toLowerCase().includes('-us.mp3'));
+  if (usAudio) {
+    audioUrl = usAudio.audio;
+  } else {
+    // Ưu tiên 2: bất kỳ file audio nào có sẵn
+    const pa = phonetics.find((x) => x && x.audio);
+    if (pa) audioUrl = pa.audio;
+  }
 
   const meanings = Array.isArray(entry.meanings) ? entry.meanings : [];
   const first = meanings[0] || {};
@@ -187,8 +194,12 @@ async function saveCard(payload) {
     example: payload.example || '',
     example_vi: payload.exampleVi || '',
   };
-  const tgt = await chrome.storage.local.get(['qfTargetSetId']);
-  if (tgt.qfTargetSetId) body.set_id = tgt.qfTargetSetId;
+  if (payload.setId) {
+    body.set_id = payload.setId;
+  } else {
+    const tgt = await chrome.storage.local.get(['qfTargetSetId']);
+    if (tgt.qfTargetSetId) body.set_id = tgt.qfTargetSetId;
+  }
   let res;
   try {
     res = await fetch(API_BASE + '/api/extension/cards', {
@@ -283,8 +294,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const disabled = await getDisabledHosts();
         if (host && disabled.includes(host)) { sendResponse({ disabled: true }); return; }
         const text = (msg.text || '').trim();
-        const isWord = !/\s/.test(text) && text.length <= 45;
-        const res = isWord ? await lookupWord(text, msg.context || '') : await lookupPhrase(text);
+        // Nhận diện từ đơn hoặc cụm từ ngắn 2-3 từ (ví dụ phrasal verb: 'give up', 'look forward to')
+        const wordCount = text ? text.split(/\s+/).length : 0;
+        const isWord = (wordCount === 1 || (wordCount <= 3 && text.length <= 35));
+        let res = null;
+        if (isWord) {
+          res = await lookupWord(text, msg.context || '');
+          // Nếu lookupWord không tìm thấy nhưng là cụm nhiều từ, fallback sang dịch cụm
+          if (!res || !res.ok) {
+            if (wordCount > 1) {
+              res = await lookupPhrase(text);
+            }
+          }
+        } else {
+          res = await lookupPhrase(text);
+        }
         sendResponse(res);
         return;
       }

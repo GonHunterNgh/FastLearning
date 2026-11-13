@@ -138,7 +138,43 @@ document.addEventListener('DOMContentLoaded', async () => {
       $('set-msg').textContent = (res && res.error) || 'Chưa tạo được bộ.';
     }
   });
-  $('btn-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
+  async function renderDisabledSites() {
+    const res = await chrome.runtime.sendMessage({ type: 'GET_DISABLED_HOSTS' });
+    const ul = $('disabled-sites-list');
+    const empty = $('disabled-sites-empty');
+    if (!ul) return;
+    ul.innerHTML = '';
+    const hosts = (res && res.ok && Array.isArray(res.hosts)) ? res.hosts : [];
+    if (!hosts.length) {
+      if (empty) empty.hidden = false;
+      return;
+    }
+    if (empty) empty.hidden = true;
+    hosts.forEach((h) => {
+      const li = document.createElement('li');
+      li.style.cssText = 'display:flex;align-items:center;justify-content:space-between;margin:3px 0;';
+      const sp = document.createElement('span');
+      sp.textContent = h;
+      const btn = document.createElement('button');
+      btn.textContent = 'Bật lại';
+      btn.className = 'ghost';
+      btn.style.cssText = 'padding:2px 8px;font-size:11px;';
+      btn.addEventListener('click', async () => {
+        await chrome.runtime.sendMessage({ type: 'ENABLE_SITE', host: h });
+        renderDisabledSites();
+      });
+      li.appendChild(sp);
+      li.appendChild(btn);
+      ul.appendChild(li);
+    });
+  }
+
+  $('btn-toggle-sites').addEventListener('click', () => {
+    const box = $('disabled-sites-box');
+    box.hidden = !box.hidden;
+    if (!box.hidden) renderDisabledSites();
+  });
+
   $('btn-disconnect').addEventListener('click', async () => {
     await chrome.runtime.sendMessage({ type: 'LOGOUT' });
     location.reload();

@@ -21,7 +21,7 @@
   </style>
 </head>
 <body>
-  <h1>QuizFast — Tra từ &amp; Lưu từ <span class="ver">v1.3</span></h1>
+  <h1>QuizFast — Tra từ &amp; Lưu từ <span class="ver">v1.4</span></h1>
 
   <div id="view-connect">
     <p>Kết nối extension với tài khoản QuizFast của bạn — 1 lần là dùng mãi, không cần mật khẩu.</p>
@@ -36,17 +36,22 @@
   <div id="view-main" hidden>
     <p>✅ Đã kết nối: <b id="who"></b></p>
     <div class="card">
-      <label for="set-select">Bộ từ sẽ lưu vào</label>
+      <label for="set-select">Bộ từ mặc định</label>
       <select id="set-select"></select>
-      <div class="row"><button class="ghost" id="btn-new-set">＋ Bộ mới</button><button class="ghost" id="btn-options">Tuỳ chọn</button></div>
+      <div class="row"><button class="ghost" id="btn-new-set">＋ Bộ mới</button><button class="ghost" id="btn-toggle-sites">Trang đã tắt</button></div>
       <div id="new-set-form" hidden>
         <input id="new-set-title" placeholder="Tên bộ mới…">
         <label for="new-set-folder" style="margin-top:8px;display:block">Thư mục</label>
         <select id="new-set-folder"></select>
         <div class="row"><button id="btn-create-set">Tạo bộ</button></div>
       </div>
+      <div id="disabled-sites-box" hidden style="margin-top:10px;padding-top:10px;border-top:1px solid #eef0f6">
+        <label>Trang web đã tắt tra từ:</label>
+        <ul id="disabled-sites-list" style="margin:6px 0;padding-left:18px;font-size:12px;color:#5a6378"></ul>
+        <p id="disabled-sites-empty" style="font-size:12px;color:#98a0b3;margin:4px 0">Chưa tắt trang nào.</p>
+      </div>
       <div class="msg" id="set-msg"></div>
-      <p style="margin-bottom:0">Bôi đen từ + <b>Ctrl</b>, hoặc chuột phải → <b>Tra &amp; lưu vào QuizFast</b> — từ sẽ vào bộ này.</p>
+      <p style="margin-bottom:0;color:#7a839e;font-size:11.5px">💡 Bôi đen từ + <b>Ctrl</b> để tra nhanh &amp; chọn bộ lưu ngay tại chỗ.</p>
     </div>
     <div class="row"><button class="ghost" id="btn-disconnect">Ngắt kết nối</button></div>
   </div>
