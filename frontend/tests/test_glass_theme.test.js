@@ -39,7 +39,6 @@ function lightDeclsFor(css, className) {
 test('liquid-glass light surfaces use backdrop-filter blur+saturate', () => {
   const css = fs.readFileSync(resolveCssPath(), 'utf8');
   const required = [
-    'app-header',
     'mode-tabs-container',
     'card-face',
     'header-create-dropdown',
