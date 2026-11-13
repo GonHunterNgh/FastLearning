@@ -25,19 +25,19 @@ test('UI Redesign: App.jsx renders study-back-btn next to deck title and ModeNav
   assert.ok(!code.includes('onBackToLibrary='), 'App.jsx must not pass onBackToLibrary to ModeNavigation');
 });
 
-test('UI Redesign: SRSFeedbackBar moves Shuffle to left, removes Maximize2, and keeps Settings on right', () => {
+test('UI Redesign: SRSFeedbackBar keeps Undo on left, moves Shuffle and Settings to right', () => {
   const code = fs.readFileSync(path.join(SRC_DIR, 'components/SRSFeedbackBar.jsx'), 'utf-8');
-  assert.match(code, /quizlet-ctrl-left[\s\S]*?btn-card-undo-pill[\s\S]*?handleShuffle/s, 'quizlet-ctrl-left must contain Undo and Shuffle');
+  assert.match(code, /quizlet-ctrl-left[\s\S]*?btn-card-undo-pill/s, 'quizlet-ctrl-left must contain Undo');
   assert.ok(!code.includes('Maximize2'), 'SRSFeedbackBar must remove Maximize2 fullscreen button');
-  assert.match(code, /quizlet-ctrl-right[\s\S]*?onOpenSettings[\s\S]*?Settings/s, 'quizlet-ctrl-right must contain Settings button');
+  assert.match(code, /quizlet-ctrl-right[\s\S]*?handleShuffle[\s\S]*?Settings/s, 'quizlet-ctrl-right must contain Shuffle and Settings buttons');
 });
 
-test('UI Redesign: Game modes (Match, Quiz, Spelling) provide consistent game-exit-btn during gameplay', () => {
+test('UI Redesign: MatchMode gameplay provides game-exit-btn while Quiz/Spelling headers are clean', () => {
   const matchCode = fs.readFileSync(path.join(SRC_DIR, 'components/MatchMode.jsx'), 'utf-8');
   const quizCode = fs.readFileSync(path.join(SRC_DIR, 'components/QuizMode.jsx'), 'utf-8');
   const spellingCode = fs.readFileSync(path.join(SRC_DIR, 'components/SpellingMode.jsx'), 'utf-8');
 
-  assert.ok(matchCode.includes('game-exit-btn'), 'MatchMode must use .game-exit-btn');
-  assert.ok(quizCode.includes('game-exit-btn'), 'QuizMode must use .game-exit-btn during quiz');
-  assert.ok(spellingCode.includes('game-exit-btn'), 'SpellingMode must use .game-exit-btn');
+  assert.ok(matchCode.includes('game-exit-btn'), 'MatchMode gameplay must use .game-exit-btn');
+  assert.ok(!quizCode.includes('className="game-exit-btn"'), 'QuizMode must remove .game-exit-btn for clean header');
+  assert.ok(!spellingCode.includes('className="game-exit-btn"'), 'SpellingMode must remove .game-exit-btn for clean header');
 });

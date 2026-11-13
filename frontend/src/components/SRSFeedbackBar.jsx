@@ -23,7 +23,7 @@ function SRSFeedbackBar({
   return (
     <div className="srs-action-bar-wrapper">
       <div className="quizlet-control-bar">
-        {/* Bên trái: Nút Quay lại 1 thẻ (Undo) & Nút Xáo trộn (Shuffle) */}
+        {/* Bên trái: Nút Quay lại 1 thẻ (Undo) */}
         <div className="quizlet-ctrl-side quizlet-ctrl-left">
           <button
             type="button"
@@ -35,16 +35,6 @@ function SRSFeedbackBar({
           >
             <RotateCcw size={15} />
             <span className="btn-card-undo-label">Quay lại</span>
-          </button>
-
-          <button
-            type="button"
-            className="quizlet-action-round-btn"
-            onClick={handleShuffle}
-            title="Xáo trộn thứ tự thẻ"
-            aria-label="Xáo trộn thứ tự thẻ"
-          >
-            <Shuffle size={18} />
           </button>
         </div>
 
@@ -89,8 +79,17 @@ function SRSFeedbackBar({
           </div>
         </div>
 
-        {/* Cụm bên phải: Cài đặt thẻ */}
+        {/* Cụm bên phải: Nút Xáo trộn (Shuffle) & Cài đặt thẻ */}
         <div className="quizlet-ctrl-side quizlet-ctrl-right">
+          <button
+            type="button"
+            className="quizlet-action-round-btn"
+            onClick={handleShuffle}
+            title="Xáo trộn thứ tự thẻ"
+            aria-label="Xáo trộn thứ tự thẻ"
+          >
+            <Shuffle size={18} />
+          </button>
           {onOpenSettings && (
             <button
               type="button"

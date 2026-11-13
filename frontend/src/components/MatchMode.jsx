@@ -310,17 +310,6 @@ export default function MatchMode({
             </select>
           </div>
 
-          <div className="match-rules-box">
-            <div className="rule-item">
-              <span className="rule-bullet">•</span>
-              <span>Ghép đúng: 2 thẻ sẽ tự động biến mất.</span>
-            </div>
-            <div className="rule-item">
-              <span className="rule-bullet">⚠️</span>
-              <span>Ghép sai: Thẻ sẽ rung đỏ và bạn bị <strong>phạt +1.0 giây</strong> vào tổng thời gian!</span>
-            </div>
-          </div>
-
           {highScore !== null && (
             <div className="match-highscore-banner">
               <Trophy size={20} color="#ffcd1f" />
@@ -330,22 +319,13 @@ export default function MatchMode({
             </div>
           )}
 
-          <div className="resume-actions" style={{ marginTop: 28 }}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={onBackToLearn}
-              title="Quay lại Flashcard"
-            >
-              <ArrowLeft size={16} />
-              <span>Về Flashcard</span>
-            </button>
+          <div className="resume-actions" style={{ marginTop: 24, width: '100%' }}>
             <button
               type="button"
               className="btn btn-primary btn-lg match-start-btn"
               onClick={handleStartGame}
+              style={{ width: '100%', maxWidth: 360, justifyContent: 'center' }}
             >
-              <Sparkles size={18} />
               <span>Bắt đầu ghép thẻ</span>
             </button>
           </div>

@@ -3784,9 +3784,9 @@ select:focus {
 
 /* Quizlet Control Bar & Round SRS Buttons */
 .quizlet-control-bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
   width: 100%;
   max-width: 680px;
   margin: 16px auto 6px auto;
@@ -3795,7 +3795,6 @@ select:focus {
 }
 
 .quizlet-ctrl-side {
-  flex: 1;
   display: flex;
   align-items: center;
   min-width: 0;
@@ -3811,7 +3810,6 @@ select:focus {
   align-items: center;
   justify-content: center;
   gap: 18px;
-  flex-shrink: 0;
 }
 
 .quizlet-ctrl-right {
@@ -10356,14 +10354,21 @@ select:focus {
 }
 
 @media (max-width: 768px) {
+  .quizlet-control-bar {
+    display: grid !important;
+    grid-template-columns: 1fr auto 1fr !important;
+    align-items: center !important;
+  }
   .quizlet-ctrl-center {
     gap: 8px !important;
-    flex: 1 1 auto !important;
     justify-content: center !important;
   }
-  .quizlet-ctrl-left,
+  .quizlet-ctrl-left {
+    justify-content: flex-start !important;
+  }
   .quizlet-ctrl-right {
-    flex: 0 0 auto !important;
+    justify-content: flex-end !important;
+    gap: 4px !important;
   }
   .srs-round-btn-label {
     white-space: nowrap !important;
@@ -10372,14 +10377,14 @@ select:focus {
     min-width: 36px !important;
     font-size: 13px !important;
   }
-  .quizlet-ctrl-right {
-    gap: 4px !important;
-  }
   .quizlet-action-round-btn {
     width: 40px !important;
     height: 40px !important;
     min-width: 40px !important;
     min-height: 40px !important;
+  }
+  .spelling-enter-hint {
+    display: none !important;
   }
   .modal-overlay {
     backdrop-filter: none !important;

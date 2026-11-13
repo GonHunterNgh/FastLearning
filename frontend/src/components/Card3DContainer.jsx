@@ -60,26 +60,7 @@ function Card3DContainer({
       >
         {/* FACE 1: FRONT */}
         <div className="card-face card-front" aria-hidden={isFlipped ? "true" : "false"}>
-          <div className="card-header-bar" style={{ justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              {currentCard?.originSetTitle && (
-                <span
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 600,
-                    color: '#7282ff',
-                    background: 'rgba(66, 85, 255, 0.12)',
-                    padding: '2px 8px',
-                    borderRadius: 12,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                  }}
-                >
-                  📚 {currentCard?.originSetTitle}
-                </span>
-              )}
-            </div>
+          <div className="card-header-bar" style={{ justifyContent: 'flex-end', display: 'flex', alignItems: 'center' }}>
             <div
               style={{ display: 'flex', gap: '8px', alignItems: 'center' }}
               onClick={(e) => e.stopPropagation()}
@@ -286,26 +267,7 @@ function Card3DContainer({
 
         {/* FACE 2: BACK */}
         <div className="card-face card-back" aria-hidden={isFlipped ? "false" : "true"}>
-          <div className="card-header-bar" style={{ justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              {currentCard.originSetTitle && (
-                <span
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 600,
-                    color: '#7282ff',
-                    background: 'rgba(66, 85, 255, 0.12)',
-                    padding: '2px 8px',
-                    borderRadius: 12,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                  }}
-                >
-                  📚 {currentCard.originSetTitle}
-                </span>
-              )}
-            </div>
+          <div className="card-header-bar" style={{ justifyContent: 'flex-end', display: 'flex', alignItems: 'center' }}>
             <div
               style={{ display: 'flex', gap: '8px', alignItems: 'center' }}
               onClick={(e) => e.stopPropagation()}
@@ -435,11 +397,10 @@ function Card3DContainer({
                     />
                   </div>
                 )}
-                {/* C12: English word and IPA hint on back to help mnemonic linkage */}
+                {/* C12: English word hint on back to help mnemonic linkage (IPA only on front) */}
                 <div className="card-back-headword-hint" style={{ marginBottom: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: 0.7 }}>
                   <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-secondary)' }}>{effectiveWord}</span>
                   {effectivePos && <span style={{ fontSize: 11, color: '#7282ff', fontWeight: 600 }}>({effectivePos.tag})</span>}
-                  {displayIpa && <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontFamily: 'monospace' }}>{displayIpa}</span>}
                 </div>
                 <div className="card-def-text">{currentCard.definition}</div>
                 {effectiveExample && (

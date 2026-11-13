@@ -523,28 +523,26 @@ export default function QuizMode({
   return (
     <div className="study-mode-container quiz-mode-wrapper">
       {/* Quiz Header Bar */}
-      <div className="study-mode-header" style={{ marginBottom: 16 }}>
-        <div className="study-mode-meta" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <button
-            type="button"
-            className="game-exit-btn"
-            onClick={onBackToLearn}
-            title="Dừng bài thi và quay lại Flashcard"
-          >
-            <ArrowLeft size={16} />
-            <span>Thoát</span>
-          </button>
-          <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
-            Câu {currentIndex + 1} / {questions.length}
-          </span>
-        </div>
+      <div
+        className="study-mode-header"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginBottom: 16,
+          width: '100%',
+        }}
+      >
+        <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
+          Câu {currentIndex + 1} / {questions.length}
+        </span>
 
         {/* Số câu hỏi — gắn state questionCountChoice có sẵn, lọc các mức >= số thẻ */}
         <select
           value={Math.min(questionCountChoice, effectiveCards.length || 1)}
           onChange={(e) => setQuestionCountChoice(Number(e.target.value))}
           title="Chọn số câu hỏi"
-          style={{ maxWidth: 150, padding: '4px 10px' }}
+          style={{ maxWidth: 140, padding: '6px 12px', fontSize: 13, borderRadius: 8 }}
           className="lobby-deck-select quiz-header-count-select"
         >
           {effectiveCards.length >= 5 && <option value={5}>5 câu</option>}

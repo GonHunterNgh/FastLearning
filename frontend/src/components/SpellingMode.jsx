@@ -2,8 +2,6 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import confetti from 'canvas-confetti';
 import {
   Volume2,
-  Headphones,
-  Sparkles,
   ArrowLeft,
   CheckCircle2,
   AlertCircle,
@@ -523,31 +521,9 @@ export default function SpellingMode({
   return (
     <div className="study-mode-container">
       {/* Top Header Bar */}
-      <div className="spelling-header-bar">
-        <div className="srs-header-left">
-          <button
-            type="button"
-            className="game-exit-btn"
-            onClick={onBackToLearn}
-            title="Dừng luyện chính tả và quay lại Flashcard"
-          >
-            <ArrowLeft size={16} />
-            <span>Thoát</span>
-          </button>
-          <div>
-            <div className="srs-mode-badge" style={{ color: 'var(--accent-green)' }}>
-              <Headphones size={14} />
-              <span>Luyện Viết Chính Tả (Dictation)</span>
-            </div>
-            <div className="srs-card-counter">
-              Từ <strong>{currentIndex + 1}</strong> / {queue.length}
-            </div>
-          </div>
-        </div>
-
-        <div className="spelling-first-try-badge" title="Tỷ lệ gõ đúng ngay lần nghe đầu tiên">
-          <Sparkles size={14} color="#ffcd1f" />
-          <span>Đúng lần 1: <strong>{(firstTryCorrectCount ?? 0)} / {(initialTotal ?? 0)}</strong></span>
+      <div className="spelling-header-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', marginBottom: 12 }}>
+        <div className="srs-card-counter" style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
+          Từ <strong>{currentIndex + 1}</strong> / {queue.length}
         </div>
       </div>
 
@@ -570,11 +546,11 @@ export default function SpellingMode({
             type="button"
             className={`spelling-speaker-btn ${isPlayingAudio ? 'playing' : ''}`}
             onClick={() => handleSpeak(targetWord)}
-            title="Bấm để nghe phát âm từ vựng (Phím Space hoặc S)"
+            title="Bấm để nghe phát âm từ vựng"
           >
             <Volume2 size={36} />
           </button>
-          <span className="spelling-audio-hint">Bấm vào loa hoặc phím Space để nghe lại</span>
+          <span className="spelling-audio-hint">Chạm vào loa để nghe lại</span>
         </div>
 
         {/* Vietnamese Definition & Context */}
