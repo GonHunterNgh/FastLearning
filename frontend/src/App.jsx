@@ -1230,7 +1230,11 @@ export default function App() {
     }
     try {
       if (typeof window !== 'undefined' && window.history) {
-        window.history.pushState({ qfView: 'study', setId: id }, '', window.location.pathname);
+        const currentHistoryState = window.history.state;
+        const isSameState = currentHistoryState?.qfView === 'study' && currentHistoryState?.setId === id;
+        if (!isSameState) {
+          window.history.pushState({ qfView: 'study', setId: id }, '', window.location.pathname);
+        }
       }
     } catch (_) {}
     scrollToTop();
@@ -2151,7 +2155,12 @@ export default function App() {
     setActiveStudyMode('due');
     try {
       if (typeof window !== 'undefined' && window.history) {
-        window.history.pushState({ qfView: 'study', setId: targetSetId || activeSetId }, '', window.location.pathname);
+        const targetId = targetSetId || activeSetId;
+        const currentHistoryState = window.history.state;
+        const isSameState = currentHistoryState?.qfView === 'study' && currentHistoryState?.setId === targetId;
+        if (!isSameState) {
+          window.history.pushState({ qfView: 'study', setId: targetId }, '', window.location.pathname);
+        }
       }
     } catch (_) {}
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
@@ -2176,7 +2185,11 @@ export default function App() {
     setActiveStudyMode('due');
     try {
       if (typeof window !== 'undefined' && window.history) {
-        window.history.pushState({ qfView: 'study', setId: '__global_due__' }, '', window.location.pathname);
+        const currentHistoryState = window.history.state;
+        const isSameState = currentHistoryState?.qfView === 'study' && currentHistoryState?.setId === '__global_due__';
+        if (!isSameState) {
+          window.history.pushState({ qfView: 'study', setId: '__global_due__' }, '', window.location.pathname);
+        }
       }
     } catch (_) {}
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');

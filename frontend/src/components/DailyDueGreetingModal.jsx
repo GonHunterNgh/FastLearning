@@ -42,19 +42,23 @@ export default function DailyDueGreetingModal({
 
   // Tách tổng số tới hạn thành 2 nhóm như chi tiết từng học phần bên dưới:
   // "từ cần ôn" (đã học, tới hạn ôn) và "từ mới" (chưa học, đến hạn học lần đầu).
+  // Áp dụng trần từ mới hàng ngày (Anki style 20 từ) để tránh phơi số nợ khổng lồ gây áp lực
+  const DAILY_NEW_CARDS_CAP = 20;
   const totalReviewDueCount = dueSets.reduce((sum, s) => sum + (s.reviewDueCount || 0), 0);
   const totalNewDueCount = dueSets.reduce((sum, s) => sum + (s.newCount || 0), 0);
+  const targetNewDueCount = totalNewDueCount > DAILY_NEW_CARDS_CAP ? DAILY_NEW_CARDS_CAP : totalNewDueCount;
+
   const dueBreakdownLabel = [
     totalReviewDueCount > 0 ? `${totalReviewDueCount} từ cần ôn` : null,
-    totalNewDueCount > 0 ? `${totalNewDueCount} từ mới` : null,
+    totalNewDueCount > 0 ? (totalNewDueCount > DAILY_NEW_CARDS_CAP ? `${targetNewDueCount} từ mới hôm nay` : `${totalNewDueCount} từ mới`) : null,
   ].filter(Boolean).join(' • ') || `${totalDueCount} từ`;
 
   const globalDueCtaLabel = totalReviewDueCount > 0 && totalNewDueCount > 0
-    ? `Học hôm nay: ${totalReviewDueCount} từ cần ôn • ${totalNewDueCount} từ mới`
+    ? `Học hôm nay: ${totalReviewDueCount} từ cần ôn • ${targetNewDueCount} từ mới`
     : totalReviewDueCount > 0
       ? `Ôn tập hôm nay (${totalReviewDueCount} từ cần ôn)`
       : totalNewDueCount > 0
-        ? `Học từ mới hôm nay (${totalNewDueCount} từ mới)`
+        ? `Học từ mới hôm nay (${targetNewDueCount} từ mới)`
         : `Bắt đầu học hôm nay (${totalDueCount} từ)`;
 
   const handleEnableNotification = async () => {

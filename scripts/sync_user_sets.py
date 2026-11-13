@@ -59,24 +59,19 @@ def get_db_session(database_url: str):
 
 
 def find_user(db, identifier: str):
-    term = identifier.strip().lower()
-    # 1. Khớp chính xác username hoặc email
-    user = db.query(User).filter(
-        (func.lower(User.username) == term) | (func.lower(User.email) == term)
-    ).first()
-    if user:
-        return user
+    if not identifier:
+        return None
+    term = str(identifier).strip()
+    # 1. Nếu là số nguyên, tìm theo user_id
+    if term.isdigit():
+        user = db.query(User).filter(User.id == int(term)).first()
+        if user:
+            return user
 
-    # 2. Khớp dạng prefix email (ví dụ dautennn05 khớp dautennn05@gmail.com)
+    term_lower = term.lower()
+    # 2. Khớp chính xác username hoặc email (case-insensitive)
     user = db.query(User).filter(
-        (func.lower(User.email).like(f"{term}%")) | (func.lower(User.username).like(f"{term}%"))
-    ).first()
-    if user:
-        return user
-
-    # 3. Tìm kiếm theo họ tên (full_name)
-    user = db.query(User).filter(
-        func.lower(User.full_name).like(f"%{term}%")
+        (func.lower(User.username) == term_lower) | (func.lower(User.email) == term_lower)
     ).first()
     return user
 
@@ -200,11 +195,17 @@ def migrate_data(db, source_user: User, target_user: User, dry_run: bool = True)
 
 def main():
     parser = argparse.ArgumentParser(description="Kiểm tra & Đồng bộ bộ từ vựng QuizFast")
-    parser.add_argument("--source", default="hoang_minh", help="Tài khoản nguồn (username / email / họ tên)")
-    parser.add_argument("--target", default="dautennn05@gmail.com", help="Tài khoản đích (username / email)")
+    parser.add_argument("--source", required=True, help="Tài khoản nguồn (username / email / user_id)")
+    parser.add_argument("--target", required=True, help="Tài khoản đích (username / email / user_id)")
     parser.add_argument("--check", action="store_true", help="Chỉ kiểm tra thông tin, không làm gì cả")
     parser.add_argument("--dry-run", action="store_true", help="Mô phỏng đồng bộ mà không ghi DB")
     parser.add_argument("--execute", action="store_true", help="Thực hiện đồng bộ thật vào DB")
+    parser.add_argument(
+        "--yes", "--confirm",
+        action="store_true",
+        dest="confirm",
+        help="Bỏ qua bước hỏi xác nhận interactive (bắt buộc khi chạy script không có TTY)",
+    )
     args = parser.parse_args()
 
     db_url = os.getenv("DATABASE_URL")
@@ -249,8 +250,12 @@ def main():
             sys.exit(1)
         return
 
+    if source_user.id == target_user.id:
+        print("\n❌ Lỗi: Tài khoản nguồn và đích trùng nhau! Không thể đồng bộ dữ liệu vào chính nó.")
+        sys.exit(1)
+
     tgt_stats = get_user_stats(db, target_user)
-    print(f"\n👤 TÀI KHOẢN ĐÍCH: @{tgt_stats['username']}")
+    print(f"\n👤 TÀI KHOẢN ĐÍCH: @{tgt_stats['username']} (ID: {tgt_stats['user_id']})")
     print(f"   - Họ và tên: {tgt_stats['full_name']}")
     print(f"   - Email: {tgt_stats['email']}")
     print(f"   - Quyền: {tgt_stats['role']} | Duyệt: {tgt_stats['is_approved']}")
@@ -258,11 +263,32 @@ def main():
 
     # 3. Thực hiện đồng bộ
     if args.execute:
+        if not args.confirm:
+            if sys.stdin.isatty():
+                prompt_msg = (
+                    f"\n⚠️  CẢNH BÁO NGUY HIỂM: Bạn sắp chuyển toàn bộ {src_stats['total_sets']} bộ từ và {src_stats['total_activities']} "
+                    f"hoạt động từ @{source_user.username} (ID: {source_user.id}) sang @{target_user.username} (ID: {target_user.id})!\n"
+                    f"Gõ 'CONFIRM' hoặc 'yes' để xác nhận thực thi: "
+                )
+                try:
+                    user_resp = input(prompt_msg).strip()
+                except (EOFError, KeyboardInterrupt):
+                    print("\n❌ Đã hủy thao tác.")
+                    sys.exit(0)
+                if user_resp.upper() != "CONFIRM" and user_resp.lower() != "yes":
+                    print("❌ Xác nhận không khớp. Đã hủy thao tác. Dữ liệu chưa bị thay đổi.")
+                    sys.exit(0)
+            else:
+                print("\n❌ Lỗi: Khi chạy ở môi trường không có TTY (non-interactive), cờ --execute bắt buộc phải đi kèm --yes hoặc --confirm.")
+                sys.exit(1)
         migrate_data(db, source_user, target_user, dry_run=False)
     elif args.dry_run:
         migrate_data(db, source_user, target_user, dry_run=True)
     elif args.check:
-        print("\n✅ Đã kiểm tra xong. Dùng flag --dry-run hoặc --execute để tiến hành đồng bộ.")
+        print("\n✅ Đã kiểm tra xong. Dùng flag --dry-run để xem trước hoặc --execute để tiến hành đồng bộ.")
+    else:
+        print("\nℹ️  Chưa chỉ định hành động. Mặc định chỉ KIỂM TRA THÔNG TIN (--check).")
+        print("👉 Thêm cờ --dry-run để xem trước thay đổi, hoặc --execute để chạy thật.")
 
 
 if __name__ == "__main__":

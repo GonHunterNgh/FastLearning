@@ -3,6 +3,7 @@
 Chạy: cd backend && python -m pytest tests/test_extension_routes.py -q
 """
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -136,3 +137,203 @@ def test_pair_rate_limit_per_ip():
     res_blocked = client.post("/api/extension/pair/start", headers=headers)
     assert res_blocked.status_code == 429
     assert "quá nhiều mã" in res_blocked.json()["detail"]
+
+
+def test_pair_poll_wrong_secret_403():
+    client = TestClient(app)
+    res = client.post("/api/extension/pair/start")
+    assert res.status_code == 200
+    code = res.json()["code"]
+    secret = res.json()["pair_secret"]
+
+    # Poll với secret sai -> 403 và KHÔNG tiêu thụ mã
+    res_wrong = client.post("/api/extension/pair/poll", json={"code": code, "pair_secret": "wrong_secret_1234567890"})
+    assert res_wrong.status_code == 403
+    assert "pair_secret không khớp" in res_wrong.json()["detail"]
+
+    # Poll lại với secret đúng -> mã vẫn còn nguyên (status: pending)
+    res_correct = client.post("/api/extension/pair/poll", json={"code": code, "pair_secret": secret})
+    assert res_correct.status_code == 200
+    assert res_correct.json()["status"] == "pending"
+
+
+def test_pair_expired_code_handling(auth_user):
+    client = TestClient(app)
+    res = client.post("/api/extension/pair/start")
+    code = res.json()["code"]
+    secret = res.json()["pair_secret"]
+
+    # Giả lập mã hết hạn (set expires_at về quá khứ)
+    db = SessionLocal()
+    row = db.query(models.ExtensionPairCode).filter_by(code_hash=extension_routes._sha(code)).first()
+    assert row is not None
+    row.expires_at = int(time.time()) - 100
+    db.commit()
+    db.close()
+
+    # 1. Claim mã hết hạn -> 404
+    res_claim = client.post(
+        "/api/extension/pair/claim",
+        headers={"Authorization": f"Bearer {auth_user['token']}"},
+        json={"code": code},
+    )
+    assert res_claim.status_code == 404
+    assert "hết hạn" in res_claim.json()["detail"]
+
+    # 2. Poll mã hết hạn -> trả status: expired
+    res_poll = client.post("/api/extension/pair/poll", json={"code": code, "pair_secret": secret})
+    assert res_poll.status_code == 200
+    assert res_poll.json()["status"] == "expired"
+
+
+def test_pair_claim_cross_user_conflict(auth_user):
+    client = TestClient(app)
+    # Tạo mã mới
+    res = client.post("/api/extension/pair/start")
+    code = res.json()["code"]
+
+    # User 1 claim mã -> 200 OK
+    res_claim1 = client.post(
+        "/api/extension/pair/claim",
+        headers={"Authorization": f"Bearer {auth_user['token']}"},
+        json={"code": code},
+    )
+    assert res_claim1.status_code == 200
+
+    # User 1 claim lại chính mã đó -> idempotent 200 OK
+    res_claim1_again = client.post(
+        "/api/extension/pair/claim",
+        headers={"Authorization": f"Bearer {auth_user['token']}"},
+        json={"code": code},
+    )
+    assert res_claim1_again.status_code == 200
+
+    # Tạo User 2
+    db = SessionLocal()
+    u2 = db.query(models.User).filter(models.User.username == "sync_learner_2").first()
+    if not u2:
+        u2 = models.User(
+            username="sync_learner_2",
+            full_name="Second User",
+            hashed_password="fake",
+            role="user",
+            is_approved=True,
+        )
+        db.add(u2)
+        db.commit()
+        db.refresh(u2)
+    from auth import create_access_token
+    token_u2 = create_access_token({"sub": str(u2.id), "username": u2.username})
+    db.close()
+
+    # User 2 claim mã của User 1 -> 409 Conflict
+    res_claim2 = client.post(
+        "/api/extension/pair/claim",
+        headers={"Authorization": f"Bearer {token_u2}"},
+        json={"code": code},
+    )
+    assert res_claim2.status_code == 409
+    assert "đã được ghép" in res_claim2.json()["detail"]
+
+
+def test_pair_claim_brute_force_rate_limit(auth_user):
+    client = TestClient(app)
+    uid = auth_user["user_id"]
+    extension_routes._claim_fails[uid] = []
+
+    # Thử claim sai 10 lần liên tiếp
+    for _ in range(10):
+        res = client.post(
+            "/api/extension/pair/claim",
+            headers={"Authorization": f"Bearer {auth_user['token']}"},
+            json={"code": "INVALIDC"},
+        )
+        assert res.status_code == 404
+
+    # Lần thứ 11 phải bị chặn 429
+    res_lock = client.post(
+        "/api/extension/pair/claim",
+        headers={"Authorization": f"Bearer {auth_user['token']}"},
+        json={"code": "INVALIDC"},
+    )
+    assert res_lock.status_code == 429
+    assert "nhập sai quá nhiều lần" in res_lock.json()["detail"]
+    extension_routes._claim_fails[uid] = []  # cleanup
+
+
+def test_extension_token_rejected_by_web_endpoints(auth_user):
+    client = TestClient(app)
+    # Ghép đôi để lấy extension token
+    res = client.post("/api/extension/pair/start")
+    code = res.json()["code"]
+    secret = res.json()["pair_secret"]
+    client.post(
+        "/api/extension/pair/claim",
+        headers={"Authorization": f"Bearer {auth_user['token']}"},
+        json={"code": code},
+    )
+    ext_token = client.post("/api/extension/pair/poll", json={"code": code, "pair_secret": secret}).json()["access_token"]
+
+    # 1. Extension token dùng trên endpoint web (/api/sync/data) -> BỊ TỪ CHỐI 401 vì có purpose='extension'
+    res_web = client.get("/api/sync/data", headers={"Authorization": f"Bearer {ext_token}"})
+    assert res_web.status_code == 401
+
+    # 2. Extension token dùng trên endpoint extension (/api/extension/sets) -> ĐƯỢC CHẤP NHẬN 200
+    res_ext = client.get("/api/extension/sets", headers={"Authorization": f"Bearer {ext_token}"})
+    assert res_ext.status_code == 200
+
+
+def test_extension_token_revocation_on_token_version_bump(auth_user):
+    client = TestClient(app)
+    res = client.post("/api/extension/pair/start")
+    code = res.json()["code"]
+    secret = res.json()["pair_secret"]
+    client.post(
+        "/api/extension/pair/claim",
+        headers={"Authorization": f"Bearer {auth_user['token']}"},
+        json={"code": code},
+    )
+    ext_token = client.post("/api/extension/pair/poll", json={"code": code, "pair_secret": secret}).json()["access_token"]
+
+    # Ban đầu dùng được
+    res1 = client.get("/api/extension/sets", headers={"Authorization": f"Bearer {ext_token}"})
+    assert res1.status_code == 200
+
+    db = SessionLocal()
+    user = db.query(models.User).filter(models.User.id == auth_user["user_id"]).first()
+    orig_tv = user.token_version or 0
+    try:
+        # Tăng token_version của user trong DB (mô phỏng đổi mật khẩu / đăng xuất mọi nơi)
+        user.token_version = orig_tv + 1
+        db.commit()
+
+        # Sau khi bump token_version -> token cũ phải bị 401
+        res2 = client.get("/api/extension/sets", headers={"Authorization": f"Bearer {ext_token}"})
+        assert res2.status_code == 401
+    finally:
+        # Khôi phục token_version để không làm hỏng các test chạy sau
+        user.token_version = orig_tv
+        db.commit()
+        db.close()
+
+
+def test_extension_card_cross_user_isolation(auth_user):
+    client = TestClient(app)
+    res = client.post("/api/extension/pair/start")
+    code = res.json()["code"]
+    secret = res.json()["pair_secret"]
+    client.post(
+        "/api/extension/pair/claim",
+        headers={"Authorization": f"Bearer {auth_user['token']}"},
+        json={"code": code},
+    )
+    ext_token = client.post("/api/extension/pair/poll", json={"code": code, "pair_secret": secret}).json()["access_token"]
+
+    # Thử tạo thẻ vào một setId không tồn tại hoặc của user khác
+    res_fake = client.post(
+        "/api/extension/cards",
+        headers={"Authorization": f"Bearer {ext_token}"},
+        json={"term": "test", "definition": "kiểm tra", "pos": "n", "set_id": "non-existent-or-other-user-set"},
+    )
+    assert res_fake.status_code == 404
+
