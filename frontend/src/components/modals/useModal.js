@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, useRef } from 'react';
 import { STARTUP_MODAL_PRIORITIES } from './modalRegistry.js';
+import historyAdapter from '../../navigation/historyAdapter.js';
 
 /**
  * @typedef {Object} ModalItem
@@ -137,14 +138,20 @@ export function useModalStack(initialModals = []) {
 
   const openModal = useCallback((id, props = {}) => {
     stackRef.current.open(id, props);
+    historyAdapter.pushModalSentinel(id);
   }, []);
 
   const closeModal = useCallback((id) => {
     stackRef.current.close(id);
+    historyAdapter.consumeModalSentinel();
   }, []);
 
   const closeTopModal = useCallback(() => {
-    return stackRef.current.closeTop();
+    const closed = stackRef.current.closeTop();
+    if (closed) {
+      historyAdapter.consumeModalSentinel();
+    }
+    return closed;
   }, []);
 
   const hasOpenModal = useCallback(() => {

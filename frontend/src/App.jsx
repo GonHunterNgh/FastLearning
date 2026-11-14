@@ -65,6 +65,7 @@ import { MODAL_IDS } from './components/modals/modalRegistry';
 import { useModalStack } from './components/modals/useModal';
 import { SyncProvider } from './context/SyncContext.js';
 import { StudySessionProvider } from './context/StudySessionContext.js';
+import historyAdapter from './navigation/historyAdapter.js';
 import { useConfirm } from './components/ConfirmProvider';
 import {
   initStorageAdapter,
