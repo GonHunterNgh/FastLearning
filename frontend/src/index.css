@@ -5106,10 +5106,19 @@ select:focus {
 
   /* Khi ẩn app-header trên mobile trong chế độ học (study-view-active),
      cần thêm padding-top tính theo safe-area-inset-top của iOS để tiêu đề và nút quay lại
-     không bị notch / Dynamic Island / Status Bar che hoặc làm mờ */
+     hoàn toàn nằm dưới notch / Dynamic Island / Status Bar và không bị hiệu ứng blur của iOS chạm vào */
   .main-content.study-view-active,
   .main-content:not(.has-dashboard) {
-    padding-top: max(20px, calc(16px + env(safe-area-inset-top, 0px))) !important;
+    padding-top: max(76px, calc(36px + env(safe-area-inset-top, 0px))) !important;
+  }
+
+  .study-set-header-bar {
+    margin-top: 6px !important;
+  }
+
+  .study-set-header-bar h1 {
+    line-height: 1.35 !important;
+    padding-top: 4px !important;
   }
 
   .main-content h1 {
