@@ -63,6 +63,7 @@ import { BatchFillPill } from './hooks/useBatchFillJob';
 import DialogStack from './components/modals/DialogStack';
 import { MODAL_IDS } from './components/modals/modalRegistry';
 import { useModalStack } from './components/modals/useModal';
+import { SyncProvider } from './context/SyncContext.js';
 import { useConfirm } from './components/ConfirmProvider';
 import {
   initStorageAdapter,
@@ -2215,7 +2216,8 @@ export default function App() {
   ]);
 
   return (
-    <HydrationGate isHydrated={isHydrated}>
+    <SyncProvider initialUser={currentUser} initialHydrated={isHydrated}>
+      <HydrationGate isHydrated={isHydrated}>
       <div className="app-layout">
       <Header
         sets={filteredSets}
@@ -2576,6 +2578,7 @@ export default function App() {
       <ToastStack />
     </div>
   </HydrationGate>
+  </SyncProvider>
   );
 }
 
