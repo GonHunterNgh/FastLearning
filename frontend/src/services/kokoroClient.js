@@ -338,6 +338,64 @@ export class KokoroClient {
     }
   }
 
+  _handleWorkerMessage(data) {
+    const { id, type, progress, blob, error } = data || {};
+
+    if (type === 'progress') {
+      this.progress = progress;
+      this._notify();
+      return;
+    }
+
+    if (type === 'idle_unloaded') {
+      // Bất biến: Chỉ reset về 'idle' khi model đang ở trạng thái 'ready'.
+      // Tuyệt đối không thay đổi nếu đang 'loading', 'idle', hoặc 'error' để tránh phá vỡ tiến trình nạp song song hoặc cờ lỗi.
+      if (this.status === 'ready') {
+        this.status = 'idle';
+        this.progress = null;
+        this._notify();
+      }
+      return;
+    }
+
+    if (type === 'init_done') {
+      this.status = 'ready';
+      this.progress = null;
+      this.error = null;
+      this.setModelDownloadConfirmed(true);
+      precacheKokoroVoices().catch(() => {});
+      this._notify();
+      const req = this.pendingRequests.get(id);
+      if (req) {
+        this.pendingRequests.delete(id);
+        req.resolve(true);
+      }
+      return;
+    }
+
+    if (type === 'generate_done') {
+      const req = this.pendingRequests.get(id);
+      if (req) {
+        this.pendingRequests.delete(id);
+        req.resolve(blob);
+      }
+      return;
+    }
+
+    if (type === 'error') {
+      const req = this.pendingRequests.get(id);
+      if (req) {
+        this.pendingRequests.delete(id);
+        req.reject(new Error(error || 'Kokoro worker error'));
+      }
+      if (this.status === 'loading') {
+        this.status = 'error';
+        this.error = error;
+        this._notify();
+      }
+    }
+  }
+
   /**
    * Khởi tạo Web Worker (nếu trình duyệt cho phép)
    */
@@ -358,62 +416,22 @@ export class KokoroClient {
       );
 
       this.worker.onmessage = (e) => {
-        const { id, type, progress, blob, error } = e.data || {};
-
-        if (type === 'progress') {
-          this.progress = progress;
-          this._notify();
-          return;
-        }
-
-        if (type === 'init_done') {
-          this.status = 'ready';
-          this.progress = null;
-          this.error = null;
-          this.setModelDownloadConfirmed(true);
-          precacheKokoroVoices().catch(() => {});
-          this._notify();
-          const req = this.pendingRequests.get(id);
-          if (req) {
-            this.pendingRequests.delete(id);
-            req.resolve(true);
-          }
-          return;
-        }
-
-        if (type === 'generate_done') {
-          const req = this.pendingRequests.get(id);
-          if (req) {
-            this.pendingRequests.delete(id);
-            req.resolve(blob);
-          }
-          return;
-        }
-
-        if (type === 'error') {
-          const req = this.pendingRequests.get(id);
-          if (req) {
-            this.pendingRequests.delete(id);
-            req.reject(new Error(error || 'Kokoro worker error'));
-          }
-          if (this.status === 'loading') {
-            this.status = 'error';
-            this.error = error;
-            this._notify();
-          }
-        }
+        this._handleWorkerMessage(e.data);
       };
 
       this.worker.onerror = (err) => {
         // Voice worker fallback to in-thread
         incrementKokoroCrashCount();
+        this.status = 'error';
+        this.error = (err && err.message) || 'Voice worker error';
         for (const [, req] of this.pendingRequests.entries()) {
           try {
-            req.reject(new Error((err && err.message) || 'Voice worker error'));
+            req.reject(new Error(this.error));
           } catch (_) {}
         }
         this.pendingRequests.clear();
         this.worker = null;
+        this._notify();
       };
 
       return this.worker;
@@ -543,6 +561,23 @@ export class KokoroClient {
       this._notify();
       throw err;
     }
+  }
+
+  /**
+   * Tự động khởi động model ngầm nếu file model đã được tải về CacheStorage từ trước
+   * Giúp 0ms delay khi người dùng bấm phát âm lần đầu, không bị nghẽn sang Azure.
+   */
+  async preloadIfCached() {
+    if (this.status === 'ready' || this.status === 'loading') return;
+    if (isKokoroAutoDisabled()) return;
+    try {
+      const cached = await isModelCached();
+      if (cached) {
+        this.loadModel().catch((err) => {
+          console.warn('[KokoroClient] Preload if cached failed:', err);
+        });
+      }
+    } catch (_) {}
   }
 
   _buildCacheKey(cleanWord, selectedVoice, speedOrRate = null, maybeEmotion = null) {

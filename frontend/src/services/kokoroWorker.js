@@ -10,7 +10,7 @@ let ttsInstance = null;
 let initPromise = null;
 let currentDevice = 'wasm';
 let idleTimer = null;
-const IDLE_UNLOAD_MS = 3 * 60 * 1000; // 3 phút không hoạt động thì tự động thu hồi RAM
+const IDLE_UNLOAD_MS = 15 * 60 * 1000; // 15 phút không hoạt động thì tự động thu hồi RAM
 
 const isMobile = typeof navigator !== 'undefined' && (
   /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
@@ -35,6 +35,9 @@ function resetIdleTimer() {
       } catch (_) {}
       ttsInstance = null;
       initPromise = null;
+      try {
+        self.postMessage({ type: 'idle_unloaded' });
+      } catch (_) {}
     }
   }, IDLE_UNLOAD_MS);
 }

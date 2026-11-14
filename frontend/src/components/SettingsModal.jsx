@@ -372,7 +372,6 @@ export default function SettingsModal({
       ? "Welcome to QuizFast! Let's practice English!"
       : "Welcome to QuizFast! Let's practice English.";
 
-    // Cổng an toàn: Kokoro chưa ready hoặc sinh lỗi -> 100% phát Azure server TTS (Sonia).
     let azureStarted = false;
     const playAzure = async (showNotice) => {
       if (azureStarted) return;
@@ -391,7 +390,29 @@ export default function SettingsModal({
       }
     };
 
-    // Kokoro đã ready: thử sinh trực tiếp để nghe đúng giọng + sắc thái đã chọn.
+    // 1. Nếu Kokoro chưa ready -> Ưu tiên phát ngay file Azure mẫu tĩnh có sẵn (0ms delay), nếu lỗi mới gọi API
+    if (!kokoroClient || kokoroClient.status !== 'ready') {
+      const staticAzurePreview = '/audio/previews/preview_sonia.mp3';
+      try {
+        const audio = new Audio(staticAzurePreview);
+        kokoroAudioRef.current = audio;
+        audio.onended = () => {
+          setIsTestingAudio(false);
+          kokoroAudioRef.current = null;
+        };
+        audio.onerror = () => {
+          kokoroAudioRef.current = null;
+          playAzure(true);
+        };
+        await audio.play();
+        return;
+      } catch (_) {
+        await playAzure(true);
+        return;
+      }
+    }
+
+    // 2. Kokoro đã ready: phát thử đúng giọng + cảm xúc đã chọn
     if (kokoroClient && kokoroClient.status === 'ready') {
       let url = null;
       try {
@@ -420,13 +441,12 @@ export default function SettingsModal({
           setIsTestingAudio(false);
           return;
         }
-        // synthesize ném lỗi -> rơi xuống Azure, không báo lỗi cho người dùng
       }
       await playAzure(false);
       return;
     }
 
-    // Kokoro chưa ready (idle / loading / error) -> 100% Azure
+    // Fallback cuối
     await playAzure(true);
   };
 

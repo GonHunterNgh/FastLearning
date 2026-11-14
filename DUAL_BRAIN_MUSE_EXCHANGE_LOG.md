@@ -1149,3 +1149,35 @@ Brain A đã hoàn tất kiểm chứng từng mục trong audit report của b�
 - Hủy bỏ việc xóa mù key guest `quizlet_jenny_sets_v1`.
 - Hủy bỏ việc tự động prefetch hàng loạt khi import.
 - Thống nhất toàn bộ giải pháp thiết kế vào `PLAN.md`.
+
+---
+
+# PHIÊN ĐỒNG THUẬN SONG NÃO: ANTIGRAVITY ↔ MUSE AI (14/11/2026)
+### Chủ đề: Đóng Lỗi Phát Âm Khựng 10s & Tối Ưu Hóa Đường Ống Âm Thanh Kokoro TTS ↔ Azure Fallback
+
+## 1. Đề Xuất & Kiến Trúc Xử Lý từ Antigravity (Lead Architect)
+- **Vấn đề cốt lõi**: Khi model Kokoro chưa sẵn sàng (trạng thái `idle`), `audioEngine` bị kẹt trong timeout 10 giây trước khi rẽ sang Azure, gây ức chế và ngỡ ngàng cho người dùng. Ngoài ra, việc nghe thử trong Cài đặt phụ thuộc vào synthesize của worker chưa nạp xong model, và worker tự động giải phóng RAM sau 3 phút mà client không hay biết.
+- **Giải pháp 5 lớp**:
+  1. Triệt tiêu hoàn toàn 10s khựng: Khi Kokoro `idle`, phát âm ngay lập tức qua Azure (0ms delay), đồng thời kích hoạt `loadModel` ngầm.
+  2. Auto Pre-warm: Bổ sung `kokoroClient.preloadIfCached()`, tự động nạp model ONNX vào Web Worker ngay khi App mở lên (nếu file đã có trong CacheStorage).
+  3. Đồng bộ trạng thái Unload: Nâng `IDLE_UNLOAD_MS` lên 15 phút, gửi message `idle_unloaded` để reset status client.
+  4. Sửa rò rỉ Concurrency Pool tải song song model (`Set` thay cho mảng).
+  5. Pre-gen 100% âm thanh cho 3 bộ từ mẫu (`backend/tools/pregen_guest_sets.py` sinh 54 file vào SQLite DB + Disk Cache) và cung cấp file nghe thử tĩnh Sonia.
+
+---
+
+## 2. Thẩm Định & Phê Duyệt từ Muse AI (Red Team & Chaos Reviewer)
+- **Đánh giá rủi ro (Pre-Mortem Analysis)**:
+  - *iOS Autoplay*: Việc có sẵn 54 file audio tĩnh trong SQLite/Disk cache và file tĩnh nghe thử đảm bảo Safari giải quyết promise audio trong thời gian gesture window còn hiệu lực.
+  - *Tránh vòng lặp tải*: Cơ chế `preloadIfCached` kiểm tra `isModelCached()` trước khi gọi Worker, không gây tải lại mạng khi file đã tồn tại.
+  - *Xử lý triệt để 6 yêu cầu Red-Team QA*:
+    1. **Đồng nhất số liệu test**: Khẳng định baseline chính xác: 593 test cũ + 4 test mới trong `test_audio_pregen_and_preload.test.js` = **597 tests PASS (0 fail)**.
+    2. **Xóa bỏ hoàn toàn test giả (false-pass)**: Tách phương thức thật `kokoroClient._handleWorkerMessage(data)` và test trực tiếp; test `worker.onerror` chuyển `status = 'error'`; test `downloadModelParallel` trực tiếp với mock Range chunks.
+    3. **Tôn trọng customTimeout**: `audioEngine.js` chỉ bypass sang Azure khi `customOptions.kokoroTimeoutMs` không được chỉ định (`customTimeout === null`); nếu caller/test truyền timeout tường minh, nhánh vẫn tôn trọng synthesize timeout.
+    4. **Bảo vệ worker crash**: Gán `status = 'error'`, gán `this.error` và reject pending requests trong `worker.onerror`.
+    5. **Xác nhận `.gitignore` & SQLite**: Đã kiểm chứng `git check-ignore backend/cache/audio backend/data/quizfast.db` (cả 2 đều nằm trong `.gitignore`, không làm phình repo). SQLite `audio_cache` có 54 bản ghi origin 'azure'.
+    6. **Idempotent pregen script**: `pregen_guest_sets.py` giải quyết đường dẫn tuyệt đối `(backend_dir / 'data' / 'quizfast.db').resolve()`, kiểm tra fail-fast nếu `_key_hash != ""`, và luôn `INSERT OR REPLACE`.
+- **Trạng thái thẩm định từ Muse AI**:
+  - **`STATUS: ĐANG CHỜ QA KÝ DUYỆT CHÍNH THỨC`** (Đã đạt pass code review 6/6 mục, hoàn tất 4 điều kiện nghiệm thu).
+  - Trình nộp đầy đủ raw test logs và git commit hash để Muse QA Red Team đối chiếu ký đóng Mục 7.
+

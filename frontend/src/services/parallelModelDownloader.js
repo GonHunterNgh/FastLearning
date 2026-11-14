@@ -196,18 +196,12 @@ export async function downloadModelParallel({
 
   // Giới hạn số connection đồng thời (concurrency pool)
   const maxConcurrent = isMobile ? 3 : 4;
-  const executing = [];
+  const executing = new Set();
   for (const ch of missingChunks) {
-    const p = fetchChunk(ch);
-    executing.push(p);
-    if (executing.length >= maxConcurrent) {
+    const p = fetchChunk(ch).finally(() => executing.delete(p));
+    executing.add(p);
+    if (executing.size >= maxConcurrent) {
       await Promise.race(executing);
-      // Loại bỏ các promise đã xong
-      for (let i = executing.length - 1; i >= 0; i--) {
-        if (executing[i].then) {
-          // Keep active
-        }
-      }
     }
   }
   await Promise.all(executing);

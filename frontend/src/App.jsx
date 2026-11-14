@@ -44,6 +44,7 @@ import {
   checkApprovalStatus,
 } from './services/auth';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
+import { kokoroClient } from './services/kokoroClient';
 import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary, getGlobalDueCards } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder, createFolder, updateFolder, deleteFolder, removeSetFromFolder, migrateAndEnsureFolders, deleteFolderSafe } from './services/exportFolderEngine';
@@ -263,6 +264,9 @@ export default function App() {
             }
             if (loadedSettings) {
               setAppSettings(loadedSettings);
+              if (loadedSettings.useLocalKokoroTTS && kokoroClient && typeof kokoroClient.preloadIfCached === 'function') {
+                kokoroClient.preloadIfCached().catch(() => {});
+              }
             }
           }
         } catch (err) {

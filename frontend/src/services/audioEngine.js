@@ -1222,60 +1222,59 @@ export class AudioEngine {
     if (!audioUrl) {
       const fetchPromise = (async () => {
         if (useKokoro && !hasKokoroError) {
-          try {
-            // synthesize() với isPrefetch = false:
-            // 1. Nếu từ đó đang gen dở trong worker ngầm: gắn Promise dùng chung ngay
-            // 2. Nếu từ đó đang nằm trong prefetch queue: pre-empt ưu tiên gen ngay lập tức
-            // 3. Ngân sách timeout hợp lý:
-            // Khi rảnh: 3000ms là đủ để worker tổng hợp xong.
-            // Khi worker đang bận (isBusy): cho 10000ms để preemption kịp nhường hàng đợi, tránh cascade fallback.
-            // Kèm watchdog dọn dẹp timeout và giải phóng queue worker khi timeout.
-            const isBusy = Boolean(kokoroClient && typeof kokoroClient.isWorkerBusy === 'function' && kokoroClient.isWorkerBusy());
-            const isModelLoading = Boolean(kokoroClient && kokoroClient.status === 'loading');
-            const customTimeout = typeof customOptions.kokoroTimeoutMs === 'number' ? customOptions.kokoroTimeoutMs : null;
-            // Mục 43: user bấm loa mà hàng đợi prefetch đang tồn đọng dài (tải lan liên bộ / pha 3)
-            // thì dọn ngay các mục ưu tiên thấp, tránh worker bị backlog nền chiếm chỗ.
-            const backlog = kokoroClient && Array.isArray(kokoroClient._prefetchQueue) ? kokoroClient._prefetchQueue.length : 0;
-            if (backlog > 6 && kokoroClient && typeof kokoroClient.dropLowPriorityPrefetch === 'function') {
-              kokoroClient.dropLowPriorityPrefetch();
-            }
-            // Mục 43: nếu chính text này đang được worker sinh dở (prefetch trùng, dedupe dùng chung
-            // promise) thì chờ luôn audio đó tối đa 20000ms thay vì cắt ngang ở 4000ms rồi rẽ Azure.
-            // Worker bận việc khác: nới 4000 -> 10000ms vì backlog nền đã được dọn ở trên.
-            const joinedInFlight = Boolean(kokoroClient && typeof kokoroClient.hasInFlightRequest === 'function'
-              && kokoroClient.hasInFlightRequest(text, kokoroVoice, rate, kokoroEmotion));
-            const timeoutMs = isModelLoading
-              ? 120000
-              : (customTimeout !== null ? customTimeout : (joinedInFlight ? 20000 : (isBusy ? 10000 : 3000)));
-            let timeoutId = null;
-            const kokoroPromise = kokoroClient.synthesize(text, kokoroVoice, rate, false, kokoroEmotion);
-            const timeoutPromise = new Promise((_, reject) => {
-              timeoutId = setTimeout(() => {
-                if (currentToken === this.playbackToken) {
-                  if (kokoroClient && typeof kokoroClient.clearPrefetchQueue === 'function') {
-                    kokoroClient.clearPrefetchQueue({ keepInFlight: true });
-                  }
-                }
-                reject(new Error('KOKORO_SYNTHESIS_TIMEOUT'));
-              }, timeoutMs);
-            });
-            let blob;
+          const customTimeout = typeof customOptions.kokoroTimeoutMs === 'number' ? customOptions.kokoroTimeoutMs : null;
+          // ADR Note: Khi model idle (chưa tải/chưa nạp RAM) và không có customTimeout tường minh,
+          // ta chủ động kích hoạt loadModel() ngầm và chuyển hướng phát âm này ngay sang Azure (0ms delay)
+          // để tránh đóng băng giao diện của học viên. Nếu có customTimeout (vd: trong test hoặc caller chỉ định),
+          // ta vẫn đi qua nhánh synthesize thông thường để tôn trọng cấu hình timeout.
+          if (kokoroClient && kokoroClient.status === 'idle' && customTimeout === null) {
+            kokoroClient.loadModel().catch(() => {});
+            // Rẽ ngay xuống đoạn gọi Azure bên dưới
+          } else {
             try {
-              blob = await Promise.race([kokoroPromise, timeoutPromise]);
-            } finally {
-              if (timeoutId) clearTimeout(timeoutId);
-            }
-            if (currentToken !== this.playbackToken) return null;
-            if (this._kokoroErrorCache && this._kokoroErrorCache.has(kokoroKey)) {
-              this._kokoroErrorCache.delete(kokoroKey);
-            }
-            const createdUrl = await this.ingestAudioBlob(text, kokoroVoice, blob, true, cacheKey, { numericSpeed, emotion: kokoroEmotion });
-            return createdUrl;
-          } catch (kokoroErr) {
-            // Ghi nhận lỗi thật sự từ worker để không hammer lại Azure; bỏ qua timeout tạm thời
-            if (kokoroErr && kokoroErr.message !== 'KOKORO_SYNTHESIS_TIMEOUT') {
-              this._kokoroErrorCache = this._kokoroErrorCache || new Set();
-              this._kokoroErrorCache.add(kokoroKey);
+              // synthesize() với isPrefetch = false:
+              // 1. Nếu từ đó đang gen dở trong worker ngầm: gắn Promise dùng chung ngay
+              // 2. Nếu từ đó đang nằm trong prefetch queue: pre-empt ưu tiên gen ngay lập tức
+              const isBusy = Boolean(kokoroClient && typeof kokoroClient.isWorkerBusy === 'function' && kokoroClient.isWorkerBusy());
+              const isModelLoading = Boolean(kokoroClient && kokoroClient.status === 'loading');
+              const backlog = kokoroClient && Array.isArray(kokoroClient._prefetchQueue) ? kokoroClient._prefetchQueue.length : 0;
+              if (backlog > 6 && kokoroClient && typeof kokoroClient.dropLowPriorityPrefetch === 'function') {
+                kokoroClient.dropLowPriorityPrefetch();
+              }
+              const joinedInFlight = Boolean(kokoroClient && typeof kokoroClient.hasInFlightRequest === 'function'
+                && kokoroClient.hasInFlightRequest(text, kokoroVoice, rate, kokoroEmotion));
+              const timeoutMs = isModelLoading
+                ? 120000
+                : (customTimeout !== null ? customTimeout : (joinedInFlight ? 15000 : (isBusy ? 8000 : 3000)));
+              let timeoutId = null;
+              const kokoroPromise = kokoroClient.synthesize(text, kokoroVoice, rate, false, kokoroEmotion);
+              const timeoutPromise = new Promise((_, reject) => {
+                timeoutId = setTimeout(() => {
+                  if (currentToken === this.playbackToken) {
+                    if (kokoroClient && typeof kokoroClient.clearPrefetchQueue === 'function') {
+                      kokoroClient.clearPrefetchQueue({ keepInFlight: true });
+                    }
+                  }
+                  reject(new Error('KOKORO_SYNTHESIS_TIMEOUT'));
+                }, timeoutMs);
+              });
+              let blob;
+              try {
+                blob = await Promise.race([kokoroPromise, timeoutPromise]);
+              } finally {
+                if (timeoutId) clearTimeout(timeoutId);
+              }
+              if (currentToken !== this.playbackToken) return null;
+              if (this._kokoroErrorCache && this._kokoroErrorCache.has(kokoroKey)) {
+                this._kokoroErrorCache.delete(kokoroKey);
+              }
+              const createdUrl = await this.ingestAudioBlob(text, kokoroVoice, blob, true, cacheKey, { numericSpeed, emotion: kokoroEmotion });
+              return createdUrl;
+            } catch (kokoroErr) {
+              if (kokoroErr && kokoroErr.message !== 'KOKORO_SYNTHESIS_TIMEOUT') {
+                this._kokoroErrorCache = this._kokoroErrorCache || new Set();
+                this._kokoroErrorCache.add(kokoroKey);
+              }
             }
           }
         }
