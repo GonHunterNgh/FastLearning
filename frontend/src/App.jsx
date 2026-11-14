@@ -2230,7 +2230,7 @@ export default function App() {
         isSidebarCollapsed={showLibrary && adminViewMode !== 'dashboard' ? isSidebarCollapsed : false}
       />
 
-      <main className={`main-content ${showLibrary ? 'has-dashboard' : ''}`}>
+      <main className={`main-content ${showLibrary ? 'has-dashboard' : 'study-view-active'}`}>
         {currentUser && currentUser.role === 'admin' && adminViewMode === 'dashboard' ? (
           <ErrorBoundary>
             <Suspense fallback={null}>
@@ -2389,38 +2389,6 @@ export default function App() {
                     {activeSet?.title}
                   </h1>
                 </div>
-                {activeSet && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={handleShareSet}
-                      title="Sao chép link chia sẻ học phần này để gửi cho người khác"
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, padding: '6px 14px' }}
-                    >
-                      <Share2 size={15} color="var(--accent-blue)" />
-                      <span>Chia sẻ link</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={handleDeleteActiveSet}
-                      title="Xóa vĩnh viễn học phần này"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        fontSize: 13,
-                        padding: '6px 12px',
-                        color: '#ff725b',
-                        borderColor: 'rgba(255, 114, 91, 0.3)',
-                      }}
-                    >
-                      <Trash2 size={15} color="#ff725b" />
-                      <span>Xóa</span>
-                    </button>
-                  </div>
-                )}
               </div>
             )}
 

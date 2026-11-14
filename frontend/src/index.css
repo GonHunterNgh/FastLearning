@@ -5104,6 +5104,14 @@ select:focus {
     padding: 12px 14px calc(24px + env(safe-area-inset-bottom, 0px)) 14px !important;
   }
 
+  /* Khi ẩn app-header trên mobile trong chế độ học (study-view-active),
+     cần thêm padding-top tính theo safe-area-inset-top của iOS để tiêu đề và nút quay lại
+     không bị notch / Dynamic Island / Status Bar che hoặc làm mờ */
+  .main-content.study-view-active,
+  .main-content:not(.has-dashboard) {
+    padding-top: max(20px, calc(16px + env(safe-area-inset-top, 0px))) !important;
+  }
+
   .main-content h1 {
     font-size: 17px !important;
     line-height: 1.25 !important;
