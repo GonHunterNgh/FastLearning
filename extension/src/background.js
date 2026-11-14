@@ -232,7 +232,7 @@ async function saveCard(payload) {
     return { ok: false, error: 'Không kết nối được QuizFast khi lưu.' };
   }
   if (res.status === 401) {
-    await chrome.storage.local.remove(['qfToken', 'qfUsername']);
+    await chrome.storage.local.remove(['qfToken', 'qfUsername', ...CONTEXT_KEYS]);
     return { ok: false, needLogin: true, error: 'Kết nối đã hết hạn. Hãy kết nối lại.' };
   }
   if (res.status === 403) return { ok: false, error: 'Tài khoản chưa được duyệt.' };
@@ -303,23 +303,21 @@ async function pairPoll() {
 }
 
 // ---------- Tự động phát hiện & Kết nối (v1.5) ----------
+const ACCOUNT_KEYS = ['qfToken', 'qfUsername', 'qfDetectedWebToken', 'qfDetectedWebUser'];
+const CONTEXT_KEYS = ['qfTargetSetId', 'qfTargetSetTitle', 'qfApiBase', 'qfDetectedOrigin'];
+
 async function handleAutoConnect() {
-  let apiBase = await getApiBase();
-  let webToken = '';
-  let webUser = null;
+  const defaultBase = await getApiBase();
+  const candidates = [];
+  const seen = new Set();
+  const addCandidate = (token, user, origin) => {
+    if (!token || seen.has(token)) return;
+    seen.add(token);
+    candidates.push({ token, user: user || null, origin: origin || defaultBase });
+  };
 
-  // 1. Thử lấy từ storage đã sync trước đó qua content.js
-  try {
-    const st = await chrome.storage.local.get(['qfDetectedWebToken', 'qfDetectedWebUser', 'qfDetectedOrigin']);
-    if (st.qfDetectedWebToken) {
-      webToken = st.qfDetectedWebToken;
-      webUser = st.qfDetectedWebUser;
-      if (st.qfDetectedOrigin) apiBase = st.qfDetectedOrigin;
-    }
-  } catch (_) {}
-
-  // 2. Thử truy vấn các tab đang mở QuizFast trên trình duyệt
-  if (!webToken && chrome.tabs && chrome.tabs.query) {
+  // 1. Token LIVE từ các tab QuizFast đang mở (tươi nhất — ưu tiên trước token cache)
+  if (chrome.tabs && chrome.tabs.query) {
     try {
       const tabs = await chrome.tabs.query({ url: ['*://quizfast.nntz.tech/*', '*://*.nntz.tech/*', '*://localhost/*', '*://127.0.0.1/*'] });
       for (const tab of tabs) {
@@ -337,10 +335,7 @@ async function handleAutoConnect() {
               }
             });
             if (results && results[0] && results[0].result && results[0].result.token) {
-              webToken = results[0].result.token;
-              webUser = results[0].result.user;
-              if (results[0].result.origin) apiBase = results[0].result.origin;
-              break;
+              addCandidate(results[0].result.token, results[0].result.user, results[0].result.origin);
             }
           } catch (_) {}
         }
@@ -348,17 +343,26 @@ async function handleAutoConnect() {
     } catch (_) {}
   }
 
-  // 3. Thử đọc từ chrome.cookies nếu chưa có
-  if (!webToken && chrome.cookies) {
-    try {
-      const cookie = await chrome.cookies.get({ url: apiBase, name: 'quizfast_token_v1' });
-      if (cookie && cookie.value) {
-        webToken = decodeURIComponent(cookie.value);
-      }
-    } catch (_) {}
+  // 2. Cookie mirror trên các origin QuizFast đã biết
+  if (chrome.cookies) {
+    const origins = [...new Set([defaultBase, ...candidates.map((c) => c.origin)])];
+    for (const origin of origins) {
+      try {
+        const cookie = await chrome.cookies.get({ url: origin, name: 'quizfast_token_v1' });
+        if (cookie && cookie.value) {
+          addCandidate(decodeURIComponent(cookie.value), null, origin);
+        }
+      } catch (_) {}
+    }
   }
 
-  if (!webToken) {
+  // 3. Token cache từ lần sync content.js trước đó (có thể đã cũ — thử cuối cùng)
+  try {
+    const st = await chrome.storage.local.get(['qfDetectedWebToken', 'qfDetectedWebUser', 'qfDetectedOrigin']);
+    addCandidate(st.qfDetectedWebToken, st.qfDetectedWebUser, st.qfDetectedOrigin);
+  } catch (_) {}
+
+  if (!candidates.length) {
     return {
       ok: false,
       notLoggedIn: true,
@@ -366,28 +370,32 @@ async function handleAutoConnect() {
     };
   }
 
-  // 4. Đổi web access token lấy extension access token chính thức qua /api/extension/pair/quick-token
-  try {
-    const res = await fetch(apiBase + '/api/extension/pair/quick-token', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer ' + webToken,
-      },
-    });
-    if (res.status === 200) {
-      const data = await res.json();
-      if (data && data.access_token) {
-        const username = data.username || (webUser && (webUser.full_name || webUser.username)) || '';
-        await chrome.storage.local.set({
-          qfToken: data.access_token,
-          qfUsername: username,
-          qfApiBase: apiBase,
-        });
-        return { ok: true, username };
+  // 4. Đổi từng token lấy extension token qua quick-token; 401 thì thử nguồn tiếp theo
+  for (const cand of candidates) {
+    try {
+      const res = await fetch(cand.origin + '/api/extension/pair/quick-token', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + cand.token,
+        },
+      });
+      if (res.status === 200) {
+        const data = await res.json();
+        if (data && data.access_token) {
+          const username = data.username || (cand.user && (cand.user.full_name || cand.user.username)) || '';
+          await chrome.storage.local.set({
+            qfToken: data.access_token,
+            qfUsername: username,
+            qfApiBase: cand.origin,
+          });
+          return { ok: true, username };
+        }
       }
-    }
-  } catch (_) {}
+    } catch (_) {}
+  }
+
+  const { token: webToken, user: webUser, origin: apiBase } = candidates[0];
 
   // Fallback 5: Gọi pairStart + claim + poll ngầm không mở tab
   try {
@@ -450,6 +458,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             qfDetectedWebUser: msg.user || null,
             qfDetectedOrigin: msg.origin || DEFAULT_API_BASE,
           });
+        } else {
+          await chrome.storage.local.remove(['qfDetectedWebToken', 'qfDetectedWebUser', 'qfDetectedOrigin']);
         }
         sendResponse({ ok: true });
         return;
@@ -525,7 +535,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return;
       }
       if (msg && msg.type === 'LOGOUT') {
-        await chrome.storage.local.remove(['qfToken', 'qfUsername', 'qfDetectedWebToken', 'qfDetectedWebUser']);
+        await chrome.storage.local.remove([...ACCOUNT_KEYS, ...CONTEXT_KEYS]);
         sendResponse({ ok: true });
         return;
       }
@@ -564,7 +574,7 @@ async function apiAuthed(path, opts) {
     return { ok: false, error: 'Không kết nối được QuizFast.' };
   }
   if (res.status === 401) {
-    await chrome.storage.local.remove(['qfToken', 'qfUsername']);
+    await chrome.storage.local.remove(['qfToken', 'qfUsername', ...CONTEXT_KEYS]);
     return { ok: false, needLogin: true, error: 'Kết nối đã hết hạn. Hãy kết nối lại nhé.' };
   }
   let data = null;

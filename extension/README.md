@@ -2,13 +2,13 @@
 
 Bôi đen từ tiếng Anh trên bất kỳ trang web nào (kể cả trong file PDF) để tra nhanh IPA/nghĩa tiếng Việt và lưu thẳng vào bộ từ QuizFast của bạn.
 
-> Trạng thái: **v1.3.0**. Tra từ bằng dictionaryapi.dev (IPA/loại từ/định nghĩa/đồng nghĩa + tự về từ gốc với từ biến thể), nghĩa Việt + dịch câu bằng MyMemory, có cache theo từ. Kết nối tài khoản bằng **đúng 1 nút bấm** trong popup (phía dưới chạy ngầm phiên kết nối 1 lần, sống 60 giây — người dùng không phải nhập mã nào). Lưu từ qua `POST /api/extension/cards`, vào đúng bộ từ người dùng đã chọn trong popup.
+> Trạng thái: **v1.5.0**. Tra từ bằng dictionaryapi.dev (IPA/loại từ/định nghĩa/đồng nghĩa + tự về từ gốc với từ biến thể), nghĩa Việt + dịch câu bằng MyMemory, có cache theo từ. Kết nối tài khoản **1 chạm ngay trong popup** — tự phát hiện phiên đăng nhập QuizFast từ tab đang mở/cookie, không mở tab mới, không cần nhập mã. Phát âm đa tầng (MP3 từ điển → Google TTS → Web Speech API). Tra từ nhanh, nghe phát âm và quản lý bộ từ ngay trong ô popup. Lưu từ qua `POST /api/extension/cards`, vào đúng bộ từ người dùng đã chọn.
 
 ## Cách dùng
 
 1. Cài extension (mục dưới).
-2. Bấm icon QuizFast trên thanh công cụ → bấm **Kết nối QuizFast**. Trang web QuizFast mở ra, bấm thêm nút **Kết nối** ở đó là xong — kết nối 1 lần, dùng mãi, không cần mật khẩu.
-3. Trong popup, chọn **bộ từ sẽ lưu vào**: thấy mọi bộ từ + số thẻ; bấm **＋ Bộ mới** để tạo bộ mới (đặt tên + chọn thư mục) ngay tại chỗ.
+2. Đăng nhập QuizFast trên web, rồi bấm icon QuizFast trên thanh công cụ → bấm **Kết nối QuizFast**. Extension tự phát hiện tài khoản trong 1 chạm — kết nối 1 lần, dùng mãi, không cần mật khẩu.
+3. Trong popup, chọn **bộ từ sẽ lưu vào**: thấy mọi bộ từ + số thẻ; bấm **＋ Bộ mới** để tạo bộ mới (đặt tên + chọn thư mục) ngay tại chỗ. Có thể tra từ nhanh và nghe phát âm ngay trong popup.
 4. Khi đọc web: bôi đen 1 từ tiếng Anh rồi bấm **Ctrl** → thẻ tra từ hiện ra → bấm **+ Thêm vào QuizFast**. Hoặc **chuột phải → Tra & lưu vào QuizFast** để tra và lưu luôn 1 chạm (chạy được cả trong trình xem PDF của Chrome).
 
 ## Cài đặt

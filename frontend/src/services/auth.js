@@ -81,6 +81,13 @@ export function getCurrentUser() {
   }
 }
 
+function mirrorTokenCookie(token) {
+  try {
+    const secure = typeof location !== 'undefined' && location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `quizfast_token_v1=${encodeURIComponent(token)}; path=/; max-age=31536000; SameSite=Lax${secure}`;
+  } catch (_) {}
+}
+
 export function setAuthSession(token, user) {
   const previousUser = getCurrentUser();
   if (previousUser && user && String(previousUser.id) !== String(user.id)) {
@@ -93,9 +100,7 @@ export function setAuthSession(token, user) {
   }
   if (token) {
     localStorage.setItem(TOKEN_KEY, token);
-    try {
-      document.cookie = `quizfast_token_v1=${encodeURIComponent(token)}; path=/; max-age=31536000; SameSite=Lax`;
-    } catch (_) {}
+    mirrorTokenCookie(token);
   }
   if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
   // Đổi tài khoản không reload → không được kế thừa snapshot/payload sync của user trước
@@ -587,9 +592,7 @@ export async function refreshToken() {
       const data = await res.json().catch(() => null);
       if (data && data.access_token) {
         localStorage.setItem(TOKEN_KEY, data.access_token);
-        try {
-          document.cookie = `quizfast_token_v1=${encodeURIComponent(data.access_token)}; path=/; max-age=31536000; SameSite=Lax`;
-        } catch (_) {}
+        mirrorTokenCookie(data.access_token);
         return data.access_token;
       }
     }

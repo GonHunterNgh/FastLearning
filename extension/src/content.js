@@ -18,14 +18,15 @@
       const token = localStorage.getItem('quizfast_token_v1');
       const userStr = localStorage.getItem('quizfast_user_v1');
       if (token) {
-        document.cookie = `quizfast_token_v1=${encodeURIComponent(token)}; path=/; max-age=31536000; SameSite=Lax`;
-        chrome.runtime.sendMessage({
-          type: 'SYNC_QUIZFAST_ACCOUNT',
-          token,
-          user: userStr ? JSON.parse(userStr) : null,
-          origin: location.origin,
-        });
+        const secure = location.protocol === 'https:' ? '; Secure' : '';
+        document.cookie = `quizfast_token_v1=${encodeURIComponent(token)}; path=/; max-age=31536000; SameSite=Lax${secure}`;
       }
+      chrome.runtime.sendMessage({
+        type: 'SYNC_QUIZFAST_ACCOUNT',
+        token: token || null,
+        user: token && userStr ? JSON.parse(userStr) : null,
+        origin: location.origin,
+      });
     } catch (_) {}
   }
 
@@ -236,7 +237,12 @@
       if (btnEl) btnEl.classList.remove('playing');
     };
 
+    let fellBack = false;
+    let spoke = false;
+
     function tryWebSpeech() {
+      if (spoke) return;
+      spoke = true;
       try {
         if (!window.speechSynthesis) { done(); return; }
         window.speechSynthesis.cancel();
@@ -254,40 +260,31 @@
       }
     }
 
+    function playFallback() {
+      if (fellBack) return;
+      fellBack = true;
+      if (fallbackUrl && fallbackUrl !== primaryUrl) {
+        try {
+          activeAudio = new Audio(fallbackUrl);
+          activeAudio.onended = done;
+          activeAudio.onerror = tryWebSpeech;
+          activeAudio.play().catch(tryWebSpeech);
+        } catch (_) {
+          tryWebSpeech();
+        }
+      } else {
+        tryWebSpeech();
+      }
+    }
+
     if (primaryUrl) {
       try {
         activeAudio = new Audio(primaryUrl);
         activeAudio.onended = done;
-        activeAudio.onerror = () => {
-          if (fallbackUrl && fallbackUrl !== primaryUrl) {
-            try {
-              activeAudio = new Audio(fallbackUrl);
-              activeAudio.onended = done;
-              activeAudio.onerror = tryWebSpeech;
-              activeAudio.play().catch(tryWebSpeech);
-            } catch (_) {
-              tryWebSpeech();
-            }
-          } else {
-            tryWebSpeech();
-          }
-        };
-        activeAudio.play().catch(() => {
-          if (fallbackUrl && fallbackUrl !== primaryUrl) {
-            try {
-              activeAudio = new Audio(fallbackUrl);
-              activeAudio.onended = done;
-              activeAudio.onerror = tryWebSpeech;
-              activeAudio.play().catch(tryWebSpeech);
-            } catch (_) {
-              tryWebSpeech();
-            }
-          } else {
-            tryWebSpeech();
-          }
-        });
+        activeAudio.onerror = playFallback;
+        activeAudio.play().catch(playFallback);
       } catch (_) {
-        tryWebSpeech();
+        playFallback();
       }
     } else {
       tryWebSpeech();

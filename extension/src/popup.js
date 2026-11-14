@@ -24,7 +24,11 @@ function getGoogleTtsUrl(text, lang = 'en') {
 // Phát âm đa tầng: Primary MP3 -> Google Human TTS MP3 -> Web Speech API
 function playAudio(text, primaryUrl, fallbackUrl) {
   stopAudio();
+  let fellBack = false;
+  let spoke = false;
   const tryWebSpeech = () => {
+    if (spoke) return;
+    spoke = true;
     try {
       if (!window.speechSynthesis) return;
       window.speechSynthesis.cancel();
@@ -37,38 +41,29 @@ function playAudio(text, primaryUrl, fallbackUrl) {
       window.speechSynthesis.speak(u);
     } catch (_) {}
   };
+  const playFallback = () => {
+    if (fellBack) return;
+    fellBack = true;
+    if (fallbackUrl && fallbackUrl !== primaryUrl) {
+      try {
+        activeAudio = new Audio(fallbackUrl);
+        activeAudio.onerror = tryWebSpeech;
+        activeAudio.play().catch(tryWebSpeech);
+      } catch (_) {
+        tryWebSpeech();
+      }
+    } else {
+      tryWebSpeech();
+    }
+  };
 
   if (primaryUrl) {
     try {
       activeAudio = new Audio(primaryUrl);
-      activeAudio.onerror = () => {
-        if (fallbackUrl && fallbackUrl !== primaryUrl) {
-          try {
-            activeAudio = new Audio(fallbackUrl);
-            activeAudio.onerror = tryWebSpeech;
-            activeAudio.play().catch(tryWebSpeech);
-          } catch (_) {
-            tryWebSpeech();
-          }
-        } else {
-          tryWebSpeech();
-        }
-      };
-      activeAudio.play().catch(() => {
-        if (fallbackUrl && fallbackUrl !== primaryUrl) {
-          try {
-            activeAudio = new Audio(fallbackUrl);
-            activeAudio.onerror = tryWebSpeech;
-            activeAudio.play().catch(tryWebSpeech);
-          } catch (_) {
-            tryWebSpeech();
-          }
-        } else {
-          tryWebSpeech();
-        }
-      });
+      activeAudio.onerror = playFallback;
+      activeAudio.play().catch(playFallback);
     } catch (_) {
-      tryWebSpeech();
+      playFallback();
     }
   } else if (fallbackUrl) {
     try {
@@ -102,8 +97,19 @@ function optFor(s) {
   return o;
 }
 
+function showConnectExpired(message) {
+  $('view-main').hidden = true;
+  $('view-connect').hidden = false;
+  $('connect-msg').className = 'msg err';
+  $('connect-msg').textContent = message || 'Kết nối đã hết hạn. Hãy kết nối lại nhé.';
+}
+
 async function loadSets() {
   const res = await chrome.runtime.sendMessage({ type: 'SETS_LIST' });
+  if (res && res.needLogin) {
+    showConnectExpired(res.error);
+    return;
+  }
   const sel = $('set-select');
   sel.innerHTML = '';
   if (!res || !res.ok || !Array.isArray(res.sets)) {
@@ -206,13 +212,14 @@ async function doQuickLookup() {
     $('res-example-box').hidden = true;
   }
 
+  $('btn-res-save').hidden = res.mode !== 'word';
   $('btn-res-save').disabled = false;
   $('btn-res-save').textContent = '💾 Lưu vào QuizFast';
   $('quick-save-msg').textContent = '';
   $('quick-result').hidden = false;
 
   // Tự động phát âm từ vừa tra
-  playAudio(res.term || q, res.audioUrl, res.fallbackAudioUrl);
+  playAudio(res.term || q, res.audioUrl, res.audioFallbackUrl);
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -245,7 +252,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // 3. Nút phát âm từ & câu ví dụ
   $('btn-res-audio').addEventListener('click', () => {
     if (!currentLookupResult) return;
-    playAudio(currentLookupResult.term, currentLookupResult.audioUrl, currentLookupResult.fallbackAudioUrl);
+    playAudio(currentLookupResult.term, currentLookupResult.audioUrl, currentLookupResult.audioFallbackUrl);
   });
   $('btn-res-example-audio').addEventListener('click', () => {
     if (!currentLookupResult || !currentLookupResult.example) return;
@@ -263,9 +270,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       type: 'SAVE',
       payload: {
         ...currentLookupResult,
-        targetSetId: $('set-select').value || undefined,
+        setId: $('set-select').value || undefined,
       },
     });
+    if (saveRes && saveRes.needLogin) {
+      showConnectExpired(saveRes.error);
+      return;
+    }
     if (saveRes && saveRes.ok) {
       $('quick-save-msg').className = 'msg ok';
       $('quick-save-msg').textContent = saveRes.duplicate
