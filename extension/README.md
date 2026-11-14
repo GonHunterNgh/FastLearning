@@ -2,14 +2,18 @@
 
 Bôi đen từ tiếng Anh trên bất kỳ trang web nào (kể cả trong file PDF) để tra nhanh IPA/nghĩa tiếng Việt và lưu thẳng vào bộ từ QuizFast của bạn.
 
-> Trạng thái: **v1.5.0**. Tra từ bằng dictionaryapi.dev (IPA/loại từ/định nghĩa/đồng nghĩa + tự về từ gốc với từ biến thể), nghĩa Việt + dịch câu bằng MyMemory, có cache theo từ. Kết nối tài khoản **1 chạm ngay trong popup** — tự phát hiện phiên đăng nhập QuizFast từ tab đang mở/cookie, không mở tab mới, không cần nhập mã. Phát âm đa tầng (MP3 từ điển → Google TTS → Web Speech API). Tra từ nhanh, nghe phát âm và quản lý bộ từ ngay trong ô popup. Lưu từ qua `POST /api/extension/cards`, vào đúng bộ từ người dùng đã chọn.
+> Trạng thái: **v1.6.0**. Tra từ không cần đăng nhập; kết nối tài khoản để lưu. Mặc định lưu một chạm vào bộ **import** trong thư mục **import từ extension**. Hiển thị đủ ba bộ mẫu của tài khoản, số từ thêm hôm nay và số thẻ import còn lưu. Có nút **Ôn bộ vừa lưu** và **Hôm nay ôn gì?**. Khi nguồn từ điển gián đoạn, vẫn thử dịch nghĩa và báo rõ nếu chưa có phiên âm.
 
 ## Cách dùng
 
 1. Cài extension (mục dưới).
-2. Đăng nhập QuizFast trên web, rồi bấm icon QuizFast trên thanh công cụ → bấm **Kết nối QuizFast**. Extension tự phát hiện tài khoản trong 1 chạm — kết nối 1 lần, dùng mãi, không cần mật khẩu.
-3. Trong popup, chọn **bộ từ sẽ lưu vào**: thấy mọi bộ từ + số thẻ; bấm **＋ Bộ mới** để tạo bộ mới (đặt tên + chọn thư mục) ngay tại chỗ. Có thể tra từ nhanh và nghe phát âm ngay trong popup.
-4. Khi đọc web: bôi đen 1 từ tiếng Anh rồi bấm **Ctrl** → thẻ tra từ hiện ra → bấm **+ Thêm vào QuizFast**. Hoặc **chuột phải → Tra & lưu vào QuizFast** để tra và lưu luôn 1 chạm (chạy được cả trong trình xem PDF của Chrome).
+2. Tra ngay trong popup hoặc bôi đen từ trên trang rồi bấm **Ctrl / Cmd**. Bấm nút nghe khi cần phát âm.
+3. Để lưu: đăng nhập QuizFast trên web, bấm **Kết nối QuizFast**, rồi **Lưu vào import**. Thư mục và bộ mặc định được tạo khi lưu lần đầu. Hết phiên chỉ cần kết nối lại; kết quả tra vẫn giữ nguyên.
+4. Chọn **Đổi nơi lưu** nếu muốn dùng bộ khác. Lựa chọn được nhớ riêng theo tài khoản. Bộ “Từ vựng từ web” cũ vẫn giữ nguyên.
+5. Lưu xong bấm **Ôn bộ vừa lưu** hoặc **Hôm nay ôn gì?**. Hai nút mở tab web mới, không thay phiên học đang mở.
+6. **Hôm nay thêm** đếm thẻ mới lưu thành công trong ngày Việt Nam; **Đang lưu** đếm thẻ import còn tồn tại trên tài khoản. Trùng trong cùng bộ không cộng thêm. Số liệu bắt đầu từ bản 1.6; không ước tính thẻ cũ.
+
+Khi cập nhật extension: giải nén gói mới, tải lại tiện ích trong trang quản lý và tải lại các tab đang đọc. Backend và web cần cập nhật cùng bản 1.6 để có thư viện mẫu, thống kê và điều hướng mới.
 
 ## Cài đặt
 

@@ -38,11 +38,13 @@ import {
   logout,
   syncUserData,
   fetchUserData,
+  bootstrapLibrary,
   processOfflineSyncQueue,
   fetchSharedSet,
   fetchAllUsers,
   checkApprovalStatus,
 } from './services/auth';
+import { parseExtensionLaunch } from './services/extensionLaunch';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { kokoroClient } from './services/kokoroClient';
 import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary, getGlobalDueCards } from './services/srsEngine';
@@ -421,13 +423,16 @@ export default function App() {
 
   const { confirmDialog } = useConfirm();
   const handledShareParamRef = useRef(false);
+  const [extensionLaunch] = useState(() => parseExtensionLaunch(window.location.search));
+  const [libraryReadyUserId, setLibraryReadyUserId] = useState(null);
+  const extensionLaunchHandled = useRef(false);
 
   // Share Set & Notification Link URL Parameter Detection
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       const shareId = params.get('open_set') || params.get('share_set') || params.get('set') || params.get('set_id');
-      if (!shareId || handledShareParamRef.current) return;
+      if (!shareId || handledShareParamRef.current || extensionLaunch) return;
 
       const clearShareParam = () => {
         handledShareParamRef.current = true;
@@ -597,7 +602,8 @@ export default function App() {
       const token = localStorage.getItem('quizfast_token_v1');
       const user = localStorage.getItem('quizfast_user_v1');
       if (!token || !user) {
-        window.location.replace('/?auth=login');
+        const returnUrl = extensionLaunch ? `&returnUrl=${encodeURIComponent(window.location.pathname + window.location.search)}` : '';
+        window.location.replace('/?auth=login' + returnUrl);
       }
     } catch {
       window.location.replace('/?auth=login');
@@ -620,14 +626,23 @@ export default function App() {
   useEffect(() => {
     if (!currentUser) return;
 
-    // 1. Fetch user data from database
-    fetchUserData()
+    setLibraryReadyUserId(null);
+    let disposed = false;
+    bootstrapLibrary({sets:getSets(currentUser.id),deletedSetIds:getDeletedSetIds(currentUser.id),deletedFolderIds:getDeletedFolderIds(currentUser.id)})
+      .then(() => fetchUserData())
       .then(async (cloudData) => {
+        if (disposed) return;
         // Dọn hàng đợi offline còn tồn từ phiên trước (sync fail rồi đóng tab):
         // đặt sau khi fetchUserData resolve để snapshot đã nạp ở nhánh 200,
         // delta của lần đẩy queue tính đúng cả phần đã xóa. Hàng đợi rỗng thì
         // hàm tự return ngay, không tốn request.
-        await processOfflineSyncQueue();
+        const recovered = await processOfflineSyncQueue();
+        if (disposed) return;
+        if (recovered?.conflict) return;
+        if (recovered?.success && recovered.payload) {
+          cloudData = {...cloudData,...recovered.payload,unchanged:false};
+        }
+        setLibraryReadyUserId(currentUser.id);
         const currentLocalSets = getSets(currentUser.id);
         const localDeletedFolderIds = new Set(getDeletedFolderIds(currentUser.id));
         const currentLocalFolders = getFolders(currentUser.id).filter((f) => f && f.id && !localDeletedFolderIds.has(f.id));
@@ -675,11 +690,7 @@ export default function App() {
 
           // Cung cấp các bộ từ mẫu (DEFAULT_GUEST_SETS) để người dùng luôn có sẵn 2-3 bộ từ demo luyện tập (trừ khi đã bấm xóa)
           const userDeletedSetIds = new Set(getDeletedSetIds(currentUser?.id));
-          const availableDemoSets = DEFAULT_GUEST_SETS.filter(
-            (s) => !userDeletedSetIds.has(s.id) && !cloudSetIds.has(s.id)
-          );
-
-          const rawMergedSets = [...cloudSets, ...localOnlySets, ...availableDemoSets];
+          const rawMergedSets = [...cloudSets.filter(s => !userDeletedSetIds.has(s.id)), ...localOnlySets];
           const { sanitized: mergedSets, hasModifications: hasCleanMods } = sanitizeSetsData(rawMergedSets);
 
           // Giữ lại thư mục local do người dùng tự tạo (loại trừ thư mục mẫu 'folder-demo')
@@ -694,29 +705,6 @@ export default function App() {
             const combinedSetIds = Array.from(new Set([...(cf.setIds || []), ...matchingLocal.setIds]));
             return { ...cf, setIds: combinedSetIds };
           }).concat(localOnlyFolders);
-
-          // Đảm bảo Thư mục Mẫu (folder-demo) luôn hiển thị chứa các bộ từ demo cho người dùng (trừ khi đã bị xóa)
-          if (!localDeletedFolderIds.has('folder-demo') && availableDemoSets.length > 0) {
-            const existingDemoFolder = rawMergedFolders.find((f) => f.id === 'folder-demo');
-            if (!existingDemoFolder) {
-              const demoFolder = {
-                id: 'folder-demo',
-                name: 'Thư mục Mẫu',
-                color: '#7282ff',
-                setIds: availableDemoSets.map((s) => s.id),
-                createdAt: new Date().toISOString(),
-              };
-              rawMergedFolders = [demoFolder, ...rawMergedFolders];
-            } else {
-              rawMergedFolders = rawMergedFolders.map((f) => {
-                if (f.id === 'folder-demo') {
-                  const combined = Array.from(new Set([...(f.setIds || []), ...availableDemoSets.map((s) => s.id)]));
-                  return { ...f, setIds: combined };
-                }
-                return f;
-              });
-            }
-          }
 
           const mergedFolders = migrateAndEnsureFolders(mergedSets, rawMergedFolders);
 
@@ -776,6 +764,7 @@ export default function App() {
         })
         .catch(() => {});
     }
+    return () => { disposed = true; };
   }, [currentUser?.id]);
 
   // Đổi account (login/logout/register) → nạp lại streak của đúng account,
@@ -1482,10 +1471,7 @@ export default function App() {
 
     // Track deleted set id so guest/admin auto-inject never resurrects it
     try {
-      const raw = localStorage.getItem('quizlet_deleted_set_ids_v1');
-      const arr = raw ? JSON.parse(raw) : [];
-      if (!arr.includes(targetSet.id)) arr.push(targetSet.id);
-      localStorage.setItem('quizlet_deleted_set_ids_v1', JSON.stringify(arr));
+      addDeletedSetId(targetSet.id, currentUser?.id);
     } catch {}
 
     setSets(remainingSets);
@@ -2124,6 +2110,38 @@ export default function App() {
     setIsDailyGreetingOpen(false);
     scrollToTop();
   }, [todayStr, scrollToTop]);
+
+  useEffect(() => {
+    const merged = event => {
+      if (String(event.detail.userId) !== String(currentUser?.id)) return;
+      const {sets:nextSets,folders:nextFolders}=event.detail;
+      setsRef.current=nextSets;foldersRef.current=nextFolders;
+      setSets(nextSets);setFolders(nextFolders);
+      saveSets(nextSets,currentUser.id);saveFolders(nextFolders,currentUser.id);
+    };
+    window.addEventListener('sync:merged',merged);
+    return () => window.removeEventListener('sync:merged',merged);
+  },[currentUser?.id]);
+
+  useEffect(() => {
+    if (!extensionLaunch || extensionLaunchHandled.current || !currentUser || libraryReadyUserId !== currentUser.id) return;
+    extensionLaunchHandled.current=true;
+    if(extensionLaunch.kind==='today') {
+      setIsDailyGreetingOpen(true);
+      openModal(MODAL_IDS.DAILY_DUE_GREETING);
+    } else {
+      const set=setsRef.current.find(s=>s.id===extensionLaunch.setId);
+      if(set) {
+        setActiveId(set.id);setActiveSetId(set.id);setShowLibrary(false);
+        setActiveMode('learn');setActiveStudyMode('learn');
+        sessionStorage.setItem('quizfast_greeting_dismissed','true');setIsDailyGreetingOpen(false);
+        scrollToTop();
+      } else toast('Bộ từ không có trong tài khoản đang đăng nhập hoặc đã bị xoá.',{type:'error'});
+    }
+    const url=new URL(window.location.href);
+    for(const key of ['source','study','review','open_set']) url.searchParams.delete(key);
+    window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash);
+  },[extensionLaunch,currentUser,libraryReadyUserId,setIsDailyGreetingOpen,scrollToTop,openModal]);
 
   const handleCloseDailyGreeting = () => {
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');

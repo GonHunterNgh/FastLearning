@@ -3,6 +3,8 @@
 > Format: `- [YYYY-MM-DD] [Scope/Module] Root Cause -> Fix & Prevention`
 > Rule: Check this file before making changes in these areas. Never repeat the same mistake.
 
+- [2026-11-15] [Extension/Lookup & Library] Scroll capture + delayed callbacks closed/reopened lookup; demo sets were excluded from sync; stale whole-set writes dropped imports -> generation guards, auth-independent lookup, shared account bootstrap and revision-checked sync; verify the native action popup (tab preview misses Chrome autosizing).
+
 ## Multi-Agent & Tri-Brain Orchestration
 - [2026-11-14] [Frontend Refactoring / Modal Manager & Source-Grep Tests] Khi rút ruột 12 modal từ App.jsx sang DialogStack.jsx và modalRegistry.js, các file test kiểm tra source code (test_help_modal.test.js, test_import_modal_progress.test.js, test_batch_quizlet_import.test.js) kiểm tra chuỗi tĩnh -> Cập nhật đường dẫn file import trong test sang DialogStack.jsx theo đúng R2-6 hoặc giữ nguyên comment/binding tương thích trong modalProps; đồng thời tránh static import .jsx trong các module .js để Node ESM test runner không bị lỗi ERR_UNKNOWN_FILE_EXTENSION.
 - [2026-11-13] [Sync Script & Admin Tools / Data Migration Guard] `find_user` dùng `LIKE %term%` khớp lỏng và `--execute` thiếu xác nhận interactive dễ làm chuyển nhầm/xóa nhầm data người dùng -> Chỉ dùng exact match trên username/email/id, bắt buộc nhập `CONFIRM`/`yes` hoặc truyền cờ `--confirm`/`--yes` khi non-interactive, và mặc định an toàn là `--check`.

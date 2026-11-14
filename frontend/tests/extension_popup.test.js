@@ -115,6 +115,8 @@ test('TDD: popup SAVE payload mang setId của dropdown (không phải targetSet
   const h = loadPopup({ router: baseRouter() });
   await openMainView(h);
   h.el('set-select').value = 's2';
+  h.el('set-select').dispatch('change');
+  await flush();
   await lookup(h);
   h.el('btn-res-save').dispatch('click');
   await flush();
@@ -127,6 +129,8 @@ test('TDD: popup dùng audioFallbackUrl làm tier-2 khi MP3 chính lỗi', async
   const h = loadPopup({ router: baseRouter() });
   await openMainView(h);
   await lookup(h);
+  assert.equal(h.audioInstances.length, 0, 'lookup must not autoplay');
+  h.el('btn-res-audio').dispatch('click');
   assert.equal(h.audioInstances[0].url, WORD_RESULT.audioUrl);
   h.audioInstances[0].onerror();
   await flush();
@@ -140,6 +144,8 @@ test('TDD: fallback chỉ chạy MỘT lần khi cả onerror lẫn play().catch
   const h = loadPopup({ router: baseRouter(), audioBehavior: () => 'reject' });
   await openMainView(h);
   await lookup(h);
+  h.el('btn-res-audio').dispatch('click');
+  await flush();
   const primary = h.audioInstances[0];
   primary.onerror();
   await flush();
@@ -158,7 +164,9 @@ test('TDD: SETS_LIST trả needLogin thì quay về view-connect kèm thông bá
   });
   await openMainView(h);
   assert.equal(h.el('view-connect').hidden, false, 'phải hiện lại màn hình kết nối');
-  assert.equal(h.el('view-main').hidden, true, 'không được kẹt ở màn hình chính với dropdown rỗng');
+  assert.equal(h.el('view-main').hidden, false, 'hết phiên lưu không được ẩn ô tra từ');
+  await lookup(h);
+  assert.equal(h.el('quick-result').hidden, false);
   assert.match(h.el('connect-msg').textContent, /hết hạn/i);
 });
 

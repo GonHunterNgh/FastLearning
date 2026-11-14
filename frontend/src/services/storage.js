@@ -59,11 +59,15 @@ export function clearUserData(userId = null) {
   localStorage.removeItem(getUserFoldersKey(uid));
   localStorage.removeItem(getUserActiveSetKey(uid));
   localStorage.removeItem(getUserDeletedFoldersKey(uid));
+  localStorage.removeItem(getUserDeletedSetsKey(uid));
   // Đồng thời dọn dẹp khóa cũ nếu có
-  localStorage.removeItem(STORAGE_KEY_SETS);
-  localStorage.removeItem(STORAGE_KEY_FOLDERS);
-  localStorage.removeItem(STORAGE_KEY_ACTIVE);
-  localStorage.removeItem(STORAGE_KEY_DELETED_FOLDERS);
+  if (uid === 'guest') {
+    localStorage.removeItem(STORAGE_KEY_SETS);
+    localStorage.removeItem(STORAGE_KEY_FOLDERS);
+    localStorage.removeItem(STORAGE_KEY_ACTIVE);
+    localStorage.removeItem(STORAGE_KEY_DELETED_FOLDERS);
+    localStorage.removeItem('quizlet_deleted_set_ids_v1');
+  }
 }
 
 export const AUXILIARY_CACHE_KEYS = [
@@ -183,7 +187,12 @@ export function safeSetItem(key, value) {
       }
 
       // Escalation Level 2: If key is critical (sets or folders), prune non-essential session progress
-      if (key === STORAGE_KEY_SETS || key === STORAGE_KEY_FOLDERS) {
+      const isCriticalDataKey =
+        key === STORAGE_KEY_SETS ||
+        key === STORAGE_KEY_FOLDERS ||
+        (typeof key === 'string' && (key.startsWith('quizfast_sets_u_') || key.startsWith('quizfast_folders_u_')));
+
+      if (isCriticalDataKey) {
         try {
           localStorage.removeItem(STORAGE_KEY_SESSION_PROGRESS);
         } catch {}
@@ -276,42 +285,47 @@ export function getSets(userId = null) {
     const isLoggedIn = uid !== 'guest';
 
     // Deleted set ids tracked so auto-inject (guest) never resurrects them
-    let deletedIds = new Set();
-    try {
-      const rawDeleted = localStorage.getItem('quizlet_deleted_set_ids_v1');
-      if (rawDeleted) deletedIds = new Set(JSON.parse(rawDeleted));
-    } catch {}
+    const deletedIds = new Set(getDeletedSetIds(uid));
 
     // 1. Phân vùng Khách (Guest Partition)
     if (!isLoggedIn) {
       const guestKey = getUserSetsKey('guest');
-      let raw = localStorage.getItem(guestKey);
-      if (!raw) {
-        raw = localStorage.getItem(STORAGE_KEY_SETS);
+      const raw = localStorage.getItem(guestKey);
+      // Truly absent data (first launch ever as guest): seed defaults respecting tombstones
+      if (raw === null) {
+        const seeded = DEFAULT_GUEST_SETS.filter((s) => !deletedIds.has(s.id));
+        saveSets(seeded, 'guest');
+        return seeded;
       }
-      if (!raw) {
-        saveSets(DEFAULT_GUEST_SETS, 'guest');
-        return DEFAULT_GUEST_SETS;
-      }
+
       let parsed = json_safe_parse(raw);
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        saveSets(DEFAULT_GUEST_SETS, 'guest');
-        return DEFAULT_GUEST_SETS;
+      if (!Array.isArray(parsed)) {
+        return [];
       }
-      const guestIds = new Set(DEFAULT_GUEST_SETS.map((s) => s.id).filter((id) => !deletedIds.has(id)));
-      const filtered = parsed.filter((s) => guestIds.has(s.id));
-      const availableGuest = DEFAULT_GUEST_SETS.filter((s) => !deletedIds.has(s.id));
-      if (filtered.length === availableGuest.length && availableGuest.length > 0) {
-        const kokoroInFiltered = filtered.find((s) => s.id === 'set-kokoro-trial');
-        if (kokoroInFiltered && (kokoroInFiltered.cards?.length < 15 || kokoroInFiltered.title.includes('Cache'))) {
-          return availableGuest;
+
+      // Valid empty remains empty: if guest intentionally cleared/deleted all sets
+      if (parsed.length === 0) {
+        return [];
+      }
+
+      // Auto-clean sets and cards (Sheet title recovery, IPA unsticking, bracketed IPA extraction, deterministic ID normalization)
+      const { sanitized, hasModifications } = sanitizeSetsData(parsed);
+      let guestSets = sanitized;
+
+      // Filter out any sets that match guest tombstones
+      if (deletedIds.size > 0) {
+        const beforeTombstones = guestSets.length;
+        guestSets = guestSets.filter((s) => s && s.id && !deletedIds.has(s.id));
+        if (guestSets.length !== beforeTombstones) {
+          hasModifications = true;
         }
-        return filtered;
       }
-      if (availableGuest.length === 0) {
-        return filtered;
+
+      if (hasModifications) {
+        saveSets(guestSets, 'guest');
       }
-      return availableGuest;
+
+      return guestSets;
     }
 
     // 2. Phân vùng Tài khoản đã đăng nhập (Strict User Namespacing)
@@ -340,11 +354,36 @@ export function getSets(userId = null) {
   }
 }
 
+export function deterministicSetId(set, index = 0) {
+  const cardsSample = Array.isArray(set?.cards)
+    ? set.cards.slice(0, 5).map((c) => c?.term || '').join('|')
+    : '';
+  const seed = `${set?.title || ''}:${cardsSample}:${index}`;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < seed.length; i++) {
+    hash ^= seed.charCodeAt(i);
+    hash = (hash * 0x01000193) >>> 0;
+  }
+  const hex = hash.toString(16).padStart(8, '0');
+  return `set_repaired_${hex}`;
+}
+
 export function sanitizeSetsData(sets) {
   if (!Array.isArray(sets)) return { sanitized: [], hasModifications: sets != null };
   let hasModifications = false;
 
-  const validSets = sets.filter((s) => s && typeof s === 'object' && s.id);
+  const validSets = [];
+  for (let idx = 0; idx < sets.length; idx++) {
+    const s = sets[idx];
+    if (!s || typeof s !== 'object') continue;
+    let item = s;
+    if (!item.id) {
+      hasModifications = true;
+      item = { ...item, id: deterministicSetId(item, idx) };
+    }
+    validSets.push(item);
+  }
+
   if (validSets.length !== sets.length) {
     hasModifications = true;
   }
@@ -353,10 +392,6 @@ export function sanitizeSetsData(sets) {
     let setChanged = false;
     let newTitle = set.title;
 
-    if (set.id === 'set-kokoro-trial' && (set.title !== KOKORO_TRIAL_SET.title || !Array.isArray(set.cards) || set.cards.length < 15)) {
-      hasModifications = true;
-      return { ...set, title: KOKORO_TRIAL_SET.title, description: KOKORO_TRIAL_SET.description, cards: KOKORO_TRIAL_SET.cards };
-    }
 
     // 1. Resolve clean title using resolveSetDisplayName (strips [quizlet:...], recovers Sheet title from description/sheetTitle)
     const cleanTitle = resolveSetDisplayName(set);
@@ -571,8 +606,8 @@ export function getAppSettings() {
       parsed.groqApiKey = parsed.opencodeApiKey;
     }
 
-    // Auto policy ngầm trong trình duyệt: Luôn kích hoạt offline TTS nếu chưa tắt tường minh
-    if (isBrowser && (parsed.useLocalKokoroTTS === undefined || parsed.useLocalKokoroTTS === false)) {
+    // Auto policy ngầm trong trình duyệt: Luôn kích hoạt offline TTS nếu chưa tắt tường minh (chỉ default khi undefined, tôn trọng explicit false)
+    if (isBrowser && parsed.useLocalKokoroTTS === undefined) {
       parsed.useLocalKokoroTTS = true;
     }
 
@@ -761,7 +796,7 @@ export function getDeletedFolderIds(userId = null) {
   try {
     const uid = getEffectiveUserId(userId);
     const key = getUserDeletedFoldersKey(uid);
-    const raw = localStorage.getItem(key) || (uid === 'guest' ? localStorage.getItem(STORAGE_KEY_DELETED_FOLDERS) : null);
+    const raw = localStorage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -778,7 +813,6 @@ export function addDeletedFolderId(folderId, userId = null) {
     if (!list.includes(folderId)) {
       list.push(folderId);
       safeSetItem(getUserDeletedFoldersKey(uid), list);
-      safeSetItem(STORAGE_KEY_DELETED_FOLDERS, list);
     }
   } catch {}
 }
@@ -789,7 +823,6 @@ export function unmarkDeletedFolderId(folderId, userId = null) {
     const uid = getEffectiveUserId(userId);
     const list = getDeletedFolderIds(uid).filter((id) => id !== folderId);
     safeSetItem(getUserDeletedFoldersKey(uid), list);
-    safeSetItem(STORAGE_KEY_DELETED_FOLDERS, list);
   } catch {}
 }
 
@@ -797,7 +830,7 @@ export function getDeletedSetIds(userId = null) {
   try {
     const uid = getEffectiveUserId(userId);
     const key = getUserDeletedSetsKey(uid);
-    const raw = localStorage.getItem(key) || localStorage.getItem('quizlet_deleted_set_ids_v1');
+    const raw = localStorage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -814,7 +847,6 @@ export function addDeletedSetId(setId, userId = null) {
     if (!list.includes(setId)) {
       list.push(setId);
       safeSetItem(getUserDeletedSetsKey(uid), list);
-      safeSetItem('quizlet_deleted_set_ids_v1', list);
     }
   } catch {}
 }
@@ -824,8 +856,8 @@ export function getFolders(userId = null) {
     const uid = getEffectiveUserId(userId);
     if (uid === 'guest') {
       const guestKey = getUserFoldersKey('guest');
-      let raw = localStorage.getItem(guestKey) || localStorage.getItem(STORAGE_KEY_FOLDERS);
-      if (!raw) {
+      const raw = localStorage.getItem(guestKey);
+      if (raw === null) {
         return [{
           id: 'folder-demo',
           name: 'Thư mục Mẫu',
@@ -835,7 +867,12 @@ export function getFolders(userId = null) {
         }];
       }
       const parsed = json_safe_parse(raw);
-      return Array.isArray(parsed) && parsed.length > 0 ? parsed : [];
+      const folders = Array.isArray(parsed) ? parsed : [];
+      const deletedIds = new Set(getDeletedFolderIds(uid));
+      if (deletedIds.size > 0) {
+        return folders.filter((f) => f && f.id && !deletedIds.has(f.id));
+      }
+      return folders;
     }
 
     const key = getUserFoldersKey(uid);

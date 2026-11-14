@@ -15,6 +15,8 @@ function loadContent({ token = null, protocol = 'https:', router = () => ({ ok: 
   const audioInstances = [];
   const speech = { speaking: false, count: 0, cancel() {}, getVoices: () => [], speak() { this.count += 1; } };
   const docHandlers = {};
+  const winHandlers = {};
+  const pending = [];
   const storageData = new Map();
   if (token) storageData.set('quizfast_token_v1', token);
   storageData.set('quizfast_user_v1', JSON.stringify({ id: 'u1', username: 'learner' }));
@@ -72,7 +74,9 @@ function loadContent({ token = null, protocol = 'https:', router = () => ({ ok: 
       speechSynthesis: speech,
       innerWidth: 1280,
       innerHeight: 800,
-      addEventListener() {},
+      scrollX: 0, scrollY: 0,
+      requestAnimationFrame: fn => fn(),
+      addEventListener(type, fn) { (winHandlers[type] ||= []).push(fn); },
       getSelection: () => ({
         isCollapsed: false,
         rangeCount: 1,
@@ -92,7 +96,7 @@ function loadContent({ token = null, protocol = 'https:', router = () => ({ ok: 
         sendMessage: (msg, cb) => {
           sent.push(msg);
           const r = router(msg);
-          if (cb) { cb(r); return undefined; }
+          if (cb) { if (r === 'pending') pending.push(cb); else cb(r); return undefined; }
           return Promise.resolve(r);
         },
         onMessage: { addListener() {} },
@@ -108,11 +112,33 @@ function loadContent({ token = null, protocol = 'https:', router = () => ({ ok: 
   vm.createContext(sandbox);
   vm.runInContext(contentSource, sandbox);
   return {
-    sent, audioInstances, speech, speakBtn, shadow,
+    sent, audioInstances, speech, speakBtn, shadow, hostEl,
+    respond: res => pending.shift()(res),
+    fireWindow: type => (winHandlers[type] || []).forEach(fn => fn({})),
+
     fireDoc: (type, ev) => (docHandlers[type] || []).forEach((fn) => fn(ev)),
     getCookie: () => sandbox.document.cookie,
   };
 }
+
+test('scroll keeps lookup visible and a closed request cannot reopen it', () => {
+  const h = loadContent({ router: msg => msg.type === 'LOOKUP' ? 'pending' : {ok:true} });
+  h.fireDoc('keydown', {key:'Control'});
+  h.fireDoc('keyup', {key:'Control'});
+  assert.equal(h.hostEl.style.display, 'block');
+  h.fireWindow('scroll');
+  assert.equal(h.hostEl.style.display, 'block');
+  h.fireDoc('keydown', {key:'Escape'});
+  h.respond({ok:true, mode:'word', term:'hello', meaningVi:'xin chào'});
+  assert.equal(h.hostEl.style.display, 'none');
+});
+
+test('invalidated context shows reload guidance instead of stuck loading', () => {
+  const h = loadContent({router: msg => { if (msg.type === 'LOOKUP') throw new Error('Extension context invalidated.'); return {ok:true}; }});
+  h.fireDoc('keydown', {key:'Control'});
+  assert.doesNotThrow(() => h.fireDoc('keyup', {key:'Control'}));
+  assert.match(h.shadow.innerHTML, /Tải lại trang/);
+});
 
 const WORD_RESULT = {
   ok: true,

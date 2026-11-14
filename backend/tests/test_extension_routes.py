@@ -359,10 +359,12 @@ def test_pair_quick_token_flow(auth_user):
     sets_data = res_sets.json()
     assert sets_data["ok"] is True
     assert isinstance(sets_data["sets"], list)
-    assert len(sets_data["sets"]) >= 1  # Phải luôn có ít nhất 1 bộ từ (tự tạo nếu trống)
+    assert sets_data['sets'] == []
+    seeded = client.post('/api/extension/bootstrap', headers={'Authorization': f'Bearer {ext_token}'})
+    assert len(seeded.json()['sets']) == 3
 
 
-def test_list_extension_sets_auto_creates_default_set_when_empty():
+def test_list_extension_sets_is_read_only_when_empty():
     client = TestClient(app)
     db = SessionLocal()
     # Tạo một user mới tinh chưa có bộ từ nào
@@ -385,8 +387,8 @@ def test_list_extension_sets_auto_creates_default_set_when_empty():
     assert res.status_code == 200
     data = res.json()
     assert data["ok"] is True
-    assert len(data["sets"]) == 1
-    assert data["sets"][0]["title"] == "Từ vựng từ web"
-    assert data["sets"][0]["cards"] == 0
+    assert data['sets'] == []
+    assert data['defaultTarget']['setTitle'] == 'import'
+    assert data['defaultTarget']['setId'] is None
 
 

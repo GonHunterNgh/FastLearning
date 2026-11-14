@@ -1,0 +1,45 @@
+import hashlib
+import json
+
+from fastapi import HTTPException
+from models import ExtensionImport, Folder, StudySet
+from services.default_library import read_list
+
+
+def revision(row):
+    if isinstance(row, StudySet):
+        value = [row.title, row.description or '', read_list(row.cards), bool(row.is_shared)]
+    else:
+        value = [row.name, row.color or '', read_list(row.set_ids)]
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def library_revisions(db, user_id):
+    return {
+        'setRevisions': {s.id: revision(s) for s in db.query(StudySet).filter_by(user_id=user_id)},
+        'folderRevisions': {f.id: revision(f) for f in db.query(Folder).filter_by(user_id=user_id)},
+    }
+
+
+def guard_revisions(db, user_id, payload):
+    sets = {s.id: s for s in db.query(StudySet).filter_by(user_id=user_id)}
+    folders = {f.id: f for f in db.query(Folder).filter_by(user_id=user_id)}
+    imported = {str(r.card_id) for r in db.query(ExtensionImport).filter_by(user_id=user_id)}
+    protected_sets = {s.id for s in sets.values() if any(isinstance(c, dict) and str(c.get('id')) in imported for c in read_list(s.cards))}
+    protected_folders = {f.id for f in folders.values() if protected_sets.intersection(read_list(f.set_ids))}
+    conflicts = []
+    for rows, changed, deleted, expected, protected in [
+        (sets, payload.sets, payload.deleted_set_ids, payload.expectedSetRevisions, protected_sets),
+        (folders, payload.folders, payload.deleted_folder_ids, payload.expectedFolderRevisions, protected_folders),
+    ]:
+        for key in {str(x.get('id')) for x in changed} | set(deleted):
+            row = rows.get(key)
+            if key in expected:
+                actual = revision(row) if row else None
+                if expected[key] != actual:
+                    conflicts.append(key)
+            elif row and key in protected:
+                conflicts.append(key)
+    if conflicts:
+        raise HTTPException(409, {'code': 'SYNC_CONFLICT', 'ids': conflicts,
+                                  'message': 'Bộ từ đã thay đổi trên thiết bị khác. Tải dữ liệu mới trước khi đồng bộ.'})

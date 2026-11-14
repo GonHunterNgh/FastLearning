@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, BigInteger, String, Boolean, DateTime, Text, ForeignKey, LargeBinary
+from sqlalchemy import Column, Integer, BigInteger, String, Boolean, DateTime, Text, ForeignKey, LargeBinary, UniqueConstraint, Index
 from sqlalchemy.orm import relationship
 from database import Base, engine
 
@@ -31,11 +31,23 @@ class User(Base):
     last_reminder_sent_slots = Column(String(64), nullable=True) # "YYYY-MM-DD|HH:MM,HH:MM"
     created_at = Column(DateTime, default=utcnow)
 
+    extension_imports = relationship('ExtensionImport', back_populates='user', cascade='all, delete-orphan')
     sets = relationship("StudySet", back_populates="owner", cascade="all, delete-orphan")
     folders = relationship("Folder", back_populates="owner", cascade="all, delete-orphan")
     activity_logs = relationship("UserActivityLog", back_populates="user", cascade="all, delete-orphan")
     push_subscriptions = relationship("PushSubscription", back_populates="user", cascade="all, delete-orphan")
     feedbacks = relationship("Feedback", back_populates="user", cascade="all, delete-orphan")
+
+class ExtensionImport(Base):
+    __tablename__ = 'extension_imports'
+    __table_args__ = (UniqueConstraint('user_id', 'card_id'), Index('ix_extension_import_user_date', 'user_id', 'created_at'))
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    card_id = Column(String(100), nullable=False)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    user = relationship('User', back_populates='extension_imports')
+
 
 class StudySet(Base):
     __tablename__ = "study_sets"

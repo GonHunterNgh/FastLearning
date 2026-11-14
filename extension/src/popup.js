@@ -1,9 +1,224 @@
-// QuizFast Extension — Popup (v1.5.0)
-// Thao tác trọn vẹn trong ô nhỏ: Kết nối 1 chạm tự động phát hiện, Tra từ nhanh, Nghe phát âm đa tầng, Quản lý bộ từ.
+// QuizFast Extension — Popup
 const $ = (id) => document.getElementById(id);
 let lastSets = [];
 let activeAudio = null;
 let currentLookupResult = null;
+let folders = [];
+let target = { setId: '', setTitle: 'import' };
+let lastSavedId = null;
+let lookupSeq = 0;
+let sessionSeq = 0;
+let pendingText = '';
+
+async function request(message) {
+  try { return await chrome.runtime.sendMessage(message); }
+  catch (_) { return { ok: false, error: 'Extension vừa được cập nhật. Đóng ô này rồi mở lại để tiếp tục.' }; }
+}
+
+function updateStats(stats) {
+  if (stats) $('stats').textContent = `Hôm nay thêm ${stats.todayAdded} từ · Đang lưu ${stats.retained} từ`;
+}
+
+function updateTarget() {
+  $('destination-label').textContent = target.setId ? target.setTitle : 'import từ extension / import';
+  $('btn-res-save').textContent = `Lưu vào ${target.setTitle || 'import'}`;
+}
+
+function showConnection(auth) {
+  $('view-main').hidden = false;
+  $('view-connect').hidden = !!auth?.loggedIn;
+  $('view-account').hidden = !auth?.loggedIn;
+  $('who').textContent = auth?.username || '';
+  if (auth?.needLogin) $('connect-msg').textContent = auth.error || 'Kết nối lại để lưu. Bạn vẫn có thể tra từ.';
+}
+
+function renderSets() {
+  const select = $('set-select');
+  select.innerHTML = '';
+  const option = (id, title) => { const el = document.createElement('option'); el.value = id; el.textContent = title; return el; };
+  select.appendChild(option('', 'import từ extension / import (mặc định)'));
+  const search = $('set-search').value.trim().toLocaleLowerCase();
+  const matches = lastSets.filter(s => s.title.toLocaleLowerCase().includes(search));
+  const grouped = new Set();
+  for (const folder of folders) {
+    const members = matches.filter(s => (s.folderIds || []).includes(folder.id));
+    if (!members.length) continue;
+    const group = document.createElement('optgroup'); group.label = folder.name;
+    for (const s of members) { group.appendChild(option(s.id, `${s.title} (${s.cards} từ)`)); grouped.add(s.id); }
+    select.appendChild(group);
+  }
+  for (const s of matches.filter(s => !grouped.has(s.id))) select.appendChild(option(s.id, `${s.title} (${s.cards} từ)`));
+  select.value = target.setId || '';
+  const folderSelect = $('new-set-folder'); folderSelect.innerHTML = '';
+  folderSelect.appendChild(option('', 'import từ extension'));
+  for (const f of folders) folderSelect.appendChild(option(f.id, f.name));
+}
+
+async function loadSets() {
+  const seq = sessionSeq;
+  const res = await request({ type: 'SETS_LIST' });
+  if (seq !== sessionSeq) return;
+  if (!res?.ok || !Array.isArray(res.sets)) {
+    if (res?.needLogin) showConnection(res);
+    $('set-msg').textContent = res?.error || 'Chưa tải được thư viện. Bấm Tải lại danh sách.';
+    return;
+  }
+  lastSets = res.sets; folders = res.folders || [];
+  updateStats(res.stats);
+  const selected = await request({type:'TARGET_GET'});
+  if (seq !== sessionSeq) return;
+  if (selected?.ok) target = selected;
+  renderSets(); updateTarget();
+  $('set-msg').textContent = target.setId && !lastSets.some(s => s.id === target.setId)
+    ? 'Bộ đã chọn không còn tồn tại. Chọn lại hoặc dùng bộ import.' : '';
+}
+
+async function persistDraft() {
+  try { await chrome.storage.session.set({ qfLookupDraft: { text: $('quick-input').value, result: currentLookupResult, lastSavedId } }); } catch (_) {}
+}
+
+function renderResult(res) {
+  currentLookupResult = res;
+  $('res-term').textContent = res.term || res.original || $('quick-input').value;
+  $('res-pos').textContent = res.posLabel || '';
+  $('res-ipa').textContent = res.ipa || (res.mode === 'word' ? 'Chưa có phiên âm' : '');
+  $('res-meaning').textContent = res.meaningVi || res.translation || res.definitionEn || '';
+  $('res-def').textContent = res.definitionEn && res.definitionEn !== res.meaningVi ? res.definitionEn : '';
+  $('res-example-box').hidden = !res.example;
+  $('res-example').textContent = res.example || '';
+  $('res-example-vi').textContent = res.exampleVi || '';
+  $('btn-res-save').hidden = res.mode !== 'word';
+  $('btn-res-save').disabled = !(res.meaningVi || res.definitionEn);
+  $('quick-result').hidden = false;
+  updateTarget();
+}
+
+async function doQuickLookup() {
+  const text = $('quick-input').value.trim();
+  if (!text || text === pendingText) return;
+  const seq = ++lookupSeq;
+  pendingText = text;
+  $('quick-error-msg').textContent = 'Đang tra…';
+  $('btn-res-save').disabled = true;
+  $('btn-quick-lookup').disabled = true;
+  $('btn-quick-lookup').textContent = 'Đang tra';
+  try {
+    const res = await request({ type:'LOOKUP', text });
+    if (seq !== lookupSeq) return;
+    if (!res?.ok) { $('quick-error-msg').textContent = res?.error || 'Chưa tra được. Bấm Tra để thử lại.'; return; }
+    renderResult(res);
+    if (res.example && !res.exampleVi) request({type:'TRANSLATE_EXAMPLE',text:res.example}).then(translated=>{
+      if (seq===lookupSeq && currentLookupResult===res && translated?.ok) {
+        res.exampleVi=translated.translation;$('res-example-vi').textContent=translated.translation;persistDraft();
+      }
+    });
+    $('quick-error-msg').textContent = '';
+    $('quick-save-msg').textContent = '';
+    await persistDraft();
+  } finally {
+    if (seq === lookupSeq) {
+      pendingText = '';
+      $('btn-quick-lookup').disabled = false;
+      $('btn-quick-lookup').textContent = 'Tra';
+    }
+  }
+}
+
+async function renderDisabledSites() {
+  const res = await request({type:'GET_DISABLED_HOSTS'});
+  const hosts = res?.hosts || [];
+  $('disabled-sites-list').innerHTML = '';
+  $('disabled-sites-empty').hidden = hosts.length > 0;
+  for (const host of hosts) {
+    const li = document.createElement('li'); li.className = 'row';
+    const name = document.createElement('span'); name.textContent = host; name.style.flex = '1';
+    const button = document.createElement('button'); button.className = 'link'; button.textContent = 'Bật lại';
+    button.addEventListener('click', async () => { await request({type:'ENABLE_SITE',host}); renderDisabledSites(); });
+    li.appendChild(name);li.appendChild(button);$('disabled-sites-list').appendChild(li);
+  }
+}
+
+chrome.storage?.onChanged?.addListener((changes, area) => {
+  if (area !== 'local' || !changes.qfAccountIdentity?.oldValue || changes.qfAccountIdentity.oldValue === changes.qfAccountIdentity.newValue) return;
+  sessionSeq++; lookupSeq++; pendingText=''; currentLookupResult=null;lastSavedId=null;stopAudio();
+  lastSets=[];folders=[];target={setId:'',setTitle:'import'};
+  $('quick-result').hidden=true;$('btn-review').hidden=true;$('quick-input').value='';
+  $('btn-quick-lookup').disabled=false;$('btn-quick-lookup').textContent='Tra';
+  $('stats').textContent='Kết nối để xem số từ đã lưu';
+  request({type:'AUTH_STATE'}).then(auth=>{showConnection(auth);if(auth?.loggedIn)loadSets();});
+});
+
+document.addEventListener('DOMContentLoaded', async () => {
+  $('btn-quick-lookup').addEventListener('click', doQuickLookup);
+  $('quick-input').addEventListener('keydown', event => { if (event.key === 'Enter') doQuickLookup(); });
+  $('quick-input').addEventListener('input', () => persistDraft());
+  $('btn-res-audio').addEventListener('click', () => {
+    if (currentLookupResult) playAudio(currentLookupResult.term || currentLookupResult.original, currentLookupResult.audioUrl, currentLookupResult.audioFallbackUrl);
+  });
+  $('btn-res-example-audio').addEventListener('click', () => {
+    if (currentLookupResult?.example) playAudio(currentLookupResult.example, getGoogleTtsUrl(currentLookupResult.example));
+  });
+  $('btn-connect').addEventListener('click', async () => {
+    $('btn-connect').disabled = true; $('connect-msg').textContent = 'Đang kết nối…';
+    const res = await request({type:'AUTO_CONNECT'});
+    $('btn-connect').disabled = false;
+    if (res?.ok) { sessionSeq++; showConnection({loggedIn:true,username:res.username}); $('connect-msg').textContent=''; await loadSets(); }
+    else $('connect-msg').textContent = res?.error || 'Mở QuizFast và đăng nhập trước khi kết nối.';
+  });
+  $('btn-disconnect').addEventListener('click', async () => {
+    await request({type:'LOGOUT'}); sessionSeq++; lookupSeq++; stopAudio();
+    currentLookupResult=null;lastSavedId=null;lastSets=[];folders=[];target={setId:'',setTitle:'import'};
+    $('quick-result').hidden=true;$('btn-review').hidden=true;$('quick-input').value='';
+    $('stats').textContent='Kết nối để xem số từ đã lưu';showConnection({loggedIn:false});
+    renderSets();updateTarget();await persistDraft();
+  });
+  $('btn-res-save').addEventListener('click', async () => {
+    if (!currentLookupResult || $('btn-res-save').disabled) return;
+    const seq = sessionSeq; const result = currentLookupResult;
+    $('btn-res-save').disabled=true;$('quick-save-msg').textContent='Đang lưu…';
+    const res = await request({type:'SAVE',payload:{...result,setId:target.setId}});
+    if (seq !== sessionSeq || currentLookupResult !== result) return;
+    $('btn-res-save').disabled=false;
+    if (res?.ok) {
+      lastSavedId=res.setId;updateStats(res.stats);
+      $('quick-save-msg').className='msg ok';
+      $('quick-save-msg').textContent=res.duplicate ? `Từ này đã có trong ${res.setTitle}.` : `Đã lưu vào ${res.setTitle}.`;
+      $('btn-review').hidden=!lastSavedId;
+      await persistDraft();
+    } else {
+      $('quick-save-msg').className='msg err';$('quick-save-msg').textContent=res?.error || 'Chưa lưu được. Bấm Lưu để thử lại.';
+      if(res?.needLogin) showConnection(res);
+    }
+  });
+  $('btn-review').addEventListener('click', () => {if(lastSavedId) request({type:'OPEN_STUDY',setId:lastSavedId});});
+  $('btn-today').addEventListener('click', () => request({type:'OPEN_TODAY'}));
+  $('btn-change-target').addEventListener('click', async () => { $('target-controls').hidden=!$('target-controls').hidden; if(!$('target-controls').hidden) await loadSets(); });
+  $('set-search').addEventListener('input',renderSets);
+  $('set-select').addEventListener('change',async () => {
+    const s=lastSets.find(s=>s.id===$('set-select').value);
+    target={setId:s?.id || '',setTitle:s?.title || 'import'};
+    const res=await request({type:'SET_TARGET',...target});
+    if(res?.ok) {updateTarget();$('set-msg').textContent=`Từ tiếp theo sẽ lưu vào ${target.setTitle}.`;}
+  });
+  $('btn-refresh-sets').addEventListener('click',loadSets);
+  $('btn-new-set').addEventListener('click',()=>{$('new-set-form').hidden=!$('new-set-form').hidden;});
+  $('btn-create-set').addEventListener('click',async()=>{
+    const title=$('new-set-title').value.trim();if(!title)return;
+    $('btn-create-set').disabled=true;
+    const res=await request({type:'SET_CREATE',title,folderId:$('new-set-folder').value || null});
+    $('btn-create-set').disabled=false;
+    if(res?.ok && res.set){target={setId:res.set.id,setTitle:res.set.title};await request({type:'SET_TARGET',...target});$('new-set-form').hidden=true;$('new-set-title').value='';await loadSets();}
+    else $('set-msg').textContent=res?.error || 'Chưa tạo được bộ từ.';
+  });
+  $('btn-toggle-sites').addEventListener('click',()=>{$('disabled-sites-box').hidden=!$('disabled-sites-box').hidden;if(!$('disabled-sites-box').hidden)renderDisabledSites();});
+  const auth=await request({type:'AUTH_STATE'});showConnection(auth);
+  try {
+    const {qfLookupDraft:draft}=await chrome.storage.session.get('qfLookupDraft');
+    if(draft){$('quick-input').value=draft.text || '';if(draft.result)renderResult(draft.result);lastSavedId=draft.lastSavedId || null;$('btn-review').hidden=!lastSavedId;}
+  } catch (_) {}
+  if(auth?.loggedIn) await loadSets();
+  $('quick-input').focus();
+});
 
 function stopAudio() {
   if (activeAudio) {
@@ -77,296 +292,3 @@ function playAudio(text, primaryUrl, fallbackUrl) {
     tryWebSpeech();
   }
 }
-
-function enterMain(username) {
-  $('view-connect').hidden = true;
-  $('view-main').hidden = false;
-  if (username) $('who').textContent = username;
-  loadSets();
-  // Focus ô tra từ để tra cứu thuận tiện ngay
-  setTimeout(() => {
-    const inp = $('quick-input');
-    if (inp) inp.focus();
-  }, 100);
-}
-
-function optFor(s) {
-  const o = document.createElement('option');
-  o.value = s.id;
-  o.textContent = s.title + ' (' + (s.cards || 0) + ' thẻ)';
-  return o;
-}
-
-function showConnectExpired(message) {
-  $('view-main').hidden = true;
-  $('view-connect').hidden = false;
-  $('connect-msg').className = 'msg err';
-  $('connect-msg').textContent = message || 'Kết nối đã hết hạn. Hãy kết nối lại nhé.';
-}
-
-async function loadSets() {
-  const res = await chrome.runtime.sendMessage({ type: 'SETS_LIST' });
-  if (res && res.needLogin) {
-    showConnectExpired(res.error);
-    return;
-  }
-  const sel = $('set-select');
-  sel.innerHTML = '';
-  if (!res || !res.ok || !Array.isArray(res.sets)) {
-    $('set-msg').className = 'msg err';
-    $('set-msg').textContent = (res && res.error) || 'Chưa tải được danh sách bộ từ.';
-    return;
-  }
-
-  // Tự động bù tạo bộ mặc định nếu danh sách trống (chống bug không thấy bộ từ)
-  if (res.sets.length === 0) {
-    const created = await chrome.runtime.sendMessage({
-      type: 'SET_CREATE',
-      title: 'Từ vựng từ web',
-      folderId: null,
-    });
-    if (created && created.ok && created.set) {
-      res.sets = [created.set];
-    }
-  }
-
-  lastSets = res.sets;
-  const grouped = new Set();
-  (res.folders || []).forEach((f) => {
-    const mine = res.sets.filter((s) => (s.folderIds || []).includes(f.id));
-    if (!mine.length) return;
-    const g = document.createElement('optgroup');
-    g.label = '📁 ' + f.name;
-    mine.forEach((s) => { g.appendChild(optFor(s)); grouped.add(s.id); });
-    sel.appendChild(g);
-  });
-  const rest = res.sets.filter((s) => !grouped.has(s.id));
-  if (rest.length) {
-    const g = document.createElement('optgroup');
-    g.label = 'Bộ từ vựng';
-    rest.forEach((s) => g.appendChild(optFor(s)));
-    sel.appendChild(g);
-  }
-
-  const fs = $('new-set-folder');
-  fs.innerHTML = '';
-  const o0 = document.createElement('option');
-  o0.value = '';
-  o0.textContent = 'Không thư mục';
-  fs.appendChild(o0);
-  (res.folders || []).forEach((f) => {
-    const o = document.createElement('option');
-    o.value = f.id;
-    o.textContent = f.name;
-    fs.appendChild(o);
-  });
-
-  const tgt = await chrome.runtime.sendMessage({ type: 'TARGET_GET' });
-  let chosen = '';
-  if (tgt && tgt.setId && res.sets.some((s) => s.id === tgt.setId)) {
-    chosen = tgt.setId;
-  } else {
-    const d = res.sets.find((s) => s.title === 'Từ vựng từ web') || res.sets[0];
-    chosen = d ? d.id : '';
-  }
-  if (chosen) {
-    sel.value = chosen;
-    const s = res.sets.find((x) => x.id === chosen);
-    await chrome.runtime.sendMessage({ type: 'SET_TARGET', setId: chosen, setTitle: s ? s.title : '' });
-  }
-}
-
-async function doQuickLookup() {
-  const q = $('quick-input').value.trim();
-  if (!q) return;
-  $('quick-error-msg').textContent = '';
-  $('quick-result').hidden = true;
-  $('btn-quick-lookup').disabled = true;
-  $('btn-quick-lookup').textContent = '...';
-
-  const res = await chrome.runtime.sendMessage({ type: 'LOOKUP', text: q });
-  $('btn-quick-lookup').disabled = false;
-  $('btn-quick-lookup').textContent = 'Tra';
-
-  if (!res || !res.ok) {
-    $('quick-error-msg').className = 'msg err';
-    $('quick-error-msg').textContent = (res && res.error) || 'Chưa tìm thấy từ này.';
-    return;
-  }
-
-  currentLookupResult = res;
-  $('res-term').textContent = res.term || q;
-  $('res-pos').textContent = res.posLabel || (res.mode === 'phrase' ? 'Cụm từ' : '');
-  $('res-pos').style.display = (res.posLabel || res.mode === 'phrase') ? 'inline-block' : 'none';
-  $('res-ipa').textContent = res.ipa ? `/${res.ipa.replace(/^\/|\/$/g, '')}/` : '';
-  $('res-meaning').textContent = res.meaningVi || res.translation || res.definitionEn || '';
-  $('res-def').textContent = (res.definitionEn && res.definitionEn !== res.meaningVi) ? res.definitionEn : '';
-  $('res-def').style.display = (res.definitionEn && res.definitionEn !== res.meaningVi) ? 'block' : 'none';
-
-  if (res.example) {
-    $('res-example-box').hidden = false;
-    $('res-example').textContent = res.example;
-    $('res-example-vi').textContent = res.exampleVi || '';
-    $('res-example-vi').style.display = res.exampleVi ? 'block' : 'none';
-  } else {
-    $('res-example-box').hidden = true;
-  }
-
-  $('btn-res-save').hidden = res.mode !== 'word';
-  $('btn-res-save').disabled = false;
-  $('btn-res-save').textContent = '💾 Lưu vào QuizFast';
-  $('quick-save-msg').textContent = '';
-  $('quick-result').hidden = false;
-
-  // Tự động phát âm từ vừa tra
-  playAudio(res.term || q, res.audioUrl, res.audioFallbackUrl);
-}
-
-document.addEventListener('DOMContentLoaded', async () => {
-  // 1. Nút kết nối tự động trong ô nhỏ
-  $('btn-connect').addEventListener('click', async () => {
-    const btn = $('btn-connect');
-    btn.disabled = true;
-    $('connect-msg').className = 'msg';
-    $('connect-msg').textContent = 'Đang tự động phát hiện tài khoản QuizFast…';
-    const res = await chrome.runtime.sendMessage({ type: 'AUTO_CONNECT' });
-    btn.disabled = false;
-    if (res && res.ok) {
-      $('connect-msg').className = 'msg ok';
-      $('connect-msg').textContent = '✅ Kết nối thành công!';
-      setTimeout(() => {
-        enterMain(res.username);
-      }, 350);
-    } else {
-      $('connect-msg').className = 'msg err';
-      $('connect-msg').textContent = (res && res.error) || 'Chưa tìm thấy phiên đăng nhập. Vui lòng mở trang web QuizFast và đăng nhập trước nhé.';
-    }
-  });
-
-  // 2. Tra từ nhanh trong popup
-  $('btn-quick-lookup').addEventListener('click', doQuickLookup);
-  $('quick-input').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') doQuickLookup();
-  });
-
-  // 3. Nút phát âm từ & câu ví dụ
-  $('btn-res-audio').addEventListener('click', () => {
-    if (!currentLookupResult) return;
-    playAudio(currentLookupResult.term, currentLookupResult.audioUrl, currentLookupResult.audioFallbackUrl);
-  });
-  $('btn-res-example-audio').addEventListener('click', () => {
-    if (!currentLookupResult || !currentLookupResult.example) return;
-    const fallback = getGoogleTtsUrl(currentLookupResult.example, 'en');
-    playAudio(currentLookupResult.example, null, fallback);
-  });
-
-  // 4. Lưu từ trực tiếp từ popup
-  $('btn-res-save').addEventListener('click', async () => {
-    if (!currentLookupResult) return;
-    const btn = $('btn-res-save');
-    btn.disabled = true;
-    btn.textContent = 'Đang lưu…';
-    const saveRes = await chrome.runtime.sendMessage({
-      type: 'SAVE',
-      payload: {
-        ...currentLookupResult,
-        setId: $('set-select').value || undefined,
-      },
-    });
-    if (saveRes && saveRes.needLogin) {
-      showConnectExpired(saveRes.error);
-      return;
-    }
-    if (saveRes && saveRes.ok) {
-      $('quick-save-msg').className = 'msg ok';
-      $('quick-save-msg').textContent = saveRes.duplicate
-        ? `Đã có "${currentLookupResult.term}" trong bộ "${saveRes.setTitle || ''}".`
-        : `✓ Đã lưu "${currentLookupResult.term}" vào bộ "${saveRes.setTitle || ''}".`;
-      btn.textContent = '✓ Đã lưu';
-      loadSets(); // Refresh card count
-    } else {
-      $('quick-save-msg').className = 'msg err';
-      $('quick-save-msg').textContent = (saveRes && saveRes.error) || 'Lưu thất bại.';
-      btn.disabled = false;
-      btn.textContent = '💾 Thử lưu lại';
-    }
-  });
-
-  // 5. Chọn bộ từ đích
-  $('set-select').addEventListener('change', async () => {
-    const s = lastSets.find((x) => x.id === $('set-select').value);
-    await chrome.runtime.sendMessage({ type: 'SET_TARGET', setId: $('set-select').value, setTitle: s ? s.title : '' });
-    $('set-msg').className = 'msg ok';
-    $('set-msg').textContent = 'Từ mới sẽ lưu vào bộ "' + (s ? s.title : '') + '".';
-  });
-
-  // 6. Tạo bộ từ mới
-  $('btn-new-set').addEventListener('click', () => { $('new-set-form').hidden = !$('new-set-form').hidden; });
-  $('btn-create-set').addEventListener('click', async () => {
-    const title = $('new-set-title').value.trim();
-    if (!title) { $('set-msg').className = 'msg err'; $('set-msg').textContent = 'Nhập tên bộ mới đã.'; return; }
-    const res = await chrome.runtime.sendMessage({ type: 'SET_CREATE', title, folderId: $('new-set-folder').value || null });
-    if (res && res.ok && res.set) {
-      $('new-set-title').value = '';
-      $('new-set-form').hidden = true;
-      $('set-msg').className = 'msg ok';
-      $('set-msg').textContent = 'Đã tạo bộ "' + res.set.title + '" và chọn làm bộ đích.';
-      await loadSets();
-      $('set-select').value = res.set.id;
-      await chrome.runtime.sendMessage({ type: 'SET_TARGET', setId: res.set.id, setTitle: res.set.title });
-    } else {
-      $('set-msg').className = 'msg err';
-      $('set-msg').textContent = (res && res.error) || 'Chưa tạo được bộ.';
-    }
-  });
-
-  // 7. Trang web đã tắt tra từ
-  async function renderDisabledSites() {
-    const res = await chrome.runtime.sendMessage({ type: 'GET_DISABLED_HOSTS' });
-    const ul = $('disabled-sites-list');
-    const empty = $('disabled-sites-empty');
-    if (!ul) return;
-    ul.innerHTML = '';
-    const hosts = (res && res.ok && Array.isArray(res.hosts)) ? res.hosts : [];
-    if (!hosts.length) {
-      if (empty) empty.hidden = false;
-      return;
-    }
-    if (empty) empty.hidden = true;
-    hosts.forEach((h) => {
-      const li = document.createElement('li');
-      li.style.cssText = 'display:flex;align-items:center;justify-content:space-between;margin:3px 0;';
-      const sp = document.createElement('span');
-      sp.textContent = h;
-      const btn = document.createElement('button');
-      btn.textContent = 'Bật lại';
-      btn.className = 'ghost';
-      btn.style.cssText = 'padding:2px 8px;font-size:11px;';
-      btn.addEventListener('click', async () => {
-        await chrome.runtime.sendMessage({ type: 'ENABLE_SITE', host: h });
-        renderDisabledSites();
-      });
-      li.appendChild(sp);
-      li.appendChild(btn);
-      ul.appendChild(li);
-    });
-  }
-
-  $('btn-toggle-sites').addEventListener('click', () => {
-    const box = $('disabled-sites-box');
-    box.hidden = !box.hidden;
-    if (!box.hidden) renderDisabledSites();
-  });
-
-  // 8. Đăng xuất / ngắt kết nối
-  $('btn-disconnect').addEventListener('click', async () => {
-    await chrome.runtime.sendMessage({ type: 'LOGOUT' });
-    location.reload();
-  });
-
-  // Kiểm tra trạng thái đăng nhập khi mở popup
-  const st = await chrome.runtime.sendMessage({ type: 'AUTH_STATE' });
-  if (st && st.loggedIn) {
-    enterMain(st.username);
-  }
-});

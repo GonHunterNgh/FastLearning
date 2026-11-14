@@ -148,6 +148,29 @@ test('TDD: SETS_LIST bị 401 xóa luôn bộ từ đích + apiBase cũ', async 
   }
 });
 
+test('target selections remain separate across accounts and restore on return', async () => {
+  resetChromeSources();
+  seed({qfToken:'account-one',qfApiBase:'https://quizfast.nntz.tech'});
+  await send({type:'SET_TARGET',setId:'one',setTitle:'One'});
+  chrome.tabs.query=async()=>[{id:7}];
+  chrome.scripting.executeScript=async()=>[{result:{token:'web-two',origin:'https://quizfast.nntz.tech'}}];
+  fetchRouter=async()=>({status:200,json:async()=>({access_token:'account-two',username:'Two'})});
+  await send({type:'AUTO_CONNECT'});
+  assert.equal((await send({type:'TARGET_GET'})).setId,'');
+  await send({type:'SET_TARGET',setId:'two',setTitle:'Two'});
+  fetchRouter=async()=>({status:200,json:async()=>({access_token:'account-one',username:'One'})});
+  await send({type:'AUTO_CONNECT'});
+  assert.equal((await send({type:'TARGET_GET'})).setId,'one');
+});
+
+test('explicit empty target saves to default rather than stale selection', async () => {
+  resetChromeSources();seed({qfToken:'t',qfTargetSetId:'old'});
+  fetchRouter=async()=>({status:200,json:async()=>({ok:true,setId:'default',cardId:'new',stats:{retained:1}})});
+  const response=await send({type:'SAVE',payload:{mode:'word',term:'hello',meaningVi:'chào',setId:''}});
+  assert.equal(JSON.parse(fetchCalls[0].opts.body).set_id,undefined);
+  assert.equal(response.setId,'default');assert.equal(response.stats.retained,1);
+});
+
 test('TDD: SYNC_QUIZFAST_ACCOUNT không còn token web thì xóa token detected cũ', async () => {
   resetChromeSources();
   seed({ qfDetectedWebToken: 'old-token', qfDetectedWebUser: { username: 'old' }, qfDetectedOrigin: 'https://quizfast.nntz.tech' });

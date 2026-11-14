@@ -8,6 +8,7 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 
 COPY frontend/ ./
+COPY shared/ /app/shared/
 RUN npm run build
 
 # Stage 2: Python Backend with Frontend static files
@@ -28,6 +29,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
 
 # Copy backend source code
 COPY backend/ ./backend/
+COPY shared/ ./shared/
 
 # Copy built frontend assets
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist

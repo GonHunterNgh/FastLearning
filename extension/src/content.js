@@ -1,9 +1,9 @@
 /**
- * QuizFast Extension — content script (v1.5.0)
+ * QuizFast Extension — content script (v1.6.0)
  * Bôi đen từ/câu -> bấm phím Ctrl -> popup tra cứu hiện ngay tại vị trí bôi đen.
  * Popup vẽ trong Shadow DOM để không bị CSS của trang đè, và không đè CSS trang.
  *
- * Nâng cấp v1.5:
+ * Nâng cấp v1.6:
  * 1. Tự động đồng bộ tài khoản & cookies khi lướt web QuizFast (hỗ trợ auto-connect không mở tab).
  * 2. Đọc âm thanh đa tầng (US MP3 -> Google Human TTS -> Web Speech API giọng tự nhiên).
  *    Nghe được cả phát âm từ vựng, câu ví dụ và bản dịch câu dài.
@@ -58,7 +58,29 @@
   let lookupSeq = 0; // Chống race condition khi bôi đen liên tiếp
 
   // Cache danh sách thư mục & bộ từ
-  let cachedSetsData = null; // { folders, sets }
+  let cachedSetsData = null;
+  let anchor = null;
+  let layoutPending = false;
+
+  function send(msg, callback) {
+    try {
+      chrome.runtime.sendMessage(msg, response => {
+        const error = chrome.runtime.lastError;
+        callback(error ? { ok: false, error: 'Extension vừa được cập nhật. Tải lại trang để tiếp tục.' } : response);
+      });
+    } catch (_) {
+      callback({ ok: false, error: 'Extension vừa được cập nhật. Tải lại trang để tiếp tục.' });
+    }
+  }
+
+  const request = msg => new Promise(resolve => send(msg, resolve));
+
+  chrome.storage.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && (changes.qfToken || changes.qfAccountIdentity || changes.qfTargetSetId)) {
+      cachedSetsData = null;
+      if (changes.qfAccountIdentity?.oldValue && changes.qfAccountIdentity.oldValue !== changes.qfAccountIdentity.newValue) closePopup();
+    }
+  });
 
   // ---------- Bắt selection ----------
   function readSelection() {
@@ -168,7 +190,14 @@
       background: #141a2e; color: #eef1ff; border-radius: 14px;
       box-shadow: 0 12px 40px rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.08);
       width: 330px; max-width: calc(100vw - 24px); padding: 14px 16px; box-sizing: border-box;
-      font-size: 13.5px; line-height: 1.45;
+      font-size: 13.5px; line-height: 1.5; max-height:calc(100vh - 24px);overflow:auto;overscroll-behavior:contain;
+      overflow-wrap:anywhere;
+    }
+    button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid #f49b94;outline-offset:2px; }
+    button { min-height:36px; }
+    .qf-muted {font-size:12px;color:#b8c2df;margin:8px 0;}
+    .qf-link {background:none;border:0;color:#ffc0b9;cursor:pointer;padding:5px 0;}
+    .qf-actions { display:flex;gap:12px;flex-wrap:wrap;
     }
     .qf-head { display:flex; align-items:center; gap:8px; }
     .qf-term { font-size: 19px; font-weight: 700; flex:1; word-break: break-word; }
@@ -302,24 +331,38 @@
       if (hostEl && hostEl.style.display !== 'none' && e.composedPath && !e.composedPath().includes(hostEl)) closePopup();
     }, true);
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePopup(); }, true);
-    window.addEventListener('scroll', () => closePopup(), { capture: true, passive: true });
-    window.addEventListener('resize', () => closePopup());
+    const reposition = () => {
+      if (!anchor || layoutPending || hostEl.style.display === 'none') return;
+      layoutPending = true;
+      window.requestAnimationFrame(() => {
+        layoutPending = false;
+        if (hostEl.style.display !== 'none') positionPopup({
+          left: anchor.left - window.scrollX, top: anchor.top - window.scrollY,
+          bottom: anchor.bottom - window.scrollY,
+        });
+      });
+    };
+    window.addEventListener('scroll', reposition, { capture: true, passive: true });
+    window.addEventListener('resize', reposition);
   }
 
   function closePopup() {
+    lookupSeq++;
+    lastSelection = null;
     stopAudio();
     if (hostEl) hostEl.style.display = 'none';
   }
 
   function positionPopup(rect) {
+    if (anchor) rect = {left:anchor.left-window.scrollX,top:anchor.top-window.scrollY,bottom:anchor.bottom-window.scrollY};
     const margin = 8;
-    const w = 330;
+    const w = Math.min(330, window.innerWidth - 24);
     let left = Math.min(Math.max(rect.left, margin), window.innerWidth - w - margin);
     hostEl.style.left = left + 'px';
     hostEl.style.top = '0px';
     hostEl.style.display = 'block';
     const h = hostEl.offsetHeight || 200;
-    let top = rect.bottom + margin;
+    let top = Math.max(margin, rect.bottom + margin);
     if (top + h > window.innerHeight - margin) top = Math.max(margin, rect.top - h - margin);
     hostEl.style.top = top + 'px';
   }
@@ -336,6 +379,7 @@
     ensureHost();
     stopAudio();
     const currentSeq = ++lookupSeq;
+    anchor = { left: sel.rect.left + window.scrollX, top: sel.rect.top + window.scrollY, bottom: sel.rect.bottom + window.scrollY };
 
     if (preset && preset.tooLong) {
       render(`<div class="qf-head"><div class="qf-term">Đoạn quá dài</div>
@@ -349,7 +393,7 @@
     render(`<div class="qf-loading">Đang tra…</div>`);
     positionPopup(sel.rect);
 
-    chrome.runtime.sendMessage({ type: 'LOOKUP', text: sel.text, context: sel.context, href: location.href }, (res) => {
+    send({ type: 'LOOKUP', text: sel.text, context: sel.context, href: location.href }, (res) => {
       if (currentSeq !== lookupSeq) return;
       if (chrome.runtime.lastError || !res) {
         render(`<div class="qf-error">Không tra được. Thử lại nhé.</div>`);
@@ -357,7 +401,12 @@
         positionPopup(sel.rect);
         return;
       }
-      if (res.disabled) { closePopup(); return; }
+      if (res.disabled) {
+        render('<div class="qf-head"><b>Đã tắt tra từ trên trang này</b><button class="qf-close" data-act="close" aria-label="Đóng">×</button></div><button class="qf-save-btn" data-act="enable">Bật lại</button>');
+        wireButtons(res, sel);
+        positionPopup(sel.rect);
+        return;
+      }
       if (!res.ok) {
         render(`<div class="qf-head"><div class="qf-term">${escapeHtml(sel.text)}</div>
           <button class="qf-close" data-act="close">✕</button></div>
@@ -388,11 +437,15 @@
         ${d.posLabel ? `<span class="qf-pos">${escapeHtml(d.posLabel)}</span>` : ''}
         <span class="qf-meaning">${escapeHtml(d.meaningVi || d.definitionEn || '')}</span>
       </div>
+      <div class="qf-muted" id="qf-destination">import từ extension / import</div>
+      <div class="qf-actions"><button class="qf-save-btn" data-act="save">Lưu vào import</button>
+      <button class="qf-link" data-act="choose">Đổi nơi lưu</button></div>
       <div id="qf-save-container"></div>
-      <div class="qf-foot" id="qf-foot-bar">
-        <label class="qf-disable"><input type="checkbox" data-act="disable"> Tắt trên trang này</label>
-        <button class="qf-save-btn" data-act="open-save">+ Thêm vào bộ từ</button>
-      </div>`;
+      <div class="qf-status" id="qf-save-status" role="status" aria-live="polite"></div>
+      <div class="qf-muted" id="qf-stats" title="Số liệu bắt đầu từ phiên bản 1.6"></div>
+      <div class="qf-actions"><button class="qf-link" data-act="study" hidden>Ôn bộ vừa lưu</button>
+      <button class="qf-link" data-act="today">Hôm nay ôn gì?</button></div>
+      <div class="qf-foot"><label class="qf-disable"><input type="checkbox" data-act="disable"> Tắt trên trang này</label></div>`;
   }
 
   // Tra câu dài: Bản dịch + Nút 🔊 đọc câu bằng đa tầng Audio
@@ -409,269 +462,34 @@
       </div>`;
   }
 
-  // Lấy dữ liệu thư mục & bộ từ
-  async function fetchSets(forceRefresh = false) {
-    if (!forceRefresh && cachedSetsData) return cachedSetsData;
-    const res = await new Promise((resolve) => {
-      chrome.runtime.sendMessage({ type: 'SETS_LIST' }, (r) => resolve(r));
-    });
-    if (res && res.ok && Array.isArray(res.sets)) {
-      cachedSetsData = res;
-      return res;
-    }
-    return null;
-  }
-
-  // Đọc cấu hình sticky đã lưu
-  async function getStickySelection() {
-    return new Promise((resolve) => {
-      chrome.storage.local.get(['qf_last_folder_id', 'qf_last_set_id'], (st) => resolve(st || {}));
-    });
-  }
-
-  // Bước 2: Bung form lưu chi tiết (Hiện câu ví dụ + Dropdown chọn Folder & Set + nút Tạo bộ mới)
-  async function openSavePanel(data, sel) {
-    const container = shadow.getElementById('qf-save-container');
-    const footBar = shadow.getElementById('qf-foot-bar');
-    if (!container) return;
-    if (footBar) footBar.style.display = 'none';
-
-    container.innerHTML = `<div class="qf-save-panel">
-      <div class="qf-loading">Đang tải danh sách bộ từ…</div>
-    </div>`;
-    positionPopup(sel.rect);
-
-    let setsData = await fetchSets();
-    if (!setsData || !Array.isArray(setsData.sets)) {
-      container.innerHTML = `<div class="qf-save-panel">
-        <div class="qf-error">Cần kết nối tài khoản QuizFast để lưu từ. Bấm icon extension để kết nối nhé.</div>
-        <div class="qf-btn-row">
-          <button class="qf-btn-cancel" data-act="cancel-save">Đóng</button>
-        </div>
-      </div>`;
-      wireSaveButtons(data, sel);
-      positionPopup(sel.rect);
-      return;
-    }
-
-    let { folders = [], sets = [] } = setsData;
-
-    // Tự động tạo bộ "Từ vựng từ web" nếu tài khoản chưa có bộ nào
-    if (!sets.length) {
-      const created = await new Promise((resolve) => {
-        chrome.runtime.sendMessage({ type: 'SET_CREATE', title: 'Từ vựng từ web' }, (r) => resolve(r));
-      });
-      if (created && created.ok && created.set) {
-        sets = [created.set];
-        cachedSetsData = { folders, sets };
-      }
-    }
-
-    const sticky = await getStickySelection();
-    let selectedFolderId = sticky.qf_last_folder_id || '';
-    let selectedSetId = sticky.qf_last_set_id || '';
-
-    if (selectedFolderId && !folders.some((f) => f.id === selectedFolderId)) {
-      selectedFolderId = '';
-    }
-    if (selectedSetId && !sets.some((s) => s.id === selectedSetId)) {
-      selectedSetId = '';
-    }
-    if (!selectedSetId && sets.length > 0) {
-      selectedSetId = sets[0].id;
-    }
-
-    const exampleSentence = sel.context || data.example || '';
-
-    function renderPanel() {
-      let filteredSets = sets;
-      if (selectedFolderId) {
-        const matching = sets.filter((s) => (s.folderIds || []).includes(selectedFolderId));
-        filteredSets = matching.length > 0 ? matching : sets;
-      }
-      if (!filteredSets.some((s) => s.id === selectedSetId) && filteredSets.length > 0) {
-        selectedSetId = filteredSets[0].id;
-      }
-
-      container.innerHTML = `<div class="qf-save-panel">
-        ${exampleSentence ? `
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:3px;">
-            <span class="qf-label" style="margin-bottom:0">Câu ví dụ:</span>
-            <button class="qf-speak" id="qf-speak-ex" title="Nghe đọc câu ví dụ" style="font-size:12px;padding:1px 4px;">🔊 Nghe câu</button>
-          </div>
-          <div class="qf-ex-box">"${escapeHtml(exampleSentence)}"</div>
-        ` : ''}
-
-        <span class="qf-label">Thư mục:</span>
-        <select class="qf-select" id="qf-folder-select">
-          <option value="" ${!selectedFolderId ? 'selected' : ''}>[Tất cả / Chưa có thư mục]</option>
-          ${folders.map((f) => `<option value="${escapeHtml(f.id)}" ${f.id === selectedFolderId ? 'selected' : ''}>📁 ${escapeHtml(f.name)}</option>`).join('')}
-        </select>
-
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:3px;">
-          <span class="qf-label" style="margin-bottom:0">Bộ từ vựng:</span>
-          <button id="qf-btn-inline-new-set" style="background:none;border:none;color:#ff8a7a;font-size:11.5px;cursor:pointer;padding:0;font-weight:600;">＋ Bộ mới</button>
-        </div>
-        <div id="qf-inline-new-box" hidden style="margin-bottom:8px;background:rgba(255,255,255,.06);padding:8px;border-radius:7px;">
-          <input id="qf-inline-new-title" placeholder="Tên bộ từ mới…" style="width:100%;box-sizing:border-box;background:#141a2e;color:#fff;border:1px solid #3d4a75;border-radius:6px;padding:5px 7px;font-size:12px;margin-bottom:6px;">
-          <button id="qf-inline-create-btn" style="width:100%;background:#e63329;color:#fff;border:none;border-radius:6px;padding:6px;font-size:11.5px;font-weight:600;cursor:pointer;">Tạo bộ &amp; Chọn ngay</button>
-        </div>
-
-        <select class="qf-select" id="qf-set-select">
-          ${filteredSets.map((s) => `<option value="${escapeHtml(s.id)}" ${s.id === selectedSetId ? 'selected' : ''}>🗂️ ${escapeHtml(s.title)} (${s.cards || 0} thẻ)</option>`).join('')}
-        </select>
-
-        <div class="qf-btn-row">
-          <button class="qf-btn-cancel" data-act="cancel-save">Hủy</button>
-          <button class="qf-btn-confirm" data-act="confirm-save">Xác nhận lưu</button>
-        </div>
-        <div class="qf-status" id="qf-save-status"></div>
-      </div>`;
-
-      // Event listener cho Folder select
-      const folderSelect = shadow.getElementById('qf-folder-select');
-      if (folderSelect) {
-        folderSelect.addEventListener('change', (e) => {
-          selectedFolderId = e.target.value;
-          renderPanel();
-        });
-      }
-
-      // Event listener cho Set select
-      const setSelect = shadow.getElementById('qf-set-select');
-      if (setSelect) {
-        setSelect.addEventListener('change', (e) => {
-          selectedSetId = e.target.value;
-        });
-      }
-
-      // Nút tạo bộ từ mới trực tiếp ngay trong ô tooltip
-      const btnInlineNew = shadow.getElementById('qf-btn-inline-new-set');
-      const boxInlineNew = shadow.getElementById('qf-inline-new-box');
-      if (btnInlineNew && boxInlineNew) {
-        btnInlineNew.addEventListener('click', () => {
-          boxInlineNew.hidden = !boxInlineNew.hidden;
-          positionPopup(sel.rect);
-        });
-      }
-
-      const btnInlineCreate = shadow.getElementById('qf-inline-create-btn');
-      const inputInlineTitle = shadow.getElementById('qf-inline-new-title');
-      if (btnInlineCreate && inputInlineTitle) {
-        btnInlineCreate.addEventListener('click', async () => {
-          const title = inputInlineTitle.value.trim();
-          if (!title) return;
-          btnInlineCreate.disabled = true;
-          btnInlineCreate.textContent = 'Đang tạo…';
-          const res = await new Promise((resolve) => {
-            chrome.runtime.sendMessage({ type: 'SET_CREATE', title, folderId: selectedFolderId || null }, (r) => resolve(r));
-          });
-          btnInlineCreate.disabled = false;
-          btnInlineCreate.textContent = 'Tạo bộ & Chọn ngay';
-          if (res && res.ok && res.set) {
-            sets.unshift(res.set);
-            cachedSetsData = { folders, sets };
-            selectedSetId = res.set.id;
-            boxInlineNew.hidden = true;
-            renderPanel();
-          }
-        });
-      }
-
-      // Phát âm câu ví dụ
-      const speakExBtn = shadow.getElementById('qf-speak-ex');
-      if (speakExBtn && exampleSentence) {
-        speakExBtn.addEventListener('click', () => {
-          const exTtsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=en&client=tw-ob&q=${encodeURIComponent(exampleSentence.slice(0, 200))}`;
-          playAudio(exampleSentence, exTtsUrl, null, speakExBtn);
-        });
-      }
-
-      wireSaveButtons(data, sel, () => selectedSetId, () => selectedFolderId, exampleSentence);
-      positionPopup(sel.rect);
-    }
-
-    renderPanel();
-  }
-
-  function wireSaveButtons(data, sel, getSetId, getFolderId, exampleSentence) {
-    const cancelBtn = shadow.querySelector('[data-act="cancel-save"]');
-    if (cancelBtn) {
-      cancelBtn.addEventListener('click', () => {
-        const container = shadow.getElementById('qf-save-container');
-        const footBar = shadow.getElementById('qf-foot-bar');
-        if (container) container.innerHTML = '';
-        if (footBar) footBar.style.display = 'flex';
-        positionPopup(sel.rect);
-      });
-    }
-
-    const confirmBtn = shadow.querySelector('[data-act="confirm-save"]');
-    if (confirmBtn && getSetId) {
-      confirmBtn.addEventListener('click', async () => {
-        const targetSetId = getSetId();
-        const targetFolderId = getFolderId ? getFolderId() : '';
-        if (!targetSetId) return;
-
-        confirmBtn.disabled = true;
-        confirmBtn.textContent = 'Đang lưu…';
-        const statusEl = shadow.getElementById('qf-save-status');
-        if (statusEl) { statusEl.className = 'qf-status'; statusEl.textContent = ''; }
-
-        // Ghi nhớ Sticky Selection vào storage
-        chrome.storage.local.set({
-          qf_last_folder_id: targetFolderId,
-          qf_last_set_id: targetSetId,
-          qfTargetSetId: targetSetId,
-        });
-
-        // Đính kèm ví dụ và set_id được chọn
-        const payload = Object.assign({}, data, {
-          setId: targetSetId,
-          example: exampleSentence || data.example || '',
-        });
-
-        chrome.runtime.sendMessage({ type: 'SAVE', payload }, (res) => {
-          if (res && res.ok) {
-            // Xoá cache sets để lần sau đọc lại số lượng thẻ mới
-            cachedSetsData = null;
-            if (res.duplicate) {
-              if (statusEl) {
-                statusEl.className = 'qf-status warn';
-                statusEl.textContent = '⚠️ Từ này đã có trong bộ ' + (res.setTitle || '');
-              }
-              confirmBtn.disabled = false;
-              confirmBtn.textContent = 'Đã có trong bộ';
-            } else {
-              if (statusEl) {
-                statusEl.className = 'qf-status ok';
-                statusEl.textContent = '✓ Đã lưu thành công vào bộ ' + (res.setTitle || '');
-              }
-              confirmBtn.textContent = '✓ Đã lưu';
-              setTimeout(() => closePopup(), 1200);
-            }
-          } else if (res && res.needLogin) {
-            if (statusEl) {
-              statusEl.className = 'qf-status err';
-              statusEl.textContent = 'Kết nối hết hạn — bấm icon extension để kết nối lại.';
-            }
-            confirmBtn.disabled = false;
-            confirmBtn.textContent = 'Thử lại';
-          } else {
-            if (statusEl) {
-              statusEl.className = 'qf-status err';
-              statusEl.textContent = (res && res.error) || 'Lỗi khi lưu thẻ.';
-            }
-            confirmBtn.disabled = false;
-            confirmBtn.textContent = 'Thử lại';
-          }
-        });
-      });
-    }
-  }
-
   function wireButtons(data, sel) {
     if (!shadow) return;
+    const seq = lookupSeq;
+    let destination = { setId: '', setTitle: 'import' };
+    let lastSavedId = null;
+    const current = () => seq === lookupSeq;
+    const status = message => { if (current()) { const el = shadow.getElementById('qf-save-status'); if (el) el.textContent = message; } };
+    const stats = value => { const el = shadow.getElementById('qf-stats'); if (el && value) el.textContent = `Hôm nay thêm ${value.todayAdded} từ · Đang lưu ${value.retained} từ`; };
+    const updateDestination = () => {
+      const el = shadow.getElementById('qf-destination');
+      const button = shadow.querySelector('[data-act="save"]');
+      if (button) button.textContent = `Lưu vào ${destination.setTitle || 'import'}`;
+      if (el) el.textContent = destination.setId ? destination.setTitle : 'import từ extension / import';
+    };
+    if (data?.mode === 'word') {
+      const example=sel.context || data.example;
+      if (example && !data.exampleVi) request({type:'TRANSLATE_EXAMPLE',text:example}).then(res=>{
+        if (current() && res?.ok) data.exampleVi=res.translation;
+      });
+      request({ type: 'TARGET_GET' }).then(target => {
+        if (!current() || !target?.ok) return;
+        destination = target;
+        updateDestination();
+      });
+      request({type:'SETS_LIST'}).then(library=>{
+        if (current() && library?.ok) { cachedSetsData=library;stats(library.stats); }
+      });
+    }
     shadow.querySelectorAll('[data-act]').forEach((el) => {
       const act = el.getAttribute('data-act');
       if (act === 'close') el.addEventListener('click', closePopup);
@@ -692,9 +510,74 @@
         }
       });
 
-      // Bấm nút "+ Thêm vào bộ từ" -> bung Panel lưu chi tiết (Step 2)
-      if (act === 'open-save') el.addEventListener('click', () => {
-        openSavePanel(data, sel);
+      if (act === 'enable') el.addEventListener('click', async () => {
+        const res = await request({ type: 'ENABLE_SITE', host: location.host });
+        if (current() && res?.ok) openPopup(sel, null);
+      });
+      if (act === 'today') el.addEventListener('click', () => request({ type: 'OPEN_TODAY' }));
+      if (act === 'study') el.addEventListener('click', () => {
+        if (lastSavedId) request({ type: 'OPEN_STUDY', setId: lastSavedId });
+      });
+      if (act === 'save') el.addEventListener('click', async () => {
+        if (el.disabled) return;
+        el.disabled = true;
+        status('Đang lưu…');
+        const res = await request({ type: 'SAVE', payload: { ...data, example: sel.context || data.example || '', setId: destination.setId } });
+        if (!current()) return;
+        el.disabled = false;
+        if (res?.ok) {
+          lastSavedId = res.setId;
+          status(res.duplicate ? `Từ này đã có trong ${res.setTitle}.` : `Đã lưu vào ${res.setTitle}.`);
+          stats(res.stats);
+          const review = shadow.querySelector('[data-act="study"]');
+          if (review) review.hidden = !res.setId;
+          cachedSetsData = null;
+        } else {
+          status(res?.error || 'Chưa lưu được. Bấm Lưu để thử lại.');
+          if (res?.needLogin) {
+            const container = shadow.getElementById('qf-save-container');
+            container.innerHTML = '<button class="qf-link" id="qf-connect">Kết nối QuizFast để lưu</button>';
+            shadow.getElementById('qf-connect').onclick = async () => {
+              status('Đang kết nối…');
+              const connected = await request({type:'AUTO_CONNECT'});
+              if (!current()) return;
+              status(connected?.ok ? 'Đã kết nối. Bấm Lưu để lưu từ này.' : connected?.error || 'Mở QuizFast và đăng nhập trước khi kết nối.');
+              if (connected?.ok) container.innerHTML = '';
+            };
+          }
+        }
+      });
+      if (act === 'choose') el.addEventListener('click', async () => {
+        const container = shadow.getElementById('qf-save-container');
+        container.innerHTML = '<div class="qf-muted">Đang tải thư viện…</div>';
+        const res = await request({type:'SETS_LIST'});
+        if (!current()) return;
+        if (!res?.ok) { container.textContent = res?.error || 'Chưa tải được thư viện. Bấm Đổi nơi lưu để thử lại.'; return; }
+        cachedSetsData = res;
+        stats(res.stats);
+        container.innerHTML = '<label class="qf-label" for="qf-search">Tìm bộ từ</label><input class="qf-select" id="qf-search" type="search" placeholder="Tên bộ từ"><select class="qf-select" id="qf-target" aria-label="Nơi lưu"></select>';
+        const select = shadow.getElementById('qf-target');
+        const search = shadow.getElementById('qf-search');
+        const fill = () => {
+          const sets = res.sets.filter(s => s.title.toLocaleLowerCase().includes(search.value.toLocaleLowerCase()));
+          const grouped = new Set();
+          let html = '<option value="">import từ extension / import (mặc định)</option>';
+          for (const folder of res.folders || []) {
+            const members = sets.filter(s => s.folderIds.includes(folder.id));
+            if (!members.length) continue;
+            html += `<optgroup label="${escapeHtml(folder.name)}">${members.map(s => { grouped.add(s.id); return `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)} (${s.cards} từ)</option>`; }).join('')}</optgroup>`;
+          }
+          html += sets.filter(s => !grouped.has(s.id)).map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)} (${s.cards} từ)</option>`).join('');
+          select.innerHTML = html;
+          select.value = destination.setId || '';
+        };
+        fill(); search.oninput = fill;
+        select.onchange = async () => {
+          const set = res.sets.find(s => s.id === select.value);
+          destination = { setId: set?.id || '', setTitle: set?.title || 'import' };
+          const saved = await request({ type:'SET_TARGET', ...destination });
+          if (current() && saved?.ok) { updateDestination(); container.innerHTML = ''; }
+        };
       });
 
       if (act === 'disable') el.addEventListener('change', () => {

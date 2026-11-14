@@ -1,3 +1,27 @@
+export function mergeCloudChanges(snapshot, local, remote) {
+  const equal = (a, b) => canonicalJson(a) === canonicalJson(b);
+  function merge(base, ours, theirs, key = '') {
+    if (equal(ours, theirs) || equal(base, theirs)) return ours;
+    if (equal(base, ours)) return theirs;
+    if (Array.isArray(base) && Array.isArray(ours) && Array.isArray(theirs) && ['sets', 'folders', 'cards'].includes(key)) {
+      const index = items => new Map(items.map(item => [String(item.id), item]));
+      const b = index(base), o = index(ours), t = index(theirs);
+      return [...new Set([...o.keys(), ...t.keys(), ...b.keys()])].map(id => merge(b.get(id), o.get(id), t.get(id))).filter(item => item !== undefined);
+    }
+    if (base && ours && theirs && !Array.isArray(ours) && typeof ours === 'object' && typeof theirs === 'object') {
+      const out = {};
+      for (const field of new Set([...Object.keys(base), ...Object.keys(ours), ...Object.keys(theirs)])) {
+        const value = merge(base[field], ours[field], theirs[field], field);
+        if (value !== undefined) out[field] = value;
+      }
+      return out;
+    }
+    throw new Error('Có chỉnh sửa xung đột. Dữ liệu trên máy được giữ lại; kiểm tra trước khi đồng bộ.');
+  }
+  const base = { sets: Object.values(snapshot.sets).map(JSON.parse), folders: Object.values(snapshot.folders).map(JSON.parse) };
+  return { sets: merge(base.sets, local.sets, remote.sets, 'sets'), folders: merge(base.folders, local.folders, remote.folders, 'folders') };
+}
+
 // ---- Task 7: delta sync — xác định set/folder dirty + id xóa tường minh ----
 // Diff thuần, KHÔNG phụ thuộc network/storage — unit test bằng node --test.
 
@@ -28,12 +52,26 @@ export function snapshotFromCloudData(data) {
   return snapshot;
 }
 
-// So snapshot gần nhất với state hiện tại -> chỉ phần dirty + id vắng mặt (xóa tường minh).
-export function buildSyncDelta(prevSnapshot, sets, folders) {
+function toIdSet(val) {
+  if (!val) return new Set();
+  if (val instanceof Set) return new Set([...val].map(String));
+  if (Array.isArray(val)) return new Set(val.map(String));
+  return new Set();
+}
+
+// So snapshot gần nhất với state hiện tại -> chỉ phần dirty + id vắng mặt có chủ đích xóa.
+export function buildSyncDelta(prevSnapshot, sets, folders, options = {}) {
   const prev = prevSnapshot || { sets: {}, folders: {} };
   const next = { sets: {}, folders: {} };
   const changedSets = [];
   const changedFolders = [];
+
+  const explicitSetDeletions = toIdSet(
+    options?.deletedSetIds ?? options?.deleted_set_ids ?? options?.explicitDeletedSetIds
+  );
+  const explicitFolderDeletions = toIdSet(
+    options?.deletedFolderIds ?? options?.deleted_folder_ids ?? options?.explicitFolderDeletions
+  );
 
   for (const s of Array.isArray(sets) ? sets : []) {
     if (!s || !s.id) continue;
@@ -48,8 +86,29 @@ export function buildSyncDelta(prevSnapshot, sets, folders) {
     if (prev.folders[f.id] !== json) changedFolders.push(f);
   }
 
-  const deleted_set_ids = Object.keys(prev.sets).filter((id) => !(id in next.sets));
-  const deleted_folder_ids = Object.keys(prev.folders).filter((id) => !(id in next.folders));
+  // Chỉ xóa khi:
+  // 1. Có trong confirmed snapshot (Object.keys(prev.sets))
+  // 2. Có trong explicit tombstones (explicitSetDeletions.has(id))
+  // 3. Vắng mặt trong local data (!(id in next.sets)) - local ID thắng tombstone
+  const deleted_set_ids = Object.keys(prev.sets || {}).filter(
+    (id) => explicitSetDeletions.has(String(id)) && !(id in next.sets)
+  );
+  const deleted_folder_ids = Object.keys(prev.folders || {}).filter(
+    (id) => explicitFolderDeletions.has(String(id)) && !(id in next.folders)
+  );
+
+  // Snapshot commit phải giữ lại các bản ghi cũ bị bỏ sót mà không có ý định xóa
+  // (ví dụ: load rỗng, load subset cục bộ khi chưa hydrate xong)
+  for (const id of Object.keys(prev.sets || {})) {
+    if (!(id in next.sets) && !deleted_set_ids.includes(id)) {
+      next.sets[id] = prev.sets[id];
+    }
+  }
+  for (const id of Object.keys(prev.folders || {})) {
+    if (!(id in next.folders) && !deleted_folder_ids.includes(id)) {
+      next.folders[id] = prev.folders[id];
+    }
+  }
 
   const changed =
     changedSets.length > 0 ||

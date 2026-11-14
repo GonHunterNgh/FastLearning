@@ -1,0 +1,296 @@
+[
+  {
+    "id": "set-kokoro-trial",
+    "title": "Từ vựng Tiếng Anh Giao tiếp Hàng ngày (B1)",
+    "description": "Bộ 15 từ vựng tiếng Anh giao tiếp thông dụng trình độ B1 với phát âm chuẩn và câu ví dụ thực tế.",
+    "createdAt": "2026-10-13T18:00:00.000Z",
+    "cards": [
+      {
+        "id": "c-kokoro-1",
+        "term": "comfortable (adj)",
+        "ipa": "/ˈkʌm.fɚ.t̬ə.bəl/",
+        "definition": "thoải mái, dễ chịu",
+        "example": "These shoes are very comfortable for walking all day.",
+        "example_vi": "Đôi giày này đi bộ cả ngày rất thoải mái.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-kokoro-2",
+        "term": "recommend (v)",
+        "ipa": "/ˌrek.əˈmend/",
+        "definition": "khuyên, gợi ý, giới thiệu",
+        "example": "Can you recommend a good restaurant near our hotel?",
+        "example_vi": "Bạn có thể gợi ý một nhà hàng ngon gần khách sạn của chúng tôi không?",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-kokoro-3",
+        "term": "convenient (adj)",
+        "ipa": "/kənˈviː.ni.ənt/",
+        "definition": "tiện lợi, thuận tiện",
+        "example": "Living near the bus station is very convenient.",
+        "example_vi": "Sống gần trạm xe buýt rất thuận tiện.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-kokoro-4",
+        "term": "opportunity (n)",
+        "ipa": "/ˌɑː.pɚˈtuː.nə.t̬i/",
+        "definition": "cơ hội, dịp may",
+        "example": "This course is a great opportunity to learn new skills.",
+        "example_vi": "Khóa học này là một cơ hội tuyệt vời để học các kỹ năng mới.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-kokoro-5",
+        "term": "improve (v)",
+        "ipa": "/ɪmˈpruːv/",
+        "definition": "cải thiện, tiến bộ",
+        "example": "I practice speaking English every day to improve my fluency.",
+        "example_vi": "Tôi luyện nói tiếng Anh mỗi ngày để cải thiện độ lưu loát.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-kokoro-6",
+        "term": "confident (adj)",
+        "ipa": "/ˈkɑːn.fə.dənt/",
+        "definition": "tự tin",
+        "example": "Practicing more will help you feel confident in interviews.",
+        "example_vi": "Luyện tập nhiều hơn sẽ giúp bạn cảm thấy tự tin trong các buổi phỏng vấn.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-kokoro-7",
+        "term": "decision (n)",
+        "ipa": "/dɪˈsɪʒ.ən/",
+        "definition": "quyết định, sự lựa chọn",
+        "example": "Think carefully before you make an important decision.",
+        "example_vi": "Hãy suy nghĩ kỹ trước khi bạn đưa ra một quyết định quan trọng.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-kokoro-8",
+        "term": "schedule (n)",
+        "ipa": "/ˈskedʒ.uːl/",
+        "definition": "lịch trình, thời gian biểu",
+        "example": "I will check my schedule to see if I am free tomorrow.",
+        "example_vi": "Tôi sẽ kiểm tra lịch trình xem ngày mai tôi có rảnh không.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-kokoro-9",
+        "term": "creative (adj)",
+        "ipa": "/kriˈeɪ.t̬ɪv/",
+        "definition": "sáng tạo",
+        "example": "Children often find creative ways to solve simple puzzles.",
+        "example_vi": "Trẻ em thường tìm ra những cách sáng tạo để giải các câu đố đơn giản.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-kokoro-10",
+        "term": "participate (v)",
+        "ipa": "/pɑːrˈtɪs.ə.peɪt/",
+        "definition": "tham gia, tham dự",
+        "example": "All members can participate in this fun discussion.",
+        "example_vi": "Tất cả các thành viên đều có thể tham gia vào cuộc thảo luận vui vẻ này.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-kokoro-11",
+        "term": "experience (n)",
+        "ipa": "/ɪkˈspɪr.i.əns/",
+        "definition": "kinh nghiệm, trải nghiệm",
+        "example": "Traveling alone gives you unforgettable life experience.",
+        "example_vi": "Đi du lịch một mình mang lại cho bạn trải nghiệm sống khó quên.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-kokoro-12",
+        "term": "successful (adj)",
+        "ipa": "/səkˈses.fəl/",
+        "definition": "thành công",
+        "example": "Hard work and dedication lead to a successful career.",
+        "example_vi": "Sự chăm chỉ và cống hiến sẽ dẫn tới một sự nghiệp thành công.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-kokoro-13",
+        "term": "explain (v)",
+        "ipa": "/ɪkˈspleɪn/",
+        "definition": "giải thích, làm rõ",
+        "example": "Could you please explain that sentence again slowly?",
+        "example_vi": "Bạn có thể giải thích lại câu đó thật chậm một lần nữa được không?",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-kokoro-14",
+        "term": "environment (n)",
+        "ipa": "/ɪnˈvaɪ.rən.mənt/",
+        "definition": "môi trường",
+        "example": "We need to protect our environment for future generations.",
+        "example_vi": "Chúng ta cần bảo vệ môi trường cho các thế hệ tương lai.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-kokoro-15",
+        "term": "necessary (adj)",
+        "ipa": "/ˈnes.ə.ser.i/",
+        "definition": "cần thiết, thiết yếu",
+        "example": "Getting enough sleep is necessary for good mental health.",
+        "example_vi": "Ngủ đủ giấc là điều cần thiết cho một sức khỏe tinh thần tốt.",
+        "isStarred": false,
+        "testStatus": "untested"
+      }
+    ]
+  },
+  {
+    "id": "set-guest-trial",
+    "title": "Trải nghiệm nhanh (6 từ mẫu)",
+    "description": "Bộ từ mẫu cơ bản dành cho khách trải nghiệm tính năng phát âm và thẻ lật.",
+    "createdAt": "2026-09-20T10:00:00.000Z",
+    "cards": [
+      {
+        "id": "c-guest-1",
+        "term": "explore (v)",
+        "ipa": "/ɪkˈsplɔːr/",
+        "definition": "khám phá, thám hiểm",
+        "example": "They set out to explore the unknown regions of the world.",
+        "example_vi": "Họ lên đường khám phá những vùng đất chưa từng được biết đến.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-guest-2",
+        "term": "knowledge (n)",
+        "ipa": "/ˈnɑː.lɪdʒ/",
+        "definition": "tri thức, kiến thức sâu rộng",
+        "example": "Knowledge is the key to unlocking true potential.",
+        "example_vi": "Tri thức là chìa khóa mở ra tiềm năng thực sự.",
+        "isStarred": true,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-guest-3",
+        "term": "passion (n)",
+        "ipa": "/ˈpæʃ.ən/",
+        "definition": "niềm đam mê, lòng nhiệt huyết",
+        "example": "She pursued her lifelong passion for photography.",
+        "example_vi": "Cô ấy theo đuổi niềm đam mê nhiếp ảnh cả đời của mình.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-guest-4",
+        "term": "resilient (adj)",
+        "ipa": "/rɪˈzɪl.jənt/",
+        "definition": "kiên cường, phục hồi nhanh",
+        "example": "A resilient attitude helps overcome any challenge.",
+        "example_vi": "Thái độ kiên cường giúp vượt qua mọi thử thách.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-guest-5",
+        "term": "success (n)",
+        "ipa": "/səkˈses/",
+        "definition": "sự thành công, thành quả",
+        "example": "Hard work is the most dependable path to success.",
+        "example_vi": "Chăm chỉ là con đường đáng tin cậy nhất dẫn tới thành công.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-guest-6",
+        "term": "future (n)",
+        "ipa": "/ˈfjuː.tʃər/",
+        "definition": "tương lai tươi sáng",
+        "example": "The future belongs to those who believe in the beauty of their dreams.",
+        "example_vi": "Tương lai thuộc về những người tin vào vẻ đẹp của ước mơ.",
+        "isStarred": false,
+        "testStatus": "untested"
+      }
+    ]
+  },
+  {
+    "id": "set-guest-fun-daily",
+    "title": "Từ vựng Giao tiếp Hàng ngày (6 từ mẫu)",
+    "description": "Bộ từ vựng giao tiếp thực tế, vui nhộn và thông dụng mỗi ngày.",
+    "createdAt": "2026-09-22T08:00:00.000Z",
+    "cards": [
+      {
+        "id": "c-guest-fun-1",
+        "term": "awesome (adj)",
+        "ipa": "/ˈɔː.səm/",
+        "definition": "tuyệt vời, đỉnh chóp",
+        "example": "That magic trick was absolutely awesome!",
+        "example_vi": "Màn ảo thuật đó thực sự quá đỉnh chóp!",
+        "isStarred": true,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-guest-fun-2",
+        "term": "chill out (v)",
+        "ipa": "/tʃɪl aʊt/",
+        "definition": "thư giãn, xả hơi",
+        "example": "Let's grab a coffee and chill out this weekend.",
+        "example_vi": "Cuối tuần này đi uống cà phê xả hơi một chút đi.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-guest-fun-3",
+        "term": "hang out (v)",
+        "ipa": "/hæŋ aʊt/",
+        "definition": "đi chơi, tụ tập bạn bè",
+        "example": "They usually hang out at the park after school.",
+        "example_vi": "Họ thường tụ tập đi chơi ở công viên sau giờ học.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-guest-fun-4",
+        "term": "curious (adj)",
+        "ipa": "/ˈkjʊr.i.əs/",
+        "definition": "tò mò, ham học hỏi",
+        "example": "Children are always curious about how things work.",
+        "example_vi": "Trẻ nhỏ luôn tò mò về cách mọi thứ vận hành.",
+        "isStarred": false,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-guest-fun-5",
+        "term": "cheerful (adj)",
+        "ipa": "/ˈtʃɪr.fəl/",
+        "definition": "vui tươi, rạng rỡ",
+        "example": "Her cheerful smile brightened up the whole room.",
+        "example_vi": "Nụ cười rạng rỡ của cô ấy làm bừng sáng cả căn phòng.",
+        "isStarred": true,
+        "testStatus": "untested"
+      },
+      {
+        "id": "c-guest-fun-6",
+        "term": "adventure (n)",
+        "ipa": "/ədˈven.tʃər/",
+        "definition": "chuyến phiêu lưu thú vị",
+        "example": "Life is a daring adventure or nothing at all.",
+        "example_vi": "Cuộc sống hoặc là một chuyến phiêu lưu táo bạo, hoặc chẳng là gì cả.",
+        "isStarred": false,
+        "testStatus": "untested"
+      }
+    ]
+  }
+]

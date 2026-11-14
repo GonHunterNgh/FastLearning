@@ -114,7 +114,7 @@ export function lemmaCandidates(word) {
   const w = (word || '').trim().toLowerCase();
   if (!w) return [];
   const out = [];
-  const push = (s) => { if (s && s.length >= 2 && !out.includes(s)) out.push(s); };
+  const push = (s) => { if (s && s.length >= 1 && !out.includes(s)) out.push(s); };
 
   // 1. Nếu có trong bảng bất quy tắc, ưu tiên ứng viên dạng gốc V1/số ít ngay
   if (IRREGULAR_MAP[w]) {

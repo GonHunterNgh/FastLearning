@@ -10,6 +10,8 @@ from models import User, StudySet, Folder, QuizletCache, DeletedSet, DeletedFold
 from auth import get_current_approved_user, get_admin_user, get_optional_user
 from services.render_queue import enqueue_words
 from services.voice_slots import DEFAULT_VOICE
+from services.default_library import ensure_default_library, lock_library_user, DEMO_IDS, DEFAULT_SETS, read_list
+from services.sync_revision import guard_revisions, library_revisions
 
 router = APIRouter(prefix="/api/sync", tags=["Sync"])
 
@@ -40,6 +42,8 @@ class SyncDataRequest(BaseModel):
     deleted_set_ids: List[str] = Field(default_factory=list)
     deleted_folder_ids: List[str] = Field(default_factory=list)
     restored_folder_ids: List[str] = Field(default_factory=list)
+    expectedSetRevisions: Dict[str, Optional[str]] = Field(default_factory=dict)
+    expectedFolderRevisions: Dict[str, Optional[str]] = Field(default_factory=dict)
 
     @field_validator("sets")
     @classmethod
@@ -52,6 +56,45 @@ class SyncDataRequest(BaseModel):
 DEFAULT_FOLDER_NAME = "Thư mục mặc định"
 DEMO_FOLDER_NAME = "Thư mục Mẫu"
 DEMO_SET_IDS = {"set-guest-trial", "set-guest-fun-daily"}
+
+
+@router.post('/bootstrap')
+def bootstrap_library(payload: SyncDataRequest, current_user: User = Depends(get_current_approved_user), db: Session = Depends(get_db)):
+    lock_library_user(db, current_user.id)
+    for sid in set(payload.deleted_set_ids) & DEMO_IDS:
+        if not db.query(DeletedSet).filter_by(user_id=current_user.id, set_id=sid).first():
+            db.add(DeletedSet(user_id=current_user.id, set_id=sid))
+        existing = db.get(StudySet, (sid, current_user.id))
+        if existing:
+            db.delete(existing)
+    if 'folder-demo' in payload.deleted_folder_ids:
+        if not db.query(DeletedFolder).filter_by(user_id=current_user.id, folder_id='folder-demo').first():
+            db.add(DeletedFolder(user_id=current_user.id, folder_id='folder-demo', name='Thư mục Mẫu', set_ids='[]'))
+        folder = db.get(Folder, ('folder-demo', current_user.id))
+        if folder:
+            db.delete(folder)
+    db.flush()
+    deleted = {x.set_id for x in db.query(DeletedSet).filter_by(user_id=current_user.id)}
+    for item in payload.sets:
+        sid = str(item.get('id', ''))
+        if sid in DEMO_IDS and sid not in deleted:
+            cards = item.get('cards')
+            if not isinstance(cards, list):
+                raise HTTPException(400, 'Dữ liệu thẻ mẫu không hợp lệ.')
+            existing = db.get(StudySet, (sid, current_user.id))
+            template = next(s for s in DEFAULT_SETS if s['id'] == sid)
+            untouched = existing and existing.title == template['title'] and read_list(existing.cards) == template['cards']
+            if existing is None:
+                existing = StudySet(id=sid, user_id=current_user.id, cards='[]')
+                db.add(existing)
+            elif not untouched:
+                continue
+            existing.title = str(item.get('title', template['title']))[:255]
+            existing.description = str(item.get('description', template.get('description', '')))
+            existing.cards = json.dumps(cards, ensure_ascii=False)
+    ensure_default_library(db, current_user)
+    db.commit()
+    return {'ok': True}
 
 
 @router.get("/data")
@@ -101,6 +144,7 @@ def get_user_data(
         "folders": formatted_folders,
         "deleted_set_ids": deleted_ids,
         "deleted_folder_ids": deleted_folder_ids,
+        **library_revisions(db, current_user.id),
     }
 
     # ETag theo nội dung payload: client lưu ETag kèm dữ liệu và gửi lại
@@ -119,6 +163,8 @@ def save_user_data(
     current_user: User = Depends(get_current_approved_user),
     db: Session = Depends(get_db),
 ):
+    lock_library_user(db, current_user.id)
+    guard_revisions(db, current_user.id, payload)
     # Upsert sets
     existing_sets = {s.id: s for s in db.query(StudySet).filter(StudySet.user_id == current_user.id).all()}
     tombstone_set_ids = {d.set_id for d in db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).all()}
@@ -271,6 +317,7 @@ def save_user_data(
 
     return {
         "success": True,
+        **library_revisions(db, current_user.id),
         "sets_count": len(payload.sets),
         "folders_count": len(payload.folders),
         "deleted_sets_count": deleted_sets_count,
@@ -284,6 +331,8 @@ class SyncDeltaRequest(BaseModel):
     deleted_set_ids: List[str] = Field(default_factory=list)
     deleted_folder_ids: List[str] = Field(default_factory=list)
     restored_folder_ids: List[str] = Field(default_factory=list)
+    expectedSetRevisions: Dict[str, Optional[str]] = Field(default_factory=dict)
+    expectedFolderRevisions: Dict[str, Optional[str]] = Field(default_factory=dict)
 
     @field_validator("sets")
     @classmethod
@@ -306,6 +355,8 @@ def save_user_data_delta(
     Đúng 1 lần db.commit() duy nhất (khác POST /data vốn commit thêm cho QuizletCache);
     có exception giữa chừng → get_db.close() rollback, không để lại nửa transaction.
     """
+    lock_library_user(db, current_user.id)
+    guard_revisions(db, current_user.id, payload)
     # Id có trong danh sách xóa → BỎ QUA khi upsert (delete-wins).
     # Nhờ vậy không bao giờ đưa object pending vào bản đồ rồi db.delete() nó
     # (InvalidRequestError "Instance is not persisted" → 500).
@@ -465,6 +516,7 @@ def save_user_data_delta(
         "success": True,
         # Đếm số item ĐÃ XỬ LÝ (bỏ id rỗng, id nằm trong danh sách xóa;
         # id trùng user khác VẪN được tạo row riêng cho caller) — không phải len(payload) như POST /data
+        **library_revisions(db, current_user.id),
         "sets_count": sets_count,
         "folders_count": folders_count,
         "deleted_count": deleted_count,

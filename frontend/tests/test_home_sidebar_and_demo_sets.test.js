@@ -7,31 +7,10 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-test('Fix 1: App.jsx injects availableDemoSets into logged-in user and creates Thư mục Mẫu', () => {
-  const appPath = path.join(__dirname, '../src/App.jsx');
-  const appContent = fs.readFileSync(appPath, 'utf8');
-
-  // Verify availableDemoSets injection
-  assert.ok(
-    appContent.includes('availableDemoSets') && appContent.includes('DEFAULT_GUEST_SETS.filter'),
-    'App.jsx must inject availableDemoSets from DEFAULT_GUEST_SETS'
-  );
-
-  // Verify folder-demo is created/preserved for logged in users
-  assert.ok(
-    appContent.includes("id: 'folder-demo'") && appContent.includes("name: 'Thư mục Mẫu'"),
-    'App.jsx must ensure Thư mục Mẫu (folder-demo) exists for demo sets'
-  );
-});
-
-test('Fix 1 (Cloud Guard): auth.js strips demo sets and folder-demo before sending to backend', () => {
-  const authPath = path.join(__dirname, '../src/services/auth.js');
-  const authContent = fs.readFileSync(authPath, 'utf8');
-
-  assert.ok(
-    authContent.includes('systemDemoSetIds') && authContent.includes("f.id !== 'folder-demo'"),
-    'auth.js must filter out systemDemoSetIds and folder-demo from cloud sync'
-  );
+test('default catalog contains the three user-owned sample templates', async () => {
+  const { DEFAULT_GUEST_SETS } = await import('../src/services/defaultSetsData.js');
+  assert.deepEqual(DEFAULT_GUEST_SETS.map(s => s.id).sort(), ['set-guest-fun-daily', 'set-guest-trial', 'set-kokoro-trial']);
+  assert.equal(DEFAULT_GUEST_SETS.reduce((n,s) => n + s.cards.length,0),27);
 });
 
 test('Fix 2: App.jsx initializes isSidebarCollapsed to false (always open by default on Home)', () => {

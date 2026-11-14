@@ -1,115 +1,54 @@
 <!doctype html>
 <html lang="vi">
 <head>
-  <meta charset="utf-8">
-  <style>
-    * { box-sizing: border-box; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; width: 360px; margin: 0; padding: 14px 16px; color: #1c2333; background: #fafbfc; }
-    h1 { font-size: 15px; margin: 0 0 2px; display: flex; align-items: center; justify-content: space-between; }
-    .ver { color: #98a0b3; font-size: 11px; font-weight: 500; }
-    p { font-size: 12.5px; color: #5a6378; line-height: 1.5; margin: 6px 0; }
-    button { background: #e63329; color: #fff; border: none; border-radius: 8px; padding: 8px 14px; font-weight: 600; cursor: pointer; font-size: 13px; transition: all .15s ease; }
-    button:hover { opacity: .92; }
-    button:active { transform: scale(0.98); }
-    button:disabled { opacity: .55; cursor: default; transform: none; }
-    button.ghost { background: #eef0f6; color: #1c2333; }
-    button.ghost:hover { background: #e3e6ef; }
-    button.big { width: 100%; padding: 10px; font-size: 14px; }
-    select, input { width: 100%; padding: 8px 10px; border: 1px solid #c9cfdd; border-radius: 8px; font-size: 13px; margin-top: 4px; background: #fff; color: #1c2333; outline: none; }
-    select:focus, input:focus { border-color: #4f46e5; box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.15); }
-    label { font-size: 12px; font-weight: 600; color: #3d465e; }
-    .row { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
-    .row button { flex: 1; }
-    .msg { font-size: 12px; margin-top: 6px; min-height: 16px; line-height: 1.4; }
-    .err { color: #d92b3a; }
-    .ok { color: #0a7d4f; }
-    .card { background: #fff; border: 1px solid #e3e6ef; border-radius: 10px; padding: 12px; margin-top: 10px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
-    .badge { display: inline-block; background: #eef2ff; color: #4338ca; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; font-weight: 600; }
-    .speaker-btn { background: #f1f3f9; color: #3d465e; border: 1px solid #dcdfe8; border-radius: 6px; padding: 3px 7px; font-size: 12px; cursor: pointer; }
-    .speaker-btn:hover { background: #e2e6f0; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuizFast — Tra và lưu từ</title>
+<style>
+*{box-sizing:border-box} :root{color-scheme:light;--accent:#b9362a;--text:#202534;--muted:#626979;--line:#e3e5eb}
+html{width:360px;overflow:hidden}body{width:360px;max-height:600px;overflow-y:auto;margin:0;padding:18px;color:var(--text);background:#fafbfc;font:14px/1.5 system-ui,-apple-system,sans-serif}
+[hidden]{display:none!important}h1{font-size:18px;margin:0}header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}.ver{font-size:11px;color:var(--muted)}
+p{margin:6px 0}.muted{color:var(--muted);font-size:12px}.row{display:flex;gap:8px;align-items:center}.row input{min-width:0;flex:1}.section{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+button{min-height:40px;border:0;border-radius:8px;background:var(--accent);color:white;font:600 13px system-ui;cursor:pointer;padding:8px 12px}button:hover{filter:brightness(.95)}button:disabled{opacity:.55;cursor:default}button.ghost{background:#eceef2;color:var(--text)}button.link{background:transparent;color:var(--accent);padding-left:0;padding-right:0;text-align:left}button.icon{background:#eceef2;color:var(--text);min-width:40px;font-size:18px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}input,select{width:100%;min-height:40px;border:1px solid #c9ced8;border-radius:8px;background:white;color:var(--text);padding:8px 10px;font:inherit}label{display:block;font-size:12px;font-weight:600;margin:8px 0 5px}.msg{font-size:12px;overflow-wrap:anywhere}.msg:not(:empty){margin-top:8px}.err{color:#a72c23}.ok{color:#256849}
+#quick-result{padding-top:14px;margin-top:14px;border-top:1px solid var(--line)}#res-term{font-size:24px;font-weight:700;overflow-wrap:anywhere;flex:1}#res-pos,#res-ipa{font-size:12px;color:var(--muted)}#res-meaning{font-size:16px;font-weight:600;margin:10px 0;overflow-wrap:anywhere}#res-def{color:var(--muted);font-size:12px;overflow-wrap:anywhere}#res-example-box{border-left:2px solid var(--accent);padding:6px 10px;margin-top:12px;background:#f1f2f5;overflow-wrap:anywhere}#res-example-vi{font-size:12px;color:var(--muted)}#destination-label{font-size:12px;color:var(--muted);margin:12px 0 8px}#btn-res-save{width:100%}#stats{font-size:12px;font-weight:600;margin-bottom:4px}.study-actions{display:flex;gap:16px;flex-wrap:wrap}#new-set-form input{margin-bottom:8px}ul{padding:0;list-style:none}li{overflow-wrap:anywhere}a{color:var(--accent)}
+</style>
 </head>
 <body>
-  <h1>QuizFast — Tra từ &amp; Lưu từ <span class="ver">v1.5.0</span></h1>
-
-  <!-- Màn hình kết nối: 1 chạm tự detect trong ô nhỏ, không mở tab mới -->
-  <div id="view-connect">
-    <p>Kết nối extension với tài khoản QuizFast — tự động nhận diện tài khoản đang đăng nhập chỉ với 1 chạm, thao tác gọn ngay trong ô này.</p>
-    <div style="margin-top: 12px;">
-      <button class="big" id="btn-connect">⚡ Kết nối QuizFast (Tự động)</button>
-    </div>
-    <div class="msg" id="connect-msg"></div>
-    <p style="margin-top: 10px; font-size: 11.5px; color: #7a839e;">💡 Lưu ý: Hãy đảm bảo bạn đã đăng nhập QuizFast trên trình duyệt (trang <a href="https://quizfast.nntz.tech" target="_blank" style="color: #4f46e5; text-decoration: none;">quizfast.nntz.tech</a>).</p>
-  </div>
-
-  <!-- Màn hình chính: Thao tác trọn vẹn trong ô nhỏ -->
-  <div id="view-main" hidden>
-    <div style="display: flex; justify-content: space-between; align-items: center;">
-      <span style="font-size: 12.5px; color: #0a7d4f; font-weight: 600;">✅ <b id="who" style="color: #1c2333;"></b></span>
-      <button class="ghost" id="btn-disconnect" style="padding: 3px 8px; font-size: 11px;">Ngắt kết nối</button>
-    </div>
-
-    <!-- Ô tra từ nhanh trực tiếp trong popup -->
-    <div class="card">
-      <label for="quick-input">🔍 Tra từ nhanh trong ô nhỏ</label>
-      <div class="row" style="margin-top: 5px; gap: 6px;">
-        <input id="quick-input" type="text" placeholder="Nhập từ hoặc câu tiếng Anh…" autocomplete="off" style="margin-top:0;">
-        <button id="btn-quick-lookup" style="flex: 0 0 auto; padding: 8px 12px; font-size: 13px;">Tra</button>
-      </div>
-
-      <div id="quick-result" hidden style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #f0f2f7;">
-        <div style="display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;">
-          <span id="res-term" style="font-weight: 700; font-size: 16px; color: #1c2333;"></span>
-          <span id="res-pos" class="badge"></span>
-          <span id="res-ipa" style="font-family: monospace; color: #64748b; font-size: 12.5px;"></span>
-          <button id="btn-res-audio" class="speaker-btn" style="margin-left: auto;" title="Phát âm (US MP3 / Google TTS)">🔊 Nghe</button>
-        </div>
-        <div id="res-meaning" style="font-size: 13.5px; font-weight: 600; color: #0f172a; margin-top: 6px; line-height: 1.4;"></div>
-        <div id="res-def" style="font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.35; font-style: italic;"></div>
-        
-        <div id="res-example-box" hidden style="margin-top: 6px; background: #f8fafc; border-left: 3px solid #6366f1; padding: 6px 8px; border-radius: 4px;">
-          <div style="display: flex; align-items: flex-start; gap: 6px;">
-            <span id="res-example" style="font-size: 12px; color: #334155; line-height: 1.4; flex: 1;"></span>
-            <button id="btn-res-example-audio" class="speaker-btn" style="padding: 1px 5px; font-size: 11px;" title="Nghe câu ví dụ">🔊</button>
-          </div>
-          <div id="res-example-vi" style="font-size: 11.5px; color: #64748b; margin-top: 3px;"></div>
-        </div>
-
-        <div style="margin-top: 10px;">
-          <button class="big" id="btn-res-save" style="background: #2563eb; padding: 8px; font-size: 13px;">💾 Lưu vào QuizFast</button>
-        </div>
-        <div class="msg" id="quick-save-msg" style="text-align: center; margin-top: 4px;"></div>
-      </div>
-      <div class="msg" id="quick-error-msg"></div>
-    </div>
-
-    <!-- Chọn và quản lý bộ từ đích -->
-    <div class="card">
-      <label for="set-select">📁 Bộ từ đích để lưu</label>
-      <select id="set-select"></select>
-      <div class="row">
-        <button class="ghost" id="btn-new-set">＋ Bộ mới</button>
-        <button class="ghost" id="btn-toggle-sites">Trang đã tắt</button>
-      </div>
-
-      <div id="new-set-form" hidden style="margin-top: 8px; padding-top: 8px; border-top: 1px dashed #dcdfe8;">
-        <input id="new-set-title" placeholder="Tên bộ từ mới…">
-        <label for="new-set-folder" style="margin-top:6px;display:block">Thư mục (tuỳ chọn)</label>
-        <select id="new-set-folder"></select>
-        <div class="row"><button id="btn-create-set" style="background: #10b981;">Tạo bộ &amp; Chọn lưu</button></div>
-      </div>
-
-      <div id="disabled-sites-box" hidden style="margin-top:10px;padding-top:10px;border-top:1px solid #eef0f6">
-        <label>Trang web đã tắt tra từ:</label>
-        <ul id="disabled-sites-list" style="margin:6px 0;padding-left:18px;font-size:12px;color:#5a6378"></ul>
-        <p id="disabled-sites-empty" style="font-size:12px;color:#98a0b3;margin:4px 0">Chưa tắt trang nào.</p>
-      </div>
-
-      <div class="msg" id="set-msg"></div>
-      <p style="margin-bottom:0;color:#7a839e;font-size:11.5px">💡 Trên web: Bôi đen từ + <b>Ctrl</b> để tra nhanh &amp; chọn bộ lưu ngay tại chỗ.</p>
-    </div>
-  </div>
-
-  <script src="popup.js"></script>
+<header><h1>QuizFast</h1><span class="ver">1.6.0</span></header>
+<div id="view-connect" class="muted">
+  <p>Tra từ ngay. Kết nối tài khoản để lưu và ôn tập.</p>
+  <button class="link" id="btn-connect">Kết nối QuizFast</button>
+  <div id="connect-msg" class="msg" role="status"></div>
+</div>
+<div id="view-account" class="row" hidden><span id="who" class="muted" style="flex:1"></span><button class="link" id="btn-disconnect">Ngắt kết nối</button></div>
+<div id="view-main">
+<label for="quick-input">Từ hoặc câu tiếng Anh</label>
+<div class="row"><input id="quick-input" type="search" placeholder="Nhập từ cần tra" autocomplete="off" maxlength="500"><button id="btn-quick-lookup">Tra</button></div>
+<div id="quick-error-msg" class="msg err" role="status" aria-live="polite"></div>
+<div id="quick-result" hidden>
+  <div class="row"><span id="res-term"></span><button id="btn-res-audio" class="icon" aria-label="Nghe phát âm">♪</button></div>
+  <div class="row"><span id="res-pos"></span><span id="res-ipa"></span></div>
+  <div id="res-meaning"></div><div id="res-def"></div>
+  <div id="res-example-box" hidden><div class="row"><span id="res-example" style="flex:1"></span><button id="btn-res-example-audio" class="icon" aria-label="Nghe câu ví dụ">♪</button></div><div id="res-example-vi"></div></div>
+  <div id="destination-label">import từ extension / import</div>
+  <button id="btn-res-save">Lưu vào import</button>
+  <div id="quick-save-msg" class="msg" role="status" aria-live="polite"></div>
+</div>
+<div class="section">
+<div id="stats" title="Thống kê các thẻ lưu qua extension từ phiên bản 1.6. Không ước tính dữ liệu cũ.">Kết nối để xem số từ đã lưu</div>
+<div class="study-actions"><button id="btn-review" class="link" hidden>Ôn bộ vừa lưu</button><button id="btn-today" class="link">Hôm nay ôn gì?</button></div>
+<button id="btn-change-target" class="link">Đổi nơi lưu</button>
+<div id="target-controls" hidden>
+<label for="set-search">Tìm bộ từ</label><input id="set-search" type="search" placeholder="Tên bộ từ">
+<label for="set-select">Nơi lưu</label><select id="set-select"><option value="">import từ extension / import (mặc định)</option></select>
+<div id="set-msg" class="msg" role="status"></div>
+<div class="row"><button class="link" id="btn-refresh-sets">Tải lại danh sách</button><button class="link" id="btn-new-set">Tạo bộ mới</button></div>
+<div id="new-set-form" hidden><label for="new-set-title">Tên bộ từ</label><input id="new-set-title" maxlength="255"><label for="new-set-folder">Thư mục</label><select id="new-set-folder"></select><button id="btn-create-set">Tạo và chọn</button></div>
+</div>
+</div>
+<div class="section muted"><p>Trên trang web: bôi đen từ rồi bấm Ctrl hoặc Cmd.</p><button class="link" id="btn-toggle-sites">Trang đã tắt tra từ</button><div id="disabled-sites-box" hidden><ul id="disabled-sites-list"></ul><p id="disabled-sites-empty">Chưa tắt trang nào.</p></div></div>
+</div>
+<script src="popup.js"></script>
 </body>
 </html>

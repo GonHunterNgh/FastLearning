@@ -1,11 +1,13 @@
-import { buildSyncDelta, snapshotFromCloudData } from './syncDiff.js';
+import { buildSyncDelta, snapshotFromCloudData, mergeCloudChanges } from './syncDiff.js';
 import { toast } from './toast.js';
-import { clearUserData } from './storage.js';
+import { clearUserData, getDeletedSetIds, getDeletedFolderIds } from './storage.js';
 
 const TOKEN_KEY = 'quizfast_token_v1';
 const USER_KEY = 'quizfast_user_v1';
 const OFFLINE_SYNC_QUEUE_KEY = 'quizfast_offline_sync_queue_v1';
 const SYNC_ETAG_KEY = 'quizfast_sync_etag_v1';
+
+let currentSessionGeneration = 0;
 
 export function getOfflineSyncQueue() {
   if (typeof localStorage === 'undefined') return null;
@@ -20,11 +22,18 @@ export function getOfflineSyncQueue() {
 
 export function enqueueOfflineSync(payload) {
   if (typeof localStorage === 'undefined' || !payload) return;
+  const currentUserId = getCurrentUser()?.id;
+  const ownerId = payload.userId ?? currentUserId;
+  // Strict match immutable owner: payload must have a valid owner
+  if (!ownerId) return;
   try {
     const queueData = {
       sets: payload.sets || [],
       folders: payload.folders || [],
       timestamp: Date.now(),
+      userId: ownerId,
+      baseSnapshot: syncSnapshot,
+      revisions: syncRevisions,
     };
     localStorage.setItem(OFFLINE_SYNC_QUEUE_KEY, JSON.stringify(queueData));
   } catch (e) {
@@ -39,6 +48,7 @@ export function clearOfflineSyncQueue() {
 
 let syncRetryCount = 0;
 let syncRetryTimer = null;
+const MAX_QUEUE_RETRIES = 5;
 
 export async function processOfflineSyncQueue() {
   const queued = getOfflineSyncQueue();
@@ -47,8 +57,36 @@ export async function processOfflineSyncQueue() {
   if (!token) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
-  const result = await executeCloudSync({ sets: queued.sets, folders: queued.folders });
+  const currentUserId = getCurrentUser()?.id;
+  // Strict match immutable owner for every queued/pending payload,
+  // old missing owner quarantined/cleared WITHOUT sending
+  if (!queued.userId) {
+    clearOfflineSyncQueue();
+    return;
+  }
+  if (!currentUserId || String(queued.userId) !== String(currentUserId)) {
+    return;
+  }
+
+  if (syncConflict) return;
+  if (queued.baseSnapshot) {
+    syncSnapshot = queued.baseSnapshot;
+    syncRevisions = queued.revisions || {setRevisions:{},folderRevisions:{}};
+  } else {
+    syncConflict = true;
+    toast('Có dữ liệu chờ đồng bộ từ phiên bản cũ. Dữ liệu trên máy được giữ lại; cần đối chiếu trước khi gửi.', {type:'error',key:'sync'});
+    return {success:false,conflict:true};
+  }
+  const result = await executeCloudSync({ sets: queued.sets, folders: queued.folders, userId: queued.userId });
+  if (result?.conflict) return result;
   if (result && result.success) {
+    clearOfflineSyncQueue();
+    syncRetryCount = 0;
+    if (syncRetryTimer) {
+      clearTimeout(syncRetryTimer);
+      syncRetryTimer = null;
+    }
+  } else if (result && result.terminal) {
     clearOfflineSyncQueue();
     syncRetryCount = 0;
     if (syncRetryTimer) {
@@ -57,14 +95,22 @@ export async function processOfflineSyncQueue() {
     }
   } else {
     syncRetryCount++;
-    const delay = Math.min(1000 * Math.pow(2, syncRetryCount - 1), 15000);
-    if (syncRetryTimer) clearTimeout(syncRetryTimer);
-    syncRetryTimer = setTimeout(() => {
-      syncRetryTimer = null;
-      processOfflineSyncQueue();
-    }, delay);
-    if (typeof syncRetryTimer?.unref === 'function') syncRetryTimer.unref();
+    if (syncRetryCount <= MAX_QUEUE_RETRIES) {
+      const delay = Math.min(1000 * Math.pow(2, syncRetryCount - 1), 15000);
+      if (syncRetryTimer) clearTimeout(syncRetryTimer);
+      syncRetryTimer = setTimeout(() => {
+        syncRetryTimer = null;
+        processOfflineSyncQueue();
+      }, delay);
+      if (typeof syncRetryTimer?.unref === 'function') syncRetryTimer.unref();
+    } else {
+      if (syncRetryTimer) {
+        clearTimeout(syncRetryTimer);
+        syncRetryTimer = null;
+      }
+    }
   }
+  return result;
 }
 
 export function getAuthToken() {
@@ -90,25 +136,40 @@ function mirrorTokenCookie(token) {
 
 export function setAuthSession(token, user) {
   const previousUser = getCurrentUser();
-  if (previousUser && user && String(previousUser.id) !== String(user.id)) {
-    // Chuyển đổi giữa 2 tài khoản khác nhau: Xóa sạch dữ liệu của user trước để không bị leak sang user mới
-    localStorage.removeItem('quizlet_jenny_sets_v1');
-    localStorage.removeItem('quizlet_folders_v1');
-    localStorage.removeItem('quizlet_jenny_active_set_id_v1');
-    localStorage.removeItem('quizlet_deleted_set_ids_v1');
-    localStorage.removeItem('quizlet_deleted_folder_ids_v1');
-  }
+  const isDifferentUser =
+    (previousUser && user && String(previousUser.id) !== String(user.id)) ||
+    (!previousUser && user) ||
+    (previousUser && !user);
+
   if (token) {
     localStorage.setItem(TOKEN_KEY, token);
     mirrorTokenCookie(token);
   }
   if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
-  // Đổi tài khoản không reload → không được kế thừa snapshot/payload sync của user trước
-  syncSnapshot = snapshotFromCloudData(null);
-  pendingSyncPayload = null;
+
+  if (isDifferentUser) {
+    currentSessionGeneration++;
+    // Switching user clears only sync queue/transient state, not study data
+    clearOfflineSyncQueue();
+    if (syncDebounceTimer) {
+      clearTimeout(syncDebounceTimer);
+      syncDebounceTimer = null;
+    }
+    if (syncRetryTimer) {
+      clearTimeout(syncRetryTimer);
+      syncRetryTimer = null;
+    }
+    syncSnapshot = snapshotFromCloudData(null);
+    syncRevisions = { setRevisions: {}, folderRevisions: {} };
+    syncConflict = false;
+    pendingSyncPayload = null;
+    pendingSyncOptions = {};
+    lastFailedPayload = null;
+  }
 }
 
 export function clearAuthSession() {
+  currentSessionGeneration++;
   const user = getCurrentUser();
   if (user?.id) {
     clearUserData(user.id);
@@ -123,8 +184,20 @@ export function clearAuthSession() {
   localStorage.removeItem('quizlet_folders_v1');
   localStorage.removeItem('quizlet_jenny_active_set_id_v1');
   clearOfflineSyncQueue();
+  if (syncDebounceTimer) {
+    clearTimeout(syncDebounceTimer);
+    syncDebounceTimer = null;
+  }
+  if (syncRetryTimer) {
+    clearTimeout(syncRetryTimer);
+    syncRetryTimer = null;
+  }
   syncSnapshot = snapshotFromCloudData(null);
+  syncRevisions = {setRevisions:{},folderRevisions:{}};
+  syncConflict = false;
   pendingSyncPayload = null;
+  pendingSyncOptions = {};
+  lastFailedPayload = null;
 }
 
 export async function logout() {
@@ -338,13 +411,25 @@ let isSyncInProgress = false;
 // Ảnh chụp trạng thái đã xác nhận với server (id -> canonicalJson) — nguồn duy nhất
 // để tính dirty sets + deleted_*_ids tại THỜI ĐIỂM GỬI.
 let syncSnapshot = snapshotFromCloudData(null);
+let syncRevisions = { setRevisions: {}, folderRevisions: {} };
+let syncConflict = false;
 // Payload của lần sync thất bại gần nhất — chỉ phục vụ nút "Thử lại" trên toast,
 // KHÔNG gán vào pendingSyncPayload (finally đang resend → sẽ thành vòng retry vô hạn).
 let lastFailedPayload = null;
 
+function commitSyncRevisions(data, sets, folders, deletedSets = [], deletedFolders = []) {
+  for (const [items, removed, field] of [[sets, deletedSets, 'setRevisions'], [folders, deletedFolders, 'folderRevisions']]) {
+    for (const item of items) {
+      if (data[field]?.[item.id]) syncRevisions[field][item.id] = data[field][item.id];
+    }
+    for (const id of removed) delete syncRevisions[field][id];
+  }
+}
+
 async function executeCloudSync(payload, options = {}) {
   const token = getAuthToken();
   if (!token || !payload) return;
+  if (syncConflict) { enqueueOfflineSync(payload); return {success:false,conflict:true}; }
   isSyncInProgress = true;
   let httpStatus = 0;
   try {
@@ -352,11 +437,11 @@ async function executeCloudSync(payload, options = {}) {
     // giữ ngữ nghĩa send-time của P0 (chặn race add-then-delete): payload xếp hàng
     // khi snapshot còn cũ mà gửi khi snapshot đã chứa set vừa thêm thì vẫn báo
     // đúng phần dirty và id cần xóa tại thời điểm request đi.
-    // Chống ô nhiễm Cloud: Tuyệt đối không gửi các bộ từ demo hệ thống và folder-demo lên server
-    const systemDemoSetIds = new Set(['set-guest-trial', 'set-guest-fun-daily', 'set-kokoro-trial', 'set-demo']);
+    // Legacy admin-only fixture is not a user-owned library set.
+    const systemDemoSetIds = new Set(['set-demo']);
     const setsForSync = (payload.sets || []).filter((s) => s && s.id && !systemDemoSetIds.has(s.id));
     const foldersForSync = (payload.folders || [])
-      .filter((f) => f && f.id !== 'folder-demo')
+      .filter((f) => f && f.id)
       .map((f) => ({
         ...f,
         setIds: (f.setIds || []).filter((id) => !systemDemoSetIds.has(id)),
@@ -378,6 +463,8 @@ async function executeCloudSync(payload, options = {}) {
         deleted_set_ids: delta.deleted_set_ids,
         deleted_folder_ids: delta.deleted_folder_ids,
         restored_folder_ids: restoredFolderIds,
+        expectedSetRevisions: syncRevisions.setRevisions,
+        expectedFolderRevisions: syncRevisions.folderRevisions,
       });
       // Trình duyệt (Chrome/Edge/Safari) giới hạn fetch keepalive tối đa 64 KiB (65,536 bytes).
       // Chỉ bật keepalive khi có cờ isUnload VÀ body < 60KB để không bao giờ bị lỗi quota.
@@ -392,11 +479,13 @@ async function executeCloudSync(payload, options = {}) {
         body: bodyStr,
       });
       const data = await res.json().catch(() => ({}));
+      if (getAuthToken() !== token) return {success:false,accountChanged:true};
       httpStatus = res.status;
       if (res.ok) {
         // Chỉ commit snapshot khi server xác nhận — sync fail thì lần sync sau
         // tự phát hiện lại phần dirty so với snapshot cũ.
         syncSnapshot = delta.snapshot;
+        commitSyncRevisions(data, delta.sets, delta.folders, delta.deleted_set_ids, delta.deleted_folder_ids);
       } else {
         console.warn('Cloud sync rejected:', res.status);
         throw new Error(`HTTP ${res.status}`);
@@ -412,6 +501,8 @@ async function executeCloudSync(payload, options = {}) {
           deleted_set_ids: isLastChunk ? delta.deleted_set_ids : [],
           deleted_folder_ids: isLastChunk ? delta.deleted_folder_ids : [],
           restored_folder_ids: isLastChunk ? restoredFolderIds : [],
+          expectedSetRevisions: syncRevisions.setRevisions,
+          expectedFolderRevisions: syncRevisions.folderRevisions,
         });
         const res = await fetch('/api/sync/delta', {
           method: 'POST',
@@ -421,11 +512,14 @@ async function executeCloudSync(payload, options = {}) {
           },
           body: bodyStr,
         });
+        if (getAuthToken() !== token) return {success:false,accountChanged:true};
         httpStatus = res.status;
         if (!res.ok) {
           console.warn('Cloud sync chunk rejected:', res.status);
           throw new Error(`HTTP ${res.status}`);
         }
+        const saved = await res.json().catch(() => ({}));
+        commitSyncRevisions(saved, chunkSets, isLastChunk ? delta.folders : [], isLastChunk ? delta.deleted_set_ids : [], isLastChunk ? delta.deleted_folder_ids : []);
         // Commit từng phần đã xác nhận vào snapshot để nếu rớt mạng giữa chừng không gửi lại phần đã sync
         for (const s of chunkSets) {
           if (s && s.id && delta.snapshot.sets[s.id]) {
@@ -442,9 +536,30 @@ async function executeCloudSync(payload, options = {}) {
 
     lastFailedPayload = null;
     clearOfflineSyncQueue();
-    return { success: true };
+    return { success: true, payload };
   } catch (err) {
     console.warn('Cloud sync background error:', err);
+    if (getAuthToken() !== token) return {success:false,accountChanged:true};
+    if (httpStatus === 409 && !options.mergedRetry) {
+      try {
+        const response = await fetch('/api/sync/data', { headers: { Authorization: `Bearer ${token}` } });
+        if (!response.ok) throw err;
+        const remote = await response.json();
+        if (getAuthToken() !== token) return {success:false};
+        const merged = mergeCloudChanges(syncSnapshot, pendingSyncPayload || payload, remote);
+        syncSnapshot = snapshotFromCloudData(remote);
+        syncRevisions = {setRevisions:remote.setRevisions || {},folderRevisions:remote.folderRevisions || {}};
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('sync:merged', {detail: {...merged, userId:getCurrentUser()?.id}}));
+        pendingSyncPayload = null;
+        return await executeCloudSync(merged, {...options, mergedRetry:true});
+      } catch (mergeError) {
+        syncConflict = true;
+        enqueueOfflineSync(payload);
+        lastFailedPayload = payload;
+        toast(mergeError.message || 'Có chỉnh sửa xung đột. Dữ liệu trên máy được giữ lại.', {type:'error',key:'sync',duration:12000});
+        return {success:false,conflict:true};
+      }
+    }
     lastFailedPayload = payload;
 
     // Circuit breaker: Nếu 401 hoặc 403, không lưu vào hàng đợi offline sync (tránh retry lặp vô tận)
@@ -489,7 +604,7 @@ async function executeCloudSync(payload, options = {}) {
   } finally {
     isSyncInProgress = false;
     // Nếu state thay đổi khi request còn in-flight, gửi snapshot mới nhất
-    if (pendingSyncPayload) {
+    if (pendingSyncPayload && !syncConflict) {
       const next = pendingSyncPayload;
       pendingSyncPayload = null;
       executeCloudSync(next, options);
@@ -631,6 +746,18 @@ function storeSyncEtag(userId, etag) {
 // user…) chỉ tạo đúng 1 request — mọi caller dùng chung 1 promise đang bay.
 let fetchUserDataInFlight = null;
 
+export async function bootstrapLibrary({sets = [], deletedSetIds = [], deletedFolderIds = []} = {}) {
+  const token = getAuthToken();
+  if (!token) return;
+  const ids = new Set(['set-guest-trial', 'set-guest-fun-daily', 'set-kokoro-trial']);
+  const res = await fetch('/api/sync/bootstrap', {
+    method:'POST', headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},
+    body:JSON.stringify({sets:sets.filter(s=>ids.has(s.id)),deleted_set_ids:deletedSetIds.filter(id=>ids.has(id)),deleted_folder_ids:deletedFolderIds.filter(id=>id==='folder-demo')}),
+  });
+  if (!res.ok) { const err = new Error(`HTTP ${res.status}`); err.status=res.status; throw err; }
+  localStorage.removeItem(SYNC_ETAG_KEY);
+}
+
 export function fetchUserData() {
   if (fetchUserDataInFlight) return fetchUserDataInFlight;
   fetchUserDataInFlight = fetchUserDataOnce().finally(() => {
@@ -658,6 +785,7 @@ async function fetchUserDataOnce() {
     throw err;
   }
 
+  if (getAuthToken() !== token || String(getCurrentUser()?.id ?? '') !== String(userId ?? '')) return null;
   if (res.status === 304) {
     // Dữ liệu trên server giống hệt bản client đã nhận lần trước.
     let cachedSetIds = [];
@@ -695,6 +823,7 @@ async function fetchUserDataOnce() {
     } catch {}
     // Nạp snapshot (side effect nội bộ): sync kế tiếp với cùng data sẽ không delta nào phát sinh
     syncSnapshot = snapshotFromCloudData(data);
+    syncRevisions = {setRevisions:data.setRevisions || {},folderRevisions:data.folderRevisions || {}};
   }
   // Sliding session: Nếu token còn dưới 5 ngày (của hạn 14 ngày), âm thầm gia hạn thêm 14 ngày
   if (getTokenRemainingDays() < 5) {

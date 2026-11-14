@@ -18,7 +18,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import ExtensionPairCode, Folder, StudySet, User
+from models import ExtensionPairCode, ExtensionImport, Folder, StudySet, User
+from services.default_library import (ensure_default_library, lock_library_user,
+                                      default_import_target, import_stats, read_list)
 from auth import (
     create_extension_token,
     decode_extension_token,
@@ -152,66 +154,41 @@ def add_extension_card(
     current_user: User = Depends(get_extension_user),
     db: Session = Depends(get_db),
 ):
-    study_set = None
+    if not payload.term.strip() or not payload.definition.strip():
+        raise HTTPException(400, 'Nhập từ và nghĩa trước khi lưu.')
+    lock_library_user(db, current_user.id)
+    folder = None
     if payload.set_id:
-        study_set = (
-            db.query(StudySet)
-            .filter(StudySet.user_id == current_user.id, StudySet.id == payload.set_id)
-            .first()
-        )
+        study_set = db.get(StudySet, (payload.set_id, current_user.id))
         if study_set is None:
-            raise HTTPException(status_code=404, detail="Không tìm thấy bộ từ đích. Mở extension và chọn lại bộ nhé.")
-    if study_set is None:
-        title = (payload.set_title or "").strip() or DEFAULT_SET_TITLE
-        study_set = (
-            db.query(StudySet)
-            .filter(StudySet.user_id == current_user.id, StudySet.title == title)
-            .first()
-        )
-        if study_set is None:
-            rand_suffix = secrets.token_hex(4)
-            study_set = StudySet(
-                id=f"set-ext-{int(time.time() * 1000)}-{rand_suffix}",
-                user_id=current_user.id,
-                title=title,
-                description="Từ vựng lưu từ extension QuizFast",
-                cards="[]",
-                is_shared=False,
-            )
-            db.add(study_set)
-            db.flush()
-    title = study_set.title
-
-    try:
-        cards = json.loads(study_set.cards) if study_set.cards else []
-    except Exception:
-        cards = []
-    if not isinstance(cards, list):
-        cards = []
-
-    if find_duplicate(cards, payload.term):
-        return {"ok": True, "duplicate": True, "setId": study_set.id, "setTitle": title}
-
-    if len(cards) >= MAX_CARDS_PER_SET:
-        raise HTTPException(status_code=429, detail="Bộ từ đã đạt giới hạn 5000 thẻ.")
-
-    card = build_card(payload, int(time.time() * 1000))
-    cards.append(card)
-    study_set.cards = json.dumps(cards, ensure_ascii=False)
+            raise HTTPException(404, 'Bộ từ đích đã bị xoá. Chọn lại nơi lưu hoặc dùng bộ import.')
+        folder = next((f for f in db.query(Folder).filter_by(user_id=current_user.id)
+                       if study_set.id in read_list(f.set_ids)), None)
+    else:
+        study_set, folder = default_import_target(db, current_user.id, create=True)
+    cards = read_list(study_set.cards)
+    existing = next((c for c in cards if isinstance(c, dict)
+                     and str(c.get('term', '')).strip().lower() == payload.term.strip().lower()), None)
+    duplicate = existing is not None
+    if not duplicate:
+        if len(cards) >= MAX_CARDS_PER_SET:
+            raise HTTPException(429, 'Bộ từ đã đạt giới hạn 5000 thẻ. Chọn bộ khác để lưu.')
+        card = build_card(payload, int(time.time() * 1000))
+        cards.append(card)
+        study_set.cards = json.dumps(cards, ensure_ascii=False)
+        db.add(ExtensionImport(user_id=current_user.id, card_id=card['id']))
+    else:
+        card = existing
+    db.flush()
+    result = {'ok': True, 'duplicate': duplicate, 'setId': study_set.id,
+              'setTitle': study_set.title, 'folderId': folder.id if folder else None,
+              'cardId': card.get('id'), 'setCardCount': len(cards),
+              'stats': import_stats(db, current_user.id)}
     db.commit()
-
-    _enqueue_set_words(
-        db,
-        [{"id": study_set.id, "title": title, "cards": cards}],
-        is_admin=(getattr(current_user, "role", "") == "admin"),
-    )
-    return {
-        "ok": True,
-        "duplicate": False,
-        "setId": study_set.id,
-        "setTitle": title,
-        "cardId": card["id"],
-    }
+    if not duplicate:
+        _enqueue_set_words(db, [{'id': study_set.id, 'title': study_set.title, 'cards': [card]}],
+                           is_admin=(getattr(current_user, 'role', '') == 'admin'))
+    return result
 
 
 # ---------- Bo tu & thu muc cho extension (v1.3.0) ----------
@@ -252,22 +229,17 @@ def list_extension_sets(
         .order_by(StudySet.updated_at.desc(), StudySet.created_at.desc())
         .all()
     )
-    if not sets:
-        rand_suffix = secrets.token_hex(4)
-        default_set = StudySet(
-            id=f"set-ext-{int(time.time() * 1000)}-{rand_suffix}",
-            user_id=current_user.id,
-            title=DEFAULT_SET_TITLE,
-            description="Từ vựng lưu từ extension QuizFast",
-            cards="[]",
-            is_shared=False,
-        )
-        db.add(default_set)
-        db.commit()
-        sets = [default_set]
-
+    target_set, target_folder = default_import_target(db, current_user.id)
     return {
         "ok": True,
+        "userId": str(current_user.id),
+        "defaultTarget": {
+            "setId": target_set.id if target_set else None,
+            "setTitle": target_set.title if target_set else 'import',
+            "folderId": target_folder.id if target_folder else None,
+            "folderName": target_folder.name if target_folder else 'import từ extension',
+        },
+        "stats": import_stats(db, current_user.id),
         "sets": [
             {
                 "id": s.id,
@@ -281,12 +253,21 @@ def list_extension_sets(
     }
 
 
+@router.post('/bootstrap')
+def bootstrap_extension(current_user: User = Depends(get_extension_user), db: Session = Depends(get_db)):
+    lock_library_user(db, current_user.id)
+    ensure_default_library(db, current_user)
+    db.commit()
+    return list_extension_sets(current_user, db)
+
+
 @router.post("/sets")
 def create_extension_set(
     payload: ExtensionSetCreate,
     current_user: User = Depends(get_extension_user),
     db: Session = Depends(get_db),
 ):
+    lock_library_user(db, current_user.id)
     title = payload.title.strip()
     if not title:
         raise HTTPException(status_code=400, detail="Tên bộ từ đang trống.")
@@ -307,6 +288,12 @@ def create_extension_set(
         )
         if folder is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy thư mục.")
+    if folder is None:
+        from services.default_library import _target_id
+        folder_id, folder = _target_id(db, current_user.id, 'folder')
+        if folder is None:
+            folder = Folder(id=folder_id, user_id=current_user.id, name='import từ extension', color='#c0392b', set_ids='[]')
+            db.add(folder)
     rand_suffix = secrets.token_hex(4)
     new_set = StudySet(
         id=f"set-ext-{int(time.time() * 1000)}-{rand_suffix}",
@@ -319,12 +306,7 @@ def create_extension_set(
     db.add(new_set)
     db.flush()
     if folder is not None:
-        try:
-            ids = json.loads(folder.set_ids) if folder.set_ids else []
-        except Exception:
-            ids = []
-        if not isinstance(ids, list):
-            ids = []
+        ids = read_list(folder.set_ids)
         if new_set.id not in ids:
             ids.append(new_set.id)
             folder.set_ids = json.dumps(ids, ensure_ascii=False)

@@ -15,7 +15,18 @@ globalThis.fetch = async (url, options = {}) => {
   return { ok: true, status: 200, json: async () => ({ success: true }) };
 };
 
-const { syncUserData, fetchUserData, getOfflineSyncQueue, clearOfflineSyncQueue, processOfflineSyncQueue, refreshToken, getTokenRemainingDays } = await import('../src/services/auth.js');
+const {
+  syncUserData,
+  fetchUserData,
+  getOfflineSyncQueue,
+  clearOfflineSyncQueue,
+  processOfflineSyncQueue,
+  refreshToken,
+  getTokenRemainingDays,
+  setAuthSession,
+  clearAuthSession,
+  flushSyncUserData,
+} = await import('../src/services/auth.js');
 
 const setA = {
   id: 'set-a',
@@ -237,6 +248,27 @@ test('TDD: refreshToken gọi /api/auth/refresh và cập nhật token mới và
   assert.equal(store.get('quizfast_token_v1'), newSecretToken, 'Phải cập nhật token mới vào localStorage');
 });
 
+test('409 refresh merges remote import with local edit and sends matching revision', async () => {
+  store.set('quizfast_token_v1','merge-test');
+  const base={sets:[{id:'merge',title:'S',cards:[{id:'a',term:'A'}]}],folders:[],setRevisions:{merge:'v1'},folderRevisions:{}};
+  const remote={...base,sets:[{id:'merge',title:'S',cards:[{id:'a',term:'A'},{id:'b',term:'B'}]}],setRevisions:{merge:'v2'}};
+  let getCount=0;const writes=[];
+  globalThis.fetch=async(url,options={})=>{
+    if(url==='/api/sync/data')return {ok:true,status:200,json:async()=>getCount++===0?base:remote};
+    if(url==='/api/sync/delta') {
+      writes.push(JSON.parse(options.body));
+      return writes.length===1 ? {ok:false,status:409,json:async()=>({detail:'conflict'})} : {ok:true,status:200,json:async()=>({success:true,setRevisions:{merge:'v3'},folderRevisions:{}})};
+    }
+    return {ok:true,status:200,json:async()=>({})};
+  };
+  await fetchUserData();
+  const result=await syncUserData([{id:'merge',title:'S',cards:[{id:'a',term:'edited'}]}],[],{immediate:true});
+  assert.equal(result.success,true);assert.equal(writes.length,2);
+  assert.equal(writes[0].expectedSetRevisions.merge,'v1');
+  assert.equal(writes[1].expectedSetRevisions.merge,'v2');
+  assert.deepEqual(writes[1].sets[0].cards,[{id:'a',term:'edited'},{id:'b',term:'B'}]);
+});
+
 test('TDD: fetchUserData gắn cờ isNetworkError khi mất mạng và gắn status khi lỗi HTTP', async () => {
   // 1. Giả lập mất mạng (TypeError)
   globalThis.fetch = async () => {
@@ -265,6 +297,158 @@ test('TDD: fetchUserData gắn cờ isNetworkError khi mất mạng và gắn st
       return true;
     }
   );
+});
+
+// ---- B17 / B20 / B28 / B31 Regression Test Suite ----
+
+test('B20: legacy ownerless offline sync queue is cleared without sending to server', async () => {
+  clearOfflineSyncQueue();
+  store.set('quizfast_token_v1', 'test-token');
+  store.set('quizfast_user_v1', JSON.stringify({ id: 101, username: 'user101' }));
+  store.set(
+    'quizfast_offline_sync_queue_v1',
+    JSON.stringify({
+      sets: [{ id: 'legacy-set', title: 'Legacy', cards: [] }],
+      folders: [],
+      // no userId or null
+    })
+  );
+  let calledUrl = null;
+  globalThis.fetch = async (url) => {
+    calledUrl = url;
+    return { ok: true, status: 200, json: async () => ({ success: true }) };
+  };
+  await processOfflineSyncQueue();
+  assert.equal(calledUrl, null, 'Legacy ownerless queue must not send to server');
+  assert.equal(getOfflineSyncQueue(), null, 'Legacy ownerless queue must be cleared');
+});
+
+test('B20: offline queue belonging to user A is never sent under user B session', async () => {
+  clearOfflineSyncQueue();
+  store.set('quizfast_token_v1', 'token-b');
+  store.set('quizfast_user_v1', JSON.stringify({ id: 202, username: 'userB' }));
+  store.set(
+    'quizfast_offline_sync_queue_v1',
+    JSON.stringify({
+      sets: [{ id: 'set-of-a', title: 'A Set', cards: [] }],
+      folders: [],
+      userId: 101, // user A
+      baseSnapshot: { sets: {}, folders: {} },
+    })
+  );
+  let calledUrl = null;
+  globalThis.fetch = async (url) => {
+    calledUrl = url;
+    return { ok: true, status: 200, json: async () => ({ success: true }) };
+  };
+  await processOfflineSyncQueue();
+  assert.equal(calledUrl, null, 'User B must not upload user A queued data');
+});
+
+test('B20: switching user clears queue and transient state without wiping local study data', () => {
+  store.set('quizfast_user_v1', JSON.stringify({ id: 101, username: 'userA' }));
+  store.set('quizlet_jenny_sets_v1', JSON.stringify([{ id: 'local-set-1' }]));
+  store.set(
+    'quizfast_offline_sync_queue_v1',
+    JSON.stringify({ sets: [{ id: 's1' }], folders: [], userId: 101 })
+  );
+
+  setAuthSession('token-user-b', { id: 202, username: 'userB' });
+
+  assert.ok(store.get('quizlet_jenny_sets_v1'), 'Local study data must be preserved on user switch');
+  assert.equal(getOfflineSyncQueue(), null, 'Sync queue must be cleared on user switch');
+});
+
+test('B28: single-flight admission enforces max fetch-inflight=1 across concurrent immediate and flush', async () => {
+  store.set('quizfast_token_v1', 'test-token');
+  store.set('quizfast_user_v1', JSON.stringify({ id: 101, username: 'userA' }));
+  let inFlight = 0;
+  let maxInFlight = 0;
+  globalThis.fetch = async (url, opts = {}) => {
+    inFlight++;
+    if (inFlight > maxInFlight) maxInFlight = inFlight;
+    await new Promise((r) => setTimeout(r, 15));
+    inFlight--;
+    return { ok: true, status: 200, json: async () => ({ success: true }) };
+  };
+
+  const p1 = syncUserData([{ id: 's1', title: '1', cards: [] }], [], { immediate: true });
+  const p2 = flushSyncUserData();
+  const p3 = syncUserData([{ id: 's2', title: '2', cards: [] }], [], { immediate: true });
+  await Promise.all([p1, p2, p3]);
+
+  assert.equal(maxInFlight, 1, `Max fetch in-flight must never exceed 1 (actual: ${maxInFlight})`);
+});
+
+test('B28: options restoredFolderIds survive pending across sync calls', async () => {
+  store.set('quizfast_token_v1', 'test-token');
+  store.set('quizfast_user_v1', JSON.stringify({ id: 101, username: 'userA' }));
+  const payloads = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    if (opts.body) payloads.push(JSON.parse(opts.body));
+    await new Promise((r) => setTimeout(r, 10));
+    return { ok: true, status: 200, json: async () => ({ success: true }) };
+  };
+
+  const p1 = syncUserData([{ id: 's1', title: '1', cards: [] }], [], {
+    immediate: true,
+    restoredFolderIds: ['f-1'],
+  });
+  syncUserData([{ id: 's1', title: '1-updated', cards: [] }], [], {
+    restoredFolderIds: ['f-2'],
+  });
+  await p1;
+  await flushSyncUserData();
+
+  const allRestored = payloads.flatMap((p) => p.restored_folder_ids || []);
+  assert.ok(allRestored.includes('f-1'), 'f-1 must be present in sync payloads');
+  assert.ok(allRestored.includes('f-2'), 'f-2 must be preserved across pending calls');
+});
+
+test('B31: terminal 4xx errors (400, 404, 413, 422) are non-retry and do not enqueue', async () => {
+  store.set('quizfast_token_v1', 'test-token');
+  store.set('quizfast_user_v1', JSON.stringify({ id: 101, username: 'userA' }));
+
+  for (const status of [400, 404, 413, 422]) {
+    clearOfflineSyncQueue();
+    globalThis.fetch = async () => ({
+      ok: false,
+      status,
+      json: async () => ({ detail: `Error ${status}` }),
+    });
+
+    const res = await syncUserData([{ id: `bad-${status}`, title: 'Bad', cards: [] }], [], {
+      immediate: true,
+    });
+    assert.equal(getOfflineSyncQueue(), null, `HTTP ${status} must not be enqueued to offline queue`);
+    assert.equal(res?.terminal, true, `HTTP ${status} must be classified as terminal`);
+  }
+});
+
+test('B31: a no-op successful sync clears stale queued payload and returns success', async () => {
+  clearOfflineSyncQueue();
+  store.set('quizfast_token_v1', 'test-token');
+  store.set('quizfast_user_v1', JSON.stringify({ id: 101, username: 'userA' }));
+  store.set(
+    'quizfast_offline_sync_queue_v1',
+    JSON.stringify({
+      sets: [{ id: 's1', title: '1', cards: [] }],
+      folders: [],
+      userId: 101,
+      baseSnapshot: { sets: { s1: '{"cards":[],"id":"s1","title":"1"}' }, folders: {} },
+    })
+  );
+
+  let fetchCalled = false;
+  globalThis.fetch = async () => {
+    fetchCalled = true;
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+
+  const res = await processOfflineSyncQueue();
+  assert.equal(fetchCalled, false, 'No-op sync must not fetch');
+  assert.equal(res?.success, true, 'No-op sync must return success');
+  assert.equal(getOfflineSyncQueue(), null, 'Stale offline queue must be cleared');
 });
 
 
