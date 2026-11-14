@@ -59,7 +59,7 @@ import StudyModeErrorBoundary from './components/StudyModeErrorBoundary';
 import HydrationGate from './components/HydrationGate';
 import ToastStack from './components/ToastStack';
 import { toast } from './services/toast';
-import { subscribeBatchFillJob, cancelBatchFillJob, dismissBatchFillJob } from './services/batchExampleRunner';
+import { BatchFillPill } from './hooks/useBatchFillJob';
 import DialogStack from './components/modals/DialogStack';
 import { MODAL_IDS } from './components/modals/modalRegistry';
 import { useModalStack } from './components/modals/useModal';
@@ -85,71 +85,6 @@ import { markAppUsed } from './services/installPrompt';
 const AdminWorkspace = React.lazy(() => import('./components/AdminWorkspace'));
 const BackgroundImportWidget = React.lazy(() => import('./components/BackgroundImportWidget'));
 const InstallAppCard = React.lazy(() => import('./components/InstallAppCard'));
-
-
-// Pill tiến trình tạo ví dụ AI chạy nền: job sống ở batchExampleRunner
-// (tầng module) nên đóng modal vẫn chạy; pill là bề mặt theo dõi khi modal
-// đã đóng — ví dụ được điền trực tiếp vào danh sách theo từng đợt ~5 từ.
-function BatchFillPill() {
-  const [job, setJob] = useState(null);
-  useEffect(() => subscribeBatchFillJob(setJob), []);
-  if (!job) return null;
-  const percent = job.total > 0 ? Math.min(100, Math.round((job.completed / job.total) * 100)) : 0;
-  const boxStyle = {
-    position: 'fixed', right: 16, bottom: 16, zIndex: 900, width: 300,
-    maxWidth: 'calc(100vw - 32px)', background: 'var(--bg-primary, #ffffff)',
-    border: '1px solid var(--border-color, #e3e6ef)', borderRadius: 12,
-    boxShadow: '0 8px 28px rgba(15, 23, 42, 0.18)', padding: '12px 14px',
-  };
-  if (job.status === 'running') {
-    return (
-      <div style={boxStyle}>
-        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
-          ✨ Đang điền ví dụ vào "{job.setTitle}"
-        </div>
-        <div style={{ height: 6, borderRadius: 3, background: 'rgba(127,127,127,0.18)', overflow: 'hidden', marginBottom: 6 }}>
-          <div style={{ width: `${percent}%`, height: '100%', background: 'var(--accent-blue, #4255ff)', transition: 'width 0.3s ease' }} />
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            {job.completed}/{job.total} từ • đã điền {job.updatedCount}
-          </span>
-          <button type="button" className="btn btn-ghost" style={{ color: '#ef4444', padding: '2px 8px', fontSize: 12 }} onClick={cancelBatchFillJob}>
-            Dừng
-          </button>
-        </div>
-      </div>
-    );
-  }
-  if (job.status === 'done') {
-    return (
-      <div style={boxStyle}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 13 }}>✅ Đã điền ví dụ cho {job.updatedCount} từ vào "{job.setTitle}"</span>
-          <button type="button" className="btn btn-ghost" style={{ padding: '2px 8px', fontSize: 12 }} onClick={dismissBatchFillJob}>Đóng</button>
-        </div>
-      </div>
-    );
-  }
-  if (job.status === 'error') {
-    return (
-      <div style={boxStyle}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-          <span style={{ fontSize: 12.5, color: '#ef4444' }}>{job.error}</span>
-          <button type="button" className="btn btn-ghost" style={{ padding: '2px 8px', fontSize: 12 }} onClick={dismissBatchFillJob}>Đóng</button>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div style={boxStyle}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-        <span style={{ fontSize: 13 }}>Đã dừng tạo ví dụ — phần đã điền vẫn được giữ.</span>
-        <button type="button" className="btn btn-ghost" style={{ padding: '2px 8px', fontSize: 12 }} onClick={dismissBatchFillJob}>Đóng</button>
-      </div>
-    </div>
-  );
-}
 
 export default function App() {
   const isBootingInSafeMode = useMemo(() => {
