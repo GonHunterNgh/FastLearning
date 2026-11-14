@@ -153,25 +153,25 @@
 }
 
 [data-theme="light"] .card-face {
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.6);
+  background: #ffffff;
+  border: 1px solid var(--border-color);
   border-radius: 20px;
-  box-shadow: 0 8px 28px -4px rgba(26, 42, 58, 0.07), 0 2px 8px -2px rgba(26, 42, 58, 0.04);
-  backdrop-filter: blur(14px) saturate(160%);
-  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  box-shadow: 0 4px 16px -2px rgba(26, 42, 58, 0.06), 0 2px 6px -1px rgba(26, 42, 58, 0.04);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 @media (hover: hover) {
   [data-theme="light"] .card-face:hover {
     border-color: var(--border-active);
-    box-shadow: 0 12px 36px -4px rgba(26, 42, 58, 0.1), 0 4px 12px -2px rgba(26, 42, 58, 0.06);
+    box-shadow: 0 8px 24px -4px rgba(26, 42, 58, 0.08), 0 2px 8px -2px rgba(26, 42, 58, 0.04);
   }
 }
 
 [data-theme="light"] .card-face.card-back {
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(14px) saturate(160%);
-  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  background: #ffffff;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 [data-theme="light"] .card-front-sentence,
@@ -343,13 +343,13 @@
 }
 
 [data-theme="light"] .mode-tabs-container {
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.6);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
   border-radius: 14px;
   padding: 5px;
-  backdrop-filter: blur(14px) saturate(160%);
-  -webkit-backdrop-filter: blur(14px) saturate(160%);
-  box-shadow: 0 2px 10px rgba(26, 42, 58, 0.04);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 2px 8px rgba(26, 42, 58, 0.04);
 }
 
 [data-theme="light"] .mode-tab-btn {
@@ -1200,6 +1200,8 @@ body {
   outline: none;
   /* Grayscale AA: subpixel-antialiased bắt iOS raster lại chữ mỗi frame khi lật 3D -> giật */
   -webkit-font-smoothing: antialiased;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .card-perspective-box:focus,
@@ -2705,6 +2707,8 @@ select:focus {
   padding: 4px 6px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 /* Wrapper giữ 4 tab chính: desktop hòa vào flex cha (không đổi giao diện),

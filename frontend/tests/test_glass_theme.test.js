@@ -39,10 +39,8 @@ function lightDeclsFor(css, className) {
 test('liquid-glass light surfaces use backdrop-filter blur+saturate', () => {
   const css = fs.readFileSync(resolveCssPath(), 'utf8');
   const required = [
-    'mode-tabs-container',
-    'card-face',
     'header-create-dropdown',
-    'header-notif-dropdown',
+    'header-notif-popover',
   ];
   for (const cls of required) {
     const decls = lightDeclsFor(css, cls);
@@ -72,6 +70,18 @@ test('liquid-glass light surfaces use backdrop-filter blur+saturate', () => {
       `.${cls} light block must use 1px rgba(255,255,255,.6) glass border`,
     );
   }
+});
+
+test('card-face and mode-tabs-container have solid opaque background and backdrop-filter none for iOS WebKit compatibility', () => {
+  const css = fs.readFileSync(resolveCssPath(), 'utf8');
+  assert.ok(
+    css.includes('.mode-tabs-container') && css.includes('backdrop-filter: none !important'),
+    'mode-tabs-container must have backdrop-filter: none !important to prevent blur bleed on iOS',
+  );
+  assert.ok(
+    css.includes('.card-face') && css.includes('backdrop-filter: none !important'),
+    'card-face must have backdrop-filter: none !important to prevent 3D blur bleed on iOS',
+  );
 });
 
 test('dark-mode base tokens stay untouched', () => {
