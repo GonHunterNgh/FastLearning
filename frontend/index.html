@@ -5,10 +5,11 @@
     <script>
       (function() {
         try {
-          var t = localStorage.getItem('fastlearning_theme');
-          if (t === 'dark' || t === 'light') {
-            document.documentElement.setAttribute('data-theme', t);
-          }
+          var t = localStorage.getItem('fastlearning_theme') || 'light';
+          document.documentElement.setAttribute('data-theme', t);
+          document.documentElement.style.setProperty('color-scheme', t);
+          var c = document.querySelector('meta[name="theme-color"]');
+          if (c) c.setAttribute('content', t === 'dark' ? '#0f172a' : '#ffffff');
         } catch (_) {}
       })();
     </script>
@@ -66,10 +67,9 @@
     <meta itemprop="image" content="https://quizfast.nntz.tech/og-cover.png?v=4" />
     <!-- PWA & iOS Mobile Web App Support -->
     <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" content="#4255ff" />
+    <meta name="theme-color" content="#ffffff" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="QuizFast" />
   </head>
   <body>

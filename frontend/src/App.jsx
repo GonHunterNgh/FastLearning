@@ -580,9 +580,14 @@ export default function App() {
   }, [loadTodaySchedules]);
 
 
-  // Sync theme to document element
+  // Sync theme to document element and mobile status bar
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.style.setProperty('color-scheme', theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'dark' ? '#0f172a' : '#ffffff');
+    }
     try {
       localStorage.setItem('fastlearning_theme', theme);
     } catch (_) {}
@@ -2374,12 +2379,16 @@ export default function App() {
                     <ArrowLeft size={18} />
                   </button>
                   <h1
+                    className="study-set-title"
                     style={{
-                      fontSize: 24,
+                      fontSize: 22,
                       fontWeight: 800,
                       color: 'var(--text-primary)',
-                      letterSpacing: '-0.5px',
+                      letterSpacing: '-0.4px',
                       margin: 0,
+                      paddingTop: 4,
+                      paddingBottom: 4,
+                      lineHeight: 1.4,
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
