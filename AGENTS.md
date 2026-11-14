@@ -320,6 +320,19 @@
 
 ---
 
+### 2.27. Chống Lỗi Khởi Tạo Biến TDZ & Quy Chuẩn Thiết Kế Icon/Chữ (TDZ Safety & Icon Minimalism)
+- **Bối cảnh & Triệu chứng**:
+  - Truy cập biến `const` hay `let` trong thân component React trước dòng khai báo lexical gây `ReferenceError: Cannot access 'X' before initialization` (Temporal Dead Zone - TDZ), làm trắng trang toàn bộ SPA ngay cả khi người dùng tải lại trang.
+  - Lạm dụng icon đứng kẹp cùng hàng với chữ (như icon trước "Thẻ ghi nhớ", "Trắc nghiệm", "Tạo mới") gây rối mắt và làm giảm tính chuyên nghiệp của giao diện.
+- **CẤM**:
+  - KHÔNG truy cập bất kỳ biến `const`/`let` nào trước dòng khai báo trong thân component React (vi phạm TDZ). Nếu cần kiểm tra điều kiện modal/dialog, hãy chuyển vào bên trong callback handler (sự kiện) hoặc gọi hàm hook `hasOpenModal()`, `document.querySelector(...)`.
+  - KHÔNG đặt icon đứng cùng hàng với chữ trên các nút, tab hoặc nhãn điều hướng chính (như `ModeNavigation`, `LibraryHome` create buttons).
+- **ĐÚNG**:
+  - Chỉ dùng icon đứng đơn lẻ (không kèm chữ) để thay thế chữ trong các trường hợp tiện ích chuyên biệt (Nút Đóng ✕, Nút Loa 🔊, Cài đặt ⚙️, Trợ giúp ❓, Quay lại ←, Đổi theme 🌙/☀️).
+  - Các nút, tab và nhãn có chữ BẮT BUỘC hiển thị chữ thuần túy, sạch sẽ, rõ ràng (kèm badge số lượng nếu có).
+
+---
+
 ## 3. Lệnh vận hành & Kiểm thử (Verification Commands)
 
 | Tác vụ | Lệnh thực thi |
