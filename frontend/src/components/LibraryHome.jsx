@@ -524,9 +524,8 @@ export default function LibraryHome({
               onClick={() => setIsCreateMenuOpen((prev) => !prev)}
               title="Tạo bộ từ mới"
               aria-expanded={isCreateMenuOpen}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', borderRadius: 999, fontWeight: 700, fontSize: 14 }}
+              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '10px 22px', borderRadius: 999, fontWeight: 700, fontSize: 14 }}
             >
-              <Plus size={18} />
               <span>Tạo bộ từ mới</span>
             </button>
 
@@ -627,9 +626,9 @@ export default function LibraryHome({
               color: 'var(--accent-red, #ff5263)',
               cursor: 'pointer',
               whiteSpace: 'nowrap',
+              justifyContent: 'center',
             }}
           >
-            <FolderPlus size={18} color="var(--accent-red, #ff5263)" />
             <span>Tạo thư mục mới</span>
           </button>
         </div>

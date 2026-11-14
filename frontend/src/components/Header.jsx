@@ -418,9 +418,8 @@ export default function Header({
                 title="Tạo hoặc nhập bộ từ mới"
                 aria-label="Tạo hoặc nhập bộ từ mới"
                 aria-expanded={isCreateMenuOpen}
-                style={{ display: 'flex', alignItems: 'center', gap: 6, height: 36, padding: '0 12px', width: 'auto', minWidth: 'unset' }}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 36, padding: '0 14px', width: 'auto', minWidth: 'unset' }}
               >
-                <Plus size={18} />
                 <span className="header-create-label" style={{ fontSize: 13, fontWeight: 600 }}>Tạo mới</span>
               </button>
 

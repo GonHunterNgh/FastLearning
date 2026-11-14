@@ -1,5 +1,4 @@
 import React from 'react';
-import { Gamepad2, Headphones, Layers, FileQuestion } from 'lucide-react';
 
 const GAME_TABS = [
   { mode: 'quiz', label: 'Trắc nghiệm', Icon: FileQuestion, title: 'Luyện thi trắc nghiệm (Chọn 1 trong 4 đáp án & Đúng/Sai)' },
@@ -25,11 +24,7 @@ function ModeNavigation({
             className={`mode-tab-btn ${!isGameActive ? 'active' : ''} ${dueCount > 0 ? 'has-due' : ''}`}
             onClick={() => onSelectMode('due')}
             title="Học thẻ ghi nhớ & Ôn các từ cần nhớ hôm nay"
-            style={{ display: 'flex', alignItems: 'center', gap: 8 }}
           >
-            <span className="mode-icon-box">
-              <Layers size={16} className="mode-icon-flame" color="currentColor" />
-            </span>
             <span className="mode-label">Thẻ ghi nhớ</span>
             {dueCount > 0 && (
               <span className="mode-badge">{dueCount > 99 ? '99+' : dueCount}</span>
@@ -39,18 +34,14 @@ function ModeNavigation({
           <div className="mode-tab-divider" aria-hidden="true" />
 
           {/* 3 chế độ luyện tập & trò chơi cùng hàng */}
-          {GAME_TABS.map(({ mode, label, Icon, title }) => (
+          {GAME_TABS.map(({ mode, label, title }) => (
             <button
               key={mode}
               type="button"
               className={`mode-tab-btn ${activeMode === mode ? 'active' : ''}`}
               onClick={() => onSelectMode(mode)}
               title={title}
-              style={{ display: 'flex', alignItems: 'center', gap: 8 }}
             >
-              <span className="mode-icon-box">
-                <Icon size={16} color="currentColor" />
-              </span>
               <span className="mode-label">{label}</span>
             </button>
           ))}

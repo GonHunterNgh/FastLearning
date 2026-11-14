@@ -1341,8 +1341,6 @@ export default function App() {
   }, [activeSet, sets, updateSets]);
 
   // Global shortcut: Alt+I opens Import Modal, Alt+N opens Create Set Modal
-  const isAnyModalOpenForShortcut = hasOpenModal() || greetingVisible;
-
   useEffect(() => {
     const handleKeyDown = (e) => {
       // 1. Do not trigger if typing in any form input or contentEditable
@@ -1356,8 +1354,8 @@ export default function App() {
 
       // 2. Do not trigger if any modal or overlay dialog is open (in state or DOM)
       if (
-        isAnyModalOpenForShortcut ||
-        document.querySelector('.modal-backdrop, .modal-dialog, [role="dialog"], .raised-dialog')
+        hasOpenModal() ||
+        Boolean(document.querySelector('.daily-due-greeting-modal, .modal-backdrop, .modal-dialog, [role="dialog"], .raised-dialog'))
       ) {
         return;
       }
@@ -1383,7 +1381,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAnyModalOpenForShortcut, activeSet, showLibrary, activeMode, handleOpenImport, handleOpenCreateSet]);
+  }, [hasOpenModal, activeSet, showLibrary, activeMode, handleOpenImport, handleOpenCreateSet]);
 
   const handleToggleStar = useCallback((cardId) => {
     if (!activeSet) return;
