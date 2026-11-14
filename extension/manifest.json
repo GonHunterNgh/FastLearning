@@ -28,7 +28,10 @@
   "host_permissions": [
     "https://api.dictionaryapi.dev/*",
     "https://api.mymemory.translated.net/*",
-    "https://quizfast.nntz.tech/*"
+    "https://translate.google.com/*",
+    "https://quizfast.nntz.tech/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
   ],
   "icons": {
     "128": "icons/icon-128.png",
@@ -42,7 +45,10 @@
   "permissions": [
     "storage",
     "contextMenus",
-    "notifications"
+    "notifications",
+    "cookies",
+    "tabs",
+    "scripting"
   ],
-  "version": "1.4.0"
+  "version": "1.5.0"
 }

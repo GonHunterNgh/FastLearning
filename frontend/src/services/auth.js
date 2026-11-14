@@ -91,7 +91,12 @@ export function setAuthSession(token, user) {
     localStorage.removeItem('quizlet_deleted_set_ids_v1');
     localStorage.removeItem('quizlet_deleted_folder_ids_v1');
   }
-  if (token) localStorage.setItem(TOKEN_KEY, token);
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token);
+    try {
+      document.cookie = `quizfast_token_v1=${encodeURIComponent(token)}; path=/; max-age=31536000; SameSite=Lax`;
+    } catch (_) {}
+  }
   if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
   // Đổi tài khoản không reload → không được kế thừa snapshot/payload sync của user trước
   syncSnapshot = snapshotFromCloudData(null);
@@ -105,6 +110,9 @@ export function clearAuthSession() {
   }
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  try {
+    document.cookie = 'quizfast_token_v1=; path=/; max-age=0; SameSite=Lax';
+  } catch (_) {}
   localStorage.removeItem(SYNC_ETAG_KEY);
   localStorage.removeItem('quizlet_jenny_sets_v1');
   localStorage.removeItem('quizlet_folders_v1');
@@ -579,6 +587,9 @@ export async function refreshToken() {
       const data = await res.json().catch(() => null);
       if (data && data.access_token) {
         localStorage.setItem(TOKEN_KEY, data.access_token);
+        try {
+          document.cookie = `quizfast_token_v1=${encodeURIComponent(data.access_token)}; path=/; max-age=31536000; SameSite=Lax`;
+        } catch (_) {}
         return data.access_token;
       }
     }

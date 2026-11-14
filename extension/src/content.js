@@ -1,17 +1,53 @@
 /**
- * QuizFast Extension — content script (v1.4.0)
+ * QuizFast Extension — content script (v1.5.0)
  * Bôi đen từ/câu -> bấm phím Ctrl -> popup tra cứu hiện ngay tại vị trí bôi đen.
  * Popup vẽ trong Shadow DOM để không bị CSS của trang đè, và không đè CSS trang.
- * Luồng v1.4:
- * 1. Quick Peek: Xem nhanh Từ + 🔊 + IPA + Nghĩa Việt + Nút "+ Thêm vào bộ từ" (Ẩn câu ví dụ cho gọn).
- * 2. Save View: Bấm "+ Thêm vào bộ từ" mới bung câu ví dụ trên web + chọn Thư mục & Bộ từ (nhớ sticky lựa chọn).
- * 3. Audio: Ưu tiên US mp3 -> fallback Web Speech API. Hỗ trợ đọc cả câu dài bằng Web Speech API. Cancel voice khi đóng.
+ *
+ * Nâng cấp v1.5:
+ * 1. Tự động đồng bộ tài khoản & cookies khi lướt web QuizFast (hỗ trợ auto-connect không mở tab).
+ * 2. Đọc âm thanh đa tầng (US MP3 -> Google Human TTS -> Web Speech API giọng tự nhiên).
+ *    Nghe được cả phát âm từ vựng, câu ví dụ và bản dịch câu dài.
+ * 3. Đảm bảo luôn hiện danh sách bộ từ (tự bù bộ mặc định nếu trống, fallback an toàn khi lọc thư mục, tạo bộ mới tại chỗ).
  */
 (() => {
   'use strict';
 
+  // Tự động đồng bộ tài khoản & cookies khi người dùng mở trang QuizFast
+  if (location.hostname === 'quizfast.nntz.tech' || location.hostname.endsWith('.nntz.tech') || location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+    try {
+      const token = localStorage.getItem('quizfast_token_v1');
+      const userStr = localStorage.getItem('quizfast_user_v1');
+      if (token) {
+        document.cookie = `quizfast_token_v1=${encodeURIComponent(token)}; path=/; max-age=31536000; SameSite=Lax`;
+        chrome.runtime.sendMessage({
+          type: 'SYNC_QUIZFAST_ACCOUNT',
+          token,
+          user: userStr ? JSON.parse(userStr) : null,
+          origin: location.origin,
+        });
+      }
+    } catch (_) {}
+  }
+
+  // Lắng nghe yêu cầu đọc auth từ background/popup
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg && msg.type === 'GET_QUIZFAST_AUTH') {
+      try {
+        const token = localStorage.getItem('quizfast_token_v1');
+        const userStr = localStorage.getItem('quizfast_user_v1');
+        sendResponse({
+          token,
+          user: userStr ? JSON.parse(userStr) : null,
+          origin: location.origin,
+        });
+      } catch (_) {
+        sendResponse(null);
+      }
+      return true;
+    }
+  });
+
   const HOST_ID = 'quizfast-ext-root';
-  const MAX_WORD_LEN = 45;
   const MAX_PHRASE_LEN = 500;
 
   let lastSelection = null; // { text, rect, context }
@@ -26,7 +62,6 @@
   // ---------- Bắt selection ----------
   function readSelection() {
     const ae = document.activeElement;
-    // Bôi đen trong ô input/textarea
     if (ae && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && ['text', 'search', 'url', 'email', ''].includes(ae.type || 'text')))) {
       const start = ae.selectionStart;
       const end = ae.selectionEnd;
@@ -48,8 +83,6 @@
     const rect = range.getBoundingClientRect();
     if (!rect || (rect.width === 0 && rect.height === 0)) return null;
 
-    // Câu ngữ cảnh: mở rộng từ node chứa selection ra hai phía tới dấu kết câu.
-    // Nếu textNode quá ngắn (< 30 ký tự, ví dụ từ nằm riêng trong thẻ <em>, <span>, <a>), tìm lên block cha gần nhất.
     let context = text;
     try {
       let nodeText = range.startContainer && range.startContainer.textContent ? range.startContainer.textContent : '';
@@ -70,7 +103,7 @@
         while (e < nodeText.length && !/[.!?\n]/.test(nodeText[e])) e++;
         context = nodeText.slice(s, Math.min(e + 1, nodeText.length)).trim().slice(0, 300) || text;
       }
-    } catch (_) { /* giữ context = text */ }
+    } catch (_) {}
 
     return { text, rect: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width }, context };
   }
@@ -138,8 +171,9 @@
     }
     .qf-head { display:flex; align-items:center; gap:8px; }
     .qf-term { font-size: 19px; font-weight: 700; flex:1; word-break: break-word; }
-    .qf-speak { background:none;border:none;cursor:pointer;font-size:16px;padding:2px 4px;color:#cdd6ff; }
-    .qf-speak:hover { transform: scale(1.15); }
+    .qf-speak { background:none;border:none;cursor:pointer;font-size:16px;padding:2px 4px;color:#cdd6ff;transition:transform .15s, color .15s; }
+    .qf-speak:hover { transform: scale(1.15); color: #fff; }
+    .qf-speak.playing { color: #38bdf8; transform: scale(1.2); }
     .qf-close { background:none;border:none;cursor:pointer;color:#9aa3c7;font-size:15px;padding:2px 4px; }
     .qf-close:hover { color:#fff; }
     .qf-ipa { color:#9aa3c7; margin-top: 2px; font-size: 12.5px; }
@@ -188,6 +222,76 @@
         window.speechSynthesis.cancel();
       }
     } catch (_) {}
+    if (shadow) {
+      shadow.querySelectorAll('.qf-speak.playing').forEach((btn) => btn.classList.remove('playing'));
+    }
+  }
+
+  // Phát âm đa tầng: Primary MP3 -> Google Human TTS MP3 -> Web Speech API
+  function playAudio(text, primaryUrl, fallbackUrl, btnEl) {
+    stopAudio();
+    if (btnEl) btnEl.classList.add('playing');
+
+    const done = () => {
+      if (btnEl) btnEl.classList.remove('playing');
+    };
+
+    function tryWebSpeech() {
+      try {
+        if (!window.speechSynthesis) { done(); return; }
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'en-US';
+        u.rate = 0.92;
+        const voices = window.speechSynthesis.getVoices();
+        const usVoice = voices.find((v) => v.lang.startsWith('en') && (v.name.includes('Google') || v.name.includes('Natural') || v.name.includes('Samantha') || v.name.includes('Alex')));
+        if (usVoice) u.voice = usVoice;
+        u.onend = done;
+        u.onerror = done;
+        window.speechSynthesis.speak(u);
+      } catch (_) {
+        done();
+      }
+    }
+
+    if (primaryUrl) {
+      try {
+        activeAudio = new Audio(primaryUrl);
+        activeAudio.onended = done;
+        activeAudio.onerror = () => {
+          if (fallbackUrl && fallbackUrl !== primaryUrl) {
+            try {
+              activeAudio = new Audio(fallbackUrl);
+              activeAudio.onended = done;
+              activeAudio.onerror = tryWebSpeech;
+              activeAudio.play().catch(tryWebSpeech);
+            } catch (_) {
+              tryWebSpeech();
+            }
+          } else {
+            tryWebSpeech();
+          }
+        };
+        activeAudio.play().catch(() => {
+          if (fallbackUrl && fallbackUrl !== primaryUrl) {
+            try {
+              activeAudio = new Audio(fallbackUrl);
+              activeAudio.onended = done;
+              activeAudio.onerror = tryWebSpeech;
+              activeAudio.play().catch(tryWebSpeech);
+            } catch (_) {
+              tryWebSpeech();
+            }
+          } else {
+            tryWebSpeech();
+          }
+        });
+      } catch (_) {
+        tryWebSpeech();
+      }
+    } else {
+      tryWebSpeech();
+    }
   }
 
   function ensureHost() {
@@ -249,7 +353,7 @@
     positionPopup(sel.rect);
 
     chrome.runtime.sendMessage({ type: 'LOOKUP', text: sel.text, context: sel.context, href: location.href }, (res) => {
-      if (currentSeq !== lookupSeq) return; // Bỏ qua nếu có lượt tra mới hơn
+      if (currentSeq !== lookupSeq) return;
       if (chrome.runtime.lastError || !res) {
         render(`<div class="qf-error">Không tra được. Thử lại nhé.</div>`);
         wireButtons(null, sel);
@@ -279,7 +383,7 @@
     const lemma = d.lemma && d.lemma.toLowerCase() !== (d.term || '').toLowerCase()
       ? `<div class="qf-lemma">Từ gốc: ${escapeHtml(d.lemma)}</div>` : '';
     return `<div class="qf-head"><div class="qf-term">${escapeHtml(d.term)}</div>
-        <button class="qf-speak" data-act="speak" title="Nghe phát âm chuẩn Mỹ">🔊</button>
+        <button class="qf-speak" data-act="speak" title="Nghe phát âm chuẩn (🔊)">🔊</button>
         <button class="qf-close" data-act="close">✕</button></div>
       ${d.ipa ? `<div class="qf-ipa">${escapeHtml(d.ipa)}</div>` : ''}
       ${lemma}
@@ -294,11 +398,11 @@
       </div>`;
   }
 
-  // Tra câu dài: Bản dịch + Nút 🔊 đọc câu bằng Web Speech API
+  // Tra câu dài: Bản dịch + Nút 🔊 đọc câu bằng đa tầng Audio
   function phraseHtml(d) {
     return `<div class="qf-head">
         <div class="qf-term" style="font-size:15px">Bản dịch</div>
-        <button class="qf-speak" data-act="speak-phrase" title="Nghe đọc cả câu">🔊</button>
+        <button class="qf-speak" data-act="speak-phrase" title="Nghe đọc toàn bộ câu">🔊</button>
         <button class="qf-close" data-act="close">✕</button>
       </div>
       <div class="qf-orig">${escapeHtml(d.original || '')}</div>
@@ -308,9 +412,9 @@
       </div>`;
   }
 
-  // Lấy dữ liệu thư mục & bộ từ (có cache để mở tức thì)
-  async function fetchSets() {
-    if (cachedSetsData) return cachedSetsData;
+  // Lấy dữ liệu thư mục & bộ từ
+  async function fetchSets(forceRefresh = false) {
+    if (!forceRefresh && cachedSetsData) return cachedSetsData;
     const res = await new Promise((resolve) => {
       chrome.runtime.sendMessage({ type: 'SETS_LIST' }, (r) => resolve(r));
     });
@@ -328,7 +432,7 @@
     });
   }
 
-  // Bước 2: Bung form lưu chi tiết (Hiện câu ví dụ trên web + Dropdown chọn Folder & Set)
+  // Bước 2: Bung form lưu chi tiết (Hiện câu ví dụ + Dropdown chọn Folder & Set + nút Tạo bộ mới)
   async function openSavePanel(data, sel) {
     const container = shadow.getElementById('qf-save-container');
     const footBar = shadow.getElementById('qf-foot-bar');
@@ -340,10 +444,10 @@
     </div>`;
     positionPopup(sel.rect);
 
-    const setsData = await fetchSets();
-    if (!setsData) {
+    let setsData = await fetchSets();
+    if (!setsData || !Array.isArray(setsData.sets)) {
       container.innerHTML = `<div class="qf-save-panel">
-        <div class="qf-error">Cần kết nối tài khoản QuizFast để lưu từ.</div>
+        <div class="qf-error">Cần kết nối tài khoản QuizFast để lưu từ. Bấm icon extension để kết nối nhé.</div>
         <div class="qf-btn-row">
           <button class="qf-btn-cancel" data-act="cancel-save">Đóng</button>
         </div>
@@ -353,14 +457,23 @@
       return;
     }
 
-    const { folders = [], sets = [] } = setsData;
-    const sticky = await getStickySelection();
+    let { folders = [], sets = [] } = setsData;
 
-    // Xác định folder & set mặc định (sticky)
+    // Tự động tạo bộ "Từ vựng từ web" nếu tài khoản chưa có bộ nào
+    if (!sets.length) {
+      const created = await new Promise((resolve) => {
+        chrome.runtime.sendMessage({ type: 'SET_CREATE', title: 'Từ vựng từ web' }, (r) => resolve(r));
+      });
+      if (created && created.ok && created.set) {
+        sets = [created.set];
+        cachedSetsData = { folders, sets };
+      }
+    }
+
+    const sticky = await getStickySelection();
     let selectedFolderId = sticky.qf_last_folder_id || '';
     let selectedSetId = sticky.qf_last_set_id || '';
 
-    // Kiểm tra xem folder & set có thực sự tồn tại trong danh sách không
     if (selectedFolderId && !folders.some((f) => f.id === selectedFolderId)) {
       selectedFolderId = '';
     }
@@ -374,10 +487,10 @@
     const exampleSentence = sel.context || data.example || '';
 
     function renderPanel() {
-      // Lọc danh sách sets theo folder đang chọn
       let filteredSets = sets;
       if (selectedFolderId) {
-        filteredSets = sets.filter((s) => (s.folderIds || []).includes(selectedFolderId));
+        const matching = sets.filter((s) => (s.folderIds || []).includes(selectedFolderId));
+        filteredSets = matching.length > 0 ? matching : sets;
       }
       if (!filteredSets.some((s) => s.id === selectedSetId) && filteredSets.length > 0) {
         selectedSetId = filteredSets[0].id;
@@ -385,7 +498,10 @@
 
       container.innerHTML = `<div class="qf-save-panel">
         ${exampleSentence ? `
-          <span class="qf-label">Câu ví dụ:</span>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:3px;">
+            <span class="qf-label" style="margin-bottom:0">Câu ví dụ:</span>
+            <button class="qf-speak" id="qf-speak-ex" title="Nghe đọc câu ví dụ" style="font-size:12px;padding:1px 4px;">🔊 Nghe câu</button>
+          </div>
           <div class="qf-ex-box">"${escapeHtml(exampleSentence)}"</div>
         ` : ''}
 
@@ -395,7 +511,15 @@
           ${folders.map((f) => `<option value="${escapeHtml(f.id)}" ${f.id === selectedFolderId ? 'selected' : ''}>📁 ${escapeHtml(f.name)}</option>`).join('')}
         </select>
 
-        <span class="qf-label">Bộ từ vựng:</span>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:3px;">
+          <span class="qf-label" style="margin-bottom:0">Bộ từ vựng:</span>
+          <button id="qf-btn-inline-new-set" style="background:none;border:none;color:#ff8a7a;font-size:11.5px;cursor:pointer;padding:0;font-weight:600;">＋ Bộ mới</button>
+        </div>
+        <div id="qf-inline-new-box" hidden style="margin-bottom:8px;background:rgba(255,255,255,.06);padding:8px;border-radius:7px;">
+          <input id="qf-inline-new-title" placeholder="Tên bộ từ mới…" style="width:100%;box-sizing:border-box;background:#141a2e;color:#fff;border:1px solid #3d4a75;border-radius:6px;padding:5px 7px;font-size:12px;margin-bottom:6px;">
+          <button id="qf-inline-create-btn" style="width:100%;background:#e63329;color:#fff;border:none;border-radius:6px;padding:6px;font-size:11.5px;font-weight:600;cursor:pointer;">Tạo bộ &amp; Chọn ngay</button>
+        </div>
+
         <select class="qf-select" id="qf-set-select">
           ${filteredSets.map((s) => `<option value="${escapeHtml(s.id)}" ${s.id === selectedSetId ? 'selected' : ''}>🗂️ ${escapeHtml(s.title)} (${s.cards || 0} thẻ)</option>`).join('')}
         </select>
@@ -421,6 +545,48 @@
       if (setSelect) {
         setSelect.addEventListener('change', (e) => {
           selectedSetId = e.target.value;
+        });
+      }
+
+      // Nút tạo bộ từ mới trực tiếp ngay trong ô tooltip
+      const btnInlineNew = shadow.getElementById('qf-btn-inline-new-set');
+      const boxInlineNew = shadow.getElementById('qf-inline-new-box');
+      if (btnInlineNew && boxInlineNew) {
+        btnInlineNew.addEventListener('click', () => {
+          boxInlineNew.hidden = !boxInlineNew.hidden;
+          positionPopup(sel.rect);
+        });
+      }
+
+      const btnInlineCreate = shadow.getElementById('qf-inline-create-btn');
+      const inputInlineTitle = shadow.getElementById('qf-inline-new-title');
+      if (btnInlineCreate && inputInlineTitle) {
+        btnInlineCreate.addEventListener('click', async () => {
+          const title = inputInlineTitle.value.trim();
+          if (!title) return;
+          btnInlineCreate.disabled = true;
+          btnInlineCreate.textContent = 'Đang tạo…';
+          const res = await new Promise((resolve) => {
+            chrome.runtime.sendMessage({ type: 'SET_CREATE', title, folderId: selectedFolderId || null }, (r) => resolve(r));
+          });
+          btnInlineCreate.disabled = false;
+          btnInlineCreate.textContent = 'Tạo bộ & Chọn ngay';
+          if (res && res.ok && res.set) {
+            sets.unshift(res.set);
+            cachedSetsData = { folders, sets };
+            selectedSetId = res.set.id;
+            boxInlineNew.hidden = true;
+            renderPanel();
+          }
+        });
+      }
+
+      // Phát âm câu ví dụ
+      const speakExBtn = shadow.getElementById('qf-speak-ex');
+      if (speakExBtn && exampleSentence) {
+        speakExBtn.addEventListener('click', () => {
+          const exTtsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=en&client=tw-ob&q=${encodeURIComponent(exampleSentence.slice(0, 200))}`;
+          playAudio(exampleSentence, exTtsUrl, null, speakExBtn);
         });
       }
 
@@ -470,6 +636,8 @@
 
         chrome.runtime.sendMessage({ type: 'SAVE', payload }, (res) => {
           if (res && res.ok) {
+            // Xoá cache sets để lần sau đọc lại số lượng thẻ mới
+            cachedSetsData = null;
             if (res.duplicate) {
               if (statusEl) {
                 statusEl.className = 'qf-status warn';
@@ -511,23 +679,20 @@
       const act = el.getAttribute('data-act');
       if (act === 'close') el.addEventListener('click', closePopup);
 
-      // Phát âm từ đơn: ưu tiên mp3 -> fallback Web Speech API
+      // Phát âm từ đơn: ưu tiên mp3 từ điển -> Google TTS MP3 -> Web Speech API
       if (act === 'speak') el.addEventListener('click', () => {
-        stopAudio();
         const termToSpeak = (data && (data.lemma || data.term)) || '';
-        if (data && data.audioUrl) {
-          activeAudio = new Audio(data.audioUrl);
-          activeAudio.play().catch(() => speakFallback(termToSpeak));
-        } else if (termToSpeak) {
-          speakFallback(termToSpeak);
+        if (termToSpeak) {
+          playAudio(termToSpeak, data.audioUrl, data.audioFallbackUrl, el);
         }
       });
 
-      // Phát âm câu dài bằng Web Speech API
+      // Phát âm câu dài bằng audio endpoint hoặc Web Speech API
       if (act === 'speak-phrase') el.addEventListener('click', () => {
-        stopAudio();
         const phraseToSpeak = (data && data.original) || '';
-        if (phraseToSpeak) speakFallback(phraseToSpeak);
+        if (phraseToSpeak) {
+          playAudio(phraseToSpeak, data.audioUrl, null, el);
+        }
       });
 
       // Bấm nút "+ Thêm vào bộ từ" -> bung Panel lưu chi tiết (Step 2)
@@ -541,17 +706,5 @@
         }
       });
     });
-  }
-
-  // Web Speech API: Chuẩn giọng Mỹ (en-US)
-  function speakFallback(text) {
-    try {
-      if (!window.speechSynthesis) return;
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'en-US';
-      u.rate = 0.95; // Tốc độ tự nhiên, rõ chữ
-      window.speechSynthesis.speak(u);
-    } catch (_) { /* bỏ qua */ }
   }
 })();

@@ -337,3 +337,56 @@ def test_extension_card_cross_user_isolation(auth_user):
     )
     assert res_fake.status_code == 404
 
+
+def test_pair_quick_token_flow(auth_user):
+    client = TestClient(app)
+    # 1. Gọi quick-token bằng web access token hợp lệ
+    res = client.post(
+        "/api/extension/pair/quick-token",
+        headers={"Authorization": f"Bearer {auth_user['token']}"},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["ok"] is True
+    assert data["status"] == "ok"
+    assert data["username"] == "sync_learner"
+    ext_token = data["access_token"]
+    assert ext_token is not None
+
+    # 2. Token này là token extension hợp lệ, dùng được trên /api/extension/sets
+    res_sets = client.get("/api/extension/sets", headers={"Authorization": f"Bearer {ext_token}"})
+    assert res_sets.status_code == 200
+    sets_data = res_sets.json()
+    assert sets_data["ok"] is True
+    assert isinstance(sets_data["sets"], list)
+    assert len(sets_data["sets"]) >= 1  # Phải luôn có ít nhất 1 bộ từ (tự tạo nếu trống)
+
+
+def test_list_extension_sets_auto_creates_default_set_when_empty():
+    client = TestClient(app)
+    db = SessionLocal()
+    # Tạo một user mới tinh chưa có bộ từ nào
+    unique_name = f"user_new_{int(time.time() * 1000)}"
+    user = models.User(
+        username=unique_name,
+        hashed_password="fakehash",
+        is_approved=True,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    from auth import create_access_token
+    token = create_access_token({"sub": str(user.id), "username": user.username, "role": "user", "tv": 0})
+    db.close()
+
+    # Gọi /api/extension/sets khi chưa có bộ nào
+    res = client.get("/api/extension/sets", headers={"Authorization": f"Bearer {token}"})
+    assert res.status_code == 200
+    data = res.json()
+    assert data["ok"] is True
+    assert len(data["sets"]) == 1
+    assert data["sets"][0]["title"] == "Từ vựng từ web"
+    assert data["sets"][0]["cards"] == 0
+
+

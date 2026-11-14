@@ -249,9 +249,23 @@ def list_extension_sets(
     sets = (
         db.query(StudySet)
         .filter(StudySet.user_id == current_user.id)
-        .order_by(StudySet.updated_at.desc())
+        .order_by(StudySet.updated_at.desc(), StudySet.created_at.desc())
         .all()
     )
+    if not sets:
+        rand_suffix = secrets.token_hex(4)
+        default_set = StudySet(
+            id=f"set-ext-{int(time.time() * 1000)}-{rand_suffix}",
+            user_id=current_user.id,
+            title=DEFAULT_SET_TITLE,
+            description="Từ vựng lưu từ extension QuizFast",
+            cards="[]",
+            is_shared=False,
+        )
+        db.add(default_set)
+        db.commit()
+        sets = [default_set]
+
     return {
         "ok": True,
         "sets": [
@@ -417,3 +431,19 @@ def pair_poll(
         "access_token": create_extension_token(user),
         "username": user.username,
     }
+
+
+@router.post("/pair/quick-token")
+def pair_quick_token(
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    """Cấp extension token trực tiếp khi đã có access token web hợp lệ.
+    Cho phép extension kết nối tự động trong popup (cái ô nhỏ) mà không cần mở tab mới."""
+    return {
+        "ok": True,
+        "status": "ok",
+        "access_token": create_extension_token(current_user),
+        "username": current_user.username,
+    }
+

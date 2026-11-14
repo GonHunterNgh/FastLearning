@@ -4,46 +4,45 @@
   <meta charset="utf-8">
   <title>QuizFast Extension — Tuỳ chọn</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 460px; margin: 32px auto; padding: 0 16px; color: #1c2333; }
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 480px; margin: 32px auto; padding: 0 16px; color: #1c2333; background: #fafbfc; }
     h1 { font-size: 19px; margin: 0 0 4px; }
     p { font-size: 13px; color: #5a6378; line-height: 1.5; }
-    button { background: #e63329; color: #fff; border: none; border-radius: 9px; padding: 9px 16px; font-weight: 600; cursor: pointer; font-size: 14px; margin-top: 14px; }
+    button { background: #e63329; color: #fff; border: none; border-radius: 8px; padding: 9px 16px; font-weight: 600; cursor: pointer; font-size: 13.5px; transition: all .15s ease; }
+    button:hover { opacity: .92; }
     button.ghost { background: #eef0f6; color: #1c2333; }
+    button.ghost:hover { background: #e3e6ef; }
     button:disabled { opacity: .6; cursor: default; }
     .msg { font-size: 13px; margin-top: 10px; min-height: 18px; }
     .err { color: #d92b3a; }
     .ok { color: #0a7d4f; }
-    .card { border: 1px solid #e3e6ef; border-radius: 12px; padding: 16px; margin-top: 18px; }
+    .card { background: #fff; border: 1px solid #e3e6ef; border-radius: 12px; padding: 16px; margin-top: 16px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
     ul { margin: 6px 0; padding-left: 18px; font-size: 13px; }
+    li { margin: 4px 0; }
     li button { margin: 0 0 0 8px; padding: 2px 9px; font-size: 12px; }
   </style>
 </head>
 <body>
-  <h1>QuizFast — Tra từ &amp; Lưu từ</h1>
-  <p>Kết nối extension với tài khoản QuizFast của bạn bằng <b>1 nút duy nhất</b> — kết nối 1 lần là dùng mãi, không có đăng nhập, không cần mật khẩu. Bộ từ đích để lưu được chọn ngay trong popup của extension.</p>
+  <h1>QuizFast — Tra từ &amp; Lưu từ <span style="font-size: 12px; color: #98a0b3; font-weight: normal;">v1.5.0</span></h1>
+  <p>Extension hỗ trợ tra từ nhanh bằng phím <b>Ctrl</b> khi bôi đen văn bản trên web, hoặc tra từ &amp; nghe phát âm trực tiếp trong ô popup nhỏ của extension mà không cần mở tab mới.</p>
 
   <div class="card" id="connect-card">
     <p style="margin:0 0 4px"><b>Kết nối tài khoản</b></p>
     <div id="pair-idle">
-      <p style="margin:0">Bấm nút dưới — trang QuizFast sẽ mở ra, bạn chỉ cần bấm thêm 1 nút <b>Kết nối</b> ở đó là xong.</p>
-      <div><button id="btn-connect">Kết nối QuizFast</button></div>
-    </div>
-    <div id="pair-pending" hidden>
-      <p>Đã mở trang kết nối — bấm nút <b>Kết nối</b> trên trang web vừa mở là xong.</p>
-      <div><button class="ghost" id="btn-reopen">Mở lại trang</button> <button class="ghost" id="btn-cancel">Huỷ</button></div>
+      <p style="margin:0">Bấm nút bên dưới — extension sẽ tự động nhận diện phiên đăng nhập QuizFast của bạn trên trình duyệt chỉ với 1 chạm.</p>
+      <div style="margin-top: 12px;"><button id="btn-connect">⚡ Kết nối QuizFast (Tự động)</button></div>
     </div>
     <div class="msg" id="connect-msg"></div>
   </div>
 
   <div class="card" id="account-card" hidden>
     <p style="margin:0">✅ Đã kết nối: <b id="qf-username"></b></p>
-    <div><button class="ghost" id="qf-logout">Ngắt kết nối</button></div>
+    <div style="margin-top: 10px;"><button class="ghost" id="qf-logout">Ngắt kết nối</button></div>
   </div>
 
   <div class="card">
     <p style="margin:0 0 4px"><b>Trang đã tắt extension</b></p>
     <ul id="qf-hosts"></ul>
-    <p id="qf-hosts-empty">Chưa tắt trang nào.</p>
+    <p id="qf-hosts-empty" style="color: #98a0b3;">Chưa tắt trang nào.</p>
   </div>
 
   <script src="options.js"></script>
