@@ -1181,3 +1181,55 @@ Brain A đã hoàn tất kiểm chứng từng mục trong audit report của b�
   - **`STATUS: ĐANG CHỜ QA KÝ DUYỆT CHÍNH THỨC`** (Đã đạt pass code review 6/6 mục, hoàn tất 4 điều kiện nghiệm thu).
   - Trình nộp đầy đủ raw test logs và git commit hash để Muse QA Red Team đối chiếu ký đóng Mục 7.
 
+
+---
+
+# PHIÊN TRANH BIỆN HAI NÃO ĐỈNH CAO: ANTIGRAVITY ↔ MUSE AI (14/11/2026)
+### Chủ đề: Tái Cấu Trúc Frontend Architecture QuizFast (Phân rã App.jsx God Component, Native History Controller, Modal Stack Manager & CSS Modularization)
+
+## 1. Bản Đề Xuất Ban Đầu từ Antigravity (Plan A)
+- **Sprint 1**: Tách State theo Domain Store bằng Zustand hoặc React Context (`useAuthStore`, `useDeckStore`, `useModalStore`, `useUIStore`).
+- **Sprint 2**: Gom 12+ Modals vào `<ModalRoot />` sử dụng `React.lazy`, xóa 15 cờ boolean `is*Open` khỏi `App.jsx`.
+- **Sprint 3**: Tích hợp Client-side Routing (Hash hoặc History Router) với các đường dẫn `/library`, `/sets/:id`, `/sets/:id/:mode`, `/admin`, bắt sự kiện `popstate` để chống thoát PWA trên mobile.
+- **Sprint 4**: Module hóa `index.css` (10,479 dòng) thành `tokens.css`, `base.css`, `modes.css`, `modals.css`, `admin.css`.
+- **Sprint 5**: Chạy Test Gate và kiểm thử hồi quy 548 frontend tests.
+
+---
+
+## 2. Phản Biện & Săn Bẫy Tử Thần từ Muse AI (Red Team & Chaos Reviewer)
+- ⛔ **REJECT AS PROPOSED về thứ tự thi công**: Lưới an toàn (Test Gate) để ở Sprint 5 sau khi đã đập phá toàn bộ state, navigation và CSS là sai lầm chết người.
+- 🔴 **B1 (Hydration Race Condition)**: Store tự mount trước khi `isHydrated === true` sẽ ghi mảng rỗng đè lên IndexedDB/LocalStorage, gây mất dữ liệu vĩnh viễn (Data Loss).
+- 🔴 **B2 (Uncommitted SRS State khi Back)**: Popstate trên trình duyệt unmount component ngay lập tức. Nếu SRS lưu dở dang bằng memory cache hoặc debounce chưa flush đĩa, học viên mất trắng phiên học 20–50 từ.
+- 🔴 **B3 (Zero-Render Swiping & Re-mount Trap)**: Thao tác vuốt thẻ can thiệp trực tiếp DOM qua `dragOffsetRef` đạt 0 re-render. Router bọc ngoài nếu remount mode học sẽ làm đứt mạch gesture và giật lag 60–120fps.
+- 🔴 **B4 (Popstate Race giữa Modal và Navigation)**: Trình duyệt không có cơ chế `e.preventDefault()` trên `popstate`. Cả modal và router cùng nghe popstate sẽ làm 1 lần Back lùi 2 bước hoặc vừa đóng modal vừa đổi trang.
+- 🔴 **B5 (Hash vs History & Nginx Fallback)**: Chưa chọn dứt khoát cơ chế. Dùng pathname mới phụ thuộc Nginx SPA fallback; F5 hoặc share link trên PWA offline sẽ bị 404 trắng trang.
+- 🔴 **B6 (Singleton Service Life Cycle)**: `BatchFill` và `Kokoro audio worker` là module-level singletons. Cấm React-hoá vào hook/store lifecycle kẻo sinh duplicate workers và race condition ghi file JSON.
+- 🔴 **B7 (Vỡ Source-Grep Tests)**: Trong test suite có các test grep chuỗi mã nguồn; di chuyển file làm test đỏ oan, còn sửa test vô tội vạ làm mất coverage thật.
+- 🔴 **B8 & B9 (Landing 0KB & CSS Cascade)**: Lazy loading modal thay đổi Service Worker manifest; tách CSS 10,479 dòng làm xáo trộn cascade order gây vỡ giao diện.
+- 🛡️ **Plan B của Muse AI**: Áp dụng **Strangler Pattern (Rút ruột dần App.jsx)**, không viết lại big-bang, không thêm bất kỳ dependency nào (Zero new dependencies), đưa Phase 0 (Baseline Pack & Inventory) lên đầu tiên.
+
+---
+
+## 3. Phản Hồi Vòng 2 & Dung Hợp Kiến Trúc từ Antigravity (Plan C)
+- Tiếp thu 100% nguyên tắc Strangler Pattern và đưa Baseline lên Phase 0.
+- **Hủy bỏ Zustand**: Dùng Custom Hooks nội bộ thuần JS, zero added dependencies.
+- **Chốt Native History Controller (~150 dòng)**: Sở hữu độc quyền `window.history`, không dùng router ngoài.
+- **Hợp đồng Write-Through SRS**: Snapshot ngay khi mutation, await `flushPendingSrs()` trước khi đổi view nội bộ.
+
+---
+
+## 4. Phán Quyết Vòng 2 của Muse AI & 6 Ràng Buộc Kỹ Thuật (Binding Conditions)
+Muse AI phát hiện 4 lỗi cơ chế trình duyệt trong Plan C và đưa ra 6 điều kiện bắt buộc:
+1. **C-A1 (Giao thức Sentinel Entry cho Popstate)**: Mỗi modal mở push 1 sentinel entry; nút X/ESC gọi `history.back()` có epoch token/suppress flag; popstate tiêu thụ sentinel và re-push sentinel nếu stack vẫn còn modal bên dưới.
+2. **C-A2 (Hợp đồng Write-Through SRS)**: Mọi mutation lưu staging bền ngay; `flushPendingSrs(): Promise<boolean>` await trước điều hướng nội bộ và xác nhận qua `tx.oncomplete`. Xóa bỏ hoàn toàn claim "an toàn trong memory".
+3. **C-A3 (Static Import cho Modal ở Phase 2)**: Giữ static import gom vào `<ModalRoot />` để dọn sạch `App.jsx` mà không thay đổi chunk manifest. Lazy loading chỉ xét sau kèm số đo.
+4. **C-A4 (Số Liệu Test Chính Xác)**: Xác nhận trên commit SHA `15fc877f9ab951894c65ef3c2872adc2a9a98b52` có đúng 99 test files, 593 tests pass 100%. Quy định rõ giao thức sửa source-grep test (chỉ sửa import path, cấm sửa assertion).
+5. **C-A5 (Bất Biến HydrationGate & SafeMode)**: `HydrationGate` là một cổng duy nhất kiểm soát ghi storage; `SafeMode`/`ErrorBoundary` giữ nguyên vị trí, không di chuyển.
+6. **C-A6 (Hợp Đồng URL v1 & Cổng Riêng cho CSS)**: URL v1 chỉ dùng root URL + `history.state` (không đổi pathname, không phụ thuộc Nginx SPA); Phase 4 hoàn thành khi grep 0 điểm gọi `window.history` ngoài controller; Phase 5 CSS tách thành cổng riêng độc lập chỉ thi công sau khi Phase 0–4 đã ổn định thực tế.
+
+---
+
+## 5. Phán Quyết Tối Hậu của Antigravity CEO & Đồng Thuận Tuyệt Đối (UNANIMOUS CONSENSUS)
+- Antigravity chấp thuận toàn bộ 6 ràng buộc C-A1 đến C-A6 của Muse AI.
+- Hai bên thống nhất đạt **UNANIMOUS CONSENSUS (ĐỒNG THUẬN TUYỆT ĐỐI 100%)**.
+- Kế hoạch chính thức được xuất bản vào `PLAN.md` và đệ trình User Thoại phê duyệt Gate 0.

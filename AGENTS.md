@@ -275,11 +275,22 @@
 - **ĐÚNG**:
   - Kiến trúc Folder-First: Mọi học phần đều thuộc về một thư mục cụ thể; hiển thị danh sách thư mục trực quan (`LibraryHome.jsx`, `FolderModal.jsx`).
   - Khi xóa một thư mục: Tự động di chuyển toàn bộ học phần con sang thư mục mặc định (`defaultFolder`) và hiển thị thông báo Toast có nút **[ Hoàn tác (Undo) ]**.
-  - Kiểm tra tính toàn vẹn: Không để sót bất kỳ học phần nào mồ côi không có thư mục cha.
+  - Kiếm tra tính toàn vẹn: Không để sót bất kỳ học phần nào mồ côi không có thư mục cha.
 
 ---
 
-### 2.23. Đường Ống Âm Thanh Kokoro On-Device & Hàng Đợi Ưu Tiên (On-Device Kokoro Pipeline & Priority Queue)
+### 2.23. Mobile iOS Safe-Area Barrier & Vietnamese Diacritics Clipping (Học từ kinh nghiệm thực tế AIO English & QuizFast)
+- **Bối cảnh & Triệu chứng**: Khi ẩn header chung của QuizFast trên mobile lúc học bài, thanh điều khiển `study-set-header-bar` bị đẩy thẳng vào vùng notch/Dynamic Island (Y=0 đến 54px) và bị iOS Safari system blur đè lên làm mờ chữ; đồng thời tiêu đề `h1` có `overflow: hidden` và `line-height: 1.25` với `padding-top: 0` làm các ký tự tiếng Việt có dấu kép xếp chồng nhau (như `ổ` trong `buổi`) bị cắt cụt mép trên trông như bị mờ; các phần tử có `backdrop-filter: blur(...)` trên mobile làm WebKit rò rỉ GPU blur layer đè lên nửa trên khối thẻ ghi nhớ 3D.
+- **CẤM**:
+  - KHÔNG để nội dung hay tiêu đề trang học trôi nổi dạng div trong suốt khi không có header chung.
+  - KHÔNG dùng `overflow: hidden` kèm `line-height <= 1.25` và `padding-top: 0` trên các tiêu đề tiếng Việt (bị chém cụt dấu hỏi/ngã).
+  - KHÔNG dùng `backdrop-filter: blur(...)` trên các thành phần phẳng liền kề không gian 3D (như `mode-tabs-container`, `card-face`) trên mobile.
+- **ĐÚNG**:
+  - Khi ẩn header chung trên mobile, component đầu trang (như `study-set-header-bar`) BẮT BUỘC trở thành **thanh vách ngăn đặc chuẩn native iOS**: `position: sticky; top: 0; z-index: 100; background: #ffffff; padding-top: max(12px, calc(10px + env(safe-area-inset-top, 0px)));` để che chắn 100% vùng Dynamic Island khi cuộn trang.
+  - Tiêu đề tiếng Việt BẮT BUỘC có `line-height >= 1.4` và `padding-top >= 4px` (kèm `padding-bottom >= 4px`) để bảo toàn nguyên vẹn 100% dấu thanh tiếng Việt xếp chồng.
+  - Toàn bộ `card-face` và `mode-tabs-container` dùng `background` đặc và `backdrop-filter: none !important;`.
+
+### 2.24. Đường Ống Âm Thanh Kokoro On-Device & Hàng Đợi Ưu Tiên (On-Device Kokoro Pipeline & Priority Queue)
 - **Bối cảnh & Triệu chứng**: Nạp hàng loạt cả từ chính và câu ví dụ cùng lúc khiến Web Worker bị quá tải, gây nghẽn hàng đợi phát âm và tăng đột biến dung lượng RAM.
 - **CẤM**: KHÔNG gom toàn bộ từ và ví dụ vào một batch đơn lẻ; KHÔNG gọi API đám mây khi file âm thanh đã có trong IndexedDB hoặc bộ đệm RAM.
 - **ĐÚNG**:
@@ -290,7 +301,7 @@
 
 ---
 
-### 2.24. Chặn SSRF Trong Nhập Dữ Liệu Google Sheets (SSRF Guard & Host Allowlist)
+### 2.25. Chặn SSRF Trong Nhập Dữ Liệu Google Sheets (SSRF Guard & Host Allowlist)
 - **Bối cảnh & Triệu chứng**: Người dùng có thể nhập URL tùy ý vào bộ nhập Google Sheets (`POST /api/parse-google-sheet`), có nguy cơ trỏ tới loopback (`127.0.0.1`), metadata cloud (`169.254.169.254`) hoặc mạng nội bộ.
 - **CẤM**: KHÔNG gửi HTTP request tới bất kỳ host nào nằm ngoài domain Google Sheets chính thức.
 - **ĐÚNG**:
@@ -299,7 +310,7 @@
 
 ---
 
-### 2.25. Thu Hồi Token Xác Thực & Chống Admin Tự Khóa (Token Revocation & Admin Self-Lockout Guard)
+### 2.26. Thu Hồi Token Xác Thực & Chống Admin Tự Khóa (Token Revocation & Admin Self-Lockout Guard)
 - **Bối cảnh & Triệu chứng**: Khi người dùng đăng xuất, JWT token vẫn còn hạn sử dụng có thể bị kẻ gian dùng lại nếu bị đánh cắp; Admin có thể vô tình bấm hạ quyền hoặc xóa chính tài khoản của mình gây tê liệt quyền quản trị hệ thống.
 - **CẤM**: KHÔNG để JWT token tiếp tục hợp lệ sau khi người dùng bấm Đăng xuất; KHÔNG cho phép Admin tự thu hồi quyền, tự hạ vai trò hoặc tự xóa tài khoản của chính mình.
 - **ĐÚNG**:
