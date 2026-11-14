@@ -64,6 +64,7 @@ import DialogStack from './components/modals/DialogStack';
 import { MODAL_IDS } from './components/modals/modalRegistry';
 import { useModalStack } from './components/modals/useModal';
 import { SyncProvider } from './context/SyncContext.js';
+import { StudySessionProvider } from './context/StudySessionContext.js';
 import { useConfirm } from './components/ConfirmProvider';
 import {
   initStorageAdapter,
@@ -2490,6 +2491,13 @@ export default function App() {
               boundaryKey={studyBoundaryKey}
               onSafeRecovery={handleSafeRecoveryFromBoundary}
             >
+              <StudySessionProvider
+                currentSet={activeSet}
+                activeMode={activeMode}
+                sets={sets}
+                userId={currentUser?.id}
+                onUpdateSets={handleUpdateSetsFromLearn}
+              >
             {activeMode === 'match' ? (
               <MatchMode
                 set={activeSet}
@@ -2541,6 +2549,7 @@ export default function App() {
                 onSaveRecentLearned={handleSaveRecentLearned}
               />
             )}
+              </StudySessionProvider>
             </StudyModeErrorBoundary>
             </>
         )}
