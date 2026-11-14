@@ -5109,15 +5109,32 @@ select:focus {
   }
 
   /* Khi ẩn app-header trên mobile trong chế độ học (study-view-active),
-     khoảng đệm ôm sát tự nhiên theo safe-area-inset-top của iOS, không đẩy sâu làm trống giao diện */
-  .main-content.study-view-active,
-  .main-content:not(.has-dashboard) {
-    padding-top: max(12px, calc(8px + env(safe-area-inset-top, 0px))) !important;
+     study-set-header-bar trở thành thanh Header (vách ngăn chuẩn native iOS)
+     có position: sticky, nền đặc #ffffff, phủ trọn safe-area-inset-top
+     giúp nút quay lại và tiêu đề nằm trọn vẹn bên dưới Dynamic Island / Tai thỏ,
+     đồng thời chặn toàn bộ nội dung cuộn bên dưới không tràn vào vùng làm mờ */
+  .study-set-header-bar {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 100 !important;
+    margin: -12px -14px 12px -14px !important;
+    padding-top: max(12px, calc(10px + env(safe-area-inset-top, 0px))) !important;
+    padding-bottom: 10px !important;
+    padding-left: 14px !important;
+    padding-right: 14px !important;
+    background: #ffffff !important;
+    border-bottom: 1px solid var(--border-color) !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+    flex-wrap: nowrap !important;
   }
 
-  .study-set-header-bar {
-    margin-top: 0 !important;
-    margin-bottom: 12px !important;
+  [data-theme="dark"] .study-set-header-bar {
+    background: var(--bg-primary, #0a092d) !important;
+  }
+
+  .main-content.study-view-active,
+  .main-content:not(.has-dashboard) {
+    padding-top: 12px !important;
   }
 
   .study-set-title,
