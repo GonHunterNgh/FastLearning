@@ -35,10 +35,10 @@ test('HelpModal layout & Mẹo nhanh visibility enhancements', () => {
   assert.ok(cssSrc.includes('padding: 18px 24px 28px;'), 'help-modal-body phải có padding-bottom >= 24px chống tràn');
   assert.ok(cssSrc.includes('flex-shrink: 0;'), 'modal-footer phải có flex-shrink: 0');
 
-  // 4. B5: onSelectMode connection in App.jsx and HelpModal.jsx
-  const appPath = path.join(ROOT, 'src/App.jsx');
+  // 4. B5: onSelectMode connection in DialogStack.jsx and HelpModal.jsx
+  const appPath = path.join(ROOT, 'src/components/modals/DialogStack.jsx');
   const appSrc = fs.readFileSync(appPath, 'utf-8');
-  assert.match(appSrc, /<HelpModal[^>]+onSelectMode=\{/, 'App.jsx phải truyền onSelectMode cho HelpModal');
+  assert.match(appSrc, /<HelpModal[^>]+onSelectMode=\{/, 'DialogStack.jsx phải truyền onSelectMode cho HelpModal');
   assert.match(helpSrc, /onSelectMode/, 'HelpModal phải nhận prop onSelectMode');
   assert.match(helpSrc, /QuizFastModeShowcase\s+onSelectMode=\{/, 'QuizFastModeShowcase phải nhận callback onSelectMode');
 

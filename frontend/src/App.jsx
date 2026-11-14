@@ -60,7 +60,9 @@ import HydrationGate from './components/HydrationGate';
 import ToastStack from './components/ToastStack';
 import { toast } from './services/toast';
 import { subscribeBatchFillJob, cancelBatchFillJob, dismissBatchFillJob } from './services/batchExampleRunner';
-import HelpModal from './components/HelpModal';
+import DialogStack from './components/modals/DialogStack';
+import { MODAL_IDS } from './components/modals/modalRegistry';
+import { useModalStack } from './components/modals/useModal';
 import { useConfirm } from './components/ConfirmProvider';
 import {
   initStorageAdapter,
@@ -79,18 +81,8 @@ import {
 } from './services/pushNotification';
 import { markAppUsed } from './services/installPrompt';
 
-const AdminModal = React.lazy(() => import('./components/AdminModal'));
+// Modal Manager: Tất cả modal (gồm ReminderOnboardingModal) được điều phối tập trung qua DialogStack
 const AdminWorkspace = React.lazy(() => import('./components/AdminWorkspace'));
-const ImportModal = React.lazy(() => import('./components/ImportModal'));
-const DailyDueGreetingModal = React.lazy(() => import('./components/DailyDueGreetingModal'));
-const ReminderOnboardingModal = React.lazy(() => import('./components/ReminderOnboardingModal'));
-const CreateSetModal = React.lazy(() => import('./components/CreateSetModal'));
-const CreateVocabModal = React.lazy(() => import('./components/CreateVocabModal'));
-const SettingsModal = React.lazy(() => import('./components/SettingsModal'));
-const VoiceOnboardingModal = React.lazy(() => import('./components/VoiceOnboardingModal'));
-const FeedbackModal = React.lazy(() => import('./components/FeedbackModal'));
-const HandsFreeAudioModal = React.lazy(() => import('./components/HandsFreeAudioModal'));
-const AnalyticsModal = React.lazy(() => import('./components/AnalyticsModal'));
 const BackgroundImportWidget = React.lazy(() => import('./components/BackgroundImportWidget'));
 const InstallAppCard = React.lazy(() => import('./components/InstallAppCard'));
 
@@ -305,16 +297,35 @@ export default function App() {
       setActiveFolderId(folders[0].id);
     }
   }, [folders, activeFolderId]);
-  const [isCreateSetOpen, setIsCreateSetOpen] = useState(false);
-  const [isCreateVocabOpen, setIsCreateVocabOpen] = useState(false);
-  const [isImportOpen, setIsImportOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isHandsFreeOpen, setIsHandsFreeOpen] = useState(false);
-  const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
-  const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const {
+    activeModals,
+    openModal,
+    closeModal,
+    closeTopModal,
+    hasOpenModal,
+    canConsumeBack,
+    isModalOpen,
+  } = useModalStack();
+
+  const isCreateSetOpen = isModalOpen(MODAL_IDS.CREATE_SET);
+  const setIsCreateSetOpen = useCallback((open) => (open ? openModal(MODAL_IDS.CREATE_SET) : closeModal(MODAL_IDS.CREATE_SET)), [openModal, closeModal]);
+  const isCreateVocabOpen = isModalOpen(MODAL_IDS.CREATE_VOCAB);
+  const setIsCreateVocabOpen = useCallback((open) => (open ? openModal(MODAL_IDS.CREATE_VOCAB) : closeModal(MODAL_IDS.CREATE_VOCAB)), [openModal, closeModal]);
+  const isImportOpen = isModalOpen(MODAL_IDS.IMPORT);
+  const setIsImportOpen = useCallback((open) => (open ? openModal(MODAL_IDS.IMPORT) : closeModal(MODAL_IDS.IMPORT)), [openModal, closeModal]);
+  const isSettingsOpen = isModalOpen(MODAL_IDS.SETTINGS);
+  const setIsSettingsOpen = useCallback((open) => (open ? openModal(MODAL_IDS.SETTINGS) : closeModal(MODAL_IDS.SETTINGS)), [openModal, closeModal]);
+  const isHandsFreeOpen = isModalOpen(MODAL_IDS.HANDS_FREE);
+  const setIsHandsFreeOpen = useCallback((open) => (open ? openModal(MODAL_IDS.HANDS_FREE) : closeModal(MODAL_IDS.HANDS_FREE)), [openModal, closeModal]);
+  const isAnalyticsOpen = isModalOpen(MODAL_IDS.ANALYTICS);
+  const setIsAnalyticsOpen = useCallback((open) => (open ? openModal(MODAL_IDS.ANALYTICS) : closeModal(MODAL_IDS.ANALYTICS)), [openModal, closeModal]);
+  const isAdminOpen = isModalOpen(MODAL_IDS.ADMIN);
+  const setIsAdminOpen = useCallback((open) => (open ? openModal(MODAL_IDS.ADMIN) : closeModal(MODAL_IDS.ADMIN)), [openModal, closeModal]);
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
-  const [isPushOnboardOpen, setIsPushOnboardOpen] = useState(false);
-  const [isVoiceOnboardOpen, setIsVoiceOnboardOpen] = useState(false);
+  const isPushOnboardOpen = isModalOpen(MODAL_IDS.REMINDER_ONBOARDING);
+  const setIsPushOnboardOpen = useCallback((open) => (open ? openModal(MODAL_IDS.REMINDER_ONBOARDING) : closeModal(MODAL_IDS.REMINDER_ONBOARDING)), [openModal, closeModal]);
+  const isVoiceOnboardOpen = isModalOpen(MODAL_IDS.VOICE_ONBOARDING);
+  const setIsVoiceOnboardOpen = useCallback((open) => (open ? openModal(MODAL_IDS.VOICE_ONBOARDING) : closeModal(MODAL_IDS.VOICE_ONBOARDING)), [openModal, closeModal]);
   const currentUserRef = useRef(currentUser);
   useEffect(() => {
     currentUserRef.current = currentUser;
@@ -428,7 +439,8 @@ export default function App() {
     } catch {}
     return 'light';
   });
-  const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const isHelpOpen = isModalOpen(MODAL_IDS.HELP);
+  const setIsHelpOpen = useCallback((open) => (open ? openModal(MODAL_IDS.HELP) : closeModal(MODAL_IDS.HELP)), [openModal, closeModal]);
   const [isDailyGreetingOpen, setIsDailyGreetingOpen] = useState(() => {
     try {
       return !sessionStorage.getItem('quizfast_greeting_dismissed');
@@ -460,13 +472,14 @@ export default function App() {
   const [activeImportJob, setActiveImportJob] = useState(null);
   const [activeBatchJob, setActiveBatchJob] = useState(null);
   const batchAbortControllerRef = useRef(null);
-  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const isFeedbackOpen = isModalOpen(MODAL_IDS.FEEDBACK);
+  const setIsFeedbackOpen = useCallback((open) => (open ? openModal(MODAL_IDS.FEEDBACK) : closeModal(MODAL_IDS.FEEDBACK)), [openModal, closeModal]);
   const [feedbackContext, setFeedbackContext] = useState(null);
 
   const handleOpenFeedback = useCallback((ctx = null) => {
     setFeedbackContext(ctx);
-    setIsFeedbackOpen(true);
-  }, []);
+    openModal(MODAL_IDS.FEEDBACK, { initialContext: ctx });
+  }, [openModal]);
 
   const { confirmDialog } = useConfirm();
   const handledShareParamRef = useRef(false);
@@ -1390,19 +1403,7 @@ export default function App() {
   }, [activeSet, sets, updateSets]);
 
   // Global shortcut: Alt+I opens Import Modal, Alt+N opens Create Set Modal
-  const isAnyModalOpenForShortcut =
-    isCreateSetOpen ||
-    isCreateVocabOpen ||
-    isImportOpen ||
-    isSettingsOpen ||
-    isHandsFreeOpen ||
-    isAnalyticsOpen ||
-    isAdminOpen ||
-    isDailyGreetingOpen ||
-    isFeedbackOpen ||
-    isVoiceOnboardOpen ||
-    isPushOnboardOpen ||
-    isHelpOpen;
+  const isAnyModalOpenForShortcut = hasOpenModal() || greetingVisible;
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -2098,8 +2099,7 @@ export default function App() {
   // Điều phối thời điểm hiển thị thẻ cài đặt PWA: hiển thị khi vào app, ẩn khi đang chơi mini-game (quiz/match/spelling) hoặc có modal đang mở
   const isGameModeActive = activeMode === 'match' || activeMode === 'quiz' || activeMode === 'spelling';
   const isStudyActive = !showLibrary;
-  const hasOtherModalsOpen = isCreateSetOpen || isCreateVocabOpen || isImportOpen || isSettingsOpen ||
-    isHandsFreeOpen || isAnalyticsOpen || isAdminOpen || isDailyGreetingOpen || isFeedbackOpen;
+  const hasOtherModalsOpen = hasOpenModal();
 
   const [canShowInstallCard, setCanShowInstallCard] = useState(false);
   useEffect(() => {
@@ -2192,7 +2192,92 @@ export default function App() {
   const handleCloseDailyGreeting = () => {
     sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
     setIsDailyGreetingOpen(false);
+    closeModal(MODAL_IDS.DAILY_DUE_GREETING);
   };
+
+  const modalProps = useMemo(() => ({
+    [MODAL_IDS.CREATE_SET]: {
+      onSaveSet: handleImportSet,
+      onCreateFolder: handleCreateFolder,
+      onOpenSettings: () => setIsSettingsOpen(true),
+      folders,
+      sets,
+      activeFolderId,
+    },
+    [MODAL_IDS.CREATE_VOCAB]: {
+      onSaveSet: handleImportSet,
+      folders,
+      activeFolderId,
+      onCreateFolder: handleCreateFolder,
+    },
+    [MODAL_IDS.IMPORT]: {
+      onImportSet: handleImportSet,
+      onOpenSettings: () => setIsSettingsOpen(true),
+      folders,
+      sets,
+      activeFolderId,
+      onCreateFolder: handleCreateFolder,
+      activeImportJob: activeBatchJob || activeImportJob,
+      onStartImportJob: handleStartImportJob,
+      onStartBatchImport: handleStartBatchImport,
+      /* onStartBatchImport={handleStartBatchImport} */
+      onCancelImportJob: handleCancelImportJob,
+      onClose: () => setIsImportOpen(false),
+    },
+    [MODAL_IDS.SETTINGS]: {
+      sets,
+      activeSetId: activeSet?.id,
+      folders,
+      currentUser,
+      onRestoreBackup: handleRestoreBackup,
+      onRestoreSets: handleRestoreSets,
+      onSaveSettings: handleSaveSettings,
+    },
+    [MODAL_IDS.DAILY_DUE_GREETING]: {
+      dueSets,
+      topDueSet,
+      totalDueCount: totalDueCards,
+      streakData,
+      totalSetsCount: sets.length,
+      onStartSetDue: handleStartSetDue,
+      onStartGlobalDue: handleStartGlobalDue,
+    },
+    [MODAL_IDS.HELP]: {
+      onSelectMode: (mode) => {
+        handleSelectMode(mode);
+        handleCloseHelp();
+      },
+    },
+    [MODAL_IDS.VOICE_ONBOARDING]: {},
+    [MODAL_IDS.REMINDER_ONBOARDING]: {
+      onDone: handlePushOnboardDone,
+    },
+    [MODAL_IDS.ADMIN]: {
+      onUsersUpdated: (pendingCount) => setPendingUsersCount(pendingCount),
+      sets,
+      simulatedDate,
+      onSetSimulatedDate: handleSetSimulatedDate,
+      onSchedulesUpdated: loadTodaySchedules,
+    },
+    [MODAL_IDS.FEEDBACK]: {
+      initialContext: feedbackContext,
+    },
+    [MODAL_IDS.HANDS_FREE]: {
+      cards: activeSet?.cards || [],
+      title: activeSet?.title ? `Rảnh tay: ${activeSet.title}` : 'Luyện nghe Rảnh tay',
+    },
+    [MODAL_IDS.ANALYTICS]: {
+      sets,
+      streakData,
+      user: currentUser,
+    },
+  }), [
+    handleImportSet, handleCreateFolder, setIsSettingsOpen, folders, sets, activeFolderId,
+    activeBatchJob, activeImportJob, handleStartImportJob, handleStartBatchImport, handleCancelImportJob,
+    activeSet, currentUser, handleRestoreBackup, handleRestoreSets, handleSaveSettings,
+    dueSets, topDueSet, totalDueCards, streakData, handleStartSetDue, handleStartGlobalDue,
+    handleSelectMode, handlePushOnboardDone, simulatedDate, handleSetSimulatedDate, loadTodaySchedules, feedbackContext
+  ]);
 
   return (
     <HydrationGate isHydrated={isHydrated}>
@@ -2527,180 +2612,31 @@ export default function App() {
     <BatchFillPill />
   </main>
 
-      {/* Modals */}
-      <ErrorBoundary>
-        {isCreateSetOpen && (
-          <Suspense fallback={null}>
-            <CreateSetModal
-              isOpen={isCreateSetOpen}
-              onClose={() => setIsCreateSetOpen(false)}
-              onSaveSet={handleImportSet}
-              onCreateFolder={handleCreateFolder}
-              onOpenSettings={() => setIsSettingsOpen(true)}
-              folders={folders}
-              sets={sets}
-              activeFolderId={activeFolderId}
-            />
-          </Suspense>
-        )}
+      {/* Centralized Modal Manager & Dialog Stack (Phase 1) */}
+      <DialogStack
+        activeModals={activeModals}
+        closeModal={closeModal}
+        closeTopModal={closeTopModal}
+        modalProps={modalProps}
+      />
 
-        {isCreateVocabOpen && (
-          <Suspense fallback={null}>
-            <CreateVocabModal
-              isOpen={isCreateVocabOpen}
-              onClose={() => setIsCreateVocabOpen(false)}
-              onSaveSet={handleImportSet}
-              folders={folders}
-              activeFolderId={activeFolderId}
-              onCreateFolder={handleCreateFolder}
-            />
-          </Suspense>
-        )}
+      {(activeBatchJob || activeImportJob) && (
+        <Suspense fallback={null}>
+          <BackgroundImportWidget
+            job={activeBatchJob || activeImportJob}
+            onOpenModal={handleOpenImport}
+            onCancelJob={activeBatchJob ? handleCancelBatchImport : handleCancelImportJob}
+            onDismissToast={handleDismissImportToast}
+            onLearnNow={handleLearnNowImported}
+          />
+        </Suspense>
+      )}
 
-        {isImportOpen && (
-          <Suspense fallback={null}>
-            <ImportModal
-              isOpen={isImportOpen}
-              onClose={() => setIsImportOpen(false)}
-              onImportSet={handleImportSet}
-              onOpenSettings={() => setIsSettingsOpen(true)}
-               folders={folders}
-               sets={sets}
-               activeFolderId={activeFolderId}
-               onCreateFolder={handleCreateFolder}
-               activeImportJob={activeBatchJob || activeImportJob}
-              onStartImportJob={handleStartImportJob}
-              onStartBatchImport={handleStartBatchImport}
-              onCancelImportJob={handleCancelImportJob}
-            />
-          </Suspense>
-        )}
-
-        {isSettingsOpen && (
-          <Suspense fallback={null}>
-            <SettingsModal
-              isOpen={isSettingsOpen}
-              onClose={() => setIsSettingsOpen(false)}
-              sets={sets}
-              activeSetId={activeSet?.id}
-              folders={folders}
-              currentUser={currentUser}
-              onRestoreBackup={handleRestoreBackup}
-              onRestoreSets={handleRestoreSets}
-              onSaveSettings={handleSaveSettings}
-            />
-          </Suspense>
-        )}
-
-        {greetingVisible && (
-          <Suspense fallback={null}>
-            <DailyDueGreetingModal
-              isOpen={greetingVisible}
-              onClose={handleCloseDailyGreeting}
-              dueSets={dueSets}
-              topDueSet={topDueSet}
-              totalDueCount={totalDueCards}
-              streakData={streakData}
-              totalSetsCount={sets.length}
-              onStartSetDue={handleStartSetDue}
-              onStartGlobalDue={handleStartGlobalDue}
-            />
-          </Suspense>
-        )}
-
-        <HelpModal
-          isOpen={isHelpOpen}
-          onClose={handleCloseHelp}
-          onSelectMode={(mode) => {
-            handleSelectMode(mode);
-            handleCloseHelp();
-          }}
-        />
-
-        {isVoiceOnboardOpen && (
-          <Suspense fallback={null}>
-            <VoiceOnboardingModal
-              isOpen={isVoiceOnboardOpen}
-              onClose={() => setIsVoiceOnboardOpen(false)}
-            />
-          </Suspense>
-        )}
-
-        {isPushOnboardOpen && (
-          <Suspense fallback={null}>
-            <ReminderOnboardingModal
-              isOpen={isPushOnboardOpen}
-              onDone={handlePushOnboardDone}
-            />
-          </Suspense>
-        )}
-
-
-        {isAdminOpen && (
-          <Suspense fallback={null}>
-            <AdminModal
-              isOpen={isAdminOpen}
-              onClose={() => setIsAdminOpen(false)}
-              onUsersUpdated={(pendingCount) => setPendingUsersCount(pendingCount)}
-              sets={sets}
-              simulatedDate={simulatedDate}
-              onSetSimulatedDate={handleSetSimulatedDate}
-              onSchedulesUpdated={loadTodaySchedules}
-            />
-          </Suspense>
-        )}
-
-        {isFeedbackOpen && (
-          <Suspense fallback={null}>
-            <FeedbackModal
-              isOpen={isFeedbackOpen}
-              onClose={() => setIsFeedbackOpen(false)}
-              initialContext={feedbackContext}
-            />
-          </Suspense>
-        )}
-
-        {(activeBatchJob || activeImportJob) && (
-          <Suspense fallback={null}>
-            <BackgroundImportWidget
-              job={activeBatchJob || activeImportJob}
-              onOpenModal={handleOpenImport}
-              onCancelJob={activeBatchJob ? handleCancelBatchImport : handleCancelImportJob}
-              onDismissToast={handleDismissImportToast}
-              onLearnNow={handleLearnNowImported}
-            />
-          </Suspense>
-        )}
-
-        {isHandsFreeOpen && (
-          <Suspense fallback={null}>
-            <HandsFreeAudioModal
-              isOpen={isHandsFreeOpen}
-              onClose={() => setIsHandsFreeOpen(false)}
-              cards={activeSet?.cards || []}
-              title={activeSet?.title ? `Rảnh tay: ${activeSet.title}` : 'Luyện nghe Rảnh tay'}
-            />
-          </Suspense>
-        )}
-
-        {isAnalyticsOpen && (
-          <Suspense fallback={null}>
-            <AnalyticsModal
-              isOpen={isAnalyticsOpen}
-              onClose={() => setIsAnalyticsOpen(false)}
-              sets={sets}
-              streakData={streakData}
-              user={currentUser}
-            />
-          </Suspense>
-        )}
-
-        {canShowInstallCard && (
-          <Suspense fallback={null}>
-            <InstallAppCard userId={currentUser?.id} />
-          </Suspense>
-        )}
-      </ErrorBoundary>
+      {canShowInstallCard && (
+        <Suspense fallback={null}>
+          <InstallAppCard userId={currentUser?.id} />
+        </Suspense>
+      )}
 
       <ToastStack />
     </div>
