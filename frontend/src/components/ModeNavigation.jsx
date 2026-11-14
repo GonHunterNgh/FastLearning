@@ -1,9 +1,9 @@
 import React from 'react';
 
 const GAME_TABS = [
-  { mode: 'quiz', label: 'Trắc nghiệm', Icon: FileQuestion, title: 'Luyện thi trắc nghiệm (Chọn 1 trong 4 đáp án & Đúng/Sai)' },
-  { mode: 'match', label: 'Ghép thẻ', Icon: Gamepad2, title: 'Ghép từ nhanh' },
-  { mode: 'spelling', label: 'Chính tả', Icon: Headphones, title: 'Luyện nghe & viết từ' },
+  { mode: 'quiz', label: 'Trắc nghiệm', title: 'Luyện thi trắc nghiệm (Chọn 1 trong 4 đáp án & Đúng/Sai)' },
+  { mode: 'match', label: 'Ghép thẻ', title: 'Ghép từ nhanh' },
+  { mode: 'spelling', label: 'Chính tả', title: 'Luyện nghe & viết từ' },
 ];
 
 function ModeNavigation({
