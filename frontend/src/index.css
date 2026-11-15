@@ -2814,6 +2814,11 @@ select:focus {
   transform: translateY(-1px);
 }
 
+.study-mobile-logout {
+  display: none;
+  flex: 0 0 auto;
+}
+
 /* Unified Game Exit Button */
 .game-exit-btn {
   display: inline-flex;
@@ -5126,6 +5131,13 @@ select:focus {
     border-bottom: 1px solid var(--border-color) !important;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
     flex-wrap: nowrap !important;
+  }
+
+  .study-mobile-logout {
+    display: inline-flex !important;
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
   }
 
   [data-theme="dark"] .study-set-header-bar {

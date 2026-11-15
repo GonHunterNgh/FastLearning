@@ -246,7 +246,9 @@ After=network.target
 Type=simple
 User=root
 WorkingDirectory=/opt/quizfast/app
-ExecStart=/opt/quizfast/venv/bin/uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000 --loop uvloop --http httptools --workers 2 --limit-concurrency 600 --backlog 512 --timeout-keep-alive 10
+# Trust only the local Nginx hop on the VPS. Render uses its own dynamic proxy
+# and keeps FORWARDED_ALLOW_IPS=* in render.yaml for that environment.
+ExecStart=/opt/quizfast/venv/bin/uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000 --loop uvloop --http httptools --workers 2 --limit-concurrency 600 --backlog 512 --timeout-keep-alive 10 --proxy-headers --forwarded-allow-ips=127.0.0.1
 Restart=always
 RestartSec=3
 KillSignal=SIGTERM

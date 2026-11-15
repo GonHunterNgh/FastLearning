@@ -201,7 +201,8 @@ After=network.target
 [Service]
 User=root
 WorkingDirectory=/var/www/FastLearning
-ExecStart=/var/www/FastLearning/backend/venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 --workers 2
+# Nginx is the only trusted hop on the VPS; never copy Render's wildcard here.
+ExecStart=/var/www/FastLearning/backend/venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 --workers 2 --proxy-headers --forwarded-allow-ips=127.0.0.1
 Restart=always
 RestartSec=5
 EnvironmentFile=/var/www/FastLearning/backend/.env

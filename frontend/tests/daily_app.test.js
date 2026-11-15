@@ -310,8 +310,8 @@ test('active set due badge uses the same account allocation; free study stays un
     return context.__out;
   };
 
-  assert.equal(runBadge(sets[0]).length, 2);
-  assert.equal(runBadge(sets[1]).length, 0);
+  assert.equal(runBadge(sets[0]).length, 1);
+  assert.equal(runBadge(sets[1]).length, 1);
   assert.equal(runBadge({ id: '__global_due__', cards: [{ id: 'x' }] }).length, 1);
   assert.match(appSource, /initialScope=\{activeMode === 'due' \? 'due' : 'all'\}/, 'free study remains unrestricted');
 });

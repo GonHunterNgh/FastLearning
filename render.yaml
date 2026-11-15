@@ -6,12 +6,20 @@ services:
     plan: free
     healthCheckPath: /api/health
     buildCommand: "./build.sh"
-    startCommand: "uvicorn main:app --app-dir backend --host 0.0.0.0 --port $PORT --loop uvloop --http httptools --limit-concurrency 300 --timeout-keep-alive 10 --proxy-headers --forwarded-allow-ips='*'"
+    # Render's ingress proxy is dynamic, so keep its wildcard trust via an
+    # explicit env var. VPS deployments must override this with 127.0.0.1 (or
+    # the actual local proxy CIDR) before enabling --proxy-headers.
+    startCommand: >-
+      uvicorn main:app --app-dir backend --host 0.0.0.0 --port $PORT --loop uvloop --http httptools --limit-concurrency 300 --timeout-keep-alive 10 --proxy-headers --forwarded-allow-ips="${FORWARDED_ALLOW_IPS}"
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.0
       - key: NODE_VERSION
         value: 22.23.4
+      - key: FORWARDED_ALLOW_IPS
+        # Render does not publish a stable proxy CIDR. Keep '*' here for
+        # Render, and set 127.0.0.1 on the VPS systemd service instead.
+        value: "*"
       - key: SPEECH_KEY
         sync: false
       - key: SPEECH_REGION

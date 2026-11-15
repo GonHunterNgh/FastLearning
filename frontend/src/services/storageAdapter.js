@@ -45,7 +45,9 @@ let activeSource = 'localStorage';
 const knownSets = new Map();
 const ownerLock = uid => `quizfast_storage_${uid}`;
 const journalPrefix = uid => `quizfast_pending_sets_${encodeURIComponent(uid)}:`;
+const fallbackKey = uid => `quizfast_fallback_sets_${encodeURIComponent(uid)}`;
 let operationSequence = 0;
+const scheduledWrites = new Map();
 
 function remember(uid, sets) {
   knownSets.set(uid, structuredClone(sets));
@@ -69,6 +71,7 @@ async function applyOperation(operation, key) {
       const sets = mergeSetChangeRows(baseSets, nextSets, current);
       if (!sets) throw contentConflict();
       localStorage.setItem(`quizfast_sets_u_${uid}`, JSON.stringify(sets));
+      localStorage.setItem(fallbackKey(uid), JSON.stringify({ uid, baseSets, nextSets, savedAt: Date.now() }));
       receipt = { status: 'saved', sets, revision: null };
       activeSource = 'localStorage';
     }
@@ -83,6 +86,9 @@ async function applyOperation(operation, key) {
         }
       } catch (_) { isBackupDegraded = true; }
     }
+    if (receipt.revision !== null) {
+      try { localStorage.removeItem(fallbackKey(uid)); } catch (_) { isBackupDegraded = true; }
+    }
     try { localStorage.removeItem(key); } catch (_) { isBackupDegraded = true; }
     remember(uid, receipt.sets);
     broadcastStorageEvent('SETS_SAVED', { count: receipt.sets.length, userId: uid });
@@ -92,11 +98,16 @@ async function applyOperation(operation, key) {
 }
 
 function persistOperation(baseSets, nextSets, uid) {
+  const { operation, key } = createJournal(baseSets, nextSets, uid);
+  return applyOperation(operation, key);
+}
+
+function createJournal(baseSets, nextSets, uid) {
   const operation = structuredClone({ uid, baseSets, nextSets });
   const key = `${journalPrefix(uid)}${Date.now()}-${String(++operationSequence).padStart(10, '0')}-${globalThis.crypto.randomUUID()}`;
   try { localStorage.setItem(key, JSON.stringify(operation)); }
   catch (_) { isBackupDegraded = true; } // IDB commit may still be durable.
-  return applyOperation(operation, key);
+  return { operation, key };
 }
 
 async function replayPending(uid) {
@@ -109,11 +120,47 @@ async function replayPending(uid) {
     const raw = localStorage.getItem(key);
     if (!raw) continue;
     const operation = JSON.parse(raw);
+    if (operation.conflict === true) continue;
     if (operation.uid !== uid) throw new Error('Pending storage owner mismatch');
-    await applyOperation(operation, key);
+    try {
+      await applyOperation(operation, key);
+    } catch (error) {
+      if (error?.code !== 'STORAGE_CONFLICT') throw error;
+      // Keep the immutable operation recoverable, but poison it so every read
+      // does not fail forever while another tab's content remains authoritative.
+      try {
+        localStorage.setItem(key, JSON.stringify({ ...operation, conflict: true, conflictAt: Date.now() }));
+      } catch (_) { isBackupDegraded = true; }
+    }
   }
 }
 let isBackupDegraded = false;
+
+async function replayFallback(uid) {
+  if (typeof localStorage === 'undefined') return null;
+  let operation;
+  try {
+    const raw = localStorage.getItem(fallbackKey(uid));
+    if (!raw) return null;
+    operation = JSON.parse(raw);
+    if (operation?.uid !== uid || !Array.isArray(operation.baseSets) || !Array.isArray(operation.nextSets)) return null;
+  } catch {
+    return null;
+  }
+
+  try {
+    const receipt = await commitSetChanges(operation.baseSets, operation.nextSets, uid);
+    if (receipt.status === 'conflict') {
+      activeSource = 'localStorage';
+      return { status: 'conflict', sets: operation.nextSets };
+    }
+    localStorage.removeItem(fallbackKey(uid));
+    return receipt;
+  } catch (error) {
+    console.warn('[storageAdapter] fallback replay deferred:', error);
+    return null;
+  }
+}
 
 /**
  * Lưu dữ liệu vào LocalStorage an toàn với khả năng cô lập QuotaExceeded (A5)
@@ -144,6 +191,7 @@ export async function initStorageAdapter(userId = null) {
   const uid = getEffectiveUserId(userId);
   const db = await openDatabase();
   activeSource = db ? 'indexedDB' : 'localStorage';
+  if (db) await replayFallback(uid);
   if (db && !(await getMetadata(`migration_version_${uid}`))) {
     // Only seed absent IDs; existing content wins. CAS rejects racing insertions.
     const existing = await getAllSets(uid, { throwOnError: true });
@@ -184,6 +232,8 @@ export function resetAdapterState() {
   activeSource = 'localStorage';
   isBackupDegraded = false;
   knownSets.clear();
+  for (const state of scheduledWrites.values()) clearTimeout(state.timer);
+  scheduledWrites.clear();
 }
 
 /**
@@ -218,17 +268,106 @@ export async function getSetsAsync(userId = null) {
  */
 export async function saveSetsAsync(sets, userId = null, baseSets = undefined) {
   const uid = getEffectiveUserId(userId);
-  await persistOperation(baseSets ?? knownSets.get(uid) ?? getSets(uid), sets, uid);
-  return true;
+  const scheduled = scheduledWrites.get(uid);
+  if (scheduled) {
+    clearTimeout(scheduled.timer);
+    scheduledWrites.delete(uid);
+    try { localStorage.removeItem(scheduled.key); } catch (_) { isBackupDegraded = true; }
+  }
+  try {
+    const saved = await persistOperation(baseSets ?? knownSets.get(uid) ?? getSets(uid), sets, uid);
+    scheduled?.resolve(true);
+    return true;
+  } catch (error) {
+    scheduled?.reject(error);
+    throw error;
+  }
 }
 
 export function scheduleSaveSetsAsync(sets, delayMs = 500, userId = null, baseSets = undefined) {
-  return saveSetsAsync(sets, userId, baseSets);
+  const uid = getEffectiveUserId(userId);
+  const existing = scheduledWrites.get(uid);
+  if (existing) {
+    const merged = mergeSetChangeRows(existing.baseSets, sets, existing.nextSets);
+    if (merged) {
+      existing.nextSets = structuredClone(merged);
+      existing.operation.nextSets = structuredClone(merged);
+      try { localStorage.setItem(existing.key, JSON.stringify(existing.operation)); } catch (_) { isBackupDegraded = true; }
+      clearTimeout(existing.timer);
+      existing.timer = setTimeout(() => flushScheduledWrite(uid, existing), Math.max(0, Number(delayMs) || 0));
+      return existing.promise;
+    }
+    // A same-field edit cannot be safely coalesced; let the first batch settle,
+    // then schedule the later edit against that durable snapshot.
+    return existing.promise.then(() => scheduleSaveSetsAsync(sets, delayMs, uid, existing.nextSets));
+  }
+
+  let resolvePromise;
+  let rejectPromise;
+  const promise = new Promise((resolve, reject) => { resolvePromise = resolve; rejectPromise = reject; });
+  const state = {
+    baseSets: structuredClone(baseSets ?? knownSets.get(uid) ?? getSets(uid)),
+    nextSets: structuredClone(sets),
+    promise,
+    resolve: resolvePromise,
+    reject: rejectPromise,
+    timer: null,
+  };
+  const journal = createJournal(state.baseSets, state.nextSets, uid);
+  state.operation = journal.operation;
+  state.key = journal.key;
+  state.timer = setTimeout(() => flushScheduledWrite(uid, state), Math.max(0, Number(delayMs) || 0));
+  scheduledWrites.set(uid, state);
+  return promise;
+}
+
+async function flushScheduledWrite(uid, state) {
+  if (scheduledWrites.get(uid) !== state) return;
+  scheduledWrites.delete(uid);
+  try {
+    const saved = await applyOperation(state.operation, state.key);
+    state.resolve(true);
+  } catch (error) {
+    state.reject(error);
+  }
 }
 
 export async function updateCardSRSAsync(sets, setId, cardId, srsData, userId = null, previousSrs = undefined) {
   const uid = getEffectiveUserId(userId);
-  const base = structuredClone(knownSets.get(uid) ?? getSets(uid));
+  const scheduled = scheduledWrites.get(uid);
+  if (scheduled) {
+    const scheduledSet = scheduled.nextSets.find(set => set.id === setId);
+    const scheduledCard = scheduledSet?.cards?.find(item => item.id === cardId);
+    if (scheduledCard) {
+      if (previousSrs !== undefined
+        && JSON.stringify(scheduledCard.srs ?? null) !== JSON.stringify(previousSrs ?? null)) {
+        throw contentConflict();
+      }
+      scheduledCard.srs = structuredClone(srsData);
+      scheduled.operation.nextSets = structuredClone(scheduled.nextSets);
+      clearTimeout(scheduled.timer);
+      scheduledWrites.delete(uid);
+      return applyOperation(scheduled.operation, scheduled.key).then((saved) => {
+        scheduled.resolve(true);
+        return saved;
+      }, (error) => {
+        scheduled.reject(error);
+        throw error;
+      });
+    }
+  }
+  let base = previousSrs !== undefined
+    ? structuredClone(Array.isArray(sets) ? sets : (knownSets.get(uid) ?? getSets(uid)))
+    : structuredClone(knownSets.get(uid) ?? getSets(uid));
+  // Callers that omit previousSrs are asking for a best-effort current-card
+  // update. Refresh the durable IDB snapshot first so an older RAM/LS copy does
+  // not manufacture a same-field conflict.
+  if (previousSrs === undefined) {
+    try {
+      const durable = await getAllSets(uid, { throwOnError: true });
+      if (durable.some(set => set.id === setId)) base = structuredClone(durable);
+    } catch (_) {}
+  }
   const card = base.find(set => set.id === setId)?.cards?.find(item => item.id === cardId);
   if (!card) throw new Error('Cannot persist SRS for missing card');
   if (arguments.length >= 6) {

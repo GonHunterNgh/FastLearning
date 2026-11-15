@@ -49,7 +49,7 @@ import { getDailyNewLimit, loadStudyPreferences } from './services/studyPreferen
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder, createFolder, updateFolder, deleteFolder, removeSetFromFolder, migrateAndEnsureFolders, deleteFolderSafe } from './services/exportFolderEngine';
 import { parseCardTerm } from './services/termParser';
-import { Clock, Calendar, Shield, Sparkles, Rocket, X, Trash2, RefreshCw, ArrowLeft } from 'lucide-react';
+import { Clock, Calendar, Shield, Sparkles, Rocket, X, Trash2, RefreshCw, ArrowLeft, LogOut } from 'lucide-react';
 import ErrorBoundary, {
   SAFE_MODE_KEY,
   MODE_BREADCRUMB_KEY,
@@ -619,7 +619,17 @@ export default function App() {
 
     setLibraryReadyUserId(null);
     let disposed = false;
+    // Demo bootstrap is best-effort. A failed seed request must not prevent the
+    // authoritative cloud snapshot from loading for an already authenticated user.
     bootstrapLibrary({sets:getSets(currentUser.id),deletedSetIds:getDeletedSetIds(currentUser.id),deletedFolderIds:getDeletedFolderIds(currentUser.id)})
+      .catch((bootstrapError) => {
+        if (bootstrapError?.status === 401) throw bootstrapError;
+        console.warn('Library bootstrap warning:', bootstrapError);
+        toast('Không đồng bộ được học phần mẫu; dữ liệu tài khoản vẫn được tải.', {
+          type: 'warning',
+          key: 'library-bootstrap',
+        });
+      })
       .then(() => fetchUserData())
       .then(async (cloudData) => {
         if (disposed) return;
@@ -2655,6 +2665,17 @@ export default function App() {
                     {activeSet?.title}
                   </h1>
                 </div>
+                {currentUser && (
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-ghost study-mobile-logout"
+                    onClick={() => handleLogout()}
+                    title="Đăng xuất"
+                    aria-label="Đăng xuất"
+                  >
+                    <LogOut size={18} />
+                  </button>
+                )}
               </div>
             )}
 

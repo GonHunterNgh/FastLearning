@@ -265,6 +265,9 @@ def apply_schema_migrations(target_engine=None) -> None:
         "study_sets": [
             ("is_shared", "BOOLEAN DEFAULT FALSE"),
         ],
+        "extension_imports": [
+            ("set_id", "VARCHAR(100)"),
+        ],
         "push_subscriptions": [
             ("user_agent", "VARCHAR(255) DEFAULT ''"),
         ],
@@ -313,6 +316,17 @@ def apply_schema_migrations(target_engine=None) -> None:
                     logger.info("✅ Migration auto_approve_legacy_users_v1 đã bãi bỏ blanket auto-approval")
         except Exception as ex:
             logger.error("Lỗi cấu hình users migration: %s", ex)
+            raise
+
+    if "extension_imports" in tables:
+        try:
+            with eng.begin() as conn:
+                conn.execute(text(
+                    "CREATE INDEX IF NOT EXISTS ix_extension_import_user_set "
+                    "ON extension_imports (user_id, set_id)"
+                ))
+        except Exception as ex:
+            logger.error("Lỗi cấu hình extension import index: %s", ex)
             raise
 
 

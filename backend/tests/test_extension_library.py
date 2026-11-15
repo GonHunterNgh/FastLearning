@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, inspect, text
 
 from database import SessionLocal
 from main import app
@@ -137,14 +138,47 @@ def test_import_stats_use_vietnam_day_boundary(library):
     _, _, uid = library
     with SessionLocal() as db:
         db.add_all([
-            ExtensionImport(user_id=uid, card_id='before', created_at=datetime(2026, 11, 14, 16, 59, tzinfo=timezone.utc)),
-            ExtensionImport(user_id=uid, card_id='after', created_at=datetime(2026, 11, 14, 17, 1, tzinfo=timezone.utc)),
+            ExtensionImport(user_id=uid, card_id='before', set_id='missing', created_at=datetime(2026, 11, 14, 16, 59, tzinfo=timezone.utc)),
+            ExtensionImport(user_id=uid, card_id='after', set_id='missing', created_at=datetime(2026, 11, 14, 17, 1, tzinfo=timezone.utc)),
         ])
         db.commit()
         result = import_stats(db, uid, datetime(2026, 11, 14, 18, tzinfo=timezone.utc))
         assert result['date'] == '2026-11-15'
         assert result['todayAdded'] == 1
         assert result['retained'] == 0
+
+
+def test_import_stats_only_reads_sets_referenced_by_new_imports(library):
+    from models import ExtensionImport
+    from services import default_library
+
+    _, _, uid = library
+    with SessionLocal() as db:
+        target = StudySet(id='import-target', user_id=uid, title='Target', cards=json.dumps([{'id': 'kept'}]))
+        unrelated = StudySet(id='unrelated', user_id=uid, title='Unrelated', cards='not-json')
+        db.add_all([target, unrelated, ExtensionImport(user_id=uid, card_id='kept', set_id=target.id)])
+        db.commit()
+
+        stats = default_library.import_stats(db, uid, datetime(2026, 11, 14, 18, tzinfo=timezone.utc))
+        assert stats['retained'] == 1
+
+
+def test_legacy_extension_import_table_gets_set_id_migration():
+    from database import apply_schema_migrations
+
+    legacy_engine = create_engine('sqlite:///:memory:')
+    with legacy_engine.begin() as conn:
+        conn.execute(text(
+            'CREATE TABLE extension_imports ('
+            'id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, '
+            'card_id VARCHAR(100) NOT NULL, created_at DATETIME NOT NULL)'
+        ))
+
+    apply_schema_migrations(legacy_engine)
+    columns = {column['name'] for column in inspect(legacy_engine).get_columns('extension_imports')}
+    assert 'set_id' in columns
+    indexes = {index['name'] for index in inspect(legacy_engine).get_indexes('extension_imports')}
+    assert 'ix_extension_import_user_set' in indexes
 
 
 def test_web_bootstrap_migrates_local_edits_after_extension_seed(library):
@@ -174,3 +208,17 @@ def test_corrupt_target_is_not_overwritten(library):
     assert response.status_code == 409
     with SessionLocal() as db:
         assert db.get(StudySet, ('corrupt', uid)).cards == 'not-json'
+
+
+def test_sync_data_returns_revision_for_corrupt_set_instead_of_409(library):
+    client, headers, uid = library
+    with SessionLocal() as db:
+        db.add(StudySet(id='corrupt-sync', user_id=uid, title='Keep', cards='not-json'))
+        db.commit()
+
+    response = client.get('/api/sync/data', headers=headers)
+    assert response.status_code == 200
+    payload = response.json()
+    corrupt = next(s for s in payload['sets'] if s['id'] == 'corrupt-sync')
+    assert corrupt['cards'] == []
+    assert payload['setRevisions']['corrupt-sync']

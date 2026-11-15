@@ -25,6 +25,14 @@ test('UI Redesign: App.jsx renders study-back-btn next to deck title and ModeNav
   assert.ok(!code.includes('onBackToLibrary='), 'App.jsx must not pass onBackToLibrary to ModeNavigation');
 });
 
+test('Mobile study header keeps logout reachable after the global Header is hidden', () => {
+  const appCode = fs.readFileSync(path.join(SRC_DIR, 'App.jsx'), 'utf-8');
+  const cssCode = fs.readFileSync(path.join(SRC_DIR, 'index.css'), 'utf-8');
+  assert.match(appCode, /study-mobile-logout/);
+  assert.match(appCode, /onClick=\{\(\) => handleLogout\(\)\}/);
+  assert.match(cssCode, /\.study-mobile-logout\s*\{[\s\S]*display:\s*inline-flex\s*!important/);
+});
+
 test('UI Redesign: SRSFeedbackBar keeps Undo on left, moves Shuffle and Settings to right', () => {
   const code = fs.readFileSync(path.join(SRC_DIR, 'components/SRSFeedbackBar.jsx'), 'utf-8');
   assert.match(code, /quizlet-ctrl-left[\s\S]*?btn-card-undo-pill/s, 'quizlet-ctrl-left must contain Undo');

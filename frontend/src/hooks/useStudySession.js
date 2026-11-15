@@ -117,7 +117,19 @@ export class StudySession {
 
     // Check localStorage saved session progress
     if (this.setId) {
-      const saved = getSessionProgress(this.progressKey);
+      let saved = getSessionProgress(this.progressKey);
+      // Progress keys became owner-scoped in v2. Recover a pre-migration
+      // single-set session once; global decks are converted only when a raw
+      // card id maps to one unambiguous origin set.
+      if (!saved && this.userId != null && this.progressKey !== String(this.setId)) {
+        const legacy = getSessionProgress(String(this.setId));
+        const migrated = legacy ? this.migrateLegacyProgress(legacy) : null;
+        if (migrated) {
+          saveSessionProgress(this.progressKey, migrated);
+          clearSessionProgress(String(this.setId));
+          saved = migrated;
+        }
+      }
       if (
         saved &&
         typeof saved === 'object' &&
@@ -182,6 +194,32 @@ export class StudySession {
     }
 
     this.activeQueue = [...baseList];
+  }
+
+  migrateLegacyProgress(progress) {
+    if (!progress || this.setId !== '__global_due__') return progress;
+    const resolveId = (rawId) => {
+      const value = String(rawId ?? '').trim();
+      if (!value) return null;
+      if (this.allCards.some((card) => this.cardKey(card) === value)) return value;
+      const candidates = this.allCards.filter((card) => String(card.id).trim() === value);
+      return candidates.length === 1 ? this.cardKey(candidates[0]) : null;
+    };
+    const mapIds = (ids) => (Array.isArray(ids) ? [...new Set(ids.map(resolveId).filter(Boolean))] : []);
+    const migratedMastery = {};
+    if (progress.masteryFlagsById && typeof progress.masteryFlagsById === 'object') {
+      for (const [rawId, flags] of Object.entries(progress.masteryFlagsById)) {
+        const key = resolveId(rawId);
+        if (key) migratedMastery[key] = Number(flags);
+      }
+    }
+    return {
+      ...progress,
+      remainingCardIds: mapIds(progress.remainingCardIds),
+      studiedCardIds: mapIds(progress.studiedCardIds),
+      forgottenCardIds: mapIds(progress.forgottenCardIds),
+      masteryFlagsById: migratedMastery,
+    };
   }
 
   get currentCard() {

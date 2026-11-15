@@ -176,7 +176,7 @@ def add_extension_card(
         card = build_card(payload, int(time.time() * 1000))
         cards.append(card)
         study_set.cards = json.dumps(cards, ensure_ascii=False)
-        db.add(ExtensionImport(user_id=current_user.id, card_id=card['id']))
+        db.add(ExtensionImport(user_id=current_user.id, card_id=card['id'], set_id=study_set.id))
     else:
         card = existing
     db.flush()

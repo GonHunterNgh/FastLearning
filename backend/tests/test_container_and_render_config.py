@@ -24,7 +24,9 @@ def test_render_yaml_configuration():
     assert "uvicorn main:app" in content
     assert "--app-dir backend" in content
     assert "--proxy-headers" in content
-    assert "--forwarded-allow-ips='*'" in content
+    assert '--forwarded-allow-ips="${FORWARDED_ALLOW_IPS}"' in content
+    assert "--forwarded-allow-ips='$FORWARDED_ALLOW_IPS'" not in content
+    assert re.search(r"- key: FORWARDED_ALLOW_IPS\s+.*value: \"\*\"", content, re.S)
 
     # Verify secret hygiene in render.yaml (no hardcoded secret literals)
     for sensitive_key in ["JWT_SECRET", "ADMIN_INITIAL_PASSWORD", "BREVO_API_KEY", "DATABASE_URL"]:

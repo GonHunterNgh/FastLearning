@@ -7,9 +7,10 @@ globalThis.localStorage = {
   getItem: key => store.get(key) ?? null,
   setItem: (key, value) => store.set(key, String(value)),
   removeItem: key => store.delete(key),
+  clear: () => store.clear(),
 };
 const { StudySession, useStudySession } = await import('../src/hooks/useStudySession.js');
-const { saveSessionProgress } = await import('../src/services/storage.js');
+const { saveSessionProgress, getSessionProgress } = await import('../src/services/storage.js');
 const { getTodayDateString, addDays } = await import('../src/services/srsEngine.js');
 const today = getTodayDateString();
 const deck = (id, count) => ({ id, cards: Array.from({ length: count }, (_, i) => ({ id: `${id}-${String(i).padStart(2, '0')}`, term: 'word' })) });
@@ -17,8 +18,8 @@ const session = (set, sets = [set], extra = {}) => new StudySession({ set, sets,
 
 test('account-wide allocation: two sets share twenty; global keeps origin mapping', () => {
   const sets = [deck('a', 15), deck('b', 15)];
-  assert.equal(session(sets[0], sets).totalCards, 15);
-  assert.equal(session(sets[1], sets).totalCards, 5);
+  assert.equal(session(sets[0], sets).totalCards, 10);
+  assert.equal(session(sets[1], sets).totalCards, 10);
   const global = session({ id: '__global_due__', cards: sets.flatMap(s => s.cards) }, sets);
   assert.equal(global.totalCards, 20);
   assert.equal(global.activeQueue[15].originSetId, 'b');
@@ -85,6 +86,20 @@ test('owner identity isolates persisted sessions', () => {
   assert.equal(session(set, undefined, { userId: 'b', initialScope: 'all' }).currentCard.id, 'owner-00');
 });
 
+test('owner-scoped progress migration restores a legacy in-progress set once', () => {
+  localStorage.clear();
+  const set = deck('legacy-owner', 3);
+  saveSessionProgress(set.id, {
+    remainingCardIds: ['legacy-owner-01', 'legacy-owner-02'],
+    studiedCardIds: ['legacy-owner-00'],
+    scope: 'all',
+  });
+  const restored = new StudySession({ set, sets: [set], userId: 'owner-a', todayStr: today, initialScope: 'all' });
+  assert.equal(restored.currentCard.id, 'legacy-owner-01');
+  assert.ok(getSessionProgress(JSON.stringify(['owner-a', set.id])));
+  assert.equal(getSessionProgress(set.id), null);
+});
+
 test('sync of later cards and another deck quota consumption cannot bypass cap', () => {
   const sets = [deck('other', 1), deck('sync', 4)];
   const s = session(sets[1], sets, { dailyNewLimit: 2 });
@@ -96,7 +111,7 @@ test('sync of later cards and another deck quota consumption cannot bypass cap',
   assert.equal(s.activeQueue.length, 0);
   s.dailyNewLimit = 5;
   s.syncWithCards(s.allCards);
-  assert.equal(s.activeQueue.length, 1);
+  assert.equal(s.activeQueue.length, 2);
 });
 
 test('React session identity resets for owner/date and keeps quota on option updates', () => {

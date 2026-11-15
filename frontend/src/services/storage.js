@@ -12,6 +12,8 @@ const STORAGE_KEY_HELP_SEEN = 'quizfast_help_seen_v1';
 const STORAGE_KEY_RECENT_LEARNED = 'quizlet_recent_learned_cards_v1';
 const STORAGE_KEY_SESSION_PROGRESS = 'quizfast_session_progress_v1';
 const STORAGE_KEY_SPELLING_PROGRESS = 'quizfast_spelling_progress_v1';
+const LEGACY_TOMBSTONE_MIGRATION_KEY = (uid) => `quizfast_legacy_tombstones_migrated_v1_${uid}`;
+const LEGACY_DELETED_SET_KEY = 'quizlet_deleted_set_ids_v1';
 
 export function getEffectiveUserId(explicitUserId = null) {
   if (explicitUserId) return String(explicitUserId);
@@ -802,7 +804,13 @@ export function getDeletedFolderIds(userId = null) {
     const uid = getEffectiveUserId(userId);
     const key = getUserDeletedFoldersKey(uid);
     const raw = localStorage.getItem(key);
-    if (!raw) return [];
+    if (!raw) {
+      migrateLegacyTombstones(uid);
+      const migrated = localStorage.getItem(key);
+      if (!migrated) return [];
+      const parsedMigrated = JSON.parse(migrated);
+      return Array.isArray(parsedMigrated) ? parsedMigrated : [];
+    }
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
   } catch (e) {
@@ -836,12 +844,51 @@ export function getDeletedSetIds(userId = null) {
     const uid = getEffectiveUserId(userId);
     const key = getUserDeletedSetsKey(uid);
     const raw = localStorage.getItem(key);
-    if (!raw) return [];
+    if (!raw) {
+      migrateLegacyTombstones(uid);
+      const migrated = localStorage.getItem(key);
+      if (!migrated) return [];
+      const parsedMigrated = JSON.parse(migrated);
+      return Array.isArray(parsedMigrated) ? parsedMigrated : [];
+    }
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
   } catch (e) {
     return [];
   }
+}
+
+// Legacy tombstones were global before storage was partitioned by owner. Migrate
+// them once to the owner active when this browser first sees the new schema so
+// deleted demo sets/folders cannot silently reappear after an upgrade.
+function migrateLegacyTombstones(uid) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    // Legacy keys were global, so only migrate them for the account currently
+    // authenticated in this browser. An explicit read for another owner must
+    // never leak global tombstones across accounts.
+    const activeUserRaw = localStorage.getItem('quizfast_user_v1');
+    if (uid === 'guest' ? activeUserRaw : String(getEffectiveUserId()) !== String(uid)) return;
+    const migrationKey = LEGACY_TOMBSTONE_MIGRATION_KEY(uid);
+    if (localStorage.getItem(migrationKey) === 'true') return;
+    const parseList = (key) => {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(key) || 'null');
+        return Array.isArray(parsed) ? parsed.filter(Boolean) : [];
+      } catch {
+        return [];
+      }
+    };
+    const legacySets = parseList(LEGACY_DELETED_SET_KEY);
+    const legacyFolders = parseList(STORAGE_KEY_DELETED_FOLDERS);
+    if (legacySets.length && !localStorage.getItem(getUserDeletedSetsKey(uid))) {
+      safeSetItem(getUserDeletedSetsKey(uid), legacySets);
+    }
+    if (legacyFolders.length && !localStorage.getItem(getUserDeletedFoldersKey(uid))) {
+      safeSetItem(getUserDeletedFoldersKey(uid), legacyFolders);
+    }
+    localStorage.setItem(migrationKey, 'true');
+  } catch {}
 }
 
 export function addDeletedSetId(setId, userId = null) {

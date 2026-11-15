@@ -87,7 +87,16 @@ def import_stats(db, user_id, now=None):
     end = start + timedelta(days=1)
     imports = db.query(ExtensionImport).filter_by(user_id=user_id).all()
     live_ids = set()
-    for study_set in db.query(StudySet).filter_by(user_id=user_id):
+    # New imports record their target set, so normal stats only inspect sets
+    # touched by the extension. Legacy rows without set_id still require a
+    # one-time full scan to preserve their retained count accurately.
+    imported_set_ids = {row.set_id for row in imports if row.set_id}
+    set_query = db.query(StudySet).filter(StudySet.user_id == user_id)
+    if not imports:
+        set_query = set_query.filter(False)
+    elif imported_set_ids and not any(row.set_id is None for row in imports):
+        set_query = set_query.filter(StudySet.id.in_(imported_set_ids))
+    for study_set in set_query:
         for card in read_list(study_set.cards):
             if isinstance(card, dict) and card.get('id') is not None:
                 live_ids.add(str(card['id']))

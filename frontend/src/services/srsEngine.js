@@ -333,23 +333,53 @@ export function getDailyStudyPlan(sets = [], todayStr = getTodayDateString(), da
     }
   }
   const remainingNew = Math.max(0, dailyNewLimit - introducedToday);
-  entries.sort((a, b) => {
+  const compareEntries = (a, b) => {
     for (const [left, right] of [[a.set.id, b.set.id], [a.card.id, b.card.id]]) {
       if (String(left) !== String(right)) return String(left) < String(right) ? -1 : 1;
     }
     return 0;
-  });
-  let selectedNew = 0;
+  };
+  const reviewEntries = entries.filter(({ introduced }) => introduced).sort(compareEntries);
+  const newBySet = new Map();
+  for (const entry of entries.filter(({ introduced }) => !introduced).sort(compareEntries)) {
+    const setKey = String(entry.set.id);
+    if (!newBySet.has(setKey)) newBySet.set(setKey, []);
+    newBySet.get(setKey).push(entry);
+  }
+
+  // Allocate introductions round-robin by set so a low-id deck cannot consume
+  // the entire daily quota while later decks wait indefinitely.
+  const selectedNewEntries = [];
+  const newSets = [...newBySet.keys()].sort((a, b) => a.localeCompare(b));
+  for (let offset = 0; selectedNewEntries.length < remainingNew && newSets.length > 0; offset++) {
+    let addedThisRound = false;
+    for (const setKey of newSets) {
+      const candidate = newBySet.get(setKey)[offset];
+      if (!candidate) continue;
+      selectedNewEntries.push(candidate);
+      addedThisRound = true;
+      if (selectedNewEntries.length >= remainingNew) break;
+    }
+    if (!addedThisRound) break;
+  }
+
+  const selectedEntries = [...reviewEntries, ...selectedNewEntries];
   const filteredSets = new Map();
-  for (const { set, card, introduced } of entries) {
-    if (!introduced && selectedNew++ >= remainingNew) continue;
+  for (const { set, card } of selectedEntries) {
     const setKey = String(set.id);
     if (!filteredSets.has(setKey)) filteredSets.set(setKey, { ...set, cards: [] });
     filteredSets.get(setKey).cards.push(card);
   }
   const selectedSets = [...filteredSets.values()];
+  const dueCards = selectedEntries.map(({ set, card }) => ({
+    ...initCardSRS(card, todayStr),
+    setId: set.id,
+    setTitle: set.title,
+    originSetId: set.id,
+    originSetTitle: set.title,
+  }));
   return {
-    dueCards: getGlobalDueCards(selectedSets, todayStr),
+    dueCards,
     ...getSetsWithDueSummary(selectedSets, todayStr),
     introducedToday,
     remainingNew,

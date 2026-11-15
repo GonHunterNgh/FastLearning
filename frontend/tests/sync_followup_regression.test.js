@@ -25,7 +25,7 @@ globalThis.fetch = async (url, opts = {}) => {
 const auth = await import('../src/services/auth.js');
 const storageModule = await import('../src/services/storage.js');
 
-test('Regr 1: Legacy global tombstone ignored and owner-scoped tombstones unioned', async () => {
+test('Regr 1: Legacy tombstone migrates for the active owner and unions owner-scoped tombstones', async () => {
   storage.clear();
   fetchCalls.length = 0;
 
@@ -70,10 +70,10 @@ test('Regr 1: Legacy global tombstone ignored and owner-scoped tombstones unione
   await auth.syncUserData([], [], { immediate: true, deletedSetIds: ['caller-opt-deleted'] });
 
   assert.ok(sentBody, 'Sync delta body should have been sent');
-  // legacy-global-set MUST NOT be in deleted_set_ids because it was only in legacy global storage!
+  // The one-time migration protects the active owner from resurrection after upgrade.
   assert.ok(
-    !sentBody.deleted_set_ids.includes('legacy-global-set'),
-    'Legacy global tombstone must NOT be applied to user-B'
+    sentBody.deleted_set_ids.includes('legacy-global-set'),
+    'Legacy global tombstone must migrate to the active owner'
   );
   // Both owned-set-deleted (from user storage) and caller-opt-deleted (from options) MUST be in deleted_set_ids (union!)
   assert.ok(

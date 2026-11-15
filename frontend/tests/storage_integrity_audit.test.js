@@ -372,7 +372,8 @@ test('Storage Integrity & Account Isolation Audit Test Suite', async (suite) => 
     assert.equal((await getSetsAsync('u1'))[0].cards[0].srs.stage, 4);
     await assert.rejects(updateCardSRSAsync(base, base[0].id, 'c1', { stage: 7 }, 'u1', { stage: 1 }), { code: 'STORAGE_CONFLICT' });
     resetAdapterState();
-    await assert.rejects(initStorageAdapter('u1'), { code: 'STORAGE_CONFLICT' });
+    await initStorageAdapter('u1');
+    assert.equal((await getSetsAsync('u1'))[0].cards[0].srs.stage, 4);
     assert.deepEqual(await getSetsAsync('u2'), []);
   });
 
@@ -406,8 +407,8 @@ test('Storage Integrity & Account Isolation Audit Test Suite', async (suite) => 
     a[0].cards[0].srs = { stage: 5 };
     b[0].cards[1].definition = 'second edit';
     assert.deepEqual(await Promise.all([
-      scheduleSaveSetsAsync(a, 60000, 'u1', base),
-      scheduleSaveSetsAsync(b, 60000, 'u1', base),
+      scheduleSaveSetsAsync(a, 5, 'u1', base),
+      scheduleSaveSetsAsync(b, 5, 'u1', base),
     ]), [true, true]);
     const saved = getSets('u1');
     assert.equal(saved[0].cards[0].srs.stage, 5);
@@ -427,10 +428,10 @@ test('Storage Integrity & Account Isolation Audit Test Suite', async (suite) => 
   await suite.test('SRS: LS-only promise completes with exact card durable and no pending backup', async () => {
     const sets = srsDeck();
     saveSets(sets, 'u1');
-    await scheduleSaveSetsAsync(sets, 60_000, 'u1', []);
+    const scheduled = scheduleSaveSetsAsync(sets, 60_000, 'u1', []);
     const pending = updateCardSRSAsync(sets, sets[0].id, 'c1', { stage: 4 }, 'u1');
     const immediate = JSON.parse(mockStorage.getItem('quizfast_sets_u_u1'));
-    await pending;
+    await Promise.all([scheduled, pending]);
     flushPendingSets();
     assert.equal(immediate[0].cards[0].srs.stage, 1);
     assert.deepEqual(getSets('u1')[0].cards[1], sets[0].cards[1]);

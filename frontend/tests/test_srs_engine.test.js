@@ -205,7 +205,12 @@ test('daily plan allocates 20 globally stable slots across sets without mutating
   const before = structuredClone(sets);
   const plan = dailyPlan(sets, planDay);
   const identities = (p) => p.dueCards.map(c => [c.originSetId, c.id]);
-  assert.deepEqual(identities(plan), [...newCards(15).map(c => ['a', c.id]), ...newCards(5).map(c => ['b', c.id])]);
+  assert.deepEqual(identities(plan), [
+    ...Array.from({ length: 10 }, (_, i) => [
+      ['a', String(i).padStart(2, '0')],
+      ['b', String(i).padStart(2, '0')],
+    ]).flat(),
+  ]);
   assert.deepEqual(identities(dailyPlan([...sets].reverse(), planDay)), identities(plan));
   assert.equal(plan.dueCards[0].originSetTitle, 'A');
   assert.equal(plan.totalDueCards, 20);
