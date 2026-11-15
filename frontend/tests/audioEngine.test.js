@@ -13,6 +13,197 @@ Object.defineProperty(globalThis, 'localStorage', {
 const { AudioEngine, audioEngine } = await import('../src/services/audioEngine.js');
 const { kokoroClient } = await import('../src/services/kokoroClient.js');
 
+async function flushAudioTasks() {
+  for (let i = 0; i < 40; i++) await Promise.resolve();
+}
+
+function foregroundAudioHarness(t, { status = 'ready', busy = false, joined = false } = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(localStorage, 'getItem', (key) => key === 'quizfast_audio_cache_version_v2' ? '2' : key === 'quizlet_jenny_settings_v1'
+    ? JSON.stringify({ useLocalKokoroTTS: true, kokoroVoice: 'bf_emma', kokoroEmotion: 'natural' }) : null);
+  t.mock.property(kokoroClient, 'status', status);
+  t.mock.property(kokoroClient, 'worker', {});
+  t.mock.method(kokoroClient, 'isWorkerBusy', () => busy);
+  t.mock.method(kokoroClient, 'hasInFlightRequest', () => joined);
+  t.mock.method(kokoroClient, 'clearPrefetchQueue', () => {});
+  t.mock.method(kokoroClient, 'loadModel', async () => {});
+  let finish;
+  t.mock.method(kokoroClient, 'synthesize', () => new Promise((resolve) => { finish = resolve; }));
+  const cloud = t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true, arrayBuffer: async () => new ArrayBuffer(4),
+  }));
+  const engine = new AudioEngine();
+  const played = [];
+  t.mock.method(engine, 'fallbackHTML5Play', async (url) => { played.push(url); });
+  t.after(() => {
+    engine.stop();
+    engine._unsubKokoroWord?.();
+    engine._unsubKokoroDrain?.();
+    engine._unsubKokoroStatus?.();
+  });
+  return { engine, cloud, played, finish: (blob) => finish(blob) };
+}
+
+for (const scenario of [
+  { status: 'loading', budget: 700 },
+  { status: 'loading', budget: 25, options: { kokoroTimeoutMs: 25 } },
+  { busy: true, budget: 700 },
+  { joined: true, budget: 700 },
+  { budget: 400 },
+]) {
+  test(`foreground audio budget ${JSON.stringify(scenario)}`, async (t) => {
+    const { engine, cloud } = foregroundAudioHarness(t, scenario);
+    const pending = engine.play('budget word', scenario.options);
+    await flushAudioTasks();
+    t.mock.timers.tick(scenario.budget - 1);
+    await flushAudioTasks();
+    assert.equal(cloud.mock.callCount(), 0);
+    t.mock.timers.tick(1);
+    await flushAudioTasks();
+    assert.equal(cloud.mock.callCount(), 1);
+    await pending;
+  });
+}
+
+test('foreground idle loads model in background and falls back immediately', async (t) => {
+  const { engine, cloud } = foregroundAudioHarness(t, { status: 'idle' });
+  await engine.play('idle word');
+  assert.equal(kokoroClient.loadModel.mock.callCount(), 1);
+  assert.equal(kokoroClient.synthesize.mock.callCount(), 0);
+  assert.equal(cloud.mock.callCount(), 1);
+});
+
+test('foreground fallback reuses paid RAM cache', async (t) => {
+  const { engine, cloud, played } = foregroundAudioHarness(t, { status: 'idle' });
+  engine.blobCache.set(engine.getCacheKey('cached word'), 'blob:paid');
+  await engine.play('cached word');
+  assert.equal(cloud.mock.callCount(), 0);
+  assert.deepEqual(played, ['blob:paid']);
+});
+
+test('foreground cancellation prevents old fallback from starting', async (t) => {
+  const { engine, cloud, played } = foregroundAudioHarness(t);
+  const pending = engine.play('old word');
+  await flushAudioTasks();
+  const controller = engine.activeAbortController;
+  engine.stop();
+  assert.equal(controller.signal.aborted, true);
+  t.mock.timers.tick(120000);
+  await flushAudioTasks();
+  await pending;
+  assert.equal(cloud.mock.callCount(), 0);
+  assert.deepEqual(played, []);
+});
+
+test('foreground repeated clicks share synthesis and only latest playback starts', async (t) => {
+  const { engine, cloud, played, finish } = foregroundAudioHarness(t);
+  const first = engine.play('shared word');
+  await flushAudioTasks();
+  const second = engine.play('shared word');
+  finish(new Blob(['shared'], { type: 'audio/wav' }));
+  await Promise.all([first, second]);
+  assert.equal(kokoroClient.synthesize.mock.callCount(), 1);
+  assert.equal(cloud.mock.callCount(), 0);
+  assert.equal(played.length, 1);
+});
+
+test('cancelled foreground request can be rejoined by the latest same-key play', async (t) => {
+  const { engine, cloud, played, finish } = foregroundAudioHarness(t);
+  const first = engine.play('cancel and rejoin');
+  await flushAudioTasks();
+  engine.stop();
+  const second = engine.play('cancel and rejoin');
+  await flushAudioTasks();
+  const third = engine.play('cancel and rejoin');
+  await flushAudioTasks();
+  finish(new Blob(['shared'], { type: 'audio/wav' }));
+  await Promise.all([first, second, third]);
+  assert.equal(kokoroClient.synthesize.mock.callCount(), 1);
+  assert.equal(cloud.mock.callCount(), 0);
+  assert.equal(played.length, 1);
+  assert.equal(engine.inFlightAudioPromises.size, 0);
+});
+
+test('foreground without worker never invokes main-thread synthesis', async (t) => {
+  const { engine, cloud } = foregroundAudioHarness(t);
+  kokoroClient.worker = null;
+  await engine.play('no worker');
+  assert.equal(kokoroClient.synthesize.mock.callCount(), 0);
+  assert.equal(cloud.mock.callCount(), 1);
+});
+
+test('foreground fallback reuses decoded paid RAM audio', async (t) => {
+  const { engine, cloud } = foregroundAudioHarness(t, { status: 'idle' });
+  const key = engine.getCacheKey('decoded word');
+  engine.audioBufferCache.set(key, {});
+  t.mock.method(engine, 'getOrCreateAudioContext', () => ({ state: 'running' }));
+  const playback = t.mock.method(engine, '_playFromBuffer', async () => {});
+  await engine.play('decoded word');
+  assert.equal(cloud.mock.callCount(), 0);
+  assert.equal(playback.mock.calls[0].arguments[0], key);
+});
+
+test('foreground checks exact IDB keys before idle cloud fallback', async (t) => {
+  const { engine, cloud, played } = foregroundAudioHarness(t, { status: 'idle' });
+  const records = new Map();
+  const reads = [];
+  const store = {
+    get(key) {
+      reads.push(key);
+      const request = {};
+      queueMicrotask(() => { request.result = records.get(key); request.onsuccess(); });
+      return request;
+    },
+    put() {},
+  };
+  const originalIndexedDB = globalThis.indexedDB;
+  globalThis.indexedDB = {
+    open() {
+      const request = {};
+      queueMicrotask(() => {
+        request.result = { transaction: () => ({ objectStore: () => store }) };
+        request.onsuccess();
+      });
+      return request;
+    },
+  };
+  t.after(() => { globalThis.indexedDB = originalIndexedDB; records.clear(); });
+  const kokoroKey = engine.getKokoroBufferKey('offline local', 'bf_emma', 1, 'natural');
+  const azureKey = engine.getCacheKey('offline paid');
+  records.set(kokoroKey, { audioBlob: new Blob(['local']) });
+  records.set(azureKey, { audioBlob: new Blob(['paid']) });
+  await engine.play('offline local');
+  await engine.play('offline paid');
+  assert.equal(cloud.mock.callCount(), 0);
+  assert.equal(kokoroClient.synthesize.mock.callCount(), 0);
+  assert.equal(played.length, 2);
+  assert.ok(reads.includes(kokoroKey));
+  assert.ok(reads.includes(azureKey));
+  assert.ok(engine.blobCache.has(kokoroKey));
+  assert.ok(engine.blobCache.has(azureKey));
+});
+
+test('late Kokoro result caches without overlapping new audio and replays hot', async (t) => {
+  const { engine, cloud, played, finish } = foregroundAudioHarness(t);
+  const pending = engine.play('late word');
+  await flushAudioTasks();
+  t.mock.timers.tick(400);
+  await flushAudioTasks();
+  assert.equal(cloud.mock.callCount(), 1);
+  await pending;
+  await engine.play('new word', { forceAzure: true });
+  const before = played.length;
+  finish(new Blob(['kokoro'], { type: 'audio/wav' }));
+  await flushAudioTasks();
+  assert.equal(played.length, before);
+  const key = engine.getKokoroBufferKey('late word', 'bf_emma', 1, 'natural');
+  assert.ok(engine.blobCache.has(key));
+  await engine.play('late word');
+  assert.equal(cloud.mock.callCount(), 2);
+  assert.equal(kokoroClient.synthesize.mock.callCount(), 1);
+  assert.equal(played.at(-1), engine.blobCache.get(key));
+});
+
 test('AudioEngine khởi tạo với giọng mặc định và cache LRU 60 phần tử', () => {
   const engine = new AudioEngine();
   const state = engine.getState();

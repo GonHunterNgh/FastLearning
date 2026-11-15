@@ -2,7 +2,7 @@ import { createLruCache } from './lruCache.js';
 import { parseCardTerm, parseDefinitionContent, cleanTextForTTS, cleanExampleForTTS } from './termParser.js';
 import { getAppSettings } from './storage.js';
 import { kokoroClient, DEFAULT_KOKORO_VOICE, DEFAULT_KOKORO_EMOTION, rateToKokoroSpeed } from './kokoroClient.js';
-import { saveLocalAudio } from './localAudioStorage.js';
+import { getLocalAudio, saveLocalAudio } from './localAudioStorage.js';
 
 export const MAX_PHASE3_CARDS = 30;
 
@@ -1221,6 +1221,11 @@ export class AudioEngine {
 
     if (!audioUrl) {
       const fetchPromise = (async () => {
+        if (useKokoro) {
+          const cachedBlob = await getLocalAudio(kokoroKey);
+          if (currentToken !== this.playbackToken) return null;
+          if (cachedBlob) return this.ingestAudioBlob(text, kokoroVoice, cachedBlob, true, kokoroKey, { numericSpeed, emotion: kokoroEmotion });
+        }
         if (useKokoro && !hasKokoroError) {
           const customTimeout = typeof customOptions.kokoroTimeoutMs === 'number' ? customOptions.kokoroTimeoutMs : null;
           // ADR Note: Khi model idle (chưa tải/chưa nạp RAM) và không có customTimeout tường minh,
@@ -1243,11 +1248,16 @@ export class AudioEngine {
               }
               const joinedInFlight = Boolean(kokoroClient && typeof kokoroClient.hasInFlightRequest === 'function'
                 && kokoroClient.hasInFlightRequest(text, kokoroVoice, rate, kokoroEmotion));
-              const timeoutMs = isModelLoading
-                ? 120000
-                : (customTimeout !== null ? customTimeout : (joinedInFlight ? 15000 : (isBusy ? 8000 : 3000)));
+              const timeoutMs = customTimeout !== null ? customTimeout : ((isModelLoading || joinedInFlight || isBusy) ? 700 : 400);
               let timeoutId = null;
-              const kokoroPromise = kokoroClient.synthesize(text, kokoroVoice, rate, false, kokoroEmotion);
+              const kokoroPromise = (async () => {
+                if (!kokoroClient.worker) await kokoroClient.loadModel();
+                if (!kokoroClient.worker) throw new Error('KOKORO_WORKER_UNAVAILABLE');
+                const blob = await kokoroClient.synthesize(text, kokoroVoice, rate, false, kokoroEmotion);
+                if (!blob) throw new Error('KOKORO_AUDIO_UNAVAILABLE');
+                this._kokoroErrorCache?.delete(kokoroKey);
+                return this.ingestAudioBlob(text, kokoroVoice, blob, true, kokoroKey, { numericSpeed, emotion: kokoroEmotion });
+              })();
               const timeoutPromise = new Promise((_, reject) => {
                 timeoutId = setTimeout(() => {
                   if (currentToken === this.playbackToken) {
@@ -1258,17 +1268,15 @@ export class AudioEngine {
                   reject(new Error('KOKORO_SYNTHESIS_TIMEOUT'));
                 }, timeoutMs);
               });
-              let blob;
+              let createdUrl;
               try {
-                blob = await Promise.race([kokoroPromise, timeoutPromise]);
+                createdUrl = await Promise.race([kokoroPromise, timeoutPromise]);
               } finally {
                 if (timeoutId) clearTimeout(timeoutId);
               }
-              if (currentToken !== this.playbackToken) return null;
               if (this._kokoroErrorCache && this._kokoroErrorCache.has(kokoroKey)) {
                 this._kokoroErrorCache.delete(kokoroKey);
               }
-              const createdUrl = await this.ingestAudioBlob(text, kokoroVoice, blob, true, cacheKey, { numericSpeed, emotion: kokoroEmotion });
               return createdUrl;
             } catch (kokoroErr) {
               if (kokoroErr && kokoroErr.message !== 'KOKORO_SYNTHESIS_TIMEOUT') {
@@ -1278,6 +1286,14 @@ export class AudioEngine {
             }
           }
         }
+
+        if (currentToken !== this.playbackToken) return null;
+        if (useKokoro && this.blobCache.has(kokoroKey)) return this.blobCache.get(kokoroKey);
+        if (this.blobCache.has(azureKey)) return this.blobCache.get(azureKey);
+        if (audioCtx?.state === 'running' && this.audioBufferCache.has(azureKey)) return null;
+        const cachedBlob = await getLocalAudio(azureKey);
+        if (currentToken !== this.playbackToken) return null;
+        if (cachedBlob) return this.ingestAudioBlob(text, azureVoice, cachedBlob, false, azureKey);
 
         const payload = {
           text: text.trim(),
@@ -1350,7 +1366,7 @@ export class AudioEngine {
 
     if (currentToken !== this.playbackToken) return;
 
-    const playBufferKey = this.audioBufferCache.has(targetKey) ? targetKey : (this.audioBufferCache.has(cacheKey) ? cacheKey : null);
+    const playBufferKey = this.audioBufferCache.has(targetKey) ? targetKey : (this.audioBufferCache.has(cacheKey) ? cacheKey : (this.audioBufferCache.has(azureKey) ? azureKey : null));
 
     if (audioCtx && audioCtx.state !== 'running' && playBufferKey) {
       try {

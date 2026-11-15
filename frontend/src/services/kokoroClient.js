@@ -420,7 +420,7 @@ export class KokoroClient {
       };
 
       this.worker.onerror = (err) => {
-        // Voice worker fallback to in-thread
+        // Worker failure is reported to callers so they can use server TTS.
         incrementKokoroCrashCount();
         this.status = 'error';
         this.error = (err && err.message) || 'Voice worker error';
@@ -501,7 +501,7 @@ export class KokoroClient {
       return false;
     }
 
-    if (this.status === 'ready') return true;
+    if (this.status === 'ready' && this.worker) return true;
     if (this.status === 'loading') {
       return new Promise((resolve, reject) => {
         const unsub = this.subscribe((state) => {
@@ -514,6 +514,20 @@ export class KokoroClient {
           }
         });
       });
+    }
+
+    // Validate the execution environment before downloading the large model.
+    // A blocked/missing worker must never move inference onto the UI thread.
+    let worker;
+    try {
+      worker = this._ensureWorker();
+      if (!worker) throw new Error('KOKORO_WORKER_UNAVAILABLE');
+    } catch (err) {
+      this.status = 'error';
+      this.progress = null;
+      this.error = err.message || String(err);
+      this._notify();
+      throw err;
     }
 
     this.status = 'loading';
@@ -538,29 +552,12 @@ export class KokoroClient {
     // Xin cấp quyền persistent storage một lần khi người dùng bắt đầu dùng Kokoro
     requestPersistentStorage().catch(() => {});
 
-    const worker = this._ensureWorker();
-    if (worker) {
-      const id = ++this._reqCounter;
-      return new Promise((resolve, reject) => {
-        this.pendingRequests.set(id, { resolve, reject });
-        worker.postMessage({ id, type: 'init' });
-      });
-    }
-
-    // In-thread fallback
-    try {
-      await this._getInThreadInstance();
-      this.status = 'ready';
-      this.progress = null;
-      this.setModelDownloadConfirmed(true);
-      this._notify();
-      return true;
-    } catch (err) {
-      this.status = 'error';
-      this.error = err.message || String(err);
-      this._notify();
-      throw err;
-    }
+    if (this.worker !== worker) throw new Error(this.error || 'KOKORO_WORKER_UNAVAILABLE');
+    const id = ++this._reqCounter;
+    return new Promise((resolve, reject) => {
+      this.pendingRequests.set(id, { resolve, reject });
+      worker.postMessage({ id, type: 'init' });
+    });
   }
 
   /**
@@ -683,19 +680,8 @@ export class KokoroClient {
             });
           });
         } else {
-          // Guard: Nếu Worker không khả dụng, TUYỆT ĐỐI KHÔNG chạy In-Thread fallback cho prefetch ngầm
-          // vì sẽ chiếm dụng 100% main UI thread của trình duyệt, gây giật lag và nóng máy!
-          if (isPrefetch) {
-            console.warn('[Kokoro] Worker not available, skipping in-thread prefetch to preserve UI smoothness.');
-            return null;
-          }
-          // In-thread fallback
-          const tts = await this._getInThreadInstance();
-          const audio = await tts.generate(formatTextForKokoro(cleanWord, selectedEmotion), {
-            voice: selectedVoice,
-            speed: numericSpeed,
-          });
-          blob = audio.toBlob();
+          if (isPrefetch) return null;
+          throw new Error('KOKORO_WORKER_UNAVAILABLE');
         }
 
         if (blob) {

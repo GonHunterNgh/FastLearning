@@ -6,7 +6,7 @@
 
  *  K2. Cache key phải chứa speed VÀ emotion.
 
- *  K3. Không ngầm fallback Azure khi model đang (re)load.
+ *  K3. Giới hạn chờ foreground áp dụng cả khi model đang (re)load.
 
  *  K4. clearPrefetchQueue() không được xóa sạch queue khi 1 request timeout.
 
@@ -164,11 +164,12 @@ test('K1: play() Kokoro ở +20% không chạm playbackRate', async () => {
 
   const engine = new AudioEngine({ AudioContextClass: createRecordingCtx(rec) });
 
-  const orig = { status: kokoroClient.status, synthesize: kokoroClient.synthesize };
+  const orig = { status: kokoroClient.status, worker: kokoroClient.worker, synthesize: kokoroClient.synthesize };
 
   try {
 
     kokoroClient.status = 'ready';
+    kokoroClient.worker = {}; // Synthesis is mocked; represent a live worker too.
 
     kokoroClient.synthesize = async (_t,_v,rate,_p,emo) => {
 
@@ -183,6 +184,7 @@ test('K1: play() Kokoro ở +20% không chạm playbackRate', async () => {
     for (const r of rec) assert.equal(r, 1, `Không được gán playbackRate != 1, nhận ${r}`);
 
   } finally { kokoroClient.status = orig.status;
+    kokoroClient.worker = orig.worker;
 
               kokoroClient.synthesize = orig.synthesize; restoreAll(snap); }
 
@@ -310,7 +312,7 @@ test('K2: engine và client dùng chung 1 nguồn key', async () => {
 
 /* ---------- K3 ---------- */
 
-test('K3: model đang load → KHÔNG fallback Azure vì timeout ngắn', async () => {
+test('K3: model đang load vẫn tôn trọng timeout foreground tường minh', async () => {
 
   const snap = snapshotGlobals(); mockLocalStorage(); stubAudio([]);
 
@@ -328,13 +330,14 @@ test('K3: model đang load → KHÔNG fallback Azure vì timeout ngắn', async 
 
   const engine = new AudioEngine();
 
-  const orig = { status: kokoroClient.status, synthesize: kokoroClient.synthesize,
+  const orig = { status: kokoroClient.status, worker: kokoroClient.worker, synthesize: kokoroClient.synthesize,
 
                  isWorkerBusy: kokoroClient.isWorkerBusy };
 
   try {
 
     kokoroClient.status = 'loading';
+    kokoroClient.worker = {}; // Existing worker is loading its model.
 
     kokoroClient.isWorkerBusy = () => false;
 
@@ -342,9 +345,10 @@ test('K3: model đang load → KHÔNG fallback Azure vì timeout ngắn', async 
 
     await engine.play('slow-load-word', { kokoroTimeoutMs: 40 });
 
-    assert.equal(azure, 0, 'Đang nạp model thì không được ngầm fallback Azure');
+    assert.equal(azure, 1, 'Hết timeout tường minh phải chuyển sang Azure dù model đang nạp');
 
   } finally { kokoroClient.status = orig.status;
+    kokoroClient.worker = orig.worker;
 
               kokoroClient.synthesize = orig.synthesize;
 
@@ -372,11 +376,12 @@ test('K3: lỗi worker thật vẫn fallback Azure đúng 1 lần', async () => 
 
   const engine = new AudioEngine();
 
-  const orig = { status: kokoroClient.status, synthesize: kokoroClient.synthesize };
+  const orig = { status: kokoroClient.status, worker: kokoroClient.worker, synthesize: kokoroClient.synthesize };
 
   try {
 
     kokoroClient.status = 'ready';
+    kokoroClient.worker = {}; // Synthesis is mocked; represent a live worker too.
 
     kokoroClient.synthesize = async () => { throw new Error('Worker OOM'); };
 
@@ -389,6 +394,7 @@ test('K3: lỗi worker thật vẫn fallback Azure đúng 1 lần', async () => 
     assert.equal(azure, 1, 'Lỗi đã cache, không hammer Azure');
 
   } finally { kokoroClient.status = orig.status;
+    kokoroClient.worker = orig.worker;
 
               kokoroClient.synthesize = orig.synthesize; restoreAll(snap); }
 
@@ -472,7 +478,7 @@ test('K4: play() của user timeout phải gọi clearPrefetchQueue({ keepInFlig
 
   const engine = new AudioEngine();
 
-  const orig = { status: kokoroClient.status, synthesize: kokoroClient.synthesize,
+  const orig = { status: kokoroClient.status, worker: kokoroClient.worker, synthesize: kokoroClient.synthesize,
 
                  isWorkerBusy: kokoroClient.isWorkerBusy,
 
@@ -483,6 +489,7 @@ test('K4: play() của user timeout phải gọi clearPrefetchQueue({ keepInFlig
   try {
 
     kokoroClient.status = 'ready';
+    kokoroClient.worker = {}; // Synthesis is mocked; represent a live worker too.
 
     kokoroClient.isWorkerBusy = () => true;
 
@@ -497,6 +504,7 @@ test('K4: play() của user timeout phải gọi clearPrefetchQueue({ keepInFlig
     assert.ok(calls.some(o => o.keepInFlight === true));
 
   } finally { kokoroClient.status = orig.status;
+    kokoroClient.worker = orig.worker;
 
               kokoroClient.synthesize = orig.synthesize;
 
@@ -511,10 +519,11 @@ test('F1: Azure fallback never populates kokoroKey cache and error marks are tra
   globalThis.fetch = async () => ({ ok: true, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(8) });
   const { kokoroClient } = await import('../src/services/kokoroClient.js');
   const engine = new AudioEngine();
-  const orig = { status: kokoroClient.status, synthesize: kokoroClient.synthesize };
+  const orig = { status: kokoroClient.status, worker: kokoroClient.worker, synthesize: kokoroClient.synthesize };
 
   try {
     kokoroClient.status = 'ready';
+    kokoroClient.worker = {}; // Synthesis is mocked; represent a live worker too.
     kokoroClient.synthesize = async () => { throw new Error('Worker OOM'); };
     await engine.play('f1-test-word', { kokoroTimeoutMs: 100 });
 
@@ -544,6 +553,7 @@ test('F1: Azure fallback never populates kokoroKey cache and error marks are tra
     assert.equal(engine.audioBufferCache.has(kokoroKey), true, 'kokoroKey now cached with Kokoro audioBuffer');
   } finally {
     kokoroClient.status = orig.status;
+    kokoroClient.worker = orig.worker;
     kokoroClient.synthesize = orig.synthesize;
     restoreAll(snap);
   }
@@ -554,11 +564,12 @@ test('F2: Synthesis timeout callback does not clear queue if token has changed',
   globalThis.fetch = async () => ({ ok: true, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(8) });
   const { kokoroClient } = await import('../src/services/kokoroClient.js');
   const engine = new AudioEngine();
-  const orig = { status: kokoroClient.status, synthesize: kokoroClient.synthesize, clear: kokoroClient.clearPrefetchQueue.bind(kokoroClient) };
+  const orig = { status: kokoroClient.status, worker: kokoroClient.worker, synthesize: kokoroClient.synthesize, clear: kokoroClient.clearPrefetchQueue.bind(kokoroClient) };
   let clearCalls = 0;
 
   try {
     kokoroClient.status = 'ready';
+    kokoroClient.worker = {}; // Synthesis is mocked; represent a live worker too.
     kokoroClient.synthesize = () => new Promise((_, rej) => setTimeout(() => rej(new Error('KOKORO_SYNTHESIS_TIMEOUT')), 50));
     kokoroClient.clearPrefetchQueue = () => { clearCalls++; };
 
@@ -570,6 +581,7 @@ test('F2: Synthesis timeout callback does not clear queue if token has changed',
     assert.equal(clearCalls, 0, 'Timeout timer of stale playback must not clear prefetch queue of new card');
   } finally {
     kokoroClient.status = orig.status;
+    kokoroClient.worker = orig.worker;
     kokoroClient.synthesize = orig.synthesize;
     kokoroClient.clearPrefetchQueue = orig.clear;
     restoreAll(snap);

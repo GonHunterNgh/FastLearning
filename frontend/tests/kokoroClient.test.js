@@ -34,6 +34,48 @@ test('kokoroClient: prefetchWords handles empty array gracefully without error',
   assert.equal(kokoroClient.status, 'idle');
 });
 
+for (const blocked of [false, true]) {
+  test(`kokoroClient: unavailable worker (${blocked ? 'spawn blocked' : 'missing API'}) never loads model on main thread`, { timeout: 2000 }, async (t) => {
+    const client = new KokoroClient();
+    t.mock.method(client, 'isSupported', () => true);
+    const originalWorker = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+    Object.defineProperty(globalThis, 'Worker', { configurable: true, value: blocked
+      ? class { constructor() { throw new Error('Blocked by CSP'); } } : undefined });
+    t.after(() => {
+      if (originalWorker) Object.defineProperty(globalThis, 'Worker', originalWorker);
+      else delete globalThis.Worker;
+    });
+    const fallback = t.mock.method(client, '_getInThreadInstance', async () => ({}));
+    const requests = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected model download'); });
+    const states = [];
+    client.subscribe(state => states.push(state.status));
+    const results = await Promise.allSettled([client.loadModel(), client.loadModel()]);
+    assert.deepEqual(results.map(result => result.status), ['rejected', 'rejected']);
+    assert.equal(client.status, 'error');
+    assert.equal(states.at(-1), 'error');
+    assert.equal(fallback.mock.callCount(), 0);
+    assert.equal(requests.mock.callCount(), 0);
+  });
+}
+
+test('kokoroClient: lost ready worker cannot trigger main-thread synthesis', async (t) => {
+  const client = new KokoroClient();
+  client.status = 'ready';
+  const fallback = t.mock.method(client, '_getInThreadInstance', async () => ({ generate: async () => ({ toBlob: () => new Blob(['fallback']) }) }));
+  await assert.rejects(client.synthesize('lost ready worker'), /KOKORO_WORKER_UNAVAILABLE/);
+  assert.equal(await client.synthesize('lost prefetch worker', undefined, undefined, true), null);
+  assert.equal(fallback.mock.callCount(), 0);
+});
+
+test('kokoroClient: unsupported environment settles concurrent loads without leaving loading state', async (t) => {
+  const client = new KokoroClient();
+  t.mock.method(client, 'isSupported', () => false);
+  const results = await Promise.allSettled([client.loadModel(), client.loadModel()]);
+  assert.deepEqual(results.map(result => result.status), ['rejected', 'rejected']);
+  assert.equal(client.status, 'error');
+  assert.equal(client.subscribers.size, 0);
+});
+
 test('kokoroClient: rateToKokoroSpeed converts percentage rate strings to numeric speed multipliers', async () => {
   const { rateToKokoroSpeed, KOKORO_MODEL_SIZE_MB } = await import('../src/services/kokoroClient.js');
   assert.equal(KOKORO_MODEL_SIZE_MB, 290);
