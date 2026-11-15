@@ -81,6 +81,12 @@ async def warm_cache_for_all_sets(voice: str = "en-GB-SoniaNeural"):
         except Exception:
             pass
 
-if __name__ == "__main__":
+def main():
+    from database import initialize_database
+    initialize_database()
     target_voice = sys.argv[1] if len(sys.argv) > 1 else "en-GB-SoniaNeural"
     asyncio.run(warm_cache_for_all_sets(target_voice))
+
+
+if __name__ == "__main__":
+    main()

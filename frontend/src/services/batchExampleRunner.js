@@ -99,37 +99,42 @@ export async function runBatchFillExamples(cards = [], options = {}) {
   const allFailures = [];
   let processedCount = 0;
 
+  const countUpdatedCards = () =>
+    cards.reduce((count, c) => count + (c && c.id && resultsMap.has(String(c.id)) ? 1 : 0), 0);
+
   // Dựng mảng thẻ đã vá từ kết quả tích luỹ — dùng cho cả áp dụng
   // realtime theo từng chunk (onChunk) lẫn kết quả cuối cùng.
-  const buildPatchedCards = () =>
-    cards.map((c) => {
-    const resItem = resultsMap.get(String(c.id));
-    if (resItem) {
-      const updated = {
-        ...c,
-        example: resItem.example || c.example || '',
-        example_vi: resItem.example_vi || c.example_vi || '',
-      };
+  const buildPatchedCards = () => {
+    const failuresMap = new Map(allFailures.map((f) => [String(f.id), f]));
+    return cards.map((c) => {
+      const resItem = resultsMap.get(String(c.id));
+      if (resItem) {
+        const updated = {
+          ...c,
+          example: resItem.example || c.example || '',
+          example_vi: resItem.example_vi || c.example_vi || '',
+        };
 
-      // Also populate IPA if card lacked IPA and deterministic IPA was returned
-      if ((!c.ipa || !String(c.ipa).trim()) && resItem.ipa) {
-        updated.ipa = resItem.ipa;
+        // Also populate IPA if card lacked IPA and deterministic IPA was returned
+        if ((!c.ipa || !String(c.ipa).trim()) && resItem.ipa) {
+          updated.ipa = resItem.ipa;
+        }
+
+        return updated;
       }
 
-      return updated;
-    }
+      // F2: Even if example generation failed, apply CMUdict IPA if card lacked one
+      const failItem = failuresMap.get(String(c.id));
+      if (failItem && failItem.ipa && (!c.ipa || !String(c.ipa).trim())) {
+        return {
+          ...c,
+          ipa: failItem.ipa,
+        };
+      }
 
-    // F2: Even if example generation failed, apply CMUdict IPA if card lacked one
-    const failItem = allFailures.find((f) => String(f.id) === String(c.id));
-    if (failItem && failItem.ipa && (!c.ipa || !String(c.ipa).trim())) {
-      return {
-        ...c,
-        ipa: failItem.ipa,
-      };
-    }
-
-    return c;
+      return c;
     });
+  };
 
   for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
     if (signal?.aborted) {
@@ -204,7 +209,9 @@ export async function runBatchFillExamples(cards = [], options = {}) {
 
       if (res && res.results) {
         res.results.forEach((r) => {
-          resultsMap.set(String(r.id), r);
+          if (r && r.id != null) {
+            resultsMap.set(String(r.id), r);
+          }
         });
       }
       if (res && res.failures) {
@@ -221,7 +228,7 @@ export async function runBatchFillExamples(cards = [], options = {}) {
       onChunk({
         patchedCards: buildPatchedCards(),
         resultsMap: new Map(resultsMap),
-        updatedCount: resultsMap.size,
+        updatedCount: countUpdatedCards(),
         processedCount,
         totalCount: missingCards.length,
       });
@@ -231,7 +238,7 @@ export async function runBatchFillExamples(cards = [], options = {}) {
   // 4. Kết quả cuối: cùng helper đã dùng cho onChunk.
   return {
     patchedCards: buildPatchedCards(),
-    updatedCount: resultsMap.size,
+    updatedCount: countUpdatedCards(),
     failures: allFailures,
     undoSnapshot,
   };

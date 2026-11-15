@@ -311,17 +311,18 @@ export function getSets(userId = null) {
       // Auto-clean sets and cards (Sheet title recovery, IPA unsticking, bracketed IPA extraction, deterministic ID normalization)
       const { sanitized, hasModifications } = sanitizeSetsData(parsed);
       let guestSets = sanitized;
+      let changed = hasModifications;
 
       // Filter out any sets that match guest tombstones
       if (deletedIds.size > 0) {
         const beforeTombstones = guestSets.length;
         guestSets = guestSets.filter((s) => s && s.id && !deletedIds.has(s.id));
         if (guestSets.length !== beforeTombstones) {
-          hasModifications = true;
+          changed = true;
         }
       }
 
-      if (hasModifications) {
+      if (changed) {
         saveSets(guestSets, 'guest');
       }
 
@@ -489,10 +490,15 @@ function json_safe_parse(str) {
 export function saveSets(sets, userId = null) {
   try {
     const uid = getEffectiveUserId(userId);
+    // Cancel any pending debounced save for this user so immediate save takes precedence
+    if (saveSetsTimer && (pendingSetsUserId === uid || pendingSetsUserId === null)) {
+      clearTimeout(saveSetsTimer);
+      saveSetsTimer = null;
+      pendingSetsToSave = null;
+      pendingSetsUserId = null;
+    }
     const key = getUserSetsKey(uid);
     const success = safeSetItem(key, sets);
-    // Luôn ghi đè đồng bộ sang key legacy cho tương thích ngược test suite
-    safeSetItem(STORAGE_KEY_SETS, sets);
     return success;
   } catch (e) {
     console.error('Error saving sets to localStorage', e);
@@ -537,9 +543,9 @@ export function flushPendingSets() {
   }
 }
 
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('pagehide', () => flushPendingSets());
-  if (typeof document !== 'undefined') {
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flushPendingSets();
     });
@@ -549,7 +555,7 @@ if (typeof window !== 'undefined') {
 export function getActiveSetId(currentSets = null, userId = null) {
   const uid = getEffectiveUserId(userId);
   const key = getUserActiveSetKey(uid);
-  const saved = localStorage.getItem(key) || (uid === 'guest' ? localStorage.getItem(STORAGE_KEY_ACTIVE) : null);
+  const saved = localStorage.getItem(key);
   const sets = Array.isArray(currentSets) && currentSets.length > 0 ? currentSets : getSets(uid);
   if (saved) {
     if (saved === '__global_due__') return saved;
@@ -564,7 +570,6 @@ export function setActiveSetId(id, userId = null) {
   try {
     const uid = getEffectiveUserId(userId);
     const key = getUserActiveSetKey(uid);
-    safeSetItem(STORAGE_KEY_ACTIVE, id);
     return safeSetItem(key, id);
   } catch (e) {
     console.error('Error saving active set id', e);
@@ -898,7 +903,6 @@ export function saveFolders(folders, userId = null) {
     const cleanFolders = Array.isArray(folders)
       ? (deletedIds.size > 0 ? folders.filter((f) => f && f.id && !deletedIds.has(f.id)) : folders)
       : [];
-    safeSetItem(STORAGE_KEY_FOLDERS, cleanFolders);
     return safeSetItem(getUserFoldersKey(uid), cleanFolders);
   } catch (e) {
     console.error('Error saving folders to localStorage', e);
@@ -982,9 +986,9 @@ export function flushPendingSessionProgress() {
 }
 
 // Auto-flush on visibilitychange (hidden state) and pagehide
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
       flushPendingSessionProgress();
     }
   });

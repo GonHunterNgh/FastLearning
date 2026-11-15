@@ -25,7 +25,12 @@ export function recordCrashAndCheckSafeMode(error, scope = 'root', setId = null)
       if (raw) guard = JSON.parse(raw);
     } catch {}
 
-    if (guard && typeof guard === 'object' && now - (guard.windowStart || 0) < 60000) {
+    if (
+      guard &&
+      typeof guard === 'object' &&
+      now - (guard.windowStart || 0) < 60000 &&
+      guard.fingerprint === fingerprint
+    ) {
       const nextCount = (Number(guard.count) || 1) + 1;
       const updated = { count: nextCount, windowStart: guard.windowStart, fingerprint, lastAt: now };
       localStorage.setItem(CRASH_GUARD_KEY, JSON.stringify(updated));

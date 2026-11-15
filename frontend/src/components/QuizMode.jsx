@@ -69,9 +69,16 @@ export default function QuizMode({
 
   const advanceTimerRef = useRef(null);
   const advancedForQuestionRef = useRef(null);
+  const quizGenRef = useRef(0);
 
   // Khởi tạo bài thi mới
   const initQuiz = useCallback(() => {
+    quizGenRef.current += 1;
+    if (advanceTimerRef.current) {
+      clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+
     if (!effectiveCards || effectiveCards.length === 0) {
       setQuestions([]);
       return;
@@ -111,8 +118,10 @@ export default function QuizMode({
 
   useEffect(() => {
     return () => {
+      quizGenRef.current += 1;
       if (advanceTimerRef.current) {
         clearTimeout(advanceTimerRef.current);
+        advanceTimerRef.current = null;
       }
     };
   }, []);
@@ -211,7 +220,9 @@ export default function QuizMode({
 
     // Nếu trả lời đúng, tự động chuyển sau 1.2s; nếu sai, chờ người dùng đọc đáp án đúng rồi bấm Tiếp
     if (isCorrect) {
+      const currentGen = quizGenRef.current;
       advanceTimerRef.current = setTimeout(() => {
+        if (quizGenRef.current !== currentGen) return;
         handleNextQuestion(updatedAnswers);
       }, 1200);
     }

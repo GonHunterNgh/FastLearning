@@ -80,11 +80,11 @@ test('1. Successful save when quota is normal', () => {
   // Test saveSets and saveFolders under normal conditions
   const sampleSets = [{ id: 's1', title: 'Set 1', cards: [] }];
   assert.strictEqual(saveSets(sampleSets), true);
-  assert.strictEqual(mockStorage.getItem('quizlet_jenny_sets_v1'), JSON.stringify(sampleSets));
+  assert.strictEqual(mockStorage.getItem('quizfast_sets_u_guest'), JSON.stringify(sampleSets));
 
   const sampleFolders = [{ id: 'f1', name: 'Folder 1', setIds: ['s1'] }];
   assert.strictEqual(saveFolders(sampleFolders), true);
-  assert.strictEqual(mockStorage.getItem('quizlet_folders_v1'), JSON.stringify(sampleFolders));
+  assert.strictEqual(mockStorage.getItem('quizfast_folders_u_guest'), JSON.stringify(sampleFolders));
 });
 
 test('2. isQuotaExceededError correctly detects all browser quota exceptions', () => {
@@ -159,7 +159,7 @@ test('3. Auto-purging auxiliary keys when QuotaExceededError is thrown, followed
   assert.strictEqual(mockStorage.getItem('quizfast_token_v1'), 'secret_jwt_token_123', 'token must remain intact');
 
   // Verify new sets data was saved
-  assert.strictEqual(mockStorage.getItem('quizlet_jenny_sets_v1'), JSON.stringify(newSets));
+  assert.strictEqual(mockStorage.getItem('quizfast_sets_u_u1'), JSON.stringify(newSets));
 });
 
 test('4. Graceful handling (no crash) and Toast dispatch when quota is completely full', () => {

@@ -34,6 +34,7 @@ test('SyncContext - Invariant HydrationGate & Queue Isolation Suite', async (t) 
   t.beforeEach(() => {
     store.clear();
     store.set('quizfast_token_v1', 'valid-mock-token');
+    store.set('quizfast_user_v1', JSON.stringify({ id: 101, username: 'testuser' }));
     fetchCalls = [];
   });
 

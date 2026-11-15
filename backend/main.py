@@ -7,6 +7,8 @@ from fastapi import FastAPI, HTTPException, Response, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from middleware.payload_limiter import PayloadSizeLimitMiddleware
+from services.content_security_policy import get_content_security_policy
 
 import logging
 from pathlib import Path
@@ -83,48 +85,49 @@ def check_audio_cache_telemetry(target_dir: Optional[Union[str, Path]] = None) -
 
 
 def seed_admin_user():
-    """Tự động tạo tài khoản Admin mặc định (mã hóa bcrypt một chiều không thể giải mã) nếu chưa tồn tại."""
+    """Tự động tạo tài khoản Admin mặc định nếu chưa có quản trị viên nào và không bị trùng username 'admin'.
+    Tuyệt đối không thay đổi quyền (role) hoặc trạng thái phê duyệt (is_approved) của bất kỳ tài khoản nào đã tồn tại.
+    """
     db = SessionLocal()
     try:
-        admin_user = db.query(User).filter(User.username == "admin").first()
-        if not admin_user:
-            initial_password = os.getenv("ADMIN_INITIAL_PASSWORD", "").strip()
-            if not initial_password:
-                initial_password = secrets.token_urlsafe(12)
-                if not config.is_production:
-                    print(
-                        "🔐 [Seed] Biến ADMIN_INITIAL_PASSWORD chưa được đặt — đã tạo mật khẩu ngẫu nhiên cho admin. "
-                        f"Mật khẩu khởi tạo (in ra 1 lần, hãy lưu lại và đăng nhập đổi ngay): {initial_password}"
-                    )
-                else:
-                    logger.warning(
-                        "⚠️ [Seed] ADMIN_INITIAL_PASSWORD chưa được đặt trên production! "
-                        "Tài khoản admin đã được tạo với mật khẩu ngẫu nhiên bảo mật (không in ra log)."
-                    )
-            admin_user = User(
-                username="admin",
-                full_name="Quản trị viên",
-                hashed_password=hash_password(initial_password),
-                role="admin",
-                is_approved=True,
-            )
-            db.add(admin_user)
-            db.commit()
+        # 1. Kiểm tra xem hệ thống đã có tài khoản Quản trị viên nào chưa
+        has_existing_admin = db.query(User.id).filter(User.role == "admin").first() is not None
+        if has_existing_admin:
+            return
+
+        # 2. Kiểm tra xem có tài khoản nào đã chiếm username 'admin' chưa (collision)
+        has_username_collision = db.query(User.id).filter(User.username == "admin").first() is not None
+        if has_username_collision:
+            logger.warning("⚠️ [Seed] Username 'admin' đã tồn tại nhưng không có quyền admin; giữ nguyên và không nâng quyền.")
+            return
+
+        # 3. Chỉ khởi tạo bootstrap admin khi hệ thống chưa có admin và không bị trùng username 'admin'
+        initial_password = os.getenv("ADMIN_INITIAL_PASSWORD", "").strip()
+        if not initial_password:
+            initial_password = secrets.token_urlsafe(12)
             if not config.is_production:
-                print("👑 [Seed] Tài khoản Quản trị viên 'admin' đã được khởi tạo thành công.")
+                print(
+                    "🔐 [Seed] Biến ADMIN_INITIAL_PASSWORD chưa được đặt — đã tạo mật khẩu ngẫu nhiên cho admin. "
+                    f"Mật khẩu khởi tạo (in ra 1 lần, hãy lưu lại và đăng nhập đổi ngay): {initial_password}"
+                )
             else:
-                logger.info("👑 [Seed] Tài khoản Quản trị viên 'admin' đã được khởi tạo thành công.")
+                logger.warning(
+                    "⚠️ [Seed] ADMIN_INITIAL_PASSWORD chưa được đặt trên production! "
+                    "Tài khoản admin đã được tạo với mật khẩu ngẫu nhiên bảo mật (không in ra log)."
+                )
+        admin_user = User(
+            username="admin",
+            full_name="Quản trị viên",
+            hashed_password=hash_password(initial_password),
+            role="admin",
+            is_approved=True,
+        )
+        db.add(admin_user)
+        db.commit()
+        if not config.is_production:
+            print("👑 [Seed] Tài khoản Quản trị viên 'admin' đã được khởi tạo thành công.")
         else:
-            updated = False
-            if admin_user.role != "admin":
-                admin_user.role = "admin"
-                updated = True
-            if not admin_user.is_approved:
-                admin_user.is_approved = True
-                updated = True
-            if updated:
-                db.commit()
-                print("👑 [Seed] Tài khoản 'admin' đã được đồng bộ quyền quản trị viên.")
+            logger.info("👑 [Seed] Tài khoản Quản trị viên 'admin' đã được khởi tạo thành công.")
     except Exception as e:
         db.rollback()
         print(f"Lỗi khi seed tài khoản admin: {e}")
@@ -300,13 +303,8 @@ async def lifespan(app: FastAPI):
     from database import ensure_durable_storage
     ensure_durable_storage()
     check_audio_cache_telemetry()
-    Base.metadata.create_all(bind=engine)
-    try:
-        from database import ensure_composite_pk, apply_schema_migrations
-        ensure_composite_pk()
-        apply_schema_migrations()
-    except Exception as e:
-        logger.warning(f"Lỗi khi chạy migration lúc khởi động: {e}")
+    from database import initialize_database
+    initialize_database()
     seed_admin_user()
     try:
         from services.quizlet_scraper import normalize_all_cached_and_saved_sets
@@ -360,20 +358,6 @@ app.add_middleware(
 )
 
 @app.middleware("http")
-async def limit_payload_size(request: Request, call_next):
-    content_length = request.headers.get("content-length")
-    if content_length:
-        try:
-            if int(content_length) > 2 * 1024 * 1024:
-                return JSONResponse(
-                    status_code=413,
-                    content={"detail": "Kích thước gói tin quá lớn (vượt quá 2MB)."},
-                )
-        except ValueError:
-            pass
-    return await call_next(request)
-
-@app.middleware("http")
 async def add_security_and_isolation_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
@@ -381,17 +365,13 @@ async def add_security_and_isolation_headers(request: Request, call_next):
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Content-Security-Policy-Report-Only"] = (
-        "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://accounts.google.com https://cdn.jsdelivr.net; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-        "font-src 'self' https://fonts.gstatic.com data:; "
-        "img-src 'self' data: https: blob:; "
-        "media-src 'self' blob: data:; "
-        "connect-src 'self' https: wss:; "
-        "object-src 'none'; base-uri 'self'; frame-ancestors 'self';"
-    )
+    response.headers["Content-Security-Policy"] = get_content_security_policy()
     return response
+
+# Registered after BaseHTTPMiddleware so PayloadSizeLimitMiddleware is outermost.
+# This ensures early 413 rejections and premature disconnects do not pass into
+# BaseHTTPMiddleware (preventing RuntimeError('No response returned.') log amplification).
+app.add_middleware(PayloadSizeLimitMiddleware, max_bytes=2 * 1024 * 1024)
 
 @app.get("/api/health")
 async def health():

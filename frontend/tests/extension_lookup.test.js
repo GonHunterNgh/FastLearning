@@ -6,7 +6,7 @@ let handler;
 let requests = [];
 let route;
 globalThis.chrome = {
-  runtime: { onMessage: { addListener(fn) { handler = fn; } } },
+  runtime: { id: 'lookup-test-extension', onMessage: { addListener(fn) { handler = fn; } } },
   storage: { local: {
     async get(keys) { return Object.fromEntries([].concat(keys).map(k => [k, data[k]])); },
     async set(obj) { Object.assign(data, obj); },
@@ -16,13 +16,73 @@ globalThis.chrome = {
 };
 globalThis.fetch = async (url, opts) => { requests.push(url); return route(url, opts); };
 await import('../../extension/src/background.js');
-function send(text) { return new Promise(resolve => handler({ type: 'LOOKUP', text }, {}, resolve)); }
+function send(text) { return new Promise(resolve => handler({ type: 'LOOKUP', text }, { id: chrome.runtime.id }, resolve)); }
 function reset() { requests = []; delete data.qfWordCache; }
 const response = (status, body) => ({ status, json: async () => body });
 
 test('single letters have dictionary candidates', () => {
   assert.deepEqual(lemmaCandidates('I'), ['i']);
   assert.deepEqual(lemmaCandidates('a'), ['a']);
+});
+
+test('B05: noun wound stays wound first, ambiguous words preserve original candidate first', () => {
+  const woundCand = lemmaCandidates('wound');
+  assert.equal(woundCand[0], 'wound', 'noun wound phải tra wound trước wind');
+  assert.equal(woundCand[1], 'wind');
+
+  const moreCand = lemmaCandidates('more');
+  assert.equal(moreCand[0], 'more');
+  assert.equal(moreCand[1], 'much');
+
+  const mostCand = lemmaCandidates('most');
+  assert.equal(mostCand[0], 'most');
+  assert.equal(mostCand[1], 'much');
+
+  const lessCand = lemmaCandidates('less');
+  assert.equal(lessCand[0], 'less');
+  assert.equal(lessCand[1], 'little');
+
+  const leastCand = lemmaCandidates('least');
+  assert.equal(leastCand[0], 'least');
+  assert.equal(leastCand[1], 'little');
+
+  const layCand = lemmaCandidates('lay');
+  assert.equal(layCand[0], 'lay');
+  assert.equal(layCand[1], 'lie');
+});
+
+test('B05: useful ordering for rode, ridden, lying, dying, analyses and no duplicate rode key', () => {
+  const rodeCand = lemmaCandidates('rode');
+  assert.equal(rodeCand[0], 'ride');
+  assert.equal(rodeCand[1], 'rode');
+
+  const riddenCand = lemmaCandidates('ridden');
+  assert.equal(riddenCand[0], 'ride');
+  assert.equal(riddenCand[1], 'ridden');
+
+  const lyingCand = lemmaCandidates('lying');
+  assert.equal(lyingCand[0], 'lie');
+  assert.equal(lyingCand[1], 'lying');
+
+  const dyingCand = lemmaCandidates('dying');
+  assert.equal(dyingCand[0], 'die');
+  assert.equal(dyingCand[1], 'dying');
+
+  const analysesCand = lemmaCandidates('analyses');
+  assert.equal(analysesCand[0], 'analysis');
+  assert.equal(analysesCand[1], 'analyses');
+
+  // Verify source code has no duplicate 'rode:' literal key
+  import('node:fs').then(({ readFileSync }) => {
+    import('node:path').then(({ default: path }) => {
+      import('node:url').then(({ fileURLToPath }) => {
+        const lemmatizePath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'extension', 'src', 'lemmatize.js');
+        const src = readFileSync(lemmatizePath, 'utf8');
+        const matches = src.match(/\brode\s*:/g);
+        assert.equal(matches ? matches.length : 0, 1, 'Không được có duplicate rode key trong IRREGULAR_MAP');
+      });
+    });
+  });
 });
 test('dictionary outage falls back to translated word, not false not-found', async () => {
   reset();

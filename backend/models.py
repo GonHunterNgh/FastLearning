@@ -229,10 +229,3 @@ class ExtensionPairCode(Base):
     expires_at = Column(BigInteger, nullable=False, index=True)
     claimed_at = Column(BigInteger, nullable=True)
     consumed_at = Column(BigInteger, nullable=True)
-
-
-try:
-    Base.metadata.create_all(bind=engine)
-except Exception:
-    pass
-

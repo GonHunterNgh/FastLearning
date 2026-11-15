@@ -249,6 +249,7 @@ export async function fetchBatchPhonetics(terms, signal, { onProgress } = {}) {
   // Tối đa 2 request song song để không nghẽn connection trên di động
   const CONCURRENCY = 2;
   let activeIndex = 0;
+  let completedChunks = 0;
 
   async function worker() {
     while (activeIndex < chunks.length) {
@@ -264,9 +265,13 @@ export async function fetchBatchPhonetics(terms, signal, { onProgress } = {}) {
           throw err;
         }
         failedCount += currentChunk.length;
-      }
-      if (typeof onProgress === 'function') {
-        onProgress(Math.min(100, Math.round((activeIndex / chunks.length) * 100)));
+      } finally {
+        if (!aborted) {
+          completedChunks += 1;
+          if (typeof onProgress === 'function') {
+            onProgress(Math.min(100, Math.round((completedChunks / chunks.length) * 100)));
+          }
+        }
       }
     }
   }

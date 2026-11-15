@@ -12,6 +12,11 @@ from services.tts_service import get_shared_http_client
 from services.quizlet_scraper import remove_chinese_characters
 
 
+class AIServiceUnavailableError(RuntimeError):
+    """Raised when an AI provider is unavailable, fails, or returns malformed/empty data."""
+    pass
+
+
 class _ResponseLRUCache:
     """Cache response AI in-memory kiểu LRU, không TTL: kết quả từ vựng hầu như bất biến."""
 
@@ -333,39 +338,68 @@ class AIService:
             elif isinstance(extracted, list) and len(extracted) > 0 and isinstance(extracted[0], dict):
                 parsed_data = extracted[0]
 
-        term = str(parsed_data.get("term") or clean_word).strip()
-        ipa = str(parsed_data.get("ipa") or get_word_ipa(clean_word) or f"/{clean_word}/").strip()
-        pos = str(parsed_data.get("pos") or "n").strip()
-        definition = remove_chinese_characters(str(parsed_data.get("definition") or f"nghĩa của {clean_word}").strip())
-        
-        raw_defs = parsed_data.get("definitions")
-        if isinstance(raw_defs, list) and len(raw_defs) > 0:
-            definitions = [remove_chinese_characters(str(d)).strip() for d in raw_defs if remove_chinese_characters(str(d)).strip()]
-        else:
-            definitions = [definition]
-        if definition not in definitions:
-            definitions.insert(0, definition)
+        if not parsed_data:
+            raise AIServiceUnavailableError("Dịch vụ AI không khả dụng hoặc phản hồi không đúng định dạng.")
 
-        example = remove_chinese_characters(str(parsed_data.get("example") or f"This is an example for {clean_word}.").strip())
-        example_vi = remove_chinese_characters(str(parsed_data.get("example_vi") or "").strip())
+        # Require valid provider object with real nonempty definition (or valid definitions list primary)
+        raw_def = parsed_data.get("definition")
+        primary_def = remove_chinese_characters(raw_def).strip() if isinstance(raw_def, str) else ""
+
+        raw_defs = parsed_data.get("definitions")
+        definitions = []
+        if isinstance(raw_defs, list):
+            for d in raw_defs:
+                if isinstance(d, str):
+                    cd = remove_chinese_characters(d).strip()
+                    if cd and cd not in definitions:
+                        definitions.append(cd)
+
+        if not primary_def and definitions:
+            primary_def = definitions[0]
+        elif primary_def and primary_def not in definitions:
+            definitions.insert(0, primary_def)
+
+        if not primary_def:
+            raise AIServiceUnavailableError("Dịch vụ AI không trả về định nghĩa hợp lệ cho từ vựng.")
+
+        raw_term = parsed_data.get("term")
+        term = remove_chinese_characters(raw_term).strip() if isinstance(raw_term, str) and remove_chinese_characters(raw_term).strip() else clean_word
+        raw_pos = parsed_data.get("pos")
+        pos = remove_chinese_characters(raw_pos).strip() if isinstance(raw_pos, str) else ""
+
+        raw_ipa = parsed_data.get("ipa")
+        if isinstance(raw_ipa, str) and raw_ipa.strip():
+            ipa = raw_ipa.strip()
+        else:
+            local_ipa = get_word_ipa(clean_word)
+            ipa = str(local_ipa).strip() if (isinstance(local_ipa, str) and local_ipa.strip()) else ""
+
+        raw_example = parsed_data.get("example")
+        example = remove_chinese_characters(raw_example).strip() if isinstance(raw_example, str) else ""
+
+        raw_example_vi = parsed_data.get("example_vi")
+        example_vi = remove_chinese_characters(raw_example_vi).strip() if isinstance(raw_example_vi, str) else ""
 
         raw_examples = parsed_data.get("examples")
         examples = []
         if isinstance(raw_examples, list) and len(raw_examples) > 0:
             for ex in raw_examples:
-                if isinstance(ex, dict) and ex.get("en"):
-                    examples.append({
-                        "en": remove_chinese_characters(str(ex.get("en"))).strip(),
-                        "vi": remove_chinese_characters(str(ex.get("vi") or "")).strip(),
-                    })
-        if not examples:
+                if isinstance(ex, dict):
+                    raw_en = ex.get("en")
+                    raw_vi = ex.get("vi")
+                    if isinstance(raw_en, str) and raw_en.strip():
+                        examples.append({
+                            "en": remove_chinese_characters(raw_en).strip(),
+                            "vi": remove_chinese_characters(raw_vi).strip() if isinstance(raw_vi, str) else "",
+                        })
+        if not examples and example:
             examples = [{"en": example, "vi": example_vi}]
 
         result = {
             "term": term,
             "pos": pos,
             "ipa": ipa,
-            "definition": definition,
+            "definition": primary_def,
             "definitions": definitions,
             "example": example,
             "example_vi": example_vi,

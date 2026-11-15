@@ -16,7 +16,6 @@ export const MODAL_IDS = {
   FEEDBACK: 'feedback',
   HANDS_FREE: 'hands_free',
   ANALYTICS: 'analytics',
-  INSTALL_APP: 'install_app',
 };
 
 /**
@@ -36,7 +35,6 @@ export const MODAL_COMPONENTS = {
   [MODAL_IDS.FEEDBACK]: React.lazy(() => import('../FeedbackModal.jsx')),
   [MODAL_IDS.HANDS_FREE]: React.lazy(() => import('../HandsFreeAudioModal.jsx')),
   [MODAL_IDS.ANALYTICS]: React.lazy(() => import('../AnalyticsModal.jsx')),
-  [MODAL_IDS.INSTALL_APP]: React.lazy(() => import('../InstallAppCard.jsx')),
 };
 
 /**
@@ -44,7 +42,6 @@ export const MODAL_COMPONENTS = {
  * Modal có mức ưu tiên cao hơn sẽ xuất hiện trước trong hàng đợi mở app.
  */
 export const STARTUP_MODAL_PRIORITIES = {
-  [MODAL_IDS.INSTALL_APP]: 40,
   [MODAL_IDS.DAILY_DUE_GREETING]: 30,
   [MODAL_IDS.REMINDER_ONBOARDING]: 20,
   [MODAL_IDS.VOICE_ONBOARDING]: 10,

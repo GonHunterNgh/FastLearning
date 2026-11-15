@@ -23,6 +23,9 @@ export function matchesStudyScope(card, scope, todayStr = getTodayDateString(), 
     return getDueCards([card], todayStr).length > 0;
   }
   if (scope === 'weak') {
+    if (session?.weakSessionCardIds && session.weakSessionCardIds.size > 0) {
+      return session.weakSessionCardIds.has(card.id) || session.weakSessionCardIds.has(String(card.id));
+    }
     if (session?.forgottenIds) {
       return session.forgottenIds.has(card.id) || session.forgottenIds.has(String(card.id));
     }
@@ -51,6 +54,7 @@ export class StudySession {
     this.isFlipped = false;
     this.learnedIds = new Set();
     this.forgottenIds = new Set();
+    this.weakSessionCardIds = null;
     this.masteryFlagsById = new Map();
     this.relearnAttemptsById = new Map();
     this.relearnAttempts = 0;
@@ -77,8 +81,11 @@ export class StudySession {
       return this.allCards.filter((c) => Boolean(c.isStarred));
     }
     if (this.scope === 'weak') {
+      const sourceIds = (this.weakSessionCardIds && this.weakSessionCardIds.size > 0)
+        ? this.weakSessionCardIds
+        : this.forgottenIds;
       const weak = this.allCards.filter(
-        (c) => this.forgottenIds.has(c.id) || this.forgottenIds.has(String(c.id))
+        (c) => sourceIds.has(c.id) || sourceIds.has(String(c.id))
       );
       return weak.length > 0 ? weak : [...this.allCards];
     }
@@ -141,6 +148,15 @@ export class StudySession {
           });
           this.totalCards = baseList.length || (this.learnedIds.size + this.activeQueue.length);
           this.reviewedCount = this.learnedIds.size;
+          if (this.scope === 'weak') {
+            const restoredWeak = new Set();
+            this.activeQueue.forEach((c) => c?.id && restoredWeak.add(String(c.id).trim()));
+            this.learnedIds.forEach((id) => id && restoredWeak.add(String(id).trim()));
+            this.forgottenIds.forEach((id) => id && restoredWeak.add(String(id).trim()));
+            if (restoredWeak.size > 0) {
+              this.weakSessionCardIds = restoredWeak;
+            }
+          }
           return;
         }
       }
@@ -269,19 +285,8 @@ export class StudySession {
           const attempts = (this.relearnAttemptsById.get(card.id) || 0) + 1;
           this.relearnAttemptsById.set(card.id, attempts);
           this.relearnAttempts += 1;
-          if (attempts > 5) {
-            // Cap relearning retries: stop requeue, mark learned anyway
-            this.learnedIds.add(card.id);
-            if (!this.sessionLearnedCards.some((c) => c.id === card.id)) {
-              this.sessionLearnedCards.push({ ...card, srs: nextSRS, masteryFlags: nextFlags });
-              if (this.onSaveRecentLearned) {
-                this.onSaveRecentLearned([...this.sessionLearnedCards]);
-              }
-            }
-          } else {
-            const cardToReinsert = { ...card, srs: nextSRS, masteryFlags: nextFlags };
-            this._reinsertCard(nextQ, cardToReinsert);
-          }
+          const cardToReinsert = { ...card, srs: nextSRS, masteryFlags: nextFlags };
+          this._reinsertCard(nextQ, cardToReinsert);
         } else {
           // Đạt 2/2 cờ -> hoàn thành thẻ trong phiên (vẫn giữ id trong forgottenIds để hiện nút "Học lại các từ còn yếu" cuối phiên)
           this.learnedIds.add(card.id);
@@ -303,15 +308,14 @@ export class StudySession {
       }
     } else {
       // ❌ Chưa thuộc: giữ nguyên cấp độ SRS, đánh dấu forgottenIds và reset cờ về 0/2
+      // Theo AGENTS 2.14: thẻ chưa thuộc BẮT BUỘC chèn lại hàng đợi cho đến khi học thuộc
       this.forgottenIds.add(card.id);
       this.masteryFlagsById.set(String(card.id).trim(), 0);
       const attempts = (this.relearnAttemptsById.get(card.id) || 0) + 1;
       this.relearnAttemptsById.set(card.id, attempts);
       this.relearnAttempts += 1;
-      if (attempts <= 5) {
-        const cardToReinsert = { ...card, srs: nextSRS, masteryFlags: 0 };
-        this._reinsertCard(nextQ, cardToReinsert);
-      }
+      const cardToReinsert = { ...card, srs: nextSRS, masteryFlags: 0 };
+      this._reinsertCard(nextQ, cardToReinsert);
     }
 
     this.activeQueue = nextQ;
@@ -393,7 +397,7 @@ export class StudySession {
     if (this.setId) {
       clearSessionProgress(this.setId);
     }
-    if (!preserveWeak) {
+    if (!preserveWeak && this.scope !== 'weak') {
       this.forgottenIds.clear();
     }
     this.learnedIds.clear();
@@ -415,6 +419,11 @@ export class StudySession {
 
   setStudyScope(scope) {
     this.scope = scope;
+    if (scope === 'weak') {
+      this.weakSessionCardIds = new Set(this.forgottenIds);
+    } else {
+      this.weakSessionCardIds = null;
+    }
     this.resetSession({ preserveWeak: scope === 'weak' });
   }
 
@@ -524,6 +533,9 @@ function createSessionView(session) {
     },
     get forgottenIds() {
       return session.forgottenIds;
+    },
+    get weakSessionCardIds() {
+      return session.weakSessionCardIds;
     },
     get isDailyDueMode() {
       return session.isDailyDueMode;

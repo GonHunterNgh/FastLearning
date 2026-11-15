@@ -9,6 +9,7 @@ globalThis.localStorage = {
   removeItem: (k) => storage.delete(k),
 };
 storage.set('quizfast_token_v1', 'test-token');
+storage.set('quizfast_user_v1', JSON.stringify({ id: 'test-user', username: 'testuser' }));
 
 // Fetch mock có kiểm soát: mỗi request giữ promise cho tới khi test resolve tay.
 const fetchCalls = [];
@@ -29,10 +30,14 @@ globalThis.fetch = (url, opts = {}) => {
 };
 
 const auth = await import('../src/services/auth.js');
+const storageModule = await import('../src/services/storage.js');
 
 const posts = () => fetchCalls.filter((c) => c.method === 'POST');
 
 test('sync thứ 2 gửi khi sync thứ 1 còn in-flight phải tính deleted ids tại thời điểm gửi', async () => {
+  // Legacy global key leftover from previous session must be ignored
+  storage.set('quizlet_deleted_set_ids_v1', JSON.stringify(['foreign-legacy-set']));
+
   // Snapshot server hiện có: chỉ set A (chưa có B)
   const p0 = auth.fetchUserData();
   pendingFetches.shift().resolve({ sets: [{ id: 'A' }], folders: [] });
@@ -43,7 +48,8 @@ test('sync thứ 2 gửi khi sync thứ 1 còn in-flight phải tính deleted id
   assert.equal(posts().length, 1);
   assert.deepEqual(posts()[0].body.deleted_set_ids, []);
 
-  // Người dùng xóa B ngay khi sync1 chưa về → payload bị xếp hàng (debounce)
+  // Người dùng xóa B ngay khi sync1 chưa về qua real storage interface -> payload bị xếp hàng (debounce)
+  storageModule.addDeletedSetId('B', 'test-user');
   auth.syncUserData([{ id: 'A' }], []);
   assert.equal(posts().length, 1, 'chưa được gửi khi sync1 còn in-flight');
 
@@ -55,7 +61,7 @@ test('sync thứ 2 gửi khi sync thứ 1 còn in-flight phải tính deleted id
   assert.deepEqual(
     posts()[1].body.deleted_set_ids,
     ['B'],
-    'deleted_set_ids phải tính tại thời điểm gửi so với snapshot đã commit',
+    'deleted_set_ids phải tính tại thời điểm gửi so với snapshot đã commit, không chứa legacy global',
   );
 
   pendingFetches.shift().resolve({ ok: true });

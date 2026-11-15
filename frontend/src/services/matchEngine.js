@@ -28,10 +28,13 @@ export function generateMatchTiles(cards = [], pairCount = 6) {
     return [];
   }
 
-  // Dedup card ids to avoid duplicate tiles for the same card
+  // Dedup card ids and filter out blank/missing terms or definitions
   const seen = new Set();
   const uniqueCards = cards.filter((c) => {
-    if (!c || seen.has(c.id)) return false;
+    if (!c || !c.id || seen.has(c.id)) return false;
+    const hasTerm = typeof c.term === 'string' ? c.term.trim().length > 0 : Boolean(c.term);
+    const hasDef = typeof c.definition === 'string' ? c.definition.trim().length > 0 : Boolean(c.definition);
+    if (!hasTerm || !hasDef) return false;
     seen.add(c.id);
     return true;
   });
@@ -150,6 +153,7 @@ export function saveSetHighScore(setId, newTimeMs) {
     return evaluation;
   } catch (e) {
     console.error('Error saving match high score', e);
-    return { isNewRecord: false, bestTime: newTimeMs };
+    const persistedBest = getSetHighScore(setId);
+    return { isNewRecord: false, bestTime: persistedBest !== undefined ? persistedBest : null };
   }
 }

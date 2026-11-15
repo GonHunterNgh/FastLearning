@@ -32,7 +32,7 @@ test('TDD: 1 set đổi -> chỉ set đó trong delta; set giữ nguyên không 
 
 test('TDD: xóa set -> nằm trong deleted_set_ids, không gửi lại nội dung', () => {
   const snap0 = snapshotFromCloudData({ sets: [setA, setB], folders: [] });
-  const delta = buildSyncDelta(snap0, [setA], []);
+  const delta = buildSyncDelta(snap0, [setA], [], { deleted_set_ids: ['set-b'] });
   assert.equal(delta.changed, true);
   assert.deepEqual(delta.deleted_set_ids, ['set-b']);
   assert.deepEqual(delta.sets, []);
@@ -49,7 +49,66 @@ test('TDD: snapshot rỗng (chưa đồng bộ lần nào) -> gửi hết, KHÔN
 test('TDD: folder dirty/deleted cũng được detect', () => {
   const fold1 = { id: 'fold-1', name: 'A', color: '#4255ff', setIds: ['set-a'] };
   const snap0 = snapshotFromCloudData({ sets: [], folders: [fold1] });
-  const delta = buildSyncDelta(snap0, [], []);
+  const delta = buildSyncDelta(snap0, [], [], { deleted_folder_ids: ['fold-1'] });
   assert.equal(delta.changed, true);
   assert.deepEqual(delta.deleted_folder_ids, ['fold-1']);
+});
+
+// ---- B17: Explicit tombstones, baseline retention, and deletion protection ----
+
+test('B17: empty/unhydrated local sends no deletes when no tombstones provided', () => {
+  const snap0 = snapshotFromCloudData({ sets: [setA, setB], folders: [] });
+  const delta = buildSyncDelta(snap0, [], []);
+  assert.equal(delta.changed, false, 'Unhydrated local must not trigger sync');
+  assert.deepEqual(delta.deleted_set_ids, [], 'Unhydrated local must not delete cloud sets');
+  assert.ok(delta.snapshot.sets['set-a'], 'Snapshot baseline for set-a must be retained');
+  assert.ok(delta.snapshot.sets['set-b'], 'Snapshot baseline for set-b must be retained');
+});
+
+test('B17: missing subset retained in snapshot baseline when not explicitly deleted', () => {
+  const snap0 = snapshotFromCloudData({ sets: [setA, setB], folders: [] });
+  const delta = buildSyncDelta(snap0, [setA], []);
+  assert.equal(delta.changed, false, 'Partial subset with no changes to setA must not emit dirty');
+  assert.deepEqual(delta.deleted_set_ids, [], 'Missing setB must NOT be marked deleted');
+  assert.ok(delta.snapshot.sets['set-b'], 'Omitted setB without deletion intent must retain snapshot baseline');
+});
+
+test('B17: restored local IDs win over lingering tombstones (folder and set undo)', () => {
+  const snap0 = snapshotFromCloudData({
+    sets: [setA],
+    folders: [{ id: 'fold-1', name: 'F1', color: '#fff', setIds: ['set-a'] }],
+  });
+  const delta = buildSyncDelta(
+    snap0,
+    [setA],
+    [{ id: 'fold-1', name: 'F1', color: '#fff', setIds: ['set-a'] }],
+    {
+      deleted_set_ids: ['set-a'],
+      deleted_folder_ids: ['fold-1'],
+    }
+  );
+  assert.deepEqual(delta.deleted_set_ids, [], 'Restored local set wins over tombstone');
+  assert.deepEqual(delta.deleted_folder_ids, [], 'Restored local folder wins over tombstone');
+  assert.equal(delta.changed, false);
+});
+
+test('B17: no simultaneous upsert and delete for the same ID', () => {
+  const snap0 = snapshotFromCloudData({ sets: [setA], folders: [] });
+  const modifiedA = { ...setA, title: 'A modified' };
+  const delta = buildSyncDelta(snap0, [modifiedA], [], { deleted_set_ids: ['set-a'] });
+  assert.ok(delta.sets.some((s) => s.id === 'set-a'), 'Modified set must be in sets');
+  assert.ok(!delta.deleted_set_ids.includes('set-a'), 'Must not be in deleted_set_ids');
+});
+
+test('B17: explicit single and all deletes work when tombstones provided', () => {
+  const snap0 = snapshotFromCloudData({ sets: [setA, setB], folders: [] });
+  const deltaSingle = buildSyncDelta(snap0, [setA], [], { deleted_set_ids: ['set-b'] });
+  assert.equal(deltaSingle.changed, true);
+  assert.deepEqual(deltaSingle.deleted_set_ids, ['set-b']);
+  assert.equal(deltaSingle.snapshot.sets['set-b'], undefined);
+
+  const deltaAll = buildSyncDelta(snap0, [], [], { deleted_set_ids: ['set-a', 'set-b'] });
+  assert.equal(deltaAll.changed, true);
+  assert.deepEqual(deltaAll.deleted_set_ids.sort(), ['set-a', 'set-b']);
+  assert.deepEqual(Object.keys(deltaAll.snapshot.sets), []);
 });

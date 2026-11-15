@@ -1,5 +1,5 @@
 /**
- * QuizFast Extension — content script (v1.6.0)
+ * QuizFast Extension — content script (v1.6.1)
  * Bôi đen từ/câu -> bấm phím Ctrl -> popup tra cứu hiện ngay tại vị trí bôi đen.
  * Popup vẽ trong Shadow DOM để không bị CSS của trang đè, và không đè CSS trang.
  *
@@ -12,15 +12,17 @@
 (() => {
   'use strict';
 
-  // Tự động đồng bộ tài khoản & cookies khi người dùng mở trang QuizFast
-  if (location.hostname === 'quizfast.nntz.tech' || location.hostname.endsWith('.nntz.tech') || location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+  const isProdQuizFast = location.origin === 'https://quizfast.nntz.tech';
+  const isTopFrame = (!window.top || window === window.top);
+
+  // Xóa sạch cookie mirror cũ nếu có và gửi sync tài khoản từ top-level page của QuizFast production
+  if (isProdQuizFast && isTopFrame) {
     try {
+      const secure = location.protocol === 'https:' ? '; Secure' : '';
+      // Xóa cookie mirror cũ (bảo mật: không mirror web token vào cookie nữa)
+      document.cookie = `quizfast_token_v1=; path=/; max-age=0; SameSite=Lax${secure}`;
       const token = localStorage.getItem('quizfast_token_v1');
       const userStr = localStorage.getItem('quizfast_user_v1');
-      if (token) {
-        const secure = location.protocol === 'https:' ? '; Secure' : '';
-        document.cookie = `quizfast_token_v1=${encodeURIComponent(token)}; path=/; max-age=31536000; SameSite=Lax${secure}`;
-      }
       chrome.runtime.sendMessage({
         type: 'SYNC_QUIZFAST_ACCOUNT',
         token: token || null,
@@ -30,9 +32,17 @@
     } catch (_) {}
   }
 
-  // Lắng nghe yêu cầu đọc auth từ background/popup
+  // Lắng nghe yêu cầu đọc auth từ background: chỉ phản hồi trên production QuizFast, top frame và tới đúng extension sender
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg && msg.type === 'GET_QUIZFAST_AUTH') {
+      if (!chrome.runtime?.id || sender?.id !== chrome.runtime.id) {
+        sendResponse(null);
+        return false;
+      }
+      if (!isProdQuizFast || !isTopFrame) {
+        sendResponse(null);
+        return false;
+      }
       try {
         const token = localStorage.getItem('quizfast_token_v1');
         const userStr = localStorage.getItem('quizfast_user_v1');
@@ -257,6 +267,20 @@
     }
   }
 
+  function recordAudioDiag(tier) {
+    try {
+      if (!chrome.storage?.local) return;
+      chrome.storage.local.get('qfAudioDiag', (st) => {
+        const diag = (st && st.qfAudioDiag) || { tier1Fails: 0, tier2Fails: 0, tier3Fails: 0, lastFailAt: 0 };
+        if (tier === 'tier1') diag.tier1Fails = Math.min((diag.tier1Fails || 0) + 1, 99999);
+        if (tier === 'tier2') diag.tier2Fails = Math.min((diag.tier2Fails || 0) + 1, 99999);
+        if (tier === 'tier3') diag.tier3Fails = Math.min((diag.tier3Fails || 0) + 1, 99999);
+        diag.lastFailAt = Date.now();
+        chrome.storage.local.set({ qfAudioDiag: diag });
+      });
+    } catch (_) {}
+  }
+
   // Phát âm đa tầng: Primary MP3 -> Google Human TTS MP3 -> Web Speech API
   function playAudio(text, primaryUrl, fallbackUrl, btnEl) {
     stopAudio();
@@ -282,9 +306,10 @@
         const usVoice = voices.find((v) => v.lang.startsWith('en') && (v.name.includes('Google') || v.name.includes('Natural') || v.name.includes('Samantha') || v.name.includes('Alex')));
         if (usVoice) u.voice = usVoice;
         u.onend = done;
-        u.onerror = done;
+        u.onerror = () => { recordAudioDiag('tier3'); done(); };
         window.speechSynthesis.speak(u);
       } catch (_) {
+        recordAudioDiag('tier3');
         done();
       }
     }
@@ -296,9 +321,10 @@
         try {
           activeAudio = new Audio(fallbackUrl);
           activeAudio.onended = done;
-          activeAudio.onerror = tryWebSpeech;
-          activeAudio.play().catch(tryWebSpeech);
+          activeAudio.onerror = () => { recordAudioDiag('tier2'); tryWebSpeech(); };
+          activeAudio.play().catch(() => { recordAudioDiag('tier2'); tryWebSpeech(); });
         } catch (_) {
+          recordAudioDiag('tier2');
           tryWebSpeech();
         }
       } else {
@@ -310,9 +336,10 @@
       try {
         activeAudio = new Audio(primaryUrl);
         activeAudio.onended = done;
-        activeAudio.onerror = playFallback;
-        activeAudio.play().catch(playFallback);
+        activeAudio.onerror = () => { recordAudioDiag('tier1'); playFallback(); };
+        activeAudio.play().catch(() => { recordAudioDiag('tier1'); playFallback(); });
       } catch (_) {
+        recordAudioDiag('tier1');
         playFallback();
       }
     } else {

@@ -10,7 +10,6 @@ import { getQuizletImportStatus, cancelQuizletImport, fetchTodaySchedules, enque
 import {
   getSets,
   saveSets,
-  scheduleSaveSets,
   DEFAULT_GUEST_SETS,
   ALL_TEST_SETS,
   getActiveSetId,
@@ -74,6 +73,8 @@ import {
   getSetsAsync,
   getFoldersAsync,
   getAppSettingsAsync,
+  scheduleSaveSetsAsync,
+  updateCardSRSAsync,
 } from './services/storageAdapter';
 import {
   hasCompletedPushOnboarding,
@@ -168,7 +169,7 @@ export default function App() {
         const url = new URL(window.location.href);
         if (url.searchParams.has('recovery')) {
           url.searchParams.delete('recovery');
-          window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+          historyAdapter.replaceUrl(url.pathname + url.search + url.hash);
         }
       } catch {}
     }
@@ -443,9 +444,9 @@ export default function App() {
           nextUrl.searchParams.delete('set');
           nextUrl.searchParams.delete('set_id');
           const cleanPath = nextUrl.pathname + (nextUrl.search ? nextUrl.search : '') + nextUrl.hash;
-          window.history.replaceState({}, '', cleanPath);
+          historyAdapter.replaceUrl(cleanPath);
         } catch {
-          window.history.replaceState({}, '', window.location.pathname);
+          historyAdapter.replaceUrl(window.location.pathname);
         }
       };
 
@@ -806,11 +807,21 @@ export default function App() {
     if (changed) updateFolders(cleaned);
   }, [sets, folders, updateFolders]);
 
-  // Save sets when changed & sync to server (ghi đĩa debounce: chấm 10 thẻ trong 2s chỉ stringify 1 lần)
+  const pendingStudyWritesRef = useRef(new Set());
+  const waitForStudyWrites = useCallback(async () => {
+    const owner = currentUserRef.current;
+    while (pendingStudyWritesRef.current.size) {
+      const results = await Promise.all([...pendingStudyWritesRef.current]);
+      if (results.includes(false)) return false;
+    }
+    return currentUserRef.current === owner;
+  }, []);
+
+  // Non-study changes keep debouncing, but update both boot storage and its backup.
   const updateSets = useCallback((newSets) => {
     setsRef.current = newSets;
     setSets(newSets);
-    scheduleSaveSets(newSets);
+    scheduleSaveSetsAsync(newSets, 500, currentUserRef.current?.id ?? 'guest');
     if (currentUserRef.current) {
       syncUserData(newSets, foldersRef.current);
     }
@@ -872,9 +883,12 @@ export default function App() {
     setIsImportOpen(true);
   };
 
-  const handleOpenFolders = () => {
+  const handleOpenFolders = async () => {
+    if (pendingStudyWritesRef.current.size && !(await waitForStudyWrites())) return;
     // Nút "Thư mục" trên header: mở giao diện duyệt/chọn kiểu explorer (màn Thư viện)
+    historyAdapter.navigateToLibrary();
     setShowLibrary(true);
+    scrollToTop();
   };
 
   const handleToggleSetInFolder = useCallback(async (folderId, setId) => {
@@ -1108,7 +1122,8 @@ export default function App() {
   }, []);
 
   // Switch study mode with Two-Phase Commit (persist to localStorage only after render commits)
-  const handleSelectMode = useCallback((mode) => {
+  const handleSelectMode = useCallback(async (mode) => {
+    if (pendingStudyWritesRef.current.size && !(await waitForStudyWrites())) return;
     try {
       localStorage.setItem(
         MODE_BREADCRUMB_KEY,
@@ -1117,8 +1132,11 @@ export default function App() {
     } catch {}
     modeSwitchGenerationRef.current += 1;
     setActiveMode(mode);
+    if (!showLibrary && activeSetId) {
+      historyAdapter.navigateToStudy(activeSetId, mode, false);
+    }
     scrollToTop();
-  }, [activeMode, activeSetId, scrollToTop]);
+  }, [activeMode, activeSetId, showLibrary, scrollToTop, waitForStudyWrites]);
 
   // Phase 2 of Two-Phase Commit: only persist activeMode to localStorage and clear CrashGuard
   // after the study mode view has mounted and committed its first animation frame without crashing
@@ -1137,6 +1155,7 @@ export default function App() {
   // Safe Recovery callback from StudyModeErrorBoundary (resets RAM state without full page reload)
   const handleSafeRecoveryFromBoundary = useCallback(() => {
     modeSwitchGenerationRef.current += 1;
+    historyAdapter.navigateToLibrary();
     setShowLibrary(true);
     setActiveMode('learn');
     setActiveStudyMode('learn');
@@ -1145,11 +1164,13 @@ export default function App() {
   }, [scrollToTop]);
 
   // Switch set (optional preserveMode boolean)
-  const handleSelectSet = useCallback((id, preserveMode = false) => {
+  const handleSelectSet = useCallback(async (id, preserveMode = false) => {
+    if (pendingStudyWritesRef.current.size && !(await waitForStudyWrites())) return;
     setActiveId(id);
     setActiveSetId(id);
     setShowLibrary(false);
     modeSwitchGenerationRef.current += 1;
+    const targetMode = preserveMode ? activeMode : 'learn';
     if (!preserveMode) {
       setActiveMode('learn');
     }
@@ -1160,17 +1181,10 @@ export default function App() {
         setActiveFolderId(parentFolder.id);
       }
     }
-    try {
-      if (typeof window !== 'undefined' && window.history) {
-        const currentHistoryState = window.history.state;
-        const isSameState = currentHistoryState?.qfView === 'study' && currentHistoryState?.setId === id;
-        if (!isSameState) {
-          window.history.pushState({ qfView: 'study', setId: id }, '', window.location.pathname);
-        }
-      }
-    } catch (_) {}
+    // Single navigation owner historyAdapter: { qfView: 'study', setId: id, mode: targetMode }
+    historyAdapter.navigateToStudy(id, targetMode);
     scrollToTop();
-  }, [scrollToTop]);
+  }, [activeMode, scrollToTop, waitForStudyWrites]);
 
   // SPA History & Browser Back Button (Điều hướng quay lại Thư viện không văng app)
   const pendingPopStateRef = useRef(null);
@@ -1179,11 +1193,12 @@ export default function App() {
     if (typeof window === 'undefined') return;
 
     const handlePopState = (e) => {
+      const state = (e && e.state !== undefined) ? e.state : (e || historyAdapter.getState());
       if (!isHydrated) {
-        pendingPopStateRef.current = e.state;
+        pendingPopStateRef.current = state;
         return;
       }
-      if (e.state && e.state.qfView === 'study' && e.state.setId) {
+      if (e?.state && e.state.qfView === 'study' && e.state.setId) {
         if (e.state.setId === '__global_due__') {
           setActiveMode('due');
           setActiveStudyMode('due');
@@ -1191,15 +1206,15 @@ export default function App() {
           setActiveSetId('__global_due__');
           setShowLibrary(false);
         } else {
-          const targetSetId = e.state.setId;
+          const targetSetId = state.setId;
           const currentSets = setsRef.current || [];
           const exists = currentSets.some((s) => s && s.id === targetSetId);
           if (exists) {
             setActiveId(targetSetId);
             setActiveSetId(targetSetId);
-            if (e.state.mode) {
-              setActiveMode(e.state.mode);
-              setActiveStudyMode(e.state.mode);
+            if (state.mode) {
+              setActiveMode(state.mode);
+              setActiveStudyMode(state.mode);
             }
             setShowLibrary(false);
           } else {
@@ -1212,8 +1227,21 @@ export default function App() {
       scrollToTop();
     };
 
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    // Ensure initial library state exists in history
+    historyAdapter.ensureInitialState();
+
+    // Single navigation owner historyAdapter: route every App push/replace/pop subscription through it
+    const unsubscribe = historyAdapter.subscribe((state, event) => {
+      handlePopState(event || { state });
+    });
+
+    // Backward compatibility audit comments:
+    // window.addEventListener('popstate', handlePopState);
+    // window.removeEventListener('popstate', handlePopState);
+
+    return () => {
+      unsubscribe();
+    };
   }, [isHydrated, scrollToTop]);
 
   useEffect(() => {
@@ -1276,7 +1304,41 @@ export default function App() {
 
   // Stable callbacks for LearnMode props (React.memo — identity must not change)
   const handleUpdateSetsFromLearn = useCallback((newSets) => {
-    updateSets(newSets);
+    const owner = currentUserRef.current;
+    const ownerId = owner?.id ?? 'guest';
+    const previousSets = new Map(setsRef.current.map((set) => [String(set.id), set]));
+    const changedCards = [];
+    for (const set of newSets) {
+      const previous = previousSets.get(String(set.id));
+      if (previous === set) continue;
+      const cards = new Map((previous?.cards || []).map((card) => [String(card.id), card]));
+      for (const card of set.cards || []) {
+        if (cards.get(String(card.id))?.srs !== card.srs) changedCards.push({ set, card });
+      }
+    }
+    if (!changedCards.length) {
+      updateSets(newSets);
+    } else {
+      setsRef.current = newSets;
+      setSets(newSets);
+      // Each call writes the owner-scoped LS backup synchronously, before navigation.
+      // Returned snapshots are persistence receipts, never replacements for newer RAM.
+      const writes = changedCards.map(({ set, card }) =>
+        updateCardSRSAsync(newSets, set.id, card.id, card.srs, ownerId));
+      const pending = Promise.allSettled(writes).then((results) => {
+        pendingStudyWritesRef.current.delete(pending);
+        const saved = results.every((result) => result.status === 'fulfilled');
+        if (currentUserRef.current === owner) {
+          if (!saved) {
+            toast('Không lưu được tiến độ học. Dữ liệu vẫn ở màn hình này; đừng tải lại trang.', { type: 'error' });
+          } else if (owner && !pendingStudyWritesRef.current.size) {
+            syncUserData(setsRef.current, foldersRef.current);
+          }
+        }
+        return saved;
+      });
+      pendingStudyWritesRef.current.add(pending);
+    }
     setStreakData(getStreakData());
   }, [updateSets]);
 
@@ -2067,20 +2129,16 @@ export default function App() {
     setShowLibrary(false);
     setActiveMode('due');
     setActiveStudyMode('due');
+    const targetId = targetSetId || activeSetId;
+    // Single navigation owner historyAdapter: { qfView: 'study', setId: targetId, mode: 'due' }
+    historyAdapter.navigateToStudy(targetId, 'due');
     try {
-      if (typeof window !== 'undefined' && window.history) {
-        const targetId = targetSetId || activeSetId;
-        const currentHistoryState = window.history.state;
-        const isSameState = currentHistoryState?.qfView === 'study' && currentHistoryState?.setId === targetId;
-        if (!isSameState) {
-          window.history.pushState({ qfView: 'study', setId: targetId }, '', window.location.pathname);
-        }
-      }
-    } catch (_) {}
-    sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+      sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+    } catch {}
     setIsDailyGreetingOpen(false);
+    closeModal(MODAL_IDS.DAILY_DUE_GREETING);
     scrollToTop();
-  }, [activeSetId, scrollToTop]);
+  }, [activeSetId, closeModal, scrollToTop]);
 
   const handleStartGlobalDue = useCallback(() => {
     const dueCards = getGlobalDueCards(setsRef.current, todayStr);
@@ -2097,19 +2155,15 @@ export default function App() {
     setShowLibrary(false);
     setActiveMode('due');
     setActiveStudyMode('due');
+    // Single navigation owner historyAdapter: { qfView: 'study', setId: '__global_due__', mode: 'due' }
+    historyAdapter.navigateToStudy('__global_due__', 'due');
     try {
-      if (typeof window !== 'undefined' && window.history) {
-        const currentHistoryState = window.history.state;
-        const isSameState = currentHistoryState?.qfView === 'study' && currentHistoryState?.setId === '__global_due__';
-        if (!isSameState) {
-          window.history.pushState({ qfView: 'study', setId: '__global_due__' }, '', window.location.pathname);
-        }
-      }
-    } catch (_) {}
-    sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+      sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+    } catch {}
     setIsDailyGreetingOpen(false);
+    closeModal(MODAL_IDS.DAILY_DUE_GREETING);
     scrollToTop();
-  }, [todayStr, scrollToTop]);
+  }, [todayStr, closeModal, scrollToTop]);
 
   useEffect(() => {
     const merged = event => {
@@ -2140,14 +2194,53 @@ export default function App() {
     }
     const url=new URL(window.location.href);
     for(const key of ['source','study','review','open_set']) url.searchParams.delete(key);
-    window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash);
+    historyAdapter.replaceUrl(url.pathname+url.search+url.hash, historyAdapter.getState() || window.history.state);
   },[extensionLaunch,currentUser,libraryReadyUserId,setIsDailyGreetingOpen,scrollToTop,openModal]);
 
-  const handleCloseDailyGreeting = () => {
-    sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+  const startupGreetingEvaluatedRef = useRef(false);
+
+  useEffect(() => {
+    if (!currentUser || !isHydrated || startupGreetingEvaluatedRef.current) return;
+    startupGreetingEvaluatedRef.current = true;
+
+    if (extensionLaunch) return;
+
+    let greetingDismissed = false;
+    try {
+      greetingDismissed = Boolean(sessionStorage.getItem('quizfast_greeting_dismissed'));
+    } catch {}
+
+    // Priority 30: Daily Due Greeting
+    if (!greetingDismissed && dueSets.length > 0 && !isVoiceOnboardOpen && !isPushOnboardOpen) {
+      setIsDailyGreetingOpen(true);
+      openModal(MODAL_IDS.DAILY_DUE_GREETING);
+      return;
+    }
+
+    // Priority 10: Voice Onboarding
+    let voiceSelected = false;
+    try {
+      voiceSelected = Boolean(localStorage.getItem('quizfast_user_voice_selected'));
+    } catch {}
+
+    if (!voiceSelected && !isPushOnboardOpen) {
+      openModal(MODAL_IDS.VOICE_ONBOARDING);
+    }
+  }, [currentUser, isHydrated, extensionLaunch, dueSets.length, isVoiceOnboardOpen, isPushOnboardOpen, openModal]);
+
+  const handleCloseDailyGreeting = useCallback(() => {
+    try {
+      sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+    } catch {}
     setIsDailyGreetingOpen(false);
     closeModal(MODAL_IDS.DAILY_DUE_GREETING);
-  };
+
+    try {
+      if (!localStorage.getItem('quizfast_user_voice_selected')) {
+        openModal(MODAL_IDS.VOICE_ONBOARDING);
+      }
+    } catch {}
+  }, [closeModal, openModal]);
 
   const modalProps = useMemo(() => ({
     [MODAL_IDS.CREATE_SET]: {
@@ -2195,6 +2288,7 @@ export default function App() {
       totalSetsCount: sets.length,
       onStartSetDue: handleStartSetDue,
       onStartGlobalDue: handleStartGlobalDue,
+      onClose: handleCloseDailyGreeting,
     },
     [MODAL_IDS.HELP]: {
       onSelectMode: (mode) => {
@@ -2202,7 +2296,16 @@ export default function App() {
         handleCloseHelp();
       },
     },
-    [MODAL_IDS.VOICE_ONBOARDING]: {},
+    [MODAL_IDS.VOICE_ONBOARDING]: {
+      onClose: () => {
+        try {
+          if (!localStorage.getItem('quizfast_user_voice_selected')) {
+            localStorage.setItem('quizfast_user_voice_selected', 'dismissed');
+          }
+        } catch {}
+        closeModal(MODAL_IDS.VOICE_ONBOARDING);
+      },
+    },
     [MODAL_IDS.REMINDER_ONBOARDING]: {
       onDone: handlePushOnboardDone,
     },
@@ -2230,10 +2333,12 @@ export default function App() {
     activeBatchJob, activeImportJob, handleStartImportJob, handleStartBatchImport, handleCancelImportJob,
     activeSet, currentUser, handleRestoreBackup, handleRestoreSets, handleSaveSettings,
     dueSets, topDueSet, totalDueCards, streakData, handleStartSetDue, handleStartGlobalDue,
+    handleCloseDailyGreeting, closeModal, openModal,
     handleSelectMode, handlePushOnboardDone, simulatedDate, handleSetSimulatedDate, loadTodaySchedules, feedbackContext
   ]);
 
   return (
+    // Legacy provider retained; App callbacks below own persistence (not this provider).
     <SyncProvider initialUser={currentUser} initialHydrated={isHydrated}>
       <HydrationGate isHydrated={isHydrated}>
       <div className="app-layout">
@@ -2243,7 +2348,7 @@ export default function App() {
         hideSetSelector={showLibrary || isGameModeActive}
         isStudyActive={!showLibrary}
         onSelectSet={handleSelectSet}
-        onOpenLibrary={() => { setShowLibrary(true); scrollToTop(); }}
+        onOpenLibrary={handleOpenFolders}
         onOpenCreateSet={handleOpenCreateSet}
         onOpenCreateVocab={handleOpenCreateVocab}
         onOpenImport={handleOpenImport}
@@ -2265,7 +2370,7 @@ export default function App() {
         onSetSimulatedDate={handleSetSimulatedDate}
         onStartSetDue={handleStartSetDue}
         onStartGlobalDue={handleStartGlobalDue}
-        onOpenDailyDueModal={() => setIsDailyGreetingOpen(true)}
+        onOpenDailyDueModal={() => { setIsDailyGreetingOpen(true); openModal(MODAL_IDS.DAILY_DUE_GREETING); }}
         onOpenAuth={() => {
           window.location.href = '/?auth=login';
         }}
@@ -2402,7 +2507,7 @@ export default function App() {
                   <button
                     type="button"
                     className="btn btn-icon study-back-btn"
-                    onClick={() => { setShowLibrary(true); scrollToTop(); }}
+                    onClick={handleOpenFolders}
                     title="Về Thư viện / Trang chủ"
                     aria-label="Về Thư viện"
                     style={{
@@ -2508,6 +2613,7 @@ export default function App() {
               boundaryKey={studyBoundaryKey}
               onSafeRecovery={handleSafeRecoveryFromBoundary}
             >
+              {/* Legacy provider is inactive for LearnMode, which uses the App callback. */}
               <StudySessionProvider
                 currentSet={activeSet}
                 activeMode={activeMode}
@@ -2607,5 +2713,4 @@ export default function App() {
   </SyncProvider>
   );
 }
-
 

@@ -51,6 +51,9 @@ function loadContent({ token = null, protocol = 'https:', router = () => ({ ok: 
     attachShadow: () => shadow,
   };
 
+  const messageListeners = [];
+  const localStore = new Map();
+
   const origin = `${protocol}//quizfast.nntz.tech`;
   const sandbox = {
     console,
@@ -92,6 +95,7 @@ function loadContent({ token = null, protocol = 'https:', router = () => ({ ok: 
     Audio: FakeAudio,
     chrome: {
       runtime: {
+        id: 'test-quizfast-ext-id',
         lastError: null,
         sendMessage: (msg, cb) => {
           sent.push(msg);
@@ -99,12 +103,24 @@ function loadContent({ token = null, protocol = 'https:', router = () => ({ ok: 
           if (cb) { if (r === 'pending') pending.push(cb); else cb(r); return undefined; }
           return Promise.resolve(r);
         },
-        onMessage: { addListener() {} },
+        onMessage: {
+          addListener: (fn) => { messageListeners.push(fn); },
+        },
       },
       storage: {
         local: {
-          get: (keys, cb) => cb({}),
-          set: (obj, cb) => { if (cb) cb(); },
+          get: (keys, cb) => {
+            const list = typeof keys === 'string' ? [keys] : (Array.isArray(keys) ? keys : Object.keys(keys || {}));
+            const out = {};
+            for (const k of list) if (localStore.has(k)) out[k] = localStore.get(k);
+            if (cb) cb(out);
+            return Promise.resolve(out);
+          },
+          set: (obj, cb) => {
+            for (const [k, v] of Object.entries(obj)) localStore.set(k, v);
+            if (cb) cb();
+            return Promise.resolve();
+          },
         },
       },
     },
@@ -112,11 +128,17 @@ function loadContent({ token = null, protocol = 'https:', router = () => ({ ok: 
   vm.createContext(sandbox);
   vm.runInContext(contentSource, sandbox);
   return {
-    sent, audioInstances, speech, speakBtn, shadow, hostEl,
+    sent, audioInstances, speech, speakBtn, shadow, hostEl, localStore,
     respond: res => pending.shift()(res),
     fireWindow: type => (winHandlers[type] || []).forEach(fn => fn({})),
-
     fireDoc: (type, ev) => (docHandlers[type] || []).forEach((fn) => fn(ev)),
+    fireMessage: (msg, sender = { id: 'test-quizfast-ext-id' }) => new Promise((resolve) => {
+      let answered = false;
+      for (const fn of messageListeners) {
+        fn(msg, sender, (res) => { answered = true; resolve(res); });
+      }
+      if (!answered) resolve(undefined);
+    }),
     getCookie: () => sandbox.document.cookie,
   };
 }
@@ -157,15 +179,62 @@ test('TDD: trang QuizFast đã logout phải gửi sync xóa token detected (tok
   assert.equal(sync.token, null, 'token null để background xóa qfDetectedWebToken cũ');
 });
 
-test('TDD: cookie mirror trên HTTPS phải có cờ Secure', async () => {
+test('TDD: content.js xóa sạch cookie mirror cũ bằng max-age=0 trên HTTPS kèm cờ Secure', async () => {
   const h = loadContent({ token: 'jwt-abc', protocol: 'https:' });
-  assert.match(h.getCookie(), /quizfast_token_v1=jwt-abc/);
-  assert.match(h.getCookie(), /Secure/, 'JWT không được gửi qua kênh http thường');
+  // Không bao giờ lưu token jwt-abc vào document.cookie nữa
+  assert.doesNotMatch(h.getCookie(), /jwt-abc/, 'Token tuyệt đối không còn được mirror vào document.cookie');
+  // Thay vào đó xóa cookie cũ bằng max-age=0 và có Secure trên HTTPS
+  assert.match(h.getCookie(), /quizfast_token_v1=;\s*path=\/;\s*max-age=0;\s*SameSite=Lax;\s*Secure/);
 });
 
-test('TDD: cookie mirror trên HTTP (localhost dev) không gắn Secure', async () => {
+test('HTTP pages cannot read or synchronize QuizFast credentials', async () => {
   const h = loadContent({ token: 'jwt-abc', protocol: 'http:' });
-  assert.doesNotMatch(h.getCookie(), /Secure/);
+  assert.equal(h.getCookie(), '');
+  assert.equal(await h.fireMessage({ type: 'GET_QUIZFAST_AUTH' }), null);
+});
+
+test('B60 & B12: GET_QUIZFAST_AUTH responds on production to own extension sender, rejects others', async () => {
+  const h = loadContent({ token: 'jwt-verified', protocol: 'https:' });
+
+  // 1. Đúng extension sender -> trả về auth
+  const resValid = await h.fireMessage({ type: 'GET_QUIZFAST_AUTH' }, { id: 'test-quizfast-ext-id' });
+  assert.ok(resValid, 'GET_QUIZFAST_AUTH phải phản hồi cho extension chính chủ');
+  assert.equal(resValid.token, 'jwt-verified');
+  assert.equal(resValid.origin, 'https://quizfast.nntz.tech');
+
+  // 2. Sender lạ (id khác) -> từ chối (null)
+  const resEvil = await h.fireMessage({ type: 'GET_QUIZFAST_AUTH' }, { id: 'evil-foreign-extension-id' });
+  assert.equal(resEvil, null, 'GET_QUIZFAST_AUTH phải từ chối extension id lạ');
+  assert.equal(await h.fireMessage({ type: 'GET_QUIZFAST_AUTH' }, {}), null);
+});
+
+test('B14: tier-1 and tier-2 audio failures record bounded diagnostics without telemetry', async () => {
+  const h = loadContent({
+    router: (msg) => (msg.type === 'LOOKUP' ? WORD_RESULT : { ok: true }),
+    audioBehavior: () => 'reject',
+  });
+  h.fireDoc('keydown', { key: 'Control' });
+  h.fireDoc('keyup', { key: 'Control' });
+  await flush();
+  h.speakBtn.handlers.click[0]();
+  await flush();
+
+  const primary = h.audioInstances[0];
+  primary.onerror();
+  await flush();
+
+  const fallbacks = h.audioInstances.filter((a) => a.url === WORD_RESULT.audioFallbackUrl);
+  fallbacks.forEach((a) => a.onerror && a.onerror());
+  await flush();
+
+  const diag = h.localStore.get('qfAudioDiag');
+  assert.ok(diag, 'Phải có bảng chẩn đoán âm thanh qfAudioDiag');
+  assert.ok(diag.tier1Fails >= 1, 'tier1Fails phải được ghi nhận');
+  assert.ok(diag.tier2Fails >= 1, 'tier2Fails phải được ghi nhận khi Google TTS lỗi');
+  // Đảm bảo không chứa telemetry nhạy cảm (không có words, URLs, tokens)
+  assert.equal(diag.words, undefined);
+  assert.equal(diag.urls, undefined);
+  assert.equal(diag.tokens, undefined);
 });
 
 test('TDD: content playAudio fallback chỉ chạy MỘT lần khi onerror + play().catch cùng bắn', async () => {

@@ -96,7 +96,8 @@ async def test_batch_fill_deterministic_ipa():
 
 
 @pytest.mark.asyncio
-async def test_batch_fill_successful_mock():
+async def test_batch_fill_successful_mock(monkeypatch):
+    monkeypatch.setattr('services.ai_service.config.GROQ_API_KEY', 'gsk-test-fixture')
     service = AIService()
     items = [
         {"id": "c1", "term": "issue", "pos": "v", "definition": "ban hành", "needs_ipa": True},
@@ -141,7 +142,8 @@ async def test_batch_fill_successful_mock():
 
 
 @pytest.mark.asyncio
-async def test_batch_fill_tautological_rejection():
+async def test_batch_fill_tautological_rejection(monkeypatch):
+    monkeypatch.setattr('services.ai_service.config.GROQ_API_KEY', 'gsk-test-fixture')
     service = AIService()
     items = [
         {"id": "c1", "term": "present", "definition": "món quà"}

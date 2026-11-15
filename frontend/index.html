@@ -2,6 +2,7 @@
 <html lang="vi" data-theme="light">
   <head>
     <meta charset="UTF-8" />
+    <meta name="theme-color" content="#ffffff" />
     <script>
       (function() {
         try {
@@ -67,7 +68,6 @@
     <meta itemprop="image" content="https://quizfast.nntz.tech/og-cover.png?v=4" />
     <!-- PWA & iOS Mobile Web App Support -->
     <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" content="#ffffff" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="QuizFast" />
@@ -86,10 +86,27 @@
             '<h3 style="margin:0 0 8px;font-size:18px">Không thể khởi động giao diện</h3>' +
             '<p style="margin:0 0 18px;font-size:14px;color:#64748b">Hệ thống đã giữ an toàn toàn bộ dữ liệu học của bạn. Hãy chọn thao tác khôi phục bên dưới:</p>' +
             '<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">' +
-            '<button type="button" onclick="try{localStorage.setItem(\'quizlet_study_mode_v1\',\'learn\');localStorage.removeItem(\'quizfast_session_progress_v1\');localStorage.setItem(\'qf_safe_mode\',\'1\');}catch(e){}location.replace(\'/home?recovery=1\')" style="padding:10px 16px;border-radius:10px;border:none;background:#4255ff;color:#fff;font-weight:600;cursor:pointer">🏠 Về trang chủ an toàn</button>' +
-            '<button type="button" onclick="try{localStorage.removeItem(\'quizfast_token_v1\');localStorage.removeItem(\'quizfast_user_v1\');sessionStorage.setItem(\'explicit_logged_out\',\'1\');}catch(e){}location.replace(\'/?auth=login\')" style="padding:10px 16px;border-radius:10px;border:1px solid #ef4444;background:transparent;color:#ef4444;font-weight:600;cursor:pointer">🚪 Đăng xuất khẩn</button>' +
+            '<button type="button" data-recovery-action="home" style="padding:10px 16px;border-radius:10px;border:none;background:#4255ff;color:#fff;font-weight:600;cursor:pointer">🏠 Về trang chủ an toàn</button>' +
+            '<button type="button" data-recovery-action="logout" style="padding:10px 16px;border-radius:10px;border:1px solid #ef4444;background:transparent;color:#ef4444;font-weight:600;cursor:pointer">🚪 Đăng xuất khẩn</button>' +
             '</div>' +
             '</div>';
+          root.querySelector('[data-recovery-action="home"]').addEventListener('click', function() {
+            try {
+              localStorage.setItem('quizlet_study_mode_v1', 'learn');
+              localStorage.removeItem('quizfast_session_progress_v1');
+              localStorage.setItem('qf_safe_mode', '1');
+            } catch (_) {}
+            location.replace('/home?recovery=1');
+          });
+          root.querySelector('[data-recovery-action="logout"]').addEventListener('click', function() {
+            try {
+              localStorage.removeItem('quizfast_token_v1');
+              localStorage.removeItem('quizfast_user_v1');
+              sessionStorage.setItem('explicit_logged_out', '1');
+              document.cookie = 'quizfast_token_v1=; path=/; max-age=0; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
+            } catch (_) {}
+            location.replace('/?auth=login');
+          });
         }
         window.addEventListener('error', function(ev) {
           if (window.__QF_BOOTED__) return;

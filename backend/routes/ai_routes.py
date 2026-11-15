@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from models import User
 from auth import get_current_approved_user
-from services.ai_service import AIService
+from services.ai_service import AIService, AIServiceUnavailableError
 from middleware.rate_limiter import rate_limit
 
 logger = logging.getLogger(__name__)
@@ -79,18 +79,30 @@ async def suggest_word(
     request: Request,
     current_user: User = Depends(get_current_approved_user),
 ):
+    clean_word = (req.word or "").strip()
+    if not clean_word:
+        raise HTTPException(status_code=400, detail="Từ vựng không được để trống.")
+
     try:
         suggestion = await ai_service.suggest_word_details(
-            word=req.word,
+            word=clean_word,
             groq_api_key=req.groq_api_key,
             api_key=req.api_key,
         )
         return {"success": True, "suggestion": suggestion}
+    except HTTPException:
+        raise
+    except (AIServiceUnavailableError, RuntimeError) as e:
+        logger.warning(f"AI service unavailable for suggest: {e}")
+        raise HTTPException(status_code=503, detail="Dịch vụ AI hiện không khả dụng. Vui lòng thử lại sau.")
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        if str(e) == "Từ vựng không được để trống.":
+            raise HTTPException(status_code=400, detail="Từ vựng không được để trống.")
+        logger.exception(f"Unexpected ValueError in suggest_word: {e}")
+        raise HTTPException(status_code=500, detail="Lỗi máy chủ nội bộ. Vui lòng thử lại sau.")
     except Exception as e:
         logger.exception(f"Lỗi suggest_word: {e}")
-        raise HTTPException(status_code=500, detail="Lỗi xử lý, vui lòng thử lại.")
+        raise HTTPException(status_code=500, detail="Lỗi máy chủ nội bộ. Vui lòng thử lại sau.")
 
 @router.post("/api/ai/sense-examples")
 @rate_limit(max_requests=30, window_seconds=60, endpoint_name="sense_examples", bypass_authenticated=False)

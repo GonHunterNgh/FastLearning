@@ -19,8 +19,11 @@ Giong: mac dinh dung voice-design (khong can file mau, giong dem trong
 
 from __future__ import annotations
 
+import asyncio
+import os
 import platform
 import re
+import tempfile
 import threading
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -92,6 +95,10 @@ class LocalTTSService:
     def get_cached_file(self, text: str, voice: str = "en-GB-SoniaNeural",
                         rate: str = "0%", pitch: str = "0%") -> Optional[Path]:
         voice, rate, pitch = validate_ssml_params(voice, rate, pitch)
+        if pitch != "0%":
+            return None
+        if rate != "0%" and _model_kind != "torch":
+            return None
         f = self.cache_dir / f"{normalize_for_cache(f'{clean_text_for_tts(text)}_{rate}_{pitch}', voice)}.mp3"
         return f if f.exists() else None
 
@@ -107,30 +114,53 @@ class LocalTTSService:
     async def synthesize_speech(self, text: str, voice: str = "en-GB-SoniaNeural",
                                 rate: str = "0%", pitch: str = "0%") -> Tuple[bytes, bool]:
         voice, rate, pitch = validate_ssml_params(voice, rate, pitch)
+        if pitch != "0%":
+            raise ValueError(f"Local TTS không hỗ trợ điều chỉnh pitch (nhận được '{pitch}', chỉ hỗ trợ '0%').")
+
         cleaned = clean_text_for_tts(text)
         key = normalize_for_cache(f"{cleaned}_{rate}_{pitch}", voice)
         f = self.cache_dir / f"{key}.mp3"
-        if await asyncio.to_thread(f.exists):
-            return await asyncio.to_thread(f.read_bytes), True
 
-        # H5: render (load model + generate + ghi đĩa) là blocking → offload sang thread.
-        # Giữ threading.Lock BÊN TRONG thread để không block event loop khi await.
+        if rate == "0%":
+            if await asyncio.to_thread(f.exists):
+                return await asyncio.to_thread(f.read_bytes), True
+        else:
+            kind = _model_kind
+            if kind is None:
+                _, kind = await asyncio.to_thread(_load_model)
+            if kind != "torch":
+                raise ValueError(f"Local TTS backend MLX không hỗ trợ điều chỉnh tốc độ đọc (nhận được '{rate}', chỉ hỗ trợ '0%').")
+            if await asyncio.to_thread(f.exists):
+                return await asyncio.to_thread(f.read_bytes), True
+
         def _render():
             model, kind = _load_model()
+            if kind == "mlx" and rate != "0%":
+                raise ValueError(f"Local TTS backend MLX không hỗ trợ điều chỉnh tốc độ đọc (nhận được '{rate}', chỉ hỗ trợ '0%').")
+
             kw = {"text": cleaned, "num_step": self.num_step,
                   **self._voice_kwargs(voice)}
             if kind == "torch":
-                kw["speed"] = _rate_to_speed(rate)  # MLX: rate chua ho tro, van giu trong key
+                kw["speed"] = _rate_to_speed(rate)
             with _lock:  # generate khong thread-safe
                 audio = model.generate(**kw)[0]
-            import os
+
             import soundfile as sf
 
-            # Ghi mp3 qua file tạm + os.replace (atomic): process chết giữa chừng không để lại mp3 cụt.
-            tmp = f.parent / f"{f.name}.{os.getpid()}.tmp"
-            sf.write(str(tmp), audio, model.sampling_rate, format="MP3", bitrate_mode="VARIABLE")
-            os.replace(tmp, f)
-            return f.read_bytes()
+            fd, tmp_path_str = tempfile.mkstemp(dir=str(f.parent), prefix=f"{f.name}.", suffix=".tmp")
+            os.close(fd)
+            tmp = Path(tmp_path_str)
+            try:
+                sf.write(str(tmp), audio, model.sampling_rate, format="MP3", bitrate_mode="VARIABLE")
+                os.chmod(tmp, 0o644)
+                os.replace(tmp, f)
+                return f.read_bytes()
+            finally:
+                if tmp.exists():
+                    try:
+                        tmp.unlink()
+                    except OSError:
+                        pass
 
         return await asyncio.to_thread(_render), False
 

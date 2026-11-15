@@ -78,6 +78,8 @@ class LinkLegacyAccountRequest(BaseModel):
     legacy_username: str = Field(..., min_length=1)
     legacy_password: str = Field(..., min_length=1, description="Mật khẩu của tài khoản cũ")
 
+RESERVED_USERNAMES = {"admin", "administrator", "root"}
+
 def _sync_upsert_google_user(
     google_sub: str,
     email: str,
@@ -94,8 +96,8 @@ def _sync_upsert_google_user(
         if not user and email:
             user = db.query(User).filter(func.lower(User.email) == email).first()
 
-        admin_emails = {config.ADMIN_EMAIL.lower(), "calonnuotcabe1010@gmail.com"}
-        is_admin_email = email in admin_emails
+        admin_email = config.ADMIN_EMAIL.lower()
+        is_admin_email = bool(email and email == admin_email)
 
         if not user and is_admin_email:
             admin_user = db.query(User).filter(User.username == "admin").first()
@@ -108,7 +110,7 @@ def _sync_upsert_google_user(
             email_prefix = re.sub(r"[^a-zA-Z0-9_]", "", email.split("@")[0])[:30] or "user"
             candidate_username = email_prefix
             counter = 1
-            while db.query(User.id).filter(User.username == candidate_username).first():
+            while candidate_username.lower() in RESERVED_USERNAMES or db.query(User.id).filter(User.username == candidate_username).first():
                 candidate_username = f"{email_prefix}_{secrets.token_hex(2)}"
                 counter += 1
                 if counter > 5:
@@ -152,12 +154,6 @@ def _sync_upsert_google_user(
                 updated = True
             if not user.privacy_accepted_at:
                 user.privacy_accepted_at = datetime.now(timezone.utc)
-                updated = True
-            if is_admin_email and user.role != "admin":
-                user.role = "admin"
-                updated = True
-            if not user.is_approved:
-                user.is_approved = True
                 updated = True
             if updated:
                 db.commit()
@@ -245,6 +241,12 @@ async def google_auth(req: GoogleAuthRequest, request: Request, db: Optional[Ses
         full_name=full_name,
         avatar_url=avatar_url,
     )
+
+    if not user_data.get("is_approved"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tài khoản của bạn chưa được phê duyệt hoặc đã bị thu hồi quyền truy cập. Vui lòng liên hệ Quản trị viên.",
+        )
 
     token = create_access_token({
         "sub": str(user_data["id"]),
@@ -394,6 +396,12 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
             detail="Tên đăng nhập viết liền không dấu, không chứa khoảng trắng (chỉ gồm chữ cái, số, dấu chấm '.', gạch dưới '_').",
         )
     
+    if clean_username in RESERVED_USERNAMES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tên đăng nhập này đã được bảo lưu bởi hệ thống. Vui lòng chọn tên khác.",
+        )
+
     existing = db.query(User).filter(User.username == clean_username).first()
     if existing:
         raise HTTPException(
@@ -516,7 +524,7 @@ def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db
     if clean_username == "admin" and not os.getenv("PYTEST_CURRENT_TEST"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Tài khoản Quản trị viên đã khóa đăng nhập bằng mật khẩu. Vui lòng đăng nhập bảo mật qua Google (calonnuotcabe1010@gmail.com).",
+            detail="Tài khoản Quản trị viên đã khóa đăng nhập bằng mật khẩu. Vui lòng đăng nhập bảo mật qua Google.",
         )
 
     # Periodic cleanup of expired lockout timestamps to prevent unbounded memory growth
@@ -1140,39 +1148,6 @@ def approve_user_by_token(
     </form>
     <div class="note">Liên kết bảo mật chỉ dùng được 1 lần • Hết hạn sau 48 giờ</div>
   </div>
-  <script>
-    document.getElementById('approveForm').addEventListener('submit', async function(e) {{
-      e.preventDefault();
-      const btn = document.getElementById('confirmBtn');
-      btn.disabled = true;
-      btn.innerText = 'Đang xử lý...';
-      try {{
-        const res = await fetch('/api/admin/approve-by-token', {{
-          method: 'POST',
-          headers: {{ 'Content-Type': 'application/json' }},
-          body: JSON.stringify({{ token: document.getElementById('tokenField').value }})
-        }});
-        if (res.ok) {{
-          document.querySelector('.card').innerHTML = `
-            <div class="icon" style="background: rgba(34, 197, 94, 0.15); color: #22c55e;">✓</div>
-            <h1>Phê duyệt thành công!</h1>
-            <div class="user-pill">@{safe_username} • {safe_full_name}</div>
-            <p>Tài khoản học viên đã được kích hoạt thành công. Người dùng hiện có thể đăng nhập vào QuizFast và học ngay bây giờ.</p>
-            <a href="/" style="display: inline-block; background: #4255ff; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 15px;">Mở ứng dụng QuizFast</a>
-          `;
-        }} else {{
-          const data = await res.json().catch(() => ({{}}));
-          alert(data.detail || 'Có lỗi xảy ra hoặc liên kết đã được sử dụng.');
-          btn.disabled = false;
-          btn.innerText = 'Xác nhận phê duyệt';
-        }}
-      }} catch (err) {{
-        alert('Không thể kết nối tới máy chủ.');
-        btn.disabled = false;
-        btn.innerText = 'Xác nhận phê duyệt';
-      }}
-    }});
-  </script>
 </body>
 </html>""",
         status_code=200,

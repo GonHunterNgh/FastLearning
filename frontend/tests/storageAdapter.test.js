@@ -209,8 +209,9 @@ test('StorageAdapter Test Suite', async (t) => {
     ];
 
     await saveSetsAsync(sets);
-    const lsRaw = mockStorage.getItem('quizlet_jenny_sets_v1');
-    assert.ok(lsRaw, 'LocalStorage backup must be preserved after saveSetsAsync');
+    const lsRaw = mockStorage.getItem('quizfast_sets_u_guest');
+    assert.ok(lsRaw, 'Owner-scoped LocalStorage backup must be preserved after saveSetsAsync');
+    assert.equal(mockStorage.getItem('quizlet_jenny_sets_v1'), null, 'Account data must not be mirrored globally');
     const parsed = JSON.parse(lsRaw);
     assert.ok(Array.isArray(parsed));
     assert.ok(parsed.some((s) => s.id === 'dual-write-set'));
@@ -242,14 +243,15 @@ test('StorageAdapter Test Suite', async (t) => {
     assert.deepEqual(fol.setIds, ['del-set-2']);
   });
 
-  await t.test('12. A6 Boot Reconciliation: data_rev is tracked on updates', async () => {
+  await t.test('12. A6 Boot Reconciliation: data_rev is tracked on updates (owner-specific)', async () => {
     const sets = [{ id: 'set-rev-tracker', title: 'Rev Tracker', cards: [] }];
     await saveSetsAsync(sets);
 
-    const revStr = mockStorage.getItem('quizfast_data_rev');
-    assert.ok(revStr, 'quizfast_data_rev must be stored in localStorage');
+    const revStr = mockStorage.getItem('quizfast_data_rev_guest');
+    assert.ok(revStr, 'quizfast_data_rev_guest must be stored in localStorage');
     const revNum = parseInt(revStr, 10);
     assert.ok(!isNaN(revNum) && revNum >= 1);
+    assert.equal(mockStorage.getItem('quizfast_data_rev'), null, 'global quizfast_data_rev must not be leaked');
   });
 
   await t.test('13. A5 QuotaExceeded safety: isBackupDegradedStatus reports state cleanly', () => {
@@ -258,8 +260,9 @@ test('StorageAdapter Test Suite', async (t) => {
 
   await t.test('14. A1 Parity: active_set_id sync read keeps localStorage consistent', async () => {
     await setActiveSetIdAsync('set-active-123');
-    const directLs = mockStorage.getItem('quizlet_jenny_active_set_id_v1');
-    assert.equal(directLs, 'set-active-123', 'active_set_id must be synchronously in LocalStorage');
+    const directLs = mockStorage.getItem('quizfast_active_set_u_guest');
+    assert.equal(directLs, 'set-active-123', 'active_set_id must be synchronously stored for its owner');
+    assert.equal(mockStorage.getItem('quizlet_jenny_active_set_id_v1'), null);
 
     const readAsync = await getActiveSetIdAsync([{ id: 'set-active-123', title: 'Active' }]);
     assert.equal(readAsync, 'set-active-123');

@@ -5,7 +5,8 @@ from pathlib import Path
 # Đặt database test riêng biệt để không bao giờ ghi đè lên backend/data/quizfast.db thật
 TEST_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 TEST_DATA_DIR.mkdir(parents=True, exist_ok=True)
-TEST_DB_PATH = TEST_DATA_DIR / "test_quizfast.db"
+# Concurrent pytest processes must not unlink each other's database.
+TEST_DB_PATH = TEST_DATA_DIR / f"test_quizfast_{os.getpid()}.db"
 if TEST_DB_PATH.exists():
     try:
         TEST_DB_PATH.unlink()

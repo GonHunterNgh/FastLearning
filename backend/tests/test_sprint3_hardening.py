@@ -220,7 +220,9 @@ def test_seed_admin_production_does_not_log_password(monkeypatch, caplog):
     monkeypatch.delenv("ADMIN_INITIAL_PASSWORD", raising=False)
 
     db = SessionLocal()
+    other_admin_ids = [uid for (uid,) in db.query(User.id).filter(User.role == 'admin', User.username != 'admin').all()]
     try:
+        db.query(User).filter(User.id.in_(other_admin_ids)).update({User.role: 'user'}, synchronize_session=False)
         db.query(User).filter(User.username == "admin").delete()
         db.commit()
 
@@ -235,6 +237,7 @@ def test_seed_admin_production_does_not_log_password(monkeypatch, caplog):
         for record in caplog.records:
             assert "Mật khẩu khởi tạo" not in record.message
     finally:
+        db.query(User).filter(User.id.in_(other_admin_ids)).update({User.role: 'admin'}, synchronize_session=False)
         # Khôi phục admin mặc định cho các test khác
         os.environ["ADMIN_INITIAL_PASSWORD"] = "123456789"
         monkeypatch.setattr(config, "is_production", False)

@@ -25,6 +25,18 @@ const FALLBACK_WORD_DISTRACTORS = [
 ];
 
 /**
+ * Chuẩn hóa chuỗi dùng chung cho dedupe nhiễu, chấm điểm và tra cứu giải thích sai
+ */
+export function normalizeQuizText(s) {
+  const base = String(s ?? '').trim().toLowerCase();
+  const cleaned = base
+    .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()?]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned || base;
+}
+
+/**
  * Trộn ngẫu nhiên mảng (Fisher-Yates shuffle)
  */
 function shuffleArray(array) {
@@ -96,13 +108,15 @@ export function generateQuiz(cards = [], options = {}) {
     if (targetType === 'multiple_choice') {
       // 1. TRẮC NGHIỆM 4 ĐÁP ÁN: 1 ĐÁNG ĐÚNG + 3 ĐÁP ÁN NHIỄU
       const correctDef = card.definition.trim();
-      const otherCards = validCards.filter((c) => c.id !== card.id && c.definition.trim() !== correctDef);
+      const otherCards = validCards.filter(
+        (c) => c.id !== card.id && normalizeQuizText(c.definition) !== normalizeQuizText(correctDef)
+      );
       const shuffledOthers = shuffleArray(otherCards);
 
       const distractorDefs = [];
       for (const other of shuffledOthers) {
         const t = other.definition.trim();
-        if (!distractorDefs.some((d) => d.text === t)) {
+        if (!distractorDefs.some((d) => normalizeQuizText(d.text) === normalizeQuizText(t))) {
           distractorDefs.push({ text: t, cardId: other.id });
         }
         if (distractorDefs.length >= 3) break;
@@ -112,7 +126,10 @@ export function generateQuiz(cards = [], options = {}) {
       let fallbackIdx = 0;
       while (distractorDefs.length < 3 && fallbackIdx < FALLBACK_DISTRACTORS.length) {
         const candidate = FALLBACK_DISTRACTORS[fallbackIdx++];
-        if (candidate !== correctDef && !distractorDefs.some((d) => d.text === candidate)) {
+        if (
+          normalizeQuizText(candidate) !== normalizeQuizText(correctDef) &&
+          !distractorDefs.some((d) => normalizeQuizText(d.text) === normalizeQuizText(candidate))
+        ) {
           distractorDefs.push({ text: candidate, cardId: null });
         }
       }
@@ -194,11 +211,11 @@ export function generateQuiz(cards = [], options = {}) {
       const otherWords = validCards
         .filter((c) => c.id !== card.id)
         .map((c) => ({ text: getTargetSpellingWord(c.term) || cleanTextForTTS(c.term), cardId: c.id }))
-        .filter((w) => w.text && w.text.toLowerCase() !== headword.toLowerCase());
+        .filter((w) => w.text && normalizeQuizText(w.text) !== normalizeQuizText(headword));
 
       const distractorWords = [];
       for (const w of shuffleArray(otherWords)) {
-        if (!distractorWords.some((d) => d.text === w.text)) {
+        if (!distractorWords.some((d) => normalizeQuizText(d.text) === normalizeQuizText(w.text))) {
           distractorWords.push(w);
         }
         if (distractorWords.length >= 3) break;
@@ -207,7 +224,10 @@ export function generateQuiz(cards = [], options = {}) {
       let fbWordIdx = 0;
       while (distractorWords.length < 3 && fbWordIdx < FALLBACK_WORD_DISTRACTORS.length) {
         const cand = FALLBACK_WORD_DISTRACTORS[fbWordIdx++];
-        if (cand.toLowerCase() !== headword.toLowerCase() && !distractorWords.some((d) => d.text === cand)) {
+        if (
+          normalizeQuizText(cand) !== normalizeQuizText(headword) &&
+          !distractorWords.some((d) => normalizeQuizText(d.text) === normalizeQuizText(cand))
+        ) {
           distractorWords.push({ text: cand, cardId: null });
         }
       }
@@ -273,8 +293,8 @@ export function checkAnswer(question, answer) {
   }
 
   // multiple_choice hoặc fill_blank
-  const normalizedUser = String(answer ?? '').trim().toLowerCase();
-  const normalizedExpected = String(correctAnswer ?? '').trim().toLowerCase();
+  const normalizedUser = normalizeQuizText(answer);
+  const normalizedExpected = normalizeQuizText(correctAnswer);
 
   const isCorrect = normalizedUser === normalizedExpected;
 
@@ -311,7 +331,7 @@ export function explainWrongAnswer(question = {}, userAnswer = '', cards = []) {
   let tfNote = '';
 
   if (q.type === 'multiple_choice' || q.type === 'fill_blank') {
-    const opt = (q.options || []).find((o) => String(o.text) === userAns);
+    const opt = (q.options || []).find((o) => normalizeQuizText(o.text) === normalizeQuizText(userAns));
     const owner = findCardById(cards, opt && opt.cardId);
     if (owner && owner.id !== myCardId) {
       userExtra =

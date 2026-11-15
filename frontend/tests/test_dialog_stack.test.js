@@ -17,7 +17,7 @@ test('modalRegistry defines MODAL_IDS and components for all standard modals', a
   assert.ok(MODAL_IDS.FEEDBACK, 'MODAL_IDS.FEEDBACK must exist');
   assert.ok(MODAL_IDS.HANDS_FREE, 'MODAL_IDS.HANDS_FREE must exist');
   assert.ok(MODAL_IDS.ANALYTICS, 'MODAL_IDS.ANALYTICS must exist');
-  assert.ok(MODAL_IDS.INSTALL_APP, 'MODAL_IDS.INSTALL_APP must exist');
+  assert.equal(MODAL_IDS.INSTALL_APP, undefined, 'INSTALL_APP removed from modalRegistry to prevent duplicate render (B65)');
 
   assert.ok(MODAL_COMPONENTS[MODAL_IDS.CREATE_SET], 'CreateSetModal component registered');
   assert.ok(MODAL_COMPONENTS[MODAL_IDS.SETTINGS], 'SettingsModal component registered');

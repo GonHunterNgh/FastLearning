@@ -392,3 +392,97 @@ def test_list_extension_sets_is_read_only_when_empty():
     assert data['defaultTarget']['setId'] is None
 
 
+def test_concurrent_pair_poll_two_sessions_exactly_one_token(auth_user):
+    import concurrent.futures
+    client1 = TestClient(app)
+    client2 = TestClient(app)
+
+    res_start = client1.post("/api/extension/pair/start")
+    code = res_start.json()["code"]
+    secret = res_start.json()["pair_secret"]
+
+    res_claim = client1.post(
+        "/api/extension/pair/claim",
+        headers={"Authorization": f"Bearer {auth_user['token']}"},
+        json={"code": code},
+    )
+    assert res_claim.status_code == 200
+
+    results = []
+    def do_poll(c):
+        return c.post("/api/extension/pair/poll", json={"code": code, "pair_secret": secret}).json()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+        f1 = executor.submit(do_poll, client1)
+        f2 = executor.submit(do_poll, client2)
+        results = [f1.result(), f2.result()]
+
+    statuses = [r.get("status") for r in results]
+    tokens = [r.get("access_token") for r in results if r.get("access_token")]
+
+    assert "ok" in statuses
+    assert "expired" in statuses
+    assert len(tokens) == 1, f"B39: Chỉ duy nhất 1 token được cấp khi race condition xảy ra, actual: {len(tokens)}"
+
+
+def test_pair_poll_unapproved_user_returns_expired():
+    client = TestClient(app)
+    db = SessionLocal()
+    unapproved = models.User(
+        username=f"unapproved_{int(time.time() * 1000)}",
+        hashed_password="fakehash",
+        is_approved=False,
+    )
+    db.add(unapproved)
+    db.commit()
+    db.refresh(unapproved)
+
+    from auth import create_access_token
+    token = create_access_token({"sub": str(unapproved.id), "username": unapproved.username, "role": "user", "tv": 0})
+    db.close()
+
+    res_start = client.post("/api/extension/pair/start")
+    code = res_start.json()["code"]
+    secret = res_start.json()["pair_secret"]
+
+    # Unapproved user attempts claim (should fail or claim with unapproved status)
+    # Direct DB assign to test pair_poll defense in depth
+    db = SessionLocal()
+    code_row = db.query(models.ExtensionPairCode).filter_by(code_hash=extension_routes._sha(code)).first()
+    code_row.user_id = unapproved.id
+    code_row.claimed_at = int(time.time())
+    db.commit()
+    db.close()
+
+    res_poll = client.post("/api/extension/pair/poll", json={"code": code, "pair_secret": secret})
+    assert res_poll.status_code == 200
+    assert res_poll.json()["status"] == "expired", "B39: User chưa được duyệt tuyệt đối không nhận được extension token"
+    assert "access_token" not in res_poll.json()
+
+
+def test_claim_fails_purge_expired_and_clear_on_success(auth_user):
+    client = TestClient(app)
+    now = int(time.time())
+    uid = auth_user["user_id"]
+
+    # Giả lập user 9999 có failures đã quá 900s
+    extension_routes._claim_fails[99999] = [now - 1000, now - 950]
+    # Giả lập auth_user có 2 lần nhập sai gần đây
+    extension_routes._claim_fails[uid] = [now - 50, now - 20]
+
+    # Bắt đầu mã pairing hợp lệ
+    res_start = client.post("/api/extension/pair/start")
+    code = res_start.json()["code"]
+
+    # Claim thành công
+    res_claim = client.post(
+        "/api/extension/pair/claim",
+        headers={"Authorization": f"Bearer {auth_user['token']}"},
+        json={"code": code},
+    )
+    assert res_claim.status_code == 200
+    assert res_claim.json()["ok"] is True
+
+    # B41: Key hết hạn 99999 phải bị purge, và uid phải được clear trên thành công
+    assert 99999 not in extension_routes._claim_fails, "B41: Key hết hạn phải được purge tự động"
+    assert uid not in extension_routes._claim_fails, "B41: Khi claim thành công phải xóa retry counters của user"

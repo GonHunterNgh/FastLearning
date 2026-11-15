@@ -1,6 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+function serializeMockKey(key, keyPath) {
+  if (Array.isArray(keyPath)) {
+    if (Array.isArray(key)) return JSON.stringify(key.map(String));
+    if (key && typeof key === 'object') {
+      return JSON.stringify(keyPath.map((k) => (key[k] !== undefined && key[k] !== null ? String(key[k]) : 'guest')));
+    }
+  } else if (key && typeof key === 'object') {
+    return String(key[keyPath]);
+  }
+  return typeof key === 'object' && key !== null ? JSON.stringify(key) : String(key);
+}
+
 /**
  * Mock In-Memory IndexedDB implementation for Node.js test environment
  */
@@ -30,6 +42,7 @@ function createMockIndexedDB() {
               name: storeName,
               keyPath: options.keyPath || 'id',
               records: new Map(),
+              createIndex() { return {}; },
             };
             this._storesMap.set(storeName, storeData);
             return storeData;
@@ -61,7 +74,8 @@ function createMockIndexedDB() {
                   get(key) {
                     const req = { result: undefined, error: null, onsuccess: null, onerror: null };
                     queueMicrotask(() => {
-                      const record = storeData.records.get(key);
+                      const k = serializeMockKey(key, storeData.keyPath);
+                      const record = storeData.records.get(k);
                       req.result = record ? structuredClone(record) : undefined;
                       if (typeof req.onsuccess === 'function') {
                         req.onsuccess({ target: req });
@@ -82,14 +96,14 @@ function createMockIndexedDB() {
                   put(value) {
                     const req = { result: undefined, error: null, onsuccess: null, onerror: null };
                     queueMicrotask(() => {
-                      const key = value[storeData.keyPath];
-                      if (!key) {
+                      const k = serializeMockKey(value, storeData.keyPath);
+                      if (!k) {
                         req.error = new Error('DataError: No valid key');
                         if (typeof req.onerror === 'function') req.onerror({ target: req });
                         return;
                       }
-                      storeData.records.set(key, structuredClone(value));
-                      req.result = key;
+                      storeData.records.set(k, structuredClone(value));
+                      req.result = k;
                       if (typeof req.onsuccess === 'function') {
                         req.onsuccess({ target: req });
                       }
@@ -99,7 +113,8 @@ function createMockIndexedDB() {
                   delete(key) {
                     const req = { result: undefined, error: null, onsuccess: null, onerror: null };
                     queueMicrotask(() => {
-                      storeData.records.delete(key);
+                      const k = serializeMockKey(key, storeData.keyPath);
+                      storeData.records.delete(k);
                       if (typeof req.onsuccess === 'function') {
                         req.onsuccess({ target: req });
                       }
@@ -115,6 +130,44 @@ function createMockIndexedDB() {
                       }
                     });
                     return req;
+                  },
+                  openCursor() {
+                    const req = { result: null, error: null, onsuccess: null, onerror: null };
+                    const entries = Array.from(storeData.records.entries());
+                    let idx = 0;
+                    function step() {
+                      if (idx < entries.length) {
+                        const [curKey, curVal] = entries[idx];
+                        req.result = {
+                          key: curKey,
+                          value: structuredClone(curVal),
+                          continue() {
+                            idx++;
+                            queueMicrotask(step);
+                          },
+                        };
+                      } else {
+                        req.result = null;
+                      }
+                      if (typeof req.onsuccess === 'function') {
+                        req.onsuccess({ target: req });
+                      }
+                    }
+                    queueMicrotask(step);
+                    return req;
+                  },
+                  index(name) {
+                    return {
+                      get(lookupVal) {
+                        const req = { result: undefined, error: null, onsuccess: null, onerror: null };
+                        queueMicrotask(() => {
+                          const found = Array.from(storeData.records.values()).find((r) => r && r[name] === lookupVal);
+                          req.result = found ? structuredClone(found) : undefined;
+                          if (typeof req.onsuccess === 'function') req.onsuccess({ target: req });
+                        });
+                        return req;
+                      },
+                    };
                   },
                 };
               },
@@ -148,7 +201,12 @@ function createMockIndexedDB() {
 
       queueMicrotask(() => {
         if (isUpgradeNeeded && typeof openReq.onupgradeneeded === 'function') {
-          openReq.onupgradeneeded({ target: { result: db } });
+          openReq.onupgradeneeded({
+            target: {
+              result: db,
+              transaction: db.transaction(Array.from(db.objectStoreNames._stores), 'versionchange'),
+            },
+          });
         }
         if (typeof openReq.onsuccess === 'function') {
           openReq.onsuccess({ target: openReq });
@@ -261,9 +319,9 @@ test('IndexedDbStore Test Suite (Phase 2)', async (t) => {
     assert.equal(isIndexedDBSupported(), true);
     assert.equal(isIndexedDBAvailable(), true);
     assert.equal(DB_NAME, 'quizfast_user_data_v2');
-    assert.equal(DB_VERSION, 1);
-    assert.equal(SETS_STORE, 'sets');
-    assert.equal(FOLDERS_STORE, 'folders');
+    assert.equal(DB_VERSION, 2);
+    assert.equal(SETS_STORE, 'user_sets');
+    assert.equal(FOLDERS_STORE, 'user_folders');
     assert.equal(METADATA_STORE, 'metadata');
     assert.equal(BROADCAST_CHANNEL_NAME, 'quizfast_storage_sync');
   });
@@ -272,8 +330,10 @@ test('IndexedDbStore Test Suite (Phase 2)', async (t) => {
     const db = await openDatabase();
     assert.ok(db, 'db should open successfully');
     assert.equal(db.name, 'quizfast_user_data_v2');
-    assert.ok(db.objectStoreNames.contains('sets'), 'Should contain "sets" store');
-    assert.ok(db.objectStoreNames.contains('folders'), 'Should contain "folders" store');
+    assert.ok(db.objectStoreNames.contains('user_sets'), 'Should contain "user_sets" store');
+    assert.ok(db.objectStoreNames.contains('user_folders'), 'Should contain "user_folders" store');
+    assert.ok(db.objectStoreNames.contains('sets'), 'Should contain legacy "sets" store');
+    assert.ok(db.objectStoreNames.contains('folders'), 'Should contain legacy "folders" store');
     assert.ok(db.objectStoreNames.contains('metadata'), 'Should contain "metadata" store');
 
     // MUSE C1 RULE CHECK: app_settings MUST NOT exist in IndexedDB
@@ -451,7 +511,9 @@ test('IndexedDbStore Test Suite (Phase 2)', async (t) => {
       let fallbackRan = false;
       const fallbackRes = await withStorageLock('no_lock', async (lock) => {
         fallbackRan = true;
-        assert.equal(lock, null);
+        assert.equal(lock.mode, 'idb-lease');
+        assert.equal(lock.name, 'no_lock');
+        assert.ok(lock.nonce);
         return 'fallback_value';
       });
       assert.equal(fallbackRan, true);
@@ -551,7 +613,7 @@ test('IndexedDbStore Test Suite (Phase 2)', async (t) => {
     let all = await getAllSets();
     assert.equal(all.length, 2);
 
-    const cleared = await clearStore('sets');
+    const cleared = await clearStore(SETS_STORE);
     assert.equal(cleared, true);
 
     all = await getAllSets();

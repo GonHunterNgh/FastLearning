@@ -140,9 +140,11 @@ export function maskTargetWordInSentence(sentence = '', targetWord = '') {
   const cleanTarget = targetWord.toLowerCase().trim();
   if (!cleanTarget) return sentence;
 
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
   try {
-    // 1. Ưu tiên khớp chính xác nguyên mẫu hoặc cụm từ (Word Boundary)
-    const exactRegex = new RegExp(`\\b${cleanTarget}\\b`, 'gi');
+    // 1. Khớp chính xác target với word boundary an toàn cho ký tự đặc biệt (dấu câu/ngoặc/ký hiệu)
+    const exactRegex = new RegExp(`(?<![a-zA-Z0-9])${esc(cleanTarget)}(?![a-zA-Z0-9])`, 'gi');
     if (exactRegex.test(sentence)) {
       return sentence.replace(exactRegex, '[ _____ ]');
     }
@@ -150,7 +152,7 @@ export function maskTargetWordInSentence(sentence = '', targetWord = '') {
     // 2. Với từ đơn dài > 4 ký tự, thử các dạng biến thể thì tiếng Anh chuẩn (s, es, ed, ing, d)
     const firstWord = cleanTarget.split(' ')[0];
     if (firstWord.length > 4) {
-      const inflectedRegex = new RegExp(`\\b${firstWord}(?:s|es|ed|ing|d)?\\b`, 'gi');
+      const inflectedRegex = new RegExp(`(?<![a-zA-Z0-9])${esc(firstWord)}(?:s|es|ed|ing|d)?(?![a-zA-Z0-9])`, 'gi');
       if (inflectedRegex.test(sentence)) {
         return sentence.replace(inflectedRegex, '[ _____ ]');
       }

@@ -15,8 +15,8 @@ test('L1: App.jsx handles share params idempotently and cleans up URL', () => {
     'App.jsx should use a ref to track whether share params have been handled'
   );
   assert.ok(
-    appJsx.includes('replaceState'),
-    'App.jsx should clean up query params via window.history.replaceState'
+    appJsx.includes('historyAdapter.replaceUrl('),
+    'App.jsx should clean up query params through the history adapter'
   );
 });
 

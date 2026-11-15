@@ -8,6 +8,7 @@ globalThis.localStorage = {
   removeItem: (k) => store.delete(k),
 };
 store.set('quizfast_token_v1', 'test-token');
+store.set('quizfast_user_v1', JSON.stringify({ id: 'u1', username: 'learner' }));
 
 const fetchCalls = [];
 globalThis.fetch = async (url, options = {}) => {
@@ -27,6 +28,7 @@ const {
   clearAuthSession,
   flushSyncUserData,
 } = await import('../src/services/auth.js');
+const { addDeletedSetId } = await import('../src/services/storage.js');
 
 const setA = {
   id: 'set-a',
@@ -68,11 +70,22 @@ test('TDD: chỉ 1 set đổi -> payload chứa đúng set đó', async () => {
 });
 
 test('TDD: xóa 1 set -> payload mang deleted_set_ids, không gửi lại nội dung', async () => {
+  store.set('quizlet_deleted_set_ids_v1', JSON.stringify(['foreign-global-set']));
+  addDeletedSetId('set-b', 'u1');
   await syncUserData([changedA], [], { immediate: true });
   assert.equal(fetchCalls.length, 3);
   const body = JSON.parse(fetchCalls[2].options.body);
   assert.deepEqual(body.deleted_set_ids, ['set-b']);
   assert.deepEqual(body.sets, []);
+});
+
+test('B17: omitting a set without deletion intent does NOT delete it from cloud', async () => {
+  store.delete('quizlet_deleted_set_ids_v1');
+  store.delete('quizfast_deleted_sets_u_u1');
+  const deltaCallsBefore = fetchCalls.filter((c) => c.url === '/api/sync/delta').length;
+  await syncUserData([changedA], [], { immediate: true });
+  const deltaCallsAfter = fetchCalls.filter((c) => c.url === '/api/sync/delta').length;
+  assert.equal(deltaCallsAfter, deltaCallsBefore, 'Omitted set without tombstone must not emit deletion');
 });
 
 test('TDD: fetchUserData nạp snapshot -> sync kế tiếp với cùng data không gửi gì', async () => {
@@ -250,6 +263,7 @@ test('TDD: refreshToken gọi /api/auth/refresh và cập nhật token mới và
 
 test('409 refresh merges remote import with local edit and sends matching revision', async () => {
   store.set('quizfast_token_v1','merge-test');
+  store.set('quizfast_user_v1', JSON.stringify({ id: 'u1', username: 'learner' }));
   const base={sets:[{id:'merge',title:'S',cards:[{id:'a',term:'A'}]}],folders:[],setRevisions:{merge:'v1'},folderRevisions:{}};
   const remote={...base,sets:[{id:'merge',title:'S',cards:[{id:'a',term:'A'},{id:'b',term:'B'}]}],setRevisions:{merge:'v2'}};
   let getCount=0;const writes=[];

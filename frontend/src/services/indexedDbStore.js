@@ -21,9 +21,13 @@
  */
 
 export const DB_NAME = 'quizfast_user_data_v2';
-export const DB_VERSION = 1;
-export const SETS_STORE = 'sets';
-export const FOLDERS_STORE = 'folders';
+export const DB_VERSION = 2;
+export const LEGACY_SETS_STORE = 'sets';
+export const LEGACY_FOLDERS_STORE = 'folders';
+export const SETS_STORE = 'user_sets';
+export const USER_SETS_STORE = 'user_sets';
+export const FOLDERS_STORE = 'user_folders';
+export const USER_FOLDERS_STORE = 'user_folders';
 export const METADATA_STORE = 'metadata';
 export const BROADCAST_CHANNEL_NAME = 'quizfast_storage_sync';
 export const BC_FALLBACK_KEY = 'quizfast_bc_fallback';
@@ -104,20 +108,126 @@ export function openDatabase() {
   }
 
   dbPromise = new Promise((resolve) => {
+    let isSettled = false;
+    let blockedTimer = null;
+
+    const cleanupBlockedTimer = () => {
+      if (blockedTimer) {
+        clearTimeout(blockedTimer);
+        blockedTimer = null;
+      }
+    };
+
     try {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
 
       request.onupgradeneeded = (event) => {
         try {
           const db = event.target.result;
-          if (!db.objectStoreNames.contains(SETS_STORE)) {
-            db.createObjectStore(SETS_STORE, { keyPath: 'id' });
+          const tx = event.target.transaction;
+
+          // Legacy stores (DB_VERSION 1)
+          if (!db.objectStoreNames.contains(LEGACY_SETS_STORE)) {
+            db.createObjectStore(LEGACY_SETS_STORE, { keyPath: 'id' });
           }
-          if (!db.objectStoreNames.contains(FOLDERS_STORE)) {
-            db.createObjectStore(FOLDERS_STORE, { keyPath: 'id' });
+          if (!db.objectStoreNames.contains(LEGACY_FOLDERS_STORE)) {
+            db.createObjectStore(LEGACY_FOLDERS_STORE, { keyPath: 'id' });
           }
           if (!db.objectStoreNames.contains(METADATA_STORE)) {
             db.createObjectStore(METADATA_STORE, { keyPath: 'key' });
+          }
+
+          // New owner-keyed stores with compound key ['user_id', 'id'] (DB_VERSION 2)
+          let newSetsStore = null;
+          if (!db.objectStoreNames.contains(SETS_STORE)) {
+            newSetsStore = db.createObjectStore(SETS_STORE, { keyPath: ['user_id', 'id'] });
+            if (typeof newSetsStore.createIndex === 'function') {
+              try { newSetsStore.createIndex('by_user', 'user_id', { unique: false }); } catch (_) {}
+              try { newSetsStore.createIndex('by_id', 'id', { unique: false }); } catch (_) {}
+            }
+          }
+          let newFoldersStore = null;
+          if (!db.objectStoreNames.contains(FOLDERS_STORE)) {
+            newFoldersStore = db.createObjectStore(FOLDERS_STORE, { keyPath: ['user_id', 'id'] });
+            if (typeof newFoldersStore.createIndex === 'function') {
+              try { newFoldersStore.createIndex('by_user', 'user_id', { unique: false }); } catch (_) {}
+              try { newFoldersStore.createIndex('by_id', 'id', { unique: false }); } catch (_) {}
+            }
+          }
+
+          // Versionchange migration: copy legacy stores to new stores
+          // row.user_id preserved; absent owner treated as 'guest' (never current user)
+          // Keep legacy stores untouched as recovery source, never use them for ordinary writes after upgrade
+          try {
+            if (tx && db.objectStoreNames.contains(LEGACY_SETS_STORE) && db.objectStoreNames.contains(SETS_STORE)) {
+              const legStore = tx.objectStore(LEGACY_SETS_STORE);
+              const targetStore = tx.objectStore(SETS_STORE);
+              if (typeof legStore.openCursor === 'function') {
+                const curReq = legStore.openCursor();
+                curReq.onsuccess = (e) => {
+                  const cursor = e.target.result;
+                  if (cursor) {
+                    const row = cursor.value;
+                    if (row && row.id) {
+                      const owner = row.user_id !== undefined && row.user_id !== null && String(row.user_id).trim() !== ''
+                        ? String(row.user_id)
+                        : 'guest';
+                      targetStore.put({ ...row, user_id: owner });
+                    }
+                    cursor.continue();
+                  }
+                };
+              } else if (typeof legStore.getAll === 'function') {
+                const allReq = legStore.getAll();
+                allReq.onsuccess = () => {
+                  const items = Array.isArray(allReq.result) ? allReq.result : [];
+                  for (const row of items) {
+                    if (row && row.id) {
+                      const owner = row.user_id !== undefined && row.user_id !== null && String(row.user_id).trim() !== ''
+                        ? String(row.user_id)
+                        : 'guest';
+                      targetStore.put({ ...row, user_id: owner });
+                    }
+                  }
+                };
+              }
+            }
+
+            if (tx && db.objectStoreNames.contains(LEGACY_FOLDERS_STORE) && db.objectStoreNames.contains(FOLDERS_STORE)) {
+              const legStore = tx.objectStore(LEGACY_FOLDERS_STORE);
+              const targetStore = tx.objectStore(FOLDERS_STORE);
+              if (typeof legStore.openCursor === 'function') {
+                const curReq = legStore.openCursor();
+                curReq.onsuccess = (e) => {
+                  const cursor = e.target.result;
+                  if (cursor) {
+                    const row = cursor.value;
+                    if (row && row.id) {
+                      const owner = row.user_id !== undefined && row.user_id !== null && String(row.user_id).trim() !== ''
+                        ? String(row.user_id)
+                        : 'guest';
+                      targetStore.put({ ...row, user_id: owner });
+                    }
+                    cursor.continue();
+                  }
+                };
+              } else if (typeof legStore.getAll === 'function') {
+                const allReq = legStore.getAll();
+                allReq.onsuccess = () => {
+                  const items = Array.isArray(allReq.result) ? allReq.result : [];
+                  for (const row of items) {
+                    if (row && row.id) {
+                      const owner = row.user_id !== undefined && row.user_id !== null && String(row.user_id).trim() !== ''
+                        ? String(row.user_id)
+                        : 'guest';
+                      targetStore.put({ ...row, user_id: owner });
+                    }
+                  }
+                };
+              }
+            }
+          } catch (migErr) {
+            console.warn('[indexedDbStore] Legacy data migration error:', migErr);
           }
         } catch (upgradeErr) {
           console.warn('[indexedDbStore] onupgradeneeded error:', upgradeErr);
@@ -125,7 +235,20 @@ export function openDatabase() {
       };
 
       request.onsuccess = () => {
+        cleanupBlockedTimer();
         const db = request.result;
+
+        if (isSettled) {
+          // B37: Late onsuccess after blocked timeout settled: close connection immediately
+          // to avoid leaking singleton or falsely ready state
+          console.warn('[indexedDbStore] Late onsuccess received after timeout, closing connection');
+          try {
+            db.close();
+          } catch (_) {}
+          return;
+        }
+
+        isSettled = true;
         db.onclose = () => {
           dbPromise = null;
         };
@@ -140,16 +263,33 @@ export function openDatabase() {
       };
 
       request.onerror = (event) => {
-        console.warn('[indexedDbStore] open error:', request.error || event);
-        isIdbAvailable = false;
-        dbPromise = null;
-        resolve(null);
+        cleanupBlockedTimer();
+        if (!isSettled) {
+          isSettled = true;
+          console.warn('[indexedDbStore] open error:', request.error || event);
+          isIdbAvailable = false;
+          dbPromise = null;
+          resolve(null);
+        }
       };
 
       request.onblocked = () => {
         console.warn('[indexedDbStore] open blocked by another tab');
+        if (!blockedTimer && !isSettled) {
+          // B37: Settle blocked open with bounded timeout (2000ms) and fallback
+          blockedTimer = setTimeout(() => {
+            if (!isSettled) {
+              isSettled = true;
+              console.warn('[indexedDbStore] open blocked timeout exceeded, settling with null fallback');
+              isIdbAvailable = false;
+              dbPromise = null;
+              resolve(null);
+            }
+          }, 2000);
+        }
       };
     } catch (err) {
+      cleanupBlockedTimer();
       // Bắt các ngoại lệ đồng bộ ném ra trong Safari Private Browsing hoặc SecurityError
       console.warn('[indexedDbStore] openDatabase exception (Safari private fallback):', err);
       isIdbAvailable = false;
@@ -246,88 +386,143 @@ export function setStorageMode(mode) {
    ========================================================================== */
 
 /**
- * Khóa mềm đa tab qua LocalStorage Heartbeat (Fallback cho Safari < 16 hoặc Node tests)
+ * Khóa nguyên tử đa tab qua IndexedDB metadata store readwrite tx (A2 / Ticket 14)
+ * - Sử dụng metadata store sẵn có với record có cấu trúc { key: 'lock_' + name, nonce, expiresAt }
+ * - Nonce ngẫu nhiên cho mỗi lần acquisition (không dựa vào TAB_ID reentrancy)
+ * - Kiểm tra hết hạn và chiếm quyền sở hữu nguyên tử trong 1 transaction readwrite
+ * - Heartbeat gia hạn lease trong lúc callback chạy
+ * - Chỉ release khi token khớp chính xác (non-owner release không xóa lease)
+ * - Timeout fail-closed ném ngoại lệ
+ * - Khi IDB không khả dụng (Safari private / SecurityError), ném explicit LOCK_UNAVAILABLE error
  * @param {string} lockName
  * @param {Function} callback
  * @param {Object} [options]
  * @param {number} [options.timeoutMs=5000]
  * @param {number} [options.pollIntervalMs=40]
+ * @param {number} [options.leaseDurationMs=4000]
  * @returns {Promise<any>}
  */
-async function acquireSoftLock(lockName, callback, { timeoutMs = 5000, pollIntervalMs = 40 } = {}) {
-  if (typeof localStorage === 'undefined') {
-    return await callback(null);
+export async function acquireIdbLeaseLock(lockName, callback, { timeoutMs = 5000, pollIntervalMs = 40, leaseDurationMs = 4000 } = {}) {
+  const db = await openDatabase();
+  if (!db) {
+    const err = new Error(`[indexedDbStore] Storage lock unavailable for '${lockName}': IndexedDB not available`);
+    err.code = 'LOCK_UNAVAILABLE';
+    throw err;
   }
 
-  const key = SOFT_LOCK_PREFIX + lockName;
+  const metaKey = `lock_${lockName}`;
+  const nonce = 'nonce_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now();
   const startTime = Date.now();
   let acquired = false;
   let heartbeatTimer = null;
 
-  try {
-    while (Date.now() - startTime < timeoutMs) {
-      const now = Date.now();
-      const raw = localStorage.getItem(key);
-      let isFree = true;
+  const tryClaim = () => {
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(METADATA_STORE, 'readwrite');
+        const store = tx.objectStore(METADATA_STORE);
+        const req = store.get(metaKey);
 
-      if (raw) {
-        try {
-          const parsed = JSON.parse(raw);
-          if (parsed && parsed.expiresAt && parsed.expiresAt > now && parsed.tabId !== TAB_ID) {
-            isFree = false;
-          }
-        } catch (_) {
-          isFree = true;
-        }
-      }
+        req.onsuccess = () => {
+          const existing = req.result;
+          const now = Date.now();
+          let isFree = false;
 
-      if (isFree) {
-        localStorage.setItem(key, JSON.stringify({ tabId: TAB_ID, expiresAt: now + 4000 }));
-        acquired = true;
-        break;
-      }
-
-      await new Promise((r) => setTimeout(r, pollIntervalMs));
-    }
-
-    if (acquired) {
-      heartbeatTimer = setInterval(() => {
-        try {
-          const raw = localStorage.getItem(key);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed && parsed.tabId === TAB_ID) {
-              localStorage.setItem(key, JSON.stringify({ tabId: TAB_ID, expiresAt: Date.now() + 4000 }));
+          if (!existing) {
+            isFree = true;
+          } else {
+            const record = existing.value !== undefined ? existing.value : existing;
+            const expiresAt = record?.expiresAt || 0;
+            if (expiresAt <= now) {
+              isFree = true; // Lease đã hết hạn, ứng viên mới được quyền chiếm
             }
           }
-        } catch (_) {}
-      }, 1500);
-    } else {
-      console.warn(`[indexedDbStore] Soft lock timeout for '${lockName}', proceeding without lock.`);
-    }
 
-    return await callback({ name: lockName, mode: 'soft' });
+          if (isFree) {
+            const leaseRecord = {
+              key: metaKey,
+              value: { nonce, expiresAt: now + leaseDurationMs, acquiredAt: now },
+              updatedAt: now,
+            };
+            store.put(leaseRecord);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+            tx.onabort = () => resolve(false);
+          } else {
+            tx.oncomplete = () => resolve(false);
+            tx.onerror = () => resolve(false);
+            tx.onabort = () => resolve(false);
+          }
+        };
+
+        req.onerror = () => resolve(false);
+        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  };
+
+  while (Date.now() - startTime < timeoutMs) {
+    acquired = await tryClaim();
+    if (acquired) break;
+    await new Promise((r) => setTimeout(r, pollIntervalMs));
+  }
+
+  if (!acquired) {
+    console.warn(`[indexedDbStore] IDB lease lock timeout for '${lockName}', failing closed.`);
+    const err = new Error(`[indexedDbStore] Storage lock timeout for '${lockName}': lock held by another context`);
+    err.code = 'LOCK_TIMEOUT';
+    throw err;
+  }
+
+  // Heartbeat gia hạn lease định kỳ khi callback chạy
+  heartbeatTimer = setInterval(async () => {
+    try {
+      const tx = db.transaction(METADATA_STORE, 'readwrite');
+      const store = tx.objectStore(METADATA_STORE);
+      const req = store.get(metaKey);
+      req.onsuccess = () => {
+        const rec = req.result;
+        const val = rec?.value !== undefined ? rec.value : rec;
+        if (val && val.nonce === nonce) {
+          store.put({
+            key: metaKey,
+            value: { nonce, expiresAt: Date.now() + leaseDurationMs, acquiredAt: val.acquiredAt },
+            updatedAt: Date.now(),
+          });
+        }
+      };
+    } catch (_) {}
+  }, Math.max(500, Math.floor(leaseDurationMs / 3)));
+
+  try {
+    return await callback({ name: lockName, mode: 'idb-lease', nonce });
   } finally {
     if (heartbeatTimer) {
       clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
     }
-    if (acquired) {
-      try {
-        const raw = localStorage.getItem(key);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && parsed.tabId === TAB_ID) {
-            localStorage.removeItem(key);
-          }
+    // Giải phóng lease nếu và chỉ nếu token nonce khớp chính xác
+    try {
+      const tx = db.transaction(METADATA_STORE, 'readwrite');
+      const store = tx.objectStore(METADATA_STORE);
+      const req = store.get(metaKey);
+      req.onsuccess = () => {
+        const rec = req.result;
+        const val = rec?.value !== undefined ? rec.value : rec;
+        if (val && val.nonce === nonce) {
+          store.delete(metaKey);
         }
-      } catch (_) {}
-    }
+      };
+    } catch (_) {}
   }
 }
 
 /**
  * Thực thi callback an toàn bên trong Web Lock nếu trình duyệt hỗ trợ
- * Nếu không hỗ trợ (Safari < 16), tự động chuyển sang Soft-Lock Heartbeat qua LocalStorage
+ * Nếu không hỗ trợ (Safari < 16 hoặc Node tests), tự động chuyển sang IDB Lease Lock nguyên tử
  * @param {string} lockName
  * @param {Function} callback - (lock) => Promise<any>
  * @param {Object} [options]
@@ -344,18 +539,24 @@ export async function withStorageLock(lockName, callback, options = {}) {
     navigator.locks &&
     typeof navigator.locks.request === 'function'
   ) {
+    let callbackExecuted = false;
     try {
       return await navigator.locks.request(name, async (lock) => {
+        callbackExecuted = true;
         return await callback(lock);
       });
     } catch (err) {
-      console.warn('[indexedDbStore] Web Lock error, fallback to soft lock:', err);
-      return await acquireSoftLock(name, callback, options);
+      if (callbackExecuted) {
+        // Callback itself threw inside the Web Lock - do NOT rerun callback!
+        throw err;
+      }
+      console.warn('[indexedDbStore] Web Lock error, fallback to IDB lease lock:', err);
+      return await acquireIdbLeaseLock(name, callback, options);
     }
   }
 
-  // Fallback Safari < 16 & Node tests
-  return await acquireSoftLock(name, callback, options);
+  // Fallback Safari < 16 & Node tests: Atomic IDB lease lock via metadata store
+  return await acquireIdbLeaseLock(name, callback, options);
 }
 
 /**
@@ -515,6 +716,8 @@ export function computeSetsChecksum(sets = [], folders = []) {
     cardCount += cards.length;
 
     let setSrsCount = 0;
+    const cardSignatures = [];
+
     for (const card of cards) {
       if (!card) continue;
       const srs = card.srs;
@@ -527,14 +730,57 @@ export function computeSetsChecksum(sets = [], folders = []) {
         srsCardCount++;
         setSrsCount++;
       }
+
+      // F4 Canonical card content: id, term, definition, ipa, pos, example, example_vi, examples, srs
+      const term = (card.term || '').trim();
+      const def = (card.definition || '').trim();
+      const ipa = (card.ipa || card.phonetic || '').trim();
+      const pos = (card.pos || card.partOfSpeech || '').trim();
+      const example = (card.example || '').trim();
+      const exampleVi = (card.example_vi || card.exampleVi || card.example_trans || '').trim();
+      let examplesList = [];
+      if (Array.isArray(card.examples) && card.examples.length > 0) {
+        examplesList = card.examples
+          .map((e) => (typeof e === 'string' ? e : (e?.text || '')).trim())
+          .filter(Boolean);
+      }
+      const examplesStr = examplesList.join('|');
+      const srsStage = srs?.stage || 0;
+      const srsInterval = srs?.interval || 0;
+      const srsEase = srs?.easeFactor || srs?.factor || 0;
+      const srsNext = srs?.nextReviewDate || '';
+      const srsLast = srs?.lastReviewedDate || '';
+
+      cardSignatures.push(
+        `${card.id || ''}:${term}:${def}:${ipa}:${pos}:${example}:${exampleVi}:${examplesStr}:${srsStage}:${srsInterval}:${srsEase}:${srsNext}:${srsLast}`
+      );
     }
 
-    setSignatures.push(`${setId}:${cards.length}:${setSrsCount}:${set._rev || 0}`);
+    const title = (set.title || '').trim();
+    const desc = (set.description || '').trim();
+    const cardsJoined = cardSignatures.join(';');
+
+    // Known storage metadata (_rev, user_id, updatedAt) excluded from content hash
+    setSignatures.push(
+      `${setId}:${title}:${desc}:${cards.length}:${setSrsCount}:[${cardsJoined}]`
+    );
   }
 
   // Sắp xếp các chữ ký để đảm bảo FNV-1a hash có tính xác định tuyệt đối
   setSignatures.sort();
-  const combinedString = setSignatures.join(';');
+
+  // Folder canonical content: id, name, sorted setIds
+  const folderSignatures = [];
+  for (const folder of safeFolders) {
+    if (!folder) continue;
+    const folderId = folder.id || '';
+    const folderName = (folder.name || folder.title || '').trim();
+    const setIds = Array.isArray(folder.setIds) ? [...folder.setIds].sort().join(',') : '';
+    folderSignatures.push(`${folderId}:${folderName}:[${setIds}]`);
+  }
+  folderSignatures.sort();
+
+  const combinedString = setSignatures.join(';;') + '||' + folderSignatures.join(';;');
   const hash = fnv1a32(combinedString);
 
   // Kiểm tra tính toàn vẹn liên kết: folder.setIds ⊆ sets
@@ -570,12 +816,16 @@ export function computeSetsChecksum(sets = [], folders = []) {
  * @param {string|number|null} [userId=null]
  * @returns {Promise<Array>}
  */
-export async function getAllSets(userId = null) {
+export async function getAllSets(userId = null, options = {}) {
+  const throwOnError = Boolean(options && options.throwOnError);
   try {
     const db = await openDatabase();
-    if (!db) return [];
+    if (!db) {
+      if (throwOnError) throw new Error('[indexedDbStore] IndexedDB not available');
+      return [];
+    }
 
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       try {
         const tx = db.transaction(SETS_STORE, 'readonly');
         const store = tx.objectStore(SETS_STORE);
@@ -599,15 +849,24 @@ export async function getAllSets(userId = null) {
         };
         req.onerror = () => {
           console.warn('[indexedDbStore] getAllSets error:', req.error);
-          resolve([]);
+          if (throwOnError) {
+            reject(req.error || new Error('getAllSets request error'));
+          } else {
+            resolve([]);
+          }
         };
       } catch (err) {
         console.warn('[indexedDbStore] getAllSets tx error:', err);
-        resolve([]);
+        if (throwOnError) {
+          reject(err);
+        } else {
+          resolve([]);
+        }
       }
     });
   } catch (e) {
     console.warn('[indexedDbStore] getAllSets error:', e);
+    if (throwOnError) throw e;
     return [];
   }
 }
@@ -615,9 +874,10 @@ export async function getAllSets(userId = null) {
 /**
  * Lấy một bộ từ theo ID
  * @param {string} id
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<Object|null>}
  */
-export async function getSetById(id) {
+export async function getSetById(id, userId = null) {
   if (!id) return null;
   try {
     const db = await openDatabase();
@@ -627,15 +887,39 @@ export async function getSetById(id) {
       try {
         const tx = db.transaction(SETS_STORE, 'readonly');
         const store = tx.objectStore(SETS_STORE);
-        const req = store.get(id);
 
-        req.onsuccess = () => {
-          resolve(req.result || null);
-        };
-        req.onerror = () => {
-          console.warn('[indexedDbStore] getSetById error:', req.error);
-          resolve(null);
-        };
+        // If userId is provided, look up exact compound key [user_id, id]
+        if (userId !== null && userId !== undefined) {
+          const targetUid = String(userId);
+          const req = store.get([targetUid, id]);
+          req.onsuccess = () => {
+            const res = req.result || null;
+            if (res) {
+              resolve(res);
+            } else if (targetUid === 'guest') {
+              // Try absent user_id fallback
+              const allReq = store.getAll();
+              allReq.onsuccess = () => {
+                const all = allReq.result || [];
+                const found = all.find((s) => s && s.id === id && (!s.user_id || String(s.user_id) === 'guest'));
+                resolve(found || null);
+              };
+              allReq.onerror = () => resolve(null);
+            } else {
+              resolve(null);
+            }
+          };
+          req.onerror = () => resolve(null);
+        } else {
+          // If userId is not provided, find by id across store
+          const req = store.getAll();
+          req.onsuccess = () => {
+            const all = req.result || [];
+            const found = all.find((s) => s && s.id === id);
+            resolve(found || null);
+          };
+          req.onerror = () => resolve(null);
+        }
       } catch (err) {
         console.warn('[indexedDbStore] getSetById tx error:', err);
         resolve(null);
@@ -659,8 +943,10 @@ export async function putSet(set, userId = null) {
     console.warn('[indexedDbStore] putSet invalid set:', set);
     return false;
   }
-  const effectiveUid = userId !== null && userId !== undefined ? String(userId) : (set.user_id ? String(set.user_id) : null);
-  const setToSave = effectiveUid ? { ...set, user_id: effectiveUid } : { ...set };
+  const effectiveUid = userId !== null && userId !== undefined
+    ? String(userId)
+    : (set.user_id ? String(set.user_id) : 'guest');
+  const setToSave = { ...set, user_id: effectiveUid };
   try {
     const db = await openDatabase();
     if (!db) return false;
@@ -724,7 +1010,9 @@ export async function putSetWithRev(set, userId = null) {
   if (!set || typeof set !== 'object' || !set.id) {
     return false;
   }
-  const effectiveUid = userId !== null && userId !== undefined ? String(userId) : (set.user_id ? String(set.user_id) : null);
+  const effectiveUid = userId !== null && userId !== undefined
+    ? String(userId)
+    : (set.user_id ? String(set.user_id) : 'guest');
   try {
     const db = await openDatabase();
     if (!db) return false;
@@ -734,28 +1022,46 @@ export async function putSetWithRev(set, userId = null) {
         const tx = db.transaction(SETS_STORE, 'readwrite');
         const store = tx.objectStore(SETS_STORE);
 
-        const getReq = store.get(set.id);
+        const getReq = store.get([effectiveUid, set.id]);
         getReq.onsuccess = () => {
           const existing = getReq.result;
           const currentRev = (existing && existing._rev) || 0;
           const incomingRev = set._rev || 0;
 
-          // Nếu revision gửi đến cũ hơn revision hiện tại trong DB -> xung đột, từ chối
-          if (existing && incomingRev > 0 && incomingRev < currentRev) {
+          // B26: Reject stale or missing revision for existing versioned set
+          // If existing set has a revision (> 0), incoming revision must be >= currentRev.
+          // incomingRev=0 or missing is rejected for versioned set! Preserve insertion semantics when !existing.
+          if (existing && currentRev > 0 && incomingRev < currentRev) {
             console.warn(`[indexedDbStore] Revision conflict on set ${set.id}: incoming ${incomingRev} < current ${currentRev}`);
             if (!resolved) {
               resolved = true;
               resolve(false);
             }
             if (typeof tx.abort === 'function') {
-              tx.abort();
+              try { tx.abort(); } catch (_) {}
             }
             return;
           }
 
+          // Owner matching verification: if existing belongs to another user, reject!
+          if (existing && existing.user_id) {
+            const existingUid = String(existing.user_id);
+            if (existingUid !== effectiveUid) {
+              console.warn(`[indexedDbStore] Owner mismatch on set ${set.id}: existing ${existingUid} vs target ${effectiveUid}`);
+              if (!resolved) {
+                resolved = true;
+                resolve(false);
+              }
+              if (typeof tx.abort === 'function') {
+                try { tx.abort(); } catch (_) {}
+              }
+              return;
+            }
+          }
+
           const setToSave = {
             ...set,
-            ...(effectiveUid ? { user_id: effectiveUid } : {}),
+            user_id: effectiveUid,
             _rev: Math.max(currentRev, incomingRev) + 1,
             updatedAt: Date.now(),
           };
@@ -815,39 +1121,35 @@ export async function putAllSets(sets, { clearFirst = false, userId = null } = {
       try {
         const tx = db.transaction(SETS_STORE, 'readwrite');
         const store = tx.objectStore(SETS_STORE);
-        const targetUid = userId !== null && userId !== undefined ? String(userId) : null;
+        const targetUid = userId !== null && userId !== undefined ? String(userId) : 'guest';
 
         const writeSets = () => {
           for (const set of sets) {
             if (set && set.id) {
-              const setToPut = targetUid ? { ...set, user_id: targetUid } : set;
+              const setToPut = { ...set, user_id: targetUid };
               store.put(setToPut);
             }
           }
         };
 
         if (clearFirst) {
-          if (targetUid) {
-            // Targeted clearing: chỉ xóa bộ từ thuộc user này
-            const getAllReq = store.getAll();
-            getAllReq.onsuccess = () => {
-              const items = Array.isArray(getAllReq.result) ? getAllReq.result : [];
-              for (const item of items) {
-                if (item && item.id) {
-                  const itemUid = item.user_id ? String(item.user_id) : 'guest';
-                  if (itemUid === targetUid) {
-                    store.delete(item.id);
-                  }
+          // Targeted clearing: chỉ xóa bộ từ thuộc user này qua compound key
+          const getAllReq = store.getAll();
+          getAllReq.onsuccess = () => {
+            const items = Array.isArray(getAllReq.result) ? getAllReq.result : [];
+            for (const item of items) {
+              if (item && item.id) {
+                const itemUid = item.user_id ? String(item.user_id) : 'guest';
+                if (itemUid === targetUid) {
+                  store.delete([targetUid, item.id]);
                 }
               }
-              writeSets();
-            };
-          } else {
-            if (typeof store.clear === 'function') {
-              store.clear();
             }
             writeSets();
-          }
+          };
+          getAllReq.onerror = () => {
+            writeSets();
+          };
         } else {
           writeSets();
         }
@@ -892,9 +1194,10 @@ export async function putAllSets(sets, { clearFirst = false, userId = null } = {
 /**
  * Xóa một bộ từ theo ID
  * @param {string} id
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<boolean>}
  */
-export async function deleteSet(id) {
+export async function deleteSet(id, userId = null) {
   if (!id) return false;
   try {
     const db = await openDatabase();
@@ -904,15 +1207,31 @@ export async function deleteSet(id) {
       try {
         const tx = db.transaction(SETS_STORE, 'readwrite');
         const store = tx.objectStore(SETS_STORE);
-        const req = store.delete(id);
-
         let resolved = false;
-        req.onsuccess = () => {
-          if (typeof tx.oncomplete === 'undefined' && !resolved) {
-            resolved = true;
-            resolve(true);
-          }
-        };
+        if (userId !== null && userId !== undefined) {
+          const req = store.delete([String(userId), id]);
+          req.onsuccess = () => {
+            if (typeof tx.oncomplete === 'undefined' && !resolved) {
+              resolved = true;
+              resolve(true);
+            }
+          };
+        } else {
+          const req = store.getAll();
+          req.onsuccess = () => {
+            const all = req.result || [];
+            for (const item of all) {
+              if (item && item.id === id) {
+                store.delete([String(item.user_id || 'guest'), id]);
+              }
+            }
+            if (typeof tx.oncomplete === 'undefined' && !resolved) {
+              resolved = true;
+              resolve(true);
+            }
+          };
+        }
+
         tx.oncomplete = () => {
           if (!resolved) {
             resolved = true;
@@ -938,18 +1257,21 @@ export async function deleteSet(id) {
 
 /**
  * A5: Xóa bộ từ nguyên tử liên store (Atomic Cross-Store Delete)
- * Trong 1 transaction duy nhất spanning [sets, folders, metadata]:
+ * Trong 1 transaction duy nhất spanning [user_sets, user_folders, metadata]:
  * - Xóa set khỏi setsStore
- * - Gỡ setId khỏi mọi folder trong foldersStore
- * - Xóa active_set_id trong metadataStore nếu đang trỏ vào set này
+ * - Gỡ setId khỏi mọi folder trong foldersStore thuộc đúng owner
+ * - Xóa active_set_id trong metadataStore nếu đang trỏ vào set này của đúng owner
  * @param {string} setId
+ * @param {string|number|null} [userId=null]
  * @returns {Promise<boolean>}
  */
-export async function atomicDeleteSet(setId) {
+export async function atomicDeleteSet(setId, userId = null) {
   if (!setId) return false;
   try {
     const db = await openDatabase();
     if (!db) return false;
+
+    const targetUid = userId !== null && userId !== undefined ? String(userId) : 'guest';
 
     return new Promise((resolve) => {
       try {
@@ -958,34 +1280,49 @@ export async function atomicDeleteSet(setId) {
         const foldersStore = tx.objectStore(FOLDERS_STORE);
         const metadataStore = tx.objectStore(METADATA_STORE);
 
-        // 1. Xóa set
-        setsStore.delete(setId);
+        // 1. Xóa set của đúng owner
+        setsStore.delete([targetUid, setId]);
 
-        // 2. Gỡ setId khỏi các folder
+        // 2. Gỡ setId khỏi các folder của đúng owner
         const foldersReq = foldersStore.getAll();
         foldersReq.onsuccess = () => {
           const folders = Array.isArray(foldersReq.result) ? foldersReq.result : [];
           for (const folder of folders) {
             if (folder && Array.isArray(folder.setIds) && folder.setIds.includes(setId)) {
-              const updatedFolder = {
-                ...folder,
-                setIds: folder.setIds.filter((id) => id !== setId),
-                updatedAt: Date.now(),
-              };
-              foldersStore.put(updatedFolder);
+              const folderUid = folder.user_id ? String(folder.user_id) : 'guest';
+              if (folderUid === targetUid) {
+                const updatedFolder = {
+                  ...folder,
+                  setIds: folder.setIds.filter((id) => id !== setId),
+                  updatedAt: Date.now(),
+                };
+                foldersStore.put(updatedFolder);
+              }
             }
           }
         };
 
-        // 3. Xóa active_set_id trong metadata nếu trùng
-        const metaReq = metadataStore.get('active_set_id');
+        // 3. Xóa active_set trong metadata nếu trùng của đúng owner
+        const metaKey = `active_set_${targetUid}`;
+        const metaReq = metadataStore.get(metaKey);
         metaReq.onsuccess = () => {
           const rec = metaReq.result;
-          const currentActive = rec && typeof rec === 'object' ? rec.value : rec;
+          const currentActive = rec && typeof rec === 'object' && 'value' in rec ? rec.value : rec;
           if (currentActive === setId) {
-            metadataStore.delete('active_set_id');
+            metadataStore.delete(metaKey);
           }
         };
+
+        if (targetUid === 'guest') {
+          const legacyMetaReq = metadataStore.get('active_set_id');
+          legacyMetaReq.onsuccess = () => {
+            const rec = legacyMetaReq.result;
+            const currentActive = rec && typeof rec === 'object' && 'value' in rec ? rec.value : rec;
+            if (currentActive === setId) {
+              metadataStore.delete('active_set_id');
+            }
+          };
+        }
 
         let resolved = false;
         tx.oncomplete = () => {
@@ -1027,12 +1364,16 @@ export async function atomicDeleteSet(setId) {
  * @param {string|number|null} [userId=null]
  * @returns {Promise<Array>}
  */
-export async function getAllFolders(userId = null) {
+export async function getAllFolders(userId = null, options = {}) {
+  const throwOnError = Boolean(options && options.throwOnError);
   try {
     const db = await openDatabase();
-    if (!db) return [];
+    if (!db) {
+      if (throwOnError) throw new Error('[indexedDbStore] IndexedDB not available');
+      return [];
+    }
 
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       try {
         const tx = db.transaction(FOLDERS_STORE, 'readonly');
         const store = tx.objectStore(FOLDERS_STORE);
@@ -1056,15 +1397,24 @@ export async function getAllFolders(userId = null) {
         };
         req.onerror = () => {
           console.warn('[indexedDbStore] getAllFolders error:', req.error);
-          resolve([]);
+          if (throwOnError) {
+            reject(req.error || new Error('getAllFolders request error'));
+          } else {
+            resolve([]);
+          }
         };
       } catch (err) {
         console.warn('[indexedDbStore] getAllFolders tx error:', err);
-        resolve([]);
+        if (throwOnError) {
+          reject(err);
+        } else {
+          resolve([]);
+        }
       }
     });
   } catch (e) {
     console.warn('[indexedDbStore] getAllFolders error:', e);
+    if (throwOnError) throw e;
     return [];
   }
 }
@@ -1087,39 +1437,35 @@ export async function putAllFolders(folders, { clearFirst = false, userId = null
       try {
         const tx = db.transaction(FOLDERS_STORE, 'readwrite');
         const store = tx.objectStore(FOLDERS_STORE);
-        const targetUid = userId !== null && userId !== undefined ? String(userId) : null;
+        const targetUid = userId !== null && userId !== undefined ? String(userId) : 'guest';
 
         const writeFolders = () => {
           for (const folder of folders) {
             if (folder && folder.id) {
-              const folderToPut = targetUid ? { ...folder, user_id: targetUid } : folder;
+              const folderToPut = { ...folder, user_id: targetUid };
               store.put(folderToPut);
             }
           }
         };
 
         if (clearFirst) {
-          if (targetUid) {
-            // Targeted clearing: chỉ xóa thư mục thuộc user này
-            const getAllReq = store.getAll();
-            getAllReq.onsuccess = () => {
-              const items = Array.isArray(getAllReq.result) ? getAllReq.result : [];
-              for (const item of items) {
-                if (item && item.id) {
-                  const itemUid = item.user_id ? String(item.user_id) : 'guest';
-                  if (itemUid === targetUid) {
-                    store.delete(item.id);
-                  }
+          // Targeted clearing: chỉ xóa thư mục thuộc user này qua compound key
+          const getAllReq = store.getAll();
+          getAllReq.onsuccess = () => {
+            const items = Array.isArray(getAllReq.result) ? getAllReq.result : [];
+            for (const item of items) {
+              if (item && item.id) {
+                const itemUid = item.user_id ? String(item.user_id) : 'guest';
+                if (itemUid === targetUid) {
+                  store.delete([targetUid, item.id]);
                 }
               }
-              writeFolders();
-            };
-          } else {
-            if (typeof store.clear === 'function') {
-              store.clear();
             }
             writeFolders();
-          }
+          };
+          getAllReq.onerror = () => {
+            writeFolders();
+          };
         } else {
           writeFolders();
         }
@@ -1300,10 +1646,16 @@ export async function clearStore(storeName) {
     const db = await openDatabase();
     if (!db) return false;
 
+    const actualName = db.objectStoreNames.contains(storeName)
+      ? storeName
+      : (storeName === 'sets' ? SETS_STORE : (storeName === 'folders' ? FOLDERS_STORE : storeName));
+
+    if (!db.objectStoreNames.contains(actualName)) return false;
+
     return new Promise((resolve) => {
       try {
-        const tx = db.transaction(storeName, 'readwrite');
-        const store = tx.objectStore(storeName);
+        const tx = db.transaction(actualName, 'readwrite');
+        const store = tx.objectStore(actualName);
         store.clear();
 
         let resolved = false;
@@ -1331,8 +1683,12 @@ export async function clearStore(storeName) {
 const indexedDbStore = {
   DB_NAME,
   DB_VERSION,
+  LEGACY_SETS_STORE,
+  LEGACY_FOLDERS_STORE,
   SETS_STORE,
+  USER_SETS_STORE,
   FOLDERS_STORE,
+  USER_FOLDERS_STORE,
   METADATA_STORE,
   BROADCAST_CHANNEL_NAME,
   BC_FALLBACK_KEY,
@@ -1361,6 +1717,7 @@ const indexedDbStore = {
   deleteMetadata,
   clearStore,
   withStorageLock,
+  acquireIdbLeaseLock,
   acquireSyncLeader,
   onStorageInvalidation,
   broadcastStorageEvent,

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react';
 import { STARTUP_MODAL_PRIORITIES } from './modalRegistry.js';
 import historyAdapter from '../../navigation/historyAdapter.js';
 
@@ -8,6 +8,28 @@ import historyAdapter from '../../navigation/historyAdapter.js';
  * @property {Object} [props] - Các props bổ sung truyền vào modal
  * @property {number} [priority] - Độ ưu tiên hiển thị (dành cho startup queue)
  */
+
+let modalLifecycleResolver = null;
+
+/**
+ * Đăng ký bộ giải quyết lifecycle closer toàn cục từ DialogStack
+ * @param {(modalId: string) => (() => void) | null} resolver
+ */
+export function registerModalLifecycleResolver(resolver) {
+  modalLifecycleResolver = resolver;
+}
+
+/**
+ * Truy xuất callback onClose từ lifecycle registry hoặc modal props
+ */
+export function resolveModalLifecycleCallback(modalId, activeModals = []) {
+  if (typeof modalLifecycleResolver === 'function') {
+    const cb = modalLifecycleResolver(modalId);
+    if (typeof cb === 'function') return cb;
+  }
+  const modal = activeModals.find((m) => m.id === modalId);
+  return modal?.props?.onClose || null;
+}
 
 /**
  * Logic thuần tuý quản lý danh sách modal dạng Stack (LIFO) & Hàng đợi ưu tiên Startup.
@@ -31,9 +53,10 @@ export function createModalStack(initialModals = [], options = {}) {
   return {
     /**
      * Mở modal và đẩy lên đỉnh stack. Nếu modal đã mở thì cập nhật props và đưa lên đỉnh.
+     * @returns {'opened' | 'reordered' | false}
      */
     open(id, props = {}) {
-      if (!id) return;
+      if (!id) return false;
       const existingIdx = activeModals.findIndex((m) => m.id === id);
       if (existingIdx >= 0) {
         const existing = activeModals[existingIdx];
@@ -43,22 +66,29 @@ export function createModalStack(initialModals = [], options = {}) {
           props: { ...existing.props, ...props },
           priority: existing.priority,
         });
+        notify();
+        return 'reordered';
       } else {
         activeModals.push({ id, props });
+        notify();
+        return 'opened';
       }
-      notify();
     },
 
     /**
      * Đóng modal cụ thể theo ID.
+     * @returns {'top' | true | false} 'top' nếu là modal trên cùng, true nếu đóng được, false nếu không tìm thấy
      */
     close(id) {
-      if (!id) return;
+      if (!id) return false;
       const prevLen = activeModals.length;
+      const isTop = activeModals.length > 0 && activeModals[activeModals.length - 1].id === id;
       activeModals = activeModals.filter((m) => m.id !== id);
       if (activeModals.length !== prevLen) {
         notify();
+        return isTop ? 'top' : true;
       }
+      return false;
     },
 
     /**
@@ -136,20 +166,58 @@ export function useModalStack(initialModals = []) {
     });
   }
 
+  // Kết nối historyAdapter để lắng nghe sự kiện Back vật lý của trình duyệt
+  useEffect(() => {
+    historyAdapter.setModalHandler((modalId) => {
+      const modals = stackRef.current.getActiveModals();
+      if (modals.length === 0) return;
+
+      const targetId = modalId || modals[modals.length - 1].id;
+      const targetModal = modals.find((m) => m.id === targetId) || modals[modals.length - 1];
+
+      const lifecycleCallback = resolveModalLifecycleCallback(targetModal.id, modals);
+      if (typeof lifecycleCallback === 'function') {
+        try {
+          lifecycleCallback();
+        } catch (e) {
+          console.error('[useModal] Error in modal onClose during physical Back:', e);
+        }
+      }
+
+      // Đảm bảo modal được đóng khỏi active stack nếu lifecycle callback chưa tự close
+      stackRef.current.close(targetModal.id);
+    });
+
+    return () => {
+      historyAdapter.setModalHandler(null);
+    };
+  }, []);
+
   const openModal = useCallback((id, props = {}) => {
-    stackRef.current.open(id, props);
-    historyAdapter.pushModalSentinel(id);
+    const res = stackRef.current.open(id, props);
+    if (res === 'opened') {
+      historyAdapter.pushModalSentinel(id);
+    } else if (res === 'reordered') {
+      historyAdapter.reorderModalSentinel(id);
+    }
   }, []);
 
   const closeModal = useCallback((id) => {
-    stackRef.current.close(id);
-    historyAdapter.consumeModalSentinel();
+    const res = stackRef.current.close(id);
+    if (res === 'top') {
+      historyAdapter.consumeModalSentinel(id);
+    } else if (res === true) {
+      historyAdapter.removeNonTopSentinel(id);
+    }
   }, []);
 
   const closeTopModal = useCallback(() => {
+    const modals = stackRef.current.getActiveModals();
+    if (modals.length === 0) return false;
+    const topModal = modals[modals.length - 1];
     const closed = stackRef.current.closeTop();
     if (closed) {
-      historyAdapter.consumeModalSentinel();
+      historyAdapter.consumeModalSentinel(topModal.id);
     }
     return closed;
   }, []);

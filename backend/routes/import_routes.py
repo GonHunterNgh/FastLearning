@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -9,6 +10,8 @@ from services.phonetics_service import get_word_ipa, get_batch_ipa
 from services.sheet_service import parse_google_sheet_url
 from auth import get_admin_user, get_current_approved_user
 from models import User
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Import & Scraper"])
 
@@ -37,10 +40,13 @@ async def scrape_quizlet(
     try:
         job_info = await import_queue_manager.enqueue(url=req.url, user_id=str(current_user.id))
         return {"success": True, **job_info}
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception(f"Lỗi scrape_quizlet: {e}")
+        raise HTTPException(status_code=500, detail="Lỗi máy chủ nội bộ. Vui lòng thử lại sau.")
 
 @router.post("/api/import-quizlet/enqueue")
 @rate_limit(max_requests=20, window_seconds=60, endpoint_name="import_quizlet_enqueue", bypass_authenticated=False)
@@ -61,10 +67,13 @@ async def enqueue_quizlet_import(
             "success": True,
             **job_info,
         }
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception(f"Lỗi enqueue_quizlet_import: {e}")
+        raise HTTPException(status_code=500, detail="Lỗi máy chủ nội bộ. Vui lòng thử lại sau.")
 
 @router.delete("/api/import-quizlet/cache/{quizlet_id}")
 async def purge_quizlet_cache(quizlet_id: str, admin: User = Depends(get_admin_user)):
@@ -131,7 +140,10 @@ async def parse_google_sheet(
     try:
         data = await parse_google_sheet_url(req.url)
         return data
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception(f"Lỗi parse_google_sheet: {e}")
+        raise HTTPException(status_code=500, detail="Lỗi máy chủ nội bộ. Vui lòng thử lại sau.")

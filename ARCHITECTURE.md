@@ -187,14 +187,18 @@ graph TD
 │       │   ├── VoiceOnboardingModal.jsx       # Modal hướng dẫn và lựa chọn giọng đọc AI
 │       │
 │       ├── hooks/                     # Custom React Hooks
+│       │   ├── useBatchFillJob.js             # Mô đun thành phần hệ thống
 │       │   ├── useModalGuards.js              # Mô đun thành phần hệ thống
 │       │   ├── useStudySession.js             # Mô đun thành phần hệ thống
+│       │   ├── useStudySessionCoordinator.js  # Mô đun thành phần hệ thống
+│       │   ├── useSyncCoordinator.js          # Mô đun thành phần hệ thống
 │       │
 │       └── services/                  # Business Logic & Client Services (Frontend)
 │           ├── analyticsEngine.js             # Đo lường thời gian học, số lượt lật thẻ và độ chính xác
 │           ├── api.js                         # Gọi REST API Backend: TTS stream, cào Quizlet, feedback, schedules
 │           ├── audioEngine.js                 # Quản lý phát âm, audio priming, WebAudio pipeline
 │           ├── audioPlayerEngine.js           # Trình phát âm thanh độc lập với kiểm soát luồng
+│           ├── audioPrefetchCoordinator.js    # Mô đun thành phần hệ thống
 │           ├── audioPrefetchManager.js        # Quản lý chiến lược tải trước âm thanh thông minh
 │           ├── auth.js                        # Quản lý phiên đăng nhập: JWT, localStorage, Token revocation
 │           ├── batchExampleRunner.js          # Xử lý hàng loạt bổ sung câu ví dụ chạy nền
@@ -278,6 +282,10 @@ Khi cần đọc, sửa đổi hoặc kiểm tra một tính năng cụ thể, t
 4. **Script Kiểm Thử (Rule 2.13)**:
    - **ĐÚNG**: Các file kiểm thử chính thức của repository luôn nằm ở dạng `backend/tests/test_*.py` và `frontend/tests/*.test.js`.
    - **CẤM**: Không để lại các script chạy thử ad-hoc (`verify_*.py`, `tmp_*.py`) trong repository sau khi hoàn thành kiểm thử.
+5. **Scaffolding Truthfulness (B10)**:
+   - **Inactive Scaffolds**: `StudySessionContext.js`, `useStudySessionCoordinator.js`, và `audioPrefetchCoordinator.js` hiện là scaffolding chưa có consumer trong production. Tuyệt đối không tuyên bố các module này cung cấp bảo đảm production khi chưa được wire-in hoàn toàn.
+   - **Production Call Paths**: SRS persistence thực tế đi qua `useStudySession` -> `App.jsx.handleUpdateSetsFromLearn` -> `updateCardSRSAsync`: backup theo owner đồng bộ trước khi nhường event loop, ghi IndexedDB có kiểm tra revision; điều hướng nội bộ chờ các lần ghi đang chạy và cloud sync dùng state mới nhất. Các thay đổi không phải SRS dùng `scheduleSaveSetsAsync`. Audio prefetching được quản lý trực tiếp qua `audioPrefetchManager.js`.
+   - **History & Navigation Ownership**: Được thống nhất duy nhất qua `navigation/historyAdapter.js` (xử lý push, replace, popstate, sentinel tracking, và khôi phục mode/study/library).
 
 ---
 

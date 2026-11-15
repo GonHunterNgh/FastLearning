@@ -83,12 +83,13 @@ const IRREGULAR_MAP = {
   bit: 'bite', bitten: 'bite',
   rode: 'ride', ridden: 'ride',
   forgave: 'forgive', forgiven: 'forgive',
-  rode: 'ride',
   lit: 'light',
   sought: 'seek',
   wept: 'weep',
   bent: 'bend',
   crept: 'creep',
+  lying: 'lie',
+  dying: 'die',
 
   // Danh từ số nhiều bất quy tắc -> số ít
   children: 'child',
@@ -101,6 +102,7 @@ const IRREGULAR_MAP = {
   lice: 'louse',
   oxen: 'ox',
   people: 'person',
+  analyses: 'analysis',
 
   // So sánh hơn / nhất bất quy tắc
   better: 'good', best: 'good',
@@ -110,19 +112,27 @@ const IRREGULAR_MAP = {
   farther: 'far', furthest: 'far', further: 'far',
 };
 
+export const AMBIGUOUS_WORDS = new Set(['wound', 'more', 'most', 'less', 'least', 'lay']);
+export { IRREGULAR_MAP };
+
 export function lemmaCandidates(word) {
   const w = (word || '').trim().toLowerCase();
   if (!w) return [];
   const out = [];
   const push = (s) => { if (s && s.length >= 1 && !out.includes(s)) out.push(s); };
 
-  // 1. Nếu có trong bảng bất quy tắc, ưu tiên ứng viên dạng gốc V1/số ít ngay
-  if (IRREGULAR_MAP[w]) {
+  // 1. Nếu có trong bảng bất quy tắc và không phải từ mơ hồ, ưu tiên ứng viên dạng gốc V1/số ít ngay
+  if (IRREGULAR_MAP[w] && !AMBIGUOUS_WORDS.has(w)) {
     push(IRREGULAR_MAP[w]);
   }
 
   // 2. Thêm từ gốc hiện tại
   push(w);
+
+  // 3. Nếu là từ mơ hồ (wound, more, most, less, least, lay), gốc từ giữ trước, lemma bất quy tắc theo sau
+  if (IRREGULAR_MAP[w] && AMBIGUOUS_WORDS.has(w)) {
+    push(IRREGULAR_MAP[w]);
+  }
 
   const undouble = (s) => (s.length >= 2 && s[s.length - 1] === s[s.length - 2] && !'aeiou'.includes(s[s.length - 1]))
     ? s.slice(0, -1) : null;

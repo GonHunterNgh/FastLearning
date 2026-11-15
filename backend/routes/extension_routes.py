@@ -366,6 +366,12 @@ def pair_start(
     return {"ok": True, "code": code, "pair_secret": pair_secret, "expires_in": PAIR_TTL_SECONDS}
 
 
+def _purge_claim_fails(now: int):
+    stale = [uid for uid, times in list(_claim_fails.items()) if not times or all(now - t >= 900 for t in times)]
+    for uid in stale:
+        _claim_fails.pop(uid, None)
+
+
 @router.post("/pair/claim")
 def pair_claim(
     payload: PairClaimRequest,
@@ -373,19 +379,39 @@ def pair_claim(
     db: Session = Depends(get_db),
 ):
     now = int(time.time())
+    _purge_claim_fails(now)
     fails = [t for t in _claim_fails.get(current_user.id, []) if now - t < 900]
     if len(fails) >= PAIR_MAX_CLAIM_FAILS:
         raise HTTPException(status_code=429, detail="Bạn đã nhập sai quá nhiều lần. Chờ 15 phút rồi thử lại.")
-    row = db.query(ExtensionPairCode).filter_by(code_hash=_sha(_norm_code(payload.code))).first()
+    code_hash = _sha(_norm_code(payload.code))
+    row = db.query(ExtensionPairCode).filter_by(code_hash=code_hash).first()
     if row is None or row.consumed_at is not None or row.expires_at < now:
         fails.append(now)
         _claim_fails[current_user.id] = fails
         raise HTTPException(status_code=404, detail="Mã không đúng hoặc đã hết hạn. Tạo mã mới trong extension nhé.")
     if row.user_id is not None and row.user_id != current_user.id:
         raise HTTPException(status_code=409, detail="Mã này đã được ghép với một tài khoản khác.")
-    row.user_id = current_user.id
-    row.claimed_at = now
+
+    updated = (
+        db.query(ExtensionPairCode)
+        .filter(
+            ExtensionPairCode.id == row.id,
+            ExtensionPairCode.consumed_at.is_(None),
+            ExtensionPairCode.expires_at >= now,
+            (ExtensionPairCode.user_id.is_(None) | (ExtensionPairCode.user_id == current_user.id)),
+        )
+        .update({"user_id": current_user.id, "claimed_at": now})
+    )
     db.commit()
+    if not updated:
+        curr = db.query(ExtensionPairCode).filter_by(id=row.id).first()
+        if curr and curr.user_id is not None and curr.user_id != current_user.id:
+            raise HTTPException(status_code=409, detail="Mã này đã được ghép với một tài khoản khác.")
+        fails.append(now)
+        _claim_fails[current_user.id] = fails
+        raise HTTPException(status_code=404, detail="Mã không đúng hoặc đã hết hạn. Tạo mã mới trong extension nhé.")
+
+    _claim_fails.pop(current_user.id, None)
     return {"ok": True, "username": current_user.username}
 
 
@@ -395,7 +421,8 @@ def pair_poll(
     db: Session = Depends(get_db),
 ):
     now = int(time.time())
-    row = db.query(ExtensionPairCode).filter_by(code_hash=_sha(_norm_code(payload.code))).first()
+    code_hash = _sha(_norm_code(payload.code))
+    row = db.query(ExtensionPairCode).filter_by(code_hash=code_hash).first()
     if row is None or row.consumed_at is not None or row.expires_at < now:
         return {"ok": True, "status": "expired"}
     if not secrets.compare_digest(row.secret_hash, _sha(payload.pair_secret)):
@@ -403,10 +430,22 @@ def pair_poll(
     if row.user_id is None:
         return {"ok": True, "status": "pending"}
     user = db.query(User).filter(User.id == row.user_id).first()
-    if not user:
+    if not user or not user.is_approved:
         return {"ok": True, "status": "expired"}
-    row.consumed_at = now
+
+    updated = (
+        db.query(ExtensionPairCode)
+        .filter(
+            ExtensionPairCode.id == row.id,
+            ExtensionPairCode.consumed_at.is_(None),
+            ExtensionPairCode.expires_at >= now,
+            ExtensionPairCode.user_id == user.id,
+        )
+        .update({"consumed_at": now})
+    )
     db.commit()
+    if updated != 1:
+        return {"ok": True, "status": "expired"}
     return {
         "ok": True,
         "status": "ok",

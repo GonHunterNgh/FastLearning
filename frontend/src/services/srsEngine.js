@@ -136,6 +136,7 @@ export function calculateNextReviewIPU(currentSRS, isKnown, todayStr = getTodayD
     const nextDueDate = addDays(todayStr, nextInterval);
 
     return {
+      ...currentSRS,
       stage: nextStage,
       interval: nextInterval,
       dueDate: nextDueDate,

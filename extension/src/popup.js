@@ -236,6 +236,20 @@ function getGoogleTtsUrl(text, lang = 'en') {
   return `https://translate.google.com/translate_tts?ie=UTF-8&tl=${encodeURIComponent(lang)}&client=tw-ob&q=${encodeURIComponent(text.slice(0, 200))}`;
 }
 
+function recordAudioDiag(tier) {
+  try {
+    if (!chrome.storage?.local) return;
+    chrome.storage.local.get('qfAudioDiag', (st) => {
+      const diag = (st && st.qfAudioDiag) || { tier1Fails: 0, tier2Fails: 0, tier3Fails: 0, lastFailAt: 0 };
+      if (tier === 'tier1') diag.tier1Fails = Math.min((diag.tier1Fails || 0) + 1, 99999);
+      if (tier === 'tier2') diag.tier2Fails = Math.min((diag.tier2Fails || 0) + 1, 99999);
+      if (tier === 'tier3') diag.tier3Fails = Math.min((diag.tier3Fails || 0) + 1, 99999);
+      diag.lastFailAt = Date.now();
+      chrome.storage.local.set({ qfAudioDiag: diag });
+    });
+  } catch (_) {}
+}
+
 // Phát âm đa tầng: Primary MP3 -> Google Human TTS MP3 -> Web Speech API
 function playAudio(text, primaryUrl, fallbackUrl) {
   stopAudio();
@@ -253,8 +267,11 @@ function playAudio(text, primaryUrl, fallbackUrl) {
       const voices = window.speechSynthesis.getVoices();
       const usVoice = voices.find((v) => v.lang.startsWith('en') && (v.name.includes('Google') || v.name.includes('Natural') || v.name.includes('Samantha') || v.name.includes('Alex')));
       if (usVoice) u.voice = usVoice;
+      u.onerror = () => { recordAudioDiag('tier3'); };
       window.speechSynthesis.speak(u);
-    } catch (_) {}
+    } catch (_) {
+      recordAudioDiag('tier3');
+    }
   };
   const playFallback = () => {
     if (fellBack) return;
@@ -262,9 +279,10 @@ function playAudio(text, primaryUrl, fallbackUrl) {
     if (fallbackUrl && fallbackUrl !== primaryUrl) {
       try {
         activeAudio = new Audio(fallbackUrl);
-        activeAudio.onerror = tryWebSpeech;
-        activeAudio.play().catch(tryWebSpeech);
+        activeAudio.onerror = () => { recordAudioDiag('tier2'); tryWebSpeech(); };
+        activeAudio.play().catch(() => { recordAudioDiag('tier2'); tryWebSpeech(); });
       } catch (_) {
+        recordAudioDiag('tier2');
         tryWebSpeech();
       }
     } else {
@@ -275,17 +293,19 @@ function playAudio(text, primaryUrl, fallbackUrl) {
   if (primaryUrl) {
     try {
       activeAudio = new Audio(primaryUrl);
-      activeAudio.onerror = playFallback;
-      activeAudio.play().catch(playFallback);
+      activeAudio.onerror = () => { recordAudioDiag('tier1'); playFallback(); };
+      activeAudio.play().catch(() => { recordAudioDiag('tier1'); playFallback(); });
     } catch (_) {
+      recordAudioDiag('tier1');
       playFallback();
     }
   } else if (fallbackUrl) {
     try {
       activeAudio = new Audio(fallbackUrl);
-      activeAudio.onerror = tryWebSpeech;
-      activeAudio.play().catch(tryWebSpeech);
+      activeAudio.onerror = () => { recordAudioDiag('tier2'); tryWebSpeech(); };
+      activeAudio.play().catch(() => { recordAudioDiag('tier2'); tryWebSpeech(); });
     } catch (_) {
+      recordAudioDiag('tier2');
       tryWebSpeech();
     }
   } else {

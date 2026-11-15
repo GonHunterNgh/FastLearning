@@ -70,22 +70,33 @@ class TestDeepAIEngineAudit:
     """Kiểm thử độ bền bỉ của AI Suggestion & Image Search"""
 
     @pytest.mark.asyncio
-    async def test_ai_suggest_compound_and_whitespace(self):
-        # Kiểm tra từ ghép và khoảng trắng thừa
+    async def test_ai_suggest_compound_and_whitespace(self, monkeypatch):
+        import json
+        from unittest.mock import AsyncMock, MagicMock
+        from services.ai_service import ai_response_cache
+        ai_response_cache.clear()
+        response = MagicMock(status_code=200)
+        response.json.return_value = {"choices": [{"message": {"content": json.dumps({"term": "ice cream", "definition": "kem"})}}]}
+        mock_client = MagicMock(post=AsyncMock(return_value=response))
+        monkeypatch.setattr('services.ai_service.get_shared_http_client', lambda: mock_client)
         service = AIService()
-        res = await service.suggest_word_details("  ice cream  ")
+        res = await service.suggest_word_details("  ice cream  ", groq_api_key='gsk-test-fixture')
         assert res is not None
         assert "term" in res
         assert "ice cream" in res["term"].lower()
         assert len(res["definition"]) > 0
 
     @pytest.mark.asyncio
-    async def test_ai_suggest_gibberish_fallback(self):
-        # Từ vô nghĩa không làm sập server
+    async def test_ai_suggest_gibberish_fallback(self, monkeypatch):
+        from unittest.mock import AsyncMock, MagicMock
+        from services.ai_service import AIServiceUnavailableError, ai_response_cache
+        ai_response_cache.clear()
+        mock_client = MagicMock(post=AsyncMock(side_effect=ConnectionError('Unavailable')))
+        monkeypatch.setattr('services.ai_service.get_shared_http_client', lambda: mock_client)
         service = AIService()
-        res = await service.suggest_word_details("zxcvbnmasdfghjkl")
-        assert res is not None
-        assert "term" in res
+        with pytest.raises(AIServiceUnavailableError):
+            await service.suggest_word_details('zxcvbnmasdfghjkl', groq_api_key='gsk-test-fixture')
+        assert len(ai_response_cache) == 0
 
     @pytest.mark.asyncio
     async def test_image_search_protocol_strictness(self):

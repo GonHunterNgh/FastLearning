@@ -1,6 +1,20 @@
 import os
-from sqlalchemy import create_engine
+import sys
+import time
+import logging
+import threading
+from contextlib import contextmanager
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+
+logger = logging.getLogger("db_migration")
+_IN_MEMORY_SQLITE_LOCK = threading.Lock()
+QUIZFAST_MIGRATION_LOCK_ID = 0x5155495A46415354  # 5860714782061057364 (ASCII 'QUIZFAST')
 
 DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
 # True nếu KHÔNG có DATABASE_URL env hoặc URL trỏ sqlite scheme -> dùng SQLite local (ephemeral trên Render)
@@ -68,25 +82,118 @@ def ensure_durable_storage() -> None:
         )
 
 
-def ensure_composite_pk() -> None:
+DEFAULT_LOCK_TIMEOUT_SECONDS = 30.0
+
+
+@contextmanager
+def schema_initialization_lock(eng, timeout_seconds: float = DEFAULT_LOCK_TIMEOUT_SECONDS):
+    """
+    Context manager to serialize schema initialization across worker processes (B43).
+    - PostgreSQL: Holds a session-level advisory lock on a dedicated connection for the entire block,
+      with bounded lock_timeout / statement_timeout diagnostics.
+    - SQLite (file): Uses fcntl.flock with LOCK_NB deadline loop (<=30s) on a lock file derived from
+      the database path (no lock deletion).
+    - SQLite (in-memory): Uses process-level lock with timeout sufficient for tests.
+    Guarantees all locks are released on completion or failure.
+    """
+    dialect_name = eng.dialect.name
+    if dialect_name == "postgresql":
+        conn = eng.connect().execution_options(isolation_level="AUTOCOMMIT")
+        logger.info("Đang lấy PostgreSQL advisory lock (%s)...", QUIZFAST_MIGRATION_LOCK_ID)
+        try:
+            timeout_ms = max(1000, int(timeout_seconds * 1000))
+            conn.execute(text(f"SET lock_timeout = '{timeout_ms}ms'"))
+            conn.execute(text(f"SET statement_timeout = '{timeout_ms * 2}ms'"))
+            conn.execute(text("SELECT pg_advisory_lock(:id)"), {"id": QUIZFAST_MIGRATION_LOCK_ID})
+            logger.info("Đã lấy PostgreSQL advisory lock thành công.")
+            yield
+        except Exception as e:
+            logger.error("Lỗi lấy PostgreSQL advisory lock (%s) trong %ss: %s", QUIZFAST_MIGRATION_LOCK_ID, timeout_seconds, e)
+            raise
+        finally:
+            try:
+                conn.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": QUIZFAST_MIGRATION_LOCK_ID})
+                logger.info("Đã giải phóng PostgreSQL advisory lock.")
+            except Exception as e:
+                logger.warning("Lỗi giải phóng PostgreSQL advisory lock: %s", e)
+            finally:
+                conn.close()
+    elif dialect_name == "sqlite":
+        db_path = getattr(eng.url, "database", None)
+        if not db_path or db_path == ":memory:" or ":memory:" in str(eng.url):
+            acquired = _IN_MEMORY_SQLITE_LOCK.acquire(timeout=timeout_seconds)
+            if not acquired:
+                raise TimeoutError(f"Không thể lấy in-memory SQLite lock sau {timeout_seconds}s.")
+            try:
+                yield
+            finally:
+                _IN_MEMORY_SQLITE_LOCK.release()
+        else:
+            lock_path = f"{db_path}.lock"
+            os.makedirs(os.path.dirname(os.path.abspath(lock_path)), exist_ok=True)
+            lock_file = open(lock_path, "a")
+            acquired = False
+            try:
+                if fcntl:
+                    deadline = time.time() + timeout_seconds
+                    while time.time() < deadline:
+                        try:
+                            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                            acquired = True
+                            break
+                        except (BlockingIOError, OSError):
+                            time.sleep(0.05)
+                    if not acquired:
+                        raise TimeoutError(
+                            f"Không thể lấy SQLite file lock ({lock_path}) sau {timeout_seconds}s. "
+                            "Có tiến trình khác đang thực hiện khởi tạo database hoặc file lock bị kẹt."
+                        )
+                else:
+                    logger.warning(
+                        "CẢNH BÁO BẢO MẬT: Module fcntl không khả dụng trên môi trường này. "
+                        "Bỏ qua SQLite file lock — không đảm bảo serialize đa tiến trình!"
+                    )
+                yield
+            finally:
+                try:
+                    if fcntl and acquired:
+                        fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+                except Exception:
+                    pass
+                finally:
+                    lock_file.close()
+                    # CRITICAL: Do NOT unlink lock_path to prevent file lock race conditions
+    else:
+        yield
+
+
+def ensure_composite_pk(target_engine=None) -> None:
     """
     Migration idempotent chạy mỗi lần boot (Postgres only): chuyển PK đơn (id)
     của study_sets/folders sang PK kép (id, user_id) cho khớp models.py.
-
-    Bối cảnh: bảng production tạo trước commit composite-PK, create_all() không
-    bao giờ ALTER bảng cũ -> user thứ 2 sync cùng id (vd: bộ/thư mục mẫu id cố
-    định) nổ IntegrityError duplicate key -> POST /api/sync/delta 500 mãi mãi.
-    Log Render 2026-10-06: duplicate key "folders_pkey" (id)=(folder-...-cm2h).
+    Nếu bảng có PK không khớp hình dạng kỳ vọng (khác ['id'] hoặc ['id', 'user_id']),
+    hệ thống sẽ raise RuntimeError để dừng startup thay vì chạy trên schema không tương thích.
     """
-    if USING_SQLITE_FALLBACK or not DATABASE_URL.startswith("postgresql"):
+    eng = target_engine or engine
+    url_str = str(eng.url)
+    if not url_str.startswith("postgresql"):
         return
-    import logging
-    from sqlalchemy import text
 
     logger = logging.getLogger("db_migration")
     try:
-        with engine.begin() as conn:
+        with eng.begin() as conn:
             for table in ("study_sets", "folders"):
+                # Kiểm tra bảng có tồn tại không trong information_schema (nếu bảng chưa được tạo, bỏ qua)
+                table_exists = conn.execute(
+                    text(
+                        "SELECT 1 FROM information_schema.tables "
+                        "WHERE table_name = :t AND table_schema = ANY (current_schemas(false))"
+                    ),
+                    {"t": table},
+                ).scalar()
+                if not table_exists:
+                    continue
+
                 cols = [
                     r[0]
                     for r in conn.execute(
@@ -104,18 +211,22 @@ def ensure_composite_pk() -> None:
                 ]
                 if cols == ["id", "user_id"]:
                     continue  # đã đúng schema, không đụng
-                if cols != ["id"]:
-                    logger.warning("Bỏ qua %s: PK hiện tại %s (không phải dạng đơn cũ)", table, cols)
+                if cols == ["id"]:
+                    conn.execute(text(f"ALTER TABLE {table} DROP CONSTRAINT {table}_pkey"))
+                    conn.execute(text(f"ALTER TABLE {table} ADD PRIMARY KEY (id, user_id)"))
+                    logger.warning("Đã migrate %s sang PRIMARY KEY (id, user_id)", table)
                     continue
-                # PK cũ chặn cross-user: user_id NOT NULL sẵn (nullable=False) nên ALTER an toàn,
-                # không đụng 1 byte dữ liệu (chỉ đổi constraint).
-                conn.execute(text(f"ALTER TABLE {table} DROP CONSTRAINT {table}_pkey"))
-                conn.execute(text(f"ALTER TABLE {table} ADD PRIMARY KEY (id, user_id)"))
-                logger.warning("Đã migrate %s sang PRIMARY KEY (id, user_id)", table)
+
+                # Bất kỳ hình dạng khóa chính nào khác đều coi là không tương thích -> fail-fast
+                err_msg = (
+                    f"Bảng '{table}' có khóa chính không hợp lệ: {cols}. "
+                    "Chỉ chấp nhận dạng đơn cũ ['id'] để nâng cấp hoặc dạng chuẩn ['id', 'user_id']."
+                )
+                logger.error(err_msg)
+                raise RuntimeError(err_msg)
     except Exception as e:
-        # Migration lỗi KHÔNG được crash boot (app sống quan trọng hơn);
-        # log để xử lý thủ công, sync colliding user tiếp tục 500 cho tới lúc đó.
-        logging.getLogger("db_migration").exception("ensure_composite_pk thất bại: %s", e)
+        logger.exception("ensure_composite_pk thất bại: %s", e)
+        raise
 
 
 def apply_schema_migrations(target_engine=None) -> None:
@@ -126,16 +237,13 @@ def apply_schema_migrations(target_engine=None) -> None:
     hoặc syntax không tương thích giữa các phiên bản DB.
     """
     eng = target_engine or engine
-    import logging
-    from sqlalchemy import inspect, text
-
     logger = logging.getLogger("db_migration")
     try:
         inspector = inspect(eng)
         tables = set(inspector.get_table_names())
     except Exception as e:
-        logger.warning("Không thể đọc metadata bảng để chạy migration: %s", e)
-        return
+        logger.error("Không thể đọc metadata bảng để chạy migration: %s", e)
+        raise
 
     # Mapping: table_name -> list of (column_name, column_ddl)
     columns_to_ensure = {
@@ -171,8 +279,8 @@ def apply_schema_migrations(target_engine=None) -> None:
         try:
             existing_cols = {c["name"] for c in inspector.get_columns(table_name)}
         except Exception as e:
-            logger.warning("Không thể lấy danh sách cột của %s: %s", table_name, e)
-            existing_cols = set()
+            logger.error("Không thể lấy danh sách cột của %s: %s", table_name, e)
+            raise
 
         for col_name, col_ddl in cols:
             if col_name not in existing_cols:
@@ -181,7 +289,15 @@ def apply_schema_migrations(target_engine=None) -> None:
                         conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"))
                     logger.info("✅ Đã migrate thêm cột %s.%s", table_name, col_name)
                 except Exception as ex:
-                    logger.warning("Lỗi khi thêm cột %s.%s: %s", table_name, col_name, ex)
+                    re_inspect = set()
+                    try:
+                        re_inspect = {c["name"] for c in inspect(eng).get_columns(table_name)}
+                    except Exception:
+                        pass
+                    if col_name in re_inspect:
+                        continue
+                    logger.error("Lỗi khi thêm cột %s.%s: %s", table_name, col_name, ex)
+                    raise
 
     if "users" in tables:
         try:
@@ -189,21 +305,40 @@ def apply_schema_migrations(target_engine=None) -> None:
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_reminder_time ON users (reminder_time)"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_email ON users (email)"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_google_sub ON users (google_sub)"))
-                # One-time migration: Kích hoạt 1 lần duy nhất cho các tài khoản học viên cũ đang chờ duyệt
+                # Legacy blanket auto-approval retired: do not mutate existing unapproved/revoked users
                 conn.execute(text("CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(100) PRIMARY KEY, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"))
                 marker = conn.execute(text("SELECT version FROM schema_migrations WHERE version = 'auto_approve_legacy_users_v1'")).fetchone()
                 if not marker:
-                    conn.execute(text("UPDATE users SET is_approved = TRUE WHERE is_approved = FALSE OR is_approved IS NULL"))
                     conn.execute(text("INSERT INTO schema_migrations (version) VALUES ('auto_approve_legacy_users_v1')"))
-                    logger.info("✅ Đã kích hoạt 1 lần cho học viên cũ đang chờ duyệt")
+                    logger.info("✅ Migration auto_approve_legacy_users_v1 đã bãi bỏ blanket auto-approval")
         except Exception as ex:
-            logger.warning("Lỗi cấu hình users migration: %s", ex)
+            logger.error("Lỗi cấu hình users migration: %s", ex)
+            raise
 
 
-try:
-    Base.metadata.create_all(bind=engine)
-    apply_schema_migrations(engine)
-except Exception:
-    pass
+def initialize_database(target_engine=None, timeout_seconds: float = DEFAULT_LOCK_TIMEOUT_SECONDS) -> None:
+    """
+    Explicit database startup initializer (B43).
+    Invoked exactly once by application lifespan.
+    Serializes all initializers across worker processes via database-specific lock
+    (PostgreSQL advisory lock or SQLite file lock derived from DB file).
+    Executes Base.metadata.create_all, composite PK migration, and column migrations.
+    Propagates required schema failures so that the application fails fast rather
+    than running on an incompatible schema.
+    """
+    eng = target_engine or engine
+    logger = logging.getLogger("db_migration")
+    logger.info("Bắt đầu khởi tạo cấu trúc cơ sở dữ liệu...")
+
+    with schema_initialization_lock(eng, timeout_seconds=timeout_seconds):
+        try:
+            Base.metadata.create_all(bind=eng)
+            ensure_composite_pk(target_engine=eng)
+            apply_schema_migrations(target_engine=eng)
+        except Exception as e:
+            logger.critical("❌ Khởi tạo cơ sở dữ liệu thất bại: %s", e)
+            raise
+
+    logger.info("✅ Hoàn tất khởi tạo cơ sở dữ liệu thành công.")
 
 

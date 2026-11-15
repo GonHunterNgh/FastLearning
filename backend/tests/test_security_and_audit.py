@@ -158,8 +158,8 @@ def test_security_headers_present():
     assert res.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
     assert res.headers.get("Cross-Origin-Opener-Policy") == "same-origin-allow-popups"
     assert res.headers.get("Cross-Origin-Embedder-Policy") == "credentialless"
-    assert "default-src 'self'" in res.headers.get("Content-Security-Policy-Report-Only", "")
-    assert "frame-ancestors 'self'" in res.headers.get("Content-Security-Policy-Report-Only", "")
+    assert "default-src 'self'" in res.headers.get("Content-Security-Policy", "")
+    assert "frame-ancestors 'self'" in res.headers.get("Content-Security-Policy", "")
 
 
 # 8. Sitemap and Robots Route Verification

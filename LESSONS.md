@@ -3,6 +3,10 @@
 > Format: `- [YYYY-MM-DD] [Scope/Module] Root Cause -> Fix & Prevention`
 > Rule: Check this file before making changes in these areas. Never repeat the same mistake.
 
+- [2026-11-15] [Auth/Sync/Storage] Existing account approval must survive login/restart; cloud deletion requires owner-scoped explicit tombstones, flush without pending edits must not synthesize an empty library, and IndexedDB keys must include owner as well as set ID.
+- [2026-11-15] [Study/Persistence] The active App callback must use the durable adapter used at boot; never count an unknown card as learned to cap retries, and keep synchronous owner backup before Back/reload.
+- [2026-11-15] [Verification] Tests must model real sender identity, compound IDB keys and API shapes; never add production exceptions solely to satisfy mocks. A worker exit code is not a passing behavioral review.
+
 - [2026-11-15] [Extension/Lookup & Library] Scroll capture + delayed callbacks closed/reopened lookup; demo sets were excluded from sync; stale whole-set writes dropped imports -> generation guards, auth-independent lookup, shared account bootstrap and revision-checked sync; verify the native action popup (tab preview misses Chrome autosizing).
 
 ## Multi-Agent & Tri-Brain Orchestration

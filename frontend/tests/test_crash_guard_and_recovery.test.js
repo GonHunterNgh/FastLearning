@@ -92,9 +92,12 @@ test('RC1 & B4 Null-Safety: Card3DContainer, LearnMode, TermsList, and sanitizeS
   ];
   const { sanitized, hasModifications } = sanitizeSetsData(dirtySets);
   assert.strictEqual(hasModifications, true, 'sanitizeSetsData must flag modifications when null entries are stripped');
-  assert.strictEqual(sanitized.length, 1, 'Only valid sets must remain');
-  assert.strictEqual(sanitized[0].cards.length, 1, 'Only valid cards with non-empty id must remain');
-  assert.strictEqual(sanitized[0].cards[0].id, 'c-1');
+  assert.strictEqual(sanitized.length, 2, 'Valid sets and repairable missing-id sets must remain');
+  const repairedSet = sanitized.find((set) => set.title === 'Invalid Set');
+  const validSet = sanitized.find((set) => set.id === 'set-valid-1');
+  assert.ok(repairedSet?.id.startsWith('set_repaired_'), 'Missing set IDs must be repaired deterministically');
+  assert.strictEqual(validSet.cards.length, 1, 'Only valid cards with non-empty id must remain');
+  assert.strictEqual(validSet.cards[0].id, 'c-1');
 });
 
 test('RC2 & B2 Two-Phase Commit & StudyModeErrorBoundary: App.jsx isolates study modes and defers mode persistence until render commits', () => {

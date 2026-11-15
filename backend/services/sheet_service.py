@@ -79,8 +79,8 @@ async def parse_google_sheet_url(sheet_url: str) -> Dict[str, Any]:
 
     try:
         html_content = await asyncio.to_thread(_fetch_url_sync, html_url)
-    except Exception as e:
-        raise ValueError(f"Không thể đọc Google Sheet: {e}. Vui lòng đảm bảo Sheet đã được bật chia sẻ 'Bất kỳ ai có liên kết đều có thể xem'.")
+    except Exception:
+        raise ValueError("Không thể đọc Google Sheet. Vui lòng đảm bảo Sheet đã được bật chia sẻ 'Bất kỳ ai có liên kết đều có thể xem'.") from None
 
     # Extract title
     title_match = re.search(r'<title>(.*?)</title>', html_content, re.IGNORECASE)

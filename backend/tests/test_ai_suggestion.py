@@ -2,16 +2,24 @@ import pytest
 import json
 from pathlib import Path
 import sys
+from unittest.mock import AsyncMock, MagicMock, patch
 
 # Add backend directory to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 from main import app
-from services.ai_service import AIService
+from services.ai_service import AIService, ai_response_cache
 from auth import create_access_token
 
 client = TestClient(app)
+
+@pytest.fixture(autouse=True)
+def _clear_cache(monkeypatch):
+    monkeypatch.setattr('services.ai_service.config.GROQ_API_KEY', 'gsk-test-fixture')
+    ai_response_cache.clear()
+    yield
+    ai_response_cache.clear()
 
 @pytest.fixture
 def auth_headers():
@@ -20,47 +28,86 @@ def auth_headers():
 
 @pytest.mark.asyncio
 async def test_ai_service_suggest_word_details():
-    service = AIService()
-    result = await service.suggest_word_details("dog")
+    mock_payload = {
+        "term": "dog",
+        "pos": "n",
+        "ipa": "/dɔːɡ/",
+        "definition": "con chó",
+        "definitions": ["con chó", "chó săn"],
+        "example": "The dog barked loudly.",
+        "example_vi": "Con chó sủa to.",
+        "examples": [{"en": "The dog barked loudly.", "vi": "Con chó sủa to."}],
+    }
+    fake_resp = MagicMock()
+    fake_resp.status_code = 200
+    fake_resp.json.return_value = {
+        "choices": [{"message": {"content": json.dumps(mock_payload)}}]
+    }
+
+    mock_client = MagicMock()
+    mock_client.post = AsyncMock(return_value=fake_resp)
+
+    with patch("services.ai_service.get_shared_http_client", return_value=mock_client):
+        service = AIService()
+        result = await service.suggest_word_details("dog")
+
     assert isinstance(result, dict)
     assert result.get("term", "").lower() == "dog"
-    assert "pos" in result
-    assert "ipa" in result
-    assert len(result.get("ipa", "")) > 0
-    assert "definition" in result
-    assert len(result.get("definition", "")) > 0
-    assert "definitions" in result
-    assert isinstance(result.get("definitions"), list)
-    assert len(result.get("definitions")) > 0
-    assert "example" in result
-    assert len(result.get("example", "")) > 0
-    assert "examples" in result
-    assert isinstance(result.get("examples"), list)
-    assert len(result.get("examples")) > 0
-    # Ảnh minh họa đã bỏ khỏi pipeline (commit 0a393e8): backend luôn trả images=[]
+    assert result.get("pos") == "n"
+    assert result.get("ipa") == "/dɔːɡ/"
+    assert result.get("definition") == "con chó"
+    assert result.get("definitions") == ["con chó", "chó săn"]
+    assert result.get("example") == "The dog barked loudly."
+    assert result.get("example_vi") == "Con chó sủa to."
+    assert len(result.get("examples")) == 1
+    # Ảnh minh họa đã bỏ khỏi pipeline: backend luôn trả images=[]
     assert result.get("images") == []
 
 def test_api_ai_suggest_endpoint(auth_headers):
-    response = client.post("/api/ai/suggest", json={"word": "cat"}, headers=auth_headers)
+    mock_payload = {
+        "term": "cat",
+        "pos": "n",
+        "ipa": "/kæt/",
+        "definition": "con mèo",
+        "definitions": ["con mèo", "loài mèo"],
+        "example": "The cat is sleeping.",
+        "example_vi": "Con mèo đang ngủ.",
+        "examples": [{"en": "The cat is sleeping.", "vi": "Con mèo đang ngủ."}],
+    }
+    fake_resp = MagicMock()
+    fake_resp.status_code = 200
+    fake_resp.json.return_value = {
+        "choices": [{"message": {"content": json.dumps(mock_payload)}}]
+    }
+
+    mock_client = MagicMock()
+    mock_client.post = AsyncMock(return_value=fake_resp)
+
+    with patch("services.ai_service.get_shared_http_client", return_value=mock_client):
+        response = client.post("/api/ai/suggest", json={"word": "cat"}, headers=auth_headers)
+
     assert response.status_code == 200
     data = response.json()
     assert data.get("success") is True
     suggestion = data.get("suggestion")
     assert isinstance(suggestion, dict)
     assert suggestion.get("term", "").lower() == "cat"
-    assert "ipa" in suggestion
-    assert "definition" in suggestion
-    assert "definitions" in suggestion
-    assert isinstance(suggestion.get("definitions"), list)
-    assert "example" in suggestion
-    assert "examples" in suggestion
+    assert suggestion.get("ipa") == "/kæt/"
+    assert suggestion.get("definition") == "con mèo"
+    assert suggestion.get("definitions") == ["con mèo", "loài mèo"]
+    assert suggestion.get("example") == "The cat is sleeping."
     assert isinstance(suggestion.get("examples"), list)
-    assert "images" in suggestion
+    assert suggestion.get("images") == []
 
 def test_api_ai_suggest_validation(auth_headers):
     # Empty word -> 422
     response = client.post("/api/ai/suggest", json={"word": ""}, headers=auth_headers)
     assert response.status_code == 422
+
+    # Whitespace-only word -> 400
+    response = client.post("/api/ai/suggest", json={"word": "   "}, headers=auth_headers)
+    assert response.status_code == 400
+    assert "Từ vựng không được để trống." in response.json().get("detail", "")
 
     # Huge word -> 422
     response = client.post("/api/ai/suggest", json={"word": "a" * 150}, headers=auth_headers)

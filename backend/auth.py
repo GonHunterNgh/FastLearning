@@ -68,24 +68,33 @@ def revoke_token(token: str, db: Optional[Session] = None) -> None:
         logger.warning("Failed to persist revoked token to db: %s", e)
 
 def is_token_revoked(token: str, db: Optional[Session] = None) -> bool:
-    """Check if a token has been revoked in-memory or in database."""
+    """Check if a token has been revoked in-memory or in database.
+    Fails closed on database error to prevent unauthorized access.
+    """
     if token in _revoked_tokens:
         return True
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        jti = payload.get("jti")
-        if not jti:
-            return False
-        if jti in _revoked_tokens:
-            return True
-        if db is not None:
+    except Exception:
+        return False
+
+    jti = payload.get("jti")
+    if not jti:
+        return False
+    if jti in _revoked_tokens:
+        return True
+
+    if db is not None:
+        try:
             from models import RevokedToken
             exists = db.query(RevokedToken).filter(RevokedToken.jti == jti).first()
             if exists:
                 _revoked_tokens.add(jti)
                 return True
-    except Exception:
-        pass
+        except Exception as e:
+            logger.warning("Database error checking token revocation: %s", type(e).__name__)
+            return True
+
     return False
 
 def clean_expired_revoked_tokens(db: Optional[Session] = None) -> None:

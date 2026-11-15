@@ -109,9 +109,9 @@ test('App.jsx & LearnMode.jsx: Khi chọn bộ từ trên điện thoại, tự 
 
   // Từng handler riêng biệt phải có lệnh gọi scrollToTop trong thân hàm
   assert.match(appContent, /handleSelectMode = useCallback\([^)]*\)\s*=>\s*\{[\s\S]*?scrollToTop\(\);[\s\S]*?\}, \[scrollToTop\]/, 'handleSelectMode phải gọi scrollToTop()');
-  assert.match(appContent, /handleSelectSet = useCallback\([^)]*\)\s*=>\s*\{[\s\S]*?scrollToTop\(\);[\s\S]*?\}, \[scrollToTop\]/, 'handleSelectSet phải gọi scrollToTop()');
-  assert.match(appContent, /handleStartSetDue = useCallback\([^)]*\)\s*=>\s*\{[\s\S]*?scrollToTop\(\);[\s\S]*?\}, \[activeSetId, scrollToTop\]/, 'handleStartSetDue phải gọi scrollToTop()');
-  assert.match(appContent, /handleStartGlobalDue = useCallback\([^)]*\)\s*=>\s*\{[\s\S]*?scrollToTop\(\);[\s\S]*?\}, \[todayStr, scrollToTop\]/, 'handleStartGlobalDue phải gọi scrollToTop()');
+  assert.match(appContent, /handleSelectSet = useCallback\(async \([^)]*\)\s*=>\s*\{[\s\S]*?scrollToTop\(\);[\s\S]*?\}, \[activeMode, scrollToTop, waitForStudyWrites\]/, 'handleSelectSet phải gọi scrollToTop()');
+  assert.match(appContent, /handleStartSetDue = useCallback\([^)]*\)\s*=>\s*\{[\s\S]*?scrollToTop\(\);[\s\S]*?\}, \[activeSetId, closeModal, scrollToTop\]/, 'handleStartSetDue phải gọi scrollToTop()');
+  assert.match(appContent, /handleStartGlobalDue = useCallback\([^)]*\)\s*=>\s*\{[\s\S]*?scrollToTop\(\);[\s\S]*?\}, \[todayStr, closeModal, scrollToTop\]/, 'handleStartGlobalDue phải gọi scrollToTop()');
 
   // LearnMode.jsx phải có hook cuộn trang khi mount hoặc đổi bộ từ
   assert.match(learnContent, /window\.scrollTo\(\{\s*top:\s*0,\s*left:\s*0,\s*behavior:\s*'instant'\s*\}\)/, 'LearnMode phải gọi window.scrollTo top 0');

@@ -42,6 +42,27 @@ async def test_parse_invalid_google_sheet_url():
     assert "không hợp lệ" in str(exc.value)
 
 @pytest.mark.asyncio
+async def test_sheet_fetch_error_does_not_expose_private_details(monkeypatch):
+    import services.sheet_service as ss
+
+    private_details = ("private-db.internal", "10.23.45.67", "fake-password-123")
+
+    def mock_fetch(url):
+        raise RuntimeError("connection failed: " + " ".join(private_details))
+
+    monkeypatch.setattr(ss, "_fetch_url_sync", mock_fetch)
+
+    with pytest.raises(ValueError) as exc:
+        await parse_google_sheet_url("https://docs.google.com/spreadsheets/d/test-sheet/edit")
+
+    message = str(exc.value)
+    assert "Không thể đọc Google Sheet" in message
+    assert "Vui lòng đảm bảo Sheet đã được bật chia sẻ 'Bất kỳ ai có liên kết đều có thể xem'." in message
+    for detail in private_details:
+        assert detail not in message
+    assert "connection failed" not in message
+
+@pytest.mark.asyncio
 async def test_sheet_title_heuristics(monkeypatch):
     import services.sheet_service as ss
 
@@ -69,4 +90,3 @@ async def test_sheet_title_heuristics(monkeypatch):
     assert len(result["items"]) == 2
     assert result["items"][0]["title"] == "Unit 5: Sustainable Future"
     assert result["items"][1]["title"] == "IELTS Vocabulary Topic Technology"
-
