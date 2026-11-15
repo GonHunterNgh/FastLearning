@@ -1,4 +1,6 @@
 import os
+import asyncio
+from fastapi.security import HTTPAuthorizationCredentials
 import json
 import pytest
 from fastapi.testclient import TestClient
@@ -43,10 +45,8 @@ def test_optional_user_rejects_unapproved_user():
         # is_authenticated phải trả về False
         assert is_authenticated(req) is False
 
-        # Gọi endpoint công khai có get_optional_user: /api/sync/shared-set/{set_id}
-        res = client.get("/api/sync/shared-set/non-existent-id", headers={"Authorization": f"Bearer {token}"})
-        # User unapproved -> get_optional_user trả về None -> không tìm thấy set -> 404
-        assert res.status_code == 404
+        credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+        assert asyncio.run(get_optional_user(auth=credentials, db=db)) is None
     finally:
         db.close()
 
@@ -145,8 +145,8 @@ def test_admin_change_password_revokes_old_admin_sessions():
             db.close()
 
 
-def test_shared_set_composite_primary_key_resolution():
-    """Sprint 3.4: StudySet composite key (id, user_id) giải quyết chính xác ưu tiên chủ sở hữu và is_shared."""
+def test_removed_shared_route_cannot_resolve_either_composite_owner():
+    """Neither public nor private composite-key rows restore the deleted route."""
     db = SessionLocal()
     try:
         u1 = db.query(User).filter(User.username == "set_owner_1").first()
@@ -187,25 +187,24 @@ def test_shared_set_composite_primary_key_resolution():
         db.add_all([s1, s2])
         db.commit()
 
-        # 1. U1 đăng nhập gọi get_shared_set -> phải lấy được set của U1 (Private)
+        # Both owners and guests must receive 404, regardless of sharing flags.
         t1 = create_access_token({"sub": str(u1.id), "username": u1.username, "role": u1.role, "tv": 0})
         res_u1 = client.get(f"/api/sync/shared-set/{set_id}", headers={"Authorization": f"Bearer {t1}"})
-        assert res_u1.status_code == 200
-        assert res_u1.json()["set"]["title"] == "U1 Private Set"
+        assert res_u1.status_code == 404
+        t2 = create_access_token({"sub": str(u2.id), "tv": u2.token_version or 0})
+        assert client.get(f"/api/sync/shared-set/{set_id}", headers={"Authorization": f"Bearer {t2}"}).status_code == 404
 
-        # 2. Khách vãng lai (không đăng nhập) gọi get_shared_set -> lấy được set của U2 (Shared)
+        # Guest cannot read the public row.
         res_guest = client.get(f"/api/sync/shared-set/{set_id}")
-        assert res_guest.status_code == 200
-        assert res_guest.json()["set"]["title"] == "U2 Public Shared Set"
+        assert res_guest.status_code == 404
 
         # 3. Chuyển U2 thành private -> không còn bản ghi nào shared
         s2.is_shared = False
         db.commit()
 
-        # Khách gọi -> 403 (Học phần ở chế độ riêng tư)
+        # Private rows are also inaccessible.
         res_guest_blocked = client.get(f"/api/sync/shared-set/{set_id}")
-        assert res_guest_blocked.status_code == 403
-        assert "riêng tư" in res_guest_blocked.json()["detail"].lower()
+        assert res_guest_blocked.status_code == 404
 
         # Dọn dẹp
         db.query(StudySet).filter(StudySet.id == set_id).delete()

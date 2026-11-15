@@ -1135,31 +1135,6 @@ export async function fetchAllSystemSets() {
   }
 }
 
-export async function fetchSharedSet(setId) {
-  if (!setId) return null;
-  const token = getAuthToken();
-  const headers = {};
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-
-  const res = await fetch(`/api/sync/shared-set/${encodeURIComponent(setId)}`, {
-    headers,
-    signal: AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined,
-  });
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => null);
-    const msg = errorData?.detail || (res.status === 403 ? 'Học phần này ở chế độ riêng tư.' : 'Không tìm thấy học phần được chia sẻ.');
-    const err = new Error(msg);
-    err.status = res.status;
-    throw err;
-  }
-  const data = await res.json().catch(() => null);
-  const sharedSet = data?.set;
-  if (!sharedSet) {
-    throw new Error('Dữ liệu học phần chia sẻ không hợp lệ hoặc đã bị xoá.');
-  }
-  return sharedSet;
-}
-
 export async function changeAdminPassword(currentPassword, newPassword) {
   const token = getAuthToken();
   if (!token) throw new Error('Chưa đăng nhập');
@@ -1340,5 +1315,4 @@ export async function checkApprovalStatus(username) {
   }
   return await res.json();
 }
-
 

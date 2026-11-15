@@ -4,6 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
+import pytest
 
 from main import app
 from tests.conftest import SHARED_SET_ID
@@ -40,25 +41,28 @@ def test_all_system_sets_admin_ok_and_paginated(privacy_users):
     assert limited["total"] >= len(limited["sets"])
 
 
-def test_shared_set_public_single(privacy_users):
-    """Khách (không token) mở link chia sẻ vẫn đọc được ĐÚNG 1 bộ."""
-    res = client.get(f"/api/sync/shared-set/{SHARED_SET_ID}")
-    assert res.status_code == 200
-    data = res.json()
-    assert data["success"] is True
-    assert data["set"]["id"] == SHARED_SET_ID
-    assert data["set"]["title"] == "Bộ chia sẻ thử"
-    assert isinstance(data["set"]["cards"], list)
-    assert len(data["set"]["cards"]) == 1
+@pytest.mark.parametrize("identity", [None, "user_token", "admin_token"])
+def test_formerly_shared_set_is_unavailable(privacy_users, identity):
+    headers = {"Authorization": f"Bearer {privacy_users[identity]}"} if identity else {}
+    res = client.get(f"/api/sync/shared-set/{SHARED_SET_ID}", headers=headers)
+    assert res.status_code == 404
+    assert "text/html" not in res.headers.get("content-type", "")
+    assert "Bộ chia sẻ thử" not in res.text
 
 
 def test_shared_set_unknown_returns_404(privacy_users):
     res = client.get("/api/sync/shared-set/set-khong-ton-tai-xyz")
     assert res.status_code == 404
-    assert "Không tìm thấy học phần" in res.json()["detail"]
+    assert "text/html" not in res.headers.get("content-type", "")
 
 
-def test_shared_set_private_returns_403(privacy_users):
+def test_unknown_api_route_is_not_spa_html():
+    res = client.get("/api/does-not-exist-q4b")
+    assert res.status_code == 404
+    assert "text/html" not in res.headers.get("content-type", "")
+
+
+def test_private_set_is_unavailable_to_everyone(privacy_users):
     from database import SessionLocal
     import models
 
@@ -78,19 +82,20 @@ def test_shared_set_private_returns_403(privacy_users):
     db.close()
 
     try:
-        # Guest gets 403
+        # The removed route is unavailable even to the owner.
         res = client.get(f"/api/sync/shared-set/{private_set_id}")
-        assert res.status_code == 403
-        assert "riêng tư" in res.json()["detail"]
+        assert res.status_code == 404
 
         # Other user (admin) gets 403
         res_admin = client.get(f"/api/sync/shared-set/{private_set_id}", headers={"Authorization": f"Bearer {privacy_users['admin_token']}"})
-        assert res_admin.status_code == 403
+        assert res_admin.status_code == 404
 
         # Owner gets 200
         res_owner = client.get(f"/api/sync/shared-set/{private_set_id}", headers={"Authorization": f"Bearer {privacy_users['user_token']}"})
-        assert res_owner.status_code == 200
-        assert res_owner.json()["set"]["id"] == private_set_id
+        assert res_owner.status_code == 404
+        for response in (res, res_admin, res_owner):
+            assert "secret" not in response.text
+            assert "text/html" not in response.headers.get("content-type", "")
     finally:
         db = SessionLocal()
         db.query(models.StudySet).filter(models.StudySet.id == private_set_id).delete()
@@ -126,9 +131,9 @@ def test_sync_data_endpoint_defaults_to_private(privacy_users):
         assert target["is_shared"] is False
         assert target["isShared"] is False
 
-        # 3. Khách truy cập link chia sẻ -> 403 Forbidden
+        # 3. The sharing route is removed.
         res_guest = client.get(f"/api/sync/shared-set/{sync_set_id}")
-        assert res_guest.status_code == 403
+        assert res_guest.status_code == 404
 
         # 4. Khi cập nhật tường minh isShared = True qua delta sync
         delta_payload = {
@@ -145,10 +150,9 @@ def test_sync_data_endpoint_defaults_to_private(privacy_users):
         res_delta = client.post("/api/sync/delta", json=delta_payload, headers=user_headers)
         assert res_delta.status_code == 200
 
-        # 5. Khách truy cập link chia sẻ -> 200 OK thành công
+        # 5. A legacy sharing flag cannot restore public access.
         res_guest_after = client.get(f"/api/sync/shared-set/{sync_set_id}")
-        assert res_guest_after.status_code == 200
-        assert res_guest_after.json()["set"]["title"] == "Bộ từ đồng bộ riêng tư (đã chia sẻ)"
+        assert res_guest_after.status_code == 404
     finally:
         from database import SessionLocal
         import models
@@ -156,5 +160,4 @@ def test_sync_data_endpoint_defaults_to_private(privacy_users):
         db.query(models.StudySet).filter(models.StudySet.id == sync_set_id).delete()
         db.commit()
         db.close()
-
 

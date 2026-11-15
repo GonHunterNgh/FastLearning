@@ -225,7 +225,10 @@ def test_logout_revokes_token():
 # ── C3: get_optional_user rejects revoked token ──
 
 def test_optional_user_rejects_revoked_token():
-    """C3: get_optional_user (dùng bởi shared-set) phải trả về None cho token đã revoked."""
+    """C3: the actual optional-user dependency rejects revoked tokens."""
+    import asyncio
+    from auth import get_optional_user
+    from fastapi.security import HTTPAuthorizationCredentials
     from database import SessionLocal
 
     db = SessionLocal()
@@ -237,27 +240,12 @@ def test_optional_user_rejects_revoked_token():
             "role": admin.role,
             "tv": admin.token_version or 0,
         })
-        headers = {"Authorization": f"Bearer {token}"}
-
-        # Tạo set không chia sẻ thuộc về admin
-        set_id = "c3_private_set"
-        db.query(models.StudySet).filter(models.StudySet.id == set_id).delete()
-        db.commit()
-        s = models.StudySet(id=set_id, user_id=admin.id, title="C3 Private", cards="[]", is_shared=False)
-        db.add(s)
-        db.commit()
-
-        # Trước revoke: admin truy cập được set cá nhân (current_user = admin)
-        resp = client.get(f"/api/sync/shared-set/{set_id}", headers=headers)
-        assert resp.status_code == 200
+        credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+        assert asyncio.run(get_optional_user(auth=credentials, db=db)).id == admin.id
 
         # Revoke token
         revoke_token(token)
 
-        # Sau revoke: get_optional_user trả về None → truy cập như anonymous → 403
-        resp2 = client.get(f"/api/sync/shared-set/{set_id}", headers=headers)
-        assert resp2.status_code == 403, "Revoked token must be rejected by get_optional_user"
+        assert asyncio.run(get_optional_user(auth=credentials, db=db)) is None
     finally:
-        db.query(models.StudySet).filter(models.StudySet.id == "c3_private_set").delete()
-        db.commit()
         db.close()

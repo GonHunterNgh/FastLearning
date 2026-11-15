@@ -39,6 +39,9 @@ def revoke_token(token: str, db: Optional[Session] = None) -> None:
     _revoked_tokens.add(token)
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+    except Exception:
+        return
+    try:
         jti = payload.get("jti")
         sub = payload.get("sub")
         exp = payload.get("exp")
@@ -61,11 +64,18 @@ def revoke_token(token: str, db: Optional[Session] = None) -> None:
                 )
                 target_db.merge(revoked_record)
                 target_db.commit()
+            except Exception:
+                target_db.rollback()
+                raise
             finally:
                 if close_db:
                     target_db.close()
     except Exception as e:
-        logger.warning("Failed to persist revoked token to db: %s", e)
+        logger.warning("Failed to persist revoked token to db: %s", type(e).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to persist token revocation. Please try again.",
+        ) from None
 
 def is_token_revoked(token: str, db: Optional[Session] = None) -> bool:
     """Check if a token has been revoked in-memory or in database.

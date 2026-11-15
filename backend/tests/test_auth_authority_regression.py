@@ -393,6 +393,64 @@ def test_revocation_query_failure_denies_access_fail_closed():
     assert is_token_revoked(token, db=mock_db) is True, "Must return True (revoked) when DB query fails"
 
 
+@pytest.mark.parametrize("operation", ["merge", "commit"])
+def test_logout_revocation_write_failure_returns_sanitized_503(operation, auth_user, caplog):
+    from auth import _revoked_tokens
+    from database import get_db
+
+    token = auth_user["token"]
+    jti = decode_access_token(token)["jti"]
+    db = SessionLocal()
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        with patch.object(db, operation, side_effect=RuntimeError("synthetic-private-db-marker")), \
+                patch.object(db, "rollback", wraps=db.rollback) as rollback:
+            response = client.post("/api/auth/logout", headers={"Authorization": f"Bearer {token}"})
+            assert response.status_code == 503
+            assert response.json() == {"detail": "Unable to persist token revocation. Please try again."}
+            assert "synthetic-private-db-marker" not in response.text + caplog.text
+            rollback.assert_called_once()
+        _revoked_tokens.clear()
+        with SessionLocal() as reader:
+            assert reader.get(RevokedToken, jti) is None
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        _revoked_tokens.clear()
+        db.close()
+
+
+def test_logout_revocation_persists_across_sessions_and_repeats(auth_user):
+    from auth import _revoked_tokens, revoke_token
+
+    token = auth_user["token"]
+    jti = decode_access_token(token)["jti"]
+    try:
+        for _ in range(2):
+            response = client.post("/api/auth/logout", headers={"Authorization": f"Bearer {token}"})
+            assert response.status_code == 200
+            assert response.json()["success"] is True
+            _revoked_tokens.clear()
+            with SessionLocal() as reader:
+                assert reader.query(RevokedToken).filter_by(jti=jti).count() == 1
+                assert is_token_revoked(token, db=reader) is True
+        revoke_token(token)
+        _revoked_tokens.clear()
+        with SessionLocal() as reader:
+            assert is_token_revoked(token, db=reader) is True
+    finally:
+        _revoked_tokens.clear()
+
+
+@pytest.mark.parametrize("expired", [False, True])
+def test_logout_invalid_or_expired_token_is_harmless(expired):
+    from datetime import timedelta
+
+    token = create_access_token(1, expires_delta=timedelta(seconds=-60)) if expired else "invalid-token"
+    response = client.post("/api/auth/logout", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200
+    assert response.json()["success"] is True
+
+
 def test_no_email_disclosed_in_admin_login_error():
     """B21: Admin login failure via password must NOT leak any admin email address."""
     with patch.dict(os.environ, {"PYTEST_CURRENT_TEST": ""}):

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session, joinedload
 from database import get_db
 from models import User, StudySet, Folder, QuizletCache, DeletedSet, DeletedFolder
-from auth import get_current_approved_user, get_admin_user, get_optional_user
+from auth import get_current_approved_user, get_admin_user
 from services.render_queue import enqueue_words
 from services.voice_slots import DEFAULT_VOICE
 from services.default_library import ensure_default_library, lock_library_user, DEMO_IDS, DEFAULT_SETS, read_list
@@ -617,73 +617,6 @@ def get_all_system_sets(
     }
 
 
-@router.get("/shared-set/{set_id}")
-def get_shared_set(set_id: str, db: Session = Depends(get_db), current_user: Optional[User] = Depends(get_optional_user)):
-    """
-    (CÔNG KHAI) Trả về đúng MỘT bộ từ theo id — dùng cho link chia sẻ ?share_set=.
-    Khách chưa đăng nhập vẫn mở được link, nhưng không thể liệt kê library người khác.
-    """
-    rows = db.query(StudySet).filter(StudySet.id == set_id).all()
-    s = next((r for r in rows if current_user and r.user_id == current_user.id), None) \
-        or next((r for r in rows if getattr(r, "is_shared", False)), None)
-    if s is None and rows:
-        raise HTTPException(status_code=403, detail="Học phần này ở chế độ riêng tư.")
-    if s is not None:
-        try:
-            cards = json.loads(s.cards) if s.cards else []
-        except Exception:
-            cards = []
-        author_name = s.owner.full_name if s.owner and s.owner.full_name else (s.owner.username if s.owner else "Thành viên hệ thống")
-        return {
-            "success": True,
-            "set": {
-                "id": s.id,
-                "title": s.title,
-                "description": s.description or "",
-                "createdAt": s.created_at.isoformat() if s.created_at else "",
-                "cards": cards,
-                "author": author_name,
-            },
-        }
-
-    # Học phần import từ Quizlet có id dạng set-quizlet-<qid>
-    if set_id.startswith("set-quizlet-"):
-        quizlet_id = set_id[len("set-quizlet-"):]
-        cached = db.query(QuizletCache).filter(QuizletCache.quizlet_id == quizlet_id).first()
-        if cached is not None:
-            try:
-                terms = json.loads(cached.terms) if cached.terms else []
-            except Exception:
-                terms = []
-            cards = [
-                {
-                    "id": f"c-qcache-{quizlet_id}-{idx}",
-                    "term": t.get("term", ""),
-                    "definition": t.get("definition", ""),
-                    "ipa": t.get("ipa", ""),
-                    "example": "",
-                    "example_vi": "",
-                    "isStarred": False,
-                    "testStatus": "untested",
-                }
-                for idx, t in enumerate(terms)
-            ]
-            if cards:
-                return {
-                    "success": True,
-                    "set": {
-                        "id": set_id,
-                        "title": cached.title,
-                        "description": f"Đồng bộ từ Quizlet ID {quizlet_id}",
-                        "createdAt": cached.created_at.isoformat() if cached.created_at else "",
-                        "cards": cards,
-                        "author": "Cộng đồng Quizlet",
-                    },
-                }
-
-    raise HTTPException(status_code=404, detail="Không tìm thấy học phần được chia sẻ.")
-
-
 class ActivitySyncPayload(BaseModel):
     date: Optional[str] = None  # Defaults to UTC+7 today
     cards_studied: int = Field(0, ge=0, le=2000)
@@ -718,4 +651,3 @@ def sync_user_activity(
         study_seconds=payload.study_seconds,
     )
     return {"success": True}
-
