@@ -27,7 +27,7 @@ import { parseCardTerm, parseDefinitionContent, resolvePos, sanitizeDisplayIpa }
 import { playAudio, fetchBatchPhonetics, translateExample, prewarmAudio } from '../services/api';
 import { audioEngine } from '../services/audioEngine';
 import {
-  getDueCards,
+  getDailyStudyPlan,
   calculateNextReviewIPU,
   getIPUIntervalPreview,
   getSRSStats,
@@ -49,6 +49,8 @@ function LearnMode({
   set,
   sets,
   initialScope = 'all',
+  dailyNewLimit = 20,
+  userId,
   onSelectSet,
   onUpdateSets,
   onUpdateSet,
@@ -99,8 +101,11 @@ function LearnMode({
   }, [set, todayStr]);
 
   const dueCardsList = useMemo(() => {
-    return getDueCards(initializedCards, todayStr);
-  }, [initializedCards, todayStr]);
+    const due = getDailyStudyPlan(sets || [{ ...set, cards: initializedCards }], todayStr, dailyNewLimit).dueCards;
+    if (set?.id === '__global_due__') return due;
+    const ids = new Set(initializedCards.map(c => String(c.id)));
+    return due.filter(c => String(c.originSetId) === String(set?.id) && ids.has(String(c.id)));
+  }, [sets, set, initializedCards, todayStr, dailyNewLimit]);
 
   const starredCardsList = useMemo(() => {
     const validRawCards = Array.isArray(set?.cards)
@@ -118,6 +123,8 @@ function LearnMode({
     sets,
     cards: initializedCards,
     initialScope,
+    dailyNewLimit,
+    userId,
     todayStr,
     recentLearnedCards,
     onUpdateSets,
@@ -1050,7 +1057,7 @@ function LearnMode({
             </div>
             <h2 className="resume-title">🎉 Bạn đã hoàn thành tất cả các từ đến hạn ôn tập hôm nay!</h2>
             <p className="resume-desc">
-              Không có thẻ nào trong học phần <strong>{set?.title}</strong> cần ôn tập vào hôm nay. Bạn có thể tự do ôn lại toàn bộ bộ thẻ hoặc nghỉ ngơi chờ lịch nhắc tiếp theo.
+              Không còn thẻ trong kế hoạch hôm nay của học phần <strong>{set?.title}</strong>. Bạn có thể học tự do toàn bộ bộ thẻ hoặc quay lại vào ngày mai.
             </p>
             <div className="resume-actions" style={{ marginTop: 20, display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
               <button

@@ -6,6 +6,7 @@ import {
 } from '../services/storage.js';
 import {
   getDueCards,
+  getDailyStudyPlan,
   calculateNextReviewIPU,
   getTodayDateString,
   initCardSRS,
@@ -23,11 +24,14 @@ export function matchesStudyScope(card, scope, todayStr = getTodayDateString(), 
     return getDueCards([card], todayStr).length > 0;
   }
   if (scope === 'weak') {
+    const key = session?.cardKey ? session.cardKey(card) : String(card.id);
     if (session?.weakSessionCardIds && session.weakSessionCardIds.size > 0) {
-      return session.weakSessionCardIds.has(card.id) || session.weakSessionCardIds.has(String(card.id));
+      return session.weakSessionCardIds.has(key)
+        || (session.setId !== '__global_due__' && session.weakSessionCardIds.has(card.id));
     }
     if (session?.forgottenIds) {
-      return session.forgottenIds.has(card.id) || session.forgottenIds.has(String(card.id));
+      return session.forgottenIds.has(key)
+        || (session.setId !== '__global_due__' && session.forgottenIds.has(card.id));
     }
     return Boolean(card.isWeak);
   }
@@ -45,6 +49,9 @@ export class StudySession {
     this.options = options;
     this.setId = options.setId || options.set?.id || null;
     this.sets = options.sets || null;
+    this.dailyNewLimit = options.dailyNewLimit ?? 20;
+    this.userId = options.userId ?? null;
+    this.progressKey = this.userId == null ? this.setId : JSON.stringify([this.userId, this.setId]);
     this.todayStr = options.todayStr || getTodayDateString();
     this.scope = options.initialScope || (options.isDailyDueMode ? 'due' : 'all');
     this.onUpdateSets = options.onUpdateSets || null;
@@ -64,7 +71,9 @@ export class StudySession {
     this.listeners = new Set();
     this.lastRatedCard = null;
 
-    const rawCards = options.cards || options.set?.cards || [];
+    const rawCards = this.setId === '__global_due__' && this.sets
+      ? this.sets.flatMap(s => (s.cards || []).map(c => ({ ...c, originSetId: s.id, originSetTitle: s.title })))
+      : options.cards || options.set?.cards || [];
     this.allCards = Array.isArray(rawCards)
       ? rawCards.filter((c) => Boolean(c && c.id)).map((c) => initCardSRS(c, this.todayStr))
       : [];
@@ -74,8 +83,12 @@ export class StudySession {
 
   computeBaseList() {
     if (this.scope === 'due') {
-      const due = getDueCards(this.allCards, this.todayStr);
-      return due.length > 0 ? due : [...this.allCards];
+      const sets = this.sets || [{ ...this.options.set, id: this.setId, cards: this.allCards }];
+      const due = getDailyStudyPlan(sets, this.todayStr, this.dailyNewLimit).dueCards;
+      if (this.setId === '__global_due__') return due;
+      const cardMap = new Map(this.allCards.map(c => [String(c.id), c]));
+      return due.filter(c => String(c.originSetId) === String(this.setId) && cardMap.has(String(c.id)))
+        .map(c => ({ ...cardMap.get(String(c.id)), ...c }));
     }
     if (this.scope === 'starred') {
       return this.allCards.filter((c) => Boolean(c.isStarred));
@@ -85,7 +98,7 @@ export class StudySession {
         ? this.weakSessionCardIds
         : this.forgottenIds;
       const weak = this.allCards.filter(
-        (c) => sourceIds.has(c.id) || sourceIds.has(String(c.id))
+        (c) => sourceIds.has(this.cardKey(c)) || (this.setId !== '__global_due__' && sourceIds.has(c.id))
       );
       return weak.length > 0 ? weak : [...this.allCards];
     }
@@ -104,15 +117,20 @@ export class StudySession {
 
     // Check localStorage saved session progress
     if (this.setId) {
-      const saved = getSessionProgress(this.setId);
+      const saved = getSessionProgress(this.progressKey);
       if (
         saved &&
         typeof saved === 'object' &&
         (!saved.scope || saved.scope === this.scope) &&
+        (this.scope !== 'due' || saved.date === this.todayStr) &&
         Array.isArray(saved.remainingCardIds) &&
         saved.remainingCardIds.length > 0
       ) {
-        const cardMap = new Map(this.allCards.map((c) => [String(c.id), c]));
+        const eligibleIds = new Set(baseList.map(c => this.cardKey(c)));
+        const restoreCards = this.setId === '__global_due__' && this.sets
+          ? this.sets.flatMap(s => (s.cards || []).map(c => ({ ...initCardSRS(c, this.todayStr), originSetId: s.id, originSetTitle: s.title })))
+          : this.allCards;
+        const cardMap = new Map(restoreCards.map((c) => [this.cardKey(c), c]));
         const restored = [];
         const seenIds = new Set();
         for (const rawId of saved.remainingCardIds) {
@@ -120,7 +138,8 @@ export class StudySession {
           const strId = String(rawId).trim();
           if (!strId || seenIds.has(strId)) continue;
           const found = cardMap.get(strId);
-          if (found) {
+          if (found && (this.scope !== 'due' || eligibleIds.has(this.cardKey(found))
+            || found.srs?.firstStudiedDate || found.srs?.lastReviewedDate || found.srs?.stage > 0)) {
             seenIds.add(strId);
             restored.push(found);
           }
@@ -143,14 +162,14 @@ export class StudySession {
             });
           }
           this.activeQueue = restored.map((card) => {
-            const savedFlags = this.masteryFlagsById.get(String(card.id).trim());
+            const savedFlags = this.masteryFlagsById.get(this.cardKey(card));
             return { ...card, masteryFlags: savedFlags !== undefined ? savedFlags : 0 };
           });
-          this.totalCards = baseList.length || (this.learnedIds.size + this.activeQueue.length);
+          this.totalCards = this.learnedIds.size + this.activeQueue.length;
           this.reviewedCount = this.learnedIds.size;
           if (this.scope === 'weak') {
             const restoredWeak = new Set();
-            this.activeQueue.forEach((c) => c?.id && restoredWeak.add(String(c.id).trim()));
+            this.activeQueue.forEach((c) => c?.id && restoredWeak.add(this.cardKey(c)));
             this.learnedIds.forEach((id) => id && restoredWeak.add(String(id).trim()));
             this.forgottenIds.forEach((id) => id && restoredWeak.add(String(id).trim()));
             if (restoredWeak.size > 0) {
@@ -220,9 +239,28 @@ export class StudySession {
     queue.splice(randomOffset, 0, cardToReinsert);
   }
 
+  cardKey(card) {
+    return this.setId === '__global_due__'
+      ? JSON.stringify([String(card.originSetId ?? card.setId), String(card.id)])
+      : String(card.id);
+  }
+
+  updateSRS(card, srs) {
+    const key = this.cardKey(card);
+    this.allCards = this.allCards.map(c => this.cardKey(c) === key ? { ...c, srs } : c);
+    if (Array.isArray(this.sets)) {
+      const targetSetId = card.originSetId ?? card.setId ?? this.setId;
+      this.sets = this.sets.map(s => String(s.id) !== String(targetSetId) ? s : {
+        ...s, cards: s.cards.map(c => String(c.id) === String(card.id) ? { ...c, srs } : c),
+      });
+      this.onUpdateSets?.(this.sets);
+    }
+  }
+
   recordAnswer(isKnown) {
     if (!this.currentCard) return;
     const card = this.currentCard;
+    const stateId = this.setId === '__global_due__' ? this.cardKey(card) : card.id;
 
     // Chặn double-rate trên cùng 1 card instance
     if (this.lastRatedCard === card) return;
@@ -250,8 +288,8 @@ export class StudySession {
     this.reviewedCount += 1;
     this.isFlipped = false;
 
-    const wasForgotten = this.forgottenIds.has(card.id);
-    const prevFlags = this.masteryFlagsById.get(String(card.id).trim()) ?? card.masteryFlags ?? 0;
+    const wasForgotten = this.forgottenIds.has(stateId) || this.forgottenIds.has(String(stateId));
+    const prevFlags = this.masteryFlagsById.get(String(stateId).trim()) ?? card.masteryFlags ?? 0;
 
     // Nếu là thẻ đang học lại (wasForgotten) và mới bấm Thuộc lần 1 (prevFlags < 1),
     // chưa nâng cấp SRS lên ngày mới cho tới khi hoàn thành cờ thứ 2 (hoặc vẫn tính SRS ở lần hoàn tất).
@@ -259,18 +297,7 @@ export class StudySession {
     const nextSRS = calculateNextReviewIPU(card.srs, shouldAdvanceSRS, this.todayStr);
 
     // Cập nhật sets nếu có callback onUpdateSets và sets
-    if (this.onUpdateSets && Array.isArray(this.sets)) {
-      const targetSetId = card.originSetId || card.setId || this.setId;
-      const updatedSets = this.sets.map((s) => {
-        if (s.id !== targetSetId) return s;
-        const updatedCards = s.cards.map((c) =>
-          c.id === card.id ? { ...c, srs: nextSRS } : c
-        );
-        return { ...s, cards: updatedCards };
-      });
-      this.sets = updatedSets;
-      this.onUpdateSets(updatedSets);
-    }
+    this.updateSRS(card, nextSRS);
 
     const nextQ = this.activeQueue.slice(1);
 
@@ -278,7 +305,7 @@ export class StudySession {
       if (wasForgotten) {
         // Cơ chế 2 Cờ (Two-Flag Relearning): Thẻ từng quên phải bấm Thuộc 2 lần liên tiếp (2/2)
         const nextFlags = prevFlags + 1;
-        this.masteryFlagsById.set(String(card.id).trim(), nextFlags);
+        this.masteryFlagsById.set(String(stateId).trim(), nextFlags);
 
         if (nextFlags < 2) {
           // Mới đạt 1/2 cờ -> chèn lại vào hàng đợi sau 2-10 vị trí để kiểm tra lần 2
@@ -289,8 +316,8 @@ export class StudySession {
           this._reinsertCard(nextQ, cardToReinsert);
         } else {
           // Đạt 2/2 cờ -> hoàn thành thẻ trong phiên (vẫn giữ id trong forgottenIds để hiện nút "Học lại các từ còn yếu" cuối phiên)
-          this.learnedIds.add(card.id);
-          if (!this.sessionLearnedCards.some((c) => c.id === card.id)) {
+          this.learnedIds.add(stateId);
+          if (!this.sessionLearnedCards.some((c) => this.cardKey(c) === this.cardKey(card))) {
             this.sessionLearnedCards.push({ ...card, srs: nextSRS, masteryFlags: 2 });
             if (this.onSaveRecentLearned) {
               this.onSaveRecentLearned([...this.sessionLearnedCards]);
@@ -298,8 +325,8 @@ export class StudySession {
           }
         }
       } else {
-        this.learnedIds.add(card.id);
-        if (!this.sessionLearnedCards.some((c) => c.id === card.id)) {
+        this.learnedIds.add(stateId);
+        if (!this.sessionLearnedCards.some((c) => this.cardKey(c) === this.cardKey(card))) {
           this.sessionLearnedCards.push({ ...card, srs: nextSRS });
           if (this.onSaveRecentLearned) {
             this.onSaveRecentLearned([...this.sessionLearnedCards]);
@@ -309,8 +336,8 @@ export class StudySession {
     } else {
       // ❌ Chưa thuộc: giữ nguyên cấp độ SRS, đánh dấu forgottenIds và reset cờ về 0/2
       // Theo AGENTS 2.14: thẻ chưa thuộc BẮT BUỘC chèn lại hàng đợi cho đến khi học thuộc
-      this.forgottenIds.add(card.id);
-      this.masteryFlagsById.set(String(card.id).trim(), 0);
+      this.forgottenIds.add(stateId);
+      this.masteryFlagsById.set(String(stateId).trim(), 0);
       const attempts = (this.relearnAttemptsById.get(card.id) || 0) + 1;
       this.relearnAttemptsById.set(card.id, attempts);
       this.relearnAttempts += 1;
@@ -323,10 +350,10 @@ export class StudySession {
     // Session persistence trong localStorage
     if (this.setId) {
       if (nextQ.length === 0) {
-        clearSessionProgress(this.setId);
+        clearSessionProgress(this.progressKey);
       } else {
-        saveSessionProgress(this.setId, {
-          remainingCardIds: nextQ.map((c) => c.id),
+        saveSessionProgress(this.progressKey, {
+          remainingCardIds: nextQ.map((c) => this.cardKey(c)),
           studiedCardIds: Array.from(this.learnedIds),
           forgottenCardIds: Array.from(this.forgottenIds),
           masteryFlagsById: Object.fromEntries(this.masteryFlagsById),
@@ -356,17 +383,8 @@ export class StudySession {
     this.isFlipped = false;
     this.lastRatedCard = null;
 
-    if (this.onUpdateSets && Array.isArray(this.sets) && snapshot.previousSRS) {
-      const targetSetId = snapshot.originSetId || this.setId;
-      const updatedSets = this.sets.map((s) => {
-        if (s.id !== targetSetId) return s;
-        const updatedCards = s.cards.map((c) =>
-          c.id === snapshot.cardId ? { ...c, srs: snapshot.previousSRS } : c
-        );
-        return { ...s, cards: updatedCards };
-      });
-      this.sets = updatedSets;
-      this.onUpdateSets(updatedSets);
+    if (snapshot.previousSRS) {
+      this.updateSRS({ id: snapshot.cardId, originSetId: snapshot.originSetId }, snapshot.previousSRS);
     }
 
     if (this.onSaveRecentLearned) {
@@ -375,10 +393,10 @@ export class StudySession {
 
     if (this.setId) {
       if (this.activeQueue.length === 0) {
-        clearSessionProgress(this.setId);
+        clearSessionProgress(this.progressKey);
       } else {
-        saveSessionProgress(this.setId, {
-          remainingCardIds: this.activeQueue.map((c) => c.id),
+        saveSessionProgress(this.progressKey, {
+          remainingCardIds: this.activeQueue.map((c) => this.cardKey(c)),
           studiedCardIds: Array.from(this.learnedIds),
           forgottenCardIds: Array.from(this.forgottenIds),
           masteryFlagsById: Object.fromEntries(this.masteryFlagsById),
@@ -395,7 +413,7 @@ export class StudySession {
   resetSession(options = {}) {
     const { preserveWeak = false } = options;
     if (this.setId) {
-      clearSessionProgress(this.setId);
+      clearSessionProgress(this.progressKey);
     }
     if (!preserveWeak && this.scope !== 'weak') {
       this.forgottenIds.clear();
@@ -452,13 +470,41 @@ export class StudySession {
 
   syncWithCards(liveCards) {
     if (!Array.isArray(liveCards)) return;
-    const cardMap = new Map(liveCards.map((c) => [c.id, c]));
-    const knownIds = new Set(this.allCards.map((c) => c.id));
-    const newCards = liveCards.filter((c) => !knownIds.has(c.id));
+    if (this.scope === 'due') {
+      this.allCards = (this.setId === '__global_due__' && this.sets
+        ? this.sets.flatMap(s => (s.cards || []).map(c => ({ ...c, originSetId: s.id, originSetTitle: s.title })))
+        : liveCards).map(c => initCardSRS(c, this.todayStr));
+      if (this.sets && this.setId !== '__global_due__') {
+        this.sets = this.sets.map(s => String(s.id) === String(this.setId) ? { ...s, cards: this.allCards } : s);
+      }
+      const eligible = this.computeBaseList();
+      const eligibleMap = new Map(eligible.map(c => [this.cardKey(c), c]));
+      const live = this.setId === '__global_due__' && this.sets
+        ? this.sets.flatMap(s => (s.cards || []).map(c => ({ ...c, originSetId: s.id, originSetTitle: s.title })))
+        : this.allCards;
+      const liveMap = new Map(live.map(c => [this.cardKey(c), c]));
+      this.activeQueue = this.activeQueue.filter(c => liveMap.has(this.cardKey(c))
+        && (eligibleMap.has(this.cardKey(c)) || this.forgottenIds.has(this.cardKey(c)) || this.forgottenIds.has(c.id)
+          || c.srs?.firstStudiedDate || c.srs?.lastReviewedDate || c.srs?.stage > 0))
+        .map(c => ({ ...c, ...liveMap.get(this.cardKey(c)), masteryFlags: c.masteryFlags }));
+      const queued = new Set(this.activeQueue.map(c => this.cardKey(c)));
+      for (const card of eligible) {
+        const stateId = this.setId === '__global_due__' ? this.cardKey(card) : card.id;
+        if (!queued.has(this.cardKey(card)) && !this.learnedIds.has(stateId) && !this.learnedIds.has(String(stateId))) {
+          this.activeQueue.push(card);
+        }
+      }
+      this.totalCards = this.activeQueue.length + this.learnedIds.size;
+      this.notify();
+      return;
+    }
+    const cardMap = new Map(liveCards.map((c) => [this.cardKey(c), c]));
+    const knownIds = new Set(this.allCards.map((c) => this.cardKey(c)));
+    const newCards = liveCards.filter((c) => !knownIds.has(this.cardKey(c)));
 
     this.activeQueue = this.activeQueue
-      .filter((c) => cardMap.has(c.id))
-      .map((c) => ({ ...c, ...cardMap.get(c.id), masteryFlags: c.masteryFlags }));
+      .filter((c) => cardMap.has(this.cardKey(c)))
+      .map((c) => ({ ...c, ...cardMap.get(this.cardKey(c)), masteryFlags: c.masteryFlags }));
 
     if (newCards.length > 0) {
       const initializedNew = newCards
@@ -594,6 +640,8 @@ export function useStudySession(arg1, arg2) {
 
   const currentSetId = options.setId || options.set?.id;
   const currentScope = options.initialScope;
+  const currentOwner = options.userId ?? null;
+  const currentDate = options.todayStr || getTodayDateString();
   const hasCards = Boolean(
     (options.cards && options.cards.length > 0) ||
     (options.set?.cards && options.set.cards.length > 0)
@@ -601,6 +649,8 @@ export function useStudySession(arg1, arg2) {
 
   const prevSetIdRef = useRef(currentSetId);
   const prevScopeRef = useRef(currentScope);
+  const prevOwnerRef = useRef(currentOwner);
+  const prevDateRef = useRef(currentDate);
   const hasInitializedDeckRef = useRef(hasCards);
 
   const isNewSet = currentSetId !== prevSetIdRef.current;
@@ -611,6 +661,8 @@ export function useStudySession(arg1, arg2) {
     !sessionRef.current ||
     isNewSet ||
     isNewScope ||
+    currentOwner !== prevOwnerRef.current ||
+    currentDate !== prevDateRef.current ||
     isFirstCardLoad
   ) {
     if (hasCards) {
@@ -619,7 +671,11 @@ export function useStudySession(arg1, arg2) {
     sessionRef.current = new StudySession(options);
     prevSetIdRef.current = currentSetId;
     prevScopeRef.current = currentScope;
+    prevOwnerRef.current = currentOwner;
+    prevDateRef.current = currentDate;
   } else {
+    sessionRef.current.options = options;
+    sessionRef.current.dailyNewLimit = options.dailyNewLimit ?? 20;
     sessionRef.current.onUpdateSets = options.onUpdateSets || null;
     sessionRef.current.sets = options.sets || null;
     sessionRef.current.onSaveRecentLearned = options.onSaveRecentLearned || null;
@@ -637,13 +693,13 @@ export function useStudySession(arg1, arg2) {
     return () => {
       if (typeof unsubscribe === 'function') unsubscribe();
     };
-  }, [currentSetId, currentScope, isFirstCardLoad]);
+  }, [currentSetId, currentScope, currentOwner, currentDate, isFirstCardLoad]);
 
   useEffect(() => {
     if (sessionRef.current && (options.cards || options.set?.cards)) {
       sessionRef.current.syncWithCards(options.cards || options.set?.cards);
     }
-  }, [options.cards, options.set?.cards]);
+  }, [options.cards, options.set?.cards, options.sets, options.dailyNewLimit, currentOwner, currentDate]);
 
   return useMemo(
     () => createSessionView(sessionRef.current),

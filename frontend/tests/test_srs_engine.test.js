@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as srsEngine from '../src/services/srsEngine.js';
 import {
   initCardSRS,
   isCardDue,
@@ -193,4 +194,103 @@ test('TDD: getSRSStats stage3PlusCount does not double-count stage >= 5 and getG
   assert.equal(globalDue.length, 3);
   assert.equal(globalDue[0].originSetId, 'set-a');
   assert.equal(globalDue[0].originSetTitle, 'Bộ A');
+});
+
+const planDay = '2026-11-15';
+const newCards = (count) => Array.from({ length: count }, (_, i) => ({ id: String(i).padStart(2, '0') }));
+const dailyPlan = (...args) => srsEngine.getDailyStudyPlan(...args);
+
+test('daily plan allocates 20 globally stable slots across sets without mutating inputs or free study', () => {
+  const sets = [{ id: 'b', title: 'B', cards: newCards(15).reverse() }, { id: 'a', title: 'A', cards: newCards(15).reverse() }];
+  const before = structuredClone(sets);
+  const plan = dailyPlan(sets, planDay);
+  const identities = (p) => p.dueCards.map(c => [c.originSetId, c.id]);
+  assert.deepEqual(identities(plan), [...newCards(15).map(c => ['a', c.id]), ...newCards(5).map(c => ['b', c.id])]);
+  assert.deepEqual(identities(dailyPlan([...sets].reverse(), planDay)), identities(plan));
+  assert.equal(plan.dueCards[0].originSetTitle, 'A');
+  assert.equal(plan.totalDueCards, 20);
+  assert.equal(plan.introducedToday, 0);
+  assert.equal(plan.remainingNew, 20);
+  assert.equal(plan.dailyNewLimit, 20);
+  assert.deepEqual(sets, before);
+  assert.equal(srsEngine.getGlobalDueCards(sets, planDay).length, 30);
+  assert.equal(getDueCards(newCards(30), planDay).length, 30);
+});
+
+test('daily plan persists quota across sessions including unknown answers and resets next day', () => {
+  const sets = [{ id: 'a', cards: newCards(15) }, { id: 'b', cards: newCards(15) }];
+  const initial = dailyPlan(sets, planDay);
+  for (const card of initial.dueCards) {
+    const original = sets.find(s => s.id === card.originSetId).cards.find(c => c.id === card.id);
+    original.srs = calculateNextReviewIPU(card.srs, card.id !== '00', planDay);
+  }
+  const nextSession = dailyPlan(sets, planDay);
+  assert.equal(nextSession.introducedToday, 20);
+  assert.equal(nextSession.remainingNew, 0);
+  assert.deepEqual(nextSession.dueCards.map(c => [c.originSetId, c.id]), [['a', '00'], ['b', '00']]);
+  assert.equal(dailyPlan(sets, planDay, 10).totalDueCards, 2);
+  assert.equal(dailyPlan(sets, planDay, 25).totalDueCards, 7);
+  const tomorrow = dailyPlan(sets, '2026-11-16');
+  assert.equal(tomorrow.introducedToday, 0);
+  assert.equal(tomorrow.remainingNew, 20);
+  assert.equal(tomorrow.totalDueCards, 30);
+});
+
+test('daily plan retains all due reviews with zero quota and reuses filtered urgency summaries', () => {
+  const cards = newCards(25).map(c => ({ ...c, srs: { stage: 2, dueDate: '2026-11-12', lastReviewedDate: '2026-11-10' } }));
+  cards.push({ id: 'unknown', srs: { stage: 0, dueDate: planDay, firstStudiedDate: planDay } });
+  cards.push({ id: 'future', srs: { stage: 3, dueDate: '2026-11-20' } }, { id: 'untouched' });
+  const sets = [{ id: 'a', title: 'Reviews', cards }];
+  const plan = dailyPlan(sets, planDay, 0);
+  assert.equal(plan.totalDueCards, 26);
+  assert.equal(plan.remainingNew, 0);
+  assert.equal(plan.introducedToday, 1);
+  const expected = srsEngine.getSetsWithDueSummary([{ ...sets[0], cards: cards.slice(0, 26) }], planDay);
+  assert.deepEqual(plan.dueSets, expected.dueSets);
+  assert.deepEqual(plan.topDueSet, expected.topDueSet);
+  assert.equal(dailyPlan([{ id: 'future-only', cards: [cards[26]] }], planDay).totalDueCards, 0);
+});
+
+test('daily plan counts unique set/card pairs and recognizes legacy reviewed cards', () => {
+  const todayCard = { id: 'same', srs: { stage: 1, dueDate: '2026-11-16', lastAdvancedDate: planDay } };
+  const sets = [
+    { id: 'a', cards: [todayCard, todayCard, { id: 'old', srs: { stage: 0, lastReviewedDate: '2026-11-14' } }] },
+    { id: 'b', cards: [todayCard, { id: 'stage-only', srs: { stage: 2 } }, { id: 'reviewed-today', srs: { stage: 2, lastReviewedDate: planDay, lastAdvancedDate: planDay } }] },
+  ];
+  const plan = dailyPlan(sets, planDay, 0);
+  assert.equal(plan.introducedToday, 2);
+  assert.equal(plan.totalDueCards, 3);
+  const duplicateDue = { id: 'x', srs: { stage: 0, firstStudiedDate: planDay } };
+  assert.equal(dailyPlan([{ id: 'a', cards: [duplicateDue, duplicateDue] }], planDay, 0).totalDueCards, 1);
+  assert.equal(dailyPlan([{ id: 'a', cards: [{ id: 'x' }, { id: 'x' }] }], planDay).totalDueCards, 1);
+});
+
+test('daily plan normalizes limits to integers from 0 through 200', () => {
+  for (const [input, expected] of [[NaN, 20], [Infinity, 20], [-Infinity, 20], [-5, 0], [2.9, 2], [201, 200], [0, 0]]) {
+    const plan = dailyPlan([{ id: 'a', cards: newCards(205) }], planDay, input);
+    assert.equal(plan.dailyNewLimit, expected);
+    assert.equal(plan.totalDueCards, expected);
+  }
+  assert.deepEqual(dailyPlan(), { dueCards: [], dueSets: [], totalDueCards: 0, topDueSet: null, introducedToday: 0, remainingNew: 20, dailyNewLimit: 20 });
+  assert.equal(dailyPlan([{ id: 'a', cards: [{ id: 'today', srs: { stage: 0, firstStudiedDate: srsEngine.getTodayDateString() } }] }]).introducedToday, 1);
+});
+
+test('first answer records firstStudiedDate for known and unknown and preserves date/custom fields', () => {
+  for (const known of [true, false]) {
+    const original = { stage: 0, dueDate: planDay, custom: { legacy: true } };
+    const first = calculateNextReviewIPU(original, known, planDay);
+    assert.equal(first.firstStudiedDate, planDay);
+    assert.deepEqual(first.custom, original.custom);
+    assert.equal(original.firstStudiedDate, undefined);
+    const repeated = calculateNextReviewIPU(first, true, '2026-11-16');
+    assert.equal(repeated.firstStudiedDate, planDay);
+    assert.deepEqual(repeated.custom, original.custom);
+  }
+  const locked = calculateNextReviewIPU({ stage: 1, dueDate: '2026-11-16', firstStudiedDate: '2026-11-14', lastAdvancedDate: planDay, custom: 42 }, true, planDay);
+  assert.equal(locked.firstStudiedDate, '2026-11-14');
+  assert.equal(locked.custom, 42);
+  assert.equal(locked.alreadyAdvancedToday, true);
+  const legacy = calculateNextReviewIPU({ stage: 2, lastReviewedDate: planDay, custom: 'legacy' }, false, planDay);
+  assert.equal(dailyPlan([{ id: 'a', cards: [{ id: 'legacy', srs: legacy }] }], planDay).introducedToday, 0);
+  assert.equal(legacy.custom, 'legacy');
 });

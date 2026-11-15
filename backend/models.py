@@ -37,6 +37,16 @@ class User(Base):
     activity_logs = relationship("UserActivityLog", back_populates="user", cascade="all, delete-orphan")
     push_subscriptions = relationship("PushSubscription", back_populates="user", cascade="all, delete-orphan")
     feedbacks = relationship("Feedback", back_populates="user", cascade="all, delete-orphan")
+    study_preference = relationship("StudyPreference", back_populates="user", uselist=False, cascade="all, delete-orphan")
+
+
+class StudyPreference(Base):
+    __tablename__ = "study_preferences"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    daily_new_limit = Column(Integer, nullable=False, default=20)
+
+    user = relationship("User", back_populates="study_preference")
 
 class ExtensionImport(Base):
     __tablename__ = 'extension_imports'

@@ -28,6 +28,8 @@ export default function DailyDueGreetingModal({
   dueSets = [],
   topDueSet = null,
   totalDueCount = 0,
+  dailyNewLimit = 20,
+  introducedToday = 0,
   streakData = { currentStreak: 0, bestStreak: 0 },
   totalSetsCount = 0,
   onStartSetDue,
@@ -40,25 +42,22 @@ export default function DailyDueGreetingModal({
 
   if (!isOpen) return null;
 
-  // Tách tổng số tới hạn thành 2 nhóm như chi tiết từng học phần bên dưới:
-  // "từ cần ôn" (đã học, tới hạn ôn) và "từ mới" (chưa học, đến hạn học lần đầu).
-  // Áp dụng trần từ mới hàng ngày (Anki style 20 từ) để tránh phơi số nợ khổng lồ gây áp lực
-  const DAILY_NEW_CARDS_CAP = 20;
+  // Số từ đã được App lọc sẵn theo hạn mức từ mới của tài khoản, nên hiển thị đúng thực tế.
   const totalReviewDueCount = dueSets.reduce((sum, s) => sum + (s.reviewDueCount || 0), 0);
   const totalNewDueCount = dueSets.reduce((sum, s) => sum + (s.newCount || 0), 0);
-  const targetNewDueCount = totalNewDueCount > DAILY_NEW_CARDS_CAP ? DAILY_NEW_CARDS_CAP : totalNewDueCount;
+  const quotaRemaining = Math.max(0, (Number(dailyNewLimit) || 0) - (Number(introducedToday) || 0));
 
   const dueBreakdownLabel = [
     totalReviewDueCount > 0 ? `${totalReviewDueCount} từ cần ôn` : null,
-    totalNewDueCount > 0 ? (totalNewDueCount > DAILY_NEW_CARDS_CAP ? `${targetNewDueCount} từ mới hôm nay` : `${totalNewDueCount} từ mới`) : null,
+    totalNewDueCount > 0 ? `${totalNewDueCount} từ mới` : null,
   ].filter(Boolean).join(' • ') || `${totalDueCount} từ`;
 
   const globalDueCtaLabel = totalReviewDueCount > 0 && totalNewDueCount > 0
-    ? `Học hôm nay: ${totalReviewDueCount} từ cần ôn • ${targetNewDueCount} từ mới`
+    ? `Học hôm nay: ${totalReviewDueCount} từ cần ôn • ${totalNewDueCount} từ mới`
     : totalReviewDueCount > 0
       ? `Ôn tập hôm nay (${totalReviewDueCount} từ cần ôn)`
       : totalNewDueCount > 0
-        ? `Học từ mới hôm nay (${targetNewDueCount} từ mới)`
+        ? `Học từ mới hôm nay (${totalNewDueCount} từ mới)`
         : `Bắt đầu học hôm nay (${totalDueCount} từ)`;
 
   const handleEnableNotification = async () => {
@@ -117,9 +116,12 @@ export default function DailyDueGreetingModal({
               <>
                 Hôm nay bạn có{' '}
                 <strong>{dueSets.length} học phần</strong> ({dueBreakdownLabel}). Học từng chút một là được — từ mới sẽ chia dần vào các ngày sau.
+                {Number(dailyNewLimit) > 0 && (
+                  <> Hạn mức từ mới còn <strong>{quotaRemaining}/{dailyNewLimit}</strong>.</>
+                )}
               </>
             ) : (
-              <>Tuyệt vời! Bạn đã hoàn thành toàn bộ bài ôn hôm nay.</>
+              <>Hôm nay không còn từ cần ôn và chưa có từ mới nào được phân bổ trong hạn mức. Bạn vẫn có thể mở bất kỳ học phần nào để học tự do.</>
             )}
           </p>
 

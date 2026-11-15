@@ -9,7 +9,6 @@ import QuizMode from './components/QuizMode';
 import { getQuizletImportStatus, cancelQuizletImport, fetchTodaySchedules, enqueueQuizletImport, pollQuizletImportUntilDone, fetchBatchPhonetics } from './services/api';
 import {
   getSets,
-  saveSets,
   DEFAULT_GUEST_SETS,
   ALL_TEST_SETS,
   getActiveSetId,
@@ -39,18 +38,18 @@ import {
   fetchUserData,
   bootstrapLibrary,
   processOfflineSyncQueue,
-  fetchSharedSet,
   fetchAllUsers,
   checkApprovalStatus,
 } from './services/auth';
 import { parseExtensionLaunch } from './services/extensionLaunch';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { kokoroClient } from './services/kokoroClient';
-import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getSetsWithDueSummary, getGlobalDueCards } from './services/srsEngine';
+import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getDailyStudyPlan } from './services/srsEngine';
+import { getDailyNewLimit, loadStudyPreferences } from './services/studyPreferences';
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder, createFolder, updateFolder, deleteFolder, removeSetFromFolder, migrateAndEnsureFolders, deleteFolderSafe } from './services/exportFolderEngine';
 import { parseCardTerm } from './services/termParser';
-import { Clock, Calendar, Shield, Sparkles, Rocket, X, Share2, Trash2, RefreshCw, ArrowLeft } from 'lucide-react';
+import { Clock, Calendar, Shield, Sparkles, Rocket, X, Trash2, RefreshCw, ArrowLeft } from 'lucide-react';
 import ErrorBoundary, {
   SAFE_MODE_KEY,
   MODE_BREADCRUMB_KEY,
@@ -64,8 +63,6 @@ import { BatchFillPill } from './hooks/useBatchFillJob';
 import DialogStack from './components/modals/DialogStack';
 import { MODAL_IDS } from './components/modals/modalRegistry';
 import { useModalStack } from './components/modals/useModal';
-import { SyncProvider } from './context/SyncContext.js';
-import { StudySessionProvider } from './context/StudySessionContext.js';
 import historyAdapter from './navigation/historyAdapter.js';
 import { useConfirm } from './components/ConfirmProvider';
 import {
@@ -73,6 +70,7 @@ import {
   getSetsAsync,
   getFoldersAsync,
   getAppSettingsAsync,
+  saveSetsAsync,
   scheduleSaveSetsAsync,
   updateCardSRSAsync,
 } from './services/storageAdapter';
@@ -92,6 +90,9 @@ const AdminWorkspace = React.lazy(() => import('./components/AdminWorkspace'));
 const BackgroundImportWidget = React.lazy(() => import('./components/BackgroundImportWidget'));
 const InstallAppCard = React.lazy(() => import('./components/InstallAppCard'));
 
+// Greeting dismissal is per account: account B must not inherit A's "đã xem" flag.
+const greetingDismissedKey = (userId) => `quizfast_greeting_dismissed__${userId ?? 'guest'}`;
+
 export default function App() {
   const isBootingInSafeMode = useMemo(() => {
     try {
@@ -106,6 +107,7 @@ export default function App() {
     return false;
   }, []);
 
+  const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
   const [sets, setSets] = useState(() => getSets());
   const [activeSetId, setActiveId] = useState(() => getActiveSetId());
   const [activeMode, setActiveMode] = useState(() => (isBootingInSafeMode ? 'learn' : getActiveStudyMode()));
@@ -131,7 +133,7 @@ export default function App() {
     try {
       if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
-        if (params.get('open_set') || params.get('share_set') || params.get('set') || params.get('set_id')) {
+        if (params.get('open_set') || params.get('set') || params.get('set_id')) {
           return false;
         }
       }
@@ -154,6 +156,7 @@ export default function App() {
   const [studyBoundaryKey, setStudyBoundaryKey] = useState(0);
   const modeSwitchGenerationRef = useRef(0);
   const [isHydrated, setIsHydrated] = useState(false);
+  const [hydratedOwnerId, setHydratedOwnerId] = useState(null);
   // Taskbar/Sidebar mặc định LUÔN MỞ trên Trang chủ Desktop, chỉ đóng khi người dùng chủ động bấm thu gọn
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
@@ -178,17 +181,21 @@ export default function App() {
   // Hydration Gate: nạp dữ liệu bất đồng bộ từ Storage Adapter (IndexedDB/LocalStorage)
   useEffect(() => {
     let mounted = true;
-    initStorageAdapter()
+    const ownerId = String(currentUser?.id ?? 'guest');
+    const ownsHydration = () => mounted && String(getCurrentUser()?.id ?? 'guest') === ownerId;
+    setIsHydrated(false);
+    setHydratedOwnerId(null);
+    initStorageAdapter(ownerId)
       .then(async () => {
-        if (!mounted) return;
+        if (!ownsHydration()) return;
         try {
           const [loadedSets, loadedFolders, loadedSettings] = await Promise.all([
-            getSetsAsync(),
-            getFoldersAsync(),
+            getSetsAsync(ownerId),
+            getFoldersAsync(ownerId),
             getAppSettingsAsync(),
           ]);
-          if (mounted) {
-            const hasUser = Boolean(getCurrentUser());
+          if (ownsHydration()) {
+            const hasUser = ownerId !== 'guest';
             if (Array.isArray(loadedSets) && (loadedSets.length > 0 || hasUser)) {
               setSets(loadedSets);
             }
@@ -201,23 +208,26 @@ export default function App() {
                 kokoroClient.preloadIfCached().catch(() => {});
               }
             }
+            setHydratedOwnerId(ownerId);
           }
         } catch (err) {
           console.warn('Hydration load warning:', err);
         } finally {
-          if (mounted) {
+          if (ownsHydration()) {
             setIsHydrated(true);
           }
         }
       })
       .catch(() => {
-        if (mounted) setIsHydrated(true);
+        if (ownsHydration()) {
+          setIsHydrated(true);
+        }
       });
 
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [currentUser?.id]);
 
   const setsRef = useRef(sets);
   useEffect(() => {
@@ -262,7 +272,6 @@ export default function App() {
   const setIsAnalyticsOpen = useCallback((open) => (open ? openModal(MODAL_IDS.ANALYTICS) : closeModal(MODAL_IDS.ANALYTICS)), [openModal, closeModal]);
   const isAdminOpen = isModalOpen(MODAL_IDS.ADMIN);
   const setIsAdminOpen = useCallback((open) => (open ? openModal(MODAL_IDS.ADMIN) : closeModal(MODAL_IDS.ADMIN)), [openModal, closeModal]);
-  const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
   const isPushOnboardOpen = isModalOpen(MODAL_IDS.REMINDER_ONBOARDING);
   const setIsPushOnboardOpen = useCallback((open) => (open ? openModal(MODAL_IDS.REMINDER_ONBOARDING) : closeModal(MODAL_IDS.REMINDER_ONBOARDING)), [openModal, closeModal]);
   const isVoiceOnboardOpen = isModalOpen(MODAL_IDS.VOICE_ONBOARDING);
@@ -384,7 +393,7 @@ export default function App() {
   const setIsHelpOpen = useCallback((open) => (open ? openModal(MODAL_IDS.HELP) : closeModal(MODAL_IDS.HELP)), [openModal, closeModal]);
   const [isDailyGreetingOpen, setIsDailyGreetingOpen] = useState(() => {
     try {
-      return !sessionStorage.getItem('quizfast_greeting_dismissed');
+      return !sessionStorage.getItem(greetingDismissedKey(currentUser?.id));
     } catch {
       return true;
     }
@@ -423,24 +432,24 @@ export default function App() {
   }, [openModal]);
 
   const { confirmDialog } = useConfirm();
-  const handledShareParamRef = useRef(false);
+  const handledOpenSetParamRef = useRef(false);
   const [extensionLaunch] = useState(() => parseExtensionLaunch(window.location.search));
   const [libraryReadyUserId, setLibraryReadyUserId] = useState(null);
   const extensionLaunchHandled = useRef(false);
 
-  // Share Set & Notification Link URL Parameter Detection
+  // Open only sets in the hydrated account library (notification/legacy links).
   useEffect(() => {
+    if (!isHydrated || !currentUser?.id || libraryReadyUserId !== currentUser.id) return;
     try {
       const params = new URLSearchParams(window.location.search);
-      const shareId = params.get('open_set') || params.get('share_set') || params.get('set') || params.get('set_id');
-      if (!shareId || handledShareParamRef.current || extensionLaunch) return;
+      const setId = params.get('open_set') || params.get('set') || params.get('set_id');
+      if (!setId || handledOpenSetParamRef.current || extensionLaunch) return;
 
-      const clearShareParam = () => {
-        handledShareParamRef.current = true;
+      const clearOpenSetParam = () => {
+        handledOpenSetParamRef.current = true;
         try {
           const nextUrl = new URL(window.location.href);
           nextUrl.searchParams.delete('open_set');
-          nextUrl.searchParams.delete('share_set');
           nextUrl.searchParams.delete('set');
           nextUrl.searchParams.delete('set_id');
           const cleanPath = nextUrl.pathname + (nextUrl.search ? nextUrl.search : '') + nextUrl.hash;
@@ -450,38 +459,19 @@ export default function App() {
         }
       };
 
-      const existing = sets.find((s) => s.id === shareId);
+      const existing = sets.find((s) => s.id === setId);
+      clearOpenSetParam();
       if (existing) {
-        clearShareParam();
-        setActiveId(shareId);
-        setActiveSetId(shareId);
+        setActiveId(setId);
+        setActiveSetId(setId);
         setShowLibrary(false);
       } else {
-        handledShareParamRef.current = true;
-        fetchSharedSet(shareId).then((found) => {
-          if (found) {
-            clearShareParam();
-            setSets((prev) => {
-              if (prev.some((p) => p.id === found.id)) return prev;
-              const next = [found, ...prev];
-              saveSets(next);
-              return next;
-            });
-            setActiveId(found.id);
-            setActiveSetId(found.id);
-            setShowLibrary(false);
-            toast(`Đã nạp học phần: "${found.title}"!`, { type: 'success' });
-          } else {
-            toast('Không tìm thấy học phần được chia sẻ.', { type: 'error' });
-          }
-        }).catch((err) => {
-          toast(err.message || 'Không thể tải học phần được chia sẻ.', { type: 'error' });
-        });
+        setShowLibrary(true);
       }
     } catch (e) {
-      console.warn('Share set link detection error:', e);
+      console.warn('Open set link detection error:', e);
     }
-  }, [sets]);
+  }, [sets, isHydrated, currentUser?.id, libraryReadyUserId, extensionLaunch]);
 
   // Invite code URL parameter detection
   useEffect(() => {
@@ -588,7 +578,7 @@ export default function App() {
     setSets(DEFAULT_GUEST_SETS);
     setActiveId(DEFAULT_GUEST_SETS[0].id);
     setActiveSetId(DEFAULT_GUEST_SETS[0].id, 'guest');
-    saveSets(DEFAULT_GUEST_SETS, 'guest');
+    saveSetsAsync(DEFAULT_GUEST_SETS, 'guest', getSets('guest')).catch(() => {});
     setFolders(guestFolders);
     saveFolders(guestFolders, 'guest');
     setActiveFolderId('folder-demo');
@@ -625,7 +615,7 @@ export default function App() {
 
   // Load user data and pending users count on mount or when user changes
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || !isHydrated || hydratedOwnerId !== String(currentUser.id)) return;
 
     setLibraryReadyUserId(null);
     let disposed = false;
@@ -643,8 +633,8 @@ export default function App() {
         if (recovered?.success && recovered.payload) {
           cloudData = {...cloudData,...recovered.payload,unchanged:false};
         }
-        setLibraryReadyUserId(currentUser.id);
-        const currentLocalSets = getSets(currentUser.id);
+        const currentLocalSets = await getSetsAsync(currentUser.id);
+        if (disposed) return;
         const localDeletedFolderIds = new Set(getDeletedFolderIds(currentUser.id));
         const currentLocalFolders = getFolders(currentUser.id).filter((f) => f && f.id && !localDeletedFolderIds.has(f.id));
 
@@ -657,6 +647,7 @@ export default function App() {
           if (localOnlySets.length > 0) {
             syncUserData(currentLocalSets, currentLocalFolders);
           }
+          setLibraryReadyUserId(currentUser.id);
           return;
         }
         const cloudSets = cloudData && Array.isArray(cloudData.sets) ? cloudData.sets : null;
@@ -709,13 +700,16 @@ export default function App() {
 
           const mergedFolders = migrateAndEnsureFolders(mergedSets, rawMergedFolders);
 
+          const previousSets = setsRef.current;
+          await saveSetsAsync(mergedSets, currentUser.id, currentLocalSets);
+          if (disposed || setsRef.current !== previousSets) return;
           setsRef.current = mergedSets;
           setSets(mergedSets);
-          saveSets(mergedSets, currentUser.id);
 
           foldersRef.current = mergedFolders;
           setFolders(mergedFolders);
           saveFolders(mergedFolders, currentUser.id);
+          setLibraryReadyUserId(currentUser.id);
 
           // Chỉ kích hoạt đồng bộ lên cloud nếu CÓ HỌC PHẦN TỰ TẠO THẬT SỰ
           if (localOnlySets.length > 0 || localOnlyFolders.length > 0 || hasCleanMods) {
@@ -766,7 +760,7 @@ export default function App() {
         .catch(() => {});
     }
     return () => { disposed = true; };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, isHydrated, hydratedOwnerId]);
 
   // Đổi account (login/logout/register) → nạp lại streak của đúng account,
   // tránh hiện chuỗi ngày học của người dùng trước trên cùng trình duyệt.
@@ -808,24 +802,62 @@ export default function App() {
   }, [sets, folders, updateFolders]);
 
   const pendingStudyWritesRef = useRef(new Set());
+  const failedStudyWritesRef = useRef(new Map());
+  const syncPersistedSets = useCallback(async (owner) => {
+    const ownerId = owner?.id ?? 'guest';
+    const snapshot = setsRef.current;
+    try {
+      for (const retry of failedStudyWritesRef.current.get(ownerId) || []) await retry();
+      const committedSets = await getSetsAsync(ownerId);
+      if (currentUserRef.current !== owner || setsRef.current !== snapshot || pendingStudyWritesRef.current.size) return true;
+      failedStudyWritesRef.current.delete(ownerId);
+      if (owner) syncUserData(committedSets, foldersRef.current);
+      return true;
+    } catch {
+      if (!failedStudyWritesRef.current.has(ownerId)) failedStudyWritesRef.current.set(ownerId, []);
+      return false;
+    }
+  }, []);
   const waitForStudyWrites = useCallback(async () => {
     const owner = currentUserRef.current;
     while (pendingStudyWritesRef.current.size) {
       const results = await Promise.all([...pendingStudyWritesRef.current]);
       if (results.includes(false)) return false;
     }
+    if (failedStudyWritesRef.current.has(owner?.id ?? 'guest')) {
+      // A later navigation attempt retries the retained journal; conflicts stay blocked.
+      if (!(await syncPersistedSets(owner))) return false;
+    }
     return currentUserRef.current === owner;
-  }, []);
+  }, [syncPersistedSets]);
 
-  // Non-study changes keep debouncing, but update both boot storage and its backup.
+  // Journal immutable intent before yielding; cloud sync follows a durable receipt.
   const updateSets = useCallback((newSets) => {
+    const owner = currentUserRef.current;
+    const previousSets = setsRef.current;
     setsRef.current = newSets;
     setSets(newSets);
-    scheduleSaveSetsAsync(newSets, 500, currentUserRef.current?.id ?? 'guest');
-    if (currentUserRef.current) {
-      syncUserData(newSets, foldersRef.current);
-    }
-  }, []);
+    const pending = scheduleSaveSetsAsync(newSets, 500, owner?.id ?? 'guest', previousSets)
+      .then(async () => {
+        pendingStudyWritesRef.current.delete(pending);
+        if (currentUserRef.current === owner && !pendingStudyWritesRef.current.size) {
+          return syncPersistedSets(owner);
+        }
+        return true;
+      }, () => {
+        pendingStudyWritesRef.current.delete(pending);
+        const ownerId = owner?.id ?? 'guest';
+        const retries = failedStudyWritesRef.current.get(ownerId) || [];
+        failedStudyWritesRef.current.set(ownerId, [...retries,
+          () => scheduleSaveSetsAsync(newSets, 500, ownerId, previousSets)]);
+        if (currentUserRef.current === owner) {
+          toast('Không lưu được thay đổi. Dữ liệu vẫn ở màn hình này; hãy thử lại trước khi rời trang.', { type: 'error' });
+        }
+        return false;
+      });
+    pendingStudyWritesRef.current.add(pending);
+    return pending;
+  }, [syncPersistedSets]);
 
   const handleLoginSuccess = (user) => {
     sessionStorage.removeItem('explicit_logged_out');
@@ -884,7 +916,7 @@ export default function App() {
   };
 
   const handleOpenFolders = async () => {
-    if (pendingStudyWritesRef.current.size && !(await waitForStudyWrites())) return;
+    if (!(await waitForStudyWrites())) return;
     // Nút "Thư mục" trên header: mở giao diện duyệt/chọn kiểu explorer (màn Thư viện)
     historyAdapter.navigateToLibrary();
     setShowLibrary(true);
@@ -1041,10 +1073,93 @@ export default function App() {
 
   const globalDueSessionCardsRef = useRef([]);
 
+  // Account-scoped daily new-card limit: cached per owner, refreshed from the API on account change.
+  // State is owner-tagged so the first render for a new account reads that account's cache
+  // synchronously, before passive effects run (never inherits the previous account's limit).
+  const dailyOwner = String(currentUser?.id ?? 'guest');
+  const [dailyPreference, setDailyPreference] = useState(() => ({
+    owner: dailyOwner,
+    dailyNewLimit: getDailyNewLimit(dailyOwner),
+  }));
+  const dailyOwnerRef = useRef(dailyOwner);
+  dailyOwnerRef.current = dailyOwner;
+  const dailyNewLimit = dailyPreference.owner === dailyOwner
+    ? dailyPreference.dailyNewLimit
+    : getDailyNewLimit(dailyOwner);
+
+  // Today (VN) must roll over while the app stays open; simulated date still wins for tests.
+  const [actualToday, setActualToday] = useState(() => getTodayDateString());
+  useEffect(() => {
+    let timer;
+    const scheduleNextMinute = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        setActualToday(getTodayDateString());
+        scheduleNextMinute();
+      }, 60000 - (Date.now() % 60000) + 50);
+    };
+    const refresh = () => {
+      setActualToday(getTodayDateString());
+      scheduleNextMinute();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    scheduleNextMinute();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+  const todayStr = simulatedDate || actualToday;
+
+  // Declared before activeSet: the global virtual deck reads the same account-wide plan.
+  const dailyPlan = useMemo(
+    () => getDailyStudyPlan(sets, todayStr, dailyNewLimit),
+    [sets, todayStr, dailyNewLimit]
+  );
+
+  useEffect(() => {
+    dailyOwnerRef.current = dailyOwner;
+    setDailyPreference({ owner: dailyOwner, dailyNewLimit: getDailyNewLimit(dailyOwner) });
+    let cancelled = false;
+    loadStudyPreferences(dailyOwner)
+      .then((prefs) => {
+        if (!cancelled && dailyOwnerRef.current === dailyOwner) {
+          setDailyPreference({ owner: dailyOwner, dailyNewLimit: prefs.dailyNewLimit });
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [dailyOwner]);
+
+  useEffect(() => {
+    const applyPreference = (userId, value) => {
+      if (String(userId) !== dailyOwnerRef.current) return;
+      if (String(getCurrentUser()?.id ?? 'guest') !== dailyOwnerRef.current) return;
+      if (!Number.isInteger(value) || value < 0 || value > 200) return;
+      setDailyPreference({ owner: dailyOwnerRef.current, dailyNewLimit: value });
+    };
+    const onPreferences = (event) => applyPreference(event.detail?.userId, event.detail?.dailyNewLimit);
+    const onStorage = (event) => {
+      const prefix = 'quizfast_daily_new_limit__';
+      if (typeof event.key !== 'string' || !event.key.startsWith(prefix)) return;
+      const owner = event.key.slice(prefix.length);
+      if (owner !== dailyOwnerRef.current) return;
+      applyPreference(owner, event.newValue === null ? getDailyNewLimit(owner) : Number(event.newValue));
+    };
+    window.addEventListener('study:preferences', onPreferences);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('study:preferences', onPreferences);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
   // Active study set (supports '__global_due__' virtual deck across all sets)
   const activeSet = useMemo(() => {
     if (activeSetId === '__global_due__') {
-      const today = getTodayDateString();
       const setMap = new Map(sets.map((s) => [s.id, s]));
       let cards = [];
       if (globalDueSessionCardsRef.current.length > 0) {
@@ -1062,7 +1177,7 @@ export default function App() {
           .filter(Boolean);
       }
       if (cards.length === 0) {
-        cards = getGlobalDueCards(sets, today);
+        cards = dailyPlan.dueCards;
       }
       return {
         id: '__global_due__',
@@ -1072,29 +1187,7 @@ export default function App() {
       };
     }
     return sets.find((s) => s.id === activeSetId) || filteredSets.find((s) => s.id === activeSetId) || filteredSets[0] || sets[0] || null;
-  }, [filteredSets, activeSetId, sets]);
-
-  const handleShareSet = useCallback(() => {
-    if (!activeSet || activeSet.id === '__global_due__') return;
-    if (!activeSet.isShared && !activeSet.is_shared) {
-      setSets((prev) =>
-        prev.map((s) => (s.id === activeSet.id ? { ...s, isShared: true, is_shared: true } : s))
-      );
-    }
-    const shareUrl = `${window.location.origin}/?share_set=${encodeURIComponent(activeSet.id)}`;
-    const fallback = () => toast(`Không sao chép được tự động — hãy copy thủ công: ${shareUrl}`, {
-      type: 'info',
-      key: 'share',
-      duration: 8000,
-    });
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(shareUrl).then(() => {
-        toast(`Đã sao chép link học phần "${activeSet.title}"!`, { type: 'success' });
-      }).catch(fallback);
-    } else {
-      fallback();
-    }
-  }, [activeSet]);
+  }, [filteredSets, activeSetId, sets, dailyPlan]);
 
   // Auto-sync activeSetId when filteredSets changes so selection is never orphaned
   useEffect(() => {
@@ -1123,7 +1216,7 @@ export default function App() {
 
   // Switch study mode with Two-Phase Commit (persist to localStorage only after render commits)
   const handleSelectMode = useCallback(async (mode) => {
-    if (pendingStudyWritesRef.current.size && !(await waitForStudyWrites())) return;
+    if (!(await waitForStudyWrites())) return;
     try {
       localStorage.setItem(
         MODE_BREADCRUMB_KEY,
@@ -1165,7 +1258,7 @@ export default function App() {
 
   // Switch set (optional preserveMode boolean)
   const handleSelectSet = useCallback(async (id, preserveMode = false) => {
-    if (pendingStudyWritesRef.current.size && !(await waitForStudyWrites())) return;
+    if (!(await waitForStudyWrites())) return;
     setActiveId(id);
     setActiveSetId(id);
     setShowLibrary(false);
@@ -1313,7 +1406,8 @@ export default function App() {
       if (previous === set) continue;
       const cards = new Map((previous?.cards || []).map((card) => [String(card.id), card]));
       for (const card of set.cards || []) {
-        if (cards.get(String(card.id))?.srs !== card.srs) changedCards.push({ set, card });
+        const previousSrs = cards.get(String(card.id))?.srs;
+        if (previousSrs !== card.srs) changedCards.push({ set, card, previousSrs });
       }
     }
     if (!changedCards.length) {
@@ -1321,18 +1415,22 @@ export default function App() {
     } else {
       setsRef.current = newSets;
       setSets(newSets);
-      // Each call writes the owner-scoped LS backup synchronously, before navigation.
+      // Each call journals the owner-scoped intent synchronously, before navigation.
       // Returned snapshots are persistence receipts, never replacements for newer RAM.
-      const writes = changedCards.map(({ set, card }) =>
-        updateCardSRSAsync(newSets, set.id, card.id, card.srs, ownerId));
-      const pending = Promise.allSettled(writes).then((results) => {
+      const writes = changedCards.map(({ set, card, previousSrs }) =>
+        updateCardSRSAsync(newSets, set.id, card.id, card.srs, ownerId, previousSrs));
+      const pending = Promise.allSettled(writes).then(async (results) => {
         pendingStudyWritesRef.current.delete(pending);
         const saved = results.every((result) => result.status === 'fulfilled');
         if (currentUserRef.current === owner) {
           if (!saved) {
+            const retries = failedStudyWritesRef.current.get(ownerId) || [];
+            const failedCards = changedCards.filter((_, index) => results[index].status === 'rejected');
+            failedStudyWritesRef.current.set(ownerId, [...retries, ...failedCards.map(({ set, card, previousSrs }) =>
+              () => updateCardSRSAsync(newSets, set.id, card.id, card.srs, ownerId, previousSrs))]);
             toast('Không lưu được tiến độ học. Dữ liệu vẫn ở màn hình này; đừng tải lại trang.', { type: 'error' });
-          } else if (owner && !pendingStudyWritesRef.current.size) {
-            syncUserData(setsRef.current, foldersRef.current);
+          } else if (!pendingStudyWritesRef.current.size) {
+            return syncPersistedSets(owner);
           }
         }
         return saved;
@@ -1340,7 +1438,7 @@ export default function App() {
       pendingStudyWritesRef.current.add(pending);
     }
     setStreakData(getStreakData());
-  }, [updateSets]);
+  }, [updateSets, syncPersistedSets]);
 
   const handleOpenSettings = useCallback(() => setIsSettingsOpen(true), []);
   const handleOpenHandsFree = useCallback(() => setIsHandsFreeOpen(true), []);
@@ -1536,8 +1634,7 @@ export default function App() {
       addDeletedSetId(targetSet.id, currentUser?.id);
     } catch {}
 
-    setSets(remainingSets);
-    saveSets(remainingSets);
+    if (!(await updateSets(remainingSets))) return false;
     setFolders(updatedFolders);
     saveFolders(updatedFolders);
     if (currentUser) {
@@ -1652,7 +1749,7 @@ export default function App() {
 
           // Tránh popup greeting chào hỏi đập vào mặt ngay sau khi vừa nạp học phần
           try {
-            sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+            sessionStorage.setItem(greetingDismissedKey(currentUserRef.current?.id), 'true');
           } catch {}
           setIsDailyGreetingOpen(false);
         } else if (data.status === 'failed') {
@@ -1756,11 +1853,11 @@ export default function App() {
 
         // Sync user Sheet title to existing set if different
         if (item.title && item.title !== existingSet.title) {
-          existingSet.title = item.title;
+          const previousSets = setsRef.current;
           const currentSets = setsRef.current.map((s) => (s.id === existingSet.id ? { ...s, title: item.title } : s));
           setsRef.current = currentSets;
           setSets(currentSets);
-          saveSets(currentSets);
+          await saveSetsAsync(currentSets, currentUserRef.current?.id ?? 'guest', previousSets);
         }
 
         lastCreatedSetId = existingSet.id;
@@ -1832,8 +1929,7 @@ export default function App() {
           const updatedSets = [newSet, ...currentSets.filter((s) => s.id !== newSetId)];
           setsRef.current = updatedSets;
           setSets(updatedSets);
-          // Dùng scheduleSaveSets debounced trong vòng lặp để tránh O(N^2) JSON.stringify đơ trình duyệt di động
-          scheduleSaveSets(updatedSets);
+          await saveSetsAsync(updatedSets, currentUserRef.current?.id ?? 'guest', currentSets);
 
           if (selectedFolderId) {
             const currentFolders = foldersRef.current;
@@ -1898,7 +1994,6 @@ export default function App() {
     }
 
     if (completed.length > 0) {
-      saveSets(setsRef.current);
       if (lastCreatedSetId) {
         setActiveId(lastCreatedSetId);
         setActiveSetId(lastCreatedSetId);
@@ -1930,7 +2025,7 @@ export default function App() {
 
       // Tránh popup greeting chào hỏi đập vào mặt ngay sau khi vừa nạp học phần
       try {
-        sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+        sessionStorage.setItem(greetingDismissedKey(currentUserRef.current?.id), 'true');
       } catch {}
       setIsDailyGreetingOpen(false);
 
@@ -2020,14 +2115,8 @@ export default function App() {
     }
   };
 
-  const todayStr = useMemo(() => simulatedDate || getTodayDateString(), [simulatedDate]);
-
-  // Group and rank all sets with due cards by SRS urgency
-  const dueSummary = useMemo(() => {
-    return getSetsWithDueSummary(sets, todayStr);
-  }, [sets, todayStr]);
-
-  const { dueSets, totalDueCards, topDueSet } = dueSummary;
+  // Account-wide plan: review cards plus new cards capped by today's remaining quota.
+  const { dueSets, totalDueCards, topDueSet } = dailyPlan;
 
   // Onboarding nhắc học:
   // - Trong app đã cài đặt (PWA standalone trên Android/iOS): nếu quyền thông báo chưa cấp/chặn (permission === 'default'),
@@ -2101,12 +2190,17 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [isGameModeActive, greetingVisible, isVoiceOnboardOpen, isPushOnboardOpen, isHelpOpen, isStudyActive, hasOtherModalsOpen]);
 
-  // Active set due cards count
+  // Active set due cards also follow the account-wide new-card allocation.
   const activeSetDueCards = useMemo(() => {
     if (!activeSet || !Array.isArray(activeSet.cards)) return [];
     if (activeSet.id === '__global_due__') return activeSet.cards;
-    return getDueCards(activeSet.cards, todayStr);
-  }, [activeSet, todayStr]);
+    const plannedIds = new Set(
+      dailyPlan.dueCards
+        .filter((card) => String(card.originSetId) === String(activeSet.id))
+        .map((card) => String(card.id))
+    );
+    return getDueCards(activeSet.cards, todayStr).filter((card) => plannedIds.has(String(card.id)));
+  }, [activeSet, todayStr, dailyPlan]);
 
   const activeSetSRSStats = useMemo(() => {
     return {
@@ -2133,7 +2227,7 @@ export default function App() {
     // Single navigation owner historyAdapter: { qfView: 'study', setId: targetId, mode: 'due' }
     historyAdapter.navigateToStudy(targetId, 'due');
     try {
-      sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+      sessionStorage.setItem(greetingDismissedKey(currentUserRef.current?.id), 'true');
     } catch {}
     setIsDailyGreetingOpen(false);
     closeModal(MODAL_IDS.DAILY_DUE_GREETING);
@@ -2141,7 +2235,7 @@ export default function App() {
   }, [activeSetId, closeModal, scrollToTop]);
 
   const handleStartGlobalDue = useCallback(() => {
-    const dueCards = getGlobalDueCards(setsRef.current, todayStr);
+    const dueCards = getDailyStudyPlan(setsRef.current, todayStr, dailyNewLimit).dueCards;
     if (dueCards.length === 0) {
       toast('Hôm nay không còn từ vựng nào đến hạn cần ôn!', { type: 'info' });
       return;
@@ -2158,20 +2252,29 @@ export default function App() {
     // Single navigation owner historyAdapter: { qfView: 'study', setId: '__global_due__', mode: 'due' }
     historyAdapter.navigateToStudy('__global_due__', 'due');
     try {
-      sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+      sessionStorage.setItem(greetingDismissedKey(currentUserRef.current?.id), 'true');
     } catch {}
     setIsDailyGreetingOpen(false);
     closeModal(MODAL_IDS.DAILY_DUE_GREETING);
     scrollToTop();
-  }, [todayStr, closeModal, scrollToTop]);
+  }, [todayStr, dailyNewLimit, closeModal, scrollToTop]);
 
   useEffect(() => {
-    const merged = event => {
+    const merged = async event => {
       if (String(event.detail.userId) !== String(currentUser?.id)) return;
       const {sets:nextSets,folders:nextFolders}=event.detail;
+      const previousSets = setsRef.current;
+      try {
+        await saveSetsAsync(nextSets, currentUser.id, previousSets);
+      } catch {
+        toast('Không lưu được dữ liệu đồng bộ. Vui lòng thử lại.', { type: 'error' });
+        return;
+      }
+      if (String(currentUserRef.current?.id) !== String(currentUser.id)) return;
+      if (setsRef.current !== previousSets) return;
       setsRef.current=nextSets;foldersRef.current=nextFolders;
       setSets(nextSets);setFolders(nextFolders);
-      saveSets(nextSets,currentUser.id);saveFolders(nextFolders,currentUser.id);
+      saveFolders(nextFolders,currentUser.id);
     };
     window.addEventListener('sync:merged',merged);
     return () => window.removeEventListener('sync:merged',merged);
@@ -2188,7 +2291,7 @@ export default function App() {
       if(set) {
         setActiveId(set.id);setActiveSetId(set.id);setShowLibrary(false);
         setActiveMode('learn');setActiveStudyMode('learn');
-        sessionStorage.setItem('quizfast_greeting_dismissed','true');setIsDailyGreetingOpen(false);
+        sessionStorage.setItem(greetingDismissedKey(currentUser.id),'true');setIsDailyGreetingOpen(false);
         scrollToTop();
       } else toast('Bộ từ không có trong tài khoản đang đăng nhập hoặc đã bị xoá.',{type:'error'});
     }
@@ -2198,6 +2301,11 @@ export default function App() {
   },[extensionLaunch,currentUser,libraryReadyUserId,setIsDailyGreetingOpen,scrollToTop,openModal]);
 
   const startupGreetingEvaluatedRef = useRef(false);
+  const startupGreetingOwnerRef = useRef(currentUser?.id ?? null);
+  if (startupGreetingOwnerRef.current !== (currentUser?.id ?? null)) {
+    startupGreetingOwnerRef.current = currentUser?.id ?? null;
+    startupGreetingEvaluatedRef.current = false;
+  }
 
   useEffect(() => {
     if (!currentUser || !isHydrated || startupGreetingEvaluatedRef.current) return;
@@ -2207,7 +2315,7 @@ export default function App() {
 
     let greetingDismissed = false;
     try {
-      greetingDismissed = Boolean(sessionStorage.getItem('quizfast_greeting_dismissed'));
+      greetingDismissed = Boolean(sessionStorage.getItem(greetingDismissedKey(currentUser.id)));
     } catch {}
 
     // Priority 30: Daily Due Greeting
@@ -2230,7 +2338,7 @@ export default function App() {
 
   const handleCloseDailyGreeting = useCallback(() => {
     try {
-      sessionStorage.setItem('quizfast_greeting_dismissed', 'true');
+      sessionStorage.setItem(greetingDismissedKey(currentUser?.id), 'true');
     } catch {}
     setIsDailyGreetingOpen(false);
     closeModal(MODAL_IDS.DAILY_DUE_GREETING);
@@ -2240,7 +2348,7 @@ export default function App() {
         openModal(MODAL_IDS.VOICE_ONBOARDING);
       }
     } catch {}
-  }, [closeModal, openModal]);
+  }, [closeModal, openModal, currentUser?.id]);
 
   const modalProps = useMemo(() => ({
     [MODAL_IDS.CREATE_SET]: {
@@ -2284,6 +2392,8 @@ export default function App() {
       dueSets,
       topDueSet,
       totalDueCount: totalDueCards,
+      dailyNewLimit,
+      introducedToday: dailyPlan.introducedToday,
       streakData,
       totalSetsCount: sets.length,
       onStartSetDue: handleStartSetDue,
@@ -2332,14 +2442,12 @@ export default function App() {
     handleImportSet, handleCreateFolder, setIsSettingsOpen, folders, sets, activeFolderId,
     activeBatchJob, activeImportJob, handleStartImportJob, handleStartBatchImport, handleCancelImportJob,
     activeSet, currentUser, handleRestoreBackup, handleRestoreSets, handleSaveSettings,
-    dueSets, topDueSet, totalDueCards, streakData, handleStartSetDue, handleStartGlobalDue,
+    dueSets, topDueSet, totalDueCards, dailyNewLimit, dailyPlan.introducedToday, streakData, handleStartSetDue, handleStartGlobalDue,
     handleCloseDailyGreeting, closeModal, openModal,
     handleSelectMode, handlePushOnboardDone, simulatedDate, handleSetSimulatedDate, loadTodaySchedules, feedbackContext
   ]);
 
   return (
-    // Legacy provider retained; App callbacks below own persistence (not this provider).
-    <SyncProvider initialUser={currentUser} initialHydrated={isHydrated}>
       <HydrationGate isHydrated={isHydrated}>
       <div className="app-layout">
       <Header
@@ -2613,14 +2721,6 @@ export default function App() {
               boundaryKey={studyBoundaryKey}
               onSafeRecovery={handleSafeRecoveryFromBoundary}
             >
-              {/* Legacy provider is inactive for LearnMode, which uses the App callback. */}
-              <StudySessionProvider
-                currentSet={activeSet}
-                activeMode={activeMode}
-                sets={sets}
-                userId={currentUser?.id}
-                onUpdateSets={handleUpdateSetsFromLearn}
-              >
             {activeMode === 'match' ? (
               <MatchMode
                 set={activeSet}
@@ -2647,10 +2747,12 @@ export default function App() {
               />
             ) : (
               <LearnMode
-                key={`${activeSet?.id || 'set'}-${activeMode}`}
+                key={`${dailyOwner}-${activeSet?.id || 'set'}-${activeMode}`}
                 set={activeSet}
                 sets={sets}
                 todayStr={todayStr}
+                dailyNewLimit={dailyNewLimit}
+                userId={currentUser?.id ?? 'guest'}
                 initialScope={activeMode === 'due' ? 'due' : 'all'}
                 onSelectSet={handleSelectSet}
                 onStartSetDue={handleStartSetDue}
@@ -2672,7 +2774,6 @@ export default function App() {
                 onSaveRecentLearned={handleSaveRecentLearned}
               />
             )}
-              </StudySessionProvider>
             </StudyModeErrorBoundary>
             </>
         )}
@@ -2710,7 +2811,5 @@ export default function App() {
       <ToastStack />
     </div>
   </HydrationGate>
-  </SyncProvider>
   );
 }
-

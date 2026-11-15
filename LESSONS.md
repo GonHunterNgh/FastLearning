@@ -3,6 +3,12 @@
 > Format: `- [YYYY-MM-DD] [Scope/Module] Root Cause -> Fix & Prevention`
 > Rule: Check this file before making changes in these areas. Never repeat the same mistake.
 
+- [2026-11-15] [App/Atomic Storage Integration] CAS adapters require pre-mutation base/previousSrs from the active App; journal intent before await, cloud-sync committed merged owner data, and retain failed immutable writes so repeated Back cannot bypass persistence failure.
+- [2026-11-15] [App/Owner Hydration] Cloud installation must wait for storage migration/hydration of the same account; otherwise an unchanged cloud snapshot can commit against empty IndexedDB and erase its backup, or a hydration array change can discard the UI update. Publish library readiness only after installation succeeds.
+- [2026-11-15] [Kokoro/Worker-Only] Checking for a Worker after loadModel is too late: reject unavailable workers before downloading/initializing the model and never fall back to main-thread synthesis; test real loadModel with missing/CSP-blocked workers.
+- [2026-11-15] [Study/Global Card Identity] Global decks must use (originSetId, cardId) in every scope, including weak replay, live synchronization and restored membership; raw card IDs collide across sets and silently replace weak cards.
+- [2026-11-15] [Sharing Removal/Push Links] Removing share_set also breaks scheduled notifications that still emit it; use URL-encoded open_set for owned-deck navigation and verify special-character IDs round-trip.
+
 - [2026-11-15] [Auth/Sync/Storage] Existing account approval must survive login/restart; cloud deletion requires owner-scoped explicit tombstones, flush without pending edits must not synthesize an empty library, and IndexedDB keys must include owner as well as set ID.
 - [2026-11-15] [Study/Persistence] The active App callback must use the durable adapter used at boot; never count an unknown card as learned to cap retries, and keep synchronous owner backup before Back/reload.
 - [2026-11-15] [Verification] Tests must model real sender identity, compound IDB keys and API shapes; never add production exceptions solely to satisfy mocks. A worker exit code is not a passing behavioral review.

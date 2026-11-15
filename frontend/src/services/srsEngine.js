@@ -115,6 +115,10 @@ export function calculateNextReviewIPU(currentSRS, isKnown, todayStr = getTodayD
   const currentDueDate = currentSRS?.dueDate || todayStr;
   const lastAdvancedDate = currentSRS?.lastAdvancedDate || null;
 
+  const firstStudiedDate = currentSRS?.firstStudiedDate
+    || (!currentSRS?.lastReviewedDate && currentStage === 0 ? todayStr : undefined);
+  currentSRS = { ...currentSRS, firstStudiedDate };
+
   if (!isKnown) {
     return {
       ...currentSRS,
@@ -307,6 +311,50 @@ export function getGlobalDueCards(sets = [], todayStr = getTodayDateString()) {
     }
   }
   return dueCards;
+}
+
+export function getDailyStudyPlan(sets = [], todayStr = getTodayDateString(), dailyNewLimit = 20) {
+  dailyNewLimit = Number.isFinite(dailyNewLimit) ? Math.min(200, Math.max(0, Math.trunc(dailyNewLimit))) : 20;
+  const seen = new Set();
+  const entries = [];
+  let introducedToday = 0;
+  for (const set of Array.isArray(sets) ? sets : []) {
+    for (const card of Array.isArray(set.cards) ? set.cards : []) {
+      const key = JSON.stringify([String(set.id), String(card.id)]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const srs = card.srs;
+      const introduced = Boolean(srs?.firstStudiedDate || srs?.lastReviewedDate || srs?.stage > 0);
+      if (srs?.firstStudiedDate === todayStr
+        || (!srs?.firstStudiedDate && srs?.stage === 1 && srs?.lastAdvancedDate === todayStr)) {
+        introducedToday++;
+      }
+      if (isCardDue(card, todayStr)) entries.push({ set, card, introduced });
+    }
+  }
+  const remainingNew = Math.max(0, dailyNewLimit - introducedToday);
+  entries.sort((a, b) => {
+    for (const [left, right] of [[a.set.id, b.set.id], [a.card.id, b.card.id]]) {
+      if (String(left) !== String(right)) return String(left) < String(right) ? -1 : 1;
+    }
+    return 0;
+  });
+  let selectedNew = 0;
+  const filteredSets = new Map();
+  for (const { set, card, introduced } of entries) {
+    if (!introduced && selectedNew++ >= remainingNew) continue;
+    const setKey = String(set.id);
+    if (!filteredSets.has(setKey)) filteredSets.set(setKey, { ...set, cards: [] });
+    filteredSets.get(setKey).cards.push(card);
+  }
+  const selectedSets = [...filteredSets.values()];
+  return {
+    dueCards: getGlobalDueCards(selectedSets, todayStr),
+    ...getSetsWithDueSummary(selectedSets, todayStr),
+    introducedToday,
+    remainingNew,
+    dailyNewLimit,
+  };
 }
 
 /**

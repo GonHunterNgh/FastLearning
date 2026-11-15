@@ -154,3 +154,34 @@ def test_student_class_isolation_and_time_travel():
     scheds_tomorrow = resp_tomorrow.json()
     assert len(scheds_tomorrow) > 0
     assert scheds_tomorrow[0]["scheduled_date"] == tomorrow_str
+
+
+def test_schedule_push_opens_owned_set_after_sharing_removal(monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+    from models import PushSubscription
+    from routes import push_routes
+
+    sent = []
+    monkeypatch.setattr(push_routes, "_send_and_prune", lambda *args: sent.append(args))
+    with SessionLocal() as db:
+        student = db.query(User).filter_by(username="student_a_sched").one()
+        subscription = PushSubscription(user_id=student.id, endpoint="https://push.test/schedule-link",
+                                        p256dh="test", auth="test")
+        db.add(subscription)
+        db.commit()
+        subscription_id = subscription.id
+    try:
+        response = client.post("/api/admin/schedules", headers={
+            "Authorization": f"Bearer {get_token('admin_sched', role='admin')}"}, json={
+                "set_id": "owned&deck#+", "set_title": "Owned deck", "class_name": "Lớp A",
+                "scheduled_date": "2026-11-15"})
+        assert response.status_code == 200
+        assert sent, "schedule creation must send its notification"
+        payloads = [arg for call in sent for arg in call if isinstance(arg, dict) and "url" in arg]
+        assert any(parse_qs(urlsplit(payload["url"]).query) == {"open_set": ["owned&deck#+"]}
+                   for payload in payloads)
+    finally:
+        with SessionLocal() as db:
+            db.query(PushSubscription).filter_by(id=subscription_id).delete()
+            db.query(StudySchedule).filter_by(set_id="owned&deck#+").delete()
+            db.commit()

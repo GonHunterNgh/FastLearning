@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Download, Smartphone, Trash2, UserCheck, ShieldAlert, Sparkles, Clock } from 'lucide-react';
 import CustomTimePickerModal from './CustomTimePickerModal';
-import { deleteCurrentAccount } from '../services/auth';
+import { deleteCurrentAccount, getCurrentUser } from '../services/auth';
+import { getDailyNewLimit, loadStudyPreferences, saveStudyPreferences } from '../services/studyPreferences.js';
 import { useConfirm } from './ConfirmProvider';
 import { getAppSettings, saveAppSettings, saveSets, saveFolders, SPEED_OPTIONS } from '../services/storage';
 import { stopAudio, playAudio, updateUserReminderTime } from '../services/api';
@@ -55,6 +56,31 @@ export default function SettingsModal({
   const [exportTargetFolderId, setExportTargetFolderId] = useState(folders[0]?.id || '');
   const [isTestingAudio, setIsTestingAudio] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const studyOwner = String(currentUser?.id ?? 'guest');
+  const [dailyNewLimit, setDailyNewLimit] = useState(() => String(getDailyNewLimit(studyOwner)));
+  const [preferenceError, setPreferenceError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const preferenceBaseline = useRef(20);
+  const preferenceEdited = useRef(false);
+  const saveInFlight = useRef(false);
+  const preferenceGeneration = useRef(0);
+  useEffect(() => {
+    const generation = ++preferenceGeneration.current;
+    if (!isOpen) return;
+    const cached = getDailyNewLimit(studyOwner);
+    preferenceBaseline.current = cached;
+    preferenceEdited.current = false;
+    saveInFlight.current = false;
+    setIsSaving(false);
+    setPreferenceError('');
+    setDailyNewLimit(String(cached));
+    loadStudyPreferences(studyOwner).then(({ dailyNewLimit: limit }) => {
+      if (generation !== preferenceGeneration.current || preferenceEdited.current) return;
+      preferenceBaseline.current = limit;
+      setDailyNewLimit(String(limit));
+    });
+    return () => { ++preferenceGeneration.current; };
+  }, [isOpen, studyOwner]);
   const kokoroAudioRef = useRef(null);
   const kokoroUrlRef = useRef(null);
   const SYSTEM_FIXED_REMINDER_TIMES = ['07:59', '12:29', '20:29'];
@@ -458,18 +484,43 @@ export default function SettingsModal({
     setSettings((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleSave = () => {
-    saveAppSettings(settings);
-    if (settings.speechVoice) {
-      audioEngine.onVoiceChange(settings.speechVoice, undefined, settings);
+  const handleSave = async () => {
+    if (saveInFlight.current) return;
+    const limit = dailyNewLimit.trim() ? Number(dailyNewLimit) : NaN;
+    if (!Number.isInteger(limit) || limit < 0 || limit > 200) {
+      setPreferenceError('Nhập số nguyên từ 0 đến 200.');
+      return;
     }
-    if (onSaveSettings) {
-      onSaveSettings(settings);
+    const generation = preferenceGeneration.current;
+    saveInFlight.current = true;
+    preferenceEdited.current = true;
+    setIsSaving(true);
+    setPreferenceError('');
+    try {
+      if (String(getCurrentUser()?.id ?? 'guest') !== studyOwner) {
+        throw new Error('Tài khoản đã thay đổi. Vui lòng mở lại cài đặt.');
+      }
+      if (limit !== preferenceBaseline.current) {
+        await saveStudyPreferences(limit, studyOwner);
+      }
+      if (generation !== preferenceGeneration.current) return;
+      saveAppSettings(settings);
+      if (settings.speechVoice) {
+        audioEngine.onVoiceChange(settings.speechVoice, undefined, settings);
+      }
+      if (onSaveSettings) {
+        onSaveSettings(settings);
+      }
+      setSavedSuccess(true);
+      setTimeout(() => {
+        if (generation === preferenceGeneration.current) handleModalClose();
+      }, 600);
+    } catch (err) {
+      if (generation !== preferenceGeneration.current) return;
+      setPreferenceError(err.message || 'Không lưu được cài đặt. Vui lòng thử lại.');
+      saveInFlight.current = false;
+      setIsSaving(false);
     }
-    setSavedSuccess(true);
-    setTimeout(() => {
-      handleModalClose();
-    }, 600);
   };
 
   const selectedExportSet = sets.find((s) => s.id === exportTargetSetId) || sets[0];
@@ -556,6 +607,32 @@ export default function SettingsModal({
         </div>
 
         <div className="modal-body settings-modal-body">
+          <div className="form-group" style={{ marginBottom: 12 }}>
+            <label className="form-label" htmlFor="daily-new-limit">Từ mới mỗi ngày</label>
+            <input
+              id="daily-new-limit"
+              className="form-input"
+              type="number"
+              min="0"
+              max="200"
+              step="1"
+              inputMode="numeric"
+              value={dailyNewLimit}
+              disabled={isSaving}
+              aria-invalid={Boolean(preferenceError)}
+              aria-describedby={`daily-new-limit-help${preferenceError ? ' daily-new-limit-error' : ''}`}
+              onChange={(event) => {
+                preferenceEdited.current = true;
+                setDailyNewLimit(event.target.value);
+                setPreferenceError('');
+              }}
+              style={{ width: '100%', minWidth: 0, minHeight: 44, boxSizing: 'border-box' }}
+            />
+            <p id="daily-new-limit-help" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              Áp dụng cho toàn bộ học phần; không giới hạn từ ôn và học tự do.
+            </p>
+            {preferenceError && <p id="daily-new-limit-error" role="alert">{preferenceError}</p>}
+          </div>
           {/* 1. Giọng đọc */}
           <div style={{ background: 'var(--bg-primary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
@@ -1098,8 +1175,8 @@ export default function SettingsModal({
           <button className="btn btn-ghost" onClick={handleModalClose}>
             Đóng
           </button>
-          <button className="btn btn-primary" onClick={handleSave}>
-            <span>{savedSuccess ? 'Đã lưu!' : 'Lưu cài đặt'}</span>
+          <button className="btn btn-primary" onClick={handleSave} disabled={isSaving}>
+            <span>{savedSuccess ? 'Đã lưu!' : isSaving ? 'Đang lưu...' : 'Lưu cài đặt'}</span>
           </button>
         </div>
       </div>

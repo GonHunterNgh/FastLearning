@@ -1,17 +1,50 @@
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
+from urllib.parse import urlencode
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import StudySchedule, User
+from models import StudyPreference, StudySchedule, User
 from auth import get_current_approved_user, get_admin_user, get_optional_user
+from services.default_library import lock_library_user
 import config
 
 router = APIRouter(prefix="/api", tags=["schedules"])
 
 VN_TZ = timezone(timedelta(hours=7))
+
+
+class StudyPreferenceRequest(BaseModel):
+    dailyNewLimit: int = Field(strict=True, ge=0, le=200)
+
+
+@router.get("/study/preferences")
+def get_study_preferences(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_approved_user),
+):
+    preference = db.get(StudyPreference, current_user.id)
+    return {"dailyNewLimit": preference.daily_new_limit if preference else 20}
+
+
+@router.put("/study/preferences")
+def save_study_preferences(
+    req: StudyPreferenceRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_approved_user),
+):
+    # Lock the existing owner before reading, including concurrent first inserts.
+    lock_library_user(db, current_user.id)
+    preference = db.get(StudyPreference, current_user.id)
+    if preference is None:
+        preference = StudyPreference(user_id=current_user.id)
+        db.add(preference)
+    preference.daily_new_limit = req.dailyNewLimit
+    db.commit()
+    return {"dailyNewLimit": req.dailyNewLimit}
+
 
 class CreateScheduleRequest(BaseModel):
     set_id: str
@@ -142,7 +175,7 @@ def create_schedule(
         notification_payload = {
             "title": f"✨ Bạn ơi, giáo viên vừa giao bài mới nè! 💌",
             "body": f"Bộ từ '{schedule.set_title}' đang đợi bạn khám phá á. {schedule.note or 'Vào luyện xíu là thuộc ngay thui nè bạn ei!'} 🥰",
-            "url": f"/?share_set={schedule.set_id}",
+            "url": "/?" + urlencode({"open_set": schedule.set_id}),
             "tag": f"schedule-{schedule.id}",
             "icon": "/logo192.png",
             "badge": "/logo192.png",
