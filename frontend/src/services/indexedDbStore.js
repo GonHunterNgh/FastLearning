@@ -1680,6 +1680,133 @@ export async function clearStore(storeName) {
   }
 }
 
+// Content equality ignores object property order, but preserves array values.
+function equalSetChangeValue(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length
+    && keys.every((key) => Object.hasOwn(b, key) && equalSetChangeValue(a[key], b[key]));
+}
+
+const SET_LOCAL_FIELDS = new Set(['_rev', 'updatedAt', 'user_id']);
+
+function setChangeContent(row, isSet) {
+  if (!isSet) return row;
+  return Object.fromEntries(Object.entries(row).filter(([key]) => !SET_LOCAL_FIELDS.has(key))
+    .map(([key, value]) => [key, key === 'cards' ? Object.fromEntries(
+      (value || []).map((card) => [card.id, card])
+    ) : value]));
+}
+
+function setChangeMap(rows) {
+  if (!Array.isArray(rows)) throw new TypeError('Expected an array of sets/cards');
+  const map = new Map();
+  for (const row of rows) {
+    if (!row || !['string', 'number'].includes(typeof row.id) || row.id === '' || map.has(row.id)) {
+      throw new TypeError('Sets/cards require unique string or number IDs');
+    }
+    map.set(row.id, row);
+  }
+  return map;
+}
+
+// null signals a content conflict; no writes are queued until the whole merge succeeds.
+export function mergeSetChangeRows(baseRows, nextRows, currentRows, isSet = true) {
+  const base = setChangeMap(baseRows), next = setChangeMap(nextRows);
+  const current = setChangeMap(currentRows), result = new Map(current);
+  const same = (a, b) => equalSetChangeValue(setChangeContent(a, isSet), setChangeContent(b, isSet));
+  for (const id of new Set([...base.keys(), ...next.keys()])) {
+    const before = base.get(id), after = next.get(id), now = current.get(id);
+    if (!before) {
+      if (now && !same(now, after)) return null;
+      if (!now) result.set(id, after);
+    } else if (!after) {
+      if (now && !same(now, before)) return null;
+      result.delete(id);
+    } else if (!same(before, after)) {
+      if (!now) return null; // An explicit edit cannot resurrect a deleted row.
+      const merged = { ...now };
+      for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+        if (isSet && SET_LOCAL_FIELDS.has(key)) continue;
+        if (isSet && key === 'cards') {
+          const cards = mergeSetChangeRows(before.cards || [], after.cards || [], now.cards || [], false);
+          if (!cards) return null;
+          merged.cards = cards;
+          continue;
+        }
+        if (equalSetChangeValue(before[key], after[key])) continue;
+        if (!equalSetChangeValue(now[key], before[key]) && !equalSetChangeValue(now[key], after[key])) return null;
+        if (Object.hasOwn(after, key)) merged[key] = after[key];
+        else delete merged[key];
+      }
+      result.set(id, merged);
+    }
+  }
+  return [...result.values()];
+}
+
+/**
+ * Apply a base→next content delta to the current owner's library atomically.
+ * No lock/lease or caller revision is trusted. Only transaction completion saves.
+ * Returns saved + actual sets + revision, or conflict + unchanged owner sets.
+ * Storage failures reject; putAllSets remains the legacy migration primitive.
+ */
+export async function commitSetChanges(baseSets, nextSets, userId = null) {
+  // Capture caller intent before opening the database (callers may mutate arrays).
+    const base = structuredClone(baseSets), next = structuredClone(nextSets);
+    setChangeMap(base); setChangeMap(next);
+    const uid = userId == null ? 'guest' : String(userId);
+    return openDatabase().then((db) => {
+      if (!db) throw new Error('IndexedDB unavailable');
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction([SETS_STORE, METADATA_STORE], 'readwrite');
+        let outcome, failure;
+        tx.oncomplete = () => resolve(outcome);
+        tx.onerror = (event) => { failure = tx.error || event?.target?.error || failure; };
+        tx.onabort = () => reject(failure || tx.error || new Error('IndexedDB transaction aborted'));
+        const fail = (error) => { failure = error; tx.abort(); };
+        try {
+          const store = tx.objectStore(SETS_STORE), metadata = tx.objectStore(METADATA_STORE);
+          const read = store.getAll();
+          read.onsuccess = () => {
+            try {
+              const current = read.result.filter((row) => String(row.user_id ?? 'guest') === uid);
+              const merged = mergeSetChangeRows(base, next, current, true);
+              if (!merged) {
+                outcome = { status: 'conflict', sets: current };
+                return; // Read-only outcome in the same readwrite transaction.
+              }
+              const byId = setChangeMap(current), finalIds = new Set(merged.map((row) => row.id));
+              const removed = current.filter((row) => !finalIds.has(row.id));
+              const changed = [];
+              const sets = merged.map((row) => {
+                const old = byId.get(row.id);
+                if (old && equalSetChangeValue(setChangeContent(old, true), setChangeContent(row, true))) return old;
+                const saved = { ...row, user_id: uid, _rev: (Number(old?._rev) || 0) + 1, updatedAt: Date.now() };
+                changed.push(saved);
+                return saved;
+              });
+              const revisionKey = `data_rev_${uid}`;
+              const revRead = metadata.get(revisionKey);
+              revRead.onsuccess = () => {
+                try {
+                  const dirty = changed.length > 0 || removed.length > 0;
+                  const revision = (Number(revRead.result?.value) || 0) + (dirty ? 1 : 0);
+                  for (const row of removed) store.delete([uid, row.id]);
+                  for (const row of changed) store.put(row);
+                  if (dirty) metadata.put({ key: revisionKey, value: revision, updatedAt: Date.now() });
+                  outcome = { status: 'saved', sets, revision };
+                } catch (error) { fail(error); }
+              };
+            } catch (error) { fail(error); }
+          };
+        } catch (error) { fail(error); }
+      });
+    });
+}
+
 const indexedDbStore = {
   DB_NAME,
   DB_VERSION,
@@ -1708,6 +1835,7 @@ const indexedDbStore = {
   putSet,
   putSetWithRev,
   putAllSets,
+  commitSetChanges,
   deleteSet,
   atomicDeleteSet,
   getAllFolders,

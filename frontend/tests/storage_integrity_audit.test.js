@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+globalThis.BroadcastChannel = undefined;
 
 // Set global window for browser-mode checks (e.g. useLocalKokoroTTS)
 Object.defineProperty(globalThis, 'window', {
@@ -35,6 +36,11 @@ function createMockLocalStorage() {
 }
 
 const mockStorage = createMockLocalStorage();
+Object.defineProperty(globalThis.navigator, 'locks', { configurable: true, writable: true, value: {
+  request: (() => { let tail = Promise.resolve(); return (name, fn) => {
+    const result = tail.then(() => fn({ name })); tail = result.catch(() => {}); return result;
+  }; })(),
+} });
 Object.defineProperty(globalThis, 'localStorage', {
   value: mockStorage,
   configurable: true,
@@ -334,7 +340,8 @@ test('Storage Integrity & Account Isolation Audit Test Suite', async (suite) => 
     // updateCardSRSAsync conflict resolution:
     // Writer 1 has an older in-memory copy (_rev: 1), but IDB is already at _rev: 2 (updated c2)
     const writer1Sets = [{ ...initialSet, _rev: 1 }];
-    const patched = await updateCardSRSAsync(writer1Sets, 'set-concurrency', 'c1', { stage: 3 }, 'u1');
+    await getSetsAsync('u1');
+    const patched = await updateCardSRSAsync(writer1Sets, 'set-concurrency', 'c1', { stage: 3 }, 'u1', { stage: 1 });
 
     assert.equal(patched.length, 1);
     const patchedCard1 = patched[0].cards.find((c) => c.id === 'c1');
@@ -354,15 +361,78 @@ test('Storage Integrity & Account Isolation Audit Test Suite', async (suite) => 
     { id: 'c2', term: 'two', definition: 'two', srs: { stage: 1 } },
   ] }];
 
+  await suite.test('atomic adapter: stale bulk preserves SRS and same-field conflicts retain owner journal', async () => {
+    await initStorageAdapter('u1');
+    await saveSetsAsync(srsDeck(), 'u1', []);
+    const base = await getSetsAsync('u1');
+    await updateCardSRSAsync(base, base[0].id, 'c1', { stage: 4 }, 'u1', { stage: 1 });
+    const edited = structuredClone(base);
+    edited[0].cards[1].definition = 'edited';
+    await saveSetsAsync(edited, 'u1', base);
+    assert.equal((await getSetsAsync('u1'))[0].cards[0].srs.stage, 4);
+    await assert.rejects(updateCardSRSAsync(base, base[0].id, 'c1', { stage: 7 }, 'u1', { stage: 1 }), { code: 'STORAGE_CONFLICT' });
+    resetAdapterState();
+    await assert.rejects(initStorageAdapter('u1'), { code: 'STORAGE_CONFLICT' });
+    assert.deepEqual(await getSetsAsync('u2'), []);
+  });
+
+  await suite.test('atomic adapter: journal precedes await, survives reload, no lock cannot claim LS success', async () => {
+    const locks = navigator.locks;
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
+    const factory = globalThis.indexedDB;
+    globalThis.indexedDB = undefined;
+    try {
+      saveSets(srsDeck(), 'u1');
+      const base = getSets('u1'), next = structuredClone(base);
+      next[0].cards[0].srs = { stage: 4 };
+      const pending = saveSetsAsync(next, 'u1', base);
+      assert.equal(getSets('u1')[0].cards[0].srs.stage, 1);
+      assert.ok(Array.from({ length: mockStorage.length }, (_, i) => mockStorage.key(i)).some(k => k.startsWith('quizfast_pending_sets_u1:')));
+      await assert.rejects(pending, /lock/i);
+      resetAdapterState();
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: locks });
+      assert.equal((await getSetsAsync('u1'))[0].cards[0].srs.stage, 4);
+    } finally {
+      globalThis.indexedDB = factory;
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: locks });
+    }
+  });
+
+  await suite.test('atomic adapter: overlapping scheduled edits settle and late bulk backup preserves newer SRS', async () => {
+    await initStorageAdapter('u1');
+    await saveSetsAsync(srsDeck(), 'u1', []);
+    const base = await getSetsAsync('u1');
+    const a = structuredClone(base), b = structuredClone(base);
+    a[0].cards[0].srs = { stage: 5 };
+    b[0].cards[1].definition = 'second edit';
+    assert.deepEqual(await Promise.all([
+      scheduleSaveSetsAsync(a, 60000, 'u1', base),
+      scheduleSaveSetsAsync(b, 60000, 'u1', base),
+    ]), [true, true]);
+    const saved = getSets('u1');
+    assert.equal(saved[0].cards[0].srs.stage, 5);
+    assert.equal(saved[0].cards[1].definition, 'second edit');
+    assert.equal(Array.from({ length: mockStorage.length }, (_, i) => mockStorage.key(i))
+      .filter(key => key.startsWith('quizfast_pending_sets_')).length, 0);
+  });
+
+  await suite.test('atomic adapter: boot never replaces newer IDB content using higher LS revision', async () => {
+    await putSetWithRev({ ...srsDeck()[0], title: 'new IDB' }, 'u1');
+    saveSets(srsDeck(), 'u1');
+    mockStorage.setItem('quizfast_data_rev_u1', '999');
+    await initStorageAdapter('u1');
+    assert.equal((await getSetsAsync('u1'))[0].title, 'new IDB');
+  });
+
   await suite.test('SRS: LS-only promise completes with exact card durable and no pending backup', async () => {
     const sets = srsDeck();
     saveSets(sets, 'u1');
-    await scheduleSaveSetsAsync(sets, 60_000, 'u1');
+    await scheduleSaveSetsAsync(sets, 60_000, 'u1', []);
     const pending = updateCardSRSAsync(sets, sets[0].id, 'c1', { stage: 4 }, 'u1');
     const immediate = JSON.parse(mockStorage.getItem('quizfast_sets_u_u1'));
     await pending;
     flushPendingSets();
-    assert.equal(immediate[0].cards[0].srs.stage, 4);
+    assert.equal(immediate[0].cards[0].srs.stage, 1);
     assert.deepEqual(getSets('u1')[0].cards[1], sets[0].cards[1]);
     assert.equal(getSets('u1')[0].cards[0].srs.stage, 4);
   });
@@ -371,6 +441,7 @@ test('Storage Integrity & Account Isolation Audit Test Suite', async (suite) => 
     await initStorageAdapter('u1');
     const sets = srsDeck();
     await putSetWithRev(sets[0], 'u1');
+    await getSetsAsync('u1');
     await scheduleSaveSetsAsync(sets, 30, 'u1');
     await updateCardSRSAsync(sets, sets[0].id, 'c1', { stage: 4 }, 'u1');
     await new Promise(resolve => setTimeout(resolve, 80));
@@ -383,6 +454,7 @@ test('Storage Integrity & Account Isolation Audit Test Suite', async (suite) => 
     await initStorageAdapter('u1');
     const sets = srsDeck();
     await putSetWithRev(sets[0], 'u1');
+    await getSetsAsync('u1');
     saveSets(sets, 'u1');
     saveSets([{ id: 'b', title: 'B', cards: [] }], 'u2');
     mockStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 'u1' }));
@@ -404,8 +476,8 @@ test('Storage Integrity & Account Isolation Audit Test Suite', async (suite) => 
       release();
       await pending;
       flushPendingSets();
-      assert.equal(immediate[0].cards[0].srs.stage, 4, 'Backup precedes first await');
-      assert.deepEqual(getSets('u1'), fresh);
+      assert.equal(immediate[0].cards[0].srs.stage, 1, 'Only journal precedes first await');
+      assert.equal(getSets('u1')[0].cards[0].srs.stage, 4);
       assert.deepEqual(getSets('u2'), [{ id: 'b', title: 'B', cards: [] }]);
       assert.equal((await getSetById(sets[0].id, 'u1')).cards[0].srs.stage, 4);
     } finally {
@@ -427,6 +499,7 @@ test('Storage Integrity & Account Isolation Audit Test Suite', async (suite) => 
 
   await suite.test('SRS: IDB failure retains synchronous durable LS success', async () => {
     await initStorageAdapter('u1');
+    await saveSetsAsync(srsDeck(), 'u1', []);
     activeMockDb.transaction = () => { throw new Error('IDB unavailable'); };
     const result = await updateCardSRSAsync(srsDeck(), 'srs-durable', 'c1', { stage: 4 }, 'u1');
     assert.equal(result[0].cards[0].srs.stage, 4);
@@ -435,12 +508,13 @@ test('Storage Integrity & Account Isolation Audit Test Suite', async (suite) => 
 
   await suite.test('SRS: IDB success remains successful when LS backup fails', async () => {
     await initStorageAdapter('u1');
+    await saveSetsAsync(srsDeck(), 'u1', []);
     const original = mockStorage.setItem;
     mockStorage.setItem = () => { throw new Error('storage denied'); };
     try {
       const result = await updateCardSRSAsync(srsDeck(), 'srs-durable', 'c1', { stage: 4 }, 'u1');
       assert.deepEqual(result[0], await getSetById('srs-durable', 'u1'));
-      assert.equal(result[0]._rev, 1);
+      assert.equal(result[0]._rev, 2);
     } finally {
       mockStorage.setItem = original;
     }

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+globalThis.BroadcastChannel = undefined;
 
 // Mock localStorage for Node test runner
 function createMockLocalStorage() {
@@ -28,6 +29,9 @@ function createMockLocalStorage() {
 }
 
 const mockStorage = createMockLocalStorage();
+Object.defineProperty(globalThis.navigator, 'locks', { configurable: true, value: {
+  async request(name, fn) { return fn({ name }); },
+} });
 Object.defineProperty(globalThis, 'localStorage', {
   value: mockStorage,
   configurable: true,
@@ -60,6 +64,7 @@ const {
 test('StorageAdapter Test Suite', async (t) => {
   t.beforeEach(() => {
     mockStorage.clear();
+    resetAdapterState();
   });
 
   await t.test('1. initStorageAdapter() initializes successfully with localStorage source', async () => {
@@ -182,6 +187,7 @@ test('StorageAdapter Test Suite', async (t) => {
       },
     ];
 
+    await saveSetsAsync(initialSets, 'guest');
     const updated = await updateCardSRSAsync(initialSets, 's-srs', 'c-1', {
       interval: 3,
       easeFactor: 2.6,
@@ -248,9 +254,7 @@ test('StorageAdapter Test Suite', async (t) => {
     await saveSetsAsync(sets);
 
     const revStr = mockStorage.getItem('quizfast_data_rev_guest');
-    assert.ok(revStr, 'quizfast_data_rev_guest must be stored in localStorage');
-    const revNum = parseInt(revStr, 10);
-    assert.ok(!isNaN(revNum) && revNum >= 1);
+    assert.equal(revStr, null, 'LS-only writes must not invent an IDB revision');
     assert.equal(mockStorage.getItem('quizfast_data_rev'), null, 'global quizfast_data_rev must not be leaked');
   });
 

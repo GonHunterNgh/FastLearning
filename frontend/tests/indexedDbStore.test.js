@@ -284,6 +284,7 @@ const {
   getSetById,
   putSet,
   putAllSets,
+  commitSetChanges,
   deleteSet,
   getAllFolders,
   putAllFolders,
@@ -307,6 +308,211 @@ const {
   BC_FALLBACK_KEY,
   default: indexedDbStore,
 } = await import('../src/services/indexedDbStore.js');
+
+// Transactional harness for the new primitive: serialized transactions, staged
+// writes, rollback, and an explicit completion boundary after request success.
+function atomicHarness(db) {
+  const original = db.transaction;
+  const queue = [];
+  const control = { hold: false, fail: null, finish: null, transactions: [] };
+  db.transaction = (names, mode) => {
+    assert.deepEqual(names, [SETS_STORE, METADATA_STORE]);
+    assert.equal(mode, 'readwrite');
+    const requests = [];
+    let staged;
+    const tx = { error: null, aborted: false,
+      abort() {
+        if (tx.aborted) return;
+        tx.aborted = true;
+        queueMicrotask(() => { tx.onabort?.(); release(); });
+      },
+      objectStore(name) {
+        const request = (operation) => {
+          const req = {};
+          requests.push(() => {
+            req.result = operation(staged.get(name));
+            req.onsuccess?.();
+          });
+          return req;
+        };
+        const key = (value) => serializeMockKey(value, db._storesMap.get(name).keyPath);
+        return {
+          getAll: () => request((rows) => structuredClone([...rows.values()])),
+          get: (id) => request((rows) => structuredClone(rows.get(key(id)))),
+          put: (row) => request((rows) => rows.set(key(row), structuredClone(row))),
+          delete: (id) => request((rows) => rows.delete(key(id))),
+        };
+      },
+    };
+    function release() { queue.shift(); if (queue[0]) queueMicrotask(queue[0]); }
+    function run() {
+      staged = new Map(names.map((name) => [name, structuredClone(db._storesMap.get(name).records)]));
+      while (requests.length && !tx.aborted) requests.shift()();
+      if (tx.aborted) return;
+      control.finish = () => {
+        if (control.fail) { tx.error = control.fail; tx.abort(); return; }
+        for (const [name, rows] of staged) db._storesMap.get(name).records = rows;
+        tx.oncomplete?.();
+        release();
+      };
+      if (!control.hold) control.finish();
+    }
+    control.transactions.push(tx);
+    queue.push(run);
+    if (queue.length === 1) queueMicrotask(run);
+    return tx;
+  };
+  control.restore = () => { db.transaction = original; };
+  return control;
+}
+
+test('commitSetChanges atomic three-way transactions', async (t) => {
+  const seed = { id: 's', title: 'base', cards: [
+    { id: 'a', term: 'A', definition: 'alpha', srs: { level: 1 } },
+    { id: 'b', term: 'B' },
+  ], _rev: 4 };
+  let db, harness;
+  const rows = () => [...db._storesMap.get(SETS_STORE).records.values()];
+  const revision = () => db._storesMap.get(METADATA_STORE).records.get('data_rev_u')?.value;
+  t.beforeEach(async () => {
+    resetDatabaseState(); mockIdb._databases.clear();
+    db = await openDatabase();
+    await putAllSets([seed], { userId: 'u' });
+    await putAllSets([seed], { userId: 'other' });
+    await setMetadata('data_rev_u', 10);
+    harness = atomicHarness(db);
+  });
+  t.afterEach(() => harness.restore());
+  const edit = (fn) => { const next = structuredClone(seed); fn(next); return [next]; };
+
+  await t.test('stale bulk preserves SRS, concurrent additions and other owner; revisions use current', async () => {
+    const first = edit((s) => { s.cards[0].srs.level = 2; });
+    first.push({ id: 'new', cards: [] });
+    const a = await commitSetChanges([seed], first, 'u');
+    const b = await commitSetChanges([seed], edit((s) => { s.title = 'edited'; s._rev = 999999; }), 'u');
+    assert.equal(a.revision, 11); assert.equal(b.revision, 12);
+    assert.equal(b.sets.length, 2);
+    assert.equal(b.sets[0].cards[0].srs.level, 2);
+    assert.equal(b.sets[0]._rev, 6);
+    assert.equal(rows().find((s) => s.user_id === 'other').title, 'base');
+  });
+  await t.test('simultaneous different-card edits merge without a lease', async () => {
+    const [a, b] = await Promise.all([
+      commitSetChanges([seed], edit((s) => { s.cards[0].term = 'AA'; }), 'u'),
+      commitSetChanges([seed], edit((s) => { s.cards[1].term = 'BB'; }), 'u'),
+    ]);
+    assert.equal(a.status, 'saved'); assert.equal(b.status, 'saved');
+    assert.deepEqual(b.sets[0].cards.map((c) => c.term), ['AA', 'BB']);
+  });
+  await t.test('same card different fields merge; same field conflicts atomically', async () => {
+    await commitSetChanges([seed], edit((s) => { s.cards[0].term = 'AA'; }), 'u');
+    const merged = await commitSetChanges([seed], edit((s) => { s.cards[0].definition = 'new'; }), 'u');
+    assert.equal(merged.sets[0].cards[0].term, 'AA');
+    const before = structuredClone(rows());
+    const next = edit((s) => { s.cards[0].term = 'conflict'; });
+    next.unshift({ id: 'must-not-write', cards: [] });
+    const result = await commitSetChanges([seed], next, 'u');
+    assert.equal(result.status, 'conflict'); assert.deepEqual(rows(), before);
+    assert.equal(result.sets.length, 1); assert.equal(revision(), 12);
+  });
+  await t.test('SRS is atomic even when nested subfields differ', async () => {
+    await commitSetChanges([seed], edit((s) => { s.cards[0].srs.level = 2; }), 'u');
+    assert.equal((await commitSetChanges([seed], edit((s) => { s.cards[0].srs.due = 5; }), 'u')).status, 'conflict');
+  });
+  await t.test('set deletion rejects concurrent edits and cannot resurrect missing sets', async () => {
+    await commitSetChanges([seed], edit((s) => { s.title = 'new'; }), 'u');
+    assert.equal((await commitSetChanges([seed], [], 'u')).status, 'conflict');
+    const current = rows().filter((s) => s.user_id === 'u');
+    assert.equal((await commitSetChanges(current, [], 'u')).sets.length, 0);
+    assert.equal((await commitSetChanges([seed], edit((s) => { s.title = 'resurrect'; }), 'u')).status, 'conflict');
+    assert.equal(rows().length, 1);
+  });
+  await t.test('set addition cannot overwrite differing existing ID', async () => {
+    assert.equal((await commitSetChanges([], edit((s) => { s.title = 'collision'; }), 'u')).status, 'conflict');
+    assert.equal(revision(), 10);
+  });
+  await t.test('card additions survive stale edits; deletion rejects edits and resurrection', async () => {
+    await commitSetChanges([seed], edit((s) => { s.cards.push({ id: 'c', term: 'C' }); }), 'u');
+    const deleted = await commitSetChanges([seed], edit((s) => { s.cards.shift(); }), 'u');
+    assert.deepEqual(deleted.sets[0].cards.map((c) => c.id), ['b', 'c']);
+    assert.equal((await commitSetChanges([seed], edit((s) => { s.cards[0].term = 'back'; }), 'u')).status, 'conflict');
+    const base = deleted.sets;
+    const changed = structuredClone(base); changed[0].cards[0].term = 'changed';
+    await commitSetChanges(base, changed, 'u');
+    const remove = structuredClone(base); remove[0].cards.shift();
+    assert.equal((await commitSetChanges(base, remove, 'u')).status, 'conflict');
+    const collide = edit((s) => { s.cards.push({ id: 'c', term: 'wrong' }); });
+    assert.equal((await commitSetChanges([seed], collide, 'u')).status, 'conflict');
+  });
+  await t.test('identical edits and metadata-only edits are no-ops; scalar removal merges', async () => {
+    const next = edit((s) => { delete s.title; });
+    const first = await commitSetChanges([seed], next, 'u');
+    const second = await commitSetChanges([seed], next, 'u');
+    assert.equal(second.revision, first.revision);
+    assert.equal('title' in second.sets[0], false);
+    const noop = structuredClone(second.sets); noop[0]._rev = 999; noop[0].user_id = 'other';
+    assert.equal((await commitSetChanges(second.sets, noop, 'u')).revision, first.revision);
+  });
+  await t.test('request success does not resolve before complete; late failure rolls back both stores', async () => {
+    harness.hold = true;
+    let settled = false;
+    const pending = commitSetChanges([seed], edit((s) => { s.title = 'pending'; }), 'u');
+    pending.then(() => { settled = true; }, () => { settled = true; });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(settled, false); assert.equal(revision(), 10);
+    harness.fail = new Error('disk failure'); harness.finish();
+    await assert.rejects(pending, /disk failure/);
+    assert.equal(rows().find((s) => s.user_id === 'u').title, 'base');
+    assert.equal(revision(), 10);
+  });
+  await t.test('unavailable storage rejects instead of reporting conflict', async () => {
+    resetDatabaseState(); setStorageMode('memory');
+    await assert.rejects(commitSetChanges([seed], [], 'u'), /unavailable/i);
+  });
+  await t.test('successful completion publishes rows and metadata together and captures input', async () => {
+    harness.hold = true;
+    const next = edit((s) => { s.title = 'captured'; });
+    let settled = false;
+    const pending = commitSetChanges([seed], next, 'u');
+    next[0].title = 'mutated';
+    pending.then(() => { settled = true; });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(settled, false);
+    assert.equal(rows().find((s) => s.user_id === 'u').title, 'base');
+    harness.finish();
+    const result = await pending;
+    assert.equal(result.sets[0].title, 'captured');
+    assert.equal(result.revision, 11); assert.equal(revision(), 11);
+    assert.deepEqual(result.sets, rows().filter((s) => s.user_id === 'u'));
+  });
+  await t.test('scalar conflict and stale future revision cannot replace a current edit', async () => {
+    await commitSetChanges([seed], edit((s) => { s.title = 'current'; }), 'u');
+    const result = await commitSetChanges([seed], edit((s) => { s.title = 'stale'; s._rev = 1e9; }), 'u');
+    assert.equal(result.status, 'conflict'); assert.equal(result.sets[0].title, 'current');
+    assert.equal(revision(), 11);
+  });
+  await t.test('stale unchanged rows stay deleted while an independent set is added', async () => {
+    await commitSetChanges([seed], [], 'u');
+    const result = await commitSetChanges([seed], [seed, { id: 'fresh', cards: [] }], 'u');
+    assert.deepEqual(result.sets.map((s) => s.id), ['fresh']);
+    assert.equal(result.sets[0]._rev, 1);
+  });
+  await t.test('synchronous write failure aborts already staged set mutations', async () => {
+    const transaction = db.transaction;
+    db.transaction = (...args) => {
+      const tx = transaction(...args), objectStore = tx.objectStore;
+      tx.objectStore = (name) => {
+        const store = objectStore(name);
+        if (name === METADATA_STORE) store.put = () => { throw new Error('metadata write failed'); };
+        return store;
+      };
+      return tx;
+    };
+    await assert.rejects(commitSetChanges([seed], edit((s) => { s.title = 'bad'; }), 'u'), /metadata write failed/);
+    assert.equal(rows().find((s) => s.user_id === 'u').title, 'base');
+    assert.equal(revision(), 10);
+  });
+});
 
 test('IndexedDbStore Test Suite (Phase 2)', async (t) => {
   t.beforeEach(async () => {
