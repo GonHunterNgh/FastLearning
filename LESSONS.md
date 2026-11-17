@@ -3,6 +3,7 @@
 > Format: `- [YYYY-MM-DD] [Scope/Module] Root Cause -> Fix & Prevention`
 > Rule: Check this file before making changes in these areas. Never repeat the same mistake.
 
+- [2026-11-17] [Modals/DialogStack & React.lazy] App.jsx/main.jsx has no root <Suspense>, so rendering a React.lazy modal from modalRegistry.js (e.g. MODAL_IDS.HELP) without <Suspense> in DialogStack.jsx throws Minified React error #426 on synchronous click -> Wrap every modal branch in <Suspense key={modalId} fallback={null}> inside DialogStack.jsx while keeping explicit props like onSelectMode={mergedProps.onSelectMode} for test_help_modal.test.js.
 - [2026-11-15] [App/Atomic Storage Integration] CAS adapters require pre-mutation base/previousSrs from the active App; journal intent before await, cloud-sync committed merged owner data, and retain failed immutable writes so repeated Back cannot bypass persistence failure.
 - [2026-11-15] [App/Owner Hydration] Cloud installation must wait for storage migration/hydration of the same account; otherwise an unchanged cloud snapshot can commit against empty IndexedDB and erase its backup, or a hydration array change can discard the UI update. Publish library readiness only after installation succeeds.
 - [2026-11-15] [Kokoro/Worker-Only] Checking for a Worker after loadModel is too late: reject unavailable workers before downloading/initializing the model and never fall back to main-thread synthesis; test real loadModel with missing/CSP-blocked workers.
