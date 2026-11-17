@@ -146,65 +146,59 @@ class SlidingWindowRateLimiter:
 # Khởi tạo singleton toàn cục
 limiter = SlidingWindowRateLimiter()
 
-def get_authenticated_user_payload(request: Request) -> Optional[dict]:
+def get_authenticated_user_payload(request: Request, allow_extension_token: bool = False) -> Optional[dict]:
     """
     Xác thực token từ request và trả về payload nếu:
-    - Token hợp lệ và chưa bị thu hồi (revoke theo JTI)
+    - Token hợp lệ và chưa bị thu hồi (revoke theo JTI trong RAM và DB)
     - User tồn tại trong DB, đã được duyệt (is_approved=True)
     - Token version khớp với DB (tv == (user.token_version or 0))
-    Cache kết quả vào request.state để tránh truy vấn lặp trong 1 request.
+    Khi allow_extension_token=True (chỉ dùng cho check_tts_rate_limit), cho phép fallback
+    sang decode_extension_token() nếu decode_access_token() trả về None.
+    Cache kết quả tách riêng theo mode vào request.state để tránh truy vấn lặp hoặc rò rỉ giữa các mode.
     """
+    payload_attr = "auth_payload_ext" if allow_extension_token else "auth_payload"
+    valid_attr = "is_auth_valid_ext" if allow_extension_token else "is_auth_valid"
+
+    def _cache_result(valid: bool, payload_val: Optional[dict]) -> Optional[dict]:
+        if hasattr(request, "state"):
+            setattr(request.state, valid_attr, valid)
+            setattr(request.state, payload_attr, payload_val)
+        return payload_val
+
     if hasattr(request, "state"):
-        if hasattr(request.state, "auth_payload"):
-            return request.state.auth_payload
-        if hasattr(request.state, "is_auth_valid") and not request.state.is_auth_valid:
+        if hasattr(request.state, payload_attr):
+            return getattr(request.state, payload_attr)
+        if hasattr(request.state, valid_attr) and not getattr(request.state, valid_attr):
             return None
 
     auth_header = request.headers.get("authorization", "")
     if not auth_header.startswith("Bearer "):
-        if hasattr(request, "state"):
-            request.state.is_auth_valid = False
-            request.state.auth_payload = None
-        return None
+        return _cache_result(False, None)
     token = auth_header[7:].strip()
     if not token:
-        if hasattr(request, "state"):
-            request.state.is_auth_valid = False
-            request.state.auth_payload = None
-        return None
+        return _cache_result(False, None)
     try:
-        from auth import decode_access_token, is_token_revoked
-        if is_token_revoked(token):
-            if hasattr(request, "state"):
-                request.state.is_auth_valid = False
-                request.state.auth_payload = None
-            return None
+        from auth import decode_access_token, decode_extension_token, is_token_revoked
         payload = decode_access_token(token)
+        if payload is None and allow_extension_token:
+            payload = decode_extension_token(token)
         if not payload or "sub" not in payload:
-            if hasattr(request, "state"):
-                request.state.is_auth_valid = False
-                request.state.auth_payload = None
-            return None
+            return _cache_result(False, None)
 
         from database import SessionLocal
         from models import User
         db = SessionLocal()
         try:
+            if is_token_revoked(token, db=db):
+                return _cache_result(False, None)
             uid = int(payload["sub"])
             user = db.query(User).filter(User.id == uid).first()
             valid = bool(user and user.is_approved and payload.get("tv", 0) == (user.token_version or 0))
-            res_payload = payload if valid else None
-            if hasattr(request, "state"):
-                request.state.is_auth_valid = valid
-                request.state.auth_payload = res_payload
-            return res_payload
+            return _cache_result(valid, payload if valid else None)
         finally:
             db.close()
     except Exception:
-        if hasattr(request, "state"):
-            request.state.is_auth_valid = False
-            request.state.auth_payload = None
-        return None
+        return _cache_result(False, None)
 
 def is_authenticated(request: Request) -> bool:
     """
@@ -304,7 +298,7 @@ def check_tts_rate_limit(request: Request):
         + global daily cap: 300 request / ngày toàn server theo giờ VN
         + giới hạn theo IP: 5 request / 60s
     """
-    payload = get_authenticated_user_payload(request)
+    payload = get_authenticated_user_payload(request, allow_extension_token=True)
     if isinstance(payload, dict):
         user_id = payload.get("sub")
         if user_id:

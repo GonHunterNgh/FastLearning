@@ -486,3 +486,162 @@ def test_claim_fails_purge_expired_and_clear_on_success(auth_user):
     # B41: Key hết hạn 99999 phải bị purge, và uid phải được clear trên thành công
     assert 99999 not in extension_routes._claim_fails, "B41: Key hết hạn phải được purge tự động"
     assert uid not in extension_routes._claim_fails, "B41: Khi claim thành công phải xóa retry counters của user"
+
+
+def test_extension_token_tts_gets_user_quota_and_bypasses_guest_caps(auth_user, tmp_path, monkeypatch):
+    """Extension token (purpose='extension') trên POST /api/tts được hưởng quota user 45/phút
+    (key user:{uid}:tts), không bị hạ cấp về guest 5/phút hay guest:global_tts_daily,
+    trong khi vẫn bị từ chối ở mọi endpoint web và is_authenticated(req)."""
+    import config
+    import middleware.rate_limiter as rl
+    from auth import create_extension_token
+    from routes import tts_routes
+
+    monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(tts_routes.tts_service, "cache_dir", tmp_path)
+    monkeypatch.setattr(rl, "GUEST_TTS_DAILY_CAP", 1)
+
+    async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
+        return b"mock_ext_mp3", False
+
+    monkeypatch.setattr(tts_routes.tts_service, "synthesize_speech", _fake_synthesize)
+
+    client = TestClient(app)
+
+    # 1. Tiêu hết guest daily cap (cap=1) bằng 1 request khách không token
+    guest_res = client.post(
+        "/api/tts",
+        json={"text": "ext_guest_cap_seed"},
+        headers={"X-Forwarded-For": "198.51.100.10"},
+    )
+    assert guest_res.status_code == 200
+    guest_blocked = client.post(
+        "/api/tts",
+        json={"text": "ext_guest_cap_blocked"},
+        headers={"X-Forwarded-For": "198.51.100.11"},
+    )
+    assert guest_blocked.status_code == 429
+
+    # 2. Extension user gửi >5 request chưa cache từ cùng 1 IP dù guest daily cap đã đầy
+    db = SessionLocal()
+    try:
+        user = db.query(models.User).filter(models.User.id == auth_user["user_id"]).first()
+        ext_token = create_extension_token(user)
+    finally:
+        db.close()
+
+    ext_headers = {
+        "Authorization": f"Bearer {ext_token}",
+        "X-Forwarded-For": "198.51.100.50",
+    }
+    for i in range(8):
+        res = client.post(
+            "/api/tts",
+            json={"text": f"ext_user_uncached_{i}", "voice": "en-GB-SoniaNeural"},
+            headers=ext_headers,
+        )
+        assert res.status_code == 200, f"Request {i+1} failed with {res.status_code}: {res.text}"
+
+    uid = auth_user["user_id"]
+    assert len(rl.limiter._requests.get(f"user:{uid}:tts", [])) == 8
+    assert "guest:198.51.100.50:tts" not in rl.limiter._requests
+
+    # 3. Đảm bảo isolation: web endpoints và is_authenticated(request) vẫn từ chối extension token
+    assert client.get("/api/sync/data", headers={"Authorization": f"Bearer {ext_token}"}).status_code == 401
+    assert client.post(
+        "/api/tts/prefetch",
+        json={"words": ["hello"]},
+        headers={"Authorization": f"Bearer {ext_token}"},
+    ).status_code == 401
+
+    dummy_req = type(
+        "DummyReq",
+        (),
+        {"headers": {"authorization": f"Bearer {ext_token}"}, "state": type("State", (), {})()},
+    )()
+    assert rl.is_authenticated(dummy_req) is False
+    # Calling is_authenticated(False) beforehand must NOT poison allow_extension_token=True on the same request
+    ext_payload = rl.get_authenticated_user_payload(dummy_req, allow_extension_token=True)
+    assert isinstance(ext_payload, dict) and ext_payload.get("sub") == str(uid)
+    assert rl.is_authenticated(dummy_req) is False
+
+
+def test_extension_token_tts_invalid_states_fall_back_to_guest_quota(auth_user, tmp_path, monkeypatch):
+    """Extension token bị revoke (kể cả chỉ còn trong DB), stale tv, hoặc user chưa duyệt
+    phải hạ cấp an toàn về guest quota (5/phút) trên POST /api/tts."""
+    import config
+    import middleware.rate_limiter as rl
+    from auth import _revoked_tokens, create_extension_token, decode_extension_token, revoke_token
+    from routes import tts_routes
+
+    monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(tts_routes.tts_service, "cache_dir", tmp_path)
+
+    async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
+        return b"mock_ext_mp3", False
+
+    monkeypatch.setattr(tts_routes.tts_service, "synthesize_speech", _fake_synthesize)
+
+    client = TestClient(app)
+
+    def _assert_guest_limited(token: str, ip: str, prefix: str):
+        rl.limiter.reset()
+        headers = {"Authorization": f"Bearer {token}", "X-Forwarded-For": ip}
+        for i in range(5):
+            r = client.post("/api/tts", json={"text": f"{prefix}_{i}"}, headers=headers)
+            assert r.status_code == 200
+        r6 = client.post("/api/tts", json={"text": f"{prefix}_overflow"}, headers=headers)
+        assert r6.status_code == 429
+        assert "5 từ/phút" in r6.json()["detail"]
+
+    db = SessionLocal()
+    user = db.query(models.User).filter(models.User.id == auth_user["user_id"]).first()
+    orig_tv = user.token_version or 0
+    orig_approved = user.is_approved
+    db.close()
+
+    # (a) Revoked extension token (test cả DB persistence khi _revoked_tokens rỗng)
+    db = SessionLocal()
+    user = db.query(models.User).filter(models.User.id == auth_user["user_id"]).first()
+    revoked_ext = create_extension_token(user)
+    db.close()
+    revoked_jti = decode_extension_token(revoked_ext)["jti"]
+    try:
+        revoke_token(revoked_ext)
+        _revoked_tokens.clear()
+        _assert_guest_limited(revoked_ext, "198.51.100.61", "ext_revoked")
+    finally:
+        _revoked_tokens.clear()
+        db = SessionLocal()
+        try:
+            db.query(models.RevokedToken).filter(models.RevokedToken.jti == revoked_jti).delete()
+            db.commit()
+        finally:
+            db.close()
+
+    # (b) Stale token_version extension token
+    db = SessionLocal()
+    user = db.query(models.User).filter(models.User.id == auth_user["user_id"]).first()
+    stale_ext = create_extension_token(user)
+    try:
+        user.token_version = orig_tv + 1
+        db.commit()
+        _assert_guest_limited(stale_ext, "198.51.100.62", "ext_stale_tv")
+    finally:
+        user.token_version = orig_tv
+        db.commit()
+        db.close()
+
+    # (c) Unapproved user extension token
+    db = SessionLocal()
+    user = db.query(models.User).filter(models.User.id == auth_user["user_id"]).first()
+    unapproved_ext = create_extension_token(user)
+    try:
+        user.is_approved = False
+        db.commit()
+        _assert_guest_limited(unapproved_ext, "198.51.100.63", "ext_unapproved")
+    finally:
+        user.is_approved = orig_approved
+        user.token_version = orig_tv
+        db.commit()
+        db.close()
