@@ -85,7 +85,55 @@ async function translateVi(text, timeoutMs = FETCH_TIMEOUT_MS) {
 }
 
 // ---------- Tra từ ----------
-function parseEntry(entry) {
+function shortContextHash(context) {
+  const norm = String(context || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  let hash = 2166136261;
+  for (let i = 0; i < norm.length; i++) {
+    hash ^= norm.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+const CLIENT_STOPWORDS = new Set([
+  'the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'can', 'had', 'her', 'was',
+  'one', 'our', 'out', 'has', 'his', 'how', 'its', 'may', 'new', 'now', 'old', 'see',
+  'way', 'who', 'did', 'get', 'let', 'put', 'say', 'she', 'too', 'use', 'that', 'this',
+  'with', 'have', 'from', 'they', 'will', 'would', 'there', 'their', 'what', 'about',
+  'which', 'when', 'make', 'like', 'time', 'just', 'know', 'take', 'into', 'your',
+  'some', 'could', 'them', 'than', 'then', 'look', 'only', 'come', 'over', 'also',
+  'been', 'were', 'very', 'much', 'more', 'most', 'such', 'here', 'where', 'why',
+]);
+
+function inferClientPos(term, context) {
+  const t = String(term || '').trim().toLowerCase();
+  const ctx = String(context || '').trim().toLowerCase();
+  if (!t || !ctx) return '';
+  if (t.endsWith('ly') && t.length > 4 && !['family', 'friendly', 'likely', 'early', 'only', 'lonely', 'lovely', 'daily'].includes(t)) {
+    return 'adverb';
+  }
+  const tokens = ctx.match(/[a-z]+(?:'[a-z]+)?/g) || [];
+  const idx = tokens.indexOf(t);
+  if (idx !== -1) {
+    const prev1 = idx > 0 ? tokens[idx - 1] : '';
+    const next1 = idx + 1 < tokens.length ? tokens[idx + 1] : '';
+    if (['to', 'will', 'would', 'can', 'could', 'should', 'must', 'may', 'might', 'do', 'does', 'did', "don't", "doesn't", "didn't", 'please', "let's", 'i', 'you', 'we', 'they'].includes(prev1)) {
+      return 'verb';
+    }
+    if (['very', 'quite', 'too', 'so', 'more', 'most', 'extremely', 'really'].includes(prev1)) {
+      return 'adjective';
+    }
+    if (['a', 'an', 'the', 'this', 'that', 'these', 'those', 'my', 'your', 'his', 'her', 'its', 'our', 'their', 'some', 'any', 'every', 'each', 'no', 'of', 'in', 'on', 'at', 'for', 'with', 'from', 'by', 'about', 'into'].includes(prev1)) {
+      const nonNoun = ['is', 'are', 'was', 'were', 'will', 'would', 'can', 'could', 'in', 'on', 'at', 'of', 'for', 'with', 'to', 'from', 'and', 'or', 'but', 'that', 'which'];
+      if (next1 && !nonNoun.includes(next1) && !next1.endsWith('ly') && !next1.endsWith('ed')) return 'adjective';
+      return 'noun';
+    }
+  }
+  if (/(ous|ful|less|able|ible|ive|al|ic)$/.test(t) && t.length > 4) return 'adjective';
+  return '';
+}
+
+function parseEntry(entry, contextSentence = '', rawText = '') {
   const phonetics = Array.isArray(entry.phonetics) ? entry.phonetics : [];
   let ipa = entry.phonetic || '';
   if (!ipa) {
@@ -107,13 +155,47 @@ function parseEntry(entry) {
   }
 
   const meanings = Array.isArray(entry.meanings) ? entry.meanings : [];
-  const first = meanings[0] || {};
-  const posInfo = POS_MAP[(first.partOfSpeech || '').toLowerCase()] || { tag: 'other', label: first.partOfSpeech || '' };
-
+  const cleanCtx = String(contextSentence || '').trim();
+  let chosenMeaning = meanings[0] || {};
   let definitionEn = '';
   let example = '';
+
+  if (cleanCtx && meanings.length > 0) {
+    const targetPos = inferClientPos(rawText, cleanCtx);
+    const termLower = String(rawText || '').trim().toLowerCase();
+    const ctxWords = new Set(
+      (cleanCtx.toLowerCase().match(/[a-z]{3,}/g) || []).filter((w) => w !== termLower && !CLIENT_STOPWORDS.has(w))
+    );
+    let bestScore = -1;
+    for (const m of meanings) {
+      const mPos = (m.partOfSpeech || '').toLowerCase();
+      const defs = Array.isArray(m.definitions) && m.definitions.length ? m.definitions : [{}];
+      for (const d of defs) {
+        let score = targetPos && mPos === targetPos ? 10 : 0;
+        const blobWords = new Set(
+          `${d.definition || ''} ${d.example || ''} ${(d.synonyms || []).join(' ')} ${(m.synonyms || []).join(' ')}`
+            .toLowerCase()
+            .match(/[a-z]{3,}/g) || []
+        );
+        for (const w of ctxWords) {
+          if (blobWords.has(w)) score += 3;
+        }
+        const weighted = score * 2 + (d.example ? 1 : 0);
+        if (weighted > bestScore) {
+          bestScore = weighted;
+          chosenMeaning = m;
+          definitionEn = d.definition || '';
+          example = d.example || '';
+        }
+      }
+    }
+  }
+
+  const posInfo = POS_MAP[(chosenMeaning.partOfSpeech || '').toLowerCase()] || { tag: 'other', label: chosenMeaning.partOfSpeech || '' };
+
   const synonyms = [];
-  for (const m of meanings) {
+  for (const m of [chosenMeaning, ...meanings]) {
+    if (!m) continue;
     for (const s of (m.synonyms || [])) if (!synonyms.includes(s)) synonyms.push(s);
     for (const d of (m.definitions || [])) {
       if (!definitionEn && d.definition) definitionEn = d.definition;
@@ -138,20 +220,70 @@ function cleanCachedAudioResult(result) {
   return clean;
 }
 
+async function fetchBackendContextLookup(rawText, cleanContext, timeoutMs = 4500) {
+  const apiBase = await getApiBase();
+  const token = await getToken();
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(apiBase + '/api/extension/lookup-context', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      },
+      body: JSON.stringify({ term: rawText, context: cleanContext }),
+      signal: ctrl.signal,
+    });
+    if (res.status !== 200) return null;
+    const data = await res.json();
+    if (!data || data.ok !== true || data.mode !== 'word') return null;
+    return cleanCachedAudioResult({
+      ...data,
+      term: rawText,
+      audioFallbackUrl: data.audioFallbackUrl || '',
+      synonyms: Array.isArray(data.synonyms) ? data.synonyms : [],
+      example: data.example || cleanContext || '',
+      exampleVi: data.exampleVi || '',
+    });
+  } catch (_) {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 async function lookupWord(rawText, contextSentence) {
-  const cacheKey = 'w:' + rawText.toLowerCase();
+  const cleanContext = String(contextSentence || '').trim();
+  const hasContext = Boolean(cleanContext);
+  const cacheKey = hasContext
+    ? 'w:' + rawText.toLowerCase() + ':ctx:' + shortContextHash(cleanContext)
+    : 'w:' + rawText.toLowerCase();
   const cached = await cacheGet(cacheKey);
   if (cached) return { ...cleanCachedAudioResult(cached), fromCache: true };
+
+  if (hasContext) {
+    const backendRes = await fetchBackendContextLookup(rawText, cleanContext, 5000);
+    if (backendRes) {
+      if (backendRes.dictionaryUnavailable && !backendRes.meaningVi) {
+        backendRes.expiresAt = Date.now() + 300000;
+      }
+      await cacheSet(cacheKey, backendRes);
+      return backendRes;
+    }
+  }
 
   const deadline = Date.now() + 8000;
   const remaining = () => Math.max(1, deadline - Date.now());
   const candidates = lemmaCandidates(rawText);
   let found = null;
   let foundWord = rawText;
+  let lastStatus = 0;
   for (const cand of candidates) {
     if (remaining() <= 3000) break;
     try {
       const { status, data } = await fetchJson(DICT_API + encodeURIComponent(cand), Math.min(4000, remaining() - 2500));
+      lastStatus = status;
       if (status === 200 && Array.isArray(data) && data[0]) {
         found = data[0];
         foundWord = cand;
@@ -160,14 +292,28 @@ async function lookupWord(rawText, contextSentence) {
       if (status !== 404) break;
     } catch (_) { break; }
   }
-  const parsed = found ? parseEntry(found) : { ipa: '', posTag: 'other', posLabel: '', definitionEn: '', synonyms: [], audioUrl: '' };
+
+  if (!hasContext && !found && lastStatus === 404) {
+    const backend404 = await fetchBackendContextLookup(rawText, '', Math.min(4500, Math.max(2500, remaining())));
+    if (backend404) {
+      if (backend404.dictionaryUnavailable && !backend404.meaningVi) {
+        backend404.expiresAt = Date.now() + 300000;
+      }
+      await cacheSet(cacheKey, backend404);
+      return backend404;
+    }
+  }
+
+  const parsed = found
+    ? parseEntry(found, cleanContext, rawText)
+    : { ipa: '', posTag: 'other', posLabel: '', definitionEn: '', synonyms: [], audioUrl: '' };
   let meaningVi = '';
   try { meaningVi = await translateVi(foundWord, remaining()); } catch (_) {}
   if (!found && !meaningVi) {
     return { ok: false, errorCode: 'LOOKUP_UNAVAILABLE', error: 'Chưa kết nối được nguồn tra từ. Kiểm tra mạng rồi bấm Thử lại.' };
   }
   const exampleVi = '';
-  const example = parsed.example || contextSentence || '';
+  const example = parsed.example || cleanContext || '';
 
   const result = {
     ok: true,
@@ -185,6 +331,7 @@ async function lookupWord(rawText, contextSentence) {
     example,
     exampleVi,
     dictionaryUnavailable: !found,
+    ...(hasContext ? { contextMatched: true } : {}),
     ...(!found || !meaningVi ? { expiresAt: Date.now() + 300000 } : {}),
   };
   await cacheSet(cacheKey, result);

@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from models import ExtensionPairCode, ExtensionImport, Folder, StudySet, User
+from services.context_lookup_service import clean_lookup_term, lookup_word_with_context
 from services.default_library import (ensure_default_library, lock_library_user,
                                       default_import_target, import_stats, read_list)
 from auth import (
@@ -28,7 +29,7 @@ from auth import (
     get_current_user,
     is_token_revoked,
 )
-from middleware.rate_limiter import resolve_client_ip
+from middleware.rate_limiter import get_authenticated_user_payload, limiter, resolve_client_ip
 from routes.sync_routes import _enqueue_set_words
 
 router = APIRouter(prefix="/api/extension", tags=["Extension"])
@@ -482,4 +483,40 @@ def pair_quick_token(
         "access_token": create_extension_token(current_user),
         "username": current_user.username,
     }
+
+
+class ExtensionLookupContextRequest(BaseModel):
+    term: str = Field(..., min_length=1, max_length=200)
+    context: Optional[str] = Field(default="", max_length=1000)
+
+
+def _check_lookup_context_rate_limit(request: Request) -> None:
+    payload = get_authenticated_user_payload(request, allow_extension_token=True)
+    if isinstance(payload, dict) and payload.get("sub"):
+        if limiter.is_rate_limited(f"user:{payload['sub']}:ext_lookup_ctx", 90, 60):
+            raise HTTPException(
+                status_code=429,
+                detail="Bạn tra từ quá nhanh. Vui lòng thử lại sau ít phút.",
+                headers={"Retry-After": "60"},
+            )
+        return
+    ip = resolve_client_ip(request)
+    if limiter.is_rate_limited(f"guest:{ip}:ext_lookup_ctx", 30, 60):
+        raise HTTPException(
+            status_code=429,
+            detail="Bạn tra từ quá nhanh. Vui lòng thử lại sau ít phút.",
+            headers={"Retry-After": "60"},
+        )
+
+
+@router.post("/lookup-context")
+async def lookup_word_context(
+    payload: ExtensionLookupContextRequest,
+    request: Request,
+):
+    """Tra từ nhận diện loại từ theo ngữ cảnh + đa nguồn miễn phí + fallback 404 offline CMUDict."""
+    _check_lookup_context_rate_limit(request)
+    if not clean_lookup_term(payload.term):
+        raise HTTPException(status_code=400, detail="Từ cần tra đang trống.")
+    return await lookup_word_with_context(payload.term, payload.context or "")
 

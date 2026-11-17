@@ -3,6 +3,8 @@
 > Format: `- [YYYY-MM-DD] [Scope/Module] Root Cause -> Fix & Prevention`
 > Rule: Check this file before making changes in these areas. Never repeat the same mistake.
 
+- [2026-11-17] [Extension/Context Lookup & Wiktionary] Stripping only ASCII dashes left leading em-dash `—` on Vietnamese Wiktionary example lines (causing split index `0` to drop examples needed for Lesk scoring), while plain `zip -r` embeds directory entries rejected by `extension_popup.test.js` -> Strip leading `[\-–—]+` when parsing Wiktionary examples, isolate context-aware `qfWordCache` keys (`:ctx:<hash>`) with `lastStatus === 404` CMUDict fallback, and rebuild `quizfast-extension.zip` using `zip -D -r`.
+
 - [2026-11-17] [Security/Extension TTS Rate-Limit] `get_authenticated_user_payload()` only called `decode_access_token()` (rejecting `purpose="extension"` tokens) and skipped `db=db` in `is_token_revoked()`, downgrading paired extension `/api/tts` calls to guest 5/min + `guest:global_tts_daily` -> Keep `decode_access_token()` strict on web endpoints and opt-in `allow_extension_token=True` only in `check_tts_rate_limit()` with `decode_extension_token()` fallback, `is_token_revoked(token, db=db)`, `is_approved`, and `token_version` checks under isolated `request.state` cache keys.
 
 - [2026-11-17] [Security/Proxy & Nginx] Setting `FORWARDED_ALLOW_IPS="*"` enables uvicorn `_TrustedHosts.always_trust`, letting attackers spoof `X-Forwarded-For: 127.0.0.1` to bypass `resolve_client_ip()` loopback guards, while unverified VPS Nginx configs can omit `CF-Connecting-IP` stripping -> Scope Render `FORWARDED_ALLOW_IPS` to loopback + RFC1918/CGNAT private proxy ranges (`127.0.0.1` on VPS systemd) and verify active Nginx configs via `deploy/install-nginx-vps.sh --verify`.
