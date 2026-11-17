@@ -176,7 +176,12 @@ Script sẽ tự động:
 2. Cài đặt các snippet chuẩn: Cloudflare Real-IP CIDRs (`/etc/nginx/snippets/cloudflare-real-ip.conf`) và WebSocket Connection upgrade map (`/etc/nginx/conf.d/quizfast-websocket.conf`).
 3. Cấu hình HTTPS Port 443 với SSL Let's Encrypt và Port 80 tự động redirect 301 sang HTTPS (giữ nguyên ACME challenge cho Certbot gia hạn).
 4. Kích hoạt header `X-Accel-Support: true` và strip untrusted `CF-Connecting-IP` gửi từ direct connection.
-5. Kiểm tra `nginx -t` và tự động rollback nếu gặp lỗi.
+5. Kiểm tra `nginx -t`, reload Nginx, tự động xác minh cấu hình active (`--verify`), và rollback nếu gặp lỗi.
+
+Để kiểm tra nhanh (chỉ đọc) cấu hình Nginx đang chạy trên VPS đã có `proxy_set_header CF-Connecting-IP "";` và `cloudflare-real-ip.conf` hay chưa, chạy lệnh 1 dòng:
+```bash
+bash deploy/install-nginx-vps.sh --verify
+```
 
 Hoặc cấu hình thủ công file `/etc/nginx/sites-available/quizfast` theo mẫu tại `deploy/nginx/quizfast.conf`.
 
@@ -201,7 +206,7 @@ After=network.target
 [Service]
 User=root
 WorkingDirectory=/var/www/FastLearning
-# Nginx is the only trusted hop on the VPS; never copy Render's wildcard here.
+# Nginx is the only trusted hop on the VPS; keep 127.0.0.1 (never "*").
 ExecStart=/var/www/FastLearning/backend/venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 --workers 2 --proxy-headers --forwarded-allow-ips=127.0.0.1
 Restart=always
 RestartSec=5
