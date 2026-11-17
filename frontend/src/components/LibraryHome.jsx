@@ -876,7 +876,7 @@ export default function LibraryHome({
                         <div className="lib-set-info">
                           <div className="lib-set-title">{s.title}</div>
                           <div className="lib-set-meta" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <span>{s.cards?.length || 0} thẻ • Tác giả: {s.author || authorDisplay}</span>
+                            <span>{s.cards?.length || 0} thẻ</span>
                             {st?.reviewDueCount > 0 && (
                               <span style={{ color: '#ff725b', fontWeight: 600, fontSize: 11 }}>
                                 • {st.reviewDueCount} từ cần ôn
