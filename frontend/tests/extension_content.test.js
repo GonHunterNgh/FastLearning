@@ -210,7 +210,9 @@ test('B60 & B12: GET_QUIZFAST_AUTH responds on production to own extension sende
 
 test('B14: tier-1 and tier-2 audio failures record bounded diagnostics without telemetry', async () => {
   const h = loadContent({
-    router: (msg) => (msg.type === 'LOOKUP' ? WORD_RESULT : { ok: true }),
+    router: (msg) => (msg.type === 'LOOKUP' ? WORD_RESULT : (msg.type === 'SYNTHESIZE_TTS'
+      ? { ok: true, audioDataUrl: 'data:audio/mpeg;base64,AQID' }
+      : { ok: true })),
     audioBehavior: () => 'reject',
   });
   h.fireDoc('keydown', { key: 'Control' });
@@ -223,14 +225,14 @@ test('B14: tier-1 and tier-2 audio failures record bounded diagnostics without t
   primary.onerror();
   await flush();
 
-  const fallbacks = h.audioInstances.filter((a) => a.url === WORD_RESULT.audioFallbackUrl);
+  const fallbacks = h.audioInstances.filter((a) => a.url === 'data:audio/mpeg;base64,AQID');
   fallbacks.forEach((a) => a.onerror && a.onerror());
   await flush();
 
   const diag = h.localStore.get('qfAudioDiag');
   assert.ok(diag, 'Phải có bảng chẩn đoán âm thanh qfAudioDiag');
   assert.ok(diag.tier1Fails >= 1, 'tier1Fails phải được ghi nhận');
-  assert.ok(diag.tier2Fails >= 1, 'tier2Fails phải được ghi nhận khi Google TTS lỗi');
+  assert.ok(diag.tier2Fails >= 1, 'tier2Fails phải được ghi nhận khi QuizFast TTS lỗi');
   // Đảm bảo không chứa telemetry nhạy cảm (không có words, URLs, tokens)
   assert.equal(diag.words, undefined);
   assert.equal(diag.urls, undefined);
@@ -239,7 +241,9 @@ test('B14: tier-1 and tier-2 audio failures record bounded diagnostics without t
 
 test('TDD: content playAudio fallback chỉ chạy MỘT lần khi onerror + play().catch cùng bắn', async () => {
   const h = loadContent({
-    router: (msg) => (msg.type === 'LOOKUP' ? WORD_RESULT : { ok: true }),
+    router: (msg) => (msg.type === 'LOOKUP' ? WORD_RESULT : (msg.type === 'SYNTHESIZE_TTS'
+      ? { ok: true, audioDataUrl: 'data:audio/mpeg;base64,AQID' }
+      : { ok: true })),
     audioBehavior: () => 'reject',
   });
   h.fireDoc('keydown', { key: 'Control' });
@@ -252,7 +256,7 @@ test('TDD: content playAudio fallback chỉ chạy MỘT lần khi onerror + pla
   assert.equal(primary.url, WORD_RESULT.audioUrl);
   primary.onerror();
   await flush();
-  const fallbacks = h.audioInstances.filter((a) => a.url === WORD_RESULT.audioFallbackUrl);
+  const fallbacks = h.audioInstances.filter((a) => a.url === 'data:audio/mpeg;base64,AQID');
   assert.equal(fallbacks.length, 1, 'không được tạo 2 audio fallback đua nhau');
   fallbacks.forEach((a) => a.onerror && a.onerror());
   await flush();

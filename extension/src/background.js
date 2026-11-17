@@ -1,11 +1,11 @@
 /**
- * QuizFast Extension — background service worker (v1.6.1).
+ * QuizFast Extension — background service worker (v1.6.2).
  * Mọi request API đều đi qua đây (tránh CORS ở content script; token chỉ giữ ở worker).
  *
  * Tính năng v1.6:
  * 1. Tự động phát hiện tài khoản QuizFast (AUTO_CONNECT) trong ô nhỏ popup, KHÔNG mở tab mới.
  * 2. Tự động bù tạo bộ từ mặc định "Từ vựng từ web" nếu tài khoản chưa có bộ từ nào.
- * 3. Nâng cấp âm thanh phát âm đa tầng (US mp3 -> Google Human TTS -> Web Speech API).
+ * 3. Nâng cấp âm thanh phát âm đa tầng (dictionary MP3 -> QuizFast TTS -> Web Speech API).
  * 4. Tra từ & quản lý bộ từ trực tiếp trong ô popup.
  */
 import { lemmaCandidates } from './lemmatize.js';
@@ -13,6 +13,7 @@ import { lemmaCandidates } from './lemmatize.js';
 const DICT_API = 'https://api.dictionaryapi.dev/api/v2/entries/en/';
 const MYMEMORY_API = 'https://api.mymemory.translated.net/get';
 const FETCH_TIMEOUT_MS = 6000;
+const TTS_TIMEOUT_MS = 12000;
 const CACHE_MAX = 500;
 const DEFAULT_API_BASE = 'https://quizfast.nntz.tech';
 
@@ -123,10 +124,24 @@ function parseEntry(entry) {
   return { ipa, audioUrl, posTag: posInfo.tag, posLabel: posInfo.label, definitionEn, example, synonyms: synonyms.slice(0, 6) };
 }
 
+function cleanCachedAudioResult(result) {
+  if (!result || typeof result !== 'object') return result;
+  const clean = { ...result };
+  const isGoogleTts = (url) => {
+    try {
+      const parsed = new URL(url);
+      return parsed.hostname === 'translate.google.com' && parsed.pathname === '/translate_tts';
+    } catch (_) { return false; }
+  };
+  if (isGoogleTts(clean.audioUrl)) clean.audioUrl = '';
+  if (isGoogleTts(clean.audioFallbackUrl)) clean.audioFallbackUrl = '';
+  return clean;
+}
+
 async function lookupWord(rawText, contextSentence) {
   const cacheKey = 'w:' + rawText.toLowerCase();
   const cached = await cacheGet(cacheKey);
-  if (cached) return { ...cached, fromCache: true };
+  if (cached) return { ...cleanCachedAudioResult(cached), fromCache: true };
 
   const deadline = Date.now() + 8000;
   const remaining = () => Math.max(1, deadline - Date.now());
@@ -154,8 +169,6 @@ async function lookupWord(rawText, contextSentence) {
   const exampleVi = '';
   const example = parsed.example || contextSentence || '';
 
-  const googleTtsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=en&client=tw-ob&q=${encodeURIComponent(foundWord)}`;
-
   const result = {
     ok: true,
     mode: 'word',
@@ -167,8 +180,8 @@ async function lookupWord(rawText, contextSentence) {
     meaningVi,
     definitionEn: parsed.definitionEn,
     synonyms: parsed.synonyms,
-    audioUrl: parsed.audioUrl || googleTtsUrl,
-    audioFallbackUrl: googleTtsUrl,
+    audioUrl: parsed.audioUrl,
+    audioFallbackUrl: '',
     example,
     exampleVi,
     dictionaryUnavailable: !found,
@@ -181,7 +194,7 @@ async function lookupWord(rawText, contextSentence) {
 async function lookupPhrase(text) {
   const cacheKey = 'p:' + text.toLowerCase().slice(0, 200);
   const cached = await cacheGet(cacheKey);
-  if (cached) return { ...cached, fromCache: true };
+  if (cached) return { ...cleanCachedAudioResult(cached), fromCache: true };
   try {
     const translation = await translateVi(text);
     const result = {
@@ -189,7 +202,7 @@ async function lookupPhrase(text) {
       mode: 'phrase',
       original: text,
       translation,
-      audioUrl: `https://translate.google.com/translate_tts?ie=UTF-8&tl=en&client=tw-ob&q=${encodeURIComponent(text.slice(0, 200))}`,
+      audioUrl: '',
     };
     await cacheSet(cacheKey, result);
     return result;
@@ -658,6 +671,37 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!text || text.length > 500) { sendResponse({ok:false}); return; }
         try { sendResponse({ok:true,translation:await translateVi(text)}); }
         catch (_) { sendResponse({ok:false}); }
+        return;
+      }
+      if (msg && msg.type === 'SYNTHESIZE_TTS') {
+        const text = String(msg.text || '').replace(/\s+/g, ' ').trim();
+        if (!text || text.length > 300) {
+          sendResponse({ ok: false, error: 'Văn bản phát âm không hợp lệ.' });
+          return;
+        }
+        const apiBase = await getApiBase();
+        const token = await getToken();
+        const response = await fetch(apiBase + '/api/tts', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: 'Bearer ' + token } : {}),
+          },
+          body: JSON.stringify({ text, voice: 'en-GB-SoniaNeural' }),
+          signal: AbortSignal.timeout(TTS_TIMEOUT_MS),
+        });
+        if (!response.ok) {
+          sendResponse({ ok: false, status: response.status, error: response.status === 429
+            ? 'Đã chạm giới hạn phát âm. Thử lại sau ít phút.'
+            : 'QuizFast chưa tạo được âm thanh.' });
+          return;
+        }
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        let binary = '';
+        for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+          binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+        }
+        sendResponse({ ok: true, audioDataUrl: `data:audio/mpeg;base64,${btoa(binary)}` });
         return;
       }
       if (msg && msg.type === 'DISABLE_SITE') {

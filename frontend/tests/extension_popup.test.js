@@ -125,8 +125,10 @@ test('TDD: popup SAVE payload mang setId của dropdown (không phải targetSet
   assert.equal(saveMsg.payload.setId, 's2', 'saveCard() chỉ đọc payload.setId — popup phải gửi đúng trường đó');
 });
 
-test('TDD: popup dùng audioFallbackUrl làm tier-2 khi MP3 chính lỗi', async () => {
-  const h = loadPopup({ router: baseRouter() });
+test('TDD: popup dùng QuizFast TTS làm tier-2 khi MP3 chính lỗi', async () => {
+  const h = loadPopup({ router: baseRouter({
+    SYNTHESIZE_TTS: () => ({ ok: true, audioDataUrl: 'data:audio/mpeg;base64,AQID' }),
+  }) });
   await openMainView(h);
   await lookup(h);
   assert.equal(h.audioInstances.length, 0, 'lookup must not autoplay');
@@ -135,13 +137,16 @@ test('TDD: popup dùng audioFallbackUrl làm tier-2 khi MP3 chính lỗi', async
   h.audioInstances[0].onerror();
   await flush();
   assert.ok(
-    h.audioInstances.some((a) => a.url === WORD_RESULT.audioFallbackUrl),
-    'phải phát tier-2 Google TTS (audioFallbackUrl) khi MP3 từ điển lỗi',
+    h.audioInstances.some((a) => a.url === 'data:audio/mpeg;base64,AQID'),
+    'phải phát audio chính thức QuizFast TTS khi MP3 từ điển lỗi',
   );
 });
 
 test('TDD: fallback chỉ chạy MỘT lần khi cả onerror lẫn play().catch cùng bắn', async () => {
-  const h = loadPopup({ router: baseRouter(), audioBehavior: () => 'reject' });
+  const h = loadPopup({
+    router: baseRouter({ SYNTHESIZE_TTS: () => ({ ok: true, audioDataUrl: 'data:audio/mpeg;base64,AQID' }) }),
+    audioBehavior: () => 'reject',
+  });
   await openMainView(h);
   await lookup(h);
   h.el('btn-res-audio').dispatch('click');
@@ -149,7 +154,7 @@ test('TDD: fallback chỉ chạy MỘT lần khi cả onerror lẫn play().catch
   const primary = h.audioInstances[0];
   primary.onerror();
   await flush();
-  const fallbacks = h.audioInstances.filter((a) => a.url === WORD_RESULT.audioFallbackUrl);
+  const fallbacks = h.audioInstances.filter((a) => a.url === 'data:audio/mpeg;base64,AQID');
   assert.equal(fallbacks.length, 1, 'onerror + play().catch không được tạo 2 audio fallback đua nhau');
   fallbacks.forEach((a) => a.onerror && a.onerror());
   await flush();

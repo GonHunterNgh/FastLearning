@@ -1,4 +1,4 @@
-// QuizFast Extension — Trang tuỳ chọn (v1.6.1)
+// QuizFast Extension — Trang tuỳ chọn (v1.6.2)
 const $ = (id) => document.getElementById(id);
 
 async function refreshConn() {

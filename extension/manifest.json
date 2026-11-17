@@ -28,7 +28,6 @@
   "host_permissions": [
     "https://api.dictionaryapi.dev/*",
     "https://api.mymemory.translated.net/*",
-    "https://translate.google.com/*",
     "https://quizfast.nntz.tech/*"
   ],
   "icons": {
@@ -45,5 +44,5 @@
     "contextMenus",
     "notifications"
   ],
-  "version": "1.6.1"
+  "version": "1.6.2"
 }

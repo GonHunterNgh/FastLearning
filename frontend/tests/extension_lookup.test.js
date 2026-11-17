@@ -17,6 +17,7 @@ globalThis.chrome = {
 globalThis.fetch = async (url, opts) => { requests.push(url); return route(url, opts); };
 await import('../../extension/src/background.js');
 function send(text) { return new Promise(resolve => handler({ type: 'LOOKUP', text }, { id: chrome.runtime.id }, resolve)); }
+function sendMessage(message) { return new Promise(resolve => handler(message, { id: chrome.runtime.id }, resolve)); }
 function reset() { requests = []; delete data.qfWordCache; }
 const response = (status, body) => ({ status, json: async () => body });
 
@@ -93,6 +94,60 @@ test('dictionary outage falls back to translated word, not false not-found', asy
   assert.equal(res.meaningVi, 'xin chào');
   assert.equal(res.ipa, '');
   assert.equal(res.dictionaryUnavailable, true);
+  assert.equal(res.audioUrl, '');
+  assert.equal(res.audioFallbackUrl, '');
+  assert.doesNotMatch(JSON.stringify(res), /translate\.google\.com/);
+});
+
+test('official TTS handler calls QuizFast Sonia endpoint and returns audio', async () => {
+  reset();
+  let ttsRequest;
+  route = async (url, opts) => {
+    ttsRequest = { url, opts };
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => Uint8Array.from([1, 2, 3]).buffer,
+    };
+  };
+  const res = await sendMessage({ type: 'SYNTHESIZE_TTS', text: 'hello world' });
+  assert.equal(res.ok, true);
+  assert.equal(res.audioDataUrl, 'data:audio/mpeg;base64,AQID');
+  assert.equal(ttsRequest.url, 'https://quizfast.nntz.tech/api/tts');
+  assert.equal(ttsRequest.opts.method, 'POST');
+  assert.deepEqual(JSON.parse(ttsRequest.opts.body), { text: 'hello world', voice: 'en-GB-SoniaNeural' });
+  assert.equal(Object.hasOwn(ttsRequest.opts.headers, 'Authorization'), false);
+});
+
+test('official TTS forwards the extension token when the account is connected', async () => {
+  reset();
+  data.qfToken = 'extension-token';
+  let ttsRequest;
+  route = async (url, opts) => {
+    ttsRequest = { url, opts };
+    return { ok: true, status: 200, arrayBuffer: async () => Uint8Array.from([1]).buffer };
+  };
+  const res = await sendMessage({ type: 'SYNTHESIZE_TTS', text: 'hello' });
+  assert.equal(res.ok, true);
+  assert.equal(ttsRequest.opts.headers.Authorization, 'Bearer extension-token');
+  delete data.qfToken;
+});
+
+test('legacy cached Google TTS URLs are stripped before returning lookup results', async () => {
+  reset();
+  data.qfWordCache = {
+    'w:hello': {
+      ok: true,
+      mode: 'word',
+      term: 'hello',
+      audioUrl: 'https://translate.google.com/translate_tts?q=hello',
+      audioFallbackUrl: 'https://translate.google.com/translate_tts?q=hello',
+    },
+  };
+  const res = await send('hello');
+  assert.equal(res.fromCache, true);
+  assert.equal(res.audioUrl, '');
+  assert.equal(res.audioFallbackUrl, '');
 });
 test('provider outage and translation quota returns actionable error', async () => {
   reset();

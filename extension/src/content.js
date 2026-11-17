@@ -1,11 +1,11 @@
 /**
- * QuizFast Extension — content script (v1.6.1)
+ * QuizFast Extension — content script (v1.6.2)
  * Bôi đen từ/câu -> bấm phím Ctrl -> popup tra cứu hiện ngay tại vị trí bôi đen.
  * Popup vẽ trong Shadow DOM để không bị CSS của trang đè, và không đè CSS trang.
  *
  * Nâng cấp v1.6:
  * 1. Tự động đồng bộ tài khoản & cookies khi lướt web QuizFast (hỗ trợ auto-connect không mở tab).
- * 2. Đọc âm thanh đa tầng (US MP3 -> Google Human TTS -> Web Speech API giọng tự nhiên).
+ * 2. Đọc âm thanh đa tầng (dictionary MP3 -> QuizFast TTS -> Web Speech API giọng tự nhiên).
  *    Nghe được cả phát âm từ vựng, câu ví dụ và bản dịch câu dài.
  * 3. Đảm bảo luôn hiện danh sách bộ từ (tự bù bộ mặc định nếu trống, fallback an toàn khi lọc thư mục, tạo bộ mới tại chỗ).
  */
@@ -65,6 +65,7 @@
   let hostEl = null;
   let shadow = null;
   let activeAudio = null;
+  let audioPlaybackSeq = 0;
   let lookupSeq = 0; // Chống race condition khi bôi đen liên tiếp
 
   // Cache danh sách thư mục & bộ từ
@@ -253,6 +254,7 @@
   `;
 
   function stopAudio() {
+    audioPlaybackSeq += 1;
     if (activeAudio) {
       try { activeAudio.pause(); activeAudio.currentTime = 0; } catch (_) {}
       activeAudio = null;
@@ -281,9 +283,10 @@
     } catch (_) {}
   }
 
-  // Phát âm đa tầng: Primary MP3 -> Google Human TTS MP3 -> Web Speech API
-  function playAudio(text, primaryUrl, fallbackUrl, btnEl) {
+  // Phát âm đa tầng: dictionary MP3 -> QuizFast TTS -> Web Speech API
+  function playAudio(text, primaryUrl, _legacyFallbackUrl, btnEl) {
     stopAudio();
+    const playbackSeq = audioPlaybackSeq;
     if (btnEl) btnEl.classList.add('playing');
 
     const done = () => {
@@ -294,6 +297,7 @@
     let spoke = false;
 
     function tryWebSpeech() {
+      if (playbackSeq !== audioPlaybackSeq) return;
       if (spoke) return;
       spoke = true;
       try {
@@ -314,36 +318,44 @@
       }
     }
 
+    async function playOfficialTts() {
+      try {
+        const result = await request({ type: 'SYNTHESIZE_TTS', text });
+        if (playbackSeq !== audioPlaybackSeq) return;
+        if (!result?.ok || !result.audioDataUrl) throw new Error(result?.error || 'TTS unavailable');
+        activeAudio = new Audio(result.audioDataUrl);
+        activeAudio.onended = done;
+        activeAudio.onerror = () => {
+          if (playbackSeq === audioPlaybackSeq) { recordAudioDiag('tier2'); tryWebSpeech(); }
+        };
+        activeAudio.play().catch(() => {
+          if (playbackSeq === audioPlaybackSeq) { recordAudioDiag('tier2'); tryWebSpeech(); }
+        });
+      } catch (_) {
+        if (playbackSeq !== audioPlaybackSeq) return;
+        recordAudioDiag('tier2');
+        tryWebSpeech();
+      }
+    }
+
     function playFallback() {
       if (fellBack) return;
       fellBack = true;
-      if (fallbackUrl && fallbackUrl !== primaryUrl) {
-        try {
-          activeAudio = new Audio(fallbackUrl);
-          activeAudio.onended = done;
-          activeAudio.onerror = () => { recordAudioDiag('tier2'); tryWebSpeech(); };
-          activeAudio.play().catch(() => { recordAudioDiag('tier2'); tryWebSpeech(); });
-        } catch (_) {
-          recordAudioDiag('tier2');
-          tryWebSpeech();
-        }
-      } else {
-        tryWebSpeech();
-      }
+      playOfficialTts();
     }
 
     if (primaryUrl) {
       try {
         activeAudio = new Audio(primaryUrl);
         activeAudio.onended = done;
-        activeAudio.onerror = () => { recordAudioDiag('tier1'); playFallback(); };
-        activeAudio.play().catch(() => { recordAudioDiag('tier1'); playFallback(); });
+        activeAudio.onerror = () => { if (playbackSeq === audioPlaybackSeq) { recordAudioDiag('tier1'); playFallback(); } };
+        activeAudio.play().catch(() => { if (playbackSeq === audioPlaybackSeq) { recordAudioDiag('tier1'); playFallback(); } });
       } catch (_) {
         recordAudioDiag('tier1');
         playFallback();
       }
     } else {
-      tryWebSpeech();
+      playFallback();
     }
   }
 
@@ -521,7 +533,7 @@
       const act = el.getAttribute('data-act');
       if (act === 'close') el.addEventListener('click', closePopup);
 
-      // Phát âm từ đơn: ưu tiên mp3 từ điển -> Google TTS MP3 -> Web Speech API
+      // Phát âm từ đơn: ưu tiên mp3 từ điển -> QuizFast TTS -> Web Speech API
       if (act === 'speak') el.addEventListener('click', () => {
         const termToSpeak = (data && (data.lemma || data.term)) || '';
         if (termToSpeak) {
