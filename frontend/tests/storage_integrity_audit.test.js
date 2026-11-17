@@ -200,6 +200,7 @@ const {
   updateCardSRSAsync,
   resetAdapterState,
   getActiveStorageSource,
+  getPendingSetJournals,
 } = await import('../src/services/storageAdapter.js');
 
 const {
@@ -795,5 +796,79 @@ test('Storage Integrity & Account Isolation Audit Test Suite', async (suite) => 
     const revGuest = mockStorage.getItem('quizfast_data_rev_guest');
     assert.ok(revGuest);
     assert.equal(mockStorage.getItem('quizfast_data_rev'), null, 'Global rev must NOT be written');
+  });
+
+  await suite.test('Compact delta fallback replays multi-set sequential edits cleanly when IDB recovers alongside concurrent edits', async () => {
+    const initial = [
+      {
+        id: 'set-1',
+        title: 'Set 1',
+        cards: [
+          { id: 'c1', term: 't1', definition: 'd1', srs: { level: 0 } },
+          { id: 'c3', term: 't3', definition: 'd3', srs: { level: 0 } },
+          { id: 'c4', term: 't4', definition: 'd4', srs: { level: 0 } },
+        ],
+      },
+      {
+        id: 'set-2',
+        title: 'Set 2',
+        cards: [{ id: 'c2', term: 't2', definition: 'd2', srs: { level: 0 } }],
+      },
+      {
+        id: 'set-3',
+        title: 'Set 3',
+        cards: [{ id: 'c5', term: 't5', definition: 'd5', srs: { level: 0 } }],
+      },
+    ];
+
+    await initStorageAdapter('u1');
+    await saveSetsAsync(initial, 'u1', []);
+    assert.equal(getPendingSetJournals('u1').length, 0);
+
+    // Go offline (simulate IDB failure)
+    const originalTx = activeMockDb.transaction.bind(activeMockDb);
+    activeMockDb.transaction = () => { throw new Error('IDB temporarily unavailable'); };
+
+    const s0 = await getSetsAsync('u1');
+    await updateCardSRSAsync(s0, 'set-1', 'c1', { level: 1 }, 'u1');
+    const s1 = await getSetsAsync('u1');
+    await updateCardSRSAsync(s1, 'set-2', 'c2', { level: 2 }, 'u1');
+    const s2 = await getSetsAsync('u1');
+    await updateCardSRSAsync(s2, 'set-1', 'c3', { level: 3 }, 'u1');
+
+    // Verify journal is compacted to only set-1 (c1, c3) and set-2 (c2)
+    const fallbackJournals = getPendingSetJournals('u1');
+    assert.equal(fallbackJournals.length, 1);
+    assert.deepEqual(fallbackJournals[0].operation.baseSets.map((s) => s.id).sort(), ['set-1', 'set-2']);
+    assert.deepEqual(fallbackJournals[0].operation.nextSets.map((s) => s.id).sort(), ['set-1', 'set-2']);
+    assert.deepEqual(
+      fallbackJournals[0].operation.baseSets.find((s) => s.id === 'set-1').cards.map((c) => c.id).sort(),
+      ['c1', 'c3'],
+    );
+
+    // Restore IDB and apply concurrent edits from another tab on Set 3 and Set 1 c4
+    activeMockDb.transaction = originalTx;
+    const set1Idb = await getSetById('set-1', 'u1');
+    const set3Idb = await getSetById('set-3', 'u1');
+    await putSetWithRev({
+      ...set1Idb,
+      cards: set1Idb.cards.map((c) => (c.id === 'c4' ? { ...c, definition: 'idb-concurrent-c4' } : c)),
+    }, 'u1');
+    await putSetWithRev({ ...set3Idb, title: 'IDB Concurrent Set 3' }, 'u1');
+
+    // Re-init adapter (or getSetsAsync after reload) triggers replayPending
+    resetAdapterState();
+    await initStorageAdapter('u1');
+    const recovered = await getSetsAsync('u1');
+    assert.equal(getPendingSetJournals('u1').length, 0, 'All fallback journals must be cleared after IDB replay');
+
+    const r1 = recovered.find((s) => s.id === 'set-1');
+    const r2 = recovered.find((s) => s.id === 'set-2');
+    const r3 = recovered.find((s) => s.id === 'set-3');
+    assert.equal(r1.cards.find((c) => c.id === 'c1').srs.level, 1);
+    assert.equal(r1.cards.find((c) => c.id === 'c3').srs.level, 3);
+    assert.equal(r1.cards.find((c) => c.id === 'c4').definition, 'idb-concurrent-c4');
+    assert.equal(r2.cards.find((c) => c.id === 'c2').srs.level, 2);
+    assert.equal(r3.title, 'IDB Concurrent Set 3');
   });
 });

@@ -346,4 +346,177 @@ test('StorageAdapter Test Suite', async (t) => {
     assert.equal(remaining[0].operation.fallback, true);
     assert.equal(remaining[0].operation.conflict, undefined);
   });
+
+  await t.test('19. Compact delta journal omits unchanged sets and unchanged cards in LS fallback mode', async () => {
+    const library = Array.from({ length: 20 }, (_, i) => ({
+      id: `set-${i + 1}`,
+      title: `Deck ${i + 1}`,
+      cards: [
+        { id: `c-${i + 1}-1`, term: `term ${i + 1}-1`, definition: `def ${i + 1}-1`, srs: { level: 0 } },
+        { id: `c-${i + 1}-2`, term: `term ${i + 1}-2`, definition: `def ${i + 1}-2`, srs: { level: 0 } },
+        { id: `c-${i + 1}-3`, term: `term ${i + 1}-3`, definition: `def ${i + 1}-3`, srs: { level: 0 } },
+      ],
+    }));
+
+    // Seed initial library cleanly, then clear journals to simulate baseline synced state
+    mockStorage.setItem('quizfast_sets_u_u_delta', JSON.stringify(library));
+    await getSetsAsync('u_delta');
+
+    // Edit 1 card in 1 set via updateCardSRSAsync in LS fallback mode
+    await updateCardSRSAsync(library, 'set-7', 'c-7-2', { level: 3 }, 'u_delta');
+    const journals = getPendingSetJournals('u_delta');
+    assert.equal(journals.length, 1);
+    const { baseSets, nextSets } = journals[0].operation;
+    assert.deepEqual(baseSets.map((s) => s.id), ['set-7']);
+    assert.deepEqual(nextSets.map((s) => s.id), ['set-7']);
+    assert.deepEqual(baseSets[0].cards.map((c) => c.id), ['c-7-2']);
+    assert.deepEqual(nextSets[0].cards.map((c) => c.id), ['c-7-2']);
+    assert.equal(baseSets[0].cards[0].srs.level, 0);
+    assert.equal(nextSets[0].cards[0].srs.level, 3);
+
+    // Coalescing scheduleSaveSetsAsync also keeps journal delta compact
+    const renamed = library.map((s) => (s.id === 'set-12' ? { ...s, title: 'Renamed 12' } : s));
+    const schedPromise = storageAdapter.scheduleSaveSetsAsync(renamed, 5, 'u_delta', library);
+    const preFlushJournals = getPendingSetJournals('u_delta');
+    const schedOp = preFlushJournals.find((e) => e.operation.fallback !== true)?.operation;
+    assert.ok(schedOp, 'Scheduled operation journal must exist before timer fires');
+    assert.deepEqual(schedOp.baseSets.map((s) => s.id), ['set-12']);
+    assert.deepEqual(schedOp.nextSets.map((s) => s.id), ['set-12']);
+    assert.deepEqual(schedOp.baseSets[0].cards, []);
+    assert.deepEqual(schedOp.nextSets[0].cards, []);
+    await schedPromise;
+  });
+
+  await t.test('20. Sequential LS fallback edits compose deltas without pulling in untouched sets or cards', async () => {
+    const baseLibrary = [
+      {
+        id: 'set-1',
+        title: 'Set One',
+        cards: [
+          { id: 'c1', term: 'one', definition: '1', srs: { level: 0 } },
+          { id: 'c3', term: 'three', definition: '3', srs: { level: 0 } },
+          { id: 'c4', term: 'four', definition: '4', srs: { level: 0 } },
+        ],
+      },
+      {
+        id: 'set-2',
+        title: 'Set Two',
+        cards: [{ id: 'c2', term: 'two', definition: '2', srs: { level: 0 } }],
+      },
+      {
+        id: 'set-3',
+        title: 'Set Three',
+        cards: [{ id: 'c5', term: 'five', definition: '5', srs: { level: 0 } }],
+      },
+    ];
+
+    mockStorage.setItem('quizfast_sets_u_seq', JSON.stringify(baseLibrary));
+    const s0 = await getSetsAsync('seq');
+
+    // Edit 1: Set 1 c1
+    await updateCardSRSAsync(s0, 'set-1', 'c1', { level: 1 }, 'seq');
+    // Edit 2: Set 2 c2
+    const s1 = await getSetsAsync('seq');
+    await updateCardSRSAsync(s1, 'set-2', 'c2', { level: 2 }, 'seq');
+    // Edit 3: Set 1 c3
+    const s2 = await getSetsAsync('seq');
+    await updateCardSRSAsync(s2, 'set-1', 'c3', { level: 4 }, 'seq');
+    // Edit 4: Set 1 c1 again
+    const s3 = await getSetsAsync('seq');
+    await updateCardSRSAsync(s3, 'set-1', 'c1', { level: 5 }, 'seq');
+
+    const journals = getPendingSetJournals('seq');
+    assert.equal(journals.length, 1);
+    const { baseSets, nextSets } = journals[0].operation;
+    assert.deepEqual(baseSets.map((s) => s.id).sort(), ['set-1', 'set-2']);
+    assert.deepEqual(nextSets.map((s) => s.id).sort(), ['set-1', 'set-2']);
+
+    const b1 = baseSets.find((s) => s.id === 'set-1');
+    const n1 = nextSets.find((s) => s.id === 'set-1');
+    assert.deepEqual(b1.cards.map((c) => c.id).sort(), ['c1', 'c3']);
+    assert.deepEqual(n1.cards.map((c) => c.id).sort(), ['c1', 'c3']);
+    assert.equal(b1.cards.find((c) => c.id === 'c1').srs.level, 0);
+    assert.equal(n1.cards.find((c) => c.id === 'c1').srs.level, 5);
+    assert.equal(n1.cards.find((c) => c.id === 'c3').srs.level, 4);
+
+    // Simulate concurrent edit on Set 3 & Set 1 c4 in durable snapshot before resolve
+    const concurrent = structuredClone(baseLibrary);
+    concurrent[0].cards.find((c) => c.id === 'c4').definition = 'concurrent-c4';
+    concurrent[2].title = 'Concurrent Set Three';
+    mockStorage.setItem('quizfast_sets_u_seq', JSON.stringify(concurrent));
+
+    const rebased = await resolvePendingSetJournalsAsync('seq');
+    const r1 = rebased.find((s) => s.id === 'set-1');
+    const r2 = rebased.find((s) => s.id === 'set-2');
+    const r3 = rebased.find((s) => s.id === 'set-3');
+    assert.equal(r1.cards.find((c) => c.id === 'c1').srs.level, 5);
+    assert.equal(r1.cards.find((c) => c.id === 'c3').srs.level, 4);
+    assert.equal(r1.cards.find((c) => c.id === 'c4').definition, 'concurrent-c4');
+    assert.equal(r2.cards.find((c) => c.id === 'c2').srs.level, 2);
+    assert.equal(r3.title, 'Concurrent Set Three');
+  });
+
+  await t.test('21. Delta journal preserves full set on add/delete and composes add->edit and edit->delete accurately', async () => {
+    const initial = [
+      {
+        id: 'set-a',
+        title: 'Set A',
+        cards: [
+          { id: 'a1', term: 'a1', definition: 'da1', srs: { level: 0 } },
+          { id: 'a2', term: 'a2', definition: 'da2', srs: { level: 0 } },
+        ],
+      },
+      {
+        id: 'set-keep',
+        title: 'Set Keep',
+        cards: [{ id: 'k1', term: 'k1', definition: 'dk1' }],
+      },
+    ];
+    mockStorage.setItem('quizfast_sets_u_edge', JSON.stringify(initial));
+    await getSetsAsync('edge');
+
+    // 1. Add set-new with 2 cards, then modify only card n1 -> fallback must keep ALL cards of set-new!
+    const withNew = [
+      ...initial,
+      {
+        id: 'set-new',
+        title: 'New Set',
+        cards: [
+          { id: 'n1', term: 'n1', definition: 'dn1', srs: { level: 0 } },
+          { id: 'n2', term: 'n2', definition: 'dn2', srs: { level: 0 } },
+        ],
+      },
+    ];
+    await saveSetsAsync(withNew, 'edge', initial);
+    await updateCardSRSAsync(withNew, 'set-new', 'n1', { level: 2 }, 'edge');
+
+    // 2. Edit card a1 of set-a, then delete set-a -> fallback baseSets must retain full pre-edit set-a (both a1 level 0 & a2)!
+    const currentAfterNew = await getSetsAsync('edge');
+    await updateCardSRSAsync(currentAfterNew, 'set-a', 'a1', { level: 3 }, 'edge');
+    await deleteSetAsync('set-a', 'edge');
+
+    const journals = getPendingSetJournals('edge');
+    assert.equal(journals.length, 1);
+    const { baseSets, nextSets } = journals[0].operation;
+
+    // set-keep must remain completely absent from the delta
+    assert.equal(baseSets.some((s) => s.id === 'set-keep'), false);
+    assert.equal(nextSets.some((s) => s.id === 'set-keep'), false);
+
+    // set-a: deleted after edit -> absent from nextSets, FULL original set-a in baseSets (a1 level 0 + a2)
+    assert.equal(nextSets.some((s) => s.id === 'set-a'), false);
+    const baseSetA = baseSets.find((s) => s.id === 'set-a');
+    assert.ok(baseSetA);
+    assert.equal(baseSetA.cards.length, 2);
+    assert.equal(baseSetA.cards.find((c) => c.id === 'a1').srs.level, 0);
+    assert.equal(baseSetA.cards.find((c) => c.id === 'a2').term, 'a2');
+
+    // set-new: added then edited -> absent from baseSets, FULL set-new in nextSets (n1 level 2 + n2)
+    assert.equal(baseSets.some((s) => s.id === 'set-new'), false);
+    const nextSetNew = nextSets.find((s) => s.id === 'set-new');
+    assert.ok(nextSetNew);
+    assert.equal(nextSetNew.cards.length, 2);
+    assert.equal(nextSetNew.cards.find((c) => c.id === 'n1').srs.level, 2);
+    assert.equal(nextSetNew.cards.find((c) => c.id === 'n2').term, 'n2');
+  });
 });
