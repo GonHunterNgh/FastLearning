@@ -398,3 +398,109 @@ async def test_backend_lru_cache_eviction_and_zero_ai_dependency():
         for i in range(1030):
             await cls.lookup_word_with_context(f"term{i}", "")
         assert len(cls._lookup_cache) == cls._CACHE_CAPACITY == 1024
+
+
+@pytest.mark.asyncio
+async def test_transient_mymemory_failure_is_not_cached_in_ram():
+    dict_payload = [
+        {
+            "word": "persist",
+            "phonetic": "/pərˈsɪst/",
+            "meanings": [
+                {
+                    "partOfSpeech": "verb",
+                    "definitions": [{"definition": "To continue firmly in a course of action.", "example": "We persist."}],
+                }
+            ],
+        }
+    ]
+
+    attempts = {"mymemory": 0}
+
+    async def fake_get(url, **kwargs):
+        if "vi.wiktionary.org" in url:
+            return _mock_response(200, {"query": {"pages": {"-1": {"missing": ""}}}})
+        if "dictionaryapi.dev" in url:
+            return _mock_response(200, dict_payload)
+        if "mymemory.translated.net" in url:
+            attempts["mymemory"] += 1
+            if attempts["mymemory"] == 1:
+                return _mock_response(429, {"responseStatus": 429, "responseDetails": "MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE BANDWIDTH"})
+            return _mock_response(200, {"responseStatus": 200, "responseData": {"translatedText": "kiên trì"}})
+        return _mock_response(404)
+
+    with patch("services.context_lookup_service.get_shared_http_client") as mock_client:
+        mock_http = MagicMock()
+        mock_http.get = AsyncMock(side_effect=fake_get)
+        mock_client.return_value = mock_http
+
+        # Call 1: MyMemory fails transiently (429) -> meaningVi is empty, trans_ok is False
+        res1 = await cls.lookup_word_with_context("persist", "We persist.")
+        assert res1["ok"] is True
+        assert res1["meaningVi"] == ""
+        # CRITICAL: Result with failed translation MUST NOT be cached in RAM!
+        assert len(cls._lookup_cache) == 0
+
+        # Call 2: MyMemory succeeds (200) -> meaningVi returned and cached
+        res2 = await cls.lookup_word_with_context("persist", "We persist.")
+        assert res2["ok"] is True
+        assert res2["meaningVi"] == "kiên trì"
+        assert len(cls._lookup_cache) == 1
+
+
+@pytest.mark.asyncio
+async def test_inflection_with_mixed_stubs_resolves_to_base_lemma():
+    closed_dict = [
+        {
+            "word": "closed",
+            "phonetic": "/kloʊzd/",
+            "meanings": [
+                {
+                    "partOfSpeech": "adjective",
+                    "definitions": [{"definition": "Having or being in a closed or shut position.", "example": "The door is closed."}],
+                },
+                {
+                    "partOfSpeech": "verb",
+                    "definitions": [{"definition": "Simple past tense and past participle of close.", "example": "She closed the door."}],
+                },
+            ],
+        }
+    ]
+
+    close_dict = [
+        {
+            "word": "close",
+            "phonetic": "/kloʊz/",
+            "meanings": [
+                {
+                    "partOfSpeech": "verb",
+                    "definitions": [{"definition": "To shut; to stop up; to prevent ingress or egress.", "example": "Close the door."}],
+                }
+            ],
+        }
+    ]
+
+    async def fake_get(url, **kwargs):
+        if "vi.wiktionary.org" in url:
+            return _mock_response(200, {"query": {"pages": {"-1": {"missing": ""}}}})
+        if "dictionaryapi.dev/api/v2/entries/en/closed" in url:
+            return _mock_response(200, closed_dict)
+        if "dictionaryapi.dev/api/v2/entries/en/close" in url:
+            return _mock_response(200, close_dict)
+        if "mymemory.translated.net" in url:
+            return _mock_response(200, {"responseStatus": 200, "responseData": {"translatedText": "đóng"}})
+        return _mock_response(404)
+
+    with patch("services.context_lookup_service.get_shared_http_client") as mock_client:
+        mock_http = MagicMock()
+        mock_http.get = AsyncMock(side_effect=fake_get)
+        mock_client.return_value = mock_http
+
+        # Context has inferred POS "v" ("She closed the door.")
+        res = await cls.lookup_word_with_context("closed", "She closed the door.")
+        assert res["ok"] is True
+        # Must resolve to base lemma "close", NOT stop at the adjective or verb stub of "closed"
+        assert res["lemma"] == "close"
+        assert res["posTag"] == "v"
+        assert "past tense" not in res["definitionEn"].lower()
+        assert "shut" in res["definitionEn"].lower()

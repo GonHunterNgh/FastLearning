@@ -293,3 +293,43 @@ test('popup lookup without context still falls back to MyMemory when dictionarya
   assert.equal(res.meaningVi, 'từ mới');
   assert.equal(res.dictionaryUnavailable, true);
 });
+
+test('backend context lookup with empty meaningVi sets expiresAt so transient errors expire', async () => {
+  reset();
+  route = async (url) => {
+    if (url.endsWith('/api/extension/lookup-context')) {
+      return response(200, {
+        ok: true,
+        mode: 'word',
+        term: 'glitchy',
+        lemma: 'glitchy',
+        ipa: '/ˈɡlɪtʃ.i/',
+        posTag: 'adj',
+        posLabel: 'Tính từ',
+        meaningVi: '',
+        definitionEn: 'Suffering from small bugs.',
+        example: 'This code is glitchy.',
+        exampleVi: '',
+        synonyms: [],
+        audioUrl: '',
+        audioFallbackUrl: '',
+        contextMatched: true,
+        dictionaryUnavailable: false,
+      });
+    }
+    return response(500, {});
+  };
+
+  const before = Date.now();
+  const res = await sendMessage({ type: 'LOOKUP', text: 'glitchy', context: 'This code is glitchy.' });
+  assert.equal(res.ok, true);
+  assert.equal(res.meaningVi, '');
+  assert.ok(res.expiresAt >= before + 290000, 'must have expiresAt ~5 mins in future');
+
+  const stored = data.qfWordCache;
+  assert.ok(stored);
+  const cacheKeys = Object.keys(stored);
+  assert.ok(cacheKeys.some(k => k.startsWith('w:glitchy:ctx:')));
+  const cachedItem = stored[cacheKeys.find(k => k.startsWith('w:glitchy:ctx:'))];
+  assert.ok(cachedItem.expiresAt >= before + 290000, 'cached item must have expiresAt set');
+});

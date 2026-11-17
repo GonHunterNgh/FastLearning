@@ -265,7 +265,7 @@ async function lookupWord(rawText, contextSentence) {
   if (hasContext) {
     const backendRes = await fetchBackendContextLookup(rawText, cleanContext, 5000);
     if (backendRes) {
-      if (backendRes.dictionaryUnavailable && !backendRes.meaningVi) {
+      if (!backendRes.meaningVi || backendRes.dictionaryUnavailable) {
         backendRes.expiresAt = Date.now() + 300000;
       }
       await cacheSet(cacheKey, backendRes);
@@ -296,7 +296,7 @@ async function lookupWord(rawText, contextSentence) {
   if (!hasContext && !found && lastStatus === 404) {
     const backend404 = await fetchBackendContextLookup(rawText, '', Math.min(4500, Math.max(2500, remaining())));
     if (backend404) {
-      if (backend404.dictionaryUnavailable && !backend404.meaningVi) {
+      if (!backend404.meaningVi || backend404.dictionaryUnavailable) {
         backend404.expiresAt = Date.now() + 300000;
       }
       await cacheSet(cacheKey, backend404);

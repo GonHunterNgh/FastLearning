@@ -693,10 +693,15 @@ def parse_dictionary_entries(payload: Any) -> Tuple[str, str, List[Dict[str, Any
     return ipa, audio_url, senses
 
 
+def _is_stub_sense(sense: Dict[str, Any]) -> bool:
+    defn = str(sense.get("definition") or sense.get("definitionEn") or sense.get("meaningVi") or "").strip()
+    return bool(_STUB_DEF_RE.match(defn))
+
+
 def _all_inflection_stubs(senses: List[Dict[str, Any]]) -> bool:
     if not senses:
         return False
-    return all(_STUB_DEF_RE.match(str(s.get("definition") or "").strip()) for s in senses)
+    return all(_is_stub_sense(s) for s in senses)
 
 
 async def _fetch_wiktionary(term: str) -> Tuple[str, List[Dict[str, Any]], bool]:
@@ -819,6 +824,7 @@ async def lookup_word_with_context(raw_term: str, context: str = "") -> Dict[str
     dict_ipa = ""
     audio_url = ""
     any_transient_err = False
+    first_raw_fallback: Optional[Tuple[List[Dict[str, Any]], List[Dict[str, Any]], str, str, str, str]] = None
 
     for cand in candidates:
         (w_ipa, w_senses, w_err), (d_ipa, d_audio, d_senses, d_err) = await asyncio.gather(
@@ -827,8 +833,12 @@ async def lookup_word_with_context(raw_term: str, context: str = "") -> Dict[str
         )
         any_transient_err = any_transient_err or w_err or d_err
 
-        usable_w = w_senses if not _all_inflection_stubs(w_senses) else []
-        usable_d = d_senses if not _all_inflection_stubs(d_senses) else []
+        # Strip individual stub senses (e.g. "Simple past tense and past participle of close")
+        usable_w = [s for s in w_senses if not _is_stub_sense(s)]
+        usable_d = [s for s in d_senses if not _is_stub_sense(s)]
+
+        if (w_senses or d_senses) and first_raw_fallback is None:
+            first_raw_fallback = (w_senses, d_senses, w_ipa, d_ipa, d_audio, cand)
 
         if not usable_w and not usable_d:
             continue
@@ -839,15 +849,19 @@ async def lookup_word_with_context(raw_term: str, context: str = "") -> Dict[str
             wiki_ipa, dict_ipa, audio_url = w_ipa, d_ipa, d_audio
             found_lemma = cand
 
-        pos_matched = not inferred_pos or any(
-            s.get("pos") == inferred_pos for s in (usable_w + usable_d)
+        pos_matched = bool(
+            inferred_pos
+            and any(s.get("pos") == inferred_pos for s in (usable_w + usable_d))
         )
-        if pos_matched:
+        if pos_matched or not inferred_pos:
             wiki_senses = usable_w
             dict_senses = usable_d
             wiki_ipa, dict_ipa, audio_url = w_ipa, d_ipa, d_audio
             found_lemma = cand
             break
+
+    if not wiki_senses and not dict_senses and first_raw_fallback:
+        wiki_senses, dict_senses, wiki_ipa, dict_ipa, audio_url, found_lemma = first_raw_fallback
 
     best_wiki, best_wiki_score = _pick_best_sense(wiki_senses, inferred_pos, clean_context, clean_term)
     best_dict, best_dict_score = _pick_best_sense(dict_senses, inferred_pos, clean_context, clean_term)
@@ -940,8 +954,14 @@ async def lookup_word_with_context(raw_term: str, context: str = "") -> Dict[str
         "inferredPos": inferred_pos,
     }
 
-    # Cache only stable results (avoid poisoning cache when all upstreams failed transiently)
-    if not (any_transient_err and dict_unavailable and not trans_ok):
+    # Cache only stable, successful results (never poison cache with transient upstream errors or empty meanings)
+    skip_cache = (
+        (not trans_ok)
+        or any_transient_err
+        or (not meaning_vi and not definition_en)
+        or (not meaning_vi and dict_unavailable)
+    )
+    if not skip_cache:
         _lookup_cache[cache_key] = dict(result)
         while len(_lookup_cache) > _CACHE_CAPACITY:
             _lookup_cache.popitem(last=False)
