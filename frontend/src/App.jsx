@@ -73,6 +73,10 @@ import {
   saveSetsAsync,
   scheduleSaveSetsAsync,
   updateCardSRSAsync,
+  getActiveStorageSource,
+  getPendingSetJournals,
+  resolvePendingSetJournalsAsync,
+  discardPendingSetJournalsAsync,
 } from './services/storageAdapter';
 import {
   hasCompletedPushOnboarding,
@@ -813,18 +817,44 @@ export default function App() {
 
   const pendingStudyWritesRef = useRef(new Set());
   const failedStudyWritesRef = useRef(new Map());
+  const [studyWriteConflict, setStudyWriteConflict] = useState(null);
+  const [studyWriteResolving, setStudyWriteResolving] = useState(false);
+  // Recover journals poisoned by a failed CAS before the previous page closed.
+  useEffect(() => {
+    const ownerId = String(currentUser?.id ?? 'guest');
+    if (!isHydrated) return;
+    const unresolved = getPendingSetJournals(ownerId).filter(({ operation }) =>
+      operation.conflict === true || (operation.fallback !== true && getActiveStorageSource() === 'indexedDB'));
+    if (unresolved.length) {
+      if (!failedStudyWritesRef.current.has(ownerId)) failedStudyWritesRef.current.set(ownerId, []);
+      setStudyWriteConflict({ ownerId, code: 'STORAGE_CONFLICT', recoveredCount: unresolved.length });
+    } else if (studyWriteConflict?.ownerId === ownerId && !failedStudyWritesRef.current.has(ownerId)) {
+      setStudyWriteConflict(null);
+    }
+  }, [currentUser?.id, isHydrated, hydratedOwnerId]);
   const syncPersistedSets = useCallback(async (owner) => {
-    const ownerId = owner?.id ?? 'guest';
+    const ownerId = String(owner?.id ?? 'guest');
     const snapshot = setsRef.current;
     try {
       for (const retry of failedStudyWritesRef.current.get(ownerId) || []) await retry();
       const committedSets = await getSetsAsync(ownerId);
+      const retainedConflicts = getPendingSetJournals(ownerId).filter(({ operation }) => operation.conflict === true);
+      if (retainedConflicts.length) {
+        throw Object.assign(new Error('Storage content conflict; pending operation retained'), { code: 'STORAGE_CONFLICT' });
+      }
       if (currentUserRef.current !== owner || setsRef.current !== snapshot || pendingStudyWritesRef.current.size) return true;
       failedStudyWritesRef.current.delete(ownerId);
+      setStudyWriteConflict(null);
       if (owner) syncUserData(committedSets, foldersRef.current);
       return true;
-    } catch {
+    } catch (error) {
       if (!failedStudyWritesRef.current.has(ownerId)) failedStudyWritesRef.current.set(ownerId, []);
+      setStudyWriteConflict({ ownerId, code: error?.code || 'STORAGE_WRITE_FAILED' });
+      toast('Có xung đột dữ liệu chưa được giải quyết. Chọn Giữ local hoặc Bỏ bản local trước khi rời phiên.', {
+        type: 'error',
+        key: 'study-write-conflict',
+        duration: 12000,
+      });
       return false;
     }
   }, []);
@@ -834,12 +864,83 @@ export default function App() {
       const results = await Promise.all([...pendingStudyWritesRef.current]);
       if (results.includes(false)) return false;
     }
-    if (failedStudyWritesRef.current.has(owner?.id ?? 'guest')) {
-      // A later navigation attempt retries the retained journal; conflicts stay blocked.
-      if (!(await syncPersistedSets(owner))) return false;
+    if (failedStudyWritesRef.current.has(String(owner?.id ?? 'guest'))) {
+      // Conflict resolution is explicit. Navigation must not retry or discard
+      // a retained journal behind the user's back.
+      setStudyWriteConflict((current) => current || {
+        ownerId: String(owner?.id ?? 'guest'),
+        code: 'STORAGE_CONFLICT',
+      });
+      return false;
     }
     return currentUserRef.current === owner;
   }, [syncPersistedSets]);
+
+  const resolveStudyWriteConflict = useCallback(async (action) => {
+    const owner = currentUserRef.current;
+    const ownerId = String(owner?.id ?? 'guest');
+    if (!studyWriteConflict || studyWriteConflict.ownerId !== ownerId || studyWriteResolving) return;
+    if (pendingStudyWritesRef.current.size) {
+      toast('Đang chờ các lần ghi khác hoàn tất. Hãy thử xử lý lại sau ít phút.', {
+        type: 'warning', key: 'study-write-resolution-pending',
+      });
+      return;
+    }
+    const snapshot = setsRef.current;
+    setStudyWriteResolving(true);
+    if (action === 'retry-local') {
+      try {
+        const pendingJournals = getPendingSetJournals(ownerId);
+        if (pendingJournals.length) {
+          const committedSets = await resolvePendingSetJournalsAsync(ownerId);
+          if (currentUserRef.current !== owner || setsRef.current !== snapshot) return;
+          failedStudyWritesRef.current.delete(ownerId);
+          if (currentUserRef.current === owner) {
+            setsRef.current = committedSets;
+            setSets(committedSets);
+            syncUserData(committedSets, foldersRef.current);
+          }
+          if (currentUserRef.current !== owner) return;
+          setStudyWriteConflict(null);
+          toast('Đã giữ các thay đổi local lên trên dữ liệu mới nhất.', {
+            type: 'success', key: 'study-write-local-resolved',
+          });
+        } else {
+          await syncPersistedSets(owner);
+        }
+      } catch (error) {
+        if (currentUserRef.current !== owner) return;
+        setStudyWriteConflict({ ownerId, code: error?.code || 'STORAGE_CONFLICT' });
+        toast('Chưa thể giữ bản local vì dữ liệu lại thay đổi. Không có thay đổi nào bị ghi đè; hãy tải lại dữ liệu hoặc thử lại.', {
+          type: 'error', key: 'study-write-local-conflict',
+        });
+      } finally {
+        setStudyWriteResolving(false);
+      }
+      return;
+    }
+    if (action === 'use-stored') {
+      try {
+        const durableSets = await discardPendingSetJournalsAsync(ownerId);
+        if (currentUserRef.current !== owner || setsRef.current !== snapshot) return;
+        setsRef.current = durableSets;
+        setSets(durableSets);
+        failedStudyWritesRef.current.delete(ownerId);
+        setStudyWriteConflict(null);
+        toast('Đã dùng dữ liệu đã lưu. Các thay đổi local đang chờ đã được bỏ.', {
+          type: 'info', key: 'study-write-conflict-resolved',
+        });
+      } catch (error) {
+        toast(`Chưa thể tải dữ liệu đã lưu: ${error?.message || 'hãy thử lại.'}`, {
+          type: 'error', key: 'study-write-conflict-server-error',
+        });
+      } finally {
+        setStudyWriteResolving(false);
+      }
+      return;
+    }
+    setStudyWriteResolving(false);
+  }, [studyWriteConflict, studyWriteResolving, syncPersistedSets]);
 
   // Journal immutable intent before yielding; cloud sync follows a durable receipt.
   const updateSets = useCallback((newSets) => {
@@ -856,10 +957,11 @@ export default function App() {
         return true;
       }, () => {
         pendingStudyWritesRef.current.delete(pending);
-        const ownerId = owner?.id ?? 'guest';
+        const ownerId = String(owner?.id ?? 'guest');
         const retries = failedStudyWritesRef.current.get(ownerId) || [];
         failedStudyWritesRef.current.set(ownerId, [...retries,
           () => scheduleSaveSetsAsync(newSets, 500, ownerId, previousSets)]);
+        setStudyWriteConflict({ ownerId, code: 'STORAGE_CONFLICT' });
         if (currentUserRef.current === owner) {
           toast('Không lưu được thay đổi. Dữ liệu vẫn ở màn hình này; hãy thử lại trước khi rời trang.', { type: 'error' });
         }
@@ -1408,7 +1510,7 @@ export default function App() {
   // Stable callbacks for LearnMode props (React.memo — identity must not change)
   const handleUpdateSetsFromLearn = useCallback((newSets) => {
     const owner = currentUserRef.current;
-    const ownerId = owner?.id ?? 'guest';
+    const ownerId = String(owner?.id ?? 'guest');
     const previousSets = new Map(setsRef.current.map((set) => [String(set.id), set]));
     const changedCards = [];
     for (const set of newSets) {
@@ -1438,6 +1540,7 @@ export default function App() {
             const failedCards = changedCards.filter((_, index) => results[index].status === 'rejected');
             failedStudyWritesRef.current.set(ownerId, [...retries, ...failedCards.map(({ set, card, previousSrs }) =>
               () => updateCardSRSAsync(newSets, set.id, card.id, card.srs, ownerId, previousSrs))]);
+            setStudyWriteConflict({ ownerId, code: 'STORAGE_CONFLICT' });
             toast('Không lưu được tiến độ học. Dữ liệu vẫn ở màn hình này; đừng tải lại trang.', { type: 'error' });
           } else if (!pendingStudyWritesRef.current.size) {
             return syncPersistedSets(owner);
@@ -2830,6 +2933,19 @@ export default function App() {
       )}
 
       <ToastStack />
+      {studyWriteConflict && studyWriteConflict.ownerId === String(currentUser?.id ?? 'guest') && (
+        <div className="study-write-conflict-banner" role="alert">
+          <strong>Đang có xung đột dữ liệu học tập.</strong>
+          <span>{studyWriteConflict.recoveredCount
+            ? `Đã tìm thấy ${studyWriteConflict.recoveredCount} thay đổi local chưa đồng bộ từ phiên trước. Giữ local sẽ ghi đè các trường đang xung đột.`
+            : 'Thay đổi local đang được giữ lại. Chọn cách xử lý để tiếp tục.'}
+            {getActiveStorageSource() !== 'indexedDB' && ' Bộ nhớ trên máy tạm thời chưa đọc được; chưa thể chọn bản đã lưu.'}</span>
+          <div className="study-write-conflict-actions">
+            <button type="button" disabled={studyWriteResolving} onClick={() => resolveStudyWriteConflict('retry-local')}>Giữ local, ghi đè chỗ xung đột</button>
+            <button type="button" disabled={studyWriteResolving || getActiveStorageSource() !== 'indexedDB'} onClick={() => resolveStudyWriteConflict('use-stored')}>Bỏ bản local, dùng bản đã lưu</button>
+          </div>
+        </div>
+      )}
     </div>
   </HydrationGate>
   );

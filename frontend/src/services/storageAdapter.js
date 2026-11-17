@@ -45,7 +45,7 @@ let activeSource = 'localStorage';
 const knownSets = new Map();
 const ownerLock = uid => `quizfast_storage_${uid}`;
 const journalPrefix = uid => `quizfast_pending_sets_${encodeURIComponent(uid)}:`;
-const fallbackKey = uid => `quizfast_fallback_sets_${encodeURIComponent(uid)}`;
+const legacyFallbackKey = uid => `quizfast_fallback_sets_${encodeURIComponent(uid)}`;
 let operationSequence = 0;
 const scheduledWrites = new Map();
 
@@ -56,6 +56,76 @@ function remember(uid, sets) {
 
 function contentConflict() {
   return Object.assign(new Error('Storage content conflict; pending operation retained'), { code: 'STORAGE_CONFLICT' });
+}
+
+function sameValue(a, b) {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+      && a.every((value, index) => sameValue(value, b[index]));
+  }
+  const aKeys = Object.keys(a).sort(), bKeys = Object.keys(b).sort();
+  return aKeys.length === bKeys.length && aKeys.every((key, index) =>
+    key === bKeys[index] && sameValue(a[key], b[key]));
+}
+
+function sameContent(a, b, isSet = true) {
+  if (!isSet || !a || !b || typeof a !== 'object' || typeof b !== 'object') return sameValue(a, b);
+  const clean = (row) => Object.fromEntries(Object.entries(row)
+    .filter(([key]) => !['_rev', 'updatedAt', 'user_id'].includes(key)));
+  return sameValue(clean(a), clean(b));
+}
+
+function overlayChosenChanges(baseRows, nextRows, currentRows, isSet = true) {
+  const rows = (items) => {
+    if (!Array.isArray(items)) throw new TypeError('Expected an array of sets/cards');
+    const map = new Map();
+    for (const item of items) {
+      if (!item || !['string', 'number'].includes(typeof item.id) || item.id === '' || map.has(item.id)) {
+        throw new TypeError('Sets/cards require unique string or number IDs');
+      }
+      map.set(item.id, item);
+    }
+    return map;
+  };
+  const base = rows(baseRows), next = rows(nextRows), current = rows(currentRows);
+  const result = new Map(current);
+  const localOnlyFields = new Set(['_rev', 'updatedAt', 'user_id']);
+
+  for (const id of new Set([...base.keys(), ...next.keys()])) {
+    const before = base.get(id), after = next.get(id), now = current.get(id);
+    if (!before) {
+      if (!now) result.set(id, structuredClone(after));
+      else if (!sameContent(now, after, isSet)) throw contentConflict();
+      continue;
+    }
+    if (!after) {
+      if (now && !sameContent(now, before, isSet)) throw contentConflict();
+      result.delete(id);
+      continue;
+    }
+    if (sameContent(before, after, isSet)) continue;
+    if (!now) {
+      result.set(id, structuredClone(after));
+      continue;
+    }
+
+    const merged = structuredClone(now);
+    const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+    for (const key of keys) {
+      if (isSet && localOnlyFields.has(key)) continue;
+      if (isSet && key === 'cards') {
+        merged.cards = overlayChosenChanges(before.cards || [], after.cards || [], now.cards || [], false);
+        continue;
+      }
+      if (sameValue(before[key], after[key])) continue;
+      if (Object.hasOwn(after, key)) merged[key] = structuredClone(after[key]);
+      else delete merged[key];
+    }
+    result.set(id, merged);
+  }
+  return [...result.values()];
 }
 
 async function applyOperation(operation, key) {
@@ -71,7 +141,23 @@ async function applyOperation(operation, key) {
       const sets = mergeSetChangeRows(baseSets, nextSets, current);
       if (!sets) throw contentConflict();
       localStorage.setItem(`quizfast_sets_u_${uid}`, JSON.stringify(sets));
-      localStorage.setItem(fallbackKey(uid), JSON.stringify({ uid, baseSets, nextSets, savedAt: Date.now() }));
+      // Compact successful LS receipts under the owner lock: keep the first
+      // durable base and latest merged library, rather than a library pair per
+      // answer. Failed/conflicting intents stay separate for explicit recovery.
+      const previousFallbacks = getPendingSetJournals(uid).filter((entry) =>
+        entry.key !== key && entry.operation.fallback === true && entry.operation.conflict !== true);
+      const fallback = {
+        ...operation,
+        baseSets: previousFallbacks[0]?.operation.baseSets ?? baseSets,
+        nextSets: sets,
+        fallback: true,
+        fallbackAt: Date.now(),
+      };
+      try {
+        localStorage.setItem(key, JSON.stringify(fallback));
+        for (const previous of previousFallbacks) localStorage.removeItem(previous.key);
+      }
+      catch (_) { isBackupDegraded = true; }
       receipt = { status: 'saved', sets, revision: null };
       activeSource = 'localStorage';
     }
@@ -86,10 +172,11 @@ async function applyOperation(operation, key) {
         }
       } catch (_) { isBackupDegraded = true; }
     }
+    // An IndexedDB receipt consumes the journal. An LS-only receipt keeps it so
+    // the exact same intent can be replayed after a later boot.
     if (receipt.revision !== null) {
-      try { localStorage.removeItem(fallbackKey(uid)); } catch (_) { isBackupDegraded = true; }
+      try { localStorage.removeItem(key); } catch (_) { isBackupDegraded = true; }
     }
-    try { localStorage.removeItem(key); } catch (_) { isBackupDegraded = true; }
     remember(uid, receipt.sets);
     broadcastStorageEvent('SETS_SAVED', { count: receipt.sets.length, userId: uid });
     return receipt.sets;
@@ -121,6 +208,7 @@ async function replayPending(uid) {
     if (!raw) continue;
     const operation = JSON.parse(raw);
     if (operation.conflict === true) continue;
+    if (operation.fallback === true && activeSource === 'localStorage') continue;
     if (operation.uid !== uid) throw new Error('Pending storage owner mismatch');
     try {
       await applyOperation(operation, key);
@@ -135,32 +223,6 @@ async function replayPending(uid) {
   }
 }
 let isBackupDegraded = false;
-
-async function replayFallback(uid) {
-  if (typeof localStorage === 'undefined') return null;
-  let operation;
-  try {
-    const raw = localStorage.getItem(fallbackKey(uid));
-    if (!raw) return null;
-    operation = JSON.parse(raw);
-    if (operation?.uid !== uid || !Array.isArray(operation.baseSets) || !Array.isArray(operation.nextSets)) return null;
-  } catch {
-    return null;
-  }
-
-  try {
-    const receipt = await commitSetChanges(operation.baseSets, operation.nextSets, uid);
-    if (receipt.status === 'conflict') {
-      activeSource = 'localStorage';
-      return { status: 'conflict', sets: operation.nextSets };
-    }
-    localStorage.removeItem(fallbackKey(uid));
-    return receipt;
-  } catch (error) {
-    console.warn('[storageAdapter] fallback replay deferred:', error);
-    return null;
-  }
-}
 
 /**
  * Lưu dữ liệu vào LocalStorage an toàn với khả năng cô lập QuotaExceeded (A5)
@@ -191,7 +253,7 @@ export async function initStorageAdapter(userId = null) {
   const uid = getEffectiveUserId(userId);
   const db = await openDatabase();
   activeSource = db ? 'indexedDB' : 'localStorage';
-  if (db) await replayFallback(uid);
+  migrateLegacyFallbackJournal(uid);
   if (db && !(await getMetadata(`migration_version_${uid}`))) {
     // Only seed absent IDs; existing content wins. CAS rejects racing insertions.
     const existing = await getAllSets(uid, { throwOnError: true });
@@ -207,6 +269,27 @@ export async function initStorageAdapter(userId = null) {
   }
   await getSetsAsync(uid);
   return { isReady: true, source: activeSource };
+}
+
+function migrateLegacyFallbackJournal(uid) {
+  if (typeof localStorage === 'undefined') return;
+  const oldKey = legacyFallbackKey(uid);
+  try {
+    const raw = localStorage.getItem(oldKey);
+    if (!raw) return;
+    const legacy = JSON.parse(raw);
+    if (legacy?.uid !== uid || !Array.isArray(legacy.baseSets) || !Array.isArray(legacy.nextSets)) return;
+    const key = `${journalPrefix(uid)}0000-legacy-fallback`;
+    if (!localStorage.getItem(key)) {
+      localStorage.setItem(key, JSON.stringify({
+        uid, baseSets: legacy.baseSets, nextSets: legacy.nextSets,
+        legacyFallback: true, createdAt: legacy.savedAt || Date.now(),
+      }));
+    }
+    localStorage.removeItem(oldKey);
+  } catch (_) {
+    isBackupDegraded = true;
+  }
 }
 
 /**
@@ -232,8 +315,85 @@ export function resetAdapterState() {
   activeSource = 'localStorage';
   isBackupDegraded = false;
   knownSets.clear();
-  for (const state of scheduledWrites.values()) clearTimeout(state.timer);
+  for (const state of scheduledWrites.values()) {
+    clearTimeout(state.timer);
+    const error = Object.assign(new Error('Storage adapter reset before the scheduled write committed'), {
+      code: 'STORAGE_ADAPTER_RESET',
+    });
+    try { state.reject(error); } catch (_) {}
+  }
   scheduledWrites.clear();
+}
+
+export function getPendingSetJournals(userId = null) {
+  if (typeof localStorage === 'undefined') return [];
+  const uid = getEffectiveUserId(userId);
+  const prefix = journalPrefix(uid);
+  try {
+    return Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
+      .filter((key) => key?.startsWith(prefix))
+      .sort()
+      .flatMap((key) => {
+        try {
+          const operation = JSON.parse(localStorage.getItem(key) || 'null');
+          return operation?.uid === uid ? [{ key, operation }] : [];
+        } catch (_) { return []; }
+      });
+  } catch (_) { return []; }
+}
+
+export async function resolvePendingSetJournalsAsync(userId = null) {
+  const uid = getEffectiveUserId(userId);
+  // A local rebase must start from a fresh durable snapshot. If IndexedDB is
+  // configured but unreadable, refusing to resolve is safer than rebasing on a
+  // stale LocalStorage copy and claiming the write succeeded.
+  const currentSets = activeSource === 'indexedDB'
+    ? await getAllSets(uid, { throwOnError: true })
+    : getSets(uid);
+  const pending = getPendingSetJournals(uid);
+  if (!pending.length) throw Object.assign(new Error('No recoverable local write was found'), { code: 'STORAGE_JOURNAL_MISSING' });
+
+  let rebasedSets = currentSets;
+  for (const { operation } of pending) {
+    rebasedSets = overlayChosenChanges(operation.baseSets, operation.nextSets, rebasedSets);
+  }
+
+  const { operation, key } = createJournal(currentSets, rebasedSets, uid);
+  let savedSets;
+  try {
+    savedSets = await applyOperation(operation, key);
+  } catch (error) {
+    if (error?.code === 'STORAGE_CONFLICT') {
+      try { localStorage.setItem(key, JSON.stringify({ ...operation, conflict: true, conflictAt: Date.now() })); }
+      catch (_) { isBackupDegraded = true; }
+    }
+    throw error;
+  }
+  let keep = null;
+  try {
+    if (JSON.parse(localStorage.getItem(key) || 'null')?.fallback === true) keep = key;
+  } catch (_) {}
+  for (const { key: oldKey } of pending) {
+    if (oldKey === keep) continue;
+    try { localStorage.removeItem(oldKey); } catch (_) { isBackupDegraded = true; }
+  }
+  return savedSets;
+}
+
+export async function discardPendingSetJournalsAsync(userId = null) {
+  const uid = getEffectiveUserId(userId);
+  return withStorageLock(ownerLock(uid), async () => {
+    if (activeSource !== 'indexedDB') {
+      throw Object.assign(new Error('Durable IndexedDB data is unavailable'), { code: 'STORAGE_DURABLE_READ_UNAVAILABLE' });
+    }
+    const pending = getPendingSetJournals(uid);
+    const sets = await getAllSets(uid, { throwOnError: true });
+    // Do not consume a new intent journaled while the durable read was pending.
+    for (const { key, operation } of pending) {
+      if (localStorage.getItem(key) === JSON.stringify(operation)) localStorage.removeItem(key);
+    }
+    return remember(uid, sets);
+  });
 }
 
 /**
@@ -305,6 +465,7 @@ export function scheduleSaveSetsAsync(sets, delayMs = 500, userId = null, baseSe
   let resolvePromise;
   let rejectPromise;
   const promise = new Promise((resolve, reject) => { resolvePromise = resolve; rejectPromise = reject; });
+  promise.catch(() => {});
   const state = {
     baseSets: structuredClone(baseSets ?? knownSets.get(uid) ?? getSets(uid)),
     nextSets: structuredClone(sets),
@@ -537,6 +698,9 @@ const storageAdapter = {
   getActiveStorageSource,
   isBackupDegradedStatus,
   resetAdapterState,
+  getPendingSetJournals,
+  resolvePendingSetJournalsAsync,
+  discardPendingSetJournalsAsync,
   getSetsAsync,
   saveSetsAsync,
   scheduleSaveSetsAsync,

@@ -858,17 +858,17 @@ export function getDeletedSetIds(userId = null) {
   }
 }
 
-// Legacy tombstones were global before storage was partitioned by owner. Migrate
-// them once to the owner active when this browser first sees the new schema so
-// deleted demo sets/folders cannot silently reappear after an upgrade.
+// Legacy tombstones were global before storage was partitioned by owner. They
+// are only safe to carry forward for an unauthenticated guest; signed-in
+// accounts must never inherit ambiguous data from a shared browser profile.
 function migrateLegacyTombstones(uid) {
   if (typeof localStorage === 'undefined') return;
   try {
-    // Legacy keys were global, so only migrate them for the account currently
-    // authenticated in this browser. An explicit read for another owner must
-    // never leak global tombstones across accounts.
+    // Legacy keys were global and cannot be attributed to an authenticated
+    // account. Keep them out of every signed-in owner partition. Only the
+    // unauthenticated guest partition may inherit them during upgrade.
     const activeUserRaw = localStorage.getItem('quizfast_user_v1');
-    if (uid === 'guest' ? activeUserRaw : String(getEffectiveUserId()) !== String(uid)) return;
+    if (activeUserRaw || uid !== 'guest') return;
     const migrationKey = LEGACY_TOMBSTONE_MIGRATION_KEY(uid);
     if (localStorage.getItem(migrationKey) === 'true') return;
     const parseList = (key) => {

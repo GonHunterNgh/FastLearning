@@ -44,9 +44,12 @@ function harness(write = adapter.updateCardSRSAsync, read = adapter.getSetsAsync
     setsRef: { current: sets }, foldersRef: { current: [] },
     pendingStudyWritesRef: { current: new Set() },
     failedStudyWritesRef: { current: new Map() },
+    studyWriteConflict: null,
+    setStudyWriteConflict: (value) => { state.conflict = typeof value === 'function' ? value(state.conflict) : value; },
     setSets: (value) => { state.ui = value; },
     updateCardSRSAsync: write,
     getSetsAsync: read,
+    getPendingSetJournals: adapter.getPendingSetJournals,
     scheduleSaveSetsAsync: (...args) => { state.scheduled = args; return adapter.scheduleSaveSetsAsync(...args); },
     syncUserData: (value) => state.sync.push(value),
     toast: (message) => state.errors.push(message),
@@ -87,10 +90,12 @@ test('real App callback journals before immediate Back; late receipt cannot repl
   assert.deepEqual(h.state.sync.at(-1), newest);
   assert.deepEqual(h.state.transitions, ['library']);
   assert.equal((await adapter.getSetsAsync('alice'))[0].cards[0].srs.level, 2);
-  assert.equal(journals().length, 0);
+  const pending = journals().map(([, raw]) => JSON.parse(raw));
+  assert.equal(pending.length, 1, 'successful fallback receipts are compacted');
+  assert.ok(pending.every((operation) => operation.fallback === true), 'local receipts remain journaled for later IndexedDB replay');
 });
 
-test('boot replays the exact pre-await App journal into its owner partition', async () => {
+test('boot keeps an LS fallback journal until IndexedDB is available', async () => {
   const h = harness();
   h.answer(changed(h.state.ui, 1));
   const interruptedStorage = new Map(storage);
@@ -100,7 +105,8 @@ test('boot replays the exact pre-await App journal into its owner partition', as
   adapter.resetAdapterState();
   assert.equal((await adapter.getSetsAsync('alice'))[0].cards[0].srs.level, 1);
   assert.equal(storage.has('quizfast_sets_u_bob'), false);
-  assert.equal(journals().length, 0);
+  assert.equal(journals().length, 1);
+  assert.equal(JSON.parse(journals()[0][1]).fallback, true);
 });
 
 test('App passes previous SRS so a stale tab cannot overwrite a concurrent same-card review', async () => {
@@ -174,7 +180,7 @@ test('non-SRS stale edit preserves concurrent storage and reports failure withou
   assert.deepEqual(h.state.transitions, [], 'non-SRS conflict also stays blocked on retry');
 });
 
-test('later Back retries a failed write with its original base before allowing navigation', async () => {
+test('later Back stays blocked after a failed write until explicit resolution', async () => {
   let attempts = 0;
   const h = harness((...args) => {
     if (++attempts === 1) return Promise.reject(new Error('temporarily unavailable'));
@@ -185,10 +191,43 @@ test('later Back retries a failed write with its original base before allowing n
   assert.deepEqual(h.state.transitions, []);
   assert.equal(h.scope.failedStudyWritesRef.current.has('alice'), true);
   await h.back();
-  assert.equal(attempts, 2);
-  assert.equal((await adapter.getSetsAsync('alice'))[0].cards[0].srs.level, 1);
-  assert.deepEqual(h.state.transitions, ['library']);
-  assert.equal(h.scope.failedStudyWritesRef.current.has('alice'), false);
+  assert.equal(attempts, 1, 'Back must not retry or discard the retained local intent');
+  assert.deepEqual(h.state.transitions, []);
+  assert.equal(h.scope.failedStudyWritesRef.current.has('alice'), true);
+});
+
+test('startup conflict journal is surfaced and explicit actions are present in App', () => {
+  assert.match(source, /getPendingSetJournals\(ownerId\)/);
+  assert.match(source, /resolvePendingSetJournalsAsync\(ownerId\)/);
+  assert.match(source, /Bỏ bản local, dùng bản đã lưu/);
+  assert.match(source, /Giữ local, ghi đè chỗ xung đột/);
+});
+
+test('numeric account IDs resolve conflicts and a late stored read cannot replace another account', async () => {
+  const h = harness();
+  const owner = { id: 17 };
+  h.scope.currentUserRef.current = owner;
+  h.scope.studyWriteConflict = { ownerId: '17', code: 'STORAGE_CONFLICT' };
+  h.scope.studyWriteResolving = false;
+  h.scope.setStudyWriteResolving = () => {};
+  let release;
+  let requestedOwner;
+  h.scope.discardPendingSetJournalsAsync = (id) => {
+    requestedOwner = id;
+    return new Promise((resolve) => { release = resolve; });
+  };
+  h.scope.resolvePendingSetJournalsAsync = adapter.resolvePendingSetJournalsAsync;
+  const resolving = callback('resolveStudyWriteConflict', h.scope)('use-stored');
+  assert.equal(requestedOwner, '17');
+  h.scope.currentUserRef.current = { id: 18 };
+  const nextAccount = [{ id: 'next-account', cards: [] }];
+  h.scope.setsRef.current = nextAccount;
+  h.scope.setSets(nextAccount);
+  release([{ id: 'old-account', cards: [] }]);
+  await resolving;
+  assert.equal(h.state.ui, nextAccount);
+  assert.equal(h.scope.setsRef.current, nextAccount);
+  assert.deepEqual(h.state.sync, []);
 });
 
 test('cloud sync uses committed merged fields instead of stale optimistic RAM', async () => {

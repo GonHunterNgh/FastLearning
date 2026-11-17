@@ -54,6 +54,9 @@ const {
   isBackupDegradedStatus,
   getActiveStorageSource,
   resetAdapterState,
+  getPendingSetJournals,
+  resolvePendingSetJournalsAsync,
+  discardPendingSetJournalsAsync,
   getSetsSync,
   saveSetsSync,
   getFoldersSync,
@@ -270,5 +273,77 @@ test('StorageAdapter Test Suite', async (t) => {
 
     const readAsync = await getActiveSetIdAsync([{ id: 'set-active-123', title: 'Active' }]);
     assert.equal(readAsync, 'set-active-123');
+  });
+
+  await t.test('15. resetAdapterState rejects scheduled writes instead of leaving callers pending', async () => {
+    const pending = storageAdapter.scheduleSaveSetsAsync([
+      { id: 'reset-set', title: 'pending', cards: [] },
+    ], 60_000, 'guest', []);
+    resetAdapterState();
+    await assert.rejects(pending, { code: 'STORAGE_ADAPTER_RESET' });
+  });
+
+  await t.test('16. LocalStorage fallback keeps one durable journal and does not replay it repeatedly', async () => {
+    const sets = [{ id: 'fallback-set', title: 'offline', cards: [] }];
+    await saveSetsAsync(sets, 'guest', []);
+    const entries = getPendingSetJournals('guest');
+    assert.equal(entries.length, 1);
+    const first = JSON.parse(mockStorage.getItem(entries[0].key));
+    assert.equal(first.fallback, true);
+    await getSetsAsync('guest');
+    const second = JSON.parse(mockStorage.getItem(entries[0].key));
+    assert.deepEqual(second, first, 'LS-only boot reads must not rewrite the same journal');
+    assert.equal(getPendingSetJournals('guest').length, 1);
+    const next = (await getSetsAsync('guest')).map((set) => set.id === 'fallback-set' ? { ...set, title: 'newer' } : set);
+    await saveSetsAsync(next, 'guest');
+    const compacted = getPendingSetJournals('guest');
+    assert.equal(compacted.length, 1, 'repeated fallback saves must not accumulate full libraries');
+    assert.deepEqual(compacted[0].operation.baseSets, first.baseSets);
+    assert.equal(compacted[0].operation.nextSets.find((set) => set.id === 'fallback-set').title, 'newer');
+  });
+
+  await t.test('17. Stored-data resolution refuses without IndexedDB and retains the local journal', async () => {
+    mockStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 'guest', username: 'guest' }));
+    const local = [{ id: 'owner-set', title: 'local', cards: [] }];
+    await saveSetsAsync(local, 'guest', []);
+    const journals = getPendingSetJournals('guest');
+    assert.equal(journals.length, 1);
+    await assert.rejects(discardPendingSetJournalsAsync('guest'), { code: 'STORAGE_DURABLE_READ_UNAVAILABLE' });
+    assert.equal(getPendingSetJournals('guest').length, 1, 'failed durable read must not drop the local intent');
+    assert.equal(getPendingSetJournals('other').length, 0);
+  });
+
+  await t.test('18. Explicit keep-local rebases local fields and preserves unrelated current data', async () => {
+    const base = [{
+      id: 's', title: 'Original', cards: [
+        { id: 'c1', term: 'old', definition: 'meaning', srs: { level: 0 } },
+      ],
+    }];
+    const current = [{
+      id: 's', title: 'Remote title', cards: [
+        { id: 'c1', term: 'remote edit', definition: 'meaning', srs: { level: 0 } },
+        { id: 'c2', term: 'remote card', definition: 'keep me' },
+      ],
+    }];
+    const local = [{
+      id: 's', title: 'Original', cards: [
+        { id: 'c1', term: 'local edit', definition: 'meaning', srs: { level: 1 } },
+      ],
+    }];
+    mockStorage.setItem('quizfast_sets_u_alice', JSON.stringify(current));
+    const conflictKey = 'quizfast_pending_sets_alice:conflict';
+    mockStorage.setItem(conflictKey, JSON.stringify({
+      uid: 'alice', baseSets: base, nextSets: local, conflict: true,
+    }));
+
+    const resolved = await resolvePendingSetJournalsAsync('alice');
+    assert.equal(resolved[0].title, 'Remote title');
+    assert.equal(resolved[0].cards.find((card) => card.id === 'c1').term, 'local edit');
+    assert.equal(resolved[0].cards.find((card) => card.id === 'c1').srs.level, 1);
+    assert.equal(resolved[0].cards.find((card) => card.id === 'c2').term, 'remote card');
+    const remaining = getPendingSetJournals('alice');
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].operation.fallback, true);
+    assert.equal(remaining[0].operation.conflict, undefined);
   });
 });

@@ -2819,6 +2819,54 @@ select:focus {
   flex: 0 0 auto;
 }
 
+.study-write-conflict-banner {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  z-index: 100000;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid #f2b8b5;
+  border-radius: 8px;
+  background: var(--bg-primary, #ffffff);
+  color: var(--text-primary, #1f2937);
+  box-shadow: 0 8px 28px rgba(20, 24, 40, 0.18);
+}
+
+.study-write-conflict-banner > span {
+  flex: 1 1 240px;
+  color: var(--text-secondary, #5f6472);
+}
+
+.study-write-conflict-actions {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.study-write-conflict-actions button {
+  flex: 1 1 150px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-color, #d9dce5);
+  border-radius: 6px;
+  background: var(--bg-secondary, #f7f8fa);
+  color: var(--text-primary, #1f2937);
+  cursor: pointer;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.study-write-conflict-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 /* Unified Game Exit Button */
 .game-exit-btn {
   display: inline-flex;
