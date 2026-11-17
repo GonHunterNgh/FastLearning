@@ -180,13 +180,20 @@ def add_extension_card(
     else:
         card = existing
     db.flush()
-    result = {'ok': True, 'duplicate': duplicate, 'setId': study_set.id,
-              'setTitle': study_set.title, 'folderId': folder.id if folder else None,
+    set_id = study_set.id
+    set_title = study_set.title
+    result = {'ok': True, 'duplicate': duplicate, 'setId': set_id,
+              'setTitle': set_title, 'folderId': folder.id if folder else None,
               'cardId': card.get('id'), 'setCardCount': len(cards),
-              'stats': import_stats(db, current_user.id)}
+              'stats': import_stats(
+                  db,
+                  current_user.id,
+                  preloaded_cards_by_set={set_id: cards},
+                  commit_backfill=False,
+              )}
     db.commit()
     if not duplicate:
-        _enqueue_set_words(db, [{'id': study_set.id, 'title': study_set.title, 'cards': [card]}],
+        _enqueue_set_words(db, [{'id': set_id, 'title': set_title, 'cards': [card]}],
                            is_admin=(getattr(current_user, 'role', '') == 'admin'))
     return result
 
@@ -195,14 +202,6 @@ def add_extension_card(
 class ExtensionSetCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=255)
     folder_id: Optional[str] = Field(default=None, max_length=100)
-
-
-def _set_card_count(study_set: StudySet) -> int:
-    try:
-        cards = json.loads(study_set.cards) if study_set.cards else []
-        return len(cards) if isinstance(cards, list) else 0
-    except Exception:
-        return 0
 
 
 @router.get("/sets")
@@ -230,25 +229,41 @@ def list_extension_sets(
         .all()
     )
     target_set, target_folder = default_import_target(db, current_user.id)
+    default_target = {
+        "setId": target_set.id if target_set else None,
+        "setTitle": target_set.title if target_set else 'import',
+        "folderId": target_folder.id if target_folder else None,
+        "folderName": target_folder.name if target_folder else 'import từ extension',
+    }
+    cards_by_set: Dict[str, List[Any]] = {}
+    set_out = []
+    for s in sets:
+        try:
+            parsed = json.loads(s.cards) if s.cards else []
+        except Exception:
+            parsed = None
+        if isinstance(parsed, list):
+            cards_by_set[s.id] = parsed
+            card_count = len(parsed)
+        else:
+            card_count = 0
+        set_out.append({
+            "id": s.id,
+            "title": s.title,
+            "cards": card_count,
+            "folderIds": set_to_folders.get(str(s.id), []),
+        })
     return {
         "ok": True,
         "userId": str(current_user.id),
-        "defaultTarget": {
-            "setId": target_set.id if target_set else None,
-            "setTitle": target_set.title if target_set else 'import',
-            "folderId": target_folder.id if target_folder else None,
-            "folderName": target_folder.name if target_folder else 'import từ extension',
-        },
-        "stats": import_stats(db, current_user.id),
-        "sets": [
-            {
-                "id": s.id,
-                "title": s.title,
-                "cards": _set_card_count(s),
-                "folderIds": set_to_folders.get(str(s.id), []),
-            }
-            for s in sets
-        ],
+        "defaultTarget": default_target,
+        "stats": import_stats(
+            db,
+            current_user.id,
+            preloaded_sets=sets,
+            preloaded_cards_by_set=cards_by_set,
+        ),
+        "sets": set_out,
         "folders": folder_out,
     }
 

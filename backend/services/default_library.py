@@ -1,5 +1,6 @@
-import json
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+import json
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -80,31 +81,89 @@ def default_import_target(db, user_id, create=False):
     return study_set, folder
 
 
-def import_stats(db, user_id, now=None):
+def _extract_card_ids(cards) -> tuple[str, ...]:
+    return tuple(
+        str(card['id'])
+        for card in cards
+        if isinstance(card, dict) and card.get('id') is not None
+    )
+
+
+@lru_cache(maxsize=64)
+def _card_ids_from_json(raw_cards: str) -> tuple[str, ...]:
+    return _extract_card_ids(read_list(raw_cards))
+
+
+def import_stats(
+    db,
+    user_id,
+    now=None,
+    preloaded_sets=None,
+    preloaded_cards_by_set=None,
+    commit_backfill=True,
+):
     now = now or datetime.now(timezone.utc)
     local = now.astimezone(timezone(timedelta(hours=7)))
     start = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
     end = start + timedelta(days=1)
     imports = db.query(ExtensionImport).filter_by(user_id=user_id).all()
-    live_ids = set()
-    # New imports record their target set, so normal stats only inspect sets
-    # touched by the extension. Legacy rows without set_id still require a
-    # one-time full scan to preserve their retained count accurately.
-    imported_set_ids = {row.set_id for row in imports if row.set_id}
-    set_query = db.query(StudySet).filter(StudySet.user_id == user_id)
     if not imports:
-        set_query = set_query.filter(False)
-    elif imported_set_ids and not any(row.set_id is None for row in imports):
-        set_query = set_query.filter(StudySet.id.in_(imported_set_ids))
-    for study_set in set_query:
-        for card in read_list(study_set.cards):
-            if isinstance(card, dict) and card.get('id') is not None:
-                live_ids.add(str(card['id']))
+        return {
+            'todayAdded': 0,
+            'retained': 0,
+            'date': local.date().isoformat(),
+            'timezone': 'Asia/Ho_Chi_Minh',
+        }
+
+    preloaded_cards = preloaded_cards_by_set or {}
+
+    def iter_user_sets(target_ids=None):
+        if preloaded_sets is not None:
+            for study_set in preloaded_sets:
+                if target_ids is None or study_set.id in target_ids:
+                    yield study_set.id, study_set.cards
+        else:
+            query = db.query(StudySet.id, StudySet.cards).filter(StudySet.user_id == user_id)
+            if target_ids is not None:
+                query = query.filter(StudySet.id.in_(target_ids))
+            yield from query
+
+    live_ids = set()
+    legacy_rows = [row for row in imports if row.set_id is None]
+    if legacy_rows:
+        # One-time backfill for legacy imports (set_id=None): scan sets once and
+        # store resolved set_id (or "" for deleted/orphaned cards) so future
+        # calls never fall back to a full library scan.
+        card_to_set = {}
+        for sid, raw_cards in iter_user_sets():
+            ids = _extract_card_ids(preloaded_cards[sid]) if sid in preloaded_cards else _card_ids_from_json(raw_cards or '[]')
+            live_ids.update(ids)
+            for cid in ids:
+                card_to_set.setdefault(cid, sid)
+        for row in legacy_rows:
+            row.set_id = card_to_set.get(str(row.card_id), '')
+        if commit_backfill:
+            db.commit()
+        else:
+            db.flush()
+    else:
+        imported_set_ids = {row.set_id for row in imports if row.set_id}
+        for sid in imported_set_ids & preloaded_cards.keys():
+            live_ids.update(_extract_card_ids(preloaded_cards[sid]))
+        missing_set_ids = imported_set_ids - preloaded_cards.keys()
+        if missing_set_ids:
+            for _, raw_cards in iter_user_sets(missing_set_ids):
+                live_ids.update(_card_ids_from_json(raw_cards or '[]'))
+
     def in_today(row):
         stamp = row.created_at
         if stamp.tzinfo is None:
             stamp = stamp.replace(tzinfo=timezone.utc)
         return start <= stamp < end
-    return {'todayAdded': sum(in_today(row) for row in imports),
-            'retained': sum(str(row.card_id) in live_ids for row in imports),
-            'date': local.date().isoformat(), 'timezone': 'Asia/Ho_Chi_Minh'}
+
+    return {
+        'todayAdded': sum(in_today(row) for row in imports),
+        'retained': sum(str(row.card_id) in live_ids for row in imports),
+        'date': local.date().isoformat(),
+        'timezone': 'Asia/Ho_Chi_Minh',
+    }
