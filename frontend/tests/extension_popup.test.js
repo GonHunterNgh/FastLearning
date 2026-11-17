@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -125,8 +126,10 @@ test('TDD: popup SAVE payload mang setId của dropdown (không phải targetSet
   assert.equal(saveMsg.payload.setId, 's2', 'saveCard() chỉ đọc payload.setId — popup phải gửi đúng trường đó');
 });
 
-test('TDD: popup dùng audioFallbackUrl làm tier-2 khi MP3 chính lỗi', async () => {
-  const h = loadPopup({ router: baseRouter() });
+test('TDD: popup dùng QuizFast TTS làm tier-2 khi MP3 chính lỗi', async () => {
+  const h = loadPopup({ router: baseRouter({
+    SYNTHESIZE_TTS: () => ({ ok: true, audioDataUrl: 'data:audio/mpeg;base64,AQID' }),
+  }) });
   await openMainView(h);
   await lookup(h);
   assert.equal(h.audioInstances.length, 0, 'lookup must not autoplay');
@@ -135,13 +138,16 @@ test('TDD: popup dùng audioFallbackUrl làm tier-2 khi MP3 chính lỗi', async
   h.audioInstances[0].onerror();
   await flush();
   assert.ok(
-    h.audioInstances.some((a) => a.url === WORD_RESULT.audioFallbackUrl),
-    'phải phát tier-2 Google TTS (audioFallbackUrl) khi MP3 từ điển lỗi',
+    h.audioInstances.some((a) => a.url === 'data:audio/mpeg;base64,AQID'),
+    'phải phát audio chính thức QuizFast TTS khi MP3 từ điển lỗi',
   );
 });
 
 test('TDD: fallback chỉ chạy MỘT lần khi cả onerror lẫn play().catch cùng bắn', async () => {
-  const h = loadPopup({ router: baseRouter(), audioBehavior: () => 'reject' });
+  const h = loadPopup({
+    router: baseRouter({ SYNTHESIZE_TTS: () => ({ ok: true, audioDataUrl: 'data:audio/mpeg;base64,AQID' }) }),
+    audioBehavior: () => 'reject',
+  });
   await openMainView(h);
   await lookup(h);
   h.el('btn-res-audio').dispatch('click');
@@ -149,7 +155,7 @@ test('TDD: fallback chỉ chạy MỘT lần khi cả onerror lẫn play().catch
   const primary = h.audioInstances[0];
   primary.onerror();
   await flush();
-  const fallbacks = h.audioInstances.filter((a) => a.url === WORD_RESULT.audioFallbackUrl);
+  const fallbacks = h.audioInstances.filter((a) => a.url === 'data:audio/mpeg;base64,AQID');
   assert.equal(fallbacks.length, 1, 'onerror + play().catch không được tạo 2 audio fallback đua nhau');
   fallbacks.forEach((a) => a.onerror && a.onerror());
   await flush();
@@ -186,4 +192,63 @@ test('TDD: kết quả word vẫn hiện nút lưu', async () => {
   await openMainView(h);
   await lookup(h);
   assert.equal(h.el('btn-res-save').hidden, false);
+});
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const extensionDir = path.join(repoRoot, 'extension');
+const extensionPublicDir = path.join(repoRoot, 'frontend', 'public', 'extension');
+
+function listFiles(dir, prefix = '') {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name === '.DS_Store' || entry.name === '__MACOSX') return [];
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    return entry.isDirectory() ? listFiles(path.join(dir, entry.name), rel) : [rel];
+  });
+}
+
+test('TDD: extension/index.html khớp version với extension/manifest.json', () => {
+  const manifest = JSON.parse(readFileSync(path.join(extensionDir, 'manifest.json'), 'utf8'));
+  const indexHtml = readFileSync(path.join(extensionPublicDir, 'index.html'), 'utf8');
+  assert.ok(indexHtml.includes(`quizfast-extension.zip?v=${manifest.version}`), `href trong index.html phải dùng ?v=${manifest.version}`);
+  assert.ok(indexHtml.includes(`— v${manifest.version}`), `nhãn tải trong index.html phải hiển thị v${manifest.version}`);
+});
+
+test('TDD: quizfast-extension.zip khớp extension/ (manifest, background, content, popup) và sạch rác macOS', () => {
+  const zipPath = path.join(extensionPublicDir, 'quizfast-extension.zip');
+  const zipEntries = execFileSync('unzip', ['-Z1', zipPath], { encoding: 'utf8' })
+    .split(/\r?\n/)
+    .filter(Boolean);
+  assert.equal(
+    zipEntries.some((name) => name.includes('__MACOSX') || path.posix.basename(name) === '.DS_Store'),
+    false,
+    'zip không được chứa __MACOSX hoặc .DS_Store',
+  );
+  const expectedFiles = listFiles(extensionDir).sort();
+  assert.deepEqual([...zipEntries].sort(), expectedFiles, 'danh sách file trong zip phải khớp đúng thư mục extension/');
+  const sourceManifest = JSON.parse(readFileSync(path.join(extensionDir, 'manifest.json'), 'utf8'));
+  const zipManifest = JSON.parse(execFileSync('unzip', ['-p', zipPath, 'manifest.json'], { encoding: 'utf8' }));
+  assert.equal(zipManifest.version, sourceManifest.version, 'version manifest.json trong zip phải khớp extension/manifest.json');
+  for (const rel of expectedFiles) {
+    const zipped = execFileSync('unzip', ['-p', zipPath, rel]);
+    const source = readFileSync(path.join(extensionDir, rel));
+    assert.equal(Buffer.compare(zipped, source), 0, `${rel} trong zip phải khớp byte-for-byte với extension/${rel}`);
+  }
+});
+
+test('TDD: extension/src/*.js không dựng URL Google Translate TTS (tw-ob / translate_tts)', () => {
+  const srcDir = path.join(extensionDir, 'src');
+  for (const file of readdirSync(srcDir).filter((f) => f.endsWith('.js'))) {
+    const code = readFileSync(path.join(srcDir, file), 'utf8');
+    assert.doesNotMatch(code, /tw-ob/i, `${file} không được chứa client=tw-ob`);
+    assert.doesNotMatch(code, /https?:\/\/[^\s'"`]*translate_tts/i, `${file} không được dựng URL Google translate_tts`);
+    const withoutCacheStripper = code.replace(
+      "parsed.hostname === 'translate.google.com' && parsed.pathname === '/translate_tts'",
+      '',
+    );
+    assert.doesNotMatch(
+      withoutCacheStripper,
+      /translate_tts|translate\.google\.com/i,
+      `${file} không được tham chiếu Google Translate ngoài bộ lọc cache cũ`,
+    );
+  }
 });

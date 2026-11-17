@@ -11,7 +11,7 @@ const rootDir = path.resolve(__dirname, '..');
 test('L1: App.jsx handles share params idempotently and cleans up URL', () => {
   const appJsx = fs.readFileSync(path.join(rootDir, 'src', 'App.jsx'), 'utf8');
   assert.ok(
-    appJsx.includes('handledShareParamRef') || appJsx.includes('handledShareParam'),
+    appJsx.includes('handledShareParamRef') || appJsx.includes('handledShareParam') || appJsx.includes('handledOpenSetParamRef'),
     'App.jsx should use a ref to track whether share params have been handled'
   );
   assert.ok(

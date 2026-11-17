@@ -2,6 +2,7 @@
 const $ = (id) => document.getElementById(id);
 let lastSets = [];
 let activeAudio = null;
+let audioPlaybackSeq = 0;
 let currentLookupResult = null;
 let folders = [];
 let target = { setId: '', setTitle: 'import' };
@@ -156,7 +157,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (currentLookupResult) playAudio(currentLookupResult.term || currentLookupResult.original, currentLookupResult.audioUrl, currentLookupResult.audioFallbackUrl);
   });
   $('btn-res-example-audio').addEventListener('click', () => {
-    if (currentLookupResult?.example) playAudio(currentLookupResult.example, getGoogleTtsUrl(currentLookupResult.example));
+    if (currentLookupResult?.example) playAudio(currentLookupResult.example);
   });
   $('btn-connect').addEventListener('click', async () => {
     $('btn-connect').disabled = true; $('connect-msg').textContent = 'Đang kết nối…';
@@ -221,6 +222,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 function stopAudio() {
+  audioPlaybackSeq += 1;
   if (activeAudio) {
     try { activeAudio.pause(); activeAudio.currentTime = 0; } catch (_) {}
     activeAudio = null;
@@ -230,10 +232,6 @@ function stopAudio() {
       window.speechSynthesis.cancel();
     }
   } catch (_) {}
-}
-
-function getGoogleTtsUrl(text, lang = 'en') {
-  return `https://translate.google.com/translate_tts?ie=UTF-8&tl=${encodeURIComponent(lang)}&client=tw-ob&q=${encodeURIComponent(text.slice(0, 200))}`;
 }
 
 function recordAudioDiag(tier) {
@@ -250,12 +248,14 @@ function recordAudioDiag(tier) {
   } catch (_) {}
 }
 
-// Phát âm đa tầng: Primary MP3 -> Google Human TTS MP3 -> Web Speech API
-function playAudio(text, primaryUrl, fallbackUrl) {
+// Phát âm đa tầng: dictionary MP3 -> QuizFast TTS -> Web Speech API
+function playAudio(text, primaryUrl) {
   stopAudio();
+  const playbackSeq = audioPlaybackSeq;
   let fellBack = false;
   let spoke = false;
-  const tryWebSpeech = () => {
+  const playWebSpeech = () => {
+    if (playbackSeq !== audioPlaybackSeq) return;
     if (spoke) return;
     spoke = true;
     try {
@@ -273,42 +273,36 @@ function playAudio(text, primaryUrl, fallbackUrl) {
       recordAudioDiag('tier3');
     }
   };
+  const playOfficialTts = async () => {
+    try {
+      const result = await request({ type: 'SYNTHESIZE_TTS', text });
+      if (playbackSeq !== audioPlaybackSeq) return;
+      if (!result?.ok || !result.audioDataUrl) throw new Error(result?.error || 'TTS unavailable');
+      activeAudio = new Audio(result.audioDataUrl);
+      activeAudio.onerror = () => { if (playbackSeq === audioPlaybackSeq) { recordAudioDiag('tier2'); playWebSpeech(); } };
+      activeAudio.play().catch(() => { if (playbackSeq === audioPlaybackSeq) { recordAudioDiag('tier2'); playWebSpeech(); } });
+    } catch (_) {
+      if (playbackSeq !== audioPlaybackSeq) return;
+      recordAudioDiag('tier2');
+      playWebSpeech();
+    }
+  };
   const playFallback = () => {
     if (fellBack) return;
     fellBack = true;
-    if (fallbackUrl && fallbackUrl !== primaryUrl) {
-      try {
-        activeAudio = new Audio(fallbackUrl);
-        activeAudio.onerror = () => { recordAudioDiag('tier2'); tryWebSpeech(); };
-        activeAudio.play().catch(() => { recordAudioDiag('tier2'); tryWebSpeech(); });
-      } catch (_) {
-        recordAudioDiag('tier2');
-        tryWebSpeech();
-      }
-    } else {
-      tryWebSpeech();
-    }
+    playOfficialTts();
   };
 
   if (primaryUrl) {
     try {
       activeAudio = new Audio(primaryUrl);
-      activeAudio.onerror = () => { recordAudioDiag('tier1'); playFallback(); };
-      activeAudio.play().catch(() => { recordAudioDiag('tier1'); playFallback(); });
+      activeAudio.onerror = () => { if (playbackSeq === audioPlaybackSeq) { recordAudioDiag('tier1'); playFallback(); } };
+      activeAudio.play().catch(() => { if (playbackSeq === audioPlaybackSeq) { recordAudioDiag('tier1'); playFallback(); } });
     } catch (_) {
       recordAudioDiag('tier1');
       playFallback();
     }
-  } else if (fallbackUrl) {
-    try {
-      activeAudio = new Audio(fallbackUrl);
-      activeAudio.onerror = () => { recordAudioDiag('tier2'); tryWebSpeech(); };
-      activeAudio.play().catch(() => { recordAudioDiag('tier2'); tryWebSpeech(); });
-    } catch (_) {
-      recordAudioDiag('tier2');
-      tryWebSpeech();
-    }
   } else {
-    tryWebSpeech();
+    playFallback();
   }
 }

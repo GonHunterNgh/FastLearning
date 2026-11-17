@@ -54,6 +54,9 @@ const {
   isBackupDegradedStatus,
   getActiveStorageSource,
   resetAdapterState,
+  getPendingSetJournals,
+  resolvePendingSetJournalsAsync,
+  discardPendingSetJournalsAsync,
   getSetsSync,
   saveSetsSync,
   getFoldersSync,
@@ -270,5 +273,332 @@ test('StorageAdapter Test Suite', async (t) => {
 
     const readAsync = await getActiveSetIdAsync([{ id: 'set-active-123', title: 'Active' }]);
     assert.equal(readAsync, 'set-active-123');
+  });
+
+  await t.test('15. resetAdapterState rejects scheduled writes instead of leaving callers pending', async () => {
+    const pending = storageAdapter.scheduleSaveSetsAsync([
+      { id: 'reset-set', title: 'pending', cards: [] },
+    ], 60_000, 'guest', []);
+    resetAdapterState();
+    await assert.rejects(pending, { code: 'STORAGE_ADAPTER_RESET' });
+  });
+
+  await t.test('16. LocalStorage fallback keeps one durable journal and does not replay it repeatedly', async () => {
+    const sets = [{ id: 'fallback-set', title: 'offline', cards: [] }];
+    await saveSetsAsync(sets, 'guest', []);
+    const entries = getPendingSetJournals('guest');
+    assert.equal(entries.length, 1);
+    const first = JSON.parse(mockStorage.getItem(entries[0].key));
+    assert.equal(first.fallback, true);
+    await getSetsAsync('guest');
+    const second = JSON.parse(mockStorage.getItem(entries[0].key));
+    assert.deepEqual(second, first, 'LS-only boot reads must not rewrite the same journal');
+    assert.equal(getPendingSetJournals('guest').length, 1);
+    const next = (await getSetsAsync('guest')).map((set) => set.id === 'fallback-set' ? { ...set, title: 'newer' } : set);
+    await saveSetsAsync(next, 'guest');
+    const compacted = getPendingSetJournals('guest');
+    assert.equal(compacted.length, 1, 'repeated fallback saves must not accumulate full libraries');
+    assert.deepEqual(compacted[0].operation.baseSets, first.baseSets);
+    assert.equal(compacted[0].operation.nextSets.find((set) => set.id === 'fallback-set').title, 'newer');
+  });
+
+  await t.test('17. Stored-data resolution refuses without IndexedDB and retains the local journal', async () => {
+    mockStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 'guest', username: 'guest' }));
+    const local = [{ id: 'owner-set', title: 'local', cards: [] }];
+    await saveSetsAsync(local, 'guest', []);
+    const journals = getPendingSetJournals('guest');
+    assert.equal(journals.length, 1);
+    await assert.rejects(discardPendingSetJournalsAsync('guest'), { code: 'STORAGE_DURABLE_READ_UNAVAILABLE' });
+    assert.equal(getPendingSetJournals('guest').length, 1, 'failed durable read must not drop the local intent');
+    assert.equal(getPendingSetJournals('other').length, 0);
+  });
+
+  await t.test('18. Explicit keep-local rebases local fields and preserves unrelated current data', async () => {
+    const base = [{
+      id: 's', title: 'Original', cards: [
+        { id: 'c1', term: 'old', definition: 'meaning', srs: { level: 0 } },
+      ],
+    }];
+    const current = [{
+      id: 's', title: 'Remote title', cards: [
+        { id: 'c1', term: 'remote edit', definition: 'meaning', srs: { level: 0 } },
+        { id: 'c2', term: 'remote card', definition: 'keep me' },
+      ],
+    }];
+    const local = [{
+      id: 's', title: 'Original', cards: [
+        { id: 'c1', term: 'local edit', definition: 'meaning', srs: { level: 1 } },
+      ],
+    }];
+    mockStorage.setItem('quizfast_sets_u_alice', JSON.stringify(current));
+    const conflictKey = 'quizfast_pending_sets_alice:conflict';
+    mockStorage.setItem(conflictKey, JSON.stringify({
+      uid: 'alice', baseSets: base, nextSets: local, conflict: true,
+    }));
+
+    const resolved = await resolvePendingSetJournalsAsync('alice');
+    assert.equal(resolved[0].title, 'Remote title');
+    assert.equal(resolved[0].cards.find((card) => card.id === 'c1').term, 'local edit');
+    assert.equal(resolved[0].cards.find((card) => card.id === 'c1').srs.level, 1);
+    assert.equal(resolved[0].cards.find((card) => card.id === 'c2').term, 'remote card');
+    const remaining = getPendingSetJournals('alice');
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].operation.fallback, true);
+    assert.equal(remaining[0].operation.conflict, undefined);
+  });
+
+  await t.test('19. Compact delta journal omits unchanged sets and retains full cards of modified set in LS fallback mode', async () => {
+    const library = Array.from({ length: 20 }, (_, i) => ({
+      id: `set-${i + 1}`,
+      title: `Deck ${i + 1}`,
+      cards: [
+        { id: `c-${i + 1}-1`, term: `term ${i + 1}-1`, definition: `def ${i + 1}-1`, srs: { level: 0 } },
+        { id: `c-${i + 1}-2`, term: `term ${i + 1}-2`, definition: `def ${i + 1}-2`, srs: { level: 0 } },
+        { id: `c-${i + 1}-3`, term: `term ${i + 1}-3`, definition: `def ${i + 1}-3`, srs: { level: 0 } },
+      ],
+    }));
+
+    // Seed initial library cleanly, then clear journals to simulate baseline synced state
+    mockStorage.setItem('quizfast_sets_u_u_delta', JSON.stringify(library));
+    await getSetsAsync('u_delta');
+
+    // Edit 1 card in 1 set via updateCardSRSAsync in LS fallback mode
+    await updateCardSRSAsync(library, 'set-7', 'c-7-2', { level: 3 }, 'u_delta');
+    const journals = getPendingSetJournals('u_delta');
+    assert.equal(journals.length, 1);
+    const { baseSets, nextSets } = journals[0].operation;
+    assert.deepEqual(baseSets.map((s) => s.id), ['set-7']);
+    assert.deepEqual(nextSets.map((s) => s.id), ['set-7']);
+    assert.deepEqual(baseSets[0].cards.map((c) => c.id), ['c-7-1', 'c-7-2', 'c-7-3']);
+    assert.deepEqual(nextSets[0].cards.map((c) => c.id), ['c-7-1', 'c-7-2', 'c-7-3']);
+    assert.equal(baseSets[0].cards.find((c) => c.id === 'c-7-2').srs.level, 0);
+    assert.equal(nextSets[0].cards.find((c) => c.id === 'c-7-2').srs.level, 3);
+
+    // Coalescing scheduleSaveSetsAsync also keeps journal delta at set level
+    const renamed = library.map((s) => (s.id === 'set-12' ? { ...s, title: 'Renamed 12' } : s));
+    const schedPromise = storageAdapter.scheduleSaveSetsAsync(renamed, 5, 'u_delta', library);
+    const preFlushJournals = getPendingSetJournals('u_delta');
+    const schedOp = preFlushJournals.find((e) => e.operation.fallback !== true)?.operation;
+    assert.ok(schedOp, 'Scheduled operation journal must exist before timer fires');
+    assert.deepEqual(schedOp.baseSets.map((s) => s.id), ['set-12']);
+    assert.deepEqual(schedOp.nextSets.map((s) => s.id), ['set-12']);
+    assert.deepEqual(schedOp.baseSets[0].cards.map((c) => c.id), ['c-12-1', 'c-12-2', 'c-12-3']);
+    assert.deepEqual(schedOp.nextSets[0].cards.map((c) => c.id), ['c-12-1', 'c-12-2', 'c-12-3']);
+    await schedPromise;
+  });
+
+  await t.test('20. Sequential LS fallback edits compose set deltas without pulling in untouched sets', async () => {
+    const baseLibrary = [
+      {
+        id: 'set-1',
+        title: 'Set One',
+        cards: [
+          { id: 'c1', term: 'one', definition: '1', srs: { level: 0 } },
+          { id: 'c3', term: 'three', definition: '3', srs: { level: 0 } },
+          { id: 'c4', term: 'four', definition: '4', srs: { level: 0 } },
+        ],
+      },
+      {
+        id: 'set-2',
+        title: 'Set Two',
+        cards: [{ id: 'c2', term: 'two', definition: '2', srs: { level: 0 } }],
+      },
+      {
+        id: 'set-3',
+        title: 'Set Three',
+        cards: [{ id: 'c5', term: 'five', definition: '5', srs: { level: 0 } }],
+      },
+    ];
+
+    mockStorage.setItem('quizfast_sets_u_seq', JSON.stringify(baseLibrary));
+    const s0 = await getSetsAsync('seq');
+
+    // Edit 1: Set 1 c1
+    await updateCardSRSAsync(s0, 'set-1', 'c1', { level: 1 }, 'seq');
+    // Edit 2: Set 2 c2
+    const s1 = await getSetsAsync('seq');
+    await updateCardSRSAsync(s1, 'set-2', 'c2', { level: 2 }, 'seq');
+    // Edit 3: Set 1 c3
+    const s2 = await getSetsAsync('seq');
+    await updateCardSRSAsync(s2, 'set-1', 'c3', { level: 4 }, 'seq');
+    // Edit 4: Set 1 c1 again
+    const s3 = await getSetsAsync('seq');
+    await updateCardSRSAsync(s3, 'set-1', 'c1', { level: 5 }, 'seq');
+
+    const journals = getPendingSetJournals('seq');
+    assert.equal(journals.length, 1);
+    const { baseSets, nextSets } = journals[0].operation;
+    assert.deepEqual(baseSets.map((s) => s.id).sort(), ['set-1', 'set-2']);
+    assert.deepEqual(nextSets.map((s) => s.id).sort(), ['set-1', 'set-2']);
+
+    const b1 = baseSets.find((s) => s.id === 'set-1');
+    const n1 = nextSets.find((s) => s.id === 'set-1');
+    assert.deepEqual(b1.cards.map((c) => c.id), ['c1', 'c3', 'c4']);
+    assert.deepEqual(n1.cards.map((c) => c.id), ['c1', 'c3', 'c4']);
+    assert.equal(b1.cards.find((c) => c.id === 'c1').srs.level, 0);
+    assert.equal(n1.cards.find((c) => c.id === 'c1').srs.level, 5);
+    assert.equal(n1.cards.find((c) => c.id === 'c3').srs.level, 4);
+
+    // Simulate concurrent edit on Set 3 & Set 1 c4 in durable snapshot before resolve
+    const concurrent = structuredClone(baseLibrary);
+    concurrent[0].cards.find((c) => c.id === 'c4').definition = 'concurrent-c4';
+    concurrent[2].title = 'Concurrent Set Three';
+    mockStorage.setItem('quizfast_sets_u_seq', JSON.stringify(concurrent));
+
+    const rebased = await resolvePendingSetJournalsAsync('seq');
+    const r1 = rebased.find((s) => s.id === 'set-1');
+    const r2 = rebased.find((s) => s.id === 'set-2');
+    const r3 = rebased.find((s) => s.id === 'set-3');
+    assert.equal(r1.cards.find((c) => c.id === 'c1').srs.level, 5);
+    assert.equal(r1.cards.find((c) => c.id === 'c3').srs.level, 4);
+    assert.equal(r1.cards.find((c) => c.id === 'c4').definition, 'concurrent-c4');
+    assert.equal(r2.cards.find((c) => c.id === 'c2').srs.level, 2);
+    assert.equal(r3.title, 'Concurrent Set Three');
+  });
+
+  await t.test('21. Delta journal preserves full set on add/delete and composes add->edit and edit->delete accurately', async () => {
+    const initial = [
+      {
+        id: 'set-a',
+        title: 'Set A',
+        cards: [
+          { id: 'a1', term: 'a1', definition: 'da1', srs: { level: 0 } },
+          { id: 'a2', term: 'a2', definition: 'da2', srs: { level: 0 } },
+        ],
+      },
+      {
+        id: 'set-keep',
+        title: 'Set Keep',
+        cards: [{ id: 'k1', term: 'k1', definition: 'dk1' }],
+      },
+    ];
+    mockStorage.setItem('quizfast_sets_u_edge', JSON.stringify(initial));
+    await getSetsAsync('edge');
+
+    // 1. Add set-new with 2 cards, then modify only card n1 -> fallback must keep ALL cards of set-new!
+    const withNew = [
+      ...initial,
+      {
+        id: 'set-new',
+        title: 'New Set',
+        cards: [
+          { id: 'n1', term: 'n1', definition: 'dn1', srs: { level: 0 } },
+          { id: 'n2', term: 'n2', definition: 'dn2', srs: { level: 0 } },
+        ],
+      },
+    ];
+    await saveSetsAsync(withNew, 'edge', initial);
+    await updateCardSRSAsync(withNew, 'set-new', 'n1', { level: 2 }, 'edge');
+
+    // 2. Edit card a1 of set-a, then delete set-a -> fallback baseSets must retain full pre-edit set-a (both a1 level 0 & a2)!
+    const currentAfterNew = await getSetsAsync('edge');
+    await updateCardSRSAsync(currentAfterNew, 'set-a', 'a1', { level: 3 }, 'edge');
+    await deleteSetAsync('set-a', 'edge');
+
+    const journals = getPendingSetJournals('edge');
+    assert.equal(journals.length, 1);
+    const { baseSets, nextSets } = journals[0].operation;
+
+    // set-keep must remain completely absent from the delta
+    assert.equal(baseSets.some((s) => s.id === 'set-keep'), false);
+    assert.equal(nextSets.some((s) => s.id === 'set-keep'), false);
+
+    // set-a: deleted after edit -> absent from nextSets, FULL original set-a in baseSets (a1 level 0 + a2)
+    assert.equal(nextSets.some((s) => s.id === 'set-a'), false);
+    const baseSetA = baseSets.find((s) => s.id === 'set-a');
+    assert.ok(baseSetA);
+    assert.equal(baseSetA.cards.length, 2);
+    assert.equal(baseSetA.cards.find((c) => c.id === 'a1').srs.level, 0);
+    assert.equal(baseSetA.cards.find((c) => c.id === 'a2').term, 'a2');
+
+    // set-new: added then edited -> absent from baseSets, FULL set-new in nextSets (n1 level 2 + n2)
+    assert.equal(baseSets.some((s) => s.id === 'set-new'), false);
+    const nextSetNew = nextSets.find((s) => s.id === 'set-new');
+    assert.ok(nextSetNew);
+    assert.equal(nextSetNew.cards.length, 2);
+    assert.equal(nextSetNew.cards.find((c) => c.id === 'n1').srs.level, 2);
+    assert.equal(nextSetNew.cards.find((c) => c.id === 'n2').term, 'n2');
+  });
+
+  await t.test('22. resolvePendingSetJournalsAsync restores all cards when editing/renaming a set concurrently deleted (!now)', async () => {
+    const threeCardSet = {
+      id: 'set-3c',
+      title: 'Original Title',
+      cards: [
+        { id: 'c1', term: 'one', definition: '1', srs: { level: 0 } },
+        { id: 'c2', term: 'two', definition: '2', srs: { level: 0 } },
+        { id: 'c3', term: 'three', definition: '3', srs: { level: 0 } },
+      ],
+    };
+
+    // Case 1: Edit 1 card offline while durable snapshot deleted the set
+    mockStorage.setItem('quizfast_sets_u_res1', JSON.stringify([threeCardSet]));
+    const s0 = await getSetsAsync('res1');
+    await updateCardSRSAsync(s0, 'set-3c', 'c1', { level: 4 }, 'res1');
+    mockStorage.setItem('quizfast_sets_u_res1', JSON.stringify([]));
+    const restoredCardEdit = await resolvePendingSetJournalsAsync('res1');
+    assert.equal(restoredCardEdit.length, 1);
+    assert.deepEqual(restoredCardEdit[0].cards.map((c) => c.id), ['c1', 'c2', 'c3']);
+    assert.equal(restoredCardEdit[0].cards.find((c) => c.id === 'c1').srs.level, 4);
+
+    // Case 2: Rename set offline while durable snapshot deleted the set
+    mockStorage.setItem('quizfast_sets_u_res2', JSON.stringify([threeCardSet]));
+    const r0 = await getSetsAsync('res2');
+    await saveSetsAsync([{ ...r0[0], title: 'Renamed Offline' }], 'res2', r0);
+    mockStorage.setItem('quizfast_sets_u_res2', JSON.stringify([]));
+    const restoredRename = await resolvePendingSetJournalsAsync('res2');
+    assert.equal(restoredRename.length, 1);
+    assert.equal(restoredRename[0].title, 'Renamed Offline');
+    assert.deepEqual(restoredRename[0].cards.map((c) => c.id), ['c1', 'c2', 'c3']);
+  });
+
+  await t.test('23. Sequential delete non-last card then delete set resolves without false STORAGE_CONFLICT', async () => {
+    const setDel = {
+      id: 'set-del',
+      title: 'To Delete',
+      cards: [
+        { id: 'c1', term: 'one', definition: '1' },
+        { id: 'c2', term: 'two', definition: '2' },
+        { id: 'c3', term: 'three', definition: '3' },
+      ],
+    };
+    const setConflict = {
+      id: 'set-conflict',
+      title: 'Conflict Host',
+      cards: [{ id: 'k1', term: 'orig', definition: 'orig', srs: { level: 0 } }],
+    };
+    const initial = [setDel, setConflict];
+    mockStorage.setItem('quizfast_sets_u_delseq', JSON.stringify(initial));
+    const s0 = await getSetsAsync('delseq');
+
+    // Step 1: Delete non-last card c2 from set-del
+    const withoutC2 = s0.map((s) => (
+      s.id === 'set-del' ? { ...s, cards: s.cards.filter((c) => c.id !== 'c2') } : s
+    ));
+    await saveSetsAsync(withoutC2, 'delseq', s0);
+
+    // Step 2: Delete set-del
+    await deleteSetAsync('set-del', 'delseq');
+
+    // Step 3: Add an unrelated conflict journal on set-conflict and update durable snapshot
+    const durable = [
+      structuredClone(setDel),
+      { ...setConflict, title: 'Remote Title', cards: [{ id: 'k1', term: 'remote', definition: 'orig', srs: { level: 0 } }] },
+    ];
+    mockStorage.setItem('quizfast_sets_u_delseq', JSON.stringify(durable));
+    mockStorage.setItem('quizfast_pending_sets_delseq:conflict-other', JSON.stringify({
+      uid: 'delseq',
+      baseSets: [structuredClone(setConflict)],
+      nextSets: [{ ...setConflict, cards: [{ id: 'k1', term: 'local', definition: 'orig', srs: { level: 1 } }] }],
+      conflict: true,
+    }));
+
+    const resolved = await resolvePendingSetJournalsAsync('delseq');
+    assert.equal(resolved.some((s) => s.id === 'set-del'), false, 'set-del must stay deleted without false STORAGE_CONFLICT');
+    const resolvedConflict = resolved.find((s) => s.id === 'set-conflict');
+    assert.ok(resolvedConflict);
+    assert.equal(resolvedConflict.title, 'Remote Title');
+    assert.equal(resolvedConflict.cards[0].term, 'local');
+    assert.equal(resolvedConflict.cards[0].srs.level, 1);
   });
 });

@@ -17,6 +17,7 @@ globalThis.chrome = {
 globalThis.fetch = async (url, opts) => { requests.push(url); return route(url, opts); };
 await import('../../extension/src/background.js');
 function send(text) { return new Promise(resolve => handler({ type: 'LOOKUP', text }, { id: chrome.runtime.id }, resolve)); }
+function sendMessage(message) { return new Promise(resolve => handler(message, { id: chrome.runtime.id }, resolve)); }
 function reset() { requests = []; delete data.qfWordCache; }
 const response = (status, body) => ({ status, json: async () => body });
 
@@ -93,6 +94,60 @@ test('dictionary outage falls back to translated word, not false not-found', asy
   assert.equal(res.meaningVi, 'xin chào');
   assert.equal(res.ipa, '');
   assert.equal(res.dictionaryUnavailable, true);
+  assert.equal(res.audioUrl, '');
+  assert.equal(res.audioFallbackUrl, '');
+  assert.doesNotMatch(JSON.stringify(res), /translate\.google\.com/);
+});
+
+test('official TTS handler calls QuizFast Sonia endpoint and returns audio', async () => {
+  reset();
+  let ttsRequest;
+  route = async (url, opts) => {
+    ttsRequest = { url, opts };
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => Uint8Array.from([1, 2, 3]).buffer,
+    };
+  };
+  const res = await sendMessage({ type: 'SYNTHESIZE_TTS', text: 'hello world' });
+  assert.equal(res.ok, true);
+  assert.equal(res.audioDataUrl, 'data:audio/mpeg;base64,AQID');
+  assert.equal(ttsRequest.url, 'https://quizfast.nntz.tech/api/tts');
+  assert.equal(ttsRequest.opts.method, 'POST');
+  assert.deepEqual(JSON.parse(ttsRequest.opts.body), { text: 'hello world', voice: 'en-GB-SoniaNeural' });
+  assert.equal(Object.hasOwn(ttsRequest.opts.headers, 'Authorization'), false);
+});
+
+test('official TTS forwards the extension token when the account is connected', async () => {
+  reset();
+  data.qfToken = 'extension-token';
+  let ttsRequest;
+  route = async (url, opts) => {
+    ttsRequest = { url, opts };
+    return { ok: true, status: 200, arrayBuffer: async () => Uint8Array.from([1]).buffer };
+  };
+  const res = await sendMessage({ type: 'SYNTHESIZE_TTS', text: 'hello' });
+  assert.equal(res.ok, true);
+  assert.equal(ttsRequest.opts.headers.Authorization, 'Bearer extension-token');
+  delete data.qfToken;
+});
+
+test('legacy cached Google TTS URLs are stripped before returning lookup results', async () => {
+  reset();
+  data.qfWordCache = {
+    'w:hello': {
+      ok: true,
+      mode: 'word',
+      term: 'hello',
+      audioUrl: 'https://translate.google.com/translate_tts?q=hello',
+      audioFallbackUrl: 'https://translate.google.com/translate_tts?q=hello',
+    },
+  };
+  const res = await send('hello');
+  assert.equal(res.fromCache, true);
+  assert.equal(res.audioUrl, '');
+  assert.equal(res.audioFallbackUrl, '');
 });
 test('provider outage and translation quota returns actionable error', async () => {
   reset();
@@ -119,4 +174,162 @@ test('expired degraded cache retries dictionary', async () => {
   route = async url => url.includes('dictionaryapi') ? response(403, {}) : response(200, { responseStatus: 200, responseData: { translatedText: 'fresh' } });
   assert.equal((await send('hello')).meaningVi, 'fresh');
   assert.ok(requests.length > 0);
+});
+
+test('context lookup calls backend lookup-context first and isolates qfWordCache per context', async () => {
+  reset();
+  data.qfToken = 'ext-jwt';
+  const calls = [];
+  route = async (url, opts) => {
+    calls.push({ url, opts });
+    if (url.endsWith('/api/extension/lookup-context')) {
+      const body = JSON.parse(opts.body);
+      if (body.context.includes('river')) {
+        return response(200, {
+          ok: true, mode: 'word', term: 'bank', lemma: 'bank', ipa: '/bæŋk/',
+          posTag: 'n', posLabel: 'Danh từ', meaningVi: 'Bờ sông',
+          definitionEn: 'Edge of a river', example: 'On the river bank.',
+          exampleVi: '', synonyms: [], audioUrl: '', audioFallbackUrl: '',
+          contextMatched: true, dictionaryUnavailable: false,
+        });
+      }
+      return response(200, {
+        ok: true, mode: 'word', term: 'bank', lemma: 'bank', ipa: '/bæŋk/',
+        posTag: 'n', posLabel: 'Danh từ', meaningVi: 'Ngân hàng',
+        definitionEn: 'Financial institution', example: 'At the bank.',
+        exampleVi: '', synonyms: [], audioUrl: '', audioFallbackUrl: '',
+        contextMatched: true, dictionaryUnavailable: false,
+      });
+    }
+    return response(404, {});
+  };
+
+  const resRiver = await sendMessage({ type: 'LOOKUP', text: 'bank', context: 'We sat on the river bank.' });
+  assert.equal(resRiver.ok, true);
+  assert.equal(resRiver.meaningVi, 'Bờ sông');
+  assert.equal(calls[0].opts.headers.Authorization, 'Bearer ext-jwt');
+
+  // Different context must NOT reuse river bank cache
+  const resMoney = await sendMessage({ type: 'LOOKUP', text: 'bank', context: 'She opened a bank account.' });
+  assert.equal(resMoney.ok, true);
+  assert.equal(resMoney.meaningVi, 'Ngân hàng');
+  assert.equal(calls.length, 2);
+
+  // Same river context hits context-specific cache
+  const resRiverCached = await sendMessage({ type: 'LOOKUP', text: 'bank', context: 'We sat on the river bank.' });
+  assert.equal(resRiverCached.fromCache, true);
+  assert.equal(resRiverCached.meaningVi, 'Bờ sông');
+  assert.equal(calls.length, 2);
+
+  // Plain word lookup without context uses 'w:bank' key (not polluted by context entries)
+  assert.equal(data.qfWordCache['w:bank'], undefined);
+  delete data.qfToken;
+});
+
+test('context lookup falls back to DICT_API and picks POS-matching sense when backend fails', async () => {
+  reset();
+  route = async (url) => {
+    if (url.endsWith('/api/extension/lookup-context')) {
+      return response(503, {});
+    }
+    if (url.includes('dictionaryapi')) {
+      return response(200, [{
+        word: 'book',
+        phonetic: '/bʊk/',
+        meanings: [
+          { partOfSpeech: 'noun', definitions: [{ definition: 'A printed work of sheets bound together.', example: 'Read a book.' }] },
+          { partOfSpeech: 'verb', definitions: [{ definition: 'To reserve a flight or room in advance.', example: 'Book a flight early.' }] },
+        ],
+      }]);
+    }
+    return response(200, { responseStatus: 200, responseData: { translatedText: 'đặt trước' } });
+  };
+
+  const res = await sendMessage({ type: 'LOOKUP', text: 'book', context: 'I will book a flight tomorrow.' });
+  assert.equal(res.ok, true);
+  assert.equal(res.posTag, 'v');
+  assert.equal(res.posLabel, 'Động từ');
+  assert.match(res.definitionEn, /reserve/i);
+  assert.match(res.example, /Book a flight/);
+});
+
+test('popup lookup without context uses lookup-context fallback only on HTTP 404 from dictionaryapi', async () => {
+  reset();
+  route = async (url, opts) => {
+    if (url.includes('dictionaryapi')) return response(404, {});
+    if (url.endsWith('/api/extension/lookup-context')) {
+      const body = JSON.parse(opts.body);
+      assert.equal(body.term, 'superfast');
+      assert.equal(body.context, '');
+      return response(200, {
+        ok: true, mode: 'word', term: 'superfast', lemma: 'superfast',
+        ipa: '/ˈsupərˌfæst/', posTag: 'adj', posLabel: 'Tính từ',
+        meaningVi: 'siêu nhanh', definitionEn: '', example: '', exampleVi: '',
+        synonyms: [], audioUrl: '', audioFallbackUrl: '',
+        contextMatched: false, dictionaryUnavailable: true,
+      });
+    }
+    return response(500, {});
+  };
+
+  const res = await send('superfast');
+  assert.equal(res.ok, true);
+  assert.equal(res.ipa, '/ˈsupərˌfæst/');
+  assert.equal(res.meaningVi, 'siêu nhanh');
+  assert.ok(requests[0].endsWith('/superfast'));
+  assert.ok(requests.some((u) => u.endsWith('/api/extension/lookup-context')));
+});
+
+test('popup lookup without context still falls back to MyMemory when dictionaryapi is 404 and backend is down', async () => {
+  reset();
+  route = async (url) => {
+    if (url.includes('dictionaryapi')) return response(404, {});
+    if (url.endsWith('/api/extension/lookup-context')) throw new Error('offline');
+    return response(200, { responseStatus: 200, responseData: { translatedText: 'từ mới' } });
+  };
+
+  const res = await send('newword');
+  assert.equal(res.ok, true);
+  assert.equal(res.meaningVi, 'từ mới');
+  assert.equal(res.dictionaryUnavailable, true);
+});
+
+test('backend context lookup with empty meaningVi sets expiresAt so transient errors expire', async () => {
+  reset();
+  route = async (url) => {
+    if (url.endsWith('/api/extension/lookup-context')) {
+      return response(200, {
+        ok: true,
+        mode: 'word',
+        term: 'glitchy',
+        lemma: 'glitchy',
+        ipa: '/ˈɡlɪtʃ.i/',
+        posTag: 'adj',
+        posLabel: 'Tính từ',
+        meaningVi: '',
+        definitionEn: 'Suffering from small bugs.',
+        example: 'This code is glitchy.',
+        exampleVi: '',
+        synonyms: [],
+        audioUrl: '',
+        audioFallbackUrl: '',
+        contextMatched: true,
+        dictionaryUnavailable: false,
+      });
+    }
+    return response(500, {});
+  };
+
+  const before = Date.now();
+  const res = await sendMessage({ type: 'LOOKUP', text: 'glitchy', context: 'This code is glitchy.' });
+  assert.equal(res.ok, true);
+  assert.equal(res.meaningVi, '');
+  assert.ok(res.expiresAt >= before + 290000, 'must have expiresAt ~5 mins in future');
+
+  const stored = data.qfWordCache;
+  assert.ok(stored);
+  const cacheKeys = Object.keys(stored);
+  assert.ok(cacheKeys.some(k => k.startsWith('w:glitchy:ctx:')));
+  const cachedItem = stored[cacheKeys.find(k => k.startsWith('w:glitchy:ctx:'))];
+  assert.ok(cachedItem.expiresAt >= before + 290000, 'cached item must have expiresAt set');
 });

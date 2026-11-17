@@ -413,6 +413,8 @@ def test_logout_revocation_write_failure_returns_sanitized_503(operation, auth_u
         _revoked_tokens.clear()
         with SessionLocal() as reader:
             assert reader.get(RevokedToken, jti) is None
+        assert token not in _revoked_tokens
+        assert jti not in _revoked_tokens
     finally:
         app.dependency_overrides.pop(get_db, None)
         _revoked_tokens.clear()

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, inspect, text
 
 from database import SessionLocal
 from main import app
@@ -137,14 +138,47 @@ def test_import_stats_use_vietnam_day_boundary(library):
     _, _, uid = library
     with SessionLocal() as db:
         db.add_all([
-            ExtensionImport(user_id=uid, card_id='before', created_at=datetime(2026, 11, 14, 16, 59, tzinfo=timezone.utc)),
-            ExtensionImport(user_id=uid, card_id='after', created_at=datetime(2026, 11, 14, 17, 1, tzinfo=timezone.utc)),
+            ExtensionImport(user_id=uid, card_id='before', set_id='missing', created_at=datetime(2026, 11, 14, 16, 59, tzinfo=timezone.utc)),
+            ExtensionImport(user_id=uid, card_id='after', set_id='missing', created_at=datetime(2026, 11, 14, 17, 1, tzinfo=timezone.utc)),
         ])
         db.commit()
         result = import_stats(db, uid, datetime(2026, 11, 14, 18, tzinfo=timezone.utc))
         assert result['date'] == '2026-11-15'
         assert result['todayAdded'] == 1
         assert result['retained'] == 0
+
+
+def test_import_stats_only_reads_sets_referenced_by_new_imports(library):
+    from models import ExtensionImport
+    from services import default_library
+
+    _, _, uid = library
+    with SessionLocal() as db:
+        target = StudySet(id='import-target', user_id=uid, title='Target', cards=json.dumps([{'id': 'kept'}]))
+        unrelated = StudySet(id='unrelated', user_id=uid, title='Unrelated', cards='not-json')
+        db.add_all([target, unrelated, ExtensionImport(user_id=uid, card_id='kept', set_id=target.id)])
+        db.commit()
+
+        stats = default_library.import_stats(db, uid, datetime(2026, 11, 14, 18, tzinfo=timezone.utc))
+        assert stats['retained'] == 1
+
+
+def test_legacy_extension_import_table_gets_set_id_migration():
+    from database import apply_schema_migrations
+
+    legacy_engine = create_engine('sqlite:///:memory:')
+    with legacy_engine.begin() as conn:
+        conn.execute(text(
+            'CREATE TABLE extension_imports ('
+            'id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, '
+            'card_id VARCHAR(100) NOT NULL, created_at DATETIME NOT NULL)'
+        ))
+
+    apply_schema_migrations(legacy_engine)
+    columns = {column['name'] for column in inspect(legacy_engine).get_columns('extension_imports')}
+    assert 'set_id' in columns
+    indexes = {index['name'] for index in inspect(legacy_engine).get_indexes('extension_imports')}
+    assert 'ix_extension_import_user_set' in indexes
 
 
 def test_web_bootstrap_migrates_local_edits_after_extension_seed(library):
@@ -174,3 +208,243 @@ def test_corrupt_target_is_not_overwritten(library):
     assert response.status_code == 409
     with SessionLocal() as db:
         assert db.get(StudySet, ('corrupt', uid)).cards == 'not-json'
+
+
+def test_sync_data_returns_revision_for_corrupt_set_instead_of_409(library):
+    client, headers, uid = library
+    with SessionLocal() as db:
+        db.add(StudySet(id='corrupt-sync', user_id=uid, title='Keep', cards='not-json'))
+        db.commit()
+
+    response = client.get('/api/sync/data', headers=headers)
+    assert response.status_code == 200
+    payload = response.json()
+    corrupt = next(s for s in payload['sets'] if s['id'] == 'corrupt-sync')
+    assert corrupt['cards'] == []
+    assert payload['setRevisions']['corrupt-sync']
+
+
+def _capture_study_set_queries(fn):
+    from sqlalchemy import event
+    from database import engine
+
+    queries = []
+
+    def before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+        normalized = statement.lstrip().upper()
+        if normalized.startswith('SELECT') and 'study_sets' in statement.lower():
+            queries.append(statement)
+
+    event.listen(engine, 'before_cursor_execute', before_cursor_execute)
+    try:
+        return fn(), queries
+    finally:
+        event.remove(engine, 'before_cursor_execute', before_cursor_execute)
+
+
+def test_import_stats_empty_imports_skips_study_set_query(library):
+    from services.default_library import import_stats
+
+    _, _, uid = library
+    with SessionLocal() as db:
+        db.add(StudySet(id='unused-set', user_id=uid, title='Unused', cards='not-json'))
+        db.commit()
+
+        stats, queries = _capture_study_set_queries(lambda: import_stats(db, uid))
+        assert stats['todayAdded'] == 0
+        assert stats['retained'] == 0
+        assert queries == []
+
+
+def test_import_stats_backfills_legacy_rows_once_and_skips_second_full_scan(library):
+    from models import ExtensionImport
+    from services.default_library import import_stats
+
+    _, _, uid = library
+    now = datetime(2026, 11, 14, 18, tzinfo=timezone.utc)
+    with SessionLocal() as db:
+        db.add_all([
+            StudySet(id='legacy-live-set', user_id=uid, title='Live', cards=json.dumps([{'id': 'legacy-live'}])),
+            StudySet(id='unrelated-set', user_id=uid, title='Unrelated', cards='[]'),
+            ExtensionImport(user_id=uid, card_id='legacy-live', set_id=None, created_at=now),
+            ExtensionImport(user_id=uid, card_id='legacy-deleted', set_id=None, created_at=now),
+        ])
+        db.commit()
+        first = import_stats(db, uid, now)
+        assert first['todayAdded'] == 2
+        assert first['retained'] == 1
+
+    with SessionLocal() as db:
+        rows = {r.card_id: r.set_id for r in db.query(ExtensionImport).filter_by(user_id=uid).all()}
+        assert rows == {'legacy-live': 'legacy-live-set', 'legacy-deleted': ''}
+        unrelated = db.get(StudySet, ('unrelated-set', uid))
+        unrelated.cards = 'not-json'
+        db.commit()
+
+    with SessionLocal() as db:
+        second, queries = _capture_study_set_queries(lambda: import_stats(db, uid, now))
+        assert second['todayAdded'] == 2
+        assert second['retained'] == 1
+        assert len(queries) == 1
+
+
+def test_import_stats_with_only_orphaned_backfilled_rows_skips_study_sets_query(library):
+    from models import ExtensionImport
+    from services.default_library import import_stats
+
+    _, _, uid = library
+    now = datetime(2026, 11, 14, 18, tzinfo=timezone.utc)
+    with SessionLocal() as db:
+        db.add_all([
+            StudySet(id='other-set', user_id=uid, title='Other', cards='[]'),
+            ExtensionImport(user_id=uid, card_id='gone-card', set_id=None, created_at=now),
+        ])
+        db.commit()
+        first = import_stats(db, uid, now)
+        assert first['todayAdded'] == 1
+        assert first['retained'] == 0
+
+    with SessionLocal() as db:
+        other = db.get(StudySet, ('other-set', uid))
+        other.cards = 'not-json'
+        db.commit()
+
+    with SessionLocal() as db:
+        second, queries = _capture_study_set_queries(lambda: import_stats(db, uid, now))
+        assert second['todayAdded'] == 1
+        assert second['retained'] == 0
+        assert queries == []
+
+
+def test_extension_sets_reuses_preloaded_sets_without_second_study_set_query(library):
+    from models import ExtensionImport
+
+    client, headers, uid = library
+    with SessionLocal() as db:
+        db.add_all([
+            StudySet(id='set-extension-import', user_id=uid, title='import', cards=json.dumps([{'id': 'c1'}])),
+            StudySet(id='set-other', user_id=uid, title='Other', cards='[]'),
+            ExtensionImport(user_id=uid, card_id='c1', set_id=None),
+        ])
+        db.commit()
+
+    res1, queries1 = _capture_study_set_queries(lambda: client.get('/api/extension/sets', headers=headers))
+    assert res1.status_code == 200
+    assert res1.json()['stats']['retained'] == 1
+    assert len(queries1) == 1
+
+    with SessionLocal() as db:
+        row = db.query(ExtensionImport).filter_by(user_id=uid, card_id='c1').one()
+        assert row.set_id == 'set-extension-import'
+        other = db.get(StudySet, ('set-other', uid))
+        other.cards = 'not-json'
+        db.commit()
+
+    res2, queries2 = _capture_study_set_queries(lambda: client.get('/api/extension/sets', headers=headers))
+    assert res2.status_code == 200
+    assert res2.json()['stats']['retained'] == 1
+    assert len(queries2) == 1
+
+
+def test_extension_card_save_reuses_in_memory_cards_and_reflects_db_mutations(library):
+    client, headers, uid = library
+    first = client.post('/api/extension/cards', headers=headers, json={'term': 'alpha', 'definition': 'mot'}).json()
+    assert first['stats']['retained'] == 1
+
+    second_res, queries = _capture_study_set_queries(
+        lambda: client.post('/api/extension/cards', headers=headers, json={'set_id': first['setId'], 'term': 'beta', 'definition': 'hai'})
+    )
+    assert second_res.status_code == 200
+    second = second_res.json()
+    assert second['stats']['retained'] == 2
+    assert len(queries) == 1
+
+    with SessionLocal() as db:
+        target = db.get(StudySet, (first['setId'], uid))
+        target.cards = '[]'
+        db.commit()
+
+    after_mutation = client.get('/api/extension/sets', headers=headers).json()
+    assert after_mutation['stats']['retained'] == 0
+
+
+def test_import_stats_skips_reparsing_unchanged_cards_and_updates_on_db_edit(library, monkeypatch):
+    from models import ExtensionImport
+    from services import default_library
+
+    _, _, uid = library
+    now = datetime(2026, 11, 14, 18, tzinfo=timezone.utc)
+    with SessionLocal() as db:
+        db.add_all([
+            StudySet(id='cached-set', user_id=uid, title='Cached', cards=json.dumps([{'id': 'k1'}])),
+            ExtensionImport(user_id=uid, card_id='k1', set_id='cached-set', created_at=now),
+        ])
+        db.commit()
+
+    cache_fn = getattr(default_library, '_card_ids_from_json', None)
+    if cache_fn is not None:
+        cache_fn.cache_clear()
+    parse_calls = 0
+    original_read_list = default_library.read_list
+
+    def counting_read_list(value):
+        nonlocal parse_calls
+        parse_calls += 1
+        return original_read_list(value)
+
+    monkeypatch.setattr(default_library, 'read_list', counting_read_list)
+
+    with SessionLocal() as db:
+        first, queries = _capture_study_set_queries(lambda: default_library.import_stats(db, uid, now))
+        assert first['retained'] == 1
+        assert parse_calls == 1
+        assert len(queries) == 1
+        assert 'study_sets.title' not in queries[0].lower()
+
+    with SessionLocal() as db:
+        second = default_library.import_stats(db, uid, now)
+        assert second['retained'] == 1
+        assert parse_calls == 1
+
+    with SessionLocal() as db:
+        s = db.get(StudySet, ('cached-set', uid))
+        s.cards = '[]'
+        db.commit()
+
+    with SessionLocal() as db:
+        third = default_library.import_stats(db, uid, now)
+        assert third['retained'] == 0
+        assert parse_calls == 2
+
+
+def test_extension_card_save_with_multiple_imported_sets_queries_only_missing_set(library):
+    from models import ExtensionImport
+
+    client, headers, uid = library
+    with SessionLocal() as db:
+        db.add_all([
+            StudySet(id='set-main', user_id=uid, title='Main', cards='[]'),
+            StudySet(id='set-other-imported', user_id=uid, title='Other Imported', cards=json.dumps([{'id': 'other-1'}])),
+            StudySet(id='set-unrelated-corrupt', user_id=uid, title='Unrelated', cards='not-json'),
+            ExtensionImport(user_id=uid, card_id='other-1', set_id='set-other-imported'),
+        ])
+        db.commit()
+
+    res, queries = _capture_study_set_queries(
+        lambda: client.post('/api/extension/cards', headers=headers, json={'set_id': 'set-main', 'term': 'gamma', 'definition': 'ba'})
+    )
+    assert res.status_code == 200
+    assert res.json()['stats']['retained'] == 2
+    # 1 SELECT in add_extension_card (db.get) + 1 column-only SELECT for 'set-other-imported' in import_stats
+    assert len(queries) == 2
+    assert 'study_sets.id in' in queries[1].lower()
+    assert 'study_sets.title' not in queries[1].lower()
+
+    with SessionLocal() as db:
+        other = db.get(StudySet, ('set-other-imported', uid))
+        other.cards = '[]'
+        db.commit()
+
+    res2 = client.post('/api/extension/cards', headers=headers, json={'set_id': 'set-main', 'term': 'delta', 'definition': 'bon'})
+    assert res2.status_code == 200
+    assert res2.json()['stats']['retained'] == 2

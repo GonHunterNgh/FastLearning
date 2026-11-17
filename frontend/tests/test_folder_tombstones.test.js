@@ -41,6 +41,20 @@ test('Storage folder tombstones: add, get, unmark deleted folder ids', () => {
   assert.deepEqual(getDeletedFolderIds(), ['folder-abc']);
 });
 
+test('Legacy global tombstones migrate only to the guest partition', async () => {
+  localStorage.clear();
+  localStorage.setItem('quizlet_deleted_set_ids_v1', JSON.stringify(['legacy-set']));
+  localStorage.setItem(STORAGE_KEY_DELETED_FOLDERS, JSON.stringify(['legacy-folder']));
+
+  const storageModule = await import('../src/services/storage.js');
+  assert.deepEqual(storageModule.getDeletedSetIds('guest'), ['legacy-set']);
+  assert.deepEqual(storageModule.getDeletedFolderIds('guest'), ['legacy-folder']);
+
+  localStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 'user-b' }));
+  assert.deepEqual(storageModule.getDeletedSetIds('user-b'), []);
+  assert.deepEqual(storageModule.getDeletedFolderIds('user-b'), []);
+});
+
 test('getFolders and saveFolders strictly exclude deleted folders to prevent resurrection', () => {
   localStorage.removeItem(STORAGE_KEY_DELETED_FOLDERS);
   addDeletedFolderId('folder-deleted-1');

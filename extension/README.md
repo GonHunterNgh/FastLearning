@@ -2,7 +2,7 @@
 
 Bôi đen từ tiếng Anh trên bất kỳ trang web nào (kể cả trong file PDF) để tra nhanh IPA/nghĩa tiếng Việt và lưu thẳng vào bộ từ QuizFast của bạn.
 
-> Trạng thái: **v1.6.1**. Tra từ không cần đăng nhập; kết nối tài khoản để lưu. Mặc định lưu một chạm vào bộ **import** trong thư mục **import từ extension**. Hiển thị đủ ba bộ mẫu của tài khoản, số từ thêm hôm nay và số thẻ import còn lưu. Có nút **Ôn bộ vừa lưu** và **Hôm nay ôn gì?**. Khi nguồn từ điển gián đoạn, vẫn thử dịch nghĩa và báo rõ nếu chưa có phiên âm.
+> Trạng thái: **v1.6.2**. Tra từ không cần đăng nhập; kết nối tài khoản để lưu. Mặc định lưu một chạm vào bộ **import** trong thư mục **import từ extension**. Hiển thị đủ ba bộ mẫu của tài khoản, số từ thêm hôm nay và số thẻ import còn lưu. Có nút **Ôn bộ vừa lưu** và **Hôm nay ôn gì?**. Khi nguồn từ điển gián đoạn, vẫn thử dịch nghĩa và báo rõ nếu chưa có phiên âm.
 
 ## Cách dùng
 
@@ -25,7 +25,7 @@ Khi cập nhật extension: giải nén gói mới, tải lại tiện ích tron
 - **Quyền hạn tối thiểu (Manifest V3):** Extension chỉ yêu cầu `storage`, `contextMenus`, `notifications`. Quyền truy cập mạng giới hạn ở các nguồn từ điển/dịch công khai và máy chủ chính thức `https://quizfast.nntz.tech/*`. Đã loại bỏ hoàn toàn quyền `cookies`, `tabs`, `scripting` và các origin phát triển nội bộ khỏi manifest công khai.
 - **Bảo mật phiên đăng nhập:** Extension chỉ chấp nhận và lưu trữ token chuyên biệt dành riêng cho extension (`purpose: "extension"`, hết hạn 90 ngày) cấp qua pairing/quick-token từ máy chủ. Extension không bao giờ lưu trữ token web đầy đủ (`qfDetectedWebToken`/`qfToken` dạng web token) vào bộ nhớ cục bộ, không sao chép cookie mirror (và tự động xóa cookie cũ khi chạy trên trang).
 - **Xác thực thông điệp & cách ly ngữ cảnh:** Mọi hành động nhạy cảm trong extension đều kiểm tra định danh sender (`chrome.runtime.id`), URL nội bộ extension và chỉ chấp nhận đồng bộ tài khoản từ trang chính thức ở top frame. Ngắt kết nối trên web tự động thu dọn phiên kết nối tương ứng trong extension.
-- **Âm thanh đa tầng & giới hạn dịch vụ:** Sử dụng chuỗi phát âm 3 tầng: MP3 từ điển chuẩn -> Google TTS -> Web Speech API (giọng đọc trình duyệt). Trong đó Google TTS tầng 2 là giải pháp best-effort không có cam kết SLA; extension tự động ghi nhận số lượt lỗi cục bộ (không kèm bất kỳ thông tin từ ngữ, URL hay token nào) và tự động rơi về Web Speech API nếu bị gián đoạn. Không sử dụng các API trả phí.
+- **Âm thanh đa tầng & giới hạn dịch vụ:** Sử dụng chuỗi phát âm 3 tầng: MP3 từ điển chuẩn -> QuizFast `/api/tts` với giọng `en-GB-SoniaNeural` -> Web Speech API (giọng đọc trình duyệt). Máy chủ áp dụng cache audio và rate limit cho fallback chính thức; extension chỉ ghi nhận số lượt lỗi cục bộ, không kèm từ ngữ, URL hay token.
 - Extension không thu thập lịch sử duyệt web hay dữ liệu cá nhân ngoài các từ bạn chọn lưu.
 
 ## Giới hạn hiện tại

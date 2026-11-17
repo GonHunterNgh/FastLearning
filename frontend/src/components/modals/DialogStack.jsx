@@ -103,11 +103,12 @@ export default function DialogStack({
         switch (modalId) {
           case MODAL_IDS.HELP:
             return (
-              <HelpModal
-                key={modalId}
-                {...mergedProps}
-                onSelectMode={mergedProps.onSelectMode}
-              />
+              <Suspense key={modalId} fallback={null}>
+                <HelpModal
+                  {...mergedProps}
+                  onSelectMode={mergedProps.onSelectMode}
+                />
+              </Suspense>
             );
 
           case MODAL_IDS.REMINDER_ONBOARDING:

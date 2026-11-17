@@ -36,22 +36,24 @@ _revoked_tokens: set = set()
 
 def revoke_token(token: str, db: Optional[Session] = None) -> None:
     """Add a token to the revocation list and persist to database."""
-    _revoked_tokens.add(token)
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
     except Exception:
+        # Keep the previous best-effort behavior for malformed/expired tokens:
+        # there is no durable JTI to persist, but this process must still stop
+        # accepting the exact token string.
+        _revoked_tokens.add(token)
         return
-    try:
-        jti = payload.get("jti")
-        sub = payload.get("sub")
-        exp = payload.get("exp")
-        if jti:
-            _revoked_tokens.add(jti)
-        if jti and sub and exp:
-            from database import SessionLocal
-            from models import RevokedToken
-            close_db = False
-            target_db = db
+
+    jti = payload.get("jti")
+    sub = payload.get("sub")
+    exp = payload.get("exp")
+    if jti and sub and exp:
+        from database import SessionLocal
+        from models import RevokedToken
+        close_db = False
+        target_db = db
+        try:
             if target_db is None:
                 target_db = SessionLocal()
                 close_db = True
@@ -67,15 +69,23 @@ def revoke_token(token: str, db: Optional[Session] = None) -> None:
             except Exception:
                 target_db.rollback()
                 raise
-            finally:
-                if close_db:
-                    target_db.close()
-    except Exception as e:
-        logger.warning("Failed to persist revoked token to db: %s", type(e).__name__)
-        raise HTTPException(
-            status_code=503,
-            detail="Unable to persist token revocation. Please try again.",
-        ) from None
+        except Exception as e:
+            logger.warning("Failed to persist revoked token to db: %s", type(e).__name__)
+            raise HTTPException(
+                status_code=503,
+                detail="Unable to persist token revocation. Please try again.",
+            ) from None
+        finally:
+            if close_db:
+                target_db.close()
+
+        # Publish in-memory state only after durable persistence succeeds. A
+        # failed logout therefore leaves every worker consistent with the DB.
+        _revoked_tokens.add(token)
+        _revoked_tokens.add(jti)
+        return
+
+    _revoked_tokens.add(token)
 
 def is_token_revoked(token: str, db: Optional[Session] = None) -> bool:
     """Check if a token has been revoked in-memory or in database.

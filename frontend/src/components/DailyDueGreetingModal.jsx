@@ -37,10 +37,14 @@ export default function DailyDueGreetingModal({
 }) {
   const [notificationState, setNotificationState] = useState(() => getNotificationPermission());
   const [isRequestingNotif, setIsRequestingNotif] = useState(false);
+  const [showAllOtherSets, setShowAllOtherSets] = useState(false);
 
   useModalGuards(isOpen, onClose);
 
   if (!isOpen) return null;
+
+  const otherDueSets = dueSets.slice(1);
+  const visibleOtherSets = showAllOtherSets ? otherDueSets : otherDueSets.slice(0, 3);
 
   // Số từ đã được App lọc sẵn theo hạn mức từ mới của tài khoản, nên hiển thị đúng thực tế.
   const totalReviewDueCount = dueSets.reduce((sum, s) => sum + (s.reviewDueCount || 0), 0);
@@ -140,10 +144,10 @@ export default function DailyDueGreetingModal({
           >
             <div style={{ textAlign: 'center', borderRight: '1px solid var(--border-color)' }}>
               <div style={{ fontSize: 11, color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>
-                Học phần tới hạn
+                Học phần hôm nay
               </div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--accent-red)', marginTop: 2 }}>
-                {dueSets.length} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>bộ tới hạn</span>
+              <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', marginTop: 2 }}>
+                {dueSets.length} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>bộ sẵn sàng</span>
               </div>
             </div>
 
@@ -216,13 +220,13 @@ export default function DailyDueGreetingModal({
           )}
 
           {/* List of other due sets */}
-          {dueSets.length > 1 && (
+          {otherDueSets.length > 0 && (
             <div className="daily-other-sets-container">
               <div className="daily-other-sets-title">
-                Hoặc chọn học các bộ khác tới hạn ({dueSets.length - 1} bộ):
+                Hoặc chọn học các bộ khác tới hạn ({otherDueSets.length} bộ):
               </div>
-              <div className="daily-other-sets-list">
-                {dueSets.slice(1).map((s) => (
+              <div className={`daily-other-sets-list${showAllOtherSets ? ' daily-other-sets-list--expanded' : ''}`}>
+                {visibleOtherSets.map((s) => (
                   <div
                     key={s.id}
                     className="daily-other-set-item"
@@ -251,6 +255,24 @@ export default function DailyDueGreetingModal({
                   </div>
                 ))}
               </div>
+              {otherDueSets.length > 3 && (
+                <button
+                  type="button"
+                  className="btn btn-ghost daily-other-sets-toggle"
+                  onClick={() => setShowAllOtherSets((prev) => !prev)}
+                  style={{
+                    width: '100%',
+                    marginTop: 8,
+                    padding: '8px 12px',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: 'var(--text-secondary)',
+                    minHeight: 40,
+                  }}
+                >
+                  {showAllOtherSets ? 'Thu gọn danh sách' : `Xem thêm ${otherDueSets.length - 3} bộ khác`}
+                </button>
+              )}
             </div>
           )}
 

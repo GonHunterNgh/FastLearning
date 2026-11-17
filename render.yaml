@@ -6,12 +6,20 @@ services:
     plan: free
     healthCheckPath: /api/health
     buildCommand: "./build.sh"
-    startCommand: "uvicorn main:app --app-dir backend --host 0.0.0.0 --port $PORT --loop uvloop --http httptools --limit-concurrency 300 --timeout-keep-alive 10 --proxy-headers --forwarded-allow-ips='*'"
+    # Render's internal ingress proxy uses private RFC1918/CGNAT ranges, so scope
+    # trust via FORWARDED_ALLOW_IPS below (never "*"). VPS deployments must still
+    # override this with 127.0.0.1 on the systemd service before enabling --proxy-headers.
+    startCommand: >-
+      uvicorn main:app --app-dir backend --host 0.0.0.0 --port $PORT --loop uvloop --http httptools --limit-concurrency 300 --timeout-keep-alive 10 --proxy-headers --forwarded-allow-ips="${FORWARDED_ALLOW_IPS}"
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.0
       - key: NODE_VERSION
         value: 22.23.4
+      - key: FORWARDED_ALLOW_IPS
+        # Trust ONLY loopback + RFC1918/CGNAT private proxy networks (Render ingress).
+        # Never use "*"; VPS systemd services should still use 127.0.0.1 directly.
+        value: "127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10"
       - key: SPEECH_KEY
         sync: false
       - key: SPEECH_REGION

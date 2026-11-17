@@ -3,14 +3,32 @@ import json
 
 from fastapi import HTTPException
 from models import ExtensionImport, Folder, StudySet
-from services.default_library import read_list
+
+
+def _revision_list(value):
+    """Decode a list for sync metadata without turning a corrupt row into 409.
+
+    A corrupt JSON value still gets a deterministic revision, so a client can
+    observe and explicitly replace that row while unrelated library reads keep
+    working. The strict ``read_list`` contract remains on write paths.
+    """
+    raw = value or '[]'
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        marker = hashlib.sha256(str(raw).encode('utf-8')).hexdigest()
+        return {'__invalid_json__': marker}
+    if not isinstance(parsed, list):
+        marker = hashlib.sha256(json.dumps(parsed, ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()
+        return {'__invalid_list__': marker}
+    return parsed
 
 
 def revision(row):
     if isinstance(row, StudySet):
-        value = [row.title, row.description or '', read_list(row.cards), bool(row.is_shared)]
+        value = [row.title, row.description or '', _revision_list(row.cards), bool(row.is_shared)]
     else:
-        value = [row.name, row.color or '', read_list(row.set_ids)]
+        value = [row.name, row.color or '', _revision_list(row.set_ids)]
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
@@ -25,8 +43,14 @@ def guard_revisions(db, user_id, payload):
     sets = {s.id: s for s in db.query(StudySet).filter_by(user_id=user_id)}
     folders = {f.id: f for f in db.query(Folder).filter_by(user_id=user_id)}
     imported = {str(r.card_id) for r in db.query(ExtensionImport).filter_by(user_id=user_id)}
-    protected_sets = {s.id for s in sets.values() if any(isinstance(c, dict) and str(c.get('id')) in imported for c in read_list(s.cards))}
-    protected_folders = {f.id for f in folders.values() if protected_sets.intersection(read_list(f.set_ids))}
+    def safe_list(value):
+        parsed = _revision_list(value)
+        return parsed if isinstance(parsed, list) else []
+
+    protected_sets = {s.id for s in sets.values() if any(
+        isinstance(c, dict) and str(c.get('id')) in imported for c in safe_list(s.cards)
+    )}
+    protected_folders = {f.id for f in folders.values() if protected_sets.intersection(safe_list(f.set_ids))}
     conflicts = []
     for rows, changed, deleted, expected, protected in [
         (sets, payload.sets, payload.deleted_set_ids, payload.expectedSetRevisions, protected_sets),

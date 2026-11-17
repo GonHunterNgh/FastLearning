@@ -117,6 +117,8 @@ graph TD
 │   │   ├── activity_service.py            # Quản lý chuỗi ngày học Streak (GMT+7) và nhật ký hoạt động
 │   │   ├── ai_service.py                  # Kết nối LLM bóc tách JSON chống markdown code fence
 │   │   ├── audio_serve.py                 # Stream âm thanh với hỗ trợ X-Accel-Redirect Nginx
+│   │   ├── content_security_policy.py     # Mô đun thành phần hệ thống
+│   │   ├── default_library.py             # Mô đun thành phần hệ thống
 │   │   ├── dictionary_service.py          # Tra cứu từ điển và phát âm phụ trợ
 │   │   ├── email_service.py               # Gửi email duyệt thành viên & thông báo qua Brevo SMTP
 │   │   ├── image_service.py               # Upload & xử lý ảnh chụp màn hình báo lỗi
@@ -127,6 +129,7 @@ graph TD
 │   │   ├── quizlet_scraper.py             # Cào Quizlet: urllib thử nhanh -> Playwright headless trích xuất __NEXT_DATA__
 │   │   ├── render_queue.py                # Quản lý hàng đợi render farm âm thanh
 │   │   ├── sheet_service.py               # Parser Google Sheets kèm bộ lọc kiểm tra host chống SSRF
+│   │   ├── sync_revision.py               # Mô đun thành phần hệ thống
 │   │   ├── tts_service.py                 # Azure Speech SSML, Disk Cache MD5 atomic write
 │   │   ├── voice_slots.py                 # Danh mục canonical giọng đọc local + Azure fallback Sonia
 │   │
@@ -209,6 +212,7 @@ graph TD
 │           ├── dictionaryService.js           # Tra cứu nghĩa từ điển phụ trợ bên thứ ba
 │           ├── exampleMatcher.js              # Thuật toán khớp câu ví dụ phù hợp ngữ cảnh từ vựng
 │           ├── exportFolderEngine.js          # Tiện ích xuất nhập thư mục và phân loại
+│           ├── extensionLaunch.js             # Mô đun thành phần hệ thống
 │           ├── importParser.js                # Bộ phân tích cú pháp dữ liệu nhập vào từ text và CSV
 │           ├── indexedDbStore.js              # Wrapper thao tác IndexedDB lưu trữ tập tin và dữ liệu lớn
 │           ├── installPrompt.js               # Quản lý sự kiện beforeinstallprompt PWA
@@ -228,6 +232,7 @@ graph TD
 │           ├── storage.js                     # Quản lý dữ liệu LocalStorage & F5 session persistence
 │           ├── storageAdapter.js              # Adapter đồng nhất tầng lưu trữ giữa LocalStorage và Cloud
 │           ├── streakService.js               # Tính chuỗi ngày học liên tục (Streak) theo GMT+7
+│           ├── studyPreferences.js            # Mô đun thành phần hệ thống
 │           ├── syncDiff.js                    # So sánh và phát hiện xung đột dữ liệu đồng bộ đám mây
 │           ├── termParser.js                  # Tách loại từ (n, v, adj), bóc tách text thô gửi lên TTS
 │           ├── toast.js                       # Bộ phát sự kiện hiển thị thông báo Toast nhanh

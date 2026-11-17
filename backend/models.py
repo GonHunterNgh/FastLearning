@@ -50,11 +50,17 @@ class StudyPreference(Base):
 
 class ExtensionImport(Base):
     __tablename__ = 'extension_imports'
-    __table_args__ = (UniqueConstraint('user_id', 'card_id'), Index('ix_extension_import_user_date', 'user_id', 'created_at'))
+    __table_args__ = (
+        UniqueConstraint('user_id', 'card_id'),
+        Index('ix_extension_import_user_date', 'user_id', 'created_at'),
+        Index('ix_extension_import_user_set', 'user_id', 'set_id'),
+    )
 
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
     card_id = Column(String(100), nullable=False)
+    # Nullable for imports created before the set-aware stats migration.
+    set_id = Column(String(100), nullable=True)
     created_at = Column(DateTime, default=utcnow, nullable=False)
     user = relationship('User', back_populates='extension_imports')
 

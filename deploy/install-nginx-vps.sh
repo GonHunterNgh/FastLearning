@@ -4,6 +4,8 @@
 # Tự động sao lưu, kiểm tra cú pháp và rollback an toàn nếu gặp lỗi.
 # Chạy script này trên VPS bằng quyền root hoặc sudo:
 #   sudo bash deploy/install-nginx-vps.sh
+# Kiểm tra chỉ đọc (read-only) cấu hình Nginx đang active:
+#   bash deploy/install-nginx-vps.sh --verify
 # ==============================================================================
 
 set -Eeuo pipefail
@@ -23,6 +25,52 @@ NGINX_BIN="${NGINX_BIN:-nginx}"
 
 SSL_CERT_PATH="${SSL_CERT_PATH:-/etc/letsencrypt/live/quizfast.nntz.tech/fullchain.pem}"
 SSL_KEY_PATH="${SSL_KEY_PATH:-/etc/letsencrypt/live/quizfast.nntz.tech/privkey.pem}"
+
+verify_nginx_config() {
+    local target_conf=""
+    local enabled_conf="${NGINX_SITES_ENABLED}/quizfast"
+
+    if [ -e "${enabled_conf}" ]; then
+        target_conf="${enabled_conf}"
+    elif [ -L "${enabled_conf}" ]; then
+        echo "❌ Symlink ${enabled_conf} trỏ tới file không tồn tại." >&2
+        return 1
+    elif [ -f "${NGINX_CONF_DEST}" ]; then
+        target_conf="${NGINX_CONF_DEST}"
+    else
+        echo "❌ Không tìm thấy cấu hình Nginx active tại ${enabled_conf} hoặc ${NGINX_CONF_DEST}." >&2
+        return 1
+    fi
+
+    local failed=0
+    if ! grep -Eq '^[[:space:]]*proxy_set_header[[:space:]]+CF-Connecting-IP[[:space:]]+"";' "${target_conf}"; then
+        echo "❌ Thiếu directive chống spoof: proxy_set_header CF-Connecting-IP \"\"; trong ${target_conf}" >&2
+        failed=1
+    fi
+
+    if ! grep -Eq '^[[:space:]]*include[[:space:]]+.*cloudflare-real-ip\.conf;' "${target_conf}"; then
+        echo "❌ Thiếu include snippet cloudflare-real-ip.conf trong ${target_conf}" >&2
+        failed=1
+    fi
+
+    if [ "${failed}" -ne 0 ]; then
+        return 1
+    fi
+
+    echo "✅ Xác minh Nginx hợp lệ (${target_conf}): có CF-Connecting-IP strip và cloudflare-real-ip.conf."
+    return 0
+}
+
+if [ "${1:-}" = "--verify" ]; then
+    if verify_nginx_config; then
+        exit 0
+    else
+        exit 1
+    fi
+elif [ "$#" -gt 0 ]; then
+    echo "Usage: bash deploy/install-nginx-vps.sh [--verify]" >&2
+    exit 2
+fi
 
 HAVE_BACKUP=0
 BACKUP_PATH=""
@@ -134,6 +182,14 @@ if ! "${SYSTEMCTL}" reload nginx 2>/dev/null && ! "${SYSTEMCTL}" restart nginx 2
     echo "❌ Không thể reload hoặc restart Nginx!"
     rollback
     exit 12
+fi
+
+# 9. Xác minh cấu hình active sau khi reload (Mục 6)
+echo "🔎 Xác minh cấu hình Nginx active..."
+if ! verify_nginx_config; then
+    echo "❌ Xác minh cấu hình Nginx active thất bại!"
+    rollback
+    exit 13
 fi
 
 # Hủy trap rollback khi đã hoàn tất thành công và dọn dẹp backup tạm của default site
