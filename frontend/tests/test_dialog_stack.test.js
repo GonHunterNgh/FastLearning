@@ -87,3 +87,20 @@ test('useModal startup modal priority queue resolves in priority order', async (
 
   assert.equal(stack.popNextStartup(), null, 'Hàng đợi rỗng trả về null');
 });
+
+test('DialogStack wraps lazy HelpModal inside Suspense to prevent React error #426 on synchronous open', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const dialogStackPath = path.resolve(import.meta.dirname, '../src/components/modals/DialogStack.jsx');
+  const source = fs.readFileSync(dialogStackPath, 'utf8');
+
+  // HelpModal is registered via React.lazy in modalRegistry.js; rendering it without Suspense
+  // throws Minified React error #426 when opened from a synchronous click handler.
+  const helpCaseMatch = source.match(/case\s+MODAL_IDS\.HELP\s*:[\s\S]*?(?=case\s+MODAL_IDS\.|default\s*:)/);
+  assert.ok(helpCaseMatch, 'DialogStack must handle MODAL_IDS.HELP');
+  assert.match(
+    helpCaseMatch[0],
+    /<Suspense\b[\s\S]*?<HelpModal\b[\s\S]*?<\/Suspense>/,
+    'MODAL_IDS.HELP branch in DialogStack must wrap <HelpModal /> in <Suspense>'
+  );
+});
