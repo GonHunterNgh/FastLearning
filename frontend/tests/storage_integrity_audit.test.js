@@ -836,14 +836,14 @@ test('Storage Integrity & Account Isolation Audit Test Suite', async (suite) => 
     const s2 = await getSetsAsync('u1');
     await updateCardSRSAsync(s2, 'set-1', 'c3', { level: 3 }, 'u1');
 
-    // Verify journal is compacted to only set-1 (c1, c3) and set-2 (c2)
+    // Verify journal is compacted at the set level to only set-1 and set-2 (preserving full cards)
     const fallbackJournals = getPendingSetJournals('u1');
     assert.equal(fallbackJournals.length, 1);
     assert.deepEqual(fallbackJournals[0].operation.baseSets.map((s) => s.id).sort(), ['set-1', 'set-2']);
     assert.deepEqual(fallbackJournals[0].operation.nextSets.map((s) => s.id).sort(), ['set-1', 'set-2']);
     assert.deepEqual(
-      fallbackJournals[0].operation.baseSets.find((s) => s.id === 'set-1').cards.map((c) => c.id).sort(),
-      ['c1', 'c3'],
+      fallbackJournals[0].operation.baseSets.find((s) => s.id === 'set-1').cards.map((c) => c.id),
+      ['c1', 'c3', 'c4'],
     );
 
     // Restore IDB and apply concurrent edits from another tab on Set 3 and Set 1 c4

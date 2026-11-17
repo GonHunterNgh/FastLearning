@@ -91,146 +91,54 @@ function rowMap(items) {
   return map;
 }
 
-function propEqual(a, b, key) {
-  return Object.hasOwn(a, key) === Object.hasOwn(b, key) && sameValue(a[key], b[key]);
-}
-
-function copyProp(target, source, key) {
-  if (Object.hasOwn(source, key)) target[key] = structuredClone(source[key]);
-  else delete target[key];
-}
-
-function compactRowPair(before, after, isSet = true) {
-  if (!before && !after) return {};
-  if (!before) return { after: structuredClone(after) };
-  if (!after) return { before: structuredClone(before) };
-  if (sameContent(before, after, isSet)) return {};
-  if (!isSet) return { before: structuredClone(before), after: structuredClone(after) };
-  const { baseRows: deltaBaseCards, nextRows: deltaNextCards } = compactRowDeltas(
-    before.cards || [], after.cards || [], false,
-  );
-  const compactedBefore = structuredClone(before);
-  const compactedAfter = structuredClone(after);
-  if (Object.hasOwn(before, 'cards')) compactedBefore.cards = deltaBaseCards;
-  if (Object.hasOwn(after, 'cards')) compactedAfter.cards = deltaNextCards;
-  return sameContent(compactedBefore, compactedAfter, true)
-    ? {}
-    : { before: compactedBefore, after: compactedAfter };
-}
-
-function compactRowDeltas(baseRows, nextRows, isSet = true) {
-  const base = rowMap(baseRows), next = rowMap(nextRows);
+function compactSetDelta(baseSets, nextSets) {
+  const base = rowMap(baseSets), next = rowMap(nextSets);
   const deltaBase = [], deltaNext = [];
   for (const id of new Set([...base.keys(), ...next.keys()])) {
-    const pair = compactRowPair(base.get(id), next.get(id), isSet);
-    if (pair.before) deltaBase.push(pair.before);
-    if (pair.after) deltaNext.push(pair.after);
+    const before = base.get(id), after = next.get(id);
+    if (!before && !after) continue;
+    if (before && after && sameContent(before, after, true)) continue;
+    if (before) deltaBase.push(structuredClone(before));
+    if (after) deltaNext.push(structuredClone(after));
   }
-  return isSet ? { baseSets: deltaBase, nextSets: deltaNext } : { baseRows: deltaBase, nextRows: deltaNext };
+  return { baseSets: deltaBase, nextSets: deltaNext };
 }
 
-function compactSetDelta(baseSets, nextSets) {
-  return compactRowDeltas(baseSets, nextSets, true);
-}
-
-function applyRowDelta(baseRow, nextRow, targetRow, isSet = true) {
-  const updated = structuredClone(targetRow);
-  for (const key of new Set([...Object.keys(baseRow), ...Object.keys(nextRow)])) {
-    if (isSet && LOCAL_SET_FIELDS.has(key)) continue;
-    if (isSet && key === 'cards') {
-      const baseCards = rowMap(baseRow.cards || []), nextCards = rowMap(nextRow.cards || []);
-      const resultCards = rowMap(updated.cards || []);
-      for (const cardId of new Set([...baseCards.keys(), ...nextCards.keys()])) {
-        const bc = baseCards.get(cardId), ac = nextCards.get(cardId);
-        if (!bc) resultCards.set(cardId, structuredClone(ac));
-        else if (!ac) resultCards.delete(cardId);
-        else if (!sameValue(bc, ac)) {
-          const tc = resultCards.get(cardId);
-          resultCards.set(cardId, tc ? applyRowDelta(bc, ac, tc, false) : structuredClone(ac));
-        }
-      }
-      updated.cards = [...resultCards.values()];
-      continue;
-    }
-    if (propEqual(baseRow, nextRow, key)) continue;
-    copyProp(updated, nextRow, key);
-  }
-  return updated;
-}
-
-function mergeDeltaRow(pb, pn, qb, qn, isSet) {
-  const mergedBefore = structuredClone(pb);
-  const mergedAfter = structuredClone(qn);
-  for (const key of new Set([...Object.keys(pb), ...Object.keys(pn), ...Object.keys(qb), ...Object.keys(qn)])) {
-    if (isSet && LOCAL_SET_FIELDS.has(key)) continue;
-    if (isSet && key === 'cards') {
-      const { baseRows, nextRows } = composeRowDeltas(
-        pb.cards || [], pn.cards || [], qb.cards || [], qn.cards || [], false,
-      );
-      const pCardsChanged = Object.hasOwn(pb, 'cards') !== Object.hasOwn(pn, 'cards')
-        || !sameValue(pb.cards || [], pn.cards || []);
-      const qCardsChanged = Object.hasOwn(qb, 'cards') !== Object.hasOwn(qn, 'cards')
-        || !sameValue(qb.cards || [], qn.cards || []);
-      const hasBeforeCards = pCardsChanged ? Object.hasOwn(pb, 'cards') : Object.hasOwn(qb, 'cards');
-      const hasAfterCards = qCardsChanged ? Object.hasOwn(qn, 'cards') : Object.hasOwn(pn, 'cards');
-      if (hasBeforeCards || baseRows.length > 0) mergedBefore.cards = baseRows;
-      else delete mergedBefore.cards;
-      if (hasAfterCards || nextRows.length > 0) mergedAfter.cards = nextRows;
-      else delete mergedAfter.cards;
-      continue;
-    }
-    const pChanged = !propEqual(pb, pn, key);
-    const qChanged = !propEqual(qb, qn, key);
-    if (!pChanged && !qChanged) {
-      copyProp(mergedBefore, pb, key);
-      copyProp(mergedAfter, pb, key);
-    } else if (pChanged && !qChanged) {
-      copyProp(mergedBefore, pb, key);
-      copyProp(mergedAfter, pn, key);
-    } else if (!pChanged && qChanged) {
-      copyProp(mergedBefore, qb, key);
-      copyProp(mergedAfter, qn, key);
-    } else {
-      copyProp(mergedBefore, pb, key);
-      copyProp(mergedAfter, qn, key);
-    }
-  }
-  return { before: mergedBefore, after: mergedAfter };
-}
-
-function composeRowDeltas(prevBaseRows, prevNextRows, nextBaseRows, nextNextRows, isSet = true) {
-  const prevBase = rowMap(prevBaseRows), prevNext = rowMap(prevNextRows);
-  const nextBase = rowMap(nextBaseRows), nextNext = rowMap(nextNextRows);
-  const baseRows = [], nextRows = [];
-  const pushPair = (before, after) => {
-    const pair = compactRowPair(before, after, isSet);
-    if (pair.before) baseRows.push(pair.before);
-    if (pair.after) nextRows.push(pair.after);
-  };
+function composeSetDeltas(prevDelta, nextDelta) {
+  const prevBase = rowMap(prevDelta.baseSets), prevNext = rowMap(prevDelta.nextSets);
+  const nextBase = rowMap(nextDelta.baseSets), nextNext = rowMap(nextDelta.nextSets);
+  const baseSets = [], nextSets = [];
   for (const id of new Set([...prevBase.keys(), ...prevNext.keys(), ...nextBase.keys(), ...nextNext.keys()])) {
+    const inPrev = prevBase.has(id) || prevNext.has(id);
+    const inNext = nextBase.has(id) || nextNext.has(id);
     const pb = prevBase.get(id), pn = prevNext.get(id);
     const qb = nextBase.get(id), qn = nextNext.get(id);
-    if (!pb && !pn) {
-      pushPair(qb, qn);
-    } else if (!qb && !qn) {
-      pushPair(pb, pn);
-    } else if (!pb && pn) {
-      if (qb && !qn) continue;
-      pushPair(undefined, qb && qn ? applyRowDelta(qb, qn, pn, isSet) : qn);
-    } else if (pb && !pn) {
-      if (!qb && qn) pushPair(pb, qn);
-      else if (qb && !qn) pushPair(pb, undefined);
-      else pushPair(pb, qn);
-    } else if (qb && !qn) {
-      pushPair(applyRowDelta(pn, pb, qb, isSet), undefined);
-    } else if (qb && qn) {
-      const merged = mergeDeltaRow(pb, pn, qb, qn, isSet);
-      pushPair(merged.before, merged.after);
-    } else {
-      pushPair(pb, qn);
+    if (!inPrev) {
+      if (qb) baseSets.push(qb);
+      if (qn) nextSets.push(qn);
+      continue;
     }
+    if (!inNext) {
+      if (pb) baseSets.push(pb);
+      if (pn) nextSets.push(pn);
+      continue;
+    }
+    const before = pb;
+    let after;
+    if (!qn) {
+      after = undefined;
+    } else if (!pn || !qb) {
+      after = qn;
+    } else {
+      after = mergeSetChangeRows([qb], [qn], [pn], true)?.[0]
+        ?? overlayChosenChanges([qb], [qn], [pn], true)[0];
+    }
+    if (!before && !after) continue;
+    if (before && after && sameContent(before, after, true)) continue;
+    if (before) baseSets.push(structuredClone(before));
+    if (after) nextSets.push(structuredClone(after));
   }
-  return isSet ? { baseSets: baseRows, nextSets: nextRows } : { baseRows, nextRows };
+  return compactSetDelta(baseSets, nextSets);
 }
 
 function overlayChosenChanges(baseRows, nextRows, currentRows, isSet = true) {
@@ -286,16 +194,17 @@ async function applyOperation(operation, key) {
       if (!sets) throw contentConflict();
       localStorage.setItem(`quizfast_sets_u_${uid}`, JSON.stringify(sets));
       // Compact successful LS receipts under the owner lock: keep only touched
-      // set/card deltas composed from durable base to latest intent.
-      // Failed/conflicting intents stay separate for explicit recovery.
+      // set deltas composed from durable base to latest intent, preserving full
+      // card arrays per touched set. Failed/conflicting intents stay separate.
       const previousFallbacks = getPendingSetJournals(uid).filter((entry) =>
         entry.key !== key && entry.operation.fallback === true && entry.operation.conflict !== true);
       const composedPrevious = previousFallbacks.reduce(
-        (acc, entry) => composeRowDeltas(acc.baseSets, acc.nextSets, entry.operation.baseSets, entry.operation.nextSets, true),
+        (acc, entry) => composeSetDeltas(acc, entry.operation),
         { baseSets: [], nextSets: [] },
       );
-      const { baseSets: fallbackBaseSets, nextSets: fallbackNextSets } = composeRowDeltas(
-        composedPrevious.baseSets, composedPrevious.nextSets, baseSets, nextSets, true,
+      const { baseSets: fallbackBaseSets, nextSets: fallbackNextSets } = composeSetDeltas(
+        composedPrevious,
+        { baseSets, nextSets },
       );
       const fallback = {
         ...operation,
