@@ -338,11 +338,12 @@ test('greeting dismissal is per owner', () => {
   assert.match(appSource, /sessionStorage\.getItem\(greetingDismissedKey\(currentUser\.id\)\)/);
 });
 
-function loadGreetingModal() {
+function loadGreetingModal({ useStateHook } = {}) {
   const source = readFileSync(new URL('../src/components/DailyDueGreetingModal.jsx', import.meta.url), 'utf8');
   const code = esbuild.transformSync(source, { loader: 'jsx', format: 'cjs', jsx: 'automatic' }).code;
+  const reactModule = useStateHook ? { ...require('react'), useState: useStateHook } : require('react');
   const stubs = {
-    'react': require('react'),
+    'react': reactModule,
     'react/jsx-runtime': require('react/jsx-runtime'),
     'lucide-react': new Proxy({}, { get: () => (props) => React.createElement('span', props) }),
     '../services/notificationService': {
@@ -363,6 +364,21 @@ function loadGreetingModal() {
     module.exports
   );
   return module.exports.default;
+}
+
+function findButtonByText(node, text) {
+  if (!node || typeof node !== 'object') return null;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findButtonByText(child, text);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (node.type === 'button' && renderToStaticMarkup(node).includes(text)) {
+    return node;
+  }
+  return findButtonByText(node.props?.children, text);
 }
 
 test('greeting renders actual filtered counts, no hardcoded cap, honest empty state', () => {
@@ -394,4 +410,92 @@ test('greeting renders actual filtered counts, no hardcoded cap, honest empty st
   const empty = render({ dueSets: [], totalDueCount: 0, dailyNewLimit: 20 });
   assert.match(empty, /không còn từ cần ôn và chưa có từ mới nào được phân bổ/);
   assert.doesNotMatch(empty, /hoàn thành toàn bộ/);
+});
+
+test('DailyDueGreetingModal reduces pressure: calm colors and collapsed extra sets (>3)', () => {
+  globalThis.localStorage = memoryLocalStorage;
+  const slots = [];
+  let cursor = 0;
+  const useStateHook = (init) => {
+    const idx = cursor++;
+    if (!(idx in slots)) {
+      slots[idx] = typeof init === 'function' ? init() : init;
+    }
+    return [
+      slots[idx],
+      (next) => {
+        slots[idx] = typeof next === 'function' ? next(slots[idx]) : next;
+      },
+    ];
+  };
+
+  const Modal = loadGreetingModal();
+  const StatefulModal = loadGreetingModal({ useStateHook });
+  const dueSets = [
+    { id: 's0', title: 'Top Set', newCount: 2, reviewDueCount: 1, dueCount: 3, totalCards: 10 },
+    { id: 's1', title: 'Other Set 1', newCount: 1, reviewDueCount: 0, dueCount: 1, totalCards: 5 },
+    { id: 's2', title: 'Other Set 2', newCount: 1, reviewDueCount: 0, dueCount: 1, totalCards: 5 },
+    { id: 's3', title: 'Other Set 3', newCount: 1, reviewDueCount: 0, dueCount: 1, totalCards: 5 },
+    { id: 's4', title: 'Other Set 4', newCount: 1, reviewDueCount: 0, dueCount: 1, totalCards: 5 },
+    { id: 's5', title: 'Other Set 5', newCount: 1, reviewDueCount: 0, dueCount: 1, totalCards: 5 },
+  ];
+  const props = {
+    isOpen: true,
+    onClose: () => {},
+    dueSets,
+    topDueSet: dueSets[0],
+    totalDueCount: 8,
+    dailyNewLimit: 20,
+    introducedToday: 0,
+    streakData: { currentStreak: 0 },
+    onStartGlobalDue: () => {},
+    onStartSetDue: () => {},
+  };
+
+  const html = renderToStaticMarkup(React.createElement(Modal, props));
+  assert.doesNotMatch(html, /var\(--accent-red\)/, 'stats tile must not use red pressure color');
+  assert.doesNotMatch(html, /Học phần tới hạn|bộ tới hạn/, 'stats tile must use calm copy');
+
+  const cssSource = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
+  const featuredBadgeBlock = cssSource.match(/\.daily-featured-badge\s*\{[^}]+\}/)?.[0] || '';
+  const otherBadgeBlock = cssSource.match(/\.daily-other-set-badge\s*\{[^}]+\}/)?.[0] || '';
+  assert.doesNotMatch(featuredBadgeBlock, /var\(--accent-red\)/, '.daily-featured-badge must not use var(--accent-red)');
+  assert.doesNotMatch(otherBadgeBlock, /var\(--accent-red\)|255,\s*114,\s*91/, '.daily-other-set-badge must use calm neutral tone');
+
+  assert.match(html, /Other Set 1/);
+  assert.match(html, /Other Set 2/);
+  assert.match(html, /Other Set 3/);
+  assert.doesNotMatch(html, /Other Set 4/);
+  assert.doesNotMatch(html, /Other Set 5/);
+  assert.match(html, /Xem thêm 2 bộ khác/);
+
+  // Clicking toggle expands all sets and switches label to "Thu gọn danh sách", then collapses back
+  cursor = 0;
+  const collapsedTree = StatefulModal(props);
+  const expandBtn = findButtonByText(collapsedTree, 'Xem thêm 2 bộ khác');
+  assert.ok(expandBtn, 'must render expand toggle button');
+  expandBtn.props.onClick();
+
+  cursor = 0;
+  const expandedTree = StatefulModal(props);
+  const expandedHtml = renderToStaticMarkup(expandedTree);
+  assert.match(expandedHtml, /Other Set 4/);
+  assert.match(expandedHtml, /Other Set 5/);
+  assert.match(expandedHtml, /Thu gọn danh sách/);
+
+  const collapseBtn = findButtonByText(expandedTree, 'Thu gọn danh sách');
+  assert.ok(collapseBtn, 'must render collapse toggle button');
+  collapseBtn.props.onClick();
+
+  cursor = 0;
+  const recollapsedHtml = renderToStaticMarkup(StatefulModal(props));
+  assert.doesNotMatch(recollapsedHtml, /Other Set 4/);
+  assert.match(recollapsedHtml, /Xem thêm 2 bộ khác/);
+
+  // With <= 3 other sets (4 total), toggle button must not appear
+  const fourSetsHtml = renderToStaticMarkup(React.createElement(Modal, {
+    ...props,
+    dueSets: dueSets.slice(0, 4),
+  }));
+  assert.doesNotMatch(fourSetsHtml, /Xem thêm|Thu gọn danh sách/);
 });

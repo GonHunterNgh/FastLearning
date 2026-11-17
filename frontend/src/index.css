@@ -6098,7 +6098,7 @@ select:focus {
 }
 
 .daily-featured-badge {
-  color: var(--accent-red);
+  color: var(--text-primary);
   font-weight: 700;
 }
 
@@ -6153,6 +6153,11 @@ select:focus {
   padding-right: 4px;
 }
 
+.daily-other-sets-list--expanded {
+  max-height: none;
+  overflow-y: visible;
+}
+
 .daily-other-set-item {
   display: flex;
   align-items: center;
@@ -6188,8 +6193,8 @@ select:focus {
 .daily-other-set-badge {
   font-size: 12px;
   font-weight: 700;
-  color: var(--accent-red);
-  background: rgba(255, 114, 91, 0.12);
+  color: var(--text-secondary);
+  background: rgba(120, 130, 160, 0.14);
   padding: 2px 6px;
   border-radius: 4px;
 }
