@@ -363,3 +363,137 @@ def test_admin_toggle_role_revokes_old_token_local_voice():
         if sonia_disk.exists():
             sonia_disk.unlink()
 
+
+def test_clean_text_strips_br_and_ipa_slashes_preserves_normal_slashes():
+    assert clean_text_for_tts("hello<br>world") == "hello world"
+    assert clean_text_for_tts("hello<br/>world") == "hello world"
+    assert clean_text_for_tts("apple /ˈæp.əl/ (n)") == "apple"
+    assert clean_text_for_tts("fluid /ˈfluːɪd/ (n)") == "fluid"
+    assert clean_text_for_tts("and/or") == "and/or"
+    assert clean_text_for_tts("input/output") == "input/output"
+
+
+@pytest.mark.asyncio
+async def test_ssml_xml_lang_derived_from_voice_prefix(tmp_path, monkeypatch):
+    import services.tts_service as tts_mod
+
+    captured_ssml = []
+
+    class MockResponse:
+        status_code = 200
+        content = b"\xff\xf3mock_mp3"
+        text = "OK"
+
+    class MockClient:
+        is_closed = False
+
+        async def post(self, url, headers=None, content=None):
+            captured_ssml.append(content.decode("utf-8"))
+            return MockResponse()
+
+    monkeypatch.setattr(tts_mod, "get_shared_http_client", lambda: MockClient())
+
+    svc_server = TTSService(speech_key="mock_server_key", speech_region="eastus", cache_dir=tmp_path)
+    await svc_server.synthesize_speech("british", voice="en-GB-SoniaNeural")
+    assert "xml:lang='en-GB'" in captured_ssml[-1]
+    assert "xml:lang='en-US'" not in captured_ssml[-1]
+
+    svc_byok = TTSService(speech_key="custom_byok_key", speech_region="eastus", cache_dir=tmp_path)
+    await svc_byok.synthesize_speech("aussie", voice="en-AU-NatashaNeural")
+    assert "xml:lang='en-AU'" in captured_ssml[-1]
+    assert "xml:lang='en-US'" not in captured_ssml[-1]
+
+    await svc_server.synthesize_speech("american", voice="en-US-JennyNeural")
+    assert "xml:lang='en-US'" in captured_ssml[-1]
+
+
+def test_rate_limiter_auth_and_non_polluting_reserve(monkeypatch):
+    from fastapi.testclient import TestClient
+    from main import app
+    from middleware.rate_limiter import limiter
+    from database import SessionLocal
+    from auth import create_access_token
+    import models
+
+    limiter.reset()
+    # reserve_slots failure on new key must NOT pollute _requests or _key_windows
+    assert limiter.reserve_slots("unpolluted_new_key", 50, 45, 60) is None
+    assert "unpolluted_new_key" not in limiter._requests
+    assert "unpolluted_new_key" not in limiter._key_windows
+
+    # Authenticated /api/phonetics/batch preserves max(120, 60) = 120 req/min instead of halving to 60
+    db = SessionLocal()
+    try:
+        u = db.query(models.User).filter(models.User.username == "phonetics_cap_user").first()
+        if not u:
+            u = models.User(username="phonetics_cap_user", hashed_password="pw", role="user", is_approved=True, token_version=0)
+            db.add(u)
+            db.commit()
+            db.refresh(u)
+        tok = create_access_token({"sub": str(u.id), "username": u.username, "role": "user", "tv": 0})
+    finally:
+        db.close()
+
+    tc = TestClient(app)
+    headers = {"Authorization": f"Bearer {tok}", "X-Forwarded-For": "198.51.100.130"}
+    for i in range(65):
+        r = tc.post("/api/phonetics/batch", json={"terms": ["hello"]}, headers=headers)
+        assert r.status_code == 200, f"Req {i+1} unexpectedly blocked: {r.status_code} {r.text}"
+
+
+def test_revoked_or_demoted_admin_cannot_bypass_cached_playback_limit(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    from starlette.requests import Request
+    from database import SessionLocal
+    from auth import create_access_token, revoke_token
+    from middleware.rate_limiter import check_cached_playback_rate_limit, limiter
+    import models
+
+    limiter.reset()
+    db = SessionLocal()
+    try:
+        u = db.query(models.User).filter(models.User.username == "demoted_cached_admin").first()
+        if not u:
+            u = models.User(username="demoted_cached_admin", hashed_password="pw", role="admin", is_approved=True, token_version=0)
+            db.add(u)
+        else:
+            u.role = "admin"
+            u.is_approved = True
+        db.commit()
+        db.refresh(u)
+        admin_tok = create_access_token({"sub": str(u.id), "username": u.username, "role": "admin", "tv": u.token_version or 0})
+        revoked_tok = create_access_token({"sub": str(u.id), "username": u.username, "role": "admin", "tv": u.token_version or 0})
+        revoke_token(revoked_tok, db=db)
+
+        # Demote user in DB without changing JWT claim
+        u.role = "user"
+        db.commit()
+    finally:
+        db.close()
+
+    def _req(tok):
+        return Request({
+            "type": "http",
+            "method": "POST",
+            "path": "/api/tts",
+            "headers": [(b"authorization", f"Bearer {tok}".encode()), (b"x-forwarded-for", b"198.51.100.131")],
+            "client": ("127.0.0.1", 12345),
+        })
+
+    # Demoted admin must hit 120/min DDoS cap on 121st request
+    for _ in range(120):
+        check_cached_playback_rate_limit(_req(admin_tok))
+    with pytest.raises(HTTPException) as exc:
+        check_cached_playback_rate_limit(_req(admin_tok))
+    assert exc.value.status_code == 429
+
+    # Revoked admin token also hits cap on fresh IP
+    limiter.reset()
+    for _ in range(120):
+        check_cached_playback_rate_limit(_req(revoked_tok))
+    with pytest.raises(HTTPException) as exc2:
+        check_cached_playback_rate_limit(_req(revoked_tok))
+    assert exc2.value.status_code == 429
+
+
+

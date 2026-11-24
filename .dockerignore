@@ -1,0 +1,52 @@
+# Git & VCS
+.git
+.gitignore
+.github
+
+# Secrets & environment files (NEVER include in image)
+.env
+.env.*
+**/.env
+**/.env.*
+*.pem
+*.key
+*credentials*.json
+
+# Local databases, caches & runtime state
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+backend/data/
+backend/cache/
+cache/
+logs/
+
+# Python virtualenvs & caches
+venv/
+.venv/
+**/venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+**/.pytest_cache/
+
+# Node modules & build artifacts from host
+node_modules/
+**/node_modules/
+frontend/dist/
+
+# Local tooling, scratch & audit artifacts
+.scratch/
+.codegraph/
+.qoder/
+.zcode/
+.superpowers/
+.agents/
+.gemini/
+.vscode/
+evidence/
+reports/

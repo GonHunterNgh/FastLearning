@@ -200,6 +200,9 @@ export class KokoroClient {
     this._reqCounter = 0;
     this._fallbackInstance = null;
     this._prefetchQueue = [];
+    this._prefetchChain = Promise.resolve();
+    this._prefetchGen = 0;
+    this._initFailed = false;
     this._isPrefetching = false;
     this._isPrefetchPaused = false;
     this._isUserRequestActive = false;
@@ -267,6 +270,22 @@ export class KokoroClient {
       typeof window !== 'undefined' &&
       typeof WebAssembly !== 'undefined'
     );
+  }
+
+  isWorkerAvailable() {
+    if (this.status === 'error' || this._initFailed || isKokoroAutoDisabled()) return false;
+    if (typeof window !== 'undefined') {
+      return this.isSupported() && typeof Worker !== 'undefined';
+    }
+    return true;
+  }
+
+  canPrefetchLocally() {
+    if (this.status === 'ready') return true;
+    if (this._initFailed || this.status === 'error' || isKokoroAutoDisabled()) return false;
+    if (this.isWorkerAvailable?.() === false) return false;
+    if (this.isDataSaverOrMetered() && !this.hasConfirmedModelDownload()) return false;
+    return true;
   }
 
   /**
@@ -362,6 +381,7 @@ export class KokoroClient {
       this.status = 'ready';
       this.progress = null;
       this.error = null;
+      this._initFailed = false;
       this.setModelDownloadConfirmed(true);
       precacheKokoroVoices().catch(() => {});
       this._notify();
@@ -389,6 +409,7 @@ export class KokoroClient {
         req.reject(new Error(error || 'Kokoro worker error'));
       }
       if (this.status === 'loading') {
+        this._initFailed = true;
         this.status = 'error';
         this.error = error;
         this._notify();
@@ -422,6 +443,7 @@ export class KokoroClient {
       this.worker.onerror = (err) => {
         // Worker failure is reported to callers so they can use server TTS.
         incrementKokoroCrashCount();
+        this._initFailed = true;
         this.status = 'error';
         this.error = (err && err.message) || 'Voice worker error';
         for (const [, req] of this.pendingRequests.entries()) {
@@ -495,6 +517,7 @@ export class KokoroClient {
    */
   async loadModel() {
     if (isKokoroAutoDisabled()) {
+      this._initFailed = true;
       this.status = 'error';
       this.error = 'Thiết bị tự động vô hiệu hóa Kokoro để bảo vệ RAM.';
       this._notify();
@@ -523,6 +546,7 @@ export class KokoroClient {
       worker = this._ensureWorker();
       if (!worker) throw new Error('KOKORO_WORKER_UNAVAILABLE');
     } catch (err) {
+      this._initFailed = true;
       this.status = 'error';
       this.progress = null;
       this.error = err.message || String(err);
@@ -577,6 +601,10 @@ export class KokoroClient {
     } catch (_) {}
   }
 
+  _resolveVoice(voice) {
+    return KOKORO_VOICES.some((v) => v.id === voice) ? voice : DEFAULT_KOKORO_VOICE;
+  }
+
   _buildCacheKey(cleanWord, selectedVoice, speedOrRate = null, maybeEmotion = null) {
     const lower = (cleanWord || '').trim().toLowerCase();
     const voice = selectedVoice || DEFAULT_KOKORO_VOICE;
@@ -618,8 +646,7 @@ export class KokoroClient {
       return Promise.reject(new Error('Văn bản rỗng'));
     }
 
-    const validVoiceIds = KOKORO_VOICES.map((v) => v.id);
-    const selectedVoice = validVoiceIds.includes(voice) ? voice : DEFAULT_KOKORO_VOICE;
+    const selectedVoice = this._resolveVoice(voice);
     const selectedEmotion = emotion || this.currentEmotion || DEFAULT_KOKORO_EMOTION;
     const numericSpeed = rateToKokoroSpeed(rateOrSpeed, selectedEmotion);
     const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, numericSpeed, selectedEmotion);
@@ -718,6 +745,8 @@ export class KokoroClient {
     this._isPrefetchPaused = false;
     if (!this._isPrefetching && this._prefetchQueue && this._prefetchQueue.length > 0) {
       this._processPrefetchQueue();
+    } else if (!this._isPrefetching && (!this._prefetchQueue || this._prefetchQueue.length === 0)) {
+      this._emitQueueDrained();
     }
   }
 
@@ -736,8 +765,7 @@ export class KokoroClient {
   hasInFlightRequest(text, voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%', emotion = null) {
     const cleanWord = (text || '').trim();
     if (!cleanWord) return false;
-    const validVoiceIds = KOKORO_VOICES.map((v) => v.id);
-    const selectedVoice = validVoiceIds.includes(voice) ? voice : DEFAULT_KOKORO_VOICE;
+    const selectedVoice = this._resolveVoice(voice);
     const selectedEmotion = emotion || this.currentEmotion || DEFAULT_KOKORO_EMOTION;
     const numericSpeed = rateToKokoroSpeed(rateOrSpeed, selectedEmotion);
     const cacheKey = this._buildCacheKey(cleanWord, selectedVoice, numericSpeed, selectedEmotion);
@@ -783,7 +811,18 @@ export class KokoroClient {
       return 0;
     }
 
-    const selectedVoice = voice || DEFAULT_KOKORO_VOICE;
+    const capturedGen = this._prefetchGen || 0;
+    const task = this._prefetchChain.then(() =>
+      this._enqueuePrefetchWords(words, voice, rateOrSpeed, options, capturedGen)
+    );
+    this._prefetchChain = task.catch(() => {});
+    return task;
+  }
+
+  async _enqueuePrefetchWords(words, voice = DEFAULT_KOKORO_VOICE, rateOrSpeed = '0%', options = {}, capturedGen = 0) {
+    if ((this._prefetchGen || 0) !== capturedGen) return 0;
+
+    const selectedVoice = this._resolveVoice(voice);
     const selectedEmotion = options.emotion || this.currentEmotion || DEFAULT_KOKORO_EMOTION;
     const numericSpeed = rateToKokoroSpeed(rateOrSpeed, selectedEmotion);
     const defaultIsHeadword = options.isHeadword ?? true;
@@ -807,6 +846,7 @@ export class KokoroClient {
     };
 
     for (let i = 0; i < words.length; i++) {
+      if ((this._prefetchGen || 0) !== capturedGen) return 0;
       const itemWord = words[i];
       const cleanWord = (typeof itemWord === 'object' && itemWord !== null ? itemWord.word || itemWord.text : itemWord || '').trim();
       if (!cleanWord) continue;
@@ -820,6 +860,7 @@ export class KokoroClient {
 
       // Bỏ qua nếu IndexedDB đã có (kiểm tra readonly cực nhanh, không ghi đĩa) hoặc đang in-flight
       const existing = await hasLocalAudio(cacheKey);
+      if ((this._prefetchGen || 0) !== capturedGen) return 0;
       if (existing || this.inFlightPromises.has(cacheKey)) {
         continue;
       }
@@ -882,6 +923,7 @@ export class KokoroClient {
       enqueuedCount++;
     }
 
+    if ((this._prefetchGen || 0) !== capturedGen) return 0;
     this._processPrefetchQueue();
     return enqueuedCount;
   }
@@ -1025,6 +1067,7 @@ export class KokoroClient {
    */
   async deleteModelCache() {
     this.unload();
+    this._initFailed = false;
     this.status = 'idle';
     this.progress = null;
     this.setModelDownloadConfirmed(false);

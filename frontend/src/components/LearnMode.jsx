@@ -216,10 +216,8 @@ function LearnMode({
 
   // Prefetch: nạp danh sách thẻ vào engine khi mở học phần hoặc khi đổi phạm vi lọc (scope)
   useEffect(() => {
-    if (reviewQueue && reviewQueue.length > 0) {
-      audioEngine.setCards(studyScope === 'all' && initializedCards.length > 0 ? initializedCards : reviewQueue);
-    } else if (initializedCards && initializedCards.length > 0) {
-      audioEngine.setCards(initializedCards);
+    if ((reviewQueue && reviewQueue.length > 0) || (initializedCards && initializedCards.length > 0)) {
+      audioEngine.setCards(reviewQueue && reviewQueue.length > 0 ? reviewQueue : initializedCards);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [set?.id, studyScope]);
@@ -354,6 +352,12 @@ function LearnMode({
     };
   }, [currentCard, todayStr]);
 
+  const reviewQueueOrderKey = useMemo(
+    () => (Array.isArray(reviewQueue) ? reviewQueue.map((c) => c?.id).join(',') : ''),
+    [reviewQueue]
+  );
+  const lastParentCardIdRef = useRef(null);
+
   // Notify parent and audioEngine of card change (kèm reviewQueue thực tế để prefetch đúng thứ tự thẻ sắp học)
   useEffect(() => {
     if (currentCard) {
@@ -362,12 +366,13 @@ function LearnMode({
       const effectiveIndex = idx !== -1 ? idx : currentIndex;
       audioEngine.onCardChange(effectiveIndex, reviewQueue);
 
-      if (onCardChange && idx !== -1) {
+      if (onCardChange && idx !== -1 && lastParentCardIdRef.current !== currentCard.id) {
+        lastParentCardIdRef.current = currentCard.id;
         onCardChange(idx);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentCard?.id, onCardChange, set?.id]);
+  }, [currentCard?.id, reviewQueueOrderKey, onCardChange, set?.id]);
 
   const lastSpeakTimeRef = useRef(0);
   // Speak handler with 500ms spam cooldown

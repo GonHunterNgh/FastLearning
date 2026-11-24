@@ -38,6 +38,11 @@ export function createLruCache(maxSize, onEvict) {
       return map.delete(key);
     },
     clear() {
+      if (onEvict) {
+        for (const [key, value] of map.entries()) {
+          evict(value, key);
+        }
+      }
       map.clear();
     },
     get size() {

@@ -3,8 +3,11 @@ import html
 import os
 import asyncio
 import re
+import threading
+import uuid
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Tuple, Optional, List, Dict
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 import httpx
 
 import config
@@ -82,12 +85,18 @@ POS_TAG_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+# Characteristic non-ASCII IPA characters used to distinguish /.../ transcriptions from normal slashes like "and/or"
+_TTS_IPA_CHARS = set("ˈˌɑɒæɛɪʊʌəɜɔðθʃʒŋɡɹɾɫɐɚɝːˑʔɤɨʉɯɵɲɬɮʋɣχʁ")
+
+
 def clean_text_for_tts(text: str) -> str:
     """Strip POS tags like (n)/(v)/(noun)/(verb) so Azure never reads them aloud."""
     if not text:
         return ""
+    # Replace HTML line breaks so <br> is never read aloud as "br"
+    t = re.sub(r"<br\s*/?>", " ", text, flags=re.IGNORECASE)
     # Normalize smart quotes & apostrophes: ‘ ’ -> ' and “ ” -> "
-    t = text.replace("‘", "'").replace("’", "'").replace("“", '"').replace("”", '"')
+    t = t.replace("‘", "'").replace("’", "'").replace("“", '"').replace("”", '"')
     # Strip Chinese Hanzi characters & CJK symbols from TTS text
     t = re.sub(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]", "", t)
     # Strip POS tags
@@ -97,6 +106,12 @@ def clean_text_for_tts(text: str) -> str:
     t = re.sub(r"\bs\.t\.?", "something", t, flags=re.IGNORECASE)
     t = re.sub(r"\bsth\b\.?", "something", t, flags=re.IGNORECASE)
     t = re.sub(r"\bsb\b\.?", "somebody", t, flags=re.IGNORECASE)
+    # Strip slash-enclosed IPA /.../ only when inside contains characteristic IPA symbols (preserves "and/or", "input/output")
+    t = re.sub(
+        r"/([^/\n]+)/",
+        lambda m: " " if any(ch in _TTS_IPA_CHARS for ch in m.group(1)) else m.group(0),
+        t,
+    )
     # Catch-all như frontend: ngoặc còn sót (vd "(informal)") cũng không được đọc
     t = re.sub(r"\([^)]*\)", " ", t)
     t = re.sub(r"\[[^\]]*\]", " ", t)
@@ -140,27 +155,160 @@ def get_legacy_audio_cache_key(text: str, voice: str) -> str:
     raw = f"{normalized}_{voice}"
     return hashlib.md5(raw.encode("utf-8")).hexdigest()
 
-import uuid
-
 # Shared in-flight deduplication across all instances (including custom key requests)
 _SHARED_ACTIVE_TASKS: Dict[str, asyncio.Task] = {}
+
+# Shared per-event-loop semaphore for prefetch concurrency control (Ticket 05)
+_shared_prefetch_semaphores: Dict["asyncio.AbstractEventLoop", asyncio.Semaphore] = {}
+
+# ContextVar observer notified right before outbound Azure HTTP dispatch (Ticket 05)
+_tts_dispatch_observer: ContextVar[Optional[Callable[[str], None]]] = ContextVar(
+    "_tts_dispatch_observer", default=None
+)
+_tts_prefetch_refund_ctx: ContextVar[Any] = ContextVar(
+    "_tts_prefetch_refund_ctx", default=None
+)
+
+
+class PrefetchBudgetTracker:
+    """Coordinates reserved synthesis slots between queued prefetch_words and interactive /api/tts Play."""
+
+    def __init__(self, actor_key: str, reserved_keys: Set[str], refund_fn: Callable[[int], int]):
+        self.actor_key = actor_key
+        self.reserved_keys: Set[str] = set(reserved_keys)
+        self.refund_fn = refund_fn
+        self.lock = threading.Lock()
+        self.dispatched_keys: Set[str] = set()
+        self.refunded_keys: Set[str] = set()
+        self.claimed_keys: Set[str] = set()
+
+    def mark_dispatched(self, ck: str) -> None:
+        with self.lock:
+            self.dispatched_keys.add(ck)
+        _remove_reserved_ref(self.actor_key, ck, self)
+
+    def refund_once(self, ck: str, *, allow_claimed: bool = False) -> int:
+        do_refund = False
+        with self.lock:
+            if ck in self.reserved_keys and ck not in self.refunded_keys and ck not in self.dispatched_keys:
+                if allow_claimed or ck not in self.claimed_keys:
+                    self.refunded_keys.add(ck)
+                    do_refund = True
+        if do_refund:
+            _remove_reserved_ref(self.actor_key, ck, self)
+            return self.refund_fn(1)
+        return 0
+
+    def try_claim(self, ck: str) -> bool:
+        with self.lock:
+            if (
+                ck not in self.reserved_keys
+                or ck in self.dispatched_keys
+                or ck in self.refunded_keys
+                or ck in self.claimed_keys
+            ):
+                return False
+            self.claimed_keys.add(ck)
+            return True
+
+    def refund_remaining_unspent(self) -> int:
+        with self.lock:
+            unspent = self.reserved_keys - self.dispatched_keys - self.refunded_keys - self.claimed_keys
+            if not unspent:
+                return 0
+            self.refunded_keys.update(unspent)
+            n = len(unspent)
+        return self.refund_fn(n)
+
+
+_PREFETCH_RESERVED_LOCK = threading.Lock()
+_PREFETCH_RESERVED_REFS: Dict[Tuple[str, str], List[PrefetchBudgetTracker]] = {}
+
+
+def register_prefetch_reservations(tracker: PrefetchBudgetTracker) -> None:
+    if not tracker.reserved_keys:
+        return
+    with _PREFETCH_RESERVED_LOCK:
+        for ck in tracker.reserved_keys:
+            _PREFETCH_RESERVED_REFS.setdefault((tracker.actor_key, ck), []).append(tracker)
+
+
+def unregister_prefetch_reservations(tracker: PrefetchBudgetTracker) -> None:
+    if not tracker.reserved_keys:
+        return
+    with _PREFETCH_RESERVED_LOCK:
+        for ck in tracker.reserved_keys:
+            ref_key = (tracker.actor_key, ck)
+            entries = _PREFETCH_RESERVED_REFS.get(ref_key)
+            if entries:
+                try:
+                    entries.remove(tracker)
+                except ValueError:
+                    pass
+                if not entries:
+                    _PREFETCH_RESERVED_REFS.pop(ref_key, None)
+
+
+def _remove_reserved_ref(actor_key: str, ck: str, tracker: PrefetchBudgetTracker) -> None:
+    ref_key = (actor_key, ck)
+    with _PREFETCH_RESERVED_LOCK:
+        entries = _PREFETCH_RESERVED_REFS.get(ref_key)
+        if entries:
+            try:
+                entries.remove(tracker)
+            except ValueError:
+                pass
+            if not entries:
+                _PREFETCH_RESERVED_REFS.pop(ref_key, None)
+
+
+def claim_prefetch_reservation(actor_key: str, synth_key: str) -> Optional[PrefetchBudgetTracker]:
+    ref_key = (actor_key, synth_key)
+    with _PREFETCH_RESERVED_LOCK:
+        entries = _PREFETCH_RESERVED_REFS.get(ref_key)
+        if not entries:
+            return None
+        while entries:
+            tracker = entries.pop(0)
+            if not entries:
+                _PREFETCH_RESERVED_REFS.pop(ref_key, None)
+            if tracker.try_claim(synth_key):
+                return tracker
+        _PREFETCH_RESERVED_REFS.pop(ref_key, None)
+        return None
+
+
+def get_shared_prefetch_semaphore() -> asyncio.Semaphore:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.Semaphore(2)
+    sem = _shared_prefetch_semaphores.get(loop)
+    if sem is None:
+        for dead_loop in [lp for lp in _shared_prefetch_semaphores if lp.is_closed()]:
+            _shared_prefetch_semaphores.pop(dead_loop, None)
+        sem = asyncio.Semaphore(2)
+        _shared_prefetch_semaphores[loop] = sem
+    return sem
 
 # Shared httpx client tái dùng connection pool/TLS cho mọi call Azure (ponytail: 1 client
 # thay vì mở mới mỗi request; đóng ở lifespan shutdown, tự mở lại nếu đã close).
 # Key theo event loop vì pytest-asyncio mỗi test một loop (client pool gắn với loop tạo ra nó).
 _shared_http_clients: Dict["asyncio.AbstractEventLoop", httpx.AsyncClient] = {}
+_HTTP_LIMITS = httpx.Limits(max_connections=50, max_keepalive_connections=20, keepalive_expiry=60.0)
+_HTTP_TIMEOUT = httpx.Timeout(15.0, connect=5.0)
 
 def get_shared_http_client() -> httpx.AsyncClient:
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
-        return httpx.AsyncClient(timeout=15.0)
+        return httpx.AsyncClient(limits=_HTTP_LIMITS, timeout=_HTTP_TIMEOUT)
     client = _shared_http_clients.get(loop)
     if client is None or client.is_closed:
         for dead_loop, dead_client in list(_shared_http_clients.items()):
             if dead_loop.is_closed() or dead_client.is_closed:
                 del _shared_http_clients[dead_loop]
-        client = httpx.AsyncClient(timeout=15.0)
+        client = httpx.AsyncClient(limits=_HTTP_LIMITS, timeout=_HTTP_TIMEOUT)
         _shared_http_clients[loop] = client
     return client
 
@@ -237,10 +385,14 @@ class TTSService:
         cache_key = normalize_for_cache(f"{cleaned}_{rate}_{pitch}", voice, self._key_hash)
         cache_file = self.cache_dir / f"{cache_key}.mp3"
 
+        if cache_key in self._active_tasks:
+            audio_bytes = await self._active_tasks[cache_key]
+            return audio_bytes, True
+
         if await asyncio.to_thread(cache_file.exists):
             return await asyncio.to_thread(cache_file.read_bytes), True
 
-        # In-flight deduplication: if another coroutine is already fetching this exact audio, wait for it
+        # In-flight deduplication: if another coroutine entered _active_tasks during disk stat, wait for it
         if cache_key in self._active_tasks:
             audio_bytes = await self._active_tasks[cache_key]
             return audio_bytes, True
@@ -250,9 +402,11 @@ class TTSService:
 
         async def _fetch_from_azure() -> bytes:
             escaped_text = html.escape(cleaned)
+            parts = voice.split("-")
+            xml_lang = f"{parts[0]}-{parts[1]}" if len(parts) >= 2 and parts[0] and parts[1] else "en-US"
             ssml = (
-                f"<speak version='1.0' xml:lang='en-US'>"
-                f"<voice xml:lang='en-US' xml:gender='Female' name='{voice}'>"
+                f"<speak version='1.0' xml:lang='{xml_lang}'>"
+                f"<voice xml:lang='{xml_lang}' xml:gender='Female' name='{voice}'>"
                 f"<prosody rate='{rate}' pitch='{pitch}'>{escaped_text}</prosody>"
                 f"</voice>"
                 f"</speak>"
@@ -267,6 +421,9 @@ class TTSService:
             }
 
             client = get_shared_http_client()
+            observer = _tts_dispatch_observer.get()
+            if observer is not None:
+                observer(cache_key)
             response = await client.post(url, headers=headers, content=ssml.encode("utf-8"))
             if response.status_code != 200:
                 raise RuntimeError(
@@ -298,30 +455,67 @@ class TTSService:
         Asynchronously prefetches audio for a list of words with concurrency control
         to avoid Azure 429 Too Many Requests rate limits.
         """
-        semaphore = asyncio.Semaphore(2)  # Max 2 concurrent Azure requests
+        semaphore = get_shared_prefetch_semaphore()  # Shared max 2 concurrent Azure requests per event loop
         synthesized_count = 0
         cached_count = 0
         errors = []
+        refund_ctx = _tts_prefetch_refund_ctx.get()
+        tracker = refund_ctx if isinstance(refund_ctx, PrefetchBudgetTracker) else None
+        reserved_keys: Set[str] = set(refund_ctx[0]) if (refund_ctx and tracker is None) else set()
+        refund_fn: Optional[Callable[[int], int]] = refund_ctx[1] if (refund_ctx and tracker is None) else None
+        refunded_keys: Set[str] = set()
+        dispatched_keys: Set[str] = set()
+
+        prev_observer = _tts_dispatch_observer.get()
+
+        def _on_dispatch(ck: str) -> None:
+            if tracker is not None:
+                tracker.mark_dispatched(ck)
+            else:
+                dispatched_keys.add(ck)
+            if prev_observer is not None:
+                prev_observer(ck)
+
+        def _refund_once(ck: str) -> None:
+            if tracker is not None:
+                tracker.refund_once(ck, allow_claimed=False)
+                return
+            if refund_fn is not None and ck in reserved_keys and ck not in refunded_keys and ck not in dispatched_keys:
+                refunded_keys.add(ck)
+                refund_fn(1)
 
         async def _process_word(w: str):
             nonlocal synthesized_count, cached_count
             clean = clean_text_for_tts(w)
             if not clean:
                 return
+            try:
+                clean_voice, clean_rate, clean_pitch = validate_ssml_params(
+                    voice, rate, pitch, allow_custom_key=bool(self._key_hash)
+                )
+                ck = normalize_for_cache(f"{clean}_{clean_rate}_{clean_pitch}", clean_voice, self._key_hash)
+            except Exception as err:
+                errors.append({"word": clean, "error": str(err)})
+                return
 
             async with semaphore:
+                tok = _tts_dispatch_observer.set(_on_dispatch)
                 try:
                     _, is_cached = await self.synthesize_speech(
                         clean, voice=voice, rate=rate, pitch=pitch
                     )
                     if is_cached:
                         cached_count += 1
+                        _refund_once(ck)
                     else:
                         synthesized_count += 1
                         # Polite small pause between outbound Azure API requests
                         await asyncio.sleep(0.08)
                 except Exception as err:
+                    _refund_once(ck)
                     errors.append({"word": clean, "error": str(err)})
+                finally:
+                    _tts_dispatch_observer.reset(tok)
 
         tasks = [_process_word(w) for w in words]
         await asyncio.gather(*tasks)

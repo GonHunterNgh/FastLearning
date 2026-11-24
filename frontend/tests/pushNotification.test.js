@@ -134,3 +134,91 @@ test('requestAndSubscribePush throws after retries exhausted on persistent failu
   assert.equal(attempts, 3); // initial + 2 retries
 });
 
+test('Ticket 04: 409 conflict on /api/push/subscribe automatically unsubscribes stale endpoint and rotates to a new subscription', async () => {
+  const { existingSub, calls } = setupBrowser({ existingKey: NEW_KEY });
+  const originalFetch = globalThis.fetch;
+  let subscribeCalls = 0;
+
+  globalThis.fetch = async (url, opts) => {
+    if (url === '/api/push/subscribe') {
+      subscribeCalls++;
+      const body = JSON.parse(opts.body);
+      calls.savedBodies.push(body);
+      if (subscribeCalls === 1) {
+        // Server says old endpoint is still owned by user A -> 409 Conflict
+        return { ok: false, status: 409 };
+      }
+      return { ok: true, status: 200 };
+    }
+    return originalFetch(url, opts);
+  };
+
+  const { requestAndSubscribePush } = await import('../src/services/pushNotification.js');
+  const ok = await requestAndSubscribePush();
+  assert.equal(ok, true);
+  assert.equal(existingSub.unsubscribed, 1, 'Stale owned endpoint must be unsubscribed on 409');
+  assert.equal(calls.subscribed, 1, 'New subscription must be created on 409 rotation');
+  assert.equal(calls.savedBodies[0].endpoint, 'https://push.old/endpoint');
+  assert.equal(calls.savedBodies[1].endpoint, 'https://push.new/endpoint');
+});
+
+test('Ticket 04: detachPushSubscriptionOnLogout detaches via server + browser, handles offline truthfully, and never stores credentials', async () => {
+  const { existingSub } = setupBrowser({ existingKey: NEW_KEY });
+  const ls = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+    setItem: (k, v) => ls.set(k, String(v)),
+    removeItem: (k) => ls.delete(k),
+  };
+
+  const detachCalls = [];
+  globalThis.fetch = async (url, opts) => {
+    if (url === '/api/push/unsubscribe') {
+      detachCalls.push({ auth: opts.headers?.Authorization, body: JSON.parse(opts.body) });
+      return { ok: true, status: 200 };
+    }
+    return { ok: true, status: 200 };
+  };
+
+  const { detachPushSubscriptionOnLogout } = await import('../src/services/pushNotification.js');
+
+  // 1. Online logout with captured credentials detaches both server and browser
+  const resOnline = await detachPushSubscriptionOnLogout({ token: 'captured-token-A', userId: 101 });
+  assert.equal(resOnline.detached, true);
+  assert.equal(resOnline.serverDetached, true);
+  assert.equal(resOnline.browserUnsubscribed, true);
+  assert.equal(detachCalls.length, 1);
+  assert.equal(detachCalls[0].auth, 'Bearer captured-token-A');
+  assert.equal(detachCalls[0].body.endpoint, 'https://push.old/endpoint');
+  assert.equal(ls.size, 0, 'Must never persist captured credentials in localStorage for retry');
+
+  // 2. Offline / total failure (both fetch and browser unsubscribe fail) must NOT claim detached: true
+  const failingSub = {
+    options: { applicationServerKey: NEW_KEY.slice().buffer },
+    async unsubscribe() {
+      throw new Error('Browser unsubscribe failed');
+    },
+    toJSON() {
+      return { endpoint: 'https://push.old/endpoint', keys: { p256dh: 'p', auth: 'a' } };
+    },
+  };
+  globalThis.navigator = {
+    serviceWorker: {
+      ready: Promise.resolve({
+        pushManager: {
+          getSubscription: async () => failingSub,
+        },
+      }),
+    },
+  };
+  globalThis.fetch = async () => {
+    throw new Error('Offline network error');
+  };
+
+  const resFailed = await detachPushSubscriptionOnLogout({ token: 'captured-token-A', userId: 101 });
+  assert.equal(resFailed.detached, false, 'Must not claim detached when both server and browser unsubscribe fail');
+  assert.equal(resFailed.serverDetached, false);
+  assert.equal(resFailed.browserUnsubscribed, false);
+});
+
+

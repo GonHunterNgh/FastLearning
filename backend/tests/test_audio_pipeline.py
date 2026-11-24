@@ -69,6 +69,10 @@ def _admin_headers():
 
 def test_audio_pipeline_disk_cache_hit(tmp_path, monkeypatch):
     """Tầng 1: Disk Cache hit -> Trả FileResponse với header X-Audio-Cached: true"""
+    from routes import tts_routes
+    monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(tts_routes.tts_service, "cache_dir", tmp_path)
+
     word = "diskcachetestword"
     voice = DEFAULT_VOICE
     rate = "0%"
@@ -79,18 +83,18 @@ def test_audio_pipeline_disk_cache_hit(tmp_path, monkeypatch):
     disk_file.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_bytes(disk_file, b"\xff\xf3mockdiskcontent")
 
-    try:
-        resp = client.post("/api/tts", json={"text": word, "voice": voice, "rate": rate, "pitch": pitch}, headers=_admin_headers())
-        assert resp.status_code == 200
-        assert resp.headers.get("X-Audio-Cached") == "true"
-        assert resp.content == b"\xff\xf3mockdiskcontent"
-    finally:
-        if disk_file.exists():
-            disk_file.unlink()
+    resp = client.post("/api/tts", json={"text": word, "voice": voice, "rate": rate, "pitch": pitch}, headers=_admin_headers())
+    assert resp.status_code == 200
+    assert resp.headers.get("X-Audio-Cached") == "true"
+    assert resp.content == b"\xff\xf3mockdiskcontent"
 
 
-def test_audio_pipeline_db_cache_hit(tmp_path):
+def test_audio_pipeline_db_cache_hit(tmp_path, monkeypatch):
     """Tầng 2: Database Cache hit -> Ghi ra disk và trả Response với X-Audio-Cached: true"""
+    from routes import tts_routes
+    monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(tts_routes.tts_service, "cache_dir", tmp_path)
+
     word = "dbcachetestword"
     voice = DEFAULT_VOICE
     rate = "0%"
@@ -98,8 +102,6 @@ def test_audio_pipeline_db_cache_hit(tmp_path):
 
     key = cache_key_for(word, voice, rate, pitch)
     disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
-    if disk_file.exists():
-        disk_file.unlink()
 
     db = _db()
     try:
@@ -116,8 +118,6 @@ def test_audio_pipeline_db_cache_hit(tmp_path):
         assert disk_file.exists()
         assert disk_file.read_bytes() == b"\xff\xf3mockdbcontent"
     finally:
-        if disk_file.exists():
-            disk_file.unlink()
         db = _db()
         try:
             db.query(models.AudioCache).filter(models.AudioCache.cache_key == key).delete()
@@ -126,17 +126,18 @@ def test_audio_pipeline_db_cache_hit(tmp_path):
             db.close()
 
 
-def test_audio_pipeline_local_voice_cache_miss_enqueues_and_azure_fallback(monkeypatch):
+def test_audio_pipeline_local_voice_cache_miss_enqueues_and_azure_fallback(tmp_path, monkeypatch):
     """Tầng 3: Cache Miss với local voice -> Enqueue RenderJob và fallback Azure tức thì"""
+    from routes import tts_routes
+    monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(tts_routes.tts_service, "cache_dir", tmp_path)
+
     word = "fallbacktestword"
     voice = DEFAULT_VOICE
     rate = "0%"
     pitch = "0%"
 
     key = cache_key_for(word, voice, rate, pitch)
-    disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
-    if disk_file.exists():
-        disk_file.unlink()
 
     db = _db()
     try:
@@ -146,13 +147,12 @@ def test_audio_pipeline_local_voice_cache_miss_enqueues_and_azure_fallback(monke
     finally:
         db.close()
 
-    # Mock synthesize_speech của Azure
-    async def mock_synthesize(self, text, voice=AZURE_FALLBACK_VOICE, rate="0%", pitch="0%"):
+    # Mock synthesize_speech trên instance tts_service (tránh lệch nếu reload)
+    async def mock_synthesize(text, voice=AZURE_FALLBACK_VOICE, rate="0%", pitch="0%"):
         assert voice == AZURE_FALLBACK_VOICE
         return b"\xff\xf3mockazurefallback", False
 
-    from services.tts_service import TTSService
-    monkeypatch.setattr(TTSService, "synthesize_speech", mock_synthesize)
+    monkeypatch.setattr(tts_routes.tts_service, "synthesize_speech", mock_synthesize)
 
     try:
         resp = client.post("/api/tts", json={"text": word, "voice": voice, "rate": rate, "pitch": pitch}, headers=_admin_headers())
@@ -178,6 +178,41 @@ def test_audio_pipeline_local_voice_cache_miss_enqueues_and_azure_fallback(monke
             db.commit()
         finally:
             db.close()
+
+
+def test_local_voice_miss_with_cached_azure_fallback_still_enqueues_and_sets_fallback_header(tmp_path, monkeypatch):
+    """Admin yêu cầu local voice khi local miss nhưng Azure fallback đã có trên disk -> VẪN enqueue RenderJob và trả X-Voice-Fallback: true."""
+    from routes import tts_routes
+    monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(tts_routes.tts_service, "cache_dir", tmp_path)
+
+    word = "azure_on_disk_local_miss"
+    voice = DEFAULT_VOICE
+    local_key = cache_key_for(word, voice, "0%", "0%")
+    azure_key = cache_key_for(word, AZURE_FALLBACK_VOICE, "0%", "0%")
+
+    azure_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), azure_key)
+    atomic_write_bytes(azure_disk_file, b"\xff\xf3mock_cached_azure")
+
+    db = _db()
+    try:
+        db.query(models.RenderJob).filter(models.RenderJob.cache_key == local_key).delete()
+        db.commit()
+
+        resp = client.post("/api/tts", json={"text": word, "voice": voice}, headers=_admin_headers())
+        assert resp.status_code == 200
+        assert resp.content == b"\xff\xf3mock_cached_azure"
+        assert resp.headers.get("X-Audio-Cached") == "true"
+        assert resp.headers.get("X-Voice-Fallback") == "true"
+
+        job = db.get(models.RenderJob, local_key)
+        assert job is not None
+        assert job.voice == voice
+        assert job.status == "pending"
+    finally:
+        db.query(models.RenderJob).filter(models.RenderJob.cache_key == local_key).delete()
+        db.commit()
+        db.close()
 
 
 def test_sync_data_auto_enqueues_set_words(auth_user):
@@ -265,8 +300,12 @@ def test_sync_data_auto_enqueues_set_words(auth_user):
         db.close()
 
 
-def test_existing_azure_audio_is_reused_and_not_enqueued():
+def test_existing_azure_audio_is_reused_and_not_enqueued(tmp_path, monkeypatch):
     """Từ đã có sẵn audio Azure -> tái sử dụng luôn, không enqueue RenderJob"""
+    from routes import tts_routes
+    monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(tts_routes.tts_service, "cache_dir", tmp_path)
+
     word = "alreadyazureword"
     voice = DEFAULT_VOICE  # local-nu-anh-nhe
     azure_voice = AZURE_FALLBACK_VOICE  # en-GB-SoniaNeural
@@ -283,7 +322,7 @@ def test_existing_azure_audio_is_reused_and_not_enqueued():
         db.query(models.RenderJob).filter(models.RenderJob.cache_key.in_([local_key, azure_key])).delete()
         db.commit()
 
-        # Gọi API TTS với local voice
+        # Gọi API TTS với local voice (khách -> bị ép về Sonia)
         resp = client.post("/api/tts", json={"text": word, "voice": voice})
         assert resp.status_code == 200
         # Trả về audio Azure đã có sẵn mà không cần gọi network hay render lại
@@ -293,17 +332,19 @@ def test_existing_azure_audio_is_reused_and_not_enqueued():
         # Kiểm tra tuyệt đối KHÔNG bị enqueue vào RenderJob
         assert db.get(models.RenderJob, local_key) is None
     finally:
-        if azure_disk_file.exists():
-            azure_disk_file.unlink()
         db.query(models.RenderJob).filter(models.RenderJob.cache_key.in_([local_key, azure_key])).delete()
         db.commit()
         db.close()
 
 
 
-def test_non_admin_forced_to_azure_voice(auth_user):
+def test_non_admin_forced_to_azure_voice(auth_user, tmp_path, monkeypatch):
     """User thường xin giọng local -> bị ép về Azure Sonia; admin vẫn nghe local.
     Sync của user thường cũng không enqueue job local."""
+    from routes import tts_routes
+    monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(tts_routes.tts_service, "cache_dir", tmp_path)
+
     word = "admingateword"
     local_key = cache_key_for(word, DEFAULT_VOICE, "0%", "0%")
     azure_key = cache_key_for(word, AZURE_FALLBACK_VOICE, "0%", "0%")
@@ -311,25 +352,20 @@ def test_non_admin_forced_to_azure_voice(auth_user):
     azure_file = disk_path(Path(config.AUDIO_CACHE_DIR), azure_key)
     atomic_write_bytes(local_file, b"\xff\xf3mocklocalonly")
     atomic_write_bytes(azure_file, b"\xff\xf3mockazureonly")
-    try:
-        user_headers = {"Authorization": f"Bearer {auth_user['token']}"}
-        r_user = client.post("/api/tts", json={"text": word, "voice": DEFAULT_VOICE}, headers=user_headers)
-        assert r_user.status_code == 200
-        assert r_user.content == b"\xff\xf3mockazureonly"
-        r_admin = client.post("/api/tts", json={"text": word, "voice": DEFAULT_VOICE}, headers=_admin_headers())
-        assert r_admin.status_code == 200
-        assert r_admin.content == b"\xff\xf3mocklocalonly"
+    user_headers = {"Authorization": f"Bearer {auth_user['token']}"}
+    r_user = client.post("/api/tts", json={"text": word, "voice": DEFAULT_VOICE}, headers=user_headers)
+    assert r_user.status_code == 200
+    assert r_user.content == b"\xff\xf3mockazureonly"
+    r_admin = client.post("/api/tts", json={"text": word, "voice": DEFAULT_VOICE}, headers=_admin_headers())
+    assert r_admin.status_code == 200
+    assert r_admin.content == b"\xff\xf3mocklocalonly"
 
-        from routes.sync_routes import _enqueue_set_words
-        db = _db()
-        try:
-            n = _enqueue_set_words(db, [{"cards": [{"term": "gateusersyncword"}]}], is_admin=False)
-            assert db.get(models.RenderJob, cache_key_for("gateusersyncword", DEFAULT_VOICE, "0%", "0%")) is None
-        finally:
-            db.query(models.RenderJob).filter(models.RenderJob.text == "gateusersyncword").delete()
-            db.commit()
-            db.close()
+    from routes.sync_routes import _enqueue_set_words
+    db = _db()
+    try:
+        n = _enqueue_set_words(db, [{"cards": [{"term": "gateusersyncword"}]}], is_admin=False)
+        assert db.get(models.RenderJob, cache_key_for("gateusersyncword", DEFAULT_VOICE, "0%", "0%")) is None
     finally:
-        for f in (local_file, azure_file):
-            if f.exists():
-                f.unlink()
+        db.query(models.RenderJob).filter(models.RenderJob.text == "gateusersyncword").delete()
+        db.commit()
+        db.close()

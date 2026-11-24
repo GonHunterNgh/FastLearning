@@ -126,4 +126,42 @@ def test_phonetics_service_strips_inline_ipa_and_oov_returns_empty():
     assert "chất lỏng" in d_vn["definition"]
 
 
+def test_phonetics_cache_shared_across_pos_and_no_sqlite_leaks(monkeypatch):
+    import sqlite3
+    from services import phonetics_service
+
+    # Trigger initial load if lazy, then ensure subsequent lookups never open sqlite3.connect
+    get_word_ipa("warm")
+    if hasattr(phonetics_service, "get_word_ipa") and hasattr(phonetics_service.get_word_ipa, "cache_clear"):
+        phonetics_service.get_word_ipa.cache_clear()
+
+    def _forbid_sqlite(*args, **kwargs):
+        raise AssertionError("sqlite3.connect must not be called during phonetics lookups")
+
+    monkeypatch.setattr(sqlite3, "connect", _forbid_sqlite)
+
+    assert get_word_ipa("adapt (v)") == "/əˈdæpt/"
+    assert get_word_ipa("adapt (n)") == "/əˈdæpt/"
+    assert get_word_ipa("ADAPT") == "/əˈdæpt/"
+
+    info = phonetics_service.get_word_ipa.cache_info()
+    assert info.currsize == 1, f"Expected single shared cache entry across POS variants, got currsize={info.currsize}"
+    assert info.hits >= 2
+
+
+def test_phonetics_batch_rejects_overlong_terms():
+    from fastapi.testclient import TestClient
+    from main import app
+
+    overlong = "a" * 201
+    res_map = get_batch_ipa(["adapt", overlong])
+    assert res_map["adapt"] == "/əˈdæpt/"
+    assert res_map[overlong] == ""
+
+    tc = TestClient(app)
+    resp = tc.post("/api/phonetics/batch", json={"terms": [overlong]})
+    assert resp.status_code == 422
+
+
+
 

@@ -175,14 +175,29 @@ export default function SpellingMode({
   }, [effectiveDeck?.id, queue, currentIndex, initialTotal, firstTryCorrectCount, attemptedFirstTimeSet, isFinished, effectiveCards.length]);
 
   // Prefetch: nạp deck Chính tả vào manager (chỉ nạp headwords để tránh tốn 70% CPU cho ví dụ không dùng đến)
+  const syncedPrefetchDeckRef = useRef(null);
+  const lastPrefetchWindowSigRef = useRef('');
   useEffect(() => {
-    audioPrefetchManager.setCards(effectiveCards, { headwordsOnly: true });
-  }, [deckKey]);
+    const targetCards = queue.length > 0 ? queue : effectiveCards;
+    if (syncedPrefetchDeckRef.current !== deckKey) {
+      const effectiveIds = new Set(effectiveCards.map((c) => String(c?.id)));
+      if (queue.length > 0 && effectiveCards.length > 0 && !effectiveIds.has(String(queue[0]?.id))) {
+        return;
+      }
+      syncedPrefetchDeckRef.current = deckKey;
+      lastPrefetchWindowSigRef.current = `${deckKey}:${currentIndex}:${queue.map((c) => c?.id).join(',')}`;
+      audioPrefetchManager.setCards(targetCards, { headwordsOnly: true });
+    }
+  }, [deckKey, queue, effectiveCards, currentIndex]);
 
-  // Prefetch: trượt cửa sổ theo tiến trình gõ (index của queue = index của deck)
+  // Prefetch: trượt cửa sổ theo tiến trình gõ và cập nhật khi queue đổi (re-insert từ sai)
   useEffect(() => {
-    audioPrefetchManager.onCardChange(currentIndex);
-  }, [currentIndex]);
+    const windowSig = `${deckKey}:${currentIndex}:${queue.map((c) => c?.id).join(',')}`;
+    if (lastPrefetchWindowSigRef.current === windowSig) return;
+    lastPrefetchWindowSigRef.current = windowSig;
+    const upcoming = queue.slice(currentIndex);
+    audioPrefetchManager.onCardChange(currentIndex, upcoming.length > 0 ? upcoming : null);
+  }, [deckKey, currentIndex, queue]);
 
   useEffect(() => {
     return () => {

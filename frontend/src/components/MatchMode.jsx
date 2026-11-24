@@ -100,7 +100,7 @@ export default function MatchMode({
       .filter((t) => t.type === 'term')
       .map((t) => order.find((c) => c.id === t.cardId))
       .filter(Boolean);
-    audioPrefetchManager.prefetchCardsNow(roundCards);
+    audioPrefetchManager.prefetchCardsNow(roundCards, undefined, { headwordsOnly: true });
     setSelectedTile(null);
     setMatchedIds(new Set());
     setWrongIds(new Set());

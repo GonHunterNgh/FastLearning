@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import logging
 import re
-from typing import List, Optional
+from typing import Iterable, List, Optional
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -113,9 +113,24 @@ def cache_key_for(text: str, voice: str, rate: str = "0%", pitch: str = "0%", ke
     return normalize_for_cache(f"{cleaned}_{rate}_{pitch}", voice, key_hash)
 
 
+def existing_audio_keys(db: Session, keys: Iterable[str]) -> set[str]:
+    """Batch-check existing AudioCache cache_keys without loading LargeBinary mp3 blobs."""
+    unique_keys = [k for k in dict.fromkeys(keys) if k]
+    if not unique_keys:
+        return set()
+    found: set[str] = set()
+    for i in range(0, len(unique_keys), 500):
+        chunk = unique_keys[i:i + 500]
+        rows = db.query(models.AudioCache.cache_key).filter(models.AudioCache.cache_key.in_(chunk)).all()
+        found.update(r[0] for r in rows)
+    return found
+
+
 def _key_exists_on_disk_or_db(db: Session, key: str) -> bool:
     disk_file = Path(config.AUDIO_CACHE_DIR) / f"{key}.mp3"
-    return disk_file.exists() or db.get(models.AudioCache, key) is not None
+    if disk_file.exists():
+        return True
+    return db.query(models.AudioCache.cache_key).filter(models.AudioCache.cache_key == key).first() is not None
 
 
 def has_voice_audio_exact(db: Session, text: str, voice: str, rate: str = "0%", pitch: str = "0%", key_hash: str = "") -> bool:
@@ -189,24 +204,63 @@ def fail_job(db: Session, cache_key: str, reason: str = "") -> Optional[str]:
 def enqueue_texts(db: Session, texts: List[str], voice: str,
                   rate: str = "0%", pitch: str = "0%", key_hash: str = "") -> int:
     """Xep hang cac text chua co job va chua co audio san. Idempotent theo PK. Tra ve so job moi."""
-    queued = 0
+    candidates: List[tuple[str, str]] = []
+    seen_keys: set[str] = set()
     for raw in texts:
         text = (raw or "").strip()
         if not text or len(text) > 300:
             continue
-        # Nếu đã có sẵn audio của chính giọng này -> bỏ qua, không cần render lại
-        if has_voice_audio_exact(db, text, voice, rate, pitch, key_hash):
-            continue
         key = cache_key_for(text, voice, rate, pitch, key_hash)
-        if db.get(models.RenderJob, key) is not None:
+        if key in seen_keys:
             continue
-        db.add(models.RenderJob(cache_key=key, text=text, voice=voice, rate=rate, pitch=pitch))
-        try:
-            db.commit()
-            queued += 1
-        except IntegrityError:  # dua job cung key (worker/server chay song song)
-            db.rollback()
-    return queued
+        seen_keys.add(key)
+        candidates.append((key, text))
+
+    if not candidates:
+        return 0
+
+    cache_dir = Path(config.AUDIO_CACHE_DIR)
+    missing_disk = [(k, t) for (k, t) in candidates if not (cache_dir / f"{k}.mp3").exists()]
+    if not missing_disk:
+        return 0
+
+    check_keys = [k for k, _ in missing_disk]
+    existing_audio = existing_audio_keys(db, check_keys)
+    existing_jobs: set[str] = set()
+    for i in range(0, len(check_keys), 500):
+        chunk = check_keys[i:i + 500]
+        existing_jobs.update(
+            r[0] for r in db.query(models.RenderJob.cache_key).filter(models.RenderJob.cache_key.in_(chunk)).all()
+        )
+
+    skip_keys = existing_audio | existing_jobs
+    to_insert = [
+        models.RenderJob(cache_key=k, text=t, voice=voice, rate=rate, pitch=pitch)
+        for (k, t) in missing_disk
+        if k not in skip_keys
+    ]
+    if not to_insert:
+        return 0
+
+    try:
+        db.add_all(to_insert)
+        db.commit()
+        return len(to_insert)
+    except IntegrityError:  # dua job cung key (worker/server chay song song)
+        db.rollback()
+        queued = 0
+        for job in to_insert:
+            if db.get(models.RenderJob, job.cache_key) is not None:
+                continue
+            db.add(models.RenderJob(
+                cache_key=job.cache_key, text=job.text, voice=job.voice, rate=job.rate, pitch=job.pitch
+            ))
+            try:
+                db.commit()
+                queued += 1
+            except IntegrityError:
+                db.rollback()
+        return queued
 
 
 def enqueue_words(db: Session, words: List[str], voice: str,

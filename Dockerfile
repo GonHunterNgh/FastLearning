@@ -34,9 +34,10 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && (playwright install chromium --with-deps || playwright install chromium) \
     && chmod -R 755 /ms-playwright
 
-# Copy backend source code
+# Copy backend source code (strip any stray local env/db/cache artifacts defensively)
 COPY backend/ ./backend/
 COPY shared/ ./shared/
+RUN rm -rf /app/backend/.env* /app/backend/data/* /app/backend/cache/* /app/backend/venv /app/backend/.venv
 
 # Copy built frontend assets
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist

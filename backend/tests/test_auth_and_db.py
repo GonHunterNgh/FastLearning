@@ -457,6 +457,45 @@ def test_link_legacy_account_migrates_data():
         assert res_wrong_pass.status_code == 400
         assert "Mật khẩu của tài khoản cũ không chính xác" in res_wrong_pass.json()["detail"]
 
+        # 3b-admin. Ticket 02: Liên kết tài khoản nguồn role admin phải bị chặn 403 (trước verify_password) và bảo toàn dữ liệu
+        admin_source = models.User(
+            username="legacy_admin_root",
+            hashed_password=hash_password("admin_secret_123"),
+            auth_provider="local",
+            role="admin",
+            is_approved=True,
+            token_version=7,
+        )
+        db.add(admin_source)
+        db.commit()
+        db.refresh(admin_source)
+        admin_set = models.StudySet(
+            id="set_admin_001",
+            user_id=admin_source.id,
+            title="Bộ thẻ của Admin",
+            cards='[{"id":"card_a","term":"admin"}]',
+        )
+        db.add(admin_set)
+        db.commit()
+
+        for candidate_pwd in ("wrong_password", "admin_secret_123"):
+            res_admin_link = client.post(
+                "/api/auth/link-legacy-account",
+                headers={"Authorization": f"Bearer {new_token}"},
+                json={"legacy_username": "legacy_admin_root", "legacy_password": candidate_pwd},
+            )
+            assert res_admin_link.status_code == 403, res_admin_link.text
+
+        db.refresh(admin_source)
+        db.refresh(new_user)
+        db.refresh(admin_set)
+        assert admin_source.username == "legacy_admin_root"
+        assert admin_source.role == "admin"
+        assert admin_source.is_approved is True
+        assert admin_source.token_version == 7
+        assert new_user.role == "user"
+        assert admin_set.user_id == admin_source.id
+
         # 3c. Thêm một bộ thẻ trùng ID trên nick mới để kiểm tra KHÔNG bị xóa (Mục 31)
         collision_set = models.StudySet(
             id="set_legacy_001",

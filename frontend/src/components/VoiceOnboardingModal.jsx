@@ -16,9 +16,7 @@ export default function VoiceOnboardingModal({ isOpen, onClose }) {
 
     // 1. Priming WebAudio ngay trong event handler đồng bộ (cho iOS Safari)
     try {
-      if (audioEngine && typeof audioEngine.primeOnUserGesture === 'function') {
-        audioEngine.primeOnUserGesture();
-      }
+      audioEngine?.prewarm?.();
     } catch (_) {}
 
     if (audioRef.current) {

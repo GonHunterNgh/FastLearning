@@ -1,12 +1,57 @@
 import re
+import sqlite3
 from functools import lru_cache
+from pathlib import Path
+from typing import Dict, List, Optional
 
-def _ipa(word: str) -> str:
+
+def _load_cmu_dict() -> Optional[Dict[str, List[str]]]:
+    """Load eng_to_ipa's CMU_dict.db once into memory and close connection cleanly."""
     try:
         import eng_to_ipa
-        return eng_to_ipa.convert(word)
+        db_path = Path(eng_to_ipa.__file__).resolve().parent / "resources" / "CMU_dict.db"
+        if not db_path.is_file():
+            return None
+        cmu: Dict[str, List[str]] = {}
+        conn = sqlite3.connect(str(db_path))
+        try:
+            for word, phonemes in conn.execute("SELECT word, phonemes FROM dictionary"):
+                cmu.setdefault(word, []).append(phonemes)
+        finally:
+            conn.close()
+        return cmu
+    except Exception:
+        return None
+
+
+_CMU_DICT: Optional[Dict[str, List[str]]] = _load_cmu_dict()
+
+
+@lru_cache(maxsize=32768)
+def _ipa_cached(word_lower: str) -> str:
+    if _CMU_DICT is not None:
+        try:
+            from eng_to_ipa import transcribe as _et
+            words = [_et.preserve_punc(w)[0] for w in word_lower.split()]
+            if not words:
+                return ""
+            cmu = [_CMU_DICT.get(w[1], [f"__IGNORE__{w[1]}"]) for w in words]
+            ipa = _et.cmu_to_ipa(cmu, stress_marking="both")
+            ipa = _et._punct_replace_word(words, ipa)
+            return _et.get_top(ipa)
+        except Exception:
+            pass
+    try:
+        import eng_to_ipa
+        return eng_to_ipa.convert(word_lower)
     except Exception:
         return ""
+
+
+def _ipa(word: str) -> str:
+    if not word:
+        return ""
+    return _ipa_cached(word.lower())
 
 # Characteristic IPA characters (including script g U+0261)
 IPA_CHARS = set("əɪʊæʌɔɒɑɜɛɐɤɨʉɯɵθðʃʒŋɡʔɹɾɲɬɮʋɣχʁˈˌːˑ")
@@ -80,6 +125,38 @@ def clean_term_for_phonetics(raw_term: str) -> str:
     return re.sub(r"\s+", " ", cleaned).strip()
 
 @lru_cache(maxsize=16384)
+def _lookup_cleaned_ipa(cleaned_lower: str) -> str:
+    if not cleaned_lower:
+        return ""
+    try:
+        words = cleaned_lower.split()
+        if len(words) == 1:
+            raw_conv = _ipa(words[0])
+            if "*" in raw_conv:
+                return ""
+            converted = raw_conv.strip()
+            return f"/{converted}/" if converted else ""
+
+        # Multi-word phrase: convert word by word to avoid whole-phrase failure
+        converted_words = []
+        any_in_vocab = False
+        for w in words:
+            res = _ipa(w)
+            if "*" not in res and res.strip():
+                any_in_vocab = True
+                converted_words.append(res.strip())
+            else:
+                # If a token in a multi-word phrase is OOV, fail closed so we don't leak raw English as IPA
+                return ""
+
+        if not any_in_vocab:
+            return ""
+        joined = " ".join(converted_words)
+        return f"/{joined}/" if joined else ""
+    except Exception:
+        return ""
+
+
 def get_word_ipa(raw_term: str) -> str:
     """
     Converts a word or phrase to international phonetic alphabet (IPA) /.../
@@ -89,42 +166,12 @@ def get_word_ipa(raw_term: str) -> str:
     cleaned = clean_term_for_phonetics(raw_term)
     if not cleaned:
         return ""
-    
-    try:
-        words = cleaned.split()
-        if len(words) == 1:
-            raw_conv = _ipa(words[0])
-            if raw_conv.endswith("*"):
-                raw_conv = _ipa(words[0].lower())
-            if "*" in raw_conv:
-                return ""
-            converted = raw_conv.strip()
-            if converted:
-                return f"/{converted}/"
-            return ""
+    return _lookup_cleaned_ipa(cleaned.lower())
 
-        # Multi-word phrase: convert word by word to avoid whole-phrase failure
-        converted_words = []
-        any_in_vocab = False
-        for w in words:
-            res = _ipa(w)
-            if res.endswith("*"):
-                res = _ipa(w.lower())
-            if "*" not in res and res.strip():
-                any_in_vocab = True
-                converted_words.append(res.strip())
-            else:
-                # If a token in a multi-word phrase is OOV, fail closed so we don't leak raw English as IPA
-                return ""
-        
-        if not any_in_vocab:
-            return ""
-        joined = " ".join(converted_words)
-        if joined:
-            return f"/{joined}/"
-        return ""
-    except Exception:
-        return ""
+
+get_word_ipa.cache_info = _lookup_cleaned_ipa.cache_info
+get_word_ipa.cache_clear = _lookup_cleaned_ipa.cache_clear
+
 
 def get_batch_ipa(terms: list[str]) -> dict[str, str]:
     """
@@ -133,5 +180,9 @@ def get_batch_ipa(terms: list[str]) -> dict[str, str]:
     """
     result = {}
     for term in terms:
+        if not isinstance(term, str) or len(term) > 200:
+            if isinstance(term, str):
+                result[term] = ""
+            continue
         result[term] = get_word_ipa(term)
     return result

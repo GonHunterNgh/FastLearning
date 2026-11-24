@@ -505,11 +505,10 @@ export default function SettingsModal({
       }
       if (generation !== preferenceGeneration.current) return;
       saveAppSettings(settings);
-      if (settings.speechVoice) {
-        audioEngine.onVoiceChange(settings.speechVoice, undefined, settings);
-      }
       if (onSaveSettings) {
         onSaveSettings(settings);
+      } else if (settings.speechVoice) {
+        audioEngine.onVoiceChange(settings.speechVoice, undefined, settings);
       }
       setSavedSuccess(true);
       setTimeout(() => {

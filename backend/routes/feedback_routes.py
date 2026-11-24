@@ -3,10 +3,10 @@ import json
 from typing import Optional, Dict, Any, List
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from database import get_db
 from models import User, Feedback
-from auth import get_admin_user, decode_access_token
+from auth import get_admin_user, get_optional_user
 from middleware.rate_limiter import rate_limit
 
 router = APIRouter(prefix="/api", tags=["Feedback"])
@@ -22,24 +22,12 @@ class CreateFeedbackRequest(BaseModel):
 class UpdateFeedbackStatusRequest(BaseModel):
     status: str = Field("resolved", max_length=20) # "open" | "resolved"
 
-def extract_optional_user_id(request: Request) -> Optional[int]:
-    """Helper to detect user_id from Bearer token if present, otherwise returns None."""
-    auth_header = request.headers.get("authorization", "")
-    if auth_header.startswith("Bearer "):
-        token = auth_header[7:].strip()
-        payload = decode_access_token(token)
-        if payload and "sub" in payload:
-            try:
-                return int(payload["sub"])
-            except (ValueError, TypeError):
-                pass
-    return None
-
 @router.post("/feedback")
 @rate_limit(max_requests=5, window_seconds=60, endpoint_name="feedback_submit", bypass_authenticated=False)
 def submit_feedback(
     req: CreateFeedbackRequest,
     request: Request,
+    current_user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     raw_message = req.message.strip()
@@ -53,7 +41,7 @@ def submit_feedback(
     clean_term = html.escape(req.card_term.strip()) if req.card_term else None
     clean_title = html.escape(req.set_title.strip()) if req.set_title else None
 
-    user_id = extract_optional_user_id(request)
+    user_id = current_user.id if current_user else None
     
     # Store client info
     context_dict = req.context_info or {}
@@ -85,7 +73,7 @@ def get_all_feedbacks(
     admin: User = Depends(get_admin_user),
     db: Session = Depends(get_db),
 ):
-    query = db.query(Feedback)
+    query = db.query(Feedback).options(joinedload(Feedback.user))
     if status_filter and status_filter in ("open", "resolved"):
         query = query.filter(Feedback.status == status_filter)
     

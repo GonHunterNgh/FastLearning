@@ -118,6 +118,7 @@ graph TD
 │   │   ├── ai_service.py                  # Kết nối LLM bóc tách JSON chống markdown code fence
 │   │   ├── audio_serve.py                 # Stream âm thanh với hỗ trợ X-Accel-Redirect Nginx
 │   │   ├── content_security_policy.py     # Mô đun thành phần hệ thống
+│   │   ├── context_lookup_service.py      # Context-aware English -> Vietnamese word lookup using 100% free sources.
 │   │   ├── default_library.py             # Mô đun thành phần hệ thống
 │   │   ├── dictionary_service.py          # Tra cứu từ điển và phát âm phụ trợ
 │   │   ├── email_service.py               # Gửi email duyệt thành viên & thông báo qua Brevo SMTP

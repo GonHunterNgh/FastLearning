@@ -243,4 +243,97 @@ def test_send_web_push_rejects_malicious_endpoint_and_prunes():
         db.close()
 
 
+def test_push_account_ownership_conflict_409_and_authenticated_detach():
+    """Ticket 04: User B cannot hijack or detach User A's endpoint; owner detach only removes current device endpoint."""
+    import uuid
+    from database import SessionLocal
+    from models import User, PushSubscription
+    from auth import hash_password
+
+    tag = uuid.uuid4().hex[:8]
+    endpoint_a1 = f"https://fcm.googleapis.com/fcm/send/device_a1_{tag}"
+    endpoint_a2 = f"https://fcm.googleapis.com/fcm/send/device_a2_{tag}"
+    endpoint_b1 = f"https://fcm.googleapis.com/fcm/send/device_b1_{tag}"
+
+    db = SessionLocal()
+    try:
+        user_a = User(username=f"push_owner_a_{tag}", hashed_password=hash_password("pw"), role="user", is_approved=True, token_version=0)
+        user_b = User(username=f"push_owner_b_{tag}", hashed_password=hash_password("pw"), role="user", is_approved=True, token_version=0)
+        db.add_all([user_a, user_b])
+        db.commit()
+        db.refresh(user_a)
+        db.refresh(user_b)
+
+        token_a = create_access_token({"sub": str(user_a.id), "username": user_a.username, "role": "user", "tv": 0})
+        token_b = create_access_token({"sub": str(user_b.id), "username": user_b.username, "role": "user", "tv": 0})
+
+        headers_a = {"Authorization": f"Bearer {token_a}"}
+        headers_b = {"Authorization": f"Bearer {token_b}"}
+
+        # 1. User A registers 2 devices (A1 and A2)
+        for ep in (endpoint_a1, endpoint_a2):
+            res_sub_a = client.post(
+                "/api/push/subscribe",
+                json={"endpoint": ep, "keys": {"p256dh": "key_a", "auth": "auth_a"}},
+                headers=headers_a,
+            )
+            assert res_sub_a.status_code == 200
+
+        # 2. User B attempts to subscribe using User A's endpoint_a1 -> 409 Conflict (never silent 200 ok or hijack)
+        res_conflict = client.post(
+            "/api/push/subscribe",
+            json={"endpoint": endpoint_a1, "keys": {"p256dh": "key_b", "auth": "auth_b"}},
+            headers=headers_b,
+        )
+        assert res_conflict.status_code == 409
+
+        # Guest without token also gets 409 on owned endpoint
+        res_guest_conflict = client.post(
+            "/api/push/subscribe",
+            json={"endpoint": endpoint_a1, "keys": {"p256dh": "key_g", "auth": "auth_g"}},
+        )
+        assert res_guest_conflict.status_code == 409
+
+        # Verify ownership and keys of A1 in DB remain strictly User A's
+        sub_a1 = db.query(PushSubscription).filter(PushSubscription.endpoint == endpoint_a1).first()
+        assert sub_a1 is not None and sub_a1.user_id == user_a.id and sub_a1.p256dh == "key_a"
+
+        # 3. User B attempts to detach User A's endpoint_a1 -> 403 Forbidden
+        res_b_detach_a = client.post(
+            "/api/push/unsubscribe",
+            json={"endpoint": endpoint_a1},
+            headers=headers_b,
+        )
+        assert res_b_detach_a.status_code == 403
+
+        # 4. User A detaches device A1 on logout -> A1 is removed, A2 (other device of A) remains intact!
+        res_a_detach = client.post(
+            "/api/push/unsubscribe",
+            json={"endpoint": endpoint_a1},
+            headers=headers_a,
+        )
+        assert res_a_detach.status_code == 200
+        assert res_a_detach.json()["detached"] is True
+
+        db.expire_all()
+        assert db.query(PushSubscription).filter(PushSubscription.endpoint == endpoint_a1).first() is None
+        assert db.query(PushSubscription).filter(PushSubscription.endpoint == endpoint_a2).first() is not None
+
+        # 5. Now User B can bind either a rotated endpoint_b1 OR the detached endpoint_a1
+        res_b_sub = client.post(
+            "/api/push/subscribe",
+            json={"endpoint": endpoint_b1, "keys": {"p256dh": "key_b", "auth": "auth_b"}},
+            headers=headers_b,
+        )
+        assert res_b_sub.status_code == 200
+        sub_b1 = db.query(PushSubscription).filter(PushSubscription.endpoint == endpoint_b1).first()
+        assert sub_b1 is not None and sub_b1.user_id == user_b.id
+    finally:
+        for ep in (endpoint_a1, endpoint_a2, endpoint_b1):
+            db.query(PushSubscription).filter(PushSubscription.endpoint == ep).delete(synchronize_session=False)
+        db.commit()
+        db.close()
+
+
+
 

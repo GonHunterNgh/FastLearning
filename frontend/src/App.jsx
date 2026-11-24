@@ -31,6 +31,7 @@ import {
   sanitizeSetsData,
 } from './services/storage';
 import {
+  getAuthToken,
   getCurrentUser,
   clearAuthSession,
   logout,
@@ -41,6 +42,7 @@ import {
   fetchAllUsers,
   checkApprovalStatus,
 } from './services/auth';
+import { detachPushSubscriptionOnLogout } from './services/pushNotification';
 import { parseExtensionLaunch } from './services/extensionLaunch';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { kokoroClient } from './services/kokoroClient';
@@ -560,6 +562,15 @@ export default function App() {
   }, []);
 
   const handleLogout = useCallback((options = { redirect: true }) => {
+    // Ticket 04: Chụp token & owner trước khi xóa phiên để gỡ push subscription của thiết bị hiện tại (tránh vòng import auth↔push)
+    const capturedToken = getAuthToken();
+    const capturedUserId = getCurrentUser()?.id ?? null;
+    detachPushSubscriptionOnLogout({
+      token: capturedToken,
+      userId: capturedUserId,
+      timeoutMs: 1500,
+    }).catch(() => {});
+
     // C2: Gọi backend logout để thu hồi token trước khi xóa localStorage
     if (options?.redirect !== false) {
       logout().catch((e) => console.error('Logout failed:', e));

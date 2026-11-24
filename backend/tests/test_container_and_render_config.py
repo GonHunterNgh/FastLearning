@@ -239,3 +239,38 @@ def test_runtime_paths_align_with_dockerfile():
     data_dir = base_dir / "data"
     assert data_dir.name == "data"
     assert data_dir.parent == base_dir
+
+
+def test_dockerignore_excludes_secrets_local_db_and_host_artifacts():
+    """Ticket 01: Verify .dockerignore excludes secrets, local DBs, venv, node_modules, and scratch artifacts while keeping required runtime files."""
+    dockerignore_file = REPO_ROOT / ".dockerignore"
+    assert dockerignore_file.exists(), ".dockerignore must exist at repo root"
+    lines = [
+        line.strip()
+        for line in dockerignore_file.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+
+    required_patterns = [
+        ".env",
+        "**/.env",
+        "**/.env.*",
+        "*.db",
+        "backend/data/",
+        "**/node_modules/",
+        "**/venv/",
+        "**/.venv/",
+        ".scratch/",
+        ".git",
+    ]
+    for pattern in required_patterns:
+        assert pattern in lines, f".dockerignore must exclude {pattern}"
+
+    # Must NOT exclude required build inputs
+    forbidden_exclusions = ["shared/", "shared", "backend/", "frontend/", "backend/requirements.txt", "Dockerfile"]
+    for forbidden in forbidden_exclusions:
+        assert forbidden not in lines, f".dockerignore must not exclude required build path {forbidden}"
+
+    dockerfile_content = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "/app/backend/.env*" in dockerfile_content, "Dockerfile must defensively strip stray /app/backend/.env* files"
+

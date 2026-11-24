@@ -113,7 +113,7 @@ export default function QuizMode({
   useEffect(() => {
     const current = questions[currentIndex];
     const next = questions[currentIndex + 1];
-    audioPrefetchManager.prefetchCardsNow([current?.card, next?.card]);
+    audioPrefetchManager.prefetchCardsNow([current?.card, next?.card].filter(Boolean), undefined, { headwordsOnly: true });
   }, [currentIndex, questions]);
 
   useEffect(() => {
@@ -182,9 +182,12 @@ export default function QuizMode({
       ? explainWrongAnswer(currentQuestion, selectedAnswerValue, effectiveCards)
       : null;
 
-  // Phát âm chuẩn native
+  const speakTokenRef = useRef(0);
+
+  // Phát âm chuẩn native (cho phép ngắt/bấm lại ngay lập tức, playAudio tự stop audio cũ)
   const handleSpeak = useCallback(async (text) => {
-    if (!text || isPlayingAudio) return;
+    if (!text) return;
+    const token = ++speakTokenRef.current;
     try {
       setIsPlayingAudio(true);
       await playAudio(text);
@@ -198,9 +201,11 @@ export default function QuizMode({
             : (e?.message || 'Máy chủ chưa sẵn sàng phát âm thanh.');
       toast(msg, { type: 'error', key: 'tts' });
     } finally {
-      setIsPlayingAudio(false);
+      if (speakTokenRef.current === token) {
+        setIsPlayingAudio(false);
+      }
     }
-  }, [isPlayingAudio]);
+  }, []);
 
   // Chọn câu trả lời
   const handleSelectOption = (option) => {
