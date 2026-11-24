@@ -24,18 +24,35 @@ def _revision_list(value):
     return parsed
 
 
-def revision(row):
+def revision(row, parsed_list=None):
     if isinstance(row, StudySet):
-        value = [row.title, row.description or '', _revision_list(row.cards), bool(row.is_shared)]
+        items = parsed_list if parsed_list is not None else _revision_list(row.cards)
+        value = [row.title, row.description or '', items, bool(row.is_shared)]
     else:
-        value = [row.name, row.color or '', _revision_list(row.set_ids)]
+        items = parsed_list if parsed_list is not None else _revision_list(row.set_ids)
+        value = [row.name, row.color or '', items]
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def library_revisions(db, user_id):
+def library_revisions(
+    db,
+    user_id,
+    preloaded_sets=None,
+    preloaded_folders=None,
+    parsed_cards=None,
+    parsed_folder_set_ids=None,
+):
+    sets = preloaded_sets if preloaded_sets is not None else db.query(StudySet).filter_by(user_id=user_id)
+    folders = preloaded_folders if preloaded_folders is not None else db.query(Folder).filter_by(user_id=user_id)
     return {
-        'setRevisions': {s.id: revision(s) for s in db.query(StudySet).filter_by(user_id=user_id)},
-        'folderRevisions': {f.id: revision(f) for f in db.query(Folder).filter_by(user_id=user_id)},
+        'setRevisions': {
+            s.id: revision(s, parsed_cards.get(s.id) if parsed_cards is not None else None)
+            for s in sets
+        },
+        'folderRevisions': {
+            f.id: revision(f, parsed_folder_set_ids.get(f.id) if parsed_folder_set_ids is not None else None)
+            for f in folders
+        },
     }
 
 

@@ -1,6 +1,7 @@
 import { createLruCache } from './lruCache.js';
 import { parseCardTerm, parseDefinitionContent, cleanTextForTTS, cleanExampleForTTS } from './termParser.js';
 import { getAppSettings } from './storage.js';
+import { clearAuthSession } from './auth.js';
 import { kokoroClient, DEFAULT_KOKORO_VOICE, DEFAULT_KOKORO_EMOTION, rateToKokoroSpeed } from './kokoroClient.js';
 import { getLocalAudio, saveLocalAudio } from './localAudioStorage.js';
 
@@ -13,12 +14,14 @@ export const MAX_PHASE3_CARDS = 30;
 export class AudioEngine {
   constructor(options = {}) {
     this.maxCacheSize = options.maxCacheSize || 60;
+    this._deferredRevokeUrls = new Set();
     this.blobCache = createLruCache(this.maxCacheSize, (evictedUrl) => {
-      if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
-        try {
-          URL.revokeObjectURL(evictedUrl);
-        } catch (_) {}
+      if (!evictedUrl) return;
+      if (this.currentAudioElement && this.currentAudioElement.src === evictedUrl) {
+        this._deferredRevokeUrls.add(evictedUrl);
+        return;
       }
+      this._revokeBlobUrl(evictedUrl);
     });
 
     this.audioBufferCache = createLruCache(this.maxCacheSize);
@@ -66,14 +69,19 @@ export class AudioEngine {
     this._mobilePrimingBound = false;
     this._visibilityHandlerBound = false;
     this.lookaheadIndex = null;
+    this._upcomingLookaheadIndex = null;
 
     // Quản lý huỷ phát & race condition khi chuyển thẻ nhanh
     this.playbackToken = 0;
     this.activeAbortController = null;
+    this._activePlaybackKey = null;
 
     // Lắng nghe từng từ được Kokoro sinh xong (Decoupled per-word instant emit)
     if (kokoroClient && typeof kokoroClient.addWordListener === 'function') {
       this._unsubKokoroWord = kokoroClient.addWordListener(({ word, voice, blob, cacheKey }) => {
+        if (this._cascadePhase && this._cascadePhase !== 'idle' && !this._isInActiveImmediateWindow(word)) {
+          return;
+        }
         this.ingestAudioBlob(word, voice, blob, true, cacheKey).catch(() => {});
       });
     }
@@ -129,6 +137,55 @@ export class AudioEngine {
     }
   }
 
+  _revokeBlobUrl(url) {
+    if (!url || typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') return;
+    try {
+      URL.revokeObjectURL(url);
+    } catch (_) {}
+  }
+
+  _flushDeferredRevokes() {
+    if (!this._deferredRevokeUrls || this._deferredRevokeUrls.size === 0) return;
+    const activeSrc = this.currentAudioElement ? this.currentAudioElement.src : null;
+    for (const url of Array.from(this._deferredRevokeUrls)) {
+      if (url !== activeSrc) {
+        this._deferredRevokeUrls.delete(url);
+        this._revokeBlobUrl(url);
+      }
+    }
+  }
+
+  _isInActiveImmediateWindow(word) {
+    const clean = cleanTextForTTS(word || '', { preserveNewlines: true }).trim().toLowerCase();
+    if (!clean) return false;
+    const sourceCards = (Array.isArray(this._upcomingCards) && this._upcomingCards.length > 0)
+      ? this._upcomingCards
+      : (Array.isArray(this.cards) ? this.cards.slice(this.currentIndex) : []);
+    const windowCards = sourceCards.slice(0, 3);
+    for (const card of windowCards) {
+      const words = this.extractWords(card, {});
+      if (words.some((w) => w.trim().toLowerCase() === clean)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  _handleUnauthorizedResponse(res) {
+    if (!res || res.status !== 401) return;
+    try {
+      clearAuthSession();
+    } catch (_) {}
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      try {
+        const evt = typeof CustomEvent === 'function'
+          ? new CustomEvent('auth:expired')
+          : { type: 'auth:expired' };
+        window.dispatchEvent(evt);
+      } catch (_) {}
+    }
+  }
+
   handleAppBecameHidden() {
     this._wasBackgrounded = true;
     this.stop();
@@ -138,8 +195,10 @@ export class AudioEngine {
     this._wasBackgrounded = true;
     if (!this.audioCtx) return;
     if (this.audioCtx.state === 'suspended' || this.audioCtx.state === 'interrupted' || isPersistedBfCache) {
-      if (this.audioBufferCache && typeof this.audioBufferCache.clear === 'function') {
-        this.audioBufferCache.clear();
+      if (isPersistedBfCache || this.audioCtx.state === 'interrupted') {
+        if (this.audioBufferCache && typeof this.audioBufferCache.clear === 'function') {
+          this.audioBufferCache.clear();
+        }
       }
       // Trên iOS Safari WebKit: Context bị ngắt do đổi app (nhắn tin/gọi điện)
       // KHÔNG THỂ resume được trong visibilitychange vì thiếu token User Gesture trực tiếp.
@@ -394,7 +453,7 @@ export class AudioEngine {
     const parsed = parseCardTerm(term);
     const out = [];
     const push = (val) => {
-      const v = (val || '').trim();
+      const v = cleanTextForTTS(val || '', { preserveNewlines: true }).trim();
       if (v && !out.includes(v)) out.push(v);
     };
     if (parsed.cleanWord) push(parsed.cleanWord);
@@ -456,6 +515,33 @@ export class AudioEngine {
     return out;
   }
 
+  _buildAzureCandidates(rawWords, voice, rate) {
+    const candidateItems = [];
+    const seenKeys = new Set();
+    for (const raw of rawWords) {
+      const text = cleanTextForTTS(raw, { preserveNewlines: true });
+      if (!text || !text.trim()) continue;
+      const cleanStr = text.trim();
+      const key = this.getCacheKey(cleanStr, voice, rate);
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        candidateItems.push({ text: cleanStr, key });
+      }
+    }
+    return candidateItems;
+  }
+
+  _prewarmAzureLightweight(rawWords, customOptions = {}) {
+    if (typeof fetch !== 'function' || !Array.isArray(rawWords) || rawWords.length === 0) return;
+    const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+    const azureVoice = customOptions.voice || settings.speechVoice || this.activeVoice || 'en-GB-SoniaNeural';
+    const rate = customOptions.rate || settings.speechRate || this.activeRate;
+    const candidateItems = this._buildAzureCandidates(rawWords.slice(0, 3), azureVoice, rate);
+    if (candidateItems.length > 0) {
+      this.prewarmWindowBlobs(candidateItems, azureVoice, rate, { maxItems: 3 }).catch(() => {});
+    }
+  }
+
   async prefetchAudioBatch(rawWords, customOptions = {}) {
     if (!Array.isArray(rawWords) || rawWords.length === 0) return;
 
@@ -466,188 +552,251 @@ export class AudioEngine {
       ? customOptions.headwordCount
       : rawWords.length;
 
-    if (settings.useLocalKokoroTTS) {
-      const kokoroVoice = customOptions.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
-      const kokoroEmotion = customOptions.kokoroEmotion || settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
-      const kokoroRate = customOptions.rate || settings.speechRate || this.activeRate;
-      const cleanHeadwords = [];
-      const cleanExamples = [];
+    if (settings.useLocalKokoroTTS && !customOptions.forceAzureFallback) {
+      const canKokoro = !kokoroClient || typeof kokoroClient.canPrefetchLocally !== 'function' || kokoroClient.canPrefetchLocally();
+      if (canKokoro) {
+        const kokoroVoice = customOptions.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+        const kokoroEmotion = customOptions.kokoroEmotion || settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
+        const kokoroRate = customOptions.rate || settings.speechRate || this.activeRate;
+        const cleanHeadwords = [];
+        const cleanExamples = [];
 
-      for (let i = 0; i < rawWords.length; i++) {
-        const text = cleanTextForTTS(rawWords[i], { preserveNewlines: true });
-        if (text && text.trim()) {
-          if (i < headwordCount) {
-            cleanHeadwords.push(text.trim());
-          } else {
-            cleanExamples.push(text.trim());
+        for (let i = 0; i < rawWords.length; i++) {
+          const text = cleanTextForTTS(rawWords[i], { preserveNewlines: true });
+          if (text && text.trim()) {
+            if (i < headwordCount) {
+              cleanHeadwords.push(text.trim());
+            } else {
+              cleanExamples.push(text.trim());
+            }
           }
         }
-      }
 
-      if (cleanHeadwords.length > 0 || cleanExamples.length > 0) {
-        return kokoroClient.prefetchWordsPriority(cleanHeadwords, cleanExamples, kokoroVoice, kokoroRate, {
-          emotion: kokoroEmotion,
-        }).catch(() => {});
+        if (kokoroClient && kokoroClient.status !== 'ready') {
+          this._prewarmAzureLightweight(rawWords, customOptions);
+        }
+
+        if (cleanHeadwords.length > 0 || cleanExamples.length > 0) {
+          return kokoroClient.prefetchWordsPriority(cleanHeadwords, cleanExamples, kokoroVoice, kokoroRate, {
+            emotion: kokoroEmotion,
+          }).catch(() => 0);
+        }
+        return 0;
       }
-      return;
+      // canPrefetchLocally() === false -> fall through to Azure prefetch path
     }
 
     const voice = customOptions.voice || settings.speechVoice || this.activeVoice;
     const rate = customOptions.rate || settings.speechRate || this.activeRate;
-
-    const candidateItems = [];
-    const seenKeys = new Set();
-
-    for (const raw of rawWords) {
-      const text = cleanTextForTTS(raw);
-      if (!text || !text.trim()) continue;
-      const cleanStr = text.trim();
-      const key = this.getCacheKey(cleanStr, voice, rate);
-      if (!seenKeys.has(key)) {
-        seenKeys.add(key);
-        candidateItems.push({ text: cleanStr, key });
-      }
-    }
+    const candidateItems = this._buildAzureCandidates(rawWords, voice, rate);
 
     if (candidateItems.length === 0) return;
 
     candidateItems.forEach((item) => this.prefetchedCacheKeys.add(item.key));
 
-    const serverWordsToFetch = candidateItems.filter(
-      (item) => !this.serverPrefetchedKeys.has(item.key)
-    );
+    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('quizfast_token_v1') : null;
+    const hasToken = Boolean(token);
 
-    if (serverWordsToFetch.length > 0) {
-      serverWordsToFetch.forEach((item) => this.serverPrefetchedKeys.add(item.key));
+    if (hasToken && typeof fetch === 'function') {
+      const serverWordsToFetch = candidateItems.filter(
+        (item) => !this.serverPrefetchedKeys.has(item.key)
+      );
 
-      const payload = {
-        words: serverWordsToFetch.map((item) => item.text),
-        voice,
-        rate,
-      };
-      if (settings.speechKey) payload.speech_key = settings.speechKey;
-      if (settings.speechRegion) payload.speech_region = settings.speechRegion;
+      if (serverWordsToFetch.length > 0) {
+        const payload = {
+          words: serverWordsToFetch.map((item) => item.text),
+          voice,
+          rate,
+        };
+        if (settings.speechKey) payload.speech_key = settings.speechKey;
+        if (settings.speechRegion) payload.speech_region = settings.speechRegion;
 
-      const headers = { 'Content-Type': 'application/json' };
-      if (typeof localStorage !== 'undefined') {
-        const token = localStorage.getItem('quizfast_token_v1');
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-      }
+        const headers = {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        };
 
-      try {
-        await fetch('/api/tts/prefetch', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(payload),
-        });
-      } catch (e) {
-        console.warn('AudioEngine prefetchAudioBatch failed:', e);
-      }
-    }
-
-    this.prewarmWindowBlobs(candidateItems, voice, rate);
-  }
-
-  async prewarmWindowBlobs(items, voice, rate) {
-    if (!Array.isArray(items) || items.length === 0) return;
-    const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
-    const headers = { 'Content-Type': 'application/json' };
-    if (typeof localStorage !== 'undefined') {
-      const token = localStorage.getItem('quizfast_token_v1');
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-    }
-
-    const immediateItems = items.slice(0, 3);
-    for (const item of immediateItems) {
-      if (this.blobCache.has(item.key) || this.inFlightAudioPromises.has(item.key)) continue;
-
-      const payload = { text: item.text, voice, rate };
-      if (settings.speechKey) payload.speech_key = settings.speechKey;
-      if (settings.speechRegion) payload.speech_region = settings.speechRegion;
-
-      const fetchPromise = (async () => {
         try {
-          const res = await fetch('/api/tts', {
+          const res = await fetch('/api/tts/prefetch', {
             method: 'POST',
             headers,
             body: JSON.stringify(payload),
           });
-          if (!res.ok) return null;
-          const blob = await res.blob();
-          if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-            const url = URL.createObjectURL(blob);
-            this.blobCache.set(item.key, url);
-            return url;
+          if (res && res.ok) {
+            serverWordsToFetch.forEach((item) => this.serverPrefetchedKeys.add(item.key));
+          } else if (res && res.status === 401) {
+            this._handleUnauthorizedResponse(res);
           }
-          return null;
-        } catch (_) {
-          return null;
-        } finally {
-          this.inFlightAudioPromises.delete(item.key);
+        } catch (e) {
+          console.warn('AudioEngine prefetchAudioBatch failed:', e);
         }
-      })();
-      this.inFlightAudioPromises.set(item.key, fetchPromise);
+      }
     }
+
+    await this.prewarmWindowBlobs(candidateItems, voice, rate, customOptions);
+  }
+
+  async prewarmWindowBlobs(items, voice, rate, customOptions = {}) {
+    if (!Array.isArray(items) || items.length === 0 || typeof fetch !== 'function') return;
+    const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
+    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('quizfast_token_v1') : null;
+    const hasToken = Boolean(token);
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    const maxItems = !hasToken
+      ? 1
+      : (typeof customOptions.maxItems === 'number' ? customOptions.maxItems : 4);
+    const immediateItems = items.slice(0, maxItems);
+    const pendingItems = immediateItems.filter(
+      (item) => !this.blobCache.has(item.key) && !this.inFlightAudioPromises.has(item.key)
+    );
+    if (pendingItems.length === 0) return;
+
+    const CONCURRENCY = 2;
+    let cursor = 0;
+
+    const worker = async () => {
+      while (cursor < pendingItems.length) {
+        const item = pendingItems[cursor++];
+        if (!item || this.blobCache.has(item.key) || this.inFlightAudioPromises.has(item.key)) continue;
+
+        const payload = { text: item.text, voice, rate };
+        if (settings.speechKey) payload.speech_key = settings.speechKey;
+        if (settings.speechRegion) payload.speech_region = settings.speechRegion;
+
+        const fetchPromise = (async () => {
+          try {
+            const res = await fetch('/api/tts', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify(payload),
+            });
+            if (!res || !res.ok) {
+              if (res && res.status === 401) {
+                this._handleUnauthorizedResponse(res);
+              }
+              return null;
+            }
+
+            let blob = null;
+            let arrayBuffer = null;
+            if (typeof res.blob === 'function') {
+              blob = await res.blob();
+            } else if (typeof res.arrayBuffer === 'function') {
+              arrayBuffer = await res.arrayBuffer();
+              if (typeof Blob !== 'undefined') {
+                blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
+              }
+            }
+
+            let url = null;
+            if (blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+              url = URL.createObjectURL(blob);
+              this.blobCache.set(item.key, url);
+            }
+
+            if (blob) {
+              try {
+                saveLocalAudio(item.key, voice, item.text, blob).catch(() => {});
+              } catch (_) {}
+            }
+
+            if (this.audioCtx && this.audioCtx.state !== 'closed' && typeof this.audioCtx.decodeAudioData === 'function') {
+              try {
+                const ab = arrayBuffer || (blob && typeof blob.arrayBuffer === 'function' ? await blob.arrayBuffer() : null);
+                if (ab) {
+                  const decoded = await this.audioCtx.decodeAudioData(ab.slice(0));
+                  this.audioBufferCache.set(item.key, decoded);
+                }
+              } catch (_) {}
+            }
+
+            return url;
+          } catch (_) {
+            return null;
+          } finally {
+            this.inFlightAudioPromises.delete(item.key);
+          }
+        })();
+        this.inFlightAudioPromises.set(item.key, fetchPromise);
+        await fetchPromise;
+      }
+    };
+
+    const workers = Array.from({ length: Math.min(CONCURRENCY, pendingItems.length) }, () => worker());
+    await Promise.all(workers);
   }
 
   async prefetchCardsNow(cards, voice = this.activeVoice, options = this.prefetchOptions) {
     if (!Array.isArray(cards) || cards.length === 0) return;
+    if (voice && typeof voice === 'object') {
+      options = voice;
+      voice = this.activeVoice;
+    }
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
 
     if (settings.useLocalKokoroTTS) {
-      const headwords = [];
-      const examples = [];
-      const cardPairs = [];
+      const canKokoro = !kokoroClient || typeof kokoroClient.canPrefetchLocally !== 'function' || kokoroClient.canPrefetchLocally();
+      if (canKokoro) {
+        const headwords = [];
+        const examples = [];
+        const cardPairs = [];
 
-      for (const card of cards) {
-        if (!card) continue;
-        const hw = this.extractWords(card, { headwordsOnly: true })
-          .map((w) => cleanTextForTTS(w, { preserveNewlines: true })?.trim())
-          .filter(Boolean);
-        const ex = [];
-        if (!options?.headwordsOnly) {
-          const allWords = this.extractWords(card, options);
-          for (const w of allWords) {
-            const cleanW = cleanTextForTTS(w, { preserveNewlines: true })?.trim();
-            if (cleanW && !hw.includes(cleanW) && !ex.includes(cleanW)) {
-              ex.push(cleanW);
+        for (const card of cards) {
+          if (!card) continue;
+          const hw = this.extractWords(card, { headwordsOnly: true })
+            .map((w) => cleanTextForTTS(w, { preserveNewlines: true })?.trim())
+            .filter(Boolean);
+          const ex = [];
+          if (!options?.headwordsOnly) {
+            const allWords = this.extractWords(card, options);
+            for (const w of allWords) {
+              const cleanW = cleanTextForTTS(w, { preserveNewlines: true })?.trim();
+              if (cleanW && !hw.includes(cleanW) && !ex.includes(cleanW)) {
+                ex.push(cleanW);
+              }
             }
           }
-        }
-        for (const w of hw) {
-          if (!headwords.includes(w)) headwords.push(w);
-        }
-        for (const w of ex) {
-          if (!headwords.includes(w) && !examples.includes(w)) {
-            examples.push(w);
+          for (const w of hw) {
+            if (!headwords.includes(w)) headwords.push(w);
+          }
+          for (const w of ex) {
+            if (!headwords.includes(w) && !examples.includes(w)) {
+              examples.push(w);
+            }
+          }
+          if (hw.length > 0 || ex.length > 0) {
+            // Prefetch v2 — Pha 0 giữ nguyên 2 thẻ đầu (urgency high/medium lo phần trễ);
+            // từ thẻ thứ 3 của cửa sổ trở đi là Pha 1: nghỉ 2000ms sau mỗi mục.
+            const pairDelayMs = cardPairs.length >= 2 ? 2000 : undefined;
+            cardPairs.push({ headwords: hw, examples: ex, delayMs: pairDelayMs });
           }
         }
-        if (hw.length > 0 || ex.length > 0) {
-          // Prefetch v2 — Pha 0 giữ nguyên 2 thẻ đầu (urgency high/medium lo phần trễ);
-          // từ thẻ thứ 3 của cửa sổ trở đi là Pha 1: nghỉ 2000ms sau mỗi mục.
-          const pairDelayMs = cardPairs.length >= 2 ? 2000 : undefined;
-          cardPairs.push({ headwords: hw, examples: ex, delayMs: pairDelayMs });
-        }
-      }
 
-      if (cardPairs.length === 0) return;
-      const kokoroVoice = options?.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
-      const kokoroRate = options?.rate || settings.speechRate || this.activeRate;
-      return kokoroClient
-        .prefetchWordsPriority(headwords, examples, kokoroVoice, kokoroRate, {
-          ...options,
-          cardPairs,
-          // Prefetch v2: thứ tự cửa sổ được tính 1 lần và đóng băng — lật thẻ không
-          // còn hạ cấp/sắp xếp lại toàn bộ queue như reprioritizeWindow trước đây.
-          reprioritizeWindow: false,
-          freezeOrder: true,
-        })
-        .catch(() => {});
+        if (cardPairs.length === 0) return;
+        const kokoroVoice = options?.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
+        const kokoroRate = options?.rate || settings.speechRate || this.activeRate;
+        if (kokoroClient && kokoroClient.status !== 'ready') {
+          this._prewarmAzureLightweight([...headwords, ...examples], { ...options, voice });
+        }
+        return kokoroClient
+          .prefetchWordsPriority(headwords, examples, kokoroVoice, kokoroRate, {
+            ...options,
+            cardPairs,
+            // Prefetch v2: thứ tự cửa sổ được tính 1 lần và đóng băng — lật thẻ không
+            // còn hạ cấp/sắp xếp lại toàn bộ queue như reprioritizeWindow trước đây.
+            reprioritizeWindow: false,
+            freezeOrder: true,
+          })
+          .catch(() => 0);
+      }
+      // canPrefetchLocally() === false -> fall through to Azure prefetch path
     }
 
     const words = this.extractWordsForCards(cards, options);
     if (words.length === 0) return;
-    return this.prefetchAudioBatch(words, { voice });
+    return this.prefetchAudioBatch(words, { ...options, voice, forceAzureFallback: true });
   }
 
   setAllSets(sets, activeSetId = null) {
@@ -668,12 +817,17 @@ export class AudioEngine {
     // Prefetch v2 (điểm chốt 3): đóng băng các mục prefetch CHƯA gen của bộ cũ
     // trước khi dọn queue — Pha 3 sẽ quay lại làm tiếp, không bỏ phí thứ tự đã lập.
     if (kokoroClient && Array.isArray(kokoroClient._prefetchQueue) && kokoroClient._prefetchQueue.length > 0) {
+      const MAX_FROZEN_ITEMS = 30;
       const frozenWords = new Set(this._frozenPrefetchItems.map((it) => it.word));
       for (const item of kokoroClient._prefetchQueue) {
+        if (this._frozenPrefetchItems.length >= MAX_FROZEN_ITEMS) break;
         if (item && item.word && !frozenWords.has(item.word)) {
           this._frozenPrefetchItems.push({ word: item.word, isHeadword: Boolean(item.isHeadword) });
           frozenWords.add(item.word);
         }
+      }
+      if (this._frozenPrefetchItems.length > MAX_FROZEN_ITEMS) {
+        this._frozenPrefetchItems = this._frozenPrefetchItems.slice(0, MAX_FROZEN_ITEMS);
       }
     }
     if (kokoroClient && typeof kokoroClient.clearPrefetchQueue === 'function') {
@@ -687,6 +841,7 @@ export class AudioEngine {
     this.prefetchOptions = options;
     this.cards = Array.isArray(cards) ? cards : [];
     this._upcomingCards = null;
+    this._upcomingLookaheadIndex = null;
     this.currentIndex = 0;
     this.isTrialMode = false;
     this.trialBaseIndex = 0;
@@ -697,8 +852,15 @@ export class AudioEngine {
 
   onCardChange(newIndex, upcomingCards = null) {
     if (typeof newIndex !== 'number' || newIndex < 0) return;
-    if (Array.isArray(upcomingCards) && upcomingCards.length > 0) {
-      this._upcomingCards = upcomingCards;
+    if (Array.isArray(upcomingCards)) {
+      if (upcomingCards.length > 0) {
+        this._upcomingCards = upcomingCards;
+        this._upcomingLookaheadIndex = 0;
+      } else {
+        this._upcomingCards = null;
+        this._upcomingLookaheadIndex = null;
+        return;
+      }
     }
     if (newIndex === this.currentIndex && this.cards.length > 0 && !upcomingCards) return;
 
@@ -749,6 +911,7 @@ export class AudioEngine {
 
     if (!voiceChanged && !kokoroChanged && !this.isTrialMode) return;
 
+    this._frozenPrefetchItems = [];
     if (cleanVoice) this.activeVoice = cleanVoice;
     this._lastUseKokoro = useKokoro;
     this._lastKokoroVoice = kokoroVoice;
@@ -770,16 +933,20 @@ export class AudioEngine {
   }
 
   prefetchCurrentWindow() {
-    if (!this.cards || this.cards.length === 0) return;
+    const hasUpcoming = Array.isArray(this._upcomingCards) && this._upcomingCards.length > 0;
+    if (!hasUpcoming && (!this.cards || this.cards.length === 0)) return;
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
     // Khi dùng Kokoro TTS: luôn nạp trước 3 thẻ tiếp theo theo thứ tự: Từ 1 -> Ví dụ 1 -> Từ 2 -> Ví dụ 2 -> Từ 3 -> Ví dụ 3
     const windowSize = settings.useLocalKokoroTTS ? 3 : 10;
     const options = this.prefetchOptions;
-    const sourceCards = (Array.isArray(this._upcomingCards) && this._upcomingCards.length > 0)
+    const sourceCards = hasUpcoming
       ? this._upcomingCards
       : this.cards.slice(this.currentIndex);
     const windowCards = sourceCards.slice(0, windowSize);
     this.lookaheadIndex = this.currentIndex + windowSize;
+    if (hasUpcoming) {
+      this._upcomingLookaheadIndex = windowSize;
+    }
     const res = this.prefetchCardsNow(windowCards, this.activeVoice, options);
     if (res && typeof res.then === 'function') {
       res.then((enqueued) => {
@@ -813,13 +980,27 @@ export class AudioEngine {
   async handlePrefetchDrained() {
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
     if (!settings.useLocalKokoroTTS) return;
-    if (!this.cards || this.cards.length === 0) return;
-    if (typeof this.lookaheadIndex !== 'number') return;
+    if (kokoroClient && typeof kokoroClient.canPrefetchLocally === 'function' && !kokoroClient.canPrefetchLocally()) {
+      return;
+    }
 
-    while (this.lookaheadIndex < this.cards.length) {
-      const targetIndex = this.lookaheadIndex;
-      const targetCard = this.cards[targetIndex];
-      this.lookaheadIndex++;
+    const usingUpcoming = Array.isArray(this._upcomingCards) && this._upcomingCards.length > 0;
+    const sourceList = usingUpcoming ? this._upcomingCards : this.cards;
+    if (!sourceList || sourceList.length === 0) return;
+
+    let idx = usingUpcoming
+      ? (typeof this._upcomingLookaheadIndex === 'number'
+        ? this._upcomingLookaheadIndex
+        : (typeof this.lookaheadIndex === 'number' ? this.lookaheadIndex : null))
+      : this.lookaheadIndex;
+    if (typeof idx !== 'number') return;
+
+    while (idx < sourceList.length) {
+      const targetIndex = idx;
+      const targetCard = sourceList[targetIndex];
+      idx++;
+      if (usingUpcoming) this._upcomingLookaheadIndex = idx;
+      else this.lookaheadIndex = idx;
       if (!targetCard) continue;
 
       // Trích xuất từ vựng chính và câu ví dụ của thẻ thứ 4+
@@ -833,7 +1014,7 @@ export class AudioEngine {
         const kokoroRate = settings.speechRate || this.activeRate;
         // Prefetch v2 — Pha 1: nghỉ 2000ms/mục; khi khoảng cách dẫn trước
         // (thẻ đích − vị trí user) từ 10 thẻ trở lên thì nghỉ 4000ms/mục.
-        const lead = targetIndex - this.currentIndex;
+        const lead = usingUpcoming ? targetIndex : (targetIndex - this.currentIndex);
         const delayMs = lead >= 10 ? 4000 : 2000;
         const enqueued = await kokoroClient.prefetchWordsPriority(hw, ex, kokoroVoice, kokoroRate, {
           urgency: 'low',
@@ -899,6 +1080,9 @@ export class AudioEngine {
   async startCrossDeckCascade() {
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
     if (!settings.useLocalKokoroTTS) return;
+    if (kokoroClient && typeof kokoroClient.canPrefetchLocally === 'function' && !kokoroClient.canPrefetchLocally()) {
+      return;
+    }
     if (!Array.isArray(this.allSets) || this.allSets.length === 0) return;
 
     // Chặn tải lan sang các bộ khác khi đang trong các mini-game (Match, Spelling, Quiz)
@@ -1023,7 +1207,7 @@ export class AudioEngine {
    */
   async ingestAudioBlob(text, voice, blob, isKokoro = true, explicitCacheKey = null, customOptions = {}) {
     if (!blob) return null;
-    const cleanStr = cleanTextForTTS(text) || (text || '').trim();
+    const cleanStr = cleanTextForTTS(text, { preserveNewlines: true }) || (text || '').trim();
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
     const speed = customOptions.numericSpeed || customOptions.speed || 1.0;
     const emotion = customOptions.emotion || customOptions.kokoroEmotion || settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
@@ -1109,13 +1293,16 @@ export class AudioEngine {
     return this.prefetchAudioBatch(targetHeadwords, { headwordCount: targetHeadwords.length });
   }
 
-  stop() {
+  stop(options = {}) {
     this.playbackToken++;
-    if (this.activeAbortController) {
-      try {
-        this.activeAbortController.abort();
-      } catch (_) {}
-      this.activeAbortController = null;
+    if (!options?.preserveInFlightFetch) {
+      this._activePlaybackKey = null;
+      if (this.activeAbortController) {
+        try {
+          this.activeAbortController.abort();
+        } catch (_) {}
+        this.activeAbortController = null;
+      }
     }
     if (this.currentPlaybackResolve) {
       const res = this.currentPlaybackResolve;
@@ -1136,6 +1323,7 @@ export class AudioEngine {
       } catch (_) {}
       this.currentAudioElement = null;
     }
+    this._flushDeferredRevokes();
   }
 
   async play(cardOrText, customOptions = {}) {
@@ -1151,6 +1339,78 @@ export class AudioEngine {
       }
       throw err;
     }
+  }
+
+  async _fetchAzureAudioUrl(text, azureVoice, rate, settings, audioCtx, abortController, isCancelled) {
+    const azureKey = this.getCacheKey(text, azureVoice, rate);
+    const cachedBlob = await getLocalAudio(azureKey);
+    if (isCancelled()) return null;
+    if (cachedBlob) return this.ingestAudioBlob(text, azureVoice, cachedBlob, false, azureKey);
+
+    const payload = {
+      text: text.trim(),
+      voice: azureVoice,
+      rate,
+    };
+    if (settings.speechKey) payload.speech_key = settings.speechKey;
+    if (settings.speechRegion) payload.speech_region = settings.speechRegion;
+
+    const headers = { 'Content-Type': 'application/json' };
+    if (typeof localStorage !== 'undefined') {
+      const token = localStorage.getItem('quizfast_token_v1');
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    let response;
+    try {
+      response = await fetch('/api/tts', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+        signal: abortController ? abortController.signal : undefined,
+      });
+    } catch (fetchErr) {
+      if (fetchErr && (fetchErr.name === 'AbortError' || abortController?.signal?.aborted)) {
+        return null; // Bị hủy do chuyển thẻ nhanh, drop êm thấm
+      }
+      throw fetchErr;
+    }
+
+    if (!response.ok) {
+      if (response.status === 401) {
+        this._handleUnauthorizedResponse(response);
+      }
+      const err = await response.json().catch(() => ({ detail: 'Lỗi phát âm' }));
+      const errorObj = new Error(err.detail || `Lỗi âm thanh (${response.status})`);
+      errorObj.status = response.status;
+      throw errorObj;
+    }
+
+    const arrayBuffer = await response.arrayBuffer();
+    if (isCancelled()) return null;
+
+    if (audioCtx && typeof audioCtx.decodeAudioData === 'function') {
+      try {
+        const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+        this.audioBufferCache.set(azureKey, decoded);
+      } catch (decodeErr) {
+        console.warn('AudioContext decodeAudioData error:', decodeErr);
+      }
+    }
+
+    let createdUrl = null;
+    if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      try {
+        const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
+        createdUrl = URL.createObjectURL(blob);
+        this.blobCache.set(azureKey, createdUrl);
+
+        // TUYỆT ĐỐI CHỈ lưu vào azureKey: Không lưu âm thanh Azure vào kokoroKey để tránh lẫn giọng
+        saveLocalAudio(azureKey, azureVoice, text.trim(), blob).catch(() => {});
+      } catch (_) {}
+    }
+    this.prefetchedCacheKeys.add(azureKey);
+    return createdUrl;
   }
 
   async _playInternal(cardOrText, customOptions = {}) {
@@ -1184,23 +1444,48 @@ export class AudioEngine {
     const kokoroVoice = customOptions.kokoroVoice || settings.kokoroVoice || DEFAULT_KOKORO_VOICE;
     const kokoroEmotion = customOptions.kokoroEmotion || settings.kokoroEmotion || DEFAULT_KOKORO_EMOTION;
     const azureVoice = customOptions.voice || settings.speechVoice || this.activeVoice || 'en-GB-SoniaNeural';
-    const voice = useKokoro ? kokoroVoice : azureVoice;
     const rate = customOptions.rate || settings.speechRate || this.activeRate;
     const numericSpeed = rateToKokoroSpeed(rate, kokoroEmotion);
     const kokoroKey = this.getKokoroBufferKey(text.trim(), kokoroVoice, numericSpeed, kokoroEmotion);
     const azureKey = this.getCacheKey(text, azureVoice, rate);
     const cacheKey = useKokoro ? kokoroKey : azureKey;
 
-    this.stop();
-    const currentToken = this.playbackToken;
-    const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    this.activeAbortController = abortController;
-
     // Tìm buffer hoặc blob cache (ưu tiên đúng voice/emotion key để tránh lẫn giọng)
     const hasKokoroError = Boolean(this._kokoroErrorCache && this._kokoroErrorCache.has(kokoroKey));
     const targetKey = (useKokoro && !hasKokoroError) ? kokoroKey : azureKey;
-    const effectiveBufferKey = this.audioBufferCache.has(targetKey) ? targetKey : (this.audioBufferCache.has(cacheKey) ? cacheKey : targetKey);
-    const existingBlobUrl = this.blobCache.get(targetKey) || this.blobCache.get(cacheKey) || null;
+    const kokoroNotReady = !kokoroClient || kokoroClient.status !== 'ready';
+    const canFallbackToCachedAzure = useKokoro && kokoroNotReady && (this.audioBufferCache.has(azureKey) || this.blobCache.has(azureKey));
+    const canReuseAzureInFlight = targetKey !== azureKey && this.inFlightAudioPromises.has(azureKey) && (kokoroNotReady || hasKokoroError || !useKokoro);
+    const hasSameKeyInFlight = this.inFlightAudioPromises.has(targetKey) || canReuseAzureInFlight;
+
+    this.stop({ preserveInFlightFetch: hasSameKeyInFlight });
+    this._activePlaybackKey = targetKey;
+    const currentToken = this.playbackToken;
+    const abortController = hasSameKeyInFlight
+      ? this.activeAbortController
+      : (typeof AbortController !== 'undefined' ? new AbortController() : null);
+    if (!hasSameKeyInFlight) {
+      this.activeAbortController = abortController;
+    }
+
+    const isCancelled = () => (
+      currentToken !== this.playbackToken &&
+      this._activePlaybackKey !== targetKey &&
+      this._activePlaybackKey !== azureKey
+    );
+
+    const hasTargetOrCache =
+      this.audioBufferCache.has(targetKey) ||
+      this.blobCache.has(targetKey) ||
+      this.audioBufferCache.has(cacheKey) ||
+      this.blobCache.has(cacheKey);
+
+    const fastLookupKey = hasTargetOrCache
+      ? (this.audioBufferCache.has(targetKey) || this.blobCache.has(targetKey) ? targetKey : cacheKey)
+      : (canFallbackToCachedAzure ? azureKey : targetKey);
+
+    const effectiveBufferKey = this.audioBufferCache.has(fastLookupKey) ? fastLookupKey : targetKey;
+    const existingBlobUrl = this.blobCache.get(fastLookupKey) || (fastLookupKey === azureKey ? null : this.blobCache.get(cacheKey)) || null;
 
     if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(effectiveBufferKey)) {
       if (currentToken !== this.playbackToken) return;
@@ -1215,15 +1500,21 @@ export class AudioEngine {
       } catch (e) {
         console.warn('In-flight audio wait failed:', e);
       }
+    } else if (!audioUrl && canReuseAzureInFlight) {
+      try {
+        audioUrl = await this.inFlightAudioPromises.get(azureKey);
+      } catch (e) {
+        console.warn('In-flight Azure audio wait failed:', e);
+      }
     }
 
     if (currentToken !== this.playbackToken) return;
 
-    if (!audioUrl) {
+    if (!audioUrl && !(canFallbackToCachedAzure && this.audioBufferCache.has(azureKey))) {
       const fetchPromise = (async () => {
         if (useKokoro) {
           const cachedBlob = await getLocalAudio(kokoroKey);
-          if (currentToken !== this.playbackToken) return null;
+          if (isCancelled()) return null;
           if (cachedBlob) return this.ingestAudioBlob(text, kokoroVoice, cachedBlob, true, kokoroKey, { numericSpeed, emotion: kokoroEmotion });
         }
         if (useKokoro && !hasKokoroError) {
@@ -1287,73 +1578,11 @@ export class AudioEngine {
           }
         }
 
-        if (currentToken !== this.playbackToken) return null;
+        if (isCancelled()) return null;
         if (useKokoro && this.blobCache.has(kokoroKey)) return this.blobCache.get(kokoroKey);
         if (this.blobCache.has(azureKey)) return this.blobCache.get(azureKey);
-        if (audioCtx?.state === 'running' && this.audioBufferCache.has(azureKey)) return null;
-        const cachedBlob = await getLocalAudio(azureKey);
-        if (currentToken !== this.playbackToken) return null;
-        if (cachedBlob) return this.ingestAudioBlob(text, azureVoice, cachedBlob, false, azureKey);
-
-        const payload = {
-          text: text.trim(),
-          voice: azureVoice,
-          rate,
-        };
-        if (settings.speechKey) payload.speech_key = settings.speechKey;
-        if (settings.speechRegion) payload.speech_region = settings.speechRegion;
-
-        const headers = { 'Content-Type': 'application/json' };
-        if (typeof localStorage !== 'undefined') {
-          const token = localStorage.getItem('quizfast_token_v1');
-          if (token) headers['Authorization'] = `Bearer ${token}`;
-        }
-
-        let response;
-        try {
-          response = await fetch('/api/tts', {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(payload),
-            signal: abortController ? abortController.signal : undefined,
-          });
-        } catch (fetchErr) {
-          if (fetchErr && (fetchErr.name === 'AbortError' || abortController?.signal?.aborted)) {
-            return null; // Bị hủy do chuyển thẻ nhanh, drop êm thấm
-          }
-          throw fetchErr;
-        }
-
-        if (!response.ok) {
-          const err = await response.json().catch(() => ({ detail: 'Lỗi phát âm' }));
-          throw new Error(err.detail || `Lỗi âm thanh (${response.status})`);
-        }
-
-        const arrayBuffer = await response.arrayBuffer();
-        if (currentToken !== this.playbackToken) return null;
-
-        if (audioCtx && typeof audioCtx.decodeAudioData === 'function') {
-          try {
-            const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
-            this.audioBufferCache.set(azureKey, decoded);
-          } catch (decodeErr) {
-            console.warn('AudioContext decodeAudioData error:', decodeErr);
-          }
-        }
-
-        let createdUrl = null;
-        if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-          try {
-            const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
-            createdUrl = URL.createObjectURL(blob);
-            this.blobCache.set(azureKey, createdUrl);
-
-            // TUYỆT ĐỐI CHỈ lưu vào azureKey: Không lưu âm thanh Azure vào kokoroKey để tránh lẫn giọng
-            saveLocalAudio(azureKey, azureVoice, text.trim(), blob).catch(() => {});
-          } catch (_) {}
-        }
-        this.prefetchedCacheKeys.add(azureKey);
-        return createdUrl;
+        if (audioCtx?.state === 'running' && this.audioBufferCache.has(azureKey)) return this.blobCache.get(azureKey) || null;
+        return this._fetchAzureAudioUrl(text, azureVoice, rate, settings, audioCtx, abortController, isCancelled);
       })();
 
       this.inFlightAudioPromises.set(targetKey, fetchPromise);
@@ -1367,6 +1596,7 @@ export class AudioEngine {
     if (currentToken !== this.playbackToken) return;
 
     const playBufferKey = this.audioBufferCache.has(targetKey) ? targetKey : (this.audioBufferCache.has(cacheKey) ? cacheKey : (this.audioBufferCache.has(azureKey) ? azureKey : null));
+    let resolvedUrl = audioUrl || (playBufferKey ? this.blobCache.get(playBufferKey) : null) || this.blobCache.get(azureKey) || null;
 
     if (audioCtx && audioCtx.state !== 'running' && playBufferKey) {
       try {
@@ -1383,11 +1613,17 @@ export class AudioEngine {
     if (currentToken !== this.playbackToken) return;
 
     if (audioCtx && audioCtx.state === 'running' && playBufferKey) {
-      return this._playFromBuffer(playBufferKey, (playBufferKey === kokoroKey), numericSpeed, audioCtx, audioUrl);
+      return this._playFromBuffer(playBufferKey, (playBufferKey === kokoroKey), numericSpeed, audioCtx, resolvedUrl);
     }
 
-    if (!audioUrl || currentToken !== this.playbackToken) return;
-    return this.fallbackHTML5Play(audioUrl, 1.0);
+    if (!resolvedUrl && playBufferKey) {
+      // audioBufferCache hit nhưng blobCache đã evict và AudioContext chưa running -> lấy lại từ IDB/server tránh im lặng
+      resolvedUrl = await this._fetchAzureAudioUrl(text, azureVoice, rate, settings, audioCtx, abortController, isCancelled);
+      if (currentToken !== this.playbackToken) return;
+    }
+
+    if (!resolvedUrl || currentToken !== this.playbackToken) return;
+    return this.fallbackHTML5Play(resolvedUrl, 1.0);
   }
 
   _playFromBuffer(cacheKey, useKokoro, numericSpeed, audioCtx, audioUrl = null) {
@@ -1445,14 +1681,20 @@ export class AudioEngine {
       this.currentPlaybackResolve = resolve;
 
       audio.onended = () => {
-        if (this.currentAudioElement === audio) this.currentAudioElement = null;
+        if (this.currentAudioElement === audio) {
+          this.currentAudioElement = null;
+          this._flushDeferredRevokes();
+        }
         if (this.currentPlaybackResolve === resolve) {
           this.currentPlaybackResolve = null;
           resolve();
         }
       };
       audio.onerror = () => {
-        if (this.currentAudioElement === audio) this.currentAudioElement = null;
+        if (this.currentAudioElement === audio) {
+          this.currentAudioElement = null;
+          this._flushDeferredRevokes();
+        }
         if (this.currentPlaybackResolve === resolve) {
           this.currentPlaybackResolve = null;
           reject(new Error('HTML5 Audio failed to load media source'));
@@ -1460,7 +1702,10 @@ export class AudioEngine {
       };
 
       audio.play().catch((err) => {
-        if (this.currentAudioElement === audio) this.currentAudioElement = null;
+        if (this.currentAudioElement === audio) {
+          this.currentAudioElement = null;
+          this._flushDeferredRevokes();
+        }
         if (this.currentPlaybackResolve === resolve) {
           this.currentPlaybackResolve = null;
           if (this.isNotAllowedError(err)) {

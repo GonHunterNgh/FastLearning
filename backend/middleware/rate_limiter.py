@@ -1,6 +1,8 @@
+import asyncio
 import time
 import ipaddress
 import os
+import threading
 from datetime import datetime, timezone, timedelta
 from collections import defaultdict
 from functools import wraps
@@ -76,6 +78,7 @@ class SlidingWindowRateLimiter:
     hoặc request.client.host.
     """
     def __init__(self):
+        self._lock = threading.RLock()
         # Lưu trữ danh sách timestamps các request: { "client_ip:endpoint": [timestamp1, timestamp2, ...] }
         self._requests: Dict[str, List[float]] = defaultdict(list)
         # Lưu window tương ứng theo key để sweep dọn dẹp chính xác theo từng loại window
@@ -88,60 +91,92 @@ class SlidingWindowRateLimiter:
         """Trích xuất địa chỉ IP thực của client an toàn kể cả khi đứng sau Proxy / Cloudflare / Render."""
         return resolve_client_ip(request)
 
+    def reserve_slots(self, key: str, count: int, max_requests: int, window_seconds: int) -> Optional[List[float]]:
+        """
+        Kiểm tra và giữ chỗ nguyên tử `count` slot trong cửa sổ trượt `window_seconds`.
+        - Trả về danh sách timestamps đã giữ chỗ nếu đủ ngân sách (`len(active) + count <= max_requests`).
+        - Trả về None và KHÔNG thay đổi bộ đếm nếu vượt quá phần quota còn lại.
+        """
+        if count <= 0:
+            return []
+        with self._lock:
+            now = time.time()
+            cutoff = now - window_seconds
+            existing = self._requests.get(key)
+            timestamps = [t for t in existing if t > cutoff] if existing else []
+            if len(timestamps) + count > max_requests:
+                if existing is not None:
+                    if timestamps:
+                        self._requests[key] = timestamps
+                    else:
+                        self._requests.pop(key, None)
+                        self._key_windows.pop(key, None)
+                return None
+            # Tạo timestamps phân biệt nhẹ để release_slots hoàn đúng từng slot đã giữ
+            self._key_windows[key] = max(self._key_windows.get(key, 0), window_seconds)
+            reserved = [now + (i * 1e-7) for i in range(count)]
+            timestamps.extend(reserved)
+            self._requests[key] = timestamps
+            self._calls_since_sweep += 1
+            if self._calls_since_sweep >= 200:
+                self._calls_since_sweep = 0
+                for k in list(self._requests.keys()):
+                    if k == key:
+                        continue
+                    k_win = self._key_windows.get(k, 3600)
+                    sweep_cutoff = now - k_win
+                    kept = [t for t in self._requests[k] if t > sweep_cutoff]
+                    if kept:
+                        self._requests[k] = kept
+                    else:
+                        del self._requests[k]
+                        self._key_windows.pop(k, None)
+            return reserved
+
+    def release_slots(self, key: str, tokens: List[float]) -> int:
+        """Hoàn trả nguyên tử các slot chưa dispatch (mỗi token chỉ hoàn tối đa 1 lần)."""
+        if not tokens:
+            return 0
+        with self._lock:
+            bucket = self._requests.get(key)
+            if not bucket:
+                return 0
+            released = 0
+            for t in tokens:
+                try:
+                    bucket.remove(t)
+                    released += 1
+                except ValueError:
+                    pass
+            return released
+
     def is_rate_limited(self, key: str, max_requests: int, window_seconds: int) -> bool:
         """
         Kiểm tra xem key (IP hoặc IP:endpoint) có vượt quá max_requests trong window_seconds không.
         Trả về True nếu bị chặn (Rate Limited), False nếu hợp lệ.
         """
-        now = time.time()
-        cutoff = now - window_seconds
-        self._key_windows[key] = max(self._key_windows.get(key, 0), window_seconds)
-        
-        # Lọc bỏ các timestamp đã quá hạn ngoài cửa sổ trượt
-        timestamps = [t for t in self._requests[key] if t > cutoff]
-        self._requests[key] = timestamps
-        
-        if len(timestamps) >= max_requests:
-            return True
-            
-        self._requests[key].append(now)
-
-        # Dọn key hết hạn để dict không phình khi bị scan nhiều IP (sweep lười mỗi ~200 call,
-        # tôn trọng window_seconds riêng của từng key, bảo toàn các key có window dài như 24h)
-        self._calls_since_sweep += 1
-        if self._calls_since_sweep >= 200:
-            self._calls_since_sweep = 0
-            for k in list(self._requests.keys()):
-                if k == key:
-                    continue
-                k_win = self._key_windows.get(k, 3600)
-                sweep_cutoff = now - k_win
-                kept = [t for t in self._requests[k] if t > sweep_cutoff]
-                if kept:
-                    self._requests[k] = kept
-                else:
-                    del self._requests[k]
-                    self._key_windows.pop(k, None)
-        return False
+        return self.reserve_slots(key, 1, max_requests, window_seconds) is None
 
     def check_email_cooldown(self, username: str, cooldown_seconds: int = 300) -> bool:
         """
         Kiểm tra cooldown gửi email theo username (mặc định 5 phút = 300s).
         Trả về True nếu ĐANG TRONG COOLDOWN (không nên gửi tiếp), False nếu được phép gửi.
         """
-        now = time.time()
-        last_sent = self._email_cooldowns.get(username.lower().strip())
-        if last_sent and (now - last_sent < cooldown_seconds):
-            return True
-        self._email_cooldowns[username.lower().strip()] = now
-        return False
+        with self._lock:
+            now = time.time()
+            last_sent = self._email_cooldowns.get(username.lower().strip())
+            if last_sent and (now - last_sent < cooldown_seconds):
+                return True
+            self._email_cooldowns[username.lower().strip()] = now
+            return False
 
     def reset(self):
         """Dùng cho testing: xóa sạch bộ nhớ rate limit."""
-        self._requests.clear()
-        self._key_windows.clear()
-        self._email_cooldowns.clear()
-        self._calls_since_sweep = 0
+        with self._lock:
+            self._requests.clear()
+            self._key_windows.clear()
+            self._email_cooldowns.clear()
+            self._calls_since_sweep = 0
 
 # Khởi tạo singleton toàn cục
 limiter = SlidingWindowRateLimiter()
@@ -194,7 +229,11 @@ def get_authenticated_user_payload(request: Request, allow_extension_token: bool
             uid = int(payload["sub"])
             user = db.query(User).filter(User.id == uid).first()
             valid = bool(user and user.is_approved and payload.get("tv", 0) == (user.token_version or 0))
-            return _cache_result(valid, payload if valid else None)
+            if not valid:
+                return _cache_result(False, None)
+            auth_payload = dict(payload)
+            auth_payload["role"] = user.role
+            return _cache_result(True, auth_payload)
         finally:
             db.close()
     except Exception:
@@ -208,7 +247,53 @@ def is_authenticated(request: Request) -> bool:
     """
     return get_authenticated_user_payload(request) is not None
 
-def rate_limit(max_requests: int, window_seconds: int = 60, endpoint_name: str = "", bypass_authenticated: bool = True):
+def _enforce_rate_limit(
+    request: Request,
+    payload: Optional[dict],
+    max_requests: int,
+    window_seconds: int,
+    endpoint_name: str,
+    bypass_authenticated: bool,
+    key_by_user: bool,
+) -> None:
+    key_suffix = endpoint_name or request.url.path
+    if bypass_authenticated and isinstance(payload, dict):
+        user_id = payload.get("sub")
+        auth_key = (
+            f"auth:user:{user_id}:{key_suffix}"
+            if user_id
+            else f"auth:{limiter.get_client_ip(request)}:{key_suffix}"
+        )
+        auth_limit = max(max_requests, 60)
+        if limiter.is_rate_limited(auth_key, auth_limit, window_seconds):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.",
+                headers={"Retry-After": str(window_seconds)},
+            )
+        return
+
+    if key_by_user and isinstance(payload, dict) and payload.get("sub"):
+        key = f"user:{payload['sub']}:{key_suffix}"
+    else:
+        ip = limiter.get_client_ip(request)
+        key = f"{ip}:{key_suffix}"
+
+    if limiter.is_rate_limited(key, max_requests, window_seconds):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.",
+            headers={"Retry-After": str(window_seconds)},
+        )
+
+
+def rate_limit(
+    max_requests: int,
+    window_seconds: int = 60,
+    endpoint_name: str = "",
+    bypass_authenticated: bool = True,
+    key_by_user: bool = False,
+):
     """
     Decorator dùng cho FastAPI route endpoints:
     @router.post("/auth/register")
@@ -224,29 +309,15 @@ def rate_limit(max_requests: int, window_seconds: int = 60, endpoint_name: str =
                     if isinstance(arg, Request):
                         request = arg
                         break
-            
-            if request:
-                # 🟢 Đăng nhập rồi vẫn quota 60/phút (chống token rò rỉ bị lạm dụng)
-                if bypass_authenticated and is_authenticated(request):
-                    ip = limiter.get_client_ip(request)
-                    if limiter.is_rate_limited(f"auth:{ip}:{endpoint_name or request.url.path}", 60, 60):
-                        raise HTTPException(
-                            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                            detail="Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.",
-                            headers={"Retry-After": str(window_seconds)},
-                        )
-                    return await func(*args, **kwargs)
 
-                # 🔴 Nếu là người lạ / chưa đăng nhập -> Áp dụng Rate Limit nghiêm ngặt theo IP
-                ip = limiter.get_client_ip(request)
-                key = f"{ip}:{endpoint_name or request.url.path}"
-                if limiter.is_rate_limited(key, max_requests, window_seconds):
-                    raise HTTPException(
-                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                        detail="Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.",
-                        headers={"Retry-After": str(window_seconds)},
-                    )
-            
+            if request:
+                payload = None
+                if bypass_authenticated or key_by_user:
+                    payload = await asyncio.to_thread(get_authenticated_user_payload, request)
+                _enforce_rate_limit(
+                    request, payload, max_requests, window_seconds, endpoint_name, bypass_authenticated, key_by_user
+                )
+
             return await func(*args, **kwargs)
 
         @wraps(func)
@@ -257,29 +328,13 @@ def rate_limit(max_requests: int, window_seconds: int = 60, endpoint_name: str =
                     if isinstance(arg, Request):
                         request = arg
                         break
-            
-            if request:
-                # 🟢 Đăng nhập rồi vẫn quota 60/phút (chống token rò rỉ bị lạm dụng)
-                if bypass_authenticated and is_authenticated(request):
-                    ip = limiter.get_client_ip(request)
-                    if limiter.is_rate_limited(f"auth:{ip}:{endpoint_name or request.url.path}", 60, 60):
-                        raise HTTPException(
-                            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                            detail="Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.",
-                            headers={"Retry-After": str(window_seconds)},
-                        )
-                    return func(*args, **kwargs)
 
-                # 🔴 Nếu là người lạ / chưa đăng nhập -> Áp dụng Rate Limit nghiêm ngặt theo IP
-                ip = limiter.get_client_ip(request)
-                key = f"{ip}:{endpoint_name or request.url.path}"
-                if limiter.is_rate_limited(key, max_requests, window_seconds):
-                    raise HTTPException(
-                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                        detail="Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.",
-                        headers={"Retry-After": str(window_seconds)},
-                    )
-            
+            if request:
+                payload = get_authenticated_user_payload(request) if (bypass_authenticated or key_by_user) else None
+                _enforce_rate_limit(
+                    request, payload, max_requests, window_seconds, endpoint_name, bypass_authenticated, key_by_user
+                )
+
             return func(*args, **kwargs)
 
         import inspect
@@ -290,6 +345,90 @@ def rate_limit(max_requests: int, window_seconds: int = 60, endpoint_name: str =
 GUEST_TTS_DAILY_CAP = int(os.getenv("GUEST_TTS_DAILY_CAP", "300"))
 
 
+def get_tts_budget_actor_key(request: Request) -> str:
+    """Canonical actor key matching reserve_tts_budget ('user:{id}' or 'guest:{ip}')."""
+    payload = get_authenticated_user_payload(request, allow_extension_token=True)
+    if isinstance(payload, dict) and payload.get("sub"):
+        return f"user:{payload['sub']}"
+    return f"guest:{limiter.get_client_ip(request)}"
+
+
+def reserve_tts_budget(request: Request, count: int = 1) -> Callable[[int], int]:
+    """
+    Ticket 05: Giữ chỗ nguyên tử `count` cache-miss trong ngân sách TTS dùng chung giữa /api/tts và /api/tts/prefetch.
+    - User đã đăng nhập & được duyệt (kể cả extension token): chung ngân sách 45 tạo mới / 60s theo user_id.
+    - Khách vãng lai: 300/ngày toàn server + 5/60s theo IP.
+    Trả về hàm `refund(unspent_count=1)` có khóa chống hoàn trùng (chỉ hoàn phần chưa dispatch sang Azure).
+    """
+    if count <= 0:
+        return lambda _n=1: 0
+
+    payload = get_authenticated_user_payload(request, allow_extension_token=True)
+    if isinstance(payload, dict):
+        user_id = payload.get("sub")
+        if user_id:
+            key = f"user:{user_id}:tts"
+            reserved = limiter.reserve_slots(key, count, 45, 60)
+            if reserved is None:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Bạn đang học rất nhanh! Vui lòng nghỉ ngơi 30 giây rồi tiếp tục nghe phát âm nhé.",
+                    headers={"Retry-After": "30"},
+                )
+            remaining_tokens = list(reserved)
+            refund_lock = threading.Lock()
+
+            def _refund_user(unspent: int = 1) -> int:
+                if unspent <= 0:
+                    return 0
+                with refund_lock:
+                    to_release = remaining_tokens[:unspent]
+                    del remaining_tokens[:unspent]
+                return limiter.release_slots(key, to_release)
+
+            return _refund_user
+
+    # Khách vãng lai (hoặc token không đạt điều kiện - hạ cấp quota khách an toàn):
+    vn_tz = timezone(timedelta(hours=7))
+    today_vn = datetime.now(vn_tz).date().strftime("%Y-%m-%d")
+    daily_key = f"guest:global_tts_daily:{today_vn}"
+    daily_reserved = limiter.reserve_slots(daily_key, count, GUEST_TTS_DAILY_CAP, 86400)
+    if daily_reserved is None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Hệ thống đã đạt giới hạn phát âm mẫu trong ngày cho khách vãng lai. Vui lòng đăng nhập để nghe tiếp.",
+            headers={"Retry-After": "3600"},
+        )
+
+    ip = limiter.get_client_ip(request)
+    ip_key = f"guest:{ip}:tts"
+    ip_reserved = limiter.reserve_slots(ip_key, count, 5, 60)
+    if ip_reserved is None:
+        limiter.release_slots(daily_key, daily_reserved)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Bạn đã đạt giới hạn phát âm từ mới của khách (5 từ/phút). Vui lòng đăng nhập để nghe 45 từ/phút.",
+            headers={"Retry-After": "60"},
+        )
+
+    rem_daily = list(daily_reserved)
+    rem_ip = list(ip_reserved)
+    guest_lock = threading.Lock()
+
+    def _refund_guest(unspent: int = 1) -> int:
+        if unspent <= 0:
+            return 0
+        with guest_lock:
+            rel_d = rem_daily[:unspent]
+            del rem_daily[:unspent]
+            rel_i = rem_ip[:unspent]
+            del rem_ip[:unspent]
+        limiter.release_slots(daily_key, rel_d)
+        return limiter.release_slots(ip_key, rel_i)
+
+    return _refund_guest
+
+
 def check_tts_rate_limit(request: Request):
     """
     Giới hạn nghe phát âm TTS (chỉ áp dụng cho cache-miss / tạo mới):
@@ -298,56 +437,18 @@ def check_tts_rate_limit(request: Request):
         + global daily cap: 300 request / ngày toàn server theo giờ VN
         + giới hạn theo IP: 5 request / 60s
     """
-    payload = get_authenticated_user_payload(request, allow_extension_token=True)
-    if isinstance(payload, dict):
-        user_id = payload.get("sub")
-        if user_id:
-            if limiter.is_rate_limited(f"user:{user_id}:tts", 45, 60):
-                raise HTTPException(
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail="Bạn đang học rất nhanh! Vui lòng nghỉ ngơi 30 giây rồi tiếp tục nghe phát âm nhé.",
-                    headers={"Retry-After": "30"},
-                )
-            return
-
-    # Khách vãng lai (hoặc token không đạt điều kiện - hạ cấp quota khách an toàn):
-    # 1. Global Daily Cap (theo ngày giờ VN)
-    vn_tz = timezone(timedelta(hours=7))
-    today_vn = datetime.now(vn_tz).date().strftime("%Y-%m-%d")
-    daily_key = f"guest:global_tts_daily:{today_vn}"
-    if limiter.is_rate_limited(daily_key, GUEST_TTS_DAILY_CAP, 86400):
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Hệ thống đã đạt giới hạn phát âm mẫu trong ngày cho khách vãng lai. Vui lòng đăng nhập để nghe tiếp.",
-            headers={"Retry-After": "3600"},
-        )
-
-    # 2. Giới hạn IP của khách: 5 từ mới/phút
-    ip = limiter.get_client_ip(request)
-    if limiter.is_rate_limited(f"guest:{ip}:tts", 5, 60):
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Bạn đã đạt giới hạn phát âm từ mới của khách (5 từ/phút). Vui lòng đăng nhập để nghe 45 từ/phút.",
-            headers={"Retry-After": "60"},
-        )
+    reserve_tts_budget(request, count=1)
 
 
 def check_cached_playback_rate_limit(request: Request):
     """
     Giới hạn phát lại âm thanh ĐÃ CÓ TRONG CACHE (không tốn chi phí Azure):
-    - Admin: miễn trừ
+    - Admin (xác thực DB, chưa bị thu hồi/hạ quyền): miễn trừ
     - Mọi user / khách: 120 request / 60s theo IP để chống DDOS / spam crawler bot
     """
-    auth_header = request.headers.get("authorization", "")
-    if auth_header.startswith("Bearer "):
-        token = auth_header[7:].strip()
-        try:
-            from auth import decode_access_token
-            payload = decode_access_token(token)
-            if isinstance(payload, dict) and payload.get("role") == "admin":
-                return
-        except Exception:
-            pass
+    payload = get_authenticated_user_payload(request)
+    if isinstance(payload, dict) and payload.get("role") == "admin":
+        return
 
     ip = limiter.get_client_ip(request)
     if limiter.is_rate_limited(f"cached_playback:{ip}", 120, 60):

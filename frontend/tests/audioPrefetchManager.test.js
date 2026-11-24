@@ -43,8 +43,9 @@ test('prefetchCardsNow với mảng rỗng / toàn null không gửi request pre
   assert.equal(prefetchReqs().length, 0);
 });
 
-test('prefetchCardsNow gửi đúng 1 request với words các thẻ chỉ định', async () => {
+test('prefetchCardsNow gửi đúng 1 request với words các thẻ chỉ định', async (t) => {
   fetchCalls.length = 0;
+  t.mock.method(globalThis.localStorage, 'getItem', (k) => (k === 'quizfast_token_v1' ? 'mock_token' : null));
   const mgr = new AudioPrefetchManager();
   const cards = [
     { id: 'c1', term: 'zebra-crossing (n)\nWait at the zebra crossing.' },
@@ -64,7 +65,8 @@ test('prefetchCardsNow gửi đúng 1 request với words các thẻ chỉ đị
   assert.equal(reqs[0].body.voice, mgr.getState().activeVoice);
 });
 
-test('gọi 2 lần liên tiếp -> 2 request, không đụng đ.cards hay currentIndex', () => {
+test('gọi 2 lần liên tiếp -> 2 request, không đụng đ.cards hay currentIndex', (t) => {
+  t.mock.method(globalThis.localStorage, 'getItem', (k) => (k === 'quizfast_token_v1' ? 'mock_token' : null));
   const mgr = new AudioPrefetchManager();
   mgr.setCards([{ term: 'alpha (n)' }, { term: 'beta (n)' }]);
   assert.equal(mgr.getState().currentIndex, 0);

@@ -46,7 +46,7 @@ def test_optional_user_rejects_unapproved_user():
         assert is_authenticated(req) is False
 
         credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
-        assert asyncio.run(get_optional_user(auth=credentials, db=db)) is None
+        assert get_optional_user(auth=credentials, db=db) is None
     finally:
         db.close()
 

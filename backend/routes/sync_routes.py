@@ -11,7 +11,7 @@ from auth import get_current_approved_user, get_admin_user
 from services.render_queue import enqueue_words
 from services.voice_slots import DEFAULT_VOICE
 from services.default_library import ensure_default_library, lock_library_user, DEMO_IDS, DEFAULT_SETS, read_list
-from services.sync_revision import guard_revisions, library_revisions
+from services.sync_revision import _revision_list, guard_revisions, library_revisions
 
 router = APIRouter(prefix="/api/sync", tags=["Sync"])
 
@@ -108,12 +108,12 @@ def get_user_data(
     deleted_ids = [d.set_id for d in db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).all()]
     deleted_folder_ids = [d.folder_id for d in db.query(DeletedFolder).filter(DeletedFolder.user_id == current_user.id).all()]
 
+    parsed_cards_by_set = {}
     formatted_sets = []
     for s in db_sets:
-        try:
-            cards = json.loads(s.cards) if s.cards else []
-        except Exception:
-            cards = []
+        parsed_cards = _revision_list(s.cards)
+        parsed_cards_by_set[s.id] = parsed_cards
+        cards = parsed_cards if isinstance(parsed_cards, list) else []
         formatted_sets.append({
             "id": s.id,
             "title": s.title,
@@ -124,12 +124,12 @@ def get_user_data(
             "is_shared": bool(getattr(s, "is_shared", False)),
         })
 
+    parsed_set_ids_by_folder = {}
     formatted_folders = []
     for f in db_folders:
-        try:
-            set_ids = json.loads(f.set_ids) if f.set_ids else []
-        except Exception:
-            set_ids = []
+        parsed_set_ids = _revision_list(f.set_ids)
+        parsed_set_ids_by_folder[f.id] = parsed_set_ids
+        set_ids = parsed_set_ids if isinstance(parsed_set_ids, list) else []
         formatted_folders.append({
             "id": f.id,
             "name": f.name,
@@ -144,7 +144,14 @@ def get_user_data(
         "folders": formatted_folders,
         "deleted_set_ids": deleted_ids,
         "deleted_folder_ids": deleted_folder_ids,
-        **library_revisions(db, current_user.id),
+        **library_revisions(
+            db,
+            current_user.id,
+            preloaded_sets=db_sets,
+            preloaded_folders=db_folders,
+            parsed_cards=parsed_cards_by_set,
+            parsed_folder_set_ids=parsed_set_ids_by_folder,
+        ),
     }
 
     # ETag theo nội dung payload: client lưu ETag kèm dữ liệu và gửi lại
@@ -156,6 +163,59 @@ def get_user_data(
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
     return Response(content=body, media_type="application/json", headers=headers)
+
+def _collect_quizlet_cache_entries(sets_data: List[Dict[str, Any]], deduplicate: bool = False) -> List[tuple]:
+    entries = []
+    seen_qids = set()
+    for s_data in sets_data:
+        qid = s_data.get("quizlet_id")
+        desc = s_data.get("description", "")
+        if not qid and desc:
+            m = re.search(r"\[quizlet:(\d+)\]", desc)
+            if m:
+                qid = m.group(1)
+        if not qid:
+            continue
+        if deduplicate:
+            if qid in seen_qids:
+                continue
+            seen_qids.add(qid)
+        cards_list = s_data.get("cards", [])
+        terms_clean = [
+            {"term": c.get("term", ""), "definition": c.get("definition", ""), "ipa": c.get("ipa", "")}
+            for c in cards_list if c.get("term") and c.get("definition")
+        ]
+        if terms_clean:
+            entries.append((qid, s_data.get("title"), terms_clean))
+    return entries
+
+
+def _save_quizlet_cache_entries(db: Session, entries: List[tuple], context_label: str = "") -> None:
+    for qid, title, terms_clean in entries:
+        try:
+            cached_entry = db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first()
+            if cached_entry:
+                old_terms_count = 0
+                try:
+                    old_terms_count = len(json.loads(cached_entry.terms)) if cached_entry.terms else 0
+                except Exception:
+                    pass
+                # Never downgrade a 1000-term cache with a 100-term set
+                if len(terms_clean) >= old_terms_count:
+                    cached_entry.title = title if title is not None else cached_entry.title
+                    cached_entry.terms = json.dumps(terms_clean, ensure_ascii=False)
+            else:
+                db.add(QuizletCache(
+                    quizlet_id=qid,
+                    title=title or "Bộ từ Quizlet",
+                    terms=json.dumps(terms_clean, ensure_ascii=False),
+                ))
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            suffix = f" in {context_label}" if context_label else ""
+            print(f"Error registering QuizletCache{suffix}: {e}")
+
 
 @router.post("/data")
 def save_user_data(
@@ -275,42 +335,7 @@ def save_user_data(
     db.commit()
 
     # Auto-register any set originating from Quizlet into QuizletCache
-    for s_data in payload.sets:
-        qid = s_data.get("quizlet_id")
-        desc = s_data.get("description", "")
-        if not qid and desc:
-            m = re.search(r"\[quizlet:(\d+)\]", desc)
-            if m:
-                qid = m.group(1)
-        if qid:
-            try:
-                cached_entry = db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first()
-                cards_list = s_data.get("cards", [])
-                terms_clean = [
-                    {"term": c.get("term", ""), "definition": c.get("definition", ""), "ipa": c.get("ipa", "")}
-                    for c in cards_list if c.get("term") and c.get("definition")
-                ]
-                if terms_clean:
-                    if cached_entry:
-                        old_terms_count = 0
-                        try:
-                            old_terms_count = len(json.loads(cached_entry.terms)) if cached_entry.terms else 0
-                        except Exception:
-                            pass
-                        # Never downgrade a 1000-term cache with a 100-term set
-                        if len(terms_clean) >= old_terms_count:
-                            cached_entry.title = s_data.get("title", cached_entry.title)
-                            cached_entry.terms = json.dumps(terms_clean, ensure_ascii=False)
-                    else:
-                        new_cache = QuizletCache(
-                            quizlet_id=qid,
-                            title=s_data.get("title", "Bộ từ Quizlet"),
-                            terms=json.dumps(terms_clean, ensure_ascii=False),
-                        )
-                        db.add(new_cache)
-                    db.commit()
-            except Exception as e:
-                print(f"Error registering QuizletCache: {e}")
+    _save_quizlet_cache_entries(db, _collect_quizlet_cache_entries(payload.sets, deduplicate=False))
 
     # Tự động enqueue các từ vựng mới vào hang doi render Mac
     _enqueue_set_words(db, payload.sets, is_admin=(current_user.role == "admin"))
@@ -352,8 +377,8 @@ def save_user_data_delta(
     Đồng bộ giai đoạn (delta): chỉ upsert đúng những gì client báo là thay đổi.
     KHÔNG xóa ngầm — mọi delete phải đến từ deleted_set_ids / deleted_folder_ids tường minh.
     Id xuất hiện ở CẢ 2 phía (upsert + deleted_*_ids) → upsert bị bỏ qua, delete thắng.
-    Đúng 1 lần db.commit() duy nhất (khác POST /data vốn commit thêm cho QuizletCache);
-    có exception giữa chừng → get_db.close() rollback, không để lại nửa transaction.
+    Commit thay đổi của user trước rồi mới ghi QuizletCache trong transaction riêng để
+    tránh xung đột QuizletCache làm rollback đồng bộ của user.
     """
     lock_library_user(db, current_user.id)
     guard_revisions(db, current_user.id, payload)
@@ -467,47 +492,11 @@ def save_user_data_delta(
                     set_ids="[]",
                 ))
 
-    # Đăng ký QuizletCache cho set trong delta — GIỮ hành vi của POST /data nhưng
-    # KHÔNG commit ở đây để bảo đảm đúng 1 commit cho cả request
-    seen_qids = set()
-    for s_data in payload.sets:
-        qid = s_data.get("quizlet_id")
-        desc = s_data.get("description", "")
-        if not qid and desc:
-            m = re.search(r"\[quizlet:(\d+)\]", desc)
-            if m:
-                qid = m.group(1)
-        if qid:
-            if qid in seen_qids:
-                continue
-            seen_qids.add(qid)
-            try:
-                cached_entry = db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first()
-                cards_list = s_data.get("cards", [])
-                terms_clean = [
-                    {"term": c.get("term", ""), "definition": c.get("definition", ""), "ipa": c.get("ipa", "")}
-                    for c in cards_list if c.get("term") and c.get("definition")
-                ]
-                if terms_clean:
-                    if cached_entry:
-                        old_terms_count = 0
-                        try:
-                            old_terms_count = len(json.loads(cached_entry.terms)) if cached_entry.terms else 0
-                        except Exception:
-                            pass
-                        if len(terms_clean) >= old_terms_count:
-                            cached_entry.title = s_data.get("title", cached_entry.title)
-                            cached_entry.terms = json.dumps(terms_clean, ensure_ascii=False)
-                    else:
-                        db.add(QuizletCache(
-                            quizlet_id=qid,
-                            title=s_data.get("title", "Bộ từ Quizlet"),
-                            terms=json.dumps(terms_clean, ensure_ascii=False),
-                        ))
-            except Exception as e:
-                print(f"Error registering QuizletCache in delta: {e}")
-
+    quizlet_entries = _collect_quizlet_cache_entries(payload.sets, deduplicate=True)
     db.commit()
+
+    # Đăng ký QuizletCache trong transaction riêng sau khi đã commit dữ liệu user
+    _save_quizlet_cache_entries(db, quizlet_entries, context_label="delta")
 
     # Tự động enqueue các từ vựng mới vào hang doi render Mac
     _enqueue_set_words(db, payload.sets, is_admin=(current_user.role == "admin"))

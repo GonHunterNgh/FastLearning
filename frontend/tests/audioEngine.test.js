@@ -231,12 +231,15 @@ test('AudioEngine.extractWords loại bỏ thẻ rỗng và trùng lặp', () =>
   assert.deepEqual(words, ['apple']);
 });
 
-test('prefetchCardsNow gửi đúng request tới /api/tts/prefetch', async () => {
+test('prefetchCardsNow gửi đúng request tới /api/tts/prefetch', async (t) => {
   const fetchCalls = [];
+  const origFetch = globalThis.fetch;
+  t.mock.method(globalThis.localStorage, 'getItem', (k) => (k === 'quizfast_token_v1' ? 'mock_token' : null));
   globalThis.fetch = async (url, opts = {}) => {
     fetchCalls.push({ url, body: opts.body ? JSON.parse(opts.body) : null });
     return { ok: true, json: async () => ({ status: 'ok' }) };
   };
+  t.after(() => { globalThis.fetch = origFetch; });
 
   const engine = new AudioEngine();
   const cards = [{ term: 'galaxy (n)\nThe Milky Way is a galaxy.' }];
@@ -251,12 +254,15 @@ test('prefetchCardsNow gửi đúng request tới /api/tts/prefetch', async () =
   assert.equal(prewarmReqs.length, 2, 'Phải có 2 request prewarm blob tới /api/tts');
 });
 
-test('onCardChange trượt cửa sổ 10 từ và thoát trial mode sau 2 thẻ', async () => {
+test('onCardChange trượt cửa sổ 10 từ và thoát trial mode sau 2 thẻ', async (t) => {
   const fetchCalls = [];
+  const origFetch = globalThis.fetch;
+  t.mock.method(globalThis.localStorage, 'getItem', (k) => (k === 'quizfast_token_v1' ? 'mock_token' : null));
   globalThis.fetch = async (url, opts = {}) => {
     fetchCalls.push({ url, body: opts.body ? JSON.parse(opts.body) : null });
     return { ok: true, json: async () => ({ status: 'ok' }) };
   };
+  t.after(() => { globalThis.fetch = origFetch; });
 
   const engine = new AudioEngine();
   const mockCards = Array.from({ length: 20 }, (_, i) => ({ term: `word${i} (n)` }));

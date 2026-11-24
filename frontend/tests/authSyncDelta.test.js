@@ -465,4 +465,138 @@ test('B31: a no-op successful sync clears stale queued payload and returns succe
   assert.equal(getOfflineSyncQueue(), null, 'Stale offline queue must be cleared');
 });
 
+test('Ticket 03: late refreshToken from user A does not overwrite user B session or revive logged-out token (same-tab and cross-tab)', async () => {
+  setAuthSession('token-A-initial', { id: 101, username: 'userA' });
+
+  let resolveRefreshA;
+  globalThis.fetch = async (url, options = {}) => {
+    if (url === '/api/auth/refresh') {
+      return new Promise((resolve) => {
+        resolveRefreshA = resolve;
+      });
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+
+  // 1. User A starts refresh; while in flight, User B logs in
+  const refreshPromiseA = refreshToken();
+  setAuthSession('token-B-active', { id: 202, username: 'userB' });
+
+  resolveRefreshA({
+    ok: true,
+    status: 200,
+    json: async () => ({ access_token: 'token-A-refreshed-late' }),
+  });
+
+  const resultA = await refreshPromiseA;
+  assert.equal(resultA, null, 'Late refresh for user A must resolve to null after switch to user B');
+  assert.equal(store.get('quizfast_token_v1'), 'token-B-active', 'User B token must not be overwritten by late A refresh');
+
+  // 2. Cross-tab change in localStorage without setAuthSession call also blocks late refresh write
+  let resolveRefreshB;
+  globalThis.fetch = async () =>
+    new Promise((resolve) => {
+      resolveRefreshB = resolve;
+    });
+
+  const refreshPromiseB = refreshToken();
+  // Simulate another tab switching localStorage to User C
+  store.set('quizfast_token_v1', 'token-C-from-other-tab');
+  store.set('quizfast_user_v1', JSON.stringify({ id: 303, username: 'userC' }));
+
+  resolveRefreshB({
+    ok: true,
+    status: 200,
+    json: async () => ({ access_token: 'token-B-refreshed-late' }),
+  });
+
+  const resultB = await refreshPromiseB;
+  assert.equal(resultB, null, 'Cross-tab account switch must reject stale refresh');
+  assert.equal(store.get('quizfast_token_v1'), 'token-C-from-other-tab');
+
+  // 3. Logout during refresh does not revive token
+  setAuthSession('token-D-active', { id: 404, username: 'userD' });
+  let resolveRefreshD;
+  globalThis.fetch = async () =>
+    new Promise((resolve) => {
+      resolveRefreshD = resolve;
+    });
+  const refreshPromiseD = refreshToken();
+  clearAuthSession();
+  resolveRefreshD({
+    ok: true,
+    status: 200,
+    json: async () => ({ access_token: 'token-D-zombie' }),
+  });
+  assert.equal(await refreshPromiseD, null);
+  assert.equal(store.get('quizfast_token_v1'), undefined, 'Logged out session must stay logged out');
+
+  // 4. Same-session refresh succeeds normally
+  setAuthSession('token-E-initial', { id: 505, username: 'userE' });
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ access_token: 'token-E-rotated' }),
+  });
+  const resultE = await refreshToken();
+  assert.equal(resultE, 'token-E-rotated');
+  assert.equal(store.get('quizfast_token_v1'), 'token-E-rotated');
+});
+
+test('Ticket 13: fetchUserData isolates flights per account session and late finally of A never drops flight of B', async () => {
+  setAuthSession('token-user-A', { id: 101, username: 'userA' });
+
+  const pendingFetches = [];
+  globalThis.fetch = async (url, options = {}) => {
+    if (url === '/api/sync/data') {
+      return new Promise((resolve, reject) => {
+        pendingFetches.push({ auth: options.headers?.Authorization, resolve, reject });
+      });
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+
+  // 1. User A calls fetchUserData twice -> coalesced into 1 in-flight request
+  const pA1 = fetchUserData();
+  const pA2 = fetchUserData();
+  assert.equal(pA1, pA2, 'Same session must share single-flight promise');
+  assert.equal(pendingFetches.length, 1);
+  assert.equal(pendingFetches[0].auth, 'Bearer token-user-A');
+
+  // 2. While A is still in flight, User B logs in and calls fetchUserData twice
+  setAuthSession('token-user-B', { id: 202, username: 'userB' });
+  const pB1 = fetchUserData();
+  const pB2 = fetchUserData();
+  assert.notEqual(pA1, pB1, 'User B must get its own separate flight');
+  assert.equal(pB1, pB2, 'User B concurrent callers must share User B flight');
+  assert.equal(pendingFetches.length, 2);
+  assert.equal(pendingFetches[1].auth, 'Bearer token-user-B');
+
+  // 3. A resolves late FIRST -> must return null and its finally() must NOT delete B in-flight slot
+  pendingFetches[0].resolve({
+    ok: true,
+    status: 200,
+    headers: { get: () => '"etag-A"' },
+    json: async () => ({ sets: [{ id: 'set-of-A', title: 'A Set', cards: [] }], folders: [] }),
+  });
+  const dataA = await pA1;
+  assert.equal(dataA, null, 'Stale flight A must resolve to null after switch to B');
+
+  // Another caller for B while B is still pending must STILL get pB1 (not a 3rd request!)
+  const pB3 = fetchUserData();
+  assert.equal(pB3, pB1, 'Late finally of A must not evict active flight of B');
+  assert.equal(pendingFetches.length, 2);
+
+  // 4. B resolves -> receives B data cleanly
+  pendingFetches[1].resolve({
+    ok: true,
+    status: 200,
+    headers: { get: () => '"etag-B"' },
+    json: async () => ({ sets: [{ id: 'set-of-B', title: 'B Set', cards: [] }], folders: [] }),
+  });
+  const dataB = await pB1;
+  assert.deepEqual(dataB?.sets?.map((s) => s.id), ['set-of-B']);
+});
+
+
 

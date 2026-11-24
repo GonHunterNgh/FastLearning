@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 from typing import Optional, Dict, Any
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from database import get_db
 from models import User, PushSubscription
@@ -55,6 +56,10 @@ class SubscribeRequest(BaseModel):
     endpoint: str = Field(..., description="Push subscription endpoint URL")
     keys: Dict[str, str] = Field(..., description="Keys: p256dh and auth")
 
+
+class UnsubscribeRequest(BaseModel):
+    endpoint: str = Field(..., min_length=1, description="Push subscription endpoint URL to detach")
+
 class PushMessageRequest(BaseModel):
     title: str = Field(..., description="Notification title")
     body: str = Field(..., description="Notification body")
@@ -89,8 +94,12 @@ def register_subscription(
     existing = db.query(PushSubscription).filter(PushSubscription.endpoint == payload.endpoint).first()
     if existing:
         if existing.user_id is not None and (current_user is None or existing.user_id != current_user.id):
-            # subscription thuộc về user khác: không cướp, không ghi đè key
-            return {"status": "ok", "message": "Đã lưu đăng ký nhận thông báo đẩy thành công."}
+            # Ticket 04: Không trả thành công giả và tuyệt đối không tự chuyển owner sang token mới.
+            # Trả 409 Conflict để client chủ động unsubscribe và xoay vòng sang endpoint mới.
+            raise HTTPException(
+                status_code=409,
+                detail="Push endpoint này đang gắn với một tài khoản khác. Vui lòng xoay vòng subscription.",
+            )
         existing.user_id = current_user.id if current_user else None
         existing.p256dh = p256dh
         existing.auth = auth
@@ -105,8 +114,51 @@ def register_subscription(
         )
         db.add(new_sub)
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.query(PushSubscription).filter(PushSubscription.endpoint == payload.endpoint).first()
+        if not existing:
+            raise
+        if existing.user_id is not None and (current_user is None or existing.user_id != current_user.id):
+            raise HTTPException(
+                status_code=409,
+                detail="Push endpoint này đang gắn với một tài khoản khác. Vui lòng xoay vòng subscription.",
+            )
+        existing.user_id = current_user.id if current_user else None
+        existing.p256dh = p256dh
+        existing.auth = auth
+        existing.user_agent = user_agent
+        db.commit()
     return {"status": "ok", "message": "Đã lưu đăng ký nhận thông báo đẩy thành công."}
+
+
+@router.post("/unsubscribe")
+@router.post("/detach")
+@rate_limit(max_requests=20, window_seconds=60, endpoint_name="push_unsubscribe", bypass_authenticated=False)
+def detach_subscription(
+    payload: UnsubscribeRequest,
+    request: Request,
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    """Ticket 04: Gỡ đăng ký push có xác thực theo đúng owner + endpoint của thiết bị hiện tại."""
+    _validate_push_endpoint(payload.endpoint)
+
+    existing = db.query(PushSubscription).filter(PushSubscription.endpoint == payload.endpoint).first()
+    if not existing:
+        return {"status": "ok", "detached": False, "message": "Subscription không tồn tại hoặc đã được gỡ."}
+
+    if existing.user_id is not None and existing.user_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Không có quyền gỡ hoặc can thiệp push subscription của tài khoản khác.",
+        )
+
+    db.delete(existing)
+    db.commit()
+    return {"status": "ok", "detached": True, "message": "Đã gỡ đăng ký thông báo đẩy trên thiết bị này."}
 
 def daypart_for_hour(vn_hour: int) -> str:
     """Buổi trong ngày theo giờ VN (0-23) để chọn câu nhắc cho hợp cảnh."""
@@ -626,7 +678,7 @@ def select_reminder_candidates(db: Session, hhmm: Optional[str] = None) -> list[
       Chỉ chọn các user có cài đặt hhmm trong danh sách khung giờ riêng của họ.
     - Không loại trừ theo role (admin cũng là người học).
     """
-    query = db.query(User).filter(User.push_subscriptions.any())
+    query = db.query(User).filter(User.is_approved.is_(True), User.push_subscriptions.any())
     if hhmm is None:
         return query.all()
 

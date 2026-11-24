@@ -6,6 +6,7 @@ Bắt buộc JWT của tài khoản đã được duyệt (get_current_approved_
 Payload bị giới hạn kích thước bằng pydantic; user_id luôn lấy từ token,
 không bao giờ nhận từ client. Thẻ ghi đúng format createEmptyCard của frontend.
 """
+import asyncio
 import hashlib
 import json
 import secrets
@@ -64,7 +65,7 @@ def _sha(s: str) -> str:
     return hashlib.sha256(s.encode("utf-8")).hexdigest()
 
 
-async def get_extension_user(
+def get_extension_user(
     auth: Optional[HTTPAuthorizationCredentials] = Depends(security),
     db: Session = Depends(get_db),
 ) -> User:
@@ -76,7 +77,7 @@ async def get_extension_user(
     token = auth.credentials
     payload = decode_extension_token(token)
     if payload is None:
-        user = await get_current_user(auth, db)
+        user = get_current_user(auth, db)
         if not user.is_approved:
             raise HTTPException(status_code=403, detail="Tài khoản của bạn đang chờ Quản trị viên phê duyệt.")
         return user
@@ -515,7 +516,7 @@ async def lookup_word_context(
     request: Request,
 ):
     """Tra từ nhận diện loại từ theo ngữ cảnh + đa nguồn miễn phí + fallback 404 offline CMUDict."""
-    _check_lookup_context_rate_limit(request)
+    await asyncio.to_thread(_check_lookup_context_rate_limit, request)
     if not clean_lookup_term(payload.term):
         raise HTTPException(status_code=400, detail="Từ cần tra đang trống.")
     return await lookup_word_with_context(payload.term, payload.context or "")

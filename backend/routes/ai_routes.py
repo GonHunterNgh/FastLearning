@@ -171,7 +171,7 @@ async def batch_fill_examples_route(
         raise HTTPException(status_code=400, detail="Mỗi lượt xử lý tối đa 50 từ.")
 
     try:
-        items_data = [item.dict() for item in req.items]
+        items_data = [item.model_dump() for item in req.items]
         res = await ai_service.batch_fill_examples(
             items=items_data,
             groq_api_key=req.groq_api_key,

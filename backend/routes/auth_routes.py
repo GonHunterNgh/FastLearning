@@ -8,6 +8,7 @@ import math
 import logging
 import ipaddress
 import asyncio
+import threading
 import httpx
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
@@ -92,72 +93,87 @@ def _sync_upsert_google_user(
     import config
     db = SessionLocal()
     try:
-        user = db.query(User).filter(User.google_sub == google_sub).first()
-        if not user and email:
-            user = db.query(User).filter(func.lower(User.email) == email).first()
-
         admin_email = config.ADMIN_EMAIL.lower()
         is_admin_email = bool(email and email == admin_email)
 
-        if not user and is_admin_email:
-            admin_user = db.query(User).filter(User.username == "admin").first()
-            if admin_user:
-                user = admin_user
-                logger.info("Auto-linking Google email %s to admin user (id: %s)", email, admin_user.id)
+        for attempt in range(3):
+            user = db.query(User).filter(User.google_sub == google_sub).first()
+            if not user and email:
+                user = db.query(User).filter(func.lower(User.email) == email).first()
 
-        # Nếu chưa có user -> Đăng ký tài khoản mới tự động
-        if not user:
-            email_prefix = re.sub(r"[^a-zA-Z0-9_]", "", email.split("@")[0])[:30] or "user"
-            candidate_username = email_prefix
-            counter = 1
-            while candidate_username.lower() in RESERVED_USERNAMES or db.query(User.id).filter(User.username == candidate_username).first():
-                candidate_username = f"{email_prefix}_{secrets.token_hex(2)}"
-                counter += 1
-                if counter > 5:
-                    candidate_username = f"u_{secrets.token_hex(4)}"
+            if not user and is_admin_email:
+                admin_user = db.query(User).filter(User.username == "admin").first()
+                if admin_user:
+                    user = admin_user
+                    logger.info("Auto-linking Google email %s to admin user (id: %s)", email, admin_user.id)
 
-            is_first_user = db.query(User.id).first() is None
-            role = "admin" if (is_first_user or is_admin_email) else "user"
-            random_pwd_hash = hash_password(secrets.token_urlsafe(32))
+            # Nếu chưa có user -> Đăng ký tài khoản mới tự động
+            if not user:
+                email_prefix = re.sub(r"[^a-zA-Z0-9_]", "", email.split("@")[0])[:30] or "user"
+                candidate_username = email_prefix
+                counter = 1
+                while candidate_username.lower() in RESERVED_USERNAMES or db.query(User.id).filter(User.username == candidate_username).first():
+                    candidate_username = f"{email_prefix}_{secrets.token_hex(2)}"
+                    counter += 1
+                    if counter > 5:
+                        candidate_username = f"u_{secrets.token_hex(4)}"
 
-            user = User(
-                username=candidate_username,
-                email=email,
-                google_sub=google_sub,
-                full_name=full_name or candidate_username,
-                avatar_url=avatar_url,
-                auth_provider="google",
-                hashed_password=random_pwd_hash,
-                role=role,
-                is_approved=True,
-                class_name="Tự do",
-                privacy_accepted_at=datetime.now(timezone.utc),
-                privacy_version="v1.0",
-            )
-            db.add(user)
-            db.commit()
-            db.refresh(user)
-            logger.info("Created new user via Google: %s (%s)", user.username, user.email)
-        else:
-            updated = False
-            if not user.google_sub:
-                user.google_sub = google_sub
-                updated = True
-            if not user.email:
-                user.email = email
-                updated = True
-            if avatar_url and user.avatar_url != avatar_url:
-                user.avatar_url = avatar_url
-                updated = True
-            if full_name and not user.full_name:
-                user.full_name = full_name
-                updated = True
-            if not user.privacy_accepted_at:
-                user.privacy_accepted_at = datetime.now(timezone.utc)
-                updated = True
-            if updated:
-                db.commit()
-                db.refresh(user)
+                is_first_user = db.query(User.id).first() is None
+                role = "admin" if (is_first_user or is_admin_email) else "user"
+                random_pwd_hash = hash_password(secrets.token_urlsafe(32))
+
+                user = User(
+                    username=candidate_username,
+                    email=email,
+                    google_sub=google_sub,
+                    full_name=full_name or candidate_username,
+                    avatar_url=avatar_url,
+                    auth_provider="google",
+                    hashed_password=random_pwd_hash,
+                    role=role,
+                    is_approved=True,
+                    class_name="Tự do",
+                    privacy_accepted_at=datetime.now(timezone.utc),
+                    privacy_version="v1.0",
+                )
+                try:
+                    db.add(user)
+                    db.commit()
+                    db.refresh(user)
+                    logger.info("Created new user via Google: %s (%s)", user.username, user.email)
+                    break
+                except IntegrityError:
+                    db.rollback()
+                    if attempt == 2:
+                        raise
+                    continue
+            else:
+                updated = False
+                if not user.google_sub:
+                    user.google_sub = google_sub
+                    updated = True
+                if not user.email:
+                    user.email = email
+                    updated = True
+                if avatar_url and user.avatar_url != avatar_url:
+                    user.avatar_url = avatar_url
+                    updated = True
+                if full_name and not user.full_name:
+                    user.full_name = full_name
+                    updated = True
+                if not user.privacy_accepted_at:
+                    user.privacy_accepted_at = datetime.now(timezone.utc)
+                    updated = True
+                if updated:
+                    try:
+                        db.commit()
+                        db.refresh(user)
+                    except IntegrityError:
+                        db.rollback()
+                        if attempt == 2:
+                            raise
+                        continue
+                break
 
         user_times = get_user_reminder_times_list(user)
         return {
@@ -179,7 +195,7 @@ def _sync_upsert_google_user(
 
 @router.post("/auth/google")
 @rate_limit(max_requests=25, window_seconds=60, endpoint_name="auth_google", bypass_authenticated=False)
-async def google_auth(req: GoogleAuthRequest, request: Request, db: Optional[Session] = Depends(get_db)):
+async def google_auth(req: GoogleAuthRequest, request: Request):
     if not req.privacy_accepted:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -299,6 +315,13 @@ def link_legacy_account(
             detail="Tài khoản này chính là tài khoản hiện tại của bạn.",
         )
 
+    # Ticket 02: Chặn tuyệt đối liên kết tài khoản nguồn có role admin (trước verify_password để chống password oracle)
+    if (legacy_user.role or "").lower() == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Không được phép liên kết hoặc di chuyển tài khoản quản trị viên (admin).",
+        )
+
     # Chỉ cho phép liên kết tài khoản cũ dạng local (đăng ký bằng mật khẩu)
     if legacy_user.auth_provider != "local" or legacy_user.google_sub:
         raise HTTPException(
@@ -402,13 +425,6 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
             detail="Tên đăng nhập này đã được bảo lưu bởi hệ thống. Vui lòng chọn tên khác.",
         )
 
-    existing = db.query(User).filter(User.username == clean_username).first()
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên khác.",
-        )
-
     import config
     import secrets
     from sqlalchemy.exc import IntegrityError
@@ -445,6 +461,12 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
         )
 
     for _attempt in range(2):
+        existing = db.query(User).filter(User.username == clean_username).first()
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên khác.",
+            )
         try:
             is_first_user = db.query(User.id).first() is None
             # Học viên mới được tự động kích hoạt ngay để vào học (auto-approved)
@@ -503,11 +525,13 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
 # Account Lockout Protection (Max 5 consecutive failed attempts -> 15 min lock)
 _failed_login_attempts: Dict[str, List[float]] = defaultdict(list)
 _account_lockout_until: Dict[str, float] = {}
+_lockout_lock = threading.Lock()
 
 def reset_lockout_state():
     """Testing helper to reset failed login states."""
-    _failed_login_attempts.clear()
-    _account_lockout_until.clear()
+    with _lockout_lock:
+        _failed_login_attempts.clear()
+        _account_lockout_until.clear()
 
 def get_client_ip(request: Request) -> str:
     """Bóc tách client IP đáng tin cậy theo chuẩn Defense-in-Depth, ủy quyền cho resolve_client_ip."""
@@ -527,24 +551,26 @@ def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db
             detail="Tài khoản Quản trị viên đã khóa đăng nhập bằng mật khẩu. Vui lòng đăng nhập bảo mật qua Google.",
         )
 
-    # Periodic cleanup of expired lockout timestamps to prevent unbounded memory growth
-    if len(_failed_login_attempts) > 200:
-        cutoff_sweep = now - 900
-        for k in list(_failed_login_attempts.keys()):
-            kept = [t for t in _failed_login_attempts[k] if t > cutoff_sweep]
-            if kept:
-                _failed_login_attempts[k] = kept
-            else:
-                _failed_login_attempts.pop(k, None)
-        for k, until in list(_account_lockout_until.items()):
-            if until <= now:
-                _account_lockout_until.pop(k, None)
-
     # 1. Check if account is temporarily locked (keyed by ip + username)
     client_ip = get_client_ip(request)
-
     lock_key = (client_ip, clean_username)
-    lock_until = _account_lockout_until.get(lock_key, 0)
+
+    with _lockout_lock:
+        # Periodic cleanup of expired lockout timestamps to prevent unbounded memory growth
+        if len(_failed_login_attempts) > 200:
+            cutoff_sweep = now - 900
+            for k in list(_failed_login_attempts.keys()):
+                kept = [t for t in _failed_login_attempts[k] if t > cutoff_sweep]
+                if kept:
+                    _failed_login_attempts[k] = kept
+                else:
+                    _failed_login_attempts.pop(k, None)
+            for k, until in list(_account_lockout_until.items()):
+                if until <= now:
+                    _account_lockout_until.pop(k, None)
+
+        lock_until = _account_lockout_until.get(lock_key, 0)
+
     if now < lock_until:
         remaining_secs = int(lock_until - now)
         remaining_mins = max(1, math.ceil(remaining_secs / 60))
@@ -559,12 +585,15 @@ def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db
     # 2. Check credentials
     if not user or not verify_password(req.password, user.hashed_password):
         cutoff = now - 900 # 15 minutes window
-        recent_fails = [t for t in _failed_login_attempts.get(lock_key, []) if t > cutoff]
-        recent_fails.append(now)
-        _failed_login_attempts[lock_key] = recent_fails
+        with _lockout_lock:
+            recent_fails = [t for t in _failed_login_attempts.get(lock_key, []) if t > cutoff]
+            recent_fails.append(now)
+            _failed_login_attempts[lock_key] = recent_fails
+            is_locked = len(recent_fails) >= 5
+            if is_locked:
+                _account_lockout_until[lock_key] = now + 900 # Lock for 15 minutes
 
-        if len(recent_fails) >= 5:
-            _account_lockout_until[lock_key] = now + 900 # Lock for 15 minutes
+        if is_locked:
             raise HTTPException(
                 status_code=status.HTTP_423_LOCKED,
                 detail=f"Tài khoản '{clean_username}' đã bị tạm khóa 15 phút do nhập sai mật khẩu 5 lần liên tiếp.",
@@ -577,8 +606,9 @@ def login_user(req: LoginRequest, request: Request, db: Session = Depends(get_db
         )
 
     # 3. Login success: clear counters
-    _failed_login_attempts.pop(lock_key, None)
-    _account_lockout_until.pop(lock_key, None)
+    with _lockout_lock:
+        _failed_login_attempts.pop(lock_key, None)
+        _account_lockout_until.pop(lock_key, None)
 
     if not user.is_approved:
         raise HTTPException(
@@ -621,6 +651,33 @@ def get_me(current_user: User = Depends(get_current_user)):
         "created_at": current_user.created_at.isoformat() if current_user.created_at else "",
     }
 
+def _cleanup_user_relations(db: Session, user_id: int) -> None:
+    from models import (
+        DeletedFolder,
+        DeletedSet,
+        ExtensionPairCode,
+        Feedback,
+        Folder,
+        PushSubscription,
+        RevokedToken,
+        StudySchedule,
+        StudySet,
+        UserActivityLog,
+    )
+    db.query(StudySchedule).filter(StudySchedule.created_by == user_id).update(
+        {StudySchedule.created_by: None}, synchronize_session=False
+    )
+    db.query(RevokedToken).filter(RevokedToken.user_id == user_id).delete(synchronize_session=False)
+    db.query(ExtensionPairCode).filter(ExtensionPairCode.user_id == user_id).delete(synchronize_session=False)
+    db.query(StudySet).filter(StudySet.user_id == user_id).delete(synchronize_session=False)
+    db.query(Folder).filter(Folder.user_id == user_id).delete(synchronize_session=False)
+    db.query(DeletedSet).filter(DeletedSet.user_id == user_id).delete(synchronize_session=False)
+    db.query(DeletedFolder).filter(DeletedFolder.user_id == user_id).delete(synchronize_session=False)
+    db.query(UserActivityLog).filter(UserActivityLog.user_id == user_id).delete(synchronize_session=False)
+    db.query(PushSubscription).filter(PushSubscription.user_id == user_id).delete(synchronize_session=False)
+    db.query(Feedback).filter(Feedback.user_id == user_id).delete(synchronize_session=False)
+
+
 @router.delete("/auth/me")
 def delete_my_account(
     current_user: User = Depends(get_current_approved_user),
@@ -632,14 +689,7 @@ def delete_my_account(
         if admin_count <= 1:
             raise HTTPException(status_code=400, detail="Không thể xóa tài khoản Quản trị viên duy nhất của hệ thống.")
 
-    from models import StudySet, Folder, UserActivityLog, Feedback, PushSubscription, DeletedSet, DeletedFolder
-    db.query(StudySet).filter(StudySet.user_id == current_user.id).delete(synchronize_session=False)
-    db.query(Folder).filter(Folder.user_id == current_user.id).delete(synchronize_session=False)
-    db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).delete(synchronize_session=False)
-    db.query(DeletedFolder).filter(DeletedFolder.user_id == current_user.id).delete(synchronize_session=False)
-    db.query(UserActivityLog).filter(UserActivityLog.user_id == current_user.id).delete(synchronize_session=False)
-    db.query(PushSubscription).filter(PushSubscription.user_id == current_user.id).delete(synchronize_session=False)
-    db.query(Feedback).filter(Feedback.user_id == current_user.id).delete(synchronize_session=False)
+    _cleanup_user_relations(db, current_user.id)
 
     db.delete(current_user)
     db.commit()
@@ -844,14 +894,7 @@ def delete_user(user_id: int, admin: User = Depends(get_admin_user), db: Session
             raise HTTPException(status_code=400, detail="Không thể thao tác admin cuối cùng.")
 
     # cascade cleanup
-    from models import StudySet, Folder, UserActivityLog, Feedback, PushSubscription, DeletedSet, DeletedFolder
-    db.query(StudySet).filter(StudySet.user_id == user.id).delete(synchronize_session=False)
-    db.query(Folder).filter(Folder.user_id == user.id).delete(synchronize_session=False)
-    db.query(DeletedSet).filter(DeletedSet.user_id == user.id).delete(synchronize_session=False)
-    db.query(DeletedFolder).filter(DeletedFolder.user_id == user.id).delete(synchronize_session=False)
-    db.query(UserActivityLog).filter(UserActivityLog.user_id == user.id).delete(synchronize_session=False)
-    db.query(PushSubscription).filter(PushSubscription.user_id == user.id).delete(synchronize_session=False)
-    db.query(Feedback).filter(Feedback.user_id == user.id).delete(synchronize_session=False)
+    _cleanup_user_relations(db, user.id)
 
     db.delete(user)
     user.token_version = (getattr(user, "token_version", 0) or 0) + 1
@@ -1355,7 +1398,7 @@ def get_class_progress(
                             pass
 
                     due_date = srs.get("dueDate", "")
-                    if due_date and due_date <= today_str:
+                    if due_date and str(due_date)[:10] <= today_str:
                         due_today_count += 1
             except Exception:
                 pass

@@ -241,11 +241,11 @@ def test_optional_user_rejects_revoked_token():
             "tv": admin.token_version or 0,
         })
         credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
-        assert asyncio.run(get_optional_user(auth=credentials, db=db)).id == admin.id
+        assert get_optional_user(auth=credentials, db=db).id == admin.id
 
         # Revoke token
         revoke_token(token)
 
-        assert asyncio.run(get_optional_user(auth=credentials, db=db)) is None
+        assert get_optional_user(auth=credentials, db=db) is None
     finally:
         db.close()

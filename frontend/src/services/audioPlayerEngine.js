@@ -283,10 +283,9 @@ export class AudioPlayerEngine {
     const headword = getCardHeadword(card);
     const example = getCardExampleSentence(card);
 
-    // Lookahead Prefetch: Nạp trước thẻ kế tiếp (index + 1) trong khi thẻ hiện tại đang phát và nghỉ
-    const nextCard = this.cards[index + 1];
-    if (nextCard && audioEngine && typeof audioEngine.prefetchCardsNow === 'function') {
-      audioEngine.prefetchCardsNow([nextCard]).catch(() => {});
+    // Lookahead Prefetch: trượt cửa sổ thẻ kế tiếp qua audioEngine.onCardChange để tránh dồn queue khi skip nhanh
+    if (audioEngine && typeof audioEngine.onCardChange === 'function') {
+      audioEngine.onCardChange(index, this.cards.slice(index + 1));
     }
 
     // 1. PHÁT HEADWORD

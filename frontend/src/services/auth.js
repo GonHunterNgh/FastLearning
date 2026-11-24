@@ -983,25 +983,56 @@ export function getTokenRemainingDays() {
   }
 }
 
+// Single-flight refreshToken per originating (generation, userId, token) session identity (Ticket 03)
+const refreshTokenFlights = new Map();
+
 export async function refreshToken() {
-  const token = getAuthToken();
-  if (!token) return null;
-  try {
-    const res = await fetch('/api/auth/refresh', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.ok) {
-      const data = await res.json().catch(() => null);
-      if (data && data.access_token) {
-        localStorage.setItem(TOKEN_KEY, data.access_token);
-        return data.access_token;
-      }
-    }
-  } catch (e) {
-    console.warn('Silent token refresh failed:', e);
+  const startToken = getAuthToken();
+  if (!startToken) return null;
+  const startUserId = String(getCurrentUser()?.id ?? '');
+  const startGen = currentSessionGeneration;
+  const flightKey = `${startGen}:${startUserId}:${startToken}`;
+
+  if (refreshTokenFlights.has(flightKey)) {
+    return refreshTokenFlights.get(flightKey);
   }
-  return null;
+
+  const isSameOriginatingSession = () => {
+    if (currentSessionGeneration !== startGen) return false;
+    const nowToken = getAuthToken();
+    if (!nowToken || nowToken !== startToken) return false;
+    const nowUserId = String(getCurrentUser()?.id ?? '');
+    return nowUserId === startUserId;
+  };
+
+  const promise = (async () => {
+    try {
+      const res = await fetch('/api/auth/refresh', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${startToken}` },
+      });
+      if (!isSameOriginatingSession()) return null;
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (!isSameOriginatingSession()) return null;
+        if (data && data.access_token) {
+          localStorage.setItem(TOKEN_KEY, data.access_token);
+          return data.access_token;
+        }
+      }
+    } catch (e) {
+      console.warn('Silent token refresh failed:', e);
+    }
+    return null;
+  })();
+
+  const tracked = promise.finally(() => {
+    if (refreshTokenFlights.get(flightKey) === tracked) {
+      refreshTokenFlights.delete(flightKey);
+    }
+  });
+  refreshTokenFlights.set(flightKey, tracked);
+  return tracked;
 }
 
 // --- ETag cho /api/sync/data ---
@@ -1029,9 +1060,10 @@ function storeSyncEtag(userId, etag) {
   }
 }
 
-// Single-flight: nhiều caller gọi fetchUserData cùng lúc (effect mount, đổi
-// user…) chỉ tạo đúng 1 request — mọi caller dùng chung 1 promise đang bay.
-let fetchUserDataInFlight = null;
+// Single-flight theo phiên tài khoản (Ticket 13):
+// Map key theo session identity để cùng phiên vẫn gộp 1 request, nhưng khi đổi sang
+// tài khoản B thì B có flight riêng ngay lập tức và finally của A không xóa flight của B.
+const fetchUserDataFlights = new Map();
 
 export async function bootstrapLibrary({sets = [], deletedSetIds = [], deletedFolderIds = []} = {}) {
   const token = getAuthToken();
@@ -1046,21 +1078,49 @@ export async function bootstrapLibrary({sets = [], deletedSetIds = [], deletedFo
 }
 
 export function fetchUserData() {
-  if (fetchUserDataInFlight) return fetchUserDataInFlight;
-  fetchUserDataInFlight = fetchUserDataOnce().finally(() => {
-    fetchUserDataInFlight = null;
+  const token = getAuthToken();
+  if (!token) return Promise.resolve(null);
+  const rawUserId = getCurrentUser()?.id ?? null;
+  const userIdStr = rawUserId !== null && rawUserId !== undefined ? String(rawUserId) : '';
+  const requestGen = currentSessionGeneration;
+  const flightKey = userIdStr ? `u:${requestGen}:${userIdStr}` : `t:${requestGen}:${token}`;
+
+  if (fetchUserDataFlights.has(flightKey)) {
+    return fetchUserDataFlights.get(flightKey);
+  }
+
+  const flightPromise = fetchUserDataOnce({
+    startToken: token,
+    userId: rawUserId,
+    userIdStr,
+    requestGen,
+  }).finally(() => {
+    if (fetchUserDataFlights.get(flightKey) === flightPromise) {
+      fetchUserDataFlights.delete(flightKey);
+    }
   });
-  return fetchUserDataInFlight;
+
+  fetchUserDataFlights.set(flightKey, flightPromise);
+  return flightPromise;
 }
 
-async function fetchUserDataOnce() {
-  const token = getAuthToken();
-  if (!token) return null;
+async function fetchUserDataOnce({ startToken, userId, userIdStr, requestGen }) {
+  const isSameAccountSession = () => {
+    if (currentSessionGeneration !== requestGen) return false;
+    const nowToken = getAuthToken();
+    if (!nowToken) return false;
+    const nowUserIdStr = String(getCurrentUser()?.id ?? '');
+    if (nowUserIdStr !== userIdStr) return false;
+    // Nếu phiên không có user.id thì bắt buộc token phải khớp tuyệt đối;
+    // nếu có user.id thì cho phép token xoay vòng (refreshToken) trong cùng phiên của đúng user đó.
+    if (!userIdStr && nowToken !== startToken) return false;
+    return true;
+  };
 
-  const userId = getCurrentUser()?.id ?? null;
-  const requestGen = currentSessionGeneration;
+  if (!isSameAccountSession()) return null;
+
   const etag = getStoredSyncEtag(userId);
-  const headers = { Authorization: `Bearer ${token}` };
+  const headers = { Authorization: `Bearer ${startToken}` };
   if (etag) headers['If-None-Match'] = etag;
 
   let res;
@@ -1073,7 +1133,7 @@ async function fetchUserDataOnce() {
     throw err;
   }
 
-  if (!getAuthToken() || String(getCurrentUser()?.id ?? '') !== String(userId ?? '') || currentSessionGeneration !== requestGen) return null;
+  if (!isSameAccountSession()) return null;
   if (res.status === 304) {
     // Dữ liệu trên server giống hệt bản client đã nhận lần trước.
     let cachedSetIds = [];
@@ -1087,7 +1147,7 @@ async function fetchUserDataOnce() {
   }
 
   if (!res.ok) {
-    if (res.status === 401) {
+    if (res.status === 401 && isSameAccountSession()) {
       clearAuthSession();
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('auth:expired'));
@@ -1101,7 +1161,7 @@ async function fetchUserDataOnce() {
     throw err;
   }
   const data = await res.json().catch(() => null);
-  if (!getAuthToken() || String(getCurrentUser()?.id ?? '') !== String(userId ?? '') || currentSessionGeneration !== requestGen) return null;
+  if (!isSameAccountSession()) return null;
   if (data && Array.isArray(data.sets)) {
     // Lưu ETag của đúng payload vừa nhận để lần tải sau được 304 khi chưa đổi
     storeSyncEtag(userId, res.headers?.get?.('ETag'));

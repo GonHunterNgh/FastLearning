@@ -687,7 +687,7 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
     # 1. Primary Free: Fast direct request (works on residential IPs or unblocked links for 0đ)
     try:
         html_content = await asyncio.to_thread(_fetch_html_sync, safe_url)
-        result = parse_quizlet_html(html_content)
+        result = await asyncio.to_thread(parse_quizlet_html, html_content)
         if result.terms:
             if quizlet_id:
                 await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)
@@ -698,7 +698,7 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
     # 2. Secondary Free: Playwright Chromium with anti-detection args (0đ)
     try:
         html_content = await _fetch_html_playwright(safe_url)
-        result = parse_quizlet_html(html_content)
+        result = await asyncio.to_thread(parse_quizlet_html, html_content)
         if result.terms:
             if quizlet_id:
                 await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)
@@ -716,7 +716,7 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
             target_scrape_url = f"https://quizlet.com/{quizlet_id}/print" if quizlet_id else safe_url
             try:
                 html_content = await asyncio.to_thread(_fetch_via_scraperapi, target_scrape_url, scraper_keys)
-                result = parse_quizlet_html(html_content)
+                result = await asyncio.to_thread(parse_quizlet_html, html_content)
                 if result.terms:
                     if quizlet_id:
                         await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)
@@ -724,7 +724,7 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
             except Exception as print_err:
                 print(f"ScraperAPI /print attempt failed: {print_err}, trying standard URL...")
                 html_content = await asyncio.to_thread(_fetch_via_scraperapi, safe_url, scraper_keys)
-                result = parse_quizlet_html(html_content)
+                result = await asyncio.to_thread(parse_quizlet_html, html_content)
                 if result.terms:
                     if quizlet_id:
                         await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)

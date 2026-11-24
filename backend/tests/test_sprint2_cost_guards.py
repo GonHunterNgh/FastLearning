@@ -265,13 +265,13 @@ def test_push_subscribe_cannot_be_hijacked(users_fixture):
     finally:
         db.close()
 
-    # Khách vãng lai (hoặc User B) gửi lại cùng endpoint -> không được cướp bản ghi của User A
+    # Khách vãng lai (hoặc User B) gửi lại cùng endpoint -> bị từ chối 409 Conflict (Ticket 04: không trả 200 ok giả, không cướp bản ghi của User A)
     payload_intruder = {
         "endpoint": endpoint_target,
         "keys": {"p256dh": "key_attacker", "auth": "auth_attacker"}
     }
     res_intruder = client.post("/api/push/subscribe", json=payload_intruder) # không token
-    assert res_intruder.status_code == 200
+    assert res_intruder.status_code == 409
 
     # Kiểm tra bản ghi VẪN thuộc về User A, key KHÔNG bị ghi đè
     db = SessionLocal()

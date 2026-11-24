@@ -1,8 +1,8 @@
 import asyncio
 import logging
-from typing import Optional, List
+from typing import Annotated, Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from middleware.rate_limiter import rate_limit
 from services.import_queue import import_queue_manager
@@ -25,7 +25,9 @@ class EnqueueImportRequest(BaseModel):
     bypass_cache: bool = Field(False, description="Whether to force refetch without using cached result")
 
 class PhoneticsBatchRequest(BaseModel):
-    terms: List[str] = Field(..., max_length=50, description="List of terms to get IPA transcription for")
+    terms: List[Annotated[str, StringConstraints(max_length=200)]] = Field(
+        ..., max_length=50, description="List of terms to get IPA transcription for"
+    )
 
 class ParseGoogleSheetRequest(BaseModel):
     url: str = Field(..., min_length=10, description="Google Sheet public URL")
@@ -76,7 +78,7 @@ async def enqueue_quizlet_import(
         raise HTTPException(status_code=500, detail="Lỗi máy chủ nội bộ. Vui lòng thử lại sau.")
 
 @router.delete("/api/import-quizlet/cache/{quizlet_id}")
-async def purge_quizlet_cache(quizlet_id: str, admin: User = Depends(get_admin_user)):
+def purge_quizlet_cache(quizlet_id: str, admin: User = Depends(get_admin_user)):
     """Purges a specific Quizlet set from QuizletCache table."""
     from database import SessionLocal
     from models import QuizletCache

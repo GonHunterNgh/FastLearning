@@ -219,24 +219,25 @@ def aggregate_student_reports(
                             new_cards += 1
 
                         due_date = srs.get("dueDate", "")
-                        if due_date and due_date <= today_str:
+                        if due_date and str(due_date)[:10] <= today_str:
                             due_cards += 1
 
                         last_reviewed = srs.get("lastReviewedDate", "")
                         if last_reviewed and isinstance(last_reviewed, str):
-                            if not latest_reviewed_date or last_reviewed > latest_reviewed_date:
-                                latest_reviewed_date = last_reviewed
+                            lr_day = str(last_reviewed)[:10]
+                            if not latest_reviewed_date or lr_day > str(latest_reviewed_date)[:10]:
+                                latest_reviewed_date = lr_day
                             try:
-                                dt_obj = datetime.strptime(last_reviewed[:10], "%Y-%m-%d").date()
+                                dt_obj = datetime.strptime(lr_day, "%Y-%m-%d").date()
                                 if dt_obj <= ref_dt:
                                     active_date_objs.add(dt_obj)
                             except Exception:
                                 pass
 
                             in_period = True
-                            if start_date and last_reviewed < start_date:
+                            if start_date and lr_day < start_date:
                                 in_period = False
-                            if end_date and last_reviewed > end_date:
+                            if end_date and lr_day > end_date:
                                 in_period = False
                             if in_period:
                                 cards_reviewed_in_period += 1

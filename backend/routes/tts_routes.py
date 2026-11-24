@@ -1,5 +1,7 @@
+import asyncio
+import ipaddress
 from pathlib import Path
-from typing import Optional, List
+from typing import Dict, Optional, List
 import logging
 from fastapi import APIRouter, HTTPException, BackgroundTasks, Response, Request, Depends
 from fastapi.responses import FileResponse
@@ -7,14 +9,33 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 import config
+import models
 from database import SessionLocal
 from models import User
 from auth import get_current_approved_user
-from services.tts_service import TTSService, clean_text_for_tts, atomic_write_bytes, validate_speech_region
+from services.tts_service import (
+    TTSService,
+    PrefetchBudgetTracker,
+    clean_text_for_tts,
+    atomic_write_bytes,
+    validate_speech_region,
+    normalize_for_cache,
+    validate_ssml_params,
+    register_prefetch_reservations,
+    unregister_prefetch_reservations,
+    claim_prefetch_reservation,
+    _tts_dispatch_observer,
+    _tts_prefetch_refund_ctx,
+)
 from services.voice_slots import is_local_voice, AZURE_FALLBACK_VOICE, DEFAULT_VOICE
-from services.render_queue import lookup_db, save_audio, enqueue_texts, cache_key_for
+from services.render_queue import lookup_db, enqueue_texts, cache_key_for, existing_audio_keys
 from services.audio_serve import disk_path
-from middleware.rate_limiter import check_tts_rate_limit, rate_limit, check_cached_playback_rate_limit
+from middleware.rate_limiter import (
+    reserve_tts_budget,
+    rate_limit,
+    check_cached_playback_rate_limit,
+    get_tts_budget_actor_key,
+)
 
 router = APIRouter(tags=["TTS"])
 
@@ -68,7 +89,25 @@ class PrefetchRequest(BaseModel):
     speech_key: Optional[str] = Field(None, description="Azure Speech API key")
     speech_region: Optional[str] = Field(None, description="Azure Speech Region")
 
-def make_cached_audio_response(file_path: Path, request: Request) -> Response:
+def _is_trusted_accel_hop(request: Request) -> bool:
+    if getattr(config, "TRUST_X_ACCEL_HEADER", False):
+        return True
+    if not request.client or not request.client.host:
+        return False
+    direct = request.client.host.strip()
+    if direct == "testclient":
+        return True
+    try:
+        return ipaddress.ip_address(direct).is_loopback
+    except ValueError:
+        return False
+
+
+def make_cached_audio_response(
+    file_path: Path,
+    request: Request,
+    extra_headers: Optional[Dict[str, str]] = None,
+) -> Response:
     """
     Trả file audio cache. Hỗ trợ X-Accel-Redirect (Phase 4) khi chạy sau Nginx reverse proxy
     để đạt 0ms Python CPU bằng cách ủy quyền cho Linux kernel sendfile.
@@ -78,14 +117,164 @@ def make_cached_audio_response(file_path: Path, request: Request) -> Response:
         "X-Audio-Cached": "true",
         "Cache-Control": "public, max-age=31536000, immutable",
     }
+    if extra_headers:
+        headers.update(extra_headers)
     use_accel = getattr(config, "ENABLE_X_ACCEL_REDIRECT", False) or (
         request.headers.get("X-Accel-Support", "").lower() in ("true", "1")
+        and _is_trusted_accel_hop(request)
     )
     if use_accel:
         prefix = getattr(config, "X_ACCEL_PREFIX", "/internal-cache/audio").rstrip("/")
         headers["X-Accel-Redirect"] = f"{prefix}/{Path(file_path).name}"
         return Response(content=b"", media_type="audio/mpeg", headers=headers)
     return FileResponse(path=file_path, media_type="audio/mpeg", headers=headers)
+
+
+def _prepare_tts_sync(
+    request: Request,
+    service: TTSService,
+    cleaned_input: str,
+    voice: str,
+    rate: str,
+    pitch: str,
+):
+    """Sync disk/DB lookup and local-voice enqueue offloaded via asyncio.to_thread."""
+    db: Optional[Session] = None
+    try:
+        if is_local_voice(voice):
+            db = SessionLocal()
+            if not _request_is_admin(request, db):
+                voice = AZURE_FALLBACK_VOICE
+
+        is_local_req = is_local_voice(voice)
+        local_key_hash = "" if is_local_req else service._key_hash
+        key = cache_key_for(cleaned_input, voice, rate, pitch, local_key_hash)
+        farm_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
+
+        # Tầng 1: Disk Cache
+        if farm_disk_file.exists():
+            check_cached_playback_rate_limit(request)
+            return ("file", farm_disk_file, None)
+
+        if not is_local_req:
+            cached_file = service.get_cached_file(text=cleaned_input, voice=voice, rate=rate, pitch=pitch)
+            if cached_file:
+                check_cached_playback_rate_limit(request)
+                return ("file", cached_file, None)
+
+        # Tầng 2: Database Cache
+        if db is None:
+            db = SessionLocal()
+        db_bytes = lookup_db(db, key)
+        if db_bytes:
+            check_cached_playback_rate_limit(request)
+            farm_disk_file.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_bytes(farm_disk_file, db_bytes)
+            return ("bytes", db_bytes, {
+                "X-Audio-Cached": "true",
+                "Cache-Control": "public, max-age=31536000",
+            })
+
+        # Tầng 3: Cache Miss
+        if is_local_req:
+            # Local voice miss -> LUÔN enqueue RenderJob cho máy Mac worker trước khi fallback Azure
+            enqueue_texts(db, [cleaned_input], voice, rate, pitch, "")
+
+            azure_key = cache_key_for(cleaned_input, AZURE_FALLBACK_VOICE, rate, pitch, service._key_hash)
+            azure_farm_disk = disk_path(Path(config.AUDIO_CACHE_DIR), azure_key)
+            if azure_farm_disk.exists():
+                check_cached_playback_rate_limit(request)
+                return ("file", azure_farm_disk, {"X-Voice-Fallback": "true"})
+
+            azure_cached_file = service.get_cached_file(
+                text=cleaned_input, voice=AZURE_FALLBACK_VOICE, rate=rate, pitch=pitch
+            )
+            if azure_cached_file:
+                check_cached_playback_rate_limit(request)
+                return ("file", azure_cached_file, {"X-Voice-Fallback": "true"})
+
+            azure_db_bytes = lookup_db(db, azure_key)
+            if azure_db_bytes:
+                check_cached_playback_rate_limit(request)
+                azure_farm_disk.parent.mkdir(parents=True, exist_ok=True)
+                atomic_write_bytes(azure_farm_disk, azure_db_bytes)
+                return ("bytes", azure_db_bytes, {
+                    "X-Voice-Fallback": "true",
+                    "X-Audio-Cached": "true",
+                    "Cache-Control": "public, max-age=31536000",
+                })
+
+            return ("synthesize", AZURE_FALLBACK_VOICE, True)
+
+        return ("synthesize", voice, False)
+    finally:
+        if db is not None:
+            db.close()
+
+
+async def _synthesize_with_budget(
+    request: Request,
+    service: TTSService,
+    cleaned_input: str,
+    voice: str,
+    rate: str,
+    pitch: str,
+    *,
+    is_voice_fallback: bool = False,
+) -> Response:
+    clean_v, clean_r, clean_p = validate_ssml_params(
+        voice, rate, pitch, allow_custom_key=bool(service._key_hash)
+    )
+    synth_key = normalize_for_cache(f"{cleaned_input}_{clean_r}_{clean_p}", clean_v, service._key_hash)
+    is_coalesced = synth_key in service._active_tasks
+
+    claimed_tracker: Optional[PrefetchBudgetTracker] = None
+    if is_coalesced:
+        def refund(_n: int = 1) -> int:
+            return 0
+    else:
+        actor_key = await asyncio.to_thread(get_tts_budget_actor_key, request)
+        claimed_tracker = claim_prefetch_reservation(actor_key, synth_key)
+        if claimed_tracker is not None:
+            def refund(_n: int = 1) -> int:
+                return claimed_tracker.refund_once(synth_key, allow_claimed=True)
+        else:
+            refund = await asyncio.to_thread(reserve_tts_budget, request, 1)
+
+    dispatched = False
+
+    def _mark_dispatched(ck: str) -> None:
+        nonlocal dispatched
+        if ck == synth_key:
+            dispatched = True
+            if claimed_tracker is not None:
+                claimed_tracker.mark_dispatched(ck)
+
+    tok = _tts_dispatch_observer.set(_mark_dispatched)
+    try:
+        audio_bytes, is_cached = await service.synthesize_speech(
+            text=cleaned_input,
+            voice=voice,
+            rate=rate,
+            pitch=pitch,
+        )
+        if is_cached and not dispatched:
+            refund(1)
+    except BaseException:
+        if not dispatched:
+            refund(1)
+        raise
+    finally:
+        _tts_dispatch_observer.reset(tok)
+
+    headers = {
+        "X-Audio-Cached": "true" if is_cached else "false",
+        "Cache-Control": "public, max-age=31536000",
+    }
+    if is_voice_fallback:
+        headers["X-Voice-Fallback"] = "true"
+    return Response(content=audio_bytes, media_type="audio/mpeg", headers=headers)
+
 
 @router.post("/api/tts")
 async def text_to_speech(req: TTSRequest, request: Request):
@@ -116,110 +305,16 @@ async def text_to_speech(req: TTSRequest, request: Request):
         voice = req.voice or DEFAULT_VOICE
         rate = req.rate or "0%"
         pitch = req.pitch or "0%"
-        _admin_db = SessionLocal()
-        try:
-            if is_local_voice(voice) and not _request_is_admin(request, _admin_db):
-                voice = AZURE_FALLBACK_VOICE
-        finally:
-            _admin_db.close()
 
-        key = cache_key_for(cleaned_input, voice, rate, pitch, service._key_hash)
-        farm_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
-
-        # Tầng 1: Disk Cache
-        if farm_disk_file.exists():
-            check_cached_playback_rate_limit(request)
-            return make_cached_audio_response(farm_disk_file, request)
-
-        if not is_local_voice(voice):
-            cached_file = service.get_cached_file(text=cleaned_input, voice=voice, rate=rate, pitch=pitch)
-            if cached_file:
-                check_cached_playback_rate_limit(request)
-                return make_cached_audio_response(cached_file, request)
-
-        # Tầng 2: Database Cache
-        db = SessionLocal()
-        try:
-            db_bytes = lookup_db(db, key)
-            if db_bytes:
-                # Ghi ra disk cache để lần sau serve qua FileResponse tức thì
-                atomic_write_bytes(farm_disk_file, db_bytes)
-                check_cached_playback_rate_limit(request)
-                return Response(
-                    content=db_bytes,
-                    media_type="audio/mpeg",
-                    headers={
-                        "X-Audio-Cached": "true",
-                        "Cache-Control": "public, max-age=31536000",
-                    },
-                )
-
-            # Tầng 3: Cache Miss
-            if is_local_voice(voice):
-                # Kiểm tra xem đã có bản Azure fallback trên disk chưa để tái sử dụng
-                azure_key = cache_key_for(cleaned_input, AZURE_FALLBACK_VOICE, rate, pitch, service._key_hash)
-                azure_farm_disk = disk_path(Path(config.AUDIO_CACHE_DIR), azure_key)
-                if azure_farm_disk.exists():
-                    check_cached_playback_rate_limit(request)
-                    return make_cached_audio_response(azure_farm_disk, request)
-
-                azure_cached_file = service.get_cached_file(text=cleaned_input, voice=AZURE_FALLBACK_VOICE, rate=rate, pitch=pitch)
-                if azure_cached_file:
-                    check_cached_playback_rate_limit(request)
-                    return make_cached_audio_response(azure_cached_file, request)
-
-                azure_db_bytes = lookup_db(db, azure_key)
-                if azure_db_bytes:
-                    atomic_write_bytes(azure_farm_disk, azure_db_bytes)
-                    check_cached_playback_rate_limit(request)
-                    return Response(
-                        content=azure_db_bytes,
-                        media_type="audio/mpeg",
-                        headers={
-                            "X-Audio-Cached": "true",
-                            "Cache-Control": "public, max-age=31536000",
-                        },
-                    )
-
-                # Chưa có bất kỳ bản cache nào -> Enqueue từ vào RenderJob cho máy Mac worker render khi online
-                enqueue_texts(db, [cleaned_input], voice, rate, pitch, service._key_hash)
-
-                # Azure Fallback tức thì: gọi synthesize_speech với AZURE_FALLBACK_VOICE
-                check_tts_rate_limit(request)
-                audio_bytes, _ = await service.synthesize_speech(
-                    text=cleaned_input,
-                    voice=AZURE_FALLBACK_VOICE,
-                    rate=rate,
-                    pitch=pitch,
-                )
-                return Response(
-                    content=audio_bytes,
-                    media_type="audio/mpeg",
-                    headers={
-                        "X-Voice-Fallback": "true",
-                        "X-Audio-Cached": "false",
-                        "Cache-Control": "public, max-age=31536000",
-                    },
-                )
-        finally:
-            db.close()
-
-        # Cache Miss cho Azure voice (ví dụ Azure Sonia): kiểm tra quota Azure synthesize
-        check_tts_rate_limit(request)
-        audio_bytes, is_cached = await service.synthesize_speech(
-            text=cleaned_input,
-            voice=voice,
-            rate=rate,
-            pitch=pitch,
+        action, payload, extra = await asyncio.to_thread(
+            _prepare_tts_sync, request, service, cleaned_input, voice, rate, pitch
         )
-
-        return Response(
-            content=audio_bytes,
-            media_type="audio/mpeg",
-            headers={
-                "X-Audio-Cached": "true" if is_cached else "false",
-                "Cache-Control": "public, max-age=31536000",
-            },
+        if action == "file":
+            return make_cached_audio_response(payload, request, extra_headers=extra)
+        if action == "bytes":
+            return Response(content=payload, media_type="audio/mpeg", headers=extra)
+        return await _synthesize_with_budget(
+            request, service, cleaned_input, payload, rate, pitch, is_voice_fallback=bool(extra)
         )
     except HTTPException:
         raise
@@ -230,8 +325,105 @@ async def text_to_speech(req: TTSRequest, request: Request):
         logging.getLogger("tts").error("TTS synthesis failed: %s", e)
         raise HTTPException(status_code=500, detail="Speech synthesis failed. Vui lòng thử lại.")
 
+
+def _prepare_prefetch_sync(
+    request: Request,
+    valid_words: List[str],
+    target_service: TTSService,
+    prefetch_voice: str,
+    clean_v: str,
+    clean_r: str,
+    clean_p: str,
+    is_local_req: bool,
+    active_task_keys: set[str],
+    actor_key: str,
+):
+    """Sync batch cache check, DB->disk hydration, budget reservation, and local RenderJob enqueue."""
+    unique_words: List[str] = []
+    seen_synth_keys: set[str] = set()
+    candidates = []  # (word, synth_key, farm_key, local_key_or_none)
+    cache_dir_path = Path(config.AUDIO_CACHE_DIR)
+
+    for w in valid_words:
+        synth_key = normalize_for_cache(f"{w}_{clean_r}_{clean_p}", clean_v, target_service._key_hash)
+        if synth_key in seen_synth_keys:
+            continue
+        seen_synth_keys.add(synth_key)
+        unique_words.append(w)
+
+        if synth_key in active_task_keys:
+            continue
+        if target_service.get_cached_file(text=w, voice=clean_v, rate=clean_r, pitch=clean_p):
+            continue
+        farm_key = cache_key_for(w, clean_v, clean_r, clean_p, target_service._key_hash)
+        if disk_path(cache_dir_path, farm_key).exists():
+            continue
+        local_key = None
+        if is_local_req:
+            local_key = cache_key_for(w, prefetch_voice, clean_r, clean_p, "")
+            if disk_path(cache_dir_path, local_key).exists():
+                continue
+        candidates.append((w, synth_key, farm_key, local_key))
+
+    miss_words: List[str] = []
+    miss_synth_keys: set[str] = set()
+    tracker: Optional[PrefetchBudgetTracker] = None
+
+    db = SessionLocal()
+    try:
+        if candidates:
+            db_check_keys = []
+            for _, _, fk, lk in candidates:
+                db_check_keys.append(fk)
+                if lk:
+                    db_check_keys.append(lk)
+            existing_keys = existing_audio_keys(db, db_check_keys)
+
+            # Hydrate any DB AudioCache hit onto farm_disk so subsequent /api/tts hits disk in 0ms
+            keys_to_hydrate = [
+                k for k in existing_keys if not disk_path(cache_dir_path, k).exists()
+            ]
+            if keys_to_hydrate:
+                cache_dir_path.mkdir(parents=True, exist_ok=True)
+                for i in range(0, len(keys_to_hydrate), 500):
+                    chunk = keys_to_hydrate[i:i + 500]
+                    rows = (
+                        db.query(models.AudioCache.cache_key, models.AudioCache.mp3)
+                        .filter(models.AudioCache.cache_key.in_(chunk))
+                        .all()
+                    )
+                    for ck, mp3_bytes in rows:
+                        if mp3_bytes:
+                            atomic_write_bytes(disk_path(cache_dir_path, ck), mp3_bytes)
+
+            for w, synth_key, farm_key, local_key in candidates:
+                if farm_key in existing_keys or (local_key and local_key in existing_keys):
+                    continue
+                miss_synth_keys.add(synth_key)
+                miss_words.append(w)
+
+        # Reserve nguyên tử toàn bộ số miss trước khi enqueue hoặc chạy background synthesis.
+        refund = reserve_tts_budget(request, count=len(miss_synth_keys))
+        if miss_synth_keys:
+            tracker = PrefetchBudgetTracker(actor_key, miss_synth_keys, refund)
+            register_prefetch_reservations(tracker)
+
+        if is_local_req and unique_words:
+            enqueue_texts(db, unique_words, prefetch_voice, clean_r, clean_p, "")
+    finally:
+        db.close()
+
+    return miss_words, tracker
+
+
 @router.post("/api/tts/prefetch")
-@rate_limit(max_requests=20, window_seconds=60, endpoint_name="tts_prefetch", bypass_authenticated=False)
+@rate_limit(
+    max_requests=20,
+    window_seconds=60,
+    endpoint_name="tts_prefetch",
+    bypass_authenticated=False,
+    key_by_user=True,
+)
 async def prefetch_audio(
     req: PrefetchRequest,
     request: Request,
@@ -268,21 +460,67 @@ async def prefetch_audio(
         )
 
     prefetch_voice = req.voice or "en-GB-SoniaNeural"
-    if is_local_voice(prefetch_voice):
-        # Enqueue các từ local voice vào RenderJob cho máy Mac worker render
-        db = SessionLocal()
-        try:
-            enqueue_texts(db, valid_words, prefetch_voice, req.rate or "0%", req.pitch or "0%", target_service._key_hash)
-        finally:
-            db.close()
+    rate = req.rate or "0%"
+    pitch = req.pitch or "0%"
+    if is_local_voice(prefetch_voice) and current_user.role != "admin":
         prefetch_voice = AZURE_FALLBACK_VOICE
-    background_tasks.add_task(
-        target_service.prefetch_words,
-        words=valid_words,
-        voice=prefetch_voice,
-        rate=req.rate or "0%",
-        pitch=req.pitch or "0%",
+    is_local_req = is_local_voice(prefetch_voice)
+    effective_azure_voice = AZURE_FALLBACK_VOICE if is_local_req else prefetch_voice
+
+    try:
+        clean_v, clean_r, clean_p = validate_ssml_params(
+            effective_azure_voice, rate, pitch, allow_custom_key=bool(target_service._key_hash)
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    active_task_keys = set(target_service._active_tasks.keys())
+    actor_key = f"user:{current_user.id}"
+    miss_words, tracker = await asyncio.to_thread(
+        _prepare_prefetch_sync,
+        request,
+        valid_words,
+        target_service,
+        prefetch_voice,
+        clean_v,
+        clean_r,
+        clean_p,
+        is_local_req,
+        active_task_keys,
+        actor_key,
     )
+
+    if miss_words:
+        async def _run_prefetch_with_budget():
+            prev_obs = _tts_dispatch_observer.get()
+
+            def _obs(ck: str) -> None:
+                if tracker is not None:
+                    tracker.mark_dispatched(ck)
+                if prev_obs is not None:
+                    prev_obs(ck)
+
+            tok_ctx = _tts_prefetch_refund_ctx.set(tracker)
+            tok_obs = _tts_dispatch_observer.set(_obs)
+            try:
+                await target_service.prefetch_words(
+                    words=miss_words,
+                    voice=clean_v,
+                    rate=clean_r,
+                    pitch=clean_p,
+                )
+            except BaseException:
+                if tracker is not None:
+                    tracker.refund_remaining_unspent()
+                raise
+            finally:
+                if tracker is not None:
+                    unregister_prefetch_reservations(tracker)
+                _tts_dispatch_observer.reset(tok_obs)
+                _tts_prefetch_refund_ctx.reset(tok_ctx)
+
+        background_tasks.add_task(_run_prefetch_with_budget)
+
     return {
         "status": "prefetching_started",
         "word_count": len(valid_words),

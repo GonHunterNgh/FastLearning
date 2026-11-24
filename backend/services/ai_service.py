@@ -140,6 +140,9 @@ class AIService:
         self.api_key = api_key or config.OPENCODE_API_KEY
         self.default_model = default_model
 
+    def _resolve_zen_key(self, api_key: Optional[str]) -> Optional[str]:
+        return (api_key if api_key and not api_key.startswith("gsk_") else None) or self.api_key
+
     async def enrich_words(
         self,
         words: List[str],
@@ -148,7 +151,7 @@ class AIService:
         groq_api_key: Optional[str] = None,
     ) -> List[Dict[str, str]]:
         active_groq_key = groq_api_key or (api_key if api_key and api_key.startswith("gsk_") else None) or config.GROQ_API_KEY
-        active_zen_key = api_key or self.api_key
+        active_zen_key = self._resolve_zen_key(api_key)
 
         clean_words = [w.strip() for w in words if w.strip()]
         if not clean_words:
@@ -207,7 +210,8 @@ class AIService:
                 if response.status_code == 200:
                     content = response.json()["choices"][0]["message"]["content"]
                     result = parse_ai_json_response(content)
-                    ai_response_cache.set(cache_key, result)
+                    if result:
+                        ai_response_cache.set(cache_key, result)
                     return result
             except Exception as e:
                 print(f"Groq enrich_words error: {e}")
@@ -244,7 +248,8 @@ class AIService:
             raise RuntimeError(f"Định dạng phản hồi không hợp lệ từ AI: {data}")
 
         result = parse_ai_json_response(content)
-        ai_response_cache.set(cache_key, result)
+        if result:
+            ai_response_cache.set(cache_key, result)
         return result
 
     async def suggest_word_details(
@@ -310,7 +315,7 @@ class AIService:
                 print(f"Groq API call warning: {e}")
 
         # 2. Fallback to OpenCode Zen if Groq failed
-        active_zen_key = api_key or self.api_key
+        active_zen_key = self._resolve_zen_key(api_key)
         if not content and active_zen_key:
             try:
                 headers = {
@@ -472,7 +477,7 @@ class AIService:
                 print(f"Groq generate_sense_examples warning: {e}")
 
         # Fallback to OpenCode Zen if Groq failed
-        active_zen_key = api_key or self.api_key
+        active_zen_key = (api_key if api_key and not api_key.startswith("gsk_") else None) or self.api_key
         if not content and active_zen_key:
             try:
                 headers = {
@@ -603,7 +608,7 @@ class AIService:
         groq_key = groq_api_key or (api_key if api_key and api_key.startswith("gsk_") else None) or config.GROQ_API_KEY
         groq_url = f"{config.GROQ_BASE_URL}/chat/completions"
         groq_model = getattr(config, "GROQ_BATCH_MODEL", "") or config.GROQ_MODEL
-        active_zen_key = api_key or self.api_key
+        active_zen_key = self._resolve_zen_key(api_key)
 
         upstream_error = None
 
@@ -693,7 +698,7 @@ class AIService:
                     _note("opencode_zen", None, None)
                     print(f"OpenCode Zen batch_fill_examples fallback warning: {e}")
 
-            return content, call_error
+            return content, (None if content else call_error)
 
         async def _call_ai_once(prompt_items):
             """Một lần gọi AI sinh ví dụ cho một sub-chunk (prompt nằm ở đây,
@@ -845,7 +850,9 @@ class AIService:
                     )
                     await asyncio.sleep(wait_s)
                     content, retry_error = await _call_ai_once(prompt_items)
-                    if retry_error is not None:
+                    if content:
+                        call_error = None
+                    elif retry_error is not None:
                         call_error = retry_error
 
             _merge_upstream_error(call_error)

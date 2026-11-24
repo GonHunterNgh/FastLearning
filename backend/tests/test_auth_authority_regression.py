@@ -472,3 +472,52 @@ def test_no_duplicate_admin_email_literal_in_auth_routes():
         content = f.read()
     assert "calonnuotcabe1010@gmail.com" not in content, \
         "Found hardcoded email literal 'calonnuotcabe1010@gmail.com' in auth_routes.py"
+
+
+def test_link_legacy_account_rejects_admin_source_before_password_oracle(auth_user):
+    """Ticket 02: Linking any admin source account must fail with 403 before password verification and preserve admin state."""
+    from auth import hash_password
+
+    with SessionLocal() as db:
+        admin = db.query(User).filter(User.username == "admin").first()
+        assert admin is not None
+        saved_provider = admin.auth_provider
+        saved_sub = admin.google_sub
+        saved_pwd = admin.hashed_password
+        saved_tv = admin.token_version or 1
+        admin.auth_provider = "local"
+        admin.google_sub = None
+        admin.hashed_password = hash_password("123456789")
+        admin.role = "admin"
+        admin.is_approved = True
+        admin.token_version = saved_tv
+        db.commit()
+
+    try:
+        headers = {"Authorization": f"Bearer {auth_user['token']}"}
+        for pwd in ("WrongPassword999", "123456789"):
+            resp = client.post(
+                "/api/auth/link-legacy-account",
+                headers=headers,
+                json={"legacy_username": "admin", "legacy_password": pwd},
+            )
+            assert resp.status_code == 403, resp.text
+
+        with SessionLocal() as db:
+            admin_after = db.query(User).filter(User.username == "admin").first()
+            caller_after = db.query(User).filter(User.id == auth_user["user_id"]).first()
+            assert admin_after is not None
+            assert admin_after.is_approved is True
+            assert admin_after.role == "admin"
+            assert admin_after.token_version == saved_tv
+            assert caller_after is not None and caller_after.role == "user"
+    finally:
+        with SessionLocal() as db:
+            admin = db.query(User).filter(User.username == "admin").first()
+            if admin:
+                admin.auth_provider = saved_provider
+                admin.google_sub = saved_sub
+                admin.hashed_password = saved_pwd
+                admin.token_version = saved_tv
+                db.commit()
+

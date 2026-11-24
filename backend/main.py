@@ -261,6 +261,7 @@ def _due_reminder_tick_sync(now=None):
                 db.query(PushSubscription).filter(PushSubscription.id.in_(expired_sub_ids)).delete(synchronize_session=False)
                 db.commit()
             except Exception as e:
+                db.rollback()
                 logger.warning(f"Lỗi dọn dẹp subscription hết hạn: {e}")
     finally:
         db.close()
@@ -298,6 +299,16 @@ async def periodic_due_reminders_worker():
             logger.exception(f"Lỗi trong vòng lặp periodic_due_reminders_worker: {e}")
             await asyncio.sleep(5)
 
+async def _run_startup_normalization() -> None:
+    try:
+        from services.quizlet_scraper import normalize_all_cached_and_saved_sets
+        await asyncio.to_thread(normalize_all_cached_and_saved_sets)
+    except asyncio.CancelledError:
+        pass
+    except Exception as e:
+        print(f"Lỗi chuẩn hóa dữ liệu khi khởi động: {e}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from database import ensure_durable_storage
@@ -306,15 +317,12 @@ async def lifespan(app: FastAPI):
     from database import initialize_database
     initialize_database()
     seed_admin_user()
-    try:
-        from services.quizlet_scraper import normalize_all_cached_and_saved_sets
-        normalize_all_cached_and_saved_sets()
-    except Exception as e:
-        print(f"Lỗi chuẩn hóa dữ liệu khi khởi động: {e}")
+    normalize_task = asyncio.create_task(_run_startup_normalization())
     reminders_task = asyncio.create_task(periodic_due_reminders_worker())
     from services.import_queue import import_queue_manager
     import_queue_manager.start_worker()
     yield
+    normalize_task.cancel()
     reminders_task.cancel()
     await import_queue_manager.stop_worker()
     await aclose_shared_http_client()

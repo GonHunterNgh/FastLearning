@@ -122,6 +122,8 @@ def clean_expired_revoked_tokens(db: Optional[Session] = None) -> None:
     now = datetime.now(timezone.utc)
     to_remove = []
     for token in list(_revoked_tokens):
+        if "." not in token:
+            continue
         try:
             payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
             exp = payload.get("exp")
@@ -140,7 +142,8 @@ def clean_expired_revoked_tokens(db: Optional[Session] = None) -> None:
             db.query(RevokedToken).filter(RevokedToken.expires_at <= now).delete(synchronize_session=False)
             db.commit()
         except Exception:
-            pass
+            if db is not None:
+                db.rollback()
 
 def hash_password(password: str) -> str:
     salt = bcrypt.gensalt()
@@ -208,7 +211,7 @@ def decode_approval_token(token: str) -> Optional[dict]:
     except Exception:
         return None
 
-async def get_current_user(
+def get_current_user(
     auth: Optional[HTTPAuthorizationCredentials] = Depends(security),
     db: Session = Depends(get_db),
 ) -> User:
@@ -258,7 +261,7 @@ async def get_current_user(
         )
     return user
 
-async def get_current_approved_user(
+def get_current_approved_user(
     current_user: User = Depends(get_current_user),
 ) -> User:
     if not current_user.is_approved:
@@ -268,7 +271,7 @@ async def get_current_approved_user(
         )
     return current_user
 
-async def get_admin_user(
+def get_admin_user(
     current_user: User = Depends(get_current_approved_user),
 ) -> User:
     if current_user.role != "admin":
@@ -278,7 +281,7 @@ async def get_admin_user(
         )
     return current_user
 
-async def get_optional_user(
+def get_optional_user(
     auth: Optional[HTTPAuthorizationCredentials] = Depends(security),
     db: Session = Depends(get_db),
 ) -> Optional[User]:
