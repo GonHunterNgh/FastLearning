@@ -401,4 +401,49 @@ def test_get_sync_data_etag_and_304(auth_user):
     assert new_etag != etag
 
 
+def test_sync_handles_malformed_sets_cards_and_null_ids_without_500_or_ghost_none(auth_user):
+    """#5: Malformed cards/desc/qid or id=None/title=None must not 500 or create ghost id='None' rows."""
+    import json
+    headers = _headers(auth_user)
+    payload = {
+        "sets": [
+            {"id": None, "title": "Should be skipped", "cards": [{"term": "a", "definition": "b"}]},
+            {"id": False, "title": "Bool id skipped", "cards": []},
+            {
+                "id": "set-malformed-1",
+                "title": None,
+                "description": 12345,
+                "quizlet_id": ["unhashable"],
+                "cards": None,
+            },
+            {
+                "id": "set-malformed-2",
+                "title": "Valid set with mixed cards",
+                "description": "[quizlet:991122]",
+                "cards": ["not-a-dict", {"term": "hello", "definition": "xin chào", "ipa": 999}],
+            },
+        ],
+        "folders": [
+            {"id": None, "name": "Ghost folder"},
+            {"id": "fold-malformed-1", "name": None, "color": None, "setIds": [None, "set-malformed-2"]},
+        ],
+        "deleted_set_ids": [],
+        "deleted_folder_ids": [],
+    }
+
+    res_delta = client.post("/api/sync/delta", json=payload, headers=headers)
+    assert res_delta.status_code == 200, res_delta.text
+    res_data = client.post("/api/sync/data", json=payload, headers=headers)
+    assert res_data.status_code == 200, res_data.text
+
+    db = SessionLocal()
+    try:
+        assert db.query(models.StudySet).filter(models.StudySet.id == "None", models.StudySet.user_id == auth_user["user_id"]).first() is None
+        assert db.query(models.Folder).filter(models.Folder.id == "None", models.Folder.user_id == auth_user["user_id"]).first() is None
+        s1 = db.query(models.StudySet).filter(models.StudySet.id == "set-malformed-1", models.StudySet.user_id == auth_user["user_id"]).first()
+        assert s1 is not None and s1.title == "Bộ từ mới" and s1.cards == "[]"
+        f1 = db.query(models.Folder).filter(models.Folder.id == "fold-malformed-1", models.Folder.user_id == auth_user["user_id"]).first()
+        assert f1 is not None and f1.name == "Thư mục" and json.loads(f1.set_ids) == ["set-malformed-2"]
+    finally:
+        db.close()
 

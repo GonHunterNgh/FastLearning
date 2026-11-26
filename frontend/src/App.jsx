@@ -624,8 +624,16 @@ export default function App() {
       const returnUrlQuery = currentPath && currentPath !== '/' ? `&returnUrl=${encodeURIComponent(currentPath)}` : '';
       window.location.replace(`/?auth=login&expired=1${returnUrlQuery}`);
     };
+    if (typeof window !== 'undefined') {
+      window.__qfHasAuthExpiredHandler = true;
+    }
     window.addEventListener('auth:expired', onAuthExpired);
-    return () => window.removeEventListener('auth:expired', onAuthExpired);
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.__qfHasAuthExpiredHandler = false;
+      }
+      window.removeEventListener('auth:expired', onAuthExpired);
+    };
   }, [handleLogout]);
 
   // Load user data and pending users count on mount or when user changes

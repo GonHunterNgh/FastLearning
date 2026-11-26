@@ -317,13 +317,23 @@ async def lifespan(app: FastAPI):
     from database import initialize_database
     initialize_database()
     seed_admin_user()
+    from services.quizlet_scraper import _normalize_stop_event
+    _normalize_stop_event.clear()
     normalize_task = asyncio.create_task(_run_startup_normalization())
     reminders_task = asyncio.create_task(periodic_due_reminders_worker())
     from services.import_queue import import_queue_manager
     import_queue_manager.start_worker()
     yield
-    normalize_task.cancel()
+    # Signal cooperative exit first and give the worker thread up to 2s to finish
+    # its current short transaction BEFORE cancelling the asyncio wrapper.
+    # (A thread blocked on external I/O past 2s cannot be forcibly killed by Python.)
+    _normalize_stop_event.set()
+    _, pending_norm = await asyncio.wait({normalize_task}, timeout=2.0)
+    if pending_norm:
+        normalize_task.cancel()
+        await asyncio.gather(normalize_task, return_exceptions=True)
     reminders_task.cancel()
+    await asyncio.gather(reminders_task, return_exceptions=True)
     await import_queue_manager.stop_worker()
     await aclose_shared_http_client()
 

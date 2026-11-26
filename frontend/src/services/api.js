@@ -1,8 +1,22 @@
 import { getAppSettings } from './storage.js';
-import { clearAuthSession } from './auth.js';
+import { clearAuthSession, getAuthToken } from './auth.js';
 import { createLruCache } from './lruCache.js';
 import { toast } from './toast.js';
 import { audioEngine } from './audioEngine.js';
+
+let _lastApiExpiredTokenDispatched = null;
+
+function _readCurrentToken() {
+  try {
+    const t = typeof getAuthToken === 'function' ? getAuthToken() : null;
+    if (t) return t;
+  } catch (_) {}
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem('quizfast_token_v1') : null;
+  } catch (_) {
+    return null;
+  }
+}
 
 // Memo response AI: gõ pause rồi quay lại từ cũ / bộ từ cũ không gọi API thêm lần nữa
 const suggestWordMemo = createLruCache(100);
@@ -13,24 +27,44 @@ const AI_MEMO_SEP = String.fromCharCode(0);
 // Gắn Bearer token (nếu người dùng đã đăng nhập) cho các request API
 export function authHeaders(includeJson = true) {
   const headers = includeJson ? { 'Content-Type': 'application/json' } : {};
+  let token = null;
   if (typeof localStorage !== 'undefined') {
-    const token = localStorage.getItem('quizfast_token_v1');
+    token = localStorage.getItem('quizfast_token_v1');
     if (token) headers['Authorization'] = `Bearer ${token}`;
   }
+  Object.defineProperty(headers, '_sentToken', {
+    value: token || null,
+    enumerable: false,
+    configurable: true,
+  });
   return headers;
 }
 
-export function handleUnauthorized(res) {
-  if (res && res.status === 401) {
-    clearAuthSession();
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('auth:expired'));
-    }
-    toast('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', {
-      type: 'error',
-      key: 'auth-expired',
-    });
+export function handleUnauthorized(res, sentToken = undefined) {
+  if (!res || res.status !== 401) return;
+  const currentToken = _readCurrentToken();
+  // Guest (explicit null) or already rotated/logged-out token -> never kick user
+  if (sentToken === null) return;
+  if (typeof sentToken === 'string') {
+    if (!currentToken || currentToken !== sentToken) return;
+  } else if (!currentToken) {
+    return;
   }
+  const effectiveToken = typeof sentToken === 'string' ? sentToken : currentToken;
+  if (_lastApiExpiredTokenDispatched === effectiveToken) return;
+  _lastApiExpiredTokenDispatched = effectiveToken;
+
+  const appOwnsClear = typeof window !== 'undefined' && Boolean(window.__qfHasAuthExpiredHandler);
+  if (!appOwnsClear) {
+    clearAuthSession();
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('auth:expired'));
+  }
+  toast('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', {
+    type: 'error',
+    key: 'auth-expired',
+  });
 }
 
 // Re-export backward-compatible audio operations delegated to deep AudioEngine
@@ -357,9 +391,10 @@ export async function batchFillExamplesApi(items, options = {}) {
   const settings = getAppSettings();
   const apiKey = options.groqApiKey || options.apiKey || settings.groqApiKey || settings.opencodeApiKey || null;
 
+  const reqHeaders = authHeaders();
   const res = await fetch('/api/ai/batch-fill-examples', {
     method: 'POST',
-    headers: authHeaders(),
+    headers: reqHeaders,
     signal: options.signal,
     body: JSON.stringify({
       items,
@@ -369,7 +404,7 @@ export async function batchFillExamplesApi(items, options = {}) {
   });
 
   if (res.status === 401) {
-    handleUnauthorized(res);
+    handleUnauthorized(res, reqHeaders._sentToken);
     throw new Error('Phiên đăng nhập đã hết hạn');
   }
 
@@ -419,12 +454,13 @@ export async function parseGoogleSheet(url) {
 }
 
 export async function submitFeedback(payload) {
+  const reqHeaders = authHeaders();
   const res = await fetch('/api/feedback', {
     method: 'POST',
-    headers: authHeaders(),
+    headers: reqHeaders,
     body: JSON.stringify(payload),
   });
-  handleUnauthorized(res);
+  handleUnauthorized(res, reqHeaders._sentToken);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -436,10 +472,11 @@ export async function submitFeedback(payload) {
 
 export async function fetchAdminFeedbacks(statusFilter = '') {
   const url = statusFilter ? `/api/admin/feedbacks?status_filter=${statusFilter}` : '/api/admin/feedbacks';
+  const reqHeaders = authHeaders(false);
   const res = await fetch(url, {
-    headers: authHeaders(false),
+    headers: reqHeaders,
   });
-  handleUnauthorized(res);
+  handleUnauthorized(res, reqHeaders._sentToken);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -450,12 +487,13 @@ export async function fetchAdminFeedbacks(statusFilter = '') {
 }
 
 export async function updateAdminFeedbackStatus(feedbackId, newStatus) {
+  const reqHeaders = authHeaders();
   const res = await fetch(`/api/admin/feedbacks/${feedbackId}/status`, {
     method: 'POST',
-    headers: authHeaders(),
+    headers: reqHeaders,
     body: JSON.stringify({ status: newStatus }),
   });
-  handleUnauthorized(res);
+  handleUnauthorized(res, reqHeaders._sentToken);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -466,11 +504,12 @@ export async function updateAdminFeedbackStatus(feedbackId, newStatus) {
 }
 
 export async function deleteAdminFeedback(feedbackId) {
+  const reqHeaders = authHeaders(false);
   const res = await fetch(`/api/admin/feedbacks/${feedbackId}`, {
     method: 'DELETE',
-    headers: authHeaders(false),
+    headers: reqHeaders,
   });
-  handleUnauthorized(res);
+  handleUnauthorized(res, reqHeaders._sentToken);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -488,8 +527,9 @@ export async function fetchTodaySchedules(simulatedDate = null) {
     url += `?date=${encodeURIComponent(simulatedDate)}`;
   }
 
-  const res = await fetch(url, { headers: authHeaders(false) });
-  handleUnauthorized(res);
+  const reqHeaders = authHeaders(false);
+  const res = await fetch(url, { headers: reqHeaders });
+  handleUnauthorized(res, reqHeaders._sentToken);
   if (!res.ok) {
     return [];
   }
@@ -501,10 +541,11 @@ export async function fetchAdminSchedules(classFilter = '') {
   if (classFilter && classFilter !== 'all') {
     url += `?class_filter=${encodeURIComponent(classFilter)}`;
   }
+  const reqHeaders = authHeaders(false);
   const res = await fetch(url, {
-    headers: authHeaders(false),
+    headers: reqHeaders,
   });
-  handleUnauthorized(res);
+  handleUnauthorized(res, reqHeaders._sentToken);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -515,9 +556,10 @@ export async function fetchAdminSchedules(classFilter = '') {
 }
 
 export async function createAdminSchedule({ setId, setTitle, className, scheduledDate, note }) {
+  const reqHeaders = authHeaders();
   const res = await fetch('/api/admin/schedules', {
     method: 'POST',
-    headers: authHeaders(),
+    headers: reqHeaders,
     body: JSON.stringify({
       set_id: setId,
       set_title: setTitle,
@@ -526,7 +568,7 @@ export async function createAdminSchedule({ setId, setTitle, className, schedule
       note,
     }),
   });
-  handleUnauthorized(res);
+  handleUnauthorized(res, reqHeaders._sentToken);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -537,11 +579,12 @@ export async function createAdminSchedule({ setId, setTitle, className, schedule
 }
 
 export async function deleteAdminSchedule(scheduleId) {
+  const reqHeaders = authHeaders(false);
   const res = await fetch(`/api/admin/schedules/${scheduleId}`, {
     method: 'DELETE',
-    headers: authHeaders(false),
+    headers: reqHeaders,
   });
-  handleUnauthorized(res);
+  handleUnauthorized(res, reqHeaders._sentToken);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -556,11 +599,12 @@ export async function seedMockSchedules(baseDate = null) {
   if (baseDate) {
     url += `?base_date=${encodeURIComponent(baseDate)}`;
   }
+  const reqHeaders = authHeaders(false);
   const res = await fetch(url, {
     method: 'POST',
-    headers: authHeaders(false),
+    headers: reqHeaders,
   });
-  handleUnauthorized(res);
+  handleUnauthorized(res, reqHeaders._sentToken);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -571,11 +615,12 @@ export async function seedMockSchedules(baseDate = null) {
 }
 
 export async function clearAllSchedules() {
+  const reqHeaders = authHeaders(false);
   const res = await fetch('/api/admin/schedules-clear-all', {
     method: 'DELETE',
-    headers: authHeaders(false),
+    headers: reqHeaders,
   });
-  handleUnauthorized(res);
+  handleUnauthorized(res, reqHeaders._sentToken);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -586,11 +631,12 @@ export async function clearAllSchedules() {
 }
 
 export async function sendDueReminders() {
+  const reqHeaders = authHeaders(false);
   const res = await fetch('/api/push/send-due-reminders', {
     method: 'POST',
-    headers: authHeaders(false),
+    headers: reqHeaders,
   });
-  handleUnauthorized(res);
+  handleUnauthorized(res, reqHeaders._sentToken);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -601,16 +647,17 @@ export async function sendDueReminders() {
 }
 
 export async function sendStudentReminder({ userId, title, body }) {
+  const reqHeaders = authHeaders();
   const res = await fetch('/api/push/send-student-reminder', {
     method: 'POST',
-    headers: authHeaders(),
+    headers: reqHeaders,
     body: JSON.stringify({
       user_id: userId,
       title: title || undefined,
       body: body || undefined,
     }),
   });
-  handleUnauthorized(res);
+  handleUnauthorized(res, reqHeaders._sentToken);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -621,16 +668,17 @@ export async function sendStudentReminder({ userId, title, body }) {
 }
 
 export async function sendBroadcastReminder({ title, body, targetClass = 'all' }) {
+  const reqHeaders = authHeaders();
   const res = await fetch('/api/push/send-broadcast-reminder', {
     method: 'POST',
-    headers: authHeaders(),
+    headers: reqHeaders,
     body: JSON.stringify({
       title: title || undefined,
       body: body || undefined,
       target_class: targetClass,
     }),
   });
-  handleUnauthorized(res);
+  handleUnauthorized(res, reqHeaders._sentToken);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -648,15 +696,16 @@ export async function updateUserReminderTime(reminderInput) {
   ).filter(Boolean).slice(0, 3);
   const primaryTime = timesList[0] || '20:00';
 
+  const reqHeaders = authHeaders();
   const res = await fetch('/api/auth/reminder-time', {
     method: 'PUT',
-    headers: authHeaders(),
+    headers: reqHeaders,
     body: JSON.stringify({
       reminder_time: primaryTime,
       reminder_times: timesList,
     }),
   });
-  handleUnauthorized(res);
+  handleUnauthorized(res, reqHeaders._sentToken);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -679,15 +728,16 @@ export async function translateExample(text, customApiKey = null) {
     settings.groqApiKey ||
     null;
 
+  const reqHeaders = authHeaders();
   const res = await fetch('/api/ai/translate-example', {
     method: 'POST',
-    headers: authHeaders(),
+    headers: reqHeaders,
     body: JSON.stringify({
       text: clean,
       groq_api_key: groqKey,
     }),
   });
-  handleUnauthorized(res);
+  handleUnauthorized(res, reqHeaders._sentToken);
 
   if (!res.ok) {
     const errData = await res.json().catch(() => ({}));

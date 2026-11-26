@@ -237,6 +237,19 @@ async function fetchBackendContextLookup(rawText, cleanContext, timeoutMs = 4500
     });
     if (res.status !== 200) return null;
     const data = await res.json();
+    if (data && data.ok === false && data.errorCode === 'LOOKUP_UNAVAILABLE') {
+      return {
+        ok: false,
+        errorCode: 'LOOKUP_UNAVAILABLE',
+        mode: 'word',
+        term: rawText,
+        lemma: data.lemma || rawText,
+        ipa: data.ipa || '',
+        posTag: data.posTag || 'other',
+        posLabel: data.posLabel || '',
+        example: data.example || cleanContext || '',
+      };
+    }
     if (!data || data.ok !== true || data.mode !== 'word') return null;
     return cleanCachedAudioResult({
       ...data,
@@ -262,14 +275,25 @@ async function lookupWord(rawText, contextSentence) {
   const cached = await cacheGet(cacheKey);
   if (cached) return { ...cleanCachedAudioResult(cached), fromCache: true };
 
+  let fallbackIpa = '';
+  let fallbackPosTag = '';
+  let fallbackPosLabel = '';
+  let fallbackExample = '';
+
   if (hasContext) {
     const backendRes = await fetchBackendContextLookup(rawText, cleanContext, 5000);
     if (backendRes) {
-      if (!backendRes.meaningVi || backendRes.dictionaryUnavailable) {
-        backendRes.expiresAt = Date.now() + 300000;
+      if (backendRes.ok && (backendRes.meaningVi || backendRes.definitionEn)) {
+        if (!backendRes.meaningVi || backendRes.dictionaryUnavailable) {
+          backendRes.expiresAt = Date.now() + 300000;
+        }
+        await cacheSet(cacheKey, backendRes);
+        return backendRes;
       }
-      await cacheSet(cacheKey, backendRes);
-      return backendRes;
+      fallbackIpa = backendRes.ipa || fallbackIpa;
+      fallbackPosTag = backendRes.posTag || fallbackPosTag;
+      fallbackPosLabel = backendRes.posLabel || fallbackPosLabel;
+      fallbackExample = backendRes.example || fallbackExample;
     }
   }
 
@@ -296,11 +320,17 @@ async function lookupWord(rawText, contextSentence) {
   if (!hasContext && !found && lastStatus === 404) {
     const backend404 = await fetchBackendContextLookup(rawText, '', Math.min(4500, Math.max(2500, remaining())));
     if (backend404) {
-      if (!backend404.meaningVi || backend404.dictionaryUnavailable) {
-        backend404.expiresAt = Date.now() + 300000;
+      if (backend404.ok && (backend404.meaningVi || backend404.definitionEn)) {
+        if (!backend404.meaningVi || backend404.dictionaryUnavailable) {
+          backend404.expiresAt = Date.now() + 300000;
+        }
+        await cacheSet(cacheKey, backend404);
+        return backend404;
       }
-      await cacheSet(cacheKey, backend404);
-      return backend404;
+      fallbackIpa = backend404.ipa || fallbackIpa;
+      fallbackPosTag = backend404.posTag || fallbackPosTag;
+      fallbackPosLabel = backend404.posLabel || fallbackPosLabel;
+      fallbackExample = backend404.example || fallbackExample;
     }
   }
 
@@ -309,20 +339,32 @@ async function lookupWord(rawText, contextSentence) {
     : { ipa: '', posTag: 'other', posLabel: '', definitionEn: '', synonyms: [], audioUrl: '' };
   let meaningVi = '';
   try { meaningVi = await translateVi(foundWord, remaining()); } catch (_) {}
-  if (!found && !meaningVi) {
-    return { ok: false, errorCode: 'LOOKUP_UNAVAILABLE', error: 'Chưa kết nối được nguồn tra từ. Kiểm tra mạng rồi bấm Thử lại.' };
+  if (!found && !meaningVi && !parsed.definitionEn) {
+    return {
+      ok: false,
+      errorCode: 'LOOKUP_UNAVAILABLE',
+      canSaveRaw: true,
+      mode: 'word',
+      term: rawText,
+      lemma: rawText,
+      ipa: parsed.ipa || fallbackIpa || '',
+      posTag: (parsed.posTag && parsed.posTag !== 'other') ? parsed.posTag : (fallbackPosTag || 'other'),
+      posLabel: parsed.posLabel || fallbackPosLabel || '',
+      example: parsed.example || fallbackExample || cleanContext || '',
+      error: 'Chưa kết nối được nguồn tra từ. Bạn có thể tự nhập nghĩa hoặc bấm Lưu thô.',
+    };
   }
   const exampleVi = '';
-  const example = parsed.example || cleanContext || '';
+  const example = parsed.example || fallbackExample || cleanContext || '';
 
   const result = {
     ok: true,
     mode: 'word',
     term: rawText,
     lemma: foundWord,
-    ipa: parsed.ipa,
-    posTag: parsed.posTag,
-    posLabel: parsed.posLabel,
+    ipa: parsed.ipa || fallbackIpa || '',
+    posTag: (parsed.posTag && parsed.posTag !== 'other') ? parsed.posTag : (fallbackPosTag || 'other'),
+    posLabel: parsed.posLabel || fallbackPosLabel || '',
     meaningVi,
     definitionEn: parsed.definitionEn,
     synonyms: parsed.synonyms,
@@ -334,7 +376,9 @@ async function lookupWord(rawText, contextSentence) {
     ...(hasContext ? { contextMatched: true } : {}),
     ...(!found || !meaningVi ? { expiresAt: Date.now() + 300000 } : {}),
   };
-  await cacheSet(cacheKey, result);
+  if (result.meaningVi || result.definitionEn) {
+    await cacheSet(cacheKey, result);
+  }
   return result;
 }
 
@@ -422,17 +466,22 @@ async function getToken() {
   return qfToken || '';
 }
 
+const RAW_MEANING_PLACEHOLDER = '[Chưa có nghĩa — bổ sung sau]';
+
 async function saveCard(payload) {
-  if (!payload || payload.mode !== 'word') {
+  if (!payload || (payload.mode !== 'word' && !payload.canSaveRaw)) {
     return { ok: false, error: 'Chỉ lưu được từng từ ở bản này.' };
   }
   const token = await getToken();
   if (!token) return { ok: false, needLogin: true, error: 'Chưa kết nối tài khoản QuizFast.' };
+  const customMeaning = String(payload.customMeaning || '').trim();
+  const baseMeaning = customMeaning || String(payload.meaningVi || payload.definitionEn || '').trim();
+  const finalDefinition = baseMeaning || (payload.allowRawPlaceholder ? RAW_MEANING_PLACEHOLDER : '');
   const body = {
     term: payload.lemma || payload.term || '',
     pos: payload.posTag || 'other',
     ipa: payload.ipa || '',
-    definition: payload.meaningVi || payload.definitionEn || '',
+    definition: finalDefinition,
     example: payload.example || '',
     example_vi: payload.exampleVi || '',
   };
@@ -804,7 +853,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           res = await lookupWord(text, msg.context || '');
           if (!res || !res.ok) {
             if (wordCount > 1) {
-              res = await lookupPhrase(text);
+              const phraseRes = await lookupPhrase(text);
+              if (phraseRes && phraseRes.ok) {
+                res = phraseRes;
+              }
             }
           }
         } else {

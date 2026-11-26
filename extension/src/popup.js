@@ -22,7 +22,13 @@ function updateStats(stats) {
 
 function updateTarget() {
   $('destination-label').textContent = target.setId ? target.setTitle : 'import từ extension / import';
-  $('btn-res-save').textContent = `Lưu vào ${target.setTitle || 'import'}`;
+  const isRawBlank = Boolean(
+    currentLookupResult &&
+    (currentLookupResult.mode === 'word' || currentLookupResult.canSaveRaw) &&
+    !(currentLookupResult.meaningVi || currentLookupResult.definitionEn) &&
+    !($('res-raw-meaning')?.value || '').trim()
+  );
+  $('btn-res-save').textContent = `${isRawBlank ? 'Lưu thô vào' : 'Lưu vào'} ${target.setTitle || 'import'}`;
 }
 
 function showConnection(auth) {
@@ -80,16 +86,20 @@ async function persistDraft() {
 
 function renderResult(res) {
   currentLookupResult = res;
+  const hasMeaning = Boolean(res.meaningVi || res.definitionEn || res.translation);
+  const isRawWord = (res.mode === 'word' || Boolean(res.canSaveRaw)) && res.mode !== 'phrase' && (!(res.meaningVi || res.definitionEn) || Boolean(res.canSaveRaw));
   $('res-term').textContent = res.term || res.original || $('quick-input').value;
   $('res-pos').textContent = res.posLabel || '';
   $('res-ipa').textContent = res.ipa || (res.mode === 'word' ? 'Chưa có phiên âm' : '');
   $('res-meaning').textContent = res.meaningVi || res.translation || res.definitionEn || '';
   $('res-def').textContent = res.definitionEn && res.definitionEn !== res.meaningVi ? res.definitionEn : '';
+  $('res-raw-box').hidden = !isRawWord;
+  $('res-raw-meaning').value = res.customMeaning || '';
   $('res-example-box').hidden = !res.example;
   $('res-example').textContent = res.example || '';
   $('res-example-vi').textContent = res.exampleVi || '';
-  $('btn-res-save').hidden = res.mode !== 'word';
-  $('btn-res-save').disabled = !(res.meaningVi || res.definitionEn);
+  $('btn-res-save').hidden = res.mode !== 'word' && !res.canSaveRaw;
+  $('btn-res-save').disabled = !(hasMeaning || isRawWord);
   $('quick-result').hidden = false;
   updateTarget();
 }
@@ -106,7 +116,19 @@ async function doQuickLookup() {
   try {
     const res = await request({ type:'LOOKUP', text });
     if (seq !== lookupSeq) return;
-    if (!res?.ok) { $('quick-error-msg').textContent = res?.error || 'Chưa tra được. Bấm Tra để thử lại.'; return; }
+    if (!res?.ok) {
+      $('quick-error-msg').textContent = res?.error || 'Chưa tra được. Bấm Tra để thử lại.';
+      if (res?.canSaveRaw) {
+        renderResult({ ...res, mode: 'word', canSaveRaw: true });
+        $('quick-save-msg').textContent = '';
+        await persistDraft();
+      } else {
+        currentLookupResult = null;
+        $('quick-result').hidden = true;
+        await persistDraft();
+      }
+      return;
+    }
     renderResult(res);
     if (res.example && !res.exampleVi) request({type:'TRANSLATE_EXAMPLE',text:res.example}).then(translated=>{
       if (seq===lookupSeq && currentLookupResult===res && translated?.ok) {
@@ -153,6 +175,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('btn-quick-lookup').addEventListener('click', doQuickLookup);
   $('quick-input').addEventListener('keydown', event => { if (event.key === 'Enter') doQuickLookup(); });
   $('quick-input').addEventListener('input', () => persistDraft());
+  $('res-raw-meaning').addEventListener('input', () => {
+    if (currentLookupResult) {
+      currentLookupResult.customMeaning = $('res-raw-meaning').value;
+      updateTarget();
+      persistDraft();
+    }
+  });
   $('btn-res-audio').addEventListener('click', () => {
     if (currentLookupResult) playAudio(currentLookupResult.term || currentLookupResult.original, currentLookupResult.audioUrl, currentLookupResult.audioFallbackUrl);
   });
@@ -177,7 +206,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!currentLookupResult || $('btn-res-save').disabled) return;
     const seq = sessionSeq; const result = currentLookupResult;
     $('btn-res-save').disabled=true;$('quick-save-msg').textContent='Đang lưu…';
-    const res = await request({type:'SAVE',payload:{...result,setId:target.setId}});
+    const customMeaning = ($('res-raw-meaning').value || '').trim();
+    const allowRawPlaceholder = Boolean(result.canSaveRaw || !(result.meaningVi || result.definitionEn));
+    const res = await request({type:'SAVE',payload:{...result,customMeaning,allowRawPlaceholder,setId:target.setId}});
     if (seq !== sessionSeq || currentLookupResult !== result) return;
     $('btn-res-save').disabled=false;
     if (res?.ok) {

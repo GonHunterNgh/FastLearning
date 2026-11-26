@@ -177,3 +177,37 @@ def test_idempotent_execution(fake_nginx_env):
 
     res2 = subprocess.run(["bash", str(SCRIPT_PATH)], env=env, capture_output=True, text=True)
     assert res2.returncode == 0
+
+
+def test_verify_flag_passes_after_install_and_catches_regressions(fake_nginx_env):
+    env = fake_nginx_env["env"]
+    conf_dest = fake_nginx_env["conf_dest"]
+    snippets_dir = fake_nginx_env["snippets_dir"]
+    fake_nginx = fake_nginx_env["fake_nginx"]
+
+    res_install = subprocess.run(["bash", str(SCRIPT_PATH)], env=env, capture_output=True, text=True)
+    assert res_install.returncode == 0
+
+    res_ok = subprocess.run(["bash", str(SCRIPT_PATH), "--verify"], env=env, capture_output=True, text=True)
+    assert res_ok.returncode == 0, f"--verify should pass after install: {res_ok.stderr}\n{res_ok.stdout}"
+
+    # 1. Missing CF-Connecting-IP strip fails --verify
+    original_conf = conf_dest.read_text(encoding="utf-8")
+    conf_dest.write_text(original_conf.replace('proxy_set_header CF-Connecting-IP "";', '# stripped'), encoding="utf-8")
+    res_no_cf = subprocess.run(["bash", str(SCRIPT_PATH), "--verify"], env=env, capture_output=True, text=True)
+    assert res_no_cf.returncode != 0
+    conf_dest.write_text(original_conf, encoding="utf-8")
+
+    # 2. Missing included cloudflare-real-ip.conf file fails --verify
+    cf_snippet = snippets_dir / "cloudflare-real-ip.conf"
+    cf_backup = cf_snippet.read_text(encoding="utf-8")
+    cf_snippet.unlink()
+    res_no_snippet = subprocess.run(["bash", str(SCRIPT_PATH), "--verify"], env=env, capture_output=True, text=True)
+    assert res_no_snippet.returncode != 0
+    cf_snippet.write_text(cf_backup, encoding="utf-8")
+
+    # 3. Failing nginx -t fails --verify
+    fake_nginx.write_text("#!/bin/sh\necho 'invalid nginx syntax' >&2\nexit 1\n")
+    make_executable(fake_nginx)
+    res_bad_nginx = subprocess.run(["bash", str(SCRIPT_PATH), "--verify"], env=env, capture_output=True, text=True)
+    assert res_bad_nginx.returncode != 0

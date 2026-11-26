@@ -323,7 +323,9 @@ export async function detachPushSubscriptionOnLogout({ token, userId, timeoutMs 
       return { detached: true, reason: 'no_subscription', serverDetached: false, browserUnsubscribed: true };
     }
 
-    const endpoint = subscription.toJSON?.()?.endpoint || subscription.endpoint || '';
+    const subJson = subscription.toJSON?.() || null;
+    const endpoint = subJson?.endpoint || subscription.endpoint || '';
+    const authKey = subJson?.keys?.auth || '';
     let serverDetached = false;
     let browserUnsubscribed = false;
 
@@ -335,7 +337,7 @@ export async function detachPushSubscriptionOnLogout({ token, userId, timeoutMs 
             'Content-Type': 'application/json',
             Authorization: `Bearer ${capturedToken}`,
           },
-          body: JSON.stringify({ endpoint }),
+          body: JSON.stringify(authKey ? { endpoint, auth: authKey } : { endpoint }),
         });
         if (res && res.ok) {
           serverDetached = true;

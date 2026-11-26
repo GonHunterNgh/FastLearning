@@ -117,6 +117,7 @@ export default function SpellingMode({
   }, []);
 
   const deckKey = `${effectiveDeck?.id || 'none'}-${effectiveCards.length}-${selectedDeckSource}`;
+  const [queueDeckKey, setQueueDeckKey] = useState(deckKey);
   const prevDeckKeyRef = useRef(deckKey);
   useEffect(() => {
     if (prevDeckKeyRef.current === deckKey) return;
@@ -136,12 +137,14 @@ export default function SpellingMode({
 
     if (restoredQueue) {
       setQueue(restoredQueue);
+      setQueueDeckKey(deckKey);
       setInitialTotal(saved.initialTotal || effectiveCards.length);
       setCurrentIndex(saved.currentIndex);
       setFirstTryCorrectCount(saved.firstTryCorrectCount || 0);
       setAttemptedFirstTimeSet(new Set(saved.attemptedFirstTimeIds || []));
     } else {
       setQueue([...effectiveCards]);
+      setQueueDeckKey(deckKey);
       setInitialTotal(effectiveCards.length);
       setCurrentIndex(0);
       setFirstTryCorrectCount(0);
@@ -178,26 +181,24 @@ export default function SpellingMode({
   const syncedPrefetchDeckRef = useRef(null);
   const lastPrefetchWindowSigRef = useRef('');
   useEffect(() => {
+    if (queueDeckKey !== deckKey) return;
     const targetCards = queue.length > 0 ? queue : effectiveCards;
     if (syncedPrefetchDeckRef.current !== deckKey) {
-      const effectiveIds = new Set(effectiveCards.map((c) => String(c?.id)));
-      if (queue.length > 0 && effectiveCards.length > 0 && !effectiveIds.has(String(queue[0]?.id))) {
-        return;
-      }
       syncedPrefetchDeckRef.current = deckKey;
       lastPrefetchWindowSigRef.current = `${deckKey}:${currentIndex}:${queue.map((c) => c?.id).join(',')}`;
       audioPrefetchManager.setCards(targetCards, { headwordsOnly: true });
     }
-  }, [deckKey, queue, effectiveCards, currentIndex]);
+  }, [deckKey, queueDeckKey, queue, effectiveCards, currentIndex]);
 
   // Prefetch: trượt cửa sổ theo tiến trình gõ và cập nhật khi queue đổi (re-insert từ sai)
   useEffect(() => {
+    if (queueDeckKey !== deckKey || syncedPrefetchDeckRef.current !== deckKey) return;
     const windowSig = `${deckKey}:${currentIndex}:${queue.map((c) => c?.id).join(',')}`;
     if (lastPrefetchWindowSigRef.current === windowSig) return;
     lastPrefetchWindowSigRef.current = windowSig;
     const upcoming = queue.slice(currentIndex);
     audioPrefetchManager.onCardChange(currentIndex, upcoming.length > 0 ? upcoming : null);
-  }, [deckKey, currentIndex, queue]);
+  }, [deckKey, queueDeckKey, currentIndex, queue]);
 
   useEffect(() => {
     return () => {

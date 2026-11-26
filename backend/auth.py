@@ -31,8 +31,15 @@ if len(SECRET_KEY.encode("utf-8")) < 32:
 
 security = HTTPBearer(auto_error=False)
 
-# In-memory token revocation set
+# In-memory token revocation set + expiry trackers for raw JTIs and malformed tokens
 _revoked_tokens: set = set()
+_revoked_jti_exp: dict[str, datetime] = {}
+_revoked_raw_fallback_exp: dict[str, datetime] = {}
+
+
+def _to_utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
 
 def revoke_token(token: str, db: Optional[Session] = None) -> None:
     """Add a token to the revocation list and persist to database."""
@@ -43,6 +50,8 @@ def revoke_token(token: str, db: Optional[Session] = None) -> None:
         # there is no durable JTI to persist, but this process must still stop
         # accepting the exact token string.
         _revoked_tokens.add(token)
+        if "." not in token:
+            _revoked_raw_fallback_exp[token] = datetime.now(timezone.utc) + timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS)
         return
 
     jti = payload.get("jti")
@@ -83,9 +92,12 @@ def revoke_token(token: str, db: Optional[Session] = None) -> None:
         # failed logout therefore leaves every worker consistent with the DB.
         _revoked_tokens.add(token)
         _revoked_tokens.add(jti)
+        _revoked_jti_exp[jti] = exp_dt
         return
 
     _revoked_tokens.add(token)
+    if "." not in token:
+        _revoked_raw_fallback_exp[token] = datetime.now(timezone.utc) + timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS)
 
 def is_token_revoked(token: str, db: Optional[Session] = None) -> bool:
     """Check if a token has been revoked in-memory or in database.
@@ -110,6 +122,11 @@ def is_token_revoked(token: str, db: Optional[Session] = None) -> bool:
             exists = db.query(RevokedToken).filter(RevokedToken.jti == jti).first()
             if exists:
                 _revoked_tokens.add(jti)
+                exp_dt = getattr(exists, "expires_at", None)
+                if isinstance(exp_dt, datetime):
+                    _revoked_jti_exp[jti] = _to_utc(exp_dt)
+                elif payload.get("exp"):
+                    _revoked_jti_exp[jti] = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
                 return True
         except Exception as e:
             logger.warning("Database error checking token revocation: %s", type(e).__name__)
@@ -120,9 +137,20 @@ def is_token_revoked(token: str, db: Optional[Session] = None) -> bool:
 def clean_expired_revoked_tokens(db: Optional[Session] = None) -> None:
     """Remove expired tokens from the revocation list and database."""
     now = datetime.now(timezone.utc)
+    # Sync tracking dicts if callers cleared _revoked_tokens directly
+    for k in list(_revoked_jti_exp.keys()):
+        if k not in _revoked_tokens:
+            _revoked_jti_exp.pop(k, None)
+    for k in list(_revoked_raw_fallback_exp.keys()):
+        if k not in _revoked_tokens:
+            _revoked_raw_fallback_exp.pop(k, None)
+
     to_remove = []
     for token in list(_revoked_tokens):
         if "." not in token:
+            exp_dt = _revoked_jti_exp.get(token) or _revoked_raw_fallback_exp.get(token)
+            if exp_dt is not None and _to_utc(exp_dt) <= now:
+                to_remove.append(token)
             continue
         try:
             payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
@@ -135,10 +163,19 @@ def clean_expired_revoked_tokens(db: Optional[Session] = None) -> None:
             to_remove.append(token)
     for token in to_remove:
         _revoked_tokens.discard(token)
+        _revoked_jti_exp.pop(token, None)
+        _revoked_raw_fallback_exp.pop(token, None)
 
     if db is not None:
         try:
+            from sqlalchemy.orm import Session as OrmSession
             from models import RevokedToken
+            if isinstance(db, OrmSession):
+                expired_rows = db.query(RevokedToken.jti).filter(RevokedToken.expires_at <= now).all()
+                for row in expired_rows:
+                    if row and isinstance(row[0], str):
+                        _revoked_tokens.discard(row[0])
+                        _revoked_jti_exp.pop(row[0], None)
             db.query(RevokedToken).filter(RevokedToken.expires_at <= now).delete(synchronize_session=False)
             db.commit()
         except Exception:

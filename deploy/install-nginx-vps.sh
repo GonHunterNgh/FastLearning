@@ -48,9 +48,31 @@ verify_nginx_config() {
         failed=1
     fi
 
-    if ! grep -Eq '^[[:space:]]*include[[:space:]]+.*cloudflare-real-ip\.conf;' "${target_conf}"; then
+    local include_line=""
+    include_line="$(grep -Em1 '^[[:space:]]*include[[:space:]]+.*cloudflare-real-ip\.conf;' "${target_conf}" || true)"
+    if [ -z "${include_line}" ]; then
         echo "❌ Thiếu include snippet cloudflare-real-ip.conf trong ${target_conf}" >&2
         failed=1
+    else
+        local inc_path=""
+        inc_path="$(printf '%s\n' "${include_line}" | sed -E 's/^[[:space:]]*include[[:space:]]+([^;]+);.*/\1/' | xargs)"
+        if [ ! -f "${inc_path}" ]; then
+            if [ "${inc_path#/etc/nginx/}" = "${inc_path}" ] || [ -d "/etc/nginx" ] || [ "$(id -u)" -eq 0 ]; then
+                echo "❌ Snippet cloudflare-real-ip.conf được include nhưng không tồn tại tại ${inc_path}" >&2
+                failed=1
+            else
+                echo "ℹ️ Bỏ qua kiểm tra file snippet '${inc_path}' vì máy hiện tại không có /etc/nginx."
+            fi
+        fi
+    fi
+
+    if [ "$(id -u)" -eq 0 ] || [ "${NGINX_BIN}" != "nginx" ]; then
+        if ! "${NGINX_BIN}" -t; then
+            echo "❌ Kiểm tra cú pháp Nginx (${NGINX_BIN} -t) thất bại." >&2
+            failed=1
+        fi
+    else
+        echo "ℹ️ Bỏ qua '${NGINX_BIN} -t' vì đang chạy --verify không có quyền root."
     fi
 
     if [ "${failed}" -ne 0 ]; then
@@ -137,13 +159,13 @@ mkdir -p "${NGINX_CONFD_DIR}" 2>/dev/null || true
 
 if [ -f "${SCRIPT_DIR}/nginx/snippets/cloudflare-real-ip.conf" ]; then
     echo "🛡️ Cài đặt Cloudflare Real-IP snippet..."
-    cp -f "${SCRIPT_DIR}/nginx/snippets/cloudflare-real-ip.conf" "${NGINX_SNIPPETS_DIR}/" 2>/dev/null || true
+    cp -f "${SCRIPT_DIR}/nginx/snippets/cloudflare-real-ip.conf" "${NGINX_SNIPPETS_DIR}/"
 fi
 
 if [ -f "${SCRIPT_DIR}/nginx/snippets/websocket-map.conf" ]; then
     echo "🔌 Cài đặt WebSocket map snippet..."
-    cp -f "${SCRIPT_DIR}/nginx/snippets/websocket-map.conf" "${NGINX_SNIPPETS_DIR}/" 2>/dev/null || true
-    cp -f "${SCRIPT_DIR}/nginx/snippets/websocket-map.conf" "${NGINX_CONFD_DIR}/quizfast-websocket.conf" 2>/dev/null || true
+    cp -f "${SCRIPT_DIR}/nginx/snippets/websocket-map.conf" "${NGINX_SNIPPETS_DIR}/"
+    cp -f "${SCRIPT_DIR}/nginx/snippets/websocket-map.conf" "${NGINX_CONFD_DIR}/quizfast-websocket.conf"
 fi
 
 # 5. Tạo file cấu hình vhost với đường dẫn thực tế của máy chủ

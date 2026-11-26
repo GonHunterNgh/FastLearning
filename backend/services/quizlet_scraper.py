@@ -6,6 +6,7 @@ import urllib.request
 import urllib.parse
 import ipaddress
 import asyncio
+import threading
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional
 from dotenv import load_dotenv
@@ -952,81 +953,122 @@ def normalize_single_card(card: dict) -> tuple[dict, bool]:
 
     return c, modified
 
+_normalize_stop_event = threading.Event()
+
+
 def normalize_all_cached_and_saved_sets():
     """
-    Normalizes existing QuizletCache and StudySet cards so definitions containing
-    POS tags, IPA, and examples (e.g. '| Ví dụ: ...') are cleanly decomposed into
-    distinct fields: definition, pos, ipa, example, example_vi.
-    Also extracts bracketed IPA from terms and unsticks leaked example sentences from IPA.
+    Normalizes existing QuizletCache and StudySet cards in short per-record / per-user
+    transactions with CAS (QuizletCache) and lock_library_user (StudySet) so concurrent
+    requests never suffer lost updates or 409 conflicts.
     """
+    from sqlalchemy import update
+    from sqlalchemy.exc import NoResultFound
     from database import SessionLocal
-    from models import QuizletCache, StudySet
+    from models import QuizletCache, StudySet, utcnow
+    from services.default_library import lock_library_user
+
+    # 1. Read candidate QuizletCache IDs in a short session
     db = SessionLocal()
     try:
-        # 1. Normalize QuizletCache
-        caches = db.query(QuizletCache).all()
-        for c in caches:
-            if not c.terms:
-                continue
-            try:
-                raw_terms = json.loads(c.terms)
-                updated = False
-                new_terms = []
-                for t in raw_terms:
-                    norm_t, mod = normalize_single_card(t)
-                    if mod:
-                        updated = True
-                    new_terms.append(norm_t)
-                if updated:
-                    c.terms = json.dumps(new_terms, ensure_ascii=False)
-                    db.add(c)
-            except Exception as err:
-                print(f"Error normalizing QuizletCache {c.quizlet_id}: {err}")
-
-        # 2. Normalize StudySet
-        study_sets = db.query(StudySet).all()
-        for s in study_sets:
-            set_updated = False
-            # Clean [quizlet:...] from set title
-            if s.title and "[quizlet:" in s.title.lower():
-                s.title = re.sub(r'\[quizlet:[^\]]*\]', '', s.title, flags=re.IGNORECASE).strip()
-                set_updated = True
-
-            # Recover user sheet title from description if available
-            if s.description and ("Từ Google Sheet:" in s.description or "Quizlet:" in s.description):
-                desc_m = re.search(r'(?:Ngày:\s*[^•]+•\s*)?([^•]+?)\s*•\s*(?:Quizlet:|Từ Google Sheet:)', s.description, re.IGNORECASE)
-                if desc_m and desc_m.group(1) and desc_m.group(1).strip() and "quizlet" not in desc_m.group(1).lower():
-                    cand_title = desc_m.group(1).strip()
-                    if cand_title and cand_title != s.title:
-                        s.title = cand_title
-                        set_updated = True
-
-            if not s.cards:
-                if set_updated:
-                    db.add(s)
-                continue
-            try:
-                raw_cards = json.loads(s.cards) if isinstance(s.cards, str) else s.cards
-                cards_updated = False
-                new_cards = []
-                for card in raw_cards:
-                    norm_c, mod = normalize_single_card(card)
-                    if mod:
-                        cards_updated = True
-                    new_cards.append(norm_c)
-                if cards_updated:
-                    s.cards = json.dumps(new_cards, ensure_ascii=False)
-                    set_updated = True
-                if set_updated:
-                    db.add(s)
-            except Exception as err:
-                print(f"Error normalizing StudySet {s.id}: {err}")
-
-        db.commit()
-        print("✨ [Data Normalization] Đã chuẩn hóa toàn bộ các bộ từ vựng trong database.")
+        cache_ids = [row[0] for row in db.query(QuizletCache.quizlet_id).all()]
+        user_ids = [row[0] for row in db.query(StudySet.user_id).distinct().all() if row[0] is not None]
     except Exception as e:
-        db.rollback()
-        print(f"Lỗi khi chuẩn hóa bộ từ: {e}")
+        print(f"Lỗi đọc danh sách chuẩn hóa: {e}")
+        return
     finally:
         db.close()
+
+    # 2. Normalize QuizletCache one entry at a time using atomic SQL content CAS
+    for qid in cache_ids:
+        if _normalize_stop_event.is_set():
+            return
+        row_db = SessionLocal()
+        try:
+            c = row_db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first()
+            if not c or not c.terms:
+                continue
+            orig_terms = c.terms
+            raw_terms = json.loads(orig_terms)
+            if not isinstance(raw_terms, list):
+                continue
+            updated = False
+            new_terms = []
+            for t in raw_terms:
+                norm_t, mod = normalize_single_card(t)
+                if mod:
+                    updated = True
+                new_terms.append(norm_t)
+            if updated:
+                new_terms_json = json.dumps(new_terms, ensure_ascii=False)
+                res = row_db.execute(
+                    update(QuizletCache)
+                    .where(QuizletCache.quizlet_id == qid, QuizletCache.terms == orig_terms)
+                    .values(terms=new_terms_json, updated_at=utcnow())
+                )
+                row_db.commit()
+                if res.rowcount == 0:
+                    continue
+        except Exception as err:
+            row_db.rollback()
+            print(f"Error normalizing QuizletCache {qid}: {err}")
+        finally:
+            row_db.close()
+
+    # 3. Normalize StudySet per user with lock_library_user
+    for uid in user_ids:
+        if _normalize_stop_event.is_set():
+            return
+        user_db = SessionLocal()
+        try:
+            try:
+                lock_library_user(user_db, uid)
+            except NoResultFound:
+                user_db.rollback()
+                continue
+            study_sets = user_db.query(StudySet).filter(StudySet.user_id == uid).all()
+            user_modified = False
+            for s in study_sets:
+                set_updated = False
+                if s.title and "[quizlet:" in s.title.lower():
+                    s.title = re.sub(r'\[quizlet:[^\]]*\]', '', s.title, flags=re.IGNORECASE).strip()
+                    set_updated = True
+
+                if s.description and ("Từ Google Sheet:" in s.description or "Quizlet:" in s.description):
+                    desc_m = re.search(r'(?:Ngày:\s*[^•]+•\s*)?([^•]+?)\s*•\s*(?:Quizlet:|Từ Google Sheet:)', s.description, re.IGNORECASE)
+                    if desc_m and desc_m.group(1) and desc_m.group(1).strip() and "quizlet" not in desc_m.group(1).lower():
+                        cand_title = desc_m.group(1).strip()
+                        if cand_title and cand_title != s.title:
+                            s.title = cand_title
+                            set_updated = True
+
+                if s.cards:
+                    try:
+                        raw_cards = json.loads(s.cards) if isinstance(s.cards, str) else s.cards
+                        if isinstance(raw_cards, list):
+                            cards_updated = False
+                            new_cards = []
+                            for card in raw_cards:
+                                norm_c, mod = normalize_single_card(card)
+                                if mod:
+                                    cards_updated = True
+                                new_cards.append(norm_c)
+                            if cards_updated:
+                                s.cards = json.dumps(new_cards, ensure_ascii=False)
+                                set_updated = True
+                    except Exception as err:
+                        print(f"Error normalizing StudySet {s.id}: {err}")
+
+                if set_updated:
+                    user_modified = True
+            if user_modified:
+                user_db.commit()
+        except Exception as err:
+            user_db.rollback()
+            print(f"Lỗi khi chuẩn hóa bộ từ user {uid}: {err}")
+        finally:
+            user_db.close()
+
+    if not _normalize_stop_event.is_set():
+        print("✨ [Data Normalization] Đã chuẩn hóa toàn bộ các bộ từ vựng trong database.")
 

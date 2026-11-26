@@ -385,17 +385,18 @@ class TTSService:
         cache_key = normalize_for_cache(f"{cleaned}_{rate}_{pitch}", voice, self._key_hash)
         cache_file = self.cache_dir / f"{cache_key}.mp3"
 
-        if cache_key in self._active_tasks:
-            audio_bytes = await self._active_tasks[cache_key]
-            return audio_bytes, True
-
         if await asyncio.to_thread(cache_file.exists):
             return await asyncio.to_thread(cache_file.read_bytes), True
 
-        # In-flight deduplication: if another coroutine entered _active_tasks during disk stat, wait for it
+        # In-flight deduplication: check active task after disk miss; fallback to disk if task fails after file appeared
         if cache_key in self._active_tasks:
-            audio_bytes = await self._active_tasks[cache_key]
-            return audio_bytes, True
+            try:
+                audio_bytes = await self._active_tasks[cache_key]
+                return audio_bytes, True
+            except Exception:
+                if await asyncio.to_thread(cache_file.exists):
+                    return await asyncio.to_thread(cache_file.read_bytes), True
+                raise
 
         if not self.speech_key:
             raise ValueError("Azure Speech Key is not configured.")
@@ -461,28 +462,18 @@ class TTSService:
         errors = []
         refund_ctx = _tts_prefetch_refund_ctx.get()
         tracker = refund_ctx if isinstance(refund_ctx, PrefetchBudgetTracker) else None
-        reserved_keys: Set[str] = set(refund_ctx[0]) if (refund_ctx and tracker is None) else set()
-        refund_fn: Optional[Callable[[int], int]] = refund_ctx[1] if (refund_ctx and tracker is None) else None
-        refunded_keys: Set[str] = set()
-        dispatched_keys: Set[str] = set()
 
         prev_observer = _tts_dispatch_observer.get()
 
         def _on_dispatch(ck: str) -> None:
             if tracker is not None:
                 tracker.mark_dispatched(ck)
-            else:
-                dispatched_keys.add(ck)
             if prev_observer is not None:
                 prev_observer(ck)
 
         def _refund_once(ck: str) -> None:
             if tracker is not None:
                 tracker.refund_once(ck, allow_claimed=False)
-                return
-            if refund_fn is not None and ck in reserved_keys and ck not in refunded_keys and ck not in dispatched_keys:
-                refunded_keys.add(ck)
-                refund_fn(1)
 
         async def _process_word(w: str):
             nonlocal synthesized_count, cached_count

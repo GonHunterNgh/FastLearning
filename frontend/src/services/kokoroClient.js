@@ -205,6 +205,8 @@ export class KokoroClient {
     this._initFailed = false;
     this._isPrefetching = false;
     this._isPrefetchPaused = false;
+    this._drainDeferredWhilePaused = false;
+    this._loadStartedAt = 0;
     this._isUserRequestActive = false;
     this._activeUserRequests = 0;
     const isMobile = typeof navigator !== 'undefined' && (
@@ -379,6 +381,7 @@ export class KokoroClient {
 
     if (type === 'init_done') {
       this.status = 'ready';
+      this._loadStartedAt = 0;
       this.progress = null;
       this.error = null;
       this._initFailed = false;
@@ -411,6 +414,7 @@ export class KokoroClient {
       if (this.status === 'loading') {
         this._initFailed = true;
         this.status = 'error';
+        this._loadStartedAt = 0;
         this.error = error;
         this._notify();
       }
@@ -445,6 +449,7 @@ export class KokoroClient {
         incrementKokoroCrashCount();
         this._initFailed = true;
         this.status = 'error';
+        this._loadStartedAt = 0;
         this.error = (err && err.message) || 'Voice worker error';
         for (const [, req] of this.pendingRequests.entries()) {
           try {
@@ -485,6 +490,7 @@ export class KokoroClient {
    */
   unload() {
     this.status = 'idle';
+    this._loadStartedAt = 0;
     this.progress = null;
 
     for (const [, req] of this.pendingRequests.entries()) {
@@ -534,6 +540,9 @@ export class KokoroClient {
           } else if (state.status === 'error') {
             unsub();
             reject(new Error(state.error || 'Tải model thất bại'));
+          } else if (state.status === 'idle') {
+            unsub();
+            reject(new Error('Model unloaded'));
           }
         });
       });
@@ -548,6 +557,7 @@ export class KokoroClient {
     } catch (err) {
       this._initFailed = true;
       this.status = 'error';
+      this._loadStartedAt = 0;
       this.progress = null;
       this.error = err.message || String(err);
       this._notify();
@@ -555,6 +565,7 @@ export class KokoroClient {
     }
 
     this.status = 'loading';
+    this._loadStartedAt = Date.now();
     this.error = null;
     this._notify();
 
@@ -744,8 +755,10 @@ export class KokoroClient {
   resumePrefetch() {
     this._isPrefetchPaused = false;
     if (!this._isPrefetching && this._prefetchQueue && this._prefetchQueue.length > 0) {
+      this._drainDeferredWhilePaused = false;
       this._processPrefetchQueue();
-    } else if (!this._isPrefetching && (!this._prefetchQueue || this._prefetchQueue.length === 0)) {
+    } else if (!this._isPrefetching && (!this._prefetchQueue || this._prefetchQueue.length === 0) && this._drainDeferredWhilePaused) {
+      this._drainDeferredWhilePaused = false;
       this._emitQueueDrained();
     }
   }
@@ -792,6 +805,7 @@ export class KokoroClient {
     if (!keepInFlight) {
       this._prefetchQueue = [];
     }
+    this._drainDeferredWhilePaused = false;
     this._prefetchGen = (this._prefetchGen || 0) + 1;
   }
 
@@ -1045,10 +1059,16 @@ export class KokoroClient {
       }
     } finally {
       this._isPrefetching = false;
-      if (this._prefetchQueue.length === 0 && !this._isPrefetchPaused) {
-        this._emitQueueDrained();
+      if (this._prefetchQueue.length === 0) {
+        if (!this._isPrefetchPaused) {
+          this._drainDeferredWhilePaused = false;
+          this._emitQueueDrained();
+        } else {
+          this._drainDeferredWhilePaused = true;
+        }
       } else if (this._prefetchQueue.length > 0 && !this._isPrefetchPaused) {
         // Tự động kích hoạt cho generation mới nếu hàng đợi vừa được nạp bộ từ mới
+        this._drainDeferredWhilePaused = false;
         this._processPrefetchQueue();
       }
     }

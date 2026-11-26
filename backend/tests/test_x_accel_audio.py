@@ -59,3 +59,24 @@ def test_audio_serving_x_accel_redirect_via_header(test_audio_cache_file):
         assert res.headers.get("X-Audio-Cached") == "true"
         assert res.headers.get("X-Accel-Redirect") == f"/internal-cache/audio/{cache_file.name}"
         assert res.content == b""
+
+
+def test_audio_serving_rejects_spoofed_x_accel_header_from_non_loopback(test_audio_cache_file):
+    """#13: Non-loopback client spoofing X-Accel-Support: true must NOT receive empty X-Accel-Redirect when flag is False."""
+    from starlette.requests import Request
+    from routes.tts_routes import make_cached_audio_response
+
+    _, cache_file = test_audio_cache_file
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/api/tts",
+        "headers": [(b"x-accel-support", b"true")],
+        "client": ("203.0.113.10", 54321),
+    }
+    req = Request(scope)
+    with patch.object(config, "ENABLE_X_ACCEL_REDIRECT", False):
+        resp = make_cached_audio_response(cache_file, req)
+        assert "X-Accel-Redirect" not in resp.headers
+        assert Path(resp.path) == cache_file
+

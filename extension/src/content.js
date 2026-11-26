@@ -251,6 +251,9 @@
 
     .qf-loading, .qf-error { color:#c6cdea; padding: 6px 0; font-size: 13px; }
     .qf-error { color:#ffb3ab; }
+    .qf-raw-input { width: 100%; box-sizing: border-box; background: #202844; color: #eef1ff; border: 1px solid #3d4a75;
+      border-radius: 7px; padding: 6px 8px; font-size: 12.5px; margin: 6px 0 8px; outline: none; }
+    .qf-raw-input:focus { border-color: #e63329; }
   `;
 
   function stopAudio() {
@@ -447,6 +450,13 @@
         return;
       }
       if (!res.ok) {
+        if (res.canSaveRaw) {
+          const rawData = { ...res, mode: 'word', term: res.term || sel.text, canSaveRaw: true };
+          render(wordHtml(rawData, res.error || 'Chưa tra được nghĩa tự động.'));
+          wireButtons(rawData, sel);
+          positionPopup(sel.rect);
+          return;
+        }
         render(`<div class="qf-head"><div class="qf-term">${escapeHtml(sel.text)}</div>
           <button class="qf-close" data-act="close">✕</button></div>
           <div class="qf-error">${escapeHtml(res.error || 'Không tìm thấy.')}</div>
@@ -464,20 +474,25 @@
   }
 
   // Bước 1: Quick Peek (Chỉ hiện Từ + 🔊 + IPA + Nghĩa Việt + Nút Thêm)
-  function wordHtml(d) {
+  function wordHtml(d, warningText = '') {
     const lemma = d.lemma && d.lemma.toLowerCase() !== (d.term || '').toLowerCase()
       ? `<div class="qf-lemma">Từ gốc: ${escapeHtml(d.lemma)}</div>` : '';
+    const isRawWord = Boolean(d.canSaveRaw || !(d.meaningVi || d.definitionEn));
+    const meaningText = d.meaningVi || d.definitionEn || '';
+    const saveLabel = isRawWord ? 'Lưu thô vào import' : 'Lưu vào import';
     return `<div class="qf-head"><div class="qf-term">${escapeHtml(d.term)}</div>
         <button class="qf-speak" data-act="speak" title="Nghe phát âm chuẩn (🔊)">🔊</button>
         <button class="qf-close" data-act="close">✕</button></div>
+      ${warningText ? `<div class="qf-error">${escapeHtml(warningText)}</div>` : ''}
       ${d.ipa ? `<div class="qf-ipa">${escapeHtml(d.ipa)}</div>` : ''}
       ${lemma}
       <div class="qf-posrow">
         ${d.posLabel ? `<span class="qf-pos">${escapeHtml(d.posLabel)}</span>` : ''}
-        <span class="qf-meaning">${escapeHtml(d.meaningVi || d.definitionEn || '')}</span>
+        ${meaningText ? `<span class="qf-meaning">${escapeHtml(meaningText)}</span>` : ''}
       </div>
+      ${isRawWord ? `<input class="qf-raw-input" id="qf-raw-meaning" type="text" placeholder="Nhập nghĩa hoặc bấm Lưu thô…" maxlength="500">` : ''}
       <div class="qf-muted" id="qf-destination">import từ extension / import</div>
-      <div class="qf-actions"><button class="qf-save-btn" data-act="save">Lưu vào import</button>
+      <div class="qf-actions"><button class="qf-save-btn" data-act="save">${saveLabel}</button>
       <button class="qf-link" data-act="choose">Đổi nơi lưu</button></div>
       <div id="qf-save-container"></div>
       <div class="qf-status" id="qf-save-status" role="status" aria-live="polite"></div>
@@ -512,10 +527,14 @@
     const updateDestination = () => {
       const el = shadow.getElementById('qf-destination');
       const button = shadow.querySelector('[data-act="save"]');
-      if (button) button.textContent = `Lưu vào ${destination.setTitle || 'import'}`;
+      const customMeaning = (shadow.getElementById('qf-raw-meaning')?.value || '').trim();
+      const isRawBlank = Boolean((data?.canSaveRaw || !(data?.meaningVi || data?.definitionEn)) && !customMeaning);
+      if (button) button.textContent = `${isRawBlank ? 'Lưu thô vào' : 'Lưu vào'} ${destination.setTitle || 'import'}`;
       if (el) el.textContent = destination.setId ? destination.setTitle : 'import từ extension / import';
     };
-    if (data?.mode === 'word') {
+    const rawInputEl = shadow.getElementById('qf-raw-meaning');
+    if (rawInputEl) rawInputEl.addEventListener('input', updateDestination);
+    if (data?.mode === 'word' || data?.canSaveRaw) {
       const example=sel.context || data.example;
       if (example && !data.exampleVi) request({type:'TRANSLATE_EXAMPLE',text:example}).then(res=>{
         if (current() && res?.ok) data.exampleVi=res.translation;
@@ -561,7 +580,20 @@
         if (el.disabled) return;
         el.disabled = true;
         status('Đang lưu…');
-        const res = await request({ type: 'SAVE', payload: { ...data, example: sel.context || data.example || '', setId: destination.setId } });
+        const customMeaning = (shadow.getElementById('qf-raw-meaning')?.value || '').trim();
+        const allowRawPlaceholder = Boolean(data?.canSaveRaw || !(data?.meaningVi || data?.definitionEn));
+        const res = await request({
+          type: 'SAVE',
+          payload: {
+            ...data,
+            mode: 'word',
+            term: data?.term || sel.text,
+            customMeaning,
+            allowRawPlaceholder,
+            example: sel.context || data.example || '',
+            setId: destination.setId,
+          },
+        });
         if (!current()) return;
         el.disabled = false;
         if (res?.ok) {

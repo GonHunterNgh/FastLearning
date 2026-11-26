@@ -482,6 +482,12 @@ async def test_prefetch_queued_and_play_same_word_no_double_charge(tmp_path, mon
     monkeypatch.setattr(tts_mod, "get_shared_http_client", lambda: MockAsyncClient())
 
     token = _make_approved_user_token("handoff_45_user")
+    from database import SessionLocal
+    _db_h = SessionLocal()
+    try:
+        handoff_uid = _db_h.query(models.User).filter(models.User.username == "handoff_45_user").first().id
+    finally:
+        _db_h.close()
     headers = {"Authorization": f"Bearer {token}", "X-Forwarded-For": "198.51.100.122"}
 
     transport = httpx.ASGITransport(app=app)
@@ -494,8 +500,11 @@ async def test_prefetch_queued_and_play_same_word_no_double_charge(tmp_path, mon
             ac.post("/api/tts/prefetch", json={"words": [f"qword_{i}" for i in range(30, 45)]}, headers=headers)
         )
         await asyncio.wait_for(two_started.wait(), timeout=5.0)
-        # Yield briefly so t2 also enters prefetch_words and queues behind Semaphore(2)
-        await asyncio.sleep(0.05)
+        # Wait deterministically until t2 has also reserved its 15 slots (total 45/45)
+        for _ in range(200):
+            if len(limiter._requests.get(f"user:{handoff_uid}:tts", [])) >= 45:
+                break
+            await asyncio.sleep(0)
 
         # User clicks Play on qword_10 (still queued behind Semaphore(2)!) -> MUST succeed 200, NOT 429!
         play_res = await ac.post(
@@ -588,6 +597,104 @@ async def test_prefetch_cancelled_error_refunds_only_unspent_unclaimed_slots(tmp
     # Only 1 slot (cancel_w_0 dispatched) should remain consumed out of 45; 9 unspent slots refunded -> 44 remaining!
     user_bucket = limiter._requests.get(f"user:{user.id}:tts", [])
     assert len(user_bucket) == 1, f"Expected 1 spent slot after 9 refunded on cancel, got {len(user_bucket)}"
+
+
+@pytest.mark.asyncio
+async def test_synthesize_speech_disk_first_and_fallback_when_active_task_fails(tmp_path, monkeypatch):
+    """#8: synthesize_speech checks disk cache before _active_tasks and falls back to disk if _active_tasks fails after file exists."""
+    import asyncio
+    from services.tts_service import TTSService, normalize_for_cache, _SHARED_ACTIVE_TASKS
+
+    svc = TTSService(cache_dir=str(tmp_path), speech_key="k")
+    _SHARED_ACTIVE_TASKS.clear()
+    ck = normalize_for_cache("disk_race_word_0%_0%", "en-GB-SoniaNeural", svc._key_hash)
+    cache_file = tmp_path / f"{ck}.mp3"
+
+    # 1. File already on disk AND an active failing task exists -> disk wins immediately
+    cache_file.write_bytes(b"READY_ON_DISK")
+    failing_task = asyncio.create_task(asyncio.sleep(0))
+    await failing_task
+    async def _boom():
+        raise RuntimeError("azure 500")
+    t_fail = asyncio.create_task(_boom())
+    _SHARED_ACTIVE_TASKS[ck] = t_fail
+    try:
+        data, is_cached = await svc.synthesize_speech("disk_race_word", voice="en-GB-SoniaNeural")
+        assert data == b"READY_ON_DISK"
+        assert is_cached is True
+    finally:
+        _SHARED_ACTIVE_TASKS.pop(ck, None)
+        try:
+            await t_fail
+        except RuntimeError:
+            pass
+
+    # 2. File appears on disk WHILE awaiting an active task that subsequently fails -> fallback reads disk
+    cache_file.unlink()
+    gate = asyncio.Event()
+
+    async def _fail_after_file_appears():
+        await gate.wait()
+        cache_file.write_bytes(b"HYDRATED_LATE")
+        raise RuntimeError("azure timeout")
+
+    t_late = asyncio.create_task(_fail_after_file_appears())
+    _SHARED_ACTIVE_TASKS[ck] = t_late
+    try:
+        gate.set()
+        data2, is_cached2 = await svc.synthesize_speech("disk_race_word", voice="en-GB-SoniaNeural")
+        assert data2 == b"HYDRATED_LATE"
+        assert is_cached2 is True
+    finally:
+        _SHARED_ACTIVE_TASKS.pop(ck, None)
+
+
+@pytest.mark.asyncio
+async def test_real_prefetch_words_refunds_cached_word_via_tracker(tmp_path, monkeypatch):
+    """#11: Real TTSService.prefetch_words refunds cached words cleanly via PrefetchBudgetTracker without dead tuple path."""
+    import services.tts_service as tts_mod
+    from routes.tts_routes import PrefetchBudgetTracker
+    from services.tts_service import TTSService, normalize_for_cache, _tts_prefetch_refund_ctx
+
+    svc = TTSService(cache_dir=str(tmp_path), speech_key="mock_key")
+    cached_ck = normalize_for_cache("cached_in_batch_0%_0%", "en-GB-SoniaNeural", svc._key_hash)
+    uncached_ck = normalize_for_cache("uncached_in_batch_0%_0%", "en-GB-SoniaNeural", svc._key_hash)
+    (tmp_path / f"{cached_ck}.mp3").write_bytes(b"cached_bytes")
+
+    http_calls = []
+
+    class MockResp:
+        status_code = 200
+        content = b"\xff\xf3synth_bytes"
+        text = "OK"
+
+    class MockClient:
+        is_closed = False
+
+        async def post(self, url, headers=None, content=None):
+            http_calls.append(content)
+            return MockResp()
+
+    monkeypatch.setattr(tts_mod, "get_shared_http_client", lambda: MockClient())
+    refunded_total = 0
+
+    def _refund(n: int) -> int:
+        nonlocal refunded_total
+        refunded_total += n
+        return n
+
+    tracker = PrefetchBudgetTracker("test:actor", {cached_ck, uncached_ck}, _refund)
+    tok = _tts_prefetch_refund_ctx.set(tracker)
+    try:
+        res = await svc.prefetch_words(["cached_in_batch", "uncached_in_batch"], voice="en-GB-SoniaNeural")
+    finally:
+        _tts_prefetch_refund_ctx.reset(tok)
+
+    assert res["cached"] == 1
+    assert res["synthesized"] == 1
+    assert len(http_calls) == 1
+    assert refunded_total == 1
+
 
 
 

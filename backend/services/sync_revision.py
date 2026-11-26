@@ -56,6 +56,13 @@ def library_revisions(
     }
 
 
+def _clean_sync_id(raw_id) -> str:
+    if raw_id is None or isinstance(raw_id, bool) or not isinstance(raw_id, (str, int)):
+        return ''
+    s = str(raw_id).strip()
+    return s if 0 < len(s) <= 100 else ''
+
+
 def guard_revisions(db, user_id, payload):
     sets = {s.id: s for s in db.query(StudySet).filter_by(user_id=user_id)}
     folders = {f.id: f for f in db.query(Folder).filter_by(user_id=user_id)}
@@ -73,7 +80,11 @@ def guard_revisions(db, user_id, payload):
         (sets, payload.sets, payload.deleted_set_ids, payload.expectedSetRevisions, protected_sets),
         (folders, payload.folders, payload.deleted_folder_ids, payload.expectedFolderRevisions, protected_folders),
     ]:
-        for key in {str(x.get('id')) for x in changed} | set(deleted):
+        keys = {
+            k for x in changed if isinstance(x, dict)
+            for k in (_clean_sync_id(x.get('id')),) if k
+        } | {k for d in deleted for k in (_clean_sync_id(d),) if k}
+        for key in keys:
             row = rows.get(key)
             if key in expected:
                 actual = revision(row) if row else None

@@ -319,7 +319,7 @@ def link_legacy_account(
     if (legacy_user.role or "").lower() == "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Không được phép liên kết hoặc di chuyển tài khoản quản trị viên (admin).",
+            detail="Không thể liên kết tài khoản này.",
         )
 
     # Chỉ cho phép liên kết tài khoản cũ dạng local (đăng ký bằng mật khẩu)
