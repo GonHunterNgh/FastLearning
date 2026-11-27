@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { readModuleGraph, readOwnedSource } from './helpers/readSource.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -43,16 +44,20 @@ test('LibraryHome: renders folders without All Sets tile, supports search, renam
 });
 
 test('App.jsx: handleDeleteSet asks confirmation before deleting any set', () => {
-  const appSource = readFileSync(join(__dirname, '../src/App.jsx'), 'utf8');
+  const appSource = readOwnedSource('src/App.jsx');
+  const appGraph = readModuleGraph('src/App.jsx');
+  const crudHookSource = readOwnedSource('src/hooks/useCardCrudActions.js');
+
+  assert.ok(appGraph.orderedPaths.some((p) => p.endsWith('/useCardCrudActions.js')), 'App must import useCardCrudActions');
 
   // Must have handleDeleteSet accepting setId
-  assert.ok(appSource.includes('const handleDeleteSet = async (setId)'), 'Must define handleDeleteSet accepting setId');
+  assert.ok(crudHookSource.includes('const handleDeleteSet = async (setId)'), 'Must define handleDeleteSet accepting setId');
 
   // Must confirm with "Bạn có chắc chắn muốn xóa bộ từ này không?"
-  assert.ok(appSource.includes('Bạn có chắc chắn muốn xóa bộ từ này không?'), 'Must ask user confirmation before deleting');
+  assert.ok(crudHookSource.includes('Bạn có chắc chắn muốn xóa bộ từ này không?'), 'Must ask user confirmation before deleting');
 
   // Must remove deleted setId from all folders
-  assert.ok(appSource.includes('f.setIds.filter((id) => id !== targetSet.id)'), 'Must clean up folder assignments when set is deleted');
+  assert.ok(crudHookSource.includes('f.setIds.filter((id) => id !== targetSet.id)'), 'Must clean up folder assignments when set is deleted');
 
   // Must pass onDeleteSet={handleDeleteSet} to LibraryHome
   assert.ok(appSource.includes('onDeleteSet={handleDeleteSet}'), 'Must pass onDeleteSet to LibraryHome');
@@ -96,10 +101,12 @@ test('LibraryHome: provides rename button (Pencil) and inline form for study set
 });
 
 test('App.jsx: implements handleRenameSet and passes onRenameSet to LibraryHome', () => {
-  const appSource = readFileSync(join(__dirname, '../src/App.jsx'), 'utf8');
+  const appSource = readOwnedSource('src/App.jsx');
+  const appGraph = readModuleGraph('src/App.jsx');
+  const folderHookSource = readOwnedSource('src/hooks/useFolderActions.js');
 
-  // Must have handleRenameSet
-  assert.ok(appSource.includes('const handleRenameSet = useCallback((setId, newTitle) =>'), 'Must define handleRenameSet');
+  assert.ok(appGraph.orderedPaths.some((p) => p.endsWith('/useFolderActions.js')), 'App must import useFolderActions');
+  assert.ok(folderHookSource.includes('const handleRenameSet = useCallback((setId, newTitle) =>'), 'Must define handleRenameSet in useFolderActions');
   assert.ok(appSource.includes('onRenameSet={handleRenameSet}'), 'Must pass onRenameSet to LibraryHome');
 });
 

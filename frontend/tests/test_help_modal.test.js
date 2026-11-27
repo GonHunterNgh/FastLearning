@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssWithImports } from './helpers/readSource.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 
 test('HelpModal layout & Mẹo nhanh visibility enhancements', () => {
   const helpPath = path.join(ROOT, 'src/components/HelpModal.jsx');
-  const cssPath = path.join(ROOT, 'src/index.css');
 
   const helpSrc = fs.readFileSync(helpPath, 'utf-8');
-  const cssSrc = fs.readFileSync(cssPath, 'utf-8');
+  const cssSrc = readCssWithImports('src/index.css');
 
   // 1. HelpModal classes
   assert.ok(helpSrc.includes('help-modal-dialog'), 'HelpModal phải có class help-modal-dialog');

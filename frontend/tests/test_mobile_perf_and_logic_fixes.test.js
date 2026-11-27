@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssWithImports } from './helpers/readSource.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -57,7 +58,7 @@ test('L3, L4, L7 & B2: LearnMode.jsx rating lock, shortcut guard, occurrence key
 });
 
 test('B2: index.css 60-120fps GPU optimizations (no blur on card face)', () => {
-  const css = fs.readFileSync(path.join(rootDir, 'src', 'index.css'), 'utf8');
+  const css = readCssWithImports('src/index.css');
   // Check that .card-face does not use heavy backdrop blur
   assert.ok(
     !css.includes('.card-face {\n  backdrop-filter: blur(14px)') &&

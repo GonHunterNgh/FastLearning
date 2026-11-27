@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssWithImports } from './helpers/readSource.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -14,7 +15,7 @@ const learnContent = [
   fs.existsSync(path.join(ROOT, 'src/components/StudyActionBar.jsx')) ? fs.readFileSync(path.join(ROOT, 'src/components/StudyActionBar.jsx'), 'utf8') : '',
 ].join('\n');
 const settingsContent = fs.readFileSync(path.join(ROOT, 'src/components/SettingsModal.jsx'), 'utf8');
-const cssContent = fs.readFileSync(path.join(ROOT, 'src/index.css'), 'utf8');
+const cssContent = readCssWithImports('src/index.css');
 
 test('LearnMode.jsx: card-header-bar trên cả 2 mặt thẻ chỉ để sao, edit, phát âm và cờ (không bị trùng lặp nút Hoàn tác/Toàn màn hình)', () => {
   // Tìm khối card-header-bar

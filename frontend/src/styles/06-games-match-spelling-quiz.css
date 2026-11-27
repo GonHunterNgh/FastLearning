@@ -1,0 +1,997 @@
+
+@media (max-width: 768px) {
+  /* Tối ưu 60-120fps trên iPhone & Android: tắt backdrop-filter GPU shader trong không gian 3D */
+  [data-theme="light"] .card-face,
+  [data-theme="light"] .card-face.card-back {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: #ffffff !important;
+  }
+
+  /* Anti-Zoom iOS Safari & Touch Target Ergonomics */
+  input, textarea, select, .form-input, .form-textarea, .lobby-deck-select {
+    font-size: 16px !important;
+  }
+
+  /* QuizMode: Ẩn deck selector trên header khi đang làm bài trên mobile để chống tràn thanh điều hướng */
+  .quiz-header-deck-select {
+    display: none !important;
+  }
+
+  /* LibraryHome: gom gọn action bar cho mobile */
+  .lib-action-bar {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  .lib-action-bar .btn {
+    flex: 1 1 calc(50% - 8px) !important;
+    min-height: 44px !important;
+  }
+
+  /* Header adjustments & iPhone Dynamic Island / Safe Area Top */
+  .app-header {
+    padding-top: max(10px, calc(10px + env(safe-area-inset-top, 0px))) !important;
+    padding-bottom: 10px !important;
+    height: auto !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05) !important;
+  }
+
+  /* Ẩn Header QuizFast trên mobile khi đang trong chế độ học (chỉ hiển thị ở trang thư viện/folder) */
+  .app-header.study-active-mobile {
+    display: none !important;
+  }
+
+  [data-theme="dark"] .app-header {
+    background: var(--bg-secondary, #1a1e2e) !important;
+  }
+
+  .header-container {
+    padding: 4px 12px !important;
+    gap: 8px;
+    min-height: 48px;
+    height: auto !important;
+  }
+
+  .header-left {
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .logo-brand span {
+    font-size: 16px;
+  }
+
+  .header-left {
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+  }
+
+  .header-right {
+    flex-shrink: 0 !important;
+  }
+
+  /* Make header on mobile in study view clean and identical to home view:
+     the set title is already shown in the page body, so hide redundant selector in compact header */
+  .set-selector-wrap {
+    display: none !important;
+  }
+
+  .header-desktop-actions {
+    display: none !important;
+  }
+
+  .header-desktop-actions .mobile-visible-action {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    flex-shrink: 0;
+  }
+
+  .mobile-menu-toggle,
+  .mobile-leaderboard-toggle {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    flex-shrink: 0;
+  }
+
+  /* Mobile Slide-Out Drawer */
+  .mobile-drawer-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    z-index: 9999;
+    display: flex;
+    justify-content: flex-end;
+    animation: fadeInOverlay 0.2s ease;
+  }
+
+  .mobile-drawer-content {
+    width: 82vw;
+    max-width: 330px;
+    height: 100%;
+    background: var(--bg-card);
+    border-left: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    padding-top: max(20px, calc(16px + env(safe-area-inset-top, 0px)));
+    padding-bottom: max(20px, calc(16px + env(safe-area-inset-bottom, 0px)));
+    padding-left: 16px;
+    padding-right: 16px;
+    overflow-y: auto;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
+    animation: slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .mobile-drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  .mobile-drawer-user-section {
+    margin-bottom: 16px;
+  }
+
+  .mobile-drawer-user-card {
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .mobile-drawer-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--accent-blue);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .mobile-drawer-nav-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .mobile-drawer-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 12px 14px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    color: var(--text-primary);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.15s ease;
+    font-family: inherit;
+  }
+
+  .mobile-drawer-nav-item:active,
+  .mobile-drawer-nav-item:hover {
+    background: rgba(255, 255, 255, 0.07);
+    border-color: var(--border-color);
+  }
+
+  .drawer-badge {
+    margin-left: auto;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 12px;
+    background: rgba(66, 85, 255, 0.2);
+    color: #7282ff;
+    font-weight: 700;
+  }
+
+  .drawer-badge.badge-warning {
+    background: rgba(234, 179, 8, 0.2);
+    color: #eab308;
+  }
+
+  /* Mobile Bottom Navigation Bar (Hidden - replaced by mode navigation above study cards) */
+  .mobile-bottom-nav {
+    display: none !important;
+  }
+
+  /* Compact Mode Navigation Bar directly above the card frame on mobile */
+  .mode-navigation-bar {
+    display: block !important;
+    margin-bottom: 12px !important;
+    width: 100% !important;
+  }
+
+  .mode-tabs-container {
+    display: flex !important;
+    width: 100% !important;
+    gap: 8px !important;
+    padding: 6px !important;
+    background: var(--bg-secondary) !important;
+    border-radius: var(--radius-md) !important;
+    border: 1px solid var(--border-color) !important;
+    box-sizing: border-box !important;
+    align-items: stretch !important;
+    position: relative !important;
+    overflow: visible !important;
+  }
+  .mode-tabs-container::-webkit-scrollbar {
+    display: none !important;
+  }
+
+  /* Grid 2x2 cho 4 chức năng cân đối hoàn hảo trên mobile */
+  .mode-tabs-grid {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 6px !important;
+    width: 100% !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+
+  .mode-tab-divider {
+    display: none !important;
+  }
+
+  .mode-tabs-grid .mode-tab-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 4px !important;
+    padding: 9px 4px !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    border-radius: var(--radius-sm) !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    white-space: nowrap !important;
+    text-align: center !important;
+    touch-action: manipulation !important;
+    /* Mỗi chức năng bọc viền riêng để tách bạch trên mobile */
+    border: 1px solid var(--border-color) !important;
+  }
+
+  .mode-tabs-grid .mode-tab-btn.active {
+    border-color: transparent !important;
+  }
+
+  .mode-tabs-grid .mode-tab-btn .mode-label {
+    white-space: nowrap !important;
+    font-size: 13px !important;
+    letter-spacing: -0.2px !important;
+  }
+
+  .mode-badge {
+    font-size: 11px !important;
+    padding: 1px 6px !important;
+    margin-left: 3px !important;
+  }
+
+  .mode-tab-divider {
+    width: 1px !important;
+    height: 16px !important;
+    background: var(--border-color) !important;
+    flex-shrink: 0 !important;
+    margin: 0 1px !important;
+    opacity: 0.6 !important;
+  }
+
+  .mode-tab-btn.active + .mode-tab-divider,
+  .mode-tab-divider:has(+ .mode-tab-btn.active) {
+    opacity: 0 !important;
+  }
+
+  /* Main content padding reset since bottom nav is removed */
+  .main-content {
+    padding: 12px 14px calc(24px + env(safe-area-inset-bottom, 0px)) 14px !important;
+  }
+
+  /* Khi ẩn app-header trên mobile trong chế độ học (study-view-active),
+     study-set-header-bar trở thành thanh Header (vách ngăn chuẩn native iOS)
+     có position: sticky, nền đặc #ffffff, phủ trọn safe-area-inset-top
+     giúp nút quay lại và tiêu đề nằm trọn vẹn bên dưới Dynamic Island / Tai thỏ,
+     đồng thời chặn toàn bộ nội dung cuộn bên dưới không tràn vào vùng làm mờ */
+  .study-set-header-bar {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 100 !important;
+    margin: -12px -14px 12px -14px !important;
+    padding-top: max(12px, calc(10px + env(safe-area-inset-top, 0px))) !important;
+    padding-bottom: 10px !important;
+    padding-left: 14px !important;
+    padding-right: 14px !important;
+    background: #ffffff !important;
+    border-bottom: 1px solid var(--border-color) !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+    flex-wrap: nowrap !important;
+  }
+
+  .study-mobile-logout {
+    display: inline-flex !important;
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
+  }
+
+  [data-theme="dark"] .study-set-header-bar {
+    background: var(--bg-primary, #0a092d) !important;
+  }
+
+  .main-content.study-view-active,
+  .main-content:not(.has-dashboard) {
+    padding-top: 12px !important;
+  }
+
+  .study-set-title,
+  .study-set-header-bar h1 {
+    font-size: 19px !important;
+    line-height: 1.4 !important;
+    padding-top: 4px !important;
+    padding-bottom: 4px !important;
+    overflow: hidden !important;
+  }
+
+  .main-content h1:not(.study-set-title) {
+    font-size: 17px !important;
+    line-height: 1.35 !important;
+    margin-bottom: 6px !important;
+    letter-spacing: -0.3px !important;
+  }
+
+  /* SRS Filter Bar horizontal scroll on mobile */
+  .srs-header-bar {
+    justify-content: flex-start !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+    margin-bottom: 8px;
+    width: 100%;
+  }
+
+  .srs-header-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .srs-header-right {
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+    min-width: max-content;
+  }
+
+  .srs-meta-pill {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    padding: 4px 10px !important;
+    font-size: 11.5px !important;
+  }
+
+  /* Flashcard responsiveness */
+  .card-perspective-box {
+    height: clamp(280px, 42vh, 380px) !important;
+    min-height: 280px !important;
+    max-height: 390px !important;
+    width: 100% !important;
+    margin: 4px auto 10px !important;
+    touch-action: pan-y !important;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    -webkit-touch-callout: none !important;
+    -webkit-tap-highlight-color: transparent !important;
+    outline: none !important;
+    overscroll-behavior: contain !important;
+    overflow-x: clip !important;
+  }
+
+  .card-face {
+    padding: 12px 14px !important;
+    touch-action: pan-y !important;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    -webkit-touch-callout: none !important;
+    -webkit-tap-highlight-color: transparent !important;
+    outline: none !important;
+  }
+
+  .card-main-word {
+    font-size: 22px !important;
+    line-height: 1.25;
+  }
+
+  .card-def-text {
+    font-size: 16px !important;
+    line-height: 1.35;
+  }
+
+  .card-header-bar {
+    padding: 0 4px 6px !important;
+    flex-shrink: 0;
+  }
+
+  .card-center-content {
+    padding: 4px 6px !important;
+    gap: 8px !important;
+  }
+
+  .card-example-box {
+    padding: 7px 10px !important;
+    margin-top: 6px !important;
+  }
+
+  .example-en {
+    font-size: 14px !important;
+    line-height: 1.45 !important;
+  }
+
+  .example-vi {
+    font-size: 13px !important;
+    line-height: 1.5 !important;
+    color: var(--text-primary) !important;
+  }
+
+  /* SRS Action Buttons */
+  .srs-action-bar-wrapper {
+    margin-top: 12px !important;
+  }
+
+  /* Quizlet Control Bar on Mobile */
+  .quizlet-control-bar {
+    padding: 0 4px !important;
+    margin: 8px auto 4px auto !important;
+  }
+
+  .quizlet-ctrl-left {
+    justify-content: flex-start !important;
+    gap: 6px !important;
+  }
+
+  .quizlet-ctrl-center {
+    gap: 12px !important;
+  }
+
+  .srs-round-btn {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+
+  .quizlet-counter {
+    font-size: 14px !important;
+    min-width: 48px !important;
+  }
+
+  .quizlet-ctrl-right {
+    gap: 6px !important;
+  }
+
+  .quizlet-action-round-btn {
+    width: 36px !important;
+    height: 36px !important;
+    min-width: 36px !important;
+    min-height: 36px !important;
+  }
+
+  .srs-rating-buttons-grid {
+    gap: 10px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .srs-btn {
+    padding: 12px 8px !important;
+    min-height: 48px !important;
+    border-radius: 10px !important;
+  }
+
+  .srs-btn-title {
+    font-size: 15px !important;
+    font-weight: 700 !important;
+  }
+
+  .srs-hotkey-badge {
+    display: none !important;
+  }
+
+  .keyboard-shortcuts-hint {
+    display: none !important;
+  }
+
+  .mobile-gesture-hint {
+    display: none !important;
+  }
+
+  .secondary-controls-bar {
+    margin-top: 10px !important;
+    gap: 8px !important;
+  }
+
+  .secondary-controls-bar .btn {
+    font-size: 12px !important;
+    padding: 6px 12px !important;
+  }
+
+  /* Modals responsiveness - Safe Area & Dynamic Island Notch Protection for iPhone 15/16 */
+  .modal-overlay {
+    padding-top: max(20px, calc(16px + env(safe-area-inset-top, 0px))) !important;
+    padding-bottom: max(20px, calc(16px + env(safe-area-inset-bottom, 0px))) !important;
+    padding-left: max(8px, calc(8px + env(safe-area-inset-left, 0px))) !important;
+    padding-right: max(8px, calc(8px + env(safe-area-inset-right, 0px))) !important;
+    overflow-y: auto !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: rgba(15, 23, 42, 0.45) !important;
+  }
+
+  .modal-dialog {
+    width: 96vw !important;
+    max-width: 96vw !important;
+    max-height: calc(100dvh - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+    padding: 0 !important;
+    margin: auto !important;
+    border-radius: 16px !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  .modal-header {
+    padding: 12px 16px !important;
+  }
+
+  .modal-title {
+    font-size: 15px !important;
+    font-weight: 700 !important;
+  }
+
+  .modal-tabs {
+    overflow-x: auto !important;
+    flex-wrap: nowrap !important;
+    scrollbar-width: none !important;
+    -webkit-overflow-scrolling: touch !important;
+    padding: 0 4px !important;
+  }
+
+  .modal-tabs::-webkit-scrollbar {
+    display: none !important;
+  }
+
+  .modal-tab-btn {
+    flex: 0 0 auto !important;
+    white-space: nowrap !important;
+    font-size: 12px !important;
+    padding: 8px 12px !important;
+    gap: 6px !important;
+  }
+
+  .modal-dialog {
+    max-height: 94vh !important;
+    max-height: 94dvh !important;
+  }
+
+  .modal-body {
+    padding: 12px !important;
+    overflow-y: auto !important;
+    max-height: calc(94vh - 100px) !important;
+    max-height: calc(94dvh - 100px) !important;
+  }
+
+  .create-set-modal-body,
+  .settings-modal-body {
+    padding: 12px !important;
+    gap: 10px !important;
+  }
+
+  .modal-footer {
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)) 14px !important;
+    gap: 8px !important;
+  }
+
+  /* Modal Form Grids Collapse to 1 Column on Mobile */
+  .create-set-header-grid,
+  .create-set-card-top-grid,
+  .create-set-card-bottom-grid,
+  .settings-dual-grid,
+  .terms-add-form-grid {
+    grid-template-columns: 1fr !important;
+    gap: 8px !important;
+  }
+
+  .create-set-ai-notice {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    padding: 8px 10px !important;
+    font-size: 11px !important;
+    line-height: 1.4 !important;
+  }
+
+  /* Match mode 2 columns on mobile */
+  .match-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 10px !important;
+  }
+
+  .match-tile {
+    min-height: 80px !important;
+    padding: 8px 6px !important;
+  }
+
+  .match-tile-word {
+    font-size: 13px !important;
+  }
+
+  .match-tile-def {
+    font-size: 11.5px !important;
+  }
+
+  /* Term List mobile */
+  .terms-header {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+
+  .terms-title {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    width: 100% !important;
+  }
+
+  .terms-filter-actions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+
+  .terms-search-wrap {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+  }
+
+  .terms-search-input {
+    width: 100% !important;
+    font-size: 13px !important;
+    padding: 8px 12px 8px 42px !important;
+  }
+
+  .terms-btn-filter,
+  .terms-btn-add {
+    flex: 1 !important;
+    justify-content: center !important;
+    white-space: nowrap !important;
+    font-size: 12px !important;
+    height: 36px !important;
+  }
+
+  .terms-btn-add .kbd {
+    display: none !important;
+  }
+
+  .term-card-row {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 6px !important;
+    padding: 10px 12px !important;
+  }
+
+  .term-main-word {
+    font-size: 15px !important;
+  }
+
+  .term-definition {
+    font-size: 12.5px !important;
+    line-height: 1.4 !important;
+  }
+
+  .term-example-en {
+    font-size: 12px !important;
+  }
+
+  .term-example-vi {
+    font-size: 11px !important;
+  }
+
+  .term-ipa-badge {
+    font-size: 11px !important;
+    padding: 1px 5px !important;
+  }
+
+  .pos-tag, .pos-pill-badge {
+    font-size: 11.5px !important;
+  }
+
+  .form-label {
+    font-size: 11.5px !important;
+    margin-bottom: 3px !important;
+  }
+
+  /* Chống iOS Safari tự phóng to trang khi focus input có font-size < 16px.
+     Giữ nguyên màn hình: mọi ô nhập trên mobile phải >= 16px. */
+  .form-input:not(.terms-search-input),
+  .form-textarea,
+  .form-select,
+  select,
+  .input-field {
+    font-size: 16px !important;
+    padding: 7px 10px !important;
+  }
+
+  .terms-search-input {
+    width: 100% !important;
+    font-size: 16px !important;
+    padding: 8px 12px 8px 42px !important;
+    padding-left: 42px !important;
+  }
+
+  /* Bắt lưới mọi ô nhập còn lại (tìm kiếm header, ô gõ chính tả...): inline style
+     vẫn thắng class nên phải dí thẳng thẻ input/textarea. */
+  input[type="text"],
+  input[type="search"],
+  input:not([type]),
+  textarea,
+  .spelling-input,
+  .set-dropdown-search-input {
+    font-size: 16px !important;
+  }
+}
+
+/* Leaderboard Widget & Streak Styles */
+.desktop-leaderboard-widget {
+  position: fixed;
+  right: 20px;
+  bottom: 24px;
+  width: 290px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  z-index: 90;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+}
+
+.desktop-leaderboard-widget.collapsed {
+  width: auto;
+  border-radius: 20px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+.desktop-leaderboard-toggle-btn {
+  width: 100%;
+  background: rgba(255, 205, 31, 0.08);
+  border: none;
+  border-bottom: 1px solid var(--border-color);
+  padding: 6px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffcd1f;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.desktop-leaderboard-widget.collapsed .desktop-leaderboard-toggle-btn {
+  border: none;
+  padding: 8px 14px;
+  border-radius: 20px;
+}
+
+@media (max-width: 1024px) {
+  .desktop-leaderboard-widget {
+    display: none !important;
+  }
+}
+
+.header-streak-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  background: rgba(255, 114, 91, 0.12);
+  border: 1px solid rgba(255, 114, 91, 0.3);
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ff725b;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.15s ease;
+}
+
+.header-streak-badge:hover {
+  background: rgba(255, 114, 91, 0.2);
+  transform: translateY(-1px);
+}
+
+.header-ai-btn {
+  background: linear-gradient(135deg, rgba(66, 85, 255, 0.15), rgba(168, 85, 247, 0.2)) !important;
+  border-color: rgba(168, 85, 247, 0.4) !important;
+  color: var(--text-primary) !important;
+}
+
+.header-ai-btn:hover {
+  background: linear-gradient(135deg, rgba(66, 85, 255, 0.25), rgba(168, 85, 247, 0.35)) !important;
+  border-color: rgba(168, 85, 247, 0.6) !important;
+  box-shadow: 0 4px 12px rgba(168, 85, 247, 0.25) !important;
+}
+
+/* ==========================================================================
+   Header Notification Bell & Dropdown Popover
+   ========================================================================== */
+
+.header-notif-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.header-notif-btn {
+  position: relative;
+  transition: all 0.2s ease;
+}
+
+.header-notif-btn.has-due {
+  color: #ff725b !important;
+}
+
+.header-notif-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  background: #ff4757;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  border-radius: 10px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 8px rgba(255, 71, 87, 0.6);
+  animation: pulseBadge 2s infinite;
+}
+
+@keyframes pulseBadge {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.15);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header-notif-badge {
+    animation: none !important;
+  }
+}
+
+/* Header Create / Import Dropdown */
+.header-create-wrapper {
+  position: relative;
+}
+
+.header-create-btn {
+  font-weight: 600;
+  transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  padding: 0 12px;
+  height: 36px;
+  width: auto;
+  min-width: unset;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--radius-md);
+  white-space: nowrap;
+}
+
+.header-create-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 320px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), 0 0 24px rgba(66, 85, 255, 0.15);
+  z-index: 1200;
+  overflow: hidden;
+  animation: fadeInScale 0.15s ease-out;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.create-dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+  width: 100%;
+}
+
+.create-dropdown-item:hover {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(66, 85, 255, 0.25);
+  transform: translateX(2px);
+}
+
+[data-theme="light"] .create-dropdown-item:hover {
+  background: rgba(66, 85, 255, 0.06);
+}
+
+.create-dropdown-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.create-dropdown-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.create-dropdown-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.create-dropdown-title .kbd {
+  font-size: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-secondary);
+  border: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.create-dropdown-desc {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+  line-height: 1.3;
+}

@@ -6,17 +6,23 @@ import React from 'react';
 import { createRequire } from 'node:module';
 import { renderToStaticMarkup } from 'react-dom/server';
 import esbuild from 'esbuild';
+import { readCssWithImports, readModuleGraph, readOwnedSource } from './helpers/readSource.js';
 
 const require = createRequire(import.meta.url);
-const appSource = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const appSource = readOwnedSource('src/App.jsx');
+const quotaSource = readOwnedSource('src/hooks/useDailyQuotaPlan.js');
+assert.ok(
+  readModuleGraph('src/App.jsx').orderedPaths.some((p) => p.endsWith('/useDailyQuotaPlan.js')),
+  'App.jsx must import useDailyQuotaPlan'
+);
 const { getDailyStudyPlan, getTodayDateString } = await import('../src/services/srsEngine.js');
 
-const slice = (start, end) => {
-  const from = appSource.indexOf(start);
-  const to = appSource.indexOf(end, from + start.length);
+const slice = (start, end, src = appSource) => {
+  const from = src.indexOf(start);
+  const to = src.indexOf(end, from + start.length);
   assert.notEqual(from, -1, `missing start marker: ${start}`);
   assert.notEqual(to, -1, `missing end marker: ${end}`);
-  return appSource.slice(from, to + end.length);
+  return src.slice(from, to + end.length);
 };
 
 const storage = new Map();
@@ -37,7 +43,8 @@ const entries = (writes) => writes.map((entry) => [entry.owner, entry.dailyNewLi
 test('account-scoped limit load: late account A response never updates account B', async () => {
   const loadSource = slice(
     '  useEffect(() => {\n    dailyOwnerRef.current = dailyOwner;',
-    '  }, [dailyOwner]);'
+    '  }, [dailyOwner]);',
+    quotaSource
   );
   const pending = new Map();
   const preferenceWrites = [];
@@ -77,7 +84,8 @@ test('B first render already uses B cache; stale A resolve/event in the renderâ†
   const noop = () => {};
   const stateSource = slice(
     '  // Account-scoped daily new-card limit:',
-    '  // Today (VN) must roll over'
+    '  // Today (VN) must roll over',
+    quotaSource
   );
   const renderContext = {
     currentUser: { id: 'b' },
@@ -96,7 +104,8 @@ test('B first render already uses B cache; stale A resolve/event in the renderâ†
 
   const loadSource = slice(
     '  useEffect(() => {\n    dailyOwnerRef.current = dailyOwner;',
-    '  }, [dailyOwner]);'
+    '  }, [dailyOwner]);',
+    quotaSource
   );
   const pending = deferred();
   const writes = [];
@@ -117,7 +126,8 @@ test('B first render already uses B cache; stale A resolve/event in the renderâ†
 
   const listenerSource = slice(
     '  useEffect(() => {\n    const applyPreference =',
-    '  }, []);'
+    '  }, []);',
+    quotaSource
   );
   const listeners = {};
   vm.runInNewContext(listenerSource, {
@@ -142,7 +152,8 @@ test('B first render already uses B cache; stale A resolve/event in the renderâ†
 test('preference events: same owner only, live-auth guard, stale A ignored after switch', () => {
   const listenerSource = slice(
     '  useEffect(() => {\n    const applyPreference =',
-    '  }, []);'
+    '  }, []);',
+    quotaSource
   );
   const listeners = {};
   const values = [];
@@ -190,7 +201,8 @@ test('preference events: same owner only, live-auth guard, stale A ignored after
 test('today pipeline refreshes on minute/visibility but simulated date wins', () => {
   const todaySource = slice(
     '  const [actualToday, setActualToday]',
-    '\n  // Declared before activeSet:'
+    '\n  // Declared before activeSet:',
+    quotaSource
   );
   const timers = [];
   const visibility = [];
@@ -238,10 +250,12 @@ test('today pipeline refreshes on minute/visibility but simulated date wins', ()
 });
 
 test('real planner + extracted App pipeline runs without TDZ and keeps origin metadata', () => {
-  const pipelineSource = slice(
-    '  // Account-scoped daily new-card limit:',
-    '  }, [filteredSets, activeSetId, sets, dailyPlan]);'
-  );
+  const quotaStart = quotaSource.indexOf('  // Account-scoped daily new-card limit:');
+  const quotaEnd = quotaSource.lastIndexOf('  }, []);') + '  }, []);'.length;
+  const pipelineSource =
+    quotaSource.slice(quotaStart, quotaEnd) +
+    '\n' +
+    slice('  // Active study set (supports', '  }, [filteredSets, activeSetId, sets, dailyPlan]);', appSource);
   const sets = [
     { id: 'a', title: 'A', cards: [{ id: 'a1' }, { id: 'a2' }, { id: 'a3' }] },
     { id: 'b', title: 'B', cards: [{ id: 'b1' }, { id: 'b2' }, { id: 'b3' }] },
@@ -323,7 +337,7 @@ test('LearnMode receives owner-scoped limit/userId and legacy contexts are gone'
   assert.match(learn, /dailyNewLimit=\{dailyNewLimit\}/);
   assert.match(learn, /userId=\{currentUser\?\.id \?\? 'guest'\}/);
   assert.ok(
-    appSource.indexOf('const dailyPlan = useMemo(') < appSource.indexOf('const activeSet = useMemo('),
+    appSource.indexOf('useDailyQuotaPlan(') < appSource.indexOf('const activeSet = useMemo('),
     'daily plan must be declared before activeSet (no TDZ)'
   );
   assert.match(appSource, /introducedToday: dailyPlan\.introducedToday/);
@@ -456,7 +470,7 @@ test('DailyDueGreetingModal reduces pressure: calm colors and collapsed extra se
   assert.doesNotMatch(html, /var\(--accent-red\)/, 'stats tile must not use red pressure color');
   assert.doesNotMatch(html, /Há»c pháº§n tá»›i háº¡n|bá»™ tá»›i háº¡n/, 'stats tile must use calm copy');
 
-  const cssSource = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
+  const cssSource = readCssWithImports('src/index.css');
   const featuredBadgeBlock = cssSource.match(/\.daily-featured-badge\s*\{[^}]+\}/)?.[0] || '';
   const otherBadgeBlock = cssSource.match(/\.daily-other-set-badge\s*\{[^}]+\}/)?.[0] || '';
   assert.doesNotMatch(featuredBadgeBlock, /var\(--accent-red\)/, '.daily-featured-badge must not use var(--accent-red)');

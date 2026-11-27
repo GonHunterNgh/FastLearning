@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readCssWithImports } from './helpers/readSource.js';
 
 const srcPath = (rel) => {
   const clean = rel.replace(/^frontend\//, '');
@@ -10,7 +11,7 @@ const srcPath = (rel) => {
 };
 
 test('Mini games (Match, Spelling, Quiz) do not have invisible white text in light mode and support correct status colors', () => {
-  const css = fs.readFileSync(srcPath('src/index.css'), 'utf8');
+  const css = readCssWithImports('src/index.css');
 
   // Kiểm tra rule light theme cho MatchMode tiles
   assert.match(css, /\[data-theme=["']light["']\]\s*\.match-tile-word\s*\{[^}]*color:\s*var\(--text-primary\)/, 'Match tile word must be visible text in light mode');

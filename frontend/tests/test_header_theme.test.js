@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readCssWithImports } from './helpers/readSource.js';
 
 test('Header and navigation components do not contain hardcoded dark colors or blue icons', () => {
   const headerPath = fs.existsSync(path.resolve('frontend/src/components/Header.jsx'))
@@ -11,10 +12,7 @@ test('Header and navigation components do not contain hardcoded dark colors or b
   assert.doesNotMatch(headerContent, /rgba\(66,\s*85,\s*255,\s*0\.15\)/, 'Should use var(--accent-blue-light) instead of hardcoded rgba(66, 85, 255)');
   assert.doesNotMatch(headerContent, /color:\s*['"]#4255ff['"]/, 'Should use var(--accent-blue) instead of hardcoded #4255ff in header create dropdown');
 
-  const cssPath = fs.existsSync(path.resolve('frontend/src/index.css'))
-    ? path.resolve('frontend/src/index.css')
-    : path.resolve('src/index.css');
-  const css = fs.readFileSync(cssPath, 'utf8');
+  const css = readCssWithImports('src/index.css');
   const logoBlock = css.match(/\.logo-icon\s*\{[^}]+\}/);
   assert.ok(logoBlock, 'Must define .logo-icon');
   assert.doesNotMatch(logoBlock[0], /#4255ff|#853bce/, 'Logo must use red gradient, not old blue/purple');
@@ -39,10 +37,7 @@ test('Header eliminates folder button (Ảnh 6) and provides sidebar toggle butt
 });
 
 test('Header create button has width: auto and displays label without clipping', () => {
-  const cssPath = fs.existsSync(path.resolve('frontend/src/index.css'))
-    ? path.resolve('frontend/src/index.css')
-    : path.resolve('src/index.css');
-  const css = fs.readFileSync(cssPath, 'utf8');
+  const css = readCssWithImports('src/index.css');
   const btnBlock = css.match(/\.header-create-btn\s*\{[^}]+\}/);
   assert.ok(btnBlock, 'Must define .header-create-btn');
   assert.match(btnBlock[0], /width:\s*auto;/, 'Button must have width: auto');

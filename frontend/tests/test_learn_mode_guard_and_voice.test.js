@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readModuleGraph, readOwnedSource } from './helpers/readSource.js';
 
 function getFilePath(relPath) {
   if (fs.existsSync(path.resolve('frontend', relPath))) {
@@ -58,8 +59,9 @@ test('App.jsx prefetch effect guards against all active study modes including du
 });
 
 test('handleLearnNowImported switches to learn mode for newly imported deck', () => {
-  const appPath = getFilePath('src/App.jsx');
-  const content = fs.readFileSync(appPath, 'utf8');
+  const appGraph = readModuleGraph('src/App.jsx');
+  assert.ok(appGraph.orderedPaths.some((p) => p.endsWith('/useBackgroundImportQueue.js')), 'App must import useBackgroundImportQueue');
+  const content = readOwnedSource('src/hooks/useBackgroundImportQueue.js');
 
   const fnMatch = content.match(/const handleLearnNowImported\s*=\s*\(setId\)\s*=>\s*\{([\s\S]*?)\};/);
   assert.ok(fnMatch, 'handleLearnNowImported function must exist');
@@ -68,8 +70,7 @@ test('handleLearnNowImported switches to learn mode for newly imported deck', ()
 });
 
 test('playSuccessChime releases AudioContext on ended or fallback timeout to prevent zombie context lock', () => {
-  const appPath = getFilePath('src/App.jsx');
-  const content = fs.readFileSync(appPath, 'utf8');
+  const content = readOwnedSource('src/hooks/useBackgroundImportQueue.js');
 
   assert.match(
     content,

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssWithImports } from './helpers/readSource.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -29,8 +30,7 @@ test('B7: Two-Flag Relearning Pill supports stage zero (0/2)', () => {
     'LearnMode.jsx must display explicit 0/2 relearning label'
   );
 
-  const cssPath = path.join(rootDir, 'src/index.css');
-  const cssContent = fs.readFileSync(cssPath, 'utf8');
+  const cssContent = readCssWithImports('src/index.css');
   assert.ok(
     cssContent.includes('.relearn-flag-badge.relearn-flag-badge-zero'),
     'index.css must provide styling for .relearn-flag-badge-zero'

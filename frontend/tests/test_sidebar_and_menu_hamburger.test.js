@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readCssWithImports } from './helpers/readSource.js';
 import {
   MOBILE_DRAWER_BREAKPOINT,
   SIDEBAR_BREAKPOINT,
@@ -83,7 +84,7 @@ test('Group B2: shouldAutoCloseDrawer closes only when width > 768 and drawer is
 // Nhóm C — Static Contract: CSS & JSX Architecture
 // -----------------------------------------------------------------------------
 test('Group C1: CSS @media (max-width: 960px) synchronizes both .quizlet-sidebar and .header-sidebar-toggle', () => {
-  const css = readSrc('src/index.css');
+  const css = readCssWithImports('src/index.css');
 
   // Extract the max-width: 960px media query block
   const m960Match = css.match(/@media\s*\(\s*max-width:\s*960px\s*\)\s*\{([\s\S]*?)\n\}/);
@@ -95,7 +96,7 @@ test('Group C1: CSS @media (max-width: 960px) synchronizes both .quizlet-sidebar
 });
 
 test('Group C2: CSS prevents unstyled drawer overlay when expanded to >768px', () => {
-  const css = readSrc('src/index.css');
+  const css = readCssWithImports('src/index.css');
   assert.match(
     css,
     /@media\s*\(\s*min-width:\s*769px\s*\)\s*\{[\s\S]*?\.mobile-drawer-overlay\s*\{[^}]*display:\s*none\s*!important/,
@@ -143,7 +144,7 @@ test('Group C6: LibraryHome.jsx sets id="quizlet-sidebar" for a11y pairing', () 
 });
 
 test('Group C7: Breakpoint constants match between JS service and CSS rules', () => {
-  const css = readSrc('src/index.css');
+  const css = readCssWithImports('src/index.css');
   assert.equal(MOBILE_DRAWER_BREAKPOINT, 768, 'MOBILE_DRAWER_BREAKPOINT must be 768');
   assert.equal(SIDEBAR_BREAKPOINT, 960, 'SIDEBAR_BREAKPOINT must be 960');
   assert.match(css, /@media\s*\(\s*max-width:\s*960px\s*\)/, 'CSS must have max-width: 960px rule');

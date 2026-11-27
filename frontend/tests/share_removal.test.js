@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { parseExtensionLaunch } from '../src/services/extensionLaunch.js';
+import { readModuleGraph } from './helpers/readSource.js';
 
 const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const SANITIZER_SNIPPET = ".replace(/([?&](?:token|share|share_set|invite)=)[^&\\s]+/gi, '$1[REDACTED]')";
+const appGraph = readModuleGraph('src/App.jsx');
+const appGraphWithoutSanitizer = appGraph.combined.replace(SANITIZER_SNIPPET, '');
 // Execute the real App effect without mounting unrelated UI/audio components.
 const start = source.indexOf('  // Open only sets in the hydrated account library');
 const effect = source.slice(start, source.indexOf('  // Invite code URL', start));
@@ -46,7 +50,8 @@ test('foreign IDs never import; share_set is ignored; extension retains its own 
   assert.deepEqual(launch('?open_set=foreign').calls, [['url', '/home'], ['library', true]]);
   assert.deepEqual(launch('?share_set=owned').calls, []);
   assert.deepEqual(launch('?open_set=owned&study=all&source=extension').calls, []);
-  assert.doesNotMatch(source, /fetchSharedSet|handleShareSet|Share2|share_set/);
+  assert.doesNotMatch(appGraph.combined, /fetchSharedSet|handleShareSet|Share2/);
+  assert.doesNotMatch(appGraphWithoutSanitizer, /share_set/);
   const auth = readFileSync(new URL('../src/services/auth.js', import.meta.url), 'utf8');
   assert.doesNotMatch(auth, /fetchSharedSet|shared-set/);
 });

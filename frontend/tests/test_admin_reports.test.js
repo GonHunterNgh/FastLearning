@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { readCssWithImports, readModuleGraph, readOwnedSource } from './helpers/readSource.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -27,31 +28,47 @@ test('App.jsx passes onSwitchToStudentView to AdminWorkspace', () => {
 });
 
 test('AdminWorkspace.jsx renders onSwitchToStudentView button, reports tab, filter bar, leaderboard podium, and data table', () => {
-  const adminSource = readFileSync(join(__dirname, '../src/components/AdminWorkspace.jsx'), 'utf8');
-  
-  // Header button
+  const adminSource = readOwnedSource('src/components/AdminWorkspace.jsx');
+  const adminGraph = readModuleGraph('src/components/AdminWorkspace.jsx');
+  const reportsSource = readOwnedSource('src/components/admin/AdminReportsTab.jsx');
+  const usersSource = readOwnedSource('src/components/admin/AdminUsersTab.jsx');
+  const profileModalSource = readOwnedSource('src/components/admin/StudentProfileModal.jsx');
+
+  // Verify extracted children are actually wired into AdminWorkspace via Babel AST graph and JSX props
+  assert.ok(adminGraph.orderedPaths.some((p) => p.endsWith('/AdminReportsTab.jsx')), 'AdminWorkspace must import AdminReportsTab');
+  assert.ok(adminGraph.orderedPaths.some((p) => p.endsWith('/AdminUsersTab.jsx')), 'AdminWorkspace must import AdminUsersTab');
+  assert.ok(adminGraph.orderedPaths.some((p) => p.endsWith('/StudentProfileModal.jsx')), 'AdminWorkspace must import StudentProfileModal');
+  assert.ok(adminSource.includes('<AdminReportsTab'), 'AdminWorkspace must render AdminReportsTab');
+  assert.ok(adminSource.includes('reportData={reportData}'), 'AdminWorkspace must pass reportData prop to AdminReportsTab');
+  assert.ok(adminSource.includes('setSelectedStudentProfile={setSelectedStudentProfile}'), 'AdminWorkspace must wire student profile callback');
+  assert.ok(adminSource.includes('<AdminUsersTab'), 'AdminWorkspace must render AdminUsersTab');
+  assert.ok(adminSource.includes('<StudentProfileModal'), 'AdminWorkspace must render StudentProfileModal');
+  assert.ok(adminSource.includes('<StudentReminderModal'), 'AdminWorkspace must render StudentReminderModal');
+  assert.ok(adminSource.includes('<BroadcastModal'), 'AdminWorkspace must render BroadcastModal');
+
+  // Header button (owned by shell)
   assert.ok(adminSource.includes('btn-switch-to-student'), 'Must render btn-switch-to-student');
   assert.ok(adminSource.includes('Xem góc nhìn học viên'), 'Must have student view button label');
 
-  // Tab 5 button
+  // Tab 5 button (owned by shell)
   assert.ok(adminSource.includes('setActiveTab(\'reports\')'), 'Must have reports tab button');
   assert.ok(adminSource.includes('Báo Cáo & Thống Kê'), 'Must have Báo Cáo & Thống Kê label');
 
-  // Reports tab content
-  assert.ok(adminSource.includes('admin-reports-tab'), 'Must render admin-reports-tab container');
-  assert.ok(adminSource.includes('report-filters-bar'), 'Must render report-filters-bar');
-  assert.ok(adminSource.includes('report-summary-grid'), 'Must render 4 executive summary cards');
-  assert.ok(adminSource.includes('admin-leaderboard-grid'), 'Must render leaderboard podium grid');
-  assert.ok(adminSource.includes('leaderboard-podium-card'), 'Must render podium cards');
-  assert.ok(adminSource.includes('admin-table-container'), 'Must render table container');
-  assert.ok(adminSource.includes('admin-profile-modal-overlay'), 'Must support student profile modal');
+  // Reports tab content (owned by AdminReportsTab + StudentProfileModal)
+  assert.ok(reportsSource.includes('admin-reports-tab'), 'Must render admin-reports-tab container');
+  assert.ok(reportsSource.includes('report-filters-bar'), 'Must render report-filters-bar');
+  assert.ok(reportsSource.includes('report-summary-grid'), 'Must render 4 executive summary cards');
+  assert.ok(reportsSource.includes('admin-leaderboard-grid'), 'Must render leaderboard podium grid');
+  assert.ok(reportsSource.includes('leaderboard-podium-card'), 'Must render podium cards');
+  assert.ok(reportsSource.includes('admin-table-container'), 'Must render table container');
+  assert.ok(profileModalSource.includes('admin-profile-modal-overlay'), 'Must support student profile modal');
 
-  // Password form responsive fix
-  assert.ok(adminSource.includes('minmax(180px, 1fr)'), 'Password form must use minmax(180px, 1fr)');
+  // Password form responsive fix (owned by AdminUsersTab)
+  assert.ok(usersSource.includes('minmax(180px, 1fr)'), 'Password form must use minmax(180px, 1fr)');
 });
 
 test('index.css includes responsive styling for reports tab and table scrolling', () => {
-  const cssSource = readFileSync(join(__dirname, '../src/index.css'), 'utf8');
+  const cssSource = readCssWithImports('src/index.css');
   assert.ok(cssSource.includes('.admin-reports-tab'), 'Must define .admin-reports-tab');
   assert.ok(cssSource.includes('.report-filters-bar'), 'Must define .report-filters-bar');
   assert.ok(cssSource.includes('.report-summary-grid'), 'Must define .report-summary-grid');

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readModuleGraph, readOwnedSource } from './helpers/readSource.js';
 
 function resolvePath(rel) {
   if (fs.existsSync(path.resolve(rel))) return path.resolve(rel);
@@ -41,13 +42,13 @@ test('Header & App.jsx: clean removal of AuthModal, no leftover setters, redirec
   const headerContent = fs.readFileSync(headerPath, 'utf8');
   assert.match(headerContent, /window\.location\.href\s*=\s*['"]\/\?auth=login['"]/);
 
-  const appPath = resolvePath('src/App.jsx');
-  const appContent = fs.readFileSync(appPath, 'utf8');
-  assert.doesNotMatch(appContent, /<AuthModal/, 'Must not render old in-SPA AuthModal in App.jsx');
-  assert.doesNotMatch(appContent, /const AuthModal = React\.lazy/, 'Must not lazy import AuthModal in App.jsx');
-  assert.doesNotMatch(appContent, /setAuthNotice/, 'Must not call deleted setAuthNotice');
-  assert.doesNotMatch(appContent, /setAuthInitialMode/, 'Must not call deleted setAuthInitialMode');
-  assert.doesNotMatch(appContent, /isAuthModalOpen/, 'Must not reference undeclared isAuthModalOpen');
+  const appContent = readOwnedSource('src/App.jsx');
+  const appGraphContent = readModuleGraph('src/App.jsx').combined;
+  assert.doesNotMatch(appGraphContent, /<AuthModal/, 'Must not render old in-SPA AuthModal in App.jsx');
+  assert.doesNotMatch(appGraphContent, /const AuthModal = React\.lazy/, 'Must not lazy import AuthModal in App.jsx');
+  assert.doesNotMatch(appGraphContent, /setAuthNotice/, 'Must not call deleted setAuthNotice');
+  assert.doesNotMatch(appGraphContent, /setAuthInitialMode/, 'Must not call deleted setAuthInitialMode');
+  assert.doesNotMatch(appGraphContent, /isAuthModalOpen/, 'Must not reference undeclared isAuthModalOpen');
   assert.match(appContent, /RefreshCw/, 'Must import RefreshCw from lucide-react');
   assert.match(appContent, /auth=login&expired=1/, 'Must redirect with expired=1 on auth expiration');
   assert.match(appContent, /window\.location\.replace\(['"]\/\?auth=login['"]\)/, 'App.jsx must redirect unauthenticated visitors to /?auth=login');

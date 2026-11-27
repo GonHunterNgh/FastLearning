@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssWithImports } from './helpers/readSource.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -100,7 +101,7 @@ test('ToastStack.jsx: role status/alert + aria-live + nút đóng aria-label ti�
 });
 
 test('index.css: .toast-stack và .bg-import-container nằm ở top-right (desktop) và top-center (mobile)', () => {
-  const css = readFileSync(join(root, 'src/index.css'), 'utf8');
+  const css = readCssWithImports('src/index.css');
   // 1. Desktop: top-right
   assert.match(css, /\.toast-stack\s*\{[^}]*top:\s*24px/s, 'desktop: .toast-stack phải có top: 24px');
   assert.match(css, /\.toast-stack\s*\{[^}]*right:\s*24px/s, 'desktop: .toast-stack phải có right: 24px');
@@ -115,7 +116,7 @@ test('index.css: .toast-stack và .bg-import-container nằm ở top-right (desk
 });
 
 test('index.css: hỗ trợ theme light và dark cho toast và bg-import', () => {
-  const css = readFileSync(join(root, 'src/index.css'), 'utf8');
+  const css = readCssWithImports('src/index.css');
   assert.ok(css.includes('[data-theme="light"] .toast-item'), 'thiếu style light theme cho .toast-item');
   assert.ok(css.includes('[data-theme="light"] .toast-success'), 'thiếu style light theme cho .toast-success');
   assert.ok(css.includes('[data-theme="light"] .toast-error'), 'thiếu style light theme cho .toast-error');

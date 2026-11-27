@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssWithImports } from './helpers/readSource.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.jsx'), 'utf8');
-const headerCss = fs.readFileSync(path.join(ROOT, 'src/index.css'), 'utf8');
+const headerCss = readCssWithImports('src/index.css');
 
 test('P21: App.jsx có cơ chế pushState và popstate listener an toàn', () => {
   assert.match(appSrc, /window\.addEventListener\('popstate', handlePopState\)/, 'Có listener popstate');

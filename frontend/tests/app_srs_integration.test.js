@@ -1,8 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readModuleGraph, readOwnedSource } from './helpers/readSource.js';
 
-const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const source = readOwnedSource('src/App.jsx');
+const folderHookSource = readOwnedSource('src/hooks/useFolderActions.js');
+assert.ok(
+  readModuleGraph('src/App.jsx').orderedPaths.some((p) => p.endsWith('/useFolderActions.js')),
+  'App.jsx must wire useFolderActions'
+);
 const storage = new Map();
 globalThis.BroadcastChannel = undefined;
 globalThis.localStorage = {
@@ -28,11 +33,11 @@ test.beforeEach(() => {
   adapter.resetAdapterState();
   storage.set('quizfast_sets_u_alice', JSON.stringify([{ id: 'set', cards: [{ id: 'card', srs: { level: 0 } }] }]));
 });
-function callback(name, scope) {
-  const start = source.indexOf(`  const ${name} = `);
-  const end = source.indexOf('\n  };', start);
-  const hookEnd = source.indexOf('\n  }, [', start);
-  const declaration = source.slice(start, hookEnd < end || end < 0 ? source.indexOf(';', hookEnd) + 1 : end + 5);
+function callback(name, scope, src = source) {
+  const start = src.indexOf(`  const ${name} = `);
+  const end = src.indexOf('\n  };', start);
+  const hookEnd = src.indexOf('\n  }, [', start);
+  const declaration = src.slice(start, hookEnd < end || end < 0 ? src.indexOf(';', hookEnd) + 1 : end + 5);
   return Function(...Object.keys(scope), `${declaration}; return ${name};`)(...Object.values(scope));
 }
 function harness(write = adapter.updateCardSRSAsync, read = adapter.getSetsAsync) {
@@ -60,7 +65,7 @@ function harness(write = adapter.updateCardSRSAsync, read = adapter.getSetsAsync
   scope.syncPersistedSets = callback('syncPersistedSets', scope);
   scope.updateSets = callback('updateSets', scope);
   scope.waitForStudyWrites = callback('waitForStudyWrites', scope);
-  return { scope, state, answer: callback('handleUpdateSetsFromLearn', scope), back: callback('handleOpenFolders', scope) };
+  return { scope, state, answer: callback('handleUpdateSetsFromLearn', scope), back: callback('handleOpenFolders', scope, folderHookSource) };
 }
 const changed = (sets, level) => sets.map((set) => ({ ...set, cards: set.cards.map((card) => ({ ...card, srs: { level } })) }));
 

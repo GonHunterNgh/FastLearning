@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { readModuleGraph, readOwnedSource } from './helpers/readSource.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -43,23 +44,27 @@ test('ImportModal: detects multiple Quizlet URLs and deduplicates by quizlet_id'
 });
 
 test('App.jsx: manages background batch import with deduplication and detailed failure reporting', () => {
-  const source = readFileSync(join(__dirname, '../src/App.jsx'), 'utf8');
+  const source = readOwnedSource('src/App.jsx');
+  const appGraph = readModuleGraph('src/App.jsx');
+  const importHookSource = readOwnedSource('src/hooks/useBackgroundImportQueue.js');
+
+  assert.ok(appGraph.orderedPaths.some((p) => p.endsWith('/useBackgroundImportQueue.js')), 'App must import useBackgroundImportQueue');
 
   // Must define activeBatchJob state
   assert.ok(source.includes('activeBatchJob'), 'App must define activeBatchJob state');
 
   // Must define handleStartBatchImport
-  assert.ok(source.includes('handleStartBatchImport'), 'App must implement handleStartBatchImport');
+  assert.ok(importHookSource.includes('handleStartBatchImport'), 'useBackgroundImportQueue must implement handleStartBatchImport');
 
   // Must check if set already exists in setsRef
-  assert.ok(source.includes('existingSet'), 'App must check for existing set by quizlet ID or URL');
-  assert.ok(source.includes('đã có sẵn trong tài khoản'), 'Must notify user if set is already existing');
+  assert.ok(importHookSource.includes('existingSet'), 'useBackgroundImportQueue must check for existing set by quizlet ID or URL');
+  assert.ok(importHookSource.includes('đã có sẵn trong tài khoản'), 'Must notify user if set is already existing');
 
   // Must notify user per set: "Đã nhập thành công bộ"
-  assert.ok(source.includes('Đã nhập thành công bộ'), 'Must show toast on each individual completed set');
+  assert.ok(importHookSource.includes('Đã nhập thành công bộ'), 'Must show toast on each individual completed set');
 
   // Must report failed sets specifically
-  assert.ok(source.includes('failed.length > 0'), 'Must report count and details of failed sets');
+  assert.ok(importHookSource.includes('failed.length > 0'), 'Must report count and details of failed sets');
 
   // Must pass onStartBatchImport to ImportModal
   assert.ok(source.includes('onStartBatchImport={handleStartBatchImport}'), 'Must pass onStartBatchImport to ImportModal');

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssWithImports } from './helpers/readSource.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -34,7 +35,7 @@ test('TermsList conditionally renders batch fill button strictly when cards have
 });
 
 test('index.css provides responsive styles for desktop (+ Ví dụ (X)) and mobile ([✨ X])', () => {
-  const css = fs.readFileSync(path.join(ROOT, 'src/index.css'), 'utf8');
+  const css = readCssWithImports('src/index.css');
 
   assert.match(css, /\.btn-batch-fill-examples/, 'Must define .btn-batch-fill-examples');
   assert.match(css, /\.btn-batch-fill-label-desktop\s*\{\s*display:\s*inline;/, 'Desktop label must be inline by default');

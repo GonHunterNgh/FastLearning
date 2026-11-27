@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readCssWithImports } from './helpers/readSource.js';
 
 // Stub tối thiểu để module-level guard chạy được trong Node (không có DOM thật).
 const keydownListeners = [];
@@ -64,7 +65,7 @@ test('modal CSS guards: overlay có overflow-y auto và margin auto trên dialog
     const fromRoot = path.resolve('frontend', clean);
     return fs.existsSync(fromRoot) ? fromRoot : path.resolve(clean);
   };
-  const css = fs.readFileSync(srcPath('src/index.css'), 'utf8');
+  const css = readCssWithImports('src/index.css');
   assert.match(css, /\.modal-overlay\s*\{[^}]*overflow-y:\s*auto/s, '.modal-overlay phải có overflow-y: auto');
   assert.match(css, /\.modal-dialog\s*\{[^}]*margin:\s*auto/s, '.modal-dialog phải có margin: auto');
   assert.match(css, /\.modal-dialog\s*\{[^}]*max-height:\s*calc\(100vh\s*-\s*48px\)/s, '.modal-dialog phải có max-height an toàn');

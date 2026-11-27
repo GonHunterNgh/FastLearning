@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssWithImports } from './helpers/readSource.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const readSrc = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 test('Mobile UI: app-header has solid opaque background, notch safe area padding, and hides set-selector on mobile', () => {
-  const css = readSrc('src/index.css');
+  const css = readCssWithImports('src/index.css');
 
   // Check mobile app-header styling
   assert.match(css, /\.app-header\s*\{[^}]*env\(safe-area-inset-top[^}]*\}/s, 'app-header must have env(safe-area-inset-top) for Dynamic Island notch');
@@ -20,7 +21,7 @@ test('Mobile UI: app-header has solid opaque background, notch safe area padding
 });
 
 test('Mobile UI: modal-overlay has safe-area padding and disabled backdrop-filter on mobile', () => {
-  const css = readSrc('src/index.css');
+  const css = readCssWithImports('src/index.css');
 
   // Check mobile modal-overlay styling
   assert.match(css, /\.modal-overlay\s*\{[^}]*padding-top:\s*max\([^}]*env\(safe-area-inset-top/s, 'modal-overlay must protect against Dynamic Island notch');

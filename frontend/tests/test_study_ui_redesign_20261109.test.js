@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssWithImports } from './helpers/readSource.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -27,7 +28,7 @@ test('UI Redesign: App.jsx renders study-back-btn next to deck title and ModeNav
 
 test('Mobile study header keeps logout reachable after the global Header is hidden', () => {
   const appCode = fs.readFileSync(path.join(SRC_DIR, 'App.jsx'), 'utf-8');
-  const cssCode = fs.readFileSync(path.join(SRC_DIR, 'index.css'), 'utf-8');
+  const cssCode = readCssWithImports('src/index.css');
   assert.match(appCode, /study-mobile-logout/);
   assert.match(appCode, /onClick=\{\(\) => handleLogout\(\)\}/);
   assert.match(cssCode, /\.study-mobile-logout\s*\{[\s\S]*display:\s*inline-flex\s*!important/);
