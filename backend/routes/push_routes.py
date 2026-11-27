@@ -164,7 +164,7 @@ def detach_subscription(
             and bool(payload.auth)
             and isinstance(existing.auth, str)
             and bool(existing.auth)
-            and hmac.compare_digest(payload.auth, existing.auth)
+            and hmac.compare_digest(payload.auth.encode("utf-8"), existing.auth.encode("utf-8"))
         )
         if not has_valid_auth:
             raise HTTPException(

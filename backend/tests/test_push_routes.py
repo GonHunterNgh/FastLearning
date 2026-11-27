@@ -369,6 +369,10 @@ def test_push_anonymous_detach_requires_matching_auth_secret():
         res_bad_auth = client.post("/api/push/detach", json={"endpoint": anon_ep, "auth": "wrong"}, headers=headers)
         assert res_bad_auth.status_code == 403
 
+        # Detach with non-ASCII auth secret -> 403 (not 500 TypeError from hmac.compare_digest on str)
+        res_non_ascii = client.post("/api/push/detach", json={"endpoint": anon_ep, "auth": "é_non_ascii_🔐"}, headers=headers)
+        assert res_non_ascii.status_code == 403
+
         # Detach with matching browser auth secret -> 200 and deletes subscription
         res_ok = client.post("/api/push/detach", json={"endpoint": anon_ep, "auth": "anon_secret_xyz"}, headers=headers)
         assert res_ok.status_code == 200
