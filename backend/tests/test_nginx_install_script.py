@@ -211,3 +211,28 @@ def test_verify_flag_passes_after_install_and_catches_regressions(fake_nginx_env
     make_executable(fake_nginx)
     res_bad_nginx = subprocess.run(["bash", str(SCRIPT_PATH), "--verify"], env=env, capture_output=True, text=True)
     assert res_bad_nginx.returncode != 0
+
+
+def test_default_target_is_quizfast_nntz_and_verify_catches_duplicate_server_name(fake_nginx_env):
+    """Script must default to quizfast-nntz (not sslip quizfast) and --verify must fail on duplicate server_name."""
+    script_text = SCRIPT_PATH.read_text(encoding="utf-8")
+    assert "/etc/nginx/sites-available/quizfast-nntz" in script_text
+
+    env = fake_nginx_env["env"]
+    sites_enabled = fake_nginx_env["sites_enabled"]
+    res_install = subprocess.run(["bash", str(SCRIPT_PATH)], env=env, capture_output=True, text=True)
+    assert res_install.returncode == 0
+
+    # Simulate another active vhost declaring the same server_name quizfast.nntz.tech
+    other_vhost = sites_enabled / "quizfast-nntz"
+    other_vhost.write_text("server {\n    listen 443 ssl;\n    server_name quizfast.nntz.tech;\n}\n", encoding="utf-8")
+    res_dup = subprocess.run(["bash", str(SCRIPT_PATH), "--verify"], env=env, capture_output=True, text=True)
+    assert res_dup.returncode != 0, "--verify must fail when another enabled vhost shares server_name quizfast.nntz.tech"
+    other_vhost.unlink()
+
+    # Simulate nginx -t exiting 0 with 'conflicting server name' warning
+    fake_nginx = fake_nginx_env["fake_nginx"]
+    fake_nginx.write_text("#!/bin/sh\necho 'nginx: [warn] conflicting server name \"quizfast.nntz.tech\" on 0.0.0.0:443, ignored' >&2\nexit 0\n")
+    make_executable(fake_nginx)
+    res_warn = subprocess.run(["bash", str(SCRIPT_PATH), "--verify"], env=env, capture_output=True, text=True)
+    assert res_warn.returncode != 0, "--verify must fail on nginx -t conflicting server name warning"

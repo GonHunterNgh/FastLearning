@@ -15,8 +15,10 @@ REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 CACHE_AUDIO_DIR="${REPO_DIR}/cache/audio"
 
 # Các đường dẫn đích (có thể ghi đè qua biến môi trường để test không cần root)
+# Mặc định ghi vào quizfast-nntz (vhost chính quizfast.nntz.tech), tránh ghi đè vhost phụ quizfast (sslip.io)
 NGINX_CONF_SRC="${SCRIPT_DIR}/nginx/quizfast.conf"
-NGINX_CONF_DEST="${NGINX_CONF_DEST:-/etc/nginx/sites-available/quizfast}"
+NGINX_CONF_DEST="${NGINX_CONF_DEST:-/etc/nginx/sites-available/quizfast-nntz}"
+NGINX_SITE_NAME="${NGINX_SITE_NAME:-$(basename "${NGINX_CONF_DEST}")}"
 NGINX_SITES_ENABLED="${NGINX_SITES_ENABLED:-/etc/nginx/sites-enabled}"
 NGINX_SNIPPETS_DIR="${NGINX_SNIPPETS_DIR:-/etc/nginx/snippets}"
 NGINX_CONFD_DIR="${NGINX_CONFD_DIR:-/etc/nginx/conf.d}"
@@ -28,7 +30,7 @@ SSL_KEY_PATH="${SSL_KEY_PATH:-/etc/letsencrypt/live/quizfast.nntz.tech/privkey.p
 
 verify_nginx_config() {
     local target_conf=""
-    local enabled_conf="${NGINX_SITES_ENABLED}/quizfast"
+    local enabled_conf="${NGINX_SITES_ENABLED}/${NGINX_SITE_NAME}"
 
     if [ -e "${enabled_conf}" ]; then
         target_conf="${enabled_conf}"
@@ -46,6 +48,27 @@ verify_nginx_config() {
     if ! grep -Eq '^[[:space:]]*proxy_set_header[[:space:]]+CF-Connecting-IP[[:space:]]+"";' "${target_conf}"; then
         echo "❌ Thiếu directive chống spoof: proxy_set_header CF-Connecting-IP \"\"; trong ${target_conf}" >&2
         failed=1
+    fi
+
+    # Phát hiện xung đột server_name với các vhost khác đang bật trong sites-enabled
+    local target_domains=""
+    target_domains="$(grep -Eo '^[[:space:]]*server_name[[:space:]]+[^;]+;' "${target_conf}" | sed -E 's/^[[:space:]]*server_name[[:space:]]+//;s/;$//' | tr -s '[:space:]' '\n' | grep -vE '^(_|\*|$)' | sort -u || true)"
+    if [ -n "${target_domains}" ] && [ -d "${NGINX_SITES_ENABLED}" ]; then
+        local other_vhost=""
+        for other_vhost in "${NGINX_SITES_ENABLED}"/*; do
+            [ -e "${other_vhost}" ] || continue
+            local other_base=""
+            other_base="$(basename "${other_vhost}")"
+            [ "${other_base}" = "${NGINX_SITE_NAME}" ] && continue
+            case "${other_base}" in *.bak.*) continue ;; esac
+            local dom=""
+            for dom in ${target_domains}; do
+                if grep -Eq "^[[:space:]]*server_name[[:space:]]+([^;]*[[:space:]])?${dom//./\\.}([[:space:]]|;)" "${other_vhost}"; then
+                    echo "❌ Xung đột server_name '${dom}': đã tồn tại ở ${other_vhost} và ${target_conf}" >&2
+                    failed=1
+                fi
+            done
+        done
     fi
 
     local include_line=""
@@ -67,8 +90,14 @@ verify_nginx_config() {
     fi
 
     if [ "$(id -u)" -eq 0 ] || [ "${NGINX_BIN}" != "nginx" ]; then
-        if ! "${NGINX_BIN}" -t; then
+        local nginx_t_out=""
+        if ! nginx_t_out="$("${NGINX_BIN}" -t 2>&1)"; then
+            printf '%s\n' "${nginx_t_out}" >&2
             echo "❌ Kiểm tra cú pháp Nginx (${NGINX_BIN} -t) thất bại." >&2
+            failed=1
+        elif printf '%s\n' "${nginx_t_out}" | grep -qi "conflicting server name"; then
+            printf '%s\n' "${nginx_t_out}" >&2
+            echo "❌ Nginx cảnh báo trùng server_name (conflicting server name)!" >&2
             failed=1
         fi
     else
@@ -115,7 +144,7 @@ rollback() {
     else
         echo "🧹 Cài đặt mới thất bại: dọn dẹp file cấu hình chưa hoàn tất..."
         rm -f "$NGINX_CONF_DEST"
-        rm -f "${NGINX_SITES_ENABLED}/quizfast"
+        rm -f "${NGINX_SITES_ENABLED}/${NGINX_SITE_NAME}"
     fi
 
     # Khôi phục default site nếu đã bị tạm gỡ
@@ -179,7 +208,7 @@ sed \
 
 # 6. Kích hoạt site trong sites-enabled
 mkdir -p "${NGINX_SITES_ENABLED}"
-ln -sf "${NGINX_CONF_DEST}" "${NGINX_SITES_ENABLED}/quizfast"
+ln -sf "${NGINX_CONF_DEST}" "${NGINX_SITES_ENABLED}/${NGINX_SITE_NAME}"
 
 # Gỡ bỏ site default nếu có xung đột port 80 (tạm sao lưu để restore nếu rollback)
 if [ -f "${NGINX_SITES_ENABLED}/default" ] || [ -L "${NGINX_SITES_ENABLED}/default" ]; then
