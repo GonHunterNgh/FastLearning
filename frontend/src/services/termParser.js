@@ -318,8 +318,6 @@ export function parseDefinitionContent(rawDef, term = '') {
   };
 }
 
-export const cleanChineseText = removeChineseCharacters;
-
 export const parseCardContent = parseCardTerm;
 
 /**

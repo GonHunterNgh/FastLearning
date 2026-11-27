@@ -22,13 +22,3 @@ test('useBatchFillJob exports stable subscriber hook interface', async () => {
   assert.equal(validateBatchTarget('set-1', { setId: 'set-2' }), false, 'Different setId must be invalid');
   assert.equal(validateBatchTarget('set-1', null), false, 'Null job must be invalid');
 });
-
-test('audioPrefetchCoordinator exports coordinator with single-thread worker protection', async () => {
-  const { audioPrefetchCoordinator } = await import('../src/services/audioPrefetchCoordinator.js');
-
-  assert.ok(audioPrefetchCoordinator, 'audioPrefetchCoordinator must exist');
-  assert.equal(typeof audioPrefetchCoordinator.onCardChange, 'function');
-  assert.equal(typeof audioPrefetchCoordinator.setCards, 'function');
-  assert.equal(typeof audioPrefetchCoordinator.prefetchRecentSets, 'function');
-  assert.equal(typeof audioPrefetchCoordinator.isWorkerAvailable, 'function');
-});

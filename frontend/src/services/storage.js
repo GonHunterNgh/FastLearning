@@ -243,43 +243,8 @@ export function markHelpSeen() {
   }
 }
 
-export const BT18_IPA_MAP = {
-  "adapt (v)\nThis movie was adapted from a famous novel.": "/əˈdæpt/",
-  "amusement (n)\nThe children watched the clown with great amusement.": "/əmˈjuzmənt/",
-  "be inclined to do something\nShe is inclined to believe his excuses.": "/bi ˌɪnˈklaɪnd tɪ du ˈsəmθɪŋ/",
-  "be named after something/somebody\nThe school was named after a famous writer.": "/bi neɪmd ˈæftər ˈsəmθɪŋ ˈsəmˌbɑdi/",
-  "be supposed to do something\nYou are supposed to finish your homework before class.": "/bi səˈpoʊzd tɪ du ˈsəmθɪŋ/",
-  "campaigning (n)\nHis campaigning for animal rights attracted many supporters.": "/kæmˈpeɪnɪŋ/",
-  "company (n)\nHe joined a company of actors and traveled across the country.": "/ˈkəmpəˌni/",
-  "cover (v)\nThe book covers many topics about history.": "/ˈkəvər/",
-  "debtor (n)\nThe debtor must pay back the money within a month.": "/ˈdɛtər/",
-  "draw on something (phrasal v)\nShe drew on her experience to solve the problem.": "/drɔ ɔn ˈsəmθɪŋ/",
-  "fall asleep (v)\nI fell asleep while watching TV.": "/fɔl əsˈlip/",
-  "find out (v)\nI found out the truth about the accident.": "/faɪnd aʊt/",
-  "for the moment\nLet's stay here for the moment and decide later.": "/fər ðə ˈmoʊmənt/",
-  "fortune (n)\nHe made a fortune from his business.": "/ˈfɔrʧən/",
-  "guardian (n)\nHer uncle is her legal guardian.": "/ˈgɑrdiən/",
-  "heroine (n)\nThe heroine of the story is a brave young girl.": "/ˈhɛroʊən/",
-  "household (n)\nThere are four people in my household.": "/ˈhaʊsˌhoʊld/",
-  "inherit (v)\nHe inherited a house from his grandfather.": "/ˌɪnˈhɛrət/",
-  "lead-in (n)\nThe teacher gave a short lead-in before starting the lesson.": "/lɛd ɪn/",
-  "medical condition (n)\nHe has a serious medical condition.": "/ˈmɛdɪkəl kənˈdɪʃən/",
-  "nor\nEmma doesn't like parties, nor does she enjoy crowds.": "/nɔr/",
-  "presumably (adv)\nPresumably, he will come to the meeting.": "/prɪˈzuməbli/",
-  "publicise (v)\nThey publicised the event on social media.": "/ˈpəblɪˌsaɪz/",
-  "put somebody in charge of something\nThey put John in charge of the project.": "/pʊt ˈsəmˌbɑdi ɪn ʧɑrʤ əv ˈsəmθɪŋ/",
-  "quotation (n)\nShe included a quotation from Shakespeare in her essay.": "/kwoʊˈteɪʃən/",
-  "reform (n)\nThe government introduced new education reforms.": "/rɪˈfɔrm/",
-  "satire (n)\nThe book is a satire about politics.": "/ˈsæˌtaɪər/",
-  "selfishness (n)\nHis selfishness made him lose many friends.": "/ˈsɛlfɪʃnəs/",
-  "straight away\nCall me straight away if you need help.": "/streɪt əˈweɪ/",
-  "touring (adj - đứng trước n)\nThe touring musicians will perform in five cities.": "/ˈtʊrɪŋ/"
-};
-
 import { DEFAULT_GUEST_SETS, ALL_TEST_SETS, KOKORO_TRIAL_SET } from './defaultSetsData.js';
 export { DEFAULT_GUEST_SETS, ALL_TEST_SETS, KOKORO_TRIAL_SET };
-
-export const DEFAULT_INITIAL_SETS = DEFAULT_GUEST_SETS;
 
 export function getSets(userId = null) {
   try {
@@ -707,92 +672,12 @@ export function setActiveStudyMode(mode) {
   }
 }
 
-export function getSetTestProgress(set) {
-  if (!set || !Array.isArray(set.cards) || set.cards.length === 0) {
-    return {
-      testedCount: 0,
-      masteredCount: 0,
-      unmasteredCount: 0,
-      totalCount: 0,
-      state: 'untested',
-    };
-  }
-
-  const cards = set.cards;
-  const masteredCount = cards.filter((c) => c.testStatus === 'mastered').length;
-  const unmasteredCount = cards.filter((c) => c.testStatus === 'learning').length;
-  const testedCount = masteredCount + unmasteredCount;
-  const totalCount = cards.length;
-
-  let state = 'untested';
-  if (testedCount === 0) {
-    state = 'untested';
-  } else if (testedCount < totalCount) {
-    state = 'in_progress';
-  } else {
-    state = 'completed';
-  }
-
-  return {
-    testedCount,
-    masteredCount,
-    unmasteredCount,
-    totalCount,
-    state,
-  };
-}
-
-export function updateCardTestStatus(sets, setId, cardId, status) {
-  const updatedSets = sets.map((s) => {
-    if (s.id !== setId) return s;
-    const updatedCards = s.cards.map((c) =>
-      c.id === cardId ? { ...c, testStatus: status } : c
-    );
-    return { ...s, cards: updatedCards };
-  });
-  scheduleSaveSets(updatedSets);
-  return updatedSets;
-}
-
-export function resetSetTestStatus(sets, setId) {
-  const updatedSets = sets.map((s) => {
-    if (s.id !== setId) return s;
-    const updatedCards = s.cards.map((c) => ({
-      ...c,
-      testStatus: 'untested',
-    }));
-    return { ...s, cards: updatedCards };
-  });
-  scheduleSaveSets(updatedSets);
-  return updatedSets;
-}
-
 export function updateCardSRS(sets, setId, cardId, srsData) {
   const updatedSets = sets.map((s) => {
     if (s.id !== setId) return s;
     const updatedCards = s.cards.map((c) =>
       c.id === cardId ? { ...c, srs: srsData } : c
     );
-    return { ...s, cards: updatedCards };
-  });
-  scheduleSaveSets(updatedSets);
-  return updatedSets;
-}
-
-export function resetSetSRS(sets, setId, defaultTodayStr) {
-  const updatedSets = sets.map((s) => {
-    if (s.id !== setId) return s;
-    const today = defaultTodayStr || new Date().toISOString().split('T')[0];
-    const updatedCards = s.cards.map((c) => ({
-      ...c,
-      srs: {
-        interval: 0,
-        repetition: 0,
-        easeFactor: 2.5,
-        dueDate: today,
-        state: 'new',
-      },
-    }));
     return { ...s, cards: updatedCards };
   });
   scheduleSaveSets(updatedSets);

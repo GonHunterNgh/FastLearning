@@ -18,10 +18,9 @@ function _readCurrentToken() {
   }
 }
 
-// Memo response AI: gõ pause rồi quay lại từ cũ / bộ từ cũ không gọi API thêm lần nữa
+// Memo response AI: gõ pause rồi quay lại từ cũ không gọi API thêm lần nữa
 const suggestWordMemo = createLruCache(100);
-const enrichWordsMemo = createLruCache(50);
-// Ký tự NUL tách phần từ/bộ từ khỏi model + api key trong memo key (không thể trùng nội dung do NUL không xuất hiện trong text user)
+// Ký tự NUL tách phần từ khỏi model + api key trong memo key (không thể trùng nội dung do NUL không xuất hiện trong text user)
 const AI_MEMO_SEP = String.fromCharCode(0);
 
 // Gắn Bearer token (nếu người dùng đã đăng nhập) cho các request API
@@ -78,47 +77,6 @@ export function stopAudio() {
 
 export function playAudio(rawText, customOptions = {}) {
   return audioEngine.play(rawText, customOptions);
-}
-
-export function prefetchAudioBatch(rawWords, customOptions = {}) {
-  return audioEngine.prefetchAudioBatch(rawWords, customOptions);
-}
-
-export function getOrCreateAudioContext() {
-  return audioEngine.getOrCreateAudioContext();
-}
-
-
-
-export async function enrichWords(words, customApiKey = null, customModel = null) {
-  const settings = getAppSettings();
-  const apiKey = customApiKey || settings.groqApiKey || settings.opencodeApiKey || null;
-  const model = customModel || settings.groqModel || settings.opencodeModel || 'llama-3.3-70b-versatile';
-
-  const memoKey = words.map((w) => String(w).trim().toLowerCase()).join('|')
-    + AI_MEMO_SEP + model + AI_MEMO_SEP + (apiKey ?? '');
-  if (enrichWordsMemo.has(memoKey)) return enrichWordsMemo.get(memoKey);
-
-  const response = await fetch('/api/ai/enrich', {
-    method: 'POST',
-    headers: authHeaders(),
-    body: JSON.stringify({
-      words,
-      api_key: apiKey,
-      groq_api_key: apiKey,
-      model,
-    }),
-  });
-
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({ detail: 'Lỗi khi kết nối Trợ lý AI' }));
-    throw new Error(err.detail || `Lỗi AI (${response.status})`);
-  }
-
-  const data = await response.json();
-  const cards = data.cards || [];
-  enrichWordsMemo.set(memoKey, cards);
-  return cards;
 }
 
 export async function enqueueQuizletImport(url, autoIpa = true, folderId = null, signal = null, bypassCache = false) {

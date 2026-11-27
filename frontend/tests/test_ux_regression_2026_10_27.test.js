@@ -48,14 +48,14 @@ test('Regression A2 & B2: QuizMode.jsx so sánh isSelected strictly theo id và 
   assert.ok(src.includes('position: \'sticky\''), 'Nút Câu tiếp theo phải sticky ở đáy');
 });
 
-test('Regression A3 & A4: AuthModal.jsx không mâu thuẫn và có toast chào mừng', () => {
+test('Regression A3 & A4: AuthModal.jsx đã gỡ bỏ và landing page xử lý đăng nhập/đăng ký', () => {
   const authPath = path.join(ROOT, 'src/components/AuthModal.jsx');
-  const src = fs.readFileSync(authPath, 'utf-8');
+  assert.equal(fs.existsSync(authPath), false, 'AuthModal.jsx cũ phải được gỡ bỏ khỏi codebase');
 
-  // Dòng vàng chỉ render khi không có mã mời hợp lệ
-  assert.ok(src.includes("!inviteCode.trim()"), 'Dòng thông báo vàng chỉ hiện khi chưa nhập mã mời');
-  assert.ok(src.includes("toast(`Đăng nhập thành công!"), 'Phải có toast khi đăng nhập thành công');
-  assert.ok(src.includes("toast(`Đăng ký thành công!"), 'Phải có toast khi đăng ký thành công');
+  const landingPath = path.join(ROOT, 'public/landing-quizfast-public.html');
+  const landingHtml = fs.readFileSync(landingPath, 'utf-8');
+  assert.ok(landingHtml.includes('Đăng nhập thành công!'), 'Landing page phải có thông báo đăng nhập thành công');
+  assert.ok(landingHtml.includes('Đăng ký thành công!'), 'Landing page phải có thông báo đăng ký thành công');
 });
 
 test('Regression A5 & A6: LearnMode.jsx có nhãn chữ nút thuộc, toast shuffle, loa cả 2 mặt và nút thoát Focus', () => {

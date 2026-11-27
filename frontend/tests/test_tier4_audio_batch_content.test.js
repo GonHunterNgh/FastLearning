@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MAX_PHASE3_CARDS } from '../src/services/audioEngine.js';
-import { IGGY_PR9_VERIFY_SET } from '../src/services/defaultSetsData.js';
+import { ALL_TEST_SETS } from '../src/services/defaultSetsData.js';
+const IGGY_PR9_VERIFY_SET = ALL_TEST_SETS.find((s) => s.id === 'set-iggy-pr9-verify');
 import { runBatchFillExamples, MAX_ITEMS_PER_REQUEST, APPLY_CHUNK_SIZE } from '../src/services/batchExampleRunner.js';
 
 const __filename = fileURLToPath(import.meta.url);

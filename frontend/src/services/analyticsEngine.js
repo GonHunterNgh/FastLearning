@@ -39,7 +39,7 @@ export function recordDailyActivity(cardsCount = 1, options = {}) {
 /**
  * Lấy lịch sử hoạt động hàng ngày từ localStorage
  */
-export function getDailyActivityHistory() {
+function getDailyActivityHistory() {
   try {
     const raw = localStorage.getItem(ACTIVITY_STORAGE_KEY);
     return raw ? JSON.parse(raw) : {};
