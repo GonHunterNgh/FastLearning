@@ -451,6 +451,7 @@ test('useCardCrudActions.handleDeleteSet reads latest setsRef/foldersRef after c
     setActiveId: () => {},
     setActiveFolderId: () => {},
     updateSets: async (next) => {
+      setsRef.current = next;
       updatedSetsArg = next;
       return true;
     },
@@ -532,4 +533,104 @@ test('useCardCrudActions.handleDeleteSet reads latest foldersRef/setsRef after a
   assert.equal(savedFoldersArg.length, 2, 'concurrent folder f2 must not disappear');
   assert.deepEqual(savedFoldersArg[0].setIds, ['b'], 'concurrently assigned set b must remain in f1');
   assert.deepEqual(foldersRef.current[1].setIds, ['b']);
+});
+
+test('useCardCrudActions.handleDeleteSet re-persists when targetSet reappears in setsRef during await updateSets', async () => {
+  env.localStorage.clear();
+  const initialSets = [{ id: 'a', title: 'Set A', cards: [] }];
+  const initialFolders = [{ id: 'f1', name: 'Folder 1', setIds: ['a'] }];
+  const setsRef = { current: initialSets };
+  const foldersRef = { current: initialFolders };
+
+  let releaseFirstUpdate;
+  let savedFoldersArg = null;
+  const updateCalls = [];
+
+  const mounted = mountHook(modCardCrud.useCardCrudActions, {
+    activeSet: initialSets[0],
+    sets: initialSets,
+    setsRef,
+    folders: initialFolders,
+    foldersRef,
+    activeSetId: 'a',
+    setActiveId: () => {},
+    setActiveFolderId: () => {},
+    updateSets: (next) => {
+      updateCalls.push(next.map((s) => s.id));
+      setsRef.current = next;
+      if (updateCalls.length === 1) {
+        return new Promise((resolve) => {
+          releaseFirstUpdate = resolve;
+        });
+      }
+      return Promise.resolve(true);
+    },
+    updateFolders: () => {},
+    setFolders: (next) => {
+      savedFoldersArg = next;
+    },
+    currentUser: null,
+    confirmDialog: async () => true,
+  });
+
+  const deletePromise = mounted.result.handleDeleteSet('a');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(typeof releaseFirstUpdate, 'function');
+
+  // Concurrent sync re-introduces 'a' alongside new set 'b' while awaiting persistence
+  setsRef.current = [
+    { id: 'a', title: 'Set A', cards: [] },
+    { id: 'b', title: 'Set B', cards: [] },
+  ];
+  foldersRef.current = [{ id: 'f1', name: 'Folder 1', setIds: ['a', 'b'] }];
+
+  releaseFirstUpdate(true);
+  const ok = await deletePromise;
+
+  assert.equal(ok, true);
+  assert.deepEqual(updateCalls, [[], ['b']]);
+  assert.deepEqual(setsRef.current.map((s) => s.id), ['b']);
+  assert.deepEqual(savedFoldersArg[0].setIds, ['b']);
+  assert.deepEqual(foldersRef.current[0].setIds, ['b']);
+});
+
+test('useCardCrudActions.handleDeleteSet aborts cleanly without mutating folders if targetSet keeps reappearing', async () => {
+  env.localStorage.clear();
+  const initialSets = [{ id: 'a', title: 'Set A', cards: [] }];
+  const initialFolders = [{ id: 'f1', name: 'Folder 1', setIds: ['a'] }];
+  const setsRef = { current: initialSets };
+  const foldersRef = { current: initialFolders };
+
+  let updateCalls = 0;
+  let setFoldersCalls = 0;
+
+  const mounted = mountHook(modCardCrud.useCardCrudActions, {
+    activeSet: initialSets[0],
+    sets: initialSets,
+    setsRef,
+    folders: initialFolders,
+    foldersRef,
+    activeSetId: 'a',
+    setActiveId: () => {},
+    setActiveFolderId: () => {},
+    updateSets: async () => {
+      updateCalls += 1;
+      // Simulate external sync constantly re-inserting targetSet 'a'
+      setsRef.current = [{ id: 'a', title: 'Set A', cards: [] }];
+      return true;
+    },
+    updateFolders: () => {},
+    setFolders: () => {
+      setFoldersCalls += 1;
+    },
+    currentUser: null,
+    confirmDialog: async () => true,
+  });
+
+  const ok = await mounted.result.handleDeleteSet('a');
+
+  assert.equal(ok, false);
+  assert.equal(updateCalls, 3);
+  assert.equal(setFoldersCalls, 0);
+  assert.deepEqual(foldersRef.current[0].setIds, ['a']);
 });

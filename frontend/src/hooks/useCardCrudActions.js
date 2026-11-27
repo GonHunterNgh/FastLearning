@@ -129,13 +129,26 @@ export function useCardCrudActions({
     });
     if (!ok) return false;
 
-    const latestSets = setsRef?.current || sets;
-    const remainingSets = latestSets.filter((s) => s.id !== targetSet.id);
-
+    let remainingSets = (setsRef?.current || sets).filter((s) => s.id !== targetSet.id);
     if (!(await updateSets(remainingSets))) return false;
 
+    // If a concurrent sync/import re-introduced targetSet while awaiting persistence,
+    // re-filter and re-persist (bounded) so local state, storage, and syncUserData stay aligned.
+    for (
+      let attempt = 0;
+      attempt < 2 && Array.isArray(setsRef?.current) && setsRef.current.some((s) => s.id === targetSet.id);
+      attempt += 1
+    ) {
+      remainingSets = setsRef.current.filter((s) => s.id !== targetSet.id);
+      if (!(await updateSets(remainingSets))) return false;
+    }
+
+    if (Array.isArray(setsRef?.current) && setsRef.current.some((s) => s.id === targetSet.id)) {
+      return false;
+    }
+
     const latestFolders = foldersRef?.current || folders;
-    const finalSets = (setsRef?.current || remainingSets).filter((s) => s.id !== targetSet.id);
+    const finalSets = setsRef?.current || remainingSets;
     const updatedFolders = latestFolders.map((f) => ({
       ...f,
       setIds: Array.isArray(f.setIds) ? f.setIds.filter((id) => id !== targetSet.id) : [],
