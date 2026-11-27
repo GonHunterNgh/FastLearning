@@ -429,3 +429,57 @@ test('useBackgroundImportQueue clears polling interval on unmount and aborts bat
     globalThis.clearInterval = origClearInterval;
   }
 });
+
+test('useCardCrudActions.handleDeleteSet reads latest setsRef/foldersRef after confirmDialog to prevent data loss', async () => {
+  env.localStorage.clear();
+  const initialSets = [{ id: 'a', title: 'Set A', cards: [] }];
+  const initialFolders = [{ id: 'f1', name: 'Folder 1', setIds: ['a'] }];
+  const setsRef = { current: initialSets };
+  const foldersRef = { current: initialFolders };
+
+  let releaseConfirm;
+  let updatedSetsArg = null;
+  let setFoldersArg = null;
+
+  const mounted = mountHook(modCardCrud.useCardCrudActions, {
+    activeSet: initialSets[0],
+    sets: initialSets,
+    setsRef,
+    folders: initialFolders,
+    foldersRef,
+    activeSetId: 'a',
+    setActiveId: () => {},
+    setActiveFolderId: () => {},
+    updateSets: async (next) => {
+      updatedSetsArg = next;
+      return true;
+    },
+    updateFolders: () => {},
+    setFolders: (next) => {
+      setFoldersArg = next;
+    },
+    currentUser: null,
+    confirmDialog: () => new Promise((resolve) => {
+      releaseConfirm = resolve;
+    }),
+  });
+
+  const deletePromise = mounted.result.handleDeleteSet('a');
+  assert.equal(typeof releaseConfirm, 'function');
+
+  // Simulate concurrent background import adding set 'b' while delete dialog is open
+  setsRef.current = [...initialSets, { id: 'b', title: 'Set B', cards: [] }];
+  foldersRef.current = [{ id: 'f1', name: 'Folder 1', setIds: ['a', 'b'] }];
+
+  releaseConfirm(true);
+  const ok = await deletePromise;
+
+  assert.equal(ok, true);
+  assert.deepEqual(
+    updatedSetsArg.map((s) => s.id),
+    ['b'],
+    'handleDeleteSet must preserve concurrently added set b from setsRef.current',
+  );
+  assert.deepEqual(setFoldersArg[0].setIds, ['b']);
+  assert.deepEqual(foldersRef.current[0].setIds, ['b']);
+});

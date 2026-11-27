@@ -114,7 +114,8 @@ export function useCardCrudActions({
   }, [updateSets, updateFolders, setsRef, foldersRef, setActiveId, setActiveFolderId]);
 
   const handleDeleteSet = async (setId) => {
-    const targetSet = sets.find((s) => s.id === setId) || (activeSet?.id === setId ? activeSet : null);
+    const preConfirmSets = setsRef?.current || sets;
+    const targetSet = preConfirmSets.find((s) => s.id === setId) || (activeSet?.id === setId ? activeSet : null);
     if (!targetSet) return false;
     const isGuestDefault = DEFAULT_GUEST_SETS.some((s) => s.id === targetSet.id);
     const confirmMsg = isGuestDefault
@@ -128,8 +129,10 @@ export function useCardCrudActions({
     });
     if (!ok) return false;
 
-    const remainingSets = sets.filter((s) => s.id !== targetSet.id);
-    const updatedFolders = folders.map((f) => ({
+    const latestSets = setsRef?.current || sets;
+    const latestFolders = foldersRef?.current || folders;
+    const remainingSets = latestSets.filter((s) => s.id !== targetSet.id);
+    const updatedFolders = latestFolders.map((f) => ({
       ...f,
       setIds: Array.isArray(f.setIds) ? f.setIds.filter((id) => id !== targetSet.id) : [],
     }));
@@ -140,6 +143,7 @@ export function useCardCrudActions({
     } catch {}
 
     if (!(await updateSets(remainingSets))) return false;
+    if (foldersRef) foldersRef.current = updatedFolders;
     setFolders(updatedFolders);
     saveFolders(updatedFolders);
     if (currentUser) {
