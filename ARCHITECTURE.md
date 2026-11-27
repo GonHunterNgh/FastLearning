@@ -122,10 +122,8 @@ graph TD
 │   │   ├── default_library.py             # Mô đun thành phần hệ thống
 │   │   ├── dictionary_service.py          # Tra cứu từ điển và phát âm phụ trợ
 │   │   ├── email_service.py               # Gửi email duyệt thành viên & thông báo qua Brevo SMTP
-│   │   ├── image_service.py               # Upload & xử lý ảnh chụp màn hình báo lỗi
 │   │   ├── import_queue.py                # Hàng đợi cào dữ liệu chạy ngầm kèm per-caller concurrency cap
 │   │   ├── llm_router.py                  # Router LLM và Cost Guard bảo vệ ngân sách
-│   │   ├── local_tts_service.py           # Dịch vụ phát âm cục bộ tích hợp offline
 │   │   ├── phonetics_service.py           # Tự động tạo phiên âm quốc tế IPA qua CMUdict in-memory
 │   │   ├── quizlet_scraper.py             # Cào Quizlet: urllib thử nhanh -> Playwright headless trích xuất __NEXT_DATA__
 │   │   ├── render_queue.py                # Quản lý hàng đợi render farm âm thanh
@@ -153,7 +151,6 @@ graph TD
 │       │   ├── AdminModal.jsx                 # Bảng điều khiển Quản trị: Quản lý học viên, Duyệt tài khoản, Lịch học
 │       │   ├── AdminWorkspace.jsx             # Workspace quản trị toàn màn hình
 │       │   ├── AnalyticsModal.jsx             # Biểu đồ năng suất học tập & 30-day heatmap
-│       │   ├── AuthModal.jsx                  # Modal Đăng nhập / Đăng ký tài khoản học viên / Logout
 │       │   ├── BackgroundImportWidget.jsx     # Widget thông báo tiến độ nhập Quizlet chạy ngầm
 │       │   ├── BatchFillModal.jsx             # Modal tự động bổ sung câu ví dụ và phiên âm hàng loạt
 │       │   ├── Card3DContainer.jsx            # Container thẻ 3D lật mặt trước/sau và hiệu ứng chuyển cảnh
@@ -177,7 +174,6 @@ graph TD
 │       │   ├── LobbyDeckSelector.jsx          # Lobby chọn bộ từ vựng trước khi vào chơi mini-game
 │       │   ├── MatchMode.jsx                  # Mini-game Ghép thẻ (Match Game) có 4-card guard & dedup
 │       │   ├── ModeNavigation.jsx             # Segmented Switcher 4 chế độ: Học & Ôn tập, Ghép thẻ, Chính tả, Trắc nghiệm
-│       │   ├── PrivacyModal.jsx               # Chính sách bảo mật và điều khoản dịch vụ
 │       │   ├── QuizMode.jsx                   # Mini-game Trắc nghiệm 4 phương án lựa chọn có 4-card guard
 │       │   ├── ReminderOnboardingModal.jsx    # Modal xin quyền thông báo Web Push
 │       │   ├── SRSFeedbackBar.jsx             # Thanh đánh giá mức độ ghi nhớ SRS (Dễ, Vừa, Khó, Quên)
@@ -191,18 +187,21 @@ graph TD
 │       │   ├── VoiceOnboardingModal.jsx       # Modal hướng dẫn và lựa chọn giọng đọc AI
 │       │
 │       ├── hooks/                     # Custom React Hooks
+│       │   ├── useBackgroundImportQueue.js    # Mô đun thành phần hệ thống
 │       │   ├── useBatchFillJob.js             # Mô đun thành phần hệ thống
+│       │   ├── useCardCrudActions.js          # Mô đun thành phần hệ thống
+│       │   ├── useDailyQuotaPlan.js           # Mô đun thành phần hệ thống
+│       │   ├── useFolderActions.js            # Mô đun thành phần hệ thống
+│       │   ├── useGlobalShortcuts.js          # Mô đun thành phần hệ thống
 │       │   ├── useModalGuards.js              # Mô đun thành phần hệ thống
+│       │   ├── usePendingApproval.js          # Mô đun thành phần hệ thống
 │       │   ├── useStudySession.js             # Mô đun thành phần hệ thống
-│       │   ├── useStudySessionCoordinator.js  # Mô đun thành phần hệ thống
-│       │   ├── useSyncCoordinator.js          # Mô đun thành phần hệ thống
 │       │
 │       └── services/                  # Business Logic & Client Services (Frontend)
 │           ├── analyticsEngine.js             # Đo lường thời gian học, số lượt lật thẻ và độ chính xác
 │           ├── api.js                         # Gọi REST API Backend: TTS stream, cào Quizlet, feedback, schedules
 │           ├── audioEngine.js                 # Quản lý phát âm, audio priming, WebAudio pipeline
 │           ├── audioPlayerEngine.js           # Trình phát âm thanh độc lập với kiểm soát luồng
-│           ├── audioPrefetchCoordinator.js    # Mô đun thành phần hệ thống
 │           ├── audioPrefetchManager.js        # Quản lý chiến lược tải trước âm thanh thông minh
 │           ├── auth.js                        # Quản lý phiên đăng nhập: JWT, localStorage, Token revocation
 │           ├── batchExampleRunner.js          # Xử lý hàng loạt bổ sung câu ví dụ chạy nền
@@ -222,10 +221,8 @@ graph TD
 │           ├── localAudioStorage.js           # Bộ nhớ IndexedDB lưu audio Kokoro on-device có LRU eviction
 │           ├── lruCache.js                    # Cache LRU 60 phần tử cho Blob URL
 │           ├── matchEngine.js                 # Thuật toán sinh cặp thẻ & tính điểm mini-game Ghép thẻ
-│           ├── navAffordance.js               # Mô đun thành phần hệ thống
 │           ├── notificationService.js         # Dịch vụ gửi thông báo in-app và push
 │           ├── parallelModelDownloader.js     # Tải song song đa luồng tệp trọng số ONNX Kokoro
-│           ├── prefetchWords.js               # Tải trước âm thanh từ tiếp theo theo hàng đợi ưu tiên
 │           ├── pushNotification.js            # Quản lý đăng ký Service Worker và Web Push VAPID
 │           ├── quizEngine.js                  # Thuật toán sinh câu hỏi trắc nghiệm và phương án nhiễu
 │           ├── spellingEngine.js              # Thuật toán kiểm tra lỗi gõ và chuẩn hóa dấu câu
