@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
 Hermes QA Tester Bridge for Antigravity & OpenCode
-- Uses Hermes CLI (default: stepfun/step-3.7-flash:free on Nous Portal)
+- Uses Hermes CLI (default: xingchi / gpt-6.1-sol with --reasoning max)
 - Audits Git Diffs, target files, acceptance criteria, and edge-cases
 - Outputs structured markdown report to reports/hermes_tester_log.md
 """
 
 import sys
 import os
+import re
 import json
 import argparse
 import shutil
@@ -15,29 +16,74 @@ import subprocess
 from datetime import datetime
 
 HERMES_BIN = shutil.which("hermes") or os.path.expanduser("~/.local/bin/hermes")
-DEFAULT_MODEL = os.environ.get("HERMES_TESTER_MODEL", "poolside/laguna-s-2.1:free")
-FALLBACK_MODELS = [
-    "stepfun/step-3.7-flash:free",
-    "poolside/laguna-xs-2.1:free"
+DEFAULT_PROVIDER = os.environ.get("HERMES_TESTER_PROVIDER", "xingchi")
+DEFAULT_MODEL = os.environ.get("HERMES_TESTER_MODEL", "gpt-6.1-sol")
+DEFAULT_REASONING = os.environ.get("HERMES_TESTER_REASONING", "max")
+FALLBACK_TARGETS = [
+    ("nous", "upstage/solar-mini4:free"),
+    ("nous", "poolside/laguna-s-2.1:free"),
+    ("nous", "stepfun/step-3.7-flash:free"),
 ]
 
-def run_hermes_cli(prompt: str, model: str = DEFAULT_MODEL, timeout: int = 50) -> tuple:
-    # 1. Primary path: Hermes CLI on Nous Portal (Prioritized)
-    if os.path.exists(HERMES_BIN):
-        models_to_try = [model]
-        for fb in FALLBACK_MODELS:
-            if fb not in models_to_try:
-                models_to_try.append(fb)
 
-        for target_model in models_to_try:
-            cmd = [HERMES_BIN, "-m", target_model, "--safe-mode", "-z", prompt]
+def _clean_hermes_output(text: str) -> str:
+    return re.sub(r"\n+session_id:\s*\S+\s*$", "", text.strip()).strip()
+
+
+def run_hermes_cli(
+    prompt: str,
+    model: str = DEFAULT_MODEL,
+    provider: str = DEFAULT_PROVIDER,
+    reasoning: str = DEFAULT_REASONING,
+    timeout: int = 240,
+) -> tuple:
+    # 1. Primary path: Hermes CLI (`hermes chat -Q --oneshot`) with xingchi/gpt-6.1-sol (thinking max)
+    if os.path.exists(HERMES_BIN):
+        targets_to_try = [(provider, model)]
+        for fb in FALLBACK_TARGETS:
+            if fb not in targets_to_try:
+                targets_to_try.append(fb)
+
+        for target_provider, target_model in targets_to_try:
+            cmd = [
+                HERMES_BIN,
+                "chat",
+                "--provider",
+                target_provider,
+                "-m",
+                target_model,
+                "--reasoning",
+                reasoning,
+                "-t",
+                "",
+                "--max-turns",
+                "2",
+                "-Q",
+                "--oneshot",
+                "-q",
+                prompt,
+            ]
             try:
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-                output = res.stdout.strip()
-                if res.returncode == 0 and output:
-                    err_indicators = ["Error from provider:", "APIError:", "RateLimitError:", "Fair-share limit reached", "AuthenticationError:"]
+                res = subprocess.run(
+                    cmd,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                )
+                output = _clean_hermes_output(res.stdout)
+                if output and res.returncode in (0, 1):
+                    err_indicators = [
+                        "Error from provider:",
+                        "APIError:",
+                        "RateLimitError:",
+                        "Fair-share limit reached",
+                        "AuthenticationError:",
+                        "Hermes couldn't confirm how this turn ended",
+                        "Primary auth failed",
+                    ]
                     if not any(err in output for err in err_indicators):
-                        return output, target_model
+                        return output, f"{target_provider}/{target_model} (reasoning={reasoning})"
                 if res.stderr and not output:
                     output = res.stderr.strip()
             except subprocess.TimeoutExpired:
@@ -103,10 +149,10 @@ def run_test_audit(
         prompt_parts.append(f"\n### [TEST COMMAND & OUTPUT]:\n{test_command}")
 
     prompt_parts.append(
-        "\nDeliver your QA evaluation directly:\n"
-        "- Keep thinking brief (< 200 words).\n"
-        "- Verify boundary and edge cases for each criterion.\n"
-        "- Conclude with your explicit verdict line: 'STATUS: PASSED' or 'STATUS: FAILED' followed by brief explanation."
+        "\nDeliver your QA & Edge-Case evaluation directly:\n"
+        "- Hunt aggressively for boundary/edge cases, null/empty/unicode inputs, race conditions, stale state, and regression risks.\n"
+        "- Flag any missing unit/integration tests for changed paths.\n"
+        "- Conclude with your explicit verdict line: 'STATUS: PASSED' or 'STATUS: FAILED' followed by concise, actionable findings."
     )
 
     full_prompt = "\n".join(prompt_parts)
