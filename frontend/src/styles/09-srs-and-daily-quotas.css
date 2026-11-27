@@ -164,64 +164,6 @@
 /* ========================================================================= */
 /* STUDENT PREVIEW BANNER (WHEN ADMIN SWITCHES TO STUDENT VIEW)              */
 /* ========================================================================= */
-.admin-student-preview-banner {
-  background: linear-gradient(135deg, rgba(66, 85, 255, 0.15) 0%, rgba(16, 185, 129, 0.15) 100%);
-  border: 1px solid rgba(66, 85, 255, 0.4);
-  border-radius: var(--radius-lg);
-  padding: 12px 18px;
-  margin-bottom: 20px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
-  animation: slideDown 0.25s ease-out;
-}
-
-.preview-banner-content {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
-.preview-badge-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.preview-badge {
-  background: #10b981;
-  color: #000000;
-  font-size: 10px;
-  font-weight: 800;
-  padding: 3px 8px;
-  border-radius: 6px;
-  letter-spacing: 0.5px;
-}
-
-.preview-text {
-  font-size: 13px;
-  color: var(--text-primary);
-  font-weight: 500;
-}
-
-.btn-return-admin {
-  background: #10b981 !important;
-  color: #000000 !important;
-  font-weight: 800 !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 6px !important;
-  padding: 6px 14px !important;
-  border-radius: 8px !important;
-  transition: all 0.2s ease !important;
-}
-
-.btn-return-admin:hover {
-  background: #059669 !important;
-  color: #ffffff !important;
-  transform: translateY(-1px);
-}
 
 /* ========================================================================= */
 /* TAB 5: ADMIN REPORTS & ANALYTICS STYLES                                   */
@@ -791,16 +733,6 @@
 
   .feedback-cards-grid {
     grid-template-columns: 1fr;
-  }
-
-  .preview-banner-content {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .btn-return-admin {
-    width: 100%;
-    justify-content: center;
   }
 
   .report-summary-grid {

@@ -178,23 +178,6 @@
   color: var(--accent-blue);
 }
 
-.quizlet-jump-more-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  padding: 4px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.quizlet-jump-more-btn:hover {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-}
-
 .quizlet-jump-progress-wrap {
   display: flex;
   flex-direction: column;
@@ -248,81 +231,6 @@
 }
 
 /* Decorative Flashcard Illustration on Right of Jump Card (Ảnh 1) */
-.quizlet-jump-art {
-  width: 170px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-  cursor: pointer;
-  margin: -10px -10px -22px 0;
-}
-
-.quizlet-art-backdrop {
-  width: 162px;
-  height: 128px;
-  border-radius: 22px 22px 0 0;
-  background: linear-gradient(135deg, rgba(224, 231, 255, 0.65) 0%, rgba(209, 250, 229, 0.75) 100%);
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-
-[data-theme="dark"] .quizlet-art-backdrop {
-  background: linear-gradient(135deg, rgba(66, 85, 255, 0.18) 0%, rgba(24, 174, 121, 0.22) 100%);
-}
-
-.quizlet-art-card {
-  position: absolute;
-  width: 68px;
-  height: 86px;
-  border-radius: 12px;
-  background: #ffffff;
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  font-size: 24px;
-  font-weight: 800;
-}
-
-[data-theme="dark"] .quizlet-art-card {
-  background: #1e293b;
-}
-
-.quizlet-art-card.card-left {
-  left: 22px;
-  bottom: -8px;
-  transform: rotate(-12deg);
-  border: 2px solid rgba(251, 146, 60, 0.45);
-  color: #fb923c;
-}
-
-.quizlet-art-card.card-right {
-  right: 18px;
-  bottom: -4px;
-  transform: rotate(4deg);
-  border: 2px solid rgba(52, 211, 153, 0.6);
-  color: #34d399;
-}
-
-.quizlet-art-lines {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 38px;
-  margin-top: 8px;
-}
-
-.quizlet-art-lines span {
-  display: block;
-  height: 4px;
-  border-radius: 99px;
-  background: rgba(148, 163, 184, 0.35);
-}
 
 .quizlet-carousel-arrow {
   position: absolute;
@@ -466,35 +374,6 @@
 }
 
 /* Study View Mode Navigation & Sort Pill (Ảnh 5) */
-.quizlet-mode-nav .mode-icon-box {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--accent-blue);
-}
-
-.quizlet-mode-nav .mode-tab-btn.active .mode-icon-box {
-  color: currentColor;
-}
-
-.quizlet-sort-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 6px 14px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--accent-blue);
-  background: var(--accent-blue-light, rgba(66, 85, 255, 0.12));
-  border: 1px solid var(--accent-blue-light, rgba(66, 85, 255, 0.28));
-  white-space: nowrap;
-}
-
-[data-theme="light"] .quizlet-sort-pill {
-  background: var(--accent-blue-light, rgba(192, 57, 43, 0.08));
-  color: var(--accent-blue, #c0392b);
-  border-color: rgba(192, 57, 43, 0.2);
-}
 
 .quizlet-mobile-folders-bar {
   display: none !important;
@@ -559,19 +438,6 @@
     grid-template-columns: 1fr !important;
   }
 
-  .quizlet-jump-art {
-    width: 116px;
-  }
-
-  .quizlet-art-backdrop {
-    width: 112px;
-    height: 104px;
-  }
-
-  .quizlet-sort-pill {
-    display: none;
-  }
-
   /* Đổi thẻ học phần sang xếp dọc trên mobile để tên bộ không bị ép cụt 71px */
   .quizlet-recent-item {
     flex-direction: column !important;
@@ -611,10 +477,6 @@
     padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
-  .srs-rating-buttons-grid {
-    gap: 8px !important;
-  }
-
   /* ==========================================================================
      MÈO LÀ LINH VẬT - TUYỆT ĐỐI GIỮ NGUYÊN POPCAT THEO YÊU CẦU CỦA THOẠI
      Không ẩn, không can thiệp vào component hay animation của chú mèo!
@@ -637,9 +499,6 @@
   .quizlet-ctrl-right {
     justify-content: flex-end !important;
     gap: 4px !important;
-  }
-  .srs-round-btn-label {
-    white-space: nowrap !important;
   }
   .quizlet-counter {
     min-width: 36px !important;
@@ -718,4 +577,3 @@
     overscroll-behavior-x: none !important;
   }
 }
-

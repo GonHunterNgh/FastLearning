@@ -186,6 +186,16 @@ export function readModuleGraph(entryPath) {
             edges.push(p.node.arguments[0].value);
           }
         },
+        NewExpression(p) {
+          if (
+            p.node.callee.type === 'Identifier' &&
+            p.node.callee.name === 'URL' &&
+            p.node.arguments.length >= 2 &&
+            p.node.arguments[0].type === 'StringLiteral'
+          ) {
+            edges.push(p.node.arguments[0].value);
+          }
+        },
       });
 
       for (const spec of edges) {

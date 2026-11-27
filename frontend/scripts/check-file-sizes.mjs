@@ -26,9 +26,19 @@ const EXTRACTED_HOOK_FILES = new Set([
 
 const MAX_ADMIN_JSX_LINES = 500;
 const MAX_EXTRACTED_HOOK_LINES = 500;
-const MAX_CSS_PARTIAL_LINES = 1050;
+const MAX_CSS_PARTIAL_LINES = 1000;
 const MAX_CSS_PARTIALS = 11;
 const BASELINE_PATH = path.join(frontendRoot, 'scripts', 'important-baseline.json');
+
+function listJsFilesRecursive(dir, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) listJsFilesRecursive(full, out);
+    else if (full.endsWith('.js') || full.endsWith('.jsx')) out.push(path.resolve(full));
+  }
+  return out.sort();
+}
 
 function countLines(absPath) {
   const raw = fs.readFileSync(absPath, 'utf8');
@@ -147,6 +157,17 @@ function main() {
           failures.push(`Orphan extracted hook not reachable from App.jsx: src/hooks/${file}`);
         }
       }
+    }
+  }
+
+  // 3b. Full frontend/src/ JS/JSX orphan check (must be reachable from src/main.jsx)
+  const srcRootDir = path.join(frontendRoot, 'src');
+  const mainGraph = readModuleGraph('src/main.jsx');
+  const allSrcJsFiles = listJsFilesRecursive(srcRootDir);
+  for (const abs of allSrcJsFiles) {
+    if (!mainGraph.files.has(abs)) {
+      const rel = path.relative(frontendRoot, abs).replace(/\\/g, '/');
+      failures.push(`Orphan JS/JSX module not reachable from src/main.jsx: ${rel}`);
     }
   }
 

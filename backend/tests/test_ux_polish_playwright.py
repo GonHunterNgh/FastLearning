@@ -79,8 +79,8 @@ def test_sync_failure_shows_retry_toast():
         page.route("**/api/sync/data", _abort_post)
         page.route("**/api/sync/delta", _abort_post)
         page.goto(BASE_URL, wait_until="networkidle")
-        page.wait_for_selector(".srs-btn-good", timeout=8000)
-        page.locator(".srs-btn-good").click()
+        page.wait_for_selector(".srs-round-btn.btn-good", timeout=8000)
+        page.locator(".srs-round-btn.btn-good").click()
         page.wait_for_selector('.toast-item:has-text("Đồng bộ đám mây thất bại")', timeout=8000)
         assert page.locator('.toast-action-btn:has-text("Thử lại")').count() >= 1
         browser.close()

@@ -81,7 +81,7 @@ def test_prefetch_and_voice_change():
         # 5. Move 1 step forward (still in trial mode)
         print("5. Moving 1 step forward...")
         prefetch_requests.clear()
-        page.locator('.srs-btn-good').click()
+        page.locator('.srs-round-btn.btn-good').click()
         time.sleep(0.8)
         print(f"Requests on step 1: {len(prefetch_requests)}")
         assert len(prefetch_requests) == 0, "Step 1 in trial mode should not request new audio (already has 3 words)"
@@ -90,7 +90,7 @@ def test_prefetch_and_voice_change():
         # 6. Move 2nd step forward (reaching 3rd word -> exits trial mode!)
         print("6. Moving 2nd step forward (to 3rd word of trial)...")
         prefetch_requests.clear()
-        page.locator('.srs-btn-good').click()
+        page.locator('.srs-round-btn.btn-good').click()
         time.sleep(1.0)
         # Trial succeeded! Normal sliding window 10 words resumes
         print(f"Requests on step 2 (exit trial): {len(prefetch_requests)}")

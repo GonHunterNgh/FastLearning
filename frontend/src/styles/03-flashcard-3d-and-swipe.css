@@ -93,18 +93,6 @@
   align-items: start;
 }
 
-.create-set-ai-notice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: rgba(66, 85, 255, 0.08);
-  border: 1px solid rgba(66, 85, 255, 0.2);
-  border-radius: var(--radius-sm);
-  padding: 6px 12px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
 /* Help Modal Styles */
 .help-modal-dialog {
   max-width: 680px;
@@ -187,7 +175,6 @@
   }
 
   .modal-footer {
-    padding: 10px 14px calc(10px + env(safe-area-inset-bottom)) !important;
     position: sticky;
     bottom: 0;
     background: var(--bg-primary, #fff);
@@ -685,21 +672,8 @@ select:focus {
 
 /* Responsive */
 @media (max-width: 768px) {
-  .card-perspective-box {
-    height: 380px;
-  }
   .card-term-text {
     font-size: 28px;
-  }
-  .card-def-text {
-    font-size: 20px;
-  }
-  .term-card-row {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-  .keyboard-hints {
-    display: none;
   }
 }
 
@@ -773,21 +747,6 @@ select:focus {
   opacity: 0;
 }
 
-.mode-tab-btn.active .mode-progress-badge {
-  background: rgba(255, 255, 255, 0.25);
-  color: #ffffff;
-}
-
-.badge-in-progress {
-  background: rgba(255, 205, 31, 0.2);
-  color: var(--accent-star);
-}
-
-.badge-completed {
-  background: rgba(35, 178, 109, 0.2);
-  color: var(--accent-green);
-}
-
 .mode-badge {
   font-size: 11px;
   font-weight: 800;
@@ -800,10 +759,6 @@ select:focus {
 }
 
 .mode-tab-btn.has-due:not(.active) {
-  color: #f59e0b;
-}
-
-.mode-tab-btn.has-due:not(.active) .mode-icon-flame {
   color: #f59e0b;
 }
 
@@ -911,90 +866,7 @@ select:focus {
 /* ==========================================================================
    Study Scope Quick Switcher Pills (LearnMode)
    ========================================================================== */
-.study-scope-pills-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-
-.scope-pill-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 20px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  user-select: none;
-}
-
-.scope-pill-btn:hover {
-  color: var(--text-primary);
-  border-color: var(--border-hover);
-  background: var(--bg-card-hover);
-}
-
-.scope-pill-btn.active {
-  color: #ffffff;
-  background: var(--accent-blue);
-  border-color: var(--accent-blue);
-  box-shadow: 0 2px 8px rgba(66, 85, 255, 0.3);
-}
-
-.scope-pill-btn.has-due:not(.active) {
-  border-color: rgba(245, 158, 11, 0.4);
-  color: #f59e0b;
-}
 
 /* ==========================================================================
    Session Learned Words Box (Completion Screen)
    ========================================================================== */
-.session-learned-words-box {
-  background: var(--bg-primary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 14px 18px;
-  margin: 16px auto 20px auto;
-  max-width: 540px;
-  text-align: left;
-}
-
-.session-learned-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin-bottom: 10px;
-}
-
-.session-learned-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.session-learned-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 14px;
-  font-size: 12px;
-  color: var(--text-primary);
-}
-
-.session-learned-pill .pos-tiny {
-  font-size: 10px;
-  color: var(--text-secondary);
-}

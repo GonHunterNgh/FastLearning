@@ -183,30 +183,6 @@
   margin-bottom: 24px;
 }
 
-.match-rules-box {
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
-  padding: 16px 20px;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 20px;
-}
-
-.rule-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 14px;
-  color: var(--text-primary);
-}
-
-.rule-bullet {
-  font-size: 16px;
-}
-
 .match-highscore-banner {
   display: inline-flex;
   align-items: center;
@@ -444,22 +420,6 @@
   align-items: center;
   margin-bottom: 12px;
   padding: 0 4px;
-}
-
-.spelling-first-try-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 20px;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.spelling-first-try-badge strong {
-  color: #ffffff;
 }
 
 .spelling-main-card {
@@ -828,16 +788,7 @@
    Mobile-First Responsive System (Screens <= 768px)
    ========================================================================== */
 
-.mobile-menu-toggle,
-.mobile-leaderboard-toggle {
-  display: none;
-}
-
-.mobile-bottom-nav {
-  display: none;
-}
-
-.mobile-gesture-hint {
+.mobile-menu-toggle {
   display: none;
 }
 

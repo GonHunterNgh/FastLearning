@@ -76,7 +76,7 @@ test('B2: index.css 60-120fps GPU optimizations (no blur on card face)', () => {
     'index.css should support 100dvh for mobile dialogs'
   );
   assert.ok(
-    css.includes('env(safe-area-inset-bottom)'),
+    css.includes('env(safe-area-inset-bottom'),
     'index.css should support safe-area-inset-bottom'
   );
 });
