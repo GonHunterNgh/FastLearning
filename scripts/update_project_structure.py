@@ -54,10 +54,8 @@ FILE_DESCRIPTIONS = {
     "backend/services/import_queue.py": "Hàng đợi cào dữ liệu chạy ngầm kèm per-caller concurrency cap",
     "backend/services/activity_service.py": "Quản lý chuỗi ngày học Streak (GMT+7) và nhật ký hoạt động",
     "backend/services/render_queue.py": "Quản lý hàng đợi render farm âm thanh",
-    "backend/services/image_service.py": "Upload & xử lý ảnh chụp màn hình báo lỗi",
     "backend/services/audio_serve.py": "Stream âm thanh với hỗ trợ X-Accel-Redirect Nginx",
     "backend/services/dictionary_service.py": "Tra cứu từ điển và phát âm phụ trợ",
-    "backend/services/local_tts_service.py": "Dịch vụ phát âm cục bộ tích hợp offline",
 
     # Frontend Core
     "frontend/index.html": "HTML Template, preconnect Google Fonts Inter, meta viewport mobile",
