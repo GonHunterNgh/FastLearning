@@ -280,17 +280,18 @@ def save_user_data(
         if not s_id or s_id in target_deleted_set_ids or s_id in tombstone_set_ids:
             continue
         payload_set_ids.add(s_id)
-        raw_cards = s_data.get("cards", [])
-        cards_json = json.dumps(raw_cards if isinstance(raw_cards, list) else [], ensure_ascii=False)
+        raw_cards = s_data.get("cards")
+        has_valid_cards = isinstance(raw_cards, list)
         is_shared_flag = bool(s_data.get("is_shared", s_data.get("isShared", False)))
 
         if s_id in existing_sets:
-            # Update
+            # Update: never overwrite existing cards with [] when payload.cards is null/invalid/missing
             db_set = existing_sets[s_id]
             db_set.title = _safe_str(s_data.get("title"), default=db_set.title, max_len=255, require_non_empty=True)
             if "description" in s_data:
                 db_set.description = _safe_str(s_data.get("description"), default=db_set.description or "")
-            db_set.cards = cards_json
+            if has_valid_cards:
+                db_set.cards = json.dumps(raw_cards, ensure_ascii=False)
             if "is_shared" in s_data or "isShared" in s_data:
                 db_set.is_shared = is_shared_flag
         else:
@@ -300,7 +301,7 @@ def save_user_data(
                 user_id=current_user.id,
                 title=_safe_str(s_data.get("title"), default="Bộ từ mới", max_len=255, require_non_empty=True),
                 description=_safe_str(s_data.get("description"), default=""),
-                cards=cards_json,
+                cards=json.dumps(raw_cards if has_valid_cards else [], ensure_ascii=False),
                 is_shared=is_shared_flag,
             )
             db.add(new_set)
@@ -340,16 +341,21 @@ def save_user_data(
         if f_id in tombstone_folder_ids:
             continue
         payload_folder_ids.add(f_id)
-        raw_set_ids = f_data.get("setIds", [])
-        clean_set_ids = [sid for x in (raw_set_ids if isinstance(raw_set_ids, list) else []) if (sid := _clean_sync_id(x))]
-        set_ids_json = json.dumps(clean_set_ids, ensure_ascii=False)
+        raw_set_ids = f_data.get("setIds")
+        has_valid_set_ids = isinstance(raw_set_ids, list)
+        set_ids_json = (
+            json.dumps([sid for x in raw_set_ids if (sid := _clean_sync_id(x))], ensure_ascii=False)
+            if has_valid_set_ids
+            else "[]"
+        )
 
         if f_id in existing_folders:
             db_folder = existing_folders[f_id]
             db_folder.name = _safe_str(f_data.get("name"), default=db_folder.name, max_len=100, require_non_empty=True)
             if "color" in f_data:
                 db_folder.color = _safe_str(f_data.get("color"), default=db_folder.color or "#4255ff", max_len=30, require_non_empty=True)
-            db_folder.set_ids = set_ids_json
+            if has_valid_set_ids:
+                db_folder.set_ids = set_ids_json
         else:
             new_folder = Folder(
                 id=f_id,
@@ -464,8 +470,8 @@ def save_user_data_delta(
         if s_id in tombstone_ids:
             continue
         sets_count += 1
-        raw_cards = s_data.get("cards", [])
-        cards_json = json.dumps(raw_cards if isinstance(raw_cards, list) else [], ensure_ascii=False)
+        raw_cards = s_data.get("cards")
+        has_valid_cards = isinstance(raw_cards, list)
         is_shared_flag = bool(s_data.get("is_shared", s_data.get("isShared", False)))
 
         if s_id in existing_sets:
@@ -473,7 +479,8 @@ def save_user_data_delta(
             db_set.title = _safe_str(s_data.get("title"), default=db_set.title, max_len=255, require_non_empty=True)
             if "description" in s_data:
                 db_set.description = _safe_str(s_data.get("description"), default=db_set.description or "")
-            db_set.cards = cards_json
+            if has_valid_cards:
+                db_set.cards = json.dumps(raw_cards, ensure_ascii=False)
             if "is_shared" in s_data or "isShared" in s_data:
                 db_set.is_shared = is_shared_flag
         else:
@@ -482,7 +489,7 @@ def save_user_data_delta(
                 user_id=current_user.id,
                 title=_safe_str(s_data.get("title"), default="Bộ từ mới", max_len=255, require_non_empty=True),
                 description=_safe_str(s_data.get("description"), default=""),
-                cards=cards_json,
+                cards=json.dumps(raw_cards if has_valid_cards else [], ensure_ascii=False),
                 is_shared=is_shared_flag,
             )
             db.add(new_set)
@@ -509,16 +516,21 @@ def save_user_data_delta(
         if f_id in tombstone_folder_ids:
             continue
         folders_count += 1
-        raw_set_ids = f_data.get("setIds", [])
-        clean_set_ids = [sid for x in (raw_set_ids if isinstance(raw_set_ids, list) else []) if (sid := _clean_sync_id(x))]
-        set_ids_json = json.dumps(clean_set_ids, ensure_ascii=False)
+        raw_set_ids = f_data.get("setIds")
+        has_valid_set_ids = isinstance(raw_set_ids, list)
+        set_ids_json = (
+            json.dumps([sid for x in raw_set_ids if (sid := _clean_sync_id(x))], ensure_ascii=False)
+            if has_valid_set_ids
+            else "[]"
+        )
 
         if f_id in existing_folders:
             db_folder = existing_folders[f_id]
             db_folder.name = _safe_str(f_data.get("name"), default=db_folder.name, max_len=100, require_non_empty=True)
             if "color" in f_data:
                 db_folder.color = _safe_str(f_data.get("color"), default=db_folder.color or "#4255ff", max_len=30, require_non_empty=True)
-            db_folder.set_ids = set_ids_json
+            if has_valid_set_ids:
+                db_folder.set_ids = set_ids_json
         else:
             new_folder = Folder(
                 id=f_id,
