@@ -25,12 +25,15 @@ logs/
 .codegraph/
 .test_artifacts/
 artifacts/
+.zcode/
+backend/data/test_quizfast*
 
 # Local runner & helper scripts
 run.sh
 start.sh
 stop.sh
 audio_samples_preview/
+audio mẫu/
 reports/
 *.png
 !extension/icons/*.png
@@ -39,6 +42,7 @@ hermes/
 # AI planning & exchange logs
 PLAN.md
 DUAL_BRAIN_EXCHANGE_LOG.md
+DUAL_BRAIN_MUSE_EXCHANGE_LOG.md
 OPENCODE_QA_REPORT.md
 TRI_BRAIN_ARENA_LOG.md
 TRI_BRAIN_DEBATE.json
