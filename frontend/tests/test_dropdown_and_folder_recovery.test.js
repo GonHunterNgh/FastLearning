@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readModuleGraph, readOwnedSource } from './helpers/readSource.js';
 
 // Chạy được từ cả repo root lẫn frontend/ (npm test đổi cwd) — cùng pattern test_header_theme.
 const srcPath = (rel) => {
@@ -37,13 +38,15 @@ test('Header.jsx: sets dropdown provides search filtering and quick actions', ()
 });
 
 test('App.jsx: batch import accumulates setsRef.current preventing stale closure deletion', () => {
-  const appPath = srcPath('src/App.jsx');
-  const content = fs.readFileSync(appPath, 'utf8');
+  const content = readOwnedSource('src/App.jsx');
+  const appGraph = readModuleGraph('src/App.jsx');
+  const importHookSource = readOwnedSource('src/hooks/useBackgroundImportQueue.js');
 
+  assert.ok(appGraph.orderedPaths.some((p) => p.endsWith('/useBackgroundImportQueue.js')), 'App must import useBackgroundImportQueue');
   assert.match(content, /const setsRef = useRef\(sets\);/, 'Must define setsRef');
   assert.match(content, /const foldersRef = useRef\(folders\);/, 'Must define foldersRef');
-  assert.match(content, /setsRef\.current = updatedSets;/, 'Must update setsRef.current in batch import loop');
-  assert.match(content, /syncUserData\(setsRef\.current, foldersRef\.current/, 'Must sync final accumulated setsRef at batch completion');
+  assert.match(importHookSource, /setsRef\.current = updatedSets;/, 'Must update setsRef.current in batch import loop');
+  assert.match(importHookSource, /syncUserData\(setsRef\.current, foldersRef\.current/, 'Must sync final accumulated setsRef at batch completion');
 });
 
 test('LibraryHome.jsx: folder set count strictly reflects valid available sets & App self-heals orphans', () => {

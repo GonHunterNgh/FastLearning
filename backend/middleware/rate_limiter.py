@@ -187,7 +187,7 @@ def get_authenticated_user_payload(request: Request, allow_extension_token: bool
     - Token hợp lệ và chưa bị thu hồi (revoke theo JTI trong RAM và DB)
     - User tồn tại trong DB, đã được duyệt (is_approved=True)
     - Token version khớp với DB (tv == (user.token_version or 0))
-    Khi allow_extension_token=True (chỉ dùng cho check_tts_rate_limit), cho phép fallback
+    Khi allow_extension_token=True (dùng cho reserve_tts_budget / get_tts_budget_actor_key), cho phép fallback
     sang decode_extension_token() nếu decode_access_token() trả về None.
     Cache kết quả tách riêng theo mode vào request.state để tránh truy vấn lặp hoặc rò rỉ giữa các mode.
     """
@@ -427,17 +427,6 @@ def reserve_tts_budget(request: Request, count: int = 1) -> Callable[[int], int]
         return limiter.release_slots(ip_key, rel_i)
 
     return _refund_guest
-
-
-def check_tts_rate_limit(request: Request):
-    """
-    Giới hạn nghe phát âm TTS (chỉ áp dụng cho cache-miss / tạo mới):
-    - user đã đăng nhập, hợp lệ và đã duyệt: 45 request / 60s theo user_id (kể cả admin, bỏ miễn trừ để an toàn)
-    - khách (không token / token hỏng / logout / chưa duyệt): hạ cấp về quota khách an toàn:
-        + global daily cap: 300 request / ngày toàn server theo giờ VN
-        + giới hạn theo IP: 5 request / 60s
-    """
-    reserve_tts_budget(request, count=1)
 
 
 def check_cached_playback_rate_limit(request: Request):

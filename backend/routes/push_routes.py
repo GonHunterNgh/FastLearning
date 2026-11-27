@@ -1,4 +1,5 @@
 import base64
+import hmac
 import json
 import logging
 import ipaddress
@@ -59,6 +60,7 @@ class SubscribeRequest(BaseModel):
 
 class UnsubscribeRequest(BaseModel):
     endpoint: str = Field(..., min_length=1, description="Push subscription endpoint URL to detach")
+    auth: Optional[str] = Field(default=None, max_length=256, description="Browser push auth secret for anonymous subscription ownership proof")
 
 class PushMessageRequest(BaseModel):
     title: str = Field(..., description="Notification title")
@@ -150,11 +152,25 @@ def detach_subscription(
     if not existing:
         return {"status": "ok", "detached": False, "message": "Subscription không tồn tại hoặc đã được gỡ."}
 
-    if existing.user_id is not None and existing.user_id != current_user.id:
-        raise HTTPException(
-            status_code=403,
-            detail="Không có quyền gỡ hoặc can thiệp push subscription của tài khoản khác.",
+    if existing.user_id is not None:
+        if existing.user_id != current_user.id:
+            raise HTTPException(
+                status_code=403,
+                detail="Không có quyền gỡ hoặc can thiệp push subscription của tài khoản khác.",
+            )
+    else:
+        has_valid_auth = (
+            isinstance(payload.auth, str)
+            and bool(payload.auth)
+            and isinstance(existing.auth, str)
+            and bool(existing.auth)
+            and hmac.compare_digest(payload.auth.encode("utf-8"), existing.auth.encode("utf-8"))
         )
+        if not has_valid_auth:
+            raise HTTPException(
+                status_code=403,
+                detail="Không có quyền gỡ push subscription ẩn danh của thiết bị khác.",
+            )
 
     db.delete(existing)
     db.commit()

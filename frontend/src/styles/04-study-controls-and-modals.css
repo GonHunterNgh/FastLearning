@@ -1,0 +1,446 @@
+
+/* ==========================================================================
+   Lobby & Session Deck Selector (MatchMode & SpellingMode)
+   ========================================================================== */
+.lobby-deck-selector-box {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  margin: 16px 0 20px 0;
+  text-align: left;
+}
+
+.lobby-deck-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+
+.lobby-deck-select {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.2s ease;
+}
+
+.lobby-deck-select:focus {
+  border-color: var(--accent-blue);
+}
+
+.spelling-deck-pill-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  background: var(--bg-secondary);
+  padding: 4px 12px;
+  border-radius: 20px;
+  border: 1px solid var(--border-color);
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  box-sizing: border-box;
+}
+
+.spelling-deck-mini-select {
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+  cursor: pointer;
+  max-width: 180px;
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   Learn Mode & Shared Study Container Styles
+   ========================================================================== */
+.study-mode-container {
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+}
+
+.progress-bar-track {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+  margin-top: 8px;
+  overflow: hidden;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-blue), #6c7cff);
+  border-radius: 4px;
+  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.btn-lg {
+  padding: 12px 24px;
+  font-size: 15px;
+}
+
+/* ==========================================================================
+   Test Mode Styles
+   ========================================================================== */
+.test-progress-fill {
+  background: linear-gradient(90deg, #ff5263, #ffcd1f, #23b26d);
+}
+
+/* TH2 Resume Card */
+
+.resume-icon-badge {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: rgba(255, 205, 31, 0.15);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+
+.resume-title {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin-bottom: 12px;
+}
+
+.resume-desc {
+  font-size: 15px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  max-width: 500px;
+  margin: 0 auto 28px;
+}
+
+.resume-actions {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.text-success {
+  color: var(--accent-green) !important;
+}
+
+.text-danger {
+  color: var(--accent-red) !important;
+}
+
+/* Test Results Summary */
+
+.term-unmastered {
+  border-left: 4px solid var(--accent-red);
+}
+
+.term-mastered {
+  border-left: 4px solid var(--accent-green);
+}
+
+.term-headword-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.term-word {
+  font-weight: 700;
+  font-size: 16px;
+  color: #ffffff;
+}
+
+.term-ipa {
+  font-size: 13px;
+  color: var(--text-muted);
+  font-family: monospace;
+}
+
+.term-def-row {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+/* AI Smart Suggestion Panel (Phase 1) */
+.ai-suggestion-panel {
+  background: linear-gradient(135deg, rgba(66, 85, 255, 0.08), rgba(26, 29, 54, 0.95));
+  border: 1px solid rgba(66, 85, 255, 0.4);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  margin-top: -4px;
+  margin-bottom: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  animation: fadeIn 0.2s ease-out;
+}
+
+.ai-suggestion-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: #93c5fd;
+  font-weight: 600;
+}
+
+.ai-suggestion-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.ai-suggestion-tags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-suggestion-def {
+  color: #f6f7fb;
+  font-weight: 500;
+}
+
+.ai-suggestion-example {
+  color: var(--text-secondary);
+  font-style: italic;
+  font-size: 12px;
+}
+
+/* Card Image Display inside Flashcards & Test */
+.card-image-box {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+.card-image-media {
+  max-height: 150px;
+  max-width: 240px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  transition: transform 0.2s ease;
+}
+
+.card-image-media:hover {
+  transform: scale(1.02);
+}
+
+.term-row-thumb {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   SRS (Spaced Repetition System SM-2) Mode Styles
+   ========================================================================== */
+
+.srs-card-counter {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.srs-card-counter strong {
+  color: var(--text-primary);
+}
+
+/* 4 SRS Action Buttons Grid */
+.srs-action-bar-wrapper {
+  margin-top: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.srs-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 14px 8px;
+  border-radius: 12px;
+  cursor: pointer;
+  position: relative;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  background: var(--bg-card);
+  border: 2px solid transparent;
+  user-select: none;
+}
+
+.srs-btn:hover:not(:disabled) {
+  transform: translateY(-3px);
+}
+
+.srs-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(0.5);
+}
+
+/* Button Variants */
+
+@keyframes pulseHint {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+
+/* Quizlet Control Bar & Round SRS Buttons */
+.quizlet-control-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  width: 100%;
+  max-width: 680px;
+  margin: 16px auto 6px auto;
+  padding: 0 16px;
+  box-sizing: border-box;
+}
+
+.quizlet-ctrl-side {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.quizlet-ctrl-left {
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.quizlet-ctrl-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+
+.quizlet-ctrl-right {
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* Round SRS Buttons (Red [✕] & Green [✓]) - 46px */
+.srs-round-btn {
+  width: 46px;
+  height: 46px;
+  min-width: 46px;
+  min-height: 46px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border: 2px solid transparent;
+  outline: none;
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  background: transparent;
+  transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s, background-color 0.2s, border-color 0.2s;
+}
+
+.srs-round-btn:hover:not(:disabled) {
+  transform: scale(1.08);
+}
+
+.srs-round-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.srs-round-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Ripple click effect */
+.srs-round-btn::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.3s ease-out, opacity 0.3s ease-out;
+}
+
+.srs-round-btn:active::after {
+  transform: translate(-50%, -50%) scale(1.6);
+  opacity: 0.25;
+}
+
+/* Dark mode (default) styles for round buttons */
+.srs-round-btn.btn-again {
+  border-color: rgba(255, 77, 79, 0.55);
+  background: rgba(255, 77, 79, 0.08);
+  color: #ff4d4f;
+}
+
+.srs-round-btn.btn-again:hover:not(:disabled) {
+  background: rgba(255, 77, 79, 0.18);
+  border-color: #ff4d4f;
+  box-shadow: 0 0 16px rgba(255, 77, 79, 0.35);
+}
+
+.srs-round-btn.btn-again::after {
+  background: #ff4d4f;
+}
+
+.srs-round-btn.btn-good {
+  border-color: rgba(35, 194, 137, 0.55);
+  background: rgba(35, 194, 137, 0.08);
+  color: #23c289;
+}
+
+.srs-round-btn.btn-good:hover:not(:disabled) {
+  background: rgba(35, 194, 137, 0.18);
+  border-color: #23c289;
+  box-shadow: 0 0 16px rgba(35, 194, 137, 0.35);
+}
+
+.srs-round-btn.btn-good::after {
+  background: #23c289;
+}
+
+/* Quizlet counter: 1 / 30 */
+.quizlet-counter {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  min-width: 64px;
+  text-align: center;
+  letter-spacing: 0.5px;
+  user-select: none;
+}

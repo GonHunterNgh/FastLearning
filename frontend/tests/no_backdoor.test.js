@@ -1,16 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
+import { readModuleGraph } from './helpers/readSource.js';
 
-const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const appSource = readFileSync(path.join(frontendRoot, 'src', 'App.jsx'), 'utf8');
+const appGraphSource = readModuleGraph('src/App.jsx').combined;
 
 test('App.jsx không còn backdoor auto-login ?test_admin=1', () => {
-  assert.equal(appSource.includes('test_admin=1'), false, 'Query param test_admin=1 phải bị gỡ khỏi App.jsx');
+  assert.equal(appGraphSource.includes('test_admin=1'), false, 'Query param test_admin=1 phải bị gỡ khỏi App.jsx');
 });
 
 test('App.jsx không còn hardcode login admin bằng mật khẩu mặc định', () => {
-  assert.equal(appSource.includes("login('admin'"), false, 'Không được tự login tài khoản admin trong frontend');
+  assert.equal(appGraphSource.includes("login('admin'"), false, 'Không được tự login tài khoản admin trong frontend');
 });

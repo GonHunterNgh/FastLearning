@@ -742,3 +742,47 @@ async def test_batch_fill_examples_clears_call_error_when_retry_succeeds(monkeyp
         assert res["upstream_error"] is None, "Successful retry must clear upstream_error"
     finally:
         ai_module.ai_response_cache.clear()
+
+
+def test_clean_expired_revoked_tokens_evicts_expired_raw_jti_and_keeps_active():
+    """#15: Expired raw JTI recorded via revoke_token or is_token_revoked is evicted from RAM while active JTI stays."""
+    auth._revoked_tokens.clear()
+    auth._revoked_jti_exp.clear()
+    auth._revoked_raw_fallback_exp.clear()
+    db = SessionLocal()
+    active_jti = None
+    expired_jti = None
+    try:
+        admin = db.query(User).filter(User.username == "admin").first()
+        active_tok = auth.create_access_token(
+            {"sub": str(admin.id), "username": admin.username, "role": "admin", "tv": admin.token_version or 0}
+        )
+        active_jti = auth.decode_access_token(active_tok)["jti"]
+        # Create an almost-expired token, revoke it while still valid, then simulate expiry in DB/tracker
+        exp_tok = auth.create_access_token(
+            {"sub": str(admin.id), "username": admin.username, "role": "admin", "tv": admin.token_version or 0}
+        )
+        expired_jti = auth.decode_access_token(exp_tok)["jti"]
+
+        auth.revoke_token(active_tok, db=db)
+        auth.revoke_token(exp_tok, db=db)
+        # Age only expired_jti in memory & DB
+        past = datetime.now(timezone.utc) - timedelta(seconds=30)
+        auth._revoked_jti_exp[expired_jti] = past
+        db.query(RevokedToken).filter(RevokedToken.jti == expired_jti).update({"expires_at": past})
+        db.commit()
+
+        auth.clean_expired_revoked_tokens(db=db)
+        assert expired_jti not in auth._revoked_tokens
+        assert expired_jti not in auth._revoked_jti_exp
+        assert active_jti in auth._revoked_tokens
+    finally:
+        auth._revoked_tokens.clear()
+        auth._revoked_jti_exp.clear()
+        auth._revoked_raw_fallback_exp.clear()
+        for j in (active_jti, expired_jti):
+            if j:
+                db.query(RevokedToken).filter(RevokedToken.jti == j).delete(synchronize_session=False)
+        db.commit()
+        db.close()
+

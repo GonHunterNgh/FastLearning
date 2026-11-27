@@ -11,9 +11,17 @@ from auth import get_current_approved_user, get_admin_user
 from services.render_queue import enqueue_words
 from services.voice_slots import DEFAULT_VOICE
 from services.default_library import ensure_default_library, lock_library_user, DEMO_IDS, DEFAULT_SETS, read_list
-from services.sync_revision import _revision_list, guard_revisions, library_revisions
+from services.sync_revision import _clean_sync_id, _revision_list, guard_revisions, library_revisions
 
 router = APIRouter(prefix="/api/sync", tags=["Sync"])
+
+
+def _safe_str(val: Any, default: str = "", max_len: Optional[int] = None, require_non_empty: bool = False) -> str:
+    if not isinstance(val, str):
+        return default
+    if require_non_empty and not val.strip():
+        return default
+    return val[:max_len] if max_len else val
 
 
 def _enqueue_set_words(db: Session, sets_data: List[Dict[str, Any]], is_admin: bool = False) -> None:
@@ -21,20 +29,29 @@ def _enqueue_set_words(db: Session, sets_data: List[Dict[str, Any]], is_admin: b
     Tam thoi chi enqueue cho admin (test giong local), user thuong nghe Azure."""
     if not is_admin:
         return
-    try:
-        words = []
-        for s in sets_data:
+    words = []
+    for s in (sets_data or []):
+        try:
+            if not isinstance(s, dict):
+                continue
             cards = s.get("cards", [])
+            if not isinstance(cards, list):
+                continue
             for c in cards:
                 if isinstance(c, dict):
-                    term = c.get("term", "").strip()
-                    if term:
-                        words.append(term)
-        if words:
+                    raw_term = c.get("term", "")
+                    if isinstance(raw_term, str):
+                        term = raw_term.strip()
+                        if term:
+                            words.append(term)
+        except Exception as e:
+            # Non-fatal per set để không làm vỡ tiến trình sync hoặc chặn các set sau
+            print(f"Non-fatal error in _enqueue_set_words: {e}")
+    if words:
+        try:
             enqueue_words(db, words, DEFAULT_VOICE, "0%", "0%")
-    except Exception as e:
-        # Non-fatal để không làm vỡ tiến trình sync
-        print(f"Non-fatal error in _enqueue_set_words: {e}")
+        except Exception as e:
+            print(f"Non-fatal error enqueueing words in _enqueue_set_words: {e}")
 
 class SyncDataRequest(BaseModel):
     sets: List[Dict[str, Any]] = Field(default_factory=list)
@@ -166,28 +183,53 @@ def get_user_data(
 
 def _collect_quizlet_cache_entries(sets_data: List[Dict[str, Any]], deduplicate: bool = False) -> List[tuple]:
     entries = []
-    seen_qids = set()
-    for s_data in sets_data:
-        qid = s_data.get("quizlet_id")
-        desc = s_data.get("description", "")
-        if not qid and desc:
+    deduped_by_qid: Dict[str, tuple] = {}
+    for s_data in (sets_data or []):
+        if not isinstance(s_data, dict):
+            continue
+        raw_qid = s_data.get("quizlet_id")
+        qid = ""
+        if isinstance(raw_qid, (str, int)) and not isinstance(raw_qid, bool):
+            cand = str(raw_qid).strip()
+            if 0 < len(cand) <= 50:
+                qid = cand
+        raw_desc = s_data.get("description", "")
+        desc = raw_desc if isinstance(raw_desc, str) else ""
+        if not qid:
+            # Luôn gọi re.search trên desc (kể cả rỗng) và không nuốt exception
+            # để bảo toàn hợp đồng rollback transaction nếu re.search gặp sự cố.
             m = re.search(r"\[quizlet:(\d+)\]", desc)
             if m:
                 qid = m.group(1)
         if not qid:
             continue
-        if deduplicate:
-            if qid in seen_qids:
-                continue
-            seen_qids.add(qid)
         cards_list = s_data.get("cards", [])
-        terms_clean = [
-            {"term": c.get("term", ""), "definition": c.get("definition", ""), "ipa": c.get("ipa", "")}
-            for c in cards_list if c.get("term") and c.get("definition")
-        ]
-        if terms_clean:
-            entries.append((qid, s_data.get("title"), terms_clean))
-    return entries
+        if not isinstance(cards_list, list):
+            continue
+        terms_clean = []
+        for c in cards_list:
+            if not isinstance(c, dict):
+                continue
+            term = c.get("term", "")
+            defn = c.get("definition", "")
+            ipa = c.get("ipa", "")
+            if isinstance(term, str) and term.strip() and isinstance(defn, str) and defn.strip():
+                terms_clean.append({
+                    "term": term,
+                    "definition": defn,
+                    "ipa": ipa if isinstance(ipa, str) else "",
+                })
+        if not terms_clean:
+            continue
+        clean_title = _safe_str(s_data.get("title"), default="", max_len=255, require_non_empty=True) or None
+        entry = (qid, clean_title, terms_clean)
+        if deduplicate:
+            prev = deduped_by_qid.get(qid)
+            if prev is None or len(terms_clean) > len(prev[2]):
+                deduped_by_qid[qid] = entry
+        else:
+            entries.append(entry)
+    return list(deduped_by_qid.values()) if deduplicate else entries
 
 
 def _save_quizlet_cache_entries(db: Session, entries: List[tuple], context_label: str = "") -> None:
@@ -232,19 +274,24 @@ def save_user_data(
     payload_set_ids = set()
 
     for s_data in payload.sets:
-        s_id = str(s_data.get("id"))
+        if not isinstance(s_data, dict):
+            continue
+        s_id = _clean_sync_id(s_data.get("id"))
         if not s_id or s_id in target_deleted_set_ids or s_id in tombstone_set_ids:
             continue
         payload_set_ids.add(s_id)
-        cards_json = json.dumps(s_data.get("cards", []), ensure_ascii=False)
+        raw_cards = s_data.get("cards")
+        has_valid_cards = isinstance(raw_cards, list)
         is_shared_flag = bool(s_data.get("is_shared", s_data.get("isShared", False)))
 
         if s_id in existing_sets:
-            # Update
+            # Update: never overwrite existing cards with [] when payload.cards is null/invalid/missing
             db_set = existing_sets[s_id]
-            db_set.title = s_data.get("title", db_set.title)
-            db_set.description = s_data.get("description", db_set.description)
-            db_set.cards = cards_json
+            db_set.title = _safe_str(s_data.get("title"), default=db_set.title, max_len=255, require_non_empty=True)
+            if "description" in s_data:
+                db_set.description = _safe_str(s_data.get("description"), default=db_set.description or "")
+            if has_valid_cards:
+                db_set.cards = json.dumps(raw_cards, ensure_ascii=False)
             if "is_shared" in s_data or "isShared" in s_data:
                 db_set.is_shared = is_shared_flag
         else:
@@ -252,9 +299,9 @@ def save_user_data(
             new_set = StudySet(
                 id=s_id,
                 user_id=current_user.id,
-                title=s_data.get("title", "Bộ từ mới"),
-                description=s_data.get("description", ""),
-                cards=cards_json,
+                title=_safe_str(s_data.get("title"), default="Bộ từ mới", max_len=255, require_non_empty=True),
+                description=_safe_str(s_data.get("description"), default=""),
+                cards=json.dumps(raw_cards if has_valid_cards else [], ensure_ascii=False),
                 is_shared=is_shared_flag,
             )
             db.add(new_set)
@@ -286,25 +333,35 @@ def save_user_data(
 
     payload_folder_ids = set()
     for f_data in payload.folders:
-        f_id = str(f_data.get("id"))
+        if not isinstance(f_data, dict):
+            continue
+        f_id = _clean_sync_id(f_data.get("id"))
         if not f_id or f_id in target_deleted_folder_ids:
             continue
         if f_id in tombstone_folder_ids:
             continue
         payload_folder_ids.add(f_id)
-        set_ids_json = json.dumps(f_data.get("setIds", []), ensure_ascii=False)
+        raw_set_ids = f_data.get("setIds")
+        has_valid_set_ids = isinstance(raw_set_ids, list)
+        set_ids_json = (
+            json.dumps([sid for x in raw_set_ids if (sid := _clean_sync_id(x))], ensure_ascii=False)
+            if has_valid_set_ids
+            else "[]"
+        )
 
         if f_id in existing_folders:
             db_folder = existing_folders[f_id]
-            db_folder.name = f_data.get("name", db_folder.name)
-            db_folder.color = f_data.get("color", db_folder.color)
-            db_folder.set_ids = set_ids_json
+            db_folder.name = _safe_str(f_data.get("name"), default=db_folder.name, max_len=100, require_non_empty=True)
+            if "color" in f_data:
+                db_folder.color = _safe_str(f_data.get("color"), default=db_folder.color or "#4255ff", max_len=30, require_non_empty=True)
+            if has_valid_set_ids:
+                db_folder.set_ids = set_ids_json
         else:
             new_folder = Folder(
                 id=f_id,
                 user_id=current_user.id,
-                name=f_data.get("name", "Thư mục"),
-                color=f_data.get("color", "#4255ff"),
+                name=_safe_str(f_data.get("name"), default="Thư mục", max_len=100, require_non_empty=True),
+                color=_safe_str(f_data.get("color"), default="#4255ff", max_len=30, require_non_empty=True),
                 set_ids=set_ids_json,
             )
             db.add(new_folder)
@@ -405,29 +462,34 @@ def save_user_data_delta(
     existing_sets = {s.id: s for s in db.query(StudySet).filter(StudySet.user_id == current_user.id).all()}
     tombstone_ids = {d.set_id for d in db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).all()}
     for s_data in payload.sets:
-        s_id = str(s_data.get("id"))
+        if not isinstance(s_data, dict):
+            continue
+        s_id = _clean_sync_id(s_data.get("id"))
         if not s_id or s_id in target_deleted_set_ids:
             continue
         if s_id in tombstone_ids:
             continue
         sets_count += 1
-        cards_json = json.dumps(s_data.get("cards", []), ensure_ascii=False)
+        raw_cards = s_data.get("cards")
+        has_valid_cards = isinstance(raw_cards, list)
         is_shared_flag = bool(s_data.get("is_shared", s_data.get("isShared", False)))
 
         if s_id in existing_sets:
             db_set = existing_sets[s_id]
-            db_set.title = s_data.get("title", db_set.title)
-            db_set.description = s_data.get("description", db_set.description)
-            db_set.cards = cards_json
+            db_set.title = _safe_str(s_data.get("title"), default=db_set.title, max_len=255, require_non_empty=True)
+            if "description" in s_data:
+                db_set.description = _safe_str(s_data.get("description"), default=db_set.description or "")
+            if has_valid_cards:
+                db_set.cards = json.dumps(raw_cards, ensure_ascii=False)
             if "is_shared" in s_data or "isShared" in s_data:
                 db_set.is_shared = is_shared_flag
         else:
             new_set = StudySet(
                 id=s_id,
                 user_id=current_user.id,
-                title=s_data.get("title", "Bộ từ mới"),
-                description=s_data.get("description", ""),
-                cards=cards_json,
+                title=_safe_str(s_data.get("title"), default="Bộ từ mới", max_len=255, require_non_empty=True),
+                description=_safe_str(s_data.get("description"), default=""),
+                cards=json.dumps(raw_cards if has_valid_cards else [], ensure_ascii=False),
                 is_shared=is_shared_flag,
             )
             db.add(new_set)
@@ -446,25 +508,35 @@ def save_user_data_delta(
     existing_folders = {f.id: f for f in db.query(Folder).filter(Folder.user_id == current_user.id).all()}
     tombstone_folder_ids = {d.folder_id for d in db.query(DeletedFolder).filter(DeletedFolder.user_id == current_user.id).all()} - restored_folder_ids
     for f_data in payload.folders:
-        f_id = str(f_data.get("id"))
+        if not isinstance(f_data, dict):
+            continue
+        f_id = _clean_sync_id(f_data.get("id"))
         if not f_id or f_id in target_deleted_folder_ids:
             continue
         if f_id in tombstone_folder_ids:
             continue
         folders_count += 1
-        set_ids_json = json.dumps(f_data.get("setIds", []), ensure_ascii=False)
+        raw_set_ids = f_data.get("setIds")
+        has_valid_set_ids = isinstance(raw_set_ids, list)
+        set_ids_json = (
+            json.dumps([sid for x in raw_set_ids if (sid := _clean_sync_id(x))], ensure_ascii=False)
+            if has_valid_set_ids
+            else "[]"
+        )
 
         if f_id in existing_folders:
             db_folder = existing_folders[f_id]
-            db_folder.name = f_data.get("name", db_folder.name)
-            db_folder.color = f_data.get("color", db_folder.color)
-            db_folder.set_ids = set_ids_json
+            db_folder.name = _safe_str(f_data.get("name"), default=db_folder.name, max_len=100, require_non_empty=True)
+            if "color" in f_data:
+                db_folder.color = _safe_str(f_data.get("color"), default=db_folder.color or "#4255ff", max_len=30, require_non_empty=True)
+            if has_valid_set_ids:
+                db_folder.set_ids = set_ids_json
         else:
             new_folder = Folder(
                 id=f_id,
                 user_id=current_user.id,
-                name=f_data.get("name", "Thư mục"),
-                color=f_data.get("color", "#4255ff"),
+                name=_safe_str(f_data.get("name"), default="Thư mục", max_len=100, require_non_empty=True),
+                color=_safe_str(f_data.get("color"), default="#4255ff", max_len=30, require_non_empty=True),
                 set_ids=set_ids_json,
             )
             db.add(new_folder)

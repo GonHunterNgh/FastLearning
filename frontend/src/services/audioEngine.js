@@ -1,7 +1,7 @@
 import { createLruCache } from './lruCache.js';
 import { parseCardTerm, parseDefinitionContent, cleanTextForTTS, cleanExampleForTTS } from './termParser.js';
 import { getAppSettings } from './storage.js';
-import { clearAuthSession } from './auth.js';
+import { clearAuthSession, getAuthToken } from './auth.js';
 import { kokoroClient, DEFAULT_KOKORO_VOICE, DEFAULT_KOKORO_EMOTION, rateToKokoroSpeed } from './kokoroClient.js';
 import { getLocalAudio, saveLocalAudio } from './localAudioStorage.js';
 
@@ -75,6 +75,7 @@ export class AudioEngine {
     this.playbackToken = 0;
     this.activeAbortController = null;
     this._activePlaybackKey = null;
+    this._lastExpiredTokenDispatched = null;
 
     // Lắng nghe từng từ được Kokoro sinh xong (Decoupled per-word instant emit)
     if (kokoroClient && typeof kokoroClient.addWordListener === 'function') {
@@ -95,8 +96,9 @@ export class AudioEngine {
 
     // Khi model tải xong hoặc reset về ready: dọn dẹp negative cache lỗi để thử lại Kokoro
     if (kokoroClient && typeof kokoroClient.subscribe === 'function') {
-      this._unsubKokoroStatus = kokoroClient.subscribe((status) => {
-        if (status === 'ready') {
+      this._unsubKokoroStatus = kokoroClient.subscribe((state) => {
+        const st = typeof state === 'string' ? state : state?.status;
+        if (st === 'ready') {
           this.clearKokoroErrorCache();
         }
       });
@@ -171,11 +173,32 @@ export class AudioEngine {
     return false;
   }
 
-  _handleUnauthorizedResponse(res) {
-    if (!res || res.status !== 401) return;
+  _getCurrentAuthToken() {
     try {
-      clearAuthSession();
+      const t = typeof getAuthToken === 'function' ? getAuthToken() : null;
+      if (t) return t;
     } catch (_) {}
+    try {
+      return typeof localStorage !== 'undefined' ? localStorage.getItem('quizfast_token_v1') : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  _handleUnauthorizedResponse(res, sentToken = null) {
+    if (!res || res.status !== 401) return;
+    if (!sentToken) return;
+    const currentToken = this._getCurrentAuthToken();
+    if (!currentToken || currentToken !== sentToken) return;
+    if (this._lastExpiredTokenDispatched === sentToken) return;
+    this._lastExpiredTokenDispatched = sentToken;
+
+    const appOwnsClear = typeof window !== 'undefined' && Boolean(window.__qfHasAuthExpiredHandler);
+    if (!appOwnsClear) {
+      try {
+        clearAuthSession();
+      } catch (_) {}
+    }
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
       try {
         const evt = typeof CustomEvent === 'function'
@@ -616,19 +639,24 @@ export class AudioEngine {
           'Authorization': `Bearer ${token}`,
         };
 
+        const prefetchController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const prefetchTimer = prefetchController ? setTimeout(() => prefetchController.abort(), 8000) : null;
         try {
           const res = await fetch('/api/tts/prefetch', {
             method: 'POST',
             headers,
             body: JSON.stringify(payload),
+            signal: prefetchController ? prefetchController.signal : undefined,
           });
           if (res && res.ok) {
             serverWordsToFetch.forEach((item) => this.serverPrefetchedKeys.add(item.key));
           } else if (res && res.status === 401) {
-            this._handleUnauthorizedResponse(res);
+            this._handleUnauthorizedResponse(res, token);
           }
         } catch (e) {
           console.warn('AudioEngine prefetchAudioBatch failed:', e);
+        } finally {
+          if (prefetchTimer) clearTimeout(prefetchTimer);
         }
       }
     }
@@ -636,13 +664,76 @@ export class AudioEngine {
     await this.prewarmWindowBlobs(candidateItems, voice, rate, customOptions);
   }
 
+  _raceWithSignal(promise, signal) {
+    if (!signal) return promise;
+    if (signal.aborted) return Promise.resolve(null);
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        resolve(null);
+      };
+      if (typeof signal.addEventListener === 'function') {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+      Promise.resolve(promise).then(
+        (val) => {
+          if (settled) return;
+          settled = true;
+          if (typeof signal.removeEventListener === 'function') {
+            signal.removeEventListener('abort', onAbort);
+          }
+          resolve(val);
+        },
+        (err) => {
+          if (settled) return;
+          settled = true;
+          if (typeof signal.removeEventListener === 'function') {
+            signal.removeEventListener('abort', onAbort);
+          }
+          reject(err);
+        }
+      );
+    });
+  }
+
+  _getOrCreateAzureFetch(text, azureVoice, rate, settings, audioCtx, { timeoutMs = 12000 } = {}) {
+    const azureKey = this.getCacheKey(text, azureVoice, rate);
+    if (this.inFlightAudioPromises.has(azureKey)) {
+      return this.inFlightAudioPromises.get(azureKey);
+    }
+    const fetchController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timeoutId = fetchController ? setTimeout(() => fetchController.abort(), timeoutMs) : null;
+
+    const sharedPromise = (async () => {
+      try {
+        return await this._fetchAzureAudioUrl(
+          text,
+          azureVoice,
+          rate,
+          settings,
+          audioCtx,
+          fetchController,
+          () => Boolean(fetchController?.signal?.aborted)
+        );
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+        if (this.inFlightAudioPromises.get(azureKey) === sharedPromise) {
+          this.inFlightAudioPromises.delete(azureKey);
+        }
+      }
+    })();
+
+    this.inFlightAudioPromises.set(azureKey, sharedPromise);
+    return sharedPromise;
+  }
+
   async prewarmWindowBlobs(items, voice, rate, customOptions = {}) {
     if (!Array.isArray(items) || items.length === 0 || typeof fetch !== 'function') return;
     const settings = typeof getAppSettings === 'function' ? getAppSettings() : {};
-    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('quizfast_token_v1') : null;
+    const token = this._getCurrentAuthToken();
     const hasToken = Boolean(token);
-    const headers = { 'Content-Type': 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
 
     const maxItems = !hasToken
       ? 1
@@ -653,6 +744,7 @@ export class AudioEngine {
     );
     if (pendingItems.length === 0) return;
 
+    const activeCtx = this.audioCtx && this.audioCtx.state !== 'closed' ? this.audioCtx : null;
     const CONCURRENCY = 2;
     let cursor = 0;
 
@@ -660,67 +752,11 @@ export class AudioEngine {
       while (cursor < pendingItems.length) {
         const item = pendingItems[cursor++];
         if (!item || this.blobCache.has(item.key) || this.inFlightAudioPromises.has(item.key)) continue;
-
-        const payload = { text: item.text, voice, rate };
-        if (settings.speechKey) payload.speech_key = settings.speechKey;
-        if (settings.speechRegion) payload.speech_region = settings.speechRegion;
-
-        const fetchPromise = (async () => {
-          try {
-            const res = await fetch('/api/tts', {
-              method: 'POST',
-              headers,
-              body: JSON.stringify(payload),
-            });
-            if (!res || !res.ok) {
-              if (res && res.status === 401) {
-                this._handleUnauthorizedResponse(res);
-              }
-              return null;
-            }
-
-            let blob = null;
-            let arrayBuffer = null;
-            if (typeof res.blob === 'function') {
-              blob = await res.blob();
-            } else if (typeof res.arrayBuffer === 'function') {
-              arrayBuffer = await res.arrayBuffer();
-              if (typeof Blob !== 'undefined') {
-                blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
-              }
-            }
-
-            let url = null;
-            if (blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-              url = URL.createObjectURL(blob);
-              this.blobCache.set(item.key, url);
-            }
-
-            if (blob) {
-              try {
-                saveLocalAudio(item.key, voice, item.text, blob).catch(() => {});
-              } catch (_) {}
-            }
-
-            if (this.audioCtx && this.audioCtx.state !== 'closed' && typeof this.audioCtx.decodeAudioData === 'function') {
-              try {
-                const ab = arrayBuffer || (blob && typeof blob.arrayBuffer === 'function' ? await blob.arrayBuffer() : null);
-                if (ab) {
-                  const decoded = await this.audioCtx.decodeAudioData(ab.slice(0));
-                  this.audioBufferCache.set(item.key, decoded);
-                }
-              } catch (_) {}
-            }
-
-            return url;
-          } catch (_) {
-            return null;
-          } finally {
-            this.inFlightAudioPromises.delete(item.key);
-          }
-        })();
-        this.inFlightAudioPromises.set(item.key, fetchPromise);
-        await fetchPromise;
+        try {
+          await this._getOrCreateAzureFetch(item.text, voice, rate, settings, activeCtx, { timeoutMs: 8000 });
+        } catch (_) {
+          // Background prewarm failures are non-fatal
+        }
       }
     };
 
@@ -1355,41 +1391,60 @@ export class AudioEngine {
     if (settings.speechKey) payload.speech_key = settings.speechKey;
     if (settings.speechRegion) payload.speech_region = settings.speechRegion;
 
-    const headers = { 'Content-Type': 'application/json' };
-    if (typeof localStorage !== 'undefined') {
-      const token = localStorage.getItem('quizfast_token_v1');
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-    }
-
+    let allowAuthRetry = true;
     let response;
-    try {
-      response = await fetch('/api/tts', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-        signal: abortController ? abortController.signal : undefined,
-      });
-    } catch (fetchErr) {
-      if (fetchErr && (fetchErr.name === 'AbortError' || abortController?.signal?.aborted)) {
-        return null; // Bị hủy do chuyển thẻ nhanh, drop êm thấm
+    while (true) {
+      const sentToken = this._getCurrentAuthToken();
+      const headers = { 'Content-Type': 'application/json' };
+      if (sentToken) headers['Authorization'] = `Bearer ${sentToken}`;
+
+      try {
+        response = await fetch('/api/tts', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+          signal: abortController ? abortController.signal : undefined,
+        });
+      } catch (fetchErr) {
+        if (fetchErr && (fetchErr.name === 'AbortError' || abortController?.signal?.aborted)) {
+          return null; // Bị hủy do chuyển thẻ nhanh hoặc timeout
+        }
+        throw fetchErr;
       }
-      throw fetchErr;
+
+      if (!response.ok) {
+        if (response.status === 401) {
+          const latestToken = this._getCurrentAuthToken();
+          if (allowAuthRetry && sentToken && latestToken && latestToken !== sentToken) {
+            allowAuthRetry = false;
+            continue;
+          }
+          this._handleUnauthorizedResponse(response, sentToken);
+        }
+        const err = await response.json().catch(() => ({ detail: 'Lỗi phát âm' }));
+        const errorObj = new Error(err.detail || `Lỗi âm thanh (${response.status})`);
+        errorObj.status = response.status;
+        throw errorObj;
+      }
+      break;
     }
 
-    if (!response.ok) {
-      if (response.status === 401) {
-        this._handleUnauthorizedResponse(response);
+    let arrayBuffer = null;
+    let blob = null;
+    if (typeof response.arrayBuffer === 'function') {
+      arrayBuffer = await response.arrayBuffer();
+      if (typeof Blob !== 'undefined') {
+        blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
       }
-      const err = await response.json().catch(() => ({ detail: 'Lỗi phát âm' }));
-      const errorObj = new Error(err.detail || `Lỗi âm thanh (${response.status})`);
-      errorObj.status = response.status;
-      throw errorObj;
+    } else if (typeof response.blob === 'function') {
+      blob = await response.blob();
+      if (blob && typeof blob.arrayBuffer === 'function') {
+        arrayBuffer = await blob.arrayBuffer();
+      }
     }
-
-    const arrayBuffer = await response.arrayBuffer();
     if (isCancelled()) return null;
 
-    if (audioCtx && typeof audioCtx.decodeAudioData === 'function') {
+    if (arrayBuffer && audioCtx && audioCtx.state !== 'closed' && typeof audioCtx.decodeAudioData === 'function') {
       try {
         const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
         this.audioBufferCache.set(azureKey, decoded);
@@ -1399,15 +1454,16 @@ export class AudioEngine {
     }
 
     let createdUrl = null;
-    if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    if (blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
       try {
-        const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
         createdUrl = URL.createObjectURL(blob);
         this.blobCache.set(azureKey, createdUrl);
 
         // TUYỆT ĐỐI CHỈ lưu vào azureKey: Không lưu âm thanh Azure vào kokoroKey để tránh lẫn giọng
         saveLocalAudio(azureKey, azureVoice, text.trim(), blob).catch(() => {});
       } catch (_) {}
+    } else if (blob) {
+      saveLocalAudio(azureKey, azureVoice, text.trim(), blob).catch(() => {});
     }
     this.prefetchedCacheKeys.add(azureKey);
     return createdUrl;
@@ -1461,12 +1517,10 @@ export class AudioEngine {
     this.stop({ preserveInFlightFetch: hasSameKeyInFlight });
     this._activePlaybackKey = targetKey;
     const currentToken = this.playbackToken;
-    const abortController = hasSameKeyInFlight
+    const playController = (hasSameKeyInFlight && this.activeAbortController)
       ? this.activeAbortController
       : (typeof AbortController !== 'undefined' ? new AbortController() : null);
-    if (!hasSameKeyInFlight) {
-      this.activeAbortController = abortController;
-    }
+    this.activeAbortController = playController;
 
     const isCancelled = () => (
       currentToken !== this.playbackToken &&
@@ -1488,7 +1542,7 @@ export class AudioEngine {
     const existingBlobUrl = this.blobCache.get(fastLookupKey) || (fastLookupKey === azureKey ? null : this.blobCache.get(cacheKey)) || null;
 
     if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(effectiveBufferKey)) {
-      if (currentToken !== this.playbackToken) return;
+      if (currentToken !== this.playbackToken || playController?.signal?.aborted) return;
       return this._playFromBuffer(effectiveBufferKey, (effectiveBufferKey === kokoroKey), numericSpeed, audioCtx, existingBlobUrl);
     }
 
@@ -1496,19 +1550,21 @@ export class AudioEngine {
 
     if (!audioUrl && this.inFlightAudioPromises.has(targetKey)) {
       try {
-        audioUrl = await this.inFlightAudioPromises.get(targetKey);
+        audioUrl = await this._raceWithSignal(this.inFlightAudioPromises.get(targetKey), playController?.signal);
       } catch (e) {
+        if (currentToken !== this.playbackToken || playController?.signal?.aborted) return;
         console.warn('In-flight audio wait failed:', e);
       }
     } else if (!audioUrl && canReuseAzureInFlight) {
       try {
-        audioUrl = await this.inFlightAudioPromises.get(azureKey);
+        audioUrl = await this._raceWithSignal(this.inFlightAudioPromises.get(azureKey), playController?.signal);
       } catch (e) {
+        if (currentToken !== this.playbackToken || playController?.signal?.aborted) return;
         console.warn('In-flight Azure audio wait failed:', e);
       }
     }
 
-    if (currentToken !== this.playbackToken) return;
+    if (currentToken !== this.playbackToken || playController?.signal?.aborted) return;
 
     if (!audioUrl && !(canFallbackToCachedAzure && this.audioBufferCache.has(azureKey))) {
       const fetchPromise = (async () => {
@@ -1519,26 +1575,39 @@ export class AudioEngine {
         }
         if (useKokoro && !hasKokoroError) {
           const customTimeout = typeof customOptions.kokoroTimeoutMs === 'number' ? customOptions.kokoroTimeoutMs : null;
-          // ADR Note: Khi model idle (chưa tải/chưa nạp RAM) và không có customTimeout tường minh,
-          // ta chủ động kích hoạt loadModel() ngầm và chuyển hướng phát âm này ngay sang Azure (0ms delay)
-          // để tránh đóng băng giao diện của học viên. Nếu có customTimeout (vd: trong test hoặc caller chỉ định),
-          // ta vẫn đi qua nhánh synthesize thông thường để tôn trọng cấu hình timeout.
-          if (kokoroClient && kokoroClient.status === 'idle' && customTimeout === null) {
-            kokoroClient.loadModel().catch(() => {});
+          const joinedInFlight = Boolean(kokoroClient && typeof kokoroClient.hasInFlightRequest === 'function'
+            && kokoroClient.hasInFlightRequest(text, kokoroVoice, rate, kokoroEmotion));
+          const shouldBypassLoading = Boolean(
+            kokoroClient &&
+            kokoroClient.status === 'loading' &&
+            customTimeout === null &&
+            kokoroClient._loadStartedAt &&
+            ((Date.now() - kokoroClient._loadStartedAt >= 2000) ||
+              (kokoroClient.progress && typeof kokoroClient.progress.progress === 'number' && kokoroClient.progress.progress < 90))
+          );
+          const isWorkerSaturated = Boolean(
+            kokoroClient &&
+            kokoroClient.status === 'ready' &&
+            customTimeout === null &&
+            !joinedInFlight &&
+            kokoroClient.pendingRequests &&
+            kokoroClient.pendingRequests.size >= 2
+          );
+          // ADR Note: Khi model idle (hoặc loading quá ngưỡng / worker bão hòa) và không có customTimeout tường minh,
+          // ta rẽ thẳng sang Azure ở 0ms delay để tránh đóng băng giao diện và không dồn request vào worker.
+          if ((kokoroClient && kokoroClient.status === 'idle' && customTimeout === null) || shouldBypassLoading || isWorkerSaturated) {
+            if (kokoroClient.status === 'idle') {
+              kokoroClient.loadModel().catch(() => {});
+            }
             // Rẽ ngay xuống đoạn gọi Azure bên dưới
           } else {
             try {
-              // synthesize() với isPrefetch = false:
-              // 1. Nếu từ đó đang gen dở trong worker ngầm: gắn Promise dùng chung ngay
-              // 2. Nếu từ đó đang nằm trong prefetch queue: pre-empt ưu tiên gen ngay lập tức
               const isBusy = Boolean(kokoroClient && typeof kokoroClient.isWorkerBusy === 'function' && kokoroClient.isWorkerBusy());
               const isModelLoading = Boolean(kokoroClient && kokoroClient.status === 'loading');
               const backlog = kokoroClient && Array.isArray(kokoroClient._prefetchQueue) ? kokoroClient._prefetchQueue.length : 0;
               if (backlog > 6 && kokoroClient && typeof kokoroClient.dropLowPriorityPrefetch === 'function') {
                 kokoroClient.dropLowPriorityPrefetch();
               }
-              const joinedInFlight = Boolean(kokoroClient && typeof kokoroClient.hasInFlightRequest === 'function'
-                && kokoroClient.hasInFlightRequest(text, kokoroVoice, rate, kokoroEmotion));
               const timeoutMs = customTimeout !== null ? customTimeout : ((isModelLoading || joinedInFlight || isBusy) ? 700 : 400);
               let timeoutId = null;
               const kokoroPromise = (async () => {
@@ -1549,6 +1618,7 @@ export class AudioEngine {
                 this._kokoroErrorCache?.delete(kokoroKey);
                 return this.ingestAudioBlob(text, kokoroVoice, blob, true, kokoroKey, { numericSpeed, emotion: kokoroEmotion });
               })();
+              kokoroPromise.catch(() => {});
               const timeoutPromise = new Promise((_, reject) => {
                 timeoutId = setTimeout(() => {
                   if (currentToken === this.playbackToken) {
@@ -1582,18 +1652,19 @@ export class AudioEngine {
         if (useKokoro && this.blobCache.has(kokoroKey)) return this.blobCache.get(kokoroKey);
         if (this.blobCache.has(azureKey)) return this.blobCache.get(azureKey);
         if (audioCtx?.state === 'running' && this.audioBufferCache.has(azureKey)) return this.blobCache.get(azureKey) || null;
-        return this._fetchAzureAudioUrl(text, azureVoice, rate, settings, audioCtx, abortController, isCancelled);
+        return this._getOrCreateAzureFetch(text, azureVoice, rate, settings, audioCtx, { timeoutMs: 12000 });
       })();
 
       this.inFlightAudioPromises.set(targetKey, fetchPromise);
-      try {
-        audioUrl = await fetchPromise;
-      } finally {
-        this.inFlightAudioPromises.delete(targetKey);
-      }
+      fetchPromise.finally(() => {
+        if (this.inFlightAudioPromises.get(targetKey) === fetchPromise) {
+          this.inFlightAudioPromises.delete(targetKey);
+        }
+      }).catch(() => {});
+      audioUrl = await this._raceWithSignal(fetchPromise, playController?.signal);
     }
 
-    if (currentToken !== this.playbackToken) return;
+    if (currentToken !== this.playbackToken || playController?.signal?.aborted) return;
 
     const playBufferKey = this.audioBufferCache.has(targetKey) ? targetKey : (this.audioBufferCache.has(cacheKey) ? cacheKey : (this.audioBufferCache.has(azureKey) ? azureKey : null));
     let resolvedUrl = audioUrl || (playBufferKey ? this.blobCache.get(playBufferKey) : null) || this.blobCache.get(azureKey) || null;
@@ -1610,7 +1681,7 @@ export class AudioEngine {
       }
     }
 
-    if (currentToken !== this.playbackToken) return;
+    if (currentToken !== this.playbackToken || playController?.signal?.aborted) return;
 
     if (audioCtx && audioCtx.state === 'running' && playBufferKey) {
       return this._playFromBuffer(playBufferKey, (playBufferKey === kokoroKey), numericSpeed, audioCtx, resolvedUrl);
@@ -1618,11 +1689,14 @@ export class AudioEngine {
 
     if (!resolvedUrl && playBufferKey) {
       // audioBufferCache hit nhưng blobCache đã evict và AudioContext chưa running -> lấy lại từ IDB/server tránh im lặng
-      resolvedUrl = await this._fetchAzureAudioUrl(text, azureVoice, rate, settings, audioCtx, abortController, isCancelled);
-      if (currentToken !== this.playbackToken) return;
+      resolvedUrl = await this._raceWithSignal(
+        this._getOrCreateAzureFetch(text, azureVoice, rate, settings, audioCtx, { timeoutMs: 12000 }),
+        playController?.signal
+      );
+      if (currentToken !== this.playbackToken || playController?.signal?.aborted) return;
     }
 
-    if (!resolvedUrl || currentToken !== this.playbackToken) return;
+    if (!resolvedUrl || currentToken !== this.playbackToken || playController?.signal?.aborted) return;
     return this.fallbackHTML5Play(resolvedUrl, 1.0);
   }
 

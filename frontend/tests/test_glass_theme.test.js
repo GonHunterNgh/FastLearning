@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readCssWithImports } from './helpers/readSource.js';
 
 function resolveCssPath() {
   const candidates = [
@@ -37,7 +38,7 @@ function lightDeclsFor(css, className) {
 }
 
 test('liquid-glass light surfaces use backdrop-filter blur+saturate', () => {
-  const css = fs.readFileSync(resolveCssPath(), 'utf8');
+  const css = readCssWithImports('src/index.css');
   const required = [
     'header-create-dropdown',
     'header-notif-popover',
@@ -73,7 +74,7 @@ test('liquid-glass light surfaces use backdrop-filter blur+saturate', () => {
 });
 
 test('card-face and mode-tabs-container have solid opaque background and backdrop-filter none for iOS WebKit compatibility', () => {
-  const css = fs.readFileSync(resolveCssPath(), 'utf8');
+  const css = readCssWithImports('src/index.css');
   assert.ok(
     css.includes('.mode-tabs-container') && css.includes('backdrop-filter: none !important'),
     'mode-tabs-container must have backdrop-filter: none !important to prevent blur bleed on iOS',
@@ -85,7 +86,7 @@ test('card-face and mode-tabs-container have solid opaque background and backdro
 });
 
 test('dark-mode base tokens stay untouched', () => {
-  const css = fs.readFileSync(resolveCssPath(), 'utf8');
+  const css = readCssWithImports('src/index.css');
   const rootMatch = css.match(/:root\s*\{([^}]+)\}/);
   assert.ok(rootMatch, 'Must keep :root dark block');
   assert.match(rootMatch[1], /--bg-primary:\s*#0a092d;/, 'Dark --bg-primary must stay #0a092d');

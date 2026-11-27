@@ -41,7 +41,8 @@ const standardGlobals = new Set([
   'Selection', 'RegExp', 'Symbol', 'WeakMap', 'WeakSet', 'Proxy', 'Reflect',
   'BigInt', 'Intl', 'process', 'global', 'globalThis', 'import', 'Buffer',
   'DOMException', 'AbortSignal', 'caches', 'WebAssembly', 'crossOriginIsolated',
-  'SharedArrayBuffer', 'Uint8Array', '__BUILD_ID__'
+  'SharedArrayBuffer', 'Uint8Array', '__BUILD_ID__', '__APP_VERSION__',
+  'NaN', 'structuredClone'
 ]);
 
 const files = walk('frontend/src');
@@ -57,8 +58,21 @@ for (const file of files) {
     traverse(ast, {
       Program(p) {
         for (const name in p.scope.globals) {
+          if (name === 'arguments') continue;
           if (!standardGlobals.has(name)) {
             issues.push({ file, name });
+          }
+        }
+      },
+      Identifier(idPath) {
+        if (idPath.node.name === 'arguments' && idPath.isReferencedIdentifier()) {
+          if (idPath.scope.hasBinding('arguments')) return;
+          let fnParent = idPath.getFunctionParent();
+          while (fnParent && fnParent.isArrowFunctionExpression()) {
+            fnParent = fnParent.getFunctionParent();
+          }
+          if (!fnParent) {
+            issues.push({ file, name: 'arguments (outside non-arrow function)' });
           }
         }
       }
@@ -76,6 +90,9 @@ if (issues.length > 0) {
 console.log('✅ AST scope check passed: 0 undeclared variables in frontend/src');
 "
 
+echo "=== [1.5/4] Running Frontend File-Size, AST Orphan & !important Ratchet ==="
+node frontend/scripts/check-file-sizes.mjs
+
 echo "=== [2/4] Running Frontend Unit Tests ==="
 npm --prefix frontend test
 
@@ -83,6 +100,6 @@ echo "=== [3/4] Running Frontend Production Build Check ==="
 npm --prefix frontend run build
 
 echo "=== [4/4] Running Backend Multi-Device & Core Auth Tests ==="
-backend/venv/bin/pytest backend/tests/test_multi_device_auth.py backend/tests/test_admin_kick.py backend/tests/test_auth_and_db.py -q
+JWT_SECRET="${JWT_SECRET:-test-only-quality-gate-secret-32chars}" backend/venv/bin/pytest backend/tests/test_multi_device_auth.py backend/tests/test_admin_kick.py backend/tests/test_auth_and_db.py -q
 
 echo "🎉 ALL QUALITY GATES PASSED! Zero bugs, zero ReferenceErrors."

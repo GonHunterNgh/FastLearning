@@ -874,6 +874,8 @@ async def lookup_word_with_context(raw_term: str, context: str = "") -> Dict[str
     pos_tag = inferred_pos or "other"
     pos_label = POS_LABELS.get(pos_tag, "")
     dict_unavailable = not (wiki_senses or dict_senses)
+    if dict_unavailable:
+        found_lemma = clean_term
     trans_ok = True
 
     if best_wiki and (best_dict is None or best_wiki_score >= best_dict_score):
@@ -927,11 +929,17 @@ async def lookup_word_with_context(raw_term: str, context: str = "") -> Dict[str
     if not example and clean_context:
         example = clean_context
 
-    if dict_unavailable and not meaning_vi and not ipa:
+    if dict_unavailable and not meaning_vi and not definition_en:
         return {
             "ok": False,
             "errorCode": "LOOKUP_UNAVAILABLE",
-            "error": "Chưa kết nối được nguồn tra từ. Kiểm tra mạng rồi bấm Thử lại.",
+            "error": "Chưa kết nối được nguồn tra từ. Bạn có thể tự nhập nghĩa hoặc lưu thô để bổ sung sau.",
+            "term": clean_term,
+            "lemma": clean_term,
+            "ipa": ipa,
+            "posTag": pos_tag,
+            "posLabel": pos_label,
+            "example": example,
         }
 
     result: Dict[str, Any] = {

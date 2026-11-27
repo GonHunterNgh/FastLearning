@@ -504,3 +504,51 @@ async def test_inflection_with_mixed_stubs_resolves_to_base_lemma():
         assert res["posTag"] == "v"
         assert "past tense" not in res["definitionEn"].lower()
         assert "shut" in res["definitionEn"].lower()
+
+
+@pytest.mark.asyncio
+async def test_cmudict_ipa_with_empty_meanings_returns_lookup_unavailable_without_caching():
+    async def fake_get(url, **kwargs):
+        if "vi.wiktionary.org" in url:
+            return _mock_response(200, {"query": {"pages": {"-1": {"missing": ""}}}})
+        if "dictionaryapi.dev" in url:
+            return _mock_response(500, {})
+        if "mymemory.translated.net" in url:
+            return _mock_response(500, {})
+        return _mock_response(500, {})
+
+    with patch("services.context_lookup_service.get_shared_http_client") as mock_client:
+        mock_http = MagicMock()
+        mock_http.get = AsyncMock(side_effect=fake_get)
+        mock_client.return_value = mock_http
+
+        res = await cls.lookup_word_with_context("running", "She was running fast.")
+        assert res["ok"] is False
+        assert res["errorCode"] == "LOOKUP_UNAVAILABLE"
+        assert res["lemma"] == "running"
+        assert res["ipa"]  # CMUDict fallback still provides IPA
+        assert res["example"] == "She was running fast."
+        assert len(cls._lookup_cache) == 0
+
+
+@pytest.mark.asyncio
+async def test_dict_unavailable_keeps_clean_term_as_found_lemma():
+    async def fake_get(url, **kwargs):
+        if "vi.wiktionary.org" in url:
+            return _mock_response(200, {"query": {"pages": {"-1": {"missing": ""}}}})
+        if "dictionaryapi.dev" in url:
+            return _mock_response(404, {})
+        if "mymemory.translated.net" in url:
+            return _mock_response(200, {"responseStatus": 200, "responseData": {"translatedText": "đang chạy"}})
+        return _mock_response(404)
+
+    with patch("services.context_lookup_service.get_shared_http_client") as mock_client:
+        mock_http = MagicMock()
+        mock_http.get = AsyncMock(side_effect=fake_get)
+        mock_client.return_value = mock_http
+
+        res = await cls.lookup_word_with_context("running", "")
+        assert res["ok"] is True
+        assert res["lemma"] == "running"
+        assert res["meaningVi"] == "đang chạy"
+        assert res["dictionaryUnavailable"] is True

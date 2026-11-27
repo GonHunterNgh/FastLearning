@@ -67,8 +67,8 @@ def test_ui_playwright_e2e():
         assert len(def_el.text_content().strip()) > 0
 
         # 5. Check evaluation buttons in Learn Mode
-        btn_unmastered = page.locator(".srs-btn-again")
-        btn_mastered = page.locator(".srs-btn-good")
+        btn_unmastered = page.locator(".srs-round-btn.btn-again")
+        btn_mastered = page.locator(".srs-round-btn.btn-good")
         btn_unmastered.wait_for()
         btn_mastered.wait_for()
         assert btn_unmastered.is_visible()

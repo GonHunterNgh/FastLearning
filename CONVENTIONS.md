@@ -6,7 +6,8 @@
 
 ## 1. Design System Tokens (Light Theme Mặc Định & Dark Theme)
 
-Toàn bộ styles tuân thủ Vanilla CSS trong `frontend/src/index.css` sử dụng CSS variables chuẩn giao diện Quizlet, hỗ trợ chuyển đổi giao diện mượt mà qua thuộc tính `data-theme`:
+Toàn bộ styles tuân thủ Vanilla CSS bắt đầu từ manifest có thứ tự `frontend/src/index.css`, `@import` 11 partial CSS dưới `frontend/src/styles/` (giữ nguyên thứ tự cascade, tối đa 1.000 dòng/partial) và sử dụng CSS variables chuẩn giao diện Quizlet, hỗ trợ chuyển đổi giao diện mượt mà qua thuộc tính `data-theme`:
+Mức `!important` được khóa bằng ratchet multiset PostCSS trong `frontend/scripts/important-baseline.json` (không tăng quá baseline cho từng block).
 
 | Biến CSS | Light Theme (Mặc định) | Dark Theme (`:root`) | Mô tả công dụng |
 |---|---|---|---|
@@ -37,7 +38,12 @@ Toàn bộ styles tuân thủ Vanilla CSS trong `frontend/src/index.css` sử d�
 
 ### 2.2. React / JavaScript (Frontend)
 - Sử dụng Functional Components và React Hooks (`useState`, `useEffect`, `useCallback`, `useRef`).
-- Không cài đặt thêm thư viện CSS utility nặng như Tailwind; dùng Vanilla CSS biến thể semantic đã định nghĩa trong `index.css`.
+- Không cài đặt thêm thư viện CSS utility nặng như Tailwind; dùng Vanilla CSS biến thể semantic chia theo `frontend/src/styles/` và `@import` qua `frontend/src/index.css`.
+- Mô-đun hóa UI & Logic:
+  - Các tab và modal của trang quản trị tách vào `frontend/src/components/admin/` (được điều phối bởi `AdminWorkspace.jsx`).
+  - Các custom hooks tách từ `App.jsx` đặt trong `frontend/src/hooks/` dưới dạng `.js` thuần (không JSX/CSS), dùng relative import có đuôi `.js` rõ ràng để import trực tiếp được trong Node ESM.
+  - Các source-based test đọc CSS hoặc module graph thông qua helper `frontend/tests/helpers/readSource.js` (`readCssWithImports`, `readModuleGraph`, `readOwnedSource`).
+- Giới hạn kích thước file (`frontend/scripts/check-file-sizes.mjs`): file mới thường tối đa 500 dòng; partial trong `src/styles/` tối đa 1.000 dòng; không để orphan JS/CSS trong `src/`.
 - Tránh escape lỗi trong JSX: Tuyệt đối không gõ trực tiếp chuỗi ký tự `->` trong JSX text node vì esbuild sẽ phân tích cú pháp sai; dùng `→` hoặc `&gt;`.
 - Luôn kiểm tra text rỗng hoặc undefined trước khi parse term hoặc gọi audio.
 - Mobile Touch: Luôn dùng `touch-action: pan-y`, gắn non-passive touchmove listener để khóa cuộn ngang, và chặn lan truyền `e.stopPropagation()` trên cả click lẫn touchstart.
@@ -61,15 +67,22 @@ Dự án áp dụng quy chuẩn **Conventional Commits**:
 Trước khi commit bất kỳ thay đổi nào, BẮT BUỘC chạy các lệnh kiểm tra sau để đảm bảo không làm gãy hệ thống:
 
 ```bash
-# 1. Chạy Backend Scoped / Unit Tests
+# 0. Chạy toàn bộ Quality Gate hợp nhất (AST scope check, file-size/!important ratchet, FE tests, Vite build, BE pytest)
+./tools/quality_gate.sh
+
+# Hoặc chạy từng phần độc lập:
+# 1. Kiểm tra kích thước file, orphan & PostCSS !important ratchet
+node frontend/scripts/check-file-sizes.mjs
+
+# 2. Chạy Backend Scoped / Unit Tests
 backend/venv/bin/pytest backend/tests -v
 
-# 2. Chạy Frontend Unit Tests
+# 3. Chạy Frontend Unit Tests
 node --test frontend/tests/*.test.js
 
-# 3. Chạy Frontend Build Check
+# 4. Chạy Frontend Build Check
 npm run build --prefix frontend
 
-# 4. Kiểm tra định dạng và code sạch
+# 5. Kiểm tra định dạng và code sạch
 git status
 ```

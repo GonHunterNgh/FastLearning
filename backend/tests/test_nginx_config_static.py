@@ -54,6 +54,18 @@ def test_nginx_conf_internal_audio_cache_and_x_accel():
     assert 'proxy_set_header X-Accel-Support "true";' in content
 
 
+def test_nginx_conf_internal_audio_cache_sets_default_type_and_hsts():
+    content = NGINX_CONF_PATH.read_text(encoding="utf-8")
+    m = re.search(r"location\s+/internal-cache/audio/\s*\{([^}]*)\}", content, re.DOTALL)
+    assert m, "location /internal-cache/audio/ block must exist"
+    block = m.group(1)
+    assert "default_type audio/mpeg;" in block
+    assert "add_header Content-Type audio/mpeg;" not in block
+    assert 'add_header Strict-Transport-Security "max-age=15552000; includeSubDomains" always;' in block
+    assert 'add_header Cache-Control "public, max-age=31536000, immutable" always;' in block
+    assert 'add_header X-Audio-Accel "hit-nginx-zerocpu" always;' in block
+
+
 def test_snippets_files_exist_and_contain_required_directives():
     cf_snippet = SNIPPETS_DIR / "cloudflare-real-ip.conf"
     ws_snippet = SNIPPETS_DIR / "websocket-map.conf"

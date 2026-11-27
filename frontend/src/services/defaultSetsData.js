@@ -529,8 +529,5 @@ export const ALL_TEST_SETS = [
   }
 ];
 
-export const IGGY_PR9_VERIFY_SET = ALL_TEST_SETS.find((s) => s.id === 'set-iggy-pr9-verify');
-
 export const DEFAULT_GUEST_SETS = GUEST_TWO_SETS;
-export const DEFAULT_INITIAL_SETS = GUEST_TWO_SETS;
 

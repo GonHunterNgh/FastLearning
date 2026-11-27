@@ -335,5 +335,51 @@ def test_push_account_ownership_conflict_409_and_authenticated_detach():
         db.close()
 
 
+def test_push_anonymous_detach_requires_matching_auth_secret():
+    """#17: Approved user cannot detach an anonymous (user_id=None) subscription without matching auth secret."""
+    import uuid
+    from database import SessionLocal
+    from models import User, PushSubscription
+    from auth import hash_password
 
+    tag = uuid.uuid4().hex[:8]
+    anon_ep = f"https://fcm.googleapis.com/fcm/send/anon_{tag}"
+
+    db = SessionLocal()
+    try:
+        attacker = User(username=f"anon_attacker_{tag}", hashed_password=hash_password("pw"), role="user", is_approved=True, token_version=0)
+        db.add(attacker)
+        db.commit()
+        db.refresh(attacker)
+        token_attacker = create_access_token({"sub": str(attacker.id), "username": attacker.username, "role": "user", "tv": 0})
+        headers = {"Authorization": f"Bearer {token_attacker}"}
+
+        # Subscribe anonymously (no token)
+        res_sub = client.post(
+            "/api/push/subscribe",
+            json={"endpoint": anon_ep, "keys": {"p256dh": "anon_p256", "auth": "anon_secret_xyz"}},
+        )
+        assert res_sub.status_code == 200
+
+        # Detach without auth secret -> 403
+        res_no_auth = client.post("/api/push/detach", json={"endpoint": anon_ep}, headers=headers)
+        assert res_no_auth.status_code == 403
+
+        # Detach with wrong auth secret -> 403
+        res_bad_auth = client.post("/api/push/detach", json={"endpoint": anon_ep, "auth": "wrong"}, headers=headers)
+        assert res_bad_auth.status_code == 403
+
+        # Detach with non-ASCII auth secret -> 403 (not 500 TypeError from hmac.compare_digest on str)
+        res_non_ascii = client.post("/api/push/detach", json={"endpoint": anon_ep, "auth": "é_non_ascii_🔐"}, headers=headers)
+        assert res_non_ascii.status_code == 403
+
+        # Detach with matching browser auth secret -> 200 and deletes subscription
+        res_ok = client.post("/api/push/detach", json={"endpoint": anon_ep, "auth": "anon_secret_xyz"}, headers=headers)
+        assert res_ok.status_code == 200
+        assert res_ok.json()["detached"] is True
+        assert db.query(PushSubscription).filter(PushSubscription.endpoint == anon_ep).first() is None
+    finally:
+        db.query(PushSubscription).filter(PushSubscription.endpoint == anon_ep).delete(synchronize_session=False)
+        db.commit()
+        db.close()
 

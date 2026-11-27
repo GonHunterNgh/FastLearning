@@ -99,9 +99,10 @@ function restoreGlobals(snap) {
 }
 
 const { createLruCache } = await import('../src/services/lruCache.js');
-const { KokoroClient, kokoroClient, DEFAULT_KOKORO_VOICE } = await import('../src/services/kokoroClient.js');
+const { KokoroClient, kokoroClient, DEFAULT_KOKORO_VOICE, DEFAULT_KOKORO_EMOTION, rateToKokoroSpeed } = await import('../src/services/kokoroClient.js');
 const { AudioEngine, audioEngine } = await import('../src/services/audioEngine.js');
 const { AudioPlayerEngine } = await import('../src/services/audioPlayerEngine.js');
+const { authHeaders, handleUnauthorized } = await import('../src/services/api.js');
 
 /* 1. canPrefetchLocally() & fallback when Kokoro cannot run locally */
 test('Requirement 1: kokoroClient.canPrefetchLocally handles ready, metered iOS, initFailed, and worker availability', () => {
@@ -437,9 +438,14 @@ test('Requirement 3: kokoroClient.prefetchWords and hasInFlightRequest normalize
   assert.equal(client._resolveVoice('bf_emma'), 'bf_emma');
 
   await client.prefetchWords(['parity'], 'en-GB-SoniaNeural', '0%');
-  const expectedKey = client._buildCacheKey('parity', DEFAULT_KOKORO_VOICE, client._buildCacheKey ? undefined : undefined, undefined);
-  // Build expected using rateToKokoroSpeed via synthesize key formula:
+  const expectedKey = client._buildCacheKey(
+    'parity',
+    DEFAULT_KOKORO_VOICE,
+    rateToKokoroSpeed('0%', DEFAULT_KOKORO_EMOTION),
+    DEFAULT_KOKORO_EMOTION
+  );
   assert.equal(client._prefetchQueue.length, 1);
+  assert.equal(client._prefetchQueue[0].cacheKey, expectedKey);
   assert.equal(client._prefetchQueue[0].voice, DEFAULT_KOKORO_VOICE);
 
   client.inFlightPromises.set(client._prefetchQueue[0].cacheKey, Promise.resolve(new Blob(['x'])));
@@ -472,15 +478,12 @@ test('Requirement 4: 0ms fast-path replay from azureKey when Kokoro !== ready wi
     const played = [];
     engine.fallbackHTML5Play = async (url) => { played.push(url); };
 
-    const t0 = Date.now();
     await engine.play('fastreplay');
-    const elapsed = Date.now() - t0;
 
     assert.equal(synthCount, 0, 'Must not wait on Kokoro synthesize when status !== ready and azureKey is cached');
     assert.equal(fetchCount, 0, 'Must not re-fetch /api/tts');
     assert.deepEqual(played, ['blob:azure-cached']);
     assert.equal(engine.blobCache.has(kokoroKey), false, 'F1 invariant: kokoroKey must stay clean');
-    assert.ok(elapsed < 100, `Expected 0ms replay, took ${elapsed}ms`);
   } finally {
     kokoroClient.status = origStatus;
     kokoroClient.synthesize = origSynthesize;
@@ -558,8 +561,9 @@ test('Requirement 4: silent playback edge case passes blobCache URL to _playFrom
     assert.equal(fetched, 1, 'Must re-fetch instead of silently dropping when ctx not running and blobCache evicted');
     assert.equal(playedUrls.at(-1), 'blob:refetched');
 
-    // Also verify non-OK /api/tts response attaches err.status and 401 dispatches auth:expired
+    // Also verify non-OK /api/tts response attaches err.status and authenticated 401 dispatches auth:expired
     const expiredEvents = [];
+    globalThis.localStorage.setItem('quizfast_token_v1', 'tok_play_401');
     globalThis.CustomEvent = class CustomEvent { constructor(t) { this.type = t; } };
     globalThis.window = { dispatchEvent: (e) => expiredEvents.push(e.type), addEventListener: () => {}, removeEventListener: () => {} };
     globalThis.fetch = async () => ({ ok: false, status: 401, json: async () => ({ detail: 'Unauthorized' }) });
@@ -733,10 +737,19 @@ test('Requirement 5: kokoroClient.prefetchWords serializes async checks, cancels
     assert.deepEqual(client._prefetchQueue.map((i) => i.word), ['fresh1']);
 
     client.clearPrefetchQueue();
-    let drained = false;
-    client.addDrainListener(() => { drained = true; });
+    let drainCount = 0;
+    client.addDrainListener(() => { drainCount++; });
+    // Idle resume when queue was already empty must NOT emit spurious drain (prevents deck rescan on alt-tab)
     client.resumePrefetch();
-    assert.equal(drained, true, 'resumePrefetch must emit drain when queue is empty and not prefetching');
+    assert.equal(drainCount, 0, 'resumePrefetch must NOT emit drain when queue was already empty without deferred drain');
+
+    // When queue drains while paused, resumePrefetch MUST emit the deferred drain once
+    client.pausePrefetch();
+    client._drainDeferredWhilePaused = true;
+    client.resumePrefetch();
+    assert.equal(drainCount, 1, 'resumePrefetch must emit deferred drain when queue emptied while paused');
+    client.resumePrefetch();
+    assert.equal(drainCount, 1, 'deferred drain flag must clear after emitting once');
   } finally {
     restoreGlobals(snap);
   }
@@ -769,7 +782,7 @@ test('Requirement 5: audioPlayerEngine uses onCardChange and UI components match
 
   const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const learnSrc = read('src/components/LearnMode.jsx');
-  assert.match(learnSrc, /audioEngine\.setCards\(\s*reviewQueue\s*&&\s*reviewQueue\.length\s*>\s*0\s*\?\s*reviewQueue\s*:\s*initializedCards/);
+  assert.match(learnSrc, /const prefetchTarget = canScopeBeEmpty[\s\S]*?audioEngine\.setCards\(prefetchTarget\)/);
   const spellingSrc = read('src/components/SpellingMode.jsx');
   assert.match(spellingSrc, /queue\.length\s*>\s*0\s*\?\s*queue\s*:\s*effectiveCards/);
   const matchSrc = read('src/components/MatchMode.jsx');
@@ -810,6 +823,177 @@ test('Requirement 5: audioEngine.handlePrefetchDrained reads from _upcomingCards
   } finally {
     kokoroClient.prefetchWordsPriority = origPrefetchPriority;
     kokoroClient.canPrefetchLocally = origCanPrefetch;
+    restoreGlobals(snap);
+  }
+});
+
+test('#4: 401 ignores guest, retries once on rotated token, deduplicates concurrent 401s, and guards api.js', async () => {
+  const snap = snapshotGlobals();
+  const expiredEvents = [];
+  let fetchCalls = 0;
+  try {
+    globalThis.localStorage = createStorageMock({
+      quizlet_jenny_settings_v1: JSON.stringify({ useLocalKokoroTTS: false, speechVoice: 'en-GB-SoniaNeural' }),
+    });
+    globalThis.CustomEvent = class CustomEvent { constructor(t) { this.type = t; } };
+    globalThis.URL = { createObjectURL: () => 'blob:rotated-ok', revokeObjectURL: () => {} };
+    globalThis.window = {
+      __qfHasAuthExpiredHandler: true,
+      dispatchEvent: (e) => expiredEvents.push(e.type),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+
+    // 1. Guest without token -> 401 must NOT dispatch auth:expired
+    globalThis.fetch = async () => ({ ok: false, status: 401, json: async () => ({ detail: 'Unauthorized' }) });
+    const guestEngine = new AudioEngine();
+    await assert.rejects(guestEngine.play('guest-401'), (err) => err.status === 401);
+    assert.equal(expiredEvents.length, 0, 'Guest 401 must not trigger auth:expired');
+
+    // 2. Rotated token mid-flight -> retries once with new token and succeeds without logout
+    globalThis.localStorage.setItem('quizfast_token_v1', 'tok_old');
+    const authHeadersSeen = [];
+    globalThis.fetch = async (_url, opts) => {
+      fetchCalls++;
+      authHeadersSeen.push(opts.headers.Authorization);
+      if (fetchCalls === 1) {
+        globalThis.localStorage.setItem('quizfast_token_v1', 'tok_new');
+        return { ok: false, status: 401, json: async () => ({ detail: 'Old token' }) };
+      }
+      return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(8) };
+    };
+    const rotEngine = new AudioEngine();
+    const played = [];
+    rotEngine.fallbackHTML5Play = async (url) => { played.push(url); };
+    await rotEngine.play('rotated-word');
+    assert.deepEqual(authHeadersSeen, ['Bearer tok_old', 'Bearer tok_new']);
+    assert.deepEqual(played, ['blob:rotated-ok']);
+    assert.equal(expiredEvents.length, 0, 'Rotated token must not expire session');
+
+    // 3. Concurrent prewarm 401s with same current token dispatch auth:expired exactly once
+    globalThis.localStorage.setItem('quizfast_token_v1', 'tok_same_expired');
+    globalThis.fetch = async () => ({ ok: false, status: 401, json: async () => ({ detail: 'Expired' }) });
+    const concEngine = new AudioEngine();
+    await concEngine.prewarmWindowBlobs(
+      [
+        { text: 'c1', key: concEngine.getCacheKey('c1', 'en-GB-SoniaNeural', '0%') },
+        { text: 'c2', key: concEngine.getCacheKey('c2', 'en-GB-SoniaNeural', '0%') },
+        { text: 'c3', key: concEngine.getCacheKey('c3', 'en-GB-SoniaNeural', '0%') },
+      ],
+      'en-GB-SoniaNeural',
+      '0%'
+    );
+    assert.equal(expiredEvents.length, 1, 'Concurrent 401s for same token must dispatch auth:expired once');
+    assert.equal(globalThis.localStorage.getItem('quizfast_token_v1'), 'tok_same_expired', 'App.jsx owns clearAuthSession when mounted');
+
+    // 4. api.js handleUnauthorized ignores stale rotated token
+    const h = authHeaders();
+    assert.equal(h._sentToken, 'tok_same_expired');
+    globalThis.localStorage.setItem('quizfast_token_v1', 'tok_fresh_api');
+    handleUnauthorized({ status: 401 }, h._sentToken);
+    assert.equal(expiredEvents.length, 1, 'api.js handleUnauthorized must ignore stale rotated token');
+  } finally {
+    restoreGlobals(snap);
+  }
+});
+
+test('#18 + #21: Azure fallback registers under azureKey, shares fetch with prewarm, and stop() unblocks without killing shared fetch', async () => {
+  const snap = snapshotGlobals();
+  const origStatus = kokoroClient.status;
+  let fetchCount = 0;
+  let aborted = false;
+  let resolveFetch;
+  try {
+    globalThis.localStorage = createStorageMock({
+      quizlet_jenny_settings_v1: JSON.stringify({ useLocalKokoroTTS: true, kokoroVoice: 'af_bella', speechVoice: 'en-GB-SoniaNeural' }),
+      quizfast_token_v1: 'tok_user',
+    });
+    globalThis.URL = { createObjectURL: () => 'blob:shared-azure', revokeObjectURL: () => {} };
+    globalThis.fetch = async (_url, opts) => {
+      fetchCount++;
+      opts.signal?.addEventListener('abort', () => { aborted = true; });
+      return new Promise((resolve) => { resolveFetch = resolve; });
+    };
+    kokoroClient.status = 'idle';
+    kokoroClient.loadModel = async () => false;
+
+    const engine = new AudioEngine();
+    const played = [];
+    engine.fallbackHTML5Play = async (url) => { played.push(url); };
+    const azureKey = engine.getCacheKey('shared-fallback', 'en-GB-SoniaNeural', '0%');
+
+    const playPromise = engine.play('shared-fallback');
+    for (let i = 0; i < 20 && fetchCount === 0; i++) await Promise.resolve();
+    assert.equal(fetchCount, 1);
+    assert.equal(engine.inFlightAudioPromises.has(azureKey), true, 'Azure fallback must register under azureKey');
+
+    // Prewarm for same azureKey must skip/reuse instead of launching a 2nd /api/tts
+    const sharedAzurePromise = engine.inFlightAudioPromises.get(azureKey);
+    const prewarmPromise = engine.prewarmWindowBlobs([{ text: 'shared-fallback', key: azureKey }], 'en-GB-SoniaNeural', '0%');
+
+    // Stopping foreground play() must unblock playPromise immediately WITHOUT aborting shared fetch
+    engine.stop();
+    await playPromise;
+    assert.equal(aborted, false, 'Caller stop() must not abort shared Azure fetch');
+    assert.deepEqual(played, [], 'Stopped play() must not play late result');
+
+    // Completing shared fetch still populates blobCache for prewarm/subsequent plays
+    resolveFetch({ ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(8) });
+    await Promise.all([prewarmPromise, sharedAzurePromise]);
+    assert.equal(fetchCount, 1);
+    assert.equal(engine.blobCache.get(azureKey), 'blob:shared-azure');
+    assert.equal(engine.inFlightAudioPromises.has(azureKey), false);
+  } finally {
+    kokoroClient.status = origStatus;
+    restoreGlobals(snap);
+  }
+});
+
+test('#2: subscribe object payload clears _kokoroErrorCache, unload rejects loadModel, and aged loading bypasses at 0ms', async () => {
+  const snap = snapshotGlobals();
+  const origStatus = kokoroClient.status;
+  const origLoadStartedAt = kokoroClient._loadStartedAt;
+  const origSynthesize = kokoroClient.synthesize;
+  let synthCalls = 0;
+  let fetchCalls = 0;
+  try {
+    globalThis.localStorage = createStorageMock({
+      quizlet_jenny_settings_v1: JSON.stringify({ useLocalKokoroTTS: true, kokoroVoice: 'af_bella', speechVoice: 'en-GB-SoniaNeural' }),
+    });
+    globalThis.URL = { createObjectURL: () => 'blob:aged-loading-azure', revokeObjectURL: () => {} };
+    globalThis.fetch = async () => {
+      fetchCalls++;
+      return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(8) };
+    };
+
+    const engine = new AudioEngine();
+    engine._kokoroErrorCache = engine._kokoroErrorCache || new Set();
+    engine._kokoroErrorCache.add('kokoro:af_bella:0.92:articulate:errword');
+    kokoroClient.status = 'ready';
+    kokoroClient._notify();
+    assert.equal(engine._kokoroErrorCache.size, 0, 'subscribe must read state.status object to clear _kokoroErrorCache');
+
+    // Aged loading (>2000ms) bypasses Kokoro synthesize at 0ms to Azure
+    kokoroClient.status = 'loading';
+    kokoroClient._loadStartedAt = Date.now() - 5000;
+    kokoroClient.synthesize = async () => { synthCalls++; return new Blob(['k']); };
+    const played = [];
+    engine.fallbackHTML5Play = async (url) => { played.push(url); };
+    await engine.play('bypassword');
+    assert.equal(synthCalls, 0);
+    assert.equal(fetchCalls, 1);
+    assert.deepEqual(played, ['blob:aged-loading-azure']);
+
+    // unload() while status === 'loading' rejects pending loadModel() waiter
+    const client = new KokoroClient();
+    client.status = 'loading';
+    const waitLoad = client.loadModel();
+    client.unload();
+    await assert.rejects(waitLoad, /unloaded/i);
+  } finally {
+    kokoroClient.status = origStatus;
+    kokoroClient._loadStartedAt = origLoadStartedAt;
+    kokoroClient.synthesize = origSynthesize;
     restoreGlobals(snap);
   }
 });

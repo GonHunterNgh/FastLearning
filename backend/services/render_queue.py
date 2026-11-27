@@ -2,7 +2,6 @@
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-import logging
 import re
 from typing import Iterable, List, Optional
 
@@ -14,11 +13,8 @@ import models
 from services.tts_service import get_legacy_audio_cache_key, normalize_for_cache, clean_text_for_tts
 from services.voice_slots import AZURE_FALLBACK_VOICE
 
-logger = logging.getLogger("render_queue")
-
 STALE_PROCESSING_SECONDS = 300
 MAX_RENDER_ATTEMPTS = 3
-MAX_DB_AUDIO_CACHE_ROWS = 500
 
 # Port 1-1 tu cleanTextForTTS (frontend/src/services/termParser.js) de key
 # enqueue KHOP key playAudio. KHONG dung clean_text_for_tts cua warm_audio_cache
@@ -284,73 +280,6 @@ def lookup_db(db: Session, cache_key: str) -> Optional[bytes]:
     return row.mp3 if row is not None else None
 
 
-def prune_audio_cache_if_needed(db: Session, max_rows: int = MAX_DB_AUDIO_CACHE_ROWS,
-                               max_disk_files: Optional[int] = None,
-                               max_disk_bytes: Optional[int] = None) -> int:
-    """Gioi han so ban ghi nhi phan MP3 trong bang audio_cache va file tren dia."""
-    import os
-    cache_dir = Path(config.AUDIO_CACHE_DIR)
-    deleted = 0
-
-    total = db.query(models.AudioCache).count()
-    if total > max_rows:
-        excess = total - max_rows
-        oldest_keys = [
-            r[0]
-            for r in db.query(models.AudioCache.cache_key)
-            .order_by(models.AudioCache.created_at.asc())
-            .limit(excess)
-            .all()
-        ]
-        if oldest_keys:
-            for k in oldest_keys:
-                try:
-                    (cache_dir / f"{k}.mp3").unlink(missing_ok=True)
-                except Exception as e:
-                    logger.warning("prune: unlink %s failed: %s", k, e)
-            deleted = (
-                db.query(models.AudioCache)
-                .filter(models.AudioCache.cache_key.in_(oldest_keys))
-                .delete(synchronize_session=False)
-            )
-            db.commit()
-
-    # Disk eviction by count / size (only when explicitly requested)
-    if cache_dir.exists() and (max_disk_files is not None or max_disk_bytes is not None):
-        files = sorted(cache_dir.glob("*.mp3"), key=lambda p: p.stat().st_mtime)
-        file_limit = max_disk_files if max_disk_files is not None else len(files)
-        size_limit = max_disk_bytes
-        if size_limit is not None:
-            total_size = sum(p.stat().st_size for p in files)
-            while files and total_size > size_limit:
-                victim = files.pop(0)
-                try:
-                    total_size -= victim.stat().st_size
-                    victim.unlink(missing_ok=True)
-                except Exception as e:
-                    logger.warning("prune: unlink %s failed: %s", victim, e)
-                try:
-                    db.query(models.AudioCache).filter(models.AudioCache.cache_key == victim.stem).delete(synchronize_session=False)
-                    db.commit()
-                except Exception as e:
-                    logger.warning("prune: DB delete %s failed: %s", victim.stem, e)
-                    db.rollback()
-        while len(files) > file_limit:
-            victim = files.pop(0)
-            try:
-                victim.unlink(missing_ok=True)
-            except Exception as e:
-                logger.warning("prune: unlink %s failed: %s", victim, e)
-            try:
-                db.query(models.AudioCache).filter(models.AudioCache.cache_key == victim.stem).delete(synchronize_session=False)
-                db.commit()
-            except Exception as e:
-                logger.warning("prune: DB delete %s failed: %s", victim.stem, e)
-                db.rollback()
-
-    return deleted
-
-
 def save_audio(db: Session, cache_key: str, text: str, voice: str,
                rate: str, pitch: str, mp3: bytes, origin: str = "local") -> None:
     row = db.get(models.AudioCache, cache_key)
@@ -361,6 +290,5 @@ def save_audio(db: Session, cache_key: str, text: str, voice: str,
         row.mp3, row.origin = mp3, origin
     try:
         db.commit()
-        prune_audio_cache_if_needed(db)
     except IntegrityError:
         db.rollback()

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssWithImports } from './helpers/readSource.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -58,13 +59,13 @@ test('Settings: cong tac bat/tat, khong chu Web Push, chi hien tren dien thoai',
   for (const w of ['Web Push', 'Đã kích hoạt', 'Bật lại trên thiết bị này', 'Cập nhật lại quyền']) {
     assert.ok(!src.includes(w), `copy còn chữ kỳ "${w}"`);
   }
-  const css = read('src/index.css');
+  const css = readCssWithImports('src/index.css');
   assert.ok(css.includes('.push-mobile-only'), 'CSS chưa ẩn mục push trên desktop');
   assert.ok(css.includes('min-width: 769px'), 'thiếu media query desktop');
 });
 
 test('Header dropdown: khong tran man hinh mobile', () => {
-  const css = read('src/index.css');
+  const css = readCssWithImports('src/index.css');
   const m = css.match(/@media\s*\(max-width:\s*768px\)\s*\{[^}]*\.set-select-dropdown\s*\{[^}]*\}/s);
   assert.ok(m, 'thiếu CSS neo dropdown trong viewport mobile');
   assert.ok(m[0].includes('right: 0'), 'dropdown mobile phải neo mép phải');

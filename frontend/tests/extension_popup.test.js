@@ -194,6 +194,58 @@ test('TDD: kết quả word vẫn hiện nút lưu', async () => {
   assert.equal(h.el('btn-res-save').hidden, false);
 });
 
+test('TDD: canSaveRaw bật ô tự nhập nghĩa + nút Lưu thô và gửi customMeaning / allowRawPlaceholder', async () => {
+  const h = loadPopup({
+    router: baseRouter({
+      LOOKUP: () => ({
+        ok: false,
+        errorCode: 'LOOKUP_UNAVAILABLE',
+        canSaveRaw: true,
+        mode: 'word',
+        term: 'blorp',
+        lemma: 'blorp',
+        ipa: '/blɔrp/',
+        example: 'A blorp appeared.',
+        error: 'Chưa kết nối được nguồn tra từ.',
+      }),
+    }),
+  });
+  await openMainView(h);
+  await lookup(h, 'blorp');
+
+  assert.equal(h.el('quick-result').hidden, false);
+  assert.equal(h.el('res-raw-box').hidden, false);
+  assert.equal(h.el('btn-res-save').hidden, false);
+  assert.equal(h.el('btn-res-save').disabled, false);
+
+  h.el('res-raw-meaning').value = 'nghĩa tự nhập';
+  h.el('res-raw-meaning').dispatch('input');
+  h.el('btn-res-save').dispatch('click');
+  await flush();
+
+  const saveMsg = h.sent.find((m) => m.type === 'SAVE');
+  assert.ok(saveMsg);
+  assert.equal(saveMsg.payload.customMeaning, 'nghĩa tự nhập');
+  assert.equal(saveMsg.payload.allowRawPlaceholder, true);
+});
+
+test('TDD: lỗi tra từ không hỗ trợ lưu thô sẽ ẩn kết quả cũ', async () => {
+  let failNext = false;
+  const h = loadPopup({
+    router: baseRouter({
+      LOOKUP: () => (failNext ? { ok: false, error: 'Mất mạng hoàn toàn' } : WORD_RESULT),
+    }),
+  });
+  await openMainView(h);
+  await lookup(h, 'hello');
+  assert.equal(h.el('quick-result').hidden, false);
+
+  failNext = true;
+  await lookup(h, 'offline-phrase-too-long');
+  assert.equal(h.el('quick-result').hidden, true);
+  assert.match(h.el('quick-error-msg').textContent, /Mất mạng/);
+});
+
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const extensionDir = path.join(repoRoot, 'extension');
 const extensionPublicDir = path.join(repoRoot, 'frontend', 'public', 'extension');

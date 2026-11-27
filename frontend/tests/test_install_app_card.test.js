@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssWithImports } from './helpers/readSource.js';
 import {
   dismissInstallPrompt,
   markAppAsInstalled,
@@ -165,7 +166,7 @@ test('InstallAppCard: accessibility requirements (WCAG, aria-labels, roles, Esca
 });
 
 test('index.css: contains styles and animations for install-app-card and sheet', () => {
-  const css = fs.readFileSync(cssFilePath, 'utf8');
+  const css = readCssWithImports('src/index.css');
 
   assert.match(css, /\.install-app-card-wrapper/, 'Must style .install-app-card-wrapper');
   assert.match(css, /@keyframes cardSlideUp/, 'Must define @keyframes cardSlideUp');

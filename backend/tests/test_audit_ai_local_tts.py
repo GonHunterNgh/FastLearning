@@ -1,9 +1,6 @@
-import asyncio
-import concurrent.futures
 import json
 from pathlib import Path
 import sys
-import tempfile
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -15,8 +12,6 @@ from fastapi.testclient import TestClient
 from fastapi import HTTPException
 from main import app
 from services.ai_service import AIService, AIServiceUnavailableError, ai_response_cache
-from services.local_tts_service import LocalTTSService
-from services.tts_service import clean_text_for_tts, normalize_for_cache
 from auth import create_access_token
 
 client = TestClient(app)
@@ -297,143 +292,7 @@ def test_b44_ai_suggest_route_validates_whitespace_before_service(auth_headers):
 
 
 # =====================================================================
-# B33 & B59: Local TTS async cache, SSML pitch/rate, and atomic write tests
-# =====================================================================
-
-
-@pytest.mark.asyncio
-async def test_b33_cached_async_path_without_model_import(tmp_path):
-    """Existing cached file is returned via asyncio.to_thread without importing or loading model."""
-    service = LocalTTSService(cache_dir=tmp_path)
-    clean = clean_text_for_tts("hello")
-    key = normalize_for_cache(f"{clean}_0%_0%", "en-GB-SoniaNeural")
-    cache_file = tmp_path / f"{key}.mp3"
-    fake_audio_bytes = b"ID3fake-mp3-audio-cached-bytes"
-    cache_file.write_bytes(fake_audio_bytes)
-
-    # If _load_model is invoked, raise error
-    with patch("services.local_tts_service._load_model", side_effect=AssertionError("Should not load model on cache hit")):
-        data, hit = await service.synthesize_speech("hello")
-
-    assert hit is True
-    assert data == fake_audio_bytes
-
-
-@pytest.mark.asyncio
-async def test_b59_rejects_unsupported_non_neutral_pitch(tmp_path):
-    """Non-neutral pitch is rejected with ValueError before synthesis; no false cache entry."""
-    service = LocalTTSService(cache_dir=tmp_path)
-
-    with pytest.raises(ValueError) as exc_info:
-        await service.synthesize_speech("hello", pitch="+15%")
-
-    assert "Local TTS không hỗ trợ điều chỉnh pitch" in str(exc_info.value)
-    # Cache directory should be empty (no false cache entry created)
-    assert len(list(tmp_path.glob("*.mp3"))) == 0
-
-
-@pytest.mark.asyncio
-async def test_b59_rejects_unsupported_non_neutral_rate_on_mlx(tmp_path):
-    """MLX backend does not support speed/rate; non-neutral rate is rejected; no false cache entry."""
-    service = LocalTTSService(cache_dir=tmp_path)
-
-    mock_model = MagicMock()
-    with patch("services.local_tts_service._load_model", return_value=(mock_model, "mlx")):
-        with pytest.raises(ValueError) as exc_info:
-            await service.synthesize_speech("hello", rate="+15%")
-
-    assert "Local TTS backend MLX không hỗ trợ điều chỉnh tốc độ đọc" in str(exc_info.value)
-    assert len(list(tmp_path.glob("*.mp3"))) == 0
-
-
-@pytest.mark.asyncio
-async def test_b59_torch_backend_passes_speed_param(tmp_path):
-    """Torch backend supports rate; converts to speed param and synthesizes."""
-    service = LocalTTSService(cache_dir=tmp_path)
-    mock_model = MagicMock()
-    mock_model.sampling_rate = 24000
-    mock_model.generate.return_value = [b"fake_audio_tensor"]
-
-    def fake_sf_write(file, audio, samplerate, format, bitrate_mode):
-        Path(file).write_bytes(b"ID3torch-generated-mp3")
-
-    mock_sf = MagicMock()
-    mock_sf.write.side_effect = fake_sf_write
-
-    with patch("services.local_tts_service._load_model", return_value=(mock_model, "torch")), \
-         patch.dict(sys.modules, {"soundfile": mock_sf}):
-        data, hit = await service.synthesize_speech("hello", rate="+20%")
-
-    assert hit is False
-    assert data == b"ID3torch-generated-mp3"
-    # Verify speed was passed to model.generate
-    kwargs = mock_model.generate.call_args[1]
-    assert kwargs.get("speed") == pytest.approx(1.2)
-
-
-def test_b59_concurrent_writes_same_key_no_collision_or_dangling_tmp(tmp_path):
-    """Two concurrent threads synthesizing same key produce valid bytes and zero dangling .tmp files."""
-    service = LocalTTSService(cache_dir=tmp_path)
-    mock_model = MagicMock()
-    mock_model.sampling_rate = 24000
-    mock_model.generate.return_value = [b"fake_audio_tensor"]
-
-    def fake_sf_write(file, audio, samplerate, format, bitrate_mode):
-        import time
-        time.sleep(0.01)
-        Path(file).write_bytes(b"ID3concurrent-valid-mp3")
-
-    mock_sf = MagicMock()
-    mock_sf.write.side_effect = fake_sf_write
-
-    def run_synth():
-        return asyncio.run(service.synthesize_speech("concurrent_test"))
-
-    with patch("services.local_tts_service._load_model", return_value=(mock_model, "torch")), \
-         patch.dict(sys.modules, {"soundfile": mock_sf}):
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-            f1 = executor.submit(run_synth)
-            f2 = executor.submit(run_synth)
-            r1 = f1.result()
-            r2 = f2.result()
-
-    assert r1[0] == b"ID3concurrent-valid-mp3"
-    assert r2[0] == b"ID3concurrent-valid-mp3"
-    # Ensure no dangling .tmp files exist in cache_dir
-    dangling_tmps = list(tmp_path.glob("*.tmp"))
-    assert dangling_tmps == []
-
-
-@pytest.mark.asyncio
-async def test_b59_failed_synth_cleans_up_own_temp_file(tmp_path):
-    """If soundfile.write fails, the created unique temp file is unlinked in finally block."""
-    service = LocalTTSService(cache_dir=tmp_path)
-    mock_model = MagicMock()
-    mock_model.sampling_rate = 24000
-    mock_model.generate.return_value = [b"fake_audio_tensor"]
-
-    def failing_sf_write(file, audio, samplerate, format, bitrate_mode):
-        # Create a partial file then crash
-        Path(file).write_bytes(b"partial-corrupted")
-        raise IOError("Disk write simulation error")
-
-    mock_sf = MagicMock()
-    mock_sf.write.side_effect = failing_sf_write
-
-    with patch("services.local_tts_service._load_model", return_value=(mock_model, "torch")), \
-         patch.dict(sys.modules, {"soundfile": mock_sf}):
-        with pytest.raises(IOError) as exc_info:
-            await service.synthesize_speech("failing_audio")
-        assert "Disk write simulation error" in str(exc_info.value)
-
-    # Ensure no dangling .tmp files exist
-    dangling_tmps = list(tmp_path.glob("*.tmp"))
-    assert dangling_tmps == []
-    assert len(list(tmp_path.glob("*.mp3"))) == 0
-
-
-# =====================================================================
-# AI review followup (Issue 13 / F1, F2, F3) regression tests
+# AI review followup (Issue 13 / F1) regression tests
 # =====================================================================
 
 
@@ -584,94 +443,3 @@ async def test_f1_non_string_optional_fields_sanitized():
     assert res["example"] == ""
     assert res["example_vi"] == ""
     assert res["examples"] == [{"en": "Valid example.", "vi": ""}]
-
-
-@pytest.mark.asyncio
-async def test_f2_preexisting_wrong_nonneutral_pitch_not_served_from_cache(tmp_path):
-    """Pre-existing cache file with pitch!=0% is not served; ValueError raised; file preserved."""
-    service = LocalTTSService(cache_dir=tmp_path)
-    clean = clean_text_for_tts("hello")
-    key = normalize_for_cache(f"{clean}_0%_+15%", "en-GB-SoniaNeural")
-    cache_file = tmp_path / f"{key}.mp3"
-    fake_audio = b"ID3legacy-wrong-pitch-audio"
-    cache_file.write_bytes(fake_audio)
-
-    assert service.get_cached_file("hello", pitch="+15%") is None
-
-    with pytest.raises(ValueError) as exc_info:
-        await service.synthesize_speech("hello", pitch="+15%")
-    assert "Local TTS không hỗ trợ điều chỉnh pitch" in str(exc_info.value)
-    assert cache_file.exists()
-    assert cache_file.read_bytes() == fake_audio
-
-
-@pytest.mark.asyncio
-async def test_f2_preexisting_wrong_nonneutral_rate_on_mlx_not_served_from_cache(tmp_path):
-    """Pre-existing cache file with rate!=0% on MLX backend is not served; file preserved."""
-    service = LocalTTSService(cache_dir=tmp_path)
-    clean = clean_text_for_tts("hello")
-    key = normalize_for_cache(f"{clean}_+15%_0%", "en-GB-SoniaNeural")
-    cache_file = tmp_path / f"{key}.mp3"
-    fake_audio = b"ID3legacy-wrong-rate-audio"
-    cache_file.write_bytes(fake_audio)
-
-    with patch("services.local_tts_service._model_kind", "mlx"):
-        assert service.get_cached_file("hello", rate="+15%") is None
-
-    mock_model = MagicMock()
-    with patch("services.local_tts_service._load_model", return_value=(mock_model, "mlx")):
-        with pytest.raises(ValueError) as exc_info:
-            await service.synthesize_speech("hello", rate="+15%")
-        assert "Local TTS backend MLX không hỗ trợ điều chỉnh tốc độ đọc" in str(exc_info.value)
-
-    assert cache_file.exists()
-    assert cache_file.read_bytes() == fake_audio
-
-
-@pytest.mark.asyncio
-async def test_f2_preexisting_nonneutral_rate_on_torch_served_from_cache(tmp_path):
-    """Pre-existing cache file with rate!=0% on torch backend is served."""
-    service = LocalTTSService(cache_dir=tmp_path)
-    clean = clean_text_for_tts("hello")
-    key = normalize_for_cache(f"{clean}_+20%_0%", "en-GB-SoniaNeural")
-    cache_file = tmp_path / f"{key}.mp3"
-    fake_audio = b"ID3torch-cached-rate-audio"
-    cache_file.write_bytes(fake_audio)
-
-    with patch("services.local_tts_service._model_kind", "torch"):
-        cached_p = service.get_cached_file("hello", rate="+20%")
-        assert cached_p == cache_file
-
-    mock_model = MagicMock()
-    with patch("services.local_tts_service._load_model", return_value=(mock_model, "torch")):
-        data, hit = await service.synthesize_speech("hello", rate="+20%")
-
-    assert hit is True
-    assert data == fake_audio
-
-
-@pytest.mark.asyncio
-async def test_f3_generated_mp3_file_mode_0644(tmp_path):
-    """Newly generated MP3 temp file is chmod 0644 before atomic replace for Nginx readability."""
-    service = LocalTTSService(cache_dir=tmp_path)
-    mock_model = MagicMock()
-    mock_model.sampling_rate = 24000
-    mock_model.generate.return_value = [b"fake_audio_tensor"]
-
-    def fake_sf_write(file, audio, samplerate, format, bitrate_mode):
-        Path(file).write_bytes(b"ID3generated-mp3-bytes")
-
-    mock_sf = MagicMock()
-    mock_sf.write.side_effect = fake_sf_write
-
-    with patch("services.local_tts_service._load_model", return_value=(mock_model, "torch")), \
-         patch.dict(sys.modules, {"soundfile": mock_sf}):
-        data, hit = await service.synthesize_speech("permtest")
-
-    assert hit is False
-    assert data == b"ID3generated-mp3-bytes"
-
-    mp3_files = list(tmp_path.glob("*.mp3"))
-    assert len(mp3_files) == 1
-    mode = mp3_files[0].stat().st_mode & 0o777
-    assert mode == 0o644

@@ -2,13 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  MOBILE_DRAWER_BREAKPOINT,
-  SIDEBAR_BREAKPOINT,
-  getHeaderNavMode,
-  canToggleSidebar,
-  shouldAutoCloseDrawer,
-} from '../src/services/navAffordance.js';
+import { readCssWithImports } from './helpers/readSource.js';
 
 function readSrc(relativePath) {
   const candidates = [
@@ -22,68 +16,10 @@ function readSrc(relativePath) {
 }
 
 // -----------------------------------------------------------------------------
-// Nhóm A — Decision Matrix & Breakpoint Boundaries (Unit tests for navAffordance)
-// -----------------------------------------------------------------------------
-test('Group A1: Mobile / Split-screen (width <= 768px) returns "drawer" across all modes', () => {
-  assert.equal(getHeaderNavMode({ width: 320, showLibrary: true }), 'drawer');
-  assert.equal(getHeaderNavMode({ width: 600, showLibrary: true }), 'drawer');
-  assert.equal(getHeaderNavMode({ width: 768, showLibrary: true }), 'drawer');
-  assert.equal(getHeaderNavMode({ width: 768, showLibrary: false }), 'drawer');
-  assert.equal(getHeaderNavMode({ width: 768, showLibrary: false, isAdminDashboard: true }), 'drawer');
-});
-
-test('Group A2: Dead-Zone (width 769px–960px) strictly returns "none" in Library (Never "sidebar")', () => {
-  assert.equal(getHeaderNavMode({ width: 769, showLibrary: true }), 'none');
-  assert.equal(getHeaderNavMode({ width: 850, showLibrary: true }), 'none');
-  assert.equal(getHeaderNavMode({ width: 900, showLibrary: true }), 'none');
-  assert.equal(getHeaderNavMode({ width: 960, showLibrary: true }), 'none');
-});
-
-test('Group A3: Desktop Full (width >= 961px) returns "sidebar" only in Library, "none" in Study/Admin', () => {
-  assert.equal(getHeaderNavMode({ width: 961, showLibrary: true, isAdminDashboard: false }), 'sidebar');
-  assert.equal(getHeaderNavMode({ width: 1024, showLibrary: true, isAdminDashboard: false }), 'sidebar');
-  assert.equal(getHeaderNavMode({ width: 1440, showLibrary: true, isAdminDashboard: false }), 'sidebar');
-
-  // Study mode & Admin dashboard on desktop must be 'none'
-  assert.equal(getHeaderNavMode({ width: 1440, showLibrary: false, isAdminDashboard: false }), 'none');
-  assert.equal(getHeaderNavMode({ width: 1440, showLibrary: true, isAdminDashboard: true }), 'none');
-});
-
-test('Group A4: Boundary & Fallback safety', () => {
-  assert.equal(getHeaderNavMode({ width: 768, showLibrary: true }), 'drawer');
-  assert.equal(getHeaderNavMode({ width: 769, showLibrary: true }), 'none');
-  assert.equal(getHeaderNavMode({ width: 960, showLibrary: true }), 'none');
-  assert.equal(getHeaderNavMode({ width: 961, showLibrary: true }), 'sidebar');
-
-  // Safe fallback for undefined, NaN, 0
-  assert.equal(getHeaderNavMode({ width: 0 }), 'none');
-  assert.equal(getHeaderNavMode({ width: undefined }), 'none');
-  assert.equal(getHeaderNavMode({ width: NaN }), 'none');
-});
-
-// -----------------------------------------------------------------------------
-// Nhóm B — State Integrity & Lifecycle
-// -----------------------------------------------------------------------------
-test('Group B1: canToggleSidebar is permitted only in Library non-admin view', () => {
-  assert.equal(canToggleSidebar({ showLibrary: true, isAdminDashboard: false }), true);
-  assert.equal(canToggleSidebar({ showLibrary: false, isAdminDashboard: false }), false);
-  assert.equal(canToggleSidebar({ showLibrary: true, isAdminDashboard: true }), false);
-  assert.equal(canToggleSidebar({ showLibrary: false, isAdminDashboard: true }), false);
-});
-
-test('Group B2: shouldAutoCloseDrawer closes only when width > 768 and drawer is open', () => {
-  assert.equal(shouldAutoCloseDrawer({ width: 1024, isDrawerOpen: true }), true);
-  assert.equal(shouldAutoCloseDrawer({ width: 769, isDrawerOpen: true }), true);
-  assert.equal(shouldAutoCloseDrawer({ width: 768, isDrawerOpen: true }), false);
-  assert.equal(shouldAutoCloseDrawer({ width: 600, isDrawerOpen: true }), false);
-  assert.equal(shouldAutoCloseDrawer({ width: 1024, isDrawerOpen: false }), false);
-});
-
-// -----------------------------------------------------------------------------
-// Nhóm C — Static Contract: CSS & JSX Architecture
+// Static Contract: CSS & JSX Architecture (breakpoints 768px & 960px)
 // -----------------------------------------------------------------------------
 test('Group C1: CSS @media (max-width: 960px) synchronizes both .quizlet-sidebar and .header-sidebar-toggle', () => {
-  const css = readSrc('src/index.css');
+  const css = readCssWithImports('src/index.css');
 
   // Extract the max-width: 960px media query block
   const m960Match = css.match(/@media\s*\(\s*max-width:\s*960px\s*\)\s*\{([\s\S]*?)\n\}/);
@@ -95,7 +31,7 @@ test('Group C1: CSS @media (max-width: 960px) synchronizes both .quizlet-sidebar
 });
 
 test('Group C2: CSS prevents unstyled drawer overlay when expanded to >768px', () => {
-  const css = readSrc('src/index.css');
+  const css = readCssWithImports('src/index.css');
   assert.match(
     css,
     /@media\s*\(\s*min-width:\s*769px\s*\)\s*\{[\s\S]*?\.mobile-drawer-overlay\s*\{[^}]*display:\s*none\s*!important/,
@@ -142,10 +78,10 @@ test('Group C6: LibraryHome.jsx sets id="quizlet-sidebar" for a11y pairing', () 
   assert.match(libContent, /<aside[^>]*id=['"]quizlet-sidebar['"]/, 'LibraryHome aside must have id="quizlet-sidebar"');
 });
 
-test('Group C7: Breakpoint constants match between JS service and CSS rules', () => {
-  const css = readSrc('src/index.css');
-  assert.equal(MOBILE_DRAWER_BREAKPOINT, 768, 'MOBILE_DRAWER_BREAKPOINT must be 768');
-  assert.equal(SIDEBAR_BREAKPOINT, 960, 'SIDEBAR_BREAKPOINT must be 960');
+test('Group C7: Breakpoint constants match between Header resize handling and CSS rules', () => {
+  const css = readCssWithImports('src/index.css');
+  const headerContent = readSrc('src/components/Header.jsx');
+  assert.match(headerContent, /innerWidth\s*>\s*768/, 'Header.jsx must auto-close drawer when window.innerWidth > 768');
   assert.match(css, /@media\s*\(\s*max-width:\s*960px\s*\)/, 'CSS must have max-width: 960px rule');
   assert.match(css, /@media\s*\(\s*max-width:\s*768px\s*\)/, 'CSS must have max-width: 768px rule');
 });

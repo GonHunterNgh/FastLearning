@@ -1,5 +1,6 @@
 # MODULE.md — Kho Prompt Review Code Mù & Bản Đồ Kiến Trúc Phân Hệ QuizFast
 
+> [!NOTE] Canonical architecture map is [`MODULES.md`](./MODULES.md); this file (`module.md`) is specifically for isolated blind-review prompts.
 > **Tài liệu Single Source of Truth phục vụ Cơ Chế Review Code Mù (Isolated Blind Review) cho AI Agents & Senior Engineers.**  
 > Hướng dẫn bất kỳ Reviewer/Agent nào tiến hành thẩm định mã nguồn độc lập theo từng phân hệ, **TUYỆT ĐỐI KHÔNG chạm vào các file logic tổng (`App.jsx`, `main.py`, `database.py`, `models.py`)**, từ đó bóc trần cảm nhận chân thực về:
 > 1. 🧠 **Độ khó khi sử dụng (Developer Experience & Usability)**: Dev khác vào dùng API/Hook/Component này có dễ nhầm, ức chế, hay bị bẫy logic không?

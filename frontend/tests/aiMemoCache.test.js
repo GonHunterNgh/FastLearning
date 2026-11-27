@@ -40,7 +40,7 @@ Object.defineProperty(globalThis, 'fetch', {
   },
 });
 
-const { suggestWord, enrichWords } = await import('../src/services/api.js');
+const { suggestWord } = await import('../src/services/api.js');
 
 test('suggestWord: cùng từ (khác hoa/thường, thừa space) chỉ fetch 1 lần', async () => {
   fetchCalls.length = 0;
@@ -63,32 +63,6 @@ test('suggestWord: từ khác nhau vẫn fetch riêng, từ đã memo thì khôn
 test('suggestWord: từ rỗng trả về null không fetch', async () => {
   fetchCalls.length = 0;
   assert.equal(await suggestWord('   '), null);
-  assert.equal(fetchCalls.length, 0);
-});
-
-test('enrichWords: cùng bộ từ (khác hoa/thường) chỉ fetch 1 lần', async () => {
-  fetchCalls.length = 0;
-  const first = await enrichWords(['Cat', 'dog']);
-  const second = await enrichWords(['  cat ', 'DOG']);
-  assert.equal(fetchCalls.length, 1);
-  assert.equal(first[0].term, 'cat');
-  assert.equal(second[0].term, 'cat');
-});
-
-test('enrichWords: memo key gồm model và api key — đổi model/key là fetch lại', async () => {
-  fetchCalls.length = 0;
-  await enrichWords(['zebra'], null, 'model-a'); // mới -> 1
-  await enrichWords(['zebra'], null, 'model-a'); // cùng model/key -> memo
-  assert.equal(fetchCalls.length, 1);
-
-  await enrichWords(['zebra'], null, 'model-b'); // đổi model -> fetch mới
-  assert.equal(fetchCalls.length, 2);
-
-  await enrichWords(['zebra'], 'key-2', 'model-a'); // đổi api key -> fetch mới
-  assert.equal(fetchCalls.length, 3);
-
-  fetchCalls.length = 0;
-  await enrichWords(['zebra'], 'key-2', 'model-a'); // cùng model/key -> memo
   assert.equal(fetchCalls.length, 0);
 });
 

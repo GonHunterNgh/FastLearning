@@ -333,3 +333,134 @@ test('backend context lookup with empty meaningVi sets expiresAt so transient er
   const cachedItem = stored[cacheKeys.find(k => k.startsWith('w:glitchy:ctx:'))];
   assert.ok(cachedItem.expiresAt >= before + 290000, 'cached item must have expiresAt set');
 });
+
+test('empty-meaning backend response is NOT cached in qfWordCache and triggers raw fallback on total miss', async () => {
+  reset();
+  route = async (url) => {
+    if (url.endsWith('/api/extension/lookup-context')) {
+      return response(200, {
+        ok: true,
+        mode: 'word',
+        term: 'blorp',
+        lemma: 'blorp',
+        ipa: '/blɔrp/',
+        posTag: 'other',
+        posLabel: '',
+        meaningVi: '',
+        definitionEn: '',
+        example: 'A blorp appeared.',
+        exampleVi: '',
+        synonyms: [],
+        audioUrl: '',
+        audioFallbackUrl: '',
+      });
+    }
+    return response(500, {});
+  };
+
+  const res = await sendMessage({ type: 'LOOKUP', text: 'blorp', context: 'A blorp appeared.' });
+  assert.equal(res.ok, false);
+  assert.equal(res.errorCode, 'LOOKUP_UNAVAILABLE');
+  assert.equal(res.canSaveRaw, true);
+  assert.equal(res.mode, 'word');
+  assert.equal(res.ipa, '/blɔrp/');
+  assert.equal(res.example, 'A blorp appeared.');
+
+  const stored = data.qfWordCache || {};
+  assert.equal(
+    Object.keys(stored).some((k) => k.startsWith('w:blorp:')),
+    false,
+    'empty-meaning lookup must NOT poison qfWordCache',
+  );
+});
+
+test('SAVE supports raw card with customMeaning or RAW_MEANING_PLACEHOLDER when upstream lookup fails', async () => {
+  reset();
+  const prevToken = data.qfToken;
+  data.qfToken = 'ext-raw-token';
+  const postedBodies = [];
+  route = async (url, opts) => {
+    if (url.endsWith('/api/extension/cards')) {
+      postedBodies.push(JSON.parse(opts.body));
+      return response(200, { ok: true, setId: 's1', setTitle: 'Bộ A', stats: { total: 1 } });
+    }
+    return response(404, {});
+  };
+
+  try {
+    const res1 = await sendMessage({
+      type: 'SAVE',
+      payload: {
+        mode: 'word',
+        canSaveRaw: true,
+        term: 'blorp',
+        lemma: 'blorp',
+        ipa: '/blɔrp/',
+        meaningVi: '',
+        definitionEn: '',
+        customMeaning: 'tiếng kêu blorp',
+        allowRawPlaceholder: true,
+        setId: 's1',
+      },
+    });
+    assert.equal(res1.ok, true);
+    assert.equal(postedBodies[0].definition, 'tiếng kêu blorp');
+
+    const res2 = await sendMessage({
+      type: 'SAVE',
+      payload: {
+        canSaveRaw: true,
+        term: 'zizzle',
+        lemma: 'zizzle',
+        meaningVi: '',
+        definitionEn: '',
+        customMeaning: '',
+        allowRawPlaceholder: true,
+        setId: 's1',
+      },
+    });
+    assert.equal(res2.ok, true);
+    assert.equal(postedBodies[1].definition, '[Chưa có nghĩa — bổ sung sau]');
+  } finally {
+    if (prevToken === undefined) delete data.qfToken;
+    else data.qfToken = prevToken;
+  }
+});
+
+test('2-word phrase outage preserves canSaveRaw when MyMemory fails and returns phrase when MyMemory succeeds', async () => {
+  reset();
+  route = async (url) => {
+    if (url.endsWith('/api/extension/lookup-context')) {
+      return response(200, {
+        ok: false,
+        errorCode: 'LOOKUP_UNAVAILABLE',
+        term: 'quantum leap',
+        lemma: 'quantum leap',
+        ipa: '/ˈkwɑntəm lip/',
+      });
+    }
+    return response(500, {});
+  };
+
+  const failRes = await sendMessage({ type: 'LOOKUP', text: 'quantum leap', context: 'A quantum leap.' });
+  assert.equal(failRes.ok, false);
+  assert.equal(failRes.canSaveRaw, true);
+  assert.equal(failRes.ipa, '/ˈkwɑntəm lip/');
+
+  reset();
+  let myMemoryCalls = 0;
+  route = async (url) => {
+    if (url.includes('mymemory')) {
+      myMemoryCalls += 1;
+      // 1st call inside lookupWord fails; 2nd call inside lookupPhrase fallback succeeds
+      if (myMemoryCalls === 1) return response(500, {});
+      return response(200, { responseStatus: 200, responseData: { translatedText: 'bước nhảy vọt' } });
+    }
+    return response(500, {});
+  };
+
+  const phraseRes = await sendMessage({ type: 'LOOKUP', text: 'quantum leap', context: '' });
+  assert.equal(phraseRes.ok, true);
+  assert.equal(phraseRes.mode, 'phrase');
+  assert.equal(phraseRes.translation, 'bước nhảy vọt');
+});

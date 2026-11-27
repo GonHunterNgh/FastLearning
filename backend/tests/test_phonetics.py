@@ -163,5 +163,13 @@ def test_phonetics_batch_rejects_overlong_terms():
     assert resp.status_code == 422
 
 
+def test_phonetics_cmu_dict_preloaded_and_batch_ignores_non_str():
+    """#14: Canary check that _CMU_DICT & private eng_to_ipa path work without SQLite fallback and get_batch_ipa handles non-str."""
+    from services import phonetics_service
+
+    assert phonetics_service._CMU_DICT is not None and len(phonetics_service._CMU_DICT) > 1000
+    assert phonetics_service._ipa_cached("hello") != ""
+    res = get_batch_ipa(["adapt", 123, {"unhashable": True}, None])
+    assert res == {"adapt": "/əˈdæpt/"}
 
 

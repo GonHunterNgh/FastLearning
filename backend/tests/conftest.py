@@ -1,10 +1,42 @@
+import atexit
 import os
+import re
 import sys
 from pathlib import Path
 
 # Đặt database test riêng biệt để không bao giờ ghi đè lên backend/data/quizfast.db thật
 TEST_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 TEST_DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _sweep_dead_test_dbs() -> None:
+    """Dọn các file test_quizfast_<pid>.db* bị rò rỉ từ process pytest đã thoát/crash."""
+    pid_re = re.compile(r"^test_quizfast_(\d+)\.db(?:-wal|-shm|-journal|\.lock)?$")
+    for p in TEST_DATA_DIR.glob("test_quizfast_*.db*"):
+        m = pid_re.match(p.name)
+        if not m:
+            continue
+        pid = int(m.group(1))
+        if pid == os.getpid():
+            continue
+        alive = True
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            alive = False
+        except PermissionError:
+            alive = True
+        except OSError:
+            alive = True
+        if not alive:
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+_sweep_dead_test_dbs()
+
 # Concurrent pytest processes must not unlink each other's database.
 TEST_DB_PATH = TEST_DATA_DIR / f"test_quizfast_{os.getpid()}.db"
 if TEST_DB_PATH.exists():
@@ -30,6 +62,21 @@ from main import seed_admin_user
 # Đảm bảo bảng và admin được tạo trên test DB
 Base.metadata.create_all(bind=engine)
 seed_admin_user()
+
+
+def _cleanup_test_db() -> None:
+    try:
+        engine.dispose()
+    except Exception:
+        pass
+    for suffix in ("", "-wal", "-shm", "-journal", ".lock"):
+        try:
+            Path(f"{TEST_DB_PATH}{suffix}").unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+atexit.register(_cleanup_test_db)
 
 SHARED_SET_ID = "set-shared-privacy-test"
 

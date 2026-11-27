@@ -307,7 +307,7 @@ export function checkAnswer(question, answer) {
 /**
  * Tìm thẻ theo id trong deck (để tra nghĩa/từ của đáp án nhiễu).
  */
-export function findCardById(cards = [], id) {
+function findCardById(cards = [], id) {
   if (!id) return null;
   return (Array.isArray(cards) ? cards : []).find((c) => c && c.id === id) || null;
 }

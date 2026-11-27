@@ -6,7 +6,7 @@ import ModeNavigation from './components/ModeNavigation';
 import MatchMode from './components/MatchMode';
 import SpellingMode from './components/SpellingMode';
 import QuizMode from './components/QuizMode';
-import { getQuizletImportStatus, cancelQuizletImport, fetchTodaySchedules, enqueueQuizletImport, pollQuizletImportUntilDone, fetchBatchPhonetics } from './services/api';
+import { fetchTodaySchedules } from './services/api';
 import {
   getSets,
   DEFAULT_GUEST_SETS,
@@ -21,7 +21,6 @@ import {
   saveFolders,
   getDeletedFolderIds,
   addDeletedFolderId,
-  unmarkDeletedFolderId,
   getDeletedSetIds,
   addDeletedSetId,
   getRecentLearnedCards,
@@ -40,17 +39,14 @@ import {
   bootstrapLibrary,
   processOfflineSyncQueue,
   fetchAllUsers,
-  checkApprovalStatus,
 } from './services/auth';
 import { detachPushSubscriptionOnLogout } from './services/pushNotification';
 import { parseExtensionLaunch } from './services/extensionLaunch';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { kokoroClient } from './services/kokoroClient';
-import { getSRSStats, getTodayDateString, isCardDue, getDueCards, getDailyStudyPlan } from './services/srsEngine';
-import { getDailyNewLimit, loadStudyPreferences } from './services/studyPreferences';
+import { getSRSStats, isCardDue, getDueCards, getDailyStudyPlan } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
-import { assignSetToFolder, createFolder, updateFolder, deleteFolder, removeSetFromFolder, migrateAndEnsureFolders, deleteFolderSafe } from './services/exportFolderEngine';
-import { parseCardTerm } from './services/termParser';
+import { assignSetToFolder, migrateAndEnsureFolders } from './services/exportFolderEngine';
 import { Clock, Calendar, Shield, Sparkles, Rocket, X, Trash2, RefreshCw, ArrowLeft, LogOut } from 'lucide-react';
 import ErrorBoundary, {
   SAFE_MODE_KEY,
@@ -62,6 +58,12 @@ import HydrationGate from './components/HydrationGate';
 import ToastStack from './components/ToastStack';
 import { toast } from './services/toast';
 import { BatchFillPill } from './hooks/useBatchFillJob';
+import { usePendingApproval } from './hooks/usePendingApproval';
+import { useFolderActions } from './hooks/useFolderActions';
+import { useDailyQuotaPlan } from './hooks/useDailyQuotaPlan';
+import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
+import { useCardCrudActions } from './hooks/useCardCrudActions';
+import { useBackgroundImportQueue } from './hooks/useBackgroundImportQueue';
 import DialogStack from './components/modals/DialogStack';
 import { MODAL_IDS } from './components/modals/modalRegistry';
 import { useModalStack } from './components/modals/useModal';
@@ -294,98 +296,16 @@ export default function App() {
     }
   }, [currentUser?.id]);
 
-  // Pending user state (for users registered but waiting for admin approval)
-  const [pendingUser, setPendingUser] = useState(() => {
-    try {
-      const raw = sessionStorage.getItem('quizfast_pending_user');
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  });
-
-  const [isPendingBannerDismissed, setIsPendingBannerDismissed] = useState(() => {
-    try {
-      return sessionStorage.getItem('quizfast_pending_banner_dismissed') === 'true';
-    } catch {
-      return false;
-    }
-  });
-
-  const [isGuestBannerDismissed, setIsGuestBannerDismissed] = useState(() => {
-    try {
-      return sessionStorage.getItem('quizfast_guest_banner_dismissed') === 'true';
-    } catch {
-      return false;
-    }
-  });
-
-  const handleRegisterPending = (pendingData) => {
-    setPendingUser(pendingData);
-    setIsPendingBannerDismissed(false);
-    try {
-      sessionStorage.removeItem('quizfast_pending_banner_dismissed');
-    } catch {}
-  };
-
-  const [isCheckingApproval, setIsCheckingApproval] = useState(false);
-
-  const handleCheckPendingApproval = useCallback(async (silent = false) => {
-    if (!pendingUser?.username || currentUserRef.current) return;
-    if (!silent) setIsCheckingApproval(true);
-    try {
-      const status = await checkApprovalStatus(pendingUser.username);
-      if (status && status.is_approved) {
-        sessionStorage.removeItem('quizfast_pending_user');
-        sessionStorage.removeItem('quizfast_pending_banner_dismissed');
-        const approvedUsername = pendingUser.username;
-        setPendingUser(null);
-        toast(`🎉 Tài khoản @${approvedUsername} đã được duyệt! Vui lòng đăng nhập để bắt đầu.`, {
-          type: 'success',
-          key: 'approved-ready',
-        });
-        window.location.href = `/?auth=login&username=${encodeURIComponent(approvedUsername)}`;
-      } else if (!silent) {
-        toast('Tài khoản của bạn vẫn đang chờ Quản trị viên phê duyệt.', {
-          type: 'info',
-          key: 'approval-pending',
-        });
-      }
-    } catch {
-      if (!silent) {
-        toast('Không thể kiểm tra trạng thái duyệt lúc này. Vui lòng thử lại sau.', {
-          type: 'error',
-          key: 'approval-err',
-        });
-      }
-    } finally {
-      if (!silent) setIsCheckingApproval(false);
-    }
-  }, [pendingUser]);
-
-  // Tự động kiểm tra nhẹ khi học viên quay lại tab
-  useEffect(() => {
-    if (!pendingUser?.username || currentUser) return;
-    const onFocus = () => {
-      handleCheckPendingApproval(true);
-    };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [pendingUser?.username, currentUser, handleCheckPendingApproval]);
-
-  const handleDismissPendingBanner = () => {
-    setIsPendingBannerDismissed(true);
-    try {
-      sessionStorage.setItem('quizfast_pending_banner_dismissed', 'true');
-    } catch {}
-  };
-
-  const handleDismissGuestBanner = () => {
-    setIsGuestBannerDismissed(true);
-    try {
-      sessionStorage.setItem('quizfast_guest_banner_dismissed', 'true');
-    } catch {}
-  };
+  const {
+    pendingUser,
+    setPendingUser,
+    isPendingBannerDismissed,
+    isGuestBannerDismissed,
+    isCheckingApproval,
+    handleCheckPendingApproval,
+    handleDismissPendingBanner,
+    handleDismissGuestBanner,
+  } = usePendingApproval({ currentUser, currentUserRef });
   const [pendingUsersCount, setPendingUsersCount] = useState(0);
   const [recentLearnedCards, setRecentLearnedCards] = useState(() => getRecentLearnedCards());
   const [theme, setTheme] = useState(() => {
@@ -624,8 +544,16 @@ export default function App() {
       const returnUrlQuery = currentPath && currentPath !== '/' ? `&returnUrl=${encodeURIComponent(currentPath)}` : '';
       window.location.replace(`/?auth=login&expired=1${returnUrlQuery}`);
     };
+    if (typeof window !== 'undefined') {
+      window.__qfHasAuthExpiredHandler = true;
+    }
     window.addEventListener('auth:expired', onAuthExpired);
-    return () => window.removeEventListener('auth:expired', onAuthExpired);
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.__qfHasAuthExpiredHandler = false;
+      }
+      window.removeEventListener('auth:expired', onAuthExpired);
+    };
   }, [handleLogout]);
 
   // Load user data and pending users count on mount or when user changes
@@ -1038,101 +966,6 @@ export default function App() {
     setIsImportOpen(true);
   };
 
-  const handleOpenFolders = async () => {
-    if (!(await waitForStudyWrites())) return;
-    // Nút "Thư mục" trên header: mở giao diện duyệt/chọn kiểu explorer (màn Thư viện)
-    historyAdapter.navigateToLibrary();
-    setShowLibrary(true);
-    scrollToTop();
-  };
-
-  const handleToggleSetInFolder = useCallback(async (folderId, setId) => {
-    const target = foldersRef.current.find((f) => f.id === folderId);
-    if (!target) return;
-    const has = (target.setIds || []).includes(setId);
-    if (has) {
-      const targetSet = setsRef.current.find((s) => s.id === setId);
-      const setName = targetSet?.title || 'bộ từ này';
-      const ok = await confirmDialog({
-        title: 'Gỡ khỏi thư mục',
-        message: `Bạn có chắc muốn gỡ "${setName}" khỏi thư mục "${target.name}" không?\n(Bộ từ vẫn được giữ nguyên trong thư viện của bạn).`,
-        confirmLabel: 'Gỡ',
-      });
-      if (!ok) return;
-    }
-    updateFolders(
-      has
-        ? removeSetFromFolder(foldersRef.current, folderId, setId)
-        : assignSetToFolder(foldersRef.current, folderId, setId)
-    );
-  }, [updateFolders, confirmDialog]);
-
-  const handleCreateFolder = useCallback((name) => {
-    if (!name || !name.trim()) return null;
-    const updated = createFolder(foldersRef.current, { name: name.trim() });
-    updateFolders(updated);
-    const created = updated[updated.length - 1];
-    if (created) setActiveFolderId(created.id);
-    return created || null;
-  }, [updateFolders]);
-
-  const handleRenameFolder = useCallback((folderId, name) => {
-    if (!name || !name.trim()) return;
-    updateFolders(updateFolder(foldersRef.current, folderId, { name: name.trim() }));
-  }, [updateFolders]);
-
-  const handleMoveSets = useCallback((setIds, targetFolderId, sourceFolderId) => {
-    const idSet = new Set((setIds || []).map(String));
-    const updated = foldersRef.current.map((f) => {
-      if (f.id === sourceFolderId) {
-        return { ...f, setIds: (f.setIds || []).filter((id) => !idSet.has(String(id))) };
-      }
-      if (f.id === targetFolderId) {
-        return { ...f, setIds: Array.from(new Set([...(f.setIds || []), ...setIds])) };
-      }
-      return f;
-    });
-    updateFolders(updated);
-  }, [updateFolders]);
-
-  const handleRenameSet = useCallback((setId, newTitle) => {
-    if (!newTitle || !newTitle.trim()) return;
-    const trimmed = newTitle.trim();
-    const updated = setsRef.current.map((s) => (s.id === setId ? { ...s, title: trimmed } : s));
-    updateSets(updated);
-    toast(`Đã đổi tên học phần thành "${trimmed}"`, { type: 'success' });
-  }, [updateSets]);
-
-  const handleDeleteFolder = useCallback((folderId) => {
-    const snapshot = { sets: setsRef.current, folders: foldersRef.current, activeFolderId };
-    addDeletedFolderId(folderId);
-    const newFolders = deleteFolderSafe(foldersRef.current, folderId, setsRef.current);
-    foldersRef.current = newFolders;
-    setFolders(newFolders);
-    saveFolders(newFolders);
-    if (currentUser) {
-      syncUserData(setsRef.current, newFolders, { immediate: true, deletedFolderIds: [folderId] });
-    }
-    const newActive = activeFolderId === folderId ? (newFolders[0]?.id || null) : activeFolderId;
-    setActiveFolderId(newActive);
-    toast('Đã xóa thư mục. Các học phần bên trong vẫn được giữ nguyên.', {
-      type: 'info',
-      duration: 10000,
-      action: {
-        label: 'Hoàn tác',
-        onClick: () => {
-          unmarkDeletedFolderId(folderId);
-          foldersRef.current = snapshot.folders;
-          setFolders(snapshot.folders);
-          saveFolders(snapshot.folders);
-          setActiveFolderId(snapshot.activeFolderId);
-          if (currentUser) syncUserData(snapshot.sets, snapshot.folders, { immediate: true, restoredFolderIds: [folderId] });
-        },
-      },
-    });
-  }, [activeFolderId, currentUser, syncUserData]);
-
-
   // Filter sets by active folder (if one is selected) and RAISE scheduled sets to the very top!
   const filteredSets = useMemo(() => {
     let list = sets;
@@ -1196,89 +1029,12 @@ export default function App() {
 
   const globalDueSessionCardsRef = useRef([]);
 
-  // Account-scoped daily new-card limit: cached per owner, refreshed from the API on account change.
-  // State is owner-tagged so the first render for a new account reads that account's cache
-  // synchronously, before passive effects run (never inherits the previous account's limit).
-  const dailyOwner = String(currentUser?.id ?? 'guest');
-  const [dailyPreference, setDailyPreference] = useState(() => ({
-    owner: dailyOwner,
-    dailyNewLimit: getDailyNewLimit(dailyOwner),
-  }));
-  const dailyOwnerRef = useRef(dailyOwner);
-  dailyOwnerRef.current = dailyOwner;
-  const dailyNewLimit = dailyPreference.owner === dailyOwner
-    ? dailyPreference.dailyNewLimit
-    : getDailyNewLimit(dailyOwner);
-
-  // Today (VN) must roll over while the app stays open; simulated date still wins for tests.
-  const [actualToday, setActualToday] = useState(() => getTodayDateString());
-  useEffect(() => {
-    let timer;
-    const scheduleNextMinute = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        setActualToday(getTodayDateString());
-        scheduleNextMinute();
-      }, 60000 - (Date.now() % 60000) + 50);
-    };
-    const refresh = () => {
-      setActualToday(getTodayDateString());
-      scheduleNextMinute();
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') refresh();
-    };
-    scheduleNextMinute();
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
-  }, []);
-  const todayStr = simulatedDate || actualToday;
-
-  // Declared before activeSet: the global virtual deck reads the same account-wide plan.
-  const dailyPlan = useMemo(
-    () => getDailyStudyPlan(sets, todayStr, dailyNewLimit),
-    [sets, todayStr, dailyNewLimit]
-  );
-
-  useEffect(() => {
-    dailyOwnerRef.current = dailyOwner;
-    setDailyPreference({ owner: dailyOwner, dailyNewLimit: getDailyNewLimit(dailyOwner) });
-    let cancelled = false;
-    loadStudyPreferences(dailyOwner)
-      .then((prefs) => {
-        if (!cancelled && dailyOwnerRef.current === dailyOwner) {
-          setDailyPreference({ owner: dailyOwner, dailyNewLimit: prefs.dailyNewLimit });
-        }
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [dailyOwner]);
-
-  useEffect(() => {
-    const applyPreference = (userId, value) => {
-      if (String(userId) !== dailyOwnerRef.current) return;
-      if (String(getCurrentUser()?.id ?? 'guest') !== dailyOwnerRef.current) return;
-      if (!Number.isInteger(value) || value < 0 || value > 200) return;
-      setDailyPreference({ owner: dailyOwnerRef.current, dailyNewLimit: value });
-    };
-    const onPreferences = (event) => applyPreference(event.detail?.userId, event.detail?.dailyNewLimit);
-    const onStorage = (event) => {
-      const prefix = 'quizfast_daily_new_limit__';
-      if (typeof event.key !== 'string' || !event.key.startsWith(prefix)) return;
-      const owner = event.key.slice(prefix.length);
-      if (owner !== dailyOwnerRef.current) return;
-      applyPreference(owner, event.newValue === null ? getDailyNewLimit(owner) : Number(event.newValue));
-    };
-    window.addEventListener('study:preferences', onPreferences);
-    window.addEventListener('storage', onStorage);
-    return () => {
-      window.removeEventListener('study:preferences', onPreferences);
-      window.removeEventListener('storage', onStorage);
-    };
-  }, []);
+  const {
+    dailyOwner,
+    dailyNewLimit,
+    todayStr,
+    dailyPlan,
+  } = useDailyQuotaPlan({ currentUser, sets, simulatedDate });
 
   // Active study set (supports '__global_due__' virtual deck across all sets)
   const activeSet = useMemo(() => {
@@ -1336,6 +1092,29 @@ export default function App() {
     if (document.documentElement) document.documentElement.scrollTop = 0;
     if (document.body) document.body.scrollTop = 0;
   }, []);
+
+  const {
+    handleOpenFolders,
+    handleToggleSetInFolder,
+    handleCreateFolder,
+    handleRenameFolder,
+    handleMoveSets,
+    handleRenameSet,
+    handleDeleteFolder,
+  } = useFolderActions({
+    setsRef,
+    foldersRef,
+    activeFolderId,
+    setActiveFolderId,
+    setFolders,
+    updateFolders,
+    updateSets,
+    setShowLibrary,
+    currentUser,
+    confirmDialog,
+    waitForStudyWrites,
+    scrollToTop,
+  });
 
   // Switch study mode with Two-Phase Commit (persist to localStorage only after render commits)
   const handleSelectMode = useCallback(async (mode) => {
@@ -1600,620 +1379,66 @@ export default function App() {
   }, [sets, activeSet?.id]);
 
 
-  // Update a single card's IPA on-demand
-  const handleUpdateCardIpa = useCallback((cardId, ipa) => {
-    if (!activeSet) return;
-    const targetCard = activeSet.cards?.find((c) => c.id === cardId);
-    const targetSetId = targetCard?.originSetId || activeSet.id;
-    const updatedSets = sets.map((s) =>
-      s.id === targetSetId
-        ? { ...s, cards: (s.cards || []).map((c) => (c.id === cardId ? { ...c, ipa } : c)) }
-        : s
-    );
-    updateSets(updatedSets);
-  }, [activeSet, sets, updateSets]);
-
-  // Global shortcut: Alt+I opens Import Modal, Alt+N opens Create Set Modal
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      // 1. Do not trigger if typing in any form input or contentEditable
-      if (
-        ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) ||
-        e.target.isContentEditable ||
-        e.target.closest?.('input, textarea, select, [contenteditable="true"]')
-      ) {
-        return;
-      }
-
-      // 2. Do not trigger if any modal or overlay dialog is open (in state or DOM)
-      if (
-        hasOpenModal() ||
-        Boolean(document.querySelector('.daily-due-greeting-modal, .modal-backdrop, .modal-dialog, [role="dialog"], .raised-dialog'))
-      ) {
-        return;
-      }
-
-      // 3. Do not trigger if in active mini-game study mode (where keys might be used for game interaction)
-      if (activeSet && !showLibrary && (activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz')) {
-        return;
-      }
-
-      // 4. Require Alt key (Alt+I for Import, Alt+N for Create Set)
-      // Check both e.code ('KeyI', 'KeyN') and e.key to support macOS Option key dead-keys
-      if (e.altKey && !e.ctrlKey && !e.metaKey) {
-        const isI = e.code === 'KeyI' || e.key === 'i' || e.key === 'I';
-        const isN = e.code === 'KeyN' || e.key === 'n' || e.key === 'N';
-        if (isI) {
-          e.preventDefault();
-          handleOpenImport();
-        } else if (isN) {
-          e.preventDefault();
-          handleOpenCreateSet();
-        }
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [hasOpenModal, activeSet, showLibrary, activeMode, handleOpenImport, handleOpenCreateSet]);
-
-  const handleToggleStar = useCallback((cardId) => {
-    if (!activeSet) return;
-    const targetCard = activeSet.cards?.find((c) => c.id === cardId);
-    const targetSetId = targetCard?.originSetId || activeSet.id;
-    const updatedSets = sets.map((s) =>
-      s.id === targetSetId
-        ? { ...s, cards: (s.cards || []).map((c) => (c.id === cardId ? { ...c, isStarred: !c.isStarred } : c)) }
-        : s
-    );
-    updateSets(updatedSets);
-  }, [activeSet, sets, updateSets]);
-
-  const handleDeleteCard = useCallback((cardId) => {
-    if (!activeSet) return;
-    const targetCard = activeSet.cards?.find((c) => c.id === cardId);
-    const targetSetId = targetCard?.originSetId || activeSet.id;
-    const updatedSets = sets.map((s) =>
-      s.id === targetSetId
-        ? { ...s, cards: (s.cards || []).filter((c) => c.id !== cardId) }
-        : s
-    );
-    updateSets(updatedSets);
-  }, [activeSet, sets, updateSets]);
-
-  const handleAddCard = useCallback((newCard) => {
-    if (!activeSet || activeSet.id === '__global_due__') return;
-    const updatedCards = [...activeSet.cards, newCard];
-    const updatedSets = sets.map((s) =>
-      s.id === activeSet.id ? { ...s, cards: updatedCards } : s
-    );
-    updateSets(updatedSets);
-  }, [activeSet, sets, updateSets]);
-
-  const handleUpdateCard = useCallback((updatedCard) => {
-    if (!activeSet || !updatedCard) return;
-    const targetSetId = updatedCard.originSetId || activeSet.id;
-    const updatedSets = sets.map((s) =>
-      s.id === targetSetId
-        ? { ...s, cards: (s.cards || []).map((c) => (c.id === updatedCard.id ? { ...c, ...updatedCard } : c)) }
-        : s
-    );
-    updateSets(updatedSets);
-  }, [activeSet, sets, updateSets]);
-
-  const handleUpdateSet = useCallback((updatedSet) => {
-    if (!updatedSet || !updatedSet.id) return;
-    const current = setsRef.current || sets;
-    const updatedSets = current.map((s) => (s.id === updatedSet.id ? updatedSet : s));
-    updateSets(updatedSets);
-  }, [sets, updateSets]);
-
-  const handleImportSet = useCallback((newSetOrSets, targetFolderId = null) => {
-    const toAdd = Array.isArray(newSetOrSets) ? newSetOrSets : [newSetOrSets];
-    if (toAdd.length === 0) return;
-    const currentSets = setsRef.current;
-    const toAddIds = new Set(toAdd.map((s) => s.id));
-    const updatedSets = [...toAdd, ...currentSets.filter((s) => !toAddIds.has(s.id))];
-    updateSets(updatedSets);
-    setActiveId(toAdd[0].id);
-    setActiveSetId(toAdd[0].id);
-
-    if (targetFolderId) {
-      let currentFolders = foldersRef.current;
-      toAdd.forEach((s) => {
-        currentFolders = assignSetToFolder(currentFolders, targetFolderId, s.id);
-      });
-      // Chỉ chuyển thư mục đang mở khi thư mục đích TỒN TẠI thật. Nhận phải id
-      // thư mục ma sẽ làm filteredSets rỗng và màn hình học hiện bộ trống,
-      // dù bộ vừa lưu hoàn toàn đúng.
-      if (currentFolders.some((f) => f.id === targetFolderId)) {
-        updateFolders(currentFolders);
-        setActiveFolderId(targetFolderId);
-      }
-    }
-  }, [updateSets, updateFolders]);
-
-  const handleDeleteSet = async (setId) => {
-    const targetSet = sets.find((s) => s.id === setId) || (activeSet?.id === setId ? activeSet : null);
-    if (!targetSet) return false;
-    const isGuestDefault = DEFAULT_GUEST_SETS.some((s) => s.id === targetSet.id);
-    const confirmMsg = isGuestDefault
-      ? `Bạn có chắc muốn ẩn học phần mẫu "${targetSet.title}" khỏi danh sách hiển thị không?`
-      : `Bạn có chắc chắn muốn xóa bộ từ này không?\n\n"${targetSet.title}" (${targetSet.cards?.length || 0} thẻ)\nMọi từ vựng và tiến độ học sẽ bị xóa hoàn toàn và không thể khôi phục.`;
-
-    const ok = await confirmDialog({
-      title: isGuestDefault ? 'Ẩn học phần mẫu' : 'Xóa bộ từ',
-      message: confirmMsg,
-      confirmLabel: isGuestDefault ? 'Ẩn' : 'Xóa vĩnh viễn',
-    });
-    if (!ok) return false;
-
-    const remainingSets = sets.filter((s) => s.id !== targetSet.id);
-    const updatedFolders = folders.map((f) => ({
-      ...f,
-      setIds: Array.isArray(f.setIds) ? f.setIds.filter((id) => id !== targetSet.id) : [],
-    }));
-
-    // Track deleted set id so guest/admin auto-inject never resurrects it
-    try {
-      addDeletedSetId(targetSet.id, currentUser?.id);
-    } catch {}
-
-    if (!(await updateSets(remainingSets))) return false;
-    setFolders(updatedFolders);
-    saveFolders(updatedFolders);
-    if (currentUser) {
-      syncUserData(remainingSets, updatedFolders);
-    }
-
-    if (activeSetId === targetSet.id) {
-      const nextId = remainingSets[0]?.id || '';
-      setActiveId(nextId);
-      setActiveSetId(nextId);
-    }
-    toast(`Đã xóa bộ từ "${targetSet.title}"`, { type: 'info' });
-    return true;
-  };
-
-  const handleDeleteActiveSet = () => {
-    if (activeSet) {
-      handleDeleteSet(activeSet.id);
-    }
-  };
-
-  const playSuccessChime = useCallback(() => {
-    try {
-      const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtxClass) return;
-      const audioCtx = new AudioCtxClass();
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(523.25, audioCtx.currentTime); // C5
-      osc.frequency.setValueAtTime(659.25, audioCtx.currentTime + 0.12); // E5
-      osc.frequency.setValueAtTime(783.99, audioCtx.currentTime + 0.24); // G5
-      gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.55);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      const safeClose = () => {
-        try {
-          Promise.resolve(audioCtx.close?.()).catch(() => {});
-        } catch (_) {}
-      };
-      osc.onended = safeClose;
-      setTimeout(safeClose, 800);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.55);
-    } catch {
-      // Audio autoplay policy fallback
-    }
-  }, []);
-
-  // Background polling for Quizlet Import Queue
-  useEffect(() => {
-    if (!activeImportJob || !activeImportJob.job_id) return;
-    const { status, job_id } = activeImportJob;
-    if (status !== 'queued' && status !== 'processing') return;
-
-    let isSubscribed = true;
-    const interval = setInterval(async () => {
-      try {
-        const data = await getQuizletImportStatus(job_id);
-        if (!isSubscribed) return;
-
-        if (data.status === 'completed') {
-          clearInterval(interval);
-          playSuccessChime();
-
-          const result = data.result || {};
-          const importedTerms = result.terms || [];
-          const newCards = importedTerms.map((t, idx) => {
-            const parsed = parseCardTerm(t.term);
-            const headword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || t.term);
-            const example = t.example || parsed.exampleText || '';
-            return {
-              id: `c-${Date.now()}-${idx}`,
-              term: headword,
-              definition: t.definition,
-              ipa: t.ipa || '',
-              example,
-              example_vi: t.example_vi || '',
-              isStarred: false,
-            };
-          });
-
-          const newSetId = 'set-' + Date.now();
-          const finalTitle = activeImportJob.customTitle || result.title || 'Học phần Quizlet mới';
-          const singleQid = result.quizlet_id || (activeImportJob.url && activeImportJob.url.match(/quizlet\.com\/(?:[a-zA-Z]{2}\/)?(\d+)/)?.[1]);
-          const newSet = {
-            id: newSetId,
-            title: finalTitle,
-            description: activeImportJob.customDesc || '',
-            quizletUrl: activeImportJob.url || undefined,
-            quizletId: singleQid || undefined,
-            createdAt: new Date().toISOString(),
-            cards: newCards,
-          };
-
-          handleImportSet(newSet, activeImportJob.folder_id || null);
-
-          setActiveImportJob((prev) => ({
-            ...prev,
-            ...data,
-            newSetId: newSetId,
-          }));
-
-          // Trigger Web Notification if allowed (dùng tag để tránh dồn ứ thông báo)
-          if ('Notification' in window && Notification.permission === 'granted') {
-            new Notification('🎉 Nhập Quizlet hoàn tất!', {
-              body: `Học phần "${finalTitle}" (${newCards.length} từ) đã sẵn sàng để học.`,
-              tag: 'quizfast-single-import',
-            });
-          }
-
-          // Tránh popup greeting chào hỏi đập vào mặt ngay sau khi vừa nạp học phần
-          try {
-            sessionStorage.setItem(greetingDismissedKey(currentUserRef.current?.id), 'true');
-          } catch {}
-          setIsDailyGreetingOpen(false);
-        } else if (data.status === 'failed') {
-          clearInterval(interval);
-          setActiveImportJob((prev) => ({
-            ...prev,
-            ...data,
-          }));
-        } else {
-          // Update live status, position, ETA, and progress message
-          setActiveImportJob((prev) => ({
-            ...prev,
-            ...data,
-          }));
-        }
-      } catch (err) {
-        console.error('Polling import status error:', err);
-      }
-    }, 1500);
-
-    return () => {
-      isSubscribed = false;
-      clearInterval(interval);
-    };
-  }, [activeImportJob?.job_id, activeImportJob?.status, playSuccessChime]);
-
-  const handleStartImportJob = (jobData) => {
-    setActiveImportJob(jobData);
-  };
-
-  const handleStartBatchImport = async ({ items, selectedFolderId, autoGenerateIpa = true }) => {
-    if (!items || items.length === 0) return;
-
-    if (batchAbortControllerRef.current) {
-      batchAbortControllerRef.current.abort();
-    }
-    const abortController = new AbortController();
-    batchAbortControllerRef.current = abortController;
-
-    const total = items.length;
-    setActiveBatchJob({
-      isBatch: true,
-      status: 'processing',
-      current: 1,
-      total,
-      percent: 5,
-      activeTitle: items[0].title || 'Đang kết nối Quizlet...',
-      completedSets: [],
-      failedSets: [],
-    });
-
-    toast(`🚀 Bắt đầu tải hàng loạt ${total} bộ từ Quizlet trong nền...`, { type: 'info' });
-
-    const completed = [];
-    const failed = [];
-    let lastCreatedSetId = '';
-    const processedQids = new Set();
-
-    for (let i = 0; i < total; i++) {
-      if (abortController.signal.aborted) break;
-
-      const item = items[i];
-      const startPercent = Math.max(5, Math.round((i / total) * 100));
-
-      setActiveBatchJob((prev) => ({
-        ...prev,
-        current: i + 1,
-        percent: startPercent,
-        activeTitle: item.title || `Bộ từ #${i + 1}`,
-      }));
-
-      // Extract Quizlet ID if available
-      const qidMatch = item.quizletUrl?.match(/quizlet\.com\/(?:[a-zA-Z]{2}\/)?(\d+)/);
-      const qid = qidMatch ? qidMatch[1] : null;
-
-      if (qid && processedQids.has(qid)) {
-        continue;
-      }
-      if (qid) {
-        processedQids.add(qid);
-      }
-
-      // Check if this set already exists in user's library
-      const existingSet = setsRef.current.find((s) => {
-        if (qid && (s.quizletId === qid || s.id === `set-quizlet-${qid}`)) return true;
-        if (qid && s.description && s.description.includes(qid)) return true;
-        if (s.quizletUrl && item.quizletUrl && s.quizletUrl === item.quizletUrl) return true;
-        return false;
-      });
-
-      if (existingSet) {
-        // Link existing set to selected folder if provided
-        if (selectedFolderId) {
-          const currentFolders = foldersRef.current;
-          const updatedFolders = assignSetToFolder(currentFolders, selectedFolderId, existingSet.id);
-          foldersRef.current = updatedFolders;
-          setFolders(updatedFolders);
-          saveFolders(updatedFolders);
-          setActiveFolderId(selectedFolderId);
-        }
-
-        // Sync user Sheet title to existing set if different
-        if (item.title && item.title !== existingSet.title) {
-          const previousSets = setsRef.current;
-          const currentSets = setsRef.current.map((s) => (s.id === existingSet.id ? { ...s, title: item.title } : s));
-          setsRef.current = currentSets;
-          setSets(currentSets);
-          await saveSetsAsync(currentSets, currentUserRef.current?.id ?? 'guest', previousSets);
-        }
-
-        lastCreatedSetId = existingSet.id;
-        completed.push({
-          id: existingSet.id,
-          title: existingSet.title,
-          count: existingSet.cards?.length || 0,
-        });
-
-        toast(`ℹ️ "${existingSet.title}" (${existingSet.cards?.length || 0} thẻ) đã có sẵn trong tài khoản${selectedFolderId ? ' — đã gán vào thư mục' : ''}.`, {
-          type: 'info',
-          duration: 4000,
-        });
-        continue;
-      }
-
-      try {
-        const enq = await enqueueQuizletImport(item.quizletUrl, autoGenerateIpa, selectedFolderId || null, abortController.signal);
-        const scraped = await pollQuizletImportUntilDone(enq.job_id, { signal: abortController.signal });
-        if (scraped && scraped.terms && scraped.terms.length > 0) {
-          let cards = scraped.terms.map((t, cIdx) => {
-            const parsed = parseCardTerm(t.term);
-            const headword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || t.term);
-            const example = t.example || parsed.exampleText || '';
-            const initialIpa = t.ipa || parsed.inlineIpa || '';
-            return {
-              id: `c-${Date.now()}-${i}-${cIdx}`,
-              term: headword,
-              definition: t.definition,
-              ipa: initialIpa,
-              example,
-              example_vi: t.example_vi || '',
-              isStarred: false,
-            };
-          });
-
-          if (autoGenerateIpa) {
-            const missingTerms = cards.filter((c) => !c.ipa).map((c) => c.term);
-            if (missingTerms.length > 0) {
-              try {
-                const phoneticsMap = await fetchBatchPhonetics(missingTerms);
-                cards = cards.map((c) => ({
-                  ...c,
-                  ipa: c.ipa || phoneticsMap[c.term] || '',
-                }));
-              } catch {
-                // Ignore phonetics error
-              }
-            }
-          }
-
-          const finalTitle = item.title || scraped.title || `Học phần ${i + 1}`;
-          const newSetId = `set-${Date.now()}-${i}`;
-          lastCreatedSetId = newSetId;
-          const newSet = {
-            id: newSetId,
-            title: finalTitle,
-            description: item.date
-              ? `Ngày: ${item.date} • ${item.tabName || ''} • Quizlet: ${item.quizletUrl}`
-              : (item.tabName ? `${item.tabName} • Quizlet: ${item.quizletUrl}` : `Nhập từ Quizlet: ${item.quizletUrl}`),
-            quizletUrl: item.quizletUrl,
-            quizletId: qid || undefined,
-            createdAt: new Date().toISOString(),
-            cards,
-          };
-
-          // Safely prepend to current sets avoiding stale closure
-          const currentSets = setsRef.current;
-          const updatedSets = [newSet, ...currentSets.filter((s) => s.id !== newSetId)];
-          setsRef.current = updatedSets;
-          setSets(updatedSets);
-          await saveSetsAsync(updatedSets, currentUserRef.current?.id ?? 'guest', currentSets);
-
-          if (selectedFolderId) {
-            const currentFolders = foldersRef.current;
-            const updatedFolders = assignSetToFolder(currentFolders, selectedFolderId, newSetId);
-            foldersRef.current = updatedFolders;
-            setFolders(updatedFolders);
-            saveFolders(updatedFolders);
-            setActiveFolderId(selectedFolderId);
-          }
-
-          // Xóa bỏ syncUserData từng nhịp lặp (tránh O(N^2) delta diff trên mạng di động).
-          // Toàn bộ batch sẽ được syncUserData gom 1 lần duy nhất ở cuối batch (dòng 1727).
-
-          completed.push({
-            id: newSetId,
-            title: finalTitle,
-            count: cards.length,
-          });
-
-          playSuccessChime();
-
-          toast(`✅ Đã nhập thành công bộ ${i + 1}/${total}: "${finalTitle}" (${cards.length} thẻ)`, {
-            type: 'success',
-            duration: 4000,
-          });
-        } else {
-          throw new Error('Không trích xuất được từ vựng từ link này');
-        }
-      } catch (err) {
-        if (abortController.signal.aborted) break;
-        console.error(`Lỗi khi nhập ${item.title}:`, err);
-        const failItem = {
-          title: item.title || `Bộ từ #${i + 1}`,
-          url: item.quizletUrl || '',
-          error: err.message || 'Lỗi kết nối',
-        };
-        failed.push(failItem);
-        toast(`⚠️ Không thể nhập bộ ${i + 1}: "${failItem.title}" (${failItem.error})`, { type: 'error', duration: 5000 });
-      }
-
-      const endPercent = Math.round(((i + 1) / total) * 100);
-      setActiveBatchJob((prev) => ({
-        ...prev,
-        current: i + 1,
-        percent: endPercent,
-        completedSets: [...completed],
-        failedSets: [...failed],
-      }));
-
-      if (i < total - 1 && !abortController.signal.aborted) {
-        await new Promise((r) => setTimeout(r, 1200));
-      }
-    }
-
-    if (abortController.signal.aborted) {
-      if (currentUserRef.current && completed.length > 0) {
-        syncUserData(setsRef.current, foldersRef.current, { immediate: true });
-      }
-      toast('Đã dừng tiến trình nhập hàng loạt.', { type: 'info' });
-      setActiveBatchJob(null);
-      return;
-    }
-
-    if (completed.length > 0) {
-      if (lastCreatedSetId) {
-        setActiveId(lastCreatedSetId);
-        setActiveSetId(lastCreatedSetId);
-      }
-      if (currentUserRef.current) {
-        syncUserData(setsRef.current, foldersRef.current, { immediate: true });
-      }
-      setActiveBatchJob({
-        isBatch: true,
-        status: 'completed',
-        total,
-        current: total,
-        percent: 100,
-        completedSets: completed,
-        failedSets: failed,
-        lastSetId: lastCreatedSetId,
-      });
-      playSuccessChime();
-
-      // Thông báo hệ thống tổng kết duy nhất một lần sau khi hoàn thành toàn bộ batch (tag cố định để tránh chồng chéo)
-      if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification(`🎉 Hoàn tất nhập ${completed.length}/${total} bộ từ Quizlet!`, {
-          body: failed.length > 0
-            ? `Thành công ${completed.length} bộ, thất bại ${failed.length} bộ.`
-            : `Toàn bộ ${completed.length} bộ thẻ đã sẵn sàng để học.`,
-          tag: 'quizfast-batch-import',
-        });
-      }
-
-      // Tránh popup greeting chào hỏi đập vào mặt ngay sau khi vừa nạp học phần
-      try {
-        sessionStorage.setItem(greetingDismissedKey(currentUserRef.current?.id), 'true');
-      } catch {}
-      setIsDailyGreetingOpen(false);
-
-      if (failed.length > 0) {
-        const failedNames = failed.map((f) => f.title).join(', ');
-        toast(`🎉 Đã nhập ${completed.length}/${total} bộ từ. ⚠️ Thất bại ${failed.length} bộ: ${failedNames}`, {
-          type: 'warning',
-          duration: 9000,
-        });
-      } else {
-        toast(`🎉 Đã hoàn tất nhập ${completed.length}/${total} bộ từ Quizlet!`, {
-          type: 'success',
-          duration: 5000,
-        });
-      }
-    } else {
-      setActiveBatchJob({
-        isBatch: true,
-        status: 'failed',
-        total,
-        current: total,
-        percent: 100,
-        completedSets: [],
-        failedSets: failed,
-        error: failed.map((f) => `${f.title}: ${f.error}`).join('; '),
-      });
-      const failedSummary = failed.map((f) => `• ${f.title}: ${f.error}`).join('\n');
-      toast(`❌ Không thể nhập bộ từ nào:\n${failedSummary}`, { type: 'error', duration: 8000 });
-    }
-  };
-
-  const handleCancelBatchImport = () => {
-    if (batchAbortControllerRef.current) {
-      batchAbortControllerRef.current.abort();
-    }
-    setActiveBatchJob(null);
-  };
-
-  const handleCancelImportJob = async (jobId) => {
-    try {
-      await cancelQuizletImport(jobId);
-    } catch (err) {
-      console.error('Cancel job error:', err);
-    } finally {
-      setActiveImportJob(null);
-    }
-  };
-
-  const handleDismissImportToast = () => {
-    setActiveImportJob(null);
-    setActiveBatchJob(null);
-  };
-
-  const handleLearnNowImported = (setId) => {
-    if (setId) {
-      handleSelectSet(setId);
-      setActiveStudyMode('learn');
-      setActiveMode('learn');
-    }
-    setShowLibrary(false);
-    setActiveImportJob(null);
-    setActiveBatchJob(null);
-  };
-
+  useGlobalShortcuts({
+    hasOpenModal,
+    activeSet,
+    showLibrary,
+    activeMode,
+    handleOpenImport,
+    handleOpenCreateSet,
+  });
+
+  const {
+    handleUpdateCardIpa,
+    handleToggleStar,
+    handleDeleteCard,
+    handleAddCard,
+    handleUpdateCard,
+    handleUpdateSet,
+    handleImportSet,
+    handleDeleteSet,
+  } = useCardCrudActions({
+    activeSet,
+    sets,
+    setsRef,
+    folders,
+    foldersRef,
+    activeSetId,
+    setActiveId,
+    setActiveFolderId,
+    updateSets,
+    updateFolders,
+    setFolders,
+    currentUser,
+    confirmDialog,
+  });
+
+  const {
+    handleStartImportJob,
+    handleStartBatchImport,
+    handleCancelBatchImport,
+    handleCancelImportJob,
+    handleDismissImportToast,
+    handleLearnNowImported,
+  } = useBackgroundImportQueue({
+    activeImportJob,
+    setActiveImportJob,
+    setActiveBatchJob,
+    batchAbortControllerRef,
+    setsRef,
+    foldersRef,
+    setSets,
+    setFolders,
+    setActiveId,
+    setActiveFolderId,
+    currentUserRef,
+    setIsDailyGreetingOpen,
+    setActiveMode,
+    setShowLibrary,
+    handleImportSet,
+    handleSelectSet,
+    greetingDismissedKey,
+  });
 
   const handleRestoreSets = (restoredSets) => {
     updateSets(restoredSets);

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { parseQuizletSlug } from '../src/services/importParser.js';
+import { readModuleGraph, readOwnedSource } from './helpers/readSource.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -52,7 +53,11 @@ test('ImportModal.jsx: supports smart link extraction, title auto-suggestion and
 });
 
 test('App.jsx: resets completed jobs on modal open and consolidates batch notifications', () => {
-  const source = readFileSync(join(__dirname, '../src/App.jsx'), 'utf8');
+  const source = readOwnedSource('src/App.jsx');
+  const appGraph = readModuleGraph('src/App.jsx');
+  const importHookSource = readOwnedSource('src/hooks/useBackgroundImportQueue.js');
+
+  assert.ok(appGraph.orderedPaths.some((p) => p.endsWith('/useBackgroundImportQueue.js')), 'App must import useBackgroundImportQueue');
 
   // handleOpenImport must clear completed/failed jobs
   assert.ok(
@@ -69,7 +74,7 @@ test('App.jsx: resets completed jobs on modal open and consolidates batch notifi
   );
 
   // Batch loop must NOT call new Notification inside the loop
-  const batchLoopPart = source.slice(source.indexOf('handleStartBatchImport'), source.indexOf('setActiveBatchJob({'));
+  const batchLoopPart = importHookSource.slice(importHookSource.indexOf('handleStartBatchImport'), importHookSource.indexOf('setActiveBatchJob({'));
   assert.ok(
     !batchLoopPart.includes('new Notification(`✅ Đã tải xong bộ'),
     'Batch import loop must not spam individual OS notifications'
@@ -77,13 +82,13 @@ test('App.jsx: resets completed jobs on modal open and consolidates batch notifi
 
   // Batch completion must fire 1 summary notification with tag
   assert.ok(
-    source.includes("tag: 'quizfast-batch-import'"),
+    importHookSource.includes("tag: 'quizfast-batch-import'"),
     'Batch completion must consolidate into 1 notification with quizfast-batch-import tag'
   );
 
   // Must suppress greeting modal after import
   assert.ok(
-    source.includes('quizfast_greeting_dismissed') && source.includes('setIsDailyGreetingOpen(false)'),
+    source.includes('quizfast_greeting_dismissed') && importHookSource.includes('setIsDailyGreetingOpen(false)'),
     'Must suppress greeting pop-up right after import'
   );
 });

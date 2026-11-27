@@ -2,12 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readCssWithImports } from './helpers/readSource.js';
 
 test('Light theme tokens match demo-quizfast-colors.md spec', () => {
-  const cssPath = fs.existsSync(path.resolve('frontend/src/index.css'))
-    ? path.resolve('frontend/src/index.css')
-    : path.resolve('src/index.css');
-  const css = fs.readFileSync(cssPath, 'utf8');
+  const css = readCssWithImports('src/index.css');
 
   // Kiểm tra khai báo [data-theme="light"]
   const lightBlockMatch = css.match(/\[data-theme=["']light["']\]\s*\{([^}]+)\}/);

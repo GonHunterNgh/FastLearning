@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssWithImports } from './helpers/readSource.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -14,7 +15,7 @@ test('TDD: index.html KHÔNG còn trỏ tới Google Fonts origin ngoài', () =>
 });
 
 test('TDD: index.css có @font-face Inter trỏ về /fonts/ local', () => {
-  const css = readFileSync(path.join(root, 'src', 'index.css'), 'utf8');
+  const css = readCssWithImports('src/index.css');
   assert.match(css, /@font-face\s*\{[^}]*font-family:\s*['"]Inter['"]/);
   assert.match(css, /url\(['"]?\/fonts\/inter-/);
   assert.match(css, /font-display:\s*swap/);

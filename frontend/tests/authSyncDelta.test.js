@@ -598,5 +598,15 @@ test('Ticket 13: fetchUserData isolates flights per account session and late fin
   assert.deepEqual(dataB?.sets?.map((s) => s.id), ['set-of-B']);
 });
 
+test('clearAuthSession clears pending offline sync queue so queue never leaks across users', () => {
+  localStorage.setItem('quizfast_token_v1', 'valid-mock-token');
+  localStorage.setItem('quizfast_user_v1', JSON.stringify({ id: 101, username: 'testuser' }));
+  localStorage.setItem('quizfast_offline_sync_queue_v1', JSON.stringify({ userId: '101', sets: [], folders: [] }));
+  assert.ok(getOfflineSyncQueue() !== null);
+
+  clearAuthSession();
+  assert.equal(getOfflineSyncQueue(), null, 'clearAuthSession must wipe offline sync queue');
+});
+
 
 

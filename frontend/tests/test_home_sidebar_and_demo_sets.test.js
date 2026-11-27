@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssWithImports } from './helpers/readSource.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,8 +25,7 @@ test('Fix 2: App.jsx initializes isSidebarCollapsed to false (always open by def
 });
 
 test('Fix 3: index.css centers and bounds layout to 1040px when sidebar is collapsed', () => {
-  const cssPath = path.join(__dirname, '../src/index.css');
-  const cssContent = fs.readFileSync(cssPath, 'utf8');
+  const cssContent = readCssWithImports('src/index.css');
 
   assert.ok(
     cssContent.includes('.quizlet-dashboard-layout.sidebar-collapsed') &&

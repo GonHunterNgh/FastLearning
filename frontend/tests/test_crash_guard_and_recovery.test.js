@@ -48,7 +48,7 @@ test('RC0 TDZ Guard: LearnMode declares const currentCard BEFORE any render-body
   const learnContent = fs.readFileSync(getFilePath('src/components/LearnMode.jsx'), 'utf8');
 
   const declIdx = learnContent.indexOf('const currentCard = useMemo(');
-  const presUsageIdx = learnContent.indexOf('if (currentCard?.id && currentCard.id !== lastCardIdRef.current)');
+  const presUsageIdx = learnContent.indexOf('const currentCardSeqKey = currentCard?.id');
 
   assert.ok(declIdx > 0, 'LearnMode must declare const currentCard = useMemo(...)');
   assert.ok(presUsageIdx > 0, 'LearnMode must track monotonic presentation sequence');

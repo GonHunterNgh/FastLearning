@@ -41,23 +41,45 @@ export function openLocalAudioDb() {
   }
   ensureAudioCacheVersion().catch(() => {});
   if (!dbPromise) {
-    dbPromise = new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, DB_VERSION);
-
-      request.onupgradeneeded = (event) => {
-        const db = event.target.result;
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          const store = db.createObjectStore(STORE_NAME, { keyPath: 'key' });
-          store.createIndex('lastAccessedAt', 'lastAccessedAt', { unique: false });
-          store.createIndex('voice', 'voice', { unique: false });
-        }
+    dbPromise = new Promise((resolve) => {
+      let settled = false;
+      const settle = (db) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (!db) dbPromise = null;
+        resolve(db);
       };
+      const timer = setTimeout(() => {
+        console.warn('IndexedDB open timeout — falling back gracefully');
+        settle(null);
+      }, 2000);
 
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => {
-        console.warn('Không thể mở IndexedDB local audio cache:', request.error);
-        resolve(null);
-      };
+      try {
+        const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+        request.onupgradeneeded = (event) => {
+          const db = event.target.result;
+          if (!db.objectStoreNames.contains(STORE_NAME)) {
+            const store = db.createObjectStore(STORE_NAME, { keyPath: 'key' });
+            store.createIndex('lastAccessedAt', 'lastAccessedAt', { unique: false });
+            store.createIndex('voice', 'voice', { unique: false });
+          }
+        };
+
+        request.onsuccess = () => settle(request.result);
+        request.onerror = () => {
+          console.warn('Không thể mở IndexedDB local audio cache:', request.error);
+          settle(null);
+        };
+        request.onblocked = () => {
+          console.warn('IndexedDB open blocked');
+          settle(null);
+        };
+      } catch (err) {
+        console.warn('IndexedDB open threw:', err);
+        settle(null);
+      }
     });
   }
   return dbPromise;
@@ -90,6 +112,14 @@ export async function hasLocalAudio(key) {
   if (!db) return false;
 
   return new Promise((resolve) => {
+    let settled = false;
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+    const timer = setTimeout(() => done(false), 2000);
     try {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
@@ -97,15 +127,15 @@ export async function hasLocalAudio(key) {
 
       req.onsuccess = () => {
         if (typeof req.result === 'number') {
-          resolve(req.result > 0);
+          done(req.result > 0);
         } else {
-          resolve(req.result !== undefined);
+          done(req.result !== undefined);
         }
       };
 
-      req.onerror = () => resolve(false);
+      req.onerror = () => done(false);
     } catch (_) {
-      resolve(false);
+      done(false);
     }
   });
 }

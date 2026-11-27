@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssWithImports } from './helpers/readSource.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -32,7 +33,7 @@ test('Batch 1 (A5): MatchMode back button must be unified into clear Về Flashc
 });
 
 test('Batch 1 (A8): Focus mode bottom counter must be hidden to prevent redundancy', () => {
-  const css = fs.readFileSync(path.join(SRC_DIR, 'index.css'), 'utf-8');
+  const css = readCssWithImports('src/index.css');
   assert.ok(css.includes('.zen-focus-active .quizlet-counter'), 'Focus mode counter rule must be defined');
 });
 
@@ -55,7 +56,7 @@ test('Batch 2 (C7): quizEngine explainWrongAnswer must attribute userExtra to us
 });
 
 test('Batch 2 (C9): Header notification dropdown must have overflow protection and no button clipping', () => {
-  const css = fs.readFileSync(path.join(SRC_DIR, 'index.css'), 'utf-8');
+  const css = readCssWithImports('src/index.css');
   assert.ok(css.includes('.notif-mark-all-btn'), 'notif-mark-all-btn class must exist in index.css');
   assert.ok(css.includes('max-height: calc(100vh - 100px)'), 'header-notif-dropdown must have max-height constraint');
 });

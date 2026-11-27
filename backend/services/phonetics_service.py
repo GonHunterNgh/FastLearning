@@ -1,8 +1,11 @@
+import logging
 import re
 import sqlite3
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Optional
+
+logger = logging.getLogger("phonetics_service")
 
 
 def _load_cmu_dict() -> Optional[Dict[str, List[str]]]:
@@ -11,6 +14,7 @@ def _load_cmu_dict() -> Optional[Dict[str, List[str]]]:
         import eng_to_ipa
         db_path = Path(eng_to_ipa.__file__).resolve().parent / "resources" / "CMU_dict.db"
         if not db_path.is_file():
+            logger.warning("CMU_dict.db not found at %s; phonetics will fallback to eng_to_ipa.convert", db_path)
             return None
         cmu: Dict[str, List[str]] = {}
         conn = sqlite3.connect(str(db_path))
@@ -20,7 +24,8 @@ def _load_cmu_dict() -> Optional[Dict[str, List[str]]]:
         finally:
             conn.close()
         return cmu
-    except Exception:
+    except Exception as exc:
+        logger.warning("Failed to preload CMU_dict.db: %s", exc)
         return None
 
 
@@ -39,8 +44,8 @@ def _ipa_cached(word_lower: str) -> str:
             ipa = _et.cmu_to_ipa(cmu, stress_marking="both")
             ipa = _et._punct_replace_word(words, ipa)
             return _et.get_top(ipa)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("eng_to_ipa private API path failed (%s); falling back to convert()", exc)
     try:
         import eng_to_ipa
         return eng_to_ipa.convert(word_lower)
@@ -176,13 +181,15 @@ get_word_ipa.cache_clear = _lookup_cleaned_ipa.cache_clear
 def get_batch_ipa(terms: list[str]) -> dict[str, str]:
     """
     Converts a batch of terms to their corresponding IPA representations.
-    Returns a dictionary mapping {original_term: ipa_string}
+    Returns a dictionary mapping {original_term: ipa_string}.
+    Non-string entries are ignored safely (hashable non-strings coerced or skipped without raising).
     """
     result = {}
-    for term in terms:
-        if not isinstance(term, str) or len(term) > 200:
-            if isinstance(term, str):
-                result[term] = ""
+    for term in terms or []:
+        if not isinstance(term, str):
+            continue
+        if len(term) > 200:
+            result[term] = ""
             continue
         result[term] = get_word_ipa(term)
     return result

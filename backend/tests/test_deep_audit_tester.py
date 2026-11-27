@@ -9,7 +9,6 @@ from fastapi.testclient import TestClient
 from main import app
 from auth import create_access_token
 from services.ai_service import AIService
-from services.image_service import search_contextual_images
 from services.tts_service import validate_ssml_params, get_audio_cache_key
 
 client = TestClient(app)
@@ -67,7 +66,7 @@ class TestDeepSecurityAudit:
 
 
 class TestDeepAIEngineAudit:
-    """Kiểm thử độ bền bỉ của AI Suggestion & Image Search"""
+    """Kiểm thử độ bền bỉ của AI Suggestion"""
 
     @pytest.mark.asyncio
     async def test_ai_suggest_compound_and_whitespace(self, monkeypatch):
@@ -97,12 +96,3 @@ class TestDeepAIEngineAudit:
         with pytest.raises(AIServiceUnavailableError):
             await service.suggest_word_details('zxcvbnmasdfghjkl', groq_api_key='gsk-test-fixture')
         assert len(ai_response_cache) == 0
-
-    @pytest.mark.asyncio
-    async def test_image_search_protocol_strictness(self):
-        # Đảm bảo không bao giờ trả về http không an toàn hoặc data URI
-        imgs = await search_contextual_images("architecture", max_results=4)
-        for img in imgs:
-            assert img.startswith("https://")
-            assert not img.startswith("http://")
-            assert not img.startswith("data:")

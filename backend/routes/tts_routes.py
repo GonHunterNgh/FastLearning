@@ -90,8 +90,6 @@ class PrefetchRequest(BaseModel):
     speech_region: Optional[str] = Field(None, description="Azure Speech Region")
 
 def _is_trusted_accel_hop(request: Request) -> bool:
-    if getattr(config, "TRUST_X_ACCEL_HEADER", False):
-        return True
     if not request.client or not request.client.host:
         return False
     direct = request.client.host.strip()
@@ -112,6 +110,7 @@ def make_cached_audio_response(
     Trả file audio cache. Hỗ trợ X-Accel-Redirect (Phase 4) khi chạy sau Nginx reverse proxy
     để đạt 0ms Python CPU bằng cách ủy quyền cho Linux kernel sendfile.
     Tự động fallback về FileResponse tiêu chuẩn nếu không bật Nginx internal redirect.
+    Deploy invariant: khi bật ENABLE_X_ACCEL_REDIRECT=true, Uvicorn BẮT BUỘC chỉ bind 127.0.0.1.
     """
     headers = {
         "X-Audio-Cached": "true",
@@ -147,6 +146,7 @@ def _prepare_tts_sync(
                 voice = AZURE_FALLBACK_VOICE
 
         is_local_req = is_local_voice(voice)
+        # Invariant: local-* voices share global key_hash="" to match render_routes.py, sync_routes.py & Mac worker.
         local_key_hash = "" if is_local_req else service._key_hash
         key = cache_key_for(cleaned_input, voice, rate, pitch, local_key_hash)
         farm_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)

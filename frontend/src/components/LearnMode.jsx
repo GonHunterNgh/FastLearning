@@ -214,13 +214,22 @@ function LearnMode({
     toast('Đã xáo trộn thứ tự thẻ', { type: 'info', key: 'shuffle_toast' });
   }, [sessionShuffle]);
 
-  // Prefetch: nạp danh sách thẻ vào engine khi mở học phần hoặc khi đổi phạm vi lọc (scope)
+  // Prefetch: nạp danh sách thẻ vào engine khi mở học phần, đổi scope, hoặc hydrate muộn
+  const lastSyncedPrefetchSigRef = useRef('');
   useEffect(() => {
-    if ((reviewQueue && reviewQueue.length > 0) || (initializedCards && initializedCards.length > 0)) {
-      audioEngine.setCards(reviewQueue && reviewQueue.length > 0 ? reviewQueue : initializedCards);
+    const canScopeBeEmpty = studyScope === 'due' || studyScope === 'starred';
+    const prefetchTarget = canScopeBeEmpty
+      ? (reviewQueue || [])
+      : (reviewQueue && reviewQueue.length > 0 ? reviewQueue : initializedCards);
+    const hydrationSig = `${set?.id || ''}:${studyScope}:${canScopeBeEmpty ? (reviewQueue?.length || 0) : ((reviewQueue?.length || 0) > 0 ? `rq:${reviewQueue.length}` : `init:${initializedCards?.length || 0}`)}`;
+    if (lastSyncedPrefetchSigRef.current !== hydrationSig) {
+      if (canScopeBeEmpty || (prefetchTarget && prefetchTarget.length > 0)) {
+        lastSyncedPrefetchSigRef.current = hydrationSig;
+        audioEngine.setCards(prefetchTarget);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [set?.id, studyScope]);
+  }, [set?.id, studyScope, reviewQueue?.length, initializedCards?.length]);
 
   // Đảm bảo khi mở học phần hoặc đổi bộ từ trên điện thoại, trang luôn cuộn lên đầu (focus vào thẻ từ vựng)
   useEffect(() => {
@@ -281,8 +290,11 @@ function LearnMode({
   }, [rawCurrentCard, liveCardData]);
 
   // Đếm sequence trình chiếu đơn điệu (chỉ tăng, không đi lùi kể cả khi undo hoặc lặp thẻ) (D3)
-  if (currentCard?.id && currentCard.id !== lastCardIdRef.current) {
-    lastCardIdRef.current = currentCard.id;
+  const currentCardSeqKey = currentCard?.id
+    ? `${set?.id || ''}:${rawCurrentCard?.originSetId || currentCard?.originSetId || ''}:${currentCard.id}`
+    : null;
+  if (currentCardSeqKey && currentCardSeqKey !== lastCardIdRef.current) {
+    lastCardIdRef.current = currentCardSeqKey;
     cardPresentationIdRef.current += 1;
   }
   // Two-Flag Relearning: thẻ hiện tại từng bấm "Chưa thuộc" trong phiên và đã bấm
@@ -362,17 +374,25 @@ function LearnMode({
   useEffect(() => {
     if (currentCard) {
       const fullCards = set?.cards || [];
-      const idx = fullCards.findIndex((c) => c.id === currentCard.id);
+      const originId = rawCurrentCard?.originSetId || currentCard?.originSetId || '';
+      let idx = rawCurrentCard ? fullCards.indexOf(rawCurrentCard) : -1;
+      if (idx === -1 && originId) {
+        idx = fullCards.findIndex((c) => c && c.originSetId === originId && String(c.id) === String(currentCard.id));
+      }
+      if (idx === -1) {
+        idx = fullCards.findIndex((c) => c && String(c.id) === String(currentCard.id));
+      }
       const effectiveIndex = idx !== -1 ? idx : currentIndex;
       audioEngine.onCardChange(effectiveIndex, reviewQueue);
 
-      if (onCardChange && idx !== -1 && lastParentCardIdRef.current !== currentCard.id) {
-        lastParentCardIdRef.current = currentCard.id;
+      const parentIdentityKey = `${set?.id || ''}:${originId}:${currentCard.id}:${idx}`;
+      if (onCardChange && idx !== -1 && lastParentCardIdRef.current !== parentIdentityKey) {
+        lastParentCardIdRef.current = parentIdentityKey;
         onCardChange(idx);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentCard?.id, reviewQueueOrderKey, onCardChange, set?.id]);
+  }, [currentCard?.id, currentCard?.originSetId, reviewQueueOrderKey, onCardChange, set?.id]);
 
   const lastSpeakTimeRef = useRef(0);
   // Speak handler with 500ms spam cooldown

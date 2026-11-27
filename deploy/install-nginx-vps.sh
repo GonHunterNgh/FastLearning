@@ -15,8 +15,10 @@ REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 CACHE_AUDIO_DIR="${REPO_DIR}/cache/audio"
 
 # Các đường dẫn đích (có thể ghi đè qua biến môi trường để test không cần root)
+# Mặc định ghi vào quizfast-nntz (vhost chính quizfast.nntz.tech), tránh ghi đè vhost phụ quizfast (sslip.io)
 NGINX_CONF_SRC="${SCRIPT_DIR}/nginx/quizfast.conf"
-NGINX_CONF_DEST="${NGINX_CONF_DEST:-/etc/nginx/sites-available/quizfast}"
+NGINX_CONF_DEST="${NGINX_CONF_DEST:-/etc/nginx/sites-available/quizfast-nntz}"
+NGINX_SITE_NAME="${NGINX_SITE_NAME:-$(basename "${NGINX_CONF_DEST}")}"
 NGINX_SITES_ENABLED="${NGINX_SITES_ENABLED:-/etc/nginx/sites-enabled}"
 NGINX_SNIPPETS_DIR="${NGINX_SNIPPETS_DIR:-/etc/nginx/snippets}"
 NGINX_CONFD_DIR="${NGINX_CONFD_DIR:-/etc/nginx/conf.d}"
@@ -28,7 +30,7 @@ SSL_KEY_PATH="${SSL_KEY_PATH:-/etc/letsencrypt/live/quizfast.nntz.tech/privkey.p
 
 verify_nginx_config() {
     local target_conf=""
-    local enabled_conf="${NGINX_SITES_ENABLED}/quizfast"
+    local enabled_conf="${NGINX_SITES_ENABLED}/${NGINX_SITE_NAME}"
 
     if [ -e "${enabled_conf}" ]; then
         target_conf="${enabled_conf}"
@@ -48,9 +50,58 @@ verify_nginx_config() {
         failed=1
     fi
 
-    if ! grep -Eq '^[[:space:]]*include[[:space:]]+.*cloudflare-real-ip\.conf;' "${target_conf}"; then
+    # Phát hiện xung đột server_name với các vhost khác đang bật trong sites-enabled
+    local target_domains=""
+    target_domains="$(grep -Eo '^[[:space:]]*server_name[[:space:]]+[^;]+;' "${target_conf}" | sed -E 's/^[[:space:]]*server_name[[:space:]]+//;s/;$//' | tr -s '[:space:]' '\n' | grep -vE '^(_|\*|$)' | sort -u || true)"
+    if [ -n "${target_domains}" ] && [ -d "${NGINX_SITES_ENABLED}" ]; then
+        local other_vhost=""
+        for other_vhost in "${NGINX_SITES_ENABLED}"/*; do
+            [ -e "${other_vhost}" ] || continue
+            local other_base=""
+            other_base="$(basename "${other_vhost}")"
+            [ "${other_base}" = "${NGINX_SITE_NAME}" ] && continue
+            case "${other_base}" in *.bak.*) continue ;; esac
+            local dom=""
+            for dom in ${target_domains}; do
+                if grep -Eq "^[[:space:]]*server_name[[:space:]]+([^;]*[[:space:]])?${dom//./\\.}([[:space:]]|;)" "${other_vhost}"; then
+                    echo "❌ Xung đột server_name '${dom}': đã tồn tại ở ${other_vhost} và ${target_conf}" >&2
+                    failed=1
+                fi
+            done
+        done
+    fi
+
+    local include_line=""
+    include_line="$(grep -Em1 '^[[:space:]]*include[[:space:]]+.*cloudflare-real-ip\.conf;' "${target_conf}" || true)"
+    if [ -z "${include_line}" ]; then
         echo "❌ Thiếu include snippet cloudflare-real-ip.conf trong ${target_conf}" >&2
         failed=1
+    else
+        local inc_path=""
+        inc_path="$(printf '%s\n' "${include_line}" | sed -E 's/^[[:space:]]*include[[:space:]]+([^;]+);.*/\1/' | xargs)"
+        if [ ! -f "${inc_path}" ]; then
+            if [ "${inc_path#/etc/nginx/}" = "${inc_path}" ] || [ -d "/etc/nginx" ] || [ "$(id -u)" -eq 0 ]; then
+                echo "❌ Snippet cloudflare-real-ip.conf được include nhưng không tồn tại tại ${inc_path}" >&2
+                failed=1
+            else
+                echo "ℹ️ Bỏ qua kiểm tra file snippet '${inc_path}' vì máy hiện tại không có /etc/nginx."
+            fi
+        fi
+    fi
+
+    if [ "$(id -u)" -eq 0 ] || [ "${NGINX_BIN}" != "nginx" ]; then
+        local nginx_t_out=""
+        if ! nginx_t_out="$("${NGINX_BIN}" -t 2>&1)"; then
+            printf '%s\n' "${nginx_t_out}" >&2
+            echo "❌ Kiểm tra cú pháp Nginx (${NGINX_BIN} -t) thất bại." >&2
+            failed=1
+        elif printf '%s\n' "${nginx_t_out}" | grep -qi "conflicting server name"; then
+            printf '%s\n' "${nginx_t_out}" >&2
+            echo "❌ Nginx cảnh báo trùng server_name (conflicting server name)!" >&2
+            failed=1
+        fi
+    else
+        echo "ℹ️ Bỏ qua '${NGINX_BIN} -t' vì đang chạy --verify không có quyền root."
     fi
 
     if [ "${failed}" -ne 0 ]; then
@@ -93,7 +144,7 @@ rollback() {
     else
         echo "🧹 Cài đặt mới thất bại: dọn dẹp file cấu hình chưa hoàn tất..."
         rm -f "$NGINX_CONF_DEST"
-        rm -f "${NGINX_SITES_ENABLED}/quizfast"
+        rm -f "${NGINX_SITES_ENABLED}/${NGINX_SITE_NAME}"
     fi
 
     # Khôi phục default site nếu đã bị tạm gỡ
@@ -137,13 +188,13 @@ mkdir -p "${NGINX_CONFD_DIR}" 2>/dev/null || true
 
 if [ -f "${SCRIPT_DIR}/nginx/snippets/cloudflare-real-ip.conf" ]; then
     echo "🛡️ Cài đặt Cloudflare Real-IP snippet..."
-    cp -f "${SCRIPT_DIR}/nginx/snippets/cloudflare-real-ip.conf" "${NGINX_SNIPPETS_DIR}/" 2>/dev/null || true
+    cp -f "${SCRIPT_DIR}/nginx/snippets/cloudflare-real-ip.conf" "${NGINX_SNIPPETS_DIR}/"
 fi
 
 if [ -f "${SCRIPT_DIR}/nginx/snippets/websocket-map.conf" ]; then
     echo "🔌 Cài đặt WebSocket map snippet..."
-    cp -f "${SCRIPT_DIR}/nginx/snippets/websocket-map.conf" "${NGINX_SNIPPETS_DIR}/" 2>/dev/null || true
-    cp -f "${SCRIPT_DIR}/nginx/snippets/websocket-map.conf" "${NGINX_CONFD_DIR}/quizfast-websocket.conf" 2>/dev/null || true
+    cp -f "${SCRIPT_DIR}/nginx/snippets/websocket-map.conf" "${NGINX_SNIPPETS_DIR}/"
+    cp -f "${SCRIPT_DIR}/nginx/snippets/websocket-map.conf" "${NGINX_CONFD_DIR}/quizfast-websocket.conf"
 fi
 
 # 5. Tạo file cấu hình vhost với đường dẫn thực tế của máy chủ
@@ -157,7 +208,7 @@ sed \
 
 # 6. Kích hoạt site trong sites-enabled
 mkdir -p "${NGINX_SITES_ENABLED}"
-ln -sf "${NGINX_CONF_DEST}" "${NGINX_SITES_ENABLED}/quizfast"
+ln -sf "${NGINX_CONF_DEST}" "${NGINX_SITES_ENABLED}/${NGINX_SITE_NAME}"
 
 # Gỡ bỏ site default nếu có xung đột port 80 (tạm sao lưu để restore nếu rollback)
 if [ -f "${NGINX_SITES_ENABLED}/default" ] || [ -L "${NGINX_SITES_ENABLED}/default" ]; then

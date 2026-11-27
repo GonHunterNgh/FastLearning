@@ -120,3 +120,13 @@ test('TDD: parseCardTerm extracts bracketed inlineIpa and cleans cleanWord', () 
   assert.equal(r3.exampleText, 'Living on land and water.');
 });
 
+test('cleanTextForTTS must strip unclosed parentheses, delimiter POS, and study symbols', () => {
+  assert.equal(cleanTextForTTS('abandon (v'), 'abandon');
+  assert.equal(cleanTextForTTS('adapt (v.'), 'adapt');
+  assert.equal(cleanTextForTTS('flexible [adj'), 'flexible');
+  assert.equal(cleanTextForTTS('abandon - v'), 'abandon');
+  assert.equal(cleanTextForTTS('development, n.'), 'development');
+  assert.equal(cleanTextForTTS('adapt: v'), 'adapt');
+  assert.equal(cleanTextForTTS('look forward to ~ing'), 'look forward to ing');
+});
+

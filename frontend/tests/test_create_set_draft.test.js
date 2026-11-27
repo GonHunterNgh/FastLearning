@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { readCssWithImports } from './helpers/readSource.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -62,7 +63,7 @@ test('Draft content validator detects meaningful draft correctly', () => {
 });
 
 test('CSS styles for draft recovery banner exist in index.css', () => {
-  const cssSource = readFileSync(join(__dirname, '../src/index.css'), 'utf8');
+  const cssSource = readCssWithImports('src/index.css');
 
   assert.ok(
     cssSource.includes('.create-set-draft-banner'),
