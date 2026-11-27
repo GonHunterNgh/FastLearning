@@ -11,7 +11,7 @@ TEST_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 def _sweep_dead_test_dbs() -> None:
     """Dọn các file test_quizfast_<pid>.db* bị rò rỉ từ process pytest đã thoát/crash."""
-    pid_re = re.compile(r"^test_quizfast_(\d+)\.db")
+    pid_re = re.compile(r"^test_quizfast_(\d+)\.db(?:-wal|-shm|-journal|\.lock)?$")
     for p in TEST_DATA_DIR.glob("test_quizfast_*.db*"):
         m = pid_re.match(p.name)
         if not m:
@@ -27,7 +27,7 @@ def _sweep_dead_test_dbs() -> None:
         except PermissionError:
             alive = True
         except OSError:
-            alive = False
+            alive = True
         if not alive:
             try:
                 p.unlink(missing_ok=True)
@@ -69,7 +69,7 @@ def _cleanup_test_db() -> None:
         engine.dispose()
     except Exception:
         pass
-    for suffix in ("", "-wal", "-shm", ".lock"):
+    for suffix in ("", "-wal", "-shm", "-journal", ".lock"):
         try:
             Path(f"{TEST_DB_PATH}{suffix}").unlink(missing_ok=True)
         except OSError:

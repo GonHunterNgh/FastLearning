@@ -483,3 +483,53 @@ test('useCardCrudActions.handleDeleteSet reads latest setsRef/foldersRef after c
   assert.deepEqual(setFoldersArg[0].setIds, ['b']);
   assert.deepEqual(foldersRef.current[0].setIds, ['b']);
 });
+
+test('useCardCrudActions.handleDeleteSet reads latest foldersRef/setsRef after awaiting updateSets', async () => {
+  env.localStorage.clear();
+  const initialSets = [{ id: 'a', title: 'Set A', cards: [] }];
+  const initialFolders = [{ id: 'f1', name: 'Folder 1', setIds: ['a'] }];
+  const setsRef = { current: initialSets };
+  const foldersRef = { current: initialFolders };
+
+  let releaseUpdateSets;
+  let savedFoldersArg = null;
+
+  const mounted = mountHook(modCardCrud.useCardCrudActions, {
+    activeSet: initialSets[0],
+    sets: initialSets,
+    setsRef,
+    folders: initialFolders,
+    foldersRef,
+    activeSetId: 'a',
+    setActiveId: () => {},
+    setActiveFolderId: () => {},
+    updateSets: () => new Promise((resolve) => {
+      releaseUpdateSets = resolve;
+    }),
+    updateFolders: () => {},
+    setFolders: (next) => {
+      savedFoldersArg = next;
+    },
+    currentUser: null,
+    confirmDialog: async () => true,
+  });
+
+  const deletePromise = mounted.result.handleDeleteSet('a');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(typeof releaseUpdateSets, 'function');
+
+  // Simulate concurrent background import while updateSets is awaiting persistence
+  setsRef.current = [{ id: 'b', title: 'Set B', cards: [] }];
+  foldersRef.current = [
+    { id: 'f1', name: 'Folder 1', setIds: ['a', 'b'] },
+    { id: 'f2', name: 'Concurrent Folder', setIds: ['b'] },
+  ];
+
+  releaseUpdateSets(true);
+  const ok = await deletePromise;
+
+  assert.equal(ok, true);
+  assert.equal(savedFoldersArg.length, 2, 'concurrent folder f2 must not disappear');
+  assert.deepEqual(savedFoldersArg[0].setIds, ['b'], 'concurrently assigned set b must remain in f1');
+  assert.deepEqual(foldersRef.current[1].setIds, ['b']);
+});

@@ -130,8 +130,12 @@ export function useCardCrudActions({
     if (!ok) return false;
 
     const latestSets = setsRef?.current || sets;
-    const latestFolders = foldersRef?.current || folders;
     const remainingSets = latestSets.filter((s) => s.id !== targetSet.id);
+
+    if (!(await updateSets(remainingSets))) return false;
+
+    const latestFolders = foldersRef?.current || folders;
+    const finalSets = (setsRef?.current || remainingSets).filter((s) => s.id !== targetSet.id);
     const updatedFolders = latestFolders.map((f) => ({
       ...f,
       setIds: Array.isArray(f.setIds) ? f.setIds.filter((id) => id !== targetSet.id) : [],
@@ -142,16 +146,15 @@ export function useCardCrudActions({
       addDeletedSetId(targetSet.id, currentUser?.id);
     } catch {}
 
-    if (!(await updateSets(remainingSets))) return false;
     if (foldersRef) foldersRef.current = updatedFolders;
     setFolders(updatedFolders);
     saveFolders(updatedFolders);
     if (currentUser) {
-      syncUserData(remainingSets, updatedFolders);
+      syncUserData(finalSets, updatedFolders);
     }
 
     if (activeSetId === targetSet.id) {
-      const nextId = remainingSets[0]?.id || '';
+      const nextId = finalSets[0]?.id || '';
       setActiveId(nextId);
       setActiveSetId(nextId);
     }
