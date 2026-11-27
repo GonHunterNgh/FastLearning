@@ -23,7 +23,6 @@ from services.render_queue import (
     enqueue_words,
     cache_key_for,
     recover_stale_jobs,
-    prune_audio_cache_if_needed,
 )
 
 Base.metadata.create_all(bind=engine)
@@ -247,34 +246,55 @@ def test_stale_processing_job_recovery_and_fail_endpoint(admin_user):
         db.close()
 
 
-def test_audio_cache_db_pruning():
-    """Kiểm tra cơ chế giới hạn số bản ghi AudioCache chống tràn 500MB DB."""
-    db = _db()
-    keys = [f"prune_test_key_{i:017d}" for i in range(5)]
+def test_audio_cache_is_never_evicted_when_saving_a_new_entry(tmp_path, monkeypatch):
+    import config
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from services.render_queue import save_audio
+
+    monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
+    test_engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(bind=test_engine)
+    cache_keys = [f"permanent_{i:04d}" for i in range(500)]
+    oldest_key = cache_keys[0]
+    oldest_file = tmp_path / f"{oldest_key}.mp3"
+
     try:
-        db.query(models.AudioCache).filter(models.AudioCache.cache_key.in_(keys)).delete()
-        db.commit()
-        base_t = datetime.now(timezone.utc) - timedelta(days=10)
-        for i, k in enumerate(keys):
-            db.add(models.AudioCache(
-                cache_key=k,
-                voice="en-GB-SoniaNeural",
-                text=f"word_{i}",
-                rate="0%",
-                pitch="0%",
-                mp3=b"\xff\xf3fake",
+        with Session(test_engine) as db:
+            base_time = datetime.now(timezone.utc) - timedelta(days=10)
+            db.add_all([
+                models.AudioCache(
+                    cache_key=key,
+                    voice="local-nu-anh-nhe",
+                    text=f"word_{index}",
+                    rate="0%",
+                    pitch="0%",
+                    mp3=b"cached-mp3",
+                    origin="local",
+                    created_at=base_time + timedelta(seconds=index),
+                )
+                for index, key in enumerate(cache_keys)
+            ])
+            db.commit()
+            oldest_file.write_bytes(b"cached-mp3")
+
+            save_audio(
+                db,
+                "permanent_new",
+                "new word",
+                "local-nu-anh-nhe",
+                "0%",
+                "0%",
+                b"new-mp3",
                 origin="local",
-                created_at=base_t + timedelta(seconds=i),
-            ))
-        db.commit()
-        total_now = db.query(models.AudioCache).count()
-        if total_now > 2:
-            deleted = prune_audio_cache_if_needed(db, max_rows=total_now - 2)
-            assert deleted == 2
+            )
+
+            assert db.query(models.AudioCache).count() == 501
+            assert db.get(models.AudioCache, oldest_key) is not None
+            assert oldest_file.read_bytes() == b"cached-mp3"
     finally:
-        db.query(models.AudioCache).filter(models.AudioCache.cache_key.in_(keys)).delete()
-        db.commit()
-        db.close()
+        test_engine.dispose()
+
 
 
 def test_render_endpoints_auth_guard(auth_user):
