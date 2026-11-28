@@ -195,6 +195,65 @@ def _due_reminder_tick_sync(now=None):
         for uid, s_title, cards_raw in db.query(StudySet.user_id, StudySet.title, StudySet.cards).filter(StudySet.user_id.in_(user_ids)).all():
             sets_by_user[uid].append((s_title, cards_raw))
 
+        # Include enrolled built-in Library sets deduplicated by lemma_id per user
+        # Tie-break representative set: enrolled_at DESC, set_id ASC
+        try:
+            from models import UserLibraryEnrollment, LibrarySet, LibrarySetItem, WordBankLemma, UserLemmaProgress
+            lib_rows = (
+                db.query(
+                    UserLibraryEnrollment.user_id,
+                    LibrarySet.id,
+                    LibrarySet.title,
+                    WordBankLemma.lemma_id,
+                    WordBankLemma.word,
+                    WordBankLemma.pos,
+                    UserLemmaProgress.stage,
+                    UserLemmaProgress.state,
+                    UserLemmaProgress.due_date,
+                    UserLemmaProgress.last_reviewed_date,
+                )
+                .join(LibrarySet, LibrarySet.id == UserLibraryEnrollment.set_id)
+                .join(LibrarySetItem, LibrarySetItem.set_id == LibrarySet.id)
+                .join(WordBankLemma, WordBankLemma.lemma_id == LibrarySetItem.lemma_id)
+                .outerjoin(
+                    UserLemmaProgress,
+                    (UserLemmaProgress.user_id == UserLibraryEnrollment.user_id)
+                    & (UserLemmaProgress.lemma_id == WordBankLemma.lemma_id),
+                )
+                .filter(
+                    UserLibraryEnrollment.user_id.in_(user_ids),
+                    LibrarySet.is_published == True,  # noqa: E712
+                    WordBankLemma.status == "published",
+                )
+                .order_by(
+                    UserLibraryEnrollment.user_id.asc(),
+                    UserLibraryEnrollment.enrolled_at.desc(),
+                    LibrarySet.id.asc(),
+                    LibrarySetItem.position.asc(),
+                )
+                .all()
+            )
+            seen_lemmas_by_user = defaultdict(set)
+            lib_cards_by_user_set = defaultdict(lambda: defaultdict(list))
+            for uid, _sid, stitle, lid, word, pos, stage, state, due_date, last_rev in lib_rows:
+                if lid in seen_lemmas_by_user[uid]:
+                    continue
+                seen_lemmas_by_user[uid].add(lid)
+                lib_cards_by_user_set[uid][stitle].append({
+                    "term": f"{word} ({pos})" if pos else word,
+                    "srs": {
+                        "stage": int(stage or 0),
+                        "state": state or ("new" if not stage else ("mastered" if stage >= 5 else "learning")),
+                        "dueDate": due_date,
+                        "lastReviewedDate": last_rev,
+                    },
+                })
+            for uid, title_map in lib_cards_by_user_set.items():
+                for stitle, synth_cards in title_map.items():
+                    sets_by_user[uid].append((stitle, synth_cards))
+        except Exception as lib_err:
+            logger.warning("Non-fatal library due reminder query error: %s", lib_err)
+
         studied_today_by_user = defaultdict(int)
         for uid, c_studied, rev_cnt in (
             db.query(UserActivityLog.user_id, UserActivityLog.cards_studied, UserActivityLog.reviews_count)

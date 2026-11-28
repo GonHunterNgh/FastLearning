@@ -11,6 +11,7 @@ import {
   getTodayDateString,
   initCardSRS,
 } from '../services/srsEngine.js';
+import { recordLemmaReview } from '../services/libraryStore.js';
 
 /**
  * Helper kiểm tra thẻ có phù hợp với phạm vi học (scope) đang chọn không
@@ -55,6 +56,7 @@ export class StudySession {
     this.todayStr = options.todayStr || getTodayDateString();
     this.scope = options.initialScope || (options.isDailyDueMode ? 'due' : 'all');
     this.onUpdateSets = options.onUpdateSets || null;
+    this.onUpdateLibraryLemma = options.onUpdateLibraryLemma || null;
     this.onSaveRecentLearned = options.onSaveRecentLearned || null;
     this.onFinish = options.onFinish || null;
 
@@ -283,9 +285,27 @@ export class StudySession {
       : String(card.id);
   }
 
-  updateSRS(card, srs) {
+  updateSRS(card, srs, isKnown = null) {
     const key = this.cardKey(card);
     this.allCards = this.allCards.map(c => this.cardKey(c) === key ? { ...c, srs } : c);
+    const isLibrary = Boolean(
+      card?.isLibraryCard || card?.originSetId === '__library__' || this.options?.set?.isLibrarySet
+    );
+    if (isLibrary) {
+      if (typeof this.onUpdateLibraryLemma === 'function') {
+        this.onUpdateLibraryLemma(card, srs, isKnown);
+      } else if (isKnown !== null && card?.lemmaId) {
+        recordLemmaReview({
+          userId: this.userId ?? 'guest',
+          lemmaId: card.lemmaId,
+          isKnown,
+          todayStr: this.todayStr,
+          currentSrs: card.srs,
+          setId: this.setId !== '__global_due__' ? this.setId : (card.setId || null),
+        }).catch(() => {});
+      }
+      return;
+    }
     if (Array.isArray(this.sets)) {
       const targetSetId = card.originSetId ?? card.setId ?? this.setId;
       this.sets = this.sets.map(s => String(s.id) !== String(targetSetId) ? s : {
@@ -334,8 +354,8 @@ export class StudySession {
     const shouldAdvanceSRS = Boolean(isKnown) && (!wasForgotten || prevFlags + 1 >= 2);
     const nextSRS = calculateNextReviewIPU(card.srs, shouldAdvanceSRS, this.todayStr);
 
-    // Cập nhật sets nếu có callback onUpdateSets và sets
-    this.updateSRS(card, nextSRS);
+    // Cập nhật sets (hoặc libraryStore nếu là thẻ thư viện)
+    this.updateSRS(card, nextSRS, shouldAdvanceSRS);
 
     const nextQ = this.activeQueue.slice(1);
 
@@ -715,6 +735,7 @@ export function useStudySession(arg1, arg2) {
     sessionRef.current.options = options;
     sessionRef.current.dailyNewLimit = options.dailyNewLimit ?? 20;
     sessionRef.current.onUpdateSets = options.onUpdateSets || null;
+    sessionRef.current.onUpdateLibraryLemma = options.onUpdateLibraryLemma || null;
     sessionRef.current.sets = options.sets || null;
     sessionRef.current.onSaveRecentLearned = options.onSaveRecentLearned || null;
     sessionRef.current.onFinish = options.onFinish || null;

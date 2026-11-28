@@ -263,6 +263,7 @@ test('real planner + extracted App pipeline runs without TDZ and keeps origin me
   const noop = () => {};
   const context = {
     sets,
+    enrolledLibrarySets: [],
     currentUser: { id: 'alice' },
     simulatedDate: '',
     filteredSets: sets,

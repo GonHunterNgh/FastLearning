@@ -3,7 +3,7 @@ import { getTodayDateString, getDailyStudyPlan } from '../services/srsEngine.js'
 import { getDailyNewLimit, loadStudyPreferences } from '../services/studyPreferences.js';
 import { getCurrentUser } from '../services/auth.js';
 
-export function useDailyQuotaPlan({ currentUser, sets, simulatedDate }) {
+export function useDailyQuotaPlan({ currentUser, sets, simulatedDate, enrolledLibrarySets = [] }) {
   // Account-scoped daily new-card limit: cached per owner, refreshed from the API on account change.
   // State is owner-tagged so the first render for a new account reads that account's cache
   // synchronously, before passive effects run (never inherits the previous account's limit).
@@ -47,8 +47,8 @@ export function useDailyQuotaPlan({ currentUser, sets, simulatedDate }) {
 
   // Declared before activeSet: the global virtual deck reads the same account-wide plan.
   const dailyPlan = useMemo(
-    () => getDailyStudyPlan(sets, todayStr, dailyNewLimit),
-    [sets, todayStr, dailyNewLimit]
+    () => getDailyStudyPlan(sets, todayStr, dailyNewLimit, { enrolledLibrarySets }),
+    [sets, todayStr, dailyNewLimit, enrolledLibrarySets]
   );
 
   useEffect(() => {
