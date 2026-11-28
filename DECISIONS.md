@@ -280,3 +280,22 @@
   5. **Headers**: Thêm HSTS `max-age=15552000` vào Nginx & FastAPI, kích hoạt `Content-Security-Policy-Report-Only` thu thập log giám sát an toàn.
   6. **Release Test Gate**: Giữ nguyên `pytest.ini` nhanh cho dev nội bộ; tạo script `scripts/test_release.sh` (`npm run test:release`) chuyên phục vụ kiểm thử toàn diện trước khi deploy.
 - **Hệ quả**: Khắc phục triệt để các cảnh báo kiểm toán mà không tạo ra bất kỳ rủi ro hồi quy (regression) hay làm sập các tính năng đang chạy ổn định.
+
+
+---
+
+## ADR-021: Khắc Phục Nguồn Gốc `QuizletCache` & Nâng Sàn Dependencies Bảo Mật
+- **Ngày quyết định**: 2026-11-28
+- **Bối cảnh**: Kiểm toán bảo mật (`scan_388acd7ef9b3541cee0fe607/report.md`) phát hiện 2 vấn đề:
+  1. **QuizletCache Integrity (Medium):** `POST /api/sync/data` và `POST /api/sync/delta` trước đây tự trích `quizlet_id`/`[quizlet:<id>]` và `cards` từ payload user gửi lên để ghi vào bảng toàn cục `QuizletCache` — cho phép bất kỳ user đã duyệt nào đầu độc dữ liệu import dùng chung cho người khác.
+  2. **Dependency Advisories:** `requirements.txt` đặt sàn quá thấp (`pyjwt>=2.8.0`, `certifi>=2024.7.4`) và chưa đặt sàn cho các transitive runtime packages (`anyio`, `idna`, `aiohttp`); `frontend/package-lock.json` còn `source-map-js` bản cũ, cùng các cảnh báo `sharp` / `vite` / `esbuild`.
+- **Quyết định**:
+  1. **Server-only `QuizletCache` provenance:** Xóa hoàn toàn `_collect_quizlet_cache_entries` và `_save_quizlet_cache_entries` khỏi `backend/routes/sync_routes.py`. Client cũ gửi `quizlet_id`/`[quizlet:<id>]` vẫn sync `200 OK` vào `StudySet` cá nhân của mình (không cần sửa frontend), nhưng server bỏ qua việc ghi bảng dùng chung. Chấp nhận trade-off: tính năng "Dán text Quizlet rồi sync" không còn tự seed cache cho người dùng khác.
+  2. **Gia cố đường ghi server-side (`save_cached_quizlet_set`):** Validate `quizlet_id` theo `^\d{1,50}$`, chặn `is_truncated`, giữ `never-downgrade` (trừ khi `force_refetch=True` và không bị cắt cụt), xử lý race `IntegrityError` bằng rollback + re-query + update nguyên tử, và log lỗi qua `logger.warning`.
+  3. **Dọn cache cũ sau deploy VPS:** Bổ sung `DELETE /api/import-quizlet/cache?confirm=true` (admin-only) để xóa sạch `QuizletCache` cũ không rõ nguồn gốc sau khi đã deploy bản code mới lên production.
+  4. **Backend runtime dependencies:** Nâng sàn trong `backend/requirements.txt` lên `pyjwt>=2.15.1`, `certifi>=2026.11.20`, `anyio>=4.16.0`, `idna>=3.20`, `aiohttp>=3.14.5` (yêu cầu Python `>=3.9` — kiểm tra `python3 --version` trên VPS trước khi deploy).
+  5. **Frontend dependencies & Exception có thời hạn (rà soát lại trước `2027-02-28`):**
+     - Vá non-breaking `source-map-js` qua `npm audit fix` (không `--force`).
+     - **`sharp` (`<=0.35.5-rc.1`, High, transitive Node-only của `kokoro-js` -> `@huggingface/transformers`):** Không có bản vá upstream từ `@huggingface/transformers` (`fix: False`) và không tồn tại trong mã thực thi trình duyệt của `frontend/dist/`. Chấp nhận defer ngắn hạn.
+     - **`vite 5.4.21` & `esbuild 0.21.5` (High/Moderate, dev-only):** Chỉ phục vụ build local/CI, không chạy trên server production hay bundle người dùng; việc nâng lên `vite 8.x` là major breaking change, hoãn sang sprint nâng bundler riêng.
+- **Hệ quả**: Ngăn chặn triệt để việc đầu độc `QuizletCache` từ client, giữ tương thích ngược 100% cho client đang chạy, và khóa sàn an toàn các gói runtime chính trên backend lẫn dev lockfile frontend.

@@ -116,54 +116,18 @@ def test_clean_expired_revoked_tokens_preserves_raw_jti_and_rolls_back_db():
 
 
 # ---------------------------------------------------------------------------
-# 3. [P1] Sync QuizletCache IntegrityError resilience & library_revisions
+# 3. [P1] Sync skips shared QuizletCache & server scraper handles IntegrityError race
 # ---------------------------------------------------------------------------
 
-def _simulate_concurrent_quizlet_cache_insert(db, qid: str, monkeypatch):
-    """Wrap db.query so the first QuizletCache lookup inserts the row from a concurrent session
-    and returns None, triggering a genuine SQLAlchemy IntegrityError on db.commit()."""
-    real_query = db.query
-    inserted = {"done": False}
-
-    def wrapped_query(*entities, **kwargs):
-        q = real_query(*entities, **kwargs)
-        if entities and entities[0] is QuizletCache and not inserted["done"]:
-            orig_filter = q.filter
-
-            def wrapped_filter(*fargs, **fkwargs):
-                fq = orig_filter(*fargs, **fkwargs)
-                orig_first = fq.first
-
-                def race_first():
-                    if not inserted["done"]:
-                        inserted["done"] = True
-                        with SessionLocal() as other_db:
-                            if not other_db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first():
-                                other_db.add(QuizletCache(quizlet_id=qid, title="Concurrent", terms="[]"))
-                                other_db.commit()
-                        return None
-                    return orig_first()
-
-                fq.first = race_first
-                return fq
-
-            q.filter = wrapped_filter
-        return q
-
-    monkeypatch.setattr(db, "query", wrapped_query)
-
-
-def test_sync_data_quizlet_cache_integrity_error_does_not_500(auth_user, monkeypatch):
+def test_sync_data_and_delta_persist_user_sets_without_writing_quizlet_cache(auth_user):
     headers = {"Authorization": f"Bearer {auth_user['token']}"}
     qid = "987654321"
-    db = SessionLocal()
-    try:
-        db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).delete()
-        db.commit()
-        _simulate_concurrent_quizlet_cache_insert(db, qid, monkeypatch)
-        backend_main.app.dependency_overrides[get_db] = lambda: db
+    with SessionLocal() as cleanup_db:
+        cleanup_db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).delete()
+        cleanup_db.commit()
 
-        res = client_lenient.post(
+    try:
+        res_data = client.post(
             "/api/sync/data",
             headers=headers,
             json={
@@ -178,44 +142,17 @@ def test_sync_data_quizlet_cache_integrity_error_does_not_500(auth_user, monkeyp
                 "folders": [],
             },
         )
-        assert res.status_code == 200, res.text
-        body = res.json()
-        assert body["success"] is True
-        assert "set-q-integrity-data" in body["setRevisions"]
-    finally:
-        backend_main.app.dependency_overrides.pop(get_db, None)
-        db.rollback()
-        db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).delete()
-        db.commit()
-        db.close()
+        assert res_data.status_code == 200, res_data.text
+        assert "set-q-integrity-data" in res_data.json()["setRevisions"]
 
-
-def test_sync_delta_quizlet_cache_integrity_error_does_not_rollback_user_data(auth_user, monkeypatch):
-    headers = {"Authorization": f"Bearer {auth_user['token']}"}
-    qid = "123456789"
-    db = SessionLocal()
-    try:
-        db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).delete()
-        db.commit()
-
-        real_commit = db.commit
-
-        def fail_on_quizlet_cache_commit():
-            if any(isinstance(obj, QuizletCache) for obj in (db.new | db.dirty)):
-                raise IntegrityError("INSERT INTO quizlet_cache", {}, Exception("UNIQUE constraint failed"))
-            return real_commit()
-
-        monkeypatch.setattr(db, "commit", fail_on_quizlet_cache_commit)
-        backend_main.app.dependency_overrides[get_db] = lambda: db
-
-        res = client_lenient.post(
+        res_delta = client.post(
             "/api/sync/delta",
             headers=headers,
             json={
                 "sets": [
                     {
                         "id": "set-q-integrity-delta",
-                        "title": "Delta Saved Before Cache",
+                        "title": "Delta Saved Without Cache",
                         "description": f"[quizlet:{qid}]",
                         "cards": [{"term": "banana", "definition": "chuối"}],
                     }
@@ -227,22 +164,81 @@ def test_sync_delta_quizlet_cache_integrity_error_does_not_rollback_user_data(au
                 "deleted_folder_ids": [],
             },
         )
-        assert res.status_code == 200, res.text
-        body = res.json()
-        assert body["success"] is True
-        assert "set-q-integrity-delta" in body["setRevisions"]
-    finally:
-        backend_main.app.dependency_overrides.pop(get_db, None)
-        db.rollback()
-        db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).delete()
-        db.commit()
-        db.close()
+        assert res_delta.status_code == 200, res_delta.text
+        assert "set-q-integrity-delta" in res_delta.json()["setRevisions"]
 
-    with SessionLocal() as verify_db:
-        saved_set = verify_db.get(StudySet, ("set-q-integrity-delta", auth_user["user_id"]))
-        saved_folder = verify_db.get(Folder, ("folder-q-delta", auth_user["user_id"]))
-        assert saved_set is not None and saved_set.title == "Delta Saved Before Cache"
-        assert saved_folder is not None and saved_folder.name == "My Folder"
+        with SessionLocal() as verify_db:
+            assert verify_db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first() is None
+            saved_set = verify_db.get(StudySet, ("set-q-integrity-delta", auth_user["user_id"]))
+            saved_folder = verify_db.get(Folder, ("folder-q-delta", auth_user["user_id"]))
+            assert saved_set is not None and saved_set.title == "Delta Saved Without Cache"
+            assert saved_folder is not None and saved_folder.name == "My Folder"
+    finally:
+        with SessionLocal() as cleanup_db:
+            cleanup_db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).delete()
+            cleanup_db.commit()
+
+
+def test_save_cached_quizlet_set_recovers_from_concurrent_integrity_error(monkeypatch):
+    import database as db_mod
+    qid = "123456789"
+    with SessionLocal() as cleanup_db:
+        cleanup_db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).delete()
+        cleanup_db.commit()
+
+    real_session_local = db_mod.SessionLocal
+    race_injected = {"done": False}
+
+    def racing_session_local():
+        db = real_session_local()
+        orig_query = db.query
+
+        def wrapped_query(*entities, **kwargs):
+            q = orig_query(*entities, **kwargs)
+            if entities and entities[0] is QuizletCache and not race_injected["done"]:
+                orig_filter = q.filter
+
+                def wrapped_filter(*fargs, **fkwargs):
+                    fq = orig_filter(*fargs, **fkwargs)
+                    orig_first = fq.first
+
+                    def race_first():
+                        if not race_injected["done"]:
+                            race_injected["done"] = True
+                            with real_session_local() as other_db:
+                                if not other_db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first():
+                                    other_db.add(QuizletCache(quizlet_id=qid, title="Concurrent", terms="[]"))
+                                    other_db.commit()
+                            return None
+                        return orig_first()
+
+                    fq.first = race_first
+                    return fq
+
+                q.filter = wrapped_filter
+            return q
+
+        monkeypatch.setattr(db, "query", wrapped_query)
+        return db
+
+    monkeypatch.setattr(db_mod, "SessionLocal", racing_session_local)
+    try:
+        res = quizlet_scraper.QuizletScrapeResult(
+            title="Verified After Race",
+            terms=[{"term": "banana", "definition": "chuối"}],
+            total_declared=1,
+        )
+        ok = quizlet_scraper.save_cached_quizlet_set(qid, res)
+        assert ok is True
+        cached = quizlet_scraper.get_cached_quizlet_set(qid)
+        assert cached is not None
+        assert cached.title == "Verified After Race"
+        assert cached.terms == [{"term": "banana", "definition": "chuối"}]
+    finally:
+        monkeypatch.undo()
+        with SessionLocal() as cleanup_db:
+            cleanup_db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).delete()
+            cleanup_db.commit()
 
 
 def test_library_revisions_uses_preloaded_objects_without_extra_queries(auth_user, monkeypatch):

@@ -2,6 +2,7 @@ import os
 import re
 import json
 import html
+import logging
 import urllib.request
 import urllib.parse
 import ipaddress
@@ -10,8 +11,11 @@ import threading
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional
 from dotenv import load_dotenv
+from sqlalchemy.exc import IntegrityError
 load_dotenv()
 from services.phonetics_service import get_word_ipa
+
+logger = logging.getLogger(__name__)
 
 def extract_quizlet_url(text: str) -> str:
     """Extract first Quizlet URL from arbitrary text if present."""
@@ -633,34 +637,80 @@ def get_cached_quizlet_set(quizlet_id: str) -> Optional[QuizletScrapeResult]:
         print(f"Lỗi khi đọc cache Quizlet: {e}")
     return None
 
-def save_cached_quizlet_set(quizlet_id: str, result: QuizletScrapeResult):
+def _update_cached_row_if_allowed(cached, title: str, terms: List[Dict[str, Any]], allow_replace: bool) -> bool:
+    old_count = 0
+    try:
+        old_count = len(json.loads(cached.terms)) if cached.terms else 0
+    except Exception:
+        old_count = 0
+    if not allow_replace and len(terms) < old_count:
+        logger.info(
+            "Skipping QuizletCache downgrade for %s (%d < %d existing terms)",
+            cached.quizlet_id,
+            len(terms),
+            old_count,
+        )
+        return False
+    cached.title = title or cached.title or "Bộ từ Quizlet"
+    cached.terms = json.dumps(terms, ensure_ascii=False)
+    return True
+
+
+def save_cached_quizlet_set(quizlet_id: str, result: QuizletScrapeResult, *, allow_replace: bool = False) -> bool:
+    """Persist a verified server-side scrape into global QuizletCache."""
+    qid = quizlet_id.strip() if isinstance(quizlet_id, str) else ""
+    if not re.fullmatch(r"\d{1,50}", qid):
+        logger.warning("Refusing QuizletCache write for invalid quizlet_id=%r", quizlet_id)
+        return False
+    if not result or not getattr(result, "terms", None):
+        return False
     # INCOMPLETE CACHE GUARD: Never cache truncated sets (e.g. 100/1000 terms)
     if result.is_truncated:
-        print(f"🛡️ [Cache Guard] KHÔNG lưu học phần ID {quizlet_id} vào cache vì bị cắt cụt ({len(result.terms)}/{result.total_declared} từ).")
-        return
+        print(f"🛡️ [Cache Guard] KHÔNG lưu học phần ID {qid} vào cache vì bị cắt cụt ({len(result.terms)}/{result.total_declared} từ).")
+        return False
 
+    from database import SessionLocal
+    from models import QuizletCache
+    db = SessionLocal()
     try:
-        from database import SessionLocal
-        from models import QuizletCache
-        db = SessionLocal()
         try:
-            cached = db.query(QuizletCache).filter(QuizletCache.quizlet_id == quizlet_id).first()
+            cached = db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first()
             if cached:
-                cached.title = result.title
-                cached.terms = json.dumps(result.terms, ensure_ascii=False)
+                if not _update_cached_row_if_allowed(cached, result.title, result.terms, allow_replace):
+                    return False
             else:
-                cached = QuizletCache(
-                    quizlet_id=quizlet_id,
-                    title=result.title,
-                    terms=json.dumps(result.terms, ensure_ascii=False)
-                )
-                db.add(cached)
+                db.add(QuizletCache(
+                    quizlet_id=qid,
+                    title=result.title or "Bộ từ Quizlet",
+                    terms=json.dumps(result.terms, ensure_ascii=False),
+                ))
             db.commit()
-            print(f"⚡ [Global Cache] Đã lưu học phần Quizlet ID {quizlet_id} ({len(result.terms)} từ) vào bộ nhớ dùng chung.")
-        finally:
-            db.close()
-    except Exception as e:
-        print(f"Lỗi khi ghi cache Quizlet: {e}")
+            print(f"⚡ [Global Cache] Đã lưu học phần Quizlet ID {qid} ({len(result.terms)} từ) vào bộ nhớ dùng chung.")
+            return True
+        except IntegrityError:
+            db.rollback()
+            cached = db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first()
+            if not cached or not _update_cached_row_if_allowed(cached, result.title, result.terms, allow_replace):
+                return False
+            db.commit()
+            return True
+        except Exception as e:
+            db.rollback()
+            logger.warning("Lỗi khi ghi cache Quizlet %s: %s", qid, e)
+            return False
+    finally:
+        db.close()
+
+async def _persist_scrape_cache(
+    quizlet_id: Optional[str], result: QuizletScrapeResult, force_refetch: bool
+) -> None:
+    if not quizlet_id:
+        return
+    if force_refetch:
+        await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result, allow_replace=True)
+    else:
+        await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)
+
 
 async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletScrapeResult:
     safe_url = validate_quizlet_url(url)
@@ -690,8 +740,7 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
         html_content = await asyncio.to_thread(_fetch_html_sync, safe_url)
         result = await asyncio.to_thread(parse_quizlet_html, html_content)
         if result.terms:
-            if quizlet_id:
-                await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)
+            await _persist_scrape_cache(quizlet_id, result, force_refetch)
             return result
     except Exception:
         pass
@@ -701,8 +750,7 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
         html_content = await _fetch_html_playwright(safe_url)
         result = await asyncio.to_thread(parse_quizlet_html, html_content)
         if result.terms:
-            if quizlet_id:
-                await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)
+            await _persist_scrape_cache(quizlet_id, result, force_refetch)
             return result
     except Exception:
         pass
@@ -719,16 +767,14 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
                 html_content = await asyncio.to_thread(_fetch_via_scraperapi, target_scrape_url, scraper_keys)
                 result = await asyncio.to_thread(parse_quizlet_html, html_content)
                 if result.terms:
-                    if quizlet_id:
-                        await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)
+                    await _persist_scrape_cache(quizlet_id, result, force_refetch)
                     return result
             except Exception as print_err:
                 print(f"ScraperAPI /print attempt failed: {print_err}, trying standard URL...")
                 html_content = await asyncio.to_thread(_fetch_via_scraperapi, safe_url, scraper_keys)
                 result = await asyncio.to_thread(parse_quizlet_html, html_content)
                 if result.terms:
-                    if quizlet_id:
-                        await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)
+                    await _persist_scrape_cache(quizlet_id, result, force_refetch)
                     return result
         except Exception as e:
             print(f"ScraperAPI fallback failed: {e}")
