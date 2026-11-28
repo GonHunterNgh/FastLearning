@@ -37,7 +37,7 @@ import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { kokoroClient } from './services/kokoroClient';
 import { getSRSStats, isCardDue, getDueCards, getDailyStudyPlan } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
-import { toggleLemmaStar, clearLibraryUserCache } from './services/libraryStore';
+import { toggleLemmaStar, clearLibraryUserCache, flushLemmaProgressQueue } from './services/libraryStore';
 import { assignSetToFolder, migrateAndEnsureFolders } from './services/exportFolderEngine';
 import { ArrowLeft, LogOut } from 'lucide-react';
 import ErrorBoundary, {
@@ -473,7 +473,7 @@ export default function App() {
     return () => window.removeEventListener('storage', handleStorageChange);
   }, []);
 
-  const handleLogout = useCallback((options = { redirect: true }) => {
+  const handleLogout = useCallback(async (options = { redirect: true }) => {
     // Ticket 04: Chụp token & owner trước khi xóa phiên để gỡ push subscription của thiết bị hiện tại (tránh vòng import auth↔push)
     const capturedToken = getAuthToken();
     const capturedUserId = getCurrentUser()?.id ?? null;
@@ -482,6 +482,16 @@ export default function App() {
       userId: capturedUserId,
       timeoutMs: 1500,
     }).catch(() => {});
+
+    // Flush pending library reviews while auth token is still valid (skip on 401 redirect:false)
+    if (options?.redirect !== false && capturedUserId != null && capturedToken) {
+      await Promise.race([
+        flushLemmaProgressQueue(String(capturedUserId)).catch((err) => {
+          console.warn('[App] Pre-logout library queue flush warning:', err);
+        }),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
+      ]);
+    }
 
     // C2: Gọi backend logout để thu hồi token trước khi xóa localStorage
     if (options?.redirect !== false) {
@@ -493,7 +503,7 @@ export default function App() {
       sessionStorage.removeItem('quizfast_active_library_set_id_v1');
     } catch {}
     if (capturedUserId != null) {
-      clearLibraryUserCache(String(capturedUserId)).catch(() => {});
+      await clearLibraryUserCache(String(capturedUserId)).catch(() => {});
     }
     setActiveLibrarySet(null);
     clearAuthSession();
@@ -550,8 +560,8 @@ export default function App() {
 
   // Lắng nghe sự kiện phiên hết hạn từ các API request ngầm (401)
   useEffect(() => {
-    const onAuthExpired = () => {
-      handleLogout({ redirect: false });
+    const onAuthExpired = async () => {
+      await handleLogout({ redirect: false });
       const currentPath = typeof window !== 'undefined' ? (window.location.pathname + window.location.search) : '';
       const returnUrlQuery = currentPath && currentPath !== '/' ? `&returnUrl=${encodeURIComponent(currentPath)}` : '';
       window.location.replace(`/?auth=login&expired=1${returnUrlQuery}`);
@@ -682,10 +692,10 @@ export default function App() {
           }
         }
       })
-      .catch((err) => {
+      .catch(async (err) => {
         if (err?.status === 401) {
           // TH1: Phiên đăng nhập hết hạn -> Đăng xuất và tự động chuyển về trang đăng nhập
-          handleLogout({ redirect: false });
+          await handleLogout({ redirect: false });
           const currentPath = typeof window !== 'undefined' ? (window.location.pathname + window.location.search) : '';
           const returnUrlQuery = currentPath && currentPath !== '/' ? `&returnUrl=${encodeURIComponent(currentPath)}` : '';
           window.location.replace(`/?auth=login&expired=1${returnUrlQuery}`);

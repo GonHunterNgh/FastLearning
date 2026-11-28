@@ -317,15 +317,32 @@ export class StudySession {
       if (typeof this.onUpdateLibraryLemma === 'function') {
         this.onUpdateLibraryLemma(card, srs, isKnown);
       } else if (isKnown !== null && card?.lemmaId) {
+        const rawSetId = this.setId !== '__global_due__' ? this.setId : (card.setId || null);
+        const isTopicSet = Boolean(
+          !rawSetId || String(rawSetId).startsWith('lib-topic-') || this.options?.set?.isTopicView
+        );
+        let targetLibSetId = rawSetId;
+        let lastPosition = null;
+        if (!isTopicSet) {
+          const enrolledSet = this.enrolledLibrarySets.find((set) => String(set.id) === String(rawSetId));
+          const sourceCards = enrolledSet?.cards
+            || (String(this.setId) === String(rawSetId) ? this.allCards : []);
+          const index = sourceCards.findIndex((sourceCard) => (
+            (card.lemmaId && sourceCard.lemmaId === card.lemmaId) || String(sourceCard.id) === String(card.id)
+          ));
+          lastPosition = index >= 0 ? index : null;
+        } else {
+          targetLibSetId = null;
+        }
         recordLemmaReview({
           userId: this.userId ?? 'guest',
           lemmaId: card.lemmaId,
           isKnown,
           todayStr: this.todayStr,
           currentSrs: card.srs,
-          setId: this.setId !== '__global_due__' ? this.setId : (card.setId || null),
+          setId: targetLibSetId,
           clientOpId,
-          lastPosition: this.reviewedCount,
+          lastPosition,
         }).catch(() => {});
       }
       return;

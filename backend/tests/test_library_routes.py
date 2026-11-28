@@ -619,3 +619,27 @@ def test_enroll_folder_guard_multi_set_positions_and_strict_learned_count(lib_cl
     # essentialTopics includes lemmaCount
     work_topic = next(t for t in man["essentialTopics"] if t["id"] == "work_office")
     assert work_topic["lemmaCount"] == 4
+
+
+def test_admin_update_lemma_bumps_containing_library_set_versions(lib_client):
+    client = lib_client["client"]
+    admin_headers = lib_client["admin_headers"]
+    user_headers = lib_client["user_headers"]
+
+    man_before = client.get("/api/library/manifest", headers=user_headers).json()
+    v_e1_before = next(s["version"] for s in man_before["sets"] if s["id"] == "lib-e1000-01")
+    v_t1_before = next(s["version"] for s in man_before["sets"] if s["id"] == "lib-toeic-l01")
+
+    r_patch = client.patch(
+        "/api/library/admin/lemmas/contract%23n",
+        headers=admin_headers,
+        json={"meaning_vi": "bản hợp đồng thương mại"},
+    )
+    assert r_patch.status_code == 200
+    assert r_patch.json()["contentVersion"] >= 2
+
+    man_after = client.get("/api/library/manifest", headers=user_headers).json()
+    v_e1_after = next(s["version"] for s in man_after["sets"] if s["id"] == "lib-e1000-01")
+    v_t1_after = next(s["version"] for s in man_after["sets"] if s["id"] == "lib-toeic-l01")
+    assert v_e1_after == v_e1_before + 1
+    assert v_t1_after == v_t1_before + 1
