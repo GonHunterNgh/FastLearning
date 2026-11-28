@@ -173,14 +173,81 @@ def test_overlap_matrix_and_idempotent_seed_preserves_srs(tmp_path):
         assert res2 == {"lemmas_inserted": 0, "lemmas_updated": 0, "sets_inserted": 0, "sets_updated": 0}
         assert db.get(WordBankLemma, "contract__n").content_version == 1
 
-        # Update meaning_vi -> content_version bumps to 2, UserLemmaProgress stays stage 4!
+        # Update meaning_vi -> content_version bumps to 2, set version bumps to 2, UserLemmaProgress stays stage 4!
         rec1["meaning_vi"] = "hợp đồng, bản giao kèo"
         word_bank_file.write_text(json.dumps(rec1, ensure_ascii=False) + "\n", encoding="utf-8")
         res3 = seed_library_from_dir(db, seed_dir=seed_dir)
         assert res3["lemmas_updated"] == 1
+        assert res3["sets_updated"] == 1
         assert db.get(WordBankLemma, "contract__n").content_version == 2
         assert db.get(UserLemmaProgress, (u.id, "contract__n")).stage == 4
-        assert db.get(LibrarySet, "lib-test-01").version == 1
+        assert db.get(LibrarySet, "lib-test-01").version == 2
     finally:
         db.close()
         eng.dispose()
+
+
+def test_concurrent_seed_serialized_by_schema_lock(tmp_path):
+    import threading
+    from database import schema_initialization_lock
+
+    seed_dir = tmp_path / "seed_concurrent"
+    seed_dir.mkdir()
+    rec = {
+        "lemma_id": "a__n",
+        "word": "a",
+        "pos": "det",
+        "ipa": "/ə/",
+        "meaning_en": "indefinite article",
+        "meaning_vi": "mạo từ không xác định",
+        "example_en": "She bought a notebook for class.",
+        "example_vi": "Cô ấy mua một quyển vở cho lớp học.",
+        "source_attribution": {"list_source": "NGSL 1.2", "license": "CC BY-SA 4.0"},
+        "status": "published",
+    }
+    (seed_dir / "word_bank.jsonl").write_text(json.dumps(rec, ensure_ascii=False) + "\n", encoding="utf-8")
+    (seed_dir / "library_sets.json").write_text(
+        json.dumps([
+            {
+                "id": "lib-conc-01",
+                "slug": "conc-01",
+                "title": "Concurrent Seed 01",
+                "track": "essential_1000",
+                "order_index": 1,
+                "lemma_ids": ["a__n"],
+            }
+        ]),
+        encoding="utf-8",
+    )
+
+    eng = create_engine(f"sqlite:///{tmp_path / 'concurrent.db'}", connect_args={"check_same_thread": False})
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=eng)
+    Base.metadata.create_all(bind=eng)
+
+    barrier = threading.Barrier(3)
+    errors = []
+    results = []
+
+    def worker():
+        try:
+            barrier.wait()
+            with schema_initialization_lock(eng):
+                s = SessionLocal()
+                try:
+                    results.append(seed_library_from_dir(s, seed_dir=seed_dir))
+                finally:
+                    s.close()
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    eng.dispose()
+    assert errors == []
+    assert len(results) == 3
+    assert sum(r["lemmas_inserted"] for r in results) == 1
+    assert sum(r["sets_inserted"] for r in results) == 1

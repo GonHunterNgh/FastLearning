@@ -47,6 +47,7 @@ def seed_library_from_dir(db: Session, seed_dir: Optional[Path] = None) -> Dict[
 
     lemmas_inserted = 0
     lemmas_updated = 0
+    updated_lemma_ids: set[str] = set()
     now = utcnow()
 
     with bank_path.open("r", encoding="utf-8") as f:
@@ -80,6 +81,7 @@ def seed_library_from_dir(db: Session, seed_dir: Optional[Path] = None) -> Dict[
                 db.add(row)
                 existing_lemmas[lemma_id] = row
                 lemmas_inserted += 1
+                updated_lemma_ids.add(lemma_id)
             else:
                 changed = False
                 for k, v in fields.items():
@@ -90,6 +92,7 @@ def seed_library_from_dir(db: Session, seed_dir: Optional[Path] = None) -> Dict[
                     existing.content_version = int(existing.content_version or 1) + 1
                     existing.updated_at = now
                     lemmas_updated += 1
+                    updated_lemma_ids.add(lemma_id)
 
     db.flush()
 
@@ -137,13 +140,15 @@ def seed_library_from_dir(db: Session, seed_dir: Optional[Path] = None) -> Dict[
                     setattr(existing_set, k, v)
                     meta_changed = True
             membership_changed = current_items != lemma_ids
+            content_changed = any(lid in updated_lemma_ids for lid in lemma_ids)
             if membership_changed:
                 db.query(LibrarySetItem).filter(LibrarySetItem.set_id == set_id).delete(synchronize_session=False)
                 db.flush()
                 for pos_idx, lid in enumerate(lemma_ids):
                     db.add(LibrarySetItem(set_id=set_id, lemma_id=lid, position=pos_idx))
+            if membership_changed or content_changed:
                 existing_set.version = int(existing_set.version or 1) + 1
-            if meta_changed or membership_changed:
+            if meta_changed or membership_changed or content_changed:
                 existing_set.updated_at = now
                 sets_updated += 1
 
