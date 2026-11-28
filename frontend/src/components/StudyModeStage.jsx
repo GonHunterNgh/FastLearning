@@ -13,6 +13,7 @@ export default function StudyModeStage({
   studyBoundaryKey,
   dailyOwner,
   sets,
+  enrolledLibrarySets = [],
   todayStr,
   dailyNewLimit,
   currentUser,
@@ -93,6 +94,7 @@ export default function StudyModeStage({
             key={`${dailyOwner}-${activeSet?.id || 'set'}-${activeMode}`}
             set={activeSet}
             sets={sets}
+            enrolledLibrarySets={enrolledLibrarySets}
             todayStr={todayStr}
             dailyNewLimit={dailyNewLimit}
             userId={currentUser?.id ?? 'guest'}

@@ -399,6 +399,40 @@ export async function recordLemmaReview({
   return nextSrs;
 }
 
+export async function revertLemmaReview({
+  userId = 'guest',
+  lemmaId,
+  previousSrs = null,
+}) {
+  if (!lemmaId) return null;
+  const uid = String(userId);
+  const progressMap = await getCachedLemmaProgressMap(uid);
+  if (previousSrs && (previousSrs.stage > 0 || previousSrs.lastReviewedDate || previousSrs.firstStudiedDate)) {
+    progressMap[lemmaId] = { ...previousSrs };
+  } else {
+    delete progressMap[lemmaId];
+  }
+  await saveCachedLemmaProgressMap(uid, progressMap);
+  notifyProgress({ userId: uid, lemmaId, srs: progressMap[lemmaId] || null, reverted: true });
+
+  // Remove any un-flushed offline queue ops for this (user, lemma) so they don't replay the undone rating
+  const allOps = await idbGetAll(STORE_QUEUE);
+  for (const op of allOps) {
+    if (String(op.user_id) === uid && op.lemma_id === lemmaId) {
+      await idbDelete(STORE_QUEUE, op.client_op_id);
+    }
+  }
+
+  if (uid !== 'guest' && getAuthToken() && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+    await fetch(`/api/library/progress/${encodeURIComponent(lemmaId)}`, {
+      method: 'PUT',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ previous_srs: progressMap[lemmaId] || null }),
+    }).catch(() => {});
+  }
+  return progressMap[lemmaId] || null;
+}
+
 export async function flushLemmaProgressQueue(userId = 'guest') {
   if (userId === 'guest' || !getAuthToken()) return { flushed: 0 };
   const allOps = await idbGetAll(STORE_QUEUE);

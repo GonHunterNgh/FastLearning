@@ -332,3 +332,39 @@ def test_search_respects_requested_lemma_limit(lib_client):
     response = lib_client["client"].get("/api/library/search?q=con&limit=1")
     assert response.status_code == 200
     assert [hit["word"] for hit in response.json()["lemmas"]] == ["contract"]
+
+
+def test_revert_lemma_progress_undo_resets_to_new_or_prior_stage(lib_client):
+    client = lib_client["client"]
+    headers = lib_client["user_headers"]
+    today = vn_today_str()
+
+    # Rate brand-new lemma budget#n as Known (stage 0 -> 1)
+    r_delta = client.post(
+        "/api/library/progress/delta",
+        headers=headers,
+        json={"ops": [{"client_op_id": str(uuid.uuid4()), "lemma_id": "budget#n", "is_known": True, "client_studied_date": today}]},
+    )
+    assert r_delta.status_code == 200
+    assert r_delta.json()["progress"]["budget#n"]["stage"] == 1
+
+    # Undo back to brand-new (previous_srs = None) -> row deleted, set detail shows stage 0
+    r_undo = client.put(
+        "/api/library/progress/budget%23n",
+        headers=headers,
+        json={"previous_srs": None},
+    )
+    assert r_undo.status_code == 200
+    assert r_undo.json()["srs"] is None
+    r_set = client.get("/api/library/sets/lib-e1000-01", headers=headers)
+    budget_card = next(c for c in r_set.json()["cards"] if c["lemmaId"] == "budget#n")
+    assert budget_card["srs"]["stage"] == 0
+
+    # Restore to explicit stage 2
+    r_restore = client.put(
+        "/api/library/progress/budget%23n",
+        headers=headers,
+        json={"previous_srs": {"stage": 2, "state": "learning", "dueDate": today, "lastReviewedDate": today}},
+    )
+    assert r_restore.status_code == 200
+    assert r_restore.json()["srs"]["stage"] == 2

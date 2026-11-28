@@ -11,7 +11,7 @@ import {
   getTodayDateString,
   initCardSRS,
 } from '../services/srsEngine.js';
-import { recordLemmaReview } from '../services/libraryStore.js';
+import { recordLemmaReview, revertLemmaReview } from '../services/libraryStore.js';
 
 /**
  * Helper kiểm tra thẻ có phù hợp với phạm vi học (scope) đang chọn không
@@ -73,8 +73,12 @@ export class StudySession {
     this.listeners = new Set();
     this.lastRatedCard = null;
 
+    this.enrolledLibrarySets = Array.isArray(options.enrolledLibrarySets) ? options.enrolledLibrarySets : [];
     const rawCards = this.setId === '__global_due__' && this.sets
-      ? this.sets.flatMap(s => (s.cards || []).map(c => ({ ...c, originSetId: s.id, originSetTitle: s.title })))
+      ? [
+          ...this.sets.flatMap(s => (s.cards || []).map(c => ({ ...c, originSetId: s.id, originSetTitle: s.title }))),
+          ...this.enrolledLibrarySets.flatMap(s => (s.cards || []).map(c => ({ ...c, setId: s.id, originSetId: '__library__', originSetTitle: s.title, isLibraryCard: true }))),
+        ]
       : options.cards || options.set?.cards || [];
     this.allCards = Array.isArray(rawCards)
       ? rawCards.filter((c) => Boolean(c && c.id)).map((c) => initCardSRS(c, this.todayStr))
@@ -86,10 +90,13 @@ export class StudySession {
   computeBaseList() {
     if (this.scope === 'due') {
       const sets = this.sets || [{ ...this.options.set, id: this.setId, cards: this.allCards }];
-      const due = getDailyStudyPlan(sets, this.todayStr, this.dailyNewLimit).dueCards;
+      const libSets = this.options?.set?.isLibrarySet && !this.enrolledLibrarySets.some((s) => String(s.id) === String(this.setId))
+        ? [...this.enrolledLibrarySets, { ...this.options.set, cards: this.allCards }]
+        : this.enrolledLibrarySets;
+      const due = getDailyStudyPlan(sets, this.todayStr, this.dailyNewLimit, { enrolledLibrarySets: libSets }).dueCards;
       if (this.setId === '__global_due__') return due;
       const cardMap = new Map(this.allCards.map(c => [String(c.id), c]));
-      return due.filter(c => String(c.originSetId) === String(this.setId) && cardMap.has(String(c.id)))
+      return due.filter(c => (String(c.originSetId) === String(this.setId) || String(c.setId) === String(this.setId)) && cardMap.has(String(c.id)))
         .map(c => ({ ...cardMap.get(String(c.id)), ...c }));
     }
     if (this.scope === 'starred') {
@@ -336,8 +343,11 @@ export class StudySession {
       sessionLearnedCards: this.sessionLearnedCards.map((c) => ({ ...c })),
       reviewedCount: this.reviewedCount,
       cardId: card.id,
+      lemmaId: card.lemmaId || null,
+      isLibraryCard: Boolean(card.isLibraryCard || card.originSetId === '__library__' || this.options?.set?.isLibrarySet),
       originSetId: card.originSetId || card.setId || this.setId,
       previousSRS: card.srs ? { ...card.srs } : null,
+      hadPreviousSRS: Boolean(card.srs && (card.srs.stage > 0 || card.srs.lastReviewedDate || card.srs.firstStudiedDate)),
     });
     if (this.historyStack.length > 20) {
       this.historyStack.shift();
@@ -441,7 +451,21 @@ export class StudySession {
     this.isFlipped = false;
     this.lastRatedCard = null;
 
-    if (snapshot.previousSRS) {
+    if (snapshot.isLibraryCard && snapshot.lemmaId) {
+      const restoredSrs = snapshot.hadPreviousSRS ? snapshot.previousSRS : null;
+      const cardStub = { id: snapshot.cardId, lemmaId: snapshot.lemmaId, originSetId: '__library__', isLibraryCard: true };
+      const key = this.cardKey(cardStub);
+      this.allCards = this.allCards.map((c) => this.cardKey(c) === key ? { ...c, srs: restoredSrs || initCardSRS({ ...c, srs: undefined }, this.todayStr).srs } : c);
+      if (typeof this.onUpdateLibraryLemma === 'function') {
+        this.onUpdateLibraryLemma(cardStub, restoredSrs, null);
+      } else {
+        revertLemmaReview({
+          userId: this.userId ?? 'guest',
+          lemmaId: snapshot.lemmaId,
+          previousSrs: restoredSrs,
+        }).catch(() => {});
+      }
+    } else if (snapshot.previousSRS) {
       this.updateSRS({ id: snapshot.cardId, originSetId: snapshot.originSetId }, snapshot.previousSRS);
     }
 
@@ -737,6 +761,7 @@ export function useStudySession(arg1, arg2) {
     sessionRef.current.onUpdateSets = options.onUpdateSets || null;
     sessionRef.current.onUpdateLibraryLemma = options.onUpdateLibraryLemma || null;
     sessionRef.current.sets = options.sets || null;
+    sessionRef.current.enrolledLibrarySets = Array.isArray(options.enrolledLibrarySets) ? options.enrolledLibrarySets : [];
     sessionRef.current.onSaveRecentLearned = options.onSaveRecentLearned || null;
     sessionRef.current.onFinish = options.onFinish || null;
     sessionRef.current.todayStr = options.todayStr || getTodayDateString();
