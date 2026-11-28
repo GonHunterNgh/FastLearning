@@ -799,6 +799,68 @@ class StarToggleRequest(BaseModel):
     starred: bool
 
 
+class RevertLemmaProgressRequest(BaseModel):
+    previous_srs: Optional[Dict[str, Any]] = None
+
+
+@router.put("/progress/{lemma_id}")
+def revert_lemma_progress(
+    lemma_id: str,
+    payload: RevertLemmaProgressRequest,
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    """Revert a single lemma's SRS state when the learner clicks Undo in a study session."""
+    _require_library_enabled()
+    lemma = db.get(WordBankLemma, lemma_id)
+    if lemma is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy từ trong word bank.")
+
+    existing = db.get(UserLemmaProgress, (current_user.id, lemma_id))
+    prev = payload.previous_srs
+    is_reset_to_new = (
+        prev is None
+        or (int(prev.get("stage") or 0) <= 0 and not prev.get("lastReviewedDate") and not prev.get("firstStudiedDate"))
+    )
+    now = utcnow()
+    if is_reset_to_new:
+        if existing is not None:
+            db.delete(existing)
+            db.commit()
+        return {"ok": True, "lemmaId": lemma_id, "srs": None}
+
+    stage = max(0, min(6, int(prev.get("stage") or 0)))
+    state = str(prev.get("state") or ("mastered" if stage >= 5 else ("learning" if stage > 0 else "new")))[:20]
+    due_date = str(prev.get("dueDate") or vn_today_str(now))[:10]
+    first_studied = str(prev.get("firstStudiedDate"))[:10] if prev.get("firstStudiedDate") else None
+    last_advanced = str(prev.get("lastAdvancedDate"))[:10] if prev.get("lastAdvancedDate") else None
+    last_reviewed = str(prev.get("lastReviewedDate"))[:10] if prev.get("lastReviewedDate") else None
+
+    if existing is None:
+        existing = UserLemmaProgress(
+            user_id=current_user.id,
+            lemma_id=lemma_id,
+            stage=stage,
+            state=state,
+            due_date=due_date,
+            first_studied_date=first_studied,
+            last_advanced_date=last_advanced,
+            last_reviewed_date=last_reviewed,
+            updated_at=now,
+        )
+        db.add(existing)
+    else:
+        existing.stage = stage
+        existing.state = state
+        existing.due_date = due_date
+        existing.first_studied_date = first_studied
+        existing.last_advanced_date = last_advanced
+        existing.last_reviewed_date = last_reviewed
+        existing.updated_at = now
+    db.commit()
+    return {"ok": True, "lemmaId": lemma_id, "srs": to_camel_srs(existing, fallback_today=vn_today_str(now))}
+
+
 @router.put("/stars/{lemma_id}")
 def toggle_lemma_star(
     lemma_id: str,

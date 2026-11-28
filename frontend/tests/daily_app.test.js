@@ -255,7 +255,7 @@ test('real planner + extracted App pipeline runs without TDZ and keeps origin me
   const pipelineSource =
     quotaSource.slice(quotaStart, quotaEnd) +
     '\n' +
-    slice('  // Active study set (supports', '  }, [filteredSets, activeSetId, sets, dailyPlan]);', appSource);
+    slice('  // Active study set (supports', '  }, [filteredSets, activeSetId, sets, enrolledLibrarySets, dailyPlan]);', appSource);
   const sets = [
     { id: 'a', title: 'A', cards: [{ id: 'a1' }, { id: 'a2' }, { id: 'a3' }] },
     { id: 'b', title: 'B', cards: [{ id: 'b1' }, { id: 'b2' }, { id: 'b3' }] },
@@ -311,11 +311,12 @@ test('active set due badge uses the same account allocation; free study stays un
   const dailyPlan = getDailyStudyPlan(sets, todayStr, 2);
   const badgeSource = slice(
     '  // Active set due cards also follow the account-wide new-card allocation.',
-    '  }, [activeSet, todayStr, dailyPlan]);'
+    '  }, [effectiveStudySet, todayStr, dailyPlan]);'
   );
   const runBadge = (activeSet) => {
     const context = {
       activeSet,
+      effectiveStudySet: activeSet,
       dailyPlan,
       todayStr,
       getDueCards: (cards) => cards,

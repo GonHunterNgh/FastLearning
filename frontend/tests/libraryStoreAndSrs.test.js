@@ -163,3 +163,54 @@ test('getGlobalDueCards & getDailyStudyPlan: deduplicate shared library lemma ac
   const setIds = new Set(plan.dueCards.map((c) => c.setId));
   assert.deepEqual(setIds, new Set(['lib-1', 'lib-2', 'p-set']));
 });
+
+test('StudySession: due scope works on a library set and undoLastAnswer reverts library rating cleanly', async () => {
+  resetLibraryStoreMemoryForTests();
+  let putCalledWith = null;
+  installMockBrowser({
+    online: true,
+    token: 'tok-123',
+    fetchImpl: async (url, opts) => {
+      if (opts?.method === 'PUT' && url.includes('/api/library/progress/')) {
+        putCalledWith = { url, body: JSON.parse(opts.body) };
+        return { ok: true, status: 200, json: async () => ({ ok: true, srs: null }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, ackedOpIds: [], progress: {} }) };
+    },
+  });
+
+  const libSet = resolveLibrarySetForStudy(
+    {
+      id: 'lib-e1000-01',
+      title: '1000 Thiết Yếu — Bộ 01',
+      track: 'essential_1000',
+      cards: [
+        { id: 'lib:contract__n', lemmaId: 'contract__n', term: 'contract (n)', definition: 'hợp đồng', isLibraryCard: true },
+      ],
+    },
+    {},
+    new Set()
+  );
+
+  const session = new StudySession({
+    setId: libSet.id,
+    set: libSet,
+    cards: libSet.cards,
+    sets: [],
+    enrolledLibrarySets: [libSet],
+    initialScope: 'due',
+    todayStr: '2026-11-28',
+    userId: 'u42',
+  });
+  assert.equal(session.totalCards, 1, 'Due scope on library set must include its due cards');
+
+  session.recordAnswer(true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await getCachedLemmaProgressMap('u42'))['contract__n']?.stage, 1);
+
+  session.undoLastAnswer();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await getCachedLemmaProgressMap('u42'))['contract__n'], undefined, 'Undo must remove brand-new rating from progressMap');
+  assert.equal(await getPendingQueueSize('u42'), 0, 'Undo must remove un-flushed queue op');
+  assert.ok(putCalledWith && putCalledWith.body.previous_srs === null, 'Undo online must call PUT /api/library/progress/{lemma_id}');
+});

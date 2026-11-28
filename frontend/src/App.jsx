@@ -52,6 +52,7 @@ import { BatchFillPill } from './hooks/useBatchFillJob';
 import { usePendingApproval } from './hooks/usePendingApproval';
 import { useFolderActions } from './hooks/useFolderActions';
 import { useDailyQuotaPlan } from './hooks/useDailyQuotaPlan';
+import { useLibraryStudyState } from './hooks/useLibraryStudyState';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { useCardCrudActions } from './hooks/useCardCrudActions';
 import { useBackgroundImportQueue } from './hooks/useBackgroundImportQueue';
@@ -1042,27 +1043,44 @@ export default function App() {
   const globalDueSessionCardsRef = useRef([]);
 
   const {
+    activeLibrarySet,
+    setActiveLibrarySet,
+    enrolledLibrarySets,
+    enrolledLibrarySetsRef,
+    openLibrarySetById,
+    registerActiveLibraryDetail,
+  } = useLibraryStudyState({
+    currentUser,
+    showLibrary,
+    setShowLibrary,
+    setActiveMode,
+    setActiveStudyMode,
+  });
+
+  const {
     dailyOwner,
     dailyNewLimit,
     todayStr,
     dailyPlan,
-  } = useDailyQuotaPlan({ currentUser, sets, simulatedDate });
+  } = useDailyQuotaPlan({ currentUser, sets, simulatedDate, enrolledLibrarySets });
 
-  // Active study set (supports '__global_due__' virtual deck across all sets)
+  // Active study set (supports '__global_due__' virtual deck across personal + enrolled library sets)
   const activeSet = useMemo(() => {
     if (activeSetId === '__global_due__') {
-      const setMap = new Map(sets.map((s) => [s.id, s]));
+      const setMap = new Map([...sets, ...enrolledLibrarySets].map((s) => [String(s.id), s]));
       let cards = [];
       if (globalDueSessionCardsRef.current.length > 0) {
         cards = globalDueSessionCardsRef.current
           .map((ref) => {
-            const originSet = setMap.get(ref.originSetId);
+            const originSet = setMap.get(String(ref.setId || ref.originSetId));
             const liveCard = originSet?.cards?.find((c) => c.id === ref.id);
             if (!liveCard) return null;
             return {
               ...liveCard,
+              setId: ref.setId || originSet?.id,
               originSetId: ref.originSetId,
               originSetTitle: ref.originSetTitle || originSet?.title || '',
+              ...(ref.isLibraryCard ? { isLibraryCard: true, lemmaId: ref.lemmaId || liveCard.lemmaId } : {}),
             };
           })
           .filter(Boolean);
@@ -1078,25 +1096,9 @@ export default function App() {
       };
     }
     return sets.find((s) => s.id === activeSetId) || filteredSets.find((s) => s.id === activeSetId) || filteredSets[0] || sets[0] || null;
-  }, [filteredSets, activeSetId, sets, dailyPlan]);
+  }, [filteredSets, activeSetId, sets, enrolledLibrarySets, dailyPlan]);
 
-  const [activeLibrarySet, setActiveLibrarySet] = useState(null);
   const effectiveStudySet = (!showLibrary && activeLibrarySet) ? activeLibrarySet : activeSet;
-
-  useEffect(() => {
-    if (showLibrary && activeLibrarySet) {
-      setActiveLibrarySet(null);
-    }
-  }, [showLibrary, activeLibrarySet]);
-
-  useEffect(() => {
-    const uid = currentUser?.id;
-    if (!uid || typeof window === 'undefined') return;
-    const onOnline = () => { flushLemmaProgressQueue(String(uid)).catch(() => {}); };
-    window.addEventListener('online', onOnline);
-    onOnline();
-    return () => window.removeEventListener('online', onOnline);
-  }, [currentUser?.id]);
 
   // Auto-sync activeSetId when filteredSets changes so selection is never orphaned
   useEffect(() => {
@@ -1157,11 +1159,12 @@ export default function App() {
     } catch {}
     modeSwitchGenerationRef.current += 1;
     setActiveMode(mode);
-    if (!showLibrary && activeSetId) {
-      historyAdapter.navigateToStudy(activeSetId, mode, false);
+    const navSetId = activeLibrarySet?.id || activeSetId;
+    if (!showLibrary && navSetId) {
+      historyAdapter.navigateToStudy(navSetId, mode, false, { isLibrarySet: Boolean(activeLibrarySet) });
     }
     scrollToTop();
-  }, [activeMode, activeSetId, showLibrary, scrollToTop, waitForStudyWrites]);
+  }, [activeMode, activeSetId, activeLibrarySet, showLibrary, scrollToTop, waitForStudyWrites]);
 
   // Phase 2 of Two-Phase Commit: only persist activeMode to localStorage and clear CrashGuard
   // after the study mode view has mounted and committed its first animation frame without crashing
@@ -1234,7 +1237,8 @@ export default function App() {
           const targetSetId = state.setId;
           const currentSets = setsRef.current || [];
           const exists = currentSets.some((s) => s && s.id === targetSetId);
-          if (exists) {
+          if (exists && !state.isLibrarySet) {
+            setActiveLibrarySet(null);
             setActiveId(targetSetId);
             setActiveSetId(targetSetId);
             if (state.mode) {
@@ -1242,6 +1246,10 @@ export default function App() {
               setActiveStudyMode(state.mode);
             }
             setShowLibrary(false);
+          } else if (state.isLibrarySet || (enrolledLibrarySetsRef.current || []).some((s) => s.id === targetSetId)) {
+            openLibrarySetById(targetSetId, state.mode || 'learn').then((ok) => {
+              if (!ok) setShowLibrary(true);
+            });
           } else {
             setShowLibrary(true);
           }
@@ -1283,10 +1291,15 @@ export default function App() {
           setShowLibrary(false);
         } else {
           const currentSets = setsRef.current || [];
-          if (currentSets.some((s) => s && s.id === targetSetId)) {
+          if (!state.isLibrarySet && currentSets.some((s) => s && s.id === targetSetId)) {
+            setActiveLibrarySet(null);
             setActiveId(targetSetId);
             setActiveSetId(targetSetId);
             setShowLibrary(false);
+          } else if (state.isLibrarySet || (enrolledLibrarySetsRef.current || []).some((s) => s.id === targetSetId)) {
+            openLibrarySetById(targetSetId, state.mode || 'learn').then((ok) => {
+              if (!ok) setShowLibrary(true);
+            });
           } else {
             setShowLibrary(true);
           }
@@ -1571,31 +1584,44 @@ export default function App() {
 
   // Active set due cards also follow the account-wide new-card allocation.
   const activeSetDueCards = useMemo(() => {
-    if (!activeSet || !Array.isArray(activeSet.cards)) return [];
-    if (activeSet.id === '__global_due__') return activeSet.cards;
+    const targetSet = effectiveStudySet;
+    if (!targetSet || !Array.isArray(targetSet.cards)) return [];
+    if (targetSet.id === '__global_due__') return targetSet.cards;
     const plannedIds = new Set(
       dailyPlan.dueCards
-        .filter((card) => String(card.originSetId) === String(activeSet.id))
+        .filter((card) => String(card.originSetId) === String(targetSet.id) || String(card.setId) === String(targetSet.id))
         .map((card) => String(card.id))
     );
-    return getDueCards(activeSet.cards, todayStr).filter((card) => plannedIds.has(String(card.id)));
-  }, [activeSet, todayStr, dailyPlan]);
+    return getDueCards(targetSet.cards, todayStr).filter((card) => plannedIds.has(String(card.id)));
+  }, [effectiveStudySet, todayStr, dailyPlan]);
 
   const activeSetSRSStats = useMemo(() => {
     return {
       dueCount: activeSetDueCards.length,
-      totalCards: activeSet?.cards?.length || 0,
+      totalCards: effectiveStudySet?.cards?.length || 0,
     };
-  }, [activeSetDueCards, activeSet]);
+  }, [activeSetDueCards, effectiveStudySet]);
+
+  const openLibrarySetByIdRef = useRef(openLibrarySetById);
+  openLibrarySetByIdRef.current = openLibrarySetById;
 
   const handleStartSetDue = useCallback((targetSetId) => {
+    const targetLib = (enrolledLibrarySetsRef.current || []).find((s) => String(s.id) === String(targetSetId));
+    if (targetLib) {
+      openLibrarySetByIdRef.current(targetLib.id, 'due');
+      historyAdapter.navigateToStudy(targetLib.id, 'due', false, { isLibrarySet: true });
+      try {
+        sessionStorage.setItem(greetingDismissedKey(currentUserRef.current?.id), 'true');
+      } catch {}
+      setIsDailyGreetingOpen(false);
+      closeModal(MODAL_IDS.DAILY_DUE_GREETING);
+      scrollToTop();
+      return;
+    }
     if (targetSetId && targetSetId !== activeSetId) {
+      setActiveLibrarySet(null);
       setActiveId(targetSetId);
       setActiveSetId(targetSetId);
-      // Đồng bộ thư mục chứa bộ đích như handleSelectSet: nếu không, filteredSets
-      // vẫn lọc theo thư mục đang mở và activeSet rơi về filteredSets[0], khiến
-      // nút "Học" ở màn hình hoàn thành mở nhầm bộ đầu tiên của thư mục cũ khi
-      // bộ đích nằm ở thư mục khác (báo cáo tester 01/11/2026).
       const parentFolder = foldersRef.current?.find((f) => Array.isArray(f.setIds) && f.setIds.includes(targetSetId));
       setActiveFolderId(parentFolder ? parentFolder.id : null);
     }
@@ -1614,16 +1640,22 @@ export default function App() {
   }, [activeSetId, closeModal, scrollToTop]);
 
   const handleStartGlobalDue = useCallback(() => {
-    const dueCards = getDailyStudyPlan(setsRef.current, todayStr, dailyNewLimit).dueCards;
+    const dueCards = getDailyStudyPlan(setsRef.current, todayStr, dailyNewLimit, {
+      enrolledLibrarySets: enrolledLibrarySetsRef.current || [],
+    }).dueCards;
     if (dueCards.length === 0) {
       toast('Hôm nay không còn từ vựng nào đến hạn cần ôn!', { type: 'info' });
       return;
     }
     globalDueSessionCardsRef.current = dueCards.map((c) => ({
       id: c.id,
+      setId: c.setId,
       originSetId: c.originSetId,
       originSetTitle: c.originSetTitle,
+      isLibraryCard: Boolean(c.isLibraryCard),
+      lemmaId: c.lemmaId || null,
     }));
+    setActiveLibrarySet(null);
     setActiveId('__global_due__');
     setShowLibrary(false);
     setActiveMode('due');
@@ -1982,10 +2014,10 @@ export default function App() {
                 }}
                 onStartLibraryStudy={(hydratedSet) => {
                   if (!hydratedSet) return;
-                  setActiveLibrarySet(hydratedSet);
+                  registerActiveLibraryDetail(hydratedSet);
                   setActiveMode('learn');
                   setShowLibrary(false);
-                  historyAdapter.navigateToStudy(hydratedSet.id, 'learn');
+                  historyAdapter.navigateToStudy(hydratedSet.id, 'learn', false, { isLibrarySet: true });
                   scrollToTop();
                 }}
                 onForkLibrarySet={(forkedSet) => {
@@ -2028,6 +2060,7 @@ export default function App() {
                 studyBoundaryKey={studyBoundaryKey}
                 dailyOwner={dailyOwner}
                 sets={sets}
+                enrolledLibrarySets={enrolledLibrarySets}
                 todayStr={todayStr}
                 dailyNewLimit={dailyNewLimit}
                 currentUser={currentUser}
