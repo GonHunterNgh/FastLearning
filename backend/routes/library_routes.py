@@ -654,12 +654,13 @@ def enroll_library_set(
             enrollment = new_enr
         except IntegrityError:
             enrollment = db.get(UserLibraryEnrollment, (current_user.id, set_id))
-            if enrollment is not None:
-                enrollment.last_studied_at = now
-                if folder_provided:
-                    enrollment.folder_id = norm_folder_id
-                if clamped_pos is not None:
-                    enrollment.last_position = clamped_pos
+            if enrollment is None:
+                raise HTTPException(status_code=409, detail="Không thể lưu ghi danh bộ từ, vui lòng thử lại.")
+            enrollment.last_studied_at = now
+            if folder_provided:
+                enrollment.folder_id = norm_folder_id
+            if clamped_pos is not None:
+                enrollment.last_position = clamped_pos
     else:
         enrollment.last_studied_at = now
         if payload:
@@ -1224,16 +1225,21 @@ def admin_update_lemma(
         now = utcnow()
         lemma.content_version = int(lemma.content_version or 1) + 1
         lemma.updated_at = now
-        if status_changed:
-            db.flush()
-            affected_set_ids = [
-                r[0]
-                for r in db.query(LibrarySetItem.set_id)
-                .filter(LibrarySetItem.lemma_id == lemma.lemma_id)
-                .distinct()
-                .all()
-            ]
-            for sid in affected_set_ids:
+        db.flush()
+        affected_set_ids = [
+            r[0]
+            for r in db.query(LibrarySetItem.set_id)
+            .filter(LibrarySetItem.lemma_id == lemma.lemma_id)
+            .distinct()
+            .all()
+        ]
+        for sid in affected_set_ids:
+            lib_set = db.get(LibrarySet, sid)
+            if lib_set is None:
+                continue
+            lib_set.version = int(lib_set.version or 1) + 1
+            lib_set.updated_at = now
+            if status_changed:
                 pub_count = (
                     db.query(func.count(LibrarySetItem.lemma_id))
                     .join(WordBankLemma, WordBankLemma.lemma_id == LibrarySetItem.lemma_id)
@@ -1244,10 +1250,7 @@ def admin_update_lemma(
                     .scalar()
                     or 0
                 )
-                lib_set = db.get(LibrarySet, sid)
-                if lib_set is not None and int(lib_set.lemma_count or 0) != int(pub_count):
-                    lib_set.lemma_count = int(pub_count)
-                    lib_set.updated_at = now
+                lib_set.lemma_count = int(pub_count)
         db.commit()
 
     return {
