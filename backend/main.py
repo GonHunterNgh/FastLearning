@@ -378,12 +378,14 @@ async def lifespan(app: FastAPI):
     initialize_database()
     seed_admin_user()
     try:
+        from database import engine, schema_initialization_lock
         from tools.vocab_pipeline.seed_library import seed_library_if_needed
-        _seed_db = SessionLocal()
-        try:
-            seed_library_if_needed(_seed_db)
-        finally:
-            _seed_db.close()
+        with schema_initialization_lock(engine):
+            _seed_db = SessionLocal()
+            try:
+                seed_library_if_needed(_seed_db)
+            finally:
+                _seed_db.close()
     except Exception as _seed_err:
         logger.warning("Non-fatal library seed check error: %s", _seed_err)
     from services.quizlet_scraper import _normalize_stop_event
