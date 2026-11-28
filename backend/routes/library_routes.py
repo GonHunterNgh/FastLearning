@@ -471,7 +471,7 @@ def search_library(
     matched_lemmas = []
     if query_str:
         like_pat = f"%{_escape_like(query_str)}%"
-        lemmas = (
+        lemmas_q = (
             db.query(WordBankLemma)
             .filter(
                 WordBankLemma.status == "published",
@@ -480,8 +480,24 @@ def search_library(
                     WordBankLemma.meaning_vi.ilike(like_pat, escape="\\"),
                 ),
             )
-            .order_by(WordBankLemma.frequency_rank.asc().nullslast(), WordBankLemma.word.asc())
-            .limit(20)
+        )
+        if track or topic:
+            containing_set_q = (
+                db.query(LibrarySetItem.lemma_id)
+                .join(LibrarySet, LibrarySet.id == LibrarySetItem.set_id)
+                .filter(
+                    LibrarySetItem.lemma_id == WordBankLemma.lemma_id,
+                    LibrarySet.is_published == True,  # noqa: E712
+                )
+            )
+            if track:
+                containing_set_q = containing_set_q.filter(LibrarySet.track == track)
+            if topic:
+                containing_set_q = containing_set_q.filter(LibrarySet.topic_tag == topic)
+            lemmas_q = lemmas_q.filter(containing_set_q.exists())
+        lemmas = (
+            lemmas_q.order_by(WordBankLemma.frequency_rank.asc().nullslast(), WordBankLemma.word.asc())
+            .limit(min(limit, 20))
             .all()
         )
         lemma_ids = [lm.lemma_id for lm in lemmas]

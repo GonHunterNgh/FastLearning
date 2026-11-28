@@ -284,3 +284,51 @@ def test_search_returns_containing_sets_and_escapes_like_wildcards(lib_client):
     assert r_pct.status_code == 200
     assert r_pct.json()["lemmas"] == []
     assert r_pct.json()["sets"] == []
+
+
+@pytest.mark.parametrize("filters", [
+    "track=ielts_topic&topic=education",
+    "track=ielts_topic",
+    "topic=education",
+])
+def test_search_filters_lemmas_before_frequency_limit(lib_client, filters):
+    with lib_client["SessionLocal"]() as db:
+        target_set = LibrarySet(
+            id="lib-ielts-education", slug="ielts-education", title="Education",
+            track="ielts_topic", topic_tag="education", is_published=True,
+        )
+        db.add(target_set)
+        for rank in range(1, 26):
+            word = f"conprefix{rank:02d}"
+            db.add(WordBankLemma(
+                lemma_id=f"{word}#n", word=word, pos="n",
+                frequency_rank=rank, status="published",
+            ))
+            db.add(LibrarySetItem(
+                set_id="lib-e1000-01", lemma_id=f"{word}#n", position=rank + 7,
+            ))
+        db.add(WordBankLemma(
+            lemma_id="conprefixtarget#n", word="conprefixtarget", pos="n",
+            frequency_rank=500, status="published",
+        ))
+        db.add(LibrarySetItem(
+            set_id=target_set.id, lemma_id="conprefixtarget#n", position=0,
+        ))
+        # A second membership must not leak a chip outside the active filters.
+        db.add(LibrarySetItem(
+            set_id="lib-e1000-01", lemma_id="conprefixtarget#n", position=33,
+        ))
+        db.commit()
+
+    response = lib_client["client"].get(f"/api/library/search?q=conprefix&{filters}")
+    assert response.status_code == 200
+    hits = response.json()["lemmas"]
+    assert [hit["word"] for hit in hits] == ["conprefixtarget"]
+    assert [s["id"] for s in hits[0]["sets"]] == ["lib-ielts-education"]
+    assert hits[0]["sets"][0]["track"] == "ielts_topic"
+
+
+def test_search_respects_requested_lemma_limit(lib_client):
+    response = lib_client["client"].get("/api/library/search?q=con&limit=1")
+    assert response.status_code == 200
+    assert [hit["word"] for hit in response.json()["lemmas"]] == ["contract"]

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Search, X } from 'lucide-react';
 import LibraryHome from '../LibraryHome';
 import CatalogPreviewModal from './CatalogPreviewModal';
@@ -56,6 +56,7 @@ export default function CatalogWorkspace({
   const [selectedIeltsTopic, setSelectedIeltsTopic] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [lemmaHits, setLemmaHits] = useState([]);
+  const searchSeqRef = useRef(0);
 
   const [previewDetail, setPreviewDetail] = useState(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
@@ -104,22 +105,36 @@ export default function CatalogWorkspace({
 
   // Debounced server search for lemma hits
   useEffect(() => {
+    const seq = ++searchSeqRef.current;
     const q = searchQuery.trim();
     if (!q || q.length < 2) {
       setLemmaHits([]);
       return;
     }
+    const controller = new AbortController();
     const timer = setTimeout(() => {
       searchLibraryApi({
         q,
         track: selectedTrack === 'all' ? '' : selectedTrack,
         topic: selectedTrack === 'ielts_topic' && selectedIeltsTopic !== 'all' ? selectedIeltsTopic : '',
         limit: 20,
+        signal: controller.signal,
       })
-        .then((res) => setLemmaHits(Array.isArray(res?.lemmas) ? res.lemmas : []))
-        .catch(() => setLemmaHits([]));
+        .then((res) => {
+          if (seq === searchSeqRef.current && !controller.signal.aborted) {
+            setLemmaHits(Array.isArray(res?.lemmas) ? res.lemmas : []);
+          }
+        })
+        .catch(() => {
+          if (seq === searchSeqRef.current && !controller.signal.aborted) {
+            setLemmaHits([]);
+          }
+        });
     }, 280);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [searchQuery, selectedTrack, selectedIeltsTopic]);
 
   const allCatalogSets = useMemo(() => (Array.isArray(manifest?.sets) ? manifest.sets : []), [manifest]);

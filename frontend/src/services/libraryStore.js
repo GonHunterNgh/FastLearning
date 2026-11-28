@@ -265,7 +265,7 @@ export async function fetchLibraryTopicView(track, topic) {
   return res.json();
 }
 
-export async function searchLibraryApi({ q = '', track = '', topic = '', limit = 40 } = {}) {
+export async function searchLibraryApi({ q = '', track = '', topic = '', limit = 40, signal } = {}) {
   const params = new URLSearchParams();
   if (q) params.set('q', q);
   if (track) params.set('track', track);
@@ -273,6 +273,7 @@ export async function searchLibraryApi({ q = '', track = '', topic = '', limit =
   params.set('limit', String(limit));
   const res = await fetch(`/api/library/search?${params.toString()}`, {
     headers: authHeaders(),
+    ...(signal ? { signal } : {}),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
