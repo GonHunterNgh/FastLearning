@@ -5,6 +5,7 @@ import { clearUserData, getDeletedSetIds, getDeletedFolderIds } from './storage.
 const TOKEN_KEY = 'quizfast_token_v1';
 const USER_KEY = 'quizfast_user_v1';
 const OFFLINE_SYNC_QUEUE_KEY = 'quizfast_offline_sync_queue_v1';
+const PENDING_RESTORE_KEY_PREFIX = 'quizfast_pending_restored_sets__';
 const SYNC_ETAG_KEY = 'quizfast_sync_etag_v1';
 
 let currentSessionGeneration = 0;
@@ -20,6 +21,55 @@ export function getOfflineSyncQueue() {
   }
 }
 
+const toCleanIdList = (val) =>
+  Array.isArray(val) ? [...new Set(val.map((x) => (x != null ? String(x).trim() : '')).filter(Boolean))] : [];
+
+function extractSyncOptions(options = {}) {
+  return {
+    restoredSetIds: toCleanIdList(options?.restoredSetIds ?? options?.restored_set_ids),
+    restoredFolderIds: toCleanIdList(options?.restoredFolderIds ?? options?.restored_folder_ids),
+    deletedSetIds: toCleanIdList(options?.deletedSetIds ?? options?.deleted_set_ids),
+    deletedFolderIds: toCleanIdList(options?.deletedFolderIds ?? options?.deleted_folder_ids),
+  };
+}
+
+function getPendingRestoreStorageKey(ownerId) {
+  return `${PENDING_RESTORE_KEY_PREFIX}${String(ownerId ?? 'guest')}`;
+}
+
+function readPersistedRestoreIds(ownerId) {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(getPendingRestoreStorageKey(ownerId));
+    return raw ? toCleanIdList(JSON.parse(raw)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePersistedRestoreIds(ownerId, ids) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const key = getPendingRestoreStorageKey(ownerId);
+    const clean = toCleanIdList(ids);
+    if (clean.length > 0) localStorage.setItem(key, JSON.stringify(clean));
+    else localStorage.removeItem(key);
+  } catch {}
+}
+
+function prunePersistedRestoreIds(ownerId, idsToRemove) {
+  const oid = String(ownerId ?? 'guest');
+  const removeSet = new Set(toCleanIdList(idsToRemove));
+  if (removeSet.size === 0) return;
+  const mem = pendingRestoreIntentByOwner.get(oid);
+  if (mem) {
+    removeSet.forEach((id) => mem.delete(id));
+    if (mem.size === 0) pendingRestoreIntentByOwner.delete(oid);
+  }
+  const remaining = readPersistedRestoreIds(oid).filter((id) => !removeSet.has(id));
+  writePersistedRestoreIds(oid, remaining);
+}
+
 function getPayloadSignature(payload) {
   if (!payload) return null;
   try {
@@ -32,7 +82,14 @@ function getPayloadSignature(payload) {
       .map((f) => (f && f.id ? `${f.id}:${(f.setIds || []).join(',')}` : ''))
       .sort()
       .join('|');
-    return `${uid}#${setsSummary}#${foldersSummary}`;
+    const opts = extractSyncOptions(payload._syncOptions || payload.syncOptions || {});
+    const optsSummary = [
+      opts.restoredSetIds.slice().sort().join(','),
+      opts.restoredFolderIds.slice().sort().join(','),
+      opts.deletedSetIds.slice().sort().join(','),
+      opts.deletedFolderIds.slice().sort().join(','),
+    ].join(';');
+    return `${uid}#${setsSummary}#${foldersSummary}#${optsSummary}`;
   } catch {
     return null;
   }
@@ -61,6 +118,7 @@ export function enqueueOfflineSync(payload) {
   }
 
   try {
+    const syncOptions = extractSyncOptions(payload._syncOptions || payload.syncOptions || {});
     const queueData = {
       sets: payload.sets || [],
       folders: payload.folders || [],
@@ -68,6 +126,7 @@ export function enqueueOfflineSync(payload) {
       userId: queueOwner,
       baseSnapshot: syncSnapshot,
       revisions: syncRevisions,
+      syncOptions,
     };
     localStorage.setItem(OFFLINE_SYNC_QUEUE_KEY, JSON.stringify(queueData));
   } catch (e) {
@@ -109,7 +168,10 @@ export async function processOfflineSyncQueue() {
     return { success: false, conflict: true };
   }
 
-  const result = await executeCloudSync({ sets: queued.sets, folders: queued.folders, userId: queued.userId });
+  const result = await executeCloudSync(
+    { sets: queued.sets, folders: queued.folders, userId: queued.userId },
+    extractSyncOptions(queued.syncOptions || {})
+  );
   if (result?.conflict) return result;
   if (result && result.success) {
     clearOfflineSyncQueue();
@@ -224,6 +286,7 @@ export function setAuthSession(token, user) {
     syncConflict = false;
     pendingSyncPayload = null;
     pendingSyncOptions = {};
+    pendingRestoreIntentByOwner.clear();
     lastFailedPayload = null;
   }
 }
@@ -233,6 +296,9 @@ export function clearAuthSession() {
   const user = getCurrentUser();
   if (user?.id) {
     clearUserData(user.id);
+    if (typeof localStorage !== 'undefined') {
+      try { localStorage.removeItem(getPendingRestoreStorageKey(user.id)); } catch {}
+    }
   }
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
@@ -257,6 +323,7 @@ export function clearAuthSession() {
   syncConflict = false;
   pendingSyncPayload = null;
   pendingSyncOptions = {};
+  pendingRestoreIntentByOwner.clear();
   lastFailedPayload = null;
 }
 
@@ -385,6 +452,7 @@ export async function deleteUser(userId) {
 
 let pendingSyncPayload = null;
 let pendingSyncOptions = {};
+const pendingRestoreIntentByOwner = new Map();
 let syncDebounceTimer = null;
 let isSyncInProgress = false;
 let pendingWaiters = [];
@@ -409,10 +477,29 @@ function commitSyncRevisions(data, sets, folders, deletedSets = [], deletedFolde
 
 function coalesceOptions(options) {
   if (!options) return;
-  if (options.restoredFolderIds) {
-    pendingSyncOptions.restoredFolderIds = [
-      ...new Set([...(pendingSyncOptions.restoredFolderIds || []), ...options.restoredFolderIds]),
+  const incoming = extractSyncOptions(options);
+  const delSetSet = new Set(incoming.deletedSetIds);
+  const delFolderSet = new Set(incoming.deletedFolderIds);
+
+  if (incoming.restoredSetIds.length) {
+    const validRestored = incoming.restoredSetIds.filter((id) => !delSetSet.has(id));
+    pendingSyncOptions.restoredSetIds = [
+      ...new Set([...(pendingSyncOptions.restoredSetIds || []), ...validRestored]),
     ];
+    if (pendingSyncOptions.deletedSetIds?.length) {
+      const rSet = new Set(validRestored);
+      pendingSyncOptions.deletedSetIds = pendingSyncOptions.deletedSetIds.filter((id) => !rSet.has(id));
+    }
+  }
+  if (incoming.restoredFolderIds.length) {
+    const validRestored = incoming.restoredFolderIds.filter((id) => !delFolderSet.has(id));
+    pendingSyncOptions.restoredFolderIds = [
+      ...new Set([...(pendingSyncOptions.restoredFolderIds || []), ...validRestored]),
+    ];
+    if (pendingSyncOptions.deletedFolderIds?.length) {
+      const rFolder = new Set(validRestored);
+      pendingSyncOptions.deletedFolderIds = pendingSyncOptions.deletedFolderIds.filter((id) => !rFolder.has(id));
+    }
   }
   if (options.isUnload) {
     pendingSyncOptions.isUnload = true;
@@ -420,25 +507,31 @@ function coalesceOptions(options) {
   if (options.mergedRetry) {
     pendingSyncOptions.mergedRetry = true;
   }
-  if (options.deletedSetIds || options.deleted_set_ids) {
-    const explicit = options.deletedSetIds || options.deleted_set_ids;
+  if (incoming.deletedSetIds.length) {
     pendingSyncOptions.deletedSetIds = [
-      ...new Set([...(pendingSyncOptions.deletedSetIds || []), ...explicit]),
+      ...new Set([...(pendingSyncOptions.deletedSetIds || []), ...incoming.deletedSetIds]),
     ];
+    if (pendingSyncOptions.restoredSetIds?.length) {
+      pendingSyncOptions.restoredSetIds = pendingSyncOptions.restoredSetIds.filter((id) => !delSetSet.has(id));
+    }
   }
-  if (options.deletedFolderIds || options.deleted_folder_ids) {
-    const explicit = options.deletedFolderIds || options.deleted_folder_ids;
+  if (incoming.deletedFolderIds.length) {
     pendingSyncOptions.deletedFolderIds = [
-      ...new Set([...(pendingSyncOptions.deletedFolderIds || []), ...explicit]),
+      ...new Set([...(pendingSyncOptions.deletedFolderIds || []), ...incoming.deletedFolderIds]),
     ];
+    if (pendingSyncOptions.restoredFolderIds?.length) {
+      pendingSyncOptions.restoredFolderIds = pendingSyncOptions.restoredFolderIds.filter((id) => !delFolderSet.has(id));
+    }
   }
 }
 
 async function doExecuteSingleSync(payload, options = {}) {
   const token = getAuthToken();
   if (!token || !payload) return;
+  const syncOptsSnapshot = extractSyncOptions(options);
+  const payloadWithOpts = { ...payload, _syncOptions: syncOptsSnapshot };
   if (syncConflict) {
-    enqueueOfflineSync(payload);
+    enqueueOfflineSync(payloadWithOpts);
     return { success: false, conflict: true };
   }
 
@@ -476,26 +569,37 @@ async function doExecuteSingleSync(payload, options = {}) {
     // Item 1: Merge owner-scoped tombstones with explicit options (union), normalize IDs.
     // Legacy global tombstone reads removed entirely, NO compatibility shim.
     const storedSetTombstones = getDeletedSetIds(requestOwnerId) || [];
-    const optionSetTombstones = options?.deletedSetIds ?? options?.deleted_set_ids ?? [];
+    const optionSetTombstones = syncOptsSnapshot.deletedSetIds;
     const explicitSetDeletions = [...new Set([...storedSetTombstones, ...optionSetTombstones])]
       .map((id) => (id !== null && id !== undefined ? String(id).trim() : ''))
       .filter(Boolean);
 
     const storedFolderTombstones = getDeletedFolderIds(requestOwnerId) || [];
-    const optionFolderTombstones = options?.deletedFolderIds ?? options?.deleted_folder_ids ?? [];
+    const optionFolderTombstones = syncOptsSnapshot.deletedFolderIds;
     const explicitFolderDeletions = [...new Set([...storedFolderTombstones, ...optionFolderTombstones])]
       .map((id) => (id !== null && id !== undefined ? String(id).trim() : ''))
       .filter(Boolean);
 
+    const optionDeletedSetSet = new Set(optionSetTombstones);
+    const optionDeletedFolderSet = new Set(optionFolderTombstones);
+    if (explicitSetDeletions.length > 0) {
+      prunePersistedRestoreIds(requestOwnerId, explicitSetDeletions);
+    }
+    const persistedRestoreIds = readPersistedRestoreIds(requestOwnerId);
+    const presentSetIds = new Set(setsForSync.map((s) => String(s.id)));
+    const restoredSetIds = [...new Set([...syncOptsSnapshot.restoredSetIds, ...persistedRestoreIds])]
+      .filter((id) => !optionDeletedSetSet.has(id) && presentSetIds.has(id));
+    const restoredFolderIds = syncOptsSnapshot.restoredFolderIds.filter((id) => !optionDeletedFolderSet.has(id));
+
     const delta = buildSyncDelta(syncSnapshot, setsForSync, foldersForSync, {
       deletedSetIds: explicitSetDeletions,
       deletedFolderIds: explicitFolderDeletions,
+      restoredSetIds,
+      restoredFolderIds,
     });
 
-    const restoredFolderIds = Array.isArray(options?.restoredFolderIds) ? options.restoredFolderIds : [];
-
     // State không đổi so với server -> đừng gửi request thừa
-    if (!delta.changed && restoredFolderIds.length === 0) {
+    if (!delta.changed && restoredFolderIds.length === 0 && restoredSetIds.length === 0) {
       // A no-op successful sync must clear stale queued payload and not requeue forever
       clearOfflineSyncQueue();
       lastFailedPayload = null;
@@ -507,11 +611,14 @@ async function doExecuteSingleSync(payload, options = {}) {
     const totalSets = setsToSync.length;
 
     if (totalSets <= CHUNK_SIZE) {
+      const chunkSetIdSet = new Set(delta.sets.map((s) => String(s.id)));
+      const chunkRestoredSetIds = restoredSetIds.filter((id) => chunkSetIdSet.has(id));
       const bodyStr = JSON.stringify({
         sets: delta.sets,
         folders: delta.folders,
         deleted_set_ids: delta.deleted_set_ids,
         deleted_folder_ids: delta.deleted_folder_ids,
+        restored_set_ids: chunkRestoredSetIds,
         restored_folder_ids: restoredFolderIds,
         expectedSetRevisions: syncRevisions.setRevisions,
         expectedFolderRevisions: syncRevisions.folderRevisions,
@@ -538,8 +645,13 @@ async function doExecuteSingleSync(payload, options = {}) {
         if (isAccountChanged()) {
           return { success: false, accountChanged: true };
         }
+        const skippedSetIds = new Set(toCleanIdList(data?.skipped_tombstoned_set_ids));
+        for (const sid of skippedSetIds) delete delta.snapshot.sets[sid];
+        const committedSets = delta.sets.filter((s) => !skippedSetIds.has(String(s.id)));
+        const acceptedRestoredIds = chunkRestoredSetIds.filter((id) => !skippedSetIds.has(id));
+        prunePersistedRestoreIds(requestOwnerId, [...acceptedRestoredIds, ...delta.deleted_set_ids]);
         syncSnapshot = delta.snapshot;
-        commitSyncRevisions(data, delta.sets, delta.folders, delta.deleted_set_ids, delta.deleted_folder_ids);
+        commitSyncRevisions(data, committedSets, delta.folders, delta.deleted_set_ids, delta.deleted_folder_ids);
       } else {
         console.warn('Cloud sync rejected:', res.status);
         throw new Error(`HTTP ${res.status}`);
@@ -548,11 +660,14 @@ async function doExecuteSingleSync(payload, options = {}) {
       for (let i = 0; i < totalSets; i += CHUNK_SIZE) {
         const chunkSets = setsToSync.slice(i, i + CHUNK_SIZE);
         const isLastChunk = i + CHUNK_SIZE >= totalSets;
+        const chunkSetIdSet = new Set(chunkSets.map((s) => String(s.id)));
+        const chunkRestoredSetIds = restoredSetIds.filter((id) => chunkSetIdSet.has(id));
         const bodyStr = JSON.stringify({
           sets: chunkSets,
           folders: isLastChunk ? delta.folders : [],
           deleted_set_ids: isLastChunk ? delta.deleted_set_ids : [],
           deleted_folder_ids: isLastChunk ? delta.deleted_folder_ids : [],
+          restored_set_ids: chunkRestoredSetIds,
           restored_folder_ids: isLastChunk ? restoredFolderIds : [],
           expectedSetRevisions: syncRevisions.setRevisions,
           expectedFolderRevisions: syncRevisions.folderRevisions,
@@ -582,15 +697,22 @@ async function doExecuteSingleSync(payload, options = {}) {
           return { success: false, accountChanged: true };
         }
 
+        const skippedSetIds = new Set(toCleanIdList(saved?.skipped_tombstoned_set_ids));
+        const committedChunkSets = chunkSets.filter((s) => !skippedSetIds.has(String(s.id)));
+        const acceptedChunkRestored = chunkRestoredSetIds.filter((id) => !skippedSetIds.has(id));
+        prunePersistedRestoreIds(
+          requestOwnerId,
+          isLastChunk ? [...acceptedChunkRestored, ...delta.deleted_set_ids] : acceptedChunkRestored
+        );
         commitSyncRevisions(
           saved,
-          chunkSets,
+          committedChunkSets,
           isLastChunk ? delta.folders : [],
           isLastChunk ? delta.deleted_set_ids : [],
           isLastChunk ? delta.deleted_folder_ids : []
         );
 
-        for (const s of chunkSets) {
+        for (const s of committedChunkSets) {
           if (s && s.id && delta.snapshot.sets[s.id]) {
             syncSnapshot.sets[s.id] = delta.snapshot.sets[s.id];
           }
@@ -627,8 +749,21 @@ async function doExecuteSingleSync(payload, options = {}) {
           ((pendingSyncPayload.sets && pendingSyncPayload.sets.length > 0) ||
             (pendingSyncPayload.folders && pendingSyncPayload.folders.length > 0) ||
             (!payload.sets?.length && !payload.folders?.length));
+        const pendingOpts = extractSyncOptions(pendingSyncOptions);
+        const mergedDeletedSetIds = [...new Set([...syncOptsSnapshot.deletedSetIds, ...pendingOpts.deletedSetIds])];
+        const mergedDeletedSetIdSet = new Set(mergedDeletedSetIds);
+        const persistedRestoreIdsAt409 = readPersistedRestoreIds(requestOwnerId);
+        const mergedRestoredSetIds = [...new Set([
+          ...syncOptsSnapshot.restoredSetIds,
+          ...pendingOpts.restoredSetIds,
+          ...persistedRestoreIdsAt409,
+        ])].filter((id) => !mergedDeletedSetIdSet.has(id));
+        const mergedRestoredFolderIds = [...new Set([...syncOptsSnapshot.restoredFolderIds, ...pendingOpts.restoredFolderIds])];
         const localToMerge = hasRealPending ? pendingSyncPayload : payload;
-        const merged = mergeCloudChanges(syncSnapshot, localToMerge, remote);
+        const merged = mergeCloudChanges(syncSnapshot, localToMerge, remote, {
+          restoredSetIds: mergedRestoredSetIds,
+          restoredFolderIds: mergedRestoredFolderIds,
+        });
         syncSnapshot = snapshotFromCloudData(remote);
         syncRevisions = {
           setRevisions: remote.setRevisions || {},
@@ -648,6 +783,10 @@ async function doExecuteSingleSync(payload, options = {}) {
         const retryOptions = {
           ...options,
           ...pendingSyncOptions,
+          restoredSetIds: mergedRestoredSetIds,
+          restoredFolderIds: mergedRestoredFolderIds,
+          deletedSetIds: mergedDeletedSetIds,
+          deletedFolderIds: [...new Set([...syncOptsSnapshot.deletedFolderIds, ...pendingOpts.deletedFolderIds])],
           mergedRetry: true,
         };
         return await doExecuteSingleSync(
@@ -659,8 +798,8 @@ async function doExecuteSingleSync(payload, options = {}) {
           return { success: false, accountChanged: true };
         }
         syncConflict = true;
-        enqueueOfflineSync(payload);
-        lastFailedPayload = payload;
+        enqueueOfflineSync(payloadWithOpts);
+        lastFailedPayload = payloadWithOpts;
         toast(mergeError.message || 'Có chỉnh sửa xung đột. Dữ liệu trên máy được giữ lại.', {
           type: 'error',
           key: 'sync',
@@ -670,7 +809,7 @@ async function doExecuteSingleSync(payload, options = {}) {
       }
     }
 
-    lastFailedPayload = payload;
+    lastFailedPayload = payloadWithOpts;
 
     const isTerminal4xx =
       httpStatus === 400 || httpStatus === 404 || httpStatus === 413 || httpStatus === 422;
@@ -687,7 +826,7 @@ async function doExecuteSingleSync(payload, options = {}) {
     } else if (isTerminal4xx) {
       clearOfflineSyncQueue();
     } else {
-      enqueueOfflineSync(payload);
+      enqueueOfflineSync(payloadWithOpts);
     }
 
     const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
@@ -717,7 +856,7 @@ async function doExecuteSingleSync(payload, options = {}) {
         onClick: () => {
           const p = lastFailedPayload;
           lastFailedPayload = null;
-          if (p) executeCloudSync(p);
+          if (p) executeCloudSync(p, p._syncOptions || {});
         },
       },
     });
@@ -836,6 +975,26 @@ export function syncUserData(sets, folders, options = {}) {
     }
   }, 800);
 }
+
+syncUserData.recordRestoreIntent = (ownerId, options = {}) => {
+  const oid = String(ownerId ?? 'guest');
+  const { restoredSetIds, deletedSetIds } = extractSyncOptions(options);
+  if (!restoredSetIds.length && !deletedSetIds.length) return;
+  const cur = new Set([...(pendingRestoreIntentByOwner.get(oid) || []), ...readPersistedRestoreIds(oid)]);
+  restoredSetIds.forEach((id) => cur.add(id));
+  deletedSetIds.forEach((id) => cur.delete(id));
+  if (cur.size > 0) pendingRestoreIntentByOwner.set(oid, cur);
+  else pendingRestoreIntentByOwner.delete(oid);
+  writePersistedRestoreIds(oid, [...cur]);
+};
+
+syncUserData.peekRestoreIntent = (ownerId) => {
+  const oid = String(ownerId ?? 'guest');
+  const combined = [...new Set([...(pendingRestoreIntentByOwner.get(oid) || []), ...readPersistedRestoreIds(oid)])];
+  return combined.length > 0 ? { restoredSetIds: combined } : undefined;
+};
+
+syncUserData.consumeRestoreIntent = syncUserData.peekRestoreIntent;
 
 export async function flushSyncUserData(options = {}) {
   if (syncDebounceTimer) {

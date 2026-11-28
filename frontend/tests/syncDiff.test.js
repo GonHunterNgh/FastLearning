@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canonicalJson, buildSyncDelta, snapshotFromCloudData } from '../src/services/syncDiff.js';
+import { canonicalJson, buildSyncDelta, snapshotFromCloudData, mergeCloudChanges } from '../src/services/syncDiff.js';
 
 // ---- Task 7: delta sync (canonicalJson / snapshot / buildSyncDelta) ----
 
@@ -111,4 +111,19 @@ test('B17: explicit single and all deletes work when tombstones provided', () =>
   assert.equal(deltaAll.changed, true);
   assert.deepEqual(deltaAll.deleted_set_ids.sort(), ['set-a', 'set-b']);
   assert.deepEqual(Object.keys(deltaAll.snapshot.sets), []);
+});
+
+test('explicit restoredSetIds forces unchanged set into delta and survives mergeCloudChanges', () => {
+  const snap0 = snapshotFromCloudData({ sets: [setA], folders: [] });
+  const delta = buildSyncDelta(snap0, [setA], [], { restoredSetIds: ['set-a'] });
+  assert.equal(delta.changed, true);
+  assert.deepEqual(delta.sets.map((s) => s.id), ['set-a']);
+
+  const merged = mergeCloudChanges(
+    snap0,
+    { sets: [setA], folders: [] },
+    { sets: [], folders: [] },
+    { restoredSetIds: ['set-a'] }
+  );
+  assert.deepEqual(merged.sets.map((s) => s.id), ['set-a']);
 });

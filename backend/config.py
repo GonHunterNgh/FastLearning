@@ -1,6 +1,35 @@
+import logging
+import math
 import os
 from pathlib import Path
 from dotenv import load_dotenv
+
+_config_logger = logging.getLogger("config")
+
+
+def _env_int(name: str, default: int, *, min_val: int = 1) -> int:
+    raw = os.getenv(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        return max(min_val, int(str(raw).strip()))
+    except ValueError:
+        _config_logger.warning("Invalid integer env %s=%r; falling back to %s", name, raw, default)
+        return default
+
+
+def _env_float(name: str, default: float, *, min_val: float = 0.1, max_val: float = 0.99) -> float:
+    raw = os.getenv(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        parsed = float(str(raw).strip())
+        if not math.isfinite(parsed):
+            raise ValueError("non-finite")
+        return min(max_val, max(min_val, parsed))
+    except ValueError:
+        _config_logger.warning("Invalid float env %s=%r; falling back to %s", name, raw, default)
+        return default
 
 # Load .env file from backend directory or project root
 base_dir = Path(__file__).resolve().parent
@@ -47,6 +76,12 @@ if cache_env:
 else:
     AUDIO_CACHE_DIR = (base_dir.parent / "cache" / "audio").resolve()
 AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+# Trần dung lượng audio cache trên đĩa (mặc định 1 GiB, không tự xóa file cũ)
+AUDIO_CACHE_MAX_BYTES = _env_int("AUDIO_CACHE_MAX_BYTES", 1024 * 1024 * 1024, min_val=1)
+AUDIO_CACHE_WARN_RATIO = _env_float("AUDIO_CACHE_WARN_RATIO", 0.85, min_val=0.1, max_val=0.99)
+AUDIO_CACHE_ALERT_COOLDOWN_SECONDS = _env_int("AUDIO_CACHE_ALERT_COOLDOWN_SECONDS", 6 * 3600, min_val=60)
+AUDIO_CACHE_ALERT_FAILURE_BACKOFF_SECONDS = _env_int("AUDIO_CACHE_ALERT_FAILURE_BACKOFF_SECONDS", 300, min_val=30)
 
 # Zero-CPU Audio Serving qua Nginx X-Accel-Redirect (Phase 4)
 ENABLE_X_ACCEL_REDIRECT = os.getenv("ENABLE_X_ACCEL_REDIRECT", "false").lower() in ("true", "1", "yes")

@@ -11,18 +11,12 @@ import {
   getSets,
   DEFAULT_GUEST_SETS,
   ALL_TEST_SETS,
-  getActiveSetId,
-  setActiveSetId,
-  getActiveStudyMode,
-  setActiveStudyMode,
-  getAppSettings,
-  saveAppSettings,
-  getFolders,
-  saveFolders,
-  getDeletedFolderIds,
-  addDeletedFolderId,
-  getDeletedSetIds,
-  addDeletedSetId,
+  getActiveSetId, setActiveSetId,
+  getActiveStudyMode, setActiveStudyMode,
+  getAppSettings, saveAppSettings,
+  getFolders, saveFolders,
+  getDeletedFolderIds, addDeletedFolderId, unmarkDeletedFolderId,
+  getDeletedSetIds, addDeletedSetId, unmarkDeletedSetId,
   getRecentLearnedCards,
   saveRecentLearnedCards,
   hasSeenHelp,
@@ -726,12 +720,12 @@ export default function App() {
   };
 
   // Save folders when changed & sync to server
-  const updateFolders = useCallback((newFolders) => {
+  const updateFolders = useCallback((newFolders, options = {}) => {
     foldersRef.current = newFolders;
     setFolders(newFolders);
     saveFolders(newFolders);
     if (currentUserRef.current) {
-      syncUserData(setsRef.current, newFolders);
+      syncUserData(setsRef.current, newFolders, options);
     }
   }, []);
 
@@ -784,7 +778,10 @@ export default function App() {
       if (currentUserRef.current !== owner || setsRef.current !== snapshot || pendingStudyWritesRef.current.size) return true;
       failedStudyWritesRef.current.delete(ownerId);
       setStudyWriteConflict(null);
-      if (owner) syncUserData(committedSets, foldersRef.current);
+      if (owner) {
+        const restoreOpts = syncUserData.peekRestoreIntent?.(ownerId);
+        syncUserData(committedSets, foldersRef.current, ...(restoreOpts ? [restoreOpts] : []));
+      }
       return true;
     } catch (error) {
       if (!failedStudyWritesRef.current.has(ownerId)) failedStudyWritesRef.current.set(ownerId, []);
@@ -882,8 +879,11 @@ export default function App() {
   }, [studyWriteConflict, studyWriteResolving, syncPersistedSets]);
 
   // Journal immutable intent before yielding; cloud sync follows a durable receipt.
-  const updateSets = useCallback((newSets) => {
+  const updateSets = useCallback((newSets, options = {}) => {
     const owner = currentUserRef.current;
+    if (options?.restoredSetIds?.length || options?.deletedSetIds?.length) {
+      syncUserData.recordRestoreIntent?.(owner?.id ?? 'guest', options);
+    }
     const previousSets = setsRef.current;
     setsRef.current = newSets;
     setSets(newSets);
@@ -1441,7 +1441,9 @@ export default function App() {
   });
 
   const handleRestoreSets = (restoredSets) => {
-    updateSets(restoredSets);
+    const restoredSetIds = (restoredSets || []).map((s) => s?.id).filter(Boolean);
+    restoredSetIds.forEach((id) => unmarkDeletedSetId(id, currentUser?.id));
+    updateSets(restoredSets, { restoredSetIds });
     if (restoredSets.length > 0) {
       setActiveId(restoredSets[0].id);
       setActiveSetId(restoredSets[0].id);
@@ -1450,13 +1452,11 @@ export default function App() {
 
   const handleRestoreBackup = (backupData) => {
     if (!backupData || typeof backupData !== 'object') return;
-    if (backupData.sets && Array.isArray(backupData.sets) && backupData.sets.length > 0) {
-      updateSets(backupData.sets);
-      setActiveId(backupData.sets[0].id);
-      setActiveSetId(backupData.sets[0].id);
-    }
+    if (backupData.sets && Array.isArray(backupData.sets) && backupData.sets.length > 0) handleRestoreSets(backupData.sets);
     if (backupData.folders && Array.isArray(backupData.folders)) {
-      updateFolders(backupData.folders);
+      const restoredFolderIds = backupData.folders.map((f) => f?.id).filter(Boolean);
+      restoredFolderIds.forEach((id) => unmarkDeletedFolderId(id, currentUser?.id));
+      updateFolders(backupData.folders, { restoredFolderIds });
     }
     if (backupData.settings && typeof backupData.settings === 'object' && Object.keys(backupData.settings).length > 0) {
       handleSaveSettings(backupData.settings);

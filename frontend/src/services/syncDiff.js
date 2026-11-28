@@ -1,12 +1,22 @@
-export function mergeCloudChanges(snapshot, local, remote) {
+export function mergeCloudChanges(snapshot, local, remote, options = {}) {
+  const restoredSetIds = toIdSet(options?.restoredSetIds ?? options?.restored_set_ids);
+  const restoredFolderIds = toIdSet(options?.restoredFolderIds ?? options?.restored_folder_ids);
   const equal = (a, b) => canonicalJson(a) === canonicalJson(b);
   function merge(base, ours, theirs, key = '') {
     if (equal(ours, theirs) || equal(base, theirs)) return ours;
-    if (equal(base, ours)) return theirs;
+    const activeRestored = key === 'sets' ? restoredSetIds : (key === 'folders' ? restoredFolderIds : null);
+    if (equal(base, ours) && (!activeRestored || activeRestored.size === 0)) return theirs;
     if (Array.isArray(base) && Array.isArray(ours) && Array.isArray(theirs) && ['sets', 'folders', 'cards'].includes(key)) {
       const index = items => new Map(items.map(item => [String(item.id), item]));
       const b = index(base), o = index(ours), t = index(theirs);
-      return [...new Set([...o.keys(), ...t.keys(), ...b.keys()])].map(id => merge(b.get(id), o.get(id), t.get(id))).filter(item => item !== undefined);
+      return [...new Set([...o.keys(), ...t.keys(), ...b.keys()])]
+        .map(id => {
+          if (activeRestored && activeRestored.has(id) && o.get(id) !== undefined && t.get(id) === undefined) {
+            return o.get(id);
+          }
+          return merge(b.get(id), o.get(id), t.get(id));
+        })
+        .filter(item => item !== undefined);
     }
     if (base && ours && theirs && !Array.isArray(ours) && typeof ours === 'object' && typeof theirs === 'object') {
       const out = {};
@@ -72,18 +82,20 @@ export function buildSyncDelta(prevSnapshot, sets, folders, options = {}) {
   const explicitFolderDeletions = toIdSet(
     options?.deletedFolderIds ?? options?.deleted_folder_ids ?? options?.explicitFolderDeletions
   );
+  const restoredSetIds = toIdSet(options?.restoredSetIds ?? options?.restored_set_ids);
+  const restoredFolderIds = toIdSet(options?.restoredFolderIds ?? options?.restored_folder_ids);
 
   for (const s of Array.isArray(sets) ? sets : []) {
     if (!s || !s.id) continue;
     const json = canonicalJson(s);
     next.sets[s.id] = json;
-    if (prev.sets[s.id] !== json) changedSets.push(s);
+    if (prev.sets[s.id] !== json || restoredSetIds.has(String(s.id))) changedSets.push(s);
   }
   for (const f of Array.isArray(folders) ? folders : []) {
     if (!f || !f.id) continue;
     const json = canonicalJson(f);
     next.folders[f.id] = json;
-    if (prev.folders[f.id] !== json) changedFolders.push(f);
+    if (prev.folders[f.id] !== json || restoredFolderIds.has(String(f.id))) changedFolders.push(f);
   }
 
   // Chỉ xóa khi:

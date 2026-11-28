@@ -1,4 +1,4 @@
-import { useEffect, useCallback } from 'react';
+import { useEffect, useCallback, useRef } from 'react';
 import {
   getQuizletImportStatus,
   cancelQuizletImport,
@@ -16,6 +16,14 @@ import { assignSetToFolder } from '../services/exportFolderEngine.js';
 import { parseCardTerm } from '../services/termParser.js';
 import { toast } from '../services/toast.js';
 import { saveSetsAsync } from '../services/storageAdapter.js';
+import {
+  sleepWithAbort,
+  mapQuizletTermsToCards,
+  extractQuizletId,
+  findExistingQuizletSet,
+  buildBatchSetDescription,
+  sendQuizletNotification,
+} from '../services/batchImportHelpers.js';
 
 export function useBackgroundImportQueue({
   activeImportJob,
@@ -36,6 +44,27 @@ export function useBackgroundImportQueue({
   handleSelectSet,
   greetingDismissedKey,
 }) {
+  const batchRunIdRef = useRef(0);
+  const isMountedRef = useRef(true);
+  const activeBatchServerJobIdRef = useRef(null);
+  const unsyncedBatchOwnerRef = useRef(null);
+  const batchUiDismissedRunIdRef = useRef(0);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      batchRunIdRef.current += 1;
+      if (batchAbortControllerRef.current) {
+        try { batchAbortControllerRef.current.abort(); } catch {}
+        batchAbortControllerRef.current = null;
+      }
+      const pendingJobId = activeBatchServerJobIdRef.current;
+      activeBatchServerJobIdRef.current = null;
+      if (pendingJobId) cancelQuizletImport(pendingJobId).catch(() => {});
+    };
+  }, [batchAbortControllerRef]);
+
   const playSuccessChime = useCallback(() => {
     try {
       const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
@@ -83,24 +112,11 @@ export function useBackgroundImportQueue({
 
           const result = data.result || {};
           const importedTerms = result.terms || [];
-          const newCards = importedTerms.map((t, idx) => {
-            const parsed = parseCardTerm(t.term);
-            const headword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || t.term);
-            const example = t.example || parsed.exampleText || '';
-            return {
-              id: `c-${Date.now()}-${idx}`,
-              term: headword,
-              definition: t.definition,
-              ipa: t.ipa || '',
-              example,
-              example_vi: t.example_vi || '',
-              isStarred: false,
-            };
-          });
+          const newCards = mapQuizletTermsToCards(importedTerms, `c-${Date.now()}`, parseCardTerm);
 
           const newSetId = 'set-' + Date.now();
           const finalTitle = activeImportJob.customTitle || result.title || 'Học phần Quizlet mới';
-          const singleQid = result.quizlet_id || (activeImportJob.url && activeImportJob.url.match(/quizlet\.com\/(?:[a-zA-Z]{2}\/)?(\d+)/)?.[1]);
+          const singleQid = result.quizlet_id || extractQuizletId(activeImportJob.url);
           const newSet = {
             id: newSetId,
             title: finalTitle,
@@ -120,12 +136,10 @@ export function useBackgroundImportQueue({
           }));
 
           // Trigger Web Notification if allowed (dùng tag để tránh dồn ứ thông báo)
-          if ('Notification' in window && Notification.permission === 'granted') {
-            new Notification('🎉 Nhập Quizlet hoàn tất!', {
-              body: `Học phần "${finalTitle}" (${newCards.length} từ) đã sẵn sàng để học.`,
-              tag: 'quizfast-single-import',
-            });
-          }
+          sendQuizletNotification('🎉 Nhập Quizlet hoàn tất!', {
+            body: `Học phần "${finalTitle}" (${newCards.length} từ) đã sẵn sàng để học.`,
+            tag: 'quizfast-single-import',
+          });
 
           // Tránh popup greeting chào hỏi đập vào mặt ngay sau khi vừa nạp học phần
           try {
@@ -163,11 +177,28 @@ export function useBackgroundImportQueue({
   const handleStartBatchImport = async ({ items, selectedFolderId, autoGenerateIpa = true }) => {
     if (!items || items.length === 0) return;
 
-    if (batchAbortControllerRef.current) {
-      batchAbortControllerRef.current.abort();
+    const runId = ++batchRunIdRef.current;
+    const ownerId = currentUserRef.current?.id ?? 'guest';
+    if (unsyncedBatchOwnerRef.current !== null && unsyncedBatchOwnerRef.current !== ownerId) {
+      unsyncedBatchOwnerRef.current = null;
     }
+
+    if (batchAbortControllerRef.current) {
+      try { batchAbortControllerRef.current.abort(); } catch {}
+    }
+    const prevJobId = activeBatchServerJobIdRef.current;
+    activeBatchServerJobIdRef.current = null;
+    if (prevJobId) cancelQuizletImport(prevJobId).catch(() => {});
+
     const abortController = new AbortController();
     batchAbortControllerRef.current = abortController;
+
+    const isCurrentRun = () => isMountedRef.current && batchRunIdRef.current === runId;
+    const isRunAlive = () =>
+      isCurrentRun() &&
+      !abortController.signal.aborted &&
+      (currentUserRef.current?.id ?? 'guest') === ownerId;
+    const canUpdateUi = () => isCurrentRun() && batchUiDismissedRunIdRef.current !== runId;
 
     const total = items.length;
     setActiveBatchJob({
@@ -189,255 +220,233 @@ export function useBackgroundImportQueue({
     const processedQids = new Set();
 
     for (let i = 0; i < total; i++) {
-      if (abortController.signal.aborted) break;
+      if (!isRunAlive()) break;
 
       const item = items[i];
       const startPercent = Math.max(5, Math.round((i / total) * 100));
 
-      setActiveBatchJob((prev) => ({
-        ...prev,
-        current: i + 1,
-        percent: startPercent,
-        activeTitle: item.title || `Bộ từ #${i + 1}`,
-      }));
-
-      // Extract Quizlet ID if available
-      const qidMatch = item.quizletUrl?.match(/quizlet\.com\/(?:[a-zA-Z]{2}\/)?(\d+)/);
-      const qid = qidMatch ? qidMatch[1] : null;
-
-      if (qid && processedQids.has(qid)) {
-        continue;
-      }
-      if (qid) {
-        processedQids.add(qid);
+      if (canUpdateUi()) {
+        setActiveBatchJob((prev) => {
+          if (!prev || !isRunAlive()) return prev;
+          return {
+            ...prev,
+            current: i + 1,
+            percent: startPercent,
+            activeTitle: item.title || `Bộ từ #${i + 1}`,
+          };
+        });
       }
 
-      // Check if this set already exists in user's library
-      const existingSet = setsRef.current.find((s) => {
-        if (qid && (s.quizletId === qid || s.id === `set-quizlet-${qid}`)) return true;
-        if (qid && s.description && s.description.includes(qid)) return true;
-        if (s.quizletUrl && item.quizletUrl && s.quizletUrl === item.quizletUrl) return true;
-        return false;
-      });
+      const qid = extractQuizletId(item.quizletUrl);
+      if (qid && processedQids.has(qid)) continue;
+      if (qid) processedQids.add(qid);
 
+      const existingSet = findExistingQuizletSet(setsRef.current, qid, item.quizletUrl);
       if (existingSet) {
-        // Link existing set to selected folder if provided
-        if (selectedFolderId) {
-          const currentFolders = foldersRef.current;
-          const updatedFolders = assignSetToFolder(currentFolders, selectedFolderId, existingSet.id);
-          foldersRef.current = updatedFolders;
-          setFolders(updatedFolders);
-          saveFolders(updatedFolders);
-          setActiveFolderId(selectedFolderId);
+        try {
+          let mutatedExisting = false;
+          if (item.title && item.title !== existingSet.title) {
+            if (!isRunAlive()) break;
+            const previousSets = setsRef.current;
+            const currentSets = previousSets.map((s) => (s.id === existingSet.id ? { ...s, title: item.title } : s));
+            setsRef.current = currentSets;
+            setSets(currentSets);
+            await saveSetsAsync(currentSets, ownerId, previousSets);
+            unsyncedBatchOwnerRef.current = ownerId;
+            mutatedExisting = true;
+            if (!isRunAlive()) break;
+          }
+          if (selectedFolderId) {
+            if (!isRunAlive()) break;
+            const updatedFolders = assignSetToFolder(foldersRef.current, selectedFolderId, existingSet.id);
+            foldersRef.current = updatedFolders;
+            setFolders(updatedFolders);
+            saveFolders(updatedFolders);
+            if (!mutatedExisting) unsyncedBatchOwnerRef.current = ownerId;
+            if (canUpdateUi()) setActiveFolderId(selectedFolderId);
+          }
+          lastCreatedSetId = existingSet.id;
+          completed.push({ id: existingSet.id, title: existingSet.title, count: existingSet.cards?.length || 0 });
+          if (canUpdateUi()) {
+            toast(`ℹ️ "${existingSet.title}" (${existingSet.cards?.length || 0} thẻ) đã có sẵn trong tài khoản${selectedFolderId ? ' — đã gán vào thư mục' : ''}.`, { type: 'info', duration: 4000 });
+          }
+        } catch (err) {
+          if (!isRunAlive()) break;
+          failed.push({ title: item.title || existingSet.title || `Bộ từ #${i + 1}`, url: item.quizletUrl || '', error: err?.message || 'Lỗi lưu bộ từ' });
         }
-
-        // Sync user Sheet title to existing set if different
-        if (item.title && item.title !== existingSet.title) {
-          const previousSets = setsRef.current;
-          const currentSets = setsRef.current.map((s) => (s.id === existingSet.id ? { ...s, title: item.title } : s));
-          setsRef.current = currentSets;
-          setSets(currentSets);
-          await saveSetsAsync(currentSets, currentUserRef.current?.id ?? 'guest', previousSets);
-        }
-
-        lastCreatedSetId = existingSet.id;
-        completed.push({
-          id: existingSet.id,
-          title: existingSet.title,
-          count: existingSet.cards?.length || 0,
-        });
-
-        toast(`ℹ️ "${existingSet.title}" (${existingSet.cards?.length || 0} thẻ) đã có sẵn trong tài khoản${selectedFolderId ? ' — đã gán vào thư mục' : ''}.`, {
-          type: 'info',
-          duration: 4000,
-        });
         continue;
       }
 
       try {
         const enq = await enqueueQuizletImport(item.quizletUrl, autoGenerateIpa, selectedFolderId || null, abortController.signal);
+        if (!isRunAlive()) {
+          if (enq?.job_id) cancelQuizletImport(enq.job_id).catch(() => {});
+          break;
+        }
+        activeBatchServerJobIdRef.current = enq?.job_id || null;
         const scraped = await pollQuizletImportUntilDone(enq.job_id, { signal: abortController.signal });
+        if (activeBatchServerJobIdRef.current === enq?.job_id) {
+          activeBatchServerJobIdRef.current = null;
+        }
+        if (!isRunAlive()) break;
+
         if (scraped && scraped.terms && scraped.terms.length > 0) {
-          let cards = scraped.terms.map((t, cIdx) => {
-            const parsed = parseCardTerm(t.term);
-            const headword = parsed.pos ? `${parsed.cleanWord} (${parsed.pos.tag})` : (parsed.cleanWord || t.term);
-            const example = t.example || parsed.exampleText || '';
-            const initialIpa = t.ipa || parsed.inlineIpa || '';
-            return {
-              id: `c-${Date.now()}-${i}-${cIdx}`,
-              term: headword,
-              definition: t.definition,
-              ipa: initialIpa,
-              example,
-              example_vi: t.example_vi || '',
-              isStarred: false,
-            };
-          });
+          let cards = mapQuizletTermsToCards(scraped.terms, `c-${Date.now()}-${i}`, parseCardTerm, { useInlineIpa: true });
 
           if (autoGenerateIpa) {
             const missingTerms = cards.filter((c) => !c.ipa).map((c) => c.term);
             if (missingTerms.length > 0) {
               try {
-                const phoneticsMap = await fetchBatchPhonetics(missingTerms);
+                const phoneticsMap = await fetchBatchPhonetics(missingTerms, abortController.signal);
+                if (!isRunAlive()) break;
                 cards = cards.map((c) => ({
                   ...c,
                   ipa: c.ipa || phoneticsMap[c.term] || '',
                 }));
               } catch {
-                // Ignore phonetics error
+                if (!isRunAlive()) break;
               }
             }
           }
 
+          if (!isRunAlive()) break;
+
           const finalTitle = item.title || scraped.title || `Học phần ${i + 1}`;
           const newSetId = `set-${Date.now()}-${i}`;
-          lastCreatedSetId = newSetId;
           const newSet = {
             id: newSetId,
             title: finalTitle,
-            description: item.date
-              ? `Ngày: ${item.date} • ${item.tabName || ''} • Quizlet: ${item.quizletUrl}`
-              : (item.tabName ? `${item.tabName} • Quizlet: ${item.quizletUrl}` : `Nhập từ Quizlet: ${item.quizletUrl}`),
+            description: buildBatchSetDescription(item),
             quizletUrl: item.quizletUrl,
             quizletId: qid || undefined,
             createdAt: new Date().toISOString(),
             cards,
           };
 
-          // Safely prepend to current sets avoiding stale closure
           const currentSets = setsRef.current;
           const updatedSets = [newSet, ...currentSets.filter((s) => s.id !== newSetId)];
           setsRef.current = updatedSets;
           setSets(updatedSets);
-          await saveSetsAsync(updatedSets, currentUserRef.current?.id ?? 'guest', currentSets);
+          await saveSetsAsync(updatedSets, ownerId, currentSets);
+          unsyncedBatchOwnerRef.current = ownerId;
+          if (!isRunAlive()) break;
 
           if (selectedFolderId) {
-            const currentFolders = foldersRef.current;
-            const updatedFolders = assignSetToFolder(currentFolders, selectedFolderId, newSetId);
+            const updatedFolders = assignSetToFolder(foldersRef.current, selectedFolderId, newSetId);
             foldersRef.current = updatedFolders;
             setFolders(updatedFolders);
             saveFolders(updatedFolders);
-            setActiveFolderId(selectedFolderId);
+            if (canUpdateUi()) setActiveFolderId(selectedFolderId);
           }
 
-          completed.push({
-            id: newSetId,
-            title: finalTitle,
-            count: cards.length,
-          });
-
-          playSuccessChime();
-
-          toast(`✅ Đã nhập thành công bộ ${i + 1}/${total}: "${finalTitle}" (${cards.length} thẻ)`, {
-            type: 'success',
-            duration: 4000,
-          });
+          lastCreatedSetId = newSetId;
+          completed.push({ id: newSetId, title: finalTitle, count: cards.length });
+          if (canUpdateUi()) {
+            playSuccessChime();
+            toast(`✅ Đã nhập thành công bộ ${i + 1}/${total}: "${finalTitle}" (${cards.length} thẻ)`, { type: 'success', duration: 4000 });
+          }
         } else {
           throw new Error('Không trích xuất được từ vựng từ link này');
         }
       } catch (err) {
-        if (abortController.signal.aborted) break;
+        if (!isRunAlive()) break;
         console.error(`Lỗi khi nhập ${item.title}:`, err);
-        const failItem = {
-          title: item.title || `Bộ từ #${i + 1}`,
-          url: item.quizletUrl || '',
-          error: err.message || 'Lỗi kết nối',
-        };
+        const failItem = { title: item.title || `Bộ từ #${i + 1}`, url: item.quizletUrl || '', error: err.message || 'Lỗi kết nối' };
         failed.push(failItem);
-        toast(`⚠️ Không thể nhập bộ ${i + 1}: "${failItem.title}" (${failItem.error})`, { type: 'error', duration: 5000 });
+        if (canUpdateUi()) {
+          toast(`⚠️ Không thể nhập bộ ${i + 1}: "${failItem.title}" (${failItem.error})`, { type: 'error', duration: 5000 });
+        }
       }
 
+      if (!isRunAlive()) break;
       const endPercent = Math.round(((i + 1) / total) * 100);
-      setActiveBatchJob((prev) => ({
-        ...prev,
-        current: i + 1,
-        percent: endPercent,
-        completedSets: [...completed],
-        failedSets: [...failed],
-      }));
+      if (canUpdateUi()) {
+        setActiveBatchJob((prev) => (prev && isRunAlive()
+          ? { ...prev, current: i + 1, percent: endPercent, completedSets: [...completed], failedSets: [...failed] }
+          : prev));
+      }
 
-      if (i < total - 1 && !abortController.signal.aborted) {
-        await new Promise((r) => setTimeout(r, 1200));
+      if (i < total - 1 && isRunAlive()) {
+        const slept = await sleepWithAbort(1200, abortController.signal);
+        if (!slept || !isRunAlive()) break;
       }
     }
 
-    if (abortController.signal.aborted) {
-      if (currentUserRef.current && completed.length > 0) {
+    if (!isCurrentRun()) {
+      return;
+    }
+
+    if (!isRunAlive()) {
+      const showAbortUi = canUpdateUi();
+      batchRunIdRef.current += 1;
+      const jobToCancel = activeBatchServerJobIdRef.current;
+      activeBatchServerJobIdRef.current = null;
+      if (jobToCancel) cancelQuizletImport(jobToCancel).catch(() => {});
+      if (currentUserRef.current && unsyncedBatchOwnerRef.current === (currentUserRef.current.id ?? 'guest')) {
         syncUserData(setsRef.current, foldersRef.current, { immediate: true });
+        unsyncedBatchOwnerRef.current = null;
       }
-      toast('Đã dừng tiến trình nhập hàng loạt.', { type: 'info' });
-      setActiveBatchJob(null);
+      if (showAbortUi) {
+        toast('Đã dừng tiến trình nhập hàng loạt.', { type: 'info' });
+        setActiveBatchJob(null);
+      }
       return;
     }
 
     if (completed.length > 0) {
-      if (lastCreatedSetId) {
+      if (canUpdateUi() && lastCreatedSetId) {
         setActiveId(lastCreatedSetId);
         setActiveSetId(lastCreatedSetId);
       }
       if (currentUserRef.current) {
         syncUserData(setsRef.current, foldersRef.current, { immediate: true });
+        unsyncedBatchOwnerRef.current = null;
       }
-      setActiveBatchJob({
-        isBatch: true,
-        status: 'completed',
-        total,
-        current: total,
-        percent: 100,
-        completedSets: completed,
-        failedSets: failed,
-        lastSetId: lastCreatedSetId,
-      });
-      playSuccessChime();
-
-      // Thông báo hệ thống tổng kết duy nhất một lần sau khi hoàn thành toàn bộ batch (tag cố định để tránh chồng chéo)
-      if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification(`🎉 Hoàn tất nhập ${completed.length}/${total} bộ từ Quizlet!`, {
-          body: failed.length > 0
-            ? `Thành công ${completed.length} bộ, thất bại ${failed.length} bộ.`
-            : `Toàn bộ ${completed.length} bộ thẻ đã sẵn sàng để học.`,
+      if (canUpdateUi()) {
+        setActiveBatchJob({
+          isBatch: true, status: 'completed', total, current: total, percent: 100,
+          completedSets: completed, failedSets: failed, lastSetId: lastCreatedSetId,
+        });
+        playSuccessChime();
+        sendQuizletNotification(`🎉 Hoàn tất nhập ${completed.length}/${total} bộ từ Quizlet!`, {
+          body: failed.length > 0 ? `Thành công ${completed.length} bộ, thất bại ${failed.length} bộ.` : `Toàn bộ ${completed.length} bộ thẻ đã sẵn sàng để học.`,
           tag: 'quizfast-batch-import',
         });
-      }
-
-      // Tránh popup greeting chào hỏi đập vào mặt ngay sau khi vừa nạp học phần
-      try {
-        sessionStorage.setItem(greetingDismissedKey(currentUserRef.current?.id), 'true');
-      } catch {}
-      setIsDailyGreetingOpen(false);
-
-      if (failed.length > 0) {
-        const failedNames = failed.map((f) => f.title).join(', ');
-        toast(`🎉 Đã nhập ${completed.length}/${total} bộ từ. ⚠️ Thất bại ${failed.length} bộ: ${failedNames}`, {
-          type: 'warning',
-          duration: 9000,
-        });
-      } else {
-        toast(`🎉 Đã hoàn tất nhập ${completed.length}/${total} bộ từ Quizlet!`, {
-          type: 'success',
-          duration: 5000,
-        });
+        try {
+          sessionStorage.setItem(greetingDismissedKey(currentUserRef.current?.id), 'true');
+        } catch {}
+        setIsDailyGreetingOpen(false);
+        if (failed.length > 0) {
+          toast(`🎉 Đã nhập ${completed.length}/${total} bộ từ. ⚠️ Thất bại ${failed.length} bộ: ${failed.map((f) => f.title).join(', ')}`, { type: 'warning', duration: 9000 });
+        } else {
+          toast(`🎉 Đã hoàn tất nhập ${completed.length}/${total} bộ từ Quizlet!`, { type: 'success', duration: 5000 });
+        }
       }
     } else {
-      setActiveBatchJob({
-        isBatch: true,
-        status: 'failed',
-        total,
-        current: total,
-        percent: 100,
-        completedSets: [],
-        failedSets: failed,
-        error: failed.map((f) => `${f.title}: ${f.error}`).join('; '),
-      });
-      const failedSummary = failed.map((f) => `• ${f.title}: ${f.error}`).join('\n');
-      toast(`❌ Không thể nhập bộ từ nào:\n${failedSummary}`, { type: 'error', duration: 8000 });
+      if (canUpdateUi()) {
+        setActiveBatchJob({
+          isBatch: true, status: 'failed', total, current: total, percent: 100,
+          completedSets: [], failedSets: failed, error: failed.map((f) => `${f.title}: ${f.error}`).join('; '),
+        });
+        toast(`❌ Không thể nhập bộ từ nào:\n${failed.map((f) => `• ${f.title}: ${f.error}`).join('\n')}`, { type: 'error', duration: 8000 });
+      }
     }
   };
 
   const handleCancelBatchImport = () => {
+    batchRunIdRef.current += 1;
     if (batchAbortControllerRef.current) {
-      batchAbortControllerRef.current.abort();
+      try { batchAbortControllerRef.current.abort(); } catch {}
+      batchAbortControllerRef.current = null;
     }
+    const jobToCancel = activeBatchServerJobIdRef.current;
+    activeBatchServerJobIdRef.current = null;
+    if (jobToCancel) cancelQuizletImport(jobToCancel).catch(() => {});
+    if (currentUserRef.current && unsyncedBatchOwnerRef.current === (currentUserRef.current.id ?? 'guest')) {
+      syncUserData(setsRef.current, foldersRef.current, { immediate: true });
+      unsyncedBatchOwnerRef.current = null;
+    }
+    toast('Đã dừng tiến trình nhập hàng loạt.', { type: 'info' });
     setActiveBatchJob(null);
   };
 
@@ -452,11 +461,13 @@ export function useBackgroundImportQueue({
   };
 
   const handleDismissImportToast = () => {
+    batchUiDismissedRunIdRef.current = batchRunIdRef.current;
     setActiveImportJob(null);
     setActiveBatchJob(null);
   };
 
   const handleLearnNowImported = (setId) => {
+    batchUiDismissedRunIdRef.current = batchRunIdRef.current;
     if (setId) {
       handleSelectSet(setId);
       setActiveStudyMode('learn');

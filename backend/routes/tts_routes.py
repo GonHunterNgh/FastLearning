@@ -29,7 +29,12 @@ from services.tts_service import (
 )
 from services.voice_slots import is_local_voice, AZURE_FALLBACK_VOICE, DEFAULT_VOICE
 from services.render_queue import lookup_db, enqueue_texts, cache_key_for, existing_audio_keys
-from services.audio_serve import disk_path
+from services.audio_serve import (
+    admit_and_write_audio,
+    disk_path,
+    is_audio_cache_full,
+    maybe_trigger_audio_cache_alert,
+)
 from middleware.rate_limiter import (
     reserve_tts_budget,
     rate_limit,
@@ -168,8 +173,7 @@ def _prepare_tts_sync(
         db_bytes = lookup_db(db, key)
         if db_bytes:
             check_cached_playback_rate_limit(request)
-            farm_disk_file.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_bytes(farm_disk_file, db_bytes)
+            admit_and_write_audio(Path(config.AUDIO_CACHE_DIR), key, db_bytes)
             return ("bytes", db_bytes, {
                 "X-Audio-Cached": "true",
                 "Cache-Control": "public, max-age=31536000",
@@ -196,8 +200,7 @@ def _prepare_tts_sync(
             azure_db_bytes = lookup_db(db, azure_key)
             if azure_db_bytes:
                 check_cached_playback_rate_limit(request)
-                azure_farm_disk.parent.mkdir(parents=True, exist_ok=True)
-                atomic_write_bytes(azure_farm_disk, azure_db_bytes)
+                admit_and_write_audio(Path(config.AUDIO_CACHE_DIR), azure_key, azure_db_bytes)
                 return ("bytes", azure_db_bytes, {
                     "X-Voice-Fallback": "true",
                     "X-Audio-Cached": "true",
@@ -394,13 +397,22 @@ def _prepare_prefetch_sync(
                     )
                     for ck, mp3_bytes in rows:
                         if mp3_bytes:
-                            atomic_write_bytes(disk_path(cache_dir_path, ck), mp3_bytes)
+                            written, _, _ = admit_and_write_audio(cache_dir_path, ck, mp3_bytes)
+                            if not written:
+                                break
 
             for w, synth_key, farm_key, local_key in candidates:
                 if farm_key in existing_keys or (local_key and local_key in existing_keys):
                     continue
                 miss_synth_keys.add(synth_key)
                 miss_words.append(w)
+
+        if miss_words:
+            full, full_stats = is_audio_cache_full(cache_dir_path, 64 * 1024)
+            if full:
+                maybe_trigger_audio_cache_alert(cache_dir_path, "full", full_stats)
+                miss_words = []
+                miss_synth_keys.clear()
 
         # Reserve nguyên tử toàn bộ số miss trước khi enqueue hoặc chạy background synthesis.
         refund = reserve_tts_budget(request, count=len(miss_synth_keys))
