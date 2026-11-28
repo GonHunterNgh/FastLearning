@@ -102,9 +102,11 @@ test('RC1 & B4 Null-Safety: Card3DContainer, LearnMode, TermsList, and sanitizeS
 
 test('RC2 & B2 Two-Phase Commit & StudyModeErrorBoundary: App.jsx isolates study modes and defers mode persistence until render commits', () => {
   const appContent = fs.readFileSync(getFilePath('src/App.jsx'), 'utf8');
+  const stageContent = fs.readFileSync(getFilePath('src/components/StudyModeStage.jsx'), 'utf8');
 
   assert.match(appContent, /modeSwitchGenerationRef/, 'App.jsx must track modeSwitchGenerationRef for Two-Phase Commit');
-  assert.match(appContent, /<StudyModeErrorBoundary[\s\S]*?>[\s\S]*?<LearnMode[\s\S]*?<\/StudyModeErrorBoundary>/, 'App.jsx must wrap study modes inside StudyModeErrorBoundary');
+  assert.match(appContent, /<StudyModeStage/, 'App.jsx must render StudyModeStage');
+  assert.match(stageContent, /<StudyModeErrorBoundary[\s\S]*?>[\s\S]*?<LearnMode[\s\S]*?<\/StudyModeErrorBoundary>/, 'StudyModeStage must wrap study modes inside StudyModeErrorBoundary');
   assert.match(appContent, /window\.__QF_BOOTED__\s*=\s*true/, 'App.jsx must set window.__QF_BOOTED__ = true on mount');
 });
 

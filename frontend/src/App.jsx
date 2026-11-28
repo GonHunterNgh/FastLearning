@@ -1,11 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import Header from './components/Header';
 import LibraryHome from './components/LibraryHome';
-import LearnMode from './components/LearnMode';
-import ModeNavigation from './components/ModeNavigation';
-import MatchMode from './components/MatchMode';
-import SpellingMode from './components/SpellingMode';
-import QuizMode from './components/QuizMode';
+import AppStatusBanners from './components/AppStatusBanners';
+import StudyModeStage from './components/StudyModeStage';
 import { fetchTodaySchedules } from './services/api';
 import {
   getSets,
@@ -41,13 +38,12 @@ import { kokoroClient } from './services/kokoroClient';
 import { getSRSStats, isCardDue, getDueCards, getDailyStudyPlan } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
 import { assignSetToFolder, migrateAndEnsureFolders } from './services/exportFolderEngine';
-import { Clock, Calendar, Shield, Sparkles, Rocket, X, Trash2, RefreshCw, ArrowLeft, LogOut } from 'lucide-react';
+import { ArrowLeft, LogOut } from 'lucide-react';
 import ErrorBoundary, {
   SAFE_MODE_KEY,
   MODE_BREADCRUMB_KEY,
   clearCrashGuard,
 } from './components/ErrorBoundary';
-import StudyModeErrorBoundary from './components/StudyModeErrorBoundary';
 import HydrationGate from './components/HydrationGate';
 import ToastStack from './components/ToastStack';
 import { toast } from './services/toast';
@@ -1857,104 +1853,19 @@ export default function App() {
           </ErrorBoundary>
         ) : (
           <>
-            {/* Simulated Date Warning Banner */}
-            {simulatedDate && (
-          <div className="simulated-date-banner">
-            <Clock size={15} color="#f59e0b" />
-            <span>
-              Đang thử nghiệm giả lập ngày: <strong>{simulatedDate}</strong>. Lịch học của ngày này đang được áp dụng.
-            </span>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => handleSetSimulatedDate('')}
-              style={{ marginLeft: 'auto', fontSize: 11, padding: '2px 8px', color: '#f59e0b', borderColor: '#f59e0b' }}
-            >
-              ✕ Trở về thực tế
-            </button>
-          </div>
-        )}
-
-            {/* Pending Approval Banner (For newly registered or pending users) */}
-            {!currentUser && pendingUser && !isPendingBannerDismissed && (
-              <div className="pending-approval-banner">
-                <div className="pending-banner-inner">
-                  <div className="pending-banner-icon-box">
-                    <Sparkles size={22} className="pending-sparkle-icon" />
-                  </div>
-                  <div className="pending-banner-text-box">
-                    <div className="pending-banner-title">
-                      <span>🎉 Chào mừng <strong>{pendingUser.full_name || pendingUser.username}</strong>! Tài khoản đang chờ Quản trị viên kích hoạt</span>
-                      <span className="pending-status-pill">Chờ duyệt</span>
-                    </div>
-                    <p className="pending-banner-desc">
-                      Để bảo vệ chất lượng dữ liệu, quyền tạo bộ từ &amp; AI sẽ tự động mở khóa sau khi Admin duyệt. Trong lúc chờ, bạn có thể <strong>học và luyện tập tự do toàn bộ các bộ từ mẫu bên dưới</strong> với âm thanh chuẩn native!
-                    </p>
-                  </div>
-                  <div className="pending-banner-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-secondary"
-                      onClick={() => handleCheckPendingApproval(false)}
-                      disabled={isCheckingApproval}
-                      title="Kiểm tra xem giáo viên đã duyệt tài khoản của bạn chưa"
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                    >
-                      <RefreshCw size={14} className={isCheckingApproval ? 'spin-icon' : ''} />
-                      <span>{isCheckingApproval ? 'Đang kiểm tra...' : '🔄 Kiểm tra trạng thái duyệt'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary pending-action-explore-btn"
-                      onClick={() => {
-                        const el = document.querySelector('.flashcard-section') || document.querySelector('.mode-navigation');
-                        if (el) el.scrollIntoView({ behavior: 'smooth' });
-                      }}
-                    >
-                      Học thử ngay →
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-icon btn-ghost pending-dismiss-btn"
-                      onClick={handleDismissPendingBanner}
-                      title="Đóng thông báo"
-                    >
-                      <X size={18} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Guest Experience Banner (For visitors who haven't registered) */}
-            {!currentUser && !pendingUser && !isGuestBannerDismissed && !['learn', 'due', 'match', 'spelling', 'quiz'].includes(activeMode) && (
-              <div className="guest-welcome-banner">
-                <div className="guest-banner-inner">
-                  <div className="guest-banner-icon-box">
-                    <Rocket size={20} className="guest-rocket-icon" />
-                  </div>
-                  <div className="guest-banner-text-box">
-                    <div className="guest-banner-title">
-                      <span>Chế độ Trải nghiệm Khách</span>
-                      <span className="guest-free-pill">Miễn phí 100%</span>
-                    </div>
-                    <p className="guest-banner-desc">
-                      Bạn đang trải nghiệm các bộ từ vựng mẫu với âm thanh chuẩn native và mini-game.
-                    </p>
-                  </div>
-                  <div className="guest-banner-actions">
-                    <button
-                      type="button"
-                      className="btn btn-icon btn-ghost guest-dismiss-btn"
-                      onClick={handleDismissGuestBanner}
-                      title="Đóng thông báo"
-                    >
-                      <X size={16} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
+            <AppStatusBanners
+              simulatedDate={simulatedDate}
+              onClearSimulatedDate={() => handleSetSimulatedDate('')}
+              currentUser={currentUser}
+              pendingUser={pendingUser}
+              isPendingBannerDismissed={isPendingBannerDismissed}
+              isCheckingApproval={isCheckingApproval}
+              onCheckPendingApproval={handleCheckPendingApproval}
+              onDismissPendingBanner={handleDismissPendingBanner}
+              isGuestBannerDismissed={isGuestBannerDismissed}
+              activeMode={activeMode}
+              onDismissGuestBanner={handleDismissGuestBanner}
+            />
 
 
             {/* Set Overview Title & Actions (Only shown inside Study View, hidden on Home Dashboard) */}
@@ -2052,77 +1963,26 @@ export default function App() {
                 isSidebarCollapsed={isSidebarCollapsed}
               />
             ) : (
-            <>
-            {activeSet?.isScheduledToday && (
-              <div className="raised-scheduled-banner">
-                <div className="raised-tag-row">
-                  <span className="raised-glow-pill">📢 BÀI HỌC THEO LỊCH</span>
-                  <span className="raised-class-pill">
-                    {activeSet.scheduleClass === 'all' ? 'Toàn trung tâm' : (activeSet.scheduleClass || 'Lớp học')}
-                  </span>
-                </div>
-                <div className="raised-banner-desc">
-                  {activeSet.scheduleNote
-                    ? `📝 "${activeSet.scheduleNote}"`
-                    : 'Giáo viên đã lên lịch học cho bộ từ này hôm nay. Hãy hoàn thành các từ vựng bên dưới nhé!'}
-                </div>
-              </div>
-            )}
-            <ModeNavigation
-              activeMode={activeMode}
-              onSelectMode={handleSelectMode}
-              srsStats={activeSetSRSStats}
-            />
-
-            {/* Conditional Study Mode Views (Isolated inside StudyModeErrorBoundary so Header & Logout remain alive) */}
-            <StudyModeErrorBoundary
-              activeMode={activeMode}
-              activeSetId={activeSet?.id}
-              boundaryKey={studyBoundaryKey}
-              onSafeRecovery={handleSafeRecoveryFromBoundary}
-            >
-            {activeMode === 'match' ? (
-              <MatchMode
-                set={activeSet}
-                sets={sets}
-                recentLearnedCards={recentLearnedCards}
-                onSelectSet={(id) => handleSelectSet(id, true)}
-                onBackToLearn={() => handleSelectMode('due')}
-              />
-            ) : activeMode === 'spelling' ? (
-              <SpellingMode
-                set={activeSet}
-                sets={sets}
-                recentLearnedCards={recentLearnedCards}
-                onSelectSet={(id) => handleSelectSet(id, true)}
-                onBackToLearn={() => handleSelectMode('due')}
-              />
-            ) : activeMode === 'quiz' ? (
-              <QuizMode
-                set={activeSet}
-                sets={sets}
-                recentLearnedCards={recentLearnedCards}
-                onSelectSet={(id) => handleSelectSet(id, true)}
-                onBackToLearn={() => handleSelectMode('due')}
-              />
-            ) : (
-              <LearnMode
-                key={`${dailyOwner}-${activeSet?.id || 'set'}-${activeMode}`}
-                set={activeSet}
+              <StudyModeStage
+                activeSet={activeSet}
+                activeMode={activeMode}
+                activeSetSRSStats={activeSetSRSStats}
+                studyBoundaryKey={studyBoundaryKey}
+                dailyOwner={dailyOwner}
                 sets={sets}
                 todayStr={todayStr}
                 dailyNewLimit={dailyNewLimit}
-                userId={currentUser?.id ?? 'guest'}
-                initialScope={activeMode === 'due' ? 'due' : 'all'}
+                currentUser={currentUser}
+                appSettings={appSettings}
+                recentLearnedCards={recentLearnedCards}
+                onSelectMode={handleSelectMode}
+                onSafeRecoveryFromBoundary={handleSafeRecoveryFromBoundary}
                 onSelectSet={handleSelectSet}
                 onStartSetDue={handleStartSetDue}
-                onUpdateSets={handleUpdateSetsFromLearn}
+                onUpdateSetsFromLearn={handleUpdateSetsFromLearn}
                 onUpdateSet={handleUpdateSet}
                 onToggleStar={handleToggleStar}
-                autoPlayDefault={appSettings.autoPlayAudio}
                 onCardChange={handleCardChange}
-                cardFrontSide={appSettings.cardFrontSide || 'term'}
-                examplePlacement={appSettings.examplePlacement || 'back_only'}
                 onUpdateCardIpa={handleUpdateCardIpa}
                 onDeleteCard={handleDeleteCard}
                 onAddCard={handleAddCard}
@@ -2130,13 +1990,9 @@ export default function App() {
                 onOpenSettings={handleOpenSettings}
                 onOpenFeedback={handleOpenFeedback}
                 onOpenHandsFree={handleOpenHandsFree}
-                recentLearnedCards={recentLearnedCards}
                 onSaveRecentLearned={handleSaveRecentLearned}
               />
             )}
-            </StudyModeErrorBoundary>
-            </>
-        )}
       </>
     )}
     <BatchFillPill />

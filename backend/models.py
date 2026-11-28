@@ -245,3 +245,116 @@ class ExtensionPairCode(Base):
     expires_at = Column(BigInteger, nullable=False, index=True)
     claimed_at = Column(BigInteger, nullable=True)
     consumed_at = Column(BigInteger, nullable=True)
+
+
+class WordBankLemma(Base):
+    """Master word bank: single source of truth per canonical (word, pos)."""
+    __tablename__ = "word_bank"
+    __table_args__ = (
+        UniqueConstraint("word", "pos", name="uq_word_bank_word_pos"),
+    )
+
+    lemma_id = Column(String(120), primary_key=True, index=True)
+    word = Column(String(100), nullable=False, index=True)
+    pos = Column(String(20), nullable=False, default="n")
+    ipa = Column(String(120), nullable=False, default="")
+    ipa_us = Column(String(120), nullable=True, default="")
+    cefr = Column(String(10), nullable=True, default="")
+    frequency_rank = Column(Integer, nullable=True, index=True)
+    meaning_en = Column(Text, nullable=False, default="")
+    meaning_vi = Column(Text, nullable=False, default="")
+    example_en = Column(Text, nullable=False, default="")
+    example_vi = Column(Text, nullable=False, default="")
+    collocations = Column(Text, nullable=False, default="[]")
+    word_family = Column(Text, nullable=False, default="[]")
+    topic_tags = Column(Text, nullable=False, default="[]")
+    list_tags = Column(Text, nullable=False, default="[]")
+    source_attribution = Column(Text, nullable=False, default="{}")
+    content_version = Column(Integer, nullable=False, default=1)
+    status = Column(String(20), nullable=False, default="published", index=True)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class LibrarySet(Base):
+    """Curated built-in catalog set pointing to WordBankLemma via LibrarySetItem."""
+    __tablename__ = "library_sets"
+
+    id = Column(String(100), primary_key=True, index=True)
+    slug = Column(String(120), unique=True, nullable=False, index=True)
+    title = Column(String(255), nullable=False)
+    description = Column(Text, nullable=False, default="")
+    track = Column(String(40), nullable=False, index=True)
+    unit_group = Column(String(100), nullable=True, default="")
+    topic_tag = Column(String(80), nullable=True, default="", index=True)
+    lesson_no = Column(Integer, nullable=True)
+    cefr_band = Column(String(20), nullable=True, default="")
+    lemma_count = Column(Integer, nullable=False, default=0)
+    order_index = Column(Integer, nullable=False, default=0, index=True)
+    version = Column(Integer, nullable=False, default=1)
+    is_published = Column(Boolean, nullable=False, default=True, index=True)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class LibrarySetItem(Base):
+    """Normalized join table linking LibrarySet to ordered WordBankLemma entries."""
+    __tablename__ = "library_set_items"
+    __table_args__ = (
+        UniqueConstraint("set_id", "position", name="uq_lib_set_pos"),
+        UniqueConstraint("set_id", "lemma_id", name="uq_lib_set_lemma"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    set_id = Column(String(100), ForeignKey("library_sets.id", ondelete="CASCADE"), nullable=False, index=True)
+    lemma_id = Column(String(120), ForeignKey("word_bank.lemma_id", ondelete="CASCADE"), nullable=False, index=True)
+    position = Column(Integer, nullable=False, default=0)
+
+
+class UserLibraryEnrollment(Base):
+    """Reference link when a user adds/studies a built-in LibrarySet (zero card duplication)."""
+    __tablename__ = "user_library_enrollment"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    set_id = Column(String(100), ForeignKey("library_sets.id", ondelete="CASCADE"), primary_key=True)
+    folder_id = Column(String(100), nullable=True)
+    last_position = Column(Integer, nullable=False, default=0)
+    enrolled_at = Column(DateTime, default=utcnow, nullable=False)
+    last_studied_at = Column(DateTime, default=utcnow, nullable=False)
+
+
+class UserLemmaProgress(Base):
+    """Cross-set IPU 6-stage SRS progress locked strictly to (user_id, lemma_id)."""
+    __tablename__ = "user_lemma_progress"
+    __table_args__ = (
+        Index("ix_ulp_user_due", "user_id", "due_date"),
+    )
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    lemma_id = Column(String(120), ForeignKey("word_bank.lemma_id", ondelete="CASCADE"), primary_key=True)
+    stage = Column(Integer, nullable=False, default=0)
+    state = Column(String(20), nullable=False, default="new")
+    due_date = Column(String(10), nullable=True, index=True)
+    first_studied_date = Column(String(10), nullable=True)
+    last_advanced_date = Column(String(10), nullable=True)
+    last_reviewed_date = Column(String(10), nullable=True)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class UserLemmaStar(Base):
+    """Cross-set starred lemma marker independent of SRS state."""
+    __tablename__ = "user_lemma_stars"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    lemma_id = Column(String(120), ForeignKey("word_bank.lemma_id", ondelete="CASCADE"), primary_key=True)
+    starred_at = Column(DateTime, default=utcnow, nullable=False)
+
+
+class LibraryProgressOp(Base):
+    """Persistent idempotency ledger for offline/multi-device lemma review ops (30-day TTL)."""
+    __tablename__ = "library_progress_ops"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    client_op_id = Column(String(64), primary_key=True)
+    lemma_id = Column(String(120), nullable=False)
+    studied_date = Column(String(10), nullable=False)
+    is_known = Column(Boolean, nullable=False)
+    created_at = Column(DateTime, default=utcnow, nullable=False, index=True)
