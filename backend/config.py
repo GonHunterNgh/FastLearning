@@ -1,4 +1,5 @@
 import logging
+import math
 import os
 from pathlib import Path
 from dotenv import load_dotenv
@@ -22,7 +23,10 @@ def _env_float(name: str, default: float, *, min_val: float = 0.1, max_val: floa
     if raw is None or not str(raw).strip():
         return default
     try:
-        return min(max_val, max(min_val, float(str(raw).strip())))
+        parsed = float(str(raw).strip())
+        if not math.isfinite(parsed):
+            raise ValueError("non-finite")
+        return min(max_val, max(min_val, parsed))
     except ValueError:
         _config_logger.warning("Invalid float env %s=%r; falling back to %s", name, raw, default)
         return default

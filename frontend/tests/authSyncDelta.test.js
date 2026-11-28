@@ -669,6 +669,11 @@ test('restoredSetIds: sent in matching chunk, offline queue persists it, and ski
   assert.deepEqual(syncUserData.peekRestoreIntent(303), { restoredSetIds: ['s-11'] });
   assert.deepEqual(JSON.parse(store.get('quizfast_pending_restored_sets__303')), ['s-11']);
 
+  // Stale payload sync without s-11 must NOT prune s-11 restore intent
+  await syncUserData([{ id: 's-1', title: 'S1', cards: [] }], [], { immediate: true });
+  assert.deepEqual(syncUserData.peekRestoreIntent(303), { restoredSetIds: ['s-11'] });
+  assert.deepEqual(JSON.parse(store.get('quizfast_pending_restored_sets__303')), ['s-11']);
+
   // Server skips s-11 -> persisted intent stays in localStorage
   globalThis.fetch = async (url, opts = {}) => {
     if (url === '/api/sync/delta') {
@@ -689,6 +694,10 @@ test('restoredSetIds: sent in matching chunk, offline queue persists it, and ski
   syncUserData.recordRestoreIntent(303, { restoredSetIds: ['s-12'] });
   syncUserData.recordRestoreIntent(404, { restoredSetIds: ['s-13'] });
   assert.deepEqual(syncUserData.peekRestoreIntent(303), { restoredSetIds: ['s-12'] });
+  assert.deepEqual(syncUserData.peekRestoreIntent(404), { restoredSetIds: ['s-13'] });
+  setAuthSession('tok-303', { id: 303, username: 'u303' });
+  clearAuthSession();
+  assert.equal(store.get('quizfast_pending_restored_sets__303'), undefined);
   assert.deepEqual(syncUserData.peekRestoreIntent(404), { restoredSetIds: ['s-13'] });
 });
 

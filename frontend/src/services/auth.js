@@ -587,10 +587,6 @@ async function doExecuteSingleSync(payload, options = {}) {
     }
     const persistedRestoreIds = readPersistedRestoreIds(requestOwnerId);
     const presentSetIds = new Set(setsForSync.map((s) => String(s.id)));
-    const orphanPersistedIds = persistedRestoreIds.filter((id) => !presentSetIds.has(id));
-    if (orphanPersistedIds.length > 0 && setsForSync.length > 0) {
-      prunePersistedRestoreIds(requestOwnerId, orphanPersistedIds);
-    }
     const restoredSetIds = [...new Set([...syncOptsSnapshot.restoredSetIds, ...persistedRestoreIds])]
       .filter((id) => !optionDeletedSetSet.has(id) && presentSetIds.has(id));
     const restoredFolderIds = syncOptsSnapshot.restoredFolderIds.filter((id) => !optionDeletedFolderSet.has(id));

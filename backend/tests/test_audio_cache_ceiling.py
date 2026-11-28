@@ -286,10 +286,12 @@ def test_config_env_parsers_and_escalation_failure_backoff(tmp_path, monkeypatch
     monkeypatch.setenv("TEST_INT_BAD", "abc")
     monkeypatch.setenv("TEST_FLOAT_EMPTY", " ")
     monkeypatch.setenv("TEST_FLOAT_BAD", "nan_x")
+    monkeypatch.setenv("TEST_FLOAT_NAN", "nan")
     assert config._env_int("TEST_INT_EMPTY", 1024) == 1024
     assert config._env_int("TEST_INT_BAD", 1024) == 1024
     assert config._env_float("TEST_FLOAT_EMPTY", 0.85) == 0.85
     assert config._env_float("TEST_FLOAT_BAD", 0.85) == 0.85
+    assert config._env_float("TEST_FLOAT_NAN", 0.85) == 0.85
 
     cache_dir = tmp_path / "escalate_cache"
     cache_dir.mkdir()
