@@ -128,7 +128,7 @@ export default function App() {
     return null;
   });
   const [showLibrary, setShowLibrary] = useState(() => {
-    if (isBootingInSafeMode) return true;
+    if (isBootingInSafeMode || !currentUser) return true;
     try {
       if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
@@ -513,19 +513,34 @@ export default function App() {
     }
   }, []);
 
-  // Bắt buộc đăng nhập tại /home: Chưa đăng nhập tự động đẩy về trang chủ và mở form đăng nhập
+  // Cho phép khách duyệt /home Catalog & preview 5 thẻ; chỉ bắt buộc đăng nhập cho route cần tài khoản
   useEffect(() => {
     try {
       const token = localStorage.getItem('quizfast_token_v1');
       const user = localStorage.getItem('quizfast_user_v1');
       if (!token || !user) {
-        const returnUrl = extensionLaunch ? `&returnUrl=${encodeURIComponent(window.location.pathname + window.location.search)}` : '';
-        window.location.replace('/?auth=login' + returnUrl);
+        const params = new URLSearchParams(window.location.search || '');
+        const tab = params.get('tab') || '';
+        const needsAuth = Boolean(
+          extensionLaunch ||
+          params.get('invite') ||
+          tab === 'my-sets' ||
+          tab === 'my_sets' ||
+          params.get('open_set') ||
+          params.get('set') ||
+          params.get('set_id')
+        );
+        if (needsAuth) {
+          const returnUrl = `&returnUrl=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+          window.location.replace('/?auth=login' + returnUrl);
+          return;
+        }
+        setShowLibrary(true);
       }
     } catch {
       window.location.replace('/?auth=login');
     }
-  }, []);
+  }, [extensionLaunch]);
 
   // Lắng nghe sự kiện phiên hết hạn từ các API request ngầm (401)
   useEffect(() => {
@@ -1982,8 +1997,11 @@ export default function App() {
                   setActiveLibrarySet(null);
                   handleSelectSet(forkedSet.id, false);
                 }}
-                onOpenAuth={() => {
-                  window.location.href = '/?auth=login';
+                onOpenAuth={(returnPath) => {
+                  const target = returnPath
+                    ? `/?auth=login&returnUrl=${encodeURIComponent(returnPath)}`
+                    : '/?auth=login';
+                  window.location.href = target;
                 }}
                 onOpenFolder={setActiveFolderId}
                 onClearFolderFilter={() => setActiveFolderId(null)}

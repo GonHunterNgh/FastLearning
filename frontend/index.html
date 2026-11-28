@@ -26,6 +26,19 @@
           if (!token || !user) {
             var params = new URLSearchParams(window.location.search || '');
             var invite = params.get('invite');
+            var tab = params.get('tab') || '';
+            var needsAuthOnHome = Boolean(
+              invite ||
+              tab === 'my-sets' ||
+              tab === 'my_sets' ||
+              params.get('open_set') ||
+              params.get('set') ||
+              params.get('set_id') ||
+              params.get('ext')
+            );
+            if (pathname === '/home' && !needsAuthOnHome) {
+              return;
+            }
             var returnUrl = window.location.pathname + window.location.search;
             if (invite) {
               window.location.replace('/?auth=register&invite=' + encodeURIComponent(invite));

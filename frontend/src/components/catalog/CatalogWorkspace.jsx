@@ -21,12 +21,15 @@ import {
 import { toast } from '../../services/toast';
 
 function resolveInitialSubView(userId) {
+  const isGuest = userId === 'guest';
   const q = parseLocationQuery();
   if (q.tab === 'catalog') return 'catalog';
-  if (q.tab === 'my-sets' || q.tab === 'my_sets') return 'my_sets';
+  if ((q.tab === 'my-sets' || q.tab === 'my_sets') && !isGuest) return 'my_sets';
   if (q.tab === 'attribution') return 'attribution';
-  const saved = getSavedHomeTab(userId);
-  if (saved === 'catalog' || saved === 'my_sets') return saved;
+  if (!isGuest) {
+    const saved = getSavedHomeTab(userId);
+    if (saved === 'catalog' || saved === 'my_sets') return saved;
+  }
   return 'catalog';
 }
 
@@ -87,13 +90,17 @@ export default function CatalogWorkspace({
   }, []);
 
   const switchTab = useCallback((nextTab) => {
+    if (isGuest && nextTab === 'my_sets') {
+      if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
+      return;
+    }
     setSubView(nextTab);
     if (nextTab === 'catalog' || nextTab === 'my_sets') {
       saveHomeTab(userId, nextTab);
     }
     const tabParam = nextTab === 'my_sets' ? 'my-sets' : nextTab;
     historyAdapter.navigateToLibrary(false, nextTab, { tab: tabParam });
-  }, [userId]);
+  }, [isGuest, onOpenAuth, userId]);
 
   // Debounced server search for lemma hits
   useEffect(() => {
@@ -260,14 +267,26 @@ export default function CatalogWorkspace({
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => libraryHomeProps.onOpenImport && libraryHomeProps.onOpenImport()}
+            onClick={() => {
+              if (isGuest) {
+                if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
+                return;
+              }
+              if (libraryHomeProps.onOpenImport) libraryHomeProps.onOpenImport();
+            }}
           >
             Nhập Quizlet / Sheet
           </button>
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            onClick={() => libraryHomeProps.onCreateSet && libraryHomeProps.onCreateSet()}
+            onClick={() => {
+              if (isGuest) {
+                if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
+                return;
+              }
+              if (libraryHomeProps.onCreateSet) libraryHomeProps.onCreateSet();
+            }}
           >
             Tạo bộ từ mới
           </button>
