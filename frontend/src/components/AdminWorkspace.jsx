@@ -17,6 +17,7 @@ import AdminClassesTab from './admin/AdminClassesTab';
 import AdminUsersTab from './admin/AdminUsersTab';
 import AdminFeedbacksTab from './admin/AdminFeedbacksTab';
 import AdminReportSection from './admin/AdminReportSection';
+import AdminVocabReviewTab from './admin/AdminVocabReviewTab';
 import {
   fetchAllUsers,
   approveUser,
@@ -662,6 +663,15 @@ export default function AdminWorkspace({
           <BarChart3 size={18} />
           <span>Báo Cáo & Thống Kê</span>
         </button>
+
+        <button
+          type="button"
+          className={`admin-tab-btn ${activeTab === 'vocab_bank' ? 'active' : ''}`}
+          onClick={() => setActiveTab('vocab_bank')}
+        >
+          <BookOpen size={18} />
+          <span>Kho Từ Vựng</span>
+        </button>
       </div>
 
       {/* TAB CONTENT */}
@@ -792,6 +802,8 @@ export default function AdminWorkspace({
             handleExportCsv={handleExportCsv}
           />
         )}
+
+        {activeTab === 'vocab_bank' && <AdminVocabReviewTab />}
       </div>
     </div>
   );

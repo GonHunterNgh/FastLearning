@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import Header from './components/Header';
-import LibraryHome from './components/LibraryHome';
+import CatalogWorkspace from './components/catalog/CatalogWorkspace';
 import AppStatusBanners from './components/AppStatusBanners';
 import StudyModeStage from './components/StudyModeStage';
 import { fetchTodaySchedules } from './services/api';
@@ -37,6 +37,7 @@ import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { kokoroClient } from './services/kokoroClient';
 import { getSRSStats, isCardDue, getDueCards, getDailyStudyPlan } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
+import { toggleLemmaStar, flushLemmaProgressQueue } from './services/libraryStore';
 import { assignSetToFolder, migrateAndEnsureFolders } from './services/exportFolderEngine';
 import { ArrowLeft, LogOut } from 'lucide-react';
 import ErrorBoundary, {
@@ -1064,6 +1065,24 @@ export default function App() {
     return sets.find((s) => s.id === activeSetId) || filteredSets.find((s) => s.id === activeSetId) || filteredSets[0] || sets[0] || null;
   }, [filteredSets, activeSetId, sets, dailyPlan]);
 
+  const [activeLibrarySet, setActiveLibrarySet] = useState(null);
+  const effectiveStudySet = (!showLibrary && activeLibrarySet) ? activeLibrarySet : activeSet;
+
+  useEffect(() => {
+    if (showLibrary && activeLibrarySet) {
+      setActiveLibrarySet(null);
+    }
+  }, [showLibrary, activeLibrarySet]);
+
+  useEffect(() => {
+    const uid = currentUser?.id;
+    if (!uid || typeof window === 'undefined') return;
+    const onOnline = () => { flushLemmaProgressQueue(String(uid)).catch(() => {}); };
+    window.addEventListener('online', onOnline);
+    onOnline();
+    return () => window.removeEventListener('online', onOnline);
+  }, [currentUser?.id]);
+
   // Auto-sync activeSetId when filteredSets changes so selection is never orphaned
   useEffect(() => {
     if (activeSetId === '__global_due__') return;
@@ -1910,9 +1929,9 @@ export default function App() {
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
                     }}
-                    title={activeSet?.title}
+                    title={activeLibrarySet?.title || activeSet?.title}
                   >
-                    {activeSet?.title}
+                    {activeLibrarySet?.title || activeSet?.title}
                   </h1>
                 </div>
                 {currentUser && (
@@ -1931,12 +1950,13 @@ export default function App() {
 
             {/* Mode Navigation Tabs (Học & Ôn tập / Ghép thẻ / Chính tả) */}
             {showLibrary ? (
-              <LibraryHome
+              <CatalogWorkspace
                 folders={folders}
                 sets={sets}
                 activeSetId={activeSet?.id}
                 activeFolderId={activeFolderId}
                 onOpenSet={(id, mode) => {
+                  setActiveLibrarySet(null);
                   const targetFolder = folders.find((f) => (f.setIds || []).includes(id));
                   if (targetFolder) setActiveFolderId(targetFolder.id);
                   if (mode) {
@@ -1944,6 +1964,26 @@ export default function App() {
                     setActiveStudyMode(mode);
                   }
                   handleSelectSet(id, Boolean(mode));
+                }}
+                onStartLibraryStudy={(hydratedSet) => {
+                  if (!hydratedSet) return;
+                  setActiveLibrarySet(hydratedSet);
+                  setActiveMode('learn');
+                  setShowLibrary(false);
+                  historyAdapter.navigateToStudy(hydratedSet.id, 'learn');
+                  scrollToTop();
+                }}
+                onForkLibrarySet={(forkedSet) => {
+                  if (!forkedSet) return;
+                  const nextSets = [forkedSet, ...setsRef.current];
+                  setsRef.current = nextSets;
+                  setSets(nextSets);
+                  scheduleSaveSetsAsync(nextSets, currentUser?.id ?? 'guest');
+                  setActiveLibrarySet(null);
+                  handleSelectSet(forkedSet.id, false);
+                }}
+                onOpenAuth={() => {
+                  window.location.href = '/?auth=login';
                 }}
                 onOpenFolder={setActiveFolderId}
                 onClearFolderFilter={() => setActiveFolderId(null)}
@@ -1964,7 +2004,7 @@ export default function App() {
               />
             ) : (
               <StudyModeStage
-                activeSet={activeSet}
+                activeSet={effectiveStudySet}
                 activeMode={activeMode}
                 activeSetSRSStats={activeSetSRSStats}
                 studyBoundaryKey={studyBoundaryKey}
@@ -1977,16 +2017,33 @@ export default function App() {
                 recentLearnedCards={recentLearnedCards}
                 onSelectMode={handleSelectMode}
                 onSafeRecoveryFromBoundary={handleSafeRecoveryFromBoundary}
-                onSelectSet={handleSelectSet}
+                onSelectSet={(id, preserveMode) => {
+                  setActiveLibrarySet(null);
+                  handleSelectSet(id, preserveMode);
+                }}
                 onStartSetDue={handleStartSetDue}
                 onUpdateSetsFromLearn={handleUpdateSetsFromLearn}
                 onUpdateSet={handleUpdateSet}
-                onToggleStar={handleToggleStar}
+                onToggleStar={(cardId) => {
+                  if (activeLibrarySet) {
+                    const target = (activeLibrarySet.cards || []).find((c) => c.id === cardId);
+                    if (target?.lemmaId) {
+                      const nextStarred = !target.isStarred;
+                      toggleLemmaStar({ userId: String(currentUser?.id ?? 'guest'), lemmaId: target.lemmaId, starred: nextStarred }).catch(() => {});
+                      setActiveLibrarySet((prev) => prev ? {
+                        ...prev,
+                        cards: prev.cards.map((c) => c.id === cardId ? { ...c, isStarred: nextStarred } : c),
+                      } : prev);
+                    }
+                    return;
+                  }
+                  handleToggleStar(cardId);
+                }}
                 onCardChange={handleCardChange}
                 onUpdateCardIpa={handleUpdateCardIpa}
-                onDeleteCard={handleDeleteCard}
-                onAddCard={handleAddCard}
-                onUpdateCard={handleUpdateCard}
+                onDeleteCard={activeLibrarySet ? () => toast('Bộ từ hệ thống chỉ đọc — hãy bấm "Tạo bản sao cá nhân" nếu muốn tự chỉnh sửa.', { type: 'info' }) : handleDeleteCard}
+                onAddCard={activeLibrarySet ? () => toast('Bộ từ hệ thống chỉ đọc — hãy bấm "Tạo bản sao cá nhân" nếu muốn tự thêm thẻ.', { type: 'info' }) : handleAddCard}
+                onUpdateCard={activeLibrarySet ? () => toast('Bộ từ hệ thống chỉ đọc — hãy bấm "Tạo bản sao cá nhân" nếu muốn tự chỉnh sửa.', { type: 'info' }) : handleUpdateCard}
                 onOpenSettings={handleOpenSettings}
                 onOpenFeedback={handleOpenFeedback}
                 onOpenHandsFree={handleOpenHandsFree}

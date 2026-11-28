@@ -127,9 +127,10 @@ function onPopState(event) {
   }
 
   // Case 5: Normal View Navigation
+  const parsedQuery = parseLocationQuery();
   listeners.forEach((fn) => {
     try {
-      fn(destState, event);
+      fn(destState, event, parsedQuery);
     } catch (err) {
       console.error('[historyAdapter] PopState listener error:', err);
     }
@@ -143,6 +144,36 @@ function ensureListener() {
   }
 }
 
+function buildHistoryUrl(searchPatch = null) {
+  if (typeof window === 'undefined' || !window.location) return '';
+  const pathname = window.location.pathname || '/';
+  if (!searchPatch) {
+    return pathname + (window.location.search || '');
+  }
+  const params = new URLSearchParams(window.location.search || '');
+  for (const [k, v] of Object.entries(searchPatch)) {
+    if (v === null || v === undefined || v === '') {
+      params.delete(k);
+    } else {
+      params.set(k, String(v));
+    }
+  }
+  const qs = params.toString();
+  return qs ? `${pathname}?${qs}` : pathname;
+}
+
+export function parseLocationQuery() {
+  if (typeof window === 'undefined' || !window.location) return {};
+  try {
+    const params = new URLSearchParams(window.location.search || '');
+    const out = {};
+    for (const [k, v] of params.entries()) out[k] = v;
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 export const historyAdapter = {
   /**
    * Check if history API is supported in current environment
@@ -151,16 +182,23 @@ export const historyAdapter = {
     return typeof window !== 'undefined' && Boolean(window.history);
   },
 
+  buildHistoryUrl,
+  parseLocationQuery,
+
   /**
-   * Ensure initial library history state exists
+   * Ensure initial library history state exists (preserving pathname + search)
    */
-  ensureInitialState() {
+  ensureInitialState(defaultSubView = null) {
     if (!this.isSupported()) return;
     ensureListener();
     const currentState = window.history.state;
     if (!currentState || (!currentState.qfView && !currentState.isModalSentinel)) {
-      const state = { qfView: 'library' };
-      window.history.replaceState(state, '', window.location.pathname);
+      const q = parseLocationQuery();
+      const tabParam = q.tab === 'catalog' || q.tab === 'my-sets' || q.tab === 'attribution'
+        ? (q.tab === 'my-sets' ? 'my_sets' : q.tab)
+        : defaultSubView;
+      const state = tabParam ? { qfView: 'library', qfSubView: tabParam } : { qfView: 'library' };
+      window.history.replaceState(state, '', buildHistoryUrl());
     }
   },
 
@@ -174,20 +212,29 @@ export const historyAdapter = {
   },
 
   /**
-   * Navigate to Library view (root view)
+   * Navigate to Library view (root view) preserving or patching query params
    */
-  navigateToLibrary(replace = false) {
+  navigateToLibrary(replace = false, subView = null, searchPatch = null) {
     if (!this.isSupported()) return;
     ensureListener();
     const currentState = this.getState();
-    if (!replace && currentState && currentState.qfView === 'library' && !currentState.isModalSentinel) {
+    const resolvedSubView = subView || currentState?.qfSubView || null;
+    if (
+      !replace &&
+      !searchPatch &&
+      currentState &&
+      currentState.qfView === 'library' &&
+      (currentState.qfSubView || null) === resolvedSubView &&
+      !currentState.isModalSentinel
+    ) {
       return;
     }
-    const state = { qfView: 'library' };
+    const state = resolvedSubView ? { qfView: 'library', qfSubView: resolvedSubView } : { qfView: 'library' };
+    const nextUrl = buildHistoryUrl(searchPatch);
     if (replace) {
-      window.history.replaceState(state, '', window.location.pathname);
+      window.history.replaceState(state, '', nextUrl);
     } else {
-      window.history.pushState(state, '', window.location.pathname);
+      window.history.pushState(state, '', nextUrl);
     }
   },
 
@@ -215,10 +262,11 @@ export const historyAdapter = {
       setId: targetSetId,
       mode: targetMode,
     };
+    const nextUrl = buildHistoryUrl();
     if (replace) {
-      window.history.replaceState(state, '', window.location.pathname);
+      window.history.replaceState(state, '', nextUrl);
     } else {
-      window.history.pushState(state, '', window.location.pathname);
+      window.history.pushState(state, '', nextUrl);
     }
   },
 
@@ -232,11 +280,11 @@ export const historyAdapter = {
   },
 
   /**
-   * Replace history state
+   * Replace history state (preserving search when url is omitted)
    */
   replaceState(state, title = '', url = null) {
     if (!this.isSupported()) return;
-    const targetUrl = url !== null ? url : window.location.pathname;
+    const targetUrl = url !== null ? url : buildHistoryUrl();
     window.history.replaceState(state, title || '', targetUrl);
   },
 
@@ -271,10 +319,11 @@ export const historyAdapter = {
       modalId: modalId || null,
       closed: false,
       underlyingState: currentState,
+      underlyingSearch: (typeof window !== 'undefined' && window.location) ? (window.location.search || '') : '',
     };
 
     sentinelStack.push(sentinelRecord);
-    window.history.pushState(state, '');
+    window.history.pushState(state, '', buildHistoryUrl());
   },
 
   /**
