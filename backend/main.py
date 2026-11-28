@@ -31,6 +31,7 @@ from routes import (
     import_routes,
     render_routes,
     extension_routes,
+    library_routes,
 )
 from routes.tts_routes import tts_service
 from routes.ai_routes import ai_service
@@ -194,6 +195,65 @@ def _due_reminder_tick_sync(now=None):
         for uid, s_title, cards_raw in db.query(StudySet.user_id, StudySet.title, StudySet.cards).filter(StudySet.user_id.in_(user_ids)).all():
             sets_by_user[uid].append((s_title, cards_raw))
 
+        # Include enrolled built-in Library sets deduplicated by lemma_id per user
+        # Tie-break representative set: enrolled_at DESC, set_id ASC
+        try:
+            from models import UserLibraryEnrollment, LibrarySet, LibrarySetItem, WordBankLemma, UserLemmaProgress
+            lib_rows = (
+                db.query(
+                    UserLibraryEnrollment.user_id,
+                    LibrarySet.id,
+                    LibrarySet.title,
+                    WordBankLemma.lemma_id,
+                    WordBankLemma.word,
+                    WordBankLemma.pos,
+                    UserLemmaProgress.stage,
+                    UserLemmaProgress.state,
+                    UserLemmaProgress.due_date,
+                    UserLemmaProgress.last_reviewed_date,
+                )
+                .join(LibrarySet, LibrarySet.id == UserLibraryEnrollment.set_id)
+                .join(LibrarySetItem, LibrarySetItem.set_id == LibrarySet.id)
+                .join(WordBankLemma, WordBankLemma.lemma_id == LibrarySetItem.lemma_id)
+                .outerjoin(
+                    UserLemmaProgress,
+                    (UserLemmaProgress.user_id == UserLibraryEnrollment.user_id)
+                    & (UserLemmaProgress.lemma_id == WordBankLemma.lemma_id),
+                )
+                .filter(
+                    UserLibraryEnrollment.user_id.in_(user_ids),
+                    LibrarySet.is_published == True,  # noqa: E712
+                    WordBankLemma.status == "published",
+                )
+                .order_by(
+                    UserLibraryEnrollment.user_id.asc(),
+                    UserLibraryEnrollment.enrolled_at.desc(),
+                    LibrarySet.id.asc(),
+                    LibrarySetItem.position.asc(),
+                )
+                .all()
+            )
+            seen_lemmas_by_user = defaultdict(set)
+            lib_cards_by_user_set = defaultdict(lambda: defaultdict(list))
+            for uid, _sid, stitle, lid, word, pos, stage, state, due_date, last_rev in lib_rows:
+                if lid in seen_lemmas_by_user[uid]:
+                    continue
+                seen_lemmas_by_user[uid].add(lid)
+                lib_cards_by_user_set[uid][stitle].append({
+                    "term": f"{word} ({pos})" if pos else word,
+                    "srs": {
+                        "stage": int(stage or 0),
+                        "state": state or ("new" if not stage else ("mastered" if stage >= 5 else "learning")),
+                        "dueDate": due_date,
+                        "lastReviewedDate": last_rev,
+                    },
+                })
+            for uid, title_map in lib_cards_by_user_set.items():
+                for stitle, synth_cards in title_map.items():
+                    sets_by_user[uid].append((stitle, synth_cards))
+        except Exception as lib_err:
+            logger.warning("Non-fatal library due reminder query error: %s", lib_err)
+
         studied_today_by_user = defaultdict(int)
         for uid, c_studied, rev_cnt in (
             db.query(UserActivityLog.user_id, UserActivityLog.cards_studied, UserActivityLog.reviews_count)
@@ -317,6 +377,15 @@ async def lifespan(app: FastAPI):
     from database import initialize_database
     initialize_database()
     seed_admin_user()
+    try:
+        from tools.vocab_pipeline.seed_library import seed_library_if_needed
+        _seed_db = SessionLocal()
+        try:
+            seed_library_if_needed(_seed_db)
+        finally:
+            _seed_db.close()
+    except Exception as _seed_err:
+        logger.warning("Non-fatal library seed check error: %s", _seed_err)
     from services.quizlet_scraper import _normalize_stop_event
     _normalize_stop_event.clear()
     normalize_task = asyncio.create_task(_run_startup_normalization())
@@ -358,6 +427,7 @@ app.include_router(ai_routes.router)
 app.include_router(import_routes.router)
 app.include_router(render_routes.router)
 app.include_router(extension_routes.router)
+app.include_router(library_routes.router)
 
 cors_origins_env = os.getenv("CORS_ORIGINS", "").strip()
 allowed_origins = [o.strip() for o in cors_origins_env.split(",") if o.strip()] if cors_origins_env else [
@@ -403,6 +473,7 @@ async def get_config():
     return {
         "azure_key_set": bool(config.SPEECH_KEY),
         "opencode_key_set": bool(config.OPENCODE_API_KEY),
+        "library_enabled": bool(config.LIBRARY_ENABLED),
     }
 
 

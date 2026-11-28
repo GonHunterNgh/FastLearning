@@ -1,0 +1,577 @@
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { Search, X } from 'lucide-react';
+import LibraryHome from '../LibraryHome';
+import CatalogPreviewModal from './CatalogPreviewModal';
+import AttributionPanel from './AttributionPanel';
+import historyAdapter, { parseLocationQuery } from '../../navigation/historyAdapter';
+import {
+  fetchLibraryManifest,
+  fetchLibrarySetDetail,
+  fetchLibraryTopicView,
+  searchLibraryApi,
+  enrollLibrarySet,
+  unenrollLibrarySet,
+  forkLibrarySet,
+  getSavedHomeTab,
+  saveHomeTab,
+  getCachedLemmaProgressMap,
+  getCachedLemmaStars,
+  resolveLibrarySetForStudy,
+} from '../../services/libraryStore';
+import { toast } from '../../services/toast';
+
+function resolveInitialSubView(userId) {
+  const q = parseLocationQuery();
+  if (q.tab === 'catalog') return 'catalog';
+  if (q.tab === 'my-sets' || q.tab === 'my_sets') return 'my_sets';
+  if (q.tab === 'attribution') return 'attribution';
+  const saved = getSavedHomeTab(userId);
+  if (saved === 'catalog' || saved === 'my_sets') return saved;
+  return 'catalog';
+}
+
+export default function CatalogWorkspace({
+  currentUser,
+  sets = [],
+  folders = [],
+  activeSetId,
+  activeFolderId,
+  onStartLibraryStudy,
+  onForkLibrarySet,
+  onOpenAuth,
+  ...libraryHomeProps
+}) {
+  const userId = String(currentUser?.id ?? 'guest');
+  const isGuest = !currentUser;
+
+  const [subView, setSubView] = useState(() => resolveInitialSubView(userId));
+  const [manifest, setManifest] = useState(null);
+  const [isManifestLoading, setIsManifestLoading] = useState(true);
+  const [selectedTrack, setSelectedTrack] = useState(() => parseLocationQuery().track || 'all');
+  const [essentialMode, setEssentialMode] = useState('sets'); // 'sets' | 'topics'
+  const [selectedUnit, setSelectedUnit] = useState('all');
+  const [selectedIeltsTopic, setSelectedIeltsTopic] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [lemmaHits, setLemmaHits] = useState([]);
+
+  const [previewDetail, setPreviewDetail] = useState(null);
+  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
+
+  const loadManifest = useCallback(async (force = false) => {
+    setIsManifestLoading(true);
+    try {
+      const data = await fetchLibraryManifest({ userId, forceRefresh: force });
+      if (data) setManifest(data);
+    } catch {
+      // Offline or library not seeded yet -> render empty state gracefully
+    } finally {
+      setIsManifestLoading(false);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    loadManifest(false);
+  }, [loadManifest]);
+
+  // Listen to browser Back/Forward for qfSubView sync
+  useEffect(() => {
+    return historyAdapter.subscribe((destState, _event, parsedQuery) => {
+      if (destState && destState.qfView === 'library') {
+        if (destState.qfSubView) {
+          setSubView(destState.qfSubView);
+        } else if (parsedQuery?.tab) {
+          setSubView(parsedQuery.tab === 'my-sets' ? 'my_sets' : parsedQuery.tab);
+        }
+      }
+    });
+  }, []);
+
+  const switchTab = useCallback((nextTab) => {
+    setSubView(nextTab);
+    if (nextTab === 'catalog' || nextTab === 'my_sets') {
+      saveHomeTab(userId, nextTab);
+    }
+    const tabParam = nextTab === 'my_sets' ? 'my-sets' : nextTab;
+    historyAdapter.navigateToLibrary(false, nextTab, { tab: tabParam });
+  }, [userId]);
+
+  // Debounced server search for lemma hits
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q || q.length < 2) {
+      setLemmaHits([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      searchLibraryApi({ q, track: selectedTrack === 'all' ? '' : selectedTrack, limit: 20 })
+        .then((res) => setLemmaHits(Array.isArray(res?.lemmas) ? res.lemmas : []))
+        .catch(() => setLemmaHits([]));
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [searchQuery, selectedTrack]);
+
+  const allCatalogSets = useMemo(() => (Array.isArray(manifest?.sets) ? manifest.sets : []), [manifest]);
+  const enrolledSets = useMemo(() => allCatalogSets.filter((s) => s.isEnrolled), [allCatalogSets]);
+
+  const filteredSets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allCatalogSets.filter((s) => {
+      if (selectedTrack !== 'all' && s.track !== selectedTrack) return false;
+      if (selectedTrack === 'toeic_lesson' && selectedUnit !== 'all' && !String(s.unitGroup || '').toLowerCase().includes(selectedUnit.toLowerCase())) {
+        return false;
+      }
+      if (selectedTrack === 'ielts_topic' && selectedIeltsTopic !== 'all' && s.topicTag !== selectedIeltsTopic) {
+        return false;
+      }
+      if (q) {
+        const hay = `${s.title} ${s.description} ${s.unitGroup} ${s.topicTag}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allCatalogSets, selectedTrack, selectedUnit, selectedIeltsTopic, searchQuery]);
+
+  const handleOpenPreview = async (setSummary) => {
+    setIsPreviewLoading(true);
+    setPreviewDetail(null);
+    try {
+      const detail = await fetchLibrarySetDetail(setSummary.id, { userId, expectedVersion: setSummary.version });
+      setPreviewDetail(detail);
+    } catch {
+      toast('Không tải được chi tiết bộ từ này.', { type: 'error' });
+    } finally {
+      setIsPreviewLoading(false);
+    }
+  };
+
+  const handleOpenTopicView = async (topic) => {
+    setIsPreviewLoading(true);
+    setPreviewDetail(null);
+    try {
+      const detail = await fetchLibraryTopicView('essential_1000', topic.id);
+      setPreviewDetail(detail);
+    } catch {
+      toast('Không tải được chủ đề này.', { type: 'error' });
+    } finally {
+      setIsPreviewLoading(false);
+    }
+  };
+
+  const handleStartStudy = async (setOrDetail) => {
+    if (isGuest) {
+      if (onOpenAuth) onOpenAuth();
+      return;
+    }
+    try {
+      let detail = setOrDetail;
+      if (!Array.isArray(detail?.cards)) {
+        detail = await fetchLibrarySetDetail(setOrDetail.id, { userId, expectedVersion: setOrDetail.version });
+      }
+      if (!detail.isTopicView) {
+        await enrollLibrarySet(detail.id).catch(() => {});
+      }
+      const [progressMap, starSet] = await Promise.all([
+        getCachedLemmaProgressMap(userId),
+        getCachedLemmaStars(userId),
+      ]);
+      const hydrated = resolveLibrarySetForStudy(detail, progressMap, starSet);
+      setPreviewDetail(null);
+      if (onStartLibraryStudy) onStartLibraryStudy(hydrated);
+      loadManifest(true);
+    } catch {
+      toast('Không mở được phiên học bộ từ này.', { type: 'error' });
+    }
+  };
+
+  const handleUnenroll = async (e, setId) => {
+    e.stopPropagation();
+    try {
+      await unenrollLibrarySet(setId);
+      toast('Đã gỡ bộ từ khỏi danh sách theo học (tiến độ từ vựng vẫn được giữ).', { type: 'info' });
+      loadManifest(true);
+    } catch {
+      toast('Không thể gỡ bộ từ lúc này.', { type: 'error' });
+    }
+  };
+
+  const handleFork = async (setId) => {
+    if (isGuest) {
+      if (onOpenAuth) onOpenAuth();
+      return;
+    }
+    try {
+      const res = await forkLibrarySet(setId);
+      if (res?.set && onForkLibrarySet) {
+        setPreviewDetail(null);
+        onForkLibrarySet(res.set);
+        toast(`Đã tạo bản sao cá nhân "${res.set.title}"`, { type: 'success' });
+      }
+    } catch {
+      toast('Không tạo được bản sao cá nhân.', { type: 'error' });
+    }
+  };
+
+  const tracks = Array.isArray(manifest?.tracks) ? manifest.tracks : [];
+  const essentialTopics = Array.isArray(manifest?.essentialTopics) ? manifest.essentialTopics : [];
+  const toeicUnits = Array.isArray(manifest?.toeicUnits) ? manifest.toeicUnits : [];
+  const ieltsTopics = Array.isArray(manifest?.ieltsTopics) ? manifest.ieltsTopics : [];
+
+  return (
+    <div className="catalog-workspace">
+      {/* Top Primary Switcher — Clean text-only tabs per AGENTS.md Rule 2.27 */}
+      <nav className="catalog-top-switcher" aria-label="Điều hướng không gian học tập">
+        <div className="catalog-switcher-pills" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === 'catalog'}
+            className={`catalog-tab-btn ${subView === 'catalog' ? 'active' : ''}`}
+            onClick={() => switchTab('catalog')}
+          >
+            <span>Kho từ vựng có sẵn</span>
+            {manifest?.totalPublishedSets > 0 && (
+              <span className="catalog-tab-count">{manifest.totalPublishedSets}</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === 'my_sets'}
+            className={`catalog-tab-btn ${subView === 'my_sets' ? 'active' : ''}`}
+            onClick={() => switchTab('my_sets')}
+          >
+            <span>Bộ từ của tôi</span>
+            <span className="catalog-tab-count">{sets.length + enrolledSets.length}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === 'attribution'}
+            className={`catalog-tab-btn ${subView === 'attribution' ? 'active' : ''}`}
+            onClick={() => switchTab('attribution')}
+          >
+            <span>Nguồn &amp; Giấy phép</span>
+          </button>
+        </div>
+
+        <div className="catalog-top-actions">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => libraryHomeProps.onOpenImport && libraryHomeProps.onOpenImport()}
+          >
+            Nhập Quizlet / Sheet
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => libraryHomeProps.onCreateSet && libraryHomeProps.onCreateSet()}
+          >
+            Tạo bộ từ mới
+          </button>
+        </div>
+      </nav>
+
+      {subView === 'attribution' ? (
+        <AttributionPanel onBackToCatalog={() => switchTab('catalog')} />
+      ) : subView === 'my_sets' ? (
+        <div className="catalog-mysets-wrap">
+          {enrolledSets.length > 0 && (
+            <section className="catalog-enrolled-strip" aria-label="Bộ từ thư viện đang theo học">
+              <div className="catalog-strip-head">
+                <h2 className="catalog-section-title">Bộ từ thư viện đang theo học ({enrolledSets.length})</h2>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => switchTab('catalog')}>
+                  Khám phá thêm →
+                </button>
+              </div>
+              <div className="catalog-grid">
+                {enrolledSets.map((s) => {
+                  const pct = s.lemmaCount > 0 ? Math.round((s.learnedCount / s.lemmaCount) * 100) : 0;
+                  return (
+                    <div key={s.id} className="catalog-set-card enrolled">
+                      <div className="catalog-card-top">
+                        <span className="catalog-track-badge">{s.cefrBand || s.track}</span>
+                        <span className="catalog-count-meta">{s.lemmaCount} thẻ</span>
+                      </div>
+                      <h3 className="catalog-card-title">{s.title}</h3>
+                      <div className="catalog-progress-bar">
+                        <div className="catalog-progress-fill" style={{ width: `${pct}%` }} />
+                      </div>
+                      <div className="catalog-progress-text">
+                        Đã học {s.learnedCount}/{s.lemmaCount} từ{s.reviewDueCount > 0 ? ` • ${s.reviewDueCount} cần ôn` : ''}
+                      </div>
+                      <div className="catalog-card-actions">
+                        <button type="button" className="btn btn-primary btn-sm" onClick={() => handleStartStudy(s)}>
+                          Học tiếp
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={(e) => handleUnenroll(e, s.id)}
+                          onTouchStart={(e) => e.stopPropagation()}
+                        >
+                          Bỏ lưu
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          <LibraryHome
+            folders={folders}
+            sets={sets}
+            activeSetId={activeSetId}
+            activeFolderId={activeFolderId}
+            currentUser={currentUser}
+            {...libraryHomeProps}
+          />
+        </div>
+      ) : (
+        <div className="catalog-browse-body">
+          {/* Unified Continue Studying Strip */}
+          {enrolledSets.length > 0 && !searchQuery && (
+            <section className="catalog-continue-section" aria-label="Học tiếp">
+              <h2 className="catalog-section-title">Học tiếp</h2>
+              <div className="catalog-continue-row">
+                {enrolledSets.slice(0, 4).map((s) => {
+                  const pct = s.lemmaCount > 0 ? Math.round((s.learnedCount / s.lemmaCount) * 100) : 0;
+                  return (
+                    <div key={s.id} className="catalog-continue-card">
+                      <div className="catalog-card-title">{s.title}</div>
+                      <div className="catalog-progress-bar">
+                        <div className="catalog-progress-fill" style={{ width: `${pct}%` }} />
+                      </div>
+                      <div className="catalog-continue-foot">
+                        <span>{s.learnedCount}/{s.lemmaCount} từ</span>
+                        <button type="button" className="btn btn-primary btn-sm" onClick={() => handleStartStudy(s)}>
+                          Tiếp tục
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Hero & Search */}
+          <div className="catalog-hero-bar">
+            <div>
+              <h1 className="catalog-hero-title">Kho Từ Vựng Có Sẵn</h1>
+              <p className="catalog-hero-sub">
+                Chọn bộ từ TOEIC, IELTS, 1000 &amp; 3000 từ thiết yếu và học ngay — tiến độ SRS tự động liên thông giữa mọi bộ từ.
+              </p>
+            </div>
+            <div className="catalog-search-box">
+              <Search size={16} className="catalog-search-icon" />
+              <input
+                type="text"
+                className="catalog-search-input"
+                placeholder="Tìm bộ từ, chủ đề hoặc từ vựng..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              {searchQuery && (
+                <button type="button" className="btn btn-icon btn-ghost" onClick={() => setSearchQuery('')} aria-label="Xóa tìm kiếm">
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Track Filter Pills */}
+          <div className="catalog-track-pills" role="group" aria-label="Lọc theo lộ trình">
+            <button
+              type="button"
+              className={`catalog-pill ${selectedTrack === 'all' ? 'active' : ''}`}
+              onClick={() => { setSelectedTrack('all'); setSelectedUnit('all'); setSelectedIeltsTopic('all'); }}
+            >
+              Tất cả ({allCatalogSets.length})
+            </button>
+            {tracks.map((tr) => (
+              <button
+                key={tr.id}
+                type="button"
+                className={`catalog-pill ${selectedTrack === tr.id ? 'active' : ''}`}
+                onClick={() => { setSelectedTrack(tr.id); setSelectedUnit('all'); setSelectedIeltsTopic('all'); }}
+              >
+                {tr.shortTitle} ({tr.setCount})
+              </button>
+            ))}
+          </div>
+
+          {/* Track-specific Sub-filters */}
+          {selectedTrack === 'essential_1000' && (
+            <div className="catalog-subfilter-bar">
+              <button
+                type="button"
+                className={`catalog-sub-pill ${essentialMode === 'sets' ? 'active' : ''}`}
+                onClick={() => setEssentialMode('sets')}
+              >
+                40 bộ theo tần suất (25 từ/bộ)
+              </button>
+              <button
+                type="button"
+                className={`catalog-sub-pill ${essentialMode === 'topics' ? 'active' : ''}`}
+                onClick={() => setEssentialMode('topics')}
+              >
+                Lọc theo 16 Chủ đề đời sống
+              </button>
+            </div>
+          )}
+
+          {selectedTrack === 'toeic_lesson' && toeicUnits.length > 0 && (
+            <div className="catalog-subfilter-bar">
+              <button
+                type="button"
+                className={`catalog-sub-pill ${selectedUnit === 'all' ? 'active' : ''}`}
+                onClick={() => setSelectedUnit('all')}
+              >
+                Tất cả 10 khối
+              </button>
+              {toeicUnits.map((u) => (
+                <button
+                  key={u.id}
+                  type="button"
+                  className={`catalog-sub-pill ${selectedUnit === u.en ? 'active' : ''}`}
+                  onClick={() => setSelectedUnit(u.en)}
+                >
+                  {u.range}: {u.vi}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {selectedTrack === 'ielts_topic' && ieltsTopics.length > 0 && (
+            <div className="catalog-subfilter-bar">
+              <button
+                type="button"
+                className={`catalog-sub-pill ${selectedIeltsTopic === 'all' ? 'active' : ''}`}
+                onClick={() => setSelectedIeltsTopic('all')}
+              >
+                Tất cả 24 chủ đề
+              </button>
+              {ieltsTopics.map((tp) => (
+                <button
+                  key={tp.id}
+                  type="button"
+                  className={`catalog-sub-pill ${selectedIeltsTopic === tp.id ? 'active' : ''}`}
+                  onClick={() => setSelectedIeltsTopic(tp.id)}
+                >
+                  {tp.vi}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Lemma Search Hits */}
+          {lemmaHits.length > 0 && (
+            <div className="catalog-lemma-hits">
+              <div className="catalog-lemma-hits-label">Từ vựng khớp trong kho ({lemmaHits.length}):</div>
+              <div className="catalog-lemma-chips">
+                {lemmaHits.slice(0, 10).map((lm) => (
+                  <span key={lm.lemmaId} className="catalog-lemma-chip">
+                    <strong>{lm.word}</strong> ({lm.pos}) — {lm.meaningVi}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 1000 Essential Topic Grid View OR Standard Set Cards Grid */}
+          {selectedTrack === 'essential_1000' && essentialMode === 'topics' ? (
+            <div className="catalog-grid">
+              {essentialTopics.map((tp) => (
+                <article key={tp.id} className="catalog-set-card">
+                  <div className="catalog-card-top">
+                    <span className="catalog-track-badge">1000 Thiết yếu</span>
+                    <span className="catalog-count-meta">{tp.en}</span>
+                  </div>
+                  <h3 className="catalog-card-title">{tp.label}</h3>
+                  <p className="catalog-card-desc">Tổng hợp các từ vựng thuộc chủ đề {tp.label} trong 1.000 từ thông dụng nhất.</p>
+                  <div className="catalog-card-actions">
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => handleOpenTopicView(tp)}>
+                      Xem &amp; Học chủ đề
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : isManifestLoading ? (
+            <div className="catalog-empty-state">Đang tải kho từ vựng có sẵn...</div>
+          ) : filteredSets.length === 0 ? (
+            <div className="catalog-empty-state">
+              {allCatalogSets.length === 0
+                ? 'Kho từ vựng đang được nạp dữ liệu. Bạn vẫn có thể chuyển sang "Bộ từ của tôi" để tạo hoặc nhập từ Quizlet bình thường.'
+                : 'Không tìm thấy bộ từ nào khớp bộ lọc hiện tại.'}
+            </div>
+          ) : (
+            <div className="catalog-grid">
+              {filteredSets.map((s) => {
+                const pct = s.lemmaCount > 0 ? Math.round((s.learnedCount / s.lemmaCount) * 100) : 0;
+                return (
+                  <article key={s.id} className={`catalog-set-card ${s.isEnrolled ? 'enrolled' : ''}`}>
+                    <div className="catalog-card-top">
+                      <span className="catalog-track-badge">{s.cefrBand || s.track}</span>
+                      <span className="catalog-count-meta">{s.lemmaCount} thẻ</span>
+                    </div>
+                    <h3 className="catalog-card-title">{s.title}</h3>
+                    {s.unitGroup && <div className="catalog-card-unit">{s.unitGroup}</div>}
+                    {s.isEnrolled ? (
+                      <>
+                        <div className="catalog-progress-bar">
+                          <div className="catalog-progress-fill" style={{ width: `${pct}%` }} />
+                        </div>
+                        <div className="catalog-progress-text">
+                          Đã học {s.learnedCount}/{s.lemmaCount} từ{s.reviewDueCount > 0 ? ` • ${s.reviewDueCount} cần ôn` : ''}
+                        </div>
+                      </>
+                    ) : (
+                      s.description && <p className="catalog-card-desc">{s.description}</p>
+                    )}
+                    <div className="catalog-card-actions">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => handleOpenPreview(s)}
+                        onTouchStart={(e) => e.stopPropagation()}
+                      >
+                        {isGuest ? 'Xem thử 5 thẻ' : 'Xem trước'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => handleStartStudy(s)}
+                        onTouchStart={(e) => e.stopPropagation()}
+                      >
+                        {s.isEnrolled ? 'Học tiếp' : 'Học ngay'}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      <CatalogPreviewModal
+        setDetail={previewDetail}
+        isLoading={isPreviewLoading}
+        isGuest={isGuest}
+        onClose={() => { setPreviewDetail(null); setIsPreviewLoading(false); }}
+        onStartStudy={handleStartStudy}
+        onForkSet={handleFork}
+        onRequireAuth={() => {
+          setPreviewDetail(null);
+          if (onOpenAuth) onOpenAuth();
+        }}
+      />
+    </div>
+  );
+}

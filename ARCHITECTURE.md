@@ -106,6 +106,7 @@ graph TD
 │   │   ├── extension_routes.py            # Extension routes: nhận thẻ từ vựng từ extension trình duyệt QuizFast.
 │   │   ├── feedback_routes.py             # Gửi feedback, báo lỗi kèm lọc HTML escape chống XSS
 │   │   ├── import_routes.py               # Cào Quizlet chạy ngầm & nhập Google Sheets
+│   │   ├── library_routes.py              # Thư viện từ vựng có sẵn (Catalog manifest, preview, cross-set SRS delta, stars, fork, admin review)
 │   │   ├── push_routes.py                 # Web Push VAPID, subscribe, broadcast thông báo
 │   │   ├── render_routes.py               # Render farm background audio synthesis
 │   │   ├── report_routes.py               # Báo cáo học tập & xuất CSV tiến độ
@@ -123,6 +124,8 @@ graph TD
 │   │   ├── dictionary_service.py          # Tra cứu từ điển và phát âm phụ trợ
 │   │   ├── email_service.py               # Gửi email duyệt thành viên & thông báo qua Brevo SMTP
 │   │   ├── import_queue.py                # Hàng đợi cào dữ liệu chạy ngầm kèm per-caller concurrency cap
+│   │   ├── ipu_srs.py                     # Port 1-to-1 thuật toán IPU 6-stage SRS trên Backend (đồng bộ parity với Frontend)
+│   │   ├── library_taxonomy.py            # Single Source of Truth cho 6 lộ trình, 16 chủ đề Thiết yếu, 50 bài TOEIC, 24 chủ đề IELTS & Attribution
 │   │   ├── llm_router.py                  # Router LLM và Cost Guard bảo vệ ngân sách
 │   │   ├── phonetics_service.py           # Tự động tạo phiên âm quốc tế IPA qua CMUdict in-memory
 │   │   ├── quizlet_scraper.py             # Cào Quizlet: urllib thử nhanh -> Playwright headless trích xuất __NEXT_DATA__

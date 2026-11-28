@@ -38,13 +38,14 @@ test('AdminWorkspace.jsx renders onSwitchToStudentView button, reports tab, filt
   assert.ok(adminGraph.orderedPaths.some((p) => p.endsWith('/AdminReportsTab.jsx')), 'AdminWorkspace must import AdminReportsTab');
   assert.ok(adminGraph.orderedPaths.some((p) => p.endsWith('/AdminUsersTab.jsx')), 'AdminWorkspace must import AdminUsersTab');
   assert.ok(adminGraph.orderedPaths.some((p) => p.endsWith('/StudentProfileModal.jsx')), 'AdminWorkspace must import StudentProfileModal');
-  assert.ok(adminSource.includes('<AdminReportsTab'), 'AdminWorkspace must render AdminReportsTab');
-  assert.ok(adminSource.includes('reportData={reportData}'), 'AdminWorkspace must pass reportData prop to AdminReportsTab');
-  assert.ok(adminSource.includes('setSelectedStudentProfile={setSelectedStudentProfile}'), 'AdminWorkspace must wire student profile callback');
+  assert.ok(adminSource.includes('<AdminReportSection'), 'AdminWorkspace must render AdminReportSection');
+  assert.ok(adminSource.includes('reportData={reportData}'), 'AdminWorkspace must pass reportData prop to AdminReportSection');
+  assert.ok(adminGraph.combined.includes('<AdminReportsTab'), 'AdminWorkspace graph must render AdminReportsTab');
+  assert.ok(adminGraph.combined.includes('setSelectedStudentProfile={setSelectedStudentProfile}'), 'AdminWorkspace graph must wire student profile callback');
   assert.ok(adminSource.includes('<AdminUsersTab'), 'AdminWorkspace must render AdminUsersTab');
-  assert.ok(adminSource.includes('<StudentProfileModal'), 'AdminWorkspace must render StudentProfileModal');
-  assert.ok(adminSource.includes('<StudentReminderModal'), 'AdminWorkspace must render StudentReminderModal');
-  assert.ok(adminSource.includes('<BroadcastModal'), 'AdminWorkspace must render BroadcastModal');
+  assert.ok(adminGraph.combined.includes('<StudentProfileModal'), 'AdminWorkspace graph must render StudentProfileModal');
+  assert.ok(adminGraph.combined.includes('<StudentReminderModal'), 'AdminWorkspace graph must render StudentReminderModal');
+  assert.ok(adminGraph.combined.includes('<BroadcastModal'), 'AdminWorkspace graph must render BroadcastModal');
 
   // Header button (owned by shell)
   assert.ok(adminSource.includes('btn-switch-to-student'), 'Must render btn-switch-to-student');

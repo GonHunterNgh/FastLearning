@@ -20,13 +20,14 @@ scratch/
 .scratch/
 .vscode/
 *.db
-backend/data/
+backend/data/*
+!backend/data/library_seed/
+!backend/data/library_seed/**
 logs/
 .codegraph/
 .test_artifacts/
 artifacts/
 .zcode/
-backend/data/test_quizfast*
 
 # Local runner & helper scripts
 run.sh

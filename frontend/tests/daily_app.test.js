@@ -263,6 +263,7 @@ test('real planner + extracted App pipeline runs without TDZ and keeps origin me
   const noop = () => {};
   const context = {
     sets,
+    enrolledLibrarySets: [],
     currentUser: { id: 'alice' },
     simulatedDate: '',
     filteredSets: sets,
@@ -327,12 +328,16 @@ test('active set due badge uses the same account allocation; free study stays un
   assert.equal(runBadge(sets[0]).length, 1);
   assert.equal(runBadge(sets[1]).length, 1);
   assert.equal(runBadge({ id: '__global_due__', cards: [{ id: 'x' }] }).length, 1);
-  assert.match(appSource, /initialScope=\{activeMode === 'due' \? 'due' : 'all'\}/, 'free study remains unrestricted');
+  const stageSource = readFileSync(new URL('../src/components/StudyModeStage.jsx', import.meta.url), 'utf8');
+  assert.match(stageSource, /initialScope=\{activeMode === 'due' \? 'due' : 'all'\}/, 'free study remains unrestricted');
 });
 
 test('LearnMode receives owner-scoped limit/userId and legacy contexts are gone', () => {
   assert.doesNotMatch(appSource, /SyncProvider|StudySessionProvider|SyncContext|StudySessionContext/);
-  const learn = slice('              <LearnMode', '              />');
+  const stageSource = readFileSync(new URL('../src/components/StudyModeStage.jsx', import.meta.url), 'utf8');
+  const startIdx = stageSource.indexOf('<LearnMode');
+  const endIdx = stageSource.indexOf('/>', startIdx);
+  const learn = stageSource.slice(startIdx, endIdx + 2);
   assert.match(learn, /key=\{`\$\{dailyOwner\}-\$\{activeSet\?\.id \|\| 'set'\}-\$\{activeMode\}`\}/);
   assert.match(learn, /dailyNewLimit=\{dailyNewLimit\}/);
   assert.match(learn, /userId=\{currentUser\?\.id \?\? 'guest'\}/);

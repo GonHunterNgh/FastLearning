@@ -31,6 +31,13 @@ def _env_float(name: str, default: float, *, min_val: float = 0.1, max_val: floa
         _config_logger.warning("Invalid float env %s=%r; falling back to %s", name, raw, default)
         return default
 
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not str(raw).strip():
+        return default
+    return str(raw).strip().lower() in ("true", "1", "yes", "on")
+
 # Load .env file from backend directory or project root
 base_dir = Path(__file__).resolve().parent
 env_path = base_dir / ".env"
@@ -86,6 +93,9 @@ AUDIO_CACHE_ALERT_FAILURE_BACKOFF_SECONDS = _env_int("AUDIO_CACHE_ALERT_FAILURE_
 # Zero-CPU Audio Serving qua Nginx X-Accel-Redirect (Phase 4)
 ENABLE_X_ACCEL_REDIRECT = os.getenv("ENABLE_X_ACCEL_REDIRECT", "false").lower() in ("true", "1", "yes")
 X_ACCEL_PREFIX = os.getenv("X_ACCEL_PREFIX", "/internal-cache/audio")
+
+# Built-in Vocabulary Library feature flag
+LIBRARY_ENABLED = _env_bool("LIBRARY_ENABLED", True)
 
 # VAPID Keys for Web Push Notifications (PWA iOS/Android/Desktop)
 # Public key được client dùng để subscribe nên không bí mật; private key

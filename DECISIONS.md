@@ -299,3 +299,17 @@
      - **`sharp` (`<=0.35.5-rc.1`, High, transitive Node-only của `kokoro-js` -> `@huggingface/transformers`):** Không có bản vá upstream từ `@huggingface/transformers` (`fix: False`) và không tồn tại trong mã thực thi trình duyệt của `frontend/dist/`. Chấp nhận defer ngắn hạn.
      - **`vite 5.4.21` & `esbuild 0.21.5` (High/Moderate, dev-only):** Chỉ phục vụ build local/CI, không chạy trên server production hay bundle người dùng; việc nâng lên `vite 8.x` là major breaking change, hoãn sang sprint nâng bundler riêng.
 - **Hệ quả**: Ngăn chặn triệt để việc đầu độc `QuizletCache` từ client, giữ tương thích ngược 100% cho client đang chạy, và khóa sàn an toàn các gói runtime chính trên backend lẫn dev lockfile frontend.
+
+---
+
+## ADR-022: Kiến Trúc Thư Viện Từ Vựng Có Sẵn (Built-in Vocabulary Library) & Cross-Set Lemma SRS
+- **Ngày quyết định**: 2026-11-28
+- **Bối cảnh**: Nâng cấp QuizFast thành nền tảng vừa lưu trữ bộ từ người dùng tự tạo/import (`Bộ từ của tôi`), vừa tích hợp sẵn Kho từ vựng chuẩn (5.586 unique lemmas trên 355 bộ từ thuộc 6 lộ trình: `1000 Thiết yếu`, `TOEIC 50 Bài`, `TOEIC Core TSL`, `3000 Thiết yếu NGSL`, `IELTS Học thuật NAWL`, `IELTS 24 Chủ đề`) mà không làm phình `localStorage` (`quizfast_sets_u_*`) hay đụng chạm tiến độ học cá nhân.
+- **Quyết định**:
+  1. **Tách bảng CSDL chuẩn hóa theo Lemma (`backend/models.py`)**: Bổ sung 7 bảng (`word_bank`, `library_sets`, `library_set_items`, `user_library_enrollment`, `user_lemma_progress`, `user_lemma_stars`, `library_progress_ops`). Tiến độ SRS được gắn theo `lemma_id` (`<word_lower>__<pos>`) nên học 1 từ ở `1000 Thiết yếu` tự động đồng bộ sang `3000 Thiết yếu`, `TOEIC` hoặc `IELTS` có chứa cùng từ đó.
+  2. **Tách kho lưu trữ Client (`frontend/src/services/libraryStore.js`)**: Lưu cache manifest, bộ từ và hàng đợi offline op-log trong IndexedDB riêng (`quizfast_library_v1`), tuyệt đối không ghi dữ liệu thư viện vào `localStorage` của `StudySet`.
+  3. **Idempotent Delta Sync & IPU Parity (`backend/services/ipu_srs.py`, `backend/routes/library_routes.py`)**: Port 1-to-1 thuật toán IPU 6-stage sang Python (được khóa bằng 20-case parity test), kết hợp op-ledger 30 ngày, loại bỏ op quá hạn > 7 ngày, clamp ngày tương lai và replay xác định theo `(effective_date, batch_index, client_op_id)`.
+  4. **Trang chủ 2 lớp & Guest Preview**: Mặc định mở tab `Kho từ vựng có sẵn` kèm dải "Học tiếp" hợp nhất; khách chưa đăng nhập được duyệt toàn bộ Catalog và xem trước 5 thẻ/bộ, bấm "Học" hoặc lưu SRS yêu cầu đăng nhập; giữ nguyên 100% các luồng import/tạo bộ của người dùng ở tab `Bộ từ của tôi`.
+  5. **Vệ sinh bản quyền & Pipeline mở (`backend/tools/vocab_pipeline/`)**: Chỉ dùng nguồn mở (`NGSL 1.2 / NAWL 1.0 / TSL 1.1` CC BY-SA 4.0, `Word Atlas` CC BY 4.0 đã lọc sạch hoàn toàn tiếng Trung, `ECDICT` MIT chỉ lấy trường tiếng Anh, `ipa-dict` MIT), chặn cứng ký tự CJK và tên thương hiệu bị cấm, ghi rõ `source_attribution` cho từng mục từ và hiển thị tab `Nguồn & Giấy phép` công khai.
+  6. **Audio Policy**: Giữ nguyên Kokoro On-Device làm mặc định, tuyệt đối không pre-generate Azure TTS hàng loạt cho 5.586 từ (chỉ tạo on-demand).
+- **Hệ quả**: Thư viện 355 bộ từ vận hành tức thì, khởi tạo idempotent khi startup mà không ảnh hưởng tiến độ người dùng, giữ nguyên toàn bộ giới hạn file-size ratchet và 100% tương thích ngược với luồng học/import hiện có.

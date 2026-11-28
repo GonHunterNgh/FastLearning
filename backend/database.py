@@ -329,6 +329,28 @@ def apply_schema_migrations(target_engine=None) -> None:
             logger.error("Lỗi cấu hình extension import index: %s", ex)
             raise
 
+    if "user_lemma_progress" in tables:
+        try:
+            with eng.begin() as conn:
+                conn.execute(text(
+                    "CREATE INDEX IF NOT EXISTS ix_ulp_user_due "
+                    "ON user_lemma_progress (user_id, due_date)"
+                ))
+        except Exception as ex:
+            logger.error("Lỗi cấu hình user_lemma_progress index: %s", ex)
+            raise
+
+    if "library_set_items" in tables:
+        try:
+            with eng.begin() as conn:
+                conn.execute(text(
+                    "CREATE INDEX IF NOT EXISTS ix_lib_set_items_set_pos "
+                    "ON library_set_items (set_id, position)"
+                ))
+        except Exception as ex:
+            logger.error("Lỗi cấu hình library_set_items index: %s", ex)
+            raise
+
 
 def initialize_database(target_engine=None, timeout_seconds: float = DEFAULT_LOCK_TIMEOUT_SECONDS) -> None:
     """

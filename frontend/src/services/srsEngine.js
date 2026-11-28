@@ -290,30 +290,64 @@ export function calculateNextReview(currentSRS, rating, todayStr = getTodayDateS
 
 /**
  * Lấy tất cả các từ đến hạn hôm nay trên toàn bộ các học phần của người dùng
- * Gắn kèm originSetId / originSetTitle để chế độ Ôn gộp tất cả (Global Due Deck) cập nhật SRS về đúng học phần gốc.
+ * (hợp nhất bộ cá nhân + các bộ thư viện đã đăng ký, khử trùng theo lemmaId trong nội bộ thư viện).
  */
-export function getGlobalDueCards(sets = [], todayStr = getTodayDateString()) {
+export function getGlobalDueCards(sets = [], todayStr = getTodayDateString(), options = {}) {
   const dueCards = [];
-  if (!Array.isArray(sets)) return dueCards;
-  for (const s of sets) {
-    if (!Array.isArray(s.cards)) continue;
-    for (const card of s.cards) {
-      const initialized = initCardSRS(card, todayStr);
-      if (isCardDue(initialized, todayStr)) {
-        dueCards.push({
-          ...initialized,
-          setId: s.id,
-          setTitle: s.title,
-          originSetId: s.id,
-          originSetTitle: s.title,
-        });
+  if (Array.isArray(sets)) {
+    for (const s of sets) {
+      if (!Array.isArray(s.cards)) continue;
+      for (const card of s.cards) {
+        const initialized = initCardSRS(card, todayStr);
+        if (isCardDue(initialized, todayStr)) {
+          dueCards.push({
+            ...initialized,
+            setId: s.id,
+            setTitle: s.title,
+            originSetId: s.id,
+            originSetTitle: s.title,
+            originBadge: '[Cá nhân]',
+          });
+        }
+      }
+    }
+  }
+  const enrolledLibrarySets = Array.isArray(options?.enrolledLibrarySets) ? options.enrolledLibrarySets : [];
+  if (enrolledLibrarySets.length > 0) {
+    const seenLibraryLemmas = new Set();
+    const sortedLib = [...enrolledLibrarySets].sort((a, b) => {
+      const ta = String(a?.enrolledAt || '');
+      const tb = String(b?.enrolledAt || '');
+      if (ta !== tb) return tb.localeCompare(ta);
+      return String(a?.id || '').localeCompare(String(b?.id || ''));
+    });
+    for (const libSet of sortedLib) {
+      if (!Array.isArray(libSet.cards)) continue;
+      for (const card of libSet.cards) {
+        const lid = card.lemmaId || card.id;
+        if (!lid || seenLibraryLemmas.has(lid)) continue;
+        seenLibraryLemmas.add(lid);
+        const initialized = initCardSRS(card, todayStr);
+        if (isCardDue(initialized, todayStr)) {
+          dueCards.push({
+            ...initialized,
+            id: initialized.id || `lib:${lid}`,
+            lemmaId: lid,
+            isLibraryCard: true,
+            setId: libSet.id,
+            setTitle: libSet.title,
+            originSetId: '__library__',
+            originSetTitle: libSet.title,
+            originBadge: '[Thư viện]',
+          });
+        }
       }
     }
   }
   return dueCards;
 }
 
-export function getDailyStudyPlan(sets = [], todayStr = getTodayDateString(), dailyNewLimit = 20) {
+export function getDailyStudyPlan(sets = [], todayStr = getTodayDateString(), dailyNewLimit = 20, options = {}) {
   dailyNewLimit = Number.isFinite(dailyNewLimit) ? Math.min(200, Math.max(0, Math.trunc(dailyNewLimit))) : 20;
   const seen = new Set();
   const entries = [];
@@ -329,7 +363,39 @@ export function getDailyStudyPlan(sets = [], todayStr = getTodayDateString(), da
         || (!srs?.firstStudiedDate && srs?.stage === 1 && srs?.lastAdvancedDate === todayStr)) {
         introducedToday++;
       }
-      if (isCardDue(card, todayStr)) entries.push({ set, card, introduced });
+      if (isCardDue(card, todayStr)) entries.push({ set, card, introduced, isLibrary: false });
+    }
+  }
+
+  const enrolledLibrarySets = Array.isArray(options?.enrolledLibrarySets) ? options.enrolledLibrarySets : [];
+  if (enrolledLibrarySets.length > 0) {
+    const seenLibraryLemmas = new Set();
+    const sortedLib = [...enrolledLibrarySets].sort((a, b) => {
+      const ta = String(a?.enrolledAt || '');
+      const tb = String(b?.enrolledAt || '');
+      if (ta !== tb) return tb.localeCompare(ta);
+      return String(a?.id || '').localeCompare(String(b?.id || ''));
+    });
+    for (const libSet of sortedLib) {
+      for (const card of Array.isArray(libSet.cards) ? libSet.cards : []) {
+        const lid = card.lemmaId || card.id;
+        if (!lid || seenLibraryLemmas.has(lid)) continue;
+        seenLibraryLemmas.add(lid);
+        const srs = card.srs;
+        const introduced = Boolean(srs?.firstStudiedDate || srs?.lastReviewedDate || srs?.stage > 0);
+        if (srs?.firstStudiedDate === todayStr
+          || (!srs?.firstStudiedDate && srs?.stage === 1 && srs?.lastAdvancedDate === todayStr)) {
+          introducedToday++;
+        }
+        if (isCardDue(card, todayStr)) {
+          entries.push({
+            set: libSet,
+            card: { ...card, lemmaId: lid, isLibraryCard: true },
+            introduced,
+            isLibrary: true,
+          });
+        }
+      }
     }
   }
   const remainingNew = Math.max(0, dailyNewLimit - introducedToday);
@@ -347,8 +413,7 @@ export function getDailyStudyPlan(sets = [], todayStr = getTodayDateString(), da
     newBySet.get(setKey).push(entry);
   }
 
-  // Allocate introductions round-robin by set so a low-id deck cannot consume
-  // the entire daily quota while later decks wait indefinitely.
+  // Allocate introductions round-robin by set (fair across personal + enrolled library sets).
   const selectedNewEntries = [];
   const newSets = [...newBySet.keys()].sort((a, b) => a.localeCompare(b));
   for (let offset = 0; selectedNewEntries.length < remainingNew && newSets.length > 0; offset++) {
@@ -371,12 +436,14 @@ export function getDailyStudyPlan(sets = [], todayStr = getTodayDateString(), da
     filteredSets.get(setKey).cards.push(card);
   }
   const selectedSets = [...filteredSets.values()];
-  const dueCards = selectedEntries.map(({ set, card }) => ({
+  const dueCards = selectedEntries.map(({ set, card, isLibrary }) => ({
     ...initCardSRS(card, todayStr),
     setId: set.id,
     setTitle: set.title,
-    originSetId: set.id,
+    originSetId: isLibrary ? '__library__' : set.id,
     originSetTitle: set.title,
+    originBadge: isLibrary ? '[Thư viện]' : '[Cá nhân]',
+    ...(isLibrary ? { isLibraryCard: true, lemmaId: card.lemmaId || card.id } : {}),
   }));
   return {
     dueCards,

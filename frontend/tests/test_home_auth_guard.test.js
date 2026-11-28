@@ -49,7 +49,7 @@ test('Header & App.jsx: clean removal of AuthModal, no leftover setters, redirec
   assert.doesNotMatch(appGraphContent, /setAuthNotice/, 'Must not call deleted setAuthNotice');
   assert.doesNotMatch(appGraphContent, /setAuthInitialMode/, 'Must not call deleted setAuthInitialMode');
   assert.doesNotMatch(appGraphContent, /isAuthModalOpen/, 'Must not reference undeclared isAuthModalOpen');
-  assert.match(appContent, /RefreshCw/, 'Must import RefreshCw from lucide-react');
+  assert.match(appGraphContent, /RefreshCw/, 'App graph must import RefreshCw from lucide-react');
   assert.match(appContent, /auth=login&expired=1/, 'Must redirect with expired=1 on auth expiration');
   assert.match(appContent, /window\.location\.replace\(['"]\/\?auth=login['"]\)/, 'App.jsx must redirect unauthenticated visitors to /?auth=login');
 });
