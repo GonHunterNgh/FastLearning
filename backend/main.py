@@ -318,6 +318,15 @@ async def lifespan(app: FastAPI):
     from database import initialize_database
     initialize_database()
     seed_admin_user()
+    try:
+        from tools.vocab_pipeline.seed_library import seed_library_if_needed
+        _seed_db = SessionLocal()
+        try:
+            seed_library_if_needed(_seed_db)
+        finally:
+            _seed_db.close()
+    except Exception as _seed_err:
+        logger.warning("Non-fatal library seed check error: %s", _seed_err)
     from services.quizlet_scraper import _normalize_stop_event
     _normalize_stop_event.clear()
     normalize_task = asyncio.create_task(_run_startup_normalization())
