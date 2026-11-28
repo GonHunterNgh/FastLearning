@@ -110,6 +110,7 @@ export default function CatalogPreviewModal({
             <button
               type="button"
               className="btn btn-primary"
+              disabled={isForking}
               onClick={() => (isPreview ? onRequireAuth() : onStartStudy(setDetail))}
             >
               {isPreview ? 'Đăng nhập để học bộ này' : 'Học bộ này ngay'}

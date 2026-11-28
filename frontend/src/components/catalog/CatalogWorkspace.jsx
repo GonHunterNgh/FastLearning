@@ -60,7 +60,9 @@ export default function CatalogWorkspace({
 
   const [previewDetail, setPreviewDetail] = useState(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
-  const [forkingSetId, setForkingSetId] = useState(null);
+  const forkingSetIdsRef = useRef(new Set());
+  const forkIdemKeyBySetRef = useRef(new Map());
+  const [forkingSetIds, setForkingSetIds] = useState(() => new Set());
 
   const loadManifest = useCallback(async (force = false) => {
     setManifest((prev) => {
@@ -179,7 +181,7 @@ export default function CatalogWorkspace({
     setIsPreviewLoading(true);
     setPreviewDetail(null);
     try {
-      const detail = await fetchLibraryTopicView('essential_1000', topic.id);
+      const detail = await fetchLibraryTopicView('essential_1000', topic.id, { userId });
       setPreviewDetail(detail);
     } catch {
       toast('Không tải được chủ đề này.', { type: 'error' });
@@ -189,6 +191,8 @@ export default function CatalogWorkspace({
   };
 
   const handleStartStudy = async (setOrDetail) => {
+    const targetId = setOrDetail?.id;
+    if (targetId && forkingSetIdsRef.current.has(targetId)) return;
     if (isGuest) {
       if (onOpenAuth) onOpenAuth();
       return;
@@ -226,14 +230,23 @@ export default function CatalogWorkspace({
   };
 
   const handleFork = async (setId) => {
+    if (!setId || forkingSetIdsRef.current.has(setId)) return;
     if (isGuest) {
       if (onOpenAuth) onOpenAuth();
       return;
     }
-    if (forkingSetId) return;
-    setForkingSetId(setId);
+    let idemKey = forkIdemKeyBySetRef.current.get(setId);
+    if (!idemKey) {
+      idemKey = (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `fork-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+      forkIdemKeyBySetRef.current.set(setId, idemKey);
+    }
+    forkingSetIdsRef.current.add(setId);
+    setForkingSetIds(new Set(forkingSetIdsRef.current));
     try {
-      const res = await forkLibrarySet(setId);
+      const res = await forkLibrarySet(setId, { idempotencyKey: idemKey });
+      forkIdemKeyBySetRef.current.delete(setId);
       if (res?.set && onForkLibrarySet) {
         setPreviewDetail(null);
         onForkLibrarySet(res.set);
@@ -242,7 +255,8 @@ export default function CatalogWorkspace({
     } catch {
       toast('Không tạo được bản sao cá nhân.', { type: 'error' });
     } finally {
-      setForkingSetId(null);
+      forkingSetIdsRef.current.delete(setId);
+      setForkingSetIds(new Set(forkingSetIdsRef.current));
     }
   };
 
@@ -640,7 +654,7 @@ export default function CatalogWorkspace({
         setDetail={previewDetail}
         isLoading={isPreviewLoading}
         isGuest={isGuest}
-        isForking={Boolean(forkingSetId)}
+        isForking={Boolean(previewDetail?.id && forkingSetIds.has(previewDetail.id))}
         onClose={() => { setPreviewDetail(null); setIsPreviewLoading(false); }}
         onStartStudy={handleStartStudy}
         onForkSet={handleFork}
