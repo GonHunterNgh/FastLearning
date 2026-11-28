@@ -279,3 +279,39 @@ def test_render_pending_upload_507_worker_and_admin_disk(tmp_path, monkeypatch):
             db.commit()
         finally:
             db.close()
+
+
+def test_config_env_parsers_and_escalation_failure_backoff(tmp_path, monkeypatch):
+    monkeypatch.setenv("TEST_INT_EMPTY", "")
+    monkeypatch.setenv("TEST_INT_BAD", "abc")
+    monkeypatch.setenv("TEST_FLOAT_EMPTY", " ")
+    monkeypatch.setenv("TEST_FLOAT_BAD", "nan_x")
+    assert config._env_int("TEST_INT_EMPTY", 1024) == 1024
+    assert config._env_int("TEST_INT_BAD", 1024) == 1024
+    assert config._env_float("TEST_FLOAT_EMPTY", 0.85) == 0.85
+    assert config._env_float("TEST_FLOAT_BAD", 0.85) == 0.85
+
+    cache_dir = tmp_path / "escalate_cache"
+    cache_dir.mkdir()
+    monkeypatch.setattr(config, "AUDIO_CACHE_MAX_BYTES", 100)
+    monkeypatch.setattr(config, "AUDIO_CACHE_ALERT_COOLDOWN_SECONDS", 3600)
+    monkeypatch.setattr(config, "AUDIO_CACHE_ALERT_FAILURE_BACKOFF_SECONDS", 300)
+
+    outcomes = [True, False, False]
+    seen_levels = []
+
+    def fake_send(used_bytes, max_bytes, audio_files, level="warning"):
+        seen_levels.append(level)
+        return outcomes.pop(0) if outcomes else False
+
+    monkeypatch.setattr("services.email_service.send_audio_cache_alert_sync", fake_send)
+    warn_stats = {"audio_files": 1, "audio_bytes": 90, "audio_limit_bytes": 100, "audio_usage_percent": 90.0}
+    full_stats = {"audio_files": 2, "audio_bytes": 100, "audio_limit_bytes": 100, "audio_usage_percent": 100.0}
+
+    # 1. Warning succeeds -> sets prev_level="warning"
+    assert maybe_trigger_audio_cache_alert(cache_dir, "warning", warn_stats, background=False) is True
+    # 2. First escalation warning->full fires immediately, but fails
+    assert maybe_trigger_audio_cache_alert(cache_dir, "full", full_stats, background=False) is True
+    # 3. Subsequent full trigger within 5-min backoff MUST be suppressed (no stampede!)
+    assert maybe_trigger_audio_cache_alert(cache_dir, "full", full_stats, background=False) is False
+    assert seen_levels == ["warning", "full"]

@@ -779,7 +779,7 @@ export default function App() {
       failedStudyWritesRef.current.delete(ownerId);
       setStudyWriteConflict(null);
       if (owner) {
-        const restoreOpts = syncUserData.consumeRestoreIntent?.(ownerId);
+        const restoreOpts = syncUserData.peekRestoreIntent?.(ownerId);
         syncUserData(committedSets, foldersRef.current, ...(restoreOpts ? [restoreOpts] : []));
       }
       return true;

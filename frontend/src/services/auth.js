@@ -5,6 +5,7 @@ import { clearUserData, getDeletedSetIds, getDeletedFolderIds } from './storage.
 const TOKEN_KEY = 'quizfast_token_v1';
 const USER_KEY = 'quizfast_user_v1';
 const OFFLINE_SYNC_QUEUE_KEY = 'quizfast_offline_sync_queue_v1';
+const PENDING_RESTORE_KEY_PREFIX = 'quizfast_pending_restored_sets__';
 const SYNC_ETAG_KEY = 'quizfast_sync_etag_v1';
 
 let currentSessionGeneration = 0;
@@ -30,6 +31,43 @@ function extractSyncOptions(options = {}) {
     deletedSetIds: toCleanIdList(options?.deletedSetIds ?? options?.deleted_set_ids),
     deletedFolderIds: toCleanIdList(options?.deletedFolderIds ?? options?.deleted_folder_ids),
   };
+}
+
+function getPendingRestoreStorageKey(ownerId) {
+  return `${PENDING_RESTORE_KEY_PREFIX}${String(ownerId ?? 'guest')}`;
+}
+
+function readPersistedRestoreIds(ownerId) {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(getPendingRestoreStorageKey(ownerId));
+    return raw ? toCleanIdList(JSON.parse(raw)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePersistedRestoreIds(ownerId, ids) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const key = getPendingRestoreStorageKey(ownerId);
+    const clean = toCleanIdList(ids);
+    if (clean.length > 0) localStorage.setItem(key, JSON.stringify(clean));
+    else localStorage.removeItem(key);
+  } catch {}
+}
+
+function prunePersistedRestoreIds(ownerId, idsToRemove) {
+  const oid = String(ownerId ?? 'guest');
+  const removeSet = new Set(toCleanIdList(idsToRemove));
+  if (removeSet.size === 0) return;
+  const mem = pendingRestoreIntentByOwner.get(oid);
+  if (mem) {
+    removeSet.forEach((id) => mem.delete(id));
+    if (mem.size === 0) pendingRestoreIntentByOwner.delete(oid);
+  }
+  const remaining = readPersistedRestoreIds(oid).filter((id) => !removeSet.has(id));
+  writePersistedRestoreIds(oid, remaining);
 }
 
 function getPayloadSignature(payload) {
@@ -258,6 +296,9 @@ export function clearAuthSession() {
   const user = getCurrentUser();
   if (user?.id) {
     clearUserData(user.id);
+    if (typeof localStorage !== 'undefined') {
+      try { localStorage.removeItem(getPendingRestoreStorageKey(user.id)); } catch {}
+    }
   }
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
@@ -541,7 +582,17 @@ async function doExecuteSingleSync(payload, options = {}) {
 
     const optionDeletedSetSet = new Set(optionSetTombstones);
     const optionDeletedFolderSet = new Set(optionFolderTombstones);
-    const restoredSetIds = syncOptsSnapshot.restoredSetIds.filter((id) => !optionDeletedSetSet.has(id));
+    if (explicitSetDeletions.length > 0) {
+      prunePersistedRestoreIds(requestOwnerId, explicitSetDeletions);
+    }
+    const persistedRestoreIds = readPersistedRestoreIds(requestOwnerId);
+    const presentSetIds = new Set(setsForSync.map((s) => String(s.id)));
+    const orphanPersistedIds = persistedRestoreIds.filter((id) => !presentSetIds.has(id));
+    if (orphanPersistedIds.length > 0 && setsForSync.length > 0) {
+      prunePersistedRestoreIds(requestOwnerId, orphanPersistedIds);
+    }
+    const restoredSetIds = [...new Set([...syncOptsSnapshot.restoredSetIds, ...persistedRestoreIds])]
+      .filter((id) => !optionDeletedSetSet.has(id) && presentSetIds.has(id));
     const restoredFolderIds = syncOptsSnapshot.restoredFolderIds.filter((id) => !optionDeletedFolderSet.has(id));
 
     const delta = buildSyncDelta(syncSnapshot, setsForSync, foldersForSync, {
@@ -601,6 +652,8 @@ async function doExecuteSingleSync(payload, options = {}) {
         const skippedSetIds = new Set(toCleanIdList(data?.skipped_tombstoned_set_ids));
         for (const sid of skippedSetIds) delete delta.snapshot.sets[sid];
         const committedSets = delta.sets.filter((s) => !skippedSetIds.has(String(s.id)));
+        const acceptedRestoredIds = chunkRestoredSetIds.filter((id) => !skippedSetIds.has(id));
+        prunePersistedRestoreIds(requestOwnerId, [...acceptedRestoredIds, ...delta.deleted_set_ids]);
         syncSnapshot = delta.snapshot;
         commitSyncRevisions(data, committedSets, delta.folders, delta.deleted_set_ids, delta.deleted_folder_ids);
       } else {
@@ -650,6 +703,11 @@ async function doExecuteSingleSync(payload, options = {}) {
 
         const skippedSetIds = new Set(toCleanIdList(saved?.skipped_tombstoned_set_ids));
         const committedChunkSets = chunkSets.filter((s) => !skippedSetIds.has(String(s.id)));
+        const acceptedChunkRestored = chunkRestoredSetIds.filter((id) => !skippedSetIds.has(id));
+        prunePersistedRestoreIds(
+          requestOwnerId,
+          isLastChunk ? [...acceptedChunkRestored, ...delta.deleted_set_ids] : acceptedChunkRestored
+        );
         commitSyncRevisions(
           saved,
           committedChunkSets,
@@ -917,25 +975,23 @@ export function syncUserData(sets, folders, options = {}) {
 
 syncUserData.recordRestoreIntent = (ownerId, options = {}) => {
   const oid = String(ownerId ?? 'guest');
-  for (const k of pendingRestoreIntentByOwner.keys()) {
-    if (k !== oid) pendingRestoreIntentByOwner.delete(k);
-  }
   const { restoredSetIds, deletedSetIds } = extractSyncOptions(options);
   if (!restoredSetIds.length && !deletedSetIds.length) return;
-  const cur = pendingRestoreIntentByOwner.get(oid) || new Set();
+  const cur = new Set([...(pendingRestoreIntentByOwner.get(oid) || []), ...readPersistedRestoreIds(oid)]);
   restoredSetIds.forEach((id) => cur.add(id));
   deletedSetIds.forEach((id) => cur.delete(id));
   if (cur.size > 0) pendingRestoreIntentByOwner.set(oid, cur);
   else pendingRestoreIntentByOwner.delete(oid);
+  writePersistedRestoreIds(oid, [...cur]);
 };
 
-syncUserData.consumeRestoreIntent = (ownerId) => {
+syncUserData.peekRestoreIntent = (ownerId) => {
   const oid = String(ownerId ?? 'guest');
-  const cur = pendingRestoreIntentByOwner.get(oid);
-  if (!cur || cur.size === 0) return undefined;
-  pendingRestoreIntentByOwner.delete(oid);
-  return { restoredSetIds: [...cur] };
+  const combined = [...new Set([...(pendingRestoreIntentByOwner.get(oid) || []), ...readPersistedRestoreIds(oid)])];
+  return combined.length > 0 ? { restoredSetIds: combined } : undefined;
 };
+
+syncUserData.consumeRestoreIntent = syncUserData.peekRestoreIntent;
 
 export async function flushSyncUserData(options = {}) {
   if (syncDebounceTimer) {

@@ -663,15 +663,33 @@ test('restoredSetIds: sent in matching chunk, offline queue persists it, and ski
   assert.deepEqual(sentChunks[0].sets.map((s) => s.id), ['s-7']);
   assert.deepEqual(sentChunks[0].restored_set_ids, ['s-7']);
 
-  // 4. recordRestoreIntent / consumeRestoreIntent stays owner-scoped and respects subsequent deletes
+  // 4. Durable persisted restore intent survives reload/peek until server accepts (absent from skipped_tombstoned_set_ids)
   syncUserData.recordRestoreIntent(303, { restoredSetIds: ['s-10', 's-11'] });
   syncUserData.recordRestoreIntent(303, { deletedSetIds: ['s-10'] });
-  assert.deepEqual(syncUserData.consumeRestoreIntent(303), { restoredSetIds: ['s-11'] });
-  assert.equal(syncUserData.consumeRestoreIntent(303), undefined);
+  assert.deepEqual(syncUserData.peekRestoreIntent(303), { restoredSetIds: ['s-11'] });
+  assert.deepEqual(JSON.parse(store.get('quizfast_pending_restored_sets__303')), ['s-11']);
+
+  // Server skips s-11 -> persisted intent stays in localStorage
+  globalThis.fetch = async (url, opts = {}) => {
+    if (url === '/api/sync/delta') {
+      return { ok: true, status: 200, json: async () => ({ success: true, skipped_tombstoned_set_ids: ['s-11'] }) };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  await syncUserData([{ id: 's-11', title: 'S11', cards: [] }], [], { immediate: true });
+  assert.deepEqual(syncUserData.peekRestoreIntent(303), { restoredSetIds: ['s-11'] });
+
+  // Server accepts s-11 (not in skipped_tombstoned_set_ids) -> persisted intent cleared!
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ success: true, skipped_tombstoned_set_ids: [] }) });
+  await syncUserData([{ id: 's-11', title: 'S11', cards: [] }], [], { immediate: true });
+  assert.equal(syncUserData.peekRestoreIntent(303), undefined);
+  assert.equal(store.get('quizfast_pending_restored_sets__303'), undefined);
+
+  // Per-owner isolation: recording for 404 never wipes 303; clearAuthSession wipes active owner's key
   syncUserData.recordRestoreIntent(303, { restoredSetIds: ['s-12'] });
   syncUserData.recordRestoreIntent(404, { restoredSetIds: ['s-13'] });
-  assert.equal(syncUserData.consumeRestoreIntent(303), undefined);
-  assert.deepEqual(syncUserData.consumeRestoreIntent(404), { restoredSetIds: ['s-13'] });
+  assert.deepEqual(syncUserData.peekRestoreIntent(303), { restoredSetIds: ['s-12'] });
+  assert.deepEqual(syncUserData.peekRestoreIntent(404), { restoredSetIds: ['s-13'] });
 });
 
 

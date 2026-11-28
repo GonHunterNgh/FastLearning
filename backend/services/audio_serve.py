@@ -162,9 +162,15 @@ def maybe_trigger_audio_cache_alert(
         prev_level = state.get("level")
         sent_at = float(state.get("sent_at") or 0.0)
         last_attempt_at = float(state.get("last_attempt_at") or 0.0)
+        last_attempt_level = state.get("last_attempt_level")
 
-        escalating_from_sent_warning = prev_level == "warning" and level == "full" and sent_at > 0.0
-        if not escalating_from_sent_warning:
+        first_escalation_from_warning = (
+            prev_level == "warning"
+            and level == "full"
+            and sent_at > 0.0
+            and last_attempt_level != "full"
+        )
+        if not first_escalation_from_warning:
             if last_attempt_at > 0.0 and (now - last_attempt_at) < fail_backoff:
                 return False
             if sent_at > 0.0 and (now - sent_at) < cooldown and (prev_level == level or prev_level == "full"):
@@ -172,6 +178,7 @@ def maybe_trigger_audio_cache_alert(
 
         # Claim attempt slot atomically before spawning thread so 2 workers don't stampede
         state["last_attempt_at"] = now
+        state["last_attempt_level"] = level
         _write_alert_state_atomic(state_path, state)
 
     used_bytes = int(stats.get("audio_bytes", 0))

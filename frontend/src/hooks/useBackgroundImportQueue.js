@@ -47,7 +47,7 @@ export function useBackgroundImportQueue({
   const batchRunIdRef = useRef(0);
   const isMountedRef = useRef(true);
   const activeBatchServerJobIdRef = useRef(null);
-  const batchCompletedCountRef = useRef(0);
+  const unsyncedBatchOwnerRef = useRef(null);
   const batchUiDismissedRunIdRef = useRef(0);
 
   useEffect(() => {
@@ -56,16 +56,12 @@ export function useBackgroundImportQueue({
       isMountedRef.current = false;
       batchRunIdRef.current += 1;
       if (batchAbortControllerRef.current) {
-        try {
-          batchAbortControllerRef.current.abort();
-        } catch {}
+        try { batchAbortControllerRef.current.abort(); } catch {}
         batchAbortControllerRef.current = null;
       }
       const pendingJobId = activeBatchServerJobIdRef.current;
       activeBatchServerJobIdRef.current = null;
-      if (pendingJobId) {
-        cancelQuizletImport(pendingJobId).catch(() => {});
-      }
+      if (pendingJobId) cancelQuizletImport(pendingJobId).catch(() => {});
     };
   }, [batchAbortControllerRef]);
 
@@ -182,19 +178,17 @@ export function useBackgroundImportQueue({
     if (!items || items.length === 0) return;
 
     const runId = ++batchRunIdRef.current;
-    batchCompletedCountRef.current = 0;
     const ownerId = currentUserRef.current?.id ?? 'guest';
+    if (unsyncedBatchOwnerRef.current !== null && unsyncedBatchOwnerRef.current !== ownerId) {
+      unsyncedBatchOwnerRef.current = null;
+    }
 
     if (batchAbortControllerRef.current) {
-      try {
-        batchAbortControllerRef.current.abort();
-      } catch {}
+      try { batchAbortControllerRef.current.abort(); } catch {}
     }
     const prevJobId = activeBatchServerJobIdRef.current;
     activeBatchServerJobIdRef.current = null;
-    if (prevJobId) {
-      cancelQuizletImport(prevJobId).catch(() => {});
-    }
+    if (prevJobId) cancelQuizletImport(prevJobId).catch(() => {});
 
     const abortController = new AbortController();
     batchAbortControllerRef.current = abortController;
@@ -250,6 +244,7 @@ export function useBackgroundImportQueue({
       const existingSet = findExistingQuizletSet(setsRef.current, qid, item.quizletUrl);
       if (existingSet) {
         try {
+          let mutatedExisting = false;
           if (item.title && item.title !== existingSet.title) {
             if (!isRunAlive()) break;
             const previousSets = setsRef.current;
@@ -257,6 +252,8 @@ export function useBackgroundImportQueue({
             setsRef.current = currentSets;
             setSets(currentSets);
             await saveSetsAsync(currentSets, ownerId, previousSets);
+            unsyncedBatchOwnerRef.current = ownerId;
+            mutatedExisting = true;
             if (!isRunAlive()) break;
           }
           if (selectedFolderId) {
@@ -265,12 +262,14 @@ export function useBackgroundImportQueue({
             foldersRef.current = updatedFolders;
             setFolders(updatedFolders);
             saveFolders(updatedFolders);
-            setActiveFolderId(selectedFolderId);
+            if (!mutatedExisting) unsyncedBatchOwnerRef.current = ownerId;
+            if (canUpdateUi()) setActiveFolderId(selectedFolderId);
           }
           lastCreatedSetId = existingSet.id;
-          batchCompletedCountRef.current += 1;
           completed.push({ id: existingSet.id, title: existingSet.title, count: existingSet.cards?.length || 0 });
-          toast(`ℹ️ "${existingSet.title}" (${existingSet.cards?.length || 0} thẻ) đã có sẵn trong tài khoản${selectedFolderId ? ' — đã gán vào thư mục' : ''}.`, { type: 'info', duration: 4000 });
+          if (canUpdateUi()) {
+            toast(`ℹ️ "${existingSet.title}" (${existingSet.cards?.length || 0} thẻ) đã có sẵn trong tài khoản${selectedFolderId ? ' — đã gán vào thư mục' : ''}.`, { type: 'info', duration: 4000 });
+          }
         } catch (err) {
           if (!isRunAlive()) break;
           failed.push({ title: item.title || existingSet.title || `Bộ từ #${i + 1}`, url: item.quizletUrl || '', error: err?.message || 'Lỗi lưu bộ từ' });
@@ -329,6 +328,7 @@ export function useBackgroundImportQueue({
           setsRef.current = updatedSets;
           setSets(updatedSets);
           await saveSetsAsync(updatedSets, ownerId, currentSets);
+          unsyncedBatchOwnerRef.current = ownerId;
           if (!isRunAlive()) break;
 
           if (selectedFolderId) {
@@ -336,14 +336,15 @@ export function useBackgroundImportQueue({
             foldersRef.current = updatedFolders;
             setFolders(updatedFolders);
             saveFolders(updatedFolders);
-            setActiveFolderId(selectedFolderId);
+            if (canUpdateUi()) setActiveFolderId(selectedFolderId);
           }
 
           lastCreatedSetId = newSetId;
-          batchCompletedCountRef.current += 1;
           completed.push({ id: newSetId, title: finalTitle, count: cards.length });
-          playSuccessChime();
-          toast(`✅ Đã nhập thành công bộ ${i + 1}/${total}: "${finalTitle}" (${cards.length} thẻ)`, { type: 'success', duration: 4000 });
+          if (canUpdateUi()) {
+            playSuccessChime();
+            toast(`✅ Đã nhập thành công bộ ${i + 1}/${total}: "${finalTitle}" (${cards.length} thẻ)`, { type: 'success', duration: 4000 });
+          }
         } else {
           throw new Error('Không trích xuất được từ vựng từ link này');
         }
@@ -352,7 +353,9 @@ export function useBackgroundImportQueue({
         console.error(`Lỗi khi nhập ${item.title}:`, err);
         const failItem = { title: item.title || `Bộ từ #${i + 1}`, url: item.quizletUrl || '', error: err.message || 'Lỗi kết nối' };
         failed.push(failItem);
-        toast(`⚠️ Không thể nhập bộ ${i + 1}: "${failItem.title}" (${failItem.error})`, { type: 'error', duration: 5000 });
+        if (canUpdateUi()) {
+          toast(`⚠️ Không thể nhập bộ ${i + 1}: "${failItem.title}" (${failItem.error})`, { type: 'error', duration: 5000 });
+        }
       }
 
       if (!isRunAlive()) break;
@@ -374,47 +377,50 @@ export function useBackgroundImportQueue({
     }
 
     if (!isRunAlive()) {
+      const showAbortUi = canUpdateUi();
       batchRunIdRef.current += 1;
       const jobToCancel = activeBatchServerJobIdRef.current;
       activeBatchServerJobIdRef.current = null;
       if (jobToCancel) cancelQuizletImport(jobToCancel).catch(() => {});
-      if (currentUserRef.current && (currentUserRef.current.id ?? 'guest') === ownerId && completed.length > 0) {
+      if (currentUserRef.current && unsyncedBatchOwnerRef.current === (currentUserRef.current.id ?? 'guest')) {
         syncUserData(setsRef.current, foldersRef.current, { immediate: true });
+        unsyncedBatchOwnerRef.current = null;
       }
-      toast('Đã dừng tiến trình nhập hàng loạt.', { type: 'info' });
-      if (canUpdateUi()) setActiveBatchJob(null);
+      if (showAbortUi) {
+        toast('Đã dừng tiến trình nhập hàng loạt.', { type: 'info' });
+        setActiveBatchJob(null);
+      }
       return;
     }
 
     if (completed.length > 0) {
-      if (lastCreatedSetId) {
+      if (canUpdateUi() && lastCreatedSetId) {
         setActiveId(lastCreatedSetId);
         setActiveSetId(lastCreatedSetId);
       }
       if (currentUserRef.current) {
         syncUserData(setsRef.current, foldersRef.current, { immediate: true });
+        unsyncedBatchOwnerRef.current = null;
       }
       if (canUpdateUi()) {
         setActiveBatchJob({
           isBatch: true, status: 'completed', total, current: total, percent: 100,
           completedSets: completed, failedSets: failed, lastSetId: lastCreatedSetId,
         });
-      }
-      playSuccessChime();
-      sendQuizletNotification(`🎉 Hoàn tất nhập ${completed.length}/${total} bộ từ Quizlet!`, {
-        body: failed.length > 0 ? `Thành công ${completed.length} bộ, thất bại ${failed.length} bộ.` : `Toàn bộ ${completed.length} bộ thẻ đã sẵn sàng để học.`,
-        tag: 'quizfast-batch-import',
-      });
-
-      try {
-        sessionStorage.setItem(greetingDismissedKey(currentUserRef.current?.id), 'true');
-      } catch {}
-      setIsDailyGreetingOpen(false);
-
-      if (failed.length > 0) {
-        toast(`🎉 Đã nhập ${completed.length}/${total} bộ từ. ⚠️ Thất bại ${failed.length} bộ: ${failed.map((f) => f.title).join(', ')}`, { type: 'warning', duration: 9000 });
-      } else {
-        toast(`🎉 Đã hoàn tất nhập ${completed.length}/${total} bộ từ Quizlet!`, { type: 'success', duration: 5000 });
+        playSuccessChime();
+        sendQuizletNotification(`🎉 Hoàn tất nhập ${completed.length}/${total} bộ từ Quizlet!`, {
+          body: failed.length > 0 ? `Thành công ${completed.length} bộ, thất bại ${failed.length} bộ.` : `Toàn bộ ${completed.length} bộ thẻ đã sẵn sàng để học.`,
+          tag: 'quizfast-batch-import',
+        });
+        try {
+          sessionStorage.setItem(greetingDismissedKey(currentUserRef.current?.id), 'true');
+        } catch {}
+        setIsDailyGreetingOpen(false);
+        if (failed.length > 0) {
+          toast(`🎉 Đã nhập ${completed.length}/${total} bộ từ. ⚠️ Thất bại ${failed.length} bộ: ${failed.map((f) => f.title).join(', ')}`, { type: 'warning', duration: 9000 });
+        } else {
+          toast(`🎉 Đã hoàn tất nhập ${completed.length}/${total} bộ từ Quizlet!`, { type: 'success', duration: 5000 });
+        }
       }
     } else {
       if (canUpdateUi()) {
@@ -422,28 +428,24 @@ export function useBackgroundImportQueue({
           isBatch: true, status: 'failed', total, current: total, percent: 100,
           completedSets: [], failedSets: failed, error: failed.map((f) => `${f.title}: ${f.error}`).join('; '),
         });
+        toast(`❌ Không thể nhập bộ từ nào:\n${failed.map((f) => `• ${f.title}: ${f.error}`).join('\n')}`, { type: 'error', duration: 8000 });
       }
-      toast(`❌ Không thể nhập bộ từ nào:\n${failed.map((f) => `• ${f.title}: ${f.error}`).join('\n')}`, { type: 'error', duration: 8000 });
     }
   };
 
   const handleCancelBatchImport = () => {
     batchRunIdRef.current += 1;
     if (batchAbortControllerRef.current) {
-      try {
-        batchAbortControllerRef.current.abort();
-      } catch {}
+      try { batchAbortControllerRef.current.abort(); } catch {}
       batchAbortControllerRef.current = null;
     }
     const jobToCancel = activeBatchServerJobIdRef.current;
     activeBatchServerJobIdRef.current = null;
-    if (jobToCancel) {
-      cancelQuizletImport(jobToCancel).catch(() => {});
-    }
-    if (currentUserRef.current && batchCompletedCountRef.current > 0) {
+    if (jobToCancel) cancelQuizletImport(jobToCancel).catch(() => {});
+    if (currentUserRef.current && unsyncedBatchOwnerRef.current === (currentUserRef.current.id ?? 'guest')) {
       syncUserData(setsRef.current, foldersRef.current, { immediate: true });
+      unsyncedBatchOwnerRef.current = null;
     }
-    batchCompletedCountRef.current = 0;
     toast('Đã dừng tiến trình nhập hàng loạt.', { type: 'info' });
     setActiveBatchJob(null);
   };
