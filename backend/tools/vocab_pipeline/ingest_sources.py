@@ -20,9 +20,11 @@ RAW_DIR = REPO_ROOT / ".scratch" / "vocab_raw"
 
 SOURCE_URLS = {
     "ngsl_stats.csv": "https://www.newgeneralservicelist.com/s/NGSL_12_stats.csv",
-    "nawl_desc.txt": "https://www.newgeneralservicelist.org/s/NAWL_10_alphabetized_description.txt",
-    "tsl_teaching.txt": "https://www.newgeneralservicelist.org/files/s/tsl_11_lemmatized_for_teaching.txt",
-    "tsl_desc.txt": "https://www.newgeneralservicelist.org/files/s/tsl_11_alphabetized_description.txt",
+    "nawl_stats.csv": "https://www.newgeneralservicelist.com/s/NAWL_10_stats.csv",
+    "nawl_desc.txt": "https://www.newgeneralservicelist.com/s/NAWL_10_alphabetized_description.txt",
+    "tsl_stats.csv": "https://www.newgeneralservicelist.com/s/TSL_11_stats.csv",
+    "tsl_teaching.txt": "https://www.newgeneralservicelist.com/s/TSL_11_lemmatized_for_teaching.txt",
+    "tsl_desc.txt": "https://www.newgeneralservicelist.com/s/TSL_11_alphabetized_description.txt",
     "ipa_en_uk.txt": "https://raw.githubusercontent.com/open-dict-data/ipa-dict/master/data/en_UK.txt",
     "ipa_en_us.txt": "https://raw.githubusercontent.com/open-dict-data/ipa-dict/master/data/en_US.txt",
     "ecdict.csv": "https://raw.githubusercontent.com/skywind3000/ECDICT/master/ecdict.csv",
