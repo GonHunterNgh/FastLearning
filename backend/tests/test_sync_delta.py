@@ -298,7 +298,7 @@ def test_delta_upsert_và_xóa_cùng_id_folder_trả_200(auth_user):
 
 def test_delta_lỗi_giữa_chừng_không_commit_nửa_transaction(auth_user, monkeypatch):
     """
-    Ép exception SAU khi đã có ghi (upsert set + query Folder autoflush + add folder)
+    Ép exception SAU khi đã có ghi (upsert set + query Folder autoflush)
     và TRƯỚC commit → endpoint 500 nhưng DB phải giữ nguyên trạng thái gốc (rollback).
     """
     from routes import sync_routes
@@ -310,7 +310,7 @@ def test_delta_lỗi_giữa_chừng_không_commit_nửa_transaction(auth_user, m
         "sets": [{
             "id": "d-set-atomic",
             "title": "Tiêu đề sửa nửa chừng",
-            "description": "mô tả kích hoạt nhánh QuizletCache",
+            "description": "mô tả bình thường",
             "cards": [],
         }],
         "folders": [{"id": "d-fold-atomic", "name": "Thư mục tạo dở", "color": "#4255ff", "setIds": []}],
@@ -318,12 +318,14 @@ def test_delta_lỗi_giữa_chừng_không_commit_nửa_transaction(auth_user, m
         "deleted_folder_ids": [],
     }
 
-    class _BoomRe:
-        @staticmethod
-        def search(*args, **kwargs):
-            raise RuntimeError("giả lập lỗi giữa transaction")
+    orig_safe_str = sync_routes._safe_str
 
-    monkeypatch.setattr(sync_routes, "re", _BoomRe)
+    def _boom_safe_str(val, *args, **kwargs):
+        if val == "Thư mục tạo dở":
+            raise RuntimeError("giả lập lỗi giữa transaction")
+        return orig_safe_str(val, *args, **kwargs)
+
+    monkeypatch.setattr(sync_routes, "_safe_str", _boom_safe_str)
 
     res = client_lenient.post("/api/sync/delta", json=delta, headers=headers)
     assert res.status_code == 500, f"Kỳ vọng 500 khi exception giữa chừng, nhận {res.status_code}"
@@ -347,7 +349,7 @@ def test_delta_lỗi_giữa_chừng_không_commit_nửa_transaction(auth_user, m
 
 
 def test_delta_duplicate_qid_does_not_crash(auth_user):
-    """Multiple sets with the same quizlet_id within one delta request must not raise IntegrityError on commit."""
+    """Multiple sets with the same quizlet_id within one delta request sync cleanly without touching QuizletCache."""
     headers = _headers(auth_user)
     delta = {
         "sets": [
@@ -373,6 +375,12 @@ def test_delta_duplicate_qid_does_not_crash(auth_user):
     body = res.json()
     assert body["success"] is True
     assert body["sets_count"] == 2
+
+    db = SessionLocal()
+    try:
+        assert db.query(models.QuizletCache).filter(models.QuizletCache.quizlet_id == "888999").first() is None
+    finally:
+        db.close()
 
 
 def test_get_sync_data_etag_and_304(auth_user):

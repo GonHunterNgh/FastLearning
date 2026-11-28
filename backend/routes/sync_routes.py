@@ -1,6 +1,5 @@
 import hashlib
 import json
-import re
 from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
@@ -182,83 +181,6 @@ def get_user_data(
         return Response(status_code=304, headers=headers)
     return Response(content=body, media_type="application/json", headers=headers)
 
-def _collect_quizlet_cache_entries(sets_data: List[Dict[str, Any]], deduplicate: bool = False) -> List[tuple]:
-    entries = []
-    deduped_by_qid: Dict[str, tuple] = {}
-    for s_data in (sets_data or []):
-        if not isinstance(s_data, dict):
-            continue
-        raw_qid = s_data.get("quizlet_id")
-        qid = ""
-        if isinstance(raw_qid, (str, int)) and not isinstance(raw_qid, bool):
-            cand = str(raw_qid).strip()
-            if 0 < len(cand) <= 50:
-                qid = cand
-        raw_desc = s_data.get("description", "")
-        desc = raw_desc if isinstance(raw_desc, str) else ""
-        if not qid:
-            # Luôn gọi re.search trên desc (kể cả rỗng) và không nuốt exception
-            # để bảo toàn hợp đồng rollback transaction nếu re.search gặp sự cố.
-            m = re.search(r"\[quizlet:(\d+)\]", desc)
-            if m:
-                qid = m.group(1)
-        if not qid:
-            continue
-        cards_list = s_data.get("cards", [])
-        if not isinstance(cards_list, list):
-            continue
-        terms_clean = []
-        for c in cards_list:
-            if not isinstance(c, dict):
-                continue
-            term = c.get("term", "")
-            defn = c.get("definition", "")
-            ipa = c.get("ipa", "")
-            if isinstance(term, str) and term.strip() and isinstance(defn, str) and defn.strip():
-                terms_clean.append({
-                    "term": term,
-                    "definition": defn,
-                    "ipa": ipa if isinstance(ipa, str) else "",
-                })
-        if not terms_clean:
-            continue
-        clean_title = _safe_str(s_data.get("title"), default="", max_len=255, require_non_empty=True) or None
-        entry = (qid, clean_title, terms_clean)
-        if deduplicate:
-            prev = deduped_by_qid.get(qid)
-            if prev is None or len(terms_clean) > len(prev[2]):
-                deduped_by_qid[qid] = entry
-        else:
-            entries.append(entry)
-    return list(deduped_by_qid.values()) if deduplicate else entries
-
-
-def _save_quizlet_cache_entries(db: Session, entries: List[tuple], context_label: str = "") -> None:
-    for qid, title, terms_clean in entries:
-        try:
-            cached_entry = db.query(QuizletCache).filter(QuizletCache.quizlet_id == qid).first()
-            if cached_entry:
-                old_terms_count = 0
-                try:
-                    old_terms_count = len(json.loads(cached_entry.terms)) if cached_entry.terms else 0
-                except Exception:
-                    pass
-                # Never downgrade a 1000-term cache with a 100-term set
-                if len(terms_clean) >= old_terms_count:
-                    cached_entry.title = title if title is not None else cached_entry.title
-                    cached_entry.terms = json.dumps(terms_clean, ensure_ascii=False)
-            else:
-                db.add(QuizletCache(
-                    quizlet_id=qid,
-                    title=title or "Bộ từ Quizlet",
-                    terms=json.dumps(terms_clean, ensure_ascii=False),
-                ))
-            db.commit()
-        except Exception as e:
-            db.rollback()
-            suffix = f" in {context_label}" if context_label else ""
-            print(f"Error registering QuizletCache{suffix}: {e}")
-
 
 @router.post("/data")
 def save_user_data(
@@ -410,9 +332,6 @@ def save_user_data(
 
     db.commit()
 
-    # Auto-register any set originating from Quizlet into QuizletCache
-    _save_quizlet_cache_entries(db, _collect_quizlet_cache_entries(upserted_sets, deduplicate=False))
-
     # Tự động enqueue các từ vựng mới vào hang doi render Mac
     _enqueue_set_words(db, upserted_sets, is_admin=(current_user.role == "admin"))
 
@@ -455,8 +374,6 @@ def save_user_data_delta(
     Đồng bộ giai đoạn (delta): chỉ upsert đúng những gì client báo là thay đổi.
     KHÔNG xóa ngầm — mọi delete phải đến từ deleted_set_ids / deleted_folder_ids tường minh.
     Id xuất hiện ở CẢ 2 phía (upsert + deleted_*_ids) → upsert bị bỏ qua, delete thắng.
-    Commit thay đổi của user trước rồi mới ghi QuizletCache trong transaction riêng để
-    tránh xung đột QuizletCache làm rollback đồng bộ của user.
     """
     lock_library_user(db, current_user.id)
     guard_revisions(db, current_user.id, payload)
@@ -601,11 +518,7 @@ def save_user_data_delta(
                     set_ids="[]",
                 ))
 
-    quizlet_entries = _collect_quizlet_cache_entries(upserted_sets, deduplicate=True)
     db.commit()
-
-    # Đăng ký QuizletCache trong transaction riêng sau khi đã commit dữ liệu user
-    _save_quizlet_cache_entries(db, quizlet_entries, context_label="delta")
 
     # Tự động enqueue các từ vựng mới vào hang doi render Mac
     _enqueue_set_words(db, upserted_sets, is_admin=(current_user.role == "admin"))

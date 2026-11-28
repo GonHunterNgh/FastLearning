@@ -77,6 +77,21 @@ async def enqueue_quizlet_import(
         logger.exception(f"Lỗi enqueue_quizlet_import: {e}")
         raise HTTPException(status_code=500, detail="Lỗi máy chủ nội bộ. Vui lòng thử lại sau.")
 
+@router.delete("/api/import-quizlet/cache")
+def purge_all_quizlet_cache(confirm: bool = False, admin: User = Depends(get_admin_user)):
+    """(ADMIN ONLY) Purges all entries from QuizletCache (requires ?confirm=true)."""
+    if not confirm:
+        raise HTTPException(status_code=400, detail="Cần truyền ?confirm=true để xóa toàn bộ QuizletCache.")
+    from database import SessionLocal
+    from models import QuizletCache
+    db = SessionLocal()
+    try:
+        deleted = db.query(QuizletCache).delete()
+        db.commit()
+        return {"success": True, "deleted_count": deleted}
+    finally:
+        db.close()
+
 @router.delete("/api/import-quizlet/cache/{quizlet_id}")
 def purge_quizlet_cache(quizlet_id: str, admin: User = Depends(get_admin_user)):
     """Purges a specific Quizlet set from QuizletCache table."""
