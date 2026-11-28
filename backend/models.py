@@ -348,6 +348,16 @@ class UserLemmaStar(Base):
     starred_at = Column(DateTime, default=utcnow, nullable=False)
 
 
+class LibraryRevertOp(Base):
+    """Persistent idempotency ledger for undo/revert operations."""
+    __tablename__ = "library_revert_ops"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    client_op_id = Column(String(64), primary_key=True)
+    lemma_id = Column(String(120), nullable=False)
+    created_at = Column(DateTime, default=utcnow, nullable=False, index=True)
+
+
 class LibraryProgressOp(Base):
     """Persistent idempotency ledger for offline/multi-device lemma review ops (30-day TTL)."""
     __tablename__ = "library_progress_ops"

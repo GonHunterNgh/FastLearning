@@ -1045,6 +1045,7 @@ export default function App() {
   const {
     activeLibrarySet,
     setActiveLibrarySet,
+    clearActiveLibrarySet,
     enrolledLibrarySets,
     enrolledLibrarySetsRef,
     openLibrarySetById,
@@ -1194,6 +1195,7 @@ export default function App() {
   // Switch set (optional preserveMode boolean)
   const handleSelectSet = useCallback(async (id, preserveMode = false) => {
     if (!(await waitForStudyWrites())) return;
+    clearActiveLibrarySet();
     setActiveId(id);
     setActiveSetId(id);
     setShowLibrary(false);
@@ -1212,7 +1214,7 @@ export default function App() {
     // Single navigation owner historyAdapter: { qfView: 'study', setId: id, mode: targetMode }
     historyAdapter.navigateToStudy(id, targetMode);
     scrollToTop();
-  }, [activeMode, scrollToTop, waitForStudyWrites]);
+  }, [activeMode, clearActiveLibrarySet, scrollToTop, waitForStudyWrites]);
 
   // SPA History & Browser Back Button (Điều hướng quay lại Thư viện không văng app)
   const pendingPopStateRef = useRef(null);
@@ -1229,6 +1231,7 @@ export default function App() {
       if (e?.state && e.state.qfView === 'study' && e.state.setId) {
         if (e.state.setId === '__global_due__') {
           setActiveMode('due');
+          clearActiveLibrarySet();
           setActiveStudyMode('due');
           setActiveId('__global_due__');
           setActiveSetId('__global_due__');
@@ -1238,7 +1241,7 @@ export default function App() {
           const currentSets = setsRef.current || [];
           const exists = currentSets.some((s) => s && s.id === targetSetId);
           if (exists && !state.isLibrarySet) {
-            setActiveLibrarySet(null);
+            clearActiveLibrarySet();
             setActiveId(targetSetId);
             setActiveSetId(targetSetId);
             if (state.mode) {
@@ -1251,10 +1254,12 @@ export default function App() {
               if (!ok) setShowLibrary(true);
             });
           } else {
+            clearActiveLibrarySet();
             setShowLibrary(true);
           }
         }
       } else {
+        clearActiveLibrarySet();
         setShowLibrary(true);
       }
       scrollToTop();
@@ -1275,7 +1280,7 @@ export default function App() {
     return () => {
       unsubscribe();
     };
-  }, [isHydrated, scrollToTop]);
+  }, [isHydrated, scrollToTop, clearActiveLibrarySet]);
 
   useEffect(() => {
     if (isHydrated && pendingPopStateRef.current) {
@@ -1284,6 +1289,7 @@ export default function App() {
       if (state && state.qfView === 'study' && state.setId) {
         const targetSetId = state.setId;
         if (targetSetId === '__global_due__') {
+          clearActiveLibrarySet();
           setActiveId('__global_due__');
           setActiveSetId('__global_due__');
           setActiveMode('due');
@@ -1292,7 +1298,7 @@ export default function App() {
         } else {
           const currentSets = setsRef.current || [];
           if (!state.isLibrarySet && currentSets.some((s) => s && s.id === targetSetId)) {
-            setActiveLibrarySet(null);
+            clearActiveLibrarySet();
             setActiveId(targetSetId);
             setActiveSetId(targetSetId);
             setShowLibrary(false);
@@ -1301,14 +1307,16 @@ export default function App() {
               if (!ok) setShowLibrary(true);
             });
           } else {
+            clearActiveLibrarySet();
             setShowLibrary(true);
           }
         }
       } else {
+        clearActiveLibrarySet();
         setShowLibrary(true);
       }
     }
-  }, [isHydrated]);
+  }, [isHydrated, clearActiveLibrarySet, openLibrarySetById]);
 
   // Service Worker push notification click postMessage listener
   useEffect(() => {
@@ -1618,8 +1626,8 @@ export default function App() {
       scrollToTop();
       return;
     }
+    clearActiveLibrarySet();
     if (targetSetId && targetSetId !== activeSetId) {
-      setActiveLibrarySet(null);
       setActiveId(targetSetId);
       setActiveSetId(targetSetId);
       const parentFolder = foldersRef.current?.find((f) => Array.isArray(f.setIds) && f.setIds.includes(targetSetId));
@@ -1637,7 +1645,7 @@ export default function App() {
     setIsDailyGreetingOpen(false);
     closeModal(MODAL_IDS.DAILY_DUE_GREETING);
     scrollToTop();
-  }, [activeSetId, closeModal, scrollToTop]);
+  }, [activeSetId, clearActiveLibrarySet, closeModal, scrollToTop]);
 
   const handleStartGlobalDue = useCallback(() => {
     const dueCards = getDailyStudyPlan(setsRef.current, todayStr, dailyNewLimit, {
@@ -1655,7 +1663,7 @@ export default function App() {
       isLibraryCard: Boolean(c.isLibraryCard),
       lemmaId: c.lemmaId || null,
     }));
-    setActiveLibrarySet(null);
+    clearActiveLibrarySet();
     setActiveId('__global_due__');
     setShowLibrary(false);
     setActiveMode('due');
@@ -1668,7 +1676,7 @@ export default function App() {
     setIsDailyGreetingOpen(false);
     closeModal(MODAL_IDS.DAILY_DUE_GREETING);
     scrollToTop();
-  }, [todayStr, dailyNewLimit, closeModal, scrollToTop]);
+  }, [todayStr, dailyNewLimit, clearActiveLibrarySet, closeModal, scrollToTop]);
 
   useEffect(() => {
     const merged = async event => {
@@ -1700,6 +1708,7 @@ export default function App() {
     } else {
       const set=setsRef.current.find(s=>s.id===extensionLaunch.setId);
       if(set) {
+        clearActiveLibrarySet();
         setActiveId(set.id);setActiveSetId(set.id);setShowLibrary(false);
         setActiveMode('learn');setActiveStudyMode('learn');
         sessionStorage.setItem(greetingDismissedKey(currentUser.id),'true');setIsDailyGreetingOpen(false);
@@ -1709,7 +1718,7 @@ export default function App() {
     const url=new URL(window.location.href);
     for(const key of ['source','study','review','open_set']) url.searchParams.delete(key);
     historyAdapter.replaceUrl(url.pathname+url.search+url.hash, historyAdapter.getState() || window.history.state);
-  },[extensionLaunch,currentUser,libraryReadyUserId,setIsDailyGreetingOpen,scrollToTop,openModal]);
+  },[extensionLaunch,currentUser,libraryReadyUserId,setIsDailyGreetingOpen,scrollToTop,openModal,clearActiveLibrarySet]);
 
   const startupGreetingEvaluatedRef = useRef(false);
   const startupGreetingOwnerRef = useRef(currentUser?.id ?? null);
@@ -2003,7 +2012,6 @@ export default function App() {
                 activeSetId={activeSet?.id}
                 activeFolderId={activeFolderId}
                 onOpenSet={(id, mode) => {
-                  setActiveLibrarySet(null);
                   const targetFolder = folders.find((f) => (f.setIds || []).includes(id));
                   if (targetFolder) setActiveFolderId(targetFolder.id);
                   if (mode) {
@@ -2026,7 +2034,6 @@ export default function App() {
                   setsRef.current = nextSets;
                   setSets(nextSets);
                   scheduleSaveSetsAsync(nextSets, currentUser?.id ?? 'guest');
-                  setActiveLibrarySet(null);
                   handleSelectSet(forkedSet.id, false);
                 }}
                 onOpenAuth={(returnPath) => {
@@ -2069,23 +2076,34 @@ export default function App() {
                 onSelectMode={handleSelectMode}
                 onSafeRecoveryFromBoundary={handleSafeRecoveryFromBoundary}
                 onSelectSet={(id, preserveMode) => {
-                  setActiveLibrarySet(null);
                   handleSelectSet(id, preserveMode);
                 }}
                 onStartSetDue={handleStartSetDue}
                 onUpdateSetsFromLearn={handleUpdateSetsFromLearn}
                 onUpdateSet={handleUpdateSet}
                 onToggleStar={(cardId) => {
-                  if (activeLibrarySet) {
-                    const target = (activeLibrarySet.cards || []).find((c) => c.id === cardId);
-                    if (target?.lemmaId) {
-                      const nextStarred = !target.isStarred;
-                      toggleLemmaStar({ userId: String(currentUser?.id ?? 'guest'), lemmaId: target.lemmaId, starred: nextStarred }).catch(() => {});
+                  const target = (effectiveStudySet?.cards || []).find((c) => c.id === cardId)
+                    || (activeLibrarySet?.cards || []).find((c) => c.id === cardId);
+                  if ((target?.isLibraryCard || target?.originSetId === '__library__') && target?.lemmaId) {
+                    const previousStarred = Boolean(target.isStarred);
+                    const nextStarred = !previousStarred;
+                    setActiveLibrarySet((prev) => prev ? {
+                      ...prev,
+                      cards: prev.cards.map((c) => c.id === cardId ? { ...c, isStarred: nextStarred } : c),
+                    } : prev);
+                    const starUserId = String(currentUser?.id ?? 'guest');
+                    toggleLemmaStar({
+                      userId: starUserId,
+                      lemmaId: target.lemmaId,
+                      starred: nextStarred,
+                    }).catch(() => {
+                      toggleLemmaStar({ userId: starUserId, lemmaId: target.lemmaId, starred: previousStarred }).catch(() => {});
                       setActiveLibrarySet((prev) => prev ? {
                         ...prev,
-                        cards: prev.cards.map((c) => c.id === cardId ? { ...c, isStarred: nextStarred } : c),
+                        cards: prev.cards.map((c) => c.id === cardId ? { ...c, isStarred: previousStarred } : c),
                       } : prev);
-                    }
+                      toast('Không thể cập nhật dấu sao. Vui lòng thử lại.', { type: 'error' });
+                    });
                     return;
                   }
                   handleToggleStar(cardId);

@@ -368,3 +368,32 @@ def test_revert_lemma_progress_undo_resets_to_new_or_prior_stage(lib_client):
     )
     assert r_restore.status_code == 200
     assert r_restore.json()["srs"]["stage"] == 2
+
+
+def test_revert_progress_validates_strict_srs_and_deduplicates_op(lib_client):
+    client = lib_client["client"]
+    headers = lib_client["user_headers"]
+    for previous_srs in (
+        {"stage": "abc"}, {"stage": True}, {"stage": 7},
+        {"dueDate": "not-a-date"}, {"dueDate": "2026-02-30"},
+    ):
+        response = client.put("/api/library/progress/budget%23n", headers=headers, json={"previous_srs": previous_srs})
+        assert response.status_code == 422, previous_srs
+
+    first = client.put("/api/library/progress/budget%23n", headers=headers, json={
+        "client_op_id": "revert-once",
+        "previous_srs": {"stage": 1, "state": "learning", "dueDate": vn_today_str()},
+    })
+    assert first.status_code == 200
+    newer = client.post("/api/library/progress/delta", headers=headers, json={
+        "ops": [{"client_op_id": str(uuid.uuid4()), "lemma_id": "budget#n", "is_known": True, "client_studied_date": vn_today_str()}],
+    })
+    assert newer.status_code == 200
+    newer_stage = newer.json()["progress"]["budget#n"]["stage"]
+    assert newer_stage > 1
+    duplicate = client.put("/api/library/progress/budget%23n", headers=headers, json={
+        "client_op_id": "revert-once", "previous_srs": None,
+    })
+    assert duplicate.status_code == 200
+    assert duplicate.json()["deduped"] is True
+    assert duplicate.json()["srs"]["stage"] == newer_stage
