@@ -10,12 +10,14 @@ function resolvePath(rel) {
   return path.resolve(process.cwd(), rel);
 }
 
-test('Guard /home: index.html checks localStorage, preserves invite & returnUrl, and skips root path', () => {
+test('Guard /home: index.html allows guest catalog browsing on /home while gating invite, my-sets, and open_set', () => {
   const indexPath = resolvePath('index.html');
   const indexHtml = fs.readFileSync(indexPath, 'utf8');
   assert.match(indexHtml, /localStorage\.getItem\(['"]quizfast_token_v1['"]\)/);
   assert.match(indexHtml, /localStorage\.getItem\(['"]quizfast_user_v1['"]\)/);
   assert.match(indexHtml, /pathname === '\/'/);
+  assert.match(indexHtml, /pathname === '\/home' && !needsAuthOnHome/);
+  assert.match(indexHtml, /tab === 'my-sets'/);
   assert.match(indexHtml, /params\.get\(['"]invite['"]\)/);
   assert.match(indexHtml, /auth=register&invite=/);
   assert.match(indexHtml, /window\.location\.replace\(['"]\/\?auth=login['"]\)/);
