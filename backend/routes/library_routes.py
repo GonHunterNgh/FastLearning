@@ -18,6 +18,7 @@ import config
 from auth import get_admin_user, get_current_approved_user, get_optional_user
 from database import get_db
 from models import (
+    Folder,
     LibraryProgressOp,
     LibraryRevertOp,
     LibrarySet,
@@ -138,10 +139,10 @@ def _compute_user_set_stats(
     for set_id, stage, state, due_date, last_reviewed in rows:
         entry = stats.setdefault(set_id, {"learnedCount": 0, "masteredCount": 0, "reviewDueCount": 0})
         st_num = int(stage or 0)
-        if st_num > 0 or last_reviewed:
+        if st_num > 0:
             entry["learnedCount"] += 1
-            if due_date and str(due_date)[:10] <= today_str:
-                entry["reviewDueCount"] += 1
+        if (st_num > 0 or last_reviewed) and due_date and str(due_date)[:10] <= today_str:
+            entry["reviewDueCount"] += 1
         if st_num >= 5 or state == "mastered":
             entry["masteredCount"] += 1
     return stats
@@ -233,6 +234,29 @@ def get_library_manifest(
         or 0
     )
 
+    essential_set_ids = [s.id for s in published_sets if s.track == "essential_1000"]
+    topic_counts: Dict[str, int] = defaultdict(int)
+    if essential_set_ids:
+        ess_lemma_ids = [
+            r[0]
+            for r in db.query(LibrarySetItem.lemma_id)
+            .filter(LibrarySetItem.set_id.in_(essential_set_ids))
+            .distinct()
+            .all()
+        ]
+        if ess_lemma_ids:
+            for (raw_tags,) in (
+                db.query(WordBankLemma.topic_tags)
+                .filter(WordBankLemma.lemma_id.in_(ess_lemma_ids), WordBankLemma.status == "published")
+                .all()
+            ):
+                for tag in _parse_json_list(raw_tags):
+                    topic_counts[tag] += 1
+    essential_topics_out = [
+        {**t, "lemmaCount": topic_counts.get(t["id"], 0)}
+        for t in ESSENTIAL_1000_TOPICS
+    ]
+
     payload = {
         "enabled": True,
         "authenticated": current_user is not None,
@@ -240,7 +264,7 @@ def get_library_manifest(
         "totalPublishedSets": len(serialized_sets),
         "totalPublishedLemmas": int(total_published_lemmas),
         "tracks": tracks_out,
-        "essentialTopics": ESSENTIAL_1000_TOPICS,
+        "essentialTopics": essential_topics_out,
         "ieltsTopics": IELTS_TOPICS,
         "toeicUnits": TOEIC_UNITS,
         "sets": serialized_sets,
@@ -582,25 +606,53 @@ def enroll_library_set(
     if not lib_set:
         raise HTTPException(status_code=404, detail="Không tìm thấy bộ từ trong thư viện.")
 
+    if payload and payload.folder_id:
+        owned_folder = (
+            db.query(Folder.id)
+            .filter(Folder.id == payload.folder_id, Folder.user_id == current_user.id)
+            .first()
+        )
+        if owned_folder is None:
+            raise HTTPException(status_code=400, detail="Thư mục không hợp lệ hoặc không thuộc tài khoản của bạn.")
+
+    max_pos = max(0, int(lib_set.lemma_count or 1) - 1)
+    clamped_pos = (
+        min(payload.last_position, max_pos)
+        if (payload and payload.last_position is not None)
+        else None
+    )
+
     now = utcnow()
     enrollment = db.get(UserLibraryEnrollment, (current_user.id, set_id))
     if enrollment is None:
-        enrollment = UserLibraryEnrollment(
+        new_enr = UserLibraryEnrollment(
             user_id=current_user.id,
             set_id=set_id,
             folder_id=payload.folder_id if payload else None,
-            last_position=payload.last_position if (payload and payload.last_position is not None) else 0,
+            last_position=clamped_pos if clamped_pos is not None else 0,
             enrolled_at=now,
             last_studied_at=now,
         )
-        db.add(enrollment)
+        try:
+            with db.begin_nested():
+                db.add(new_enr)
+                db.flush()
+            enrollment = new_enr
+        except IntegrityError:
+            enrollment = db.get(UserLibraryEnrollment, (current_user.id, set_id))
+            if enrollment is not None:
+                enrollment.last_studied_at = now
+                if payload and payload.folder_id is not None:
+                    enrollment.folder_id = payload.folder_id
+                if clamped_pos is not None:
+                    enrollment.last_position = clamped_pos
     else:
         enrollment.last_studied_at = now
         if payload:
             if payload.folder_id is not None:
                 enrollment.folder_id = payload.folder_id
-            if payload.last_position is not None:
-                enrollment.last_position = payload.last_position
+            if clamped_pos is not None:
+                enrollment.last_position = clamped_pos
     db.commit()
     return {
         "ok": True,
@@ -635,6 +687,7 @@ class LemmaProgressDeltaRequest(BaseModel):
     ops: List[LemmaProgressOpIn] = Field(default_factory=list)
     set_id: Optional[str] = None
     last_position: Optional[int] = Field(default=None, ge=0)
+    set_positions: Optional[Dict[str, int]] = None
 
 
 @router.post("/progress/delta")
@@ -779,12 +832,22 @@ def sync_lemma_progress_delta(
         acked_op_ids.append(client_op_id)
         updated_progress[op.lemma_id] = to_camel_srs(row, fallback_today=vn_today)
 
+    positions_to_update: Dict[str, Optional[int]] = {}
+    if payload.set_positions:
+        for sid, pos_val in payload.set_positions.items():
+            if sid:
+                positions_to_update[str(sid)] = max(0, int(pos_val)) if isinstance(pos_val, int) else None
     if payload.set_id:
-        enr = db.get(UserLibraryEnrollment, (current_user.id, payload.set_id))
+        positions_to_update[payload.set_id] = payload.last_position
+
+    for sid, pos_val in positions_to_update.items():
+        enr = db.get(UserLibraryEnrollment, (current_user.id, sid))
         if enr is not None:
             enr.last_studied_at = now
-            if payload.last_position is not None:
-                enr.last_position = payload.last_position
+            if pos_val is not None:
+                lib_s = db.get(LibrarySet, sid)
+                max_p = max(0, int(lib_s.lemma_count or 1) - 1) if lib_s else pos_val
+                enr.last_position = min(pos_val, max_p)
 
     db.commit()
     return {

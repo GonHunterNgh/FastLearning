@@ -10,6 +10,9 @@ import {
   resolveLibrarySetForStudy,
   recordLemmaReview,
   flushLemmaProgressQueue,
+  toggleLemmaStar,
+  getCachedLemmaStars,
+  clearLibraryUserCache,
   getPendingQueueSize,
   getCachedLemmaProgressMap,
   fetchLibrarySetDetail,
@@ -217,7 +220,6 @@ test('StudySession: due scope works on a library set and undoLastAnswer reverts 
   assert.ok(putCalledWith && putCalledWith.body.previous_srs === null, 'Undo online must call PUT /api/library/progress/{lemma_id}');
 });
 
-
 test('StudySession: global due sync and reload retain enrolled library cards, queue order, and two-flag state', () => {
   const today = '2026-11-28';
   const librarySet = {
@@ -352,4 +354,29 @@ test('libraryStore: undoing the second rating removes only op2 and retains op1',
   assert.deepEqual(sent[0].body.ops.map((op) => op.client_op_id), ['op1']);
   assert.match(sent[1].url, /\/api\/library\/progress\/twice$/);
   assert.equal(await getPendingQueueSize('u-twice'), 0);
+});
+
+test('libraryStore: toggleLemmaStar rolls back on server failure and clearLibraryUserCache wipes user data', async () => {
+  resetLibraryStoreMemoryForTests();
+  installMockBrowser({
+    online: true,
+    token: 'tok-123',
+    fetchImpl: async () => ({ ok: false, status: 500, json: async () => ({}) }),
+  });
+
+  await assert.rejects(
+    () => toggleLemmaStar({ userId: 'u99', lemmaId: 'contract__n', starred: true }),
+    /HTTP 500/
+  );
+  const starsAfterFail = await getCachedLemmaStars('u99');
+  assert.equal(starsAfterFail.has('contract__n'), false, 'Failed star PUT must roll back local star');
+
+  // Record offline review then clear cache on logout
+  installMockBrowser({ online: false, token: 'tok-123' });
+  await recordLemmaReview({ userId: 'u99', lemmaId: 'contract__n', isKnown: true, todayStr: '2026-11-28', setId: 'lib-1', lastPosition: 4 });
+  assert.equal(await getPendingQueueSize('u99'), 1);
+
+  await clearLibraryUserCache('u99');
+  assert.equal(await getPendingQueueSize('u99'), 0, 'clearLibraryUserCache must wipe pending queue ops');
+  assert.deepEqual(await getCachedLemmaProgressMap('u99'), {}, 'clearLibraryUserCache must wipe progress map');
 });

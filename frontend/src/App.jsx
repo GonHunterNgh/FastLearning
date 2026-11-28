@@ -37,7 +37,7 @@ import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { kokoroClient } from './services/kokoroClient';
 import { getSRSStats, isCardDue, getDueCards, getDailyStudyPlan } from './services/srsEngine';
 import { getStreakData } from './services/streakService';
-import { toggleLemmaStar, flushLemmaProgressQueue } from './services/libraryStore';
+import { toggleLemmaStar, clearLibraryUserCache } from './services/libraryStore';
 import { assignSetToFolder, migrateAndEnsureFolders } from './services/exportFolderEngine';
 import { ArrowLeft, LogOut } from 'lucide-react';
 import ErrorBoundary, {
@@ -490,7 +490,12 @@ export default function App() {
     try {
       sessionStorage.setItem('explicit_logged_out', 'true');
       sessionStorage.removeItem('quizfast_in_study_view_v1');
+      sessionStorage.removeItem('quizfast_active_library_set_id_v1');
     } catch {}
+    if (capturedUserId != null) {
+      clearLibraryUserCache(String(capturedUserId)).catch(() => {});
+    }
+    setActiveLibrarySet(null);
     clearAuthSession();
     setCurrentUser(null);
     setPendingUsersCount(0);
@@ -2097,12 +2102,11 @@ export default function App() {
                       lemmaId: target.lemmaId,
                       starred: nextStarred,
                     }).catch(() => {
-                      toggleLemmaStar({ userId: starUserId, lemmaId: target.lemmaId, starred: previousStarred }).catch(() => {});
                       setActiveLibrarySet((prev) => prev ? {
                         ...prev,
                         cards: prev.cards.map((c) => c.id === cardId ? { ...c, isStarred: previousStarred } : c),
                       } : prev);
-                      toast('Không thể cập nhật dấu sao. Vui lòng thử lại.', { type: 'error' });
+                      toast('Không lưu được đánh dấu sao lên máy chủ.', { type: 'error' });
                     });
                     return;
                   }

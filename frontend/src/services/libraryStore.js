@@ -249,8 +249,13 @@ export async function fetchLibrarySetDetail(setId, { userId = 'guest', expectedV
           progressMap[c.lemmaId] = c.srs;
           progChanged = true;
         }
-        if (c.isStarred && !starSet.has(c.lemmaId)) {
-          starSet.add(c.lemmaId);
+        if (c.isStarred) {
+          if (!starSet.has(c.lemmaId)) {
+            starSet.add(c.lemmaId);
+            starChanged = true;
+          }
+        } else if (starSet.has(c.lemmaId)) {
+          starSet.delete(c.lemmaId);
           starChanged = true;
         }
       }
@@ -348,10 +353,13 @@ export async function patchAdminLemma(lemmaId, patch) {
 export function resolveLibrarySetForStudy(setDetail, lemmaProgressMap = {}, lemmaStarSet = null) {
   if (!setDetail) return null;
   const stars = lemmaStarSet instanceof Set ? lemmaStarSet : new Set(lemmaStarSet || []);
+  const hasAuthoritativeStars = lemmaStarSet instanceof Set;
   const cards = (Array.isArray(setDetail.cards) ? setDetail.cards : []).map((card) => {
     const lid = card.lemmaId;
     const latestSrs = (lid && lemmaProgressMap[lid]) || card.srs;
-    const isStarred = lid ? (stars.has(lid) || Boolean(card.isStarred)) : Boolean(card.isStarred);
+    const isStarred = lid
+      ? (hasAuthoritativeStars ? stars.has(lid) : (stars.has(lid) || Boolean(card.isStarred)))
+      : Boolean(card.isStarred);
     return {
       ...card,
       id: card.id || `lib:${lid}`,
@@ -502,12 +510,19 @@ async function _flushOnce(uid) {
     const genSnap = new Map(progressGenByLemma);
     try {
       const lastOp = chunk[chunk.length - 1];
+      const setPositions = {};
+      for (const op of chunk) {
+        if (op.set_id) {
+          setPositions[op.set_id] = typeof op.last_position === 'number' ? op.last_position : 0;
+        }
+      }
       const res = await fetch('/api/library/progress/delta', {
         method: 'POST',
         headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           set_id: lastOp.set_id || null,
           last_position: lastOp.last_position,
+          set_positions: setPositions,
           ops: chunk.map((op) => ({
             client_op_id: op.client_op_id, lemma_id: op.lemma_id, is_known: op.is_known,
             client_studied_date: op.client_studied_date,
@@ -550,20 +565,58 @@ export async function flushLemmaProgressQueue(userId = 'guest') {
 
 export async function toggleLemmaStar({ userId = 'guest', lemmaId, starred }) {
   if (!lemmaId) return false;
-  const starSet = await getCachedLemmaStars(userId);
+  const uid = String(userId);
+  const starSet = await getCachedLemmaStars(uid);
+  const prevStarred = starSet.has(lemmaId);
   if (starred) starSet.add(lemmaId);
   else starSet.delete(lemmaId);
-  await saveCachedLemmaStars(userId, starSet);
-  notifyProgress({ userId, lemmaId, isStarred: Boolean(starred) });
+  await saveCachedLemmaStars(uid, starSet);
+  notifyProgress({ userId: uid, lemmaId, isStarred: Boolean(starred) });
 
-  if (userId !== 'guest' && getAuthToken()) {
-    await fetch(`/api/library/stars/${encodeURIComponent(lemmaId)}`, {
-      method: 'PUT',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ starred: Boolean(starred) }),
-    });
+  if (uid !== 'guest' && getAuthToken()) {
+    try {
+      const res = await fetch(`/api/library/stars/${encodeURIComponent(lemmaId)}`, {
+        method: 'PUT',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ starred: Boolean(starred) }),
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+    } catch (err) {
+      // Roll back optimistic local star if server write failed
+      const rollbackSet = await getCachedLemmaStars(uid);
+      if (prevStarred) rollbackSet.add(lemmaId);
+      else rollbackSet.delete(lemmaId);
+      await saveCachedLemmaStars(uid, rollbackSet);
+      notifyProgress({ userId: uid, lemmaId, isStarred: prevStarred });
+      throw err;
+    }
   }
   return Boolean(starred);
+}
+
+export async function clearLibraryUserCache(userId) {
+  if (!userId) return;
+  const uid = String(userId);
+  await Promise.all([
+    idbDelete(STORE_KV, `manifest:${uid}`),
+    idbDelete(STORE_KV, `progress:${uid}`),
+    idbDelete(STORE_KV, `stars:${uid}`),
+  ]);
+  const allSets = await idbGetAll(STORE_SETS);
+  const prefix = `${uid}:`;
+  for (const entry of allSets) {
+    if (typeof entry?.key === 'string' && entry.key.startsWith(prefix)) {
+      await idbDelete(STORE_SETS, entry.key);
+    }
+  }
+  const allOps = await idbGetAll(STORE_QUEUE);
+  for (const op of allOps) {
+    if (String(op?.user_id) === uid && op.client_op_id) {
+      await idbDelete(STORE_QUEUE, op.client_op_id);
+    }
+  }
 }
 
 export async function getPendingQueueSize(userId = 'guest') {
