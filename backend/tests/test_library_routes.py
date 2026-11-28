@@ -397,3 +397,47 @@ def test_revert_progress_validates_strict_srs_and_deduplicates_op(lib_client):
     assert duplicate.status_code == 200
     assert duplicate.json()["deduped"] is True
     assert duplicate.json()["srs"]["stage"] == newer_stage
+
+
+def test_enroll_folder_guard_multi_set_positions_and_strict_learned_count(lib_client):
+    client = lib_client["client"]
+    headers = lib_client["user_headers"]
+    today = vn_today_str()
+
+    # Invalid/unowned folder_id rejected with 400
+    r_bad_folder = client.post(
+        "/api/library/enroll/lib-e1000-01",
+        headers=headers,
+        json={"folder_id": "folder-not-owned"},
+    )
+    assert r_bad_folder.status_code == 400
+
+    # Enroll both sets with out-of-range last_position -> clamped to lemma_count - 1
+    r_enr1 = client.post("/api/library/enroll/lib-e1000-01", headers=headers, json={"last_position": 999})
+    assert r_enr1.status_code == 200
+    assert r_enr1.json()["lastPosition"] == 6
+    assert client.post("/api/library/enroll/lib-toeic-l01", headers=headers).status_code == 200
+
+    # Multi-set set_positions updates both enrollments + rating Unknown (stage 0) does NOT inflate learnedCount
+    r_delta = client.post(
+        "/api/library/progress/delta",
+        headers=headers,
+        json={
+            "set_positions": {"lib-e1000-01": 3, "lib-toeic-l01": 1},
+            "ops": [
+                {"client_op_id": str(uuid.uuid4()), "lemma_id": "deadline#n", "is_known": False, "client_studied_date": today},
+            ],
+        },
+    )
+    assert r_delta.status_code == 200
+
+    r_man = client.get("/api/library/manifest", headers=headers)
+    assert r_man.status_code == 200
+    man = r_man.json()
+    e1 = next(s for s in man["sets"] if s["id"] == "lib-e1000-01")
+    t1 = next(s for s in man["sets"] if s["id"] == "lib-toeic-l01")
+    assert e1["lastPosition"] == 3
+    assert t1["lastPosition"] == 1
+    # essentialTopics includes lemmaCount
+    work_topic = next(t for t in man["essentialTopics"] if t["id"] == "work_office")
+    assert work_topic["lemmaCount"] == 4

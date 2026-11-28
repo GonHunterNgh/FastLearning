@@ -325,6 +325,7 @@ export class StudySession {
           currentSrs: card.srs,
           setId: this.setId !== '__global_due__' ? this.setId : (card.setId || null),
           clientOpId,
+          lastPosition: this.reviewedCount,
         }).catch(() => {});
       }
       return;

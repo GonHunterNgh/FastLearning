@@ -60,9 +60,13 @@ export default function CatalogWorkspace({
 
   const [previewDetail, setPreviewDetail] = useState(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
+  const [forkingSetId, setForkingSetId] = useState(null);
 
   const loadManifest = useCallback(async (force = false) => {
-    setIsManifestLoading(true);
+    setManifest((prev) => {
+      if (!prev) setIsManifestLoading(true);
+      return prev;
+    });
     try {
       const data = await fetchLibraryManifest({ userId, forceRefresh: force });
       if (data) setManifest(data);
@@ -226,6 +230,8 @@ export default function CatalogWorkspace({
       if (onOpenAuth) onOpenAuth();
       return;
     }
+    if (forkingSetId) return;
+    setForkingSetId(setId);
     try {
       const res = await forkLibrarySet(setId);
       if (res?.set && onForkLibrarySet) {
@@ -235,6 +241,8 @@ export default function CatalogWorkspace({
       }
     } catch {
       toast('Không tạo được bản sao cá nhân.', { type: 'error' });
+    } finally {
+      setForkingSetId(null);
     }
   };
 
@@ -403,7 +411,7 @@ export default function CatalogWorkspace({
             <div>
               <h1 className="catalog-hero-title">Kho Từ Vựng Có Sẵn</h1>
               <p className="catalog-hero-sub">
-                Chọn bộ từ TOEIC, IELTS, 1000 &amp; 3000 từ thiết yếu và học ngay — tiến độ SRS tự động liên thông giữa mọi bộ từ.
+                Chọn bộ từ TOEIC, IELTS, 1000 &amp; 3000 từ thiết yếu và học ngay — lịch ôn ngắt quãng (SRS) tự động đồng bộ xuyên bộ, phân cấp theo khung CEFR (A1–C1).
               </p>
             </div>
             <div className="catalog-search-box">
@@ -554,7 +562,9 @@ export default function CatalogWorkspace({
                 <article key={tp.id} className="catalog-set-card">
                   <div className="catalog-card-top">
                     <span className="catalog-track-badge">1000 Thiết yếu</span>
-                    <span className="catalog-count-meta">{tp.en}</span>
+                    <span className="catalog-count-meta">
+                      {tp.lemmaCount > 0 ? `${tp.lemmaCount} từ · ${tp.en}` : tp.en}
+                    </span>
                   </div>
                   <h3 className="catalog-card-title">{tp.label}</h3>
                   <p className="catalog-card-desc">Tổng hợp các từ vựng thuộc chủ đề {tp.label} trong 1.000 từ thông dụng nhất.</p>
@@ -630,6 +640,7 @@ export default function CatalogWorkspace({
         setDetail={previewDetail}
         isLoading={isPreviewLoading}
         isGuest={isGuest}
+        isForking={Boolean(forkingSetId)}
         onClose={() => { setPreviewDetail(null); setIsPreviewLoading(false); }}
         onStartStudy={handleStartStudy}
         onForkSet={handleFork}
