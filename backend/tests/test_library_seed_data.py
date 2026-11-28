@@ -67,39 +67,45 @@ def test_essential_1000_structure_and_16_topics():
         assert len(matched) > 0, f"Essential 1000 topic {tid} has 0 words"
 
 
-def test_cross_set_overlap_and_tracks_when_present():
+def test_cross_set_overlap_and_all_six_tracks_unconditional():
     bank, sets = _load_seed()
+    assert len(bank) == 5586
+    assert len(sets) == 355
+
     tracks = {s["track"] for s in sets}
+    assert tracks == {
+        "essential_1000",
+        "toeic_lesson",
+        "toeic_core",
+        "essential_3000",
+        "academic_nawl",
+        "ielts_topic",
+    }
 
-    if "toeic_lesson" in tracks:
-        tl = [s for s in sets if s["track"] == "toeic_lesson"]
-        assert len(tl) == len(TOEIC_LESSONS) == 50
-        assert all(len(s["lemma_ids"]) == 12 for s in tl)
+    tl = [s for s in sets if s["track"] == "toeic_lesson"]
+    assert len(tl) == len(TOEIC_LESSONS) == 50
+    assert all(len(s["lemma_ids"]) == 12 for s in tl)
 
-    if "toeic_core" in tracks:
-        tc = [s for s in sets if s["track"] == "toeic_core"]
-        assert len(tc) >= 38
-        tc_lids = {lid for s in tc for lid in s["lemma_ids"]}
-        assert len(tc_lids) >= 1150
+    tc = [s for s in sets if s["track"] == "toeic_core"]
+    assert len(tc) == 42
+    tc_lids = {lid for s in tc for lid in s["lemma_ids"]}
+    assert len(tc_lids) >= 1200
 
-    if "essential_3000" in tracks:
-        e1000_lids = {lid for s in sets if s["track"] == "essential_1000" for lid in s["lemma_ids"]}
-        e3000 = [s for s in sets if s["track"] == "essential_3000"]
-        e3000_lids = {lid for s in e3000 for lid in s["lemma_ids"]}
-        assert len(e3000) == 94
-        assert len(e3000_lids) >= 2800
-        # Exact cross-set lemma_id reuse between 1000 Essential and 3000 Essential
-        assert e1000_lids.issubset(e3000_lids)
+    e1000_lids = {lid for s in sets if s["track"] == "essential_1000" for lid in s["lemma_ids"]}
+    e3000 = [s for s in sets if s["track"] == "essential_3000"]
+    e3000_lids = {lid for s in e3000 for lid in s["lemma_ids"]}
+    assert len(e3000) == 94
+    assert len(e3000_lids) == 2809
+    # Exact cross-set lemma_id reuse between 1000 Essential and 3000 Essential
+    assert e1000_lids.issubset(e3000_lids)
 
-    if "academic_nawl" in tracks:
-        nawl = [s for s in sets if s["track"] == "academic_nawl"]
-        assert len(nawl) >= 32
-        nawl_lids = {lid for s in nawl for lid in s["lemma_ids"]}
-        assert len(nawl_lids) >= 950
+    nawl = [s for s in sets if s["track"] == "academic_nawl"]
+    assert len(nawl) == 33
+    nawl_lids = {lid for s in nawl for lid in s["lemma_ids"]}
+    assert len(nawl_lids) >= 960
 
-    if "ielts_topic" in tracks:
-        ielts = [s for s in sets if s["track"] == "ielts_topic"]
-        assert len(ielts) >= 72
-        covered_topics = {s["topic_tag"] for s in ielts}
-        expected_topics = {t["id"] for t in IELTS_TOPICS}
-        assert expected_topics.issubset(covered_topics)
+    ielts = [s for s in sets if s["track"] == "ielts_topic"]
+    assert len(ielts) == 96
+    covered_topics = {s["topic_tag"] for s in ielts}
+    expected_topics = {t["id"] for t in IELTS_TOPICS}
+    assert expected_topics == covered_topics

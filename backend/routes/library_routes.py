@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import config
@@ -671,6 +672,24 @@ def sync_lemma_progress_delta(
             acked_op_ids.append(client_op_id)
             continue
 
+        # Reserve client_op_id first inside a savepoint so concurrent duplicate ops never 500 the batch
+        try:
+            with db.begin_nested():
+                db.add(
+                    LibraryProgressOp(
+                        user_id=current_user.id,
+                        client_op_id=client_op_id,
+                        lemma_id=op.lemma_id,
+                        studied_date=effective_date,
+                        is_known=op.is_known,
+                        created_at=now,
+                    )
+                )
+                db.flush()
+        except IntegrityError:
+            acked_op_ids.append(client_op_id)
+            continue
+
         row = progress_rows.get(op.lemma_id)
         current_srs = to_camel_srs(row, fallback_today=effective_date) if row is not None else None
         next_srs = calculate_next_review_ipu(current_srs, op.is_known, effective_date)
@@ -701,16 +720,6 @@ def sync_lemma_progress_delta(
             row.last_reviewed_date = max(prev_rev, new_rev)
             row.updated_at = now
 
-        db.add(
-            LibraryProgressOp(
-                user_id=current_user.id,
-                client_op_id=client_op_id,
-                lemma_id=op.lemma_id,
-                studied_date=effective_date,
-                is_known=op.is_known,
-                created_at=now,
-            )
-        )
         acked_op_ids.append(client_op_id)
         updated_progress[op.lemma_id] = to_camel_srs(row, fallback_today=vn_today)
 
@@ -788,6 +797,7 @@ def fork_library_set_to_personal(
         cards.append(
             {
                 "id": f"c-fork-{idx}-{lemma.lemma_id}",
+                "lemmaId": lemma.lemma_id,
                 "term": f"{lemma.word} ({lemma.pos})" if lemma.pos else lemma.word,
                 "ipa": lemma.ipa or lemma.ipa_us or "",
                 "definition": lemma.meaning_vi or lemma.meaning_en or "",
@@ -896,6 +906,7 @@ def admin_update_lemma(
     if lemma is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy mục từ.")
 
+    status_changed = payload.status is not None and lemma.status != payload.status
     changed = False
     for field in ("ipa", "meaning_en", "meaning_vi", "example_en", "example_vi", "cefr", "status"):
         val = getattr(payload, field)
@@ -904,8 +915,33 @@ def admin_update_lemma(
             changed = True
 
     if changed:
+        now = utcnow()
         lemma.content_version = int(lemma.content_version or 1) + 1
-        lemma.updated_at = utcnow()
+        lemma.updated_at = now
+        if status_changed:
+            db.flush()
+            affected_set_ids = [
+                r[0]
+                for r in db.query(LibrarySetItem.set_id)
+                .filter(LibrarySetItem.lemma_id == lemma.lemma_id)
+                .distinct()
+                .all()
+            ]
+            for sid in affected_set_ids:
+                pub_count = (
+                    db.query(func.count(LibrarySetItem.lemma_id))
+                    .join(WordBankLemma, WordBankLemma.lemma_id == LibrarySetItem.lemma_id)
+                    .filter(
+                        LibrarySetItem.set_id == sid,
+                        WordBankLemma.status == "published",
+                    )
+                    .scalar()
+                    or 0
+                )
+                lib_set = db.get(LibrarySet, sid)
+                if lib_set is not None and int(lib_set.lemma_count or 0) != int(pub_count):
+                    lib_set.lemma_count = int(pub_count)
+                    lib_set.updated_at = now
         db.commit()
 
     return {
