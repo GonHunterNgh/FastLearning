@@ -701,5 +701,48 @@ test('restoredSetIds: sent in matching chunk, offline queue persists it, and ski
   assert.deepEqual(syncUserData.peekRestoreIntent(404), { restoredSetIds: ['s-13'] });
 });
 
+test('409 conflict recovery preserves persisted localStorage restore intent after reload on optionless sync', async () => {
+  setAuthSession('tok-409', { id: 'audit-409', username: 'u409' });
+  store.set('quizfast_pending_restored_sets__audit-409', JSON.stringify(['s-restore']));
+
+  const restoredSet = { id: 's-restore', title: 'Restored set', cards: [] };
+  const deltaBodies = [];
+  let dataFetches = 0;
+
+  globalThis.fetch = async (url, opts = {}) => {
+    if (url === '/api/sync/data') {
+      dataFetches += 1;
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: async () =>
+          dataFetches === 1
+            ? { sets: [restoredSet], folders: [], setRevisions: { 's-restore': 'rev-1' } }
+            : { sets: [], folders: [], setRevisions: {} },
+      };
+    }
+    if (url === '/api/sync/delta') {
+      deltaBodies.push(JSON.parse(opts.body));
+      if (deltaBodies.length === 1) {
+        return { ok: false, status: 409 };
+      }
+      return { ok: true, status: 200, json: async () => ({ success: true, skipped_tombstoned_set_ids: [] }) };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+
+  await fetchUserData();
+  const result = await syncUserData([restoredSet], [], { immediate: true });
+
+  assert.equal(deltaBodies.length, 2);
+  assert.deepEqual(deltaBodies[0].restored_set_ids, ['s-restore']);
+  assert.deepEqual(deltaBodies[1].sets.map((s) => s.id), ['s-restore']);
+  assert.deepEqual(deltaBodies[1].restored_set_ids, ['s-restore']);
+  assert.equal(result.success, true);
+  assert.deepEqual(result.payload.sets.map((s) => s.id), ['s-restore']);
+  assert.equal(syncUserData.peekRestoreIntent('audit-409'), undefined);
+});
+
 
 

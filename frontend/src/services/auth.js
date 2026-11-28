@@ -750,7 +750,14 @@ async function doExecuteSingleSync(payload, options = {}) {
             (pendingSyncPayload.folders && pendingSyncPayload.folders.length > 0) ||
             (!payload.sets?.length && !payload.folders?.length));
         const pendingOpts = extractSyncOptions(pendingSyncOptions);
-        const mergedRestoredSetIds = [...new Set([...syncOptsSnapshot.restoredSetIds, ...pendingOpts.restoredSetIds])];
+        const mergedDeletedSetIds = [...new Set([...syncOptsSnapshot.deletedSetIds, ...pendingOpts.deletedSetIds])];
+        const mergedDeletedSetIdSet = new Set(mergedDeletedSetIds);
+        const persistedRestoreIdsAt409 = readPersistedRestoreIds(requestOwnerId);
+        const mergedRestoredSetIds = [...new Set([
+          ...syncOptsSnapshot.restoredSetIds,
+          ...pendingOpts.restoredSetIds,
+          ...persistedRestoreIdsAt409,
+        ])].filter((id) => !mergedDeletedSetIdSet.has(id));
         const mergedRestoredFolderIds = [...new Set([...syncOptsSnapshot.restoredFolderIds, ...pendingOpts.restoredFolderIds])];
         const localToMerge = hasRealPending ? pendingSyncPayload : payload;
         const merged = mergeCloudChanges(syncSnapshot, localToMerge, remote, {
@@ -778,7 +785,7 @@ async function doExecuteSingleSync(payload, options = {}) {
           ...pendingSyncOptions,
           restoredSetIds: mergedRestoredSetIds,
           restoredFolderIds: mergedRestoredFolderIds,
-          deletedSetIds: [...new Set([...syncOptsSnapshot.deletedSetIds, ...pendingOpts.deletedSetIds])],
+          deletedSetIds: mergedDeletedSetIds,
           deletedFolderIds: [...new Set([...syncOptsSnapshot.deletedFolderIds, ...pendingOpts.deletedFolderIds])],
           mergedRetry: true,
         };
