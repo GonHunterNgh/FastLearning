@@ -1,0 +1,233 @@
+{
+  "the": {
+    "pos": "det",
+    "meaning_en": "The definite article used before a noun to identify a specific person or thing.",
+    "meaning_vi": "Mạo từ xác định, dùng trước danh từ để chỉ người hoặc vật cụ thể.",
+    "example_en": "Please close the door before you leave the room.",
+    "example_vi": "Vui lòng đóng cửa trước khi bạn rời khỏi phòng."
+  },
+  "be": {
+    "pos": "v",
+    "meaning_en": "To exist or have a particular identity, quality, or state; also used as an auxiliary verb.",
+    "meaning_vi": "Là, ở hoặc tồn tại; cũng được dùng làm trợ động từ.",
+    "example_en": "Please be quiet while the baby is asleep.",
+    "example_vi": "Vui lòng giữ yên lặng khi em bé đang ngủ."
+  },
+  "of": {
+    "pos": "prep",
+    "meaning_en": "A preposition showing a relationship such as possession, part, origin, or connection.",
+    "meaning_vi": "Giới từ chỉ quan hệ sở hữu, thành phần, nguồn gốc hoặc liên hệ.",
+    "example_en": "A cup of tea will warm you on a cold day.",
+    "example_vi": "Một tách trà sẽ giúp bạn ấm lên trong ngày lạnh."
+  },
+  "to": {
+    "pos": "prep",
+    "meaning_en": "A preposition of direction or destination; it also marks the infinitive form of a verb.",
+    "meaning_vi": "Giới từ chỉ hướng hoặc đích đến; cũng đứng trước động từ nguyên mẫu.",
+    "example_en": "I want to visit my sister this weekend.",
+    "example_vi": "Tôi muốn đến thăm chị gái vào cuối tuần này."
+  },
+  "a": {
+    "pos": "det",
+    "meaning_en": "The indefinite article used before a singular count noun that is not specifically identified.",
+    "meaning_vi": "Mạo từ không xác định, dùng trước danh từ đếm được số ít chưa xác định.",
+    "example_en": "She bought a notebook for her English class.",
+    "example_vi": "Cô ấy mua một quyển vở cho lớp tiếng Anh."
+  },
+  "have": {
+    "pos": "v",
+    "meaning_en": "To own, hold, or experience something; also used to form perfect verb tenses.",
+    "meaning_vi": "Có, sở hữu hoặc trải qua; cũng được dùng làm trợ động từ trong các thì hoàn thành.",
+    "example_en": "We have enough time to catch the next bus.",
+    "example_vi": "Chúng ta có đủ thời gian để kịp chuyến xe buýt tiếp theo."
+  },
+  "you": {
+    "pos": "pron",
+    "meaning_en": "The pronoun used to refer to the person or people being addressed.",
+    "meaning_vi": "Đại từ ngôi thứ hai, chỉ người đang được nói chuyện cùng.",
+    "example_en": "You can borrow my umbrella if it starts to rain.",
+    "example_vi": "Bạn có thể mượn ô của tôi nếu trời bắt đầu mưa."
+  },
+  "he": {
+    "pos": "pron",
+    "meaning_en": "A pronoun referring to a male person or animal already mentioned or understood.",
+    "meaning_vi": "Đại từ chỉ một người hoặc con vật giống đực đã được nhắc đến.",
+    "example_en": "He is waiting for us outside the station.",
+    "example_vi": "Anh ấy đang đợi chúng tôi bên ngoài nhà ga."
+  },
+  "for": {
+    "pos": "prep",
+    "meaning_en": "A preposition showing purpose, intended recipient, benefit, or duration.",
+    "meaning_vi": "Giới từ chỉ mục đích, người nhận, lợi ích hoặc khoảng thời gian.",
+    "example_en": "I saved the last piece of cake for you.",
+    "example_vi": "Tôi để dành miếng bánh cuối cùng cho bạn."
+  },
+  "we": {
+    "pos": "pron",
+    "meaning_en": "The pronoun used by a speaker to refer to themself and at least one other person.",
+    "meaning_vi": "Đại từ ngôi thứ nhất số nhiều, chỉ người nói cùng ít nhất một người khác.",
+    "example_en": "We are meeting our friends after class.",
+    "example_vi": "Chúng tôi sẽ gặp bạn bè sau giờ học."
+  },
+  "this": {
+    "pos": "det",
+    "meaning_en": "A determiner used before a noun for a person or thing that is near or being identified.",
+    "meaning_vi": "Từ hạn định dùng trước danh từ để chỉ người hoặc vật ở gần hay đang được xác định.",
+    "example_en": "This book belongs to my younger sister.",
+    "example_vi": "Quyển sách này thuộc về em gái tôi."
+  },
+  "i": {
+    "pos": "pron",
+    "meaning_en": "The first-person singular pronoun used by a speaker to refer to themself; written with a capital I.",
+    "meaning_vi": "Đại từ ngôi thứ nhất số ít, chỉ người nói và luôn được viết hoa trong tiếng Anh.",
+    "example_en": "I walk to class every morning.",
+    "example_vi": "Tôi đi bộ đến lớp mỗi buổi sáng."
+  },
+  "do": {
+    "pos": "v",
+    "meaning_en": "To perform or complete an action; also used as an auxiliary verb in questions and negatives.",
+    "meaning_vi": "Làm hoặc hoàn thành một việc; cũng được dùng làm trợ động từ trong câu hỏi và câu phủ định.",
+    "example_en": "I do my homework after dinner.",
+    "example_vi": "Tôi làm bài tập về nhà sau bữa tối."
+  },
+  "at": {
+    "pos": "prep",
+    "meaning_en": "A preposition used to indicate a specific place, time, or point.",
+    "meaning_vi": "Giới từ chỉ một địa điểm, thời điểm hoặc điểm cụ thể.",
+    "example_en": "Meet me at the library at six o'clock.",
+    "example_vi": "Gặp tôi ở thư viện lúc sáu giờ nhé."
+  },
+  "she": {
+    "pos": "pron",
+    "meaning_en": "A pronoun referring to a female person or animal already mentioned or understood.",
+    "meaning_vi": "Đại từ chỉ một người hoặc con vật giống cái đã được nhắc đến.",
+    "example_en": "She left her keys on the kitchen table.",
+    "example_vi": "Cô ấy để chìa khóa trên bàn bếp."
+  },
+  "will": {
+    "pos": "v",
+    "meaning_en": "A modal auxiliary used to express a future event, intention, or willingness, followed by a base verb.",
+    "meaning_vi": "Trợ động từ khuyết thiếu diễn tả tương lai, ý định hoặc sự sẵn lòng; theo sau là động từ nguyên mẫu.",
+    "example_en": "I will call you when I arrive home.",
+    "example_vi": "Tôi sẽ gọi cho bạn khi về đến nhà."
+  },
+  "would": {
+    "pos": "v",
+    "meaning_en": "A modal auxiliary used for polite requests, imagined situations, or past habits.",
+    "meaning_vi": "Trợ động từ khuyết thiếu dùng trong lời đề nghị lịch sự, tình huống giả định hoặc thói quen trong quá khứ.",
+    "example_en": "Would you like some tea before we leave?",
+    "example_vi": "Bạn có muốn uống chút trà trước khi chúng ta đi không?"
+  },
+  "who": {
+    "pos": "pron",
+    "meaning_en": "An interrogative pronoun used to ask which person or people are involved.",
+    "meaning_vi": "Đại từ nghi vấn dùng để hỏi người nào hoặc những ai.",
+    "example_en": "Who left this jacket on the chair?",
+    "example_vi": "Ai đã để chiếc áo khoác này trên ghế?"
+  },
+  "not": {
+    "pos": "adv",
+    "meaning_en": "An adverb used to make a word, phrase, or sentence negative.",
+    "meaning_vi": "Trạng từ dùng để phủ định một từ, cụm từ hoặc câu.",
+    "example_en": "I do not know where she left her keys.",
+    "example_vi": "Tôi không biết cô ấy đã để chìa khóa ở đâu."
+  },
+  "what": {
+    "pos": "pron",
+    "meaning_en": "An interrogative pronoun used to ask about a thing, action, or information.",
+    "meaning_vi": "Đại từ nghi vấn dùng để hỏi về sự vật, hành động hoặc thông tin.",
+    "example_en": "What would you like for breakfast?",
+    "example_vi": "Bạn muốn ăn gì vào bữa sáng?"
+  },
+  "no": {
+    "pos": "det",
+    "meaning_en": "A determiner used before a noun to show that none of something is present or allowed.",
+    "meaning_vi": "Từ hạn định dùng trước danh từ để chỉ rằng không có hoặc không được phép có thứ gì.",
+    "example_en": "There is no milk left for breakfast.",
+    "example_vi": "Không còn sữa cho bữa sáng nữa."
+  },
+  "could": {
+    "pos": "v",
+    "meaning_en": "A modal auxiliary used to express past ability, possibility, or a polite request.",
+    "meaning_vi": "Trợ động từ khuyết thiếu diễn tả khả năng trong quá khứ, khả năng có thể xảy ra hoặc lời đề nghị lịch sự.",
+    "example_en": "Could you open the window, please?",
+    "example_vi": "Bạn có thể mở cửa sổ giúp tôi được không?"
+  },
+  "then": {
+    "pos": "adv",
+    "meaning_en": "An adverb meaning at that time, next, or as a consequence.",
+    "meaning_vi": "Trạng từ nghĩa là vào lúc đó, tiếp theo hoặc vì thế.",
+    "example_en": "We had dinner and then watched a film.",
+    "example_vi": "Chúng tôi ăn tối rồi sau đó xem một bộ phim."
+  },
+  "only": {
+    "pos": "adv",
+    "meaning_en": "An adverb meaning no more than, solely, or except for the stated person or thing.",
+    "meaning_vi": "Trạng từ nghĩa là chỉ, duy nhất hoặc không hơn mức được nêu.",
+    "example_en": "She only wanted a glass of water.",
+    "example_vi": "Cô ấy chỉ muốn một cốc nước."
+  },
+  "where": {
+    "pos": "adv",
+    "meaning_en": "An interrogative adverb used to ask about a place or location.",
+    "meaning_vi": "Trạng từ nghi vấn dùng để hỏi về địa điểm hoặc vị trí.",
+    "example_en": "Where did you leave the keys?",
+    "example_vi": "Bạn đã để chìa khóa ở đâu?"
+  },
+  "how": {
+    "pos": "adv",
+    "meaning_en": "An interrogative adverb used to ask about manner, condition, or degree.",
+    "meaning_vi": "Trạng từ nghi vấn dùng để hỏi về cách thức, tình trạng hoặc mức độ.",
+    "example_en": "How did you solve the puzzle so quickly?",
+    "example_vi": "Bạn đã giải câu đố nhanh như vậy bằng cách nào?"
+  },
+  "may": {
+    "pos": "v",
+    "meaning_en": "A modal auxiliary used to express possibility or permission.",
+    "meaning_vi": "Trợ động từ khuyết thiếu dùng để diễn tả khả năng có thể xảy ra hoặc sự cho phép.",
+    "example_en": "You may leave your bags at the front desk.",
+    "example_vi": "Bạn có thể để hành lý ở quầy lễ tân."
+  },
+  "here": {
+    "pos": "adv",
+    "meaning_en": "An adverb meaning in or at this place.",
+    "meaning_vi": "Trạng từ nghĩa là ở đây hoặc tại nơi này.",
+    "example_en": "Please wait here until the bus arrives.",
+    "example_vi": "Vui lòng đợi ở đây cho đến khi xe buýt đến."
+  },
+  "first": {
+    "pos": "adj",
+    "meaning_en": "Coming before all others in order, time, or position.",
+    "meaning_vi": "Đứng trước tất cả những thứ khác về thứ tự, thời gian hoặc vị trí.",
+    "example_en": "Our team finished in first place at the tournament.",
+    "example_vi": "Đội của chúng tôi về nhất trong giải đấu."
+  },
+  "well": {
+    "pos": "adv",
+    "meaning_en": "An adverb meaning in a good, correct, or satisfactory way.",
+    "meaning_vi": "Trạng từ nghĩa là tốt, đúng cách hoặc đạt yêu cầu.",
+    "example_en": "She speaks English well and practices every day.",
+    "example_vi": "Cô ấy nói tiếng Anh tốt và luyện tập mỗi ngày."
+  },
+  "while": {
+    "pos": "conj",
+    "meaning_en": "A conjunction meaning during the time that something else happens.",
+    "meaning_vi": "Liên từ nghĩa là trong khi một việc khác đang diễn ra.",
+    "example_en": "I listened to music while I cleaned the kitchen.",
+    "example_vi": "Tôi nghe nhạc trong khi dọn dẹp nhà bếp."
+  },
+  "might": {
+    "pos": "v",
+    "meaning_en": "A modal auxiliary used to express a possibility or a tentative suggestion.",
+    "meaning_vi": "Trợ động từ khuyết thiếu dùng để diễn tả khả năng có thể xảy ra hoặc một gợi ý dè dặt.",
+    "example_en": "It might rain this afternoon, so take an umbrella.",
+    "example_vi": "Chiều nay có thể trời sẽ mưa, vì vậy hãy mang theo ô."
+  },
+  "whether": {
+    "pos": "conj",
+    "meaning_en": "A conjunction introducing alternatives or an indirect yes-or-no question.",
+    "meaning_vi": "Liên từ mở đầu các lựa chọn hoặc câu hỏi gián tiếp có/không.",
+    "example_en": "I do not know whether the shop is open today.",
+    "example_vi": "Tôi không biết hôm nay cửa hàng có mở cửa hay không."
+  }
+}

@@ -18,6 +18,54 @@ from tools.vocab_pipeline.ingest_sources import compute_overlap_matrix
 from tools.vocab_pipeline.seed_library import seed_library_from_dir
 
 
+def test_curated_override_preserves_identity_and_non_content_metadata():
+    from tools.vocab_pipeline.curated_overrides import apply_curated_override
+
+    original = {
+        "lemma_id": "the__n",
+        "word": "the",
+        "pos": "n",
+        "meaning_en": "wrong cached sense",
+        "meaning_vi": "nghĩa sai",
+        "example_en": "Understanding the term 'the' helps you communicate clearly in everyday situations.",
+        "example_vi": "Ví dụ sai.",
+        "frequency_rank": 1,
+        "ipa": "/ðə/",
+        "list_tags": ["NGSL", "ESSENTIAL_1000"],
+        "topic_tags": ["core_actions_connectors"],
+        "source_attribution": {
+            "list_source": "NGSL 1.2",
+            "license": "CC BY-SA 4.0",
+            "en_source": "ECDICT (MIT)",
+            "vi_source": "QuizFast Original",
+        },
+    }
+    overrides = {
+        "the": {
+            "pos": "det",
+            "meaning_en": "The definite article used before a noun to identify a specific person or thing.",
+            "meaning_vi": "Mạo từ xác định, dùng trước danh từ để chỉ người hoặc vật cụ thể.",
+            "example_en": "Please close the door before you leave the room.",
+            "example_vi": "Vui lòng đóng cửa trước khi bạn rời khỏi phòng.",
+        }
+    }
+
+    updated = apply_curated_override(original, overrides)
+
+    assert updated["lemma_id"] == "the__n"
+    assert updated["pos"] == "det"
+    assert updated["meaning_vi"] == overrides["the"]["meaning_vi"]
+    assert updated["example_en"] == overrides["the"]["example_en"]
+    assert updated["frequency_rank"] == original["frequency_rank"]
+    assert updated["ipa"] == original["ipa"]
+    assert updated["list_tags"] == original["list_tags"]
+    assert updated["topic_tags"] == original["topic_tags"]
+    assert updated["source_attribution"]["list_source"] == "NGSL 1.2"
+    assert updated["source_attribution"]["license"] == "CC BY-SA 4.0"
+    assert updated["source_attribution"]["en_source"] == "QuizFast Original"
+    assert original["pos"] == "n"
+
+
 def test_validators_block_cjk_and_trademarks():
     assert contains_cjk("合同 contract") is True
     assert contains_cjk("hợp đồng (n)") is False
