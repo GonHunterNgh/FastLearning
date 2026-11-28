@@ -110,12 +110,17 @@ export default function CatalogWorkspace({
       return;
     }
     const timer = setTimeout(() => {
-      searchLibraryApi({ q, track: selectedTrack === 'all' ? '' : selectedTrack, limit: 20 })
+      searchLibraryApi({
+        q,
+        track: selectedTrack === 'all' ? '' : selectedTrack,
+        topic: selectedTrack === 'ielts_topic' && selectedIeltsTopic !== 'all' ? selectedIeltsTopic : '',
+        limit: 20,
+      })
         .then((res) => setLemmaHits(Array.isArray(res?.lemmas) ? res.lemmas : []))
         .catch(() => setLemmaHits([]));
     }, 280);
     return () => clearTimeout(timer);
-  }, [searchQuery, selectedTrack]);
+  }, [searchQuery, selectedTrack, selectedIeltsTopic]);
 
   const allCatalogSets = useMemo(() => (Array.isArray(manifest?.sets) ? manifest.sets : []), [manifest]);
   const enrolledSets = useMemo(() => allCatalogSets.filter((s) => s.isEnrolled), [allCatalogSets]);
@@ -488,16 +493,41 @@ export default function CatalogWorkspace({
             </div>
           )}
 
-          {/* Lemma Search Hits */}
+          {/* Lemma Search Hits — actionable links to containing set previews */}
           {lemmaHits.length > 0 && (
             <div className="catalog-lemma-hits">
-              <div className="catalog-lemma-hits-label">Từ vựng khớp trong kho ({lemmaHits.length}):</div>
+              <div className="catalog-lemma-hits-label">Từ vựng khớp trong kho ({lemmaHits.length}) — bấm để xem bộ từ chứa từ này:</div>
               <div className="catalog-lemma-chips">
-                {lemmaHits.slice(0, 10).map((lm) => (
-                  <span key={lm.lemmaId} className="catalog-lemma-chip">
-                    <strong>{lm.word}</strong> ({lm.pos}) — {lm.meaningVi}
-                  </span>
-                ))}
+                {lemmaHits.slice(0, 12).map((lm) => {
+                  const hitSets = Array.isArray(lm.sets) ? lm.sets : [];
+                  const primarySet = hitSets[0] || null;
+                  return (
+                    <div key={lm.lemmaId} className="catalog-lemma-chip">
+                      <button
+                        type="button"
+                        className="catalog-lemma-chip-btn"
+                        disabled={!primarySet}
+                        onClick={() => primarySet && handleOpenPreview(primarySet)}
+                      >
+                        <strong>{lm.word}</strong> ({lm.pos}) — {lm.meaningVi}
+                      </button>
+                      {hitSets.length > 0 && (
+                        <div className="catalog-lemma-set-links">
+                          {hitSets.slice(0, 2).map((s) => (
+                            <button
+                              key={s.id}
+                              type="button"
+                              className="catalog-lemma-set-tag"
+                              onClick={() => handleOpenPreview(s)}
+                            >
+                              {s.title} →
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -527,7 +557,9 @@ export default function CatalogWorkspace({
             <div className="catalog-empty-state">
               {allCatalogSets.length === 0
                 ? 'Kho từ vựng đang được nạp dữ liệu. Bạn vẫn có thể chuyển sang "Bộ từ của tôi" để tạo hoặc nhập từ Quizlet bình thường.'
-                : 'Không tìm thấy bộ từ nào khớp bộ lọc hiện tại.'}
+                : lemmaHits.length > 0
+                  ? 'Không có tiêu đề bộ từ trùng khớp trực tiếp — hãy bấm vào từ vựng khớp ở trên để mở xem trước bộ từ tương ứng.'
+                  : 'Không tìm thấy bộ từ nào khớp bộ lọc hiện tại.'}
             </div>
           ) : (
             <div className="catalog-grid">

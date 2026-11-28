@@ -108,4 +108,5 @@ test('Catalog UI components and AdminVocabReviewTab are reachable in main/admin 
   assert.ok(catalogSrc.includes('Bộ từ của tôi'), 'Must preserve My Sets tab');
   assert.ok(catalogSrc.includes('Nhập Quizlet / Sheet'), 'Must keep normal import workflow accessible');
   assert.ok(catalogSrc.includes('Xem thử 5 thẻ'), 'Must display 5-card guest preview CTA');
+  assert.ok(catalogSrc.includes('catalog-lemma-set-tag'), 'Lemma search hits must render clickable set preview links');
 });
