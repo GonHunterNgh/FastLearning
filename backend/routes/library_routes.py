@@ -8,7 +8,7 @@ import re
 import uuid
 from typing import Any, Dict, List, Optional, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, StrictInt, field_validator
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
@@ -166,6 +166,7 @@ def get_library_manifest(
 
     enrolled_map: Dict[str, UserLibraryEnrollment] = {}
     stats_by_set: Dict[str, Dict[str, int]] = {}
+    starred_lemma_ids: List[str] = []
     user_summary = {"totalLearnedLemmas": 0, "totalMasteredLemmas": 0}
 
     if current_user is not None:
@@ -176,6 +177,12 @@ def get_library_manifest(
             .all()
         )
         enrolled_map = {e.set_id: e for e in enrollments}
+        starred_lemma_ids = sorted(
+            r[0]
+            for r in db.query(UserLemmaStar.lemma_id)
+            .filter(UserLemmaStar.user_id == current_user.id)
+            .all()
+        )
         all_set_ids = [s.id for s in published_sets]
         stats_by_set = _compute_user_set_stats(db, current_user.id, all_set_ids, today_str)
         user_summary["totalLearnedLemmas"] = (
@@ -269,6 +276,7 @@ def get_library_manifest(
         "toeicUnits": TOEIC_UNITS,
         "sets": serialized_sets,
         "enrolledSetIds": [e.set_id for e in enrolled_map.values()],
+        "starredLemmaIds": starred_lemma_ids,
         "userSummary": user_summary,
     }
 
@@ -606,10 +614,16 @@ def enroll_library_set(
     if not lib_set:
         raise HTTPException(status_code=404, detail="Không tìm thấy bộ từ trong thư viện.")
 
-    if payload and payload.folder_id:
+    folder_provided = payload is not None and "folder_id" in payload.model_fields_set
+    norm_folder_id = (
+        (payload.folder_id.strip() or None)
+        if folder_provided and isinstance(payload.folder_id, str)
+        else None
+    )
+    if folder_provided and norm_folder_id is not None:
         owned_folder = (
             db.query(Folder.id)
-            .filter(Folder.id == payload.folder_id, Folder.user_id == current_user.id)
+            .filter(Folder.id == norm_folder_id, Folder.user_id == current_user.id)
             .first()
         )
         if owned_folder is None:
@@ -628,7 +642,7 @@ def enroll_library_set(
         new_enr = UserLibraryEnrollment(
             user_id=current_user.id,
             set_id=set_id,
-            folder_id=payload.folder_id if payload else None,
+            folder_id=norm_folder_id if folder_provided else None,
             last_position=clamped_pos if clamped_pos is not None else 0,
             enrolled_at=now,
             last_studied_at=now,
@@ -642,15 +656,15 @@ def enroll_library_set(
             enrollment = db.get(UserLibraryEnrollment, (current_user.id, set_id))
             if enrollment is not None:
                 enrollment.last_studied_at = now
-                if payload and payload.folder_id is not None:
-                    enrollment.folder_id = payload.folder_id
+                if folder_provided:
+                    enrollment.folder_id = norm_folder_id
                 if clamped_pos is not None:
                     enrollment.last_position = clamped_pos
     else:
         enrollment.last_studied_at = now
         if payload:
-            if payload.folder_id is not None:
-                enrollment.folder_id = payload.folder_id
+            if folder_provided:
+                enrollment.folder_id = norm_folder_id
             if clamped_pos is not None:
                 enrollment.last_position = clamped_pos
     db.commit()
@@ -658,6 +672,7 @@ def enroll_library_set(
         "ok": True,
         "setId": set_id,
         "isEnrolled": True,
+        "folderId": enrollment.folder_id,
         "lastPosition": int(enrollment.last_position or 0),
     }
 
@@ -687,7 +702,7 @@ class LemmaProgressDeltaRequest(BaseModel):
     ops: List[LemmaProgressOpIn] = Field(default_factory=list)
     set_id: Optional[str] = None
     last_position: Optional[int] = Field(default=None, ge=0)
-    set_positions: Optional[Dict[str, int]] = None
+    set_positions: Optional[Dict[str, Optional[int]]] = None
 
 
 @router.post("/progress/delta")
@@ -836,9 +851,16 @@ def sync_lemma_progress_delta(
     if payload.set_positions:
         for sid, pos_val in payload.set_positions.items():
             if sid:
-                positions_to_update[str(sid)] = max(0, int(pos_val)) if isinstance(pos_val, int) else None
+                positions_to_update[str(sid)] = (
+                    max(0, int(pos_val))
+                    if isinstance(pos_val, int) and not isinstance(pos_val, bool)
+                    else None
+                )
     if payload.set_id:
-        positions_to_update[payload.set_id] = payload.last_position
+        if payload.last_position is not None:
+            positions_to_update[payload.set_id] = payload.last_position
+        elif payload.set_id not in positions_to_update:
+            positions_to_update[payload.set_id] = None
 
     for sid, pos_val in positions_to_update.items():
         enr = db.get(UserLibraryEnrollment, (current_user.id, sid))
@@ -1003,6 +1025,7 @@ def toggle_lemma_star(
 @router.post("/sets/{set_id}/fork")
 def fork_library_set_to_personal(
     set_id: str,
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(get_current_approved_user),
     db: Session = Depends(get_db),
 ):
@@ -1016,6 +1039,35 @@ def fork_library_set_to_personal(
     if not lib_set:
         raise HTTPException(status_code=404, detail="Không tìm thấy bộ từ trong thư viện.")
 
+    idem_clean = None
+    if idempotency_key is not None:
+        idem_clean = idempotency_key.strip()
+        if len(idem_clean) > 128:
+            raise HTTPException(status_code=400, detail="Idempotency-Key quá dài (tối đa 128 ký tự).")
+
+    if idem_clean:
+        fork_digest = hashlib.sha256(
+            f"{current_user.id}:{set_id}:{idem_clean}".encode("utf-8")
+        ).hexdigest()[:16]
+        new_set_id = f"set-fork-{fork_digest}"
+    else:
+        new_set_id = f"set-fork-{uuid.uuid4().hex[:12]}"
+    if idem_clean:
+        existing = db.get(StudySet, (new_set_id, current_user.id))
+        if existing is not None:
+            cards = json.loads(existing.cards or "[]")
+            return {
+                "ok": True,
+                "set": {
+                    "id": existing.id,
+                    "title": existing.title,
+                    "description": existing.description,
+                    "createdAt": existing.created_at.isoformat() if existing.created_at else "",
+                    "cards": cards,
+                    "isShared": False,
+                },
+            }
+
     rows = (
         db.query(LibrarySetItem.position, WordBankLemma)
         .join(WordBankLemma, WordBankLemma.lemma_id == LibrarySetItem.lemma_id)
@@ -1024,7 +1076,6 @@ def fork_library_set_to_personal(
         .all()
     )
 
-    new_set_id = f"set-fork-{uuid.uuid4().hex[:12]}"
     cards = []
     for idx, (_, lemma) in enumerate(rows):
         cards.append(
@@ -1048,7 +1099,26 @@ def fork_library_set_to_personal(
         cards=json.dumps(cards, ensure_ascii=False),
         is_shared=False,
     )
-    db.add(personal_set)
+    try:
+        with db.begin_nested():
+            db.add(personal_set)
+            db.flush()
+    except IntegrityError:
+        existing = db.get(StudySet, (new_set_id, current_user.id))
+        if existing is None:
+            raise
+        cards = json.loads(existing.cards or "[]")
+        return {
+            "ok": True,
+            "set": {
+                "id": existing.id,
+                "title": existing.title,
+                "description": existing.description,
+                "createdAt": existing.created_at.isoformat() if existing.created_at else "",
+                "cards": cards,
+                "isShared": False,
+            },
+        }
     db.commit()
     return {
         "ok": True,

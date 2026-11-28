@@ -2,17 +2,20 @@ import json
 import uuid
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import create_engine, event
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
 
 import main as app_main
 from auth import create_access_token, hash_password
 from database import Base, get_db
 from models import (
+    Folder,
     LibrarySet,
     LibrarySetItem,
     StudySet,
     User,
+    UserLibraryEnrollment,
     UserLemmaProgress,
     WordBankLemma,
 )
@@ -260,6 +263,181 @@ def test_star_toggle_topic_view_fork_and_admin_version_bump(lib_client):
     r_attr = client.get("/api/library/attribution")
     assert r_attr.status_code == 200
     assert len(r_attr.json()["sources"]) >= 5
+
+
+def test_manifest_starred_lemma_ids_and_etag_follow_star_changes(lib_client):
+    client = lib_client["client"]
+    headers = lib_client["user_headers"]
+
+    guest_manifest = client.get("/api/library/manifest")
+    assert guest_manifest.status_code == 200
+    assert guest_manifest.json()["starredLemmaIds"] == []
+
+    first = client.get("/api/library/manifest", headers=headers)
+    assert first.status_code == 200
+    assert first.json()["starredLemmaIds"] == []
+    initial_etag = first.headers["etag"]
+
+    assert client.put("/api/library/stars/contract%23n", headers=headers, json={"starred": True}).status_code == 200
+    starred = client.get("/api/library/manifest", headers=headers)
+    assert starred.status_code == 200
+    assert starred.json()["starredLemmaIds"] == ["contract#n"]
+    assert starred.headers["etag"] != initial_etag
+
+    assert client.put("/api/library/stars/invoice%23n", headers=headers, json={"starred": True}).status_code == 200
+    both_starred = client.get("/api/library/manifest", headers=headers)
+    assert both_starred.json()["starredLemmaIds"] == ["contract#n", "invoice#n"]
+    both_etag = both_starred.headers["etag"]
+
+    assert client.put("/api/library/stars/contract%23n", headers=headers, json={"starred": False}).status_code == 200
+    unstarred = client.get("/api/library/manifest", headers=headers)
+    assert unstarred.json()["starredLemmaIds"] == ["invoice#n"]
+    assert unstarred.headers["etag"] != both_etag
+
+
+def test_enroll_normalizes_and_detaches_folder_only_when_provided(lib_client):
+    client = lib_client["client"]
+    headers = lib_client["user_headers"]
+    db = lib_client["SessionLocal"]()
+    owned_folder = Folder(id="folder-owned", user_id=lib_client["user_id"], name="Owned")
+    db.add(owned_folder)
+    db.commit()
+    db.close()
+
+    for raw_folder_id in ("", "   "):
+        response = client.post(
+            "/api/library/enroll/lib-e1000-01",
+            headers=headers,
+            json={"folder_id": raw_folder_id},
+        )
+        assert response.status_code == 200
+        assert response.json()["folderId"] is None
+
+    assigned = client.post(
+        "/api/library/enroll/lib-e1000-01",
+        headers=headers,
+        json={"folder_id": " folder-owned "},
+    )
+    assert assigned.status_code == 200
+    assert assigned.json()["folderId"] == "folder-owned"
+
+    omitted = client.post("/api/library/enroll/lib-e1000-01", headers=headers, json={})
+    assert omitted.status_code == 200
+    assert omitted.json()["folderId"] == "folder-owned"
+
+    cleared = client.post(
+        "/api/library/enroll/lib-e1000-01",
+        headers=headers,
+        json={"folder_id": None},
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["folderId"] is None
+
+
+def test_enroll_integrity_recovery_keeps_outer_transaction_usable(lib_client, monkeypatch):
+    client = lib_client["client"]
+    SessionLocal = lib_client["SessionLocal"]
+    triggered = {"flush": False, "recovery_row": False}
+
+    def fail_first_enrollment_flush(session, _flush_context, _instances):
+        if not triggered["flush"] and any(isinstance(obj, UserLibraryEnrollment) for obj in session.new):
+            triggered["flush"] = True
+            raise IntegrityError("simulated concurrent enrollment", {}, RuntimeError("duplicate"))
+
+    original_get = Session.get
+
+    def insert_racing_enrollment(session, entity, ident, *args, **kwargs):
+        if (
+            entity is UserLibraryEnrollment
+            and triggered["flush"]
+            and not triggered["recovery_row"]
+            and ident == (lib_client["user_id"], "lib-e1000-01")
+        ):
+            triggered["recovery_row"] = True
+            session.add(
+                UserLibraryEnrollment(
+                    user_id=lib_client["user_id"],
+                    set_id="lib-e1000-01",
+                    folder_id="racing-folder",
+                    last_position=2,
+                )
+            )
+            session.flush()
+        return original_get(session, entity, ident, *args, **kwargs)
+
+    event.listen(SessionLocal, "before_flush", fail_first_enrollment_flush)
+    monkeypatch.setattr(Session, "get", insert_racing_enrollment)
+    try:
+        response = client.post(
+            "/api/library/enroll/lib-e1000-01",
+            headers=lib_client["user_headers"],
+            json={"folder_id": None},
+        )
+    finally:
+        event.remove(SessionLocal, "before_flush", fail_first_enrollment_flush)
+
+    assert triggered["flush"] is True
+    assert triggered["recovery_row"] is True
+    assert response.status_code == 200
+    assert response.json()["folderId"] is None
+
+    follow_up = client.post("/api/library/enroll/lib-toeic-l01", headers=lib_client["user_headers"], json={})
+    assert follow_up.status_code == 200
+
+
+def test_delta_null_set_position_preserves_last_position_but_marks_studied(lib_client):
+    client = lib_client["client"]
+    headers = lib_client["user_headers"]
+    enrolled = client.post(
+        "/api/library/enroll/lib-e1000-01",
+        headers=headers,
+        json={"last_position": 3},
+    )
+    assert enrolled.status_code == 200
+    before = client.get("/api/library/manifest", headers=headers).json()
+    before_set = next(item for item in before["sets"] if item["id"] == "lib-e1000-01")
+
+    response = client.post(
+        "/api/library/progress/delta",
+        headers=headers,
+        json={"set_positions": {"lib-e1000-01": None}},
+    )
+    assert response.status_code == 200
+    after = client.get("/api/library/manifest", headers=headers).json()
+    after_set = next(item for item in after["sets"] if item["id"] == "lib-e1000-01")
+    assert after_set["lastPosition"] == 3
+    assert after_set["lastStudiedAt"] != before_set["lastStudiedAt"]
+
+
+def test_fork_idempotency_key_reuses_same_copy_and_validates_length(lib_client):
+    client = lib_client["client"]
+    headers = lib_client["user_headers"]
+
+    first = client.post(
+        "/api/library/sets/lib-toeic-l01/fork",
+        headers={**headers, "Idempotency-Key": "attempt-1"},
+    )
+    retry = client.post(
+        "/api/library/sets/lib-toeic-l01/fork",
+        headers={**headers, "Idempotency-Key": "  attempt-1  "},
+    )
+    second = client.post(
+        "/api/library/sets/lib-toeic-l01/fork",
+        headers={**headers, "Idempotency-Key": "attempt-2"},
+    )
+    assert first.status_code == retry.status_code == second.status_code == 200
+    assert first.json()["set"]["id"] == retry.json()["set"]["id"]
+    assert first.json()["set"]["id"] != second.json()["set"]["id"]
+
+    db = lib_client["SessionLocal"]()
+    assert db.query(StudySet).filter(StudySet.user_id == lib_client["user_id"]).count() == 2
+    db.close()
+
+    too_long = client.post(
+        "/api/library/sets/lib-toeic-l01/fork",
+        headers={**headers, "Idempotency-Key": "x" * 129},
+    )
+    assert too_long.status_code == 400
 
 
 def test_search_returns_containing_sets_and_escapes_like_wildcards(lib_client):
