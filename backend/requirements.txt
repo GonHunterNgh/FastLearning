@@ -7,11 +7,16 @@ python-dotenv>=1.0.0
 eng-to-ipa==0.0.2
 sqlalchemy>=2.0.0
 bcrypt>=4.0.0
-pyjwt>=2.8.0
+pyjwt>=2.15.1
 psycopg2-binary>=2.9.0
 pytest>=8.0.0
 pytest-asyncio>=0.23.0
 playwright>=1.40.0
 pywebpush>=2.0.0
 cryptography>=42.0.0
-certifi>=2024.7.4
+certifi>=2026.11.20
+
+# Security minimum floors for transitive runtime dependencies (OSV/pip-audit)
+anyio>=4.16.0
+idna>=3.20
+aiohttp>=3.14.5
