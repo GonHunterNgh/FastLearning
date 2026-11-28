@@ -788,6 +788,15 @@ export function addDeletedSetId(setId, userId = null) {
   } catch {}
 }
 
+export function unmarkDeletedSetId(setId, userId = null) {
+  if (!setId) return;
+  try {
+    const uid = getEffectiveUserId(userId);
+    const list = getDeletedSetIds(uid).filter((id) => id !== setId);
+    safeSetItem(getUserDeletedSetsKey(uid), list);
+  } catch {}
+}
+
 export function getFolders(userId = null) {
   try {
     const uid = getEffectiveUserId(userId);

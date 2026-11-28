@@ -28,7 +28,7 @@ const {
   clearAuthSession,
   flushSyncUserData,
 } = await import('../src/services/auth.js');
-const { addDeletedSetId } = await import('../src/services/storage.js');
+const { addDeletedSetId, getDeletedSetIds, unmarkDeletedSetId } = await import('../src/services/storage.js');
 
 const setA = {
   id: 'set-a',
@@ -606,6 +606,62 @@ test('clearAuthSession clears pending offline sync queue so queue never leaks ac
 
   clearAuthSession();
   assert.equal(getOfflineSyncQueue(), null, 'clearAuthSession must wipe offline sync queue');
+});
+
+test('restoredSetIds: sent in matching chunk, offline queue persists it, and skipped_tombstoned_set_ids blocks snapshot commit', async () => {
+  clearOfflineSyncQueue();
+  setAuthSession('tok-restore', { id: 303, username: 'restoreUser' });
+
+  // Verify unmarkDeletedSetId mirrors unmarkDeletedFolderId
+  addDeletedSetId('s-1', 303);
+  assert.ok(getDeletedSetIds(303).includes('s-1'));
+  unmarkDeletedSetId('s-1', 303);
+  assert.ok(!getDeletedSetIds(303).includes('s-1'));
+
+  const makeSet = (id) => ({ id, title: `Title ${id}`, cards: [] });
+  const sevenSets = ['s-1', 's-2', 's-3', 's-4', 's-5', 's-6', 's-7'].map(makeSet);
+
+  // 1. Offline failure queues restoredSetIds in syncOptions
+  globalThis.fetch = async () => {
+    throw new Error('offline');
+  };
+  const failRes = await syncUserData(sevenSets, [], { immediate: true, restoredSetIds: ['s-1', 's-7'] });
+  assert.equal(failRes?.success, false);
+  const queued = getOfflineSyncQueue();
+  assert.deepEqual(queued?.syncOptions?.restoredSetIds?.sort(), ['s-1', 's-7']);
+
+  // 2. Replay chunks (>5 sets): s-1 sent in chunk 0, s-7 sent in chunk 1; simulate s-7 rejected by tombstone
+  const sentChunks = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    if (url === '/api/sync/delta') {
+      const body = JSON.parse(opts.body);
+      sentChunks.push(body);
+      const ids = body.sets.map((s) => s.id);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          skipped_tombstoned_set_ids: ids.includes('s-7') ? ['s-7'] : [],
+        }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+
+  const replayRes = await processOfflineSyncQueue();
+  assert.equal(replayRes?.success, true);
+  assert.equal(sentChunks.length, 2);
+  assert.deepEqual(sentChunks[0].restored_set_ids, ['s-1']);
+  assert.deepEqual(sentChunks[1].restored_set_ids, ['s-7']);
+
+  // 3. Subsequent sync WITHOUT s-7 changes would skip s-1 (committed), whereas explicit restore for s-7 still re-sends it because snapshot excluded s-7
+  sentChunks.length = 0;
+  const retryRes = await syncUserData(sevenSets, [], { immediate: true, restoredSetIds: ['s-7'] });
+  assert.equal(retryRes?.success, true);
+  assert.equal(sentChunks.length, 1);
+  assert.deepEqual(sentChunks[0].sets.map((s) => s.id), ['s-7']);
+  assert.deepEqual(sentChunks[0].restored_set_ids, ['s-7']);
 });
 
 

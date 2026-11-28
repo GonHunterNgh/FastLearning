@@ -58,6 +58,7 @@ class SyncDataRequest(BaseModel):
     folders: List[Dict[str, Any]] = Field(default_factory=list)
     deleted_set_ids: List[str] = Field(default_factory=list)
     deleted_folder_ids: List[str] = Field(default_factory=list)
+    restored_set_ids: List[str] = Field(default_factory=list)
     restored_folder_ids: List[str] = Field(default_factory=list)
     expectedSetRevisions: Dict[str, Optional[str]] = Field(default_factory=dict)
     expectedFolderRevisions: Dict[str, Optional[str]] = Field(default_factory=dict)
@@ -269,17 +270,35 @@ def save_user_data(
     guard_revisions(db, current_user.id, payload)
     # Upsert sets
     existing_sets = {s.id: s for s in db.query(StudySet).filter(StudySet.user_id == current_user.id).all()}
-    tombstone_set_ids = {d.set_id for d in db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).all()}
-    target_deleted_set_ids = {str(x) for x in payload.deleted_set_ids}
+    target_deleted_set_ids = {cid for x in payload.deleted_set_ids if (cid := _clean_sync_id(x))}
+    restored_set_ids = {cid for x in payload.restored_set_ids if (cid := _clean_sync_id(x))} - target_deleted_set_ids
+    valid_payload_set_ids = {
+        cid for s in payload.sets
+        if isinstance(s, dict) and (cid := _clean_sync_id(s.get("id"))) and cid not in target_deleted_set_ids
+    }
+    effective_restored_set_ids = restored_set_ids & valid_payload_set_ids
+    if effective_restored_set_ids:
+        db.query(DeletedSet).filter(
+            DeletedSet.user_id == current_user.id,
+            DeletedSet.set_id.in_(effective_restored_set_ids),
+        ).delete(synchronize_session=False)
+
+    tombstone_set_ids = {d.set_id for d in db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).all()} - effective_restored_set_ids
     payload_set_ids = set()
+    upserted_sets = []
+    skipped_tombstoned_set_ids = []
 
     for s_data in payload.sets:
         if not isinstance(s_data, dict):
             continue
         s_id = _clean_sync_id(s_data.get("id"))
-        if not s_id or s_id in target_deleted_set_ids or s_id in tombstone_set_ids:
+        if not s_id or s_id in target_deleted_set_ids:
+            continue
+        if s_id in tombstone_set_ids:
+            skipped_tombstoned_set_ids.append(s_id)
             continue
         payload_set_ids.add(s_id)
+        upserted_sets.append(s_data)
         raw_cards = s_data.get("cards")
         has_valid_cards = isinstance(raw_cards, list)
         is_shared_flag = bool(s_data.get("is_shared", s_data.get("isShared", False)))
@@ -319,8 +338,8 @@ def save_user_data(
 
     # Upsert folders
     existing_folders = {f.id: f for f in db.query(Folder).filter(Folder.user_id == current_user.id).all()}
-    target_deleted_folder_ids = {str(x) for x in payload.deleted_folder_ids}
-    restored_folder_ids = {str(x) for x in payload.restored_folder_ids}
+    target_deleted_folder_ids = {cid for x in payload.deleted_folder_ids if (cid := _clean_sync_id(x))}
+    restored_folder_ids = {cid for x in payload.restored_folder_ids if (cid := _clean_sync_id(x))} - target_deleted_folder_ids
 
     # B1 fix: gỡ tombstone khi Undo hoặc phục hồi thư mục
     if restored_folder_ids:
@@ -392,18 +411,19 @@ def save_user_data(
     db.commit()
 
     # Auto-register any set originating from Quizlet into QuizletCache
-    _save_quizlet_cache_entries(db, _collect_quizlet_cache_entries(payload.sets, deduplicate=False))
+    _save_quizlet_cache_entries(db, _collect_quizlet_cache_entries(upserted_sets, deduplicate=False))
 
     # Tự động enqueue các từ vựng mới vào hang doi render Mac
-    _enqueue_set_words(db, payload.sets, is_admin=(current_user.role == "admin"))
+    _enqueue_set_words(db, upserted_sets, is_admin=(current_user.role == "admin"))
 
     return {
         "success": True,
         **library_revisions(db, current_user.id),
-        "sets_count": len(payload.sets),
+        "sets_count": len(upserted_sets),
         "folders_count": len(payload.folders),
         "deleted_sets_count": deleted_sets_count,
         "deleted_folders_count": deleted_folders_count,
+        "skipped_tombstoned_set_ids": sorted(set(skipped_tombstoned_set_ids)),
     }
 
 class SyncDeltaRequest(BaseModel):
@@ -412,6 +432,7 @@ class SyncDeltaRequest(BaseModel):
     # Id là chuỗi (như POST /data): client phát 'set-' + Date.now(), PK String(100)
     deleted_set_ids: List[str] = Field(default_factory=list)
     deleted_folder_ids: List[str] = Field(default_factory=list)
+    restored_set_ids: List[str] = Field(default_factory=list)
     restored_folder_ids: List[str] = Field(default_factory=list)
     expectedSetRevisions: Dict[str, Optional[str]] = Field(default_factory=dict)
     expectedFolderRevisions: Dict[str, Optional[str]] = Field(default_factory=dict)
@@ -442,8 +463,8 @@ def save_user_data_delta(
     # Id có trong danh sách xóa → BỎ QUA khi upsert (delete-wins).
     # Nhờ vậy không bao giờ đưa object pending vào bản đồ rồi db.delete() nó
     # (InvalidRequestError "Instance is not persisted" → 500).
-    target_deleted_set_ids = set(payload.deleted_set_ids) - {""}
-    target_deleted_folder_ids = set(payload.deleted_folder_ids) - {""}
+    target_deleted_set_ids = {cid for x in payload.deleted_set_ids if (cid := _clean_sync_id(x))}
+    target_deleted_folder_ids = {cid for x in payload.deleted_folder_ids if (cid := _clean_sync_id(x))}
 
     # Id trùng giữa 2 user là HỢP LỆ (composite PK (id, user_id) của StudySet/Folder):
     # delta luôn upsert row CỦA CALLER — không query id thuộc user khác, không bỏ lặng.
@@ -451,7 +472,19 @@ def save_user_data_delta(
     # bị "đã sync" ở client nhưng server không có → fetchUserData full-replace xóa mất.
     # Quyền sở hữu vẫn được đảm bảo: mọi UPDATE/DELETE đều scoped theo user_id bên dưới.
 
-    restored_folder_ids = {str(x) for x in payload.restored_folder_ids}
+    restored_set_ids = {cid for x in payload.restored_set_ids if (cid := _clean_sync_id(x))} - target_deleted_set_ids
+    valid_payload_set_ids = {
+        cid for s in payload.sets
+        if isinstance(s, dict) and (cid := _clean_sync_id(s.get("id"))) and cid not in target_deleted_set_ids
+    }
+    effective_restored_set_ids = restored_set_ids & valid_payload_set_ids
+    if effective_restored_set_ids:
+        db.query(DeletedSet).filter(
+            DeletedSet.user_id == current_user.id,
+            DeletedSet.set_id.in_(effective_restored_set_ids),
+        ).delete(synchronize_session=False)
+
+    restored_folder_ids = {cid for x in payload.restored_folder_ids if (cid := _clean_sync_id(x))} - target_deleted_folder_ids
     if restored_folder_ids:
         db.query(DeletedFolder).filter(
             DeletedFolder.user_id == current_user.id,
@@ -459,8 +492,10 @@ def save_user_data_delta(
         ).delete(synchronize_session=False)
 
     sets_count = 0
+    upserted_sets = []
+    skipped_tombstoned_set_ids = []
     existing_sets = {s.id: s for s in db.query(StudySet).filter(StudySet.user_id == current_user.id).all()}
-    tombstone_ids = {d.set_id for d in db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).all()}
+    tombstone_ids = {d.set_id for d in db.query(DeletedSet).filter(DeletedSet.user_id == current_user.id).all()} - effective_restored_set_ids
     for s_data in payload.sets:
         if not isinstance(s_data, dict):
             continue
@@ -468,8 +503,10 @@ def save_user_data_delta(
         if not s_id or s_id in target_deleted_set_ids:
             continue
         if s_id in tombstone_ids:
+            skipped_tombstoned_set_ids.append(s_id)
             continue
         sets_count += 1
+        upserted_sets.append(s_data)
         raw_cards = s_data.get("cards")
         has_valid_cards = isinstance(raw_cards, list)
         is_shared_flag = bool(s_data.get("is_shared", s_data.get("isShared", False)))
@@ -564,14 +601,14 @@ def save_user_data_delta(
                     set_ids="[]",
                 ))
 
-    quizlet_entries = _collect_quizlet_cache_entries(payload.sets, deduplicate=True)
+    quizlet_entries = _collect_quizlet_cache_entries(upserted_sets, deduplicate=True)
     db.commit()
 
     # Đăng ký QuizletCache trong transaction riêng sau khi đã commit dữ liệu user
     _save_quizlet_cache_entries(db, quizlet_entries, context_label="delta")
 
     # Tự động enqueue các từ vựng mới vào hang doi render Mac
-    _enqueue_set_words(db, payload.sets, is_admin=(current_user.role == "admin"))
+    _enqueue_set_words(db, upserted_sets, is_admin=(current_user.role == "admin"))
 
     return {
         "success": True,
@@ -581,6 +618,7 @@ def save_user_data_delta(
         "sets_count": sets_count,
         "folders_count": folders_count,
         "deleted_count": deleted_count,
+        "skipped_tombstoned_set_ids": sorted(set(skipped_tombstoned_set_ids)),
     }
 
 # ponytail: chấp nhận lặp ~40 dòng logic với POST /data để tách bạch 2 protocol

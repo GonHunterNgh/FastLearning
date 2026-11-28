@@ -4,6 +4,7 @@ import {
   setActiveSetId,
   saveFolders,
   addDeletedSetId,
+  unmarkDeletedSetId,
 } from '../services/storage.js';
 import { syncUserData } from '../services/auth.js';
 import { assignSetToFolder } from '../services/exportFolderEngine.js';
@@ -92,9 +93,11 @@ export function useCardCrudActions({
     const toAdd = Array.isArray(newSetOrSets) ? newSetOrSets : [newSetOrSets];
     if (toAdd.length === 0) return;
     const currentSets = setsRef.current;
+    const restoredSetIds = toAdd.map((s) => s?.id).filter(Boolean);
+    restoredSetIds.forEach((id) => unmarkDeletedSetId(id, currentUser?.id));
     const toAddIds = new Set(toAdd.map((s) => s.id));
     const updatedSets = [...toAdd, ...currentSets.filter((s) => !toAddIds.has(s.id))];
-    updateSets(updatedSets);
+    updateSets(updatedSets, { restoredSetIds });
     setActiveId(toAdd[0].id);
     setActiveSetId(toAdd[0].id);
 
@@ -111,7 +114,7 @@ export function useCardCrudActions({
         setActiveFolderId(targetFolderId);
       }
     }
-  }, [updateSets, updateFolders, setsRef, foldersRef, setActiveId, setActiveFolderId]);
+  }, [updateSets, updateFolders, setsRef, foldersRef, setActiveId, setActiveFolderId, currentUser?.id]);
 
   const handleDeleteSet = async (setId) => {
     const preConfirmSets = setsRef?.current || sets;
@@ -130,7 +133,7 @@ export function useCardCrudActions({
     if (!ok) return false;
 
     let remainingSets = (setsRef?.current || sets).filter((s) => s.id !== targetSet.id);
-    if (!(await updateSets(remainingSets))) return false;
+    if (!(await updateSets(remainingSets, { deletedSetIds: [targetSet.id] }))) return false;
 
     // If a concurrent sync/import re-introduced targetSet while awaiting persistence,
     // re-filter and re-persist (bounded) so local state, storage, and syncUserData stay aligned.
@@ -163,7 +166,7 @@ export function useCardCrudActions({
     setFolders(updatedFolders);
     saveFolders(updatedFolders);
     if (currentUser) {
-      syncUserData(finalSets, updatedFolders);
+      syncUserData(finalSets, updatedFolders, { deletedSetIds: [targetSet.id] });
     }
 
     if (activeSetId === targetSet.id) {
