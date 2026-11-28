@@ -48,6 +48,12 @@ else:
     AUDIO_CACHE_DIR = (base_dir.parent / "cache" / "audio").resolve()
 AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
+# Trần dung lượng audio cache trên đĩa (mặc định 1 GiB, không tự xóa file cũ)
+AUDIO_CACHE_MAX_BYTES = max(1, int(os.getenv("AUDIO_CACHE_MAX_BYTES", str(1024 * 1024 * 1024))))
+AUDIO_CACHE_WARN_RATIO = min(0.99, max(0.1, float(os.getenv("AUDIO_CACHE_WARN_RATIO", "0.85"))))
+AUDIO_CACHE_ALERT_COOLDOWN_SECONDS = max(60, int(os.getenv("AUDIO_CACHE_ALERT_COOLDOWN_SECONDS", str(6 * 3600))))
+AUDIO_CACHE_ALERT_FAILURE_BACKOFF_SECONDS = max(30, int(os.getenv("AUDIO_CACHE_ALERT_FAILURE_BACKOFF_SECONDS", "300")))
+
 # Zero-CPU Audio Serving qua Nginx X-Accel-Redirect (Phase 4)
 ENABLE_X_ACCEL_REDIRECT = os.getenv("ENABLE_X_ACCEL_REDIRECT", "false").lower() in ("true", "1", "yes")
 X_ACCEL_PREFIX = os.getenv("X_ACCEL_PREFIX", "/internal-cache/audio")

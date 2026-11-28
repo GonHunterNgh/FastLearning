@@ -11,6 +11,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 import httpx
 
 import config
+from services.audio_serve import admit_and_write_audio, is_audio_cache_full, maybe_trigger_audio_cache_alert
 
 DEFAULT_AZURE_VOICE = "en-GB-SoniaNeural"
 VOICE_REGEX = re.compile(r"^[a-zA-Z0-9\-_:]+$")
@@ -432,8 +433,8 @@ class TTSService:
                 )
 
             data = response.content
-            # Save to disk cache (atomic) — offload I/O khỏi event loop (H5)
-            await asyncio.to_thread(atomic_write_bytes, cache_file, data)
+            # Save to disk cache atomically under 1GiB admission lock (if full, still return bytes)
+            await asyncio.to_thread(admit_and_write_audio, self.cache_dir, cache_key, data)
             return data
 
         task = asyncio.create_task(_fetch_from_azure())
@@ -475,6 +476,19 @@ class TTSService:
             if tracker is not None:
                 tracker.refund_once(ck, allow_claimed=False)
 
+        full, full_stats = await asyncio.to_thread(is_audio_cache_full, self.cache_dir, 64 * 1024)
+        if full:
+            await asyncio.to_thread(maybe_trigger_audio_cache_alert, self.cache_dir, "full", full_stats)
+            if tracker is not None:
+                tracker.refund_remaining_unspent()
+            return {
+                "total": len(words),
+                "cached": cached_count,
+                "synthesized": 0,
+                "errors": 0,
+                "cache_full": True,
+            }
+
         async def _process_word(w: str):
             nonlocal synthesized_count, cached_count
             clean = clean_text_for_tts(w)
@@ -492,6 +506,15 @@ class TTSService:
             async with semaphore:
                 tok = _tts_dispatch_observer.set(_on_dispatch)
                 try:
+                    cached_hit = await asyncio.to_thread(
+                        lambda: self.get_cached_file(clean, voice=voice, rate=rate, pitch=pitch)
+                    )
+                    if not cached_hit:
+                        now_full, now_stats = await asyncio.to_thread(is_audio_cache_full, self.cache_dir, 64 * 1024)
+                        if now_full:
+                            await asyncio.to_thread(maybe_trigger_audio_cache_alert, self.cache_dir, "full", now_stats)
+                            _refund_once(ck)
+                            return
                     _, is_cached = await self.synthesize_speech(
                         clean, voice=voice, rate=rate, pitch=pitch
                     )

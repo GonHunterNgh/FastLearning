@@ -155,7 +155,8 @@ def render_audio(model, text: str, voice: str, attempts: int = 3) -> bytes:
     return buf.getvalue()
 
 
-def upload_job_audio(session: requests.Session, server_url: str, token: str, cache_key: str, mp3_bytes: bytes) -> bool:
+def upload_job_audio(session: requests.Session, server_url: str, token: str, cache_key: str, mp3_bytes: bytes):
+    """Return ('ok', 0), ('full', retry_after_sec), or ('error', 0)."""
     try:
         url = f"{server_url.rstrip('/')}/api/render/upload"
         headers = {"Authorization": f"Bearer {token}"}
@@ -165,11 +166,18 @@ def upload_job_audio(session: requests.Session, server_url: str, token: str, cac
         }
         resp = session.post(url, json=payload, headers=headers, timeout=30)
         if resp.status_code == 200:
-            return True
+            return ("ok", 0)
+        if resp.status_code == 507:
+            try:
+                retry_after = max(30, int(resp.headers.get("Retry-After", "300")))
+            except ValueError:
+                retry_after = 300
+            print(f"⚠️ Audio cache VPS da day (507) cho key {cache_key}; tam nghi {retry_after}s, khong danh dau failed.")
+            return ("full", retry_after)
         print(f"❌ Upload that bai cho key {cache_key} ({resp.status_code}): {resp.text}")
     except Exception as e:
         print(f"❌ Loi upload: {e}")
-    return False
+    return ("error", 0)
 
 
 def report_job_failed(session: requests.Session, server_url: str, token: str, cache_key: str, reason: str = "") -> bool:
@@ -236,8 +244,14 @@ def main():
                     elapsed = time.time() - t0
                     print(f"xong trong {elapsed:.2f}s ({len(mp3_data)} bytes). Dang upload...", end=" ", flush=True)
 
-                    if upload_job_audio(session, server_url, token, cache_key, mp3_data):
+                    upload_status, retry_after = upload_job_audio(session, server_url, token, cache_key, mp3_data)
+                    if upload_status == "ok":
                         print("✅ Thanh cong!")
+                    elif upload_status == "full":
+                        print(f"⏸️ Tam dung batch do audio cache VPS day (nghi {retry_after}s).")
+                        if not args.once:
+                            time.sleep(retry_after)
+                        break
                     else:
                         print("❌ Upload that bai.")
                         report_job_failed(session, server_url, token, cache_key, "upload_failed")

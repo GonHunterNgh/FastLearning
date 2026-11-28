@@ -17,7 +17,7 @@ from auth import get_admin_user
 from database import get_db
 from middleware.rate_limiter import rate_limit
 from models import User
-from services.audio_serve import disk_path
+from services.audio_serve import admit_and_write_audio, is_audio_cache_full, maybe_trigger_audio_cache_alert
 from services.render_queue import (
     enqueue_texts,
     enqueue_words,
@@ -26,7 +26,7 @@ from services.render_queue import (
     recover_stale_jobs,
     save_audio,
 )
-from services.tts_service import atomic_write_bytes, validate_ssml_params
+from services.tts_service import validate_ssml_params
 
 router = APIRouter(prefix="/api/render", tags=["render"])
 
@@ -77,6 +77,11 @@ def enqueue_jobs(req: EnqueueRequest, request: Request,
 @router.get("/pending")
 def pending_jobs(limit: int = 10, db: Session = Depends(get_db),
                  admin: User = Depends(get_admin_user)):
+    cache_dir = Path(config.AUDIO_CACHE_DIR)
+    full, full_stats = is_audio_cache_full(cache_dir, incoming_bytes=500 * 1024)
+    if full:
+        maybe_trigger_audio_cache_alert(cache_dir, "full", full_stats)
+        return []
     limit = max(1, min(limit, 50))
     recover_stale_jobs(db)
     now = datetime.now(timezone.utc)
@@ -114,8 +119,18 @@ def upload_render(req: UploadRequest, db: Session = Depends(get_db),
     job = db.get(models.RenderJob, req.cache_key)
     if job is None:
         raise HTTPException(status_code=404, detail="Khong tim thay job.")
-    target_path = disk_path(Path(config.AUDIO_CACHE_DIR), req.cache_key)
-    atomic_write_bytes(target_path, mp3)
+    cache_dir = Path(config.AUDIO_CACHE_DIR)
+    written, _, _ = admit_and_write_audio(cache_dir, req.cache_key, mp3)
+    if not written:
+        job.status = "pending"
+        job.attempts = max(0, (job.attempts or 1) - 1)
+        job.updated_at = datetime.now(timezone.utc)
+        db.commit()
+        raise HTTPException(
+            status_code=507,
+            detail="Audio cache đã đạt giới hạn dung lượng, tạm dừng lưu thêm file mới.",
+            headers={"Retry-After": "300"},
+        )
     save_audio(db, req.cache_key, job.text, job.voice, job.rate, job.pitch, mp3, origin="local")
     job.status = "done"
     job.updated_at = datetime.now(timezone.utc)

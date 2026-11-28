@@ -392,3 +392,116 @@ def send_password_reset_notice(email: str, temp_password: str) -> bool:
     """Gửi email thông báo mật khẩu tạm thời tới người dùng (không echo ra response)."""
     print(f"[Email] Password reset notice sent to {email}")
     return True
+
+
+def send_admin_alert_email_sync(subject: str, html_content: str, plain_text: str) -> bool:
+    """Gửi email cảnh báo vận hành tới Admin qua Resend -> Brevo -> SMTP."""
+    import config
+
+    resend_api_key = (os.getenv("RESEND_API_KEY") or "").strip()
+    brevo_api_key = (os.getenv("BREVO_API_KEY") or "").strip()
+    password_smtp = (os.getenv("MAIL_PASSWORD") or "").strip()
+
+    if password_smtp.startswith("re_"):
+        resend_api_key = password_smtp
+    elif password_smtp.startswith("xkeysib-"):
+        brevo_api_key = password_smtp
+
+    host = (os.getenv("MAIL_HOST") or "smtp-relay.brevo.com").strip()
+    port = int(str(os.getenv("MAIL_PORT") or "587").strip())
+    username_smtp = (os.getenv("MAIL_USERNAME") or "").strip()
+    mail_from = (os.getenv("MAIL_FROM") or "").strip()
+    mail_from_name = (os.getenv("MAIL_FROM_NAME") or "QuizFast Admin Notification").strip()
+    admin_email = (os.getenv("ADMIN_NOTIFICATION_EMAIL") or config.ADMIN_EMAIL or mail_from or "").strip()
+
+    if not admin_email or not mail_from:
+        print("⚠️ [Email] Chưa cấu hình ADMIN_NOTIFICATION_EMAIL hoặc MAIL_FROM. Bỏ qua gửi email cảnh báo.")
+        return False
+
+    if not resend_api_key and not brevo_api_key and not (username_smtp and password_smtp):
+        print("⚠️ [Email] Chưa cấu hình nhà cung cấp email nào để gửi cảnh báo.")
+        return False
+
+    if resend_api_key:
+        try:
+            if send_via_resend_api(resend_api_key, admin_email, subject, html_content):
+                return True
+        except Exception as e:
+            print(f"❌ [Email] Lỗi gửi cảnh báo qua Resend API: {e}")
+
+    if brevo_api_key:
+        try:
+            if send_via_brevo_api(brevo_api_key, mail_from, mail_from_name, admin_email, subject, html_content, plain_text):
+                return True
+        except Exception as e:
+            print(f"❌ [Email] Lỗi gửi cảnh báo qua Brevo REST API: {e}")
+
+    if not (username_smtp and password_smtp):
+        return False
+
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"] = f"{mail_from_name} <{mail_from}>"
+        msg["To"] = admin_email
+        msg.attach(MIMEText(plain_text, "plain", "utf-8"))
+        msg.attach(MIMEText(html_content, "html", "utf-8"))
+        with smtplib.SMTP(host, port, timeout=10) as server:
+            server.starttls()
+            server.login(username_smtp, password_smtp)
+            server.sendmail(mail_from, [admin_email], msg.as_string())
+        return True
+    except Exception as e:
+        print(f"❌ [Email] Lỗi gửi cảnh báo qua SMTP: {e}")
+        return False
+
+
+def send_audio_cache_alert_sync(
+    used_bytes: int,
+    max_bytes: int,
+    audio_files: int,
+    level: str = "warning",
+) -> bool:
+    """Cảnh báo Admin khi audio cache đạt >=85% (warning) hoặc chạm trần 100% (full)."""
+    pct = min(999.9, (used_bytes / max_bytes) * 100.0) if max_bytes > 0 else 100.0
+    used_mb = used_bytes / (1024 * 1024)
+    limit_mb = max_bytes / (1024 * 1024)
+    is_full = level == "full"
+    badge = "FULL — ĐÃ CHẠM TRẦN" if is_full else "WARNING — GẦN CHẠM TRẦN"
+    subject = (
+        f"🚨 [QuizFast] Audio cache ĐÃ ĐẦY {pct:.1f}% ({used_mb:.1f}/{limit_mb:.1f} MiB) — đã tạm dừng ghi mới"
+        if is_full
+        else f"⚠️ [QuizFast] Audio cache sắp đầy {pct:.1f}% ({used_mb:.1f}/{limit_mb:.1f} MiB)"
+    )
+    action_note = (
+        "Hệ thống đã giữ nguyên toàn bộ file audio cũ và tạm dừng ghi thêm file mới xuống đĩa / dừng prefetch tự động cho tới khi bạn mở rộng trần hoặc dọn thủ công."
+        if is_full
+        else "Audio cache đã vượt ngưỡng cảnh báo. Hệ thống vẫn giữ nguyên toàn bộ file cũ; bạn cân nhắc kiểm tra ổ đĩa hoặc tăng AUDIO_CACHE_MAX_BYTES khi cần."
+    )
+    safe_badge = html.escape(badge)
+    safe_note = html.escape(action_note)
+    html_content = f"""<!DOCTYPE html>
+<html>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#0a092d; color:#fff; padding:24px;">
+  <div style="max-width:560px; margin:0 auto; background:#1a1d36; border:1px solid #2e3856; border-radius:12px; padding:24px;">
+    <div style="display:inline-block; background:{'#ef4444' if is_full else '#f59e0b'}; color:#fff; font-size:12px; font-weight:700; padding:4px 10px; border-radius:16px; margin-bottom:12px;">{safe_badge}</div>
+    <h2 style="margin:0 0 12px 0;">Giám sát Audio Cache VPS</h2>
+    <p style="color:#c9d1d9; line-height:1.5;">{safe_note}</p>
+    <ul style="color:#e2e8f0; line-height:1.7;">
+      <li><strong>Dung lượng đang dùng:</strong> {used_mb:.2f} MiB ({used_bytes:,} bytes)</li>
+      <li><strong>Trần cấu hình:</strong> {limit_mb:.2f} MiB ({max_bytes:,} bytes)</li>
+      <li><strong>Tỷ lệ sử dụng:</strong> {pct:.1f}%</li>
+      <li><strong>Số file MP3:</strong> {audio_files:,}</li>
+    </ul>
+  </div>
+</body>
+</html>"""
+    plain_text = (
+        f"[QuizFast] {badge}\n"
+        f"{action_note}\n"
+        f"- Đang dùng: {used_mb:.2f} MiB ({used_bytes} bytes)\n"
+        f"- Trần: {limit_mb:.2f} MiB ({max_bytes} bytes)\n"
+        f"- Tỷ lệ: {pct:.1f}%\n"
+        f"- Số file MP3: {audio_files}"
+    )
+    return send_admin_alert_email_sync(subject, html_content, plain_text)
