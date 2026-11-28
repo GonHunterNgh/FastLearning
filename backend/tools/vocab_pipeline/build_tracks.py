@@ -50,6 +50,7 @@ from tools.vocab_pipeline.ingest_sources import (
     parse_ipa_dict,
     parse_ngsl_stats,
 )
+from tools.vocab_pipeline.curated_overrides import apply_curated_override, load_curated_overrides
 from tools.vocab_pipeline.validators import (
     contains_cjk,
     make_lemma_id,
@@ -763,6 +764,7 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
                 })
 
     # Enrich all unique base items
+    curated_overrides = load_curated_overrides(SEED_DIR / "curated_overrides.json")
     all_base_items = list(base_by_word.values())
     cache = load_enriched_cache(ENRICHED_CACHE_PATH)
     cache = asyncio.run(
@@ -782,6 +784,8 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
     for it in all_base_items:
         lid = it["lemma_id"]
         cached = dict(cache[lid])
+        cached["lemma_id"] = lid
+        cached["word"] = it["word"]
         # Union tags cleanly
         merged_topics = list(dict.fromkeys((cached.get("topic_tags") or []) + (it.get("topic_tags") or [])))
         merged_lists = list(dict.fromkeys((cached.get("list_tags") or []) + (it.get("list_tags") or [])))
@@ -795,6 +799,7 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
             cached["collocations"] = it["collocations"]
         if it.get("word_family") and not cached.get("word_family"):
             cached["word_family"] = it["word_family"]
+        cached = apply_curated_override(cached, curated_overrides)
         cached.pop("_hard_errors", None)
         hard, _ = validate_lemma_record(cached)
         if hard:
