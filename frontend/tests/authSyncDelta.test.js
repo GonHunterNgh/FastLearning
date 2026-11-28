@@ -662,6 +662,16 @@ test('restoredSetIds: sent in matching chunk, offline queue persists it, and ski
   assert.equal(sentChunks.length, 1);
   assert.deepEqual(sentChunks[0].sets.map((s) => s.id), ['s-7']);
   assert.deepEqual(sentChunks[0].restored_set_ids, ['s-7']);
+
+  // 4. recordRestoreIntent / consumeRestoreIntent stays owner-scoped and respects subsequent deletes
+  syncUserData.recordRestoreIntent(303, { restoredSetIds: ['s-10', 's-11'] });
+  syncUserData.recordRestoreIntent(303, { deletedSetIds: ['s-10'] });
+  assert.deepEqual(syncUserData.consumeRestoreIntent(303), { restoredSetIds: ['s-11'] });
+  assert.equal(syncUserData.consumeRestoreIntent(303), undefined);
+  syncUserData.recordRestoreIntent(303, { restoredSetIds: ['s-12'] });
+  syncUserData.recordRestoreIntent(404, { restoredSetIds: ['s-13'] });
+  assert.equal(syncUserData.consumeRestoreIntent(303), undefined);
+  assert.deepEqual(syncUserData.consumeRestoreIntent(404), { restoredSetIds: ['s-13'] });
 });
 
 

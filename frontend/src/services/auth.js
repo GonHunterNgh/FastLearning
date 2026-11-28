@@ -248,6 +248,7 @@ export function setAuthSession(token, user) {
     syncConflict = false;
     pendingSyncPayload = null;
     pendingSyncOptions = {};
+    pendingRestoreIntentByOwner.clear();
     lastFailedPayload = null;
   }
 }
@@ -281,6 +282,7 @@ export function clearAuthSession() {
   syncConflict = false;
   pendingSyncPayload = null;
   pendingSyncOptions = {};
+  pendingRestoreIntentByOwner.clear();
   lastFailedPayload = null;
 }
 
@@ -409,6 +411,7 @@ export async function deleteUser(userId) {
 
 let pendingSyncPayload = null;
 let pendingSyncOptions = {};
+const pendingRestoreIntentByOwner = new Map();
 let syncDebounceTimer = null;
 let isSyncInProgress = false;
 let pendingWaiters = [];
@@ -911,6 +914,28 @@ export function syncUserData(sets, folders, options = {}) {
     }
   }, 800);
 }
+
+syncUserData.recordRestoreIntent = (ownerId, options = {}) => {
+  const oid = String(ownerId ?? 'guest');
+  for (const k of pendingRestoreIntentByOwner.keys()) {
+    if (k !== oid) pendingRestoreIntentByOwner.delete(k);
+  }
+  const { restoredSetIds, deletedSetIds } = extractSyncOptions(options);
+  if (!restoredSetIds.length && !deletedSetIds.length) return;
+  const cur = pendingRestoreIntentByOwner.get(oid) || new Set();
+  restoredSetIds.forEach((id) => cur.add(id));
+  deletedSetIds.forEach((id) => cur.delete(id));
+  if (cur.size > 0) pendingRestoreIntentByOwner.set(oid, cur);
+  else pendingRestoreIntentByOwner.delete(oid);
+};
+
+syncUserData.consumeRestoreIntent = (ownerId) => {
+  const oid = String(ownerId ?? 'guest');
+  const cur = pendingRestoreIntentByOwner.get(oid);
+  if (!cur || cur.size === 0) return undefined;
+  pendingRestoreIntentByOwner.delete(oid);
+  return { restoredSetIds: [...cur] };
+};
 
 export async function flushSyncUserData(options = {}) {
   if (syncDebounceTimer) {

@@ -750,13 +750,11 @@ export default function App() {
 
   const pendingStudyWritesRef = useRef(new Set());
   const failedStudyWritesRef = useRef(new Map());
-  const pendingRestoredSetIdsRef = useRef(new Map());
   const [studyWriteConflict, setStudyWriteConflict] = useState(null);
   const [studyWriteResolving, setStudyWriteResolving] = useState(false);
   // Recover journals poisoned by a failed CAS before the previous page closed.
   useEffect(() => {
     const ownerId = String(currentUser?.id ?? 'guest');
-    for (const k of pendingRestoredSetIdsRef.current.keys()) if (k !== ownerId) pendingRestoredSetIdsRef.current.delete(k);
     if (!isHydrated) return;
     const unresolved = getPendingSetJournals(ownerId).filter(({ operation }) =>
       operation.conflict === true || (operation.fallback !== true && getActiveStorageSource() === 'indexedDB'));
@@ -781,9 +779,8 @@ export default function App() {
       failedStudyWritesRef.current.delete(ownerId);
       setStudyWriteConflict(null);
       if (owner) {
-        const restoredSetIds = [...(pendingRestoredSetIdsRef.current.get(ownerId) || [])];
-        syncUserData(committedSets, foldersRef.current, restoredSetIds.length ? { restoredSetIds } : undefined);
-        if (restoredSetIds.length) pendingRestoredSetIdsRef.current.delete(ownerId);
+        const restoreOpts = syncUserData.consumeRestoreIntent?.(ownerId);
+        syncUserData(committedSets, foldersRef.current, ...(restoreOpts ? [restoreOpts] : []));
       }
       return true;
     } catch (error) {
@@ -885,11 +882,7 @@ export default function App() {
   const updateSets = useCallback((newSets, options = {}) => {
     const owner = currentUserRef.current;
     if (options?.restoredSetIds?.length || options?.deletedSetIds?.length) {
-      const oid = String(owner?.id ?? 'guest');
-      const cur = pendingRestoredSetIdsRef.current.get(oid) || new Set();
-      options.restoredSetIds?.forEach((id) => id && cur.add(String(id)));
-      options.deletedSetIds?.forEach((id) => cur.delete(String(id)));
-      pendingRestoredSetIdsRef.current.set(oid, cur);
+      syncUserData.recordRestoreIntent?.(owner?.id ?? 'guest', options);
     }
     const previousSets = setsRef.current;
     setsRef.current = newSets;
