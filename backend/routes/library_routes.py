@@ -1,0 +1,916 @@
+"""Built-in Vocabulary Library & Cross-Set Lemma SRS API Routes."""
+
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import re
+import uuid
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session
+
+import config
+from auth import get_admin_user, get_current_approved_user, get_optional_user
+from database import get_db
+from models import (
+    LibraryProgressOp,
+    LibrarySet,
+    LibrarySetItem,
+    StudySet,
+    User,
+    UserLemmaProgress,
+    UserLemmaStar,
+    UserLibraryEnrollment,
+    WordBankLemma,
+    utcnow,
+)
+from services.ipu_srs import add_days, calculate_next_review_ipu, to_camel_srs, vn_today_str
+from services.library_taxonomy import (
+    ATTRIBUTION_SOURCES,
+    ESSENTIAL_1000_TOPICS,
+    IELTS_TOPICS,
+    SHARE_ALIKE_NOTICE,
+    TOEIC_UNITS,
+    TRACK_META,
+)
+
+router = APIRouter(prefix="/api/library", tags=["Library"])
+
+GUEST_PREVIEW_LIMIT = 5
+MAX_PROGRESS_BATCH = 100
+OFFLINE_OP_MAX_AGE_DAYS = 7
+OP_LEDGER_TTL_DAYS = 30
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _require_library_enabled() -> None:
+    if not getattr(config, "LIBRARY_ENABLED", True):
+        raise HTTPException(status_code=503, detail="Thư viện từ vựng hiện đang tạm tắt.")
+
+
+def _parse_json_list(raw: Optional[str]) -> List[Any]:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, list) else []
+    except Exception:
+        return []
+
+
+def _parse_json_dict(raw: Optional[str]) -> Dict[str, Any]:
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
+
+
+def _hydrate_card(
+    lemma: WordBankLemma,
+    *,
+    progress_row: Optional[UserLemmaProgress],
+    is_starred: bool,
+    today_str: str,
+    include_srs: bool = True,
+) -> Dict[str, Any]:
+    term = f"{lemma.word} ({lemma.pos})" if lemma.pos else lemma.word
+    card: Dict[str, Any] = {
+        "id": f"lib:{lemma.lemma_id}",
+        "lemmaId": lemma.lemma_id,
+        "word": lemma.word,
+        "pos": lemma.pos,
+        "term": term,
+        "ipa": lemma.ipa or lemma.ipa_us or "",
+        "ipaUs": lemma.ipa_us or "",
+        "cefr": lemma.cefr or "",
+        "definition": lemma.meaning_vi or lemma.meaning_en or "",
+        "meaningEn": lemma.meaning_en or "",
+        "example": lemma.example_en or "",
+        "example_vi": lemma.example_vi or "",
+        "collocations": _parse_json_list(lemma.collocations),
+        "wordFamily": _parse_json_list(lemma.word_family),
+        "topicTags": _parse_json_list(lemma.topic_tags),
+        "listTags": _parse_json_list(lemma.list_tags),
+        "contentVersion": int(lemma.content_version or 1),
+        "isLibraryCard": True,
+        "originSetId": "__library__",
+        "isStarred": bool(is_starred) if include_srs else False,
+    }
+    if include_srs:
+        card["srs"] = to_camel_srs(progress_row, fallback_today=today_str)
+    return card
+
+
+def _compute_user_set_stats(
+    db: Session,
+    user_id: int,
+    set_ids: List[str],
+    today_str: str,
+) -> Dict[str, Dict[str, int]]:
+    if not set_ids:
+        return {}
+    rows = (
+        db.query(
+            LibrarySetItem.set_id,
+            UserLemmaProgress.stage,
+            UserLemmaProgress.state,
+            UserLemmaProgress.due_date,
+            UserLemmaProgress.last_reviewed_date,
+        )
+        .join(
+            UserLemmaProgress,
+            (UserLemmaProgress.lemma_id == LibrarySetItem.lemma_id)
+            & (UserLemmaProgress.user_id == user_id),
+        )
+        .filter(LibrarySetItem.set_id.in_(set_ids))
+        .all()
+    )
+    stats: Dict[str, Dict[str, int]] = {}
+    for set_id, stage, state, due_date, last_reviewed in rows:
+        entry = stats.setdefault(set_id, {"learnedCount": 0, "masteredCount": 0, "reviewDueCount": 0})
+        st_num = int(stage or 0)
+        if st_num > 0 or last_reviewed:
+            entry["learnedCount"] += 1
+            if due_date and str(due_date)[:10] <= today_str:
+                entry["reviewDueCount"] += 1
+        if st_num >= 5 or state == "mastered":
+            entry["masteredCount"] += 1
+    return stats
+
+
+@router.get("/manifest")
+def get_library_manifest(
+    request: Request,
+    current_user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    _require_library_enabled()
+    today_str = vn_today_str()
+
+    published_sets = (
+        db.query(LibrarySet)
+        .filter(LibrarySet.is_published == True)  # noqa: E712
+        .order_by(LibrarySet.track.asc(), LibrarySet.order_index.asc(), LibrarySet.id.asc())
+        .all()
+    )
+
+    enrolled_map: Dict[str, UserLibraryEnrollment] = {}
+    stats_by_set: Dict[str, Dict[str, int]] = {}
+    user_summary = {"totalLearnedLemmas": 0, "totalMasteredLemmas": 0}
+
+    if current_user is not None:
+        enrollments = (
+            db.query(UserLibraryEnrollment)
+            .filter(UserLibraryEnrollment.user_id == current_user.id)
+            .order_by(UserLibraryEnrollment.last_studied_at.desc(), UserLibraryEnrollment.set_id.asc())
+            .all()
+        )
+        enrolled_map = {e.set_id: e for e in enrollments}
+        all_set_ids = [s.id for s in published_sets]
+        stats_by_set = _compute_user_set_stats(db, current_user.id, all_set_ids, today_str)
+        user_summary["totalLearnedLemmas"] = (
+            db.query(func.count(UserLemmaProgress.lemma_id))
+            .filter(UserLemmaProgress.user_id == current_user.id, UserLemmaProgress.stage > 0)
+            .scalar()
+            or 0
+        )
+        user_summary["totalMasteredLemmas"] = (
+            db.query(func.count(UserLemmaProgress.lemma_id))
+            .filter(UserLemmaProgress.user_id == current_user.id, UserLemmaProgress.stage >= 5)
+            .scalar()
+            or 0
+        )
+
+    track_counts: Dict[str, int] = defaultdict(int)
+    serialized_sets = []
+    for s in published_sets:
+        track_counts[s.track] += 1
+        enr = enrolled_map.get(s.id)
+        st = stats_by_set.get(s.id, {"learnedCount": 0, "masteredCount": 0, "reviewDueCount": 0})
+        serialized_sets.append(
+            {
+                "id": s.id,
+                "slug": s.slug,
+                "title": s.title,
+                "description": s.description or "",
+                "track": s.track,
+                "unitGroup": s.unit_group or "",
+                "topicTag": s.topic_tag or "",
+                "lessonNo": s.lesson_no,
+                "cefrBand": s.cefr_band or "",
+                "lemmaCount": int(s.lemma_count or 0),
+                "orderIndex": int(s.order_index or 0),
+                "version": int(s.version or 1),
+                "isEnrolled": enr is not None,
+                "folderId": enr.folder_id if enr else None,
+                "lastPosition": int(enr.last_position or 0) if enr else 0,
+                "enrolledAt": enr.enrolled_at.isoformat() if enr and enr.enrolled_at else None,
+                "lastStudiedAt": enr.last_studied_at.isoformat() if enr and enr.last_studied_at else None,
+                "learnedCount": st["learnedCount"],
+                "masteredCount": st["masteredCount"],
+                "reviewDueCount": st["reviewDueCount"],
+            }
+        )
+
+    tracks_out = [
+        {**t, "setCount": track_counts.get(t["id"], 0)}
+        for t in TRACK_META
+    ]
+
+    total_published_lemmas = (
+        db.query(func.count(WordBankLemma.lemma_id))
+        .filter(WordBankLemma.status == "published")
+        .scalar()
+        or 0
+    )
+
+    payload = {
+        "enabled": True,
+        "authenticated": current_user is not None,
+        "guestPreviewLimit": GUEST_PREVIEW_LIMIT,
+        "totalPublishedSets": len(serialized_sets),
+        "totalPublishedLemmas": int(total_published_lemmas),
+        "tracks": tracks_out,
+        "essentialTopics": ESSENTIAL_1000_TOPICS,
+        "ieltsTopics": IELTS_TOPICS,
+        "toeicUnits": TOEIC_UNITS,
+        "sets": serialized_sets,
+        "enrolledSetIds": [e.set_id for e in enrolled_map.values()],
+        "userSummary": user_summary,
+    }
+
+    body = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    etag = f'"{hashlib.sha256(body).hexdigest()}"'
+    cache_control = "private, no-cache" if current_user is not None else "public, max-age=300"
+    headers = {"ETag": etag, "Cache-Control": cache_control}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(content=body, media_type="application/json", headers=headers)
+
+
+@router.get("/sets/{set_id}")
+def get_library_set_detail(
+    set_id: str,
+    current_user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    _require_library_enabled()
+    lib_set = (
+        db.query(LibrarySet)
+        .filter(LibrarySet.id == set_id, LibrarySet.is_published == True)  # noqa: E712
+        .first()
+    )
+    if not lib_set:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bộ từ trong thư viện.")
+
+    rows = (
+        db.query(LibrarySetItem.position, WordBankLemma)
+        .join(WordBankLemma, WordBankLemma.lemma_id == LibrarySetItem.lemma_id)
+        .filter(LibrarySetItem.set_id == set_id, WordBankLemma.status == "published")
+        .order_by(LibrarySetItem.position.asc())
+        .all()
+    )
+
+    total_cards = len(rows)
+    is_guest = current_user is None
+    selected_rows = rows[:GUEST_PREVIEW_LIMIT] if is_guest else rows
+    today_str = vn_today_str()
+
+    progress_by_lemma: Dict[str, UserLemmaProgress] = {}
+    starred_ids: set[str] = set()
+    enrollment: Optional[UserLibraryEnrollment] = None
+
+    if not is_guest:
+        lemma_ids = [lemma.lemma_id for _, lemma in selected_rows]
+        if lemma_ids:
+            for row in (
+                db.query(UserLemmaProgress)
+                .filter(
+                    UserLemmaProgress.user_id == current_user.id,
+                    UserLemmaProgress.lemma_id.in_(lemma_ids),
+                )
+                .all()
+            ):
+                progress_by_lemma[row.lemma_id] = row
+            starred_ids = {
+                r[0]
+                for r in db.query(UserLemmaStar.lemma_id)
+                .filter(
+                    UserLemmaStar.user_id == current_user.id,
+                    UserLemmaStar.lemma_id.in_(lemma_ids),
+                )
+                .all()
+            }
+        enrollment = db.get(UserLibraryEnrollment, (current_user.id, set_id))
+
+    cards = [
+        _hydrate_card(
+            lemma,
+            progress_row=progress_by_lemma.get(lemma.lemma_id),
+            is_starred=lemma.lemma_id in starred_ids,
+            today_str=today_str,
+            include_srs=not is_guest,
+        )
+        for _, lemma in selected_rows
+    ]
+
+    return {
+        "id": lib_set.id,
+        "slug": lib_set.slug,
+        "title": lib_set.title,
+        "description": lib_set.description or "",
+        "track": lib_set.track,
+        "unitGroup": lib_set.unit_group or "",
+        "topicTag": lib_set.topic_tag or "",
+        "lessonNo": lib_set.lesson_no,
+        "cefrBand": lib_set.cefr_band or "",
+        "version": int(lib_set.version or 1),
+        "isLibrarySet": True,
+        "isPreview": is_guest,
+        "totalCards": total_cards,
+        "isEnrolled": enrollment is not None,
+        "lastPosition": int(enrollment.last_position or 0) if enrollment else 0,
+        "cards": cards,
+    }
+
+
+@router.get("/topic-view")
+def get_essential_topic_view(
+    track: str = Query("essential_1000"),
+    topic: str = Query(..., min_length=1, max_length=80),
+    current_user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """Dynamic topic view over lemmas in a track (e.g. 16 topics inside 1000 Essential)."""
+    _require_library_enabled()
+    today_str = vn_today_str()
+    is_guest = current_user is None
+
+    set_ids = [
+        r[0]
+        for r in db.query(LibrarySet.id)
+        .filter(LibrarySet.track == track, LibrarySet.is_published == True)  # noqa: E712
+        .all()
+    ]
+    if not set_ids:
+        return {"track": track, "topic": topic, "isPreview": is_guest, "totalCards": 0, "cards": []}
+
+    lemma_ids_in_track = [
+        r[0]
+        for r in db.query(LibrarySetItem.lemma_id)
+        .filter(LibrarySetItem.set_id.in_(set_ids))
+        .distinct()
+        .all()
+    ]
+    if not lemma_ids_in_track:
+        return {"track": track, "topic": topic, "isPreview": is_guest, "totalCards": 0, "cards": []}
+
+    lemmas = (
+        db.query(WordBankLemma)
+        .filter(
+            WordBankLemma.lemma_id.in_(lemma_ids_in_track),
+            WordBankLemma.status == "published",
+        )
+        .order_by(WordBankLemma.frequency_rank.asc(), WordBankLemma.word.asc())
+        .all()
+    )
+    matched = [lm for lm in lemmas if topic in _parse_json_list(lm.topic_tags)]
+    total_cards = len(matched)
+    selected = matched[:GUEST_PREVIEW_LIMIT] if is_guest else matched
+
+    progress_by_lemma: Dict[str, UserLemmaProgress] = {}
+    starred_ids: set[str] = set()
+    if not is_guest and selected:
+        sel_ids = [lm.lemma_id for lm in selected]
+        for row in (
+            db.query(UserLemmaProgress)
+            .filter(UserLemmaProgress.user_id == current_user.id, UserLemmaProgress.lemma_id.in_(sel_ids))
+            .all()
+        ):
+            progress_by_lemma[row.lemma_id] = row
+        starred_ids = {
+            r[0]
+            for r in db.query(UserLemmaStar.lemma_id)
+            .filter(UserLemmaStar.user_id == current_user.id, UserLemmaStar.lemma_id.in_(sel_ids))
+            .all()
+        }
+
+    topic_meta = next((t for t in ESSENTIAL_1000_TOPICS if t["id"] == topic), None)
+    topic_label = topic_meta["label"] if topic_meta else topic
+
+    return {
+        "id": f"lib-topic-{track}-{topic}",
+        "title": f"1000 Thiết yếu · Chủ đề: {topic_label}",
+        "description": f"Tổng hợp các từ thuộc chủ đề {topic_label} trong kho 1000 từ thiết yếu.",
+        "track": track,
+        "topic": topic,
+        "isLibrarySet": True,
+        "isTopicView": True,
+        "isPreview": is_guest,
+        "totalCards": total_cards,
+        "cards": [
+            _hydrate_card(
+                lm,
+                progress_row=progress_by_lemma.get(lm.lemma_id),
+                is_starred=lm.lemma_id in starred_ids,
+                today_str=today_str,
+                include_srs=not is_guest,
+            )
+            for lm in selected
+        ],
+    }
+
+
+@router.get("/search")
+def search_library(
+    q: str = Query("", max_length=100),
+    track: Optional[str] = Query(None, max_length=40),
+    topic: Optional[str] = Query(None, max_length=80),
+    limit: int = Query(40, ge=1, le=100),
+    current_user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    _require_library_enabled()
+    query_str = q.strip()
+    sets_q = db.query(LibrarySet).filter(LibrarySet.is_published == True)  # noqa: E712
+    if track:
+        sets_q = sets_q.filter(LibrarySet.track == track)
+    if topic:
+        sets_q = sets_q.filter(LibrarySet.topic_tag == topic)
+    if query_str:
+        like_pat = f"%{query_str}%"
+        sets_q = sets_q.filter(
+            or_(
+                LibrarySet.title.ilike(like_pat),
+                LibrarySet.description.ilike(like_pat),
+                LibrarySet.unit_group.ilike(like_pat),
+            )
+        )
+    matched_sets = (
+        sets_q.order_by(LibrarySet.track.asc(), LibrarySet.order_index.asc()).limit(limit).all()
+    )
+
+    matched_lemmas = []
+    if query_str:
+        like_pat = f"%{query_str}%"
+        lemmas = (
+            db.query(WordBankLemma)
+            .filter(
+                WordBankLemma.status == "published",
+                or_(
+                    WordBankLemma.word.ilike(like_pat),
+                    WordBankLemma.meaning_vi.ilike(like_pat),
+                ),
+            )
+            .order_by(WordBankLemma.frequency_rank.asc().nullslast(), WordBankLemma.word.asc())
+            .limit(20)
+            .all()
+        )
+        matched_lemmas = [
+            {
+                "lemmaId": lm.lemma_id,
+                "word": lm.word,
+                "pos": lm.pos,
+                "ipa": lm.ipa or lm.ipa_us or "",
+                "meaningVi": lm.meaning_vi,
+                "cefr": lm.cefr or "",
+            }
+            for lm in lemmas
+        ]
+
+    return {
+        "query": query_str,
+        "sets": [
+            {
+                "id": s.id,
+                "slug": s.slug,
+                "title": s.title,
+                "track": s.track,
+                "topicTag": s.topic_tag or "",
+                "unitGroup": s.unit_group or "",
+                "lessonNo": s.lesson_no,
+                "lemmaCount": int(s.lemma_count or 0),
+            }
+            for s in matched_sets
+        ],
+        "lemmas": matched_lemmas,
+    }
+
+
+class EnrollUpdateRequest(BaseModel):
+    folder_id: Optional[str] = None
+    last_position: Optional[int] = Field(default=None, ge=0)
+
+
+@router.post("/enroll/{set_id}")
+def enroll_library_set(
+    set_id: str,
+    payload: Optional[EnrollUpdateRequest] = None,
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    _require_library_enabled()
+    lib_set = (
+        db.query(LibrarySet)
+        .filter(LibrarySet.id == set_id, LibrarySet.is_published == True)  # noqa: E712
+        .first()
+    )
+    if not lib_set:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bộ từ trong thư viện.")
+
+    now = utcnow()
+    enrollment = db.get(UserLibraryEnrollment, (current_user.id, set_id))
+    if enrollment is None:
+        enrollment = UserLibraryEnrollment(
+            user_id=current_user.id,
+            set_id=set_id,
+            folder_id=payload.folder_id if payload else None,
+            last_position=payload.last_position if (payload and payload.last_position is not None) else 0,
+            enrolled_at=now,
+            last_studied_at=now,
+        )
+        db.add(enrollment)
+    else:
+        enrollment.last_studied_at = now
+        if payload:
+            if payload.folder_id is not None:
+                enrollment.folder_id = payload.folder_id
+            if payload.last_position is not None:
+                enrollment.last_position = payload.last_position
+    db.commit()
+    return {
+        "ok": True,
+        "setId": set_id,
+        "isEnrolled": True,
+        "lastPosition": int(enrollment.last_position or 0),
+    }
+
+
+@router.delete("/enroll/{set_id}")
+def unenroll_library_set(
+    set_id: str,
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    _require_library_enabled()
+    enrollment = db.get(UserLibraryEnrollment, (current_user.id, set_id))
+    if enrollment is not None:
+        db.delete(enrollment)
+        db.commit()
+    return {"ok": True, "setId": set_id, "isEnrolled": False}
+
+
+class LemmaProgressOpIn(BaseModel):
+    client_op_id: str = Field(..., min_length=1, max_length=64)
+    lemma_id: str = Field(..., min_length=1, max_length=120)
+    is_known: bool
+    client_studied_date: str = Field(..., min_length=10, max_length=10)
+
+
+class LemmaProgressDeltaRequest(BaseModel):
+    ops: List[LemmaProgressOpIn] = Field(default_factory=list)
+    set_id: Optional[str] = None
+    last_position: Optional[int] = Field(default=None, ge=0)
+
+
+@router.post("/progress/delta")
+def sync_lemma_progress_delta(
+    payload: LemmaProgressDeltaRequest,
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    _require_library_enabled()
+    if len(payload.ops) > MAX_PROGRESS_BATCH:
+        raise HTTPException(status_code=400, detail=f"Tối đa {MAX_PROGRESS_BATCH} thao tác mỗi lượt đồng bộ.")
+
+    now = utcnow()
+    vn_today = vn_today_str(now)
+    min_allowed_date = add_days(vn_today, -OFFLINE_OP_MAX_AGE_DAYS)
+    cutoff_dt = now - timedelta(days=OP_LEDGER_TTL_DAYS)
+
+    # Prune old ledger ops (> 30 days) for this user
+    db.query(LibraryProgressOp).filter(
+        LibraryProgressOp.user_id == current_user.id,
+        LibraryProgressOp.created_at < cutoff_dt,
+    ).delete(synchronize_session=False)
+
+    op_ids = [op.client_op_id for op in payload.ops]
+    existing_op_ids = set()
+    if op_ids:
+        existing_op_ids = {
+            r[0]
+            for r in db.query(LibraryProgressOp.client_op_id)
+            .filter(
+                LibraryProgressOp.user_id == current_user.id,
+                LibraryProgressOp.client_op_id.in_(op_ids),
+            )
+            .all()
+        }
+
+    acked_op_ids: List[str] = []
+    dropped_stale_op_ids: List[str] = []
+    seen_in_batch: set[str] = set()
+    pending_ops = []
+
+    for idx, op in enumerate(payload.ops):
+        if op.client_op_id in seen_in_batch or op.client_op_id in existing_op_ids:
+            acked_op_ids.append(op.client_op_id)
+            continue
+        seen_in_batch.add(op.client_op_id)
+
+        if not _DATE_RE.match(op.client_studied_date):
+            dropped_stale_op_ids.append(op.client_op_id)
+            acked_op_ids.append(op.client_op_id)
+            continue
+
+        if op.client_studied_date < min_allowed_date:
+            # Drop stale offline op (> 7 days old) and ack so client removes it from IndexedDB queue
+            dropped_stale_op_ids.append(op.client_op_id)
+            acked_op_ids.append(op.client_op_id)
+            continue
+
+        effective_date = min(op.client_studied_date, vn_today)
+        pending_ops.append((effective_date, idx, op.client_op_id, op))
+
+    # Deterministic replay order: (effective_date ASC, batch_index ASC, client_op_id ASC)
+    pending_ops.sort(key=lambda item: (item[0], item[1], item[2]))
+
+    target_lemma_ids = sorted({item[3].lemma_id for item in pending_ops})
+    valid_lemmas = set()
+    if target_lemma_ids:
+        valid_lemmas = {
+            r[0]
+            for r in db.query(WordBankLemma.lemma_id)
+            .filter(WordBankLemma.lemma_id.in_(target_lemma_ids))
+            .all()
+        }
+
+    progress_rows: Dict[str, UserLemmaProgress] = {}
+    if valid_lemmas:
+        for row in (
+            db.query(UserLemmaProgress)
+            .filter(
+                UserLemmaProgress.user_id == current_user.id,
+                UserLemmaProgress.lemma_id.in_(valid_lemmas),
+            )
+            .all()
+        ):
+            progress_rows[row.lemma_id] = row
+
+    updated_progress: Dict[str, Dict[str, Any]] = {}
+    for effective_date, _, client_op_id, op in pending_ops:
+        if op.lemma_id not in valid_lemmas:
+            dropped_stale_op_ids.append(client_op_id)
+            acked_op_ids.append(client_op_id)
+            continue
+
+        row = progress_rows.get(op.lemma_id)
+        current_srs = to_camel_srs(row, fallback_today=effective_date) if row is not None else None
+        next_srs = calculate_next_review_ipu(current_srs, op.is_known, effective_date)
+
+        if row is None:
+            row = UserLemmaProgress(
+                user_id=current_user.id,
+                lemma_id=op.lemma_id,
+                stage=next_srs["stage"],
+                state=next_srs["state"],
+                due_date=next_srs["dueDate"],
+                first_studied_date=next_srs.get("firstStudiedDate") or effective_date,
+                last_advanced_date=next_srs.get("lastAdvancedDate"),
+                last_reviewed_date=next_srs.get("lastReviewedDate") or effective_date,
+                updated_at=now,
+            )
+            db.add(row)
+            progress_rows[op.lemma_id] = row
+        else:
+            row.stage = next_srs["stage"]
+            row.state = next_srs["state"]
+            row.due_date = next_srs["dueDate"]
+            if not row.first_studied_date:
+                row.first_studied_date = next_srs.get("firstStudiedDate") or effective_date
+            row.last_advanced_date = next_srs.get("lastAdvancedDate")
+            prev_rev = row.last_reviewed_date or ""
+            new_rev = next_srs.get("lastReviewedDate") or effective_date
+            row.last_reviewed_date = max(prev_rev, new_rev)
+            row.updated_at = now
+
+        db.add(
+            LibraryProgressOp(
+                user_id=current_user.id,
+                client_op_id=client_op_id,
+                lemma_id=op.lemma_id,
+                studied_date=effective_date,
+                is_known=op.is_known,
+                created_at=now,
+            )
+        )
+        acked_op_ids.append(client_op_id)
+        updated_progress[op.lemma_id] = to_camel_srs(row, fallback_today=vn_today)
+
+    if payload.set_id:
+        enr = db.get(UserLibraryEnrollment, (current_user.id, payload.set_id))
+        if enr is not None:
+            enr.last_studied_at = now
+            if payload.last_position is not None:
+                enr.last_position = payload.last_position
+
+    db.commit()
+    return {
+        "ok": True,
+        "vnToday": vn_today,
+        "ackedOpIds": acked_op_ids,
+        "droppedStaleOpIds": dropped_stale_op_ids,
+        "progress": updated_progress,
+    }
+
+
+class StarToggleRequest(BaseModel):
+    starred: bool
+
+
+@router.put("/stars/{lemma_id}")
+def toggle_lemma_star(
+    lemma_id: str,
+    payload: StarToggleRequest,
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    _require_library_enabled()
+    lemma = db.get(WordBankLemma, lemma_id)
+    if lemma is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy từ trong word bank.")
+
+    existing = db.get(UserLemmaStar, (current_user.id, lemma_id))
+    if payload.starred:
+        if existing is None:
+            db.add(UserLemmaStar(user_id=current_user.id, lemma_id=lemma_id, starred_at=utcnow()))
+    else:
+        if existing is not None:
+            db.delete(existing)
+    db.commit()
+    return {"ok": True, "lemmaId": lemma_id, "isStarred": payload.starred}
+
+
+@router.post("/sets/{set_id}/fork")
+def fork_library_set_to_personal(
+    set_id: str,
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    """Explicit opt-in fork: creates a detached personal StudySet copy so the user can freely edit cards."""
+    _require_library_enabled()
+    lib_set = (
+        db.query(LibrarySet)
+        .filter(LibrarySet.id == set_id, LibrarySet.is_published == True)  # noqa: E712
+        .first()
+    )
+    if not lib_set:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bộ từ trong thư viện.")
+
+    rows = (
+        db.query(LibrarySetItem.position, WordBankLemma)
+        .join(WordBankLemma, WordBankLemma.lemma_id == LibrarySetItem.lemma_id)
+        .filter(LibrarySetItem.set_id == set_id, WordBankLemma.status == "published")
+        .order_by(LibrarySetItem.position.asc())
+        .all()
+    )
+
+    new_set_id = f"set-fork-{uuid.uuid4().hex[:12]}"
+    cards = []
+    for idx, (_, lemma) in enumerate(rows):
+        cards.append(
+            {
+                "id": f"c-fork-{idx}-{lemma.lemma_id}",
+                "term": f"{lemma.word} ({lemma.pos})" if lemma.pos else lemma.word,
+                "ipa": lemma.ipa or lemma.ipa_us or "",
+                "definition": lemma.meaning_vi or lemma.meaning_en or "",
+                "example": lemma.example_en or "",
+                "example_vi": lemma.example_vi or "",
+                "isStarred": False,
+            }
+        )
+
+    personal_set = StudySet(
+        id=new_set_id,
+        user_id=current_user.id,
+        title=f"{lib_set.title} (Bản sao)",
+        description=lib_set.description or f"Bản sao cá nhân từ bộ thư viện {lib_set.title}",
+        cards=json.dumps(cards, ensure_ascii=False),
+        is_shared=False,
+    )
+    db.add(personal_set)
+    db.commit()
+    return {
+        "ok": True,
+        "set": {
+            "id": personal_set.id,
+            "title": personal_set.title,
+            "description": personal_set.description,
+            "createdAt": personal_set.created_at.isoformat() if personal_set.created_at else "",
+            "cards": cards,
+            "isShared": False,
+        },
+    }
+
+
+@router.get("/attribution")
+def get_library_attribution():
+    return {
+        "sources": ATTRIBUTION_SOURCES,
+        "shareAlikeNotice": SHARE_ALIKE_NOTICE,
+    }
+
+
+@router.get("/admin/review-queue")
+def admin_list_review_queue(
+    status: str = Query("needs_review"),
+    q: str = Query("", max_length=100),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    _admin: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    query = db.query(WordBankLemma)
+    if status and status != "all":
+        query = query.filter(WordBankLemma.status == status)
+    if q.strip():
+        like_pat = f"%{q.strip()}%"
+        query = query.filter(
+            or_(WordBankLemma.word.ilike(like_pat), WordBankLemma.meaning_vi.ilike(like_pat))
+        )
+    total = query.count()
+    items = (
+        query.order_by(WordBankLemma.frequency_rank.asc().nullslast(), WordBankLemma.word.asc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return {
+        "total": total,
+        "items": [
+            {
+                "lemmaId": lm.lemma_id,
+                "word": lm.word,
+                "pos": lm.pos,
+                "ipa": lm.ipa,
+                "ipaUs": lm.ipa_us,
+                "cefr": lm.cefr,
+                "meaningEn": lm.meaning_en,
+                "meaningVi": lm.meaning_vi,
+                "exampleEn": lm.example_en,
+                "exampleVi": lm.example_vi,
+                "status": lm.status,
+                "contentVersion": int(lm.content_version or 1),
+                "sourceAttribution": _parse_json_dict(lm.source_attribution),
+            }
+            for lm in items
+        ],
+    }
+
+
+class AdminLemmaPatchRequest(BaseModel):
+    ipa: Optional[str] = Field(default=None, max_length=120)
+    meaning_en: Optional[str] = None
+    meaning_vi: Optional[str] = None
+    example_en: Optional[str] = None
+    example_vi: Optional[str] = None
+    cefr: Optional[str] = Field(default=None, max_length=10)
+    status: Optional[str] = Field(default=None, pattern="^(draft|needs_review|published)$")
+
+
+@router.patch("/admin/lemmas/{lemma_id}")
+def admin_update_lemma(
+    lemma_id: str,
+    payload: AdminLemmaPatchRequest,
+    _admin: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    lemma = db.get(WordBankLemma, lemma_id)
+    if lemma is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy mục từ.")
+
+    changed = False
+    for field in ("ipa", "meaning_en", "meaning_vi", "example_en", "example_vi", "cefr", "status"):
+        val = getattr(payload, field)
+        if val is not None and getattr(lemma, field) != val:
+            setattr(lemma, field, val)
+            changed = True
+
+    if changed:
+        lemma.content_version = int(lemma.content_version or 1) + 1
+        lemma.updated_at = utcnow()
+        db.commit()
+
+    return {
+        "ok": True,
+        "lemmaId": lemma.lemma_id,
+        "status": lemma.status,
+        "contentVersion": int(lemma.content_version or 1),
+    }

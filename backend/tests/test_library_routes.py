@@ -1,0 +1,262 @@
+import json
+import uuid
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+import main as app_main
+from auth import create_access_token, hash_password
+from database import Base, get_db
+from models import (
+    LibrarySet,
+    LibrarySetItem,
+    StudySet,
+    User,
+    UserLemmaProgress,
+    WordBankLemma,
+)
+from services.ipu_srs import add_days, vn_today_str
+
+
+@pytest.fixture()
+def lib_client(tmp_path):
+    db_file = tmp_path / "test_lib_routes.db"
+    eng = create_engine(f"sqlite:///{db_file}", connect_args={"check_same_thread": False})
+    TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=eng)
+    Base.metadata.create_all(bind=eng)
+
+    def override_get_db():
+        db = TestingSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app_main.app.dependency_overrides[get_db] = override_get_db
+
+    db = TestingSession()
+    user = User(
+        username="learner1",
+        full_name="Học viên 1",
+        hashed_password=hash_password("secret123"),
+        role="user",
+        is_approved=True,
+    )
+    admin = User(
+        username="admin1",
+        full_name="Admin 1",
+        hashed_password=hash_password("secret123"),
+        role="admin",
+        is_approved=True,
+    )
+    db.add_all([user, admin])
+    db.commit()
+    db.refresh(user)
+    db.refresh(admin)
+
+    # Seed 7 lemmas where 'contract#n' is shared across two sets
+    lemmas = []
+    for idx, (word, pos, vi) in enumerate(
+        [
+            ("contract", "n", "hợp đồng"),
+            ("budget", "n", "ngân sách"),
+            ("schedule", "n", "lịch trình"),
+            ("deadline", "n", "hạn chót"),
+            ("confirm", "v", "xác nhận"),
+            ("approve", "v", "phê duyệt"),
+            ("invoice", "n", "hóa đơn"),
+        ],
+        start=1,
+    ):
+        lemmas.append(
+            WordBankLemma(
+                lemma_id=f"{word}#{pos}",
+                word=word,
+                pos=pos,
+                ipa=f"/{word}/",
+                meaning_en=f"English meaning of {word}",
+                meaning_vi=vi,
+                example_en=f"We review the {word} carefully every morning.",
+                example_vi=f"Chúng tôi xem xét {vi} cẩn thận mỗi sáng.",
+                topic_tags=json.dumps(["work_office"] if idx <= 4 else ["shopping_money"]),
+                list_tags=json.dumps(["NGSL", "TSL"]),
+                source_attribution=json.dumps({"list_source": "NGSL 1.2", "license": "CC BY-SA 4.0"}),
+                frequency_rank=idx,
+                status="published",
+            )
+        )
+    db.add_all(lemmas)
+
+    set_a = LibrarySet(
+        id="lib-e1000-01",
+        slug="essential-1000-01",
+        title="Essential 1000 · Bộ 01",
+        track="essential_1000",
+        lemma_count=7,
+        order_index=1,
+        is_published=True,
+    )
+    set_b = LibrarySet(
+        id="lib-toeic-l01",
+        slug="toeic-lesson-01-contracts",
+        title="Bài 01: Contracts — Hợp đồng",
+        track="toeic_lesson",
+        unit_group="General Business — Kinh doanh tổng quát",
+        lesson_no=1,
+        lemma_count=2,
+        order_index=1,
+        is_published=True,
+    )
+    db.add_all([set_a, set_b])
+    db.flush()
+
+    for pos_idx, lm in enumerate(lemmas):
+        db.add(LibrarySetItem(set_id=set_a.id, lemma_id=lm.lemma_id, position=pos_idx))
+    db.add(LibrarySetItem(set_id=set_b.id, lemma_id="contract#n", position=0))
+    db.add(LibrarySetItem(set_id=set_b.id, lemma_id="invoice#n", position=1))
+    db.commit()
+
+    user_token = create_access_token(user.id, role="user", token_version=0)
+    admin_token = create_access_token(admin.id, role="admin", token_version=0)
+    db.close()
+
+    with TestClient(app_main.app) as client:
+        yield {
+            "client": client,
+            "user_headers": {"Authorization": f"Bearer {user_token}"},
+            "admin_headers": {"Authorization": f"Bearer {admin_token}"},
+            "SessionLocal": TestingSession,
+            "user_id": user.id,
+        }
+
+    app_main.app.dependency_overrides.clear()
+    eng.dispose()
+
+
+def test_guest_preview_limited_to_5_and_user_gets_full_set(lib_client):
+    client = lib_client["client"]
+    # Guest manifest works with ETag
+    r_man = client.get("/api/library/manifest")
+    assert r_man.status_code == 200
+    assert r_man.json()["authenticated"] is False
+    assert r_man.json()["totalPublishedSets"] == 2
+    etag = r_man.headers.get("etag")
+    assert etag
+    r_304 = client.get("/api/library/manifest", headers={"If-None-Match": etag})
+    assert r_304.status_code == 304
+
+    # Guest set detail -> preview only 5 cards
+    r_guest = client.get("/api/library/sets/lib-e1000-01")
+    assert r_guest.status_code == 200
+    body_g = r_guest.json()
+    assert body_g["isPreview"] is True
+    assert body_g["totalCards"] == 7
+    assert len(body_g["cards"]) == 5
+    assert "srs" not in body_g["cards"][0]
+
+    # Guest cannot enroll
+    r_enr_guest = client.post("/api/library/enroll/lib-e1000-01")
+    assert r_enr_guest.status_code == 401
+
+    # Approved user gets all 7 cards with camelCase SRS
+    r_user = client.get("/api/library/sets/lib-e1000-01", headers=lib_client["user_headers"])
+    assert r_user.status_code == 200
+    body_u = r_user.json()
+    assert body_u["isPreview"] is False
+    assert len(body_u["cards"]) == 7
+    assert body_u["cards"][0]["srs"]["stage"] == 0
+    assert "dueDate" in body_u["cards"][0]["srs"]
+
+
+def test_cross_set_srs_rate_guard_idempotency_and_stale_drop(lib_client):
+    client = lib_client["client"]
+    headers = lib_client["user_headers"]
+    today = vn_today_str()
+    stale_date = add_days(today, -10)
+
+    # Enroll both sets
+    assert client.post("/api/library/enroll/lib-e1000-01", headers=headers).status_code == 200
+    assert client.post("/api/library/enroll/lib-toeic-l01", headers=headers).status_code == 200
+
+    # Sync: 1 valid review + 1 same-day duplicate device review (must be rate-guarded) + 1 stale op (must be dropped)
+    op1 = str(uuid.uuid4())
+    op2 = str(uuid.uuid4())
+    op_stale = str(uuid.uuid4())
+    r = client.post(
+        "/api/library/progress/delta",
+        headers=headers,
+        json={
+            "set_id": "lib-e1000-01",
+            "last_position": 2,
+            "ops": [
+                {"client_op_id": op1, "lemma_id": "contract#n", "is_known": True, "client_studied_date": today},
+                {"client_op_id": op2, "lemma_id": "contract#n", "is_known": True, "client_studied_date": today},
+                {"client_op_id": op_stale, "lemma_id": "budget#n", "is_known": True, "client_studied_date": stale_date},
+            ],
+        },
+    )
+    assert r.status_code == 200
+    data = r.json()
+    assert set(data["ackedOpIds"]) == {op1, op2, op_stale}
+    assert data["droppedStaleOpIds"] == [op_stale]
+    # Rate-guard prevents double-advance on same day: stage must be 1, not 2
+    assert data["progress"]["contract#n"]["stage"] == 1
+    assert "budget#n" not in data["progress"]
+
+    # Replay same op1 -> idempotent no-op
+    r_dup = client.post(
+        "/api/library/progress/delta",
+        headers=headers,
+        json={"ops": [{"client_op_id": op1, "lemma_id": "contract#n", "is_known": True, "client_studied_date": today}]},
+    )
+    assert r_dup.status_code == 200
+    assert r_dup.json()["ackedOpIds"] == [op1]
+
+    # Open Set B (TOEIC Lesson 1) -> 'contract#n' MUST already show stage 1!
+    r_b = client.get("/api/library/sets/lib-toeic-l01", headers=headers)
+    assert r_b.status_code == 200
+    contract_card = next(c for c in r_b.json()["cards"] if c["lemmaId"] == "contract#n")
+    assert contract_card["srs"]["stage"] == 1
+
+    # Sync isolation: /api/sync/data MUST NOT contain library sets
+    r_sync = client.get("/api/sync/data", headers=headers)
+    assert r_sync.status_code == 200
+    assert all(s["id"] != "lib-e1000-01" for s in r_sync.json()["sets"])
+
+
+def test_star_toggle_topic_view_fork_and_admin_version_bump(lib_client):
+    client = lib_client["client"]
+    u_headers = lib_client["user_headers"]
+    a_headers = lib_client["admin_headers"]
+
+    # Star cross-set (URL-encoded '#' in path parameter)
+    assert client.put("/api/library/stars/contract%23n", headers=u_headers, json={"starred": True}).status_code == 200
+    r_b = client.get("/api/library/sets/lib-toeic-l01", headers=u_headers)
+    assert next(c for c in r_b.json()["cards"] if c["lemmaId"] == "contract#n")["isStarred"] is True
+
+    # Topic view filters essential_1000 by work_office (4 cards)
+    r_topic = client.get("/api/library/topic-view?track=essential_1000&topic=work_office", headers=u_headers)
+    assert r_topic.status_code == 200
+    assert r_topic.json()["totalCards"] == 4
+
+    # Explicit Fork creates personal StudySet
+    r_fork = client.post("/api/library/sets/lib-toeic-l01/fork", headers=u_headers)
+    assert r_fork.status_code == 200
+    forked_id = r_fork.json()["set"]["id"]
+    assert forked_id.startswith("set-fork-")
+    assert len(r_fork.json()["set"]["cards"]) == 2
+
+    # Admin edit bumps content_version
+    r_patch = client.patch(
+        "/api/library/admin/lemmas/contract%23n",
+        headers=a_headers,
+        json={"meaning_vi": "hợp đồng, giao kèo"},
+    )
+    assert r_patch.status_code == 200
+    assert r_patch.json()["contentVersion"] == 2
+
+    # Attribution endpoint returns sources
+    r_attr = client.get("/api/library/attribution")
+    assert r_attr.status_code == 200
+    assert len(r_attr.json()["sources"]) >= 5

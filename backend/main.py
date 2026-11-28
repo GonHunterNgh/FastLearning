@@ -31,6 +31,7 @@ from routes import (
     import_routes,
     render_routes,
     extension_routes,
+    library_routes,
 )
 from routes.tts_routes import tts_service
 from routes.ai_routes import ai_service
@@ -358,6 +359,7 @@ app.include_router(ai_routes.router)
 app.include_router(import_routes.router)
 app.include_router(render_routes.router)
 app.include_router(extension_routes.router)
+app.include_router(library_routes.router)
 
 cors_origins_env = os.getenv("CORS_ORIGINS", "").strip()
 allowed_origins = [o.strip() for o in cors_origins_env.split(",") if o.strip()] if cors_origins_env else [
@@ -403,6 +405,7 @@ async def get_config():
     return {
         "azure_key_set": bool(config.SPEECH_KEY),
         "opencode_key_set": bool(config.OPENCODE_API_KEY),
+        "library_enabled": bool(config.LIBRARY_ENABLED),
     }
 
 
