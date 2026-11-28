@@ -260,3 +260,27 @@ def test_star_toggle_topic_view_fork_and_admin_version_bump(lib_client):
     r_attr = client.get("/api/library/attribution")
     assert r_attr.status_code == 200
     assert len(r_attr.json()["sources"]) >= 5
+
+
+def test_search_returns_containing_sets_and_escapes_like_wildcards(lib_client):
+    client = lib_client["client"]
+    r_hit = client.get("/api/library/search?q=contract")
+    assert r_hit.status_code == 200
+    lemmas = r_hit.json()["lemmas"]
+    assert len(lemmas) >= 1
+    hit = next(lm for lm in lemmas if lm["lemmaId"] == "contract#n")
+    set_ids = [s["id"] for s in hit["sets"]]
+    assert "lib-e1000-01" in set_ids
+    assert "lib-toeic-l01" in set_ids
+
+    # Track filter restricts returned containing sets
+    r_track = client.get("/api/library/search?q=contract&track=toeic_lesson")
+    assert r_track.status_code == 200
+    t_hit = next(lm for lm in r_track.json()["lemmas"] if lm["lemmaId"] == "contract#n")
+    assert [s["id"] for s in t_hit["sets"]] == ["lib-toeic-l01"]
+
+    # '%' wildcard must be escaped and not dump all lemmas
+    r_pct = client.get("/api/library/search?q=%25")
+    assert r_pct.status_code == 200
+    assert r_pct.json()["lemmas"] == []
+    assert r_pct.json()["sets"] == []

@@ -894,11 +894,42 @@
 }
 
 .catalog-lemma-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
   font-size: 12px;
   background: var(--bg-secondary);
   color: var(--text-primary);
-  padding: 4px 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+}
+
+.catalog-lemma-chip-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.catalog-lemma-set-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.catalog-lemma-set-tag {
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--accent-color, #4255ff);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
   border-radius: 999px;
+  cursor: pointer;
 }
 
 .catalog-empty-state {

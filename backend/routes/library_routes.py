@@ -379,7 +379,7 @@ def get_essential_topic_view(
             WordBankLemma.lemma_id.in_(lemma_ids_in_track),
             WordBankLemma.status == "published",
         )
-        .order_by(WordBankLemma.frequency_rank.asc(), WordBankLemma.word.asc())
+        .order_by(WordBankLemma.frequency_rank.asc().nullslast(), WordBankLemma.word.asc())
         .all()
     )
     matched = [lm for lm in lemmas if topic in _parse_json_list(lm.topic_tags)]
@@ -404,12 +404,18 @@ def get_essential_topic_view(
         }
 
     topic_meta = next((t for t in ESSENTIAL_1000_TOPICS if t["id"] == topic), None)
-    topic_label = topic_meta["label"] if topic_meta else topic
+    if topic_meta is None:
+        ielts_meta = next((t for t in IELTS_TOPICS if t["id"] == topic), None)
+        topic_label = f"{ielts_meta['vi']} ({ielts_meta['en']})" if ielts_meta else topic
+    else:
+        topic_label = topic_meta["label"]
+    track_meta = next((t for t in TRACK_META if t["id"] == track), None)
+    track_label = track_meta["shortTitle"] if track_meta else track
 
     return {
         "id": f"lib-topic-{track}-{topic}",
-        "title": f"1000 Thiết yếu · Chủ đề: {topic_label}",
-        "description": f"Tổng hợp các từ thuộc chủ đề {topic_label} trong kho 1000 từ thiết yếu.",
+        "title": f"{track_label} · Chủ đề: {topic_label}",
+        "description": f"Tổng hợp các từ thuộc chủ đề {topic_label} trong lộ trình {track_label}.",
         "track": track,
         "topic": topic,
         "isLibrarySet": True,
@@ -429,6 +435,10 @@ def get_essential_topic_view(
     }
 
 
+def _escape_like(val: str) -> str:
+    return val.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 @router.get("/search")
 def search_library(
     q: str = Query("", max_length=100),
@@ -446,12 +456,12 @@ def search_library(
     if topic:
         sets_q = sets_q.filter(LibrarySet.topic_tag == topic)
     if query_str:
-        like_pat = f"%{query_str}%"
+        like_pat = f"%{_escape_like(query_str)}%"
         sets_q = sets_q.filter(
             or_(
-                LibrarySet.title.ilike(like_pat),
-                LibrarySet.description.ilike(like_pat),
-                LibrarySet.unit_group.ilike(like_pat),
+                LibrarySet.title.ilike(like_pat, escape="\\"),
+                LibrarySet.description.ilike(like_pat, escape="\\"),
+                LibrarySet.unit_group.ilike(like_pat, escape="\\"),
             )
         )
     matched_sets = (
@@ -460,20 +470,47 @@ def search_library(
 
     matched_lemmas = []
     if query_str:
-        like_pat = f"%{query_str}%"
+        like_pat = f"%{_escape_like(query_str)}%"
         lemmas = (
             db.query(WordBankLemma)
             .filter(
                 WordBankLemma.status == "published",
                 or_(
-                    WordBankLemma.word.ilike(like_pat),
-                    WordBankLemma.meaning_vi.ilike(like_pat),
+                    WordBankLemma.word.ilike(like_pat, escape="\\"),
+                    WordBankLemma.meaning_vi.ilike(like_pat, escape="\\"),
                 ),
             )
             .order_by(WordBankLemma.frequency_rank.asc().nullslast(), WordBankLemma.word.asc())
             .limit(20)
             .all()
         )
+        lemma_ids = [lm.lemma_id for lm in lemmas]
+        sets_by_lemma: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        if lemma_ids:
+            link_q = (
+                db.query(LibrarySetItem.lemma_id, LibrarySet)
+                .join(LibrarySet, LibrarySet.id == LibrarySetItem.set_id)
+                .filter(
+                    LibrarySetItem.lemma_id.in_(lemma_ids),
+                    LibrarySet.is_published == True,  # noqa: E712
+                )
+            )
+            if track:
+                link_q = link_q.filter(LibrarySet.track == track)
+            if topic:
+                link_q = link_q.filter(LibrarySet.topic_tag == topic)
+            for lid, lib_s in link_q.order_by(LibrarySet.order_index.asc(), LibrarySet.id.asc()).all():
+                bucket = sets_by_lemma[lid]
+                if len(bucket) < 4 and all(item["id"] != lib_s.id for item in bucket):
+                    bucket.append(
+                        {
+                            "id": lib_s.id,
+                            "slug": lib_s.slug,
+                            "title": lib_s.title,
+                            "track": lib_s.track,
+                            "version": int(lib_s.version or 1),
+                        }
+                    )
         matched_lemmas = [
             {
                 "lemmaId": lm.lemma_id,
@@ -482,8 +519,10 @@ def search_library(
                 "ipa": lm.ipa or lm.ipa_us or "",
                 "meaningVi": lm.meaning_vi,
                 "cefr": lm.cefr or "",
+                "sets": sets_by_lemma.get(lm.lemma_id, []),
             }
             for lm in lemmas
+            if not (track or topic) or sets_by_lemma.get(lm.lemma_id)
         ]
 
     return {
@@ -851,9 +890,12 @@ def admin_list_review_queue(
     if status and status != "all":
         query = query.filter(WordBankLemma.status == status)
     if q.strip():
-        like_pat = f"%{q.strip()}%"
+        like_pat = f"%{_escape_like(q.strip())}%"
         query = query.filter(
-            or_(WordBankLemma.word.ilike(like_pat), WordBankLemma.meaning_vi.ilike(like_pat))
+            or_(
+                WordBankLemma.word.ilike(like_pat, escape="\\"),
+                WordBankLemma.meaning_vi.ilike(like_pat, escape="\\"),
+            )
         )
     total = query.count()
     items = (
