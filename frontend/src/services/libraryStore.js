@@ -22,6 +22,10 @@ const memoryKv = new Map();
 const memorySets = new Map();
 const memoryQueue = new Map();
 const progressListeners = new Set();
+let opSeqCounter = 0;
+const flushChainsByUser = new Map();
+const inFlightOpIds = new Set();
+const progressGenByLemma = new Map();
 
 function isIdbAvailable() {
   return typeof indexedDB !== 'undefined' && indexedDB !== null;
@@ -131,7 +135,7 @@ function authHeaders(extra = {}) {
   return token ? { ...extra, Authorization: `Bearer ${token}` } : { ...extra };
 }
 
-function generateOpId() {
+export function generateOpId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
@@ -215,6 +219,7 @@ export async function fetchLibraryManifest({ userId = 'guest', forceRefresh = fa
 
 export async function fetchLibrarySetDetail(setId, { userId = 'guest', expectedVersion = null } = {}) {
   const cacheKey = `${userId}:${setId}`;
+  const progGenSnap = new Map(progressGenByLemma);
   const cached = await idbGet(STORE_SETS, cacheKey);
   try {
     const res = await fetch(`/api/library/sets/${encodeURIComponent(setId)}`, {
@@ -231,13 +236,16 @@ export async function fetchLibrarySetDetail(setId, { userId = 'guest', expectedV
 
     // Merge server SRS & stars into local cross-set cache
     if (!data.isPreview && Array.isArray(data.cards) && userId !== 'guest') {
-      const progressMap = await getCachedLemmaProgressMap(userId);
       const starSet = await getCachedLemmaStars(userId);
       let progChanged = false;
       let starChanged = false;
+      const pendingOps = (await idbGetAll(STORE_QUEUE)).filter((op) => String(op.user_id) === String(userId));
+      const progressMap = await getCachedLemmaProgressMap(userId);
       for (const c of data.cards) {
         if (!c.lemmaId) continue;
-        if (c.srs) {
+        const genKey = `${userId}:${c.lemmaId}`;
+        const hasPending = pendingOps.some((op) => op.lemma_id === c.lemmaId);
+        if (c.srs && !hasPending && (progressGenByLemma.get(genKey) || 0) === (progGenSnap.get(genKey) || 0)) {
           progressMap[c.lemmaId] = c.srs;
           progChanged = true;
         }
@@ -371,6 +379,7 @@ export async function recordLemmaReview({
   currentSrs = null,
   setId = null,
   lastPosition = null,
+  clientOpId = null,
 }) {
   if (!lemmaId) return null;
   const progressMap = await getCachedLemmaProgressMap(userId);
@@ -378,14 +387,19 @@ export async function recordLemmaReview({
   const nextSrs = calculateNextReviewIPU(baseSrs, Boolean(isKnown), todayStr);
 
   progressMap[lemmaId] = nextSrs;
+  const genKey = `${String(userId)}:${lemmaId}`;
+  progressGenByLemma.set(genKey, (progressGenByLemma.get(genKey) || 0) + 1);
   await saveCachedLemmaProgressMap(userId, progressMap);
   notifyProgress({ userId, lemmaId, srs: nextSrs, setId });
 
   if (userId !== 'guest') {
     const op = {
-      client_op_id: generateOpId(),
+      client_op_id: clientOpId || generateOpId(),
       user_id: String(userId),
       lemma_id: lemmaId,
+      op_type: 'review',
+      seq: ++opSeqCounter,
+      created_at: Date.now(),
       is_known: Boolean(isKnown),
       client_studied_date: String(todayStr).slice(0, 10),
       set_id: setId || null,
@@ -403,6 +417,7 @@ export async function revertLemmaReview({
   userId = 'guest',
   lemmaId,
   previousSrs = null,
+  targetClientOpId = null,
 }) {
   if (!lemmaId) return null;
   const uid = String(userId);
@@ -412,68 +427,125 @@ export async function revertLemmaReview({
   } else {
     delete progressMap[lemmaId];
   }
+  const genKey = `${uid}:${lemmaId}`;
+  progressGenByLemma.set(genKey, (progressGenByLemma.get(genKey) || 0) + 1);
   await saveCachedLemmaProgressMap(uid, progressMap);
   notifyProgress({ userId: uid, lemmaId, srs: progressMap[lemmaId] || null, reverted: true });
 
-  // Remove any un-flushed offline queue ops for this (user, lemma) so they don't replay the undone rating
   const allOps = await idbGetAll(STORE_QUEUE);
-  for (const op of allOps) {
-    if (String(op.user_id) === uid && op.lemma_id === lemmaId) {
-      await idbDelete(STORE_QUEUE, op.client_op_id);
+  const userOps = allOps.filter((op) => String(op.user_id) === uid);
+  if (targetClientOpId) {
+    const target = userOps.find((op) => op.client_op_id === targetClientOpId);
+    if (target && !inFlightOpIds.has(targetClientOpId)) {
+      await idbDelete(STORE_QUEUE, targetClientOpId);
     }
+  } else {
+    const target = userOps.filter((op) => op.op_type !== 'revert' && op.lemma_id === lemmaId && !inFlightOpIds.has(op.client_op_id))
+      .sort((a, b) => (b.seq ?? b.created_at ?? 0) - (a.seq ?? a.created_at ?? 0))[0];
+    if (target) await idbDelete(STORE_QUEUE, target.client_op_id);
   }
 
-  if (uid !== 'guest' && getAuthToken() && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-    await fetch(`/api/library/progress/${encodeURIComponent(lemmaId)}`, {
-      method: 'PUT',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ previous_srs: progressMap[lemmaId] || null }),
-    }).catch(() => {});
+  if (uid !== 'guest') {
+    const revertOp = {
+      client_op_id: generateOpId(), user_id: uid, op_type: 'revert',
+      reverts_op_id: targetClientOpId || null, lemma_id: lemmaId,
+      previous_srs: progressMap[lemmaId] || null,
+      seq: ++opSeqCounter, created_at: Date.now(),
+    };
+    await idbPut(STORE_QUEUE, revertOp);
+    if (getAuthToken() && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      flushLemmaProgressQueue(uid).catch(() => {});
+    }
   }
   return progressMap[lemmaId] || null;
 }
 
-export async function flushLemmaProgressQueue(userId = 'guest') {
-  if (userId === 'guest' || !getAuthToken()) return { flushed: 0 };
-  const allOps = await idbGetAll(STORE_QUEUE);
-  const userOps = allOps.filter((op) => String(op.user_id) === String(userId));
-  if (userOps.length === 0) return { flushed: 0 };
-
+async function _flushOnce(uid) {
+  if (uid === 'guest' || !getAuthToken()) return { flushed: 0 };
   let totalFlushed = 0;
-  for (let i = 0; i < userOps.length; i += 100) {
-    const chunk = userOps.slice(i, i + 100);
-    const lastOp = chunk[chunk.length - 1];
-    const res = await fetch('/api/library/progress/delta', {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({
-        set_id: lastOp.set_id || null,
-        last_position: lastOp.last_position,
-        ops: chunk.map((op) => ({
-          client_op_id: op.client_op_id,
-          lemma_id: op.lemma_id,
-          is_known: op.is_known,
-          client_studied_date: op.client_studied_date,
-        })),
-      }),
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
+  while (true) {
+    const allOps = await idbGetAll(STORE_QUEUE);
+    const userOps = allOps.filter((op) => String(op.user_id) === uid)
+      .sort((a, b) => (a.seq ?? a.created_at ?? 0) - (b.seq ?? b.created_at ?? 0));
+    if (!userOps.length) break;
+    const first = userOps[0];
+    if (first.op_type === 'revert') {
+      inFlightOpIds.add(first.client_op_id);
+      try {
+        const res = await fetch(`/api/library/progress/${encodeURIComponent(first.lemma_id)}`, {
+          method: 'PUT',
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ client_op_id: first.client_op_id, previous_srs: first.previous_srs ?? null }),
+        });
+        if (res.ok || res.status === 404) {
+          await idbDelete(STORE_QUEUE, first.client_op_id);
+          totalFlushed += 1;
+        } else if (res.status === 400 || res.status === 422) {
+          console.warn('[libraryStore] Dropping invalid revert op', first.client_op_id, res.status);
+          await idbDelete(STORE_QUEUE, first.client_op_id);
+        } else {
+          throw new Error(`HTTP ${res.status}`);
+        }
+      } finally {
+        inFlightOpIds.delete(first.client_op_id);
+      }
+      continue;
     }
-    const data = await res.json();
-    const acked = new Set(Array.isArray(data?.ackedOpIds) ? data.ackedOpIds : []);
-    for (const opId of acked) {
-      await idbDelete(STORE_QUEUE, opId);
-      totalFlushed += 1;
+
+    const chunk = [];
+    for (const op of userOps) {
+      if (op.op_type === 'revert' || chunk.length >= 100) break;
+      chunk.push(op);
     }
-    if (data?.progress && typeof data.progress === 'object') {
-      const progressMap = await getCachedLemmaProgressMap(userId);
-      Object.assign(progressMap, data.progress);
-      await saveCachedLemmaProgressMap(userId, progressMap);
-      notifyProgress({ userId, progress: data.progress });
+    const chunkIds = chunk.map((op) => op.client_op_id);
+    chunkIds.forEach((id) => inFlightOpIds.add(id));
+    const genSnap = new Map(progressGenByLemma);
+    try {
+      const lastOp = chunk[chunk.length - 1];
+      const res = await fetch('/api/library/progress/delta', {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          set_id: lastOp.set_id || null,
+          last_position: lastOp.last_position,
+          ops: chunk.map((op) => ({
+            client_op_id: op.client_op_id, lemma_id: op.lemma_id, is_known: op.is_known,
+            client_studied_date: op.client_studied_date,
+          })),
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const acked = new Set(Array.isArray(data?.ackedOpIds) ? data.ackedOpIds : []);
+      for (const opId of acked) {
+        await idbDelete(STORE_QUEUE, opId);
+        totalFlushed += 1;
+      }
+      if (data?.progress && typeof data.progress === 'object') {
+        const remainingOps = (await idbGetAll(STORE_QUEUE)).filter((op) => String(op.user_id) === uid);
+        const progressMap = await getCachedLemmaProgressMap(uid);
+        for (const [lid, srs] of Object.entries(data.progress)) {
+          const key = `${uid}:${lid}`;
+          if ((progressGenByLemma.get(key) || 0) === (genSnap.get(key) || 0)
+            && !remainingOps.some((op) => op.lemma_id === lid)) progressMap[lid] = srs;
+        }
+        await saveCachedLemmaProgressMap(uid, progressMap);
+        notifyProgress({ userId: uid, progress: data.progress });
+      }
+      if (acked.size === 0) break;
+    } finally {
+      chunkIds.forEach((id) => inFlightOpIds.delete(id));
     }
   }
   return { flushed: totalFlushed };
+}
+
+export async function flushLemmaProgressQueue(userId = 'guest') {
+  const uid = String(userId);
+  const prev = flushChainsByUser.get(uid) || Promise.resolve();
+  const current = prev.then(() => _flushOnce(uid), () => _flushOnce(uid));
+  flushChainsByUser.set(uid, current.catch(() => {}));
+  return current;
 }
 
 export async function toggleLemmaStar({ userId = 'guest', lemmaId, starred }) {
@@ -504,5 +576,9 @@ export function resetLibraryStoreMemoryForTests() {
   memorySets.clear();
   memoryQueue.clear();
   progressListeners.clear();
+  opSeqCounter = 0;
+  flushChainsByUser.clear();
+  inFlightOpIds.clear();
+  progressGenByLemma.clear();
   dbPromise = null;
 }

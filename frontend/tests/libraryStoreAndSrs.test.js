@@ -12,6 +12,8 @@ import {
   flushLemmaProgressQueue,
   getPendingQueueSize,
   getCachedLemmaProgressMap,
+  fetchLibrarySetDetail,
+  revertLemmaReview,
   resetLibraryStoreMemoryForTests,
 } from '../src/services/libraryStore.js';
 
@@ -213,4 +215,141 @@ test('StudySession: due scope works on a library set and undoLastAnswer reverts 
   assert.equal((await getCachedLemmaProgressMap('u42'))['contract__n'], undefined, 'Undo must remove brand-new rating from progressMap');
   assert.equal(await getPendingQueueSize('u42'), 0, 'Undo must remove un-flushed queue op');
   assert.ok(putCalledWith && putCalledWith.body.previous_srs === null, 'Undo online must call PUT /api/library/progress/{lemma_id}');
+});
+
+
+test('StudySession: global due sync and reload retain enrolled library cards, queue order, and two-flag state', () => {
+  const today = '2026-11-28';
+  const librarySet = {
+    id: 'lib-global',
+    title: 'Library',
+    cards: [
+      { id: 'lib:one', lemmaId: 'one', term: 'one', definition: '1', srs: { stage: 1, state: 'learning', dueDate: today }, masteryFlags: 1 },
+      { id: 'lib:two', lemmaId: 'two', term: 'two', definition: '2', srs: { stage: 1, state: 'learning', dueDate: today } },
+    ],
+  };
+  const options = {
+    setId: '__global_due__',
+    sets: [],
+    enrolledLibrarySets: [librarySet],
+    initialScope: 'due',
+    todayStr: today,
+    userId: 'u-global',
+    onUpdateLibraryLemma: () => {},
+  };
+  const session = new StudySession(options);
+  assert.equal(session.activeQueue.length, 2);
+  session.activeQueue = [session.activeQueue[1], { ...session.activeQueue[0], masteryFlags: 1 }];
+  const expectedOrder = session.activeQueue.map((card) => session.cardKey(card));
+  session.syncWithCards([]);
+  assert.deepEqual(session.activeQueue.map((card) => session.cardKey(card)), expectedOrder);
+  assert.equal(session.activeQueue[1].masteryFlags, 1);
+  assert.ok(session.activeQueue.every((card) => card.isLibraryCard));
+
+  session.recordAnswer(false);
+  const reloaded = new StudySession(options);
+  assert.equal(reloaded.activeQueue.length, 2);
+  assert.ok(reloaded.activeQueue.every((card) => card.isLibraryCard));
+});
+
+test('libraryStore: online review and immediate undo serialize POST then PUT and keep local progress reverted', async () => {
+  resetLibraryStoreMemoryForTests();
+  let releasePost;
+  let markPostStarted;
+  const postStarted = new Promise((resolve) => { markPostStarted = resolve; });
+  const requestOrder = [];
+  installMockBrowser({
+    online: true,
+    fetchImpl: async (url, opts) => {
+      requestOrder.push(url);
+      if (url === '/api/library/progress/delta') {
+        const body = JSON.parse(opts.body);
+        markPostStarted(body.ops[0].client_op_id);
+        return new Promise((resolve) => { releasePost = () => resolve({
+          ok: true, status: 200,
+          json: async () => ({
+            ackedOpIds: body.ops.map((op) => op.client_op_id),
+            progress: { race: { stage: 1, state: 'learning', dueDate: '2026-11-29' } },
+          }),
+        }); });
+      }
+      if (url === '/api/library/progress/race') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, srs: null }) };
+      }
+      throw new Error('Unexpected URL: ' + url);
+    },
+  });
+  const session = new StudySession({
+    setId: 'lib-race', set: { id: 'lib-race', isLibrarySet: true },
+    cards: [{ id: 'lib:race', lemmaId: 'race', isLibraryCard: true, originSetId: '__library__', term: 'race', definition: 'run' }],
+    sets: [], userId: 'u-race', todayStr: '2026-11-28',
+  });
+  session.recordAnswer(true);
+  const reviewOpId = await postStarted;
+  session.undoLastAnswer();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  releasePost();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(requestOrder, ['/api/library/progress/delta', '/api/library/progress/race']);
+  assert.equal((await getCachedLemmaProgressMap('u-race')).race, undefined);
+  assert.equal(await getPendingQueueSize('u-race'), 0);
+  assert.ok(reviewOpId);
+});
+
+test('libraryStore: offline review undo survives stale detail fetch and flushes on reconnect', async () => {
+  resetLibraryStoreMemoryForTests();
+  installMockBrowser({ online: false });
+  const session = new StudySession({
+    setId: 'lib-offline', set: { id: 'lib-offline', isLibrarySet: true },
+    cards: [{ id: 'lib:offline', lemmaId: 'offline', isLibraryCard: true, originSetId: '__library__', term: 'offline', definition: 'not online' }],
+    sets: [], userId: 'u-offline', todayStr: '2026-11-28',
+  });
+  session.recordAnswer(true);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  session.undoLastAnswer();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(await getPendingQueueSize('u-offline'), 1);
+  globalThis.fetch = async (url, opts) => {
+    if (url === '/api/library/sets/lib-offline') {
+      return { ok: true, status: 200, json: async () => ({
+        id: 'lib-offline', title: 'Offline', cards: [{ id: 'lib:offline', lemmaId: 'offline', srs: { stage: 4, state: 'mastered', dueDate: '2026-12-01' } }],
+      }) };
+    }
+    if (url === '/api/library/progress/offline' && opts.method === 'PUT') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, srs: null }) };
+    }
+    throw new Error('Unexpected URL: ' + url);
+  };
+  await fetchLibrarySetDetail('lib-offline', { userId: 'u-offline' });
+  assert.equal((await getCachedLemmaProgressMap('u-offline')).offline, undefined);
+  Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
+  const flushed = await flushLemmaProgressQueue('u-offline');
+  assert.equal(flushed.flushed, 1);
+  assert.equal(await getPendingQueueSize('u-offline'), 0);
+});
+
+test('libraryStore: undoing the second rating removes only op2 and retains op1', async () => {
+  resetLibraryStoreMemoryForTests();
+  installMockBrowser({ online: false });
+  await recordLemmaReview({ userId: 'u-twice', lemmaId: 'twice', isKnown: true, todayStr: '2026-11-28', clientOpId: 'op1' });
+  const previousSrs = (await getCachedLemmaProgressMap('u-twice')).twice;
+  await recordLemmaReview({ userId: 'u-twice', lemmaId: 'twice', isKnown: true, todayStr: '2026-11-28', currentSrs: previousSrs, clientOpId: 'op2' });
+  await revertLemmaReview({ userId: 'u-twice', lemmaId: 'twice', previousSrs, targetClientOpId: 'op2' });
+  assert.equal(await getPendingQueueSize('u-twice'), 2);
+  const sent = [];
+  installMockBrowser({
+    online: true,
+    fetchImpl: async (url, opts) => {
+      sent.push({ url, body: JSON.parse(opts.body) });
+      if (url.endsWith('/delta')) {
+        return { ok: true, status: 200, json: async () => ({ ackedOpIds: sent.at(-1).body.ops.map((op) => op.client_op_id) }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+  });
+  await flushLemmaProgressQueue('u-twice');
+  assert.equal(sent[0].url, '/api/library/progress/delta');
+  assert.deepEqual(sent[0].body.ops.map((op) => op.client_op_id), ['op1']);
+  assert.match(sent[1].url, /\/api\/library\/progress\/twice$/);
+  assert.equal(await getPendingQueueSize('u-twice'), 0);
 });

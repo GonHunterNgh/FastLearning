@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { historyAdapter } from '../navigation/historyAdapter';
 import {
   fetchLibraryManifest,
   fetchLibrarySetDetail,
@@ -18,6 +19,15 @@ export function useLibraryStudyState({ currentUser, showLibrary, setShowLibrary,
   const enrolledRef = useRef([]);
   const activeLibRef = useRef(null);
   const rawDetailsRef = useRef(new Map());
+  const navGenRef = useRef(0);
+  const bootRestoreDoneForUserRef = useRef(null);
+
+  const clearActiveLibrarySet = useCallback(() => {
+    navGenRef.current += 1;
+    try { sessionStorage.removeItem(ACTIVE_LIB_SET_STORAGE_KEY); } catch {}
+    activeLibRef.current = null;
+    setActiveLibrarySet(null);
+  }, []);
 
   enrolledRef.current = enrolledLibrarySets;
   activeLibRef.current = activeLibrarySet;
@@ -89,11 +99,14 @@ export function useLibraryStudyState({ currentUser, showLibrary, setShowLibrary,
     try {
       if (!showLibrary && activeLibrarySet?.id && !activeLibrarySet.isTopicView) {
         sessionStorage.setItem(ACTIVE_LIB_SET_STORAGE_KEY, activeLibrarySet.id);
-      } else if (showLibrary) {
+      } else if (
+        bootRestoreDoneForUserRef.current === (currentUser?.id ? String(currentUser.id) : null)
+        && (showLibrary || !activeLibrarySet)
+      ) {
         sessionStorage.removeItem(ACTIVE_LIB_SET_STORAGE_KEY);
       }
     } catch {}
-  }, [showLibrary, activeLibrarySet?.id, activeLibrarySet?.isTopicView]);
+  }, [showLibrary, activeLibrarySet?.id, activeLibrarySet?.isTopicView, currentUser?.id]);
 
   // Clear activeLibrarySet when returning to library view
   useEffect(() => {
@@ -103,17 +116,20 @@ export function useLibraryStudyState({ currentUser, showLibrary, setShowLibrary,
   }, [showLibrary, activeLibrarySet]);
 
   const openLibrarySetById = useCallback(async (setId, mode = 'learn') => {
-    if (!setId || !currentUser?.id) return false;
-    const uid = String(currentUser.id);
+    const myNavGen = ++navGenRef.current;
+    if (!setId) return false;
+    const uid = String(currentUser?.id ?? 'guest');
     try {
       const cachedRaw = rawDetailsRef.current.get(setId);
       const detail = cachedRaw || await fetchLibrarySetDetail(setId, { userId: uid });
+      if (myNavGen !== navGenRef.current) return false;
       if (!detail || !Array.isArray(detail.cards)) return false;
-      rawDetailsRef.current.set(detail.id, detail);
       const [progressMap, starSet] = await Promise.all([
         getCachedLemmaProgressMap(uid),
         getCachedLemmaStars(uid),
       ]);
+      if (myNavGen !== navGenRef.current) return false;
+      rawDetailsRef.current.set(detail.id, detail);
       const hydrated = resolveLibrarySetForStudy(detail, progressMap, starSet);
       setActiveLibrarySet(hydrated);
       if (mode) {
@@ -127,21 +143,33 @@ export function useLibraryStudyState({ currentUser, showLibrary, setShowLibrary,
     }
   }, [currentUser?.id, setActiveMode, setActiveStudyMode, setShowLibrary]);
 
-  // Restore activeLibrarySet on F5 reload if sessionStorage indicates we were studying a library set
+  // Restore only when the current history entry confirms a library study session.
   useEffect(() => {
-    if (!currentUser?.id || showLibrary || activeLibrarySet) return;
+    const uid = currentUser?.id ? String(currentUser.id) : null;
+    if (!uid || bootRestoreDoneForUserRef.current === uid) return;
     try {
+      const state = historyAdapter.getState();
       const savedLibId = sessionStorage.getItem(ACTIVE_LIB_SET_STORAGE_KEY);
-      if (savedLibId) {
-        openLibrarySetById(savedLibId, null).then((ok) => {
+      if (
+        savedLibId
+        && ((state?.qfView === 'study' && state?.isLibrarySet === true) || (!state && !showLibrary))
+      ) {
+        const restoreNavGen = navGenRef.current + 1;
+        openLibrarySetById(savedLibId, state?.mode || null).then((ok) => {
+          if (restoreNavGen !== navGenRef.current) return;
           if (!ok) {
             try { sessionStorage.removeItem(ACTIVE_LIB_SET_STORAGE_KEY); } catch {}
             setShowLibrary(true);
           }
         });
+      } else {
+        sessionStorage.removeItem(ACTIVE_LIB_SET_STORAGE_KEY);
       }
-    } catch {}
-  }, [currentUser?.id, showLibrary, activeLibrarySet, openLibrarySetById, setShowLibrary]);
+      bootRestoreDoneForUserRef.current = uid;
+    } catch {
+      bootRestoreDoneForUserRef.current = uid;
+    }
+  }, [currentUser?.id]);
 
   // Online queue flush listener
   useEffect(() => {
@@ -161,7 +189,9 @@ export function useLibraryStudyState({ currentUser, showLibrary, setShowLibrary,
     activeLibrarySetRef: activeLibRef,
     refreshEnrolledLibrarySets,
     openLibrarySetById,
+    clearActiveLibrarySet,
     registerActiveLibraryDetail: useCallback((hydratedSet) => {
+      navGenRef.current += 1;
       if (hydratedSet?.id && !hydratedSet.isTopicView) {
         rawDetailsRef.current.set(hydratedSet.id, hydratedSet);
       }

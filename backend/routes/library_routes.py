@@ -6,10 +6,10 @@ import hashlib
 import json
 import re
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt, field_validator
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -19,6 +19,7 @@ from auth import get_admin_user, get_current_approved_user, get_optional_user
 from database import get_db
 from models import (
     LibraryProgressOp,
+    LibraryRevertOp,
     LibrarySet,
     LibrarySetItem,
     StudySet,
@@ -799,8 +800,36 @@ class StarToggleRequest(BaseModel):
     starred: bool
 
 
+class PreviousSrsPayload(BaseModel):
+    stage: StrictInt = Field(default=0, ge=0, le=6)
+    state: Optional[Literal["new", "learning", "mastered"]] = None
+    dueDate: Optional[str] = None
+    firstStudiedDate: Optional[str] = None
+    lastAdvancedDate: Optional[str] = None
+    lastReviewedDate: Optional[str] = None
+
+    @field_validator("dueDate", "firstStudiedDate", "lastAdvancedDate", "lastReviewedDate")
+    @classmethod
+    def validate_srs_dates(cls, value):
+        if value is None or value == "":
+            return None
+        if not isinstance(value, str) or not _DATE_RE.match(value):
+            raise ValueError("Date must use YYYY-MM-DD format")
+        try:
+            datetime.strptime(value, "%Y-%m-%d")
+        except ValueError as exc:
+            raise ValueError("Date must be a valid calendar date") from exc
+        return value
+
+
 class RevertLemmaProgressRequest(BaseModel):
-    previous_srs: Optional[Dict[str, Any]] = None
+    previous_srs: Optional[PreviousSrsPayload] = None
+    client_op_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
+
+
+def _current_revert_srs(db: Session, current_user: User, lemma_id: str, now: datetime):
+    row = db.get(UserLemmaProgress, (current_user.id, lemma_id))
+    return to_camel_srs(row, fallback_today=vn_today_str(now)) if row else None
 
 
 @router.put("/progress/{lemma_id}")
@@ -816,25 +845,49 @@ def revert_lemma_progress(
     if lemma is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy từ trong word bank.")
 
+    now = utcnow()
+    cutoff_dt = now - timedelta(days=OP_LEDGER_TTL_DAYS)
+    db.query(LibraryRevertOp).filter(
+        LibraryRevertOp.user_id == current_user.id,
+        LibraryRevertOp.created_at < cutoff_dt,
+    ).delete(synchronize_session=False)
+    if payload.client_op_id:
+        try:
+            with db.begin_nested():
+                db.add(LibraryRevertOp(
+                    user_id=current_user.id,
+                    client_op_id=payload.client_op_id,
+                    lemma_id=lemma_id,
+                    created_at=now,
+                ))
+                db.flush()
+        except IntegrityError:
+            db.commit()
+            return {
+                "ok": True,
+                "lemmaId": lemma_id,
+                "srs": _current_revert_srs(db, current_user, lemma_id, now),
+                "deduped": True,
+            }
+
     existing = db.get(UserLemmaProgress, (current_user.id, lemma_id))
-    prev = payload.previous_srs
+    prev = payload.previous_srs.model_dump(by_alias=True) if payload.previous_srs is not None else None
     is_reset_to_new = (
         prev is None
-        or (int(prev.get("stage") or 0) <= 0 and not prev.get("lastReviewedDate") and not prev.get("firstStudiedDate"))
+        or (prev.get("stage", 0) <= 0 and not prev.get("lastReviewedDate") and not prev.get("firstStudiedDate"))
     )
-    now = utcnow()
     if is_reset_to_new:
         if existing is not None:
             db.delete(existing)
-            db.commit()
+        db.commit()
         return {"ok": True, "lemmaId": lemma_id, "srs": None}
 
-    stage = max(0, min(6, int(prev.get("stage") or 0)))
-    state = str(prev.get("state") or ("mastered" if stage >= 5 else ("learning" if stage > 0 else "new")))[:20]
-    due_date = str(prev.get("dueDate") or vn_today_str(now))[:10]
-    first_studied = str(prev.get("firstStudiedDate"))[:10] if prev.get("firstStudiedDate") else None
-    last_advanced = str(prev.get("lastAdvancedDate"))[:10] if prev.get("lastAdvancedDate") else None
-    last_reviewed = str(prev.get("lastReviewedDate"))[:10] if prev.get("lastReviewedDate") else None
+    stage = prev["stage"]
+    state = prev.get("state") or ("mastered" if stage >= 5 else ("learning" if stage > 0 else "new"))
+    due_date = prev.get("dueDate") or vn_today_str(now)
+    first_studied = prev.get("firstStudiedDate")
+    last_advanced = prev.get("lastAdvancedDate")
+    last_reviewed = prev.get("lastReviewedDate")
 
     if existing is None:
         existing = UserLemmaProgress(
