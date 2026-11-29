@@ -293,16 +293,6 @@ export default function CatalogWorkspace({
             <span>Bộ từ của tôi</span>
             <span className="catalog-tab-count">{sets.length + enrolledSets.length}</span>
           </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subView === 'attribution'}
-            className={`catalog-tab-btn ${subView === 'attribution' ? 'active' : ''}`}
-            onClick={() => switchTab('attribution')}
-          >
-            <span>Nguồn &amp; Giấy phép</span>
-          </button>
         </div>
 
         <div className="catalog-top-actions">
@@ -649,6 +639,16 @@ export default function CatalogWorkspace({
           )}
         </div>
       )}
+
+      <footer className="catalog-footer">
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => switchTab('attribution')}
+        >
+          Nguồn &amp; Giấy phép
+        </button>
+      </footer>
 
       <CatalogPreviewModal
         setDetail={previewDetail}

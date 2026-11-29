@@ -653,6 +653,18 @@
   flex-wrap: wrap;
 }
 
+.catalog-footer {
+  margin-top: 24px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color);
+}
+
+.catalog-footer .btn {
+  min-height: 40px;
+  max-width: 100%;
+  white-space: normal;
+}
+
 .catalog-hero-bar {
   display: flex;
   align-items: flex-end;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import historyAdapter, { parseLocationQuery } from '../src/navigation/historyAdapter.js';
 import { readModuleGraph } from './helpers/readSource.js';
 import { parse } from '@babel/parser';
@@ -240,4 +241,35 @@ test('catalog search ignores stale success and failure after filters change and 
   harness.requests[5].reject(new Error('current failure'));
   await new Promise(setImmediate);
   assert.deepEqual(harness.hits, []);
+});
+
+test('Catalog attribution entry is a secondary footer after main content', () => {
+  const require = createRequire(path.join(frontendRoot, 'package.json'));
+  const { parse } = require('@babel/parser');
+  const traverse = require('@babel/traverse').default;
+  const source = fs.readFileSync(path.join(frontendRoot, 'src/components/catalog/CatalogWorkspace.jsx'), 'utf8');
+  const ast = parse(source, { sourceType: 'module', plugins: ['jsx'] });
+  const entries = [];
+  traverse(ast, {
+    JSXElement(p) {
+      if (p.node.openingElement.name.name === 'button' &&
+          source.slice(p.node.start, p.node.end).includes('Nguồn &amp; Giấy phép')) entries.push(p);
+    },
+  });
+
+  assert.equal(entries.length, 1, 'Keep exactly one attribution entry');
+  const entry = entries[0];
+  const footer = entry.findParent((p) => p.isJSXElement() && p.node.openingElement.name.name === 'footer');
+  assert.ok(footer, 'Attribution entry must be in a secondary footer, not the primary tab row');
+  const workspace = footer.parentPath.node;
+  assert.ok(workspace.openingElement.attributes.some((a) => a.name?.name === 'className' && a.value?.value === 'catalog-workspace'));
+  const contentIndex = workspace.children.findIndex((n) => n.type === 'JSXExpressionContainer' && n.expression.type === 'ConditionalExpression');
+  assert.ok(contentIndex >= 0 && workspace.children.indexOf(footer.node) > contentIndex,
+    'Footer must follow the complete catalog/my-sets/attribution content, not just the top navigation');
+  assert.equal(entry.findParent((p) => p.isJSXElement() && p.node.openingElement.attributes.some((a) => a.name?.name === 'role' && a.value?.value === 'tablist')), null);
+  const attributes = entry.node.openingElement.attributes;
+  assert.ok(!attributes.some((a) => ['role', 'aria-selected'].includes(a.name?.name)),
+    'A footer button must not retain tab-only semantics');
+  assert.match(source.slice(entry.node.start, entry.node.end), /onClick=\{\(\) => switchTab\('attribution'\)\}/,
+    'Preserve attribution navigation and query/history behavior');
 });
