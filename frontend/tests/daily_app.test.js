@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import React from 'react';
 import { createRequire } from 'node:module';
 import { renderToStaticMarkup } from 'react-dom/server';
-import esbuild from 'esbuild';
+import { moduleRunnerTransform, transformWithOxc } from 'vite';
 import { readCssWithImports, readModuleGraph, readOwnedSource } from './helpers/readSource.js';
 
 const require = createRequire(import.meta.url);
@@ -358,14 +358,26 @@ test('greeting dismissal is per owner', () => {
   assert.match(appSource, /sessionStorage\.getItem\(greetingDismissedKey\(currentUser\.id\)\)/);
 });
 
-function loadGreetingModal({ useStateHook } = {}) {
-  const source = readFileSync(new URL('../src/components/DailyDueGreetingModal.jsx', import.meta.url), 'utf8');
-  const code = esbuild.transformSync(source, { loader: 'jsx', format: 'cjs', jsx: 'automatic' }).code;
-  const reactModule = useStateHook ? { ...require('react'), useState: useStateHook } : require('react');
+const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+
+async function loadGreetingModal({ useStateHook } = {}) {
+  const modalPath = new URL('../src/components/DailyDueGreetingModal.jsx', import.meta.url);
+  const source = readFileSync(modalPath, 'utf8');
+  const jsxResult = await transformWithOxc(source, modalPath.pathname, {
+    lang: 'jsx',
+    jsx: { runtime: 'automatic' },
+  });
+  const ssrResult = await moduleRunnerTransform(jsxResult.code, null, modalPath.pathname, source);
+  const baseReact = require('react');
+  const reactModule = { ...baseReact, ...(useStateHook ? { useState: useStateHook } : {}) };
+  reactModule.default = reactModule;
   const stubs = {
     'react': reactModule,
     'react/jsx-runtime': require('react/jsx-runtime'),
-    'lucide-react': new Proxy({}, { get: () => (props) => React.createElement('span', props) }),
+    'lucide-react': new Proxy(
+      {},
+      { get: (_target, prop) => (prop === 'then' || typeof prop === 'symbol' ? undefined : (props) => React.createElement('span', props)) }
+    ),
     '../services/notificationService': {
       isNotificationSupported: () => false,
       getNotificationPermission: () => 'default',
@@ -374,16 +386,15 @@ function loadGreetingModal({ useStateHook } = {}) {
     '../services/pushNotification': { isMobileDevice: () => false, requestAndSubscribePush: async () => {} },
     '../hooks/useModalGuards': { useModalGuards: () => {} },
   };
-  const module = { exports: {} };
-  new Function('require', 'module', 'exports', code)(
-    (name) => {
-      if (!(name in stubs)) throw new Error(`unexpected require: ${name}`);
+  const exportsObj = {};
+  await new AsyncFunction('__vite_ssr_import__', '__vite_ssr_exportName__', ssrResult.code)(
+    async (name) => {
+      if (!(name in stubs)) throw new Error(`unexpected import: ${name}`);
       return stubs[name];
     },
-    module,
-    module.exports
+    (name, getter) => Object.defineProperty(exportsObj, name, { get: getter, enumerable: true })
   );
-  return module.exports.default;
+  return exportsObj.default;
 }
 
 function findButtonByText(node, text) {
@@ -401,9 +412,9 @@ function findButtonByText(node, text) {
   return findButtonByText(node.props?.children, text);
 }
 
-test('greeting renders actual filtered counts, no hardcoded cap, honest empty state', () => {
+test('greeting renders actual filtered counts, no hardcoded cap, honest empty state', async () => {
   globalThis.localStorage = memoryLocalStorage;
-  const Modal = loadGreetingModal();
+  const Modal = await loadGreetingModal();
   const render = (props) => renderToStaticMarkup(React.createElement(Modal, {
     isOpen: true,
     onClose: () => {},
@@ -432,7 +443,7 @@ test('greeting renders actual filtered counts, no hardcoded cap, honest empty st
   assert.doesNotMatch(empty, /hoàn thành toàn bộ/);
 });
 
-test('DailyDueGreetingModal reduces pressure: calm colors and collapsed extra sets (>3)', () => {
+test('DailyDueGreetingModal reduces pressure: calm colors and collapsed extra sets (>3)', async () => {
   globalThis.localStorage = memoryLocalStorage;
   const slots = [];
   let cursor = 0;
@@ -449,8 +460,8 @@ test('DailyDueGreetingModal reduces pressure: calm colors and collapsed extra se
     ];
   };
 
-  const Modal = loadGreetingModal();
-  const StatefulModal = loadGreetingModal({ useStateHook });
+  const Modal = await loadGreetingModal();
+  const StatefulModal = await loadGreetingModal({ useStateHook });
   const dueSets = [
     { id: 's0', title: 'Top Set', newCount: 2, reviewDueCount: 1, dueCount: 3, totalCards: 10 },
     { id: 's1', title: 'Other Set 1', newCount: 1, reviewDueCount: 0, dueCount: 1, totalCards: 5 },
