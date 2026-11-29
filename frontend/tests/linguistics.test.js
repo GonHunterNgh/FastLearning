@@ -1,5 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   lemmaCandidates,
   normalizeUkUsSpelling,
@@ -8,6 +11,8 @@ import {
   isHeteronym,
   hasVietnameseDiacritics,
 } from '../../shared/linguistics.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 describe('shared/linguistics.js', () => {
   it('lemmatizes irregular and regular inflections', () => {
@@ -40,5 +45,15 @@ describe('shared/linguistics.js', () => {
     assert.equal(isHeteronym('banana'), false);
     assert.equal(hasVietnameseDiacritics('từ điển'), true);
     assert.equal(hasVietnameseDiacritics('dictionary'), false);
+  });
+
+  it('extension background.js WordBank mapper returns full word contract (mode, term, lemma, posTag, posLabel)', () => {
+    const bgSrc = fs.readFileSync(path.resolve(__dirname, '../../extension/src/background.js'), 'utf8');
+    assert.match(bgSrc, /function mapQuizFastDictEntry\(/);
+    assert.match(bgSrc, /mode:\s*'word'/);
+    assert.match(bgSrc, /term:\s*rawText/);
+    assert.match(bgSrc, /lemma,/);
+    assert.match(bgSrc, /posTag,/);
+    assert.match(bgSrc, /posLabel:\s*QF_POS_VI_LABELS\[posTag\]/);
   });
 });

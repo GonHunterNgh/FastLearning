@@ -142,6 +142,8 @@ _GENERIC_EXAMPLE_PATTERNS = (
     "understanding the term",
     "this is an example of",
     "hiểu thuật ngữ",
+    "hiểu rõ thuật ngữ",
+    "hiểu được thuật ngữ",
 )
 
 _ALLOWED_REGISTERS = {

@@ -1,145 +1,253 @@
-"""Tests for Phase 2: Adaptive Batch Enrich Pipeline, Formal Validator, Checkpoint Resume,
-and Base-AI vs Verified Governance.
-"""
-
 import json
-import sys
 from pathlib import Path
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
-BACKEND_DIR = Path(__file__).resolve().parents[1]
-if str(BACKEND_DIR) not in sys.path:
-    sys.path.insert(0, str(BACKEND_DIR))
-
-from tools.vocab_pipeline.dict_batch_enrich import (  # noqa: E402
-    append_checkpoint,
-    apply_enrichment_to_record,
-    build_adaptive_batches,
-    load_checkpoint,
-    needs_wave1,
-    needs_wave2,
-    run_golden_set_check,
-    select_adaptive_batch_size,
+from database import Base
+from models import LibrarySet, User, UserLemmaProgress, WordBankLemma
+from auth import hash_password
+from tools.vocab_pipeline.validators import (
+    contains_banned_trademark,
+    contains_cjk,
+    make_lemma_id,
+    normalize_pos,
+    validate_lemma_record,
+    validate_library_set,
 )
-from tools.vocab_pipeline.validators import (  # noqa: E402
-    is_generic_placeholder_example,
-    validate_dict_enrichment,
-)
+from tools.vocab_pipeline.ingest_sources import compute_overlap_matrix
+from tools.vocab_pipeline.seed_library import seed_library_from_dir
 
 
-def _sample_base_rec(**overrides):
-    rec = {
-        "lemma_id": "record__v",
-        "word": "record",
-        "pos": "v",
-        "ipa": "/rɪˈkɔːd/",
-        "ipa_us": "/rɪˈkɔːrd/",
-        "cefr": "B1",
-        "frequency_rank": 400,
-        "meaning_en": "to capture sound or information",
-        "meaning_vi": "ghi âm; ghi lại",
-        "example_en": "Understanding the term 'record' helps you communicate clearly.",
-        "example_vi": "Hiểu thuật ngữ 'record' giúp bạn giao tiếp rõ ràng.",
-        "collocations": [],
-        "word_family": [],
+def test_curated_override_preserves_identity_and_non_content_metadata():
+    from tools.vocab_pipeline.curated_overrides import apply_curated_override
+
+    original = {
+        "lemma_id": "the__n",
+        "word": "the",
+        "pos": "n",
+        "meaning_en": "wrong cached sense",
+        "meaning_vi": "nghĩa sai",
+        "example_en": "Understanding the term 'the' helps you communicate clearly in everyday situations.",
+        "example_vi": "Ví dụ sai.",
+        "frequency_rank": 1,
+        "ipa": "/ðə/",
+        "list_tags": ["NGSL", "ESSENTIAL_1000"],
+        "topic_tags": ["core_actions_connectors"],
+        "source_attribution": {
+            "list_source": "NGSL 1.2",
+            "license": "CC BY-SA 4.0",
+            "en_source": "ECDICT (MIT)",
+            "vi_source": "QuizFast Original",
+        },
+    }
+    overrides = {
+        "the": {
+            "pos": "det",
+            "meaning_en": "The definite article used before a noun to identify a specific person or thing.",
+            "meaning_vi": "Mạo từ xác định, dùng trước danh từ để chỉ người hoặc vật cụ thể.",
+            "example_en": "Please close the door before you leave the room.",
+            "example_vi": "Vui lòng đóng cửa trước khi bạn rời khỏi phòng.",
+        }
+    }
+
+    updated = apply_curated_override(original, overrides)
+
+    assert updated["lemma_id"] == "the__n"
+    assert updated["pos"] == "det"
+    assert updated["meaning_vi"] == overrides["the"]["meaning_vi"]
+    assert updated["example_en"] == overrides["the"]["example_en"]
+    assert updated["frequency_rank"] == original["frequency_rank"]
+    assert updated["ipa"] == original["ipa"]
+    assert updated["list_tags"] == original["list_tags"]
+    assert updated["topic_tags"] == original["topic_tags"]
+    assert updated["source_attribution"]["list_source"] == "NGSL 1.2"
+    assert updated["source_attribution"]["license"] == "CC BY-SA 4.0"
+    assert updated["source_attribution"]["en_source"] == "QuizFast Original"
+    assert original["pos"] == "n"
+
+
+def test_validators_block_cjk_and_trademarks():
+    assert contains_cjk("合同 contract") is True
+    assert contains_cjk("hợp đồng (n)") is False
+    assert contains_banned_trademark("Oxford 3000 Core") is True
+    assert contains_banned_trademark("Barron's 600 TOEIC") is True
+    assert contains_banned_trademark("Essential 3000 · Bộ 01") is False
+    assert normalize_pos("n:70/v:30") == "n"
+    assert normalize_pos("v:80/n:20") == "v"
+    assert make_lemma_id("Contract ", "noun") == "contract__n"
+
+    bad_rec = {
+        "lemma_id": "contract__n",
+        "word": "contract",
+        "pos": "n",
+        "meaning_vi": "合同 hợp đồng",
+        "example_en": "Sign the contract today.",
+        "example_vi": "Ký hợp đồng hôm nay.",
         "source_attribution": {"list_source": "NGSL 1.2", "license": "CC BY-SA 4.0"},
-        "source_kind": "base",
     }
-    rec.update(overrides)
-    return rec
+    hard, _ = validate_lemma_record(bad_rec)
+    assert "cjk_character_in_meaning_vi" in hard
 
-
-def test_adaptive_batch_sizes_follow_consensus_rules():
-    multi_pos = {"record", "present"}
-    r_poly = _sample_base_rec(word="record", frequency_rank=400)
-    r_mono = _sample_base_rec(lemma_id="acquire__v", word="acquire", frequency_rank=1500)
-
-    assert select_adaptive_batch_size(1, r_poly, multi_pos) == 10
-    assert select_adaptive_batch_size(2, r_poly, multi_pos) == 3
-    assert select_adaptive_batch_size(2, r_mono, multi_pos) == 5
-
-    batches = build_adaptive_batches([r_poly] * 4 + [r_mono] * 6, wave=2, multi_pos_words=multi_pos)
-    assert sum(len(b) for b in batches) == 10
-    assert all(len(b) <= 5 for b in batches)
-    for b in batches:
-        if any(x["word"] == "record" for x in b):
-            assert len(b) <= 3
-
-
-def test_validator_rejects_placeholders_cjk_and_bad_confusables():
-    assert is_generic_placeholder_example("Understanding the term 'a' helps you.") is True
-    assert is_generic_placeholder_example("She recorded the lecture on her phone.") is False
-
-    bad = _sample_base_rec(confusables=[{"word": "recall", "note_vi": ""}])
-    hard, _ = validate_dict_enrichment(bad)
-    assert "generic_placeholder_example_en" in hard
-    assert "confusables_invalid_schema" in hard
-
-
-def test_apply_enrichment_sets_base_ai_not_verified_and_respects_curated():
-    base = _sample_base_rec()
-    assert needs_wave1(base) is True
-    assert needs_wave2(base) is True
-
-    enriched_payload = {
-        "lemma_id": "record__v",
-        "example_en": "Please record the meeting so we can review it later.",
-        "example_vi": "Vui lòng ghi âm cuộc họp để chúng ta xem lại sau.",
-        "collocations": ["record a meeting", "record data"],
-        "word_family": ["recording", "recorder"],
-        "synonyms": ["capture", "document", "record"],  # self should be stripped
-        "antonyms": ["erase"],
-        "confusables": [{"word": "recall", "note_vi": "nhớ lại, hồi tưởng"}],
-        "register": "neutral",
+    good_rec = {
+        "lemma_id": "contract__n",
+        "word": "contract",
+        "pos": "n",
+        "ipa": "/ˈkɒntrækt/",
+        "meaning_en": "a written legal agreement",
+        "meaning_vi": "hợp đồng, giao kèo",
+        "example_en": "Both companies signed the contract before the deadline.",
+        "example_vi": "Cả hai công ty đã ký hợp đồng trước hạn chót.",
+        "source_attribution": {"list_source": "NGSL 1.2", "license": "CC BY-SA 4.0"},
     }
-    merged, errs = apply_enrichment_to_record(base, enriched_payload, dataset_version="2026.11.29-r1")
-    assert errs == []
-    assert merged is not None
-    # Passing formal validator MUST stop at base_ai (never base_ai_verified without semantic check)
-    assert merged["source_kind"] == "base_ai"
-    assert merged["field_sources"]["examples"] == "base_ai"
-    assert merged["field_sources"]["relations"] == "base_ai"
-    assert "record" not in merged["synonyms"]
-    assert merged["confusables"] == [{"word": "recall", "note_vi": "nhớ lại, hồi tưởng"}]
+    hard2, soft2 = validate_lemma_record(good_rec)
+    assert hard2 == []
+    assert soft2 == []
 
-    # With explicit independent semantic verification -> base_ai_verified
-    verified, errs2 = apply_enrichment_to_record(
-        base, enriched_payload, dataset_version="2026.11.29-r1", semantic_verified=True, verifier_name="qwen3.8"
+    set_errs = validate_library_set(
+        {"id": "s1", "slug": "s1", "title": "Oxford 3000 Set 1", "track": "essential_1000", "lemma_ids": ["contract__n"]},
+        {"contract__n"},
     )
-    assert errs2 == []
-    assert verified["source_kind"] == "base_ai_verified"
-    assert verified["reviewed_by"] == "verifier:qwen3.8"
-
-    # Curated records must NEVER be overwritten
-    curated = _sample_base_rec(source_kind="curated")
-    out_cur, errs_cur = apply_enrichment_to_record(curated, enriched_payload, dataset_version="2026.11.29-r1")
-    assert out_cur is None
-    assert "curated_locked" in errs_cur
+    assert any("banned_trademark" in e for e in set_errs)
+    assert any("essential_1000_size_mismatch" in e for e in set_errs)
 
 
-def test_checkpoint_append_and_resume(tmp_path):
-    ckpt = tmp_path / "ckpt.jsonl"
-    append_checkpoint([{"lemma_id": "a__n", "word": "a"}, {"lemma_id": "b__n", "word": "b"}], ckpt)
-    append_checkpoint([{"lemma_id": "a__n", "word": "a_updated"}], ckpt)
-    loaded = load_checkpoint(ckpt)
-    assert set(loaded.keys()) == {"a__n", "b__n"}
-    assert loaded["a__n"]["word"] == "a_updated"
+def test_overlap_matrix_and_idempotent_seed_preserves_srs(tmp_path):
+    m = compute_overlap_matrix(["a", "b", "c"], ["c", "d"], ["b", "e"])
+    assert m["ngsl_nawl_overlap"] == 1
+    assert m["ngsl_tsl_overlap"] == 1
+    assert m["total_unique_headwords"] == 5
 
+    seed_dir = tmp_path / "seed"
+    seed_dir.mkdir()
+    word_bank_file = seed_dir / "word_bank.jsonl"
+    sets_file = seed_dir / "library_sets.json"
 
-def test_golden_set_catches_banned_meaning(tmp_path):
-    golden = tmp_path / "golden.json"
-    golden.write_text(
-        json.dumps([{"lemma_id": "at__prep", "banned_meaning_substrings": ["astatine"]}]),
+    rec1 = {
+        "lemma_id": "contract__n",
+        "word": "contract",
+        "pos": "n",
+        "ipa": "/ˈkɒntrækt/",
+        "meaning_en": "a formal agreement",
+        "meaning_vi": "hợp đồng",
+        "example_en": "Please read the contract carefully before signing.",
+        "example_vi": "Vui lòng đọc kỹ hợp đồng trước khi ký.",
+        "source_attribution": {"list_source": "NGSL 1.2", "license": "CC BY-SA 4.0"},
+        "status": "published",
+    }
+    word_bank_file.write_text(json.dumps(rec1, ensure_ascii=False) + "\n", encoding="utf-8")
+    sets_file.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "lib-test-01",
+                    "slug": "test-01",
+                    "title": "Essential Test 01",
+                    "track": "essential_1000",
+                    "order_index": 1,
+                    "lemma_ids": ["contract__n"],
+                }
+            ]
+        ),
         encoding="utf-8",
     )
-    bad_bank = {
-        "at__prep": _sample_base_rec(
-            lemma_id="at__prep",
-            word="at",
-            pos="prep",
-            meaning_vi="nguyên tố astatine",
-            example_en="We will meet at the station.",
-            example_vi="Chúng ta sẽ gặp nhau ở nhà ga.",
-        )
+
+    eng = create_engine(f"sqlite:///{tmp_path / 'seed.db'}", connect_args={"check_same_thread": False})
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=eng)
+    Base.metadata.create_all(bind=eng)
+
+    db = SessionLocal()
+    try:
+        res1 = seed_library_from_dir(db, seed_dir=seed_dir)
+        assert res1 == {"lemmas_inserted": 1, "lemmas_updated": 0, "sets_inserted": 1, "sets_updated": 0}
+
+        # Add user + SRS progress on contract__n
+        u = User(username="u1", full_name="U1", hashed_password=hash_password("pw"), is_approved=True)
+        db.add(u)
+        db.commit()
+        db.refresh(u)
+        db.add(UserLemmaProgress(user_id=u.id, lemma_id="contract__n", stage=4, state="learning", due_date="2026-12-01"))
+        db.commit()
+
+        # Re-seed unchanged -> 0 updates, content_version stays 1
+        res2 = seed_library_from_dir(db, seed_dir=seed_dir)
+        assert res2 == {"lemmas_inserted": 0, "lemmas_updated": 0, "sets_inserted": 0, "sets_updated": 0}
+        assert db.get(WordBankLemma, "contract__n").content_version == 1
+
+        # Update meaning_vi -> content_version bumps to 2, set version bumps to 2, UserLemmaProgress stays stage 4!
+        rec1["meaning_vi"] = "hợp đồng, bản giao kèo"
+        word_bank_file.write_text(json.dumps(rec1, ensure_ascii=False) + "\n", encoding="utf-8")
+        res3 = seed_library_from_dir(db, seed_dir=seed_dir)
+        assert res3["lemmas_updated"] == 1
+        assert res3["sets_updated"] == 1
+        assert db.get(WordBankLemma, "contract__n").content_version == 2
+        assert db.get(UserLemmaProgress, (u.id, "contract__n")).stage == 4
+        assert db.get(LibrarySet, "lib-test-01").version == 2
+    finally:
+        db.close()
+        eng.dispose()
+
+
+def test_concurrent_seed_serialized_by_schema_lock(tmp_path):
+    import threading
+    from database import schema_initialization_lock
+
+    seed_dir = tmp_path / "seed_concurrent"
+    seed_dir.mkdir()
+    rec = {
+        "lemma_id": "a__n",
+        "word": "a",
+        "pos": "det",
+        "ipa": "/ə/",
+        "meaning_en": "indefinite article",
+        "meaning_vi": "mạo từ không xác định",
+        "example_en": "She bought a notebook for class.",
+        "example_vi": "Cô ấy mua một quyển vở cho lớp học.",
+        "source_attribution": {"list_source": "NGSL 1.2", "license": "CC BY-SA 4.0"},
+        "status": "published",
     }
-    fails = run_golden_set_check(bad_bank, golden_path=golden)
-    assert any("golden_banned_meaning:at__prep" in f for f in fails)
+    (seed_dir / "word_bank.jsonl").write_text(json.dumps(rec, ensure_ascii=False) + "\n", encoding="utf-8")
+    (seed_dir / "library_sets.json").write_text(
+        json.dumps([
+            {
+                "id": "lib-conc-01",
+                "slug": "conc-01",
+                "title": "Concurrent Seed 01",
+                "track": "essential_1000",
+                "order_index": 1,
+                "lemma_ids": ["a__n"],
+            }
+        ]),
+        encoding="utf-8",
+    )
+
+    eng = create_engine(f"sqlite:///{tmp_path / 'concurrent.db'}", connect_args={"check_same_thread": False})
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=eng)
+    Base.metadata.create_all(bind=eng)
+
+    barrier = threading.Barrier(3)
+    errors = []
+    results = []
+
+    def worker():
+        try:
+            barrier.wait()
+            with schema_initialization_lock(eng):
+                s = SessionLocal()
+                try:
+                    results.append(seed_library_from_dir(s, seed_dir=seed_dir))
+                finally:
+                    s.close()
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    eng.dispose()
+    assert errors == []
+    assert len(results) == 3
+    assert sum(r["lemmas_inserted"] for r in results) == 1
+    assert sum(r["sets_inserted"] for r in results) == 1

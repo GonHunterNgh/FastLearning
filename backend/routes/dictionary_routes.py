@@ -9,6 +9,7 @@ Shared by both Web (/tu-dien) and Chrome Extension (context lookup):
 Invariant: ZERO LLM calls on runtime lookup paths.
 """
 
+import asyncio
 import json
 import logging
 import random
@@ -17,11 +18,12 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from database import get_db
+from middleware.rate_limiter import get_authenticated_user_payload, limiter, resolve_client_ip
 from models import DictMiss, WordBankLemma, utcnow
 from services.context_lookup_service import infer_pos_from_context, lookup_word_with_context
 from services.phonetics_service import get_word_ipa
@@ -83,10 +85,34 @@ _US_TO_UK_PATTERNS: List[Tuple[re.Pattern, str]] = [
 ]
 
 
+_TRAILING_POS_PAREN_RE = re.compile(
+    r"\s*\(\s*(?:n|v|adj|adv|prep|conj|pron|det|art|interj|phr\s*v|phrase|idiom|noun|verb|adjective|adverb|preposition)\.?[^)]*\)\s*$",
+    re.IGNORECASE,
+)
+
+
 def _normalize_term(raw: str) -> str:
     s = (raw or "").strip().replace("’", "'").replace("‘", "'")
+    s = _TRAILING_POS_PAREN_RE.sub("", s)
     s = re.sub(r"\s+", " ", s).strip(" .,!?;:\"'()[]{}")
     return s.lower()
+
+
+def _check_dict_lookup_rate_limit(request: Request) -> None:
+    payload = get_authenticated_user_payload(request)
+    if payload and payload.get("sub"):
+        if limiter.is_rate_limited(f"user:{payload['sub']}:dict_lookup", 90, 60):
+            raise HTTPException(
+                status_code=429,
+                detail="Bạn tra từ hơi nhanh, vui lòng thử lại sau ít phút.",
+            )
+        return
+    ip = resolve_client_ip(request)
+    if limiter.is_rate_limited(f"guest:{ip}:dict_lookup", 30, 60):
+        raise HTTPException(
+            status_code=429,
+            detail="Bạn tra từ hơi nhanh, vui lòng thử lại sau ít phút.",
+        )
 
 
 def _spelling_variants(word: str) -> List[str]:
@@ -308,10 +334,12 @@ def invalidate_suggest_cache() -> None:
 # ---------------------------------------------------------------------------
 @router.get("/lookup")
 async def dict_lookup(
+    request: Request,
     term: str = Query(..., min_length=1, max_length=120, description="Word or short phrase to look up"),
     context: Optional[str] = Query(None, max_length=500, description="Optional surrounding sentence for POS/sense ranking"),
     db: Session = Depends(get_db),
 ):
+    await asyncio.to_thread(_check_dict_lookup_rate_limit, request)
     raw_term = term.strip()
     norm = _normalize_term(raw_term)
     if not norm:
@@ -320,7 +348,10 @@ async def dict_lookup(
     candidates = _candidate_lemmas(norm)
     rows: List[WordBankLemma] = (
         db.query(WordBankLemma)
-        .filter(func.lower(WordBankLemma.word).in_(candidates))
+        .filter(
+            WordBankLemma.status == "published",
+            func.lower(WordBankLemma.word).in_(candidates),
+        )
         .all()
     )
 
@@ -352,24 +383,28 @@ async def dict_lookup(
 
     # WordBank miss -> log to dict_misses & run deterministic zero-AI fallback
     _record_miss(db, norm, raw_term)
-    fallback = await lookup_word_with_context(raw_term, context or "")
-    if fallback:
+    fallback = await lookup_word_with_context(norm, context or "")
+    if isinstance(fallback, dict) and fallback.get("ok") is True:
+        fb_word = fallback.get("lemma") or fallback.get("term") or norm
+        fb_pos = fallback.get("posTag") or ""
+        fb_ipa = fallback.get("ipa") or ""
+        fb_ipa_us = fallback.get("ipaUs") or fb_ipa
         fallback_entry = {
             "lemma_id": None,
-            "word": fallback.get("word") or raw_term,
-            "pos": fallback.get("pos") or "",
-            "ipa": fallback.get("ipa") or "",
-            "ipa_us": fallback.get("ipa_us") or fallback.get("ipa") or "",
+            "word": fb_word,
+            "pos": fb_pos,
+            "ipa": fb_ipa,
+            "ipa_us": fb_ipa_us,
             "cefr": "",
             "frequency_rank": None,
-            "meaning_en": fallback.get("meaning_en") or "",
-            "meaning_vi": fallback.get("meaning_vi") or fallback.get("definition") or "",
-            "example_en": fallback.get("example_en") or fallback.get("example") or "",
-            "example_vi": fallback.get("example_vi") or "",
+            "meaning_en": fallback.get("definitionEn") or "",
+            "meaning_vi": fallback.get("meaningVi") or "",
+            "example_en": fallback.get("example") or "",
+            "example_vi": fallback.get("exampleVi") or "",
             "collocations": [],
             "word_family": [],
-            "synonyms": fallback.get("synonyms") or [],
-            "antonyms": fallback.get("antonyms") or [],
+            "synonyms": [],
+            "antonyms": [],
             "confusables": [],
             "register": "",
             "topic_tags": [],
@@ -384,13 +419,14 @@ async def dict_lookup(
             "term": raw_term,
             "matched_word": fallback_entry["word"],
             "primary_lemma_id": None,
-            "inferred_pos": fallback.get("pos"),
+            "inferred_pos": fb_pos or None,
             "entries": [fallback_entry],
             "source_kind": "fallback",
             "degraded": True,
             "reason": "fallback_live",
         }
 
+    err_reason = (fallback.get("errorCode") if isinstance(fallback, dict) else None) or "not_found"
     return {
         "found": False,
         "term": raw_term,
@@ -398,7 +434,7 @@ async def dict_lookup(
         "entries": [],
         "source_kind": "none",
         "degraded": True,
-        "reason": "not_found",
+        "reason": err_reason,
     }
 
 
@@ -454,10 +490,13 @@ def dict_ipa(
     if len(tokens) > 4:
         return {"term": term, "ipaUk": None, "ipaUs": None}
 
-    # Exact lookup first
+    # Exact lookup first (published only)
     row = (
         db.query(WordBankLemma)
-        .filter(func.lower(WordBankLemma.word) == norm)
+        .filter(
+            WordBankLemma.status == "published",
+            func.lower(WordBankLemma.word) == norm,
+        )
         .order_by(WordBankLemma.frequency_rank.asc().nullslast())
         .first()
     )
@@ -468,8 +507,15 @@ def dict_ipa(
             "ipaUs": row.ipa_us or row.ipa or None,
         }
 
-    # Per-token assembly using WordBank + offline CMUDict
-    rows = db.query(WordBankLemma).filter(func.lower(WordBankLemma.word).in_(tokens)).all()
+    # Per-token assembly using WordBank (published only) + offline CMUDict
+    rows = (
+        db.query(WordBankLemma)
+        .filter(
+            WordBankLemma.status == "published",
+            func.lower(WordBankLemma.word).in_(tokens),
+        )
+        .all()
+    )
     by_word: Dict[str, WordBankLemma] = {}
     for r in rows:
         wl = (r.word or "").lower()

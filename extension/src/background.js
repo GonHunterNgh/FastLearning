@@ -321,6 +321,56 @@ async function fetchBackendContextLookup(rawText, cleanContext, timeoutMs = 4500
   }
 }
 
+const QF_POS_VI_LABELS = {
+  n: 'Danh từ',
+  v: 'Động từ',
+  adj: 'Tính từ',
+  adv: 'Trạng từ',
+  prep: 'Giới từ',
+  conj: 'Liên từ',
+  pron: 'Đại từ',
+  det: 'Hạn định từ',
+  interj: 'Thán từ',
+  phrase: 'Cụm từ',
+};
+
+function mapQuizFastDictEntry(rawText, contextSentence, data) {
+  if (!data || !data.found || data.degraded || !Array.isArray(data.entries) || !data.entries.length) {
+    return null;
+  }
+  const primary = data.entries[0];
+  const lemma = primary.word || rawText;
+  const posTag = primary.pos || 'other';
+  const inflectedIpa =
+    rawText.toLowerCase() !== String(lemma).toLowerCase()
+      ? synthesizeInflectionIpa(lemma, rawText, primary.ipa)
+      : null;
+  return {
+    ok: true,
+    mode: 'word',
+    term: rawText,
+    word: lemma,
+    lemma,
+    lemmaId: primary.lemma_id || null,
+    ipa: inflectedIpa || primary.ipa || primary.ipa_us || '',
+    ipaUs: primary.ipa_us || primary.ipa || '',
+    pos: posTag,
+    posTag,
+    posLabel: QF_POS_VI_LABELS[posTag] || '',
+    cefr: primary.cefr || '',
+    meaningVi: primary.meaning_vi || '',
+    definitionEn: primary.meaning_en || '',
+    example: primary.example_en || contextSentence || '',
+    exampleVi: primary.example_vi || '',
+    collocations: Array.isArray(primary.collocations) ? primary.collocations : [],
+    synonyms: Array.isArray(primary.synonyms) ? primary.synonyms : [],
+    antonyms: Array.isArray(primary.antonyms) ? primary.antonyms : [],
+    confusables: Array.isArray(primary.confusables) ? primary.confusables : [],
+    sourceKind: primary.source_kind || data.source_kind || 'base',
+    source: 'quizfast_dict',
+  };
+}
+
 async function fetchQuizFastDictLookup(rawText, contextSentence, timeoutMs = 2200) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -334,34 +384,7 @@ async function fetchQuizFastDictLookup(rawText, contextSentence, timeoutMs = 220
     });
     if (!res.ok) return null;
     const data = await res.json();
-    if (!data || !data.found || data.degraded || !Array.isArray(data.entries) || !data.entries.length) {
-      return null;
-    }
-    const primary = data.entries[0];
-    const inflectedIpa =
-      rawText.toLowerCase() !== String(primary.word || '').toLowerCase()
-        ? synthesizeInflectionIpa(primary.word, rawText, primary.ipa)
-        : null;
-    return {
-      ok: true,
-      word: primary.word || rawText,
-      lemmaId: primary.lemma_id || null,
-      ipa: inflectedIpa || primary.ipa || primary.ipa_us || '',
-      ipaUs: primary.ipa_us || primary.ipa || '',
-      pos: primary.pos || '',
-      posLabel: primary.pos || '',
-      cefr: primary.cefr || '',
-      meaningVi: primary.meaning_vi || '',
-      definitionEn: primary.meaning_en || '',
-      example: primary.example_en || contextSentence || '',
-      exampleVi: primary.example_vi || '',
-      collocations: Array.isArray(primary.collocations) ? primary.collocations : [],
-      synonyms: Array.isArray(primary.synonyms) ? primary.synonyms : [],
-      antonyms: Array.isArray(primary.antonyms) ? primary.antonyms : [],
-      confusables: Array.isArray(primary.confusables) ? primary.confusables : [],
-      sourceKind: primary.source_kind || data.source_kind || 'base',
-      source: 'quizfast_dict',
-    };
+    return mapQuizFastDictEntry(rawText, contextSentence, data);
   } catch (_) {
     return null;
   } finally {

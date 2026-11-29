@@ -207,12 +207,14 @@ def apply_enrichment_to_record(
     now_iso = datetime.now(timezone.utc).isoformat()
     word_low = str(merged.get("word") or "").strip().lower()
 
+    examples_updated = False
     if is_generic_placeholder_example(merged.get("example_en")):
         ex_en = str(enriched.get("example_en") or "").strip()
         ex_vi = str(enriched.get("example_vi") or "").strip()
         if ex_en and ex_vi and not is_generic_placeholder_example(ex_en):
             merged["example_en"] = ex_en
             merged["example_vi"] = ex_vi
+            examples_updated = True
 
     for list_field in ("collocations", "word_family", "synonyms", "antonyms"):
         incoming = enriched.get(list_field)
@@ -252,7 +254,9 @@ def apply_enrichment_to_record(
     target_kind = "base_ai_verified" if semantic_verified else "base_ai"
     fs = _parse_dict(merged.get("field_sources"))
     fs.setdefault("meaning", str(base_rec.get("source_kind") or "base"))
-    fs["examples"] = target_kind
+    fs.setdefault("examples", str(base_rec.get("source_kind") or "base"))
+    if examples_updated:
+        fs["examples"] = target_kind
     fs["relations"] = target_kind
     merged["source_kind"] = target_kind
     merged["field_sources"] = fs

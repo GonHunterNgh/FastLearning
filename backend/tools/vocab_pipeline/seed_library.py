@@ -17,6 +17,7 @@ Guarantees:
 import hashlib
 import json
 import logging
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -99,6 +100,14 @@ def _source_rank(kind: str) -> int:
     return SOURCE_KIND_RANK.get(_normalize_source_kind(kind), 2)
 
 
+def _parse_version_tuple(version: Optional[str]) -> Tuple[int, ...]:
+    """Parse numeric segments of a dataset_version so '2026.11.29-r10' > '2026.11.29-r2'."""
+    if not version:
+        return ()
+    nums = re.findall(r"\d+", str(version))
+    return tuple(int(n) for n in nums)
+
+
 def _is_intentional_override(
     existing: WordBankLemma,
     incoming_source: str,
@@ -110,9 +119,9 @@ def _is_intentional_override(
         return True
     if incoming_source == "curated" and incoming_reviewed_by:
         existing_version = existing.dataset_version or ""
-        if incoming_version and incoming_version > existing_version:
-            return True
         if _normalize_source_kind(existing.source_kind) != "curated":
+            return True
+        if incoming_version and _parse_version_tuple(incoming_version) > _parse_version_tuple(existing_version):
             return True
     return False
 
@@ -297,11 +306,16 @@ def seed_library_from_dir(
                                 setattr(existing, k, fields[k])
                                 changed = True
 
-                    # Monotonic field-group guard for meaning / examples / relations
+                    # Monotonic field-group guard for meaning / examples / relations.
+                    # Existing `curated` groups are strictly locked unless `override=True`.
                     new_fs = dict(existing_fs)
                     for grp, grp_cols in FIELD_GROUPS.items():
                         in_grp_src = _normalize_source_kind(incoming_field_sources.get(grp, incoming_source))
                         ex_grp_src = _normalize_source_kind(existing_fs.get(grp, existing_source))
+                        if ex_grp_src == "curated":
+                            if any(getattr(existing, col) != fields[col] for col in grp_cols):
+                                blocked_any = True
+                            continue
                         if _source_rank(in_grp_src) >= _source_rank(ex_grp_src):
                             grp_changed = False
                             for col in grp_cols:
@@ -403,10 +417,11 @@ def seed_library_from_dir(
     summary = {
         "lemmas_inserted": lemmas_inserted,
         "lemmas_updated": lemmas_updated,
-        "lemmas_skipped_guard": lemmas_skipped_guard,
         "sets_inserted": sets_inserted,
         "sets_updated": sets_updated,
     }
+    if lemmas_skipped_guard:
+        summary["lemmas_skipped_guard"] = lemmas_skipped_guard
     logger.info("Library seed summary: %s", summary)
     return summary
 

@@ -162,15 +162,49 @@ def test_lookup_inflected_form_matches_base_lemma(client):
     assert data["source_kind"] == "curated"
 
 
-def test_lookup_miss_logs_dict_misses_and_runs_deterministic_fallback(client, dict_db):
+def test_lookup_strips_trailing_pos_parens(client):
+    r = client.get("/api/dict/lookup", params={"term": "acquire (v.)"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["found"] is True
+    assert body["primary_lemma_id"] == "acquire__v"
+    assert body["degraded"] is False
+
+
+def test_lookup_and_ipa_ignore_unpublished_lemmas(client, dict_db):
+    dict_db.add(WordBankLemma(
+        lemma_id="secretword__n",
+        word="secretword",
+        pos="n",
+        ipa="/ˈsiːkrət/",
+        meaning_vi="từ nháp chưa xuất bản",
+        status="draft",
+    ))
+    dict_db.commit()
+    with patch("routes.dictionary_routes.lookup_word_with_context", new=AsyncMock(return_value={"ok": False, "errorCode": "LOOKUP_UNAVAILABLE"})):
+        r = client.get("/api/dict/lookup", params={"term": "secretword"})
+    assert r.status_code == 200
+    assert r.json()["found"] is False
+    assert r.json()["reason"] == "LOOKUP_UNAVAILABLE"
+
+    r_ipa = client.get("/api/dict/ipa", params={"term": "secretword"})
+    assert r_ipa.status_code == 200
+    assert r_ipa.json()["ipaUk"] is None
+
+
+def test_lookup_miss_logs_dict_misses_and_maps_camelcase_fallback(client, dict_db):
+    # Matches real camelCase contract of services.context_lookup_service.lookup_word_with_context
     fake_fb = {
-        "word": "serendipity",
-        "pos": "n",
+        "ok": True,
+        "term": "Serendipity",
+        "lemma": "serendipity",
+        "posTag": "n",
+        "posLabel": "Danh từ",
         "ipa": "/ˌserənˈdɪpəti/",
-        "meaning_vi": "sự tình cờ may mắn",
-        "meaning_en": "happy chance",
-        "example_en": "Finding that book was pure serendipity.",
-        "example_vi": "",
+        "meaningVi": "sự tình cờ may mắn",
+        "definitionEn": "happy chance",
+        "example": "Finding that book was pure serendipity.",
+        "exampleVi": "Tìm thấy cuốn sách đó là sự tình cờ may mắn.",
     }
     with patch("routes.dictionary_routes.lookup_word_with_context", new=AsyncMock(return_value=fake_fb)):
         r = client.get("/api/dict/lookup", params={"term": "Serendipity"})
@@ -180,10 +214,28 @@ def test_lookup_miss_logs_dict_misses_and_runs_deterministic_fallback(client, di
     assert body["degraded"] is True
     assert body["reason"] == "fallback_live"
     assert body["source_kind"] == "fallback"
+    entry = body["entries"][0]
+    assert entry["word"] == "serendipity"
+    assert entry["pos"] == "n"
+    assert entry["meaning_vi"] == "sự tình cờ may mắn"
+    assert entry["meaning_en"] == "happy chance"
+    assert entry["example_en"] == "Finding that book was pure serendipity."
+    assert entry["example_vi"] == "Tìm thấy cuốn sách đó là sự tình cờ may mắn."
 
     miss = dict_db.query(DictMiss).filter(DictMiss.term_norm == "serendipity").first()
     assert miss is not None
     assert miss.hit_count == 1
+
+    # Error dict {"ok": False} MUST return found=False
+    with patch(
+        "routes.dictionary_routes.lookup_word_with_context",
+        new=AsyncMock(return_value={"ok": False, "errorCode": "LOOKUP_UNAVAILABLE"}),
+    ):
+        r_err = client.get("/api/dict/lookup", params={"term": "zzzzunknownword"})
+    assert r_err.status_code == 200
+    assert r_err.json()["found"] is False
+    assert r_err.json()["degraded"] is True
+    assert r_err.json()["reason"] == "LOOKUP_UNAVAILABLE"
 
 
 def test_suggest_prefix_and_dataset_version_reload(client, dict_db):
@@ -290,6 +342,81 @@ def test_monotonic_field_group_seed_guard_and_intentional_override(dict_db, tmp_
     row2 = dict_db.query(WordBankLemma).filter(WordBankLemma.lemma_id == "acquire__v").first()
     assert row2.meaning_vi == "đạt được; lĩnh hội (đã duyệt r2)"
     assert row2.dataset_version == "2026.11.29-r2"
+
+    # Incoming `curated` WITHOUT reviewed_by or with OLDER version MUST NOT overwrite existing curated
+    unauthorized_curated = {
+        "lemma_id": "acquire__v",
+        "word": "acquire",
+        "pos": "v",
+        "meaning_vi": "BỊ ĐÈ KHÔNG CÓ REVIEWED_BY",
+        "source_kind": "curated",
+        "dataset_version": "2026.11.29-r1",
+    }
+    bank_path.write_text(json.dumps(unauthorized_curated, ensure_ascii=False) + "\n", encoding="utf-8")
+    seed_library_from_dir(dict_db, seed_dir=tmp_path)
+    row3 = dict_db.query(WordBankLemma).filter(WordBankLemma.lemma_id == "acquire__v").first()
+    assert row3.meaning_vi == "đạt được; lĩnh hội (đã duyệt r2)"
+
+    # Numeric version comparison: r10 > r2 MUST succeed (even though "r10" < "r2" lexicographically)
+    r10_curated = {
+        "lemma_id": "acquire__v",
+        "word": "acquire",
+        "pos": "v",
+        "meaning_vi": "đạt được; lĩnh hội (r10)",
+        "source_kind": "curated",
+        "reviewed_by": "human:thoai",
+        "dataset_version": "2026.11.29-r10",
+    }
+    bank_path.write_text(json.dumps(r10_curated, ensure_ascii=False) + "\n", encoding="utf-8")
+    seed_library_from_dir(dict_db, seed_dir=tmp_path)
+    row4 = dict_db.query(WordBankLemma).filter(WordBankLemma.lemma_id == "acquire__v").first()
+    assert row4.meaning_vi == "đạt được; lĩnh hội (r10)"
+    assert row4.dataset_version == "2026.11.29-r10"
+
+
+def test_tts_resolve_server_ipa_and_ssml_phoneme(dict_db, tmp_path):
+    from routes.tts_routes import _resolve_server_ipa
+    from services.tts_service import TTSService
+    import asyncio
+
+    # Matching word + lemma_id resolves UK/US IPA from DB
+    assert _resolve_server_ipa(dict_db, "record__n", "record", "en-GB-SoniaNeural") == "ˈrekɔːd"
+    assert _resolve_server_ipa(dict_db, "record__n", "record", "en-US-JennyNeural") == "ˈrekərd"
+    assert _resolve_server_ipa(dict_db, "record__v", "record", "en-GB-SoniaNeural") == "rɪˈkɔːd"
+    # Mismatched word MUST be rejected (returns None)
+    assert _resolve_server_ipa(dict_db, "record__n", "acquire", "en-GB-SoniaNeural") is None
+    assert _resolve_server_ipa(dict_db, "record__n", "record a song", "en-GB-SoniaNeural") is None
+
+    # Verify TTSService embeds <phoneme alphabet='ipa'> in SSML when resolved_ipa is provided
+    captured = {}
+
+    class _FakeResp:
+        status_code = 200
+        content = b"ID3fake-mp3"
+        text = ""
+
+    class _FakeClient:
+        async def post(self, url, headers=None, content=None):
+            captured["ssml"] = content.decode("utf-8")
+            return _FakeResp()
+
+    svc = TTSService(speech_key="dummy-key", speech_region="southeastasia", cache_dir=str(tmp_path))
+    with patch("services.tts_service.get_shared_http_client", return_value=_FakeClient()):
+        audio, cached = asyncio.run(
+            svc.synthesize_speech("record", voice="en-GB-SoniaNeural", resolved_ipa="/ˈrekɔːd/")
+        )
+    assert audio == b"ID3fake-mp3"
+    assert cached is False
+    assert "<phoneme alphabet='ipa' ph='ˈrekɔːd'>record</phoneme>" in captured["ssml"]
+
+
+def test_tu_dien_spa_route_serves_html(client):
+    dist_index = REPO_ROOT / "frontend" / "dist" / "index.html"
+    if not dist_index.exists():
+        pytest.skip("frontend/dist not built")
+    r = client.get("/tu-dien")
+    assert r.status_code == 200
+    assert "text/html" in r.headers.get("content-type", "")
 
 
 def test_tts_ipa_sanitization_and_cache_key_separation():

@@ -45,6 +45,12 @@ const POS_LABELS = {
   phrase: 'Cụm từ',
 };
 
+const TRAILING_POS_PAREN_RE = /\s*\(\s*(?:n|v|adj|adv|prep|conj|pron|det|art|interj|phr\s*v|phrase|idiom|noun|verb|adjective|adverb|preposition)\.?[^)]*\)\s*$/i;
+
+function cleanRelatedTerm(raw) {
+  return String(raw || '').replace(TRAILING_POS_PAREN_RE, '').trim();
+}
+
 function DictionarySearchBox({ onSelectTerm, placeholder = 'Tra từ tiếng Anh (VD: acquire, record, ubiquitous)...', initialValue = '' }) {
   const [query, setQuery] = useState(initialValue);
   const [suggestions, setSuggestions] = useState([]);
@@ -245,8 +251,10 @@ function DictionaryCard({
       toast('Bạn chưa có bộ từ cá nhân nào để lưu. Hãy tạo một bộ từ trước nhé.', { type: 'info' });
       return;
     }
-    onSaveWordToSet(targetId, entry);
-    setSavedKey(`${entry.lemma_id || entry.word}:${targetId}`);
+    const didSave = onSaveWordToSet(targetId, entry);
+    if (didSave) {
+      setSavedKey(`${entry.lemma_id || entry.word}:${targetId}`);
+    }
   };
 
   return (
@@ -385,7 +393,7 @@ function DictionaryCard({
                         key={w}
                         type="button"
                         className="dict-chip is-clickable"
-                        onClick={() => onPickRelated(w)}
+                        onClick={() => onPickRelated(cleanRelatedTerm(w))}
                       >
                         {w}
                       </button>
@@ -431,7 +439,7 @@ function DictionaryCard({
                         <button
                           type="button"
                           className="dict-confusable-link"
-                          onClick={() => onPickRelated(cf.word)}
+                          onClick={() => onPickRelated(cleanRelatedTerm(cf.word))}
                         >
                           {cf.word}
                         </button>
@@ -519,31 +527,33 @@ export default function DictionaryView({ sets = [], onUpdateSet, currentUser, on
   const handleSaveWordToSet = (setId, entry) => {
     if (!currentUser) {
       if (onOpenAuth) onOpenAuth('/home?tab=dictionary');
-      return;
+      return false;
     }
     const targetSet = sets.find((s) => s.id === setId);
-    if (!targetSet || !onUpdateSet) return;
+    if (!targetSet || !onUpdateSet) return false;
     const termText = entry.pos ? `${entry.word} (${entry.pos})` : entry.word;
     const exists = (targetSet.cards || []).some(
       (c) => (c.term || '').trim().toLowerCase() === termText.toLowerCase()
     );
     if (exists) {
       toast(`“${entry.word}” đã có sẵn trong bộ “${targetSet.title}”.`, { type: 'info' });
-      return;
+      return false;
     }
     const newCard = {
       id: `dict-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       term: termText,
       definition: entry.meaning_vi || entry.meaning_en || '',
-      phonetic: entry.ipa || entry.ipa_us || '',
+      ipa: entry.ipa || entry.ipa_us || '',
+      pos: entry.pos || '',
       example: entry.example_en || '',
-      exampleTranslation: entry.example_vi || '',
+      example_vi: entry.example_vi || '',
     };
     onUpdateSet({
       ...targetSet,
       cards: [...(targetSet.cards || []), newCard],
     });
     toast(`Đã lưu “${entry.word}” vào bộ “${targetSet.title}”.`, { type: 'success' });
+    return true;
   };
 
   return (

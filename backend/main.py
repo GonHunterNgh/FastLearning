@@ -516,10 +516,12 @@ if os.path.isdir(frontend_dist):
 
     @app.get("/home")
     @app.get("/app")
+    @app.get("/tu-dien")
     async def serve_spa_root():
         return FileResponse(os.path.join(frontend_dist, "index.html"), media_type="text/html")
 
     @app.get("/home/{full_path:path}")
+    @app.get("/tu-dien/{full_path:path}")
     async def serve_spa_fallback(full_path: str):
         candidate = os.path.normpath(os.path.join(frontend_dist, full_path))
         abs_dist = os.path.abspath(frontend_dist)
