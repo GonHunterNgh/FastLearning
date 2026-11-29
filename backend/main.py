@@ -32,6 +32,7 @@ from routes import (
     render_routes,
     extension_routes,
     library_routes,
+    dictionary_routes,
 )
 from routes.tts_routes import tts_service
 from routes.ai_routes import ai_service
@@ -430,6 +431,7 @@ app.include_router(import_routes.router)
 app.include_router(render_routes.router)
 app.include_router(extension_routes.router)
 app.include_router(library_routes.router)
+app.include_router(dictionary_routes.router)
 
 cors_origins_env = os.getenv("CORS_ORIGINS", "").strip()
 allowed_origins = [o.strip() for o in cors_origins_env.split(",") if o.strip()] if cors_origins_env else [

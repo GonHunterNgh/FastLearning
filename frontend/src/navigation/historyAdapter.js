@@ -194,9 +194,13 @@ export const historyAdapter = {
     const currentState = window.history.state;
     if (!currentState || (!currentState.qfView && !currentState.isModalSentinel)) {
       const q = parseLocationQuery();
-      const tabParam = q.tab === 'catalog' || q.tab === 'my-sets' || q.tab === 'attribution'
-        ? (q.tab === 'my-sets' ? 'my_sets' : q.tab)
-        : defaultSubView;
+      const pathname = window.location.pathname || '';
+      const tabParam =
+        q.tab === 'dictionary' || pathname === '/tu-dien' || pathname.startsWith('/tu-dien/')
+          ? 'dictionary'
+          : q.tab === 'catalog' || q.tab === 'my-sets' || q.tab === 'attribution'
+            ? (q.tab === 'my-sets' ? 'my_sets' : q.tab)
+            : defaultSubView;
       const state = tabParam ? { qfView: 'library', qfSubView: tabParam } : { qfView: 'library' };
       window.history.replaceState(state, '', buildHistoryUrl());
     }

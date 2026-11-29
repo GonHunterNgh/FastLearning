@@ -1,0 +1,630 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  Search,
+  Volume2,
+  GitCompareArrows,
+  Shuffle,
+  BookmarkPlus,
+  Check,
+  X,
+  AlertCircle,
+} from 'lucide-react';
+import {
+  lookupDictionaryWord,
+  suggestDictionaryWords,
+  fetchRandomDictionaryWords,
+  playDictionaryAudio,
+} from '../services/dictionaryApi';
+import {
+  isUsUkVariant,
+  synthesizeInflectionIpa,
+  isHeteronym,
+} from '../../../shared/linguistics.js';
+import { toast } from '../services/toast';
+
+const SOURCE_BADGES = {
+  curated: { label: 'Đã duyệt', cls: 'dict-badge-curated', title: 'Mục từ đã kiểm duyệt thủ công.' },
+  base_ai_verified: { label: 'Đã kiểm chứng', cls: 'dict-badge-verified', title: 'Từ điển gốc + AI đã kiểm chứng.' },
+  ai_verified: { label: 'AI đã kiểm chứng', cls: 'dict-badge-verified', title: 'AI sinh & đã kiểm chứng.' },
+  base_ai: { label: 'Từ điển + AI', cls: 'dict-badge-ai', title: 'Từ điển gốc đã làm giàu ví dụ & cụm từ.' },
+  base: { label: 'Từ điển gốc', cls: 'dict-badge-base', title: 'Dữ liệu chuẩn từ từ điển gốc.' },
+  ai: { label: 'AI (chưa duyệt)', cls: 'dict-badge-ai', title: 'Nội dung AI chưa kiểm duyệt.' },
+  fallback: { label: 'Tra trực tuyến', cls: 'dict-badge-fallback', title: 'Dữ liệu tra trực tuyến ngoài kho chính.' },
+};
+
+const POS_LABELS = {
+  n: 'Danh từ',
+  v: 'Động từ',
+  adj: 'Tính từ',
+  adv: 'Trạng từ',
+  prep: 'Giới từ',
+  conj: 'Liên từ',
+  pron: 'Đại từ',
+  det: 'Hạn định từ',
+  interj: 'Thán từ',
+  phrase: 'Cụm từ',
+};
+
+function DictionarySearchBox({ onSelectTerm, placeholder = 'Tra từ tiếng Anh (VD: acquire, record, ubiquitous)...', initialValue = '' }) {
+  const [query, setQuery] = useState(initialValue);
+  const [suggestions, setSuggestions] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(-1);
+  const seqRef = useRef(0);
+  const timerRef = useRef(null);
+
+  useEffect(() => {
+    setQuery(initialValue);
+  }, [initialValue]);
+
+  const fetchSuggestions = useCallback((val) => {
+    clearTimeout(timerRef.current);
+    const trimmed = val.trim();
+    if (!trimmed) {
+      setSuggestions([]);
+      setOpen(false);
+      return;
+    }
+    timerRef.current = setTimeout(async () => {
+      const seq = ++seqRef.current;
+      const items = await suggestDictionaryWords(trimmed, 8);
+      if (seq !== seqRef.current) return;
+      setSuggestions(items);
+      setActiveIdx(-1);
+      setOpen(items.length > 0);
+    }, 120);
+  }, []);
+
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  const submitTerm = (term) => {
+    const clean = String(term || '').trim();
+    if (!clean) return;
+    clearTimeout(timerRef.current);
+    setQuery(clean);
+    setOpen(false);
+    setSuggestions([]);
+    onSelectTerm(clean);
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+    if (e.key === 'ArrowDown') {
+      if (!open || !suggestions.length) return;
+      e.preventDefault();
+      setActiveIdx((prev) => (prev >= suggestions.length - 1 ? 0 : prev + 1));
+    } else if (e.key === 'ArrowUp') {
+      if (!open || !suggestions.length) return;
+      e.preventDefault();
+      setActiveIdx((prev) => (prev <= 0 ? suggestions.length - 1 : prev - 1));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (open && activeIdx >= 0 && suggestions[activeIdx]) {
+        submitTerm(suggestions[activeIdx].term);
+      } else {
+        submitTerm(query);
+      }
+    } else if (e.key === 'Escape') {
+      setOpen(false);
+    }
+  };
+
+  return (
+    <div className="dict-search-wrap">
+      <div className="dict-search-input-row">
+        <Search size={18} className="dict-search-icon" aria-hidden="true" />
+        <input
+          type="text"
+          className="dict-search-input"
+          value={query}
+          placeholder={placeholder}
+          aria-label="Tìm kiếm từ điển"
+          autoComplete="off"
+          spellCheck="false"
+          onChange={(e) => {
+            setQuery(e.target.value);
+            fetchSuggestions(e.target.value);
+          }}
+          onFocus={() => {
+            if (suggestions.length > 0) setOpen(true);
+          }}
+          onBlur={() => setTimeout(() => setOpen(false), 160)}
+          onKeyDown={handleKeyDown}
+        />
+        {query && (
+          <button
+            type="button"
+            className="dict-clear-btn"
+            aria-label="Xóa từ khóa"
+            onClick={() => {
+              setQuery('');
+              setSuggestions([]);
+              setOpen(false);
+            }}
+          >
+            <X size={16} />
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn btn-primary btn-sm dict-submit-btn"
+          onClick={() => submitTerm(query)}
+        >
+          Tra từ
+        </button>
+      </div>
+
+      {open && suggestions.length > 0 && (
+        <div className="dict-suggest-list" role="listbox">
+          {suggestions.map((item, idx) => (
+            <button
+              key={`${item.lemma_id || item.term}-${idx}`}
+              type="button"
+              role="option"
+              aria-selected={idx === activeIdx}
+              className={`dict-suggest-row ${idx === activeIdx ? 'is-active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => submitTerm(item.term)}
+              onMouseEnter={() => setActiveIdx(idx)}
+            >
+              <span className="dict-suggest-main">
+                <strong className="dict-suggest-term">{item.term}</strong>
+                {item.pos && <span className="dict-suggest-pos">{item.pos}</span>}
+                {item.cefr && <span className="dict-suggest-cefr">{item.cefr}</span>}
+              </span>
+              <span className="dict-suggest-meaning">{item.meaning}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DictionaryCard({
+  result,
+  loading,
+  error,
+  onPickRelated,
+  sets = [],
+  onSaveWordToSet,
+  compact = false,
+}) {
+  const [selectedSetId, setSelectedSetId] = useState(sets[0]?.id || '');
+  const [savedKey, setSavedKey] = useState('');
+
+  useEffect(() => {
+    if (!selectedSetId && sets.length > 0) {
+      setSelectedSetId(sets[0].id);
+    }
+  }, [sets, selectedSetId]);
+
+  if (loading) {
+    return (
+      <div className="dict-card dict-card-loading" aria-busy="true">
+        <div className="dict-skel dict-skel-title" />
+        <div className="dict-skel dict-skel-line" />
+        <div className="dict-skel dict-skel-line short" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="dict-card dict-card-empty">
+        <AlertCircle size={20} />
+        <p>{error}</p>
+      </div>
+    );
+  }
+
+  if (!result) return null;
+
+  if (!result.found || !result.entries?.length) {
+    return (
+      <div className="dict-card dict-card-empty">
+        <p>Không tìm thấy định nghĩa cho <strong>“{result.term}”</strong>.</p>
+      </div>
+    );
+  }
+
+  const primary = result.entries[0];
+  const badge = SOURCE_BADGES[result.source_kind] || SOURCE_BADGES.base;
+  const variantHint = isUsUkVariant(result.term, primary.word)
+    ? `“${result.term}” là biến thể chính tả Anh–Mỹ của “${primary.word}”.`
+    : '';
+  const inflectedIpa =
+    result.term && primary.word && result.term.toLowerCase() !== primary.word.toLowerCase()
+      ? synthesizeInflectionIpa(primary.word, result.term, primary.ipa)
+      : null;
+
+  const handleSave = (entry) => {
+    if (!onSaveWordToSet) return;
+    const targetId = selectedSetId || sets[0]?.id;
+    if (!targetId) {
+      toast('Bạn chưa có bộ từ cá nhân nào để lưu. Hãy tạo một bộ từ trước nhé.', { type: 'info' });
+      return;
+    }
+    onSaveWordToSet(targetId, entry);
+    setSavedKey(`${entry.lemma_id || entry.word}:${targetId}`);
+  };
+
+  return (
+    <article className={`dict-card ${compact ? 'is-compact' : ''}`}>
+      <header className="dict-card-header">
+        <div className="dict-headword-row">
+          <h2 className="dict-headword">{primary.word}</h2>
+          {primary.cefr && <span className="dict-cefr-pill">{primary.cefr}</span>}
+          {primary.register && primary.register !== 'neutral' && (
+            <span className="dict-register-pill">{primary.register}</span>
+          )}
+          <span className={`dict-source-badge ${badge.cls}`} title={badge.title}>
+            {badge.label}
+          </span>
+        </div>
+
+        {variantHint && <p className="dict-hint-line">{variantHint}</p>}
+        {inflectedIpa && (
+          <p className="dict-hint-line">
+            Biến hình <strong>{result.term}</strong>: <span className="dict-ipa-inline">{inflectedIpa}</span>
+          </p>
+        )}
+        {isHeteronym(primary.word) && (
+          <p className="dict-hint-line">
+            Từ đồng tự dị âm — mỗi từ loại bên dưới có phiên âm và giọng đọc riêng.
+          </p>
+        )}
+
+        <div className="dict-ipa-bar">
+          <div className="dict-ipa-item">
+            <span className="dict-accent-tag">UK</span>
+            <span className="dict-ipa-text">{primary.ipa || '—'}</span>
+            <button
+              type="button"
+              className="dict-speak-btn"
+              aria-label={`Nghe giọng Anh-Anh của ${primary.word}`}
+              onClick={() => playDictionaryAudio(primary.word, { accent: 'uk', lemmaId: primary.lemma_id })}
+            >
+              <Volume2 size={16} />
+            </button>
+          </div>
+          <div className="dict-ipa-item">
+            <span className="dict-accent-tag">US</span>
+            <span className="dict-ipa-text">{primary.ipa_us || primary.ipa || '—'}</span>
+            <button
+              type="button"
+              className="dict-speak-btn"
+              aria-label={`Nghe giọng Anh-Mỹ của ${primary.word}`}
+              onClick={() => playDictionaryAudio(primary.word, { accent: 'us', lemmaId: primary.lemma_id })}
+            >
+              <Volume2 size={16} />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="dict-senses-list">
+        {result.entries.map((entry, idx) => {
+          const isSaved = savedKey === `${entry.lemma_id || entry.word}:${selectedSetId || sets[0]?.id}`;
+          return (
+            <section key={entry.lemma_id || `${entry.word}-${idx}`} className="dict-sense-block">
+              <div className="dict-sense-top">
+                <span className="dict-pos-pill">{POS_LABELS[entry.pos] || entry.pos || 'Từ vựng'}</span>
+                {idx > 0 && entry.ipa && (
+                  <button
+                    type="button"
+                    className="dict-sense-speak-mini"
+                    onClick={() => playDictionaryAudio(entry.word, { accent: 'uk', lemmaId: entry.lemma_id })}
+                  >
+                    <Volume2 size={14} /> {entry.ipa}
+                  </button>
+                )}
+                {onSaveWordToSet && sets.length > 0 && (
+                  <div className="dict-save-inline">
+                    {sets.length > 1 && idx === 0 && (
+                      <select
+                        className="dict-set-select"
+                        aria-label="Chọn bộ từ để lưu"
+                        value={selectedSetId}
+                        onChange={(e) => setSelectedSetId(e.target.value)}
+                      >
+                        {sets.map((s) => (
+                          <option key={s.id} value={s.id}>{s.title}</option>
+                        ))}
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${isSaved ? 'btn-secondary' : 'btn-ghost'} dict-save-btn`}
+                      onClick={() => handleSave(entry)}
+                    >
+                      {isSaved ? <Check size={14} /> : <BookmarkPlus size={14} />}
+                      <span>{isSaved ? 'Đã lưu' : 'Lưu vào bộ từ'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <p className="dict-meaning-vi">{entry.meaning_vi}</p>
+              {entry.meaning_en && <p className="dict-meaning-en">{entry.meaning_en}</p>}
+
+              {entry.example_en && (
+                <div className="dict-example-box">
+                  <div className="dict-example-en-row">
+                    <span>{entry.example_en}</span>
+                    <button
+                      type="button"
+                      className="dict-speak-btn small"
+                      aria-label="Nghe câu ví dụ"
+                      onClick={() => playDictionaryAudio(entry.example_en, { accent: 'uk' })}
+                    >
+                      <Volume2 size={14} />
+                    </button>
+                  </div>
+                  {entry.example_vi && <p className="dict-example-vi">{entry.example_vi}</p>}
+                </div>
+              )}
+
+              {entry.collocations?.length > 0 && (
+                <div className="dict-meta-group">
+                  <h4>Cụm từ kết hợp</h4>
+                  <div className="dict-chip-list">
+                    {entry.collocations.map((c) => (
+                      <span key={c} className="dict-chip">{c}</span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {entry.word_family?.length > 0 && (
+                <div className="dict-meta-group">
+                  <h4>Họ từ</h4>
+                  <div className="dict-chip-list">
+                    {entry.word_family.map((w) => (
+                      <button
+                        key={w}
+                        type="button"
+                        className="dict-chip is-clickable"
+                        onClick={() => onPickRelated(w)}
+                      >
+                        {w}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(entry.synonyms?.length > 0 || entry.antonyms?.length > 0) && (
+                <div className="dict-meta-group">
+                  <h4>Đồng nghĩa &amp; Trái nghĩa</h4>
+                  <div className="dict-chip-list">
+                    {(entry.synonyms || []).map((s) => (
+                      <button
+                        key={`syn-${s}`}
+                        type="button"
+                        className="dict-chip is-syn is-clickable"
+                        onClick={() => onPickRelated(s)}
+                      >
+                        = {s}
+                      </button>
+                    ))}
+                    {(entry.antonyms || []).map((a) => (
+                      <button
+                        key={`ant-${a}`}
+                        type="button"
+                        className="dict-chip is-ant is-clickable"
+                        onClick={() => onPickRelated(a)}
+                      >
+                        ≠ {a}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {entry.confusables?.length > 0 && (
+                <div className="dict-meta-group">
+                  <h4>Từ dễ nhầm lẫn</h4>
+                  <ul className="dict-confusable-list">
+                    {entry.confusables.map((cf, i) => (
+                      <li key={`${cf.word}-${i}`}>
+                        <button
+                          type="button"
+                          className="dict-confusable-link"
+                          onClick={() => onPickRelated(cf.word)}
+                        >
+                          {cf.word}
+                        </button>
+                        <span> — {cf.note_vi}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </article>
+  );
+}
+
+export default function DictionaryView({ sets = [], onUpdateSet, currentUser, onOpenAuth }) {
+  const [termA, setTermA] = useState('');
+  const [resA, setResA] = useState(null);
+  const [loadingA, setLoadingA] = useState(false);
+  const [errA, setErrA] = useState('');
+
+  const [compareMode, setCompareMode] = useState(false);
+  const [termB, setTermB] = useState('');
+  const [resB, setResB] = useState(null);
+  const [loadingB, setLoadingB] = useState(false);
+  const [errB, setErrB] = useState('');
+
+  const [randomCefr, setRandomCefr] = useState('');
+
+  const runLookupA = useCallback(async (word) => {
+    setTermA(word);
+    setLoadingA(true);
+    setErrA('');
+    try {
+      const data = await lookupDictionaryWord(word);
+      setResA(data);
+    } catch {
+      setErrA('Không tải được dữ liệu từ điển. Vui lòng thử lại.');
+    } finally {
+      setLoadingA(false);
+    }
+  }, []);
+
+  const runLookupB = useCallback(async (word) => {
+    setTermB(word);
+    setLoadingB(true);
+    setErrB('');
+    try {
+      const data = await lookupDictionaryWord(word);
+      setResB(data);
+    } catch {
+      setErrB('Không tải được dữ liệu từ điển. Vui lòng thử lại.');
+    } finally {
+      setLoadingB(false);
+    }
+  }, []);
+
+  const handleRandom = async () => {
+    setLoadingA(true);
+    setErrA('');
+    try {
+      const items = await fetchRandomDictionaryWords(randomCefr, 1);
+      if (items.length > 0) {
+        const w = items[0].word;
+        await runLookupA(w);
+      } else {
+        setLoadingA(false);
+      }
+    } catch {
+      setLoadingA(false);
+      setErrA('Không lấy được từ ngẫu nhiên lúc này.');
+    }
+  };
+
+  const handleSaveWordToSet = (setId, entry) => {
+    if (!currentUser) {
+      if (onOpenAuth) onOpenAuth('/home?tab=dictionary');
+      return;
+    }
+    const targetSet = sets.find((s) => s.id === setId);
+    if (!targetSet || !onUpdateSet) return;
+    const termText = entry.pos ? `${entry.word} (${entry.pos})` : entry.word;
+    const exists = (targetSet.cards || []).some(
+      (c) => (c.term || '').trim().toLowerCase() === termText.toLowerCase()
+    );
+    if (exists) {
+      toast(`“${entry.word}” đã có sẵn trong bộ “${targetSet.title}”.`, { type: 'info' });
+      return;
+    }
+    const newCard = {
+      id: `dict-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      term: termText,
+      definition: entry.meaning_vi || entry.meaning_en || '',
+      phonetic: entry.ipa || entry.ipa_us || '',
+      example: entry.example_en || '',
+      exampleTranslation: entry.example_vi || '',
+    };
+    onUpdateSet({
+      ...targetSet,
+      cards: [...(targetSet.cards || []), newCard],
+    });
+    toast(`Đã lưu “${entry.word}” vào bộ “${targetSet.title}”.`, { type: 'success' });
+  };
+
+  return (
+    <div className="dict-workspace" data-testid="dictionary-workspace">
+      <div className="dict-hero">
+        <div className="dict-hero-head">
+          <div>
+            <h1 className="dict-title">Từ điển QuizFast</h1>
+            <p className="dict-subtitle">
+              Tra nghĩa, phiên âm Anh–Anh / Anh–Mỹ, cụm từ kết hợp, họ từ &amp; lưu thẳng vào bộ thẻ học.
+            </p>
+          </div>
+          <div className="dict-hero-tools">
+            <select
+              className="dict-cefr-select"
+              aria-label="Chọn cấp độ CEFR cho từ ngẫu nhiên"
+              value={randomCefr}
+              onChange={(e) => setRandomCefr(e.target.value)}
+            >
+              <option value="">Mọi cấp độ</option>
+              <option value="A1">A1</option>
+              <option value="A2">A2</option>
+              <option value="B1">B1</option>
+              <option value="B2">B2</option>
+              <option value="C1">C1</option>
+            </select>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handleRandom}>
+              <Shuffle size={15} />
+              <span>Từ ngẫu nhiên</span>
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${compareMode ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setCompareMode((v) => !v)}
+            >
+              <GitCompareArrows size={15} />
+              <span>{compareMode ? 'Đóng so sánh' : 'So sánh 2 từ'}</span>
+            </button>
+          </div>
+        </div>
+
+        <DictionarySearchBox initialValue={termA} onSelectTerm={runLookupA} />
+      </div>
+
+      {!resA && !loadingA && !errA && !compareMode && (
+        <div className="dict-welcome">
+          <p className="dict-welcome-title">Thử tra nhanh một vài từ hay gặp:</p>
+          <div className="dict-quick-chips">
+            {['record', 'acquire', 'present', 'close', 'impact', 'sustainable'].map((w) => (
+              <button key={w} type="button" className="dict-chip is-clickable" onClick={() => runLookupA(w)}>
+                {w}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className={`dict-panes ${compareMode ? 'is-compare' : ''}`}>
+        <div className="dict-pane">
+          <DictionaryCard
+            result={resA}
+            loading={loadingA}
+            error={errA}
+            onPickRelated={runLookupA}
+            sets={sets}
+            onSaveWordToSet={handleSaveWordToSet}
+            compact={compareMode}
+          />
+        </div>
+
+        {compareMode && (
+          <div className="dict-pane dict-pane-b">
+            <DictionarySearchBox
+              initialValue={termB}
+              placeholder="Nhập từ thứ hai để so sánh..."
+              onSelectTerm={runLookupB}
+            />
+            <DictionaryCard
+              result={resB}
+              loading={loadingB}
+              error={errB}
+              onPickRelated={runLookupB}
+              sets={sets}
+              onSaveWordToSet={handleSaveWordToSet}
+              compact
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

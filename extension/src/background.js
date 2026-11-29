@@ -8,7 +8,7 @@
  * 3. Nâng cấp âm thanh phát âm đa tầng (dictionary MP3 -> QuizFast TTS -> Web Speech API).
  * 4. Tra từ & quản lý bộ từ trực tiếp trong ô popup.
  */
-import { lemmaCandidates } from './lemmatize.js';
+import { lemmaCandidates, synthesizeInflectionIpa } from './linguistics.js';
 
 const DICT_API = 'https://api.dictionaryapi.dev/api/v2/entries/en/';
 const MYMEMORY_API = 'https://api.mymemory.translated.net/get';
@@ -321,6 +321,54 @@ async function fetchBackendContextLookup(rawText, cleanContext, timeoutMs = 4500
   }
 }
 
+async function fetchQuizFastDictLookup(rawText, contextSentence, timeoutMs = 2200) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const apiBase = await getApiBase();
+    const params = new URLSearchParams({ term: rawText });
+    if (contextSentence) params.set('context', contextSentence.slice(0, 400));
+    const res = await fetch(`${apiBase}/api/dict/lookup?${params.toString()}`, {
+      method: 'GET',
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || !data.found || data.degraded || !Array.isArray(data.entries) || !data.entries.length) {
+      return null;
+    }
+    const primary = data.entries[0];
+    const inflectedIpa =
+      rawText.toLowerCase() !== String(primary.word || '').toLowerCase()
+        ? synthesizeInflectionIpa(primary.word, rawText, primary.ipa)
+        : null;
+    return {
+      ok: true,
+      word: primary.word || rawText,
+      lemmaId: primary.lemma_id || null,
+      ipa: inflectedIpa || primary.ipa || primary.ipa_us || '',
+      ipaUs: primary.ipa_us || primary.ipa || '',
+      pos: primary.pos || '',
+      posLabel: primary.pos || '',
+      cefr: primary.cefr || '',
+      meaningVi: primary.meaning_vi || '',
+      definitionEn: primary.meaning_en || '',
+      example: primary.example_en || contextSentence || '',
+      exampleVi: primary.example_vi || '',
+      collocations: Array.isArray(primary.collocations) ? primary.collocations : [],
+      synonyms: Array.isArray(primary.synonyms) ? primary.synonyms : [],
+      antonyms: Array.isArray(primary.antonyms) ? primary.antonyms : [],
+      confusables: Array.isArray(primary.confusables) ? primary.confusables : [],
+      sourceKind: primary.source_kind || data.source_kind || 'base',
+      source: 'quizfast_dict',
+    };
+  } catch (_) {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 async function lookupWord(rawText, contextSentence) {
   const cleanContext = String(contextSentence || '').trim();
   const hasContext = Boolean(cleanContext);
@@ -329,6 +377,13 @@ async function lookupWord(rawText, contextSentence) {
     : 'w:' + rawText.toLowerCase();
   const cached = await cacheGet(cacheKey);
   if (cached) return { ...cleanCachedAudioResult(cached), fromCache: true };
+
+  // Tier 1: Unified QuizFast Dictionary API (WordBank Level 2, zero-AI runtime)
+  const qfDict = await fetchQuizFastDictLookup(rawText, cleanContext, 2200);
+  if (qfDict && (qfDict.meaningVi || qfDict.definitionEn)) {
+    await cacheSet(cacheKey, qfDict);
+    return qfDict;
+  }
 
   let fallbackIpa = '';
   let fallbackPosTag = '';
@@ -960,7 +1015,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             'Content-Type': 'application/json',
             ...(token ? { Authorization: 'Bearer ' + token } : {}),
           },
-          body: JSON.stringify({ text, voice: 'en-GB-SoniaNeural' }),
+          body: JSON.stringify({
+            text,
+            voice: msg.voice || 'en-GB-SoniaNeural',
+            ...(msg.lemmaId ? { lemma_id: String(msg.lemmaId).slice(0, 120) } : {}),
+          }),
           signal: AbortSignal.timeout(TTS_TIMEOUT_MS),
         });
         if (!response.ok) {

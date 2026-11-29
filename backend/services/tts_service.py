@@ -88,6 +88,37 @@ POS_TAG_PATTERN = re.compile(
 
 # Characteristic non-ASCII IPA characters used to distinguish /.../ transcriptions from normal slashes like "and/or"
 _TTS_IPA_CHARS = set("ˈˌɑɒæɛɪʊʌəɜɔðθʃʒŋɡɹɾɫɐɚɝːˑʔɤɨʉɯɵɲɬɮʋɣχʁ")
+_SAFE_IPA_REGEX = re.compile(r"^[a-zA-Zˈˌɑɒæɛɪʊʌəɜɔðθʃʒŋɡɹɾɫɐɚɝːˑʔɤɨʉɯɵɲɬɮʋɣχʁ().\s-]+$")
+
+
+def sanitize_server_ipa(raw_ipa: Optional[str]) -> Optional[str]:
+    """Validate & strip slashes from a server-sourced IPA string before SSML <phoneme>.
+
+    Strict whitelist prevents XML/SSML injection even if DB data is malformed.
+    """
+    if not raw_ipa or not isinstance(raw_ipa, str):
+        return None
+    s = raw_ipa.strip().strip("/[]").strip()
+    if not s or len(s) > 64:
+        return None
+    # Strip optional linking (r) marker for Azure IPA phoneme compatibility
+    s = s.replace("(r)", "").strip()
+    if not s or not _SAFE_IPA_REGEX.match(s):
+        return None
+    return s
+
+
+def build_tts_cache_input(cleaned: str, rate: str, pitch: str, resolved_ipa: Optional[str] = None) -> str:
+    """Build deterministic cache key payload.
+
+    Preserves legacy `{cleaned}_{rate}_{pitch}` when no IPA override is active so
+    existing production audio cache remains 100% valid; switches to
+    `{cleaned}|{safe_ipa}|{rate}|{pitch}` when a server-resolved IPA is applied.
+    """
+    safe_ipa = sanitize_server_ipa(resolved_ipa)
+    if safe_ipa:
+        return f"{cleaned}|{safe_ipa}|{rate}|{pitch}"
+    return f"{cleaned}_{rate}_{pitch}"
 
 
 def clean_text_for_tts(text: str) -> str:
@@ -354,6 +385,7 @@ class TTSService:
         voice: str = "en-GB-SoniaNeural",
         rate: str = "0%",
         pitch: str = "0%",
+        resolved_ipa: Optional[str] = None,
     ) -> Optional[Path]:
         clean_voice, clean_rate, clean_pitch = validate_ssml_params(voice, rate, pitch, allow_custom_key=bool(self._key_hash))
         cleaned = clean_text_for_tts(text)
@@ -361,7 +393,8 @@ class TTSService:
             return None
         # Pre-strip POS BEFORE appending rate/pitch: "abandon (v)_0%_0%" would
         # otherwise leave a stray space ("abandon _0%_0%") and fork the key.
-        cache_key = normalize_for_cache(f"{cleaned}_{clean_rate}_{clean_pitch}", clean_voice, self._key_hash)
+        key_payload = build_tts_cache_input(cleaned, clean_rate, clean_pitch, resolved_ipa)
+        cache_key = normalize_for_cache(key_payload, clean_voice, self._key_hash)
         cache_file = self.cache_dir / f"{cache_key}.mp3"
         if cache_file.exists():
             return cache_file
@@ -373,6 +406,7 @@ class TTSService:
         voice: str = "en-GB-SoniaNeural",
         rate: str = "0%",
         pitch: str = "0%",
+        resolved_ipa: Optional[str] = None,
     ) -> Tuple[bytes, bool]:
         """
         Synthesizes speech using Azure Speech REST API.
@@ -383,7 +417,9 @@ class TTSService:
         cleaned = clean_text_for_tts(text)
         if not cleaned:
             raise ValueError("Văn bản phát âm không hợp lệ hoặc chỉ chứa ký hiệu loại từ.")
-        cache_key = normalize_for_cache(f"{cleaned}_{rate}_{pitch}", voice, self._key_hash)
+        safe_ipa = sanitize_server_ipa(resolved_ipa)
+        key_payload = build_tts_cache_input(cleaned, rate, pitch, safe_ipa)
+        cache_key = normalize_for_cache(key_payload, voice, self._key_hash)
         cache_file = self.cache_dir / f"{cache_key}.mp3"
 
         if await asyncio.to_thread(cache_file.exists):
@@ -406,10 +442,15 @@ class TTSService:
             escaped_text = html.escape(cleaned)
             parts = voice.split("-")
             xml_lang = f"{parts[0]}-{parts[1]}" if len(parts) >= 2 and parts[0] and parts[1] else "en-US"
+            inner_content = (
+                f"<phoneme alphabet='ipa' ph='{html.escape(safe_ipa, quote=True)}'>{escaped_text}</phoneme>"
+                if safe_ipa and " " not in cleaned
+                else escaped_text
+            )
             ssml = (
                 f"<speak version='1.0' xml:lang='{xml_lang}'>"
                 f"<voice xml:lang='{xml_lang}' xml:gender='Female' name='{voice}'>"
-                f"<prosody rate='{rate}' pitch='{pitch}'>{escaped_text}</prosody>"
+                f"<prosody rate='{rate}' pitch='{pitch}'>{inner_content}</prosody>"
                 f"</voice>"
                 f"</speak>"
             )

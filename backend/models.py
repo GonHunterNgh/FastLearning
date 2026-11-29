@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, BigInteger, String, Boolean, DateTime, Text, ForeignKey, LargeBinary, UniqueConstraint, Index
+from sqlalchemy import Column, Integer, BigInteger, Float, String, Boolean, DateTime, Text, ForeignKey, LargeBinary, UniqueConstraint, Index
 from sqlalchemy.orm import relationship
 from database import Base, engine
 
@@ -270,9 +270,31 @@ class WordBankLemma(Base):
     topic_tags = Column(Text, nullable=False, default="[]")
     list_tags = Column(Text, nullable=False, default="[]")
     source_attribution = Column(Text, nullable=False, default="{}")
+    source_kind = Column(String(24), nullable=False, default="base", index=True)
+    field_sources = Column(Text, nullable=False, default="{}")
+    confidence = Column(Float, nullable=True)
+    reviewed_at = Column(DateTime, nullable=True)
+    reviewed_by = Column(String(64), nullable=True)
+    dataset_version = Column(String(32), nullable=True, index=True)
+    enriched_at = Column(DateTime, nullable=True)
+    synonyms = Column(Text, nullable=False, default="[]")
+    antonyms = Column(Text, nullable=False, default="[]")
+    confusables = Column(Text, nullable=False, default="[]")
+    register = Column(String(64), nullable=True, default="")
     content_version = Column(Integer, nullable=False, default=1)
     status = Column(String(20), nullable=False, default="published", index=True)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class DictMiss(Base):
+    """Logs dictionary lookup misses to prioritize offline batch enrichment & curation."""
+    __tablename__ = "dict_misses"
+
+    term_norm = Column(String(120), primary_key=True)
+    raw_term = Column(String(120), nullable=False)
+    hit_count = Column(Integer, nullable=False, default=1)
+    last_seen_at = Column(DateTime, default=utcnow, nullable=False, index=True)
+    resolved_lemma_id = Column(String(120), nullable=True)
 
 
 class LibrarySet(Base):

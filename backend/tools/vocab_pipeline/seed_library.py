@@ -6,14 +6,20 @@ Reads canonical seed files from backend/data/library_seed/:
 
 Guarantees:
 - Never touches UserLemmaProgress, UserLibraryEnrollment, UserLemmaStar, StudySet, or Folder.
+- Enforces monotonic field-group provenance guard (meaning, examples, relations)
+  across 6 source_kind ranks: curated > base_ai_verified > ai_verified > base_ai > base > ai.
+- Supports intentional override when incoming record is `curated` with `reviewed_by`
+  and a newer `dataset_version` (or CLI `--force-override`), logging an audit trail.
 - Bumps WordBankLemma.content_version ONLY when card content fields actually changed.
 - Bumps LibrarySet.version ONLY when set membership or ordering actually changed.
 """
 
+import hashlib
 import json
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -24,6 +30,31 @@ logger = logging.getLogger("quizfast.library_seed")
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 DEFAULT_SEED_DIR = BACKEND_DIR / "data" / "library_seed"
 
+SOURCE_KIND_RANK: Dict[str, int] = {
+    "ai": 1,
+    "base": 2,
+    "base_ai": 3,
+    "ai_verified": 4,
+    "base_ai_verified": 5,
+    "curated": 6,
+}
+
+FIELD_GROUPS: Dict[str, Tuple[str, ...]] = {
+    "meaning": ("meaning_en", "meaning_vi", "ipa", "ipa_us", "cefr", "register"),
+    "examples": ("example_en", "example_vi"),
+    "relations": ("collocations", "word_family", "synonyms", "antonyms", "confusables"),
+}
+
+META_FIELDS: Tuple[str, ...] = (
+    "word",
+    "pos",
+    "frequency_rank",
+    "topic_tags",
+    "list_tags",
+    "source_attribution",
+    "status",
+)
+
 
 def _json_str(val: Any, default_empty: str) -> str:
     if isinstance(val, str):
@@ -33,13 +64,116 @@ def _json_str(val: Any, default_empty: str) -> str:
     return json.dumps(val, ensure_ascii=False)
 
 
-def seed_library_from_dir(db: Session, seed_dir: Optional[Path] = None) -> Dict[str, int]:
+def _parse_json_dict(val: Any) -> Dict[str, str]:
+    if isinstance(val, dict):
+        return {str(k): str(v) for k, v in val.items()}
+    if isinstance(val, str) and val.strip():
+        try:
+            parsed = json.loads(val)
+            if isinstance(parsed, dict):
+                return {str(k): str(v) for k, v in parsed.items()}
+        except Exception:
+            pass
+    return {}
+
+
+def _parse_dt(val: Any) -> Optional[datetime]:
+    if val is None or val == "":
+        return None
+    if isinstance(val, datetime):
+        return val
+    if isinstance(val, str):
+        try:
+            return datetime.fromisoformat(val.replace("Z", "+00:00"))
+        except Exception:
+            return None
+    return None
+
+
+def _normalize_source_kind(val: Any) -> str:
+    s = str(val or "base").strip().lower()
+    return s if s in SOURCE_KIND_RANK else "base"
+
+
+def _source_rank(kind: str) -> int:
+    return SOURCE_KIND_RANK.get(_normalize_source_kind(kind), 2)
+
+
+def _is_intentional_override(
+    existing: WordBankLemma,
+    incoming_source: str,
+    incoming_reviewed_by: Optional[str],
+    incoming_version: Optional[str],
+    force_override: bool,
+) -> bool:
+    if force_override:
+        return True
+    if incoming_source == "curated" and incoming_reviewed_by:
+        existing_version = existing.dataset_version or ""
+        if incoming_version and incoming_version != existing_version:
+            return True
+        if _normalize_source_kind(existing.source_kind) != "curated":
+            return True
+    return False
+
+
+def write_dataset_manifest(
+    seed_dir: Optional[Path] = None,
+    dataset_version: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Generate dataset_manifest.json with SHA256 and source_kind counts for rollback."""
+    target_dir = Path(seed_dir) if seed_dir else DEFAULT_SEED_DIR
+    bank_path = target_dir / "word_bank.jsonl"
+    if not bank_path.exists():
+        raise FileNotFoundError(f"word_bank.jsonl not found at {bank_path}")
+
+    raw_bytes = bank_path.read_bytes()
+    sha256 = hashlib.sha256(raw_bytes).hexdigest()
+    counts: Dict[str, int] = {k: 0 for k in SOURCE_KIND_RANK}
+    total = 0
+    for line in raw_bytes.decode("utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        rec = json.loads(line)
+        sk = _normalize_source_kind(rec.get("source_kind"))
+        counts[sk] = counts.get(sk, 0) + 1
+        total += 1
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    version = dataset_version or datetime.now(timezone.utc).strftime("%Y.%m.%d-r1")
+    manifest = {
+        "dataset_version": version,
+        "generated_at": now_iso,
+        "word_bank_sha256": sha256,
+        "total_lemmas": total,
+        "source_kind_counts": counts,
+    }
+    manifest_path = target_dir / "dataset_manifest.json"
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return manifest
+
+
+def seed_library_from_dir(
+    db: Session,
+    seed_dir: Optional[Path] = None,
+    *,
+    force_override: bool = False,
+) -> Dict[str, int]:
     target_dir = Path(seed_dir) if seed_dir else DEFAULT_SEED_DIR
     bank_path = target_dir / "word_bank.jsonl"
     sets_path = target_dir / "library_sets.json"
 
     if not bank_path.exists() or not sets_path.exists():
-        return {"lemmas_inserted": 0, "lemmas_updated": 0, "sets_inserted": 0, "sets_updated": 0}
+        return {"lemmas_inserted": 0, "lemmas_updated": 0, "lemmas_skipped_guard": 0, "sets_inserted": 0, "sets_updated": 0}
+
+    manifest_version: Optional[str] = None
+    manifest_path = target_dir / "dataset_manifest.json"
+    if manifest_path.exists():
+        try:
+            manifest_version = json.loads(manifest_path.read_text(encoding="utf-8")).get("dataset_version")
+        except Exception:
+            manifest_version = None
 
     existing_lemmas: Dict[str, WordBankLemma] = {
         row.lemma_id: row for row in db.query(WordBankLemma).all()
@@ -47,6 +181,7 @@ def seed_library_from_dir(db: Session, seed_dir: Optional[Path] = None) -> Dict[
 
     lemmas_inserted = 0
     lemmas_updated = 0
+    lemmas_skipped_guard = 0
     updated_lemma_ids: set[str] = set()
     now = utcnow()
 
@@ -57,6 +192,22 @@ def seed_library_from_dir(db: Session, seed_dir: Optional[Path] = None) -> Dict[
                 continue
             rec = json.loads(line)
             lemma_id = str(rec["lemma_id"]).strip()
+            incoming_source = _normalize_source_kind(rec.get("source_kind"))
+            incoming_field_sources = _parse_json_dict(rec.get("field_sources"))
+            for grp in FIELD_GROUPS:
+                incoming_field_sources.setdefault(grp, incoming_source)
+
+            incoming_version = str(rec.get("dataset_version") or manifest_version or "").strip() or None
+            incoming_reviewed_by = str(rec.get("reviewed_by") or "").strip() or None
+            incoming_reviewed_at = _parse_dt(rec.get("reviewed_at"))
+            incoming_enriched_at = _parse_dt(rec.get("enriched_at"))
+            incoming_confidence = rec.get("confidence")
+            if incoming_confidence is not None:
+                try:
+                    incoming_confidence = float(incoming_confidence)
+                except (TypeError, ValueError):
+                    incoming_confidence = None
+
             fields = {
                 "word": str(rec["word"]).strip(),
                 "pos": str(rec.get("pos") or "n").strip(),
@@ -70,24 +221,120 @@ def seed_library_from_dir(db: Session, seed_dir: Optional[Path] = None) -> Dict[
                 "example_vi": str(rec.get("example_vi") or "").strip(),
                 "collocations": _json_str(rec.get("collocations"), "[]"),
                 "word_family": _json_str(rec.get("word_family"), "[]"),
+                "synonyms": _json_str(rec.get("synonyms"), "[]"),
+                "antonyms": _json_str(rec.get("antonyms"), "[]"),
+                "confusables": _json_str(rec.get("confusables"), "[]"),
+                "register": str(rec.get("register") or "").strip(),
                 "topic_tags": _json_str(rec.get("topic_tags"), "[]"),
                 "list_tags": _json_str(rec.get("list_tags"), "[]"),
                 "source_attribution": _json_str(rec.get("source_attribution"), "{}"),
                 "status": str(rec.get("status") or "published").strip(),
             }
+
             existing = existing_lemmas.get(lemma_id)
             if existing is None:
-                row = WordBankLemma(lemma_id=lemma_id, content_version=1, updated_at=now, **fields)
+                row = WordBankLemma(
+                    lemma_id=lemma_id,
+                    content_version=1,
+                    updated_at=now,
+                    source_kind=incoming_source,
+                    field_sources=json.dumps(incoming_field_sources, ensure_ascii=False),
+                    confidence=incoming_confidence,
+                    reviewed_at=incoming_reviewed_at,
+                    reviewed_by=incoming_reviewed_by,
+                    dataset_version=incoming_version,
+                    enriched_at=incoming_enriched_at,
+                    **fields,
+                )
                 db.add(row)
                 existing_lemmas[lemma_id] = row
                 lemmas_inserted += 1
                 updated_lemma_ids.add(lemma_id)
             else:
+                override = _is_intentional_override(
+                    existing, incoming_source, incoming_reviewed_by, incoming_version, force_override
+                )
+                existing_source = _normalize_source_kind(existing.source_kind)
+                existing_fs = _parse_json_dict(existing.field_sources)
+                for grp in FIELD_GROUPS:
+                    existing_fs.setdefault(grp, existing_source)
+
                 changed = False
-                for k, v in fields.items():
-                    if getattr(existing, k) != v:
-                        setattr(existing, k, v)
+                blocked_any = False
+
+                if override:
+                    logger.info(
+                        "[Seed Override] lemma=%s %s(%s) -> %s(%s) by=%s force=%s",
+                        lemma_id,
+                        existing_source,
+                        existing.dataset_version,
+                        incoming_source,
+                        incoming_version,
+                        incoming_reviewed_by,
+                        force_override,
+                    )
+                    for k, v in fields.items():
+                        if getattr(existing, k) != v:
+                            setattr(existing, k, v)
+                            changed = True
+                    existing.source_kind = incoming_source
+                    existing.field_sources = json.dumps(incoming_field_sources, ensure_ascii=False)
+                    if incoming_confidence is not None:
+                        existing.confidence = incoming_confidence
+                    if incoming_reviewed_by is not None:
+                        existing.reviewed_by = incoming_reviewed_by
+                    if incoming_reviewed_at is not None:
+                        existing.reviewed_at = incoming_reviewed_at
+                    if incoming_enriched_at is not None:
+                        existing.enriched_at = incoming_enriched_at
+                    if incoming_version is not None:
+                        existing.dataset_version = incoming_version
+                else:
+                    # Update non-guarded metadata fields if row is not curated-locked
+                    if existing_source != "curated":
+                        for k in META_FIELDS:
+                            if getattr(existing, k) != fields[k]:
+                                setattr(existing, k, fields[k])
+                                changed = True
+
+                    # Monotonic field-group guard for meaning / examples / relations
+                    new_fs = dict(existing_fs)
+                    for grp, grp_cols in FIELD_GROUPS.items():
+                        in_grp_src = _normalize_source_kind(incoming_field_sources.get(grp, incoming_source))
+                        ex_grp_src = _normalize_source_kind(existing_fs.get(grp, existing_source))
+                        if _source_rank(in_grp_src) >= _source_rank(ex_grp_src):
+                            grp_changed = False
+                            for col in grp_cols:
+                                if getattr(existing, col) != fields[col]:
+                                    setattr(existing, col, fields[col])
+                                    grp_changed = True
+                            if grp_changed or _source_rank(in_grp_src) > _source_rank(ex_grp_src):
+                                new_fs[grp] = in_grp_src
+                                changed = True
+                        else:
+                            if any(getattr(existing, col) != fields[col] for col in grp_cols):
+                                blocked_any = True
+
+                    if _source_rank(incoming_source) > _source_rank(existing_source):
+                        existing.source_kind = incoming_source
                         changed = True
+                    if new_fs != existing_fs:
+                        existing.field_sources = json.dumps(new_fs, ensure_ascii=False)
+                        changed = True
+                    if changed:
+                        if incoming_confidence is not None:
+                            existing.confidence = incoming_confidence
+                        if incoming_reviewed_by is not None:
+                            existing.reviewed_by = incoming_reviewed_by
+                        if incoming_reviewed_at is not None:
+                            existing.reviewed_at = incoming_reviewed_at
+                        if incoming_enriched_at is not None:
+                            existing.enriched_at = incoming_enriched_at
+                        if incoming_version is not None:
+                            existing.dataset_version = incoming_version
+
+                if blocked_any and not changed:
+                    lemmas_skipped_guard += 1
                 if changed:
                     existing.content_version = int(existing.content_version or 1) + 1
                     existing.updated_at = now
@@ -156,6 +403,7 @@ def seed_library_from_dir(db: Session, seed_dir: Optional[Path] = None) -> Dict[
     summary = {
         "lemmas_inserted": lemmas_inserted,
         "lemmas_updated": lemmas_updated,
+        "lemmas_skipped_guard": lemmas_skipped_guard,
         "sets_inserted": sets_inserted,
         "sets_updated": sets_updated,
     }
@@ -171,14 +419,25 @@ def seed_library_if_needed(db: Session, seed_dir: Optional[Path] = None) -> Opti
 
 
 if __name__ == "__main__":
+    import argparse
     import sys
     sys.path.insert(0, str(BACKEND_DIR))
     from database import SessionLocal, initialize_database
 
+    parser = argparse.ArgumentParser(description="Seed QuizFast vocabulary library.")
+    parser.add_argument("--force-override", action="store_true", help="Force override existing guarded rows (audited).")
+    parser.add_argument("--write-manifest", action="store_true", help="Write dataset_manifest.json before seeding.")
+    parser.add_argument("--version", type=str, default=None, help="Optional dataset_version tag.")
+    args = parser.parse_args()
+
+    if args.write_manifest:
+        m = write_dataset_manifest(dataset_version=args.version)
+        print("Manifest:", json.dumps(m, ensure_ascii=False))
+
     initialize_database()
     session = SessionLocal()
     try:
-        res = seed_library_from_dir(session)
+        res = seed_library_from_dir(session, force_override=args.force_override)
         print(json.dumps(res, indent=2))
     finally:
         session.close()

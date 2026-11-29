@@ -21,6 +21,8 @@ from services.tts_service import (
     validate_speech_region,
     normalize_for_cache,
     validate_ssml_params,
+    sanitize_server_ipa,
+    build_tts_cache_input,
     register_prefetch_reservations,
     unregister_prefetch_reservations,
     claim_prefetch_reservation,
@@ -83,8 +85,29 @@ class TTSRequest(BaseModel):
     voice: Optional[str] = Field("en-GB-SoniaNeural", description="Azure Voice name")
     rate: Optional[str] = Field("0%", description="Speech rate adjust, e.g. -10% or 0%")
     pitch: Optional[str] = Field("0%", description="Pitch adjustment")
+    lemma_id: Optional[str] = Field(None, max_length=120, description="Optional WordBank lemma_id for server-resolved heteronym IPA")
     speech_key: Optional[str] = Field(None, description="Optional override speech key")
     speech_region: Optional[str] = Field(None, description="Optional override speech region")
+
+
+def _resolve_server_ipa(db: Session, lemma_id: Optional[str], cleaned_text: str, voice: str) -> Optional[str]:
+    """Resolve IPA strictly from DB by lemma_id (never trusts raw IPA from client).
+
+    Only applies when cleaned_text is a single word matching the lemma's canonical word.
+    """
+    if not lemma_id or not cleaned_text or " " in cleaned_text:
+        return None
+    lid = lemma_id.strip()
+    if not lid:
+        return None
+    row = db.query(models.WordBankLemma).filter(models.WordBankLemma.lemma_id == lid).first()
+    if not row:
+        return None
+    if (row.word or "").strip().lower() != cleaned_text.strip().lower():
+        return None
+    is_us = (voice or "").lower().startswith("en-us")
+    raw_ipa = (row.ipa_us or row.ipa) if is_us else (row.ipa or row.ipa_us)
+    return sanitize_server_ipa(raw_ipa)
 
 class PrefetchRequest(BaseModel):
     words: List[str] = Field(..., min_length=1, max_length=30, description="List of terms to prefetch audio for (max 30 = 10 cards x 3 strings)")
@@ -141,6 +164,7 @@ def _prepare_tts_sync(
     voice: str,
     rate: str,
     pitch: str,
+    lemma_id: Optional[str] = None,
 ):
     """Sync disk/DB lookup and local-voice enqueue offloaded via asyncio.to_thread."""
     db: Optional[Session] = None
@@ -150,22 +174,34 @@ def _prepare_tts_sync(
             if not _request_is_admin(request, db):
                 voice = AZURE_FALLBACK_VOICE
 
+        resolved_ipa: Optional[str] = None
+        if lemma_id and " " not in cleaned_input:
+            if db is None:
+                db = SessionLocal()
+            resolved_ipa = _resolve_server_ipa(db, lemma_id, cleaned_input, voice)
+
         is_local_req = is_local_voice(voice)
         # Invariant: local-* voices share global key_hash="" to match render_routes.py, sync_routes.py & Mac worker.
         local_key_hash = "" if is_local_req else service._key_hash
-        key = cache_key_for(cleaned_input, voice, rate, pitch, local_key_hash)
+        key = (
+            normalize_for_cache(build_tts_cache_input(cleaned_input, rate, pitch, resolved_ipa), voice, local_key_hash)
+            if resolved_ipa
+            else cache_key_for(cleaned_input, voice, rate, pitch, local_key_hash)
+        )
         farm_disk_file = disk_path(Path(config.AUDIO_CACHE_DIR), key)
 
         # Tầng 1: Disk Cache
         if farm_disk_file.exists():
             check_cached_playback_rate_limit(request)
-            return ("file", farm_disk_file, None)
+            return ("file", farm_disk_file, None, resolved_ipa)
 
         if not is_local_req:
-            cached_file = service.get_cached_file(text=cleaned_input, voice=voice, rate=rate, pitch=pitch)
+            cached_file = service.get_cached_file(
+                text=cleaned_input, voice=voice, rate=rate, pitch=pitch, resolved_ipa=resolved_ipa
+            )
             if cached_file:
                 check_cached_playback_rate_limit(request)
-                return ("file", cached_file, None)
+                return ("file", cached_file, None, resolved_ipa)
 
         # Tầng 2: Database Cache
         if db is None:
@@ -176,26 +212,34 @@ def _prepare_tts_sync(
             admit_and_write_audio(Path(config.AUDIO_CACHE_DIR), key, db_bytes)
             return ("bytes", db_bytes, {
                 "X-Audio-Cached": "true",
-                "Cache-Control": "public, max-age=31536000",
-            })
+                "Cache-Control": "public, max-age=31536000, immutable",
+            }, resolved_ipa)
 
         # Tầng 3: Cache Miss
         if is_local_req:
             # Local voice miss -> LUÔN enqueue RenderJob cho máy Mac worker trước khi fallback Azure
             enqueue_texts(db, [cleaned_input], voice, rate, pitch, "")
 
-            azure_key = cache_key_for(cleaned_input, AZURE_FALLBACK_VOICE, rate, pitch, service._key_hash)
+            azure_key = (
+                normalize_for_cache(
+                    build_tts_cache_input(cleaned_input, rate, pitch, resolved_ipa),
+                    AZURE_FALLBACK_VOICE,
+                    service._key_hash,
+                )
+                if resolved_ipa
+                else cache_key_for(cleaned_input, AZURE_FALLBACK_VOICE, rate, pitch, service._key_hash)
+            )
             azure_farm_disk = disk_path(Path(config.AUDIO_CACHE_DIR), azure_key)
             if azure_farm_disk.exists():
                 check_cached_playback_rate_limit(request)
-                return ("file", azure_farm_disk, {"X-Voice-Fallback": "true"})
+                return ("file", azure_farm_disk, {"X-Voice-Fallback": "true"}, resolved_ipa)
 
             azure_cached_file = service.get_cached_file(
-                text=cleaned_input, voice=AZURE_FALLBACK_VOICE, rate=rate, pitch=pitch
+                text=cleaned_input, voice=AZURE_FALLBACK_VOICE, rate=rate, pitch=pitch, resolved_ipa=resolved_ipa
             )
             if azure_cached_file:
                 check_cached_playback_rate_limit(request)
-                return ("file", azure_cached_file, {"X-Voice-Fallback": "true"})
+                return ("file", azure_cached_file, {"X-Voice-Fallback": "true"}, resolved_ipa)
 
             azure_db_bytes = lookup_db(db, azure_key)
             if azure_db_bytes:
@@ -204,12 +248,12 @@ def _prepare_tts_sync(
                 return ("bytes", azure_db_bytes, {
                     "X-Voice-Fallback": "true",
                     "X-Audio-Cached": "true",
-                    "Cache-Control": "public, max-age=31536000",
-                })
+                    "Cache-Control": "public, max-age=31536000, immutable",
+                }, resolved_ipa)
 
-            return ("synthesize", AZURE_FALLBACK_VOICE, True)
+            return ("synthesize", AZURE_FALLBACK_VOICE, True, resolved_ipa)
 
-        return ("synthesize", voice, False)
+        return ("synthesize", voice, False, resolved_ipa)
     finally:
         if db is not None:
             db.close()
@@ -224,11 +268,13 @@ async def _synthesize_with_budget(
     pitch: str,
     *,
     is_voice_fallback: bool = False,
+    resolved_ipa: Optional[str] = None,
 ) -> Response:
     clean_v, clean_r, clean_p = validate_ssml_params(
         voice, rate, pitch, allow_custom_key=bool(service._key_hash)
     )
-    synth_key = normalize_for_cache(f"{cleaned_input}_{clean_r}_{clean_p}", clean_v, service._key_hash)
+    key_payload = build_tts_cache_input(cleaned_input, clean_r, clean_p, resolved_ipa)
+    synth_key = normalize_for_cache(key_payload, clean_v, service._key_hash)
     is_coalesced = synth_key in service._active_tasks
 
     claimed_tracker: Optional[PrefetchBudgetTracker] = None
@@ -260,6 +306,7 @@ async def _synthesize_with_budget(
             voice=voice,
             rate=rate,
             pitch=pitch,
+            resolved_ipa=resolved_ipa,
         )
         if is_cached and not dispatched:
             refund(1)
@@ -272,7 +319,7 @@ async def _synthesize_with_budget(
 
     headers = {
         "X-Audio-Cached": "true" if is_cached else "false",
-        "Cache-Control": "public, max-age=31536000",
+        "Cache-Control": "public, max-age=31536000, immutable",
     }
     if is_voice_fallback:
         headers["X-Voice-Fallback"] = "true"
@@ -309,15 +356,22 @@ async def text_to_speech(req: TTSRequest, request: Request):
         rate = req.rate or "0%"
         pitch = req.pitch or "0%"
 
-        action, payload, extra = await asyncio.to_thread(
-            _prepare_tts_sync, request, service, cleaned_input, voice, rate, pitch
+        action, payload, extra, resolved_ipa = await asyncio.to_thread(
+            _prepare_tts_sync, request, service, cleaned_input, voice, rate, pitch, req.lemma_id
         )
         if action == "file":
             return make_cached_audio_response(payload, request, extra_headers=extra)
         if action == "bytes":
             return Response(content=payload, media_type="audio/mpeg", headers=extra)
         return await _synthesize_with_budget(
-            request, service, cleaned_input, payload, rate, pitch, is_voice_fallback=bool(extra)
+            request,
+            service,
+            cleaned_input,
+            payload,
+            rate,
+            pitch,
+            is_voice_fallback=bool(extra),
+            resolved_ipa=resolved_ipa,
         )
     except HTTPException:
         raise

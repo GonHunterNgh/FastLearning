@@ -1,0 +1,311 @@
+/**
+ * QuizFast Shared Client-Side Linguistics Engine (Pure ES Module, 0 deps).
+ * Single source of truth for BOTH Frontend (Vite) and Chrome Extension (MV3).
+ *
+ * Sync to extension via: bash scripts/sync-shared-extension.sh
+ */
+
+// ---------------------------------------------------------------------------
+// 1. Lemmatizer-lite v2 (irregular verbs/nouns/comparatives + regular rules)
+// ---------------------------------------------------------------------------
+export const IRREGULAR_MAP = {
+  went: 'go', gone: 'go', came: 'come', took: 'take', taken: 'take',
+  saw: 'see', seen: 'see', got: 'get', gotten: 'get', made: 'make',
+  did: 'do', done: 'do', said: 'say', had: 'have',
+  was: 'be', were: 'be', been: 'be', am: 'be', is: 'be', are: 'be',
+  gave: 'give', given: 'give', found: 'find', told: 'tell',
+  became: 'become', left: 'leave', felt: 'feel', brought: 'bring',
+  thought: 'think', began: 'begin', begun: 'begin', kept: 'keep',
+  held: 'hold', wrote: 'write', written: 'write', stood: 'stand',
+  heard: 'hear', let: 'let', meant: 'mean', set: 'set', met: 'meet',
+  ran: 'run', paid: 'pay', sat: 'sit', spoke: 'speak', spoken: 'speak',
+  lay: 'lie', lain: 'lie', led: 'lead', read: 'read',
+  grew: 'grow', grown: 'grow', lost: 'lose', fell: 'fall', fallen: 'fall',
+  sent: 'send', built: 'build', understood: 'understand',
+  drew: 'draw', drawn: 'draw', broke: 'break', broken: 'break',
+  spent: 'spend', cut: 'cut', rose: 'rise', risen: 'rise',
+  drove: 'drive', driven: 'drive', bought: 'buy', wore: 'wear', worn: 'wear',
+  chose: 'choose', chosen: 'choose', ate: 'eat', eaten: 'eat',
+  caught: 'catch', taught: 'teach', sang: 'sing', sung: 'sing',
+  drank: 'drink', drunk: 'drink', swam: 'swim', swum: 'swim',
+  blew: 'blow', blown: 'blow', flew: 'fly', flown: 'fly',
+  knew: 'know', known: 'know', threw: 'throw', thrown: 'throw',
+  slept: 'sleep', struck: 'strike', stricken: 'strike', won: 'win',
+  sold: 'sell', wound: 'wind', froze: 'freeze', frozen: 'freeze',
+  shook: 'shake', shaken: 'shake', shone: 'shine', hid: 'hide', hidden: 'hide',
+  tore: 'tear', torn: 'tear', forgot: 'forget', forgotten: 'forget',
+  hung: 'hang', bit: 'bite', bitten: 'bite', rode: 'ride', ridden: 'ride',
+  forgave: 'forgive', forgiven: 'forgive', lit: 'light', sought: 'seek',
+  wept: 'weep', bent: 'bend', crept: 'creep', lying: 'lie', dying: 'die',
+  children: 'child', men: 'man', women: 'woman', feet: 'foot', teeth: 'tooth',
+  geese: 'goose', mice: 'mouse', lice: 'louse', oxen: 'ox', people: 'person',
+  analyses: 'analysis', criteria: 'criterion', phenomena: 'phenomenon',
+  better: 'good', best: 'good', worse: 'bad', worst: 'bad',
+  less: 'little', least: 'little', more: 'much', most: 'much',
+  farther: 'far', furthest: 'far', further: 'far',
+};
+
+export const AMBIGUOUS_WORDS = new Set(['wound', 'more', 'most', 'less', 'least', 'lay']);
+
+export function lemmaCandidates(word) {
+  const w = String(word || '').trim().toLowerCase();
+  if (!w) return [];
+  const out = [];
+  const push = (s) => { if (s && s.length >= 1 && !out.includes(s)) out.push(s); };
+
+  if (IRREGULAR_MAP[w] && !AMBIGUOUS_WORDS.has(w)) push(IRREGULAR_MAP[w]);
+  push(w);
+  if (IRREGULAR_MAP[w] && AMBIGUOUS_WORDS.has(w)) push(IRREGULAR_MAP[w]);
+
+  const undouble = (s) => (
+    s.length >= 2 && s[s.length - 1] === s[s.length - 2] && !'aeiou'.includes(s[s.length - 1])
+      ? s.slice(0, -1)
+      : null
+  );
+
+  if (w.endsWith('ies') && w.length > 4) push(w.slice(0, -3) + 'y');
+  if (w.endsWith('ing') && w.length > 4) {
+    const stem = w.slice(0, -3);
+    push(stem);
+    push(undouble(stem));
+    push(stem + 'e');
+  }
+  if (w.endsWith('ed') && w.length > 3) {
+    const stem = w.slice(0, -2);
+    push(stem);
+    push(undouble(stem));
+    push(stem + 'e');
+    if (w.endsWith('ied')) push(w.slice(0, -3) + 'y');
+  }
+  if (w.endsWith('es') && w.length > 3) {
+    push(w.slice(0, -2));
+    push(w.slice(0, -1));
+  }
+  if (w.endsWith('s') && !w.endsWith('ss') && w.length > 2) push(w.slice(0, -1));
+
+  if (w.endsWith('er') && w.length > 3) {
+    const stem = w.slice(0, -2);
+    push(stem);
+    push(undouble(stem));
+    push(stem + 'e');
+    if (w.endsWith('ier')) push(w.slice(0, -3) + 'y');
+  }
+  if (w.endsWith('est') && w.length > 4) {
+    const stem = w.slice(0, -3);
+    push(stem);
+    push(undouble(stem));
+    push(stem + 'e');
+    if (w.endsWith('iest')) push(w.slice(0, -4) + 'y');
+  }
+
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 2. US <-> UK Spelling Normalizer
+// ---------------------------------------------------------------------------
+export function normalizeUkUsSpelling(word) {
+  return String(word || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s._'’-]+/g, '')
+    .replace(/^(defen|offen|preten|licen)ce(s|d)?$/, '$1se$2')
+    .replace(/^practis(e|es|ed|ing)$/, 'practic$1')
+    .replace(/isation/g, 'ization')
+    .replace(/ise(?=d|s|r|rs|ment|$)/g, 'ize')
+    .replace(/yse(?=d|s|r|rs|$)/g, 'yze')
+    .replace(/our(?=s$|ful|ite|ing|ed|able|ly|$)/g, 'or')
+    .replace(/ll(?=ed|ing|er|or|ist)/g, 'l')
+    .replace(/([bcdfghjklmnpqrstvwxz])re$/g, '$1er')
+    .replace(/ogue$/g, 'og')
+    .replace(/mme$/g, 'm')
+    .replace(/judgement/g, 'judgment')
+    .replace(/enquir/g, 'inquir')
+    .replace(/ae|oe/g, 'e');
+}
+
+export function isUsUkVariant(wordA, wordB) {
+  const a = String(wordA || '').trim().toLowerCase();
+  const b = String(wordB || '').trim().toLowerCase();
+  if (!a || !b || a === b || Math.min(a.length, b.length) < 4) return false;
+  return normalizeUkUsSpelling(a) === normalizeUkUsSpelling(b);
+}
+
+// ---------------------------------------------------------------------------
+// 3. Client-side Inflectional IPA Synthesizer (-s/-es/-ed/-ing/-er/-est)
+// ---------------------------------------------------------------------------
+const IRREGULAR_INFLECTION_IPA = {
+  'do does': '/dʌz/',
+  'say says': '/sez/',
+};
+
+const SIBILANT_ENDS = new Set(['s', 'z', 'ʃ', 'ʒ', 'tʃ', 'dʒ']);
+const VOICELESS_ENDS = new Set(['p', 't', 'k', 'f', 'θ', 's', 'ʃ', 'tʃ']);
+const CONS_Y_RE = /[^aeiou]y$/;
+const SIBILANT_ORTH_RE = /(?:[sxz]|ch|sh)$/;
+const CVC_RE = /[^aeiou][aeiou][^aeiouwxy]$/;
+
+function _isSingleSyllableOrth(w) {
+  return (w.match(/[aeiou]+/g) || []).length === 1;
+}
+
+function _buildInflectionMap(base) {
+  const t = String(base || '').trim().toLowerCase();
+  const map = new Map();
+  if (!t) return map;
+  const set = (form, suffix) => { if (!map.has(form)) map.set(form, suffix); };
+  const qNorm = t.replace(/qu/g, 'q');
+  const isCvc = CVC_RE.test(qNorm);
+  const isMono = _isSingleSyllableOrth(qNorm);
+  const doubled = t + t[t.length - 1];
+  const addBoth = (ext, kind) => {
+    if (!(isCvc && isMono)) set(t + ext, kind);
+    if (isCvc) set(doubled + ext, kind);
+  };
+
+  set(t + "'s", 's');
+  if (CONS_Y_RE.test(t)) set(t.slice(0, -1) + 'ies', 's');
+  else if (SIBILANT_ORTH_RE.test(t)) {
+    set(t + 'es', 's');
+    if (t.endsWith('ch')) set(t + 's', 's');
+  } else if (t.endsWith('o')) {
+    set(t + 's', 's');
+    set(t + 'es', 's');
+  } else {
+    set(t + 's', 's');
+  }
+
+  const ckStem = t.endsWith('c') ? t + 'k' : null;
+  if (t.endsWith('e')) {
+    set(t + 'd', 'ed');
+    set(t + 'r', 'er');
+    set(t + 'st', 'est');
+  } else if (CONS_Y_RE.test(t)) {
+    const iStem = t.slice(0, -1) + 'i';
+    set(iStem + 'ed', 'ed');
+    set(iStem + 'er', 'er');
+    set(iStem + 'est', 'est');
+  } else {
+    addBoth('ed', 'ed');
+    addBoth('er', 'er');
+    addBoth('est', 'est');
+    if (ckStem) {
+      set(ckStem + 'ed', 'ed');
+      set(ckStem + 'er', 'er');
+    }
+  }
+
+  if (t.endsWith('ie')) set(t.slice(0, -2) + 'ying', 'ing');
+  else if (t.endsWith('e')) {
+    set(t.slice(0, -1) + 'ing', 'ing');
+    if (/(?:ee|ye|oe|ge|ue)$/.test(t) || t.length <= 2) set(t + 'ing', 'ing');
+  } else {
+    addBoth('ing', 'ing');
+    if (ckStem) set(ckStem + 'ing', 'ing');
+  }
+  return map;
+}
+
+export function synthesizeInflectionIpa(baseWord, surfaceWord, baseIpa) {
+  const b = String(baseWord || '').trim().toLowerCase();
+  const s = String(surfaceWord || '').trim().toLowerCase();
+  if (!b || !s || b === s) return null;
+  const kind = _buildInflectionMap(b).get(s);
+  if (!kind) return null;
+  const irr = IRREGULAR_INFLECTION_IPA[`${b} ${s}`];
+  if (irr) return irr;
+
+  let core = String(baseIpa || '').trim().replace(/^\/+|\/+$/g, '').trim();
+  if (!core || /[\s,;/]/.test(core)) return null;
+  const hasLinkingR = /\(r\)$/.test(core);
+  core = core.replace(/\(r\)$/, '');
+  if (!core) return null;
+
+  const tail2 = core.slice(-2);
+  const lastPhoneme = (tail2 === 'tʃ' || tail2 === 'dʒ') ? tail2 : core.slice(-1);
+  let ending;
+  switch (kind) {
+    case 's':
+      ending = SIBILANT_ENDS.has(lastPhoneme) ? 'ɪz' : VOICELESS_ENDS.has(lastPhoneme) ? 's' : 'z';
+      break;
+    case 'ed':
+      ending = (lastPhoneme === 't' || lastPhoneme === 'd') ? 'ɪd' : VOICELESS_ENDS.has(lastPhoneme) ? 't' : 'd';
+      break;
+    case 'ing':
+      ending = 'ɪŋ';
+      break;
+    case 'er':
+      ending = 'ə(r)';
+      break;
+    default:
+      ending = 'ɪst';
+  }
+  if (/^[ɪə]/.test(ending)) {
+    if (hasLinkingR) core += 'r';
+    if (!core.includes('ˈ')) core = 'ˈ' + core;
+  }
+  return `/${core}${ending}/`;
+}
+
+// ---------------------------------------------------------------------------
+// 4. Heteronym Metadata (~50 high-frequency English heteronyms)
+// ---------------------------------------------------------------------------
+export const HETERONYM_MAP = {
+  abuse: { n: '/əˈbjuːs/', v: '/əˈbjuːz/' },
+  advocate: { n: '/ˈædvəkət/', v: '/ˈædvəkeɪt/' },
+  attribute: { n: '/ˈætrɪbjuːt/', v: '/əˈtrɪbjuːt/' },
+  close: { adj: '/kləʊs/', v: '/kləʊz/' },
+  conduct: { n: '/ˈkɒndʌkt/', v: '/kənˈdʌkt/' },
+  conflict: { n: '/ˈkɒnflɪkt/', v: '/kənˈflɪkt/' },
+  content: { n: '/ˈkɒntent/', adj: '/kənˈtent/' },
+  contest: { n: '/ˈkɒntest/', v: '/kənˈtest/' },
+  contract: { n: '/ˈkɒntrækt/', v: '/kənˈtrækt/' },
+  contrast: { n: '/ˈkɒntrɑːst/', v: '/kənˈtrɑːst/' },
+  decrease: { n: '/ˈdiːkriːs/', v: '/dɪˈkriːs/' },
+  desert: { n: '/ˈdezət/', v: '/dɪˈzɜːt/' },
+  document: { n: '/ˈdɒkjumənt/', v: '/ˈdɒkjument/' },
+  estimate: { n: '/ˈestɪmət/', v: '/ˈestɪmeɪt/' },
+  excuse: { n: '/ɪkˈskjuːs/', v: '/ɪkˈskjuːz/' },
+  export: { n: '/ˈekspɔːt/', v: '/ɪkˈspɔːt/' },
+  extract: { n: '/ˈekstrækt/', v: '/ɪkˈstrækt/' },
+  graduate: { n: '/ˈɡrædʒuət/', v: '/ˈɡrædʒueɪt/' },
+  house: { n: '/haʊs/', v: '/haʊz/' },
+  impact: { n: '/ˈɪmpækt/', v: '/ɪmˈpækt/' },
+  import: { n: '/ˈɪmpɔːt/', v: '/ɪmˈpɔːt/' },
+  increase: { n: '/ˈɪŋkriːs/', v: '/ɪnˈkriːs/' },
+  insult: { n: '/ˈɪnsʌlt/', v: '/ɪnˈsʌlt/' },
+  live: { v: '/lɪv/', adj: '/laɪv/' },
+  minute: { n: '/ˈmɪnɪt/', adj: '/maɪˈnjuːt/' },
+  object: { n: '/ˈɒbdʒɪkt/', v: '/əbˈdʒekt/' },
+  permit: { n: '/ˈpɜːmɪt/', v: '/pəˈmɪt/' },
+  present: { n: '/ˈpreznt/', v: '/prɪˈzent/' },
+  produce: { n: '/ˈprɒdjuːs/', v: '/prəˈdjuːs/' },
+  progress: { n: '/ˈprəʊɡres/', v: '/prəˈɡres/' },
+  project: { n: '/ˈprɒdʒekt/', v: '/prəˈdʒekt/' },
+  protest: { n: '/ˈprəʊtest/', v: '/prəˈtest/' },
+  read: { v_pres: '/riːd/', v_past: '/red/' },
+  record: { n: '/ˈrekɔːd/', v: '/rɪˈkɔːd/' },
+  separate: { adj: '/ˈseprət/', v: '/ˈsepəreɪt/' },
+  survey: { n: '/ˈsɜːveɪ/', v: '/səˈveɪ/' },
+  suspect: { n: '/ˈsʌspekt/', v: '/səˈspekt/' },
+  tear: { n: '/tɪə(r)/', v: '/teə(r)/' },
+  transfer: { n: '/ˈtrænsfɜː(r)/', v: '/trænsˈfɜː(r)/' },
+  transport: { n: '/ˈtrænspɔːt/', v: '/trænˈspɔːt/' },
+  update: { n: '/ˈʌpdeɪt/', v: '/ʌpˈdeɪt/' },
+  use: { n: '/juːs/', v: '/juːz/' },
+  wind: { n: '/wɪnd/', v: '/waɪnd/' },
+};
+
+export function isHeteronym(word) {
+  const w = String(word || '').trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(HETERONYM_MAP, w);
+}
+
+// ---------------------------------------------------------------------------
+// 5. Vietnamese diacritic detection (for bidirectional lookup UX)
+// ---------------------------------------------------------------------------
+const VI_DIACRITIC_RE = /[\u0302\u0306\u0309\u031B\u0323\u0110\u0111]/;
+
+export function hasVietnameseDiacritics(text) {
+  return VI_DIACRITIC_RE.test(String(text || '').normalize('NFD'));
+}

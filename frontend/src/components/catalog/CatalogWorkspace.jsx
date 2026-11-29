@@ -3,6 +3,7 @@ import { Search, X } from 'lucide-react';
 import LibraryHome from '../LibraryHome';
 import CatalogPreviewModal from './CatalogPreviewModal';
 import AttributionPanel from './AttributionPanel';
+import DictionaryView from '../DictionaryView';
 import historyAdapter, { parseLocationQuery } from '../../navigation/historyAdapter';
 import {
   fetchLibraryManifest,
@@ -23,6 +24,10 @@ import { toast } from '../../services/toast';
 function resolveInitialSubView(userId) {
   const isGuest = userId === 'guest';
   const q = parseLocationQuery();
+  const pathname = typeof window !== 'undefined' ? (window.location.pathname || '') : '';
+  if (q.tab === 'dictionary' || pathname === '/tu-dien' || pathname.startsWith('/tu-dien/')) {
+    return 'dictionary';
+  }
   if (q.tab === 'catalog') return 'catalog';
   if ((q.tab === 'my-sets' || q.tab === 'my_sets') && !isGuest) return 'my_sets';
   if (q.tab === 'attribution') return 'attribution';
@@ -306,6 +311,16 @@ export default function CatalogWorkspace({
             <span>Bộ từ của tôi</span>
             <span className="catalog-tab-count">{sets.length + enrolledSets.length}</span>
           </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === 'dictionary'}
+            className={`catalog-tab-btn ${subView === 'dictionary' ? 'active' : ''}`}
+            onClick={() => switchTab('dictionary')}
+          >
+            <span>Từ điển</span>
+          </button>
         </div>
 
         <div className="catalog-top-actions">
@@ -340,6 +355,13 @@ export default function CatalogWorkspace({
 
       {subView === 'attribution' ? (
         <AttributionPanel onBackToCatalog={() => switchTab('catalog')} />
+      ) : subView === 'dictionary' ? (
+        <DictionaryView
+          sets={sets}
+          onUpdateSet={libraryHomeProps.onUpdateSet}
+          currentUser={currentUser}
+          onOpenAuth={onOpenAuth}
+        />
       ) : subView === 'my_sets' ? (
         <div className="catalog-mysets-wrap">
           {enrolledSets.length > 0 && (
