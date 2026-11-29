@@ -138,6 +138,80 @@ def validate_lemma_record(rec: Dict[str, Any]) -> Tuple[List[str], List[str]]:
     return hard, soft
 
 
+_GENERIC_EXAMPLE_PATTERNS = (
+    "understanding the term",
+    "this is an example of",
+    "hiểu thuật ngữ",
+    "hiểu rõ thuật ngữ",
+    "hiểu được thuật ngữ",
+)
+
+_ALLOWED_REGISTERS = {
+    "", "neutral", "formal", "informal", "slang", "colloquial",
+    "literary", "technical", "academic", "medical", "legal",
+    "business", "archaic", "dated", "humorous", "ironic", "offensive",
+}
+
+
+def is_generic_placeholder_example(example_en: Any) -> bool:
+    s = str(example_en or "").strip().lower()
+    if not s:
+        return True
+    return any(p in s for p in _GENERIC_EXAMPLE_PATTERNS)
+
+
+def validate_dict_enrichment(rec: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+    """Strict formal validator for Level 2 dictionary enrichment fields.
+
+    Passing this validator promotes a record to `base_ai` ONLY (never `base_ai_verified`,
+    which requires an independent semantic check or human review).
+    """
+    hard, soft = validate_lemma_record(rec)
+    word_low = str(rec.get("word") or "").strip().lower()
+
+    if is_generic_placeholder_example(rec.get("example_en")):
+        hard.append("generic_placeholder_example_en")
+    if is_generic_placeholder_example(rec.get("example_vi")):
+        hard.append("generic_placeholder_example_vi")
+
+    for list_field in ("collocations", "word_family", "synonyms", "antonyms"):
+        val = rec.get(list_field)
+        if val is None:
+            continue
+        if not isinstance(val, list):
+            hard.append(f"{list_field}_not_list")
+            continue
+        for item in val:
+            if not isinstance(item, str) or not item.strip():
+                hard.append(f"{list_field}_invalid_item")
+                break
+            if contains_cjk(item):
+                hard.append(f"cjk_in_{list_field}")
+                break
+        if list_field in ("synonyms", "antonyms") and word_low:
+            if any(isinstance(x, str) and x.strip().lower() == word_low for x in val):
+                soft.append(f"{list_field}_contains_self")
+
+    conf = rec.get("confusables")
+    if conf is not None:
+        if not isinstance(conf, list):
+            hard.append("confusables_not_list")
+        else:
+            for item in conf:
+                if not isinstance(item, dict) or not str(item.get("word") or "").strip() or not str(item.get("note_vi") or "").strip():
+                    hard.append("confusables_invalid_schema")
+                    break
+                if contains_cjk(item.get("word")) or contains_cjk(item.get("note_vi")):
+                    hard.append("cjk_in_confusables")
+                    break
+
+    reg = str(rec.get("register") or "").strip().lower()
+    if reg and reg not in _ALLOWED_REGISTERS:
+        soft.append(f"unknown_register:{reg}")
+
+    return hard, soft
+
+
 def validate_library_set(s: Dict[str, Any], valid_lemma_ids: set[str]) -> List[str]:
     errors: List[str] = []
     title = str(s.get("title") or "").strip()

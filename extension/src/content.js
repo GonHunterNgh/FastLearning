@@ -287,7 +287,7 @@
   }
 
   // Phát âm đa tầng: dictionary MP3 -> QuizFast TTS -> Web Speech API
-  function playAudio(text, primaryUrl, _legacyFallbackUrl, btnEl) {
+  function playAudio(text, primaryUrl, _legacyFallbackUrl, btnEl, lemmaId = null) {
     stopAudio();
     const playbackSeq = audioPlaybackSeq;
     if (btnEl) btnEl.classList.add('playing');
@@ -323,7 +323,11 @@
 
     async function playOfficialTts() {
       try {
-        const result = await request({ type: 'SYNTHESIZE_TTS', text });
+        const result = await request({
+          type: 'SYNTHESIZE_TTS',
+          text,
+          ...(lemmaId ? { lemmaId } : {}),
+        });
         if (playbackSeq !== audioPlaybackSeq) return;
         if (!result?.ok || !result.audioDataUrl) throw new Error(result?.error || 'TTS unavailable');
         activeAudio = new Audio(result.audioDataUrl);
@@ -556,7 +560,7 @@
       if (act === 'speak') el.addEventListener('click', () => {
         const termToSpeak = (data && (data.lemma || data.term)) || '';
         if (termToSpeak) {
-          playAudio(termToSpeak, data.audioUrl, data.audioFallbackUrl, el);
+          playAudio(termToSpeak, data.audioUrl, data.audioFallbackUrl, el, data.lemmaId || null);
         }
       });
 

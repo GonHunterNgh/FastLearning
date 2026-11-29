@@ -1,0 +1,12 @@
+[
+  {"lemma_id": "the__n", "banned_meaning_substrings": ["hành tinh", "chữ cái"]},
+  {"lemma_id": "at__n", "banned_meaning_substrings": ["nguyên tử", "astatine"]},
+  {"lemma_id": "we__n", "banned_meaning_substrings": ["chữ cái"]},
+  {"lemma_id": "record__n", "banned_meaning_substrings": ["Understanding the term"]},
+  {"lemma_id": "present__adj", "banned_meaning_substrings": ["Understanding the term"]},
+  {"lemma_id": "acquire__v", "banned_meaning_substrings": ["Understanding the term"]},
+  {"lemma_id": "run__v", "banned_meaning_substrings": ["Understanding the term"]},
+  {"lemma_id": "close__v", "banned_meaning_substrings": ["Understanding the term"]},
+  {"lemma_id": "live__v", "banned_meaning_substrings": ["Understanding the term"]},
+  {"lemma_id": "minute__n", "banned_meaning_substrings": ["Understanding the term"]}
+]
