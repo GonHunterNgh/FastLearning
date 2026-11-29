@@ -381,6 +381,7 @@ async function lookupWord(rawText, contextSentence) {
   // Tier 1: Unified QuizFast Dictionary API (WordBank Level 2, zero-AI runtime)
   const qfDict = await fetchQuizFastDictLookup(rawText, cleanContext, 2200);
   if (qfDict && (qfDict.meaningVi || qfDict.definitionEn)) {
+    qfDict.expiresAt = Date.now() + 24 * 60 * 60 * 1000;
     await cacheSet(cacheKey, qfDict);
     return qfDict;
   }

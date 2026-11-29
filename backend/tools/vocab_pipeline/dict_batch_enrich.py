@@ -83,9 +83,10 @@ def needs_wave2(rec: Dict[str, Any]) -> bool:
     if str(rec.get("source_kind") or "base").lower() == "curated":
         return False
     has_syn = bool(_parse_list(rec.get("synonyms")))
+    has_ant = bool(_parse_list(rec.get("antonyms")))
     has_conf = bool(_parse_list(rec.get("confusables")))
     has_reg = bool(str(rec.get("register") or "").strip())
-    return not (has_syn or has_conf or has_reg)
+    return not (has_syn and has_reg and (has_ant or has_conf))
 
 
 def select_adaptive_batch_size(wave: int, rec: Dict[str, Any], multi_pos_words: set[str]) -> int:
@@ -388,7 +389,8 @@ async def run_pipeline(
 
     golden_failures = run_golden_set_check(records_by_id)
     if golden_failures:
-        logger.warning("Golden set warnings: %s", golden_failures[:10])
+        logger.error("Golden set regression FAILED (%d): %s", len(golden_failures), golden_failures[:10])
+        raise RuntimeError(f"Golden set regression blocked publish: {golden_failures[:5]}")
 
     # Write updated word_bank.jsonl atomically
     tmp_path = bank_path.with_suffix(".jsonl.tmp")

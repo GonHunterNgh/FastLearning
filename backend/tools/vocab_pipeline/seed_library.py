@@ -110,7 +110,7 @@ def _is_intentional_override(
         return True
     if incoming_source == "curated" and incoming_reviewed_by:
         existing_version = existing.dataset_version or ""
-        if incoming_version and incoming_version != existing_version:
+        if incoming_version and incoming_version > existing_version:
             return True
         if _normalize_source_kind(existing.source_kind) != "curated":
             return True

@@ -462,32 +462,40 @@ export default function DictionaryView({ sets = [], onUpdateSet, currentUser, on
   const [errB, setErrB] = useState('');
 
   const [randomCefr, setRandomCefr] = useState('');
+  const seqARef = useRef(0);
+  const seqBRef = useRef(0);
 
   const runLookupA = useCallback(async (word) => {
+    const seq = ++seqARef.current;
     setTermA(word);
     setLoadingA(true);
     setErrA('');
     try {
       const data = await lookupDictionaryWord(word);
+      if (seq !== seqARef.current) return;
       setResA(data);
     } catch {
+      if (seq !== seqARef.current) return;
       setErrA('Không tải được dữ liệu từ điển. Vui lòng thử lại.');
     } finally {
-      setLoadingA(false);
+      if (seq === seqARef.current) setLoadingA(false);
     }
   }, []);
 
   const runLookupB = useCallback(async (word) => {
+    const seq = ++seqBRef.current;
     setTermB(word);
     setLoadingB(true);
     setErrB('');
     try {
       const data = await lookupDictionaryWord(word);
+      if (seq !== seqBRef.current) return;
       setResB(data);
     } catch {
+      if (seq !== seqBRef.current) return;
       setErrB('Không tải được dữ liệu từ điển. Vui lòng thử lại.');
     } finally {
-      setLoadingB(false);
+      if (seq === seqBRef.current) setLoadingB(false);
     }
   }, []);
 
