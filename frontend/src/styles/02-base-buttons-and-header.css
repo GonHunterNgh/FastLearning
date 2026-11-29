@@ -570,10 +570,10 @@ button svg,
   align-items: center;
   gap: 4px;
   padding: 3px 9px;
-  background: rgba(66, 85, 255, 0.1);
-  border: 1px dashed rgba(66, 85, 255, 0.4);
+  background: var(--accent-blue-light);
+  border: 1px dashed var(--accent-blue);
   border-radius: 12px;
-  color: #93c5fd;
+  color: var(--accent-interactive-text);
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
@@ -582,9 +582,9 @@ button svg,
 }
 
 .btn-create-ipa-small:hover:not(:disabled) {
-  background: rgba(66, 85, 255, 0.25);
-  color: #ffffff;
-  border-color: #60a5fa;
+  background: var(--accent-blue-light);
+  color: var(--accent-interactive-text);
+  border-color: var(--accent-blue);
 }
 
 .btn-create-ipa-small:disabled {
@@ -926,7 +926,7 @@ button svg,
   border: 1px dashed var(--accent-blue);
   border-radius: var(--radius-sm);
   background: var(--accent-blue-light);
-  color: var(--accent-blue);
+  color: var(--accent-interactive-text);
   font-size: 11px;
   line-height: var(--leading-vi);
   cursor: pointer;
@@ -935,7 +935,7 @@ button svg,
 .term-card-read .btn-create-ipa-small:hover:not(:disabled),
 .term-add-example:hover {
   background: var(--bg-card-hover);
-  color: var(--accent-blue);
+  color: var(--accent-interactive-text);
   border-color: var(--accent-blue);
 }
 
@@ -990,14 +990,14 @@ button svg,
   min-height: 40px;
   border: 0;
   border-radius: var(--radius-sm);
-  color: var(--accent-blue);
+  color: var(--accent-interactive-text);
   font: inherit;
   line-height: var(--leading-vi);
 }
 
 .term-card-read .btn-translate-example:hover:not(:disabled) {
   background: var(--accent-blue-light);
-  color: var(--accent-blue);
+  color: var(--accent-interactive-text);
 }
 
 .term-card-read .term-col-actions {

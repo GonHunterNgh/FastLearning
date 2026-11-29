@@ -867,7 +867,7 @@ select:focus {
   border: 1px solid var(--accent-blue-light);
   border-radius: 50%;
   background: var(--accent-blue-light);
-  color: var(--accent-blue);
+  color: var(--accent-interactive-text);
   transition: transform 150ms ease, background-color 150ms ease, color 150ms ease;
 }
 

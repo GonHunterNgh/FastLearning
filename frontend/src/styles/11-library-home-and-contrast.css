@@ -331,7 +331,7 @@
 }
 
 .quizlet-recent-item:hover {
-  border-color: rgba(66, 85, 255, 0.35);
+  border-color: var(--accent-blue);
   transform: translateY(-2px);
 }
 
@@ -661,7 +661,7 @@
 }
 
 .catalog-tab-btn.active .catalog-tab-count {
-  background: rgba(66, 85, 255, 0.12);
+  background: var(--accent-blue-light);
   color: var(--accent-blue);
 }
 
@@ -683,8 +683,14 @@
   padding-bottom: 4px;
 }
 
-.catalog-workspace .btn-primary:hover {
-  box-shadow: 0 4px 14px var(--accent-blue-light);
+.catalog-card-actions .btn,
+.catalog-continue-foot .btn {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .catalog-footer {
@@ -879,6 +885,10 @@
 }
 
 .catalog-continue-foot > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 4px 0;
 }
 
@@ -918,7 +928,7 @@
 }
 
 .catalog-set-card.enrolled {
-  border-color: rgba(66, 85, 255, 0.45);
+  border-color: var(--accent-blue);
 }
 
 .catalog-card-top {
@@ -987,7 +997,7 @@
 
 .catalog-card-actions {
   display: grid;
-  grid-template-columns: 1fr 1.25fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
   align-items: center;
   gap: 8px;
   margin-top: auto;
@@ -1134,6 +1144,14 @@
   .catalog-hero-bar { flex-wrap: nowrap; }
   .catalog-hero-copy { flex: 1; }
   .catalog-search-box { flex: 0 1 320px; }
+}
+
+@media (max-width: 1080px) {
+  .catalog-grid,
+  .catalog-continue-row,
+  .catalog-topic-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 768px) {
