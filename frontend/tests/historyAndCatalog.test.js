@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import historyAdapter, { parseLocationQuery } from '../src/navigation/historyAdapter.js';
 import { readModuleGraph } from './helpers/readSource.js';
+import { parse } from '@babel/parser';
+import { searchLibraryApi } from '../src/services/libraryStore.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, '..');
@@ -108,4 +110,134 @@ test('Catalog UI components and AdminVocabReviewTab are reachable in main/admin 
   assert.ok(catalogSrc.includes('Bộ từ của tôi'), 'Must preserve My Sets tab');
   assert.ok(catalogSrc.includes('Nhập Quizlet / Sheet'), 'Must keep normal import workflow accessible');
   assert.ok(catalogSrc.includes('Xem thử 5 thẻ'), 'Must display 5-card guest preview CTA');
+  assert.ok(catalogSrc.includes('catalog-lemma-set-tag'), 'Lemma search hits must render clickable set preview links');
+});
+
+test('searchLibraryApi forwards AbortSignal without changing filters or auth headers', async (t) => {
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true, value: { getItem: () => 'test-token' },
+  });
+  t.after(() => {
+    if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage);
+    else delete globalThis.localStorage;
+  });
+  const controller = new AbortController();
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests.push({ url, options });
+    return { ok: true, json: async () => ({ lemmas: [] }) };
+  });
+
+  await searchLibraryApi({ q: 'contract', track: 'ielts_topic', topic: 'education', limit: 20, signal: controller.signal });
+  assert.equal(requests[0].options.signal, controller.signal);
+  assert.equal(requests[0].options.headers.Authorization, 'Bearer test-token');
+  const params = new URL(requests[0].url, 'https://quizfast.test').searchParams;
+  assert.deepEqual(Object.fromEntries(params), { q: 'contract', track: 'ielts_topic', topic: 'education', limit: '20' });
+
+  await searchLibraryApi({ q: 'contract' });
+  assert.equal(Object.hasOwn(requests[1].options, 'signal'), false);
+});
+
+function createSearchEffectHarness() {
+  const source = fs.readFileSync(path.join(frontendRoot, 'src/components/catalog/CatalogWorkspace.jsx'), 'utf8');
+  const ast = parse(source, { sourceType: 'module', plugins: ['jsx'] });
+  const component = ast.program.body.find((node) => node.type === 'ExportDefaultDeclaration').declaration;
+  const effect = component.body.body.find((node) => node.type === 'ExpressionStatement'
+    && node.expression.callee?.name === 'useEffect'
+    && node.expression.arguments[1]?.elements?.some((dep) => dep.name === 'searchQuery')).expression;
+  const callback = effect.arguments[0];
+  assert.deepEqual(effect.arguments[1].elements.map((dep) => dep.name), ['searchQuery', 'selectedTrack', 'selectedIeltsTopic']);
+  assert.ok(/const searchSeqRef = useRef\(0\)/.test(source), 'search sequence must persist in useRef(0)');
+  assert.ok(ast.program.body.find((node) => node.source?.value === 'react')
+    .specifiers.some((specifier) => specifier.imported?.name === 'useRef'));
+  // Execute the actual effect body with controlled timers and deferred requests.
+  const runEffect = new Function('searchQuery', 'selectedTrack', 'selectedIeltsTopic', 'searchSeqRef',
+    'searchLibraryApi', 'setLemmaHits', 'setTimeout', 'clearTimeout',
+    `return (${source.slice(callback.start, callback.end)})();`);
+  const searchSeqRef = { current: 0 };
+  const timers = new Map();
+  const requests = [];
+  let hits = [];
+  let timerId = 0;
+  return {
+    get hits() { return hits; },
+    get sequence() { return searchSeqRef.current; },
+    requests,
+    run(q, track = 'all', topic = 'all') {
+      return runEffect(q, track, topic, searchSeqRef, (options) => new Promise((resolve, reject) => {
+        requests.push({ options, resolve, reject });
+      }), (next) => { hits = next; }, (fn) => {
+        timers.set(++timerId, fn);
+        return timerId;
+      }, (id) => timers.delete(id));
+    },
+    fireTimers() {
+      const pending = [...timers.values()];
+      timers.clear();
+      pending.forEach((fn) => fn());
+    },
+  };
+}
+
+test('catalog search aborts pending work and invalidates in-flight hits when query is cleared', async () => {
+  const harness = createSearchEffectHarness();
+  const cancelDebounce = harness.run('con');
+  cancelDebounce();
+  harness.fireTimers();
+  assert.equal(harness.requests.length, 0, 'cleanup cancels the debounce timer');
+
+  const cleanup = harness.run('contract');
+  harness.fireTimers();
+  const request = harness.requests[0];
+  assert.ok(request.options.signal instanceof AbortSignal);
+  cleanup();
+  assert.equal(request.options.signal.aborted, true);
+  const previousSequence = harness.sequence;
+  harness.run('');
+  assert.equal(harness.sequence, previousSequence + 1, 'clearing must invalidate before the early return');
+  request.resolve({ lemmas: [{ word: 'stale' }] });
+  await new Promise(setImmediate);
+  assert.deepEqual(harness.hits, []);
+});
+
+test('catalog search ignores stale success and failure after filters change and handles current results', async () => {
+  const harness = createSearchEffectHarness();
+  // Leave these requests un-aborted to exercise the sequence guard independently.
+  harness.run('contract');
+  harness.fireTimers();
+  const firstSequence = harness.sequence;
+  harness.run('contract', 'ielts_topic', 'education');
+  harness.fireTimers();
+  assert.equal(harness.sequence, firstSequence + 1);
+  assert.equal(harness.requests[1].options.track, 'ielts_topic');
+  assert.equal(harness.requests[1].options.topic, 'education');
+  harness.requests[1].resolve({ lemmas: [{ word: 'current' }] });
+  await new Promise(setImmediate);
+  assert.deepEqual(harness.hits, [{ word: 'current' }]);
+  harness.requests[0].resolve({ lemmas: [{ word: 'stale' }] });
+  await new Promise(setImmediate);
+  assert.deepEqual(harness.hits, [{ word: 'current' }]);
+
+  harness.run('contract', 'ielts_topic', 'science');
+  harness.fireTimers();
+  harness.run('contract', 'toeic_lesson');
+  harness.fireTimers();
+  harness.requests[3].resolve({ lemmas: [{ word: 'latest' }] });
+  await new Promise(setImmediate);
+  harness.requests[2].reject(new Error('stale failure'));
+  await new Promise(setImmediate);
+  assert.deepEqual(harness.hits, [{ word: 'latest' }]);
+
+  const cleanup = harness.run('budget');
+  harness.fireTimers();
+  cleanup();
+  harness.requests[4].reject(new Error('aborted request'));
+  await new Promise(setImmediate);
+  assert.deepEqual(harness.hits, [{ word: 'latest' }]);
+  harness.run('invoice');
+  harness.fireTimers();
+  harness.requests[5].reject(new Error('current failure'));
+  await new Promise(setImmediate);
+  assert.deepEqual(harness.hits, []);
 });

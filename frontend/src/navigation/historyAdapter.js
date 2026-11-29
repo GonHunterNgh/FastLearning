@@ -241,18 +241,20 @@ export const historyAdapter = {
   /**
    * Navigate to Study view with specific set and mode
    */
-  navigateToStudy(setId, mode = 'learn', replace = false) {
+  navigateToStudy(setId, mode = 'learn', replace = false, extra = null) {
     if (!this.isSupported()) return;
     ensureListener();
     const currentState = this.getState();
     const targetSetId = setId || null;
     const targetMode = mode || 'learn';
+    const isLibrarySet = Boolean(extra?.isLibrarySet);
     if (
       !replace &&
       currentState &&
       currentState.qfView === 'study' &&
       currentState.setId === targetSetId &&
       currentState.mode === targetMode &&
+      Boolean(currentState.isLibrarySet) === isLibrarySet &&
       !currentState.isModalSentinel
     ) {
       return;
@@ -261,6 +263,7 @@ export const historyAdapter = {
       qfView: 'study',
       setId: targetSetId,
       mode: targetMode,
+      ...(isLibrarySet ? { isLibrarySet: true } : {}),
     };
     const nextUrl = buildHistoryUrl();
     if (replace) {

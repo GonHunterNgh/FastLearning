@@ -552,3 +552,99 @@ async def test_dict_unavailable_keeps_clean_term_as_found_lemma():
         assert res["lemma"] == "running"
         assert res["meaningVi"] == "đang chạy"
         assert res["dictionaryUnavailable"] is True
+
+
+@pytest.mark.asyncio
+async def test_gtx_context_bracket_extracts_meaning_and_example_vi():
+    dict_payload = [
+        {
+            "word": "run",
+            "phonetic": "/rʌn/",
+            "meanings": [{"partOfSpeech": "verb", "definitions": [{"definition": "To control or manage."}]}],
+        }
+    ]
+
+    async def fake_get(url, **kwargs):
+        if "translate.googleapis.com" in url:
+            assert "%5Brun%5D" in url or "[run]" in url
+            return _mock_response(200, [[["Cô ấy sẽ [điều hành] bộ phận tiếp thị.", "She will [run] the marketing department."]]])
+        if "dictionaryapi.dev" in url:
+            return _mock_response(200, dict_payload)
+        return _mock_response(404)
+
+    with patch("services.context_lookup_service.get_shared_http_client") as mock_client:
+        mock_http = MagicMock()
+        mock_http.get = AsyncMock(side_effect=fake_get)
+        mock_client.return_value = mock_http
+
+        res = await cls.lookup_word_with_context("run", "She will run the marketing department.")
+        assert res["ok"] is True
+        assert res["meaningVi"] == "điều hành"
+        assert res["example"] == "She will run the marketing department."
+        assert res["exampleVi"] == "Cô ấy sẽ điều hành bộ phận tiếp thị."
+        assert res["posTag"] == "v"
+        assert res["ipa"] == "/rʌn/"
+
+
+def test_stub_regex_strips_vietnamese_gerund_stub_and_to_plural_noun_pos():
+    assert cls._is_stub_sense({"meaningVi": "Dạng phân từ hiện tại và danh động từ (gerund) của acquire"}) is True
+    assert cls._is_stub_sense({"meaningVi": "Dạng phân từ hiện tại và danh động từ (gerund) của mitigate."}) is True
+    assert cls.infer_pos_from_context("microservices", "We migrated the monolith to microservices.") == "n"
+
+
+@pytest.mark.asyncio
+async def test_gtx_context_with_existing_brackets_skips_injection_and_preserves_meaning():
+    seen_queries = []
+
+    async def fake_get(url, **kwargs):
+        if "translate.googleapis.com" in url:
+            seen_queries.append(url)
+            if "q=mitigate" in url:
+                return _mock_response(200, [[["giảm thiểu", "mitigate"]]])
+            return _mock_response(200, [[["[1] Nhóm dùng cache để giảm thiểu độ trễ.", ""]]])
+        if "dictionaryapi.dev" in url:
+            return _mock_response(200, [{"word": "mitigate", "phonetic": "/ˈmɪtɪɡeɪt/", "meanings": [{"partOfSpeech": "verb", "definitions": [{"definition": "Make less severe."}]}]}])
+        return _mock_response(404)
+
+    with patch("services.context_lookup_service.get_shared_http_client") as mock_client:
+        mock_http = MagicMock()
+        mock_http.get = AsyncMock(side_effect=fake_get)
+        mock_client.return_value = mock_http
+
+        res = await cls.lookup_word_with_context("mitigate", "[1] Teams use caching to mitigate latency.")
+        assert res["ok"] is True
+        assert res["meaningVi"] == "giảm thiểu"
+        assert res["exampleVi"] == "[1] Nhóm dùng cache để giảm thiểu độ trễ."
+        assert not any("%5Bmitigate%5D" in u or "[mitigate]" in u for u in seen_queries)
+
+
+@pytest.mark.asyncio
+async def test_gtx_dropped_brackets_falls_back_to_single_word_and_echo_triggers_wiktionary():
+    async def fake_get(url, **kwargs):
+        if "translate.googleapis.com" in url:
+            if "q=bear" in url:
+                return _mock_response(200, [[["chịu đựng", "bear"]]])
+            if "q=blorp" in url or "blorp" in url:
+                return _mock_response(200, [[["blorp", "blorp"]]])
+            return _mock_response(200, [[["Tôi không thể chịu đựng tiếng ồn.", ""]]])
+        if "dictionaryapi.dev" in url:
+            return _mock_response(404)
+        if "vi.wiktionary.org" in url:
+            return _mock_response(200, {"query": {"pages": {"-1": {"missing": ""}}}})
+        if "mymemory.translated.net" in url:
+            return _mock_response(500)
+        return _mock_response(404)
+
+    with patch("services.context_lookup_service.get_shared_http_client") as mock_client:
+        mock_http = MagicMock()
+        mock_http.get = AsyncMock(side_effect=fake_get)
+        mock_client.return_value = mock_http
+
+        res1 = await cls.lookup_word_with_context("bear", "I cannot bear this noise.")
+        assert res1["ok"] is True
+        assert res1["meaningVi"] == "chịu đựng"
+        assert res1["exampleVi"] == "Tôi không thể chịu đựng tiếng ồn."
+
+        res2 = await cls.lookup_word_with_context("blorp", "This is a blorp test.")
+        assert res2["ok"] is False
+        assert res2["errorCode"] == "LOOKUP_UNAVAILABLE"

@@ -18,6 +18,54 @@ from tools.vocab_pipeline.ingest_sources import compute_overlap_matrix
 from tools.vocab_pipeline.seed_library import seed_library_from_dir
 
 
+def test_curated_override_preserves_identity_and_non_content_metadata():
+    from tools.vocab_pipeline.curated_overrides import apply_curated_override
+
+    original = {
+        "lemma_id": "the__n",
+        "word": "the",
+        "pos": "n",
+        "meaning_en": "wrong cached sense",
+        "meaning_vi": "nghĩa sai",
+        "example_en": "Understanding the term 'the' helps you communicate clearly in everyday situations.",
+        "example_vi": "Ví dụ sai.",
+        "frequency_rank": 1,
+        "ipa": "/ðə/",
+        "list_tags": ["NGSL", "ESSENTIAL_1000"],
+        "topic_tags": ["core_actions_connectors"],
+        "source_attribution": {
+            "list_source": "NGSL 1.2",
+            "license": "CC BY-SA 4.0",
+            "en_source": "ECDICT (MIT)",
+            "vi_source": "QuizFast Original",
+        },
+    }
+    overrides = {
+        "the": {
+            "pos": "det",
+            "meaning_en": "The definite article used before a noun to identify a specific person or thing.",
+            "meaning_vi": "Mạo từ xác định, dùng trước danh từ để chỉ người hoặc vật cụ thể.",
+            "example_en": "Please close the door before you leave the room.",
+            "example_vi": "Vui lòng đóng cửa trước khi bạn rời khỏi phòng.",
+        }
+    }
+
+    updated = apply_curated_override(original, overrides)
+
+    assert updated["lemma_id"] == "the__n"
+    assert updated["pos"] == "det"
+    assert updated["meaning_vi"] == overrides["the"]["meaning_vi"]
+    assert updated["example_en"] == overrides["the"]["example_en"]
+    assert updated["frequency_rank"] == original["frequency_rank"]
+    assert updated["ipa"] == original["ipa"]
+    assert updated["list_tags"] == original["list_tags"]
+    assert updated["topic_tags"] == original["topic_tags"]
+    assert updated["source_attribution"]["list_source"] == "NGSL 1.2"
+    assert updated["source_attribution"]["license"] == "CC BY-SA 4.0"
+    assert updated["source_attribution"]["en_source"] == "QuizFast Original"
+    assert original["pos"] == "n"
+
+
 def test_validators_block_cjk_and_trademarks():
     assert contains_cjk("合同 contract") is True
     assert contains_cjk("hợp đồng (n)") is False
@@ -125,14 +173,81 @@ def test_overlap_matrix_and_idempotent_seed_preserves_srs(tmp_path):
         assert res2 == {"lemmas_inserted": 0, "lemmas_updated": 0, "sets_inserted": 0, "sets_updated": 0}
         assert db.get(WordBankLemma, "contract__n").content_version == 1
 
-        # Update meaning_vi -> content_version bumps to 2, UserLemmaProgress stays stage 4!
+        # Update meaning_vi -> content_version bumps to 2, set version bumps to 2, UserLemmaProgress stays stage 4!
         rec1["meaning_vi"] = "hợp đồng, bản giao kèo"
         word_bank_file.write_text(json.dumps(rec1, ensure_ascii=False) + "\n", encoding="utf-8")
         res3 = seed_library_from_dir(db, seed_dir=seed_dir)
         assert res3["lemmas_updated"] == 1
+        assert res3["sets_updated"] == 1
         assert db.get(WordBankLemma, "contract__n").content_version == 2
         assert db.get(UserLemmaProgress, (u.id, "contract__n")).stage == 4
-        assert db.get(LibrarySet, "lib-test-01").version == 1
+        assert db.get(LibrarySet, "lib-test-01").version == 2
     finally:
         db.close()
         eng.dispose()
+
+
+def test_concurrent_seed_serialized_by_schema_lock(tmp_path):
+    import threading
+    from database import schema_initialization_lock
+
+    seed_dir = tmp_path / "seed_concurrent"
+    seed_dir.mkdir()
+    rec = {
+        "lemma_id": "a__n",
+        "word": "a",
+        "pos": "det",
+        "ipa": "/ə/",
+        "meaning_en": "indefinite article",
+        "meaning_vi": "mạo từ không xác định",
+        "example_en": "She bought a notebook for class.",
+        "example_vi": "Cô ấy mua một quyển vở cho lớp học.",
+        "source_attribution": {"list_source": "NGSL 1.2", "license": "CC BY-SA 4.0"},
+        "status": "published",
+    }
+    (seed_dir / "word_bank.jsonl").write_text(json.dumps(rec, ensure_ascii=False) + "\n", encoding="utf-8")
+    (seed_dir / "library_sets.json").write_text(
+        json.dumps([
+            {
+                "id": "lib-conc-01",
+                "slug": "conc-01",
+                "title": "Concurrent Seed 01",
+                "track": "essential_1000",
+                "order_index": 1,
+                "lemma_ids": ["a__n"],
+            }
+        ]),
+        encoding="utf-8",
+    )
+
+    eng = create_engine(f"sqlite:///{tmp_path / 'concurrent.db'}", connect_args={"check_same_thread": False})
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=eng)
+    Base.metadata.create_all(bind=eng)
+
+    barrier = threading.Barrier(3)
+    errors = []
+    results = []
+
+    def worker():
+        try:
+            barrier.wait()
+            with schema_initialization_lock(eng):
+                s = SessionLocal()
+                try:
+                    results.append(seed_library_from_dir(s, seed_dir=seed_dir))
+                finally:
+                    s.close()
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    eng.dispose()
+    assert errors == []
+    assert len(results) == 3
+    assert sum(r["lemmas_inserted"] for r in results) == 1
+    assert sum(r["sets_inserted"] for r in results) == 1

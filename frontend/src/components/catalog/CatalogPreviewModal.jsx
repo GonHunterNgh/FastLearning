@@ -6,6 +6,7 @@ export default function CatalogPreviewModal({
   setDetail,
   isLoading,
   isGuest,
+  isForking = false,
   onClose,
   onStartStudy,
   onForkSet,
@@ -100,14 +101,16 @@ export default function CatalogPreviewModal({
               <button
                 type="button"
                 className="btn btn-secondary"
+                disabled={isForking}
                 onClick={() => onForkSet(setDetail.id)}
               >
-                Tạo bản sao cá nhân
+                {isForking ? 'Đang tạo bản sao...' : 'Tạo bản sao cá nhân'}
               </button>
             )}
             <button
               type="button"
               className="btn btn-primary"
+              disabled={isForking}
               onClick={() => (isPreview ? onRequireAuth() : onStartStudy(setDetail))}
             >
               {isPreview ? 'Đăng nhập để học bộ này' : 'Học bộ này ngay'}

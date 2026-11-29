@@ -48,6 +48,7 @@ import { useStudySession } from '../hooks/useStudySession';
 function LearnMode({
   set,
   sets,
+  enrolledLibrarySets = [],
   initialScope = 'all',
   dailyNewLimit = 20,
   userId,
@@ -101,11 +102,14 @@ function LearnMode({
   }, [set, todayStr]);
 
   const dueCardsList = useMemo(() => {
-    const due = getDailyStudyPlan(sets || [{ ...set, cards: initializedCards }], todayStr, dailyNewLimit).dueCards;
+    const libSets = set?.isLibrarySet && !enrolledLibrarySets.some((s) => String(s.id) === String(set.id))
+      ? [...enrolledLibrarySets, { ...set, cards: initializedCards }]
+      : enrolledLibrarySets;
+    const due = getDailyStudyPlan(sets || [{ ...set, cards: initializedCards }], todayStr, dailyNewLimit, { enrolledLibrarySets: libSets }).dueCards;
     if (set?.id === '__global_due__') return due;
     const ids = new Set(initializedCards.map(c => String(c.id)));
-    return due.filter(c => String(c.originSetId) === String(set?.id) && ids.has(String(c.id)));
-  }, [sets, set, initializedCards, todayStr, dailyNewLimit]);
+    return due.filter(c => (String(c.originSetId) === String(set?.id) || String(c.setId) === String(set?.id)) && ids.has(String(c.id)));
+  }, [sets, set, enrolledLibrarySets, initializedCards, todayStr, dailyNewLimit]);
 
   const starredCardsList = useMemo(() => {
     const validRawCards = Array.isArray(set?.cards)
@@ -121,6 +125,7 @@ function LearnMode({
   const studySession = useStudySession({
     set,
     sets,
+    enrolledLibrarySets,
     cards: initializedCards,
     initialScope,
     dailyNewLimit,

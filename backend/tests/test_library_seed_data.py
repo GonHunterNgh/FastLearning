@@ -33,6 +33,84 @@ def _load_seed():
     return bank, sets
 
 
+def test_priority_common_words_use_curated_pos_and_examples():
+    bank, _ = _load_seed()
+    expected_pos = {
+        "the": "det",
+        "be": "v",
+        "of": "prep",
+        "to": "prep",
+        "a": "det",
+        "have": "v",
+        "you": "pron",
+        "he": "pron",
+        "for": "prep",
+        "we": "pron",
+        "this": "det",
+        "i": "pron",
+        "do": "v",
+        "at": "prep",
+        "she": "pron",
+        "will": "v",
+        "would": "v",
+        "who": "pron",
+        "not": "adv",
+        "what": "pron",
+        "no": "det",
+        "could": "v",
+        "then": "adv",
+        "only": "adv",
+        "where": "adv",
+        "how": "adv",
+        "may": "v",
+        "here": "adv",
+        "first": "adj",
+        "well": "adv",
+        "while": "conj",
+        "might": "v",
+        "whether": "conj",
+    }
+    by_word = {rec["word"]: rec for rec in bank.values()}
+
+    for word, expected in expected_pos.items():
+        rec = by_word[word]
+        assert rec["pos"] == expected, f"Unexpected POS for {word}: {rec['pos']}"
+        assert "understanding the term" not in rec["example_en"].lower(), word
+        assert rec["meaning_vi"].strip(), word
+        assert rec["example_vi"].strip(), word
+        assert rec["source_attribution"]["en_source"] == "QuizFast Original", word
+
+    # Keep these legacy keys stable so existing cross-set progress and stars remain reachable.
+    for word in ("the", "a", "at", "we", "he", "i"):
+        assert f"{word}__n" in bank
+        assert by_word[word]["lemma_id"] == f"{word}__n"
+
+    assert "mạo từ" in by_word["the"]["meaning_vi"].lower()
+    assert "đại từ" in by_word["we"]["meaning_vi"].lower()
+    assert "đại từ" in by_word["he"]["meaning_vi"].lower()
+    assert "chữ cái" not in by_word["a"]["meaning_vi"].lower()
+    assert "kip" not in by_word["at"]["meaning_vi"].lower()
+    assert "của tôi" not in by_word["we"]["meaning_vi"].lower()
+    assert "chữ cái" not in by_word["i"]["meaning_vi"].lower()
+
+
+def test_seed_matches_all_curated_function_word_overrides():
+    from tools.vocab_pipeline.curated_overrides import load_curated_overrides
+
+    bank, _ = _load_seed()
+    overrides = load_curated_overrides(SEED_DIR / "curated_overrides.json")
+    by_word = {rec["word"]: rec for rec in bank.values()}
+
+    assert len(overrides) == 33
+    for word, override in overrides.items():
+        rec = by_word[word]
+        for field, value in override.items():
+            assert rec[field] == value, f"Seed is out of sync for {word}.{field}"
+        assert rec["source_attribution"]["en_source"] == "QuizFast Original"
+        assert rec["source_attribution"]["vi_source"] == "QuizFast Original"
+        assert "understanding the term" not in rec["example_en"].lower()
+
+
 def test_seed_legal_hygiene_and_hard_qa_gate():
     bank, sets = _load_seed()
     assert len(bank) >= 1000

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Search, X } from 'lucide-react';
 import LibraryHome from '../LibraryHome';
 import CatalogPreviewModal from './CatalogPreviewModal';
@@ -21,12 +21,15 @@ import {
 import { toast } from '../../services/toast';
 
 function resolveInitialSubView(userId) {
+  const isGuest = userId === 'guest';
   const q = parseLocationQuery();
   if (q.tab === 'catalog') return 'catalog';
-  if (q.tab === 'my-sets' || q.tab === 'my_sets') return 'my_sets';
+  if ((q.tab === 'my-sets' || q.tab === 'my_sets') && !isGuest) return 'my_sets';
   if (q.tab === 'attribution') return 'attribution';
-  const saved = getSavedHomeTab(userId);
-  if (saved === 'catalog' || saved === 'my_sets') return saved;
+  if (!isGuest) {
+    const saved = getSavedHomeTab(userId);
+    if (saved === 'catalog' || saved === 'my_sets') return saved;
+  }
   return 'catalog';
 }
 
@@ -53,12 +56,19 @@ export default function CatalogWorkspace({
   const [selectedIeltsTopic, setSelectedIeltsTopic] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [lemmaHits, setLemmaHits] = useState([]);
+  const searchSeqRef = useRef(0);
 
   const [previewDetail, setPreviewDetail] = useState(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
+  const forkingSetIdsRef = useRef(new Set());
+  const forkIdemKeyBySetRef = useRef(new Map());
+  const [forkingSetIds, setForkingSetIds] = useState(() => new Set());
 
   const loadManifest = useCallback(async (force = false) => {
-    setIsManifestLoading(true);
+    setManifest((prev) => {
+      if (!prev) setIsManifestLoading(true);
+      return prev;
+    });
     try {
       const data = await fetchLibraryManifest({ userId, forceRefresh: force });
       if (data) setManifest(data);
@@ -87,28 +97,51 @@ export default function CatalogWorkspace({
   }, []);
 
   const switchTab = useCallback((nextTab) => {
+    if (isGuest && nextTab === 'my_sets') {
+      if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
+      return;
+    }
     setSubView(nextTab);
     if (nextTab === 'catalog' || nextTab === 'my_sets') {
       saveHomeTab(userId, nextTab);
     }
     const tabParam = nextTab === 'my_sets' ? 'my-sets' : nextTab;
     historyAdapter.navigateToLibrary(false, nextTab, { tab: tabParam });
-  }, [userId]);
+  }, [isGuest, onOpenAuth, userId]);
 
   // Debounced server search for lemma hits
   useEffect(() => {
+    const seq = ++searchSeqRef.current;
     const q = searchQuery.trim();
     if (!q || q.length < 2) {
       setLemmaHits([]);
       return;
     }
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      searchLibraryApi({ q, track: selectedTrack === 'all' ? '' : selectedTrack, limit: 20 })
-        .then((res) => setLemmaHits(Array.isArray(res?.lemmas) ? res.lemmas : []))
-        .catch(() => setLemmaHits([]));
+      searchLibraryApi({
+        q,
+        track: selectedTrack === 'all' ? '' : selectedTrack,
+        topic: selectedTrack === 'ielts_topic' && selectedIeltsTopic !== 'all' ? selectedIeltsTopic : '',
+        limit: 20,
+        signal: controller.signal,
+      })
+        .then((res) => {
+          if (seq === searchSeqRef.current && !controller.signal.aborted) {
+            setLemmaHits(Array.isArray(res?.lemmas) ? res.lemmas : []);
+          }
+        })
+        .catch(() => {
+          if (seq === searchSeqRef.current && !controller.signal.aborted) {
+            setLemmaHits([]);
+          }
+        });
     }, 280);
-    return () => clearTimeout(timer);
-  }, [searchQuery, selectedTrack]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery, selectedTrack, selectedIeltsTopic]);
 
   const allCatalogSets = useMemo(() => (Array.isArray(manifest?.sets) ? manifest.sets : []), [manifest]);
   const enrolledSets = useMemo(() => allCatalogSets.filter((s) => s.isEnrolled), [allCatalogSets]);
@@ -148,7 +181,7 @@ export default function CatalogWorkspace({
     setIsPreviewLoading(true);
     setPreviewDetail(null);
     try {
-      const detail = await fetchLibraryTopicView('essential_1000', topic.id);
+      const detail = await fetchLibraryTopicView('essential_1000', topic.id, { userId });
       setPreviewDetail(detail);
     } catch {
       toast('Không tải được chủ đề này.', { type: 'error' });
@@ -158,6 +191,8 @@ export default function CatalogWorkspace({
   };
 
   const handleStartStudy = async (setOrDetail) => {
+    const targetId = setOrDetail?.id;
+    if (targetId && forkingSetIdsRef.current.has(targetId)) return;
     if (isGuest) {
       if (onOpenAuth) onOpenAuth();
       return;
@@ -195,12 +230,23 @@ export default function CatalogWorkspace({
   };
 
   const handleFork = async (setId) => {
+    if (!setId || forkingSetIdsRef.current.has(setId)) return;
     if (isGuest) {
       if (onOpenAuth) onOpenAuth();
       return;
     }
+    let idemKey = forkIdemKeyBySetRef.current.get(setId);
+    if (!idemKey) {
+      idemKey = (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `fork-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+      forkIdemKeyBySetRef.current.set(setId, idemKey);
+    }
+    forkingSetIdsRef.current.add(setId);
+    setForkingSetIds(new Set(forkingSetIdsRef.current));
     try {
-      const res = await forkLibrarySet(setId);
+      const res = await forkLibrarySet(setId, { idempotencyKey: idemKey });
+      forkIdemKeyBySetRef.current.delete(setId);
       if (res?.set && onForkLibrarySet) {
         setPreviewDetail(null);
         onForkLibrarySet(res.set);
@@ -208,6 +254,9 @@ export default function CatalogWorkspace({
       }
     } catch {
       toast('Không tạo được bản sao cá nhân.', { type: 'error' });
+    } finally {
+      forkingSetIdsRef.current.delete(setId);
+      setForkingSetIds(new Set(forkingSetIdsRef.current));
     }
   };
 
@@ -260,14 +309,26 @@ export default function CatalogWorkspace({
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => libraryHomeProps.onOpenImport && libraryHomeProps.onOpenImport()}
+            onClick={() => {
+              if (isGuest) {
+                if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
+                return;
+              }
+              if (libraryHomeProps.onOpenImport) libraryHomeProps.onOpenImport();
+            }}
           >
             Nhập Quizlet / Sheet
           </button>
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            onClick={() => libraryHomeProps.onCreateSet && libraryHomeProps.onCreateSet()}
+            onClick={() => {
+              if (isGuest) {
+                if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
+                return;
+              }
+              if (libraryHomeProps.onCreateSet) libraryHomeProps.onCreateSet();
+            }}
           >
             Tạo bộ từ mới
           </button>
@@ -364,7 +425,7 @@ export default function CatalogWorkspace({
             <div>
               <h1 className="catalog-hero-title">Kho Từ Vựng Có Sẵn</h1>
               <p className="catalog-hero-sub">
-                Chọn bộ từ TOEIC, IELTS, 1000 &amp; 3000 từ thiết yếu và học ngay — tiến độ SRS tự động liên thông giữa mọi bộ từ.
+                Chọn bộ từ TOEIC, IELTS, 1000 &amp; 3000 từ thiết yếu và học ngay — lịch ôn ngắt quãng (SRS) tự động đồng bộ xuyên bộ, phân cấp theo khung CEFR (A1–C1).
               </p>
             </div>
             <div className="catalog-search-box">
@@ -469,16 +530,41 @@ export default function CatalogWorkspace({
             </div>
           )}
 
-          {/* Lemma Search Hits */}
+          {/* Lemma Search Hits — actionable links to containing set previews */}
           {lemmaHits.length > 0 && (
             <div className="catalog-lemma-hits">
-              <div className="catalog-lemma-hits-label">Từ vựng khớp trong kho ({lemmaHits.length}):</div>
+              <div className="catalog-lemma-hits-label">Từ vựng khớp trong kho ({lemmaHits.length}) — bấm để xem bộ từ chứa từ này:</div>
               <div className="catalog-lemma-chips">
-                {lemmaHits.slice(0, 10).map((lm) => (
-                  <span key={lm.lemmaId} className="catalog-lemma-chip">
-                    <strong>{lm.word}</strong> ({lm.pos}) — {lm.meaningVi}
-                  </span>
-                ))}
+                {lemmaHits.slice(0, 12).map((lm) => {
+                  const hitSets = Array.isArray(lm.sets) ? lm.sets : [];
+                  const primarySet = hitSets[0] || null;
+                  return (
+                    <div key={lm.lemmaId} className="catalog-lemma-chip">
+                      <button
+                        type="button"
+                        className="catalog-lemma-chip-btn"
+                        disabled={!primarySet}
+                        onClick={() => primarySet && handleOpenPreview(primarySet)}
+                      >
+                        <strong>{lm.word}</strong> ({lm.pos}) — {lm.meaningVi}
+                      </button>
+                      {hitSets.length > 0 && (
+                        <div className="catalog-lemma-set-links">
+                          {hitSets.slice(0, 2).map((s) => (
+                            <button
+                              key={s.id}
+                              type="button"
+                              className="catalog-lemma-set-tag"
+                              onClick={() => handleOpenPreview(s)}
+                            >
+                              {s.title} →
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -490,7 +576,9 @@ export default function CatalogWorkspace({
                 <article key={tp.id} className="catalog-set-card">
                   <div className="catalog-card-top">
                     <span className="catalog-track-badge">1000 Thiết yếu</span>
-                    <span className="catalog-count-meta">{tp.en}</span>
+                    <span className="catalog-count-meta">
+                      {tp.lemmaCount > 0 ? `${tp.lemmaCount} từ · ${tp.en}` : tp.en}
+                    </span>
                   </div>
                   <h3 className="catalog-card-title">{tp.label}</h3>
                   <p className="catalog-card-desc">Tổng hợp các từ vựng thuộc chủ đề {tp.label} trong 1.000 từ thông dụng nhất.</p>
@@ -508,7 +596,9 @@ export default function CatalogWorkspace({
             <div className="catalog-empty-state">
               {allCatalogSets.length === 0
                 ? 'Kho từ vựng đang được nạp dữ liệu. Bạn vẫn có thể chuyển sang "Bộ từ của tôi" để tạo hoặc nhập từ Quizlet bình thường.'
-                : 'Không tìm thấy bộ từ nào khớp bộ lọc hiện tại.'}
+                : lemmaHits.length > 0
+                  ? 'Không có tiêu đề bộ từ trùng khớp trực tiếp — hãy bấm vào từ vựng khớp ở trên để mở xem trước bộ từ tương ứng.'
+                  : 'Không tìm thấy bộ từ nào khớp bộ lọc hiện tại.'}
             </div>
           ) : (
             <div className="catalog-grid">
@@ -564,6 +654,7 @@ export default function CatalogWorkspace({
         setDetail={previewDetail}
         isLoading={isPreviewLoading}
         isGuest={isGuest}
+        isForking={Boolean(previewDetail?.id && forkingSetIds.has(previewDetail.id))}
         onClose={() => { setPreviewDetail(null); setIsPreviewLoading(false); }}
         onStartStudy={handleStartStudy}
         onForkSet={handleFork}

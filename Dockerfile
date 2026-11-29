@@ -37,7 +37,8 @@ RUN pip install --no-cache-dir -r requirements.txt \
 # Copy backend source code (strip any stray local env/db/cache artifacts defensively)
 COPY backend/ ./backend/
 COPY shared/ ./shared/
-RUN rm -rf /app/backend/.env* /app/backend/data/* /app/backend/cache/* /app/backend/venv /app/backend/.venv
+RUN rm -rf /app/backend/.env* /app/backend/cache/* /app/backend/venv /app/backend/.venv \
+    && find /app/backend/data -mindepth 1 -maxdepth 1 ! -name 'library_seed' -exec rm -rf {} +
 
 # Copy built frontend assets
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
