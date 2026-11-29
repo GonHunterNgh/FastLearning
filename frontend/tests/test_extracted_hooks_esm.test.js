@@ -105,7 +105,7 @@ function depsEqual(a, b) {
 }
 
 function mountHook(useHook, initialProps) {
-  const internals = React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
+  const internals = React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
   const hooks = [];
   let cursor = 0;
   let currentProps = initialProps;
@@ -153,12 +153,12 @@ function mountHook(useHook, initialProps) {
   function runRender(nextProps = currentProps) {
     currentProps = nextProps;
     cursor = 0;
-    const prevDispatcher = internals.ReactCurrentDispatcher.current;
-    internals.ReactCurrentDispatcher.current = dispatcher;
+    const prevDispatcher = internals.H;
+    internals.H = dispatcher;
     try {
       currentResult = useHook(currentProps);
     } finally {
-      internals.ReactCurrentDispatcher.current = prevDispatcher;
+      internals.H = prevDispatcher;
     }
     while (pendingEffects.length > 0) {
       const eff = pendingEffects.shift();

@@ -115,11 +115,11 @@ test('sync of later cards and another deck quota consumption cannot bypass cap',
 });
 
 test('React session identity resets for owner/date and keeps quota on option updates', () => {
-  const internals = React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
-  const previous = internals.ReactCurrentDispatcher.current;
+  const internals = React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+  const previous = internals.H;
   const slots = [];
   let index = 0;
-  internals.ReactCurrentDispatcher.current = {
+  internals.H = {
     useRef(value) { const i = index++; return slots[i] ||= { current: value }; },
     useState(value) { const i = index++; slots[i] ??= value; return [slots[i], () => {}]; },
     useEffect() {},
@@ -135,7 +135,7 @@ test('React session identity resets for owner/date and keeps quota on option upd
     const next = render({ userId: 'b', todayStr: addDays(today, 1) });
     assert.equal(next.currentCard.srs.dueDate, addDays(today, 1));
   } finally {
-    internals.ReactCurrentDispatcher.current = previous;
+    internals.H = previous;
   }
 });
 
