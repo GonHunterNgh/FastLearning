@@ -367,12 +367,18 @@ async def run_pipeline(
     enriched_fail = 0
 
     for idx, batch in enumerate(batches, start=1):
-        try:
-            llm_out = await enrich_batch_call(batch, wave)
-        except Exception as ex:
-            logger.warning("Batch %d/%d LLM error (checkpoint preserved): %s", idx, len(batches), ex)
-            await asyncio.sleep(2.0)
-            continue
+        llm_out: Dict[str, Dict[str, Any]] = {}
+        for attempt in range(2):
+            try:
+                llm_out = await enrich_batch_call(batch, wave)
+            except Exception as ex:
+                logger.warning("Batch %d/%d LLM error (attempt %d): %s", idx, len(batches), attempt + 1, ex)
+                llm_out = {}
+            if llm_out:
+                break
+            if attempt == 0:
+                logger.info("Batch %d/%d empty/rate-limited; backing off 15s before retry...", idx, len(batches))
+                await asyncio.sleep(15.0)
 
         batch_saved: List[Dict[str, Any]] = []
         for rec in batch:
@@ -391,7 +397,7 @@ async def run_pipeline(
 
         append_checkpoint(batch_saved, checkpoint_path)
         if idx < len(batches):
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(4.0)
 
     golden_failures = run_golden_set_check(records_by_id)
     if golden_failures:
