@@ -1,0 +1,65 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  lemmaCandidates,
+  normalizeUkUsSpelling,
+  isUsUkVariant,
+  synthesizeInflectionIpa,
+  isHeteronym,
+  hasVietnameseDiacritics,
+} from '../../shared/linguistics.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+describe('shared/linguistics.js', () => {
+  it('lemmatizes irregular and regular inflections', () => {
+    assert.equal(lemmaCandidates('went')[0], 'go');
+    assert.ok(lemmaCandidates('acquiring').includes('acquire'));
+    assert.ok(lemmaCandidates('stopped').includes('stop'));
+    assert.ok(lemmaCandidates('studies').includes('study'));
+    assert.equal(lemmaCandidates('children')[0], 'child');
+  });
+
+  it('normalizes and detects UK/US spelling variants', () => {
+    assert.equal(normalizeUkUsSpelling('colour'), normalizeUkUsSpelling('color'));
+    assert.equal(normalizeUkUsSpelling('organise'), normalizeUkUsSpelling('organize'));
+    assert.equal(isUsUkVariant('colour', 'color'), true);
+    assert.equal(isUsUkVariant('centre', 'center'), true);
+    assert.equal(isUsUkVariant('book', 'book'), false);
+  });
+
+  it('synthesizes inflectional IPA for -s/-ed/-ing and irregulars', () => {
+    assert.equal(synthesizeInflectionIpa('do', 'does', '/duː/'), '/dʌz/');
+    assert.equal(synthesizeInflectionIpa('say', 'says', '/seɪ/'), '/sez/');
+    assert.equal(synthesizeInflectionIpa('watch', 'watches', '/wɒtʃ/'), '/ˈwɒtʃɪz/');
+    assert.equal(synthesizeInflectionIpa('walk', 'walked', '/wɔːk/'), '/wɔːkt/');
+    assert.equal(synthesizeInflectionIpa('play', 'playing', '/pleɪ/'), '/ˈpleɪɪŋ/');
+  });
+
+  it('recognizes heteronyms and Vietnamese diacritics', () => {
+    assert.equal(isHeteronym('record'), true);
+    assert.equal(isHeteronym('present'), true);
+    assert.equal(isHeteronym('banana'), false);
+    assert.equal(hasVietnameseDiacritics('từ điển'), true);
+    assert.equal(hasVietnameseDiacritics('dictionary'), false);
+  });
+
+  it('extension background.js WordBank mapper returns full word contract (mode, term, lemma, posTag, posLabel)', () => {
+    const bgSrc = fs.readFileSync(path.resolve(__dirname, '../../extension/src/background.js'), 'utf8');
+    assert.match(bgSrc, /function mapQuizFastDictEntry\(/);
+    assert.match(bgSrc, /mode:\s*'word'/);
+    assert.match(bgSrc, /term:\s*rawText/);
+    assert.match(bgSrc, /lemma,/);
+    assert.match(bgSrc, /posTag,/);
+    assert.match(bgSrc, /posLabel:\s*QF_POS_VI_LABELS\[posTag\]/);
+  });
+
+  it('frontend/index.html inline auth guard allows unauthenticated guests on /tu-dien', () => {
+    const htmlSrc = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
+    assert.match(htmlSrc, /pathname === '\/tu-dien'/);
+    assert.match(htmlSrc, /pathname\.startsWith\('\/tu-dien\/'\)/);
+  });
+});

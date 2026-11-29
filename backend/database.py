@@ -274,6 +274,19 @@ def apply_schema_migrations(target_engine=None) -> None:
         "feedbacks": [
             ("context_info", "TEXT DEFAULT '{}'"),
         ],
+        "word_bank": [
+            ("source_kind", "VARCHAR(24) DEFAULT 'base'"),
+            ("field_sources", "TEXT DEFAULT '{}'"),
+            ("confidence", "FLOAT"),
+            ("reviewed_at", "TIMESTAMP"),
+            ("reviewed_by", "VARCHAR(64)"),
+            ("dataset_version", "VARCHAR(32)"),
+            ("enriched_at", "TIMESTAMP"),
+            ("synonyms", "TEXT DEFAULT '[]'"),
+            ("antonyms", "TEXT DEFAULT '[]'"),
+            ("confusables", "TEXT DEFAULT '[]'"),
+            ("register", "VARCHAR(64) DEFAULT ''"),
+        ],
     }
 
     for table_name, cols in columns_to_ensure.items():
@@ -349,6 +362,16 @@ def apply_schema_migrations(target_engine=None) -> None:
                 ))
         except Exception as ex:
             logger.error("Lỗi cấu hình library_set_items index: %s", ex)
+            raise
+
+    if "word_bank" in tables:
+        try:
+            with eng.begin() as conn:
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_word_bank_word ON word_bank (word)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_word_bank_source_kind ON word_bank (source_kind)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_word_bank_dataset_version ON word_bank (dataset_version)"))
+        except Exception as ex:
+            logger.error("Lỗi cấu hình word_bank index: %s", ex)
             raise
 
 
