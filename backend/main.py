@@ -452,6 +452,9 @@ app.add_middleware(
 @app.middleware("http")
 async def add_security_and_isolation_headers(request: Request, call_next):
     response = await call_next(request)
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
+    if request.url.scheme == "https" or forwarded_proto == "https":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
     response.headers["Cross-Origin-Embedder-Policy"] = "credentialless"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
@@ -500,6 +503,15 @@ async def serve_robots():
         path = os.path.join(frontend_public, "robots.txt")
     if os.path.isfile(path):
         return FileResponse(path, media_type="text/plain", headers={"Cache-Control": "public, max-age=3600"})
+    return Response(status_code=404)
+
+@app.get("/.well-known/security.txt")
+async def serve_security_txt():
+    path = os.path.join(frontend_dist, ".well-known", "security.txt") if os.path.isdir(frontend_dist) else None
+    if not path or not os.path.isfile(path):
+        path = os.path.join(frontend_public, ".well-known", "security.txt")
+    if os.path.isfile(path):
+        return FileResponse(path, media_type="text/plain; charset=utf-8", headers={"Cache-Control": "public, max-age=3600"})
     return Response(status_code=404)
 
 if os.path.isdir(frontend_dist):

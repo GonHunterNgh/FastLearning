@@ -61,9 +61,20 @@ def test_nginx_conf_internal_audio_cache_sets_default_type_and_hsts():
     block = m.group(1)
     assert "default_type audio/mpeg;" in block
     assert "add_header Content-Type audio/mpeg;" not in block
-    assert 'add_header Strict-Transport-Security "max-age=15552000; includeSubDomains" always;' in block
+    assert 'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;' in block
     assert 'add_header Cache-Control "public, max-age=31536000, immutable" always;' in block
     assert 'add_header X-Audio-Accel "hit-nginx-zerocpu" always;' in block
+
+
+def test_nginx_conf_server_and_proxy_hsts_and_header_deduplication():
+    content = NGINX_CONF_PATH.read_text(encoding="utf-8")
+    assert content.count('add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;') == 2
+    blocks = re.findall(r"(?m)^    location / \{\n(.*?)^    \}", content, re.DOTALL)
+    block = next((candidate for candidate in blocks if "proxy_pass http://127.0.0.1:8000;" in candidate), None)
+    assert block is not None, "proxy location / block must exist"
+    assert "proxy_hide_header Strict-Transport-Security;" in block
+    assert "proxy_hide_header X-Content-Type-Options;" in block
+    assert "proxy_hide_header Referrer-Policy;" in block
 
 
 def test_snippets_files_exist_and_contain_required_directives():
