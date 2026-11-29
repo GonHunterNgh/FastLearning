@@ -1,0 +1,4 @@
+Contact: mailto:calonnuotcabe1010@gmail.com
+Expires: 2027-11-28T23:59:59.000Z
+Preferred-Languages: vi, en
+Canonical: https://quizfast.nntz.tech/.well-known/security.txt

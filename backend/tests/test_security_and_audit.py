@@ -162,6 +162,14 @@ def test_security_headers_present():
     assert "frame-ancestors 'self'" in res.headers.get("Content-Security-Policy", "")
 
 
+def test_hsts_only_present_for_https_requests():
+    https_res = client.get("/api/health", headers={"X-Forwarded-Proto": "https"})
+    assert https_res.headers.get("Strict-Transport-Security") == "max-age=31536000; includeSubDomains"
+
+    http_res = client.get("/api/health")
+    assert "Strict-Transport-Security" not in http_res.headers
+
+
 # 8. Sitemap and Robots Route Verification
 def test_sitemap_and_robots_served_successfully():
     sitemap_res = client.get("/sitemap.xml")
@@ -175,6 +183,15 @@ def test_sitemap_and_robots_served_successfully():
     assert "text/plain" in robots_res.headers.get("content-type", "")
     assert "User-agent: *" in robots_res.text
     assert "Sitemap: https://quizfast.nntz.tech/sitemap.xml" in robots_res.text
+
+
+def test_security_txt_served_successfully():
+    response = client.get("/.well-known/security.txt")
+    assert response.status_code == 200
+    assert "text/plain" in response.headers.get("content-type", "")
+    assert "Contact: mailto:calonnuotcabe1010@gmail.com" in response.text
+    assert "Expires:" in response.text
+    assert "Canonical: https://quizfast.nntz.tech/.well-known/security.txt" in response.text
 
 
 # 9. CSV Formula Injection Sanitization Tests
