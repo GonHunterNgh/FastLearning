@@ -607,6 +607,8 @@ def test_lifespan_runs_normalization_in_background_and_due_tick_rolls_back(monke
         release.wait(timeout=2.0)
 
     monkeypatch.setattr(quizlet_scraper, "normalize_all_cached_and_saved_sets", slow_normalize)
+    import tools.vocab_pipeline.seed_library as seed_library_mod
+    monkeypatch.setattr(seed_library_mod, "seed_library_if_needed", lambda _db: None)
 
     t0 = time.perf_counter()
     try:
