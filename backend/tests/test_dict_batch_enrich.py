@@ -147,3 +147,110 @@ def test_golden_set_catches_banned_meaning(tmp_path):
     }
     fails = run_golden_set_check(bad_bank, golden_path=golden)
     assert any("golden_banned_meaning:at__prep" in f for f in fails)
+
+
+def test_apply_enrichment_preserves_existing_collocations_and_word_family():
+    base = _sample_base_rec(
+        example_en="She always arrives on time.",
+        example_vi="Cô ấy luôn đến đúng giờ.",
+        collocations=["almost always", "as always"],
+        word_family=["always_keep"],
+    )
+    enriched_payload = {
+        "lemma_id": "record__v",
+        "collocations": ["always on", "always going"],
+        "word_family": ["bad_override"],
+        "synonyms": ["constantly"],
+        "antonyms": ["never"],
+        "confusables": [],
+        "register": "neutral",
+    }
+    merged, errs = apply_enrichment_to_record(base, enriched_payload, dataset_version="2026.11.29-r2")
+    assert errs == []
+    assert merged["collocations"] == ["almost always", "as always"]
+    assert merged["word_family"] == ["always_keep"]
+    assert merged["synonyms"] == ["constantly"]
+
+
+def test_needs_wave1_skips_enriched_function_words_with_empty_word_family():
+    # Already-enriched function word with empty word_family must NOT loop forever in Wave 1
+    enriched_fn = _sample_base_rec(
+        lemma_id="because__conj",
+        word="because",
+        pos="conj",
+        example_en="We stayed inside because it rained all afternoon.",
+        example_vi="Chúng tôi ở trong nhà vì trời mưa cả buổi chiều.",
+        collocations=["because of"],
+        word_family=[],
+        source_kind="base_ai",
+        field_sources={"meaning": "base", "examples": "base_ai", "relations": "base_ai"},
+    )
+    assert needs_wave1(enriched_fn) is False
+
+    # Base function word with real example & collocations but empty word_family also skipped
+    base_fn = _sample_base_rec(
+        lemma_id="by__prep",
+        word="by",
+        pos="prep",
+        example_en="She travels to work by train every morning.",
+        example_vi="Cô ấy đi làm bằng tàu hỏa mỗi sáng.",
+        collocations=["by train", "by chance"],
+        word_family=[],
+        source_kind="base",
+    )
+    assert needs_wave1(base_fn) is False
+
+
+def test_run_pipeline_retries_after_429_backoff(tmp_path):
+    import asyncio
+    from unittest.mock import AsyncMock, patch
+    from tools.vocab_pipeline.dict_batch_enrich import run_pipeline
+
+    seed_dir = tmp_path / "seed"
+    seed_dir.mkdir()
+    rec = _sample_base_rec(lemma_id="acquire__v", word="acquire", pos="v")
+    (seed_dir / "word_bank.jsonl").write_text(json.dumps(rec, ensure_ascii=False) + "\n", encoding="utf-8")
+    (seed_dir / "library_sets.json").write_text("[]", encoding="utf-8")
+    ckpt = tmp_path / "ckpt.jsonl"
+
+    call_count = {"n": 0}
+
+    async def fake_batch_call(batch, wave):
+        call_count["n"] += 1
+        if call_count["n"] == 1:
+            return {}  # simulate 429 empty result on first attempt
+        return {
+            "acquire__v": {
+                "lemma_id": "acquire__v",
+                "example_en": "Students acquire practical skills through real projects.",
+                "example_vi": "Học sinh tiếp thu kỹ năng thực tế qua các dự án thật.",
+                "collocations": ["acquire skills", "acquire knowledge"],
+                "word_family": ["acquisition", "acquired"],
+                "synonyms": ["obtain", "gain"],
+                "antonyms": ["lose"],
+                "confusables": [{"word": "inquire", "note_vi": "hỏi thăm, điều tra"}],
+                "register": "formal",
+            }
+        }
+
+    sleep_mock = AsyncMock(return_value=None)
+    with patch("tools.vocab_pipeline.dict_batch_enrich.enrich_batch_call", side_effect=fake_batch_call), \
+         patch("tools.vocab_pipeline.dict_batch_enrich.asyncio.sleep", new=sleep_mock), \
+         patch("tools.vocab_pipeline.dict_batch_enrich.run_golden_set_check", return_value=[]):
+        res = asyncio.run(
+            run_pipeline(
+                wave=1,
+                limit=10,
+                dataset_version="2026.11.29-r2",
+                seed_dir=seed_dir,
+                checkpoint_path=ckpt,
+                apply_to_db=False,
+            )
+        )
+
+    assert call_count["n"] == 2
+    assert res["enriched_ok"] == 1
+    assert res["enriched_fail"] == 0
+    assert sleep_mock.await_count >= 1
+    assert sleep_mock.await_args_list[0].args == (15.0,)
+

@@ -67,14 +67,23 @@ def _parse_dict(val: Any) -> Dict[str, Any]:
     return {}
 
 
+_FUNCTION_WORD_POS = {"det", "prep", "conj", "pron", "interj", "art"}
+
+
 def needs_wave1(rec: Dict[str, Any]) -> bool:
-    if str(rec.get("source_kind") or "base").lower() == "curated":
+    sk = str(rec.get("source_kind") or "base").lower()
+    if sk == "curated":
         return False
     if is_generic_placeholder_example(rec.get("example_en")):
         return True
+    fs = _parse_dict(rec.get("field_sources"))
+    relations_done = str(fs.get("relations") or sk).lower() in ("base_ai", "base_ai_verified", "ai_verified", "curated")
+    if relations_done:
+        return False
     if not _parse_list(rec.get("collocations")):
         return True
-    if not _parse_list(rec.get("word_family")):
+    pos = str(rec.get("pos") or "").strip().lower()
+    if pos not in _FUNCTION_WORD_POS and not _parse_list(rec.get("word_family")):
         return True
     return False
 
@@ -176,7 +185,7 @@ def build_dict_enrich_prompt(batch: List[Dict[str, Any]], wave: int) -> str:
         "- Stay strictly aligned with the given `pos` and `meaning_vi`.\n"
         "- If `needs_example` is true, provide natural `example_en` (7-16 words containing the target word) and `example_vi` (natural Vietnamese).\n"
         "- `collocations`: 2-4 high-frequency natural collocations (English strings).\n"
-        "- `word_family`: 0-4 morphological family words (English strings, e.g. 'acquisition', 'acquired'; NEVER repeat the target word itself; empty list [] if none).\n"
+        "- `word_family`: 0-4 true morphological derivations ONLY (e.g. 'acquire' -> 'acquisition', 'acquired'). NEVER invent homophones or prefix-similar unrelated words (e.g. 'to'->'too/two', 'for'->'forest', 'all'->'alleged'). Return [] for function words (det, prep, conj, pron, auxiliary) or words without true derivations; NEVER repeat the target word itself.\n"
         "- `synonyms`: 1-4 sense-aligned English synonyms (NEVER include the target word itself).\n"
         "- `antonyms`: 0-3 sense-aligned English antonyms (empty list [] if none).\n"
         "- `confusables`: 0-2 commonly confused words as objects [{\"word\": \"...\", \"note_vi\": \"ngắn gọn phân biệt\"}].\n"
@@ -217,6 +226,9 @@ def apply_enrichment_to_record(
             examples_updated = True
 
     for list_field in ("collocations", "word_family", "synonyms", "antonyms"):
+        # Preserve existing non-empty curated/base collocations and word_family
+        if list_field in ("collocations", "word_family") and _parse_list(base_rec.get(list_field)):
+            continue
         incoming = enriched.get(list_field)
         if isinstance(incoming, list):
             cleaned = [

@@ -1,14 +1,14 @@
 {
-  "dataset_version": "2026.11.29-r1",
-  "generated_at": "2026-11-29T10:54:38.799445+00:00",
-  "word_bank_sha256": "56fdf9afbdd83fc6cb8196478e64e177020746114e72d9a4303d8a3c9f2859f4",
+  "dataset_version": "2026.11.29-r2",
+  "generated_at": "2026-11-29T10:59:35.452494+00:00",
+  "word_bank_sha256": "7449caac8a2c4c8e6f6b16f4473f9fd1daa8a251e89718d1168d63d2a1d16f95",
   "total_lemmas": 5586,
   "source_kind_counts": {
     "ai": 0,
     "base": 5532,
-    "base_ai": 54,
+    "base_ai": 41,
     "ai_verified": 0,
     "base_ai_verified": 0,
-    "curated": 0
+    "curated": 13
   }
 }
