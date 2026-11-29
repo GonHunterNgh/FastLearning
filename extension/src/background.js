@@ -12,6 +12,7 @@ import { lemmaCandidates } from './lemmatize.js';
 
 const DICT_API = 'https://api.dictionaryapi.dev/api/v2/entries/en/';
 const MYMEMORY_API = 'https://api.mymemory.translated.net/get';
+const GTX_API = 'https://translate.googleapis.com/translate_a/single';
 const FETCH_TIMEOUT_MS = 6000;
 const TTS_TIMEOUT_MS = 12000;
 const CACHE_MAX = 500;
@@ -73,8 +74,51 @@ async function cacheSet(key, value) {
   await chrome.storage.local.set({ qfWordCache: cache });
 }
 
-// ---------- MyMemory ----------
-async function translateVi(text, timeoutMs = FETCH_TIMEOUT_MS) {
+// ---------- Translation (Google GTX primary + MyMemory fallback) ----------
+function escapeRegex(s) {
+  return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+async function translateGtx(text, timeoutMs = FETCH_TIMEOUT_MS) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const url = `${GTX_API}?client=gtx&sl=en&tl=vi&dt=t&q=${encodeURIComponent(clean.slice(0, 500))}`;
+  const { status, data } = await fetchJson(url, timeoutMs);
+  if (status !== 200 || !Array.isArray(data) || !Array.isArray(data[0])) {
+    return '';
+  }
+  return data[0].map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : '')).join('').trim();
+}
+
+async function translateContextGtx(term, context, timeoutMs = FETCH_TIMEOUT_MS) {
+  const cleanTerm = String(term || '').trim();
+  const cleanCtx = String(context || '').replace(/\s+/g, ' ').trim();
+  if (!cleanTerm || !cleanCtx) return { meaningVi: '', exampleVi: '' };
+  const isRealMeaning = (v) => Boolean(v && v.toLowerCase() !== cleanTerm.toLowerCase());
+  const re = new RegExp(`\\b(${escapeRegex(cleanTerm)})\\b`, 'i');
+  // Avoid bracket collision when context already contains '[' or ']' (e.g. Wikipedia [1], [Note])
+  // or when target term does not appear verbatim in context.
+  if (/[\[\]]/.test(cleanCtx) || !re.test(cleanCtx)) {
+    const [wordVi, exVi] = await Promise.all([
+      translateGtx(cleanTerm, timeoutMs).catch(() => ''),
+      translateGtx(cleanCtx, timeoutMs).catch(() => ''),
+    ]);
+    return { meaningVi: isRealMeaning(wordVi) ? wordVi : '', exampleVi: exVi };
+  }
+  const marked = cleanCtx.replace(re, '[$1]');
+  const out = await translateGtx(marked, timeoutMs).catch(() => '');
+  if (!out) return { meaningVi: '', exampleVi: '' };
+  const m = out.match(/\[([^\]]+)\]/);
+  const exampleVi = out.replace(/\[([^\]]+)\]/g, '$1').trim();
+  const extracted = m ? m[1].trim() : '';
+  if (isRealMeaning(extracted)) {
+    return { meaningVi: extracted, exampleVi };
+  }
+  const fallbackVi = await translateGtx(cleanTerm, Math.min(3000, timeoutMs)).catch(() => '');
+  return { meaningVi: isRealMeaning(fallbackVi) ? fallbackVi : '', exampleVi };
+}
+
+async function translateMyMemory(text, timeoutMs = FETCH_TIMEOUT_MS) {
   const url = `${MYMEMORY_API}?q=${encodeURIComponent(text)}&langpair=en|vi`;
   const { status, data } = await fetchJson(url, timeoutMs);
   const translated = data && data.responseData && data.responseData.translatedText;
@@ -82,6 +126,14 @@ async function translateVi(text, timeoutMs = FETCH_TIMEOUT_MS) {
     throw new Error('Dịch tạm thời không khả dụng. Thử lại sau ít phút.');
   }
   return translated.trim();
+}
+
+async function translateVi(text, timeoutMs = FETCH_TIMEOUT_MS) {
+  try {
+    const gtx = await translateGtx(text, Math.min(4000, timeoutMs));
+    if (gtx) return gtx;
+  } catch (_) {}
+  return translateMyMemory(text, timeoutMs);
 }
 
 // ---------- Tra từ ----------
@@ -117,6 +169,9 @@ function inferClientPos(term, context) {
   if (idx !== -1) {
     const prev1 = idx > 0 ? tokens[idx - 1] : '';
     const next1 = idx + 1 < tokens.length ? tokens[idx + 1] : '';
+    if (prev1 === 'to' && t.endsWith('s') && !/(ss|us|is|ous)$/.test(t) && t.length > 3) {
+      return 'noun';
+    }
     if (['to', 'will', 'would', 'can', 'could', 'should', 'must', 'may', 'might', 'do', 'does', 'did', "don't", "doesn't", "didn't", 'please', "let's", 'i', 'you', 'we', 'they'].includes(prev1)) {
       return 'verb';
     }
@@ -280,15 +335,69 @@ async function lookupWord(rawText, contextSentence) {
   let fallbackPosLabel = '';
   let fallbackExample = '';
 
-  if (hasContext) {
-    const backendRes = await fetchBackendContextLookup(rawText, cleanContext, 5000);
+  const deadline = Date.now() + 8000;
+  const remaining = () => Math.max(1, deadline - Date.now());
+  const candidates = lemmaCandidates(rawText);
+
+  const dictTask = (async () => {
+    let found = null;
+    let foundWord = rawText;
+    let lastStatus = 0;
+    for (const cand of candidates) {
+      if (remaining() <= 3000) break;
+      try {
+        const { status, data } = await fetchJson(DICT_API + encodeURIComponent(cand), Math.min(4000, remaining() - 2500));
+        lastStatus = status;
+        if (status === 200 && Array.isArray(data) && data[0]) {
+          found = data[0];
+          foundWord = cand;
+          break;
+        }
+        if (status !== 404) break;
+      } catch (_) { break; }
+    }
+    return { found, foundWord, lastStatus };
+  })();
+
+  const gtxTask = (async () => {
+    try {
+      if (hasContext) {
+        return await translateContextGtx(rawText, cleanContext, 4500);
+      }
+      const meaningVi = await translateGtx(rawText, 4500);
+      return { meaningVi, exampleVi: '' };
+    } catch (_) {
+      return { meaningVi: '', exampleVi: '' };
+    }
+  })();
+
+  const [{ found, foundWord, lastStatus }, gtxRes] = await Promise.all([dictTask, gtxTask]);
+
+  const rawGtxVi = gtxRes.meaningVi || '';
+  let meaningVi = (rawGtxVi && rawGtxVi.toLowerCase() !== rawText.toLowerCase()) ? rawGtxVi : '';
+  let exampleVi = gtxRes.exampleVi || '';
+
+  // Backend fallback:
+  // 1) Context lookup when GTX failed/echoed to produce a real Vietnamese meaning
+  // 2) Any 404 word (missing from dictionaryapi.dev) to recover CMUDict IPA, POS, or Wiktionary sense
+  const needBackendForContext = hasContext && !meaningVi;
+  const needBackendFor404 = !found && lastStatus === 404;
+  if (needBackendForContext || needBackendFor404) {
+    const backendRes = await fetchBackendContextLookup(rawText, cleanContext, Math.min(4500, Math.max(2500, remaining())));
     if (backendRes) {
       if (backendRes.ok && (backendRes.meaningVi || backendRes.definitionEn)) {
-        if (!backendRes.meaningVi || backendRes.dictionaryUnavailable) {
-          backendRes.expiresAt = Date.now() + 300000;
+        const mergedExampleVi = exampleVi || backendRes.exampleVi || '';
+        const merged = {
+          ...backendRes,
+          meaningVi: meaningVi || backendRes.meaningVi || '',
+          example: (hasContext && exampleVi) ? cleanContext : (backendRes.example || cleanContext || ''),
+          exampleVi: mergedExampleVi,
+        };
+        if (!merged.meaningVi || merged.dictionaryUnavailable) {
+          merged.expiresAt = Date.now() + 300000;
         }
-        await cacheSet(cacheKey, backendRes);
-        return backendRes;
+        await cacheSet(cacheKey, merged);
+        return merged;
       }
       fallbackIpa = backendRes.ipa || fallbackIpa;
       fallbackPosTag = backendRes.posTag || fallbackPosTag;
@@ -297,48 +406,12 @@ async function lookupWord(rawText, contextSentence) {
     }
   }
 
-  const deadline = Date.now() + 8000;
-  const remaining = () => Math.max(1, deadline - Date.now());
-  const candidates = lemmaCandidates(rawText);
-  let found = null;
-  let foundWord = rawText;
-  let lastStatus = 0;
-  for (const cand of candidates) {
-    if (remaining() <= 3000) break;
-    try {
-      const { status, data } = await fetchJson(DICT_API + encodeURIComponent(cand), Math.min(4000, remaining() - 2500));
-      lastStatus = status;
-      if (status === 200 && Array.isArray(data) && data[0]) {
-        found = data[0];
-        foundWord = cand;
-        break;
-      }
-      if (status !== 404) break;
-    } catch (_) { break; }
-  }
-
-  if (!hasContext && !found && lastStatus === 404) {
-    const backend404 = await fetchBackendContextLookup(rawText, '', Math.min(4500, Math.max(2500, remaining())));
-    if (backend404) {
-      if (backend404.ok && (backend404.meaningVi || backend404.definitionEn)) {
-        if (!backend404.meaningVi || backend404.dictionaryUnavailable) {
-          backend404.expiresAt = Date.now() + 300000;
-        }
-        await cacheSet(cacheKey, backend404);
-        return backend404;
-      }
-      fallbackIpa = backend404.ipa || fallbackIpa;
-      fallbackPosTag = backend404.posTag || fallbackPosTag;
-      fallbackPosLabel = backend404.posLabel || fallbackPosLabel;
-      fallbackExample = backend404.example || fallbackExample;
-    }
-  }
-
   const parsed = found
     ? parseEntry(found, cleanContext, rawText)
     : { ipa: '', posTag: 'other', posLabel: '', definitionEn: '', synonyms: [], audioUrl: '' };
-  let meaningVi = '';
-  try { meaningVi = await translateVi(foundWord, remaining()); } catch (_) {}
+  if (!meaningVi) {
+    try { meaningVi = await translateMyMemory(foundWord, Math.max(2500, remaining())); } catch (_) {}
+  }
   if (!found && !meaningVi && !parsed.definitionEn) {
     return {
       ok: false,
@@ -354,8 +427,9 @@ async function lookupWord(rawText, contextSentence) {
       error: 'Chưa kết nối được nguồn tra từ. Bạn có thể tự nhập nghĩa hoặc bấm Lưu thô.',
     };
   }
-  const exampleVi = '';
-  const example = parsed.example || fallbackExample || cleanContext || '';
+  const example = (hasContext && exampleVi)
+    ? cleanContext
+    : (parsed.example || fallbackExample || cleanContext || '');
 
   const result = {
     ok: true,

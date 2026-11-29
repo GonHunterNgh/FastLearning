@@ -176,13 +176,13 @@ test('expired degraded cache retries dictionary', async () => {
   assert.ok(requests.length > 0);
 });
 
-test('context lookup calls backend lookup-context first and isolates qfWordCache per context', async () => {
+test('context lookup falls back to backend lookup-context when GTX unavailable and isolates qfWordCache per context', async () => {
   reset();
   data.qfToken = 'ext-jwt';
-  const calls = [];
+  const backendCalls = [];
   route = async (url, opts) => {
-    calls.push({ url, opts });
     if (url.endsWith('/api/extension/lookup-context')) {
+      backendCalls.push({ url, opts });
       const body = JSON.parse(opts.body);
       if (body.context.includes('river')) {
         return response(200, {
@@ -207,19 +207,19 @@ test('context lookup calls backend lookup-context first and isolates qfWordCache
   const resRiver = await sendMessage({ type: 'LOOKUP', text: 'bank', context: 'We sat on the river bank.' });
   assert.equal(resRiver.ok, true);
   assert.equal(resRiver.meaningVi, 'Bờ sông');
-  assert.equal(calls[0].opts.headers.Authorization, 'Bearer ext-jwt');
+  assert.equal(backendCalls[0].opts.headers.Authorization, 'Bearer ext-jwt');
 
   // Different context must NOT reuse river bank cache
   const resMoney = await sendMessage({ type: 'LOOKUP', text: 'bank', context: 'She opened a bank account.' });
   assert.equal(resMoney.ok, true);
   assert.equal(resMoney.meaningVi, 'Ngân hàng');
-  assert.equal(calls.length, 2);
+  assert.equal(backendCalls.length, 2);
 
   // Same river context hits context-specific cache
   const resRiverCached = await sendMessage({ type: 'LOOKUP', text: 'bank', context: 'We sat on the river bank.' });
   assert.equal(resRiverCached.fromCache, true);
   assert.equal(resRiverCached.meaningVi, 'Bờ sông');
-  assert.equal(calls.length, 2);
+  assert.equal(backendCalls.length, 2);
 
   // Plain word lookup without context uses 'w:bank' key (not polluted by context entries)
   assert.equal(data.qfWordCache['w:bank'], undefined);
@@ -463,4 +463,173 @@ test('2-word phrase outage preserves canSaveRaw when MyMemory fails and returns 
   assert.equal(phraseRes.ok, true);
   assert.equal(phraseRes.mode, 'phrase');
   assert.equal(phraseRes.translation, 'bước nhảy vọt');
+});
+
+test('GTX [word] context-bracket parallel lookup returns context meaningVi and exampleVi in 1 round-trip', async () => {
+  reset();
+  route = async (url) => {
+    if (url.includes('translate.googleapis.com/translate_a/single')) {
+      assert.match(decodeURIComponent(url), /\[run\]/i);
+      return response(200, [[['Cô ấy sẽ [điều hành] bộ phận tiếp thị.', 'She will [run] the marketing department.']]]);
+    }
+    if (url.includes('dictionaryapi.dev')) {
+      return response(200, [{
+        word: 'run',
+        phonetic: '/rʌn/',
+        meanings: [{ partOfSpeech: 'verb', definitions: [{ definition: 'To control or manage.' }] }],
+      }]);
+    }
+    throw new Error(`Unexpected URL called: ${url}`);
+  };
+
+  const res = await sendMessage({ type: 'LOOKUP', text: 'run', context: 'She will run the marketing department.' });
+  assert.equal(res.ok, true);
+  assert.equal(res.meaningVi, 'điều hành');
+  assert.equal(res.example, 'She will run the marketing department.');
+  assert.equal(res.exampleVi, 'Cô ấy sẽ điều hành bộ phận tiếp thị.');
+  assert.equal(res.ipa, '/rʌn/');
+  assert.equal(res.posTag, 'v');
+  assert.equal(requests.some((u) => u.includes('/api/extension/lookup-context')), false);
+});
+
+test('popup lookup without context runs GTX and DictAPI in parallel without MyMemory', async () => {
+  reset();
+  route = async (url) => {
+    if (url.includes('translate.googleapis.com/translate_a/single')) {
+      return response(200, [[['ngân hàng', 'bank']]]);
+    }
+    if (url.includes('dictionaryapi.dev')) {
+      return response(200, [{
+        word: 'bank',
+        phonetic: '/bæŋk/',
+        meanings: [{ partOfSpeech: 'noun', definitions: [{ definition: 'A financial institution.' }] }],
+      }]);
+    }
+    throw new Error(`Unexpected URL called: ${url}`);
+  };
+
+  const res = await send('bank');
+  assert.equal(res.ok, true);
+  assert.equal(res.meaningVi, 'ngân hàng');
+  assert.equal(res.ipa, '/bæŋk/');
+  assert.equal(requests.some((u) => u.includes('mymemory')), false);
+});
+
+test('404 word with context still calls backend for CMUDict IPA/POS and aligns example with GTX exampleVi', async () => {
+  reset();
+  route = async (url) => {
+    if (url.includes('dictionaryapi.dev')) return response(404, {});
+    if (url.includes('translate.googleapis.com/translate_a/single')) {
+      return response(200, [[['Tôi sẽ [đánh dấu] bài viết này.', 'I will [bookmark] this article.']]]);
+    }
+    if (url.endsWith('/api/extension/lookup-context')) {
+      return response(200, {
+        ok: true, mode: 'word', term: 'bookmark', lemma: 'bookmark',
+        ipa: '/ˈbʊkˌmɑrk/', posTag: 'v', posLabel: 'Động từ',
+        meaningVi: 'dấu trang', definitionEn: '', example: 'Unrelated wiki example.',
+        exampleVi: '', synonyms: [], audioUrl: '', audioFallbackUrl: '',
+        contextMatched: true, dictionaryUnavailable: true,
+      });
+    }
+    throw new Error(`Unexpected URL called: ${url}`);
+  };
+
+  const ctx = 'I will bookmark this article.';
+  const res = await sendMessage({ type: 'LOOKUP', text: 'bookmark', context: ctx });
+  assert.equal(res.ok, true);
+  assert.equal(res.ipa, '/ˈbʊkˌmɑrk/');
+  assert.equal(res.posTag, 'v');
+  assert.equal(res.meaningVi, 'đánh dấu');
+  assert.equal(res.example, ctx);
+  assert.equal(res.exampleVi, 'Tôi sẽ đánh dấu bài viết này.');
+  assert.ok(requests.some((u) => u.endsWith('/api/extension/lookup-context')));
+});
+
+test('GTX echo identical to English term is treated as empty so fallback and canSaveRaw still work', async () => {
+  reset();
+  route = async (url) => {
+    if (url.includes('dictionaryapi.dev')) return response(404, {});
+    if (url.includes('translate.googleapis.com/translate_a/single')) {
+      return response(200, [[['blorp', 'blorp']]]);
+    }
+    if (url.endsWith('/api/extension/lookup-context')) return response(503, {});
+    if (url.includes('mymemory')) return response(500, {});
+    return response(500, {});
+  };
+
+  const res = await sendMessage({ type: 'LOOKUP', text: 'blorp', context: 'This is a blorp test.' });
+  assert.equal(res.ok, false);
+  assert.equal(res.errorCode, 'LOOKUP_UNAVAILABLE');
+  assert.equal(res.canSaveRaw, true);
+});
+
+test('context containing square brackets like [1] skips bracket injection and does not extract citation number', async () => {
+  reset();
+  const gtxQueries = [];
+  route = async (url) => {
+    if (url.includes('dictionaryapi.dev')) {
+      return response(200, [{ word: 'mitigate', phonetic: '/ˈmɪt.ɪ.ɡeɪt/', meanings: [{ partOfSpeech: 'verb', definitions: [{ definition: 'To make less severe.' }] }] }]);
+    }
+    if (url.includes('translate.googleapis.com/translate_a/single')) {
+      const q = new URL(url).searchParams.get('q');
+      gtxQueries.push(q);
+      if (q === 'mitigate') return response(200, [[['giảm thiểu', 'mitigate']]]);
+      return response(200, [[['[1] Các nhóm dùng cache để giảm thiểu độ trễ.', q]]]);
+    }
+    throw new Error(`Unexpected URL called: ${url}`);
+  };
+
+  const ctx = '[1] Teams use caching to mitigate latency.';
+  const res = await sendMessage({ type: 'LOOKUP', text: 'mitigate', context: ctx });
+  assert.equal(res.ok, true);
+  assert.equal(res.meaningVi, 'giảm thiểu');
+  assert.equal(res.exampleVi, '[1] Các nhóm dùng cache để giảm thiểu độ trễ.');
+  assert.equal(gtxQueries.some((q) => q.includes('[mitigate]')), false);
+});
+
+test('when GTX drops brackets or term is absent from context, falls back to single-word GTX while preserving exampleVi', async () => {
+  reset();
+  route = async (url) => {
+    if (url.includes('dictionaryapi.dev')) {
+      return response(200, [{ word: 'bear', phonetic: '/bɛə/', meanings: [{ partOfSpeech: 'verb', definitions: [{ definition: 'To endure.' }] }] }]);
+    }
+    if (url.includes('translate.googleapis.com/translate_a/single')) {
+      const q = new URL(url).searchParams.get('q');
+      if (q === 'bear') return response(200, [[['chịu đựng', 'bear']]]);
+      // Simulate GTX dropping brackets in output
+      return response(200, [[['Tôi không thể chịu đựng tiếng ồn này.', q]]]);
+    }
+    throw new Error(`Unexpected URL called: ${url}`);
+  };
+
+  const res = await sendMessage({ type: 'LOOKUP', text: 'bear', context: 'I cannot bear this noise.' });
+  assert.equal(res.ok, true);
+  assert.equal(res.meaningVi, 'chịu đựng');
+  assert.equal(res.exampleVi, 'Tôi không thể chịu đựng tiếng ồn này.');
+});
+
+test('inferClientPos treats plural noun after preposition to as noun rather than verb', async () => {
+  reset();
+  route = async (url) => {
+    if (url.includes('dictionaryapi.dev')) {
+      return response(200, [{
+        word: 'bank',
+        phonetic: '/bæŋk/',
+        meanings: [
+          { partOfSpeech: 'verb', definitions: [{ definition: 'To deposit money.' }] },
+          { partOfSpeech: 'noun', definitions: [{ definition: 'A financial institution.' }] },
+        ],
+      }]);
+    }
+    if (url.includes('translate.googleapis.com/translate_a/single')) {
+      return response(200, [[['Quyền truy cập vào [ngân hàng] bị hạn chế.', 'Access to [banks] was restricted.']]]);
+    }
+    throw new Error(`Unexpected URL called: ${url}`);
+  };
+
+  const res = await sendMessage({ type: 'LOOKUP', text: 'banks', context: 'Access to banks was restricted.' });
+  assert.equal(res.ok, true);
+  assert.equal(res.posTag, 'n');
+  assert.equal(res.posLabel, 'Danh từ');
+  assert.equal(res.meaningVi, 'ngân hàng');
 });
