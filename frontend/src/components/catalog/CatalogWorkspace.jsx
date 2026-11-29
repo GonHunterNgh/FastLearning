@@ -96,18 +96,31 @@ export default function CatalogWorkspace({
     });
   }, []);
 
+  // The footer starts below the fold; scroll only after the attribution view commits.
+  useEffect(() => {
+    if (subView !== 'attribution' || typeof window === 'undefined') return;
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    } catch {
+      window.scrollTo(0, 0);
+    }
+    if (document.documentElement) document.documentElement.scrollTop = 0;
+    if (document.body) document.body.scrollTop = 0;
+  }, [subView]);
+
   const switchTab = useCallback((nextTab) => {
     if (isGuest && nextTab === 'my_sets') {
       if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
       return;
     }
+    if (nextTab === subView) return;
     setSubView(nextTab);
     if (nextTab === 'catalog' || nextTab === 'my_sets') {
       saveHomeTab(userId, nextTab);
     }
     const tabParam = nextTab === 'my_sets' ? 'my-sets' : nextTab;
     historyAdapter.navigateToLibrary(false, nextTab, { tab: tabParam });
-  }, [isGuest, onOpenAuth, userId]);
+  }, [isGuest, onOpenAuth, userId, subView]);
 
   // Debounced server search for lemma hits
   useEffect(() => {
@@ -643,7 +656,8 @@ export default function CatalogWorkspace({
       <footer className="catalog-footer">
         <button
           type="button"
-          className="btn btn-ghost btn-sm"
+          className="catalog-footer-link"
+          aria-current={subView === 'attribution' ? 'page' : undefined}
           onClick={() => switchTab('attribution')}
         >
           Nguồn &amp; Giấy phép
