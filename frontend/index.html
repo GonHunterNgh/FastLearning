@@ -36,7 +36,11 @@
               params.get('set_id') ||
               params.get('ext')
             );
-            if (pathname === '/home' && !needsAuthOnHome) {
+            var isPublicGuestRoute =
+              pathname === '/home' ||
+              pathname === '/tu-dien' ||
+              pathname.startsWith('/tu-dien/');
+            if (isPublicGuestRoute && !needsAuthOnHome) {
               return;
             }
             var returnUrl = window.location.pathname + window.location.search;

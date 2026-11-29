@@ -56,4 +56,10 @@ describe('shared/linguistics.js', () => {
     assert.match(bgSrc, /posTag,/);
     assert.match(bgSrc, /posLabel:\s*QF_POS_VI_LABELS\[posTag\]/);
   });
+
+  it('frontend/index.html inline auth guard allows unauthenticated guests on /tu-dien', () => {
+    const htmlSrc = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
+    assert.match(htmlSrc, /pathname === '\/tu-dien'/);
+    assert.match(htmlSrc, /pathname\.startsWith\('\/tu-dien\/'\)/);
+  });
 });
