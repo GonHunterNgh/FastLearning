@@ -81,17 +81,56 @@
 .progress-bar-track {
   width: 100%;
   height: 6px;
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 4px;
+  background: var(--bg-card-hover);
+  border-radius: 999px;
   margin-top: 8px;
   overflow: hidden;
 }
 
 .progress-bar-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--accent-blue), #6c7cff);
-  border-radius: 4px;
+  background: var(--accent-blue);
+  border-radius: 999px;
   transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.secondary-controls-bar.quiet-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px auto 0;
+}
+
+.quiet-control-btn {
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+.quiet-control-btn:hover {
+  background: var(--bg-card-hover);
+  color: var(--text-primary);
+  transform: translateY(-2px);
+}
+
+.quiet-control-btn:active {
+  transform: scale(0.985);
+  transition-duration: 90ms;
+}
+
+.quiet-control-btn.is-active {
+  color: var(--accent-blue);
+  background: var(--accent-blue-light);
 }
 
 .btn-lg {
@@ -455,7 +494,7 @@
 .catalog-preview-card-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-secondary); }
 .catalog-preview-word-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .catalog-preview-word { font-weight: 700; font-size: 15px; color: var(--text-primary); }
-.catalog-pos-pill, .catalog-cefr-pill { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: rgba(66, 85, 255, 0.12); color: var(--accent-blue); }
+.catalog-pos-pill, .catalog-cefr-pill { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(66, 85, 255, 0.12); color: var(--accent-blue); }
 .catalog-ipa-text { font-size: 12px; color: var(--text-secondary); }
 .catalog-preview-def { margin-top: 4px; font-size: 14px; font-weight: 600; color: var(--text-primary); }
 .catalog-preview-example { margin-top: 4px; font-size: 12px; color: var(--text-secondary); display: flex; flex-direction: column; gap: 2px; }

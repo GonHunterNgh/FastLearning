@@ -695,22 +695,24 @@ select:focus {
   gap: 2px;
   background: var(--bg-secondary);
   padding: 4px 6px;
-  border-radius: var(--radius-md);
+  border-radius: 999px;
   border: 1px solid var(--border-color);
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
-/* Wrapper giữ 4 tab chính: desktop hòa vào flex cha (không đổi giao diện),
-   mobile biến thành grid 2x2. */
+/* Keep all four study modes in one segmented row. */
 .mode-tabs-grid {
-  display: contents;
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .mode-tab-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-height: 44px;
   gap: 6px;
   padding: 8px 18px;
   font-size: 14px;
@@ -718,9 +720,10 @@ select:focus {
   color: var(--text-secondary);
   background: transparent;
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
+  border-radius: 999px;
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: transform 150ms ease, background-color 150ms ease, color 150ms ease,
+    border-color 150ms ease, box-shadow 150ms ease;
   user-select: none;
   font-family: inherit;
   white-space: nowrap !important;
@@ -729,6 +732,12 @@ select:focus {
 .mode-tab-btn:hover {
   color: var(--text-primary);
   background: rgba(255, 255, 255, 0.05);
+  transform: translateY(-2px);
+}
+
+.mode-tab-btn:active {
+  transform: scale(0.985);
+  transition-duration: 90ms;
 }
 
 .mode-tab-btn.active {
@@ -762,8 +771,121 @@ select:focus {
   color: #f59e0b;
 }
 
+.card-header-bar {
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.card-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.card-header-actions .btn-icon {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+.card-context-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  max-width: 45%;
+  padding: 4px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-card-hover);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-face .card-footer-hint {
+  flex: 0 0 auto;
+  margin-top: 8px;
+  padding: 4px 0;
+  font-size: 11px;
+  line-height: var(--leading-vi);
+}
+
+.card-example-box.sentence-unit {
+  width: 100%;
+  max-width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  gap: 4px;
+}
+
+.sentence-unit .example-en-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.sentence-unit .example-en-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-style: italic;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.sentence-unit .example-vi {
+  padding: 4px 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: var(--leading-vi) !important;
+  white-space: pre-line;
+}
+
+.sentence-unit .example-vi strong {
+  color: var(--text-secondary);
+  font-style: normal;
+}
+
+.btn-example-audio {
+  display: inline-flex;
+  flex: 0 0 44px;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--accent-blue-light);
+  border-radius: 50%;
+  background: var(--accent-blue-light);
+  color: var(--accent-blue);
+  transition: transform 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+.btn-example-audio:hover {
+  background: var(--accent-blue);
+  color: #ffffff;
+  transform: translateY(-2px);
+}
+
+.btn-example-audio:active {
+  transform: scale(0.985);
+  transition-duration: 90ms;
+}
+
 /* Study Set Title Back Button */
 .study-back-btn {
+  min-width: 40px;
+  min-height: 40px;
   width: 38px;
   height: 38px;
   border-radius: 50%;

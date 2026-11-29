@@ -1,5 +1,4 @@
 import React, { memo } from 'react';
-import { Volume2, VolumeX, Headphones } from 'lucide-react';
 
 /**
  * StudyActionBar.jsx
@@ -22,19 +21,13 @@ function StudyActionBar({
 
   return (
     <div
-      className="secondary-controls-bar"
-      style={{
-        display: 'flex',
-        justifyContent: 'center',
-        gap: 10,
-        marginTop: 10,
-        flexWrap: 'wrap',
-      }}
+      className="secondary-controls-bar quiet-controls-row"
     >
 
       <button
         type="button"
-        className={`btn btn-sm ${autoPlay ? 'btn-primary' : 'btn-secondary'}`}
+        className={`quiet-control-btn ${autoPlay ? 'is-active' : ''}`}
+        aria-pressed={autoPlay}
         onClick={() => {
           const nextVal = !autoPlay;
           setAutoPlay(nextVal);
@@ -47,19 +40,16 @@ function StudyActionBar({
         }}
         title="Tự động phát âm từ vựng khi chuyển sang thẻ mới hoặc lật về tiếng Anh"
       >
-        {autoPlay ? <Volume2 size={14} /> : <VolumeX size={14} />}
         <span>{autoPlay ? 'Tự động phát âm: Đang bật' : 'Tự động phát âm'}</span>
       </button>
 
       {onOpenHandsFree && (
         <button
           type="button"
-          className="btn btn-secondary btn-sm"
+          className="quiet-control-btn"
           onClick={onOpenHandsFree}
           title="Luyện nghe rảnh tay — tự động lướt và phát âm từng từ kèm ví dụ"
-          style={{ display: 'flex', alignItems: 'center', gap: 6 }}
         >
-          <Headphones size={14} />
           <span>Rảnh tay</span>
         </button>
       )}

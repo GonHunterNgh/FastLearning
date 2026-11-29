@@ -295,7 +295,8 @@ export default function CatalogWorkspace({
             className={`catalog-tab-btn ${subView === 'catalog' ? 'active' : ''}`}
             onClick={() => switchTab('catalog')}
           >
-            <span>Kho từ vựng có sẵn</span>
+            <span className="catalog-tab-label-full">Kho từ vựng có sẵn</span>
+            <span className="catalog-tab-label-short" aria-hidden="true">Kho từ</span>
             {manifest?.totalPublishedSets > 0 && (
               <span className="catalog-tab-count">{manifest.totalPublishedSets}</span>
             )}
@@ -308,7 +309,8 @@ export default function CatalogWorkspace({
             className={`catalog-tab-btn ${subView === 'my_sets' ? 'active' : ''}`}
             onClick={() => switchTab('my_sets')}
           >
-            <span>Bộ từ của tôi</span>
+            <span className="catalog-tab-label-full">Bộ từ của tôi</span>
+            <span className="catalog-tab-label-short" aria-hidden="true">Bộ của tôi</span>
             <span className="catalog-tab-count">{sets.length + enrolledSets.length}</span>
           </button>
 
@@ -337,19 +339,21 @@ export default function CatalogWorkspace({
           >
             Nhập Quizlet / Sheet
           </button>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => {
-              if (isGuest) {
-                if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
-                return;
-              }
-              if (libraryHomeProps.onCreateSet) libraryHomeProps.onCreateSet();
-            }}
-          >
-            Tạo bộ từ mới
-          </button>
+          {subView !== 'my_sets' && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                if (isGuest) {
+                  if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
+                  return;
+                }
+                if (libraryHomeProps.onCreateSet) libraryHomeProps.onCreateSet();
+              }}
+            >
+              Tạo bộ từ mới
+            </button>
+          )}
         </div>
       </nav>
 
@@ -378,7 +382,7 @@ export default function CatalogWorkspace({
                   return (
                     <div key={s.id} className="catalog-set-card enrolled">
                       <div className="catalog-card-top">
-                        <span className="catalog-track-badge">{s.cefrBand || s.track}</span>
+                        <span className={s.cefrBand ? `catalog-cefr-pill cefr-${s.cefrBand.charAt(0).toLowerCase()}` : 'catalog-track-badge'}>{s.cefrBand || s.track}</span>
                         <span className="catalog-count-meta">{s.lemmaCount} thẻ</span>
                       </div>
                       <h3 className="catalog-card-title">{s.title}</h3>
@@ -422,7 +426,14 @@ export default function CatalogWorkspace({
           {/* Unified Continue Studying Strip */}
           {enrolledSets.length > 0 && !searchQuery && (
             <section className="catalog-continue-section" aria-label="Học tiếp">
-              <h2 className="catalog-section-title">Học tiếp</h2>
+              <div className="catalog-strip-head">
+                <h2 className="catalog-section-title">Học tiếp</h2>
+                {enrolledSets.length > 4 && (
+                  <button type="button" className="btn btn-ghost btn-sm catalog-view-all" onClick={() => switchTab('my_sets')}>
+                    Xem tất cả ({enrolledSets.length}) →
+                  </button>
+                )}
+              </div>
               <div className="catalog-continue-row">
                 {enrolledSets.slice(0, 4).map((s) => {
                   const pct = s.lemmaCount > 0 ? Math.round((s.learnedCount / s.lemmaCount) * 100) : 0;
@@ -447,10 +458,10 @@ export default function CatalogWorkspace({
 
           {/* Hero & Search */}
           <div className="catalog-hero-bar">
-            <div>
+            <div className="catalog-hero-copy">
               <h1 className="catalog-hero-title">Kho Từ Vựng Có Sẵn</h1>
               <p className="catalog-hero-sub">
-                Chọn bộ từ TOEIC, IELTS, 1000 &amp; 3000 từ thiết yếu và học ngay — lịch ôn ngắt quãng (SRS) tự động đồng bộ xuyên bộ, phân cấp theo khung CEFR (A1–C1).
+                TOEIC, IELTS và từ thiết yếu · CEFR A1–C1
               </p>
             </div>
             <div className="catalog-search-box">
@@ -596,20 +607,20 @@ export default function CatalogWorkspace({
 
           {/* 1000 Essential Topic Grid View OR Standard Set Cards Grid */}
           {selectedTrack === 'essential_1000' && essentialMode === 'topics' ? (
-            <div className="catalog-grid">
-              {essentialTopics.map((tp) => (
-                <article key={tp.id} className="catalog-set-card">
+            <div className="catalog-grid catalog-topic-grid">
+              {essentialTopics.map((tp, index) => (
+                <article key={tp.id} className="catalog-set-card catalog-topic-card">
                   <div className="catalog-card-top">
-                    <span className="catalog-track-badge">1000 Thiết yếu</span>
+                    <span className="catalog-topic-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
                     <span className="catalog-count-meta">
-                      {tp.lemmaCount > 0 ? `${tp.lemmaCount} từ · ${tp.en}` : tp.en}
+                      {tp.lemmaCount > 0 ? `${tp.lemmaCount} từ` : '1000 Thiết yếu'}
                     </span>
                   </div>
                   <h3 className="catalog-card-title">{tp.label}</h3>
-                  <p className="catalog-card-desc">Tổng hợp các từ vựng thuộc chủ đề {tp.label} trong 1.000 từ thông dụng nhất.</p>
+                  <p className="catalog-card-desc">{tp.en}</p>
                   <div className="catalog-card-actions">
-                    <button type="button" className="btn btn-primary btn-sm" onClick={() => handleOpenTopicView(tp)}>
-                      Xem &amp; Học chủ đề
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => handleOpenTopicView(tp)} aria-label={`Xem và học chủ đề ${tp.label}`}>
+                      Xem chủ đề
                     </button>
                   </div>
                 </article>
@@ -632,7 +643,7 @@ export default function CatalogWorkspace({
                 return (
                   <article key={s.id} className={`catalog-set-card ${s.isEnrolled ? 'enrolled' : ''}`}>
                     <div className="catalog-card-top">
-                      <span className="catalog-track-badge">{s.cefrBand || s.track}</span>
+                      <span className={s.cefrBand ? `catalog-cefr-pill cefr-${s.cefrBand.charAt(0).toLowerCase()}` : 'catalog-track-badge'}>{s.cefrBand || s.track}</span>
                       <span className="catalog-count-meta">{s.lemmaCount} thẻ</span>
                     </div>
                     <h3 className="catalog-card-title">{s.title}</h3>

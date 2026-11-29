@@ -285,7 +285,7 @@ export default function LibraryHome({
             {/* Nút xem Tất cả học phần trên Sidebar Desktop */}
             <div
               className={`quizlet-sidebar-item-row ${!activeFolderId ? 'folder-active' : ''}`}
-              style={{ display: 'flex', alignItems: 'center', borderRadius: 8, marginBottom: 4 }}
+              style={{ display: 'flex', alignItems: 'center', borderRadius: 'var(--radius-sm)', marginBottom: 4 }}
             >
               <button
                 type="button"
@@ -339,7 +339,7 @@ export default function LibraryHome({
                 <div
                   key={f.id}
                   className={`quizlet-sidebar-item-row ${isSelected ? 'folder-active' : ''}`}
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderRadius: 8 }}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderRadius: 'var(--radius-sm)' }}
                 >
                   <button
                     type="button"
@@ -524,7 +524,7 @@ export default function LibraryHome({
               onClick={() => setIsCreateMenuOpen((prev) => !prev)}
               title="Tạo bộ từ mới"
               aria-expanded={isCreateMenuOpen}
-              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '10px 22px', borderRadius: 999, fontWeight: 700, fontSize: 14 }}
+              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '10px 22px', borderRadius: 'var(--radius-md)', fontWeight: 700, fontSize: 14 }}
             >
               <span>Tạo bộ từ mới</span>
             </button>
@@ -540,7 +540,7 @@ export default function LibraryHome({
                   zIndex: 60,
                   background: 'var(--bg-card)',
                   border: '1px solid var(--border-color)',
-                  borderRadius: 12,
+                  borderRadius: 'var(--radius-md)',
                   boxShadow: 'var(--shadow-card)',
                   padding: 6,
                   display: 'flex',
@@ -555,7 +555,7 @@ export default function LibraryHome({
                     setIsCreateMenuOpen(false);
                     if (onCreateSet) onCreateSet();
                   }}
-                  style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 8, border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', width: '100%' }}
+                  style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--radius-sm)', border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', width: '100%' }}
                 >
                   <PlusCircle size={18} color="var(--accent-blue)" style={{ flexShrink: 0 }} />
                   <div>
@@ -571,7 +571,7 @@ export default function LibraryHome({
                     setIsCreateMenuOpen(false);
                     if (onOpenCreateVocab) onOpenCreateVocab();
                   }}
-                  style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 8, border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', width: '100%' }}
+                  style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--radius-sm)', border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', width: '100%' }}
                 >
                   <Sparkles size={18} color="#10b981" style={{ flexShrink: 0 }} />
                   <div>
@@ -587,7 +587,7 @@ export default function LibraryHome({
                     setIsCreateMenuOpen(false);
                     if (onOpenImport) onOpenImport();
                   }}
-                  style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 8, border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', width: '100%' }}
+                  style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 'var(--radius-sm)', border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', width: '100%' }}
                 >
                   <FolderPlus size={18} color="#f59e0b" style={{ flexShrink: 0 }} />
                   <div>
@@ -618,7 +618,7 @@ export default function LibraryHome({
               alignItems: 'center',
               gap: 8,
               padding: '10px 20px',
-              borderRadius: 999,
+              borderRadius: 'var(--radius-md)',
               fontWeight: 700,
               fontSize: 14,
               border: '2px solid var(--accent-red, #ff5263)',
@@ -638,7 +638,7 @@ export default function LibraryHome({
           <div style={{
             background: 'var(--bg-card)',
             border: '2px solid var(--accent-red, #ff5263)',
-            borderRadius: 14,
+            borderRadius: 'var(--radius-md)',
             padding: '12px 14px',
             marginBottom: 12,
             boxShadow: '0 4px 16px rgba(255, 82, 99, 0.15)',
@@ -674,7 +674,7 @@ export default function LibraryHome({
                   minWidth: 160,
                   fontSize: 14,
                   height: 38,
-                  borderRadius: 8,
+                  borderRadius: 'var(--radius-sm)',
                   padding: '6px 12px',
                   border: '1.5px solid var(--accent-red, #ff5263)',
                 }}
@@ -686,7 +686,7 @@ export default function LibraryHome({
                   style={{
                     height: 36,
                     padding: '0 14px',
-                    borderRadius: 8,
+                    borderRadius: 'var(--radius-sm)',
                     fontSize: 13,
                     fontWeight: 700,
                     background: 'var(--accent-red, #ff5263)',
@@ -700,7 +700,7 @@ export default function LibraryHome({
                   type="button"
                   className="btn btn-ghost btn-sm"
                   onClick={() => { setIsCreating(false); setNewName(''); }}
-                  style={{ height: 36, padding: '0 10px', borderRadius: 8, fontSize: 13 }}
+                  style={{ height: 36, padding: '0 10px', borderRadius: 'var(--radius-sm)', fontSize: 13 }}
                 >
                   Hủy
                 </button>
