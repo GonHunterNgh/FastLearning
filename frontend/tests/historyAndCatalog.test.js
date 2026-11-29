@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import babelTraverse from '@babel/traverse';
 import historyAdapter, { parseLocationQuery } from '../src/navigation/historyAdapter.js';
 import { readModuleGraph } from './helpers/readSource.js';
 import { parse } from '@babel/parser';
@@ -240,4 +241,160 @@ test('catalog search ignores stale success and failure after filters change and 
   harness.requests[5].reject(new Error('current failure'));
   await new Promise(setImmediate);
   assert.deepEqual(harness.hits, []);
+});
+
+function createCatalogNavigationHarness(t, { legacyScroll = false } = {}) {
+  const previousWindow = globalThis.window;
+  const previousDocument = globalThis.document;
+  historyAdapter._reset();
+  const { historyStack } = mockBrowserLocation('/home?tab=catalog&track=toeic_lesson');
+  historyAdapter.ensureInitialState('catalog');
+  const scrollCalls = [];
+  globalThis.document = { documentElement: { scrollTop: 2400 }, body: { scrollTop: 2400 } };
+  window.scrollTo = (...args) => {
+    scrollCalls.push(args);
+    if (legacyScroll && typeof args[0] === 'object') throw new TypeError('Options unsupported');
+  };
+  const source = fs.readFileSync(path.join(frontendRoot, 'src/components/catalog/CatalogWorkspace.jsx'), 'utf8');
+  const ast = parse(source, { sourceType: 'module', plugins: ['jsx'] });
+  const component = ast.program.body.find((node) => node.type === 'ExportDefaultDeclaration').declaration;
+  const switchTab = component.body.body.flatMap((node) => node.declarations || [])
+    .find((node) => node.id.name === 'switchTab').init;
+  const effects = component.body.body.filter((node) => node.type === 'ExpressionStatement'
+    && node.expression.callee?.name === 'useEffect');
+  const viewEffects = effects.filter((node) => node.expression.arguments[1]?.elements?.some((dep) => dep.name === 'subView'));
+  const subscription = effects.find((node) => source.slice(node.start, node.end).includes('historyAdapter.subscribe'));
+  // Execute trusted repository source only: the production callback/effects, not copied logic or user input.
+  const bindSwitchTab = new Function('subView', 'isGuest', 'onOpenAuth', 'userId', 'setSubView', 'saveHomeTab',
+    'historyAdapter', 'useCallback', `return ${source.slice(switchTab.start, switchTab.end)};`);
+  const flushEffects = new Function('subView', 'useEffect', viewEffects.map((node) => source.slice(node.start, node.end)).join('\n'));
+  let view = 'catalog';
+  let pendingView = view;
+  const setSubView = (next) => { pendingView = next; };
+  const unsubscribe = new Function('historyAdapter', 'setSubView', 'useEffect',
+    `return ${source.slice(subscription.start, subscription.end)}`)(historyAdapter, setSubView, (fn) => fn());
+  const savedTabs = [];
+  let memoizedCallback;
+  let previousDeps;
+  const useCallback = (fn, deps) => {
+    if (!previousDeps || deps.some((dep, i) => !Object.is(dep, previousDeps[i]))) memoizedCallback = fn;
+    previousDeps = deps;
+    return memoizedCallback;
+  };
+  t.after(() => {
+    unsubscribe();
+    historyAdapter._reset();
+    globalThis.window = previousWindow;
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  });
+  return {
+    historyStack, scrollCalls, savedTabs,
+    get view() { return view; },
+    switchTo(next, { isGuest = false, onOpenAuth } = {}) {
+      return bindSwitchTab(view, isGuest, onOpenAuth, 'learner', setSubView,
+        (...args) => savedTabs.push(args), historyAdapter, useCallback)(next);
+    },
+    commit() {
+      if (pendingView === view) return;
+      view = pendingView;
+      flushEffects(view, (fn) => fn());
+    },
+  };
+}
+
+for (const legacyScroll of [false, true]) {
+  test(`catalog footer opens attribution at the top after render${legacyScroll ? ' with legacy scroll fallback' : ''}`, (t) => {
+    const harness = createCatalogNavigationHarness(t, { legacyScroll });
+    harness.switchTo('attribution');
+    assert.equal(harness.view, 'catalog', 'view has not committed yet');
+    assert.deepEqual(harness.scrollCalls, [], 'do not scroll the old catalog before the new view renders');
+    harness.commit();
+    assert.equal(harness.view, 'attribution');
+    assert.deepEqual(harness.scrollCalls[0], [{ top: 0, left: 0, behavior: 'instant' }], 'scroll after committing attribution');
+    if (legacyScroll) assert.deepEqual(harness.scrollCalls[1], [0, 0]);
+    assert.equal(document.documentElement.scrollTop, 0);
+    assert.equal(document.body.scrollTop, 0);
+  });
+}
+
+test('catalog repeated attribution clicks do not grow history or trap Back', (t) => {
+  const harness = createCatalogNavigationHarness(t);
+  harness.switchTo('attribution');
+  harness.commit();
+  const entryCount = harness.historyStack.length;
+  for (let i = 0; i < 3; i += 1) {
+    harness.switchTo('attribution');
+    harness.commit();
+  }
+  assert.equal(harness.historyStack.length, entryCount, 'same active view must not push duplicate history');
+  assert.equal(parseLocationQuery().tab, 'attribution');
+  assert.equal(parseLocationQuery().track, 'toeic_lesson');
+  assert.deepEqual(harness.savedTabs, [], 'attribution must not replace the preferred learning tab');
+  window.history.back();
+  harness.commit();
+  assert.equal(harness.view, 'catalog', 'a single Back returns to the prior learning view');
+  assert.equal(parseLocationQuery().tab, 'catalog');
+});
+
+test('catalog regular tabs preserve query/history and guest my-sets auth routing', (t) => {
+  const harness = createCatalogNavigationHarness(t);
+  harness.switchTo('catalog');
+  harness.commit();
+  assert.equal(harness.historyStack.length, 1, 'reselecting the catalog is also a no-op');
+  harness.switchTo('my_sets');
+  harness.commit();
+  assert.equal(harness.view, 'my_sets');
+  assert.equal(parseLocationQuery().tab, 'my-sets');
+  assert.equal(parseLocationQuery().track, 'toeic_lesson');
+  assert.deepEqual(harness.savedTabs, [['learner', 'my_sets']]);
+  harness.switchTo('catalog');
+  harness.commit();
+  assert.equal(harness.view, 'catalog', 'callback must use the latest subView, not a stale closure');
+  assert.equal(harness.historyStack.length, 3);
+  const authRequests = [];
+  harness.switchTo('my_sets', { isGuest: true, onOpenAuth: (target) => authRequests.push(target) });
+  harness.commit();
+  assert.deepEqual(authRequests, ['/home?tab=my-sets']);
+  assert.equal(harness.view, 'catalog');
+  assert.equal(harness.historyStack.length, 3);
+});
+
+test('Catalog attribution entry is a secondary footer after main content', () => {
+  const traverse = babelTraverse.default;
+  const source = fs.readFileSync(path.join(frontendRoot, 'src/components/catalog/CatalogWorkspace.jsx'), 'utf8');
+  const ast = parse(source, { sourceType: 'module', plugins: ['jsx'] });
+  const entries = [];
+  traverse(ast, {
+    JSXElement(p) {
+      if (p.node.openingElement.name.name === 'button' &&
+          source.slice(p.node.start, p.node.end).includes('Nguồn &amp; Giấy phép')) entries.push(p);
+    },
+  });
+
+  assert.equal(entries.length, 1, 'Keep exactly one attribution entry');
+  const entry = entries[0];
+  const footer = entry.findParent((p) => p.isJSXElement() && p.node.openingElement.name.name === 'footer');
+  assert.ok(footer, 'Attribution entry must be in a secondary footer, not the primary tab row');
+  const workspace = footer.parentPath.node;
+  assert.ok(workspace.openingElement.attributes.some((a) => a.name?.name === 'className' && a.value?.value === 'catalog-workspace'));
+  const contentIndex = workspace.children.findIndex((n) => n.type === 'JSXExpressionContainer' && n.expression.type === 'ConditionalExpression');
+  assert.ok(contentIndex >= 0 && workspace.children.indexOf(footer.node) > contentIndex,
+    'Footer must follow the complete catalog/my-sets/attribution content, not just the top navigation');
+  assert.equal(entry.findParent((p) => p.isJSXElement() && p.node.openingElement.attributes.some((a) => a.name?.name === 'role' && a.value?.value === 'tablist')), null);
+  const attributes = entry.node.openingElement.attributes;
+  assert.ok(!attributes.some((a) => ['role', 'aria-selected'].includes(a.name?.name)),
+    'A footer button must not retain tab-only semantics');
+  const footerClass = attributes.find((a) => a.name?.name === 'className').value.value;
+  assert.equal(footerClass, 'catalog-footer-link', 'Use a dedicated class, outside the global .btn nowrap rule');
+  const current = attributes.find((a) => a.name?.name === 'aria-current');
+  assert.ok(current, 'Footer entry must expose when attribution is the current page');
+  const currentExpression = current.value.expression;
+  // Only evaluate the trusted JSX attribute read from the repository, never user input.
+  const currentFor = new Function('subView', `return ${source.slice(currentExpression.start, currentExpression.end)};`);
+  assert.equal(currentFor('attribution'), 'page');
+  assert.equal(currentFor('catalog'), undefined);
+  assert.equal(currentFor('my_sets'), undefined);
+  assert.match(source.slice(entry.node.start, entry.node.end), /onClick=\{\(\) => switchTab\('attribution'\)\}/,
+    'Preserve attribution navigation and query/history behavior');
 });
