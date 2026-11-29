@@ -788,7 +788,8 @@ async def _translate_context_gtx(term: str, context: str) -> Tuple[str, str, boo
         return vi, "", ok
 
     pattern = re.compile(rf"\b({re.escape(clean_t)})\b", re.IGNORECASE)
-    if not pattern.search(clean_ctx):
+    # Avoid bracket collision when context already contains '[' or ']' (e.g. Wikipedia [1], [Note])
+    if "[" in clean_ctx or "]" in clean_ctx or not pattern.search(clean_ctx):
         (word_vi, ok1), (ex_vi, _) = await asyncio.gather(
             _translate_gtx(clean_t),
             _translate_gtx(clean_ctx),
