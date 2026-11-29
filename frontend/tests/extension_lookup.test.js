@@ -176,13 +176,13 @@ test('expired degraded cache retries dictionary', async () => {
   assert.ok(requests.length > 0);
 });
 
-test('context lookup calls backend lookup-context first and isolates qfWordCache per context', async () => {
+test('context lookup falls back to backend lookup-context when GTX unavailable and isolates qfWordCache per context', async () => {
   reset();
   data.qfToken = 'ext-jwt';
-  const calls = [];
+  const backendCalls = [];
   route = async (url, opts) => {
-    calls.push({ url, opts });
     if (url.endsWith('/api/extension/lookup-context')) {
+      backendCalls.push({ url, opts });
       const body = JSON.parse(opts.body);
       if (body.context.includes('river')) {
         return response(200, {
@@ -207,19 +207,19 @@ test('context lookup calls backend lookup-context first and isolates qfWordCache
   const resRiver = await sendMessage({ type: 'LOOKUP', text: 'bank', context: 'We sat on the river bank.' });
   assert.equal(resRiver.ok, true);
   assert.equal(resRiver.meaningVi, 'Bờ sông');
-  assert.equal(calls[0].opts.headers.Authorization, 'Bearer ext-jwt');
+  assert.equal(backendCalls[0].opts.headers.Authorization, 'Bearer ext-jwt');
 
   // Different context must NOT reuse river bank cache
   const resMoney = await sendMessage({ type: 'LOOKUP', text: 'bank', context: 'She opened a bank account.' });
   assert.equal(resMoney.ok, true);
   assert.equal(resMoney.meaningVi, 'Ngân hàng');
-  assert.equal(calls.length, 2);
+  assert.equal(backendCalls.length, 2);
 
   // Same river context hits context-specific cache
   const resRiverCached = await sendMessage({ type: 'LOOKUP', text: 'bank', context: 'We sat on the river bank.' });
   assert.equal(resRiverCached.fromCache, true);
   assert.equal(resRiverCached.meaningVi, 'Bờ sông');
-  assert.equal(calls.length, 2);
+  assert.equal(backendCalls.length, 2);
 
   // Plain word lookup without context uses 'w:bank' key (not polluted by context entries)
   assert.equal(data.qfWordCache['w:bank'], undefined);
@@ -463,4 +463,54 @@ test('2-word phrase outage preserves canSaveRaw when MyMemory fails and returns 
   assert.equal(phraseRes.ok, true);
   assert.equal(phraseRes.mode, 'phrase');
   assert.equal(phraseRes.translation, 'bước nhảy vọt');
+});
+
+test('GTX [word] context-bracket parallel lookup returns context meaningVi and exampleVi in 1 round-trip', async () => {
+  reset();
+  route = async (url) => {
+    if (url.includes('translate.googleapis.com/translate_a/single')) {
+      assert.match(decodeURIComponent(url), /\[run\]/i);
+      return response(200, [[['Cô ấy sẽ [điều hành] bộ phận tiếp thị.', 'She will [run] the marketing department.']]]);
+    }
+    if (url.includes('dictionaryapi.dev')) {
+      return response(200, [{
+        word: 'run',
+        phonetic: '/rʌn/',
+        meanings: [{ partOfSpeech: 'verb', definitions: [{ definition: 'To control or manage.' }] }],
+      }]);
+    }
+    throw new Error(`Unexpected URL called: ${url}`);
+  };
+
+  const res = await sendMessage({ type: 'LOOKUP', text: 'run', context: 'She will run the marketing department.' });
+  assert.equal(res.ok, true);
+  assert.equal(res.meaningVi, 'điều hành');
+  assert.equal(res.example, 'She will run the marketing department.');
+  assert.equal(res.exampleVi, 'Cô ấy sẽ điều hành bộ phận tiếp thị.');
+  assert.equal(res.ipa, '/rʌn/');
+  assert.equal(res.posTag, 'v');
+  assert.equal(requests.some((u) => u.includes('/api/extension/lookup-context')), false);
+});
+
+test('popup lookup without context runs GTX and DictAPI in parallel without MyMemory', async () => {
+  reset();
+  route = async (url) => {
+    if (url.includes('translate.googleapis.com/translate_a/single')) {
+      return response(200, [[['ngân hàng', 'bank']]]);
+    }
+    if (url.includes('dictionaryapi.dev')) {
+      return response(200, [{
+        word: 'bank',
+        phonetic: '/bæŋk/',
+        meanings: [{ partOfSpeech: 'noun', definitions: [{ definition: 'A financial institution.' }] }],
+      }]);
+    }
+    throw new Error(`Unexpected URL called: ${url}`);
+  };
+
+  const res = await send('bank');
+  assert.equal(res.ok, true);
+  assert.equal(res.meaningVi, 'ngân hàng');
+  assert.equal(res.ipa, '/bæŋk/');
+  assert.equal(requests.some((u) => u.includes('mymemory')), false);
 });

@@ -21,6 +21,7 @@ from services.tts_service import get_shared_http_client
 WIKTIONARY_API_BASE = "https://vi.wiktionary.org/w/api.php"
 DICTIONARY_API_BASE = "https://api.dictionaryapi.dev/api/v2/entries/en"
 MYMEMORY_API_BASE = "https://api.mymemory.translated.net/get"
+GTX_API_BASE = "https://translate.googleapis.com/translate_a/single"
 LOOKUP_TIMEOUT_SECONDS = 5.0
 _CACHE_CAPACITY = 1024
 
@@ -242,7 +243,7 @@ _PUNCT_STRIP_RE = re.compile(r'^[“”"\'‘’.,!?;:()\[\]{}]+|[“”"\'‘�
 _STUB_DEF_RE = re.compile(
     r"^(?:"
     r"(?:simple\s+)?(?:past\s+tense(?:\s+and\s+past\s+participle)?|past\s+participle|present\s+participle|plural|comparative|superlative|third[- ]person\s+singular[^.]*?)\s+(?:form\s+)?of\s+\S+"
-    r"|(?:số\s+nhiều|dạng\s+quá\s+khứ|quá\s+khứ\s+phân\s+từ|phân\s+từ\s+hiện\s+tại|dạng\s+so\s+sánh)\s+của\s+\S+"
+    r"|(?:dạng\s+)?(?:số\s+nhiều|quá\s+khứ(?:\s+đơn)?|quá\s+khứ\s+phân\s+từ|phân\s+từ\s+hiện\s+tại(?:\s+và\s+danh\s+động\s+từ(?:\s*\([^)]*\))?)?|danh\s+động\s+từ(?:\s*\([^)]*\))?|so\s+sánh(?:\s+hơn|\s+nhất)?)\s+của\s+\S+"
     r")\.?$",
     re.IGNORECASE,
 )
@@ -408,6 +409,8 @@ def infer_pos_from_context(term: str, context: str = "") -> str:
                 return "v"
 
             # 3. Modals / auxiliaries / infinitive "to" / plural subject pronouns -> v
+            if prev1 == "to" and clean_term.endswith("s") and not clean_term.endswith(("ss", "us", "is", "ous")) and len(clean_term) > 3:
+                return "n"
             if prev1 in _VERB_MARKERS and not is_strong_noun:
                 return "v"
             if prev1 in _SUBJECT_PRONOUNS_BASE_VERB and not is_strong_noun and not is_strong_adj:
@@ -746,6 +749,69 @@ async def _fetch_dictionaryapi(term: str) -> Tuple[str, str, List[Dict[str, Any]
         return "", "", [], True
 
 
+async def _translate_gtx(text: str) -> Tuple[str, bool]:
+    """Translate English text to Vietnamese via keyless Google Translate GTX endpoint."""
+    clean = " ".join(str(text or "").split()).strip()
+    if not clean:
+        return "", True
+    url = (
+        f"{GTX_API_BASE}?client=gtx&sl=en&tl=vi&dt=t"
+        f"&q={urllib.parse.quote(clean[:500], safe='')}"
+    )
+    try:
+        resp = await get_shared_http_client().get(url, timeout=LOOKUP_TIMEOUT_SECONDS)
+        if resp.status_code != 200:
+            return "", False
+        data = resp.json()
+        if not isinstance(data, list) or not data or not isinstance(data[0], list):
+            return "", False
+        translated = "".join(
+            seg[0] for seg in data[0] if isinstance(seg, list) and seg and isinstance(seg[0], str)
+        ).strip()
+        if not translated:
+            return "", False
+        return translated, True
+    except Exception:
+        return "", False
+
+
+async def _translate_context_gtx(term: str, context: str) -> Tuple[str, str, bool]:
+    """Context-aware GTX translation using [word] bracket extraction.
+    Returns (meaning_vi, example_vi, ok).
+    """
+    clean_t = clean_lookup_term(term)
+    clean_ctx = " ".join(str(context or "").split()).strip()
+    if not clean_t:
+        return "", "", False
+    if not clean_ctx:
+        vi, ok = await _translate_gtx(clean_t)
+        return vi, "", ok
+
+    pattern = re.compile(rf"\b({re.escape(clean_t)})\b", re.IGNORECASE)
+    if not pattern.search(clean_ctx):
+        (word_vi, ok1), (ex_vi, _) = await asyncio.gather(
+            _translate_gtx(clean_t),
+            _translate_gtx(clean_ctx),
+        )
+        return word_vi, ex_vi, ok1
+
+    marked = pattern.sub(r"[\1]", clean_ctx, count=1)
+    out, ok = await _translate_gtx(marked)
+    if not ok or not out:
+        return "", "", False
+
+    match = re.search(r"\[([^\]]+)\]", out)
+    example_vi = re.sub(r"\[([^\]]+)\]", r"\1", out).strip()
+    extracted = match.group(1).strip() if match else ""
+    if extracted and extracted.lower() != clean_t.lower():
+        return extracted, example_vi, True
+
+    fallback_vi, fb_ok = await _translate_gtx(clean_t)
+    if fallback_vi and fallback_vi.lower() != clean_t.lower():
+        return fallback_vi, example_vi, fb_ok
+    return extracted or fallback_vi, example_vi, ok or fb_ok
+
+
 async def _translate_mymemory(text: str) -> Tuple[str, bool]:
     """Translate short English text to Vietnamese via free MyMemory API. Returns (text, ok)."""
     clean = " ".join(str(text or "").split()).strip()
@@ -818,6 +884,9 @@ async def lookup_word_with_context(raw_term: str, context: str = "") -> Dict[str
     candidates = lemma_candidates(clean_term)[:3]
     found_lemma = candidates[0] if candidates else clean_term.lower()
 
+    # Launch keyless Google GTX context-bracket translation concurrently with dictionary lookups
+    gtx_task = asyncio.create_task(_translate_context_gtx(clean_term, clean_context))
+
     wiki_senses: List[Dict[str, Any]] = []
     dict_senses: List[Dict[str, Any]] = []
     wiki_ipa = ""
@@ -863,6 +932,9 @@ async def lookup_word_with_context(raw_term: str, context: str = "") -> Dict[str
     if not wiki_senses and not dict_senses and first_raw_fallback:
         wiki_senses, dict_senses, wiki_ipa, dict_ipa, audio_url, found_lemma = first_raw_fallback
 
+    gtx_vi, gtx_ex_vi, gtx_ok = await gtx_task
+    has_strong_gtx = bool(gtx_ok and gtx_vi and gtx_vi.lower() != clean_term.lower())
+
     best_wiki, best_wiki_score = _pick_best_sense(wiki_senses, inferred_pos, clean_context, clean_term)
     best_dict, best_dict_score = _pick_best_sense(dict_senses, inferred_pos, clean_context, clean_term)
 
@@ -878,7 +950,23 @@ async def lookup_word_with_context(raw_term: str, context: str = "") -> Dict[str
         found_lemma = clean_term
     trans_ok = True
 
-    if best_wiki and (best_dict is None or best_wiki_score >= best_dict_score):
+    if has_strong_gtx:
+        meaning_vi = gtx_vi
+        example_vi = gtx_ex_vi
+        if clean_context and gtx_ex_vi:
+            example = clean_context
+        primary_sense = best_dict or best_wiki
+        if primary_sense:
+            pos_tag = inferred_pos or primary_sense.get("pos") or pos_tag
+            pos_label = POS_LABELS.get(pos_tag, "") or primary_sense.get("posLabel") or pos_label
+            if best_dict:
+                definition_en = str(best_dict.get("definitionEn") or "")
+                synonyms = list(best_dict.get("synonyms") or [])
+                if not example:
+                    example = str(best_dict.get("example") or "")
+            elif best_wiki and not example:
+                example = str(best_wiki.get("example") or "")
+    elif best_wiki and (best_dict is None or best_wiki_score >= best_dict_score):
         # Vietnamese Wiktionary sense won or tied at top score
         pos_tag = best_wiki.get("pos") or pos_tag
         pos_label = best_wiki.get("posLabel") or POS_LABELS.get(pos_tag, "")

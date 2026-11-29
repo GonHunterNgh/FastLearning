@@ -552,3 +552,41 @@ async def test_dict_unavailable_keeps_clean_term_as_found_lemma():
         assert res["lemma"] == "running"
         assert res["meaningVi"] == "đang chạy"
         assert res["dictionaryUnavailable"] is True
+
+
+@pytest.mark.asyncio
+async def test_gtx_context_bracket_extracts_meaning_and_example_vi():
+    dict_payload = [
+        {
+            "word": "run",
+            "phonetic": "/rʌn/",
+            "meanings": [{"partOfSpeech": "verb", "definitions": [{"definition": "To control or manage."}]}],
+        }
+    ]
+
+    async def fake_get(url, **kwargs):
+        if "translate.googleapis.com" in url:
+            assert "%5Brun%5D" in url or "[run]" in url
+            return _mock_response(200, [[["Cô ấy sẽ [điều hành] bộ phận tiếp thị.", "She will [run] the marketing department."]]])
+        if "dictionaryapi.dev" in url:
+            return _mock_response(200, dict_payload)
+        return _mock_response(404)
+
+    with patch("services.context_lookup_service.get_shared_http_client") as mock_client:
+        mock_http = MagicMock()
+        mock_http.get = AsyncMock(side_effect=fake_get)
+        mock_client.return_value = mock_http
+
+        res = await cls.lookup_word_with_context("run", "She will run the marketing department.")
+        assert res["ok"] is True
+        assert res["meaningVi"] == "điều hành"
+        assert res["example"] == "She will run the marketing department."
+        assert res["exampleVi"] == "Cô ấy sẽ điều hành bộ phận tiếp thị."
+        assert res["posTag"] == "v"
+        assert res["ipa"] == "/rʌn/"
+
+
+def test_stub_regex_strips_vietnamese_gerund_stub_and_to_plural_noun_pos():
+    assert cls._is_stub_sense({"meaningVi": "Dạng phân từ hiện tại và danh động từ (gerund) của acquire"}) is True
+    assert cls._is_stub_sense({"meaningVi": "Dạng phân từ hiện tại và danh động từ (gerund) của mitigate."}) is True
+    assert cls.infer_pos_from_context("microservices", "We migrated the monolith to microservices.") == "n"
