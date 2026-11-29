@@ -176,7 +176,7 @@ def build_dict_enrich_prompt(batch: List[Dict[str, Any]], wave: int) -> str:
         "- Stay strictly aligned with the given `pos` and `meaning_vi`.\n"
         "- If `needs_example` is true, provide natural `example_en` (7-16 words containing the target word) and `example_vi` (natural Vietnamese).\n"
         "- `collocations`: 2-4 high-frequency natural collocations (English strings).\n"
-        "- `word_family`: 1-4 morphological family words (English strings, e.g. 'acquisition', 'acquired').\n"
+        "- `word_family`: 0-4 morphological family words (English strings, e.g. 'acquisition', 'acquired'; NEVER repeat the target word itself; empty list [] if none).\n"
         "- `synonyms`: 1-4 sense-aligned English synonyms (NEVER include the target word itself).\n"
         "- `antonyms`: 0-3 sense-aligned English antonyms (empty list [] if none).\n"
         "- `confusables`: 0-2 commonly confused words as objects [{\"word\": \"...\", \"note_vi\": \"ngắn gọn phân biệt\"}].\n"
@@ -222,10 +222,12 @@ def apply_enrichment_to_record(
                 for x in incoming
                 if isinstance(x, str) and x.strip() and not contains_cjk(x)
             ]
-            if list_field in ("synonyms", "antonyms"):
+            if list_field in ("word_family", "synonyms", "antonyms"):
                 cleaned = [x for x in cleaned if x.lower() != word_low]
             if cleaned:
                 merged[list_field] = list(dict.fromkeys(cleaned))[:6]
+            elif list_field in ("synonyms", "antonyms") and merged.get(list_field) is None:
+                merged[list_field] = []
 
     conf = enriched.get("confusables")
     if isinstance(conf, list):
