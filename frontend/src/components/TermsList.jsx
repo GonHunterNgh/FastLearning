@@ -1155,28 +1155,22 @@ function TermsList({
           const rowIpa = sanitizeDisplayIpa(card.ipa || parsedDef.ipa || '', displayWord);
           const srsSummary = getCardSrsSummary(card);
           return (
-            <div key={card.id} className={`term-card-row ${searchQuery.trim() ? 'is-searching' : ''}`}>
+            <div key={card.id} className={`term-card-row term-card-read ${searchQuery.trim() ? 'is-searching' : ''}`}>
               {/* Left: Term + POS + IPA + Audio */}
               <div className="term-col-left">
-                {card.imageUrl && (
-                  <img
-                    src={card.imageUrl}
-                    alt=""
-                    className="term-row-thumb"
-                    onError={(e) => { e.target.style.display = 'none'; }}
-                  />
-                )}
                 <div className="term-word-header">
                   <button
+                    type="button"
                     className={`btn btn-icon btn-audio ${playingId === card.id ? 'playing' : ''}`}
                     style={{ width: 34, height: 34, flexShrink: 0 }}
-                    onClick={() => handlePlayWord(card.id, displayWord)}
+                    onClick={(e) => { e.stopPropagation(); handlePlayWord(card.id, displayWord); }}
+                    onTouchStart={(e) => e.stopPropagation()}
                     title="Phát âm từ vựng"
                   >
                     <Volume2 size={16} />
                   </button>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span className="term-word-title">{displayWord}</span>
+                  <div className="term-word-label">
+                    <span className="term-word-title" title={displayWord}>{displayWord}</span>
                     {displayPos && (
                       <span className="pos-pill-badge" style={{ padding: '2px 8px', fontSize: 11 }}>
                         <span className="pos-tag">({displayPos.tag})</span>
@@ -1186,32 +1180,42 @@ function TermsList({
                   </div>
                 </div>
 
-                {rowIpa ? (
-                  <span className="term-ipa-badge">{rowIpa}</span>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn-create-ipa-small"
-                    style={{ marginTop: 4 }}
-                    onClick={(e) => handleCreateIpa(card, e)}
-                    disabled={loadingIpaId === card.id}
-                    title="Tạo cách đọc cho từ này"
-                  >
-                    <Sparkles size={11} />
-                    <span>{loadingIpaId === card.id ? 'Đang tạo...' : '+ Thêm cách đọc'}</span>
-                  </button>
-                )}
-
-                <span className="term-srs-line">
-                  {srsSummary.isNew
-                    ? 'Từ mới • Chưa học'
-                    : `Stage ${srsSummary.stage}${srsSummary.dueShort ? ` • Ôn tiếp: ${srsSummary.dueShort}` : ''}`}
-                </span>
+                <div className="term-row-meta">
+                  {rowIpa ? (
+                    <span className="term-ipa-badge">{rowIpa}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-create-ipa-small"
+                      onClick={(e) => handleCreateIpa(card, e)}
+                      onTouchStart={(e) => e.stopPropagation()}
+                      disabled={loadingIpaId === card.id}
+                      title="Tạo cách đọc cho từ này"
+                    >
+                      <Sparkles size={11} />
+                      <span>{loadingIpaId === card.id ? 'Đang tạo...' : '+ Thêm cách đọc'}</span>
+                    </button>
+                  )}
+                  <span className="term-meta-separator" aria-hidden="true">·</span>
+                  <span className="term-srs-line">
+                    {srsSummary.isNew
+                      ? 'Từ mới • Chưa học'
+                      : `Stage ${srsSummary.stage}${srsSummary.dueShort ? ` • Ôn tiếp: ${srsSummary.dueShort}` : ''}`}
+                  </span>
+                </div>
 
               </div>
 
             {/* Mid: Definition + Example (Exact 1 instance) */}
             <div className="term-col-mid">
+              {card.imageUrl && (
+                <img
+                  src={card.imageUrl}
+                  alt=""
+                  className="term-row-thumb"
+                  onError={(e) => { e.target.style.display = 'none'; }}
+                />
+              )}
               <div className="term-definition">
                 {displayDef}
                 {parsedDef.pos && !parsed.pos && (
@@ -1222,26 +1226,29 @@ function TermsList({
                 )}
               </div>
               {displayExample ? (
-                <div className="term-example-small" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <span>"{displayExample}"</span>
+                <div className="term-example-unit">
+                  <div className="term-example-en-row">
+                  <span className="term-example-en">"{displayExample}"</span>
                   <button
                     type="button"
-                    className="btn btn-icon btn-ghost"
-                    style={{ padding: 2, width: 22, height: 22, minWidth: 22, borderRadius: '50%', color: '#7282ff' }}
-                    onClick={() => handlePlayWord(card.id, displayExample)}
+                    className="btn-example-audio"
+                    onClick={(e) => { e.stopPropagation(); handlePlayWord(card.id, displayExample); }}
+                    onTouchStart={(e) => e.stopPropagation()}
                     title="Nghe đọc câu ví dụ"
                   >
                     <Volume2 size={13} />
                   </button>
+                  </div>
+                  <div className="term-example-vi">
                   {displayExampleVi ? (
-                    <span style={{ color: 'var(--text-secondary)' }}> — {displayExampleVi}</span>
+                    displayExampleVi
                   ) : (
                     <button
                       type="button"
                       className="btn-translate-example"
-                      onClick={() => handleTranslateRowExample(card, displayExample)}
+                      onClick={(e) => { e.stopPropagation(); handleTranslateRowExample(card, displayExample); }}
+                      onTouchStart={(e) => e.stopPropagation()}
                       disabled={translatingCardId === card.id}
-                      style={{ marginLeft: 4 }}
                       title="Dịch câu ví dụ sang tiếng Việt"
                     >
                       {translatingCardId === card.id ? (
@@ -1257,24 +1264,14 @@ function TermsList({
                       )}
                     </button>
                   )}
+                  </div>
                 </div>
               ) : (
                 <button
                   type="button"
-                  onClick={() => handleStartEdit(card)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    fontSize: 11,
-                    color: '#7282ff',
-                    background: 'rgba(66, 85, 255, 0.08)',
-                    border: '1px dashed rgba(66, 85, 255, 0.3)',
-                    borderRadius: 6,
-                    padding: '2px 8px',
-                    marginTop: 4,
-                    cursor: 'pointer',
-                  }}
+                  className="term-add-example"
+                  onClick={(e) => { e.stopPropagation(); handleStartEdit(card); }}
+                  onTouchStart={(e) => e.stopPropagation()}
                   title="Thêm câu ví dụ tiếng Anh cho từ này"
                 >
                   <Plus size={11} /> + Thêm câu ví dụ
@@ -1287,23 +1284,28 @@ function TermsList({
               <button
                 type="button"
                 className="btn btn-icon btn-ghost"
-                onClick={() => handleStartEdit(card)}
+                onClick={(e) => { e.stopPropagation(); handleStartEdit(card); }}
+                onTouchStart={(e) => e.stopPropagation()}
                 title="Chỉnh sửa từ vựng và câu ví dụ"
               >
                 <Edit2 size={16} />
               </button>
 
               <button
+                type="button"
                 className={`btn btn-icon btn-star ${card.isStarred ? 'starred' : ''}`}
-                onClick={() => onToggleStar(card.id)}
+                onClick={(e) => { e.stopPropagation(); onToggleStar(card.id); }}
+                onTouchStart={(e) => e.stopPropagation()}
                 title={card.isStarred ? 'Bỏ sao' : 'Gắn sao từ khó'}
               >
                 <Star size={18} fill={card.isStarred ? 'currentColor' : 'none'} />
               </button>
 
               <button
+                type="button"
                 className="btn btn-icon btn-ghost"
                 onClick={(e) => { e.stopPropagation(); handleDeleteCardClick(card); }}
+                onTouchStart={(e) => e.stopPropagation()}
                 title="Xóa từ"
               >
                 <Trash2 size={18} />

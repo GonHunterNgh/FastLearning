@@ -81,6 +81,7 @@
 }
 
 :root {
+  --leading-vi: 1.5;
   --bg-primary: #0a092d;
   --bg-secondary: #131738;
   --bg-main: var(--bg-primary);
@@ -90,10 +91,14 @@
   --accent-blue: #4255ff;
   --accent-blue-hover: #3142e6;
   --accent-blue-light: rgba(66, 85, 255, 0.15);
+  --accent-interactive-text: #a8bcff;
   --accent-star: #ffcd1f;
   --accent-star-hover: #f5c107;
   --accent-green: #23b26d;
   --accent-red: #ff5263;
+  --green-soft: rgba(35, 178, 109, 0.16);
+  --amber-soft: rgba(255, 205, 31, 0.16);
+  --red-soft: rgba(255, 82, 99, 0.16);
   --text-primary: #ffffff;
   --text-secondary: #a6afcc;
   --text-muted: #6b7280;
@@ -104,13 +109,15 @@
   --bg-elevated: #1e2448;
   --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.35);
   --shadow-pop: 0 12px 32px rgba(66, 85, 255, 0.25);
+  --shadow-primary-hover: 0 4px 14px rgba(66, 85, 255, 0.4);
   --radius-lg: 16px;
-  --radius-md: 10px;
-  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-sm: 8px;
   --font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
 [data-theme="light"] {
+  --leading-vi: 1.5;
   --bg-primary: #f6f7f9;
   --bg-secondary: #ffffff;
   --bg-main: #f6f7f9;
@@ -120,6 +127,7 @@
   --accent-blue: #c0392b;
   --accent-blue-hover: #96281b;
   --accent-blue-light: rgba(192, 57, 43, 0.08);
+  --accent-interactive-text: var(--accent-blue);
   --accent-star: #b7791f;
   --accent-star-hover: #975a16;
   --accent-green: #1e8449;
@@ -134,6 +142,7 @@
   --bg-elevated: #ffffff;
   --shadow-card: 0 4px 22px rgba(0, 0, 0, 0.05);
   --shadow-pop: 0 10px 28px rgba(192, 57, 43, 0.16);
+  --shadow-primary-hover: 0 4px 14px rgba(192, 57, 43, 0.25);
 
   /* Semantic Direct Tokens */
   --red: #c0392b;
@@ -155,7 +164,7 @@
 [data-theme="light"] .card-face {
   background: #ffffff;
   border: 1px solid var(--border-color);
-  border-radius: 20px;
+  border-radius: var(--radius-lg);
   box-shadow: 0 4px 16px -2px rgba(26, 42, 58, 0.06), 0 2px 6px -1px rgba(26, 42, 58, 0.04);
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -256,7 +265,7 @@
 [data-theme="light"] .quizlet-action-round-btn:hover:not(:disabled) {
   background: #f8fafc;
   color: #0f172a;
-  border-color: var(--accent-blue, #3b82f6);
+  border-color: var(--accent-blue);
 }
 
 [data-theme="light"] .term-ipa-badge {
@@ -312,7 +321,7 @@
 [data-theme="light"] .mode-tabs-container {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 14px;
+  border-radius: 999px;
   padding: 5px;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -322,9 +331,8 @@
 [data-theme="light"] .mode-tab-btn {
   color: var(--text-secondary);
   font-weight: 700;
-  border-radius: 10px;
+  border-radius: 999px;
   padding: 8px 14px;
-  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 [data-theme="light"] .mode-tab-btn:hover {
@@ -412,13 +420,13 @@
 [data-theme="light"] .progress-bar-track,
 [data-theme="light"] .learn-progress-track {
   background: #eceff3;
-  height: 4px;
+  height: 6px;
   border-radius: 99px;
 }
 
 [data-theme="light"] .progress-bar-fill,
 [data-theme="light"] .learn-progress-fill {
-  background: var(--accent-red) !important;
+  background: var(--accent-blue) !important;
   border-radius: 99px;
 }
 
@@ -606,10 +614,20 @@ body {
   border-radius: var(--radius-md);
   border: none;
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: transform 150ms ease, background-color 150ms ease, color 150ms ease,
+    border-color 150ms ease, box-shadow 150ms ease;
   user-select: none;
   font-family: inherit;
   white-space: nowrap !important;
+}
+
+.btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.985);
+  transition-duration: 90ms;
 }
 
 .btn-primary {
@@ -618,11 +636,12 @@ body {
 }
 .btn-primary:hover {
   background: var(--accent-blue-hover);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 14px rgba(66, 85, 255, 0.4);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-primary-hover);
 }
 .btn-primary:active {
-  transform: translateY(0);
+  transform: scale(0.985);
+  transition-duration: 90ms;
 }
 
 .btn-secondary {
@@ -654,10 +673,11 @@ body {
 .btn-icon:hover {
   background: rgba(255, 255, 255, 0.12);
   color: var(--text-primary);
-  transform: scale(1.08);
+  transform: translateY(-2px);
 }
 .btn-icon:active {
-  transform: scale(0.96);
+  transform: scale(0.985);
+  transition-duration: 90ms;
 }
 
 .btn-star {
@@ -673,16 +693,21 @@ body {
 
 /* Audio Speaker Button */
 .btn-audio {
-  background: rgba(66, 85, 255, 0.12);
-  color: #7282ff;
-  border: 1px solid rgba(66, 85, 255, 0.3);
-  transition: all 0.2s ease;
+  background: var(--accent-blue-light);
+  color: var(--accent-interactive-text);
+  border: 1px solid var(--accent-blue-light);
+  transition: transform 150ms ease, background-color 150ms ease, color 150ms ease,
+    border-color 150ms ease, box-shadow 150ms ease;
 }
 .btn-audio:hover {
   background: var(--accent-blue);
   color: #ffffff;
-  transform: scale(1.08);
-  box-shadow: 0 0 16px rgba(66, 85, 255, 0.5);
+  transform: translateY(-2px);
+  box-shadow: 0 0 12px var(--accent-blue-light);
+}
+.btn-audio:active {
+  transform: scale(0.985);
+  transition-duration: 90ms;
 }
 .btn-audio.playing {
   background: var(--accent-blue);
@@ -690,9 +715,21 @@ body {
   animation: pulseAudio 1s infinite alternate;
 }
 
+[data-theme="light"] .btn-audio {
+  background: var(--accent-blue-light);
+  color: var(--accent-blue);
+  border-color: var(--accent-blue-light);
+}
+
+[data-theme="light"] .btn-audio:hover,
+[data-theme="light"] .btn-audio.playing {
+  background: var(--accent-blue);
+  color: #ffffff;
+}
+
 @keyframes pulseAudio {
-  0% { transform: scale(1); box-shadow: 0 0 8px rgba(66, 85, 255, 0.4); }
-  100% { transform: scale(1.1); box-shadow: 0 0 20px rgba(66, 85, 255, 0.8); }
+  0% { transform: scale(1); box-shadow: 0 0 8px var(--accent-blue-light); }
+  100% { transform: scale(1.04); box-shadow: 0 0 14px var(--accent-blue-light); }
 }
 
 /* Header */
