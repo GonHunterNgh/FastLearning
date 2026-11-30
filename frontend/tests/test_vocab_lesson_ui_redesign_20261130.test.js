@@ -197,8 +197,61 @@ test('Dark: interactive text uses a separate accessible foreground without chang
   assert.equal(declaration(theme, ':root', '--accent-interactive-text'), '#a8bcff');
   assert.equal(declaration(theme, '[data-theme="light"]', '--accent-interactive-text'), 'var(--accent-blue)');
   assert.equal(declaration(theme, ':root', '--accent-blue'), '#4255ff');
-  for (const [css, selector] of [[theme, '.btn-audio'], [study, '.btn-example-audio'], [base, '.term-card-read .btn-create-ipa-small'], [base, '.term-example-vi .btn-translate-example'], [srs, '.btn-translate-example']]) {
+  for (const [css, selector] of [
+    [theme, '.btn-audio'],
+    [study, '.btn-example-audio'],
+    [base, '.term-card-read .btn-create-ipa-small'],
+    [base, '.term-example-vi .btn-translate-example'],
+    [srs, '.btn-translate-example'],
+    [controls, '.quiet-control-btn.is-active'],
+    [library, '.catalog-view-all'],
+  ]) {
     assert.equal(declaration(css, selector, 'color'), 'var(--accent-interactive-text)', selector);
+  }
+});
+
+test('Light & Dark: quiet-control-btn.is-active and catalog-view-all meet >=4.5:1 AA contrast across normal/hover/active', () => {
+  const rgb = (hex) => hex.slice(1).match(/../g).map((channel) => Number.parseInt(channel, 16));
+  const parseRgba = (expr) => expr.match(/[\d.]+/g).map(Number);
+  const luminance = (channels) => channels.reduce((sum, channel, index) => {
+    const value = channel / 255;
+    const linear = value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    return sum + linear * [0.2126, 0.7152, 0.0722][index];
+  }, 0);
+  const ratio = (fgHex, bgChannels) => {
+    const l1 = luminance(rgb(fgHex));
+    const l2 = luminance(bgChannels);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  const composite = (bgHex, rgba) => {
+    const a = rgba[3];
+    return rgb(bgHex).map((ch, idx) => ch * (1 - a) + rgba[idx] * a);
+  };
+
+  assert.equal(declaration(controls, '.quiet-control-btn.is-active:hover', 'color'), 'var(--accent-interactive-text)');
+  assert.equal(declaration(controls, '.quiet-control-btn.is-active:active', 'color'), 'var(--accent-interactive-text)');
+  assert.equal(declaration(controls, '[data-theme="light"] .quiet-control-btn.is-active:hover', 'color'), 'var(--accent-blue-hover)');
+  assert.equal(declaration(controls, '[data-theme="light"] .quiet-control-btn.is-active:active', 'color'), 'var(--accent-blue-hover)');
+
+  assert.equal(declaration(library, '.btn-ghost.catalog-view-all:hover', 'color'), 'var(--accent-interactive-text)');
+  assert.equal(declaration(library, '.btn-ghost.catalog-view-all:active', 'color'), 'var(--accent-interactive-text)');
+  assert.equal(declaration(library, '[data-theme="light"] .btn-ghost.catalog-view-all:hover', 'color'), 'var(--accent-blue-hover)');
+  assert.equal(declaration(library, '[data-theme="light"] .btn-ghost.catalog-view-all:active', 'color'), 'var(--accent-blue-hover)');
+
+  const darkFg = declaration(theme, ':root', '--accent-interactive-text');
+  const darkTint = parseRgba(declaration(theme, ':root', '--accent-blue-light'));
+  for (const bg of [declaration(theme, ':root', '--bg-primary'), declaration(theme, ':root', '--bg-secondary'), declaration(theme, ':root', '--bg-card')]) {
+    assert.ok(ratio(darkFg, rgb(bg)) >= 4.5, `Dark normal on ${bg}`);
+    assert.ok(ratio(darkFg, composite(bg, darkTint)) >= 4.5, `Dark tinted/hover/active on ${bg}`);
+  }
+
+  const lightFg = declaration(theme, '[data-theme="light"]', '--accent-blue');
+  const lightHoverFg = declaration(theme, '[data-theme="light"]', '--accent-blue-hover');
+  const lightTint = parseRgba(declaration(theme, '[data-theme="light"]', '--accent-blue-light'));
+  for (const bg of [declaration(theme, '[data-theme="light"]', '--bg-primary'), declaration(theme, '[data-theme="light"]', '--bg-secondary')]) {
+    assert.ok(ratio(lightFg, rgb(bg)) >= 4.5, `Light normal on ${bg}`);
+    assert.ok(ratio(lightFg, composite(bg, lightTint)) >= 4.5, `Light active tint on ${bg}`);
+    assert.ok(ratio(lightHoverFg, composite(bg, lightTint)) >= 4.5, `Light hover/active on ${bg}`);
   }
 });
 

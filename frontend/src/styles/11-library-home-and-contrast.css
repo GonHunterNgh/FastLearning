@@ -899,8 +899,20 @@
 }
 
 .catalog-view-all {
-  color: var(--accent-blue);
+  color: var(--accent-interactive-text);
   flex-shrink: 0;
+}
+
+.btn-ghost.catalog-view-all:hover,
+.btn-ghost.catalog-view-all:active {
+  color: var(--accent-interactive-text);
+  background: var(--accent-blue-light);
+}
+
+[data-theme="light"] .btn-ghost.catalog-view-all:hover,
+[data-theme="light"] .btn-ghost.catalog-view-all:active {
+  color: var(--accent-blue-hover);
+  background: var(--accent-blue-light);
 }
 
 .catalog-grid {
