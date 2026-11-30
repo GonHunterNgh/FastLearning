@@ -864,6 +864,11 @@
   white-space: nowrap;
 }
 
+.header-create-icon {
+  display: none;
+  flex-shrink: 0;
+}
+
 .header-create-dropdown {
   position: absolute;
   top: calc(100% + 8px);

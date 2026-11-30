@@ -219,3 +219,20 @@ test('Dark: interactive foreground retains AA contrast on solid and blue-tinted 
     }
   }
 });
+
+test('Header: compact width <=960px shows + icon when create label hides', () => {
+  const header = read('components/Header.jsx');
+  const games = postcss.parse(read('styles/06-games-match-spelling-quiz.css'));
+  assert.match(header, /<Plus[^>]*className="header-create-icon"/);
+  assert.equal(declaration(games, '.header-create-icon', 'display'), 'none');
+  const compactProps = [];
+  library.walkAtRules('media', (rule) => {
+    if (!rule.params.includes('960px')) return;
+    rule.walkRules((inner) => {
+      if (inner.selectors.includes('.header-create-icon')) {
+        inner.nodes.forEach((n) => n.type === 'decl' && compactProps.push(`${n.prop}:${n.value}`));
+      }
+    });
+  });
+  assert.ok(compactProps.some((d) => d.startsWith('display:block')), `Expected display:block on .header-create-icon <=960px, got ${compactProps}`);
+});

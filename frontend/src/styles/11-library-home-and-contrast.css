@@ -432,6 +432,12 @@
   .header-create-label {
     display: none !important;
   }
+  .header-create-icon {
+    display: block !important;
+  }
+  .header-create-btn {
+    padding: 0 9px !important;
+  }
 }
 
 @media (max-width: 768px) {
