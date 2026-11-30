@@ -846,8 +846,8 @@
   align-items: center;
   gap: 4px;
   background: transparent;
-  border: 1px dashed rgba(114, 130, 255, 0.4);
-  color: #939bb4;
+  border: 1px dashed var(--accent-blue-light);
+  color: var(--accent-interactive-text);
   font-size: 11px;
   font-weight: 500;
   padding: 3px 8px;
@@ -858,9 +858,9 @@
 }
 
 .btn-translate-example:hover:not(:disabled) {
-  background: rgba(114, 130, 255, 0.12);
-  border-color: #7282ff;
-  color: #ffffff;
+  background: var(--accent-blue-light);
+  border-color: var(--accent-blue);
+  color: var(--accent-interactive-text);
 }
 
 .btn-translate-example:disabled {

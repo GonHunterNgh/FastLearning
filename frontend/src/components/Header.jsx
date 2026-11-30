@@ -420,6 +420,7 @@ export default function Header({
                 aria-expanded={isCreateMenuOpen}
                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 36, padding: '0 14px', width: 'auto', minWidth: 'unset' }}
               >
+                <Plus size={18} className="header-create-icon" aria-hidden="true" />
                 <span className="header-create-label" style={{ fontSize: 13, fontWeight: 600 }}>Tạo mới</span>
               </button>
 

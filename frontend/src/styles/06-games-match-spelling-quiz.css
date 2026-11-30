@@ -8,6 +8,12 @@
     background: #ffffff !important;
   }
 
+  .card-face {
+    background: var(--bg-card) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
   /* Anti-Zoom iOS Safari & Touch Target Ergonomics */
   input, textarea, select, .form-input, .form-textarea, .lobby-deck-select {
     font-size: 16px !important;
@@ -219,27 +225,30 @@
   .mode-tabs-container {
     display: flex !important;
     width: 100% !important;
-    gap: 8px !important;
-    padding: 6px !important;
+    gap: 0 !important;
+    min-height: 44px !important;
+    padding: 2px !important;
     background: var(--bg-secondary) !important;
-    border-radius: var(--radius-md) !important;
+    border-radius: 999px !important;
     border: 1px solid var(--border-color) !important;
     box-sizing: border-box !important;
-    align-items: stretch !important;
+    align-items: center !important;
     position: relative !important;
-    overflow: visible !important;
+    overflow-x: hidden !important;
+    overflow-y: hidden !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
   .mode-tabs-container::-webkit-scrollbar {
     display: none !important;
   }
 
-  /* Grid 2x2 cho 4 chức năng cân đối hoàn hảo trên mobile */
   .mode-tabs-grid {
-    display: grid !important;
-    grid-template-columns: 1fr 1fr !important;
-    gap: 6px !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 2px !important;
     width: 100% !important;
-    flex: 1 1 auto !important;
+    flex: 1 1 100% !important;
     min-width: 0 !important;
   }
 
@@ -251,18 +260,19 @@
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    gap: 4px !important;
-    padding: 9px 4px !important;
-    font-size: 13px !important;
+    flex: 1 1 0 !important;
+    gap: 2px !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    padding: 0 2px !important;
+    font-size: 12px !important;
     font-weight: 600 !important;
-    border-radius: var(--radius-sm) !important;
-    width: 100% !important;
+    border-radius: 999px !important;
     min-width: 0 !important;
     white-space: nowrap !important;
     text-align: center !important;
     touch-action: manipulation !important;
-    /* Mỗi chức năng bọc viền riêng để tách bạch trên mobile */
-    border: 1px solid var(--border-color) !important;
+    border: 1px solid transparent !important;
   }
 
   .mode-tabs-grid .mode-tab-btn.active {
@@ -271,14 +281,19 @@
 
   .mode-tabs-grid .mode-tab-btn .mode-label {
     white-space: nowrap !important;
-    font-size: 13px !important;
-    letter-spacing: -0.2px !important;
+    font-size: clamp(10px, 3.08vw, 12px) !important;
+    letter-spacing: -0.3px !important;
   }
 
   .mode-badge {
-    font-size: 11px !important;
-    padding: 1px 6px !important;
-    margin-left: 3px !important;
+    font-size: 9px !important;
+    padding: 0 3px !important;
+    margin-left: 1px !important;
+    line-height: 1.2 !important;
+  }
+
+  .mode-tab-btn.has-due .mode-label {
+    font-size: clamp(8px, 2.5vw, 10px) !important;
   }
 
   .mode-tab-divider {
@@ -347,7 +362,7 @@
 
   .main-content h1:not(.study-set-title) {
     font-size: 17px !important;
-    line-height: 1.35 !important;
+    line-height: var(--leading-vi) !important;
     margin-bottom: 6px !important;
     letter-spacing: -0.3px !important;
   }
@@ -388,7 +403,7 @@
 
   .card-def-text {
     font-size: 16px !important;
-    line-height: 1.35;
+    line-height: var(--leading-vi);
   }
 
   .card-header-bar {
@@ -629,6 +644,72 @@
     padding: 1px 5px !important;
   }
 
+  .term-card-row.term-card-read {
+    contain-intrinsic-size: auto 156px;
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    grid-template-areas: "word actions" "meta meta" "body body";
+    gap: 0 6px !important;
+    padding: 6px 10px !important;
+    backdrop-filter: none !important;
+  }
+
+  .term-card-read .term-col-left {
+    display: contents;
+  }
+
+  .term-card-read .term-word-header {
+    grid-area: word;
+  }
+
+  .term-card-read .term-word-header .btn-audio {
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+
+  .term-card-read .term-word-title {
+    font-size: 16px;
+    white-space: normal;
+  }
+
+  .term-card-read .pos-pill-badge {
+    padding: 2px 4px !important;
+  }
+
+  .term-card-read .term-row-meta {
+    grid-area: meta;
+  }
+
+  .term-card-read .term-ipa-badge {
+    padding: 0 !important;
+  }
+
+  .term-card-read .term-col-mid {
+    grid-area: body;
+  }
+
+  .term-card-read .term-definition {
+    font-size: 15px !important;
+    line-height: var(--leading-vi) !important;
+  }
+
+  .term-card-read .term-col-actions {
+    grid-area: actions;
+    align-self: start;
+  }
+
+  .term-card-read .term-example-unit {
+    padding: 2px 8px;
+    backdrop-filter: none !important;
+  }
+
+  .term-card-read .btn-example-audio {
+    flex-basis: 40px;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+
   .pos-tag, .pos-pill-badge {
     font-size: 11.5px !important;
   }
@@ -665,6 +746,25 @@
   .spelling-input,
   .set-dropdown-search-input {
     font-size: 16px !important;
+  }
+}
+
+@media (max-width: 359px) {
+  .mode-tabs-container {
+    justify-content: flex-start !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+  }
+
+  .mode-tabs-grid {
+    flex: 0 0 auto !important;
+    width: max-content !important;
+  }
+
+  .mode-tabs-grid .mode-tab-btn {
+    flex: 0 0 auto !important;
+    min-width: max-content !important;
+    padding: 0 10px !important;
   }
 }
 
@@ -762,6 +862,11 @@
   gap: 6px;
   border-radius: var(--radius-md);
   white-space: nowrap;
+}
+
+.header-create-icon {
+  display: none;
+  flex-shrink: 0;
 }
 
 .header-create-dropdown {

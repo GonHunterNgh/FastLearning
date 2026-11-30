@@ -18,7 +18,7 @@ function ModeNavigation({
     <nav className="mode-navigation-bar quizlet-mode-nav" aria-label="Chế độ học tập">
       <div className="mode-tabs-container">
         <div className="mode-tabs-grid">
-          {/* Tab 1: Thẻ ghi nhớ / Flashcard (Chế độ học chính) */}
+          {/* Flashcard and review mode */}
           <button
             type="button"
             className={`mode-tab-btn ${!isGameActive ? 'active' : ''} ${dueCount > 0 ? 'has-due' : ''}`}
@@ -31,9 +31,7 @@ function ModeNavigation({
             )}
           </button>
 
-          <div className="mode-tab-divider" aria-hidden="true" />
-
-          {/* 3 chế độ luyện tập & trò chơi cùng hàng */}
+          {/* Practice modes */}
           {GAME_TABS.map(({ mode, label, title }) => (
             <button
               key={mode}

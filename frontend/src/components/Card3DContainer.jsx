@@ -39,6 +39,61 @@ function Card3DContainer({
 }) {
   if (!currentCard || !currentCard.id) return null;
 
+  const renderExampleUnit = (example, translation, includeTranslationLabel = false) => {
+    if (!example) return null;
+
+    return (
+      <div className="card-example-box sentence-unit">
+        <div className="example-en-row">
+          <span className="example-en-text">"{example}"</span>
+          <button
+            type="button"
+            className="btn btn-icon btn-example-audio"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleSpeak(example, e);
+            }}
+            onTouchStart={(e) => e.stopPropagation()}
+            title="Nghe ví dụ (E)"
+            aria-label="Nghe câu ví dụ"
+          >
+            <Volume2 size={16} />
+          </button>
+        </div>
+        {translation ? (
+          <div className="example-vi">
+            {includeTranslationLabel && <strong>Dịch: </strong>}
+            {translation}
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="btn-translate-example"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleTranslateCardExample(currentCard, e, example);
+            }}
+            onTouchStart={(e) => e.stopPropagation()}
+            disabled={translatingCardId === currentCard.id}
+            title="Dịch câu ví dụ sang tiếng Việt"
+          >
+            {translatingCardId === currentCard.id ? (
+              <>
+                <Loader2 size={12} className="spin-icon" />
+                <span>Đang dịch...</span>
+              </>
+            ) : (
+              <>
+                <Languages size={12} />
+                <span>Dịch ví dụ</span>
+              </>
+            )}
+          </button>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div
       ref={cardPerspectiveBoxRef}
@@ -60,9 +115,12 @@ function Card3DContainer({
       >
         {/* FACE 1: FRONT */}
         <div className="card-face card-front" aria-hidden={isFlipped ? "true" : "false"}>
-          <div className="card-header-bar" style={{ justifyContent: 'flex-end', display: 'flex', alignItems: 'center' }}>
+          <div className="card-header-bar">
+            <span className="card-context-chip" title={isDefinitionFirst ? 'Mặt định nghĩa' : (effectivePos?.full || 'Từ vựng')}>
+              {isDefinitionFirst ? 'Định nghĩa' : (effectivePos?.tag ? `(${effectivePos.tag})` : 'Từ vựng')}
+            </span>
             <div
-              style={{ display: 'flex', gap: '8px', alignItems: 'center' }}
+              className="card-header-actions"
               onClick={(e) => e.stopPropagation()}
               onTouchStart={(e) => e.stopPropagation()}
             >
@@ -71,7 +129,10 @@ function Card3DContainer({
                 <button
                   type="button"
                   className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
-                  onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard?.term, e)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleSpeak(parsedFront?.cleanWord || currentCard?.term, e);
+                  }}
                   onTouchStart={(e) => e.stopPropagation()}
                   title="Nghe phát âm (S)"
                 >
@@ -82,7 +143,10 @@ function Card3DContainer({
               <button
                 type="button"
                 className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
-                onClick={(e) => handleToggleCardStar(currentCard?.id, e)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleToggleCardStar(currentCard?.id, e);
+                }}
                 onTouchStart={(e) => e.stopPropagation()}
                 style={{ minWidth: 44, minHeight: 44, width: 44, height: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                 title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}
@@ -139,48 +203,7 @@ function Card3DContainer({
                 </div>
                 {/* English example on front if present and enabled */}
                 {examplePlacement === 'both' && currentCard.example && (
-                  <div className="card-example-box" style={{ marginTop: 14 }}>
-                    <div className="example-en">
-                      <span>"{currentCard.example}"</span>
-                      <button
-                        type="button"
-                        className="btn btn-icon btn-ghost"
-                        style={{ padding: 10, width: 44, height: 44, minWidth: 44, minHeight: 44, borderRadius: '50%', color: '#7282ff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                        onClick={(e) => handleSpeak(currentCard.example, e)}
-                        onTouchStart={(e) => e.stopPropagation()}
-                        title="Nghe ví dụ (E)"
-                      >
-                        <Volume2 size={16} />
-                      </button>
-                    </div>
-                    {currentCard.example_vi ? (
-                      <div className="example-vi" style={{ marginTop: 4, color: '#939bb4', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
-                        {currentCard.example_vi}
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn-translate-example"
-                        style={{ marginTop: 4, alignSelf: 'flex-start' }}
-                        onClick={(e) => handleTranslateCardExample(currentCard, e, currentCard.example)}
-                        onTouchStart={(e) => e.stopPropagation()}
-                        disabled={translatingCardId === currentCard.id}
-                        title="Dịch câu ví dụ sang tiếng Việt"
-                      >
-                        {translatingCardId === currentCard.id ? (
-                          <>
-                            <Loader2 size={12} className="spin-icon" />
-                            <span>Đang dịch...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Languages size={12} />
-                            <span>Dịch ví dụ</span>
-                          </>
-                        )}
-                      </button>
-                    )}
-                  </div>
+                  renderExampleUnit(currentCard.example, currentCard.example_vi)
                 )}
               </div>
             ) : (
@@ -216,60 +239,22 @@ function Card3DContainer({
 
                 {/* English example on front if present and enabled */}
                 {examplePlacement === 'both' && effectiveExample && (
-                  <div className="card-example-box" style={{ marginTop: 14 }}>
-                    <div className="example-en">
-                      <span>"{effectiveExample}"</span>
-                      <button
-                        type="button"
-                        className="btn btn-icon btn-ghost"
-                        style={{ padding: 10, width: 44, height: 44, minWidth: 44, minHeight: 44, borderRadius: '50%', color: '#7282ff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                        onClick={(e) => handleSpeak(effectiveExample, e)}
-                        onTouchStart={(e) => e.stopPropagation()}
-                        title="Nghe ví dụ (E)"
-                      >
-                        <Volume2 size={16} />
-                      </button>
-                    </div>
-                    {effectiveExampleVi ? (
-                      <div className="example-vi" style={{ marginTop: 4, color: 'var(--text-secondary, #939bb4)', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
-                        <strong style={{ fontStyle: 'normal', color: 'var(--text-secondary)' }}>Dịch: </strong>
-                        {effectiveExampleVi}
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn-translate-example"
-                        style={{ marginTop: 4, alignSelf: 'flex-start' }}
-                        onClick={(e) => handleTranslateCardExample(currentCard, e, effectiveExample)}
-                        onTouchStart={(e) => e.stopPropagation()}
-                        disabled={translatingCardId === currentCard.id}
-                        title="Dịch câu ví dụ sang tiếng Việt"
-                      >
-                        {translatingCardId === currentCard.id ? (
-                          <>
-                            <Loader2 size={12} className="spin-icon" />
-                            <span>Đang dịch...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Languages size={12} />
-                            <span>Dịch ví dụ</span>
-                          </>
-                        )}
-                      </button>
-                    )}
-                  </div>
+                  renderExampleUnit(effectiveExample, effectiveExampleVi, true)
                 )}
               </div>
             )}
           </div>
+          <div className="card-footer-hint">Chạm để lật</div>
         </div>
 
         {/* FACE 2: BACK */}
         <div className="card-face card-back" aria-hidden={isFlipped ? "false" : "true"}>
-          <div className="card-header-bar" style={{ justifyContent: 'flex-end', display: 'flex', alignItems: 'center' }}>
+          <div className="card-header-bar">
+            <span className="card-context-chip" title={isDefinitionFirst ? (effectivePos?.full || 'Từ vựng') : 'Mặt định nghĩa'}>
+              {isDefinitionFirst ? (effectivePos?.tag ? `(${effectivePos.tag})` : 'Từ vựng') : 'Định nghĩa'}
+            </span>
             <div
-              style={{ display: 'flex', gap: '8px', alignItems: 'center' }}
+              className="card-header-actions"
               onClick={(e) => e.stopPropagation()}
               onTouchStart={(e) => e.stopPropagation()}
             >
@@ -277,7 +262,10 @@ function Card3DContainer({
               <button
                 type="button"
                 className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
-                onClick={(e) => handleSpeak(parsedFront?.cleanWord || currentCard.term, e)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSpeak(parsedFront?.cleanWord || currentCard.term, e);
+                }}
                 onTouchStart={(e) => e.stopPropagation()}
                 title="Nghe phát âm (S)"
               >
@@ -287,7 +275,11 @@ function Card3DContainer({
               <button
                 type="button"
                 className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
-                onClick={(e) => handleToggleCardStar(currentCard.id, e)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleToggleCardStar(currentCard.id, e);
+                }}
+                onTouchStart={(e) => e.stopPropagation()}
                 title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}
               >
                 <Star
@@ -337,51 +329,7 @@ function Card3DContainer({
 
                 {displayIpa && <div className="card-ipa-text">{displayIpa}</div>}
 
-                {effectiveExample && (
-                  <div className="card-example-box" style={{ marginTop: 12 }}>
-                    <div className="example-en">
-                      <span>"{effectiveExample}"</span>
-                      <button
-                        type="button"
-                        className="btn btn-icon btn-ghost"
-                        style={{ padding: 10, width: 44, height: 44, minWidth: 44, minHeight: 44, borderRadius: '50%', color: '#7282ff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                        onClick={(e) => handleSpeak(effectiveExample, e)}
-                        onTouchStart={(e) => e.stopPropagation()}
-                        title="Nghe ví dụ (E)"
-                      >
-                        <Volume2 size={16} />
-                      </button>
-                    </div>
-                    {effectiveExampleVi ? (
-                      <div className="example-vi" style={{ marginTop: 4, color: 'var(--text-secondary, #939bb4)', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
-                        <strong style={{ fontStyle: 'normal', color: 'var(--text-secondary)' }}>Dịch: </strong>
-                        {effectiveExampleVi}
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn-translate-example"
-                        style={{ marginTop: 4, alignSelf: 'flex-start' }}
-                        onClick={(e) => handleTranslateCardExample(currentCard, e, effectiveExample)}
-                        onTouchStart={(e) => e.stopPropagation()}
-                        disabled={translatingCardId === currentCard.id}
-                        title="Dịch câu ví dụ sang tiếng Việt"
-                      >
-                        {translatingCardId === currentCard.id ? (
-                          <>
-                            <Loader2 size={12} className="spin-icon" />
-                            <span>Đang dịch...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Languages size={12} />
-                            <span>Dịch ví dụ</span>
-                          </>
-                        )}
-                      </button>
-                    )}
-                  </div>
-                )}
+                {effectiveExample && renderExampleUnit(effectiveExample, effectiveExampleVi, true)}
               </div>
             ) : (
               <>
@@ -400,57 +348,14 @@ function Card3DContainer({
                 {/* C12: English word hint on back to help mnemonic linkage (IPA only on front) */}
                 <div className="card-back-headword-hint" style={{ marginBottom: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: 0.7 }}>
                   <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-secondary)' }}>{effectiveWord}</span>
-                  {effectivePos && <span style={{ fontSize: 11, color: '#7282ff', fontWeight: 600 }}>({effectivePos.tag})</span>}
+                  {effectivePos && <span style={{ fontSize: 11, color: 'var(--accent-blue)', fontWeight: 600 }}>({effectivePos.tag})</span>}
                 </div>
                 <div className="card-def-text">{currentCard.definition}</div>
-                {effectiveExample && (
-                  <div className="card-example-box" style={{ marginTop: 12 }}>
-                    <div className="example-en">
-                      <span>"{effectiveExample}"</span>
-                      <button
-                        type="button"
-                        className="btn btn-icon btn-ghost"
-                        style={{ padding: 10, width: 44, height: 44, minWidth: 44, minHeight: 44, borderRadius: '50%', color: '#7282ff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                        onClick={(e) => handleSpeak(effectiveExample, e)}
-                        onTouchStart={(e) => e.stopPropagation()}
-                        title="Nghe ví dụ (E)"
-                      >
-                        <Volume2 size={16} />
-                      </button>
-                    </div>
-                    {effectiveExampleVi ? (
-                      <div className="example-vi" style={{ marginTop: 4, color: 'var(--text-secondary, #939bb4)', fontSize: '13px', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
-                        <strong style={{ fontStyle: 'normal', color: 'var(--text-secondary)' }}>Dịch: </strong>
-                        {effectiveExampleVi}
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn-translate-example"
-                        style={{ marginTop: 4, alignSelf: 'flex-start' }}
-                        onClick={(e) => handleTranslateCardExample(currentCard, e, effectiveExample)}
-                        onTouchStart={(e) => e.stopPropagation()}
-                        disabled={translatingCardId === currentCard.id}
-                        title="Dịch câu ví dụ sang tiếng Việt"
-                      >
-                        {translatingCardId === currentCard.id ? (
-                          <>
-                            <Loader2 size={12} className="spin-icon" />
-                            <span>Đang dịch...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Languages size={12} />
-                            <span>Dịch ví dụ</span>
-                          </>
-                        )}
-                      </button>
-                    )}
-                  </div>
-                )}
+                {effectiveExample && renderExampleUnit(effectiveExample, effectiveExampleVi, true)}
               </>
             )}
           </div>
+          <div className="card-footer-hint">Chạm để lật</div>
         </div>
       </div>
     </div>
