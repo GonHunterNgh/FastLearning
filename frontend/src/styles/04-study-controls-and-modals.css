@@ -128,9 +128,16 @@
   transition-duration: 90ms;
 }
 
-.quiet-control-btn.is-active {
-  color: var(--accent-blue);
+.quiet-control-btn.is-active,
+.quiet-control-btn.is-active:hover,
+.quiet-control-btn.is-active:active {
+  color: var(--accent-interactive-text);
   background: var(--accent-blue-light);
+}
+
+[data-theme="light"] .quiet-control-btn.is-active:hover,
+[data-theme="light"] .quiet-control-btn.is-active:active {
+  color: var(--accent-blue-hover);
 }
 
 .btn-lg {
