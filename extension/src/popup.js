@@ -291,15 +291,27 @@ function playAudio(text, primaryUrl) {
     spoke = true;
     try {
       if (!window.speechSynthesis) return;
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'en-US';
-      u.rate = 0.92;
-      const voices = window.speechSynthesis.getVoices();
-      const usVoice = voices.find((v) => v.lang.startsWith('en') && (v.name.includes('Google') || v.name.includes('Natural') || v.name.includes('Samantha') || v.name.includes('Alex')));
-      if (usVoice) u.voice = usVoice;
-      u.onerror = () => { recordAudioDiag('tier3'); };
-      window.speechSynthesis.speak(u);
+      const synth = window.speechSynthesis;
+      const hadPending = Boolean(synth.speaking || synth.pending);
+      if (hadPending) synth.cancel();
+      const speakNow = () => {
+        if (playbackSeq !== audioPlaybackSeq) return;
+        try {
+          if (typeof synth.resume === 'function') synth.resume();
+          const u = new SpeechSynthesisUtterance(text);
+          u.lang = 'en-US';
+          u.rate = 0.92;
+          const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
+          const usVoice = voices.find((v) => v.lang && v.lang.startsWith('en') && (v.name.includes('Google') || v.name.includes('Natural') || v.name.includes('Samantha') || v.name.includes('Alex')));
+          if (usVoice) u.voice = usVoice;
+          u.onerror = () => { recordAudioDiag('tier3'); };
+          synth.speak(u);
+        } catch (_) {
+          recordAudioDiag('tier3');
+        }
+      };
+      if (hadPending) setTimeout(speakNow, 35);
+      else speakNow();
     } catch (_) {
       recordAudioDiag('tier3');
     }

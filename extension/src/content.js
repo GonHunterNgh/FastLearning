@@ -65,6 +65,10 @@
   let hostEl = null;
   let shadow = null;
   let activeAudio = null;
+  let activeAudioCtx = null;
+  let activeAudioSource = null;
+  let activeUtterance = null;
+  let activeTier1Timer = null;
   let audioPlaybackSeq = 0;
   let lookupSeq = 0; // Chống race condition khi bôi đen liên tiếp
 
@@ -256,14 +260,44 @@
     .qf-raw-input:focus { border-color: #e63329; }
   `;
 
+  function getAudioContext() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    if (!activeAudioCtx || activeAudioCtx.state === 'closed') {
+      activeAudioCtx = new Ctx();
+    }
+    return activeAudioCtx;
+  }
+
+  function decodeBase64DataUrl(dataUrl) {
+    const commaIdx = String(dataUrl || '').indexOf(',');
+    if (commaIdx < 0) return null;
+    const b64 = dataUrl.slice(commaIdx + 1);
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes.buffer;
+  }
+
   function stopAudio() {
     audioPlaybackSeq += 1;
+    if (activeTier1Timer) {
+      clearTimeout(activeTier1Timer);
+      activeTier1Timer = null;
+    }
+    if (activeAudioSource) {
+      try { activeAudioSource.onended = null; activeAudioSource.stop(); } catch (_) {}
+      activeAudioSource = null;
+    }
     if (activeAudio) {
       try { activeAudio.pause(); activeAudio.currentTime = 0; } catch (_) {}
       activeAudio = null;
     }
+    activeUtterance = null;
     try {
-      if (window.speechSynthesis && window.speechSynthesis.speaking) {
+      if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
         window.speechSynthesis.cancel();
       }
     } catch (_) {}
@@ -286,11 +320,22 @@
     } catch (_) {}
   }
 
-  // Phát âm đa tầng: dictionary MP3 -> QuizFast TTS -> Web Speech API
+  // Phát âm đa tầng: dictionary MP3 -> QuizFast TTS (Web Audio API vượt CSP media-src) -> Web Speech API
   function playAudio(text, primaryUrl, _legacyFallbackUrl, btnEl, lemmaId = null) {
     stopAudio();
     const playbackSeq = audioPlaybackSeq;
     if (btnEl) btnEl.classList.add('playing');
+
+    // Khởi tạo / mở khóa AudioContext NGAY trong click gesture của người dùng
+    let preUnlockedCtx = null;
+    try {
+      preUnlockedCtx = getAudioContext();
+      if (preUnlockedCtx && preUnlockedCtx.state === 'suspended' && typeof preUnlockedCtx.resume === 'function') {
+        preUnlockedCtx.resume().catch(() => {});
+      }
+    } catch (_) {
+      preUnlockedCtx = null;
+    }
 
     const done = () => {
       if (btnEl) btnEl.classList.remove('playing');
@@ -305,20 +350,61 @@
       spoke = true;
       try {
         if (!window.speechSynthesis) { done(); return; }
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = 'en-US';
-        u.rate = 0.92;
-        const voices = window.speechSynthesis.getVoices();
-        const usVoice = voices.find((v) => v.lang.startsWith('en') && (v.name.includes('Google') || v.name.includes('Natural') || v.name.includes('Samantha') || v.name.includes('Alex')));
-        if (usVoice) u.voice = usVoice;
-        u.onend = done;
-        u.onerror = () => { recordAudioDiag('tier3'); done(); };
-        window.speechSynthesis.speak(u);
+        const synth = window.speechSynthesis;
+        const hadPending = Boolean(synth.speaking || synth.pending);
+        if (hadPending) {
+          synth.cancel();
+        }
+        const speakNow = () => {
+          if (playbackSeq !== audioPlaybackSeq) return;
+          try {
+            if (typeof synth.resume === 'function') synth.resume();
+            const u = new SpeechSynthesisUtterance(text);
+            u.lang = 'en-US';
+            u.rate = 0.92;
+            const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
+            const usVoice = voices.find((v) => v.lang && v.lang.startsWith('en') && (v.name.includes('Google') || v.name.includes('Natural') || v.name.includes('Samantha') || v.name.includes('Alex')));
+            if (usVoice) u.voice = usVoice;
+            activeUtterance = u;
+            u.onend = () => { if (activeUtterance === u) activeUtterance = null; done(); };
+            u.onerror = () => { if (activeUtterance === u) activeUtterance = null; recordAudioDiag('tier3'); done(); };
+            synth.speak(u);
+          } catch (_) {
+            recordAudioDiag('tier3');
+            done();
+          }
+        };
+        if (hadPending) {
+          setTimeout(speakNow, 35);
+        } else {
+          speakNow();
+        }
       } catch (_) {
         recordAudioDiag('tier3');
         done();
       }
+    }
+
+    async function playDataUrlViaWebAudio(dataUrl) {
+      const ctx = preUnlockedCtx || getAudioContext();
+      if (!ctx || typeof ctx.decodeAudioData !== 'function') return false;
+      const arrayBuf = decodeBase64DataUrl(dataUrl);
+      if (!arrayBuf || arrayBuf.byteLength === 0) return false;
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        await ctx.resume();
+      }
+      const audioBuffer = await ctx.decodeAudioData(arrayBuf.slice(0));
+      if (playbackSeq !== audioPlaybackSeq) return true;
+      const source = ctx.createBufferSource();
+      source.buffer = audioBuffer;
+      source.connect(ctx.destination);
+      activeAudioSource = source;
+      source.onended = () => {
+        if (activeAudioSource === source) activeAudioSource = null;
+        if (playbackSeq === audioPlaybackSeq) done();
+      };
+      source.start(0);
+      return true;
     }
 
     async function playOfficialTts() {
@@ -330,6 +416,16 @@
         });
         if (playbackSeq !== audioPlaybackSeq) return;
         if (!result?.ok || !result.audioDataUrl) throw new Error(result?.error || 'TTS unavailable');
+
+        // Ưu tiên Web Audio API để tránh bị CSP media-src của trang web chặn data: URI
+        try {
+          const playedViaWebAudio = await playDataUrlViaWebAudio(result.audioDataUrl);
+          if (playedViaWebAudio) return;
+        } catch (_) {
+          // Rơi xuống HTMLAudioElement bên dưới
+        }
+
+        if (playbackSeq !== audioPlaybackSeq) return;
         activeAudio = new Audio(result.audioDataUrl);
         activeAudio.onended = done;
         activeAudio.onerror = () => {
@@ -346,6 +442,10 @@
     }
 
     function playFallback() {
+      if (activeTier1Timer) {
+        clearTimeout(activeTier1Timer);
+        activeTier1Timer = null;
+      }
       if (fellBack) return;
       fellBack = true;
       playOfficialTts();
@@ -354,9 +454,28 @@
     if (primaryUrl) {
       try {
         activeAudio = new Audio(primaryUrl);
-        activeAudio.onended = done;
+        const clearTier1Timer = () => {
+          if (activeTier1Timer) {
+            clearTimeout(activeTier1Timer);
+            activeTier1Timer = null;
+          }
+        };
+        activeAudio.onplaying = clearTier1Timer;
+        activeAudio.onended = () => { clearTier1Timer(); done(); };
         activeAudio.onerror = () => { if (playbackSeq === audioPlaybackSeq) { recordAudioDiag('tier1'); playFallback(); } };
-        activeAudio.play().catch(() => { if (playbackSeq === audioPlaybackSeq) { recordAudioDiag('tier1'); playFallback(); } });
+        activeTier1Timer = setTimeout(() => {
+          if (playbackSeq === audioPlaybackSeq && !fellBack) {
+            try { activeAudio?.pause(); } catch (_) {}
+            recordAudioDiag('tier1');
+            playFallback();
+          }
+        }, 2500);
+        const p = activeAudio.play();
+        if (p && typeof p.then === 'function') {
+          p.then(clearTier1Timer).catch(() => {
+            if (playbackSeq === audioPlaybackSeq) { recordAudioDiag('tier1'); playFallback(); }
+          });
+        }
       } catch (_) {
         recordAudioDiag('tier1');
         playFallback();

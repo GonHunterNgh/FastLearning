@@ -10,7 +10,7 @@ const contentSource = readFileSync(contentPath, 'utf8');
 
 const flush = () => new Promise((r) => setTimeout(r, 40));
 
-function loadContent({ token = null, protocol = 'https:', router = () => ({ ok: true }), audioBehavior = () => 'resolve' } = {}) {
+function loadContent({ token = null, protocol = 'https:', router = () => ({ ok: true }), audioBehavior = () => 'resolve', AudioContext = undefined } = {}) {
   const sent = [];
   const audioInstances = [];
   const speech = { speaking: false, count: 0, cancel() {}, getVoices: () => [], speak() { this.count += 1; } };
@@ -75,6 +75,7 @@ function loadContent({ token = null, protocol = 'https:', router = () => ({ ok: 
     },
     window: {
       speechSynthesis: speech,
+      ...(AudioContext ? { AudioContext } : {}),
       innerWidth: 1280,
       innerHeight: 800,
       scrollX: 0, scrollY: 0,
@@ -93,6 +94,7 @@ function loadContent({ token = null, protocol = 'https:', router = () => ({ ok: 
     speechSynthesis: speech,
     SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
     Audio: FakeAudio,
+    atob: globalThis.atob,
     chrome: {
       runtime: {
         id: 'test-quizfast-ext-id',
@@ -261,4 +263,46 @@ test('TDD: content playAudio fallback chỉ chạy MỘT lần khi onerror + pla
   fallbacks.forEach((a) => a.onerror && a.onerror());
   await flush();
   assert.equal(h.speech.count, 1, 'Web Speech API chỉ được gọi một lần');
+});
+
+test('TDD: content playAudio ưu tiên Web Audio API để vượt CSP media-src khi HTMLAudioElement bị chặn', async () => {
+  const webAudioStarts = [];
+  class FakeAudioContext {
+    constructor() {
+      this.state = 'suspended';
+      this.destination = { kind: 'dest' };
+    }
+    async resume() { this.state = 'running'; }
+    async decodeAudioData(buf) { return { byteLength: buf.byteLength }; }
+    createBufferSource() {
+      const node = {
+        buffer: null,
+        onended: null,
+        connect() {},
+        start(when) { webAudioStarts.push({ when, bytes: this.buffer?.byteLength }); },
+        stop() {},
+      };
+      return node;
+    }
+  }
+  const h = loadContent({
+    router: (msg) => (msg.type === 'LOOKUP' ? WORD_RESULT : (msg.type === 'SYNTHESIZE_TTS'
+      ? { ok: true, audioDataUrl: 'data:audio/mpeg;base64,AQIDBA==' }
+      : { ok: true })),
+    audioBehavior: () => 'reject',
+    AudioContext: FakeAudioContext,
+  });
+  h.fireDoc('keydown', { key: 'Control' });
+  h.fireDoc('keyup', { key: 'Control' });
+  await flush();
+  h.speakBtn.handlers.click[0]();
+  await flush();
+  assert.equal(webAudioStarts.length, 1, 'Phải giải mã và phát TTS qua Web Audio API');
+  assert.equal(webAudioStarts[0].bytes, 4, 'Phải giải mã đúng 4 bytes base64');
+  assert.equal(
+    h.audioInstances.filter((a) => a.url.startsWith('data:')).length,
+    0,
+    'Không tạo HTMLAudioElement với data: URI khi Web Audio API đã phát thành công'
+  );
+  assert.equal(h.speech.count, 0, 'Không rơi xuống Web Speech khi Web Audio đã phát');
 });
