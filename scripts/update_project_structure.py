@@ -202,7 +202,6 @@ def generate_tree_representation():
         "├── MODULES.md                         # Phân rã 8 Module chi tiết & hướng dẫn truy vết lỗi",
         "├── module.md                          # Kho Prompt Review Code Mù chuyên biệt",
         "├── run.sh                             # Script khởi chạy 1-click cả Backend & Frontend",
-        "├── render.yaml                        # File cấu hình deploy tự động lên Render.com",
         "│",
         "├── backend/                           # BACKEND FASTAPI (PYTHON 3.12+)",
         "│   ├── main.py                        # Entry point FastAPI, CORS, Worker định kỳ 60s",
