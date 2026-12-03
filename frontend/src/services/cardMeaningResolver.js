@@ -55,21 +55,43 @@ export function resolveCardMeanings(card) {
   const rawMeaningVi = isPersonalEdited ? rawDefField : (rawMeaningViField || rawDefField);
   const parsedDef = rawMeaningVi ? parseDefinitionContent(rawMeaningVi, card.term || '') : null;
 
-  // Guard against parseDefinitionContent falling back to headword when definition is an
-  // English-only sentence (e.g. { term: 'cat', definition: 'A small domesticated animal.' }).
-  const cleanHeadword = String(card.term || '')
-    .split(/\r?\n/)[0]
+  // Guard against parseDefinitionContent falling back to headword (raw or cleaned) or
+  // leaving behind a trivial numbering token (e.g. "1.") when definition is an English-only
+  // sentence such as:
+  //   { term: 'cat (n)', definition: 'A small domesticated animal.' }
+  //   { term: 'cat /kæt/', definition: 'A small domesticated animal.' }
+  //   { term: 'cat', definition: '1. A small domesticated animal.' }
+  const rawTermFirstLine = String(card.term || '').split(/\r?\n/)[0].trim();
+  const cleanHeadword = rawTermFirstLine
     .replace(/\([^)]*\)/g, '')
     .replace(/\[[^\]]*\]/g, '')
     .replace(/\/[^/\n]+\//g, '')
     .trim();
   const parsedClean = String(parsedDef?.cleanDef || '').trim();
-  const isSyntheticTermFallback =
-    Boolean(parsedClean && cleanHeadword) &&
-    normalizeMeaningForCompare(parsedClean) === normalizeMeaningForCompare(cleanHeadword) &&
-    normalizeMeaningForCompare(rawMeaningVi) !== normalizeMeaningForCompare(cleanHeadword);
+  const normParsedClean = normalizeMeaningForCompare(parsedClean);
+  const normRawMeaningVi = normalizeMeaningForCompare(rawMeaningVi);
+  const normRawTerm = normalizeMeaningForCompare(rawTermFirstLine);
+  const normCleanHeadword = normalizeMeaningForCompare(cleanHeadword);
 
-  const cleanDetailVi = (isSyntheticTermFallback ? rawMeaningVi : (parsedClean || rawMeaningVi)).trim();
+  const isSyntheticTermFallback =
+    Boolean(normParsedClean) &&
+    ((Boolean(normCleanHeadword) &&
+      normParsedClean === normCleanHeadword &&
+      normRawMeaningVi !== normCleanHeadword) ||
+      (Boolean(normRawTerm) &&
+        normParsedClean === normRawTerm &&
+        normRawMeaningVi !== normRawTerm));
+
+  const isTrivialNumberingFallback =
+    Boolean(parsedClean) &&
+    /^(?:\d+[.)]?|[-–—•*.,:;()[\]]+)$/.test(parsedClean) &&
+    parsedClean.length < rawMeaningVi.length;
+
+  const cleanDetailVi = (
+    isSyntheticTermFallback || isTrivialNumberingFallback
+      ? rawMeaningVi
+      : (parsedClean || rawMeaningVi)
+  ).trim();
 
   const hasShort = Boolean(effectiveShortVi);
   const mainMeaning = hasShort ? effectiveShortVi : (cleanDetailVi || rawMeaningEn || '');
@@ -96,4 +118,25 @@ export function resolveCardMeanings(card) {
  */
 export function getPrimaryCardMeaning(card) {
   return resolveCardMeanings(card).mainMeaning;
+}
+
+/**
+ * Build the updated card patch when saving from Quick Edit (LearnMode) or TermsList.
+ * Only clears stale forked meaning metadata (`shortMeaningVi`, `meaningVi`) when the
+ * user actually changed `definition`. No-op saves or IPA/example-only edits preserve
+ * existing shortMeaningVi / meaningVi untouched.
+ */
+export function buildEditedCardPatch(prevCard, nextFields) {
+  const prevDef = String(prevCard?.definition ?? '').trim();
+  const nextDef = String(nextFields?.definition ?? '').trim();
+  const didDefinitionChange = prevCard ? nextDef !== prevDef : true;
+  if (!didDefinitionChange) {
+    return { ...nextFields, definition: nextDef };
+  }
+  return {
+    ...nextFields,
+    definition: nextDef,
+    shortMeaningVi: '',
+    meaningVi: '',
+  };
 }

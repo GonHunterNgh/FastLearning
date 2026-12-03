@@ -306,3 +306,140 @@ test('TDD: content playAudio ưu tiên Web Audio API để vượt CSP media-src
   );
   assert.equal(h.speech.count, 0, 'Không rơi xuống Web Speech khi Web Audio đã phát');
 });
+
+test('TDD: stale onplaying callback từ audio A không được hủy timeout 2.5s của audio B mới', async () => {
+  let nextTimerId = 1;
+  const timers = new Map();
+  const fakeSetTimeout = (fn, ms) => {
+    const id = nextTimerId++;
+    timers.set(id, { fn, ms });
+    return id;
+  };
+  const fakeClearTimeout = (id) => {
+    timers.delete(id);
+  };
+
+  const sent = [];
+  const audioInstances = [];
+  const speech = { speaking: false, pending: false, count: 0, cancel() {}, resume() {}, getVoices: () => [], speak() { this.count += 1; } };
+  const docHandlers = {};
+  const winHandlers = {};
+  const speakBtn = {
+    attrs: { 'data-act': 'speak' },
+    handlers: {},
+    classList: { add() {}, remove() {} },
+    getAttribute(k) { return this.attrs[k]; },
+    addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn); },
+  };
+  const shadow = {
+    innerHTML: '',
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: (sel) => (sel === '[data-act]' ? [speakBtn] : []),
+  };
+  const hostEl = {
+    style: {},
+    attachShadow: () => shadow,
+    getBoundingClientRect: () => ({ width: 320, height: 180 }),
+  };
+
+  class PendingAudio {
+    constructor(url) {
+      this.url = url;
+      this.onplaying = null;
+      this.onended = null;
+      this.onerror = null;
+      audioInstances.push(this);
+    }
+    pause() {}
+    play() {
+      // Pending forever until timeout or explicit event
+      return new Promise(() => {});
+    }
+  }
+
+  const sandbox = {
+    console,
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    URL,
+    atob: globalThis.atob,
+    location: { origin: 'https://example.com', protocol: 'https:', host: 'example.com', href: 'https://example.com/a' },
+    document: {
+      cookie: '',
+      documentElement: { appendChild() {} },
+      createElement: () => hostEl,
+      addEventListener: (type, fn) => { (docHandlers[type] ||= []).push(fn); },
+    },
+    window: {
+      speechSynthesis: speech,
+      innerWidth: 1280,
+      innerHeight: 800,
+      scrollX: 0,
+      scrollY: 0,
+      requestAnimationFrame: (fn) => fn(),
+      addEventListener(type, fn) { (winHandlers[type] ||= []).push(fn); },
+      getSelection: () => ({
+        isCollapsed: false,
+        rangeCount: 1,
+        toString: () => 'hello',
+        getRangeAt: () => ({
+          getBoundingClientRect: () => ({ left: 10, right: 60, top: 10, bottom: 30, width: 50, height: 20 }),
+          startContainer: { textContent: 'hello world context sentence', parentElement: null },
+        }),
+      }),
+    },
+    speechSynthesis: speech,
+    SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+    Audio: PendingAudio,
+    chrome: {
+      runtime: {
+        id: 'test-quizfast-ext-id',
+        lastError: null,
+        sendMessage: (msg, cb) => {
+          sent.push(msg);
+          if (cb) {
+            if (msg.type === 'LOOKUP') cb(WORD_RESULT);
+            else if (msg.type === 'SYNTHESIZE_TTS') cb({ ok: true, audioDataUrl: 'data:audio/mpeg;base64,AQID' });
+            else cb({ ok: true });
+          }
+        },
+        onMessage: { addListener() {} },
+      },
+      storage: {
+        onChanged: { addListener() {} },
+        local: { get: (_k, cb) => cb && cb({}), set: () => {} },
+      },
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(contentSource, sandbox);
+
+  (docHandlers.keydown || []).forEach((fn) => fn({ key: 'Control' }));
+  (docHandlers.keyup || []).forEach((fn) => fn({ key: 'Control' }));
+  await Promise.resolve();
+
+  // Play A
+  speakBtn.handlers.click[0]();
+  const audioA = audioInstances[0];
+  const staleOnPlayingA = audioA.onplaying;
+  assert.equal(typeof staleOnPlayingA, 'function');
+
+  // Start B before A finishes (stopAudio clears A's handlers and bumps playbackSeq)
+  speakBtn.handlers.click[0]();
+  assert.equal(audioA.onplaying, null, 'stopAudio phải gỡ onplaying của audio cũ');
+
+  // Even if browser had already queued staleOnPlayingA, invoking it must NOT cancel B's 2500ms timer
+  staleOnPlayingA();
+  const activeTimers = [...timers.values()].filter((t) => t.ms === 2500);
+  assert.equal(activeTimers.length, 1, 'Timeout 2.5s của audio B phải vẫn còn sống sau stale callback của A');
+
+  // Fire B's timeout -> must fallback to SYNTHESIZE_TTS
+  activeTimers[0].fn();
+  await new Promise((r) => globalThis.setTimeout(r, 10));
+  assert.equal(
+    sent.filter((m) => m.type === 'SYNTHESIZE_TTS').length,
+    1,
+    'Audio B pending phải fallback sang SYNTHESIZE_TTS khi hết 2.5s'
+  );
+});

@@ -292,7 +292,13 @@
       activeAudioSource = null;
     }
     if (activeAudio) {
-      try { activeAudio.pause(); activeAudio.currentTime = 0; } catch (_) {}
+      try {
+        activeAudio.onplaying = null;
+        activeAudio.onended = null;
+        activeAudio.onerror = null;
+        activeAudio.pause();
+        activeAudio.currentTime = 0;
+      } catch (_) {}
       activeAudio = null;
     }
     activeUtterance = null;
@@ -441,11 +447,18 @@
       }
     }
 
-    function playFallback() {
-      if (activeTier1Timer) {
-        clearTimeout(activeTier1Timer);
-        activeTier1Timer = null;
+    let tier1Timer = null;
+    const clearTier1Timer = () => {
+      if (tier1Timer) {
+        clearTimeout(tier1Timer);
+        if (activeTier1Timer === tier1Timer) activeTier1Timer = null;
+        tier1Timer = null;
       }
+    };
+
+    function playFallback() {
+      if (playbackSeq !== audioPlaybackSeq) return;
+      clearTier1Timer();
       if (fellBack) return;
       fellBack = true;
       playOfficialTts();
@@ -453,27 +466,39 @@
 
     if (primaryUrl) {
       try {
-        activeAudio = new Audio(primaryUrl);
-        const clearTier1Timer = () => {
-          if (activeTier1Timer) {
-            clearTimeout(activeTier1Timer);
-            activeTier1Timer = null;
+        const audio = new Audio(primaryUrl);
+        activeAudio = audio;
+        const onPrimaryStarted = () => {
+          if (playbackSeq !== audioPlaybackSeq) return;
+          clearTier1Timer();
+        };
+        audio.onplaying = onPrimaryStarted;
+        audio.onended = () => {
+          if (playbackSeq !== audioPlaybackSeq) return;
+          clearTier1Timer();
+          done();
+        };
+        audio.onerror = () => {
+          if (playbackSeq === audioPlaybackSeq) {
+            recordAudioDiag('tier1');
+            playFallback();
           }
         };
-        activeAudio.onplaying = clearTier1Timer;
-        activeAudio.onended = () => { clearTier1Timer(); done(); };
-        activeAudio.onerror = () => { if (playbackSeq === audioPlaybackSeq) { recordAudioDiag('tier1'); playFallback(); } };
-        activeTier1Timer = setTimeout(() => {
+        tier1Timer = setTimeout(() => {
           if (playbackSeq === audioPlaybackSeq && !fellBack) {
-            try { activeAudio?.pause(); } catch (_) {}
+            try { audio.pause(); } catch (_) {}
             recordAudioDiag('tier1');
             playFallback();
           }
         }, 2500);
-        const p = activeAudio.play();
+        activeTier1Timer = tier1Timer;
+        const p = audio.play();
         if (p && typeof p.then === 'function') {
-          p.then(clearTier1Timer).catch(() => {
-            if (playbackSeq === audioPlaybackSeq) { recordAudioDiag('tier1'); playFallback(); }
+          p.then(onPrimaryStarted).catch(() => {
+            if (playbackSeq === audioPlaybackSeq) {
+              recordAudioDiag('tier1');
+              playFallback();
+            }
           });
         }
       } catch (_) {

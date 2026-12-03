@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { buildEditedCardPatch } from '../services/cardMeaningResolver';
 import confetti from 'canvas-confetti';
 import {
   Volume2,
@@ -628,14 +629,14 @@ function LearnMode({
 
     const updatedCard = {
       ...editingCard,
-      term: finalTerm,
-      pos: pos || null,
-      definition: editDef.trim(),
-      shortMeaningVi: '',
-      meaningVi: '',
-      ipa: editIpa.trim(),
-      example: editExample.trim(),
-      example_vi: editExampleVi.trim(),
+      ...buildEditedCardPatch(editingCard, {
+        term: finalTerm,
+        pos: pos || null,
+        definition: editDef.trim(),
+        ipa: editIpa.trim(),
+        example: editExample.trim(),
+        example_vi: editExampleVi.trim(),
+      }),
     };
 
     handleUpdateCardLocal(updatedCard);

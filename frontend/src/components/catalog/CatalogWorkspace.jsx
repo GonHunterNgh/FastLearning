@@ -138,13 +138,46 @@ export default function CatalogWorkspace({
     }
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      searchLibraryApi({
-        q,
-        track: selectedTrack === 'all' || selectedTrack === 'advanced_group' ? '' : selectedTrack,
-        topic: selectedTrack === 'ielts_topic' && selectedIeltsTopic !== 'all' ? selectedIeltsTopic : '',
-        limit: 20,
-        signal: controller.signal,
-      })
+      const searchPromise =
+        selectedTrack === 'advanced_group'
+          ? Promise.all([
+              searchLibraryApi({ q, track: 'academic_nawl', topic: '', limit: 20, signal: controller.signal }),
+              searchLibraryApi({ q, track: 'toeic_core', topic: '', limit: 20, signal: controller.signal }),
+            ]).then(([nawlRes, toeicRes]) => {
+              const allowedTracks = new Set(['academic_nawl', 'toeic_core']);
+              const merged = new Map();
+              for (const res of [nawlRes, toeicRes]) {
+                const list = Array.isArray(res?.lemmas) ? res.lemmas : [];
+                for (const lm of list) {
+                  const scopedSets = (Array.isArray(lm?.sets) ? lm.sets : []).filter((s) =>
+                    allowedTracks.has(s?.track)
+                  );
+                  if (scopedSets.length === 0) continue;
+                  const existing = merged.get(lm.lemmaId);
+                  if (!existing) {
+                    merged.set(lm.lemmaId, { ...lm, sets: scopedSets });
+                  } else {
+                    const seenSetIds = new Set(existing.sets.map((s) => s.id));
+                    for (const s of scopedSets) {
+                      if (!seenSetIds.has(s.id)) {
+                        seenSetIds.add(s.id);
+                        existing.sets.push(s);
+                      }
+                    }
+                  }
+                }
+              }
+              return { lemmas: Array.from(merged.values()).slice(0, 20) };
+            })
+          : searchLibraryApi({
+              q,
+              track: selectedTrack === 'all' ? '' : selectedTrack,
+              topic: selectedTrack === 'ielts_topic' && selectedIeltsTopic !== 'all' ? selectedIeltsTopic : '',
+              limit: 20,
+              signal: controller.signal,
+            });
+
+      searchPromise
         .then((res) => {
           if (seq === searchSeqRef.current && !controller.signal.aborted) {
             setLemmaHits(Array.isArray(res?.lemmas) ? res.lemmas : []);

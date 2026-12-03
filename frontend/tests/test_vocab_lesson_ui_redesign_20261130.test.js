@@ -134,11 +134,15 @@ test('Card3D: every nested button blocks click and touch, directly or in its act
   }
 });
 
-test('Catalog: Featured IELTS & TOEIC Nâng Cao card navigates to advanced_group covering both tracks', () => {
+test('Catalog: Featured IELTS & TOEIC Nâng Cao card navigates to advanced_group covering both tracks in grid and search', () => {
   const overview = read('components/catalog/WarmPaperCatalogOverview.jsx');
   assert.match(overview, /onSelectTrack\('advanced_group'\)/);
   assert.match(catalog, /selectedTrack === 'advanced_group'/);
   assert.match(catalog, /s\.track !== 'academic_nawl' && s\.track !== 'toeic_core'/);
+  // Search in advanced_group must query academic_nawl + toeic_core and filter hit sets to those tracks
+  assert.match(catalog, /searchLibraryApi\(\{\s*q,\s*track:\s*'academic_nawl'/);
+  assert.match(catalog, /searchLibraryApi\(\{\s*q,\s*track:\s*'toeic_core'/);
+  assert.match(catalog, /allowedTracks\.has\(s\?\.track\)/);
 });
 
 test('StudyActionBar: quiet control row preserves autoplay pressed semantics', () => {

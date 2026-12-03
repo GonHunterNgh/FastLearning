@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveCardMeanings, getPrimaryCardMeaning } from '../src/services/cardMeaningResolver.js';
+import { resolveCardMeanings, getPrimaryCardMeaning, buildEditedCardPatch } from '../src/services/cardMeaningResolver.js';
 import { generateQuiz, explainWrongAnswer } from '../src/services/quizEngine.js';
 
 test('resolveCardMeanings separates shortMeaningVi, detailVi, and detailEn cleanly', () => {
@@ -153,4 +153,100 @@ test('Finding #2: Editing definition on a forked personal card overrides stale s
   const bankQ = mc.find((q) => q.card.id === 'c-fork-0-bank__n');
   assert.ok(bankQ);
   assert.equal(bankQ.correctAnswer, 'bờ sông');
+});
+
+test('Finding #1b: EN-only definition preserved when term has POS/IPA or definition is numbered', () => {
+  const cases = [
+    { id: 'en-pos', term: 'cat (n)', definition: 'A small domesticated animal.' },
+    { id: 'en-ipa', term: 'cat /kæt/', definition: 'A small domesticated animal.' },
+    { id: 'en-num', term: 'cat', definition: '1. A small domesticated animal.' },
+  ];
+  for (const card of cases) {
+    const resolved = resolveCardMeanings(card);
+    assert.equal(resolved.mainMeaning, card.definition);
+    assert.equal(getPrimaryCardMeaning(card), card.definition);
+  }
+  const mc = generateQuiz(
+    [
+      ...cases,
+      { id: 'en-dog', term: 'dog (n)', definition: 'A loyal domesticated canine.' },
+    ],
+    { count: 4, includeTypes: ['multiple_choice'] }
+  );
+  for (const card of cases) {
+    const q = mc.find((item) => item.card.id === card.id);
+    assert.ok(q);
+    assert.equal(q.correctAnswer, card.definition);
+  }
+});
+
+test('Finding #2b: buildEditedCardPatch preserves shortMeaningVi/meaningVi on no-op, IPA-only, example-only saves and clears only on actual definition edit', () => {
+  const forkedCard = {
+    id: 'c-fork-client',
+    term: 'client (n)',
+    definition: 'khách hàng sử dụng dịch vụ chuyên nghiệp',
+    shortMeaningVi: 'khách hàng',
+    meaningVi: 'khách hàng sử dụng dịch vụ chuyên nghiệp',
+    ipa: '/ˈklaɪ.ənt/',
+    example: 'We met the client yesterday.',
+    example_vi: 'Chúng tôi gặp khách hàng hôm qua.',
+  };
+
+  // 1. No-op save
+  const noopSaved = {
+    ...forkedCard,
+    ...buildEditedCardPatch(forkedCard, {
+      term: 'client (n)',
+      definition: 'khách hàng sử dụng dịch vụ chuyên nghiệp',
+      ipa: '/ˈklaɪ.ənt/',
+      example: 'We met the client yesterday.',
+      example_vi: 'Chúng tôi gặp khách hàng hôm qua.',
+    }),
+  };
+  assert.equal(noopSaved.shortMeaningVi, 'khách hàng');
+  assert.equal(resolveCardMeanings(noopSaved).mainMeaning, 'khách hàng');
+
+  // 2. IPA-only edit
+  const ipaSaved = {
+    ...forkedCard,
+    ...buildEditedCardPatch(forkedCard, {
+      term: 'client (n)',
+      definition: forkedCard.definition,
+      ipa: '/ˈklaɪənt/',
+      example: forkedCard.example,
+      example_vi: forkedCard.example_vi,
+    }),
+  };
+  assert.equal(ipaSaved.shortMeaningVi, 'khách hàng');
+  assert.equal(ipaSaved.ipa, '/ˈklaɪənt/');
+  assert.equal(resolveCardMeanings(ipaSaved).mainMeaning, 'khách hàng');
+
+  // 3. Example-only edit
+  const exSaved = {
+    ...forkedCard,
+    ...buildEditedCardPatch(forkedCard, {
+      term: 'client (n)',
+      definition: forkedCard.definition,
+      ipa: forkedCard.ipa,
+      example: 'Our biggest client signed the contract.',
+      example_vi: 'Khách hàng lớn nhất đã ký hợp đồng.',
+    }),
+  };
+  assert.equal(exSaved.shortMeaningVi, 'khách hàng');
+  assert.equal(resolveCardMeanings(exSaved).mainMeaning, 'khách hàng');
+
+  // 4. Actual definition edit
+  const meaningEdited = {
+    ...forkedCard,
+    ...buildEditedCardPatch(forkedCard, {
+      term: 'client (n)',
+      definition: 'thân chủ',
+      ipa: forkedCard.ipa,
+      example: forkedCard.example,
+      example_vi: forkedCard.example_vi,
+    }),
+  };
+  assert.equal(meaningEdited.shortMeaningVi, '');
+  assert.equal(meaningEdited.meaningVi, '');
+  assert.equal(resolveCardMeanings(meaningEdited).mainMeaning, 'thân chủ');
 });
