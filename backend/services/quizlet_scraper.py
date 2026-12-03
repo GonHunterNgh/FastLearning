@@ -807,19 +807,29 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
             try:
                 print_html = await asyncio.to_thread(_fetch_via_scraperapi, print_url, scraper_keys)
                 print_result = await asyncio.to_thread(parse_quizlet_html, print_html)
-                if print_result.terms and (result is None or len(print_result.terms) >= len(result.terms)):
-                    result = print_result
-                    verified_by_print = True
+                if print_result.terms:
+                    known_totals = [
+                        t for t in (result.total_declared if result else None, print_result.total_declared)
+                        if t is not None
+                    ]
+                    merged_total = max(known_totals) if known_totals else None
+                    if result is None or len(print_result.terms) >= len(result.terms):
+                        result = print_result
+                    if merged_total is not None and (result.total_declared is None or merged_total > result.total_declared):
+                        result.total_declared = merged_total
+                    if not result.is_truncated:
+                        verified_by_print = True
             except Exception as print_err:
                 logger.warning("[ScraperAPI] /print fallback failed for %s: %s", quizlet_id, print_err)
 
         if result and result.terms:
-            if verified_by_print or not _is_unverified_preview(result):
+            if not result.is_truncated and (verified_by_print or not _is_unverified_preview(result)):
                 await _persist_scrape_cache(quizlet_id, result, force_refetch)
             else:
                 logger.info(
-                    "[Cache Guard] Không lưu preview chưa rõ tổng (%d từ, total_declared=None) cho ID %s.",
+                    "[Cache Guard] Không lưu bản chưa đầy đủ (%d/%s từ) cho ID %s.",
                     len(result.terms),
+                    result.total_declared,
                     quizlet_id,
                 )
             return result

@@ -432,3 +432,56 @@ async def test_scrape_quizlet_url_falls_back_to_print_on_standard_error_or_empty
     res_empty = await qs.scrape_quizlet_url(url)
     assert len(res_empty.terms) == 200
     assert persisted[-1] == ("999888778", 200)
+
+
+@pytest.mark.asyncio
+async def test_scrape_quizlet_url_preserves_known_total_when_print_incomplete(monkeypatch):
+    from services import quizlet_scraper as qs
+
+    url = "https://quizlet.com/vn/999888779/partial-print-flash-cards/"
+    monkeypatch.setattr(qs, "get_cached_quizlet_set", lambda _qid: None)
+    monkeypatch.setattr(qs, "_fetch_html_sync", lambda _u: (_ for _ in ()).throw(qs.QuizletBlockedException("403")))
+
+    async def _fail_pw(_u):
+        raise qs.QuizletBlockedException("cf")
+
+    monkeypatch.setattr(qs, "_fetch_html_playwright", _fail_pw)
+    monkeypatch.setattr(qs, "get_scraper_api_keys", lambda: ["fake_key_123456"])
+    monkeypatch.setattr(qs, "_enrich_terms_with_ipa", lambda terms: terms)
+
+    persisted = []
+
+    async def _fake_persist(qid, res, force_refetch):
+        persisted.append((qid, len(res.terms), res.total_declared, res.is_truncated))
+
+    monkeypatch.setattr(qs, "_persist_scrape_cache", _fake_persist)
+
+    # Case 1: Standard returns 100/200, /print returns same 100 with no total -> must preserve total=200, is_truncated=True, NOT cache
+    std_100_of_200 = _build_next_data_html(redux_count=100, page_props_set_num_terms=200)
+    print_100_no_total = _build_next_data_html(page_props_terms_count=100, page_props_set_num_terms=None)
+
+    monkeypatch.setattr(
+        qs,
+        "_fetch_via_scraperapi",
+        lambda target_url, keys: print_100_no_total if target_url.endswith("/print") else std_100_of_200,
+    )
+    res_same = await qs.scrape_quizlet_url(url)
+    assert len(res_same.terms) == 100
+    assert res_same.total_declared == 200
+    assert res_same.is_truncated is True
+    assert persisted == []
+
+    # Case 2: Standard returns 100/300, /print returns 200 with no total -> adopts 200 terms, preserves total=300, is_truncated=True, NOT cache
+    std_100_of_300 = _build_next_data_html(redux_count=100, page_props_set_num_terms=300)
+    print_200_no_total = _build_next_data_html(page_props_terms_count=200, page_props_set_num_terms=None)
+
+    monkeypatch.setattr(
+        qs,
+        "_fetch_via_scraperapi",
+        lambda target_url, keys: print_200_no_total if target_url.endswith("/print") else std_100_of_300,
+    )
+    res_more_but_partial = await qs.scrape_quizlet_url(url)
+    assert len(res_more_but_partial.terms) == 200
+    assert res_more_but_partial.total_declared == 300
+    assert res_more_but_partial.is_truncated is True
+    assert persisted == []
