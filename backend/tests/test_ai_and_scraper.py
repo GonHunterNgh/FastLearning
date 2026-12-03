@@ -207,3 +207,79 @@ def test_decompose_definition_and_create_parsed_term():
     assert res3["example"] == "The ball hit the window."
     assert "Quả bóng" in res3["example_vi"]
 
+
+
+def test_parse_quizlet_html_does_not_false_block_valid_next_data_with_turnstile_script():
+    from services.quizlet_scraper import parse_quizlet_html, QuizletBlockedException
+
+    valid_html_with_cf_script = """
+    <html>
+    <head>
+        <title>Extra Scripts Flashcards | Quizlet</title>
+        <script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
+    </head>
+    <body>
+        <script id="__NEXT_DATA__" type="application/json">
+        {
+            "props": {
+                "pageProps": {
+                    "setTitle": "Extra scripts",
+                    "set": {
+                        "terms": [
+                            {"word": "just a moment", "definition": "chờ một chút"},
+                            {"word": "client", "definition": "khách hàng"}
+                        ]
+                    }
+                }
+            }
+        }
+        </script>
+    </body>
+    </html>
+    """
+    res = parse_quizlet_html(valid_html_with_cf_script)
+    assert res.title == "Extra scripts"
+    assert len(res.terms) == 2
+    assert res.terms[1]["term"] == "client"
+
+    blocked_html = "<html><head><title>Chờ một chút...</title></head><body>cf-turnstile</body></html>"
+    with pytest.raises(QuizletBlockedException):
+        parse_quizlet_html(blocked_html)
+
+
+def test_scraperapi_rotates_past_http_500_to_next_key(monkeypatch):
+    import io
+    import urllib.error
+    import urllib.request
+    from services.quizlet_scraper import _fetch_via_scraperapi
+
+    calls = []
+
+    class _FakeResp:
+        def __init__(self, payload: bytes):
+            self._payload = payload
+        def read(self):
+            return self._payload
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    def _fake_urlopen(req, timeout=30):
+        calls.append(req.full_url)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(
+                req.full_url, 500, "Internal Server Error", hdrs=None, fp=io.BytesIO(b"Request failed, try again")
+            )
+        return _FakeResp(b"<html>ok</html>")
+
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen)
+    html_out = _fetch_via_scraperapi(
+        "https://quizlet.com/vn/840233614/extra-scripts-flash-cards/?i=523vfq&x=1jqt",
+        api_keys=["key_first_111111", "key_second_222222"],
+    )
+    assert html_out == "<html>ok</html>"
+    assert len(calls) == 2
+    assert "api_key=key_first_111111" in calls[0]
+    assert "api_key=key_second_222222" in calls[1]
+    assert "%3Fi%3D523vfq%26x%3D1jqt" in calls[0]

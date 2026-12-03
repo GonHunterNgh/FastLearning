@@ -88,7 +88,6 @@ graph TD
 ├── MODULES.md                         # Phân rã 8 Module chi tiết & hướng dẫn truy vết lỗi
 ├── module.md                          # Kho Prompt Review Code Mù chuyên biệt
 ├── run.sh                             # Script khởi chạy 1-click cả Backend & Frontend
-├── render.yaml                        # File cấu hình deploy tự động lên Render.com
 │
 ├── backend/                           # BACKEND FASTAPI (PYTHON 3.12+)
 │   ├── main.py                        # Entry point FastAPI, CORS, Worker định kỳ 60s
@@ -103,10 +102,11 @@ graph TD
 │   │   ├── admin_disk.py                  # Thống kê dung lượng đĩa cache (Read-only, cache 60s)
 │   │   ├── ai_routes.py                   # AI Enrich, Suggest, Dịch nghĩa song ngữ, gợi ý từ
 │   │   ├── auth_routes.py                 # Đăng ký, đăng nhập, logout blacklist, duyệt thành viên, phân lớp
+│   │   ├── dictionary_routes.py           # Unified Dictionary API (Level 2 — Hybrid Offline DB + Zero-AI Runtime Fallback).
 │   │   ├── extension_routes.py            # Extension routes: nhận thẻ từ vựng từ extension trình duyệt QuizFast.
 │   │   ├── feedback_routes.py             # Gửi feedback, báo lỗi kèm lọc HTML escape chống XSS
 │   │   ├── import_routes.py               # Cào Quizlet chạy ngầm & nhập Google Sheets
-│   │   ├── library_routes.py              # Thư viện từ vựng có sẵn (Catalog manifest, preview, cross-set SRS delta, stars, fork, admin review)
+│   │   ├── library_routes.py              # Built-in Vocabulary Library & Cross-Set Lemma SRS API Routes.
 │   │   ├── push_routes.py                 # Web Push VAPID, subscribe, broadcast thông báo
 │   │   ├── render_routes.py               # Render farm background audio synthesis
 │   │   ├── report_routes.py               # Báo cáo học tập & xuất CSV tiến độ
@@ -124,8 +124,8 @@ graph TD
 │   │   ├── dictionary_service.py          # Tra cứu từ điển và phát âm phụ trợ
 │   │   ├── email_service.py               # Gửi email duyệt thành viên & thông báo qua Brevo SMTP
 │   │   ├── import_queue.py                # Hàng đợi cào dữ liệu chạy ngầm kèm per-caller concurrency cap
-│   │   ├── ipu_srs.py                     # Port 1-to-1 thuật toán IPU 6-stage SRS trên Backend (đồng bộ parity với Frontend)
-│   │   ├── library_taxonomy.py            # Single Source of Truth cho 6 lộ trình, 16 chủ đề Thiết yếu, 50 bài TOEIC, 24 chủ đề IELTS & Attribution
+│   │   ├── ipu_srs.py                     # IPU 6-Stage Spaced Repetition Engine (Backend Parity with frontend/src/services/srsEngine.js).
+│   │   ├── library_taxonomy.py            # Canonical Vocabulary Library Taxonomies, Track Metadata, and Legal Attribution.
 │   │   ├── llm_router.py                  # Router LLM và Cost Guard bảo vệ ngân sách
 │   │   ├── phonetics_service.py           # Tự động tạo phiên âm quốc tế IPA qua CMUdict in-memory
 │   │   ├── quizlet_scraper.py             # Cào Quizlet: urllib thử nhanh -> Playwright headless trích xuất __NEXT_DATA__
@@ -154,6 +154,7 @@ graph TD
 │       │   ├── AdminModal.jsx                 # Bảng điều khiển Quản trị: Quản lý học viên, Duyệt tài khoản, Lịch học
 │       │   ├── AdminWorkspace.jsx             # Workspace quản trị toàn màn hình
 │       │   ├── AnalyticsModal.jsx             # Biểu đồ năng suất học tập & 30-day heatmap
+│       │   ├── AppStatusBanners.jsx           # Mô đun thành phần hệ thống
 │       │   ├── BackgroundImportWidget.jsx     # Widget thông báo tiến độ nhập Quizlet chạy ngầm
 │       │   ├── BatchFillModal.jsx             # Modal tự động bổ sung câu ví dụ và phiên âm hàng loạt
 │       │   ├── Card3DContainer.jsx            # Container thẻ 3D lật mặt trước/sau và hiệu ứng chuyển cảnh
@@ -164,6 +165,7 @@ graph TD
 │       │   ├── CustomTimePickerModal.jsx      # Modal chọn giờ thông báo học tập tùy chỉnh
 │       │   ├── DailyDueGreetingModal.jsx      # Chào buổi sáng & Thống kê từ đến hạn SRS hôm nay
 │       │   ├── DeleteFolderModal.jsx          # Xác nhận xóa thư mục, dồn từ về thư mục mặc định
+│       │   ├── DictionaryView.jsx             # Mô đun thành phần hệ thống
 │       │   ├── ErrorBoundary.jsx              # Bắt lỗi component React toàn cục tránh trắng trang
 │       │   ├── FeedbackModal.jsx              # Modal báo lỗi & gửi phản hồi kèm chụp ngữ cảnh
 │       │   ├── HandsFreeAudioModal.jsx        # Chế độ nghe rảnh tay tự động phát âm theo chu kỳ
@@ -184,6 +186,7 @@ graph TD
 │       │   ├── SpellingMode.jsx               # Mini-game Nghe âm thanh - gõ đúng chính tả (Spelling Game)
 │       │   ├── StudyActionBar.jsx             # Thanh công cụ thao tác học: Trộn thẻ, lặp lại, phím tắt
 │       │   ├── StudyModeErrorBoundary.jsx     # Bắt lỗi chuyên biệt cho các chế độ học tập
+│       │   ├── StudyModeStage.jsx             # Mô đun thành phần hệ thống
 │       │   ├── TermAutocompleteInput.jsx      # Ô nhập từ vựng có gợi ý từ điển & tự điền nghĩa
 │       │   ├── TermsList.jsx                  # Bảng danh sách từ chi tiết bên dưới thẻ học kèm IPA và audio
 │       │   ├── ToastStack.jsx                 # Hệ thống thông báo Toast nổi góc màn hình
@@ -196,6 +199,7 @@ graph TD
 │       │   ├── useDailyQuotaPlan.js           # Mô đun thành phần hệ thống
 │       │   ├── useFolderActions.js            # Mô đun thành phần hệ thống
 │       │   ├── useGlobalShortcuts.js          # Mô đun thành phần hệ thống
+│       │   ├── useLibraryStudyState.js        # Mô đun thành phần hệ thống
 │       │   ├── useModalGuards.js              # Mô đun thành phần hệ thống
 │       │   ├── usePendingApproval.js          # Mô đun thành phần hệ thống
 │       │   ├── useStudySession.js             # Mô đun thành phần hệ thống
@@ -208,10 +212,12 @@ graph TD
 │           ├── audioPrefetchManager.js        # Quản lý chiến lược tải trước âm thanh thông minh
 │           ├── auth.js                        # Quản lý phiên đăng nhập: JWT, localStorage, Token revocation
 │           ├── batchExampleRunner.js          # Xử lý hàng loạt bổ sung câu ví dụ chạy nền
+│           ├── batchImportHelpers.js          # Mô đun thành phần hệ thống
 │           ├── chatgptPromptBuilder.js        # Trình tạo prompt chuẩn cho các yêu cầu AI
 │           ├── commonVocab.js                 # Danh sách từ vựng phổ biến và tần suất sử dụng
 │           ├── crashRecovery.js               # Tự động phục hồi trạng thái phiên học khi gặp sự cố crash
 │           ├── defaultSetsData.js             # Dữ liệu 2 bộ từ mẫu của Khách & Toàn bộ bộ từ Test của Admin
+│           ├── dictionaryApi.js               # Mô đun thành phần hệ thống
 │           ├── dictionaryService.js           # Tra cứu nghĩa từ điển phụ trợ bên thứ ba
 │           ├── exampleMatcher.js              # Thuật toán khớp câu ví dụ phù hợp ngữ cảnh từ vựng
 │           ├── exportFolderEngine.js          # Tiện ích xuất nhập thư mục và phân loại
@@ -221,6 +227,7 @@ graph TD
 │           ├── installPrompt.js               # Quản lý sự kiện beforeinstallprompt PWA
 │           ├── kokoroClient.js                # Giao tiếp với Web Worker Kokoro TTS on-device
 │           ├── kokoroWorker.js                # Worker chạy ONNX Runtime Web model Kokoro Q4 290MB
+│           ├── libraryStore.js                # Mô đun thành phần hệ thống
 │           ├── localAudioStorage.js           # Bộ nhớ IndexedDB lưu audio Kokoro on-device có LRU eviction
 │           ├── lruCache.js                    # Cache LRU 60 phần tử cho Blob URL
 │           ├── matchEngine.js                 # Thuật toán sinh cặp thẻ & tính điểm mini-game Ghép thẻ

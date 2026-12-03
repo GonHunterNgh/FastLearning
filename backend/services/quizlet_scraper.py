@@ -8,11 +8,12 @@ import urllib.parse
 import ipaddress
 import asyncio
 import threading
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional
 from dotenv import load_dotenv
 from sqlalchemy.exc import IntegrityError
-load_dotenv()
+load_dotenv(dotenv_path=Path(__file__).resolve().parent.parent / ".env")
 from services.phonetics_service import get_word_ipa
 
 logger = logging.getLogger(__name__)
@@ -318,23 +319,20 @@ def _enrich_terms_with_ipa(terms: List[Dict[str, str]]) -> List[Dict[str, str]]:
             t["ipa"] = get_word_ipa(t.get("term", ""))
     return terms
 
-def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
-    # Check if page is a Cloudflare / PerimeterX challenge page
-    if any(marker in html_str for marker in (
-        "px-captcha",
-        "Just a moment...",
-        "Just a moment",
-        "Chờ một chút...",
-        "Chờ một chút",
-        "cf-mitigated",
-        "Attention Required! | Cloudflare",
-        "cf-turnstile",
-        "challenges.cloudflare.com",
-    )):
-        raise QuizletBlockedException(
-            "Quizlet đang bật bảo vệ bot đối với máy chủ này. Vui lòng dùng tab 'Dán text Quizlet' để nhập ngay!"
-        )
+_BLOCKED_HTML_MARKERS = (
+    "px-captcha",
+    "Just a moment...",
+    "Just a moment",
+    "Chờ một chút...",
+    "Chờ một chút",
+    "cf-mitigated",
+    "Attention Required! | Cloudflare",
+    "cf-turnstile",
+    "challenges.cloudflare.com",
+)
 
+
+def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
     terms: List[Dict[str, str]] = []
     title = "Quizlet Study Set"
 
@@ -474,6 +472,11 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
             if term_obj:
                 terms.append(term_obj)
 
+    if not terms and any(marker in html_str for marker in _BLOCKED_HTML_MARKERS):
+        raise QuizletBlockedException(
+            "Quizlet đang bật bảo vệ bot đối với máy chủ này. Vui lòng dùng tab 'Dán text Quizlet' để nhập ngay!"
+        )
+
     return QuizletScrapeResult(title=title, terms=_enrich_terms_with_ipa(terms))
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -496,7 +499,7 @@ def _fetch_html_sync(url: str) -> str:
     req = urllib.request.Request(safe_url, headers=headers)
     opener = urllib.request.build_opener(_NoRedirectHandler())
     try:
-        with opener.open(req, timeout=15) as resp:
+        with opener.open(req, timeout=8) as resp:
             return resp.read().decode("utf-8")
     except urllib.error.HTTPError as e:
         if e.code in (403, 429):
@@ -594,16 +597,27 @@ def _fetch_via_scraperapi(url: str, api_keys: Optional[List[str]] = None) -> str
     last_err: Optional[Exception] = None
     for idx, key in enumerate(keys):
         try:
-            scraper_url = f"https://api.scraperapi.com?api_key={key.strip()}&url={urllib.parse.quote(url)}"
+            scraper_url = f"https://api.scraperapi.com?api_key={key.strip()}&url={urllib.parse.quote(url, safe='')}"
             req = urllib.request.Request(scraper_url, headers=headers)
             with urllib.request.urlopen(req, timeout=30) as resp:
                 print(f"⚡ [ScraperAPI] Request thành công với key #{idx + 1} ({key[:6]}...)")
                 return resp.read().decode("utf-8")
         except urllib.error.HTTPError as e:
             last_err = e
-            # 403 / 429 = out of credits / rate limit -> rotate to next key
-            if e.code in (403, 429):
-                print(f"⚠️ [ScraperAPI] Key #{idx + 1} ({key[:6]}...) chạm limit (HTTP {e.code}). Chuyển sang key tiếp theo...")
+            err_body = ""
+            try:
+                err_body = e.read().decode("utf-8", errors="ignore").strip()[:200]
+            except Exception:
+                pass
+            logger.warning(
+                "[ScraperAPI] Key #%d (%s...) trả HTTP %d: %s",
+                idx + 1,
+                key[:6],
+                e.code,
+                err_body or e.reason,
+            )
+            # 401/403/429 = invalid/exhausted/rate-limited; 500/502/503/504 = upstream failure -> rotate
+            if e.code in (401, 403, 429, 500, 502, 503, 504):
                 continue
             raise
         except Exception as e:
@@ -742,8 +756,8 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
         if result.terms:
             await _persist_scrape_cache(quizlet_id, result, force_refetch)
             return result
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("[QuizletScraper] Tier 1 (direct HTTP) failed for %s: %s", safe_url, e)
 
     # 2. Secondary Free: Playwright Chromium with anti-detection args (0đ)
     try:
@@ -752,32 +766,35 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
         if result.terms:
             await _persist_scrape_cache(quizlet_id, result, force_refetch)
             return result
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("[QuizletScraper] Tier 2 (Playwright) failed for %s: %s", safe_url, e)
 
     # 3. Last Resort Fallback: Use ScraperAPI if configured (only when step 1 & 2 are blocked)
     scraper_keys = get_scraper_api_keys()
+    if not scraper_keys:
+        logger.warning(
+            "[QuizletScraper] Tier 3 (ScraperAPI) skipped: SCRAPER_API_KEY / SCRAPER_API_KEYS not configured."
+        )
     if scraper_keys:
         try:
-            print(f"🛡️ [Scraper Fallback] Kích hoạt ScraperAPI fallback với {len(scraper_keys)} keys...")
-            # Secret Trick: Quizlet's /print endpoint returns 100% of all cards (up to 1000+) in pageProps.terms
-            # without 100-card pagination truncation!
-            target_scrape_url = f"https://quizlet.com/{quizlet_id}/print" if quizlet_id else safe_url
-            try:
-                html_content = await asyncio.to_thread(_fetch_via_scraperapi, target_scrape_url, scraper_keys)
-                result = await asyncio.to_thread(parse_quizlet_html, html_content)
-                if result.terms:
-                    await _persist_scrape_cache(quizlet_id, result, force_refetch)
-                    return result
-            except Exception as print_err:
-                print(f"ScraperAPI /print attempt failed: {print_err}, trying standard URL...")
-                html_content = await asyncio.to_thread(_fetch_via_scraperapi, safe_url, scraper_keys)
-                result = await asyncio.to_thread(parse_quizlet_html, html_content)
-                if result.terms:
-                    await _persist_scrape_cache(quizlet_id, result, force_refetch)
-                    return result
+            logger.info("[Scraper Fallback] Kích hoạt ScraperAPI fallback với %d keys...", len(scraper_keys))
+            html_content = await asyncio.to_thread(_fetch_via_scraperapi, safe_url, scraper_keys)
+            result = await asyncio.to_thread(parse_quizlet_html, html_content)
+            # Only spend a second ScraperAPI call on /print when standard page was truncated (e.g. >100 cards)
+            if result.terms and result.is_truncated and quizlet_id:
+                print_url = f"https://quizlet.com/{quizlet_id}/print"
+                try:
+                    print_html = await asyncio.to_thread(_fetch_via_scraperapi, print_url, scraper_keys)
+                    print_result = await asyncio.to_thread(parse_quizlet_html, print_html)
+                    if print_result.terms and len(print_result.terms) > len(result.terms):
+                        result = print_result
+                except Exception as print_err:
+                    logger.warning("[ScraperAPI] /print expansion failed for %s: %s", quizlet_id, print_err)
+            if result.terms:
+                await _persist_scrape_cache(quizlet_id, result, force_refetch)
+                return result
         except Exception as e:
-            print(f"ScraperAPI fallback failed: {e}")
+            logger.warning("[ScraperAPI] Fallback failed for %s: %s", safe_url, e)
 
     # If all tiers failed, raise informative exception
     raise QuizletBlockedException(

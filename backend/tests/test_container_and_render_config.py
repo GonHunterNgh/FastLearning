@@ -1,131 +1,15 @@
 """
-Targeted tests for container least-privilege (B58), Render healthCheckPath (B62),
-FORWARDED_ALLOW_IPS hardening (#120), and Nginx --verify check (#6).
-Validates Dockerfile, render.yaml, and deploy/install-nginx-vps.sh against runtime contracts.
+Targeted tests for container least-privilege (B58) and Nginx --verify check (#6).
+Validates Dockerfile and deploy/install-nginx-vps.sh against runtime contracts.
 """
 
-import asyncio
 import os
 import re
 import subprocess
 from pathlib import Path
 from fastapi.testclient import TestClient
-from starlette.requests import Request
-from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware, _TrustedHosts
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-EXPECTED_RENDER_FORWARDED_ALLOW_IPS = "127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10"
-
-
-def _extract_render_env_value(content: str, key: str) -> str:
-    pattern = rf"-\s*key:\s*{re.escape(key)}\b(?:\n(?![ \t]*-\s*key:)[^\n]*)*?\n[ \t]*value:\s*[\"']?([^\"'\n]+)[\"']?"
-    match = re.search(pattern, content)
-    assert match is not None, f"render.yaml must define value for {key}"
-    return match.group(1).strip()
-
-
-def _run_proxy_headers(trusted_hosts: str, client_host: str, headers: dict[str, str]) -> str:
-    from middleware.rate_limiter import resolve_client_ip
-
-    captured_ip = ""
-
-    async def probe_app(scope, receive, send):
-        nonlocal captured_ip
-        captured_ip = resolve_client_ip(Request(scope))
-
-    middleware = ProxyHeadersMiddleware(probe_app, trusted_hosts=trusted_hosts)
-    scope = {
-        "type": "http",
-        "method": "GET",
-        "path": "/api/health",
-        "scheme": "http",
-        "client": (client_host, 54321),
-        "headers": [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in headers.items()],
-    }
-
-    async def noop_receive():
-        return {"type": "http.request", "body": b"", "more_body": False}
-
-    async def noop_send(_message):
-        return None
-
-    asyncio.run(middleware(scope, noop_receive, noop_send))
-    return captured_ip
-
-
-def test_render_yaml_configuration():
-    """Verify render.yaml contains healthCheckPath and hardens FORWARDED_ALLOW_IPS."""
-    render_file = REPO_ROOT / "render.yaml"
-    assert render_file.exists(), "render.yaml must exist"
-    content = render_file.read_text(encoding="utf-8")
-
-    # Verify healthCheckPath is set to /api/health
-    assert "healthCheckPath: /api/health" in content, "render.yaml must specify healthCheckPath: /api/health"
-
-    # Verify startCommand preserves uvicorn invocation and proxy header options
-    assert "uvicorn main:app" in content
-    assert "--app-dir backend" in content
-    assert "--proxy-headers" in content
-    assert '--forwarded-allow-ips="${FORWARDED_ALLOW_IPS}"' in content
-    assert "--forwarded-allow-ips='$FORWARDED_ALLOW_IPS'" not in content
-
-    forwarded_allow_ips = _extract_render_env_value(content, "FORWARDED_ALLOW_IPS")
-    assert forwarded_allow_ips != "*", "FORWARDED_ALLOW_IPS must NEVER be wildcard '*'"
-    assert "*" not in forwarded_allow_ips, "FORWARDED_ALLOW_IPS must not contain wildcard '*'"
-    assert forwarded_allow_ips == EXPECTED_RENDER_FORWARDED_ALLOW_IPS
-    assert "127.0.0.1" in content, "render.yaml must preserve VPS systemd 127.0.0.1 guidance"
-
-    # Verify secret hygiene in render.yaml (no hardcoded secret literals)
-    for sensitive_key in ["JWT_SECRET", "ADMIN_INITIAL_PASSWORD", "BREVO_API_KEY", "DATABASE_URL"]:
-        pattern = rf"- key: {sensitive_key}\s+value:"
-        assert not re.search(pattern, content), f"Secret {sensitive_key} must not have a hardcoded value in render.yaml"
-
-
-def test_render_forwarded_allow_ips_blocks_spoofing_and_honors_private_proxy():
-    """Verify _TrustedHosts + ProxyHeadersMiddleware reject spoofed peers and preserve real IPs behind 10.x.x.x."""
-    content = (REPO_ROOT / "render.yaml").read_text(encoding="utf-8")
-    forwarded_allow_ips = _extract_render_env_value(content, "FORWARDED_ALLOW_IPS")
-
-    trusted = _TrustedHosts(forwarded_allow_ips)
-    assert trusted.always_trust is False
-    assert "203.0.113.50" not in trusted
-    assert "127.0.0.1" in trusted
-    assert "10.24.8.15" in trusted
-    assert "172.16.0.5" in trusted
-    assert "192.168.1.10" in trusted
-    assert "100.64.1.20" in trusted
-
-    # Direct untrusted external peer spoofing X-Forwarded-For: 127.0.0.1 must NOT become loopback
-    direct_spoof_ip = _run_proxy_headers(
-        forwarded_allow_ips,
-        client_host="203.0.113.50",
-        headers={
-            "X-Forwarded-For": "127.0.0.1",
-            "X-Real-IP": "127.0.0.1",
-            "CF-Connecting-IP": "127.0.0.1",
-        },
-    )
-    assert direct_spoof_ip == "203.0.113.50"
-
-    # Client spoofing X-Forwarded-For: 127.0.0.1 behind Render's 10.x.x.x ingress proxy
-    # (which appends the real peer IP 198.51.100.42) must resolve to 198.51.100.42, NOT 127.0.0.1
-    proxied_spoof_ip = _run_proxy_headers(
-        forwarded_allow_ips,
-        client_host="10.24.8.15",
-        headers={
-            "X-Forwarded-For": "127.0.0.1, 198.51.100.42",
-            "X-Real-IP": "127.0.0.1",
-        },
-    )
-    assert proxied_spoof_ip == "198.51.100.42"
-
-    # Legitimate client behind Render internal proxy + CGNAT hop resolves real client IP
-    legit_ip = _run_proxy_headers(
-        forwarded_allow_ips,
-        client_host="10.12.0.9",
-        headers={"X-Forwarded-For": "203.0.113.77, 100.64.12.3"},
-    )
-    assert legit_ip == "203.0.113.77"
 
 
 def test_nginx_install_script_verify_flag(tmp_path):
@@ -216,7 +100,7 @@ def test_dockerfile_least_privilege_and_healthcheck():
 
 
 def test_api_health_endpoint_contract():
-    """Verify /api/health endpoint behaves as expected for container and Render health checks."""
+    """Verify /api/health endpoint behaves as expected for container and VPS health checks."""
     from main import app
 
     client = TestClient(app)
