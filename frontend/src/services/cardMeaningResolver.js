@@ -61,7 +61,8 @@ export function resolveCardMeanings(card) {
   //   { term: 'cat (n)', definition: 'A small domesticated animal.' }
   //   { term: 'cat /kæt/', definition: 'A small domesticated animal.' }
   //   { term: 'cat', definition: '1. A small domesticated animal.' }
-  const rawTermFirstLine = String(card.term || '').split(/\r?\n/)[0].trim();
+  const fullRawTerm = String(card.term || '').trim();
+  const rawTermFirstLine = fullRawTerm.split(/\r?\n/)[0].trim();
   const cleanHeadword = rawTermFirstLine
     .replace(/\([^)]*\)/g, '')
     .replace(/\[[^\]]*\]/g, '')
@@ -70,6 +71,7 @@ export function resolveCardMeanings(card) {
   const parsedClean = String(parsedDef?.cleanDef || '').trim();
   const normParsedClean = normalizeMeaningForCompare(parsedClean);
   const normRawMeaningVi = normalizeMeaningForCompare(rawMeaningVi);
+  const normFullRawTerm = normalizeMeaningForCompare(fullRawTerm);
   const normRawTerm = normalizeMeaningForCompare(rawTermFirstLine);
   const normCleanHeadword = normalizeMeaningForCompare(cleanHeadword);
 
@@ -80,7 +82,10 @@ export function resolveCardMeanings(card) {
       normRawMeaningVi !== normCleanHeadword) ||
       (Boolean(normRawTerm) &&
         normParsedClean === normRawTerm &&
-        normRawMeaningVi !== normRawTerm));
+        normRawMeaningVi !== normRawTerm) ||
+      (Boolean(normFullRawTerm) &&
+        normParsedClean === normFullRawTerm &&
+        normRawMeaningVi !== normFullRawTerm));
 
   const isTrivialNumberingFallback =
     Boolean(parsedClean) &&

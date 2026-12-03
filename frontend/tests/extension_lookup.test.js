@@ -739,3 +739,61 @@ test('Tier 1 degraded response with EN-only definition still runs client GTX to 
   assert.equal(res.definitionEn, 'A customer.');
   assert.ok(requests.some((u) => u.includes('translate.googleapis.com')));
 });
+
+test('SYNTHESIZE_TTS cache isolates lemmaId (noun vs verb vs unspecified) and voice while hitting on exact replay', async () => {
+  reset();
+  const calls = [];
+  route = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    calls.push(body);
+    const marker =
+      body.voice !== 'en-GB-SoniaNeural'
+        ? [9]
+        : body.lemma_id === 'record__n'
+          ? [1]
+          : body.lemma_id === 'record__v'
+            ? [2]
+            : [3];
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => Uint8Array.from(marker).buffer,
+    };
+  };
+
+  // 1. Noun lemma
+  const rNoun = await sendMessage({ type: 'SYNTHESIZE_TTS', text: 'record', lemmaId: 'record__n' });
+  assert.equal(rNoun.ok, true);
+  assert.equal(rNoun.audioDataUrl, 'data:audio/mpeg;base64,AQ==');
+  assert.equal(calls.length, 1);
+
+  // 2. Verb lemma (same text + voice, different lemmaId -> must NOT hit noun cache)
+  const rVerb = await sendMessage({ type: 'SYNTHESIZE_TTS', text: 'record', lemmaId: 'record__v' });
+  assert.equal(rVerb.ok, true);
+  assert.equal(rVerb.audioDataUrl, 'data:audio/mpeg;base64,Ag==');
+  assert.equal(calls.length, 2);
+
+  // 3. Unspecified lemmaId -> must NOT hit noun or verb cache
+  const rNone = await sendMessage({ type: 'SYNTHESIZE_TTS', text: 'record' });
+  assert.equal(rNone.ok, true);
+  assert.equal(rNone.audioDataUrl, 'data:audio/mpeg;base64,Aw==');
+  assert.equal(calls.length, 3);
+
+  // 4. Exact replay of noun lemma -> cache HIT (no extra fetch)
+  const rNounReplay = await sendMessage({ type: 'SYNTHESIZE_TTS', text: 'record', lemmaId: 'record__n' });
+  assert.equal(rNounReplay.ok, true);
+  assert.equal(rNounReplay.cached, true);
+  assert.equal(rNounReplay.audioDataUrl, 'data:audio/mpeg;base64,AQ==');
+  assert.equal(calls.length, 3);
+
+  // 5. Different voice with same noun lemma -> cache MISS
+  const rOtherVoice = await sendMessage({
+    type: 'SYNTHESIZE_TTS',
+    text: 'record',
+    lemmaId: 'record__n',
+    voice: 'en-US-JennyNeural',
+  });
+  assert.equal(rOtherVoice.ok, true);
+  assert.equal(rOtherVoice.audioDataUrl, 'data:audio/mpeg;base64,CQ==');
+  assert.equal(calls.length, 4);
+});

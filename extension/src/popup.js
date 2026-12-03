@@ -4,6 +4,7 @@ let lastSets = [];
 let activeAudio = null;
 let activeAudioCtx = null;
 let activeAudioSource = null;
+let activeAudioBtn = null;
 let activeUtterance = null;
 let activeTier1Timer = null;
 let audioPlaybackSeq = 0;
@@ -308,6 +309,10 @@ function stopAudio() {
     } catch (_) {}
     activeAudio = null;
   }
+  if (activeAudioBtn) {
+    try { activeAudioBtn.style.opacity = ''; } catch (_) {}
+    activeAudioBtn = null;
+  }
   activeUtterance = null;
   try {
     if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
@@ -334,9 +339,13 @@ function recordAudioDiag(tier) {
 function playAudio(text, primaryUrl, lemmaId = null, btnEl = null) {
   stopAudio();
   const playbackSeq = audioPlaybackSeq;
+  activeAudioBtn = btnEl || null;
   if (btnEl) btnEl.style.opacity = '0.55';
   const done = () => {
-    if (btnEl && playbackSeq === audioPlaybackSeq) btnEl.style.opacity = '';
+    if (btnEl && playbackSeq === audioPlaybackSeq) {
+      btnEl.style.opacity = '';
+      if (activeAudioBtn === btnEl) activeAudioBtn = null;
+    }
   };
 
   let preUnlockedCtx = null;

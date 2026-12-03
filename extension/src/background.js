@@ -1058,7 +1058,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           return;
         }
         const voice = msg.voice || 'en-GB-SoniaNeural';
-        const cacheKey = `${voice}|${text.toLowerCase()}`;
+        const normalizedLemmaId = msg.lemmaId ? String(msg.lemmaId).slice(0, 120) : '';
+        const cacheKey = `${voice}|${normalizedLemmaId}|${text.toLowerCase()}`;
         if (ttsMemCache.has(cacheKey)) {
           sendResponse({ ok: true, audioDataUrl: ttsMemCache.get(cacheKey), cached: true });
           return;
@@ -1074,7 +1075,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           body: JSON.stringify({
             text,
             voice,
-            ...(msg.lemmaId ? { lemma_id: String(msg.lemmaId).slice(0, 120) } : {}),
+            ...(normalizedLemmaId ? { lemma_id: normalizedLemmaId } : {}),
           }),
           signal: AbortSignal.timeout(TTS_TIMEOUT_MS),
         });

@@ -162,6 +162,36 @@ test('TDD: fallback chỉ chạy MỘT lần khi cả onerror lẫn play().catch
   assert.equal(h.speech.count, 1, 'Web Speech API chỉ được gọi một lần');
 });
 
+test('TDD: ngắt phát âm giữa nút từ và nút ví dụ trong popup phải khôi phục opacity nút cũ ngay lập tức', async () => {
+  const h = loadPopup({
+    router: baseRouter({
+      LOOKUP: () => ({ ...WORD_RESULT, example: 'Hello world.' }),
+      SYNTHESIZE_TTS: () => ({ ok: true, audioDataUrl: 'data:audio/mpeg;base64,AQID' }),
+    }),
+  });
+  await openMainView(h);
+  await lookup(h);
+
+  const wordBtn = h.el('btn-res-audio');
+  const exBtn = h.el('btn-res-example-audio');
+
+  // 1. Click word audio -> word button turns busy (0.55)
+  wordBtn.dispatch('click');
+  assert.equal(wordBtn.style.opacity, '0.55');
+
+  // 2. Interrupt with example audio before word audio finishes -> word button must reset immediately
+  exBtn.dispatch('click');
+  assert.equal(wordBtn.style.opacity, '', 'Nút nghe từ cũ phải được khôi phục opacity khi bị ngắt');
+  assert.equal(exBtn.style.opacity, '0.55');
+
+  // 3. Finish example audio -> example button also resets cleanly
+  await flush();
+  const lastAudio = h.audioInstances[h.audioInstances.length - 1];
+  if (lastAudio && lastAudio.onended) lastAudio.onended();
+  assert.equal(exBtn.style.opacity, '');
+  assert.equal(wordBtn.style.opacity, '');
+});
+
 test('TDD: SETS_LIST trả needLogin thì quay về view-connect kèm thông báo hết hạn', async () => {
   const h = loadPopup({
     router: baseRouter({

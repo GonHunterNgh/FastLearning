@@ -250,3 +250,35 @@ test('Finding #2b: buildEditedCardPatch preserves shortMeaningVi/meaningVi on no
   assert.equal(meaningEdited.meaningVi, '');
   assert.equal(resolveCardMeanings(meaningEdited).mainMeaning, 'thân chủ');
 });
+
+test('Finding #2c: Multiline term preserves EN-only definition while Vietnamese control still strips inline example', () => {
+  const multilineEnCard = {
+    id: 'en-multiline',
+    term: 'cat (n)\nThe cat sleeps.',
+    definition: 'A small domesticated animal.',
+  };
+  const resolvedEn = resolveCardMeanings(multilineEnCard);
+  assert.equal(resolvedEn.mainMeaning, 'A small domesticated animal.');
+  assert.equal(getPrimaryCardMeaning(multilineEnCard), 'A small domesticated animal.');
+
+  const mc = generateQuiz(
+    [
+      multilineEnCard,
+      { id: 'en-2', term: 'dog (n)', definition: 'A loyal domesticated canine.' },
+      { id: 'en-3', term: 'bird (n)', definition: 'A feathered animal.' },
+      { id: 'en-4', term: 'fish (n)', definition: 'An aquatic animal.' },
+    ],
+    { count: 4, includeTypes: ['multiple_choice'] }
+  );
+  const q = mc.find((item) => item.card.id === 'en-multiline');
+  assert.ok(q);
+  assert.equal(q.correctAnswer, 'A small domesticated animal.');
+
+  // Control: Vietnamese meaning + inline example must still isolate 'con mèo'
+  const viControlCard = {
+    id: 'vi-control',
+    term: 'cat (n)\nThe cat sleeps.',
+    definition: 'con mèo | ví dụ: The cat sleeps.',
+  };
+  assert.equal(resolveCardMeanings(viControlCard).mainMeaning, 'con mèo');
+});
