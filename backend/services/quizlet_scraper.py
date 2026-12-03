@@ -581,6 +581,9 @@ async def _fetch_html_playwright(url: str, timeout: Optional[float] = None) -> s
 
         return await asyncio.wait_for(_do_fetch(), timeout=effective_timeout)
 
+SCRAPER_API_TIMEOUT_SECONDS: float = float(os.getenv("SCRAPER_API_TIMEOUT_SECONDS", "65.0"))
+
+
 def get_scraper_api_keys() -> List[str]:
     """Retrieves list of ScraperAPI keys from SCRAPER_API_KEYS or SCRAPER_API_KEY env vars."""
     keys_str = os.getenv("SCRAPER_API_KEYS", "").strip()
@@ -603,7 +606,7 @@ def _fetch_via_scraperapi(url: str, api_keys: Optional[List[str]] = None) -> str
         try:
             scraper_url = f"https://api.scraperapi.com?api_key={key.strip()}&url={urllib.parse.quote(url, safe='')}"
             req = urllib.request.Request(scraper_url, headers=headers)
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urllib.request.urlopen(req, timeout=SCRAPER_API_TIMEOUT_SECONDS) as resp:
                 print(f"⚡ [ScraperAPI] Request thành công với key #{idx + 1} ({key[:6]}...)")
                 return resp.read().decode("utf-8")
         except urllib.error.HTTPError as e:

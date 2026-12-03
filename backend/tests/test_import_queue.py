@@ -163,7 +163,7 @@ async def test_import_job_timeout_releases_worker(monkeypatch):
         s2 = queue_mgr.get_status(j2["job_id"])
 
         assert s1["status"] == "failed"
-        assert "Quá 45s chưa cào xong" in s1["error"]
+        assert f"Quá {iq.IMPORT_JOB_TIMEOUT_SEC}s chưa cào xong" in s1["error"]
         assert s2["status"] == "completed"
         assert s2["result"]["title"] == "Fast"
 

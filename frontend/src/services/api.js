@@ -119,7 +119,7 @@ export async function getQuizletImportStatus(jobId, signal = null) {
 
 // Poll queue job tới terminal, trả về job.result ({title, count, terms}).
 // Kháng lỗi 404 do Nginx round-robin giữa 2 workers Uvicorn.
-export async function pollQuizletImportUntilDone(jobId, { signal = null, intervalMs = 1500, timeoutMs = 120000 } = {}) {
+export async function pollQuizletImportUntilDone(jobId, { signal = null, intervalMs = 1500, timeoutMs = 150000 } = {}) {
   const started = Date.now();
   let consecutive404Count = 0;
   const MAX_CONSECUTIVE_404 = 4;
