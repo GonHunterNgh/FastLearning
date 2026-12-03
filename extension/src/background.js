@@ -15,6 +15,8 @@ const MYMEMORY_API = 'https://api.mymemory.translated.net/get';
 const GTX_API = 'https://translate.googleapis.com/translate_a/single';
 const FETCH_TIMEOUT_MS = 6000;
 const TTS_TIMEOUT_MS = 12000;
+const TTS_MEM_CACHE_MAX = 50;
+const ttsMemCache = new Map();
 const CACHE_MAX = 500;
 const DEFAULT_API_BASE = 'https://quizfast.nntz.tech';
 
@@ -1055,6 +1057,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse({ ok: false, error: 'Văn bản phát âm không hợp lệ.' });
           return;
         }
+        const voice = msg.voice || 'en-GB-SoniaNeural';
+        const cacheKey = `${voice}|${text.toLowerCase()}`;
+        if (ttsMemCache.has(cacheKey)) {
+          sendResponse({ ok: true, audioDataUrl: ttsMemCache.get(cacheKey), cached: true });
+          return;
+        }
         const apiBase = await getApiBase();
         const token = await getToken();
         const response = await fetch(apiBase + '/api/tts', {
@@ -1065,7 +1073,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           },
           body: JSON.stringify({
             text,
-            voice: msg.voice || 'en-GB-SoniaNeural',
+            voice,
             ...(msg.lemmaId ? { lemma_id: String(msg.lemmaId).slice(0, 120) } : {}),
           }),
           signal: AbortSignal.timeout(TTS_TIMEOUT_MS),
@@ -1081,7 +1089,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         for (let offset = 0; offset < bytes.length; offset += 0x8000) {
           binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
         }
-        sendResponse({ ok: true, audioDataUrl: `data:audio/mpeg;base64,${btoa(binary)}` });
+        const audioDataUrl = `data:audio/mpeg;base64,${btoa(binary)}`;
+        if (ttsMemCache.size >= TTS_MEM_CACHE_MAX) {
+          const oldest = ttsMemCache.keys().next().value;
+          if (oldest) ttsMemCache.delete(oldest);
+        }
+        ttsMemCache.set(cacheKey, audioDataUrl);
+        sendResponse({ ok: true, audioDataUrl });
         return;
       }
       if (msg && msg.type === 'DISABLE_SITE') {
