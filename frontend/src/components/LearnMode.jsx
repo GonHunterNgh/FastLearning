@@ -72,7 +72,13 @@ function LearnMode({
   onOpenHandsFree,
   onOpenSettings,
 }) {
-  const isDefinitionFirst = cardFrontSide === 'definition';
+  const [activeDirection, setActiveDirection] = useState(cardFrontSide);
+  const [pendingDirection, setPendingDirection] = useState(cardFrontSide);
+  useEffect(() => {
+    setActiveDirection(cardFrontSide);
+    setPendingDirection(cardFrontSide);
+  }, [cardFrontSide]);
+  const isDefinitionFirst = activeDirection === 'definition';
   const [todayStr, setTodayStr] = useState(() => propTodayStr || getTodayDateString());
 
   useEffect(() => {
@@ -211,6 +217,11 @@ function LearnMode({
   const ratingLockRef = useRef(false);
   const isFlippedRef = useRef(isFlipped);
   isFlippedRef.current = isFlipped;
+  useEffect(() => {
+    if (!isFlipped) {
+      setActiveDirection(pendingDirection);
+    }
+  }, [isFlipped, pendingDirection]);
 
   const handleShuffle = useCallback(() => {
     cardPresentationIdRef.current += 1;
@@ -1306,6 +1317,15 @@ function LearnMode({
             currentCard={currentCard}
             isFlipped={isFlipped}
             isDefinitionFirst={isDefinitionFirst}
+            pendingDirection={pendingDirection}
+            onToggleDirection={() => {
+              const next = pendingDirection === 'definition' ? 'term' : 'definition';
+              setPendingDirection(next);
+              if (!isFlipped) {
+                setActiveDirection(next);
+              }
+            }}
+            onFlipCard={handleFlip}
             examplePlacement={examplePlacement}
             cardPerspectiveBoxRef={cardPerspectiveBoxRef}
             cardInnerRef={cardInnerRef}

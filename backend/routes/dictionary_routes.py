@@ -210,6 +210,7 @@ def _serialize_lemma(row: WordBankLemma) -> Dict[str, Any]:
         "frequency_rank": row.frequency_rank,
         "meaning_en": row.meaning_en or "",
         "meaning_vi": row.meaning_vi or "",
+        "short_meaning_vi": getattr(row, "short_meaning_vi", None) or "",
         "example_en": row.example_en or "",
         "example_vi": row.example_vi or "",
         "collocations": _safe_json_loads(row.collocations, []),

@@ -94,6 +94,8 @@ def _hydrate_card(
         "ipaUs": lemma.ipa_us or "",
         "cefr": lemma.cefr or "",
         "definition": lemma.meaning_vi or lemma.meaning_en or "",
+        "shortMeaningVi": getattr(lemma, "short_meaning_vi", None) or "",
+        "meaningVi": lemma.meaning_vi or "",
         "meaningEn": lemma.meaning_en or "",
         "example": lemma.example_en or "",
         "example_vi": lemma.example_vi or "",
@@ -510,6 +512,7 @@ def search_library(
                 WordBankLemma.status == "published",
                 or_(
                     WordBankLemma.word.ilike(like_pat, escape="\\"),
+                    WordBankLemma.short_meaning_vi.ilike(like_pat, escape="\\"),
                     WordBankLemma.meaning_vi.ilike(like_pat, escape="\\"),
                 ),
             )
@@ -566,7 +569,8 @@ def search_library(
                 "word": lm.word,
                 "pos": lm.pos,
                 "ipa": lm.ipa or lm.ipa_us or "",
-                "meaningVi": lm.meaning_vi,
+                "shortMeaningVi": getattr(lm, "short_meaning_vi", None) or "",
+                "meaningVi": getattr(lm, "short_meaning_vi", None) or lm.meaning_vi,
                 "cefr": lm.cefr or "",
                 "sets": sets_by_lemma.get(lm.lemma_id, []),
             }
@@ -1086,6 +1090,9 @@ def fork_library_set_to_personal(
                 "term": f"{lemma.word} ({lemma.pos})" if lemma.pos else lemma.word,
                 "ipa": lemma.ipa or lemma.ipa_us or "",
                 "definition": lemma.meaning_vi or lemma.meaning_en or "",
+                "shortMeaningVi": getattr(lemma, "short_meaning_vi", None) or "",
+                "meaningVi": lemma.meaning_vi or "",
+                "meaningEn": lemma.meaning_en or "",
                 "example": lemma.example_en or "",
                 "example_vi": lemma.example_vi or "",
                 "isStarred": False,
@@ -1196,6 +1203,7 @@ class AdminLemmaPatchRequest(BaseModel):
     ipa: Optional[str] = Field(default=None, max_length=120)
     meaning_en: Optional[str] = None
     meaning_vi: Optional[str] = None
+    short_meaning_vi: Optional[str] = Field(default=None, max_length=80)
     example_en: Optional[str] = None
     example_vi: Optional[str] = None
     cefr: Optional[str] = Field(default=None, max_length=10)
@@ -1215,10 +1223,13 @@ def admin_update_lemma(
 
     status_changed = payload.status is not None and lemma.status != payload.status
     changed = False
-    for field in ("ipa", "meaning_en", "meaning_vi", "example_en", "example_vi", "cefr", "status"):
+    for field in ("ipa", "meaning_en", "meaning_vi", "short_meaning_vi", "example_en", "example_vi", "cefr", "status"):
         val = getattr(payload, field)
         if val is not None and getattr(lemma, field) != val:
             setattr(lemma, field, val)
+            if field == "short_meaning_vi":
+                lemma.short_meaning_status = "human_verified"
+                lemma.short_meaning_version = int(getattr(lemma, "short_meaning_version", 1) or 1) + 1
             changed = True
 
     if changed:

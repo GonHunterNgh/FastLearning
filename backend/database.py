@@ -286,6 +286,9 @@ def apply_schema_migrations(target_engine=None) -> None:
             ("antonyms", "TEXT DEFAULT '[]'"),
             ("confusables", "TEXT DEFAULT '[]'"),
             ("register", "VARCHAR(64) DEFAULT ''"),
+            ("short_meaning_vi", "VARCHAR(80)"),
+            ("short_meaning_status", "VARCHAR(20) DEFAULT 'missing'"),
+            ("short_meaning_version", "INTEGER DEFAULT 1"),
         ],
     }
 

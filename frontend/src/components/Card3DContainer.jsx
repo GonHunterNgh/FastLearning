@@ -1,17 +1,52 @@
-import React, { memo } from 'react';
+import React, { memo, useMemo } from 'react';
 import { Volume2, Star, Pencil, Flag, Sparkles, Loader2, Languages } from 'lucide-react';
+import { resolveCardMeanings } from '../services/cardMeaningResolver';
+import { highlightExample } from '../services/highlightExample';
+
+const POS_VI_PILL_LABELS = {
+  n: 'Danh từ',
+  v: 'Động từ',
+  adj: 'Tính từ',
+  adv: 'Trạng từ',
+  prep: 'Giới từ',
+  conj: 'Liên từ',
+  pron: 'Đại từ',
+  det: 'Từ hạn định',
+  art: 'Mạo từ',
+  mod: 'Động từ khuyết thiếu',
+  interj: 'Thán từ',
+  phrase: 'Cụm từ',
+  'phr v': 'Cụm động từ',
+  idiom: 'Thành ngữ',
+};
+
+function getVietnamesePosPill(effectivePos) {
+  if (!effectivePos) return '';
+  if (effectivePos.label) {
+    const lbl = String(effectivePos.label).trim();
+    return lbl.charAt(0).toUpperCase() + lbl.slice(1);
+  }
+  const tag = String(effectivePos.tag || '').trim().toLowerCase();
+  return POS_VI_PILL_LABELS[tag] || '';
+}
 
 /**
- * Card3DContainer.jsx
- * 
- * Component chuyên trách hiệu ứng thẻ lật 3D CSS và hiển thị nội dung Front/Back.
- * Tách biệt khỏi LearnMode nguyên khối và memoize để ngăn chặn hiện tượng
- * re-render dây chuyền khi lật thẻ hoặc phát âm thanh.
+ * Card3DContainer.jsx — Warm Study Notebook Flashcard (2-sided Active Recall).
+ *
+ * Face 1 (Front): Clean active-recall prompt (En->Vi: word + audio + POS pill + IPA;
+ *   Vi->En: crisp short Vietnamese meaning + POS pill).
+ * Face 2 (Back): Revealed answer matching the Warm Paper notebook hierarchy:
+ *   headword + audio, POS pill + IPA, bold short Vietnamese MAIN meaning,
+ *   dashed divider, compact VI & EN explanation pills, rounded example card
+ *   with gold-underlined target word + VI translation, and footer controls.
  */
 function Card3DContainer({
   currentCard,
   isFlipped,
   isDefinitionFirst,
+  pendingDirection,
+  onToggleDirection,
+  onFlipCard,
   examplePlacement = 'back_only',
   cardPerspectiveBoxRef,
   cardInnerRef,
@@ -37,18 +72,97 @@ function Card3DContainer({
   translatingCardId,
   handleTranslateCardExample,
 }) {
+  const meanings = useMemo(() => resolveCardMeanings(currentCard), [currentCard]);
+  const posPillLabel = useMemo(() => getVietnamesePosPill(effectivePos), [effectivePos]);
+  const exampleSegments = useMemo(
+    () => (effectiveExample ? highlightExample(effectiveExample, effectiveWord || currentCard?.term) : []),
+    [effectiveExample, effectiveWord, currentCard?.term]
+  );
+
   if (!currentCard || !currentCard.id) return null;
 
-  const renderExampleUnit = (example, translation, includeTranslationLabel = false) => {
+  const displayedDirection = pendingDirection || (isDefinitionFirst ? 'definition' : 'term');
+  const isViToEn = displayedDirection === 'definition';
+
+  const renderTopActions = () => (
+    <div
+      className="qf-paper-topbar"
+      onClick={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
+    >
+      <button
+        type="button"
+        className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          handleToggleCardStar(currentCard?.id, e);
+        }}
+        onTouchStart={(e) => e.stopPropagation()}
+        title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}
+        aria-label={isCurrentStarred ? 'Bỏ sao' : 'Đánh dấu sao'}
+      >
+        <Star
+          size={19}
+          fill={isCurrentStarred ? '#ffcd1f' : 'none'}
+          color={isCurrentStarred ? '#ffcd1f' : 'currentColor'}
+        />
+      </button>
+
+      <button
+        type="button"
+        className="btn btn-icon btn-ghost btn-card-edit-top"
+        onClick={(e) => {
+          e.stopPropagation();
+          handleStartEditCard();
+        }}
+        onTouchStart={(e) => e.stopPropagation()}
+        title="Sửa nhanh thẻ này"
+        aria-label="Sửa nhanh thẻ này"
+      >
+        <Pencil size={17} />
+      </button>
+
+      <button
+        type="button"
+        className="btn btn-icon btn-ghost btn-card-flag"
+        onClick={(e) => {
+          e.stopPropagation();
+          if (handleOpenCardFeedback) handleOpenCardFeedback(e);
+        }}
+        onTouchStart={(e) => e.stopPropagation()}
+        title="Báo lỗi thẻ này (phát âm, nghĩa, chính tả)"
+        aria-label="Báo lỗi thẻ này"
+      >
+        <Flag size={17} />
+      </button>
+    </div>
+  );
+
+  const renderExampleCard = (example, translation) => {
     if (!example) return null;
+    const segs = example === effectiveExample ? exampleSegments : highlightExample(example, effectiveWord || currentCard?.term);
 
     return (
-      <div className="card-example-box sentence-unit">
-        <div className="example-en-row">
-          <span className="example-en-text">"{example}"</span>
+      <div
+        className="qf-paper-example-card sentence-unit"
+        onClick={(e) => e.stopPropagation()}
+        onTouchStart={(e) => e.stopPropagation()}
+      >
+        <div className="qf-paper-example-top">
+          <div className="qf-paper-example-en">
+            {segs.map((seg, idx) =>
+              seg.highlight ? (
+                <span key={idx} className="qf-example-hl">
+                  {seg.text}
+                </span>
+              ) : (
+                <React.Fragment key={idx}>{seg.text}</React.Fragment>
+              )
+            )}
+          </div>
           <button
             type="button"
-            className="btn btn-icon btn-example-audio"
+            className="qf-paper-example-audio"
             onClick={(e) => {
               e.stopPropagation();
               handleSpeak(example, e);
@@ -60,11 +174,9 @@ function Card3DContainer({
             <Volume2 size={16} />
           </button>
         </div>
+
         {translation ? (
-          <div className="example-vi">
-            {includeTranslationLabel && <strong>Dịch: </strong>}
-            {translation}
-          </div>
+          <div className="qf-paper-example-vi">{translation}</div>
         ) : (
           <button
             type="button"
@@ -94,6 +206,96 @@ function Card3DContainer({
     );
   };
 
+  const renderFooter = (flipLabel) => (
+    <div
+      className="qf-paper-footer"
+      onClick={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
+    >
+      <button
+        type="button"
+        className="qf-dir-toggle"
+        aria-pressed={isViToEn}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (onToggleDirection) onToggleDirection();
+        }}
+        onTouchStart={(e) => e.stopPropagation()}
+        title="Đổi chiều học cho thẻ tiếp theo"
+      >
+        <span className="qf-dir-switch" aria-hidden="true" />
+        <span>{isViToEn ? 'Việt → Anh' : 'Anh → Việt'}</span>
+      </button>
+
+      <button
+        type="button"
+        className="qf-paper-flip-btn"
+        onClick={(e) => {
+          e.stopPropagation();
+          if (onFlipCard) onFlipCard();
+          else if (handleCardClick) handleCardClick();
+        }}
+        onTouchStart={(e) => e.stopPropagation()}
+      >
+        <span>{flipLabel}</span>
+        <kbd className="qf-kbd-cap">Space</kbd>
+      </button>
+    </div>
+  );
+
+  const renderHeadwordAndMeta = (showCreateIpaBtn = false) => (
+    <>
+      <div className="qf-paper-word-row">
+        <span className="qf-paper-headword">{effectiveWord}</span>
+        <button
+          type="button"
+          className={`qf-paper-speak-btn btn-audio ${isPlayingAudio ? 'playing' : ''}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleSpeak(parsedFront?.cleanWord || currentCard?.term, e);
+          }}
+          onTouchStart={(e) => e.stopPropagation()}
+          title="Nghe phát âm (S)"
+          aria-label="Nghe phát âm"
+        >
+          <Volume2 size={22} />
+        </button>
+      </div>
+
+      {(posPillLabel || displayIpa || showCreateIpaBtn) && (
+        <div className="qf-paper-meta-row">
+          {posPillLabel && (
+            <span className="qf-pos-pill" title={effectivePos?.full || posPillLabel}>
+              {posPillLabel}
+            </span>
+          )}
+          {displayIpa ? (
+            <span className="qf-paper-ipa">{displayIpa}</span>
+          ) : (
+            showCreateIpaBtn && (
+              <button
+                type="button"
+                className="btn-create-ipa"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleCreateIpa(currentCard, e);
+                }}
+                onTouchStart={(e) => e.stopPropagation()}
+                disabled={loadingIpaId === currentCard.id}
+                title="Tạo cách đọc"
+              >
+                <Sparkles size={14} />
+                <span>{loadingIpaId === currentCard.id ? 'Đang tạo...' : 'Thêm cách đọc'}</span>
+              </button>
+            )
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  const hasBackSecondary = meanings.showDetailVi || meanings.showDetailEn || Boolean(effectiveExample);
+
   return (
     <div
       ref={cardPerspectiveBoxRef}
@@ -113,79 +315,13 @@ function Card3DContainer({
           transition: isDragging ? 'none' : undefined,
         }}
       >
-        {/* FACE 1: FRONT */}
-        <div className="card-face card-front" aria-hidden={isFlipped ? "true" : "false"}>
-          <div className="card-header-bar">
-            <span className="card-context-chip" title={isDefinitionFirst ? 'Mặt định nghĩa' : (effectivePos?.full || 'Từ vựng')}>
-              {isDefinitionFirst ? 'Định nghĩa' : (effectivePos?.tag ? `(${effectivePos.tag})` : 'Từ vựng')}
-            </span>
-            <div
-              className="card-header-actions"
-              onClick={(e) => e.stopPropagation()}
-              onTouchStart={(e) => e.stopPropagation()}
-            >
-              {/* Only show audio button on English face */}
-              {!isDefinitionFirst && (
-                <button
-                  type="button"
-                  className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleSpeak(parsedFront?.cleanWord || currentCard?.term, e);
-                  }}
-                  onTouchStart={(e) => e.stopPropagation()}
-                  title="Nghe phát âm (S)"
-                >
-                  <Volume2 size={22} />
-                </button>
-              )}
+        {/* FACE 1: FRONT (Clean Active-Recall Prompt) */}
+        <div className="card-face card-front qf-paper-card" aria-hidden={isFlipped ? 'true' : 'false'}>
+          {renderTopActions()}
 
-              <button
-                type="button"
-                className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleToggleCardStar(currentCard?.id, e);
-                }}
-                onTouchStart={(e) => e.stopPropagation()}
-                style={{ minWidth: 44, minHeight: 44, width: 44, height: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}
-              >
-                <Star
-                  size={22}
-                  fill={isCurrentStarred ? '#ffcd1f' : 'none'}
-                  color={isCurrentStarred ? '#ffcd1f' : 'currentColor'}
-                />
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-icon btn-ghost btn-card-edit-top"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleStartEditCard();
-                }}
-                onTouchStart={(e) => e.stopPropagation()}
-                title="Sửa nhanh thẻ này"
-              >
-                <Pencil size={18} />
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-icon btn-ghost btn-card-flag"
-                onClick={handleOpenCardFeedback}
-                onTouchStart={(e) => e.stopPropagation()}
-                title="Báo lỗi thẻ này (phát âm, nghĩa, chính tả)"
-              >
-                <Flag size={18} />
-              </button>
-            </div>
-          </div>
-
-          <div className="card-center-content">
+          <div className="card-center-content qf-paper-body qf-paper-body-front">
             {isDefinitionFirst ? (
-              <div className="card-term-container" style={{ textAlign: 'center' }}>
+              <>
                 {currentCard.imageUrl && (
                   <div className="card-image-box">
                     <img
@@ -198,164 +334,71 @@ function Card3DContainer({
                     />
                   </div>
                 )}
-                <div className="card-def-text" style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.4 }}>
-                  {currentCard.definition}
-                </div>
-                {/* English example on front if present and enabled */}
-                {examplePlacement === 'both' && currentCard.example && (
-                  renderExampleUnit(currentCard.example, currentCard.example_vi)
+                {posPillLabel && (
+                  <span className="qf-pos-pill" title={effectivePos?.full || posPillLabel}>
+                    {posPillLabel}
+                  </span>
                 )}
-              </div>
-            ) : (
-              <div className="card-term-container">
-                <div className="card-main-word-row">
-                  <span className="card-main-word">{effectiveWord}</span>
-                  {effectivePos && (
-                    <span className="pos-pill-badge" title={effectivePos.full}>
-                      <span className="pos-tag">({effectivePos.tag})</span>
-                      <span className="pos-label-vi">{effectivePos.label}</span>
-                    </span>
-                  )}
-                </div>
-
-                {displayIpa ? (
-                  <div className="card-ipa-text">{displayIpa}</div>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn-create-ipa"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleCreateIpa(currentCard, e);
-                    }}
-                    onTouchStart={(e) => e.stopPropagation()}
-                    disabled={loadingIpaId === currentCard.id}
-                    title="Tạo cách đọc"
-                  >
-                    <Sparkles size={14} />
-                    <span>{loadingIpaId === currentCard.id ? 'Đang tạo...' : 'Thêm cách đọc'}</span>
-                  </button>
-                )}
-
-                {/* English example on front if present and enabled */}
-                {examplePlacement === 'both' && effectiveExample && (
-                  renderExampleUnit(effectiveExample, effectiveExampleVi, true)
-                )}
-              </div>
-            )}
-          </div>
-          <div className="card-footer-hint">Chạm để lật</div>
-        </div>
-
-        {/* FACE 2: BACK */}
-        <div className="card-face card-back" aria-hidden={isFlipped ? "false" : "true"}>
-          <div className="card-header-bar">
-            <span className="card-context-chip" title={isDefinitionFirst ? (effectivePos?.full || 'Từ vựng') : 'Mặt định nghĩa'}>
-              {isDefinitionFirst ? (effectivePos?.tag ? `(${effectivePos.tag})` : 'Từ vựng') : 'Định nghĩa'}
-            </span>
-            <div
-              className="card-header-actions"
-              onClick={(e) => e.stopPropagation()}
-              onTouchStart={(e) => e.stopPropagation()}
-            >
-              {/* Audio button available on both card faces */}
-              <button
-                type="button"
-                className={`btn btn-icon btn-audio ${isPlayingAudio ? 'playing' : ''}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleSpeak(parsedFront?.cleanWord || currentCard.term, e);
-                }}
-                onTouchStart={(e) => e.stopPropagation()}
-                title="Nghe phát âm (S)"
-              >
-                <Volume2 size={22} />
-              </button>
-
-              <button
-                type="button"
-                className={`btn btn-icon btn-star ${isCurrentStarred ? 'starred' : ''}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleToggleCardStar(currentCard.id, e);
-                }}
-                onTouchStart={(e) => e.stopPropagation()}
-                title={isCurrentStarred ? 'Bỏ sao (X)' : 'Đánh dấu sao (X)'}
-              >
-                <Star
-                  size={22}
-                  fill={isCurrentStarred ? '#ffcd1f' : 'none'}
-                  color={isCurrentStarred ? '#ffcd1f' : 'currentColor'}
-                />
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-icon btn-ghost btn-card-edit-top"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleStartEditCard();
-                }}
-                onTouchStart={(e) => e.stopPropagation()}
-                title="Sửa nhanh thẻ này"
-              >
-                <Pencil size={18} />
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-icon btn-ghost btn-card-flag"
-                onClick={handleOpenCardFeedback}
-                onTouchStart={(e) => e.stopPropagation()}
-                title="Báo lỗi thẻ này (phát âm, nghĩa, chính tả)"
-              >
-                <Flag size={18} />
-              </button>
-            </div>
-          </div>
-
-          <div className="card-center-content">
-            {isDefinitionFirst ? (
-              <div className="card-term-container">
-                <div className="card-main-word-row">
-                  <span className="card-main-word">{effectiveWord}</span>
-                  {effectivePos && (
-                    <span className="pos-pill-badge" title={effectivePos.full}>
-                      <span className="pos-tag">({effectivePos.tag})</span>
-                      <span className="pos-label-vi">{effectivePos.label}</span>
-                    </span>
-                  )}
-                </div>
-
-                {displayIpa && <div className="card-ipa-text">{displayIpa}</div>}
-
-                {effectiveExample && renderExampleUnit(effectiveExample, effectiveExampleVi, true)}
-              </div>
+                <div className="qf-paper-main-meaning">{meanings.mainMeaning || currentCard.definition}</div>
+              </>
             ) : (
               <>
-                {currentCard.imageUrl && (
-                  <div className="card-image-box" style={{ marginBottom: 12 }}>
-                    <img
-                      src={currentCard.imageUrl}
-                      alt=""
-                      className="card-image-media"
-                      onError={(e) => {
-                        e.target.style.display = 'none';
-                      }}
-                    />
-                  </div>
-                )}
-                {/* C12: English word hint on back to help mnemonic linkage (IPA only on front) */}
-                <div className="card-back-headword-hint" style={{ marginBottom: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: 0.7 }}>
-                  <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-secondary)' }}>{effectiveWord}</span>
-                  {effectivePos && <span style={{ fontSize: 11, color: 'var(--accent-blue)', fontWeight: 600 }}>({effectivePos.tag})</span>}
-                </div>
-                <div className="card-def-text">{currentCard.definition}</div>
-                {effectiveExample && renderExampleUnit(effectiveExample, effectiveExampleVi, true)}
+                {renderHeadwordAndMeta(true)}
+                {examplePlacement === 'both' && effectiveExample && renderExampleCard(effectiveExample, effectiveExampleVi)}
               </>
             )}
           </div>
-          <div className="card-footer-hint">Chạm để lật</div>
+
+          {renderFooter('Lật thẻ')}
+        </div>
+
+        {/* FACE 2: BACK (Revealed Answer — Warm Paper Study Notebook) */}
+        <div className="card-face card-back qf-paper-card" aria-hidden={isFlipped ? 'false' : 'true'}>
+          {renderTopActions()}
+
+          <div className="card-center-content qf-paper-body qf-paper-body-back">
+            {currentCard.imageUrl && (
+              <div className="card-image-box" style={{ marginBottom: 4 }}>
+                <img
+                  src={currentCard.imageUrl}
+                  alt=""
+                  className="card-image-media"
+                  onError={(e) => {
+                    e.target.style.display = 'none';
+                  }}
+                />
+              </div>
+            )}
+
+            {renderHeadwordAndMeta(false)}
+
+            <div className="qf-paper-main-meaning" data-testid="card-main-meaning">
+              {meanings.mainMeaning || currentCard.definition}
+            </div>
+
+            {hasBackSecondary && <hr className="qf-paper-divider" />}
+
+            {(meanings.showDetailVi || meanings.showDetailEn) && (
+              <div className="qf-paper-details">
+                {meanings.showDetailVi && (
+                  <div className="qf-paper-detail-row" data-testid="card-detail-vi">
+                    <span className="qf-lang-pill qf-lang-pill-vi">VI</span>
+                    <p className="qf-detail-text-vi">{meanings.detailVi}</p>
+                  </div>
+                )}
+                {meanings.showDetailEn && (
+                  <div className="qf-paper-detail-row" data-testid="card-detail-en">
+                    <span className="qf-lang-pill qf-lang-pill-en">EN</span>
+                    <p className="qf-detail-text-en">{meanings.detailEn}</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {effectiveExample && renderExampleCard(effectiveExample, effectiveExampleVi)}
+          </div>
+
+          {renderFooter('Lật lại thẻ')}
         </div>
       </div>
     </div>

@@ -4,6 +4,7 @@ import LibraryHome from '../LibraryHome';
 import CatalogPreviewModal from './CatalogPreviewModal';
 import AttributionPanel from './AttributionPanel';
 import DictionaryView from '../DictionaryView';
+import WarmPaperCatalogOverview from './WarmPaperCatalogOverview';
 import historyAdapter, { parseLocationQuery } from '../../navigation/historyAdapter';
 import {
   fetchLibraryManifest,
@@ -454,6 +455,29 @@ export default function CatalogWorkspace({
                 })}
               </div>
             </section>
+          )}
+
+          {/* Warm Paper Curated Overview ("Bộ từ vựng đề xuất.") when browsing All without search */}
+          {selectedTrack === 'all' && !searchQuery.trim() && (
+            <WarmPaperCatalogOverview
+              sets={sets}
+              allCatalogSets={allCatalogSets}
+              essentialTopics={essentialTopics}
+              onCreateSet={() => {
+                if (isGuest) {
+                  if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
+                  return;
+                }
+                if (libraryHomeProps.onCreateSet) libraryHomeProps.onCreateSet();
+              }}
+              onOpenMySets={() => switchTab('my_sets')}
+              onSelectTrack={(trackId) => {
+                setSelectedTrack(trackId);
+                setSelectedUnit('all');
+                setSelectedIeltsTopic('all');
+              }}
+              onOpenTopicView={handleOpenTopicView}
+            />
           )}
 
           {/* Hero & Search */}

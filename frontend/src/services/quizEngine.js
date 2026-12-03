@@ -1,5 +1,6 @@
 import { getTargetSpellingWord, maskTargetWordInSentence } from './spellingEngine.js';
 import { cleanTextForTTS } from './termParser.js';
+import { getPrimaryCardMeaning } from './cardMeaningResolver.js';
 
 // Safe fallback distractors when cards count < 4
 const FALLBACK_DISTRACTORS = [
@@ -79,7 +80,7 @@ export function generateQuiz(cards = [], options = {}) {
     ? options.includeTypes
     : ['multiple_choice', 'true_false', 'fill_blank'];
 
-  const validCards = cards.filter((c) => c && c.term && c.definition);
+  const validCards = cards.filter((c) => c && c.term && getPrimaryCardMeaning(c));
   if (validCards.length === 0) return [];
 
   const questions = [];
@@ -107,15 +108,15 @@ export function generateQuiz(cards = [], options = {}) {
 
     if (targetType === 'multiple_choice') {
       // 1. TRẮC NGHIỆM 4 ĐÁP ÁN: 1 ĐÁNG ĐÚNG + 3 ĐÁP ÁN NHIỄU
-      const correctDef = card.definition.trim();
+      const correctDef = getPrimaryCardMeaning(card);
       const otherCards = validCards.filter(
-        (c) => c.id !== card.id && normalizeQuizText(c.definition) !== normalizeQuizText(correctDef)
+        (c) => c.id !== card.id && normalizeQuizText(getPrimaryCardMeaning(c)) !== normalizeQuizText(correctDef)
       );
       const shuffledOthers = shuffleArray(otherCards);
 
       const distractorDefs = [];
       for (const other of shuffledOthers) {
-        const t = other.definition.trim();
+        const t = getPrimaryCardMeaning(other);
         if (!distractorDefs.some((d) => normalizeQuizText(d.text) === normalizeQuizText(t))) {
           distractorDefs.push({ text: t, cardId: other.id });
         }
@@ -157,14 +158,15 @@ export function generateQuiz(cards = [], options = {}) {
     } else if (targetType === 'true_false') {
       // 2. ĐÚNG / SAI: 50% Đúng, 50% tráo định nghĩa khác
       const isStatementTrue = Math.random() < 0.5;
-      let displayedDefinition = card.definition.trim();
+      const cardMeaning = getPrimaryCardMeaning(card);
+      let displayedDefinition = cardMeaning;
       let displayedCardId = card.id;
 
       if (!isStatementTrue) {
-        const otherCards = validCards.filter((c) => c.id !== card.id && c.definition.trim() !== card.definition.trim());
+        const otherCards = validCards.filter((c) => c.id !== card.id && getPrimaryCardMeaning(c) !== cardMeaning);
         if (otherCards.length > 0) {
           const picked = otherCards[Math.floor(Math.random() * otherCards.length)];
-          displayedDefinition = picked.definition.trim();
+          displayedDefinition = getPrimaryCardMeaning(picked);
           displayedCardId = picked.id;
         } else {
           // Fallback distractor definition
@@ -203,8 +205,9 @@ export function generateQuiz(cards = [], options = {}) {
         }
       }
 
+      const cardMeaning = getPrimaryCardMeaning(card);
       if (!hasRealExample) {
-        sentenceWithMask = `Context: The word [ _____ ] means "${card.definition}".`;
+        sentenceWithMask = `Context: The word [ _____ ] means "${cardMeaning}".`;
       }
 
       // Tạo 4 phương án từ vựng (1 đúng + 3 nhiễu)
@@ -248,7 +251,7 @@ export function generateQuiz(cards = [], options = {}) {
         card,
         headword,
         prompt: sentenceWithMask,
-        subPrompt: `Điền từ thích hợp vào chỗ trống (Nghĩa: "${card.definition}"):`,
+        subPrompt: `Điền từ thích hợp vào chỗ trống (Nghĩa: "${cardMeaning}"):`,
         correctAnswer: headword,
         options: wordOptions,
       });
@@ -337,7 +340,7 @@ export function explainWrongAnswer(question = {}, userAnswer = '', cards = []) {
       userExtra =
         q.type === 'multiple_choice'
           ? ` (= từ "${ownerHeadword(owner)}")`
-          : ` (nghĩa: "${owner.definition}")`;
+          : ` (nghĩa: "${getPrimaryCardMeaning(owner)}")`;
     }
   } else if (q.type === 'true_false') {
     const owner = findCardById(cards, q.displayedCardId);
@@ -346,7 +349,7 @@ export function explainWrongAnswer(question = {}, userAnswer = '', cards = []) {
     }
   }
 
-  const meaning = (q.card && q.card.definition) || '';
+  const meaning = getPrimaryCardMeaning(q.card);
   const showMeaning = meaning && meaning !== correctAns ? ` (nghĩa: ${meaning})` : '';
   const userExtraText = userExtra ? ` ${userExtra.trim()}` : '';
   const reason = `Vì sao sai: bạn chọn ${userAns || '(Bỏ trống)'}${userExtraText}, đáp án đúng là ${correctAns}${showMeaning}`;

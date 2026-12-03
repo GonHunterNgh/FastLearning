@@ -245,3 +245,87 @@ def validate_library_set(s: Dict[str, Any], valid_lemma_ids: set[str]) -> List[s
         errors.append(f"{track}_size_mismatch:{s.get('id')}:{count}")
 
     return errors
+
+
+_SHORT_GENERIC_BAD_PREFIXES = (
+    "một người ",
+    "người mà ",
+    "một cái ",
+    "cái gì đó",
+    "một vật ",
+    "hành động của ",
+    "trạng thái của ",
+    "quá trình của ",
+    "một loại ",
+    "để lại một ai đó",
+    "một số lượng ",
+    "thuộc về một ",
+)
+
+_SHORT_ALLOWED_ASCII_VI = {
+    "ba", "ban", "bao", "bay", "bi", "bo", "ca", "cam", "can", "cao", "cay", "cha",
+    "chi", "cho", "chu", "co", "con", "cua", "cung", "da", "dan", "dau", "day", "de",
+    "den", "di", "do", "don", "du", "em", "ga", "gan", "giao", "giu", "goi", "hai",
+    "hang", "hay", "hoa", "hoc", "hoi", "ke", "ket", "khi", "kho", "khong", "la",
+    "lam", "lan", "lau", "len", "lo", "loai", "lon", "luc", "ma", "mai", "mang", "mat",
+    "may", "me", "moi", "mua", "muc", "muon", "nam", "nay", "nen", "ngay", "nghe",
+    "nghi", "ngoai", "nha", "nhanh", "nhau", "nhieu", "nho", "nhu", "noi", "nuoc",
+    "ong", "phai", "phan", "phong", "qua", "quan", "quay", "ra", "rat", "rieng", "roi",
+    "rong", "sang", "sau", "se", "so", "song", "su", "ta", "tai", "tam", "tang", "tao",
+    "tat", "tay", "ten", "tha", "thay", "the", "them", "theo", "thi", "thich", "thoi",
+    "thu", "thuc", "thuong", "tien", "tim", "tin", "tinh", "to", "toi", "tot", "tra",
+    "trai", "trang", "tren", "trong", "truoc", "tu", "tuan", "tui", "tuy", "va", "vai",
+    "van", "vao", "vat", "ve", "vi", "viec", "viet", "vo", "voi", "vua", "vui", "xa",
+    "xanh", "xay", "xe", "xem", "xin", "xuong", "yeu",
+}
+
+
+def validate_short_meaning_vi(
+    short_vi: Any,
+    word: str = "",
+    meaning_vi: str = "",
+) -> Tuple[bool, List[str]]:
+    """
+    Validate a candidate short_meaning_vi (1-4 core Vietnamese words, <= 45 chars).
+    Returns (is_valid, reasons).
+    """
+    reasons: List[str] = []
+    s = re.sub(r"\s+", " ", str(short_vi or "").strip()).strip(" .;")
+    if not s:
+        return False, ["empty"]
+    if len(s) > 45:
+        reasons.append("too_long_chars")
+    if contains_cjk(s):
+        reasons.append("contains_cjk")
+    if contains_banned_trademark(s):
+        reasons.append("banned_trademark")
+
+    # Split glosses separated by ',' or ';' (allow up to 2 concise glosses, each 1-4 words, total <= 5 words)
+    glosses = [g.strip() for g in re.split(r"[,;/]", s) if g.strip()]
+    total_words = len(s.replace(",", " ").replace(";", " ").replace("/", " ").split())
+    if total_words < 1 or total_words > 5:
+        reasons.append("word_count_out_of_range")
+    if any(len(g.split()) > 4 for g in glosses):
+        reasons.append("gloss_too_many_words")
+
+    low = s.lower()
+    if any(low.startswith(p) for p in _SHORT_GENERIC_BAD_PREFIXES):
+        reasons.append("generic_definition_phrase")
+
+    # Reject raw English echo
+    clean_word = str(word or "").strip().lower()
+    if clean_word and low == clean_word:
+        reasons.append("english_echo")
+
+    # Require Vietnamese diacritics OR recognized Vietnamese ASCII tokens (prevent raw English definitions)
+    if not _VIET_DIACRITIC_RE.search(s):
+        tokens = re.findall(r"[a-z]+", low)
+        if not tokens or not all(t in _SHORT_ALLOWED_ASCII_VI for t in tokens):
+            reasons.append("missing_vietnamese_diacritics")
+
+    # Reject full-sentence long definition verbatim copy (> 4 words in meaning_vi)
+    norm_meaning = re.sub(r"\s+", " ", str(meaning_vi or "").strip()).strip(" .;").lower()
+    if norm_meaning and len(norm_meaning.split()) > 4 and low == norm_meaning:
+        reasons.append("duplicates_long_meaning_vi")
+
+    return (len(reasons) == 0), reasons

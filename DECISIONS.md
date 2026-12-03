@@ -313,3 +313,8 @@
   5. **Vệ sinh bản quyền & Pipeline mở (`backend/tools/vocab_pipeline/`)**: Chỉ dùng nguồn mở (`NGSL 1.2 / NAWL 1.0 / TSL 1.1` CC BY-SA 4.0, `Word Atlas` CC BY 4.0 đã lọc sạch hoàn toàn tiếng Trung, `ECDICT` MIT chỉ lấy trường tiếng Anh, `ipa-dict` MIT), chặn cứng ký tự CJK và tên thương hiệu bị cấm, ghi rõ `source_attribution` cho từng mục từ và hiển thị tab `Nguồn & Giấy phép` công khai.
   6. **Audio Policy**: Giữ nguyên Kokoro On-Device làm mặc định, tuyệt đối không pre-generate Azure TTS hàng loạt cho 5.586 từ (chỉ tạo on-demand).
 - **Hệ quả**: Thư viện 355 bộ từ vận hành tức thì, khởi tạo idempotent khi startup mà không ảnh hưởng tiến độ người dùng, giữ nguyên toàn bộ giới hạn file-size ratchet và 100% tương thích ngược với luồng học/import hiện có.
+
+## [2026-12-03] Warm Paper Card POS Pill Exception (AGENTS.md 2.10) & 3-Layer Meaning Schema
+- **Decision**: Redesigned `Card3DContainer.jsx` uses a standalone pastel-purple Vietnamese POS pill `.qf-pos-pill` (displaying `Tính từ`, `Danh từ`, `Động từ`...) intentionally independent from `.pos-label-vi { display: none !important; }` (AGENTS.md 2.10), while preserving `.pos-label-vi` hiding in legacy surfaces.
+- **Decision**: Added nullable `short_meaning_vi`, `short_meaning_status`, `short_meaning_version` columns on `word_bank` via idempotent `apply_schema_migrations()` and unified Flashcard/Quiz/Spelling meaning lookup through `frontend/src/services/cardMeaningResolver.js`.
+- **Decision**: Featured catalog collections use trademark-free canonical names ("3000 Từ Thiết Yếu" A1–B2, "IELTS & TOEIC Nâng Cao" B2–C1) to strictly respect `contains_banned_trademark`.
