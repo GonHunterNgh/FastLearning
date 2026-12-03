@@ -283,3 +283,152 @@ def test_scraperapi_rotates_past_http_500_to_next_key(monkeypatch):
     assert "api_key=key_first_111111" in calls[0]
     assert "api_key=key_second_222222" in calls[1]
     assert "%3Fi%3D523vfq%26x%3D1jqt" in calls[0]
+
+
+def _build_next_data_html(
+    *,
+    redux_count: int = 0,
+    page_props_set_num_terms: int | None = None,
+    page_props_terms_count: int = 0,
+    title: str = "Big Quizlet Set",
+) -> str:
+    import json
+    studiable_items = [
+        {
+            "cardSides": [
+                {"label": "word", "media": [{"plainText": f"word{i}"}]},
+                {"label": "definition", "media": [{"plainText": f"nghia {i}"}]},
+            ]
+        }
+        for i in range(redux_count)
+    ]
+    page_props: dict = {"setTitle": title}
+    if redux_count > 0:
+        page_props["dehydratedReduxStateKey"] = json.dumps(
+            {"studyModesCommon": {"studiableData": {"studiableItems": studiable_items}}}
+        )
+    if page_props_set_num_terms is not None:
+        page_props["set"] = {"title": title, "numTerms": page_props_set_num_terms}
+    if page_props_terms_count > 0:
+        page_props["terms"] = [
+            {"word": f"word{i}", "definition": f"nghia {i}"}
+            for i in range(page_props_terms_count)
+        ]
+    payload = json.dumps({"props": {"pageProps": page_props}})
+    return f'<html><head><title>{title}</title></head><body><script id="__NEXT_DATA__" type="application/json">{payload}</script></body></html>'
+
+
+@pytest.mark.asyncio
+async def test_scrape_quizlet_url_expands_print_for_pageprops_numterms_and_unknown_preview(monkeypatch):
+    from services import quizlet_scraper as qs
+
+    url = "https://quizlet.com/vn/999888777/big-set-flash-cards/"
+    monkeypatch.setattr(qs, "get_cached_quizlet_set", lambda _qid: None)
+    monkeypatch.setattr(qs, "_fetch_html_sync", lambda _u: (_ for _ in ()).throw(qs.QuizletBlockedException("403")))
+
+    async def _fail_pw(_u):
+        raise qs.QuizletBlockedException("cf")
+
+    monkeypatch.setattr(qs, "_fetch_html_playwright", _fail_pw)
+    monkeypatch.setattr(qs, "get_scraper_api_keys", lambda: ["fake_key_123456"])
+    monkeypatch.setattr(qs, "_enrich_terms_with_ipa", lambda terms: terms)
+
+    persisted = []
+
+    async def _fake_persist(qid, res, force_refetch):
+        persisted.append((qid, len(res.terms), res.total_declared))
+
+    monkeypatch.setattr(qs, "_persist_scrape_cache", _fake_persist)
+
+    # Case A: Redux has 100 preview cards, total 200 lives in pageProps.set.numTerms -> must detect is_truncated & expand via /print
+    std_html_a = _build_next_data_html(redux_count=100, page_props_set_num_terms=200)
+    print_html_200 = _build_next_data_html(page_props_terms_count=200, page_props_set_num_terms=200)
+    parsed_a = qs.parse_quizlet_html(std_html_a)
+    assert parsed_a.total_declared == 200
+    assert parsed_a.is_truncated is True
+
+    calls = []
+
+    def _fake_scraper_a(target_url, keys):
+        calls.append(target_url)
+        return print_html_200 if target_url.endswith("/print") else std_html_a
+
+    monkeypatch.setattr(qs, "_fetch_via_scraperapi", _fake_scraper_a)
+    res_a = await qs.scrape_quizlet_url(url)
+    assert len(res_a.terms) == 200
+    assert any(u.endswith("/999888777/print") for u in calls)
+    assert persisted[-1] == ("999888777", 200, 200)
+
+    # Case B: Preview returns 100 cards with NO numTerms metadata (total_declared=None) -> must try /print and get 200
+    std_html_b = _build_next_data_html(redux_count=100, page_props_set_num_terms=None)
+    calls.clear()
+
+    def _fake_scraper_b(target_url, keys):
+        calls.append(target_url)
+        return print_html_200 if target_url.endswith("/print") else std_html_b
+
+    monkeypatch.setattr(qs, "_fetch_via_scraperapi", _fake_scraper_b)
+    res_b = await qs.scrape_quizlet_url(url)
+    assert len(res_b.terms) == 200
+    assert any(u.endswith("/999888777/print") for u in calls)
+
+    # Case C: Preview returns 100 cards with total_declared=None AND /print fails -> returns 100 cards WITHOUT caching as complete
+    persisted.clear()
+
+    def _fake_scraper_c(target_url, keys):
+        if target_url.endswith("/print"):
+            raise RuntimeError("print blocked")
+        return std_html_b
+
+    monkeypatch.setattr(qs, "_fetch_via_scraperapi", _fake_scraper_c)
+    res_c = await qs.scrape_quizlet_url(url)
+    assert len(res_c.terms) == 100
+    assert persisted == []
+
+
+@pytest.mark.asyncio
+async def test_scrape_quizlet_url_falls_back_to_print_on_standard_error_or_empty(monkeypatch):
+    from services import quizlet_scraper as qs
+
+    url = "https://quizlet.com/vn/999888778/fallback-set-flash-cards/"
+    monkeypatch.setattr(qs, "get_cached_quizlet_set", lambda _qid: None)
+    monkeypatch.setattr(qs, "_fetch_html_sync", lambda _u: (_ for _ in ()).throw(qs.QuizletBlockedException("403")))
+
+    async def _fail_pw(_u):
+        raise qs.QuizletBlockedException("cf")
+
+    monkeypatch.setattr(qs, "_fetch_html_playwright", _fail_pw)
+    monkeypatch.setattr(qs, "get_scraper_api_keys", lambda: ["fake_key_123456"])
+    monkeypatch.setattr(qs, "_enrich_terms_with_ipa", lambda terms: terms)
+
+    persisted = []
+
+    async def _fake_persist(qid, res, force_refetch):
+        persisted.append((qid, len(res.terms)))
+
+    monkeypatch.setattr(qs, "_persist_scrape_cache", _fake_persist)
+    print_html_200 = _build_next_data_html(page_props_terms_count=200, page_props_set_num_terms=200)
+
+    # Case 1: Standard URL raises fetch/parse error -> /print fallback still succeeds with 200 terms
+    def _scraper_std_raises(target_url, keys):
+        if target_url.endswith("/print"):
+            return print_html_200
+        raise RuntimeError("standard URL 500")
+
+    monkeypatch.setattr(qs, "_fetch_via_scraperapi", _scraper_std_raises)
+    res_err = await qs.scrape_quizlet_url(url)
+    assert len(res_err.terms) == 200
+    assert persisted[-1] == ("999888778", 200)
+
+    # Case 2: Standard URL parses 0 terms -> /print fallback still succeeds with 200 terms
+    empty_html = "<html><head><title>Empty</title></head><body><div>no cards</div></body></html>"
+
+    def _scraper_std_empty(target_url, keys):
+        if target_url.endswith("/print"):
+            return print_html_200
+        return empty_html
+
+    monkeypatch.setattr(qs, "_fetch_via_scraperapi", _scraper_std_empty)
+    res_empty = await qs.scrape_quizlet_url(url)
+    assert len(res_empty.terms) == 200
+    assert persisted[-1] == ("999888778", 200)

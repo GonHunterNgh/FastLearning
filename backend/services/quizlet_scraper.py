@@ -395,28 +395,32 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
                         if term_obj:
                             terms.append(term_obj)
 
-                # Check if full terms list is in pageProps.terms (e.g. from /print endpoint or direct SSR payload)
-                direct_terms = page_props.get("terms")
-                if isinstance(direct_terms, list) and len(direct_terms) > len(terms):
-                    parsed_direct = []
-                    for t in direct_terms:
-                        word = t.get("word") or t.get("term")
-                        definition = t.get("definition") or t.get("answer")
-                        if word and definition:
-                            term_obj = create_parsed_term(word, definition)
-                            if term_obj:
-                                parsed_direct.append(term_obj)
-                    if parsed_direct:
-                        terms = parsed_direct
-
-            if not terms:
-                # Fallback to direct set / cards props in pageProps
-                set_data = page_props.get("set") or page_props.get("studyable") or {}
+            # Always extract set metadata (title, numTerms) independent of where terms come from
+            set_data = page_props.get("set") or page_props.get("studyable") or {}
+            if isinstance(set_data, dict):
                 if set_data.get("title") and (not title or title == "Quizlet Study Set"):
                     title = set_data.get("title")
                 if set_data.get("numTerms") and not total_declared:
                     total_declared = int(set_data["numTerms"])
+            if page_props.get("numTerms") and not total_declared:
+                total_declared = int(page_props["numTerms"])
 
+            # Check if full terms list is in pageProps.terms (e.g. from /print endpoint or direct SSR payload)
+            direct_terms = page_props.get("terms")
+            if isinstance(direct_terms, list) and len(direct_terms) > len(terms):
+                parsed_direct = []
+                for t in direct_terms:
+                    word = t.get("word") or t.get("term")
+                    definition = t.get("definition") or t.get("answer")
+                    if word and definition:
+                        term_obj = create_parsed_term(word, definition)
+                        if term_obj:
+                            parsed_direct.append(term_obj)
+                if parsed_direct:
+                    terms = parsed_direct
+
+            if not terms and isinstance(set_data, dict):
+                # Fallback to direct set / cards props in pageProps
                 raw_terms = set_data.get("terms") or set_data.get("cards") or []
                 for t in raw_terms:
                     word = t.get("word") or t.get("term") or t.get("question")
@@ -726,6 +730,11 @@ async def _persist_scrape_cache(
         await asyncio.to_thread(save_cached_quizlet_set, quizlet_id, result)
 
 
+def _is_unverified_preview(result: QuizletScrapeResult) -> bool:
+    """Quizlet standard pages cap previews at 100 terms; without total_declared, 100 terms has unknown completeness."""
+    return result.total_declared is None and len(result.terms) == 100
+
+
 async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletScrapeResult:
     safe_url = validate_quizlet_url(url)
     quizlet_id = extract_quizlet_id(safe_url)
@@ -754,7 +763,8 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
         html_content = await asyncio.to_thread(_fetch_html_sync, safe_url)
         result = await asyncio.to_thread(parse_quizlet_html, html_content)
         if result.terms:
-            await _persist_scrape_cache(quizlet_id, result, force_refetch)
+            if not _is_unverified_preview(result):
+                await _persist_scrape_cache(quizlet_id, result, force_refetch)
             return result
     except Exception as e:
         logger.warning("[QuizletScraper] Tier 1 (direct HTTP) failed for %s: %s", safe_url, e)
@@ -764,7 +774,8 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
         html_content = await _fetch_html_playwright(safe_url)
         result = await asyncio.to_thread(parse_quizlet_html, html_content)
         if result.terms:
-            await _persist_scrape_cache(quizlet_id, result, force_refetch)
+            if not _is_unverified_preview(result):
+                await _persist_scrape_cache(quizlet_id, result, force_refetch)
             return result
     except Exception as e:
         logger.warning("[QuizletScraper] Tier 2 (Playwright) failed for %s: %s", safe_url, e)
@@ -776,25 +787,42 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
             "[QuizletScraper] Tier 3 (ScraperAPI) skipped: SCRAPER_API_KEY / SCRAPER_API_KEYS not configured."
         )
     if scraper_keys:
+        logger.info("[Scraper Fallback] Kích hoạt ScraperAPI fallback với %d keys...", len(scraper_keys))
+        result: Optional[QuizletScrapeResult] = None
         try:
-            logger.info("[Scraper Fallback] Kích hoạt ScraperAPI fallback với %d keys...", len(scraper_keys))
             html_content = await asyncio.to_thread(_fetch_via_scraperapi, safe_url, scraper_keys)
             result = await asyncio.to_thread(parse_quizlet_html, html_content)
-            # Only spend a second ScraperAPI call on /print when standard page was truncated (e.g. >100 cards)
-            if result.terms and result.is_truncated and quizlet_id:
-                print_url = f"https://quizlet.com/{quizlet_id}/print"
-                try:
-                    print_html = await asyncio.to_thread(_fetch_via_scraperapi, print_url, scraper_keys)
-                    print_result = await asyncio.to_thread(parse_quizlet_html, print_html)
-                    if print_result.terms and len(print_result.terms) > len(result.terms):
-                        result = print_result
-                except Exception as print_err:
-                    logger.warning("[ScraperAPI] /print expansion failed for %s: %s", quizlet_id, print_err)
-            if result.terms:
+        except Exception as std_err:
+            logger.warning("[ScraperAPI] Standard URL attempt failed for %s: %s", safe_url, std_err)
+
+        needs_print = (
+            result is None
+            or not result.terms
+            or result.is_truncated
+            or _is_unverified_preview(result)
+        )
+        verified_by_print = False
+        if needs_print and quizlet_id:
+            print_url = f"https://quizlet.com/{quizlet_id}/print"
+            try:
+                print_html = await asyncio.to_thread(_fetch_via_scraperapi, print_url, scraper_keys)
+                print_result = await asyncio.to_thread(parse_quizlet_html, print_html)
+                if print_result.terms and (result is None or len(print_result.terms) >= len(result.terms)):
+                    result = print_result
+                    verified_by_print = True
+            except Exception as print_err:
+                logger.warning("[ScraperAPI] /print fallback failed for %s: %s", quizlet_id, print_err)
+
+        if result and result.terms:
+            if verified_by_print or not _is_unverified_preview(result):
                 await _persist_scrape_cache(quizlet_id, result, force_refetch)
-                return result
-        except Exception as e:
-            logger.warning("[ScraperAPI] Fallback failed for %s: %s", safe_url, e)
+            else:
+                logger.info(
+                    "[Cache Guard] Không lưu preview chưa rõ tổng (%d từ, total_declared=None) cho ID %s.",
+                    len(result.terms),
+                    quizlet_id,
+                )
+            return result
 
     # If all tiers failed, raise informative exception
     raise QuizletBlockedException(
