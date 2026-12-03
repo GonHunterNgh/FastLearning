@@ -3,8 +3,9 @@
 # Stage 1: Build React Frontend
 FROM node:22-alpine AS frontend-builder
 WORKDIR /app/frontend
+ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip
 
-COPY frontend/package.json frontend/package-lock.json ./
+COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
 RUN npm ci
 
 COPY frontend/ ./
