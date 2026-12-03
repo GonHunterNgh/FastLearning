@@ -6,7 +6,7 @@ from services.quizlet_scraper import scrape_quizlet_url, validate_quizlet_url, e
 from services.phonetics_service import get_batch_ipa
 
 AVERAGE_JOB_DURATION_SEC = 8
-IMPORT_JOB_TIMEOUT_SEC = 75
+IMPORT_JOB_TIMEOUT_SEC = 135
 
 class ImportJob:
     def __init__(self, job_id: str, url: str, folder_id: Optional[str] = None, auto_ipa: bool = True, bypass_cache: bool = False, user_id: Optional[str] = None):
@@ -197,7 +197,7 @@ class ImportQueueManager:
                         timeout=IMPORT_JOB_TIMEOUT_SEC
                     )
                 except (asyncio.TimeoutError, TimeoutError):
-                    raise ValueError("Quá 45s chưa cào xong, thử lại hoặc dùng tab Dán text.")
+                    raise ValueError(f"Quá {IMPORT_JOB_TIMEOUT_SEC}s chưa cào xong, thử lại hoặc dùng tab Dán text.")
 
                 if not result or not result.terms:
                     raise ValueError("Không tìm thấy từ vựng nào trong đường link Quizlet này.")

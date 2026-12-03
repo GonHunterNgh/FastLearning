@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2, Languages } from 'lucide-react';
 import { playAudio, fetchBatchPhonetics, suggestWord, translateExample, generateSenseExamples } from '../services/api';
 import { parseCardTerm, parseDefinitionContent, resolvePos, sanitizeDisplayIpa } from '../services/termParser';
+import { buildEditedCardPatch } from '../services/cardMeaningResolver';
 import { getCardSrsSummary } from '../services/srsEngine';
 import { getAppSettings } from '../services/storage';
 import { findExistingExamples } from '../services/exampleMatcher';
@@ -372,15 +373,18 @@ function TermsList({
     }
 
     if (onUpdateCard) {
-      onUpdateCard({
-        id: editingCardId,
-        term: finalTerm,
-        pos: editPos || null,
-        definition: editDef.trim(),
-        ipa: finalIpa,
-        example: editExample.trim(),
-        example_vi: editExampleVi.trim(),
-      });
+      const prevCard = Array.isArray(cards) ? cards.find((c) => c.id === editingCardId) : null;
+      onUpdateCard(
+        buildEditedCardPatch(prevCard, {
+          id: editingCardId,
+          term: finalTerm,
+          pos: editPos || null,
+          definition: editDef.trim(),
+          ipa: finalIpa,
+          example: editExample.trim(),
+          example_vi: editExampleVi.trim(),
+        })
+      );
       toast(`Đã cập nhật từ "${editWord.trim()}"!`, { type: 'success', key: 'update_card' });
     }
     setEditingCardId(null);

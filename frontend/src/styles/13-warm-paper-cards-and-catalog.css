@@ -1,0 +1,751 @@
+/* ============================================================================
+ * 13 — Structured Flashcard & Curated Catalog Layout (Native QuizFast Theme)
+ * ============================================================================ */
+
+/* ---------- Flashcard Shell ---------- */
+.card-perspective-box .card-face.qf-paper-card {
+  background: var(--bg-paper-card);
+  color: var(--paper-ink);
+  border: 1px solid var(--paper-border);
+  border-radius: var(--radius-lg, 16px);
+  box-shadow: var(--shadow-card);
+  padding: 20px 26px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Top action strip — minimal utility icons at top-right */
+.qf-paper-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  min-height: 32px;
+  margin-bottom: 2px;
+  flex-shrink: 0;
+}
+
+.qf-paper-topbar .btn-icon {
+  color: var(--paper-ink-muted);
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 10px;
+}
+
+.qf-paper-topbar .btn-icon:hover {
+  color: var(--paper-ink);
+  background: var(--bg-paper-elevated);
+}
+
+/* Scrollable body inside card — prevents overflow on 393px mobile */
+.qf-paper-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: left;
+  padding: 2px 2px 8px;
+  scrollbar-width: thin;
+}
+
+.qf-paper-body.qf-paper-body-front {
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.qf-paper-body.qf-paper-body-back {
+  justify-content: flex-start;
+  align-items: stretch;
+  gap: 10px;
+}
+
+/* Headword + Inline Speaker */
+.qf-paper-word-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.qf-paper-body-front .qf-paper-word-row {
+  justify-content: center;
+}
+
+.qf-paper-headword {
+  font-size: clamp(28px, 6.2vw, 38px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  color: var(--paper-ink);
+  word-break: break-word;
+}
+
+.qf-paper-body-back .qf-paper-headword {
+  font-size: clamp(24px, 5.5vw, 34px);
+}
+
+.qf-paper-speak-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--paper-ink);
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.qf-paper-speak-btn:hover {
+  background: var(--bg-paper-elevated);
+}
+
+.qf-paper-speak-btn.playing {
+  color: var(--accent-blue);
+  transform: scale(1.08);
+}
+
+/* Meta row: Pastel Purple Vietnamese POS Pill + IPA */
+.qf-paper-meta-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.qf-paper-body-front .qf-paper-meta-row {
+  justify-content: center;
+}
+
+/* Standalone POS pill class (independent from .pos-label-vi global rule) */
+.qf-pos-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 11px;
+  border-radius: 999px;
+  background: var(--pos-pill-bg);
+  border: 1px solid var(--pos-pill-border);
+  color: var(--pos-pill-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.qf-paper-ipa {
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--paper-ink-muted);
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+}
+
+/* Main Vietnamese Short Meaning (Hero of Back Face & Vi->En Front Face) */
+.qf-paper-main-meaning {
+  font-size: clamp(20px, 4.8vw, 24px);
+  font-weight: 700;
+  line-height: var(--leading-vi, 1.5);
+  color: var(--paper-ink);
+  padding-top: 2px;
+  word-break: break-word;
+}
+
+.qf-paper-body-front .qf-paper-main-meaning {
+  font-size: clamp(24px, 6vw, 30px);
+  text-align: center;
+}
+
+/* Dashed Horizontal Divider */
+.qf-paper-divider {
+  border: 0;
+  border-top: 1.5px dashed var(--paper-divider);
+  margin: 4px 0 2px;
+  width: 100%;
+}
+
+/* VI / EN Secondary Explanation Rows */
+.qf-paper-details {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.qf-paper-detail-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.qf-lang-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.qf-lang-pill-vi {
+  background: var(--vi-badge-bg);
+  color: var(--vi-badge-text);
+}
+
+.qf-lang-pill-en {
+  background: var(--en-badge-bg);
+  color: var(--en-badge-text);
+}
+
+.qf-detail-text-vi {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: var(--leading-vi, 1.5);
+  color: var(--paper-ink);
+  margin: 0;
+}
+
+.qf-detail-text-en {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.48;
+  color: var(--paper-ink-muted);
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Rounded Example Card with Highlighted Target Word */
+.qf-paper-example-card {
+  margin-top: 4px;
+  padding: 12px 15px;
+  border-radius: 14px;
+  background: var(--bg-paper-example);
+  border: 1px solid var(--paper-border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+}
+
+.qf-paper-example-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qf-paper-example-en {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--paper-ink);
+  flex: 1;
+}
+
+.qf-example-hl {
+  font-weight: 700;
+  color: var(--paper-ink);
+  border-bottom: 2.5px solid var(--highlight-underline);
+  padding-bottom: 1px;
+}
+
+.qf-paper-example-vi {
+  font-size: 13.5px;
+  line-height: var(--leading-vi, 1.5);
+  color: var(--paper-ink-muted);
+}
+
+.qf-paper-example-audio {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--paper-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.qf-paper-example-audio:hover {
+  color: var(--accent-blue);
+  background: var(--bg-paper-elevated);
+}
+
+/* Footer: Direction Toggle (left) + Flip Button with Space keycap (right) */
+.qf-paper-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+
+.qf-dir-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  background: transparent;
+  padding: 4px 2px;
+  cursor: pointer;
+  color: var(--paper-ink-muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.qf-dir-switch {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--paper-divider);
+  transition: background 0.18s ease;
+  flex-shrink: 0;
+}
+
+.qf-dir-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--bg-paper-example);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: transform 0.18s ease;
+}
+
+.qf-dir-toggle[aria-pressed="true"] .qf-dir-switch {
+  background: var(--progress-fill);
+}
+
+.qf-dir-toggle[aria-pressed="true"] .qf-dir-switch::after {
+  transform: translateX(14px);
+}
+
+.qf-paper-flip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--paper-border);
+  background: var(--bg-paper-example);
+  color: var(--paper-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.qf-paper-flip-btn:hover {
+  background: var(--bg-paper-elevated);
+  border-color: var(--paper-ledge);
+}
+
+.qf-kbd-cap {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--paper-border);
+  background: var(--bg-paper-card);
+  color: var(--paper-ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: inherit;
+}
+
+/* ---------- Warm Paper Catalog ("Bộ từ vựng đề xuất.") ---------- */
+.qf-catalog-shell {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 4px 0 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.qf-catalog-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 2px;
+}
+
+.qf-catalog-title {
+  margin: 0;
+  font-size: clamp(20px, 3vw, 25px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.4;
+  padding: 4px 0;
+  color: var(--paper-ink);
+}
+
+.qf-catalog-count {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--paper-ink-muted);
+  white-space: nowrap;
+}
+
+/* Hero Card: Bộ từ vựng của bạn */
+.qf-hero-deck {
+  background: var(--bg-paper-hero);
+  border: 1px solid var(--paper-border);
+  border-radius: var(--radius-lg, 16px);
+  padding: 22px 24px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: var(--shadow-card);
+}
+
+.qf-hero-deck-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.qf-hero-deck-title {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.4;
+  color: var(--paper-ink);
+}
+
+.qf-hero-deck-sub {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--paper-ink-muted);
+}
+
+.qf-hero-stat-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.qf-hero-stat-num {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--paper-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.qf-hero-stat-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--paper-ink-muted);
+}
+
+.qf-deck-progress {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--progress-track);
+  overflow: hidden;
+}
+
+.qf-deck-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--progress-fill);
+  min-width: 7px;
+  transition: width 0.25s ease;
+}
+
+.qf-hero-deck-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.qf-hero-create-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 18px;
+  min-height: 40px;
+  border-radius: 999px;
+  border: 1.5px solid var(--paper-ledge);
+  background: var(--bg-paper-card);
+  color: var(--paper-ink);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.qf-hero-create-btn:hover {
+  background: var(--bg-paper-example);
+  transform: translateY(-1px);
+}
+
+.qf-hero-open-link {
+  border: none;
+  background: transparent;
+  color: var(--paper-ink);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 8px 4px;
+  white-space: nowrap;
+}
+
+.qf-hero-open-link:hover {
+  text-decoration: underline;
+}
+
+/* Featured 2-col large cards */
+.qf-featured-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.qf-featured-card {
+  background: var(--bg-paper-card);
+  border: 1.5px solid var(--paper-border);
+  border-radius: 18px;
+  padding: 20px 22px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.qf-featured-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--paper-ledge);
+  box-shadow: var(--shadow-card);
+}
+
+.qf-featured-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.qf-featured-title {
+  margin: 0 0 6px;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--paper-ink);
+}
+
+.qf-featured-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--paper-ink-muted);
+}
+
+.qf-featured-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.qf-featured-count {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--paper-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.qf-featured-count small {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--paper-ink-muted);
+}
+
+.qf-cefr-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--paper-border);
+  background: var(--bg-paper-elevated);
+  color: var(--paper-ink);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Topic 2-col compact cards */
+.qf-topic-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.qf-topic-card {
+  background: var(--bg-paper-card);
+  border: 1.5px solid var(--paper-border);
+  border-radius: 16px;
+  padding: 16px 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.qf-topic-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--paper-ledge);
+  box-shadow: var(--shadow-card);
+}
+
+.qf-topic-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.qf-topic-title {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 750;
+  line-height: 1.4;
+  color: var(--paper-ink);
+}
+
+.qf-topic-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--paper-ink-muted);
+}
+
+.qf-topic-meta-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qf-topic-word-count {
+  font-weight: 700;
+  color: var(--paper-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.qf-deck-art {
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qf-hero-deck .qf-deck-art {
+  width: 72px;
+  height: 72px;
+}
+
+.qf-featured-card .qf-deck-art {
+  width: 68px;
+  height: 68px;
+}
+
+/* Mobile Responsive <= 768px (393x852 iOS safe) */
+@media (max-width: 768px) {
+  .card-perspective-box .card-face.qf-paper-card {
+    padding: 16px 16px 14px;
+    border-radius: var(--radius-lg, 16px);
+    box-shadow: var(--shadow-card);
+  }
+
+  .qf-paper-body-back {
+    gap: 8px;
+  }
+
+  .qf-paper-example-card {
+    padding: 10px 12px;
+  }
+
+  .qf-paper-footer {
+    padding-top: 8px;
+    gap: 6px;
+  }
+
+  .qf-paper-flip-btn {
+    padding: 7px 11px;
+    font-size: 12.5px;
+  }
+
+  .qf-kbd-cap {
+    display: none;
+  }
+
+  .qf-featured-grid,
+  .qf-topic-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .qf-hero-deck {
+    padding: 18px 16px 16px;
+  }
+
+  .qf-hero-deck-foot {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}

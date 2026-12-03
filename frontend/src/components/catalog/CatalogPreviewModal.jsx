@@ -1,6 +1,7 @@
 import React from 'react';
 import { X, Volume2, Lock } from 'lucide-react';
 import { audioEngine } from '../../services/audioEngine';
+import { resolveCardMeanings } from '../../services/cardMeaningResolver';
 
 export default function CatalogPreviewModal({
   setDetail,
@@ -49,7 +50,9 @@ export default function CatalogPreviewModal({
           ) : (
             <>
               <div className="catalog-preview-list">
-                {cards.map((card, idx) => (
+                {cards.map((card, idx) => {
+                  const m = resolveCardMeanings(card);
+                  return (
                   <div key={card.id || idx} className="catalog-preview-card-row">
                     <div className="catalog-preview-card-main">
                       <div className="catalog-preview-word-row">
@@ -58,7 +61,14 @@ export default function CatalogPreviewModal({
                         {card.cefr && <span className="catalog-cefr-pill">{card.cefr}</span>}
                         {card.ipa && <span className="catalog-ipa-text">{card.ipa}</span>}
                       </div>
-                      <div className="catalog-preview-def">{card.definition}</div>
+                      <div className="catalog-preview-def">
+                        <strong>{m.mainMeaning || card.definition}</strong>
+                        {m.showDetailVi && (
+                          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+                            {m.detailVi}
+                          </div>
+                        )}
+                      </div>
                       {card.example && (
                         <div className="catalog-preview-example">
                           <span>{card.example}</span>
@@ -76,7 +86,8 @@ export default function CatalogPreviewModal({
                       <Volume2 size={16} />
                     </button>
                   </div>
-                ))}
+                  );
+                })}
               </div>
 
               {isPreview && totalCards > cards.length && (

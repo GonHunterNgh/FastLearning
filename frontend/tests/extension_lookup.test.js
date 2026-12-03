@@ -162,7 +162,7 @@ test('surrounding punctuation normalizes before dictionary request and cache', a
   route = async url => url.includes('dictionaryapi') ? response(200, [{ meanings: [{ partOfSpeech: 'noun', definitions: [{ definition: 'A greeting' }] }] }]) : response(200, { responseStatus: 200, responseData: { translatedText: 'xin chào' } });
   const res = await send(' “hello,” ');
   assert.equal(res.ok, true);
-  assert.ok(requests[0].endsWith('/hello'));
+  assert.ok(requests.some((u) => u.includes('dictionaryapi') && u.endsWith('/hello')));
   const count = requests.length;
   const cached = await send('hello');
   assert.equal(cached.fromCache, true);
@@ -276,7 +276,7 @@ test('popup lookup without context uses lookup-context fallback only on HTTP 404
   assert.equal(res.ok, true);
   assert.equal(res.ipa, '/ˈsupərˌfæst/');
   assert.equal(res.meaningVi, 'siêu nhanh');
-  assert.ok(requests[0].endsWith('/superfast'));
+  assert.ok(requests.some((u) => u.includes('dictionaryapi') && u.endsWith('/superfast')));
   assert.ok(requests.some((u) => u.endsWith('/api/extension/lookup-context')));
 });
 
@@ -632,4 +632,168 @@ test('inferClientPos treats plural noun after preposition to as noun rather than
   assert.equal(res.posTag, 'n');
   assert.equal(res.posLabel, 'Danh từ');
   assert.equal(res.meaningVi, 'ngân hàng');
+});
+
+
+test('Tier 1 /api/dict/lookup honors degraded fallback entry with short TTL and prefers short_meaning_vi', async () => {
+  reset();
+  route = async (url) => {
+    if (url.includes('/api/dict/lookup')) {
+      return response(200, {
+        found: true,
+        term: 'client',
+        degraded: true,
+        entries: [
+          {
+            lemma_id: 'client__n',
+            word: 'client',
+            pos: 'n',
+            ipa: '/ˈklaɪənt/',
+            short_meaning_vi: 'khách hàng',
+            meaning_vi: 'một người trả tiền cho các dịch vụ chuyên nghiệp',
+            meaning_en: 'someone who pays for professional services',
+            example_en: 'She met a new client.',
+            example_vi: 'Cô ấy gặp một khách hàng mới.',
+          },
+        ],
+      });
+    }
+    return response(500, {});
+  };
+
+  const before = Date.now();
+  const res = await send('client');
+  assert.equal(res.ok, true);
+  assert.equal(res.source, 'quizfast_dict');
+  assert.equal(res.meaningVi, 'khách hàng');
+  assert.equal(res.meaningViDetail, 'một người trả tiền cho các dịch vụ chuyên nghiệp');
+  assert.ok(res.expiresAt >= before + 290000 && res.expiresAt <= before + 400000, 'degraded dict lookup must use ~5 min TTL');
+});
+
+test('popup lookup falls back to backend lookup-context when both GTX and MyMemory fail without context', async () => {
+  reset();
+  route = async (url) => {
+    if (url.includes('/api/dict/lookup')) return response(500, {});
+    if (url.includes('dictionaryapi')) {
+      return response(200, [{ word: 'client', phonetic: '/ˈklaɪənt/', meanings: [{ partOfSpeech: 'noun', definitions: [{ definition: 'A customer' }] }] }]);
+    }
+    if (url.includes('translate.googleapis.com')) return response(429, {});
+    if (url.includes('mymemory.translated.net')) return response(429, { responseStatus: 429, responseData: { translatedText: 'QUOTA EXCEEDED' } });
+    if (url.endsWith('/api/extension/lookup-context')) {
+      return response(200, {
+        ok: true,
+        mode: 'word',
+        term: 'client',
+        lemma: 'client',
+        ipa: '/ˈklaɪənt/',
+        posTag: 'n',
+        posLabel: 'Danh từ',
+        meaningVi: 'khách hàng',
+        definitionEn: 'A customer',
+        example: '',
+        exampleVi: '',
+      });
+    }
+    return response(500, {});
+  };
+
+  const res = await send('client');
+  assert.equal(res.ok, true);
+  assert.equal(res.meaningVi, 'khách hàng');
+  assert.ok(requests.some((u) => u.endsWith('/api/extension/lookup-context')));
+});
+
+
+test('Tier 1 degraded response with EN-only definition still runs client GTX to get Vietnamese meaning', async () => {
+  reset();
+  route = async (url) => {
+    if (url.includes('/api/dict/lookup')) {
+      return response(200, {
+        found: true,
+        term: 'client',
+        degraded: true,
+        entries: [
+          {
+            lemma_id: null,
+            word: 'client',
+            pos: 'n',
+            ipa: '/ˈklaɪənt/',
+            meaning_vi: '',
+            meaning_en: 'A customer.',
+            example_en: '',
+            example_vi: '',
+          },
+        ],
+      });
+    }
+    if (url.includes('translate.googleapis.com')) {
+      return response(200, [[['khách hàng', 'client', null, null, 1]]]);
+    }
+    if (url.includes('dictionaryapi')) return response(404, {});
+    return response(500, {});
+  };
+
+  const res = await send('client');
+  assert.equal(res.ok, true);
+  assert.equal(res.meaningVi, 'khách hàng');
+  assert.equal(res.definitionEn, 'A customer.');
+  assert.ok(requests.some((u) => u.includes('translate.googleapis.com')));
+});
+
+test('SYNTHESIZE_TTS cache isolates lemmaId (noun vs verb vs unspecified) and voice while hitting on exact replay', async () => {
+  reset();
+  const calls = [];
+  route = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    calls.push(body);
+    const marker =
+      body.voice !== 'en-GB-SoniaNeural'
+        ? [9]
+        : body.lemma_id === 'record__n'
+          ? [1]
+          : body.lemma_id === 'record__v'
+            ? [2]
+            : [3];
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => Uint8Array.from(marker).buffer,
+    };
+  };
+
+  // 1. Noun lemma
+  const rNoun = await sendMessage({ type: 'SYNTHESIZE_TTS', text: 'record', lemmaId: 'record__n' });
+  assert.equal(rNoun.ok, true);
+  assert.equal(rNoun.audioDataUrl, 'data:audio/mpeg;base64,AQ==');
+  assert.equal(calls.length, 1);
+
+  // 2. Verb lemma (same text + voice, different lemmaId -> must NOT hit noun cache)
+  const rVerb = await sendMessage({ type: 'SYNTHESIZE_TTS', text: 'record', lemmaId: 'record__v' });
+  assert.equal(rVerb.ok, true);
+  assert.equal(rVerb.audioDataUrl, 'data:audio/mpeg;base64,Ag==');
+  assert.equal(calls.length, 2);
+
+  // 3. Unspecified lemmaId -> must NOT hit noun or verb cache
+  const rNone = await sendMessage({ type: 'SYNTHESIZE_TTS', text: 'record' });
+  assert.equal(rNone.ok, true);
+  assert.equal(rNone.audioDataUrl, 'data:audio/mpeg;base64,Aw==');
+  assert.equal(calls.length, 3);
+
+  // 4. Exact replay of noun lemma -> cache HIT (no extra fetch)
+  const rNounReplay = await sendMessage({ type: 'SYNTHESIZE_TTS', text: 'record', lemmaId: 'record__n' });
+  assert.equal(rNounReplay.ok, true);
+  assert.equal(rNounReplay.cached, true);
+  assert.equal(rNounReplay.audioDataUrl, 'data:audio/mpeg;base64,AQ==');
+  assert.equal(calls.length, 3);
+
+  // 5. Different voice with same noun lemma -> cache MISS
+  const rOtherVoice = await sendMessage({
+    type: 'SYNTHESIZE_TTS',
+    text: 'record',
+    lemmaId: 'record__n',
+    voice: 'en-US-JennyNeural',
+  });
+  assert.equal(rOtherVoice.ok, true);
+  assert.equal(rOtherVoice.audioDataUrl, 'data:audio/mpeg;base64,CQ==');
+  assert.equal(calls.length, 4);
 });

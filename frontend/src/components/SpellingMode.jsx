@@ -12,6 +12,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { parseCardTerm, parseDefinitionContent, resolvePos, sanitizeDisplayIpa } from '../services/termParser';
+import { resolveCardMeanings } from '../services/cardMeaningResolver';
 import { playAudio, fetchBatchPhonetics } from '../services/api';
 import { getSpellingProgress, saveSpellingProgress, clearSpellingProgress } from '../services/storage';
 import { recordStudyActivity } from '../services/streakService';
@@ -583,7 +584,7 @@ export default function SpellingMode({
           )}
 
           <div className="spelling-def-text">
-            {parsedDef?.cleanDef || currentCard?.definition}
+            {resolveCardMeanings(currentCard).mainMeaning || parsedDef?.cleanDef || currentCard?.definition}
           </div>
 
           {(parsed?.pos || resolvePos(currentCard?.pos)) && (

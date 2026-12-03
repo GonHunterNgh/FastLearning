@@ -15,6 +15,8 @@ const MYMEMORY_API = 'https://api.mymemory.translated.net/get';
 const GTX_API = 'https://translate.googleapis.com/translate_a/single';
 const FETCH_TIMEOUT_MS = 6000;
 const TTS_TIMEOUT_MS = 12000;
+const TTS_MEM_CACHE_MAX = 50;
+const ttsMemCache = new Map();
 const CACHE_MAX = 500;
 const DEFAULT_API_BASE = 'https://quizfast.nntz.tech';
 
@@ -335,10 +337,17 @@ const QF_POS_VI_LABELS = {
 };
 
 function mapQuizFastDictEntry(rawText, contextSentence, data) {
-  if (!data || !data.found || data.degraded || !Array.isArray(data.entries) || !data.entries.length) {
+  if (!data || !data.found || !Array.isArray(data.entries) || !data.entries.length) {
     return null;
   }
   const primary = data.entries[0];
+  const shortVi = primary.short_meaning_vi || '';
+  const detailVi = primary.meaning_vi || '';
+  const meaningVi = shortVi || detailVi;
+  const definitionEn = primary.meaning_en || '';
+  if (!meaningVi && !definitionEn) {
+    return null;
+  }
   const lemma = primary.word || rawText;
   const posTag = primary.pos || 'other';
   const inflectedIpa =
@@ -358,8 +367,10 @@ function mapQuizFastDictEntry(rawText, contextSentence, data) {
     posTag,
     posLabel: QF_POS_VI_LABELS[posTag] || '',
     cefr: primary.cefr || '',
-    meaningVi: primary.meaning_vi || '',
-    definitionEn: primary.meaning_en || '',
+    meaningVi,
+    shortMeaningVi: shortVi,
+    meaningViDetail: detailVi,
+    definitionEn,
     example: primary.example_en || contextSentence || '',
     exampleVi: primary.example_vi || '',
     collocations: Array.isArray(primary.collocations) ? primary.collocations : [],
@@ -367,6 +378,7 @@ function mapQuizFastDictEntry(rawText, contextSentence, data) {
     antonyms: Array.isArray(primary.antonyms) ? primary.antonyms : [],
     confusables: Array.isArray(primary.confusables) ? primary.confusables : [],
     sourceKind: primary.source_kind || data.source_kind || 'base',
+    degraded: Boolean(data.degraded),
     source: 'quizfast_dict',
   };
 }
@@ -382,7 +394,7 @@ async function fetchQuizFastDictLookup(rawText, contextSentence, timeoutMs = 220
       method: 'GET',
       signal: ctrl.signal,
     });
-    if (!res.ok) return null;
+    if (res.status !== 200) return null;
     const data = await res.json();
     return mapQuizFastDictEntry(rawText, contextSentence, data);
   } catch (_) {
@@ -401,18 +413,19 @@ async function lookupWord(rawText, contextSentence) {
   const cached = await cacheGet(cacheKey);
   if (cached) return { ...cleanCachedAudioResult(cached), fromCache: true };
 
-  // Tier 1: Unified QuizFast Dictionary API (WordBank Level 2, zero-AI runtime)
-  const qfDict = await fetchQuizFastDictLookup(rawText, cleanContext, 2200);
-  if (qfDict && (qfDict.meaningVi || qfDict.definitionEn)) {
-    qfDict.expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+  // Tier 1: Unified QuizFast Dictionary API (WordBank Level 2 + live fallback, zero-AI runtime)
+  const qfDict = await fetchQuizFastDictLookup(rawText, cleanContext, 3000);
+  if (qfDict && (qfDict.meaningVi || (!qfDict.degraded && qfDict.definitionEn))) {
+    qfDict.expiresAt = Date.now() + (qfDict.degraded || !qfDict.meaningVi ? 300000 : 24 * 60 * 60 * 1000);
     await cacheSet(cacheKey, qfDict);
     return qfDict;
   }
 
-  let fallbackIpa = '';
-  let fallbackPosTag = '';
-  let fallbackPosLabel = '';
-  let fallbackExample = '';
+  let fallbackIpa = (qfDict && qfDict.ipa) || '';
+  let fallbackPosTag = (qfDict && qfDict.posTag && qfDict.posTag !== 'other') ? qfDict.posTag : '';
+  let fallbackPosLabel = (qfDict && qfDict.posLabel) || '';
+  let fallbackExample = (qfDict && qfDict.example) || '';
+  const fallbackDefEn = (qfDict && qfDict.definitionEn) || '';
 
   const deadline = Date.now() + 8000;
   const remaining = () => Math.max(1, deadline - Date.now());
@@ -491,7 +504,20 @@ async function lookupWord(rawText, contextSentence) {
   if (!meaningVi) {
     try { meaningVi = await translateMyMemory(foundWord, Math.max(2500, remaining())); } catch (_) {}
   }
-  if (!found && !meaningVi && !parsed.definitionEn) {
+  if (!meaningVi && !needBackendForContext && !needBackendFor404) {
+    const backupBackend = await fetchBackendContextLookup(rawText, cleanContext, Math.min(3500, Math.max(2000, remaining())));
+    if (backupBackend && backupBackend.ok && backupBackend.meaningVi) {
+      meaningVi = backupBackend.meaningVi;
+      if (!fallbackIpa && backupBackend.ipa) fallbackIpa = backupBackend.ipa;
+      if (!fallbackPosLabel && backupBackend.posLabel) {
+        fallbackPosTag = backupBackend.posTag || fallbackPosTag;
+        fallbackPosLabel = backupBackend.posLabel;
+      }
+      if (!fallbackExample && backupBackend.example) fallbackExample = backupBackend.example;
+    }
+  }
+  const effectiveDefEn = parsed.definitionEn || fallbackDefEn;
+  if (!found && !meaningVi && !effectiveDefEn) {
     return {
       ok: false,
       errorCode: 'LOOKUP_UNAVAILABLE',
@@ -519,7 +545,7 @@ async function lookupWord(rawText, contextSentence) {
     posTag: (parsed.posTag && parsed.posTag !== 'other') ? parsed.posTag : (fallbackPosTag || 'other'),
     posLabel: parsed.posLabel || fallbackPosLabel || '',
     meaningVi,
-    definitionEn: parsed.definitionEn,
+    definitionEn: effectiveDefEn,
     synonyms: parsed.synonyms,
     audioUrl: parsed.audioUrl,
     audioFallbackUrl: '',
@@ -1031,6 +1057,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse({ ok: false, error: 'Văn bản phát âm không hợp lệ.' });
           return;
         }
+        const voice = msg.voice || 'en-GB-SoniaNeural';
+        const normalizedLemmaId = msg.lemmaId ? String(msg.lemmaId).slice(0, 120) : '';
+        const cacheKey = `${voice}|${normalizedLemmaId}|${text.toLowerCase()}`;
+        if (ttsMemCache.has(cacheKey)) {
+          sendResponse({ ok: true, audioDataUrl: ttsMemCache.get(cacheKey), cached: true });
+          return;
+        }
         const apiBase = await getApiBase();
         const token = await getToken();
         const response = await fetch(apiBase + '/api/tts', {
@@ -1041,8 +1074,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           },
           body: JSON.stringify({
             text,
-            voice: msg.voice || 'en-GB-SoniaNeural',
-            ...(msg.lemmaId ? { lemma_id: String(msg.lemmaId).slice(0, 120) } : {}),
+            voice,
+            ...(normalizedLemmaId ? { lemma_id: normalizedLemmaId } : {}),
           }),
           signal: AbortSignal.timeout(TTS_TIMEOUT_MS),
         });
@@ -1057,7 +1090,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         for (let offset = 0; offset < bytes.length; offset += 0x8000) {
           binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
         }
-        sendResponse({ ok: true, audioDataUrl: `data:audio/mpeg;base64,${btoa(binary)}` });
+        const audioDataUrl = `data:audio/mpeg;base64,${btoa(binary)}`;
+        if (ttsMemCache.size >= TTS_MEM_CACHE_MAX) {
+          const oldest = ttsMemCache.keys().next().value;
+          if (oldest) ttsMemCache.delete(oldest);
+        }
+        ttsMemCache.set(cacheKey, audioDataUrl);
+        sendResponse({ ok: true, audioDataUrl });
         return;
       }
       if (msg && msg.type === 'DISABLE_SITE') {

@@ -107,23 +107,42 @@ test('Catalog: attribution panel and footer remain outside the primary tablist',
   assert.match(catalog, /onClick=\{\(\) => switchTab\('attribution'\)\}/);
 });
 
-test('Card3D: reusable sentence unit, context chip and bottom flip hint on both faces', () => {
-  assert.match(card, /const renderExampleUnit = \(example, translation, includeTranslationLabel = false\) =>/);
-  assert.match(card, /className="card-example-box sentence-unit"/);
-  assert.match(card, /className="example-en-row"[\s\S]*?btn-example-audio[\s\S]*?className="example-vi"/);
-  assert.equal((card.match(/className="card-context-chip"/g) || []).length, 2);
-  assert.equal((card.match(/className="card-footer-hint">Chạm để lật/g) || []).length, 2);
+test('Card3D: Warm Paper sentence unit, POS pill, 3-layer meanings and footer controls on both faces', () => {
+  assert.match(card, /const renderExampleCard = \(example, translation\) =>/);
+  assert.match(card, /className="qf-paper-example-card sentence-unit"/);
+  assert.match(card, /className="qf-paper-example-top"[\s\S]*?qf-paper-example-audio[\s\S]*?className="qf-paper-example-vi"/);
+  // Example wrapper must NOT block touch/click propagation (Finding #6: swipe/tap from example text works)
+  assert.doesNotMatch(card, /className="qf-paper-example-card sentence-unit"[^>]*onTouchStart/);
+  assert.doesNotMatch(card, /className="qf-paper-example-card sentence-unit"[^>]*onClick/);
+  assert.match(card, /className="qf-pos-pill"/);
+  assert.match(card, /renderFooter\('Lật thẻ'\)/);
+  assert.match(card, /renderFooter\('Lật lại thẻ'\)/);
 });
 
 test('Card3D: every nested button blocks click and touch, directly or in its action wrapper', () => {
   const buttons = jsxElements(card).filter(({ node }) => node.openingElement.name.name === 'button');
-  assert.ok(buttons.length >= 10);
+  assert.ok(buttons.length >= 8);
   for (const { node, ancestors } of buttons) {
-    const wrappers = ancestors.filter((parent) => parent.type === 'JSXElement' && hasClass(card, parent, 'card-header-actions'));
+    const wrappers = ancestors.filter(
+      (parent) =>
+        parent.type === 'JSXElement' &&
+        (hasClass(card, parent, 'qf-paper-topbar') || hasClass(card, parent, 'qf-paper-footer'))
+    );
     for (const event of ['onClick', 'onTouchStart']) {
       assert.ok([node, ...wrappers].some((target) => propagationGuard(card, target, event)), `Missing ${event} guard: ${card.slice(node.start, node.start + 120)}`);
     }
   }
+});
+
+test('Catalog: Featured IELTS & TOEIC Nâng Cao card navigates to advanced_group covering both tracks in grid and search', () => {
+  const overview = read('components/catalog/WarmPaperCatalogOverview.jsx');
+  assert.match(overview, /onSelectTrack\('advanced_group'\)/);
+  assert.match(catalog, /selectedTrack === 'advanced_group'/);
+  assert.match(catalog, /s\.track !== 'academic_nawl' && s\.track !== 'toeic_core'/);
+  // Search in advanced_group must query academic_nawl + toeic_core and filter hit sets to those tracks
+  assert.match(catalog, /searchLibraryApi\(\{\s*q,\s*track:\s*'academic_nawl'/);
+  assert.match(catalog, /searchLibraryApi\(\{\s*q,\s*track:\s*'toeic_core'/);
+  assert.match(catalog, /allowedTracks\.has\(s\?\.track\)/);
 });
 
 test('StudyActionBar: quiet control row preserves autoplay pressed semantics', () => {

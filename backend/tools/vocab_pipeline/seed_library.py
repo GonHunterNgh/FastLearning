@@ -168,6 +168,7 @@ def seed_library_from_dir(
     seed_dir: Optional[Path] = None,
     *,
     force_override: bool = False,
+    only_short_meanings: bool = False,
 ) -> Dict[str, int]:
     target_dir = Path(seed_dir) if seed_dir else DEFAULT_SEED_DIR
     bank_path = target_dir / "word_bank.jsonl"
@@ -226,6 +227,9 @@ def seed_library_from_dir(
                 "frequency_rank": rec.get("frequency_rank"),
                 "meaning_en": str(rec.get("meaning_en") or "").strip(),
                 "meaning_vi": str(rec.get("meaning_vi") or "").strip(),
+                "short_meaning_vi": (str(rec.get("short_meaning_vi") or "").strip() or None),
+                "short_meaning_status": str(rec.get("short_meaning_status") or ("auto" if str(rec.get("short_meaning_vi") or "").strip() else "missing")).strip(),
+                "short_meaning_version": int(rec.get("short_meaning_version") or 1),
                 "example_en": str(rec.get("example_en") or "").strip(),
                 "example_vi": str(rec.get("example_vi") or "").strip(),
                 "collocations": _json_str(rec.get("collocations"), "[]"),
@@ -241,6 +245,29 @@ def seed_library_from_dir(
             }
 
             existing = existing_lemmas.get(lemma_id)
+            if only_short_meanings:
+                if existing is None:
+                    continue
+                if existing.short_meaning_status == "human_verified" and not force_override:
+                    lemmas_skipped_guard += 1
+                    continue
+                in_short = fields["short_meaning_vi"]
+                in_status = fields["short_meaning_status"]
+                in_ver = fields["short_meaning_version"]
+                if in_short and (
+                    existing.short_meaning_vi != in_short
+                    or existing.short_meaning_status != in_status
+                    or int(existing.short_meaning_version or 1) != in_ver
+                ):
+                    existing.short_meaning_vi = in_short
+                    existing.short_meaning_status = in_status
+                    existing.short_meaning_version = in_ver
+                    existing.content_version = int(existing.content_version or 1) + 1
+                    existing.updated_at = now
+                    lemmas_updated += 1
+                    updated_lemma_ids.add(lemma_id)
+                continue
+
             if existing is None:
                 row = WordBankLemma(
                     lemma_id=lemma_id,
@@ -282,7 +309,14 @@ def seed_library_from_dir(
                         incoming_reviewed_by,
                         force_override,
                     )
+                    short_fields = {"short_meaning_vi", "short_meaning_status", "short_meaning_version"}
+                    preserve_short = (not force_override) and (
+                        existing.short_meaning_status == "human_verified"
+                        or not fields.get("short_meaning_vi")
+                    )
                     for k, v in fields.items():
+                        if preserve_short and k in short_fields:
+                            continue
                         if getattr(existing, k) != v:
                             setattr(existing, k, v)
                             changed = True
@@ -332,6 +366,17 @@ def seed_library_from_dir(
                     if _source_rank(incoming_source) > _source_rank(existing_source):
                         existing.source_kind = incoming_source
                         changed = True
+                    # Update short_meaning_vi unless locked by human_verified
+                    if existing.short_meaning_status != "human_verified" and fields["short_meaning_vi"]:
+                        if (
+                            existing.short_meaning_vi != fields["short_meaning_vi"]
+                            or existing.short_meaning_status != fields["short_meaning_status"]
+                            or int(existing.short_meaning_version or 1) != fields["short_meaning_version"]
+                        ):
+                            existing.short_meaning_vi = fields["short_meaning_vi"]
+                            existing.short_meaning_status = fields["short_meaning_status"]
+                            existing.short_meaning_version = fields["short_meaning_version"]
+                            changed = True
                     if new_fs != existing_fs:
                         existing.field_sources = json.dumps(new_fs, ensure_ascii=False)
                         changed = True
@@ -357,10 +402,37 @@ def seed_library_from_dir(
 
     db.flush()
 
-    raw_sets: List[Dict[str, Any]] = json.loads(sets_path.read_text(encoding="utf-8"))
-    existing_sets: Dict[str, LibrarySet] = {row.id: row for row in db.query(LibrarySet).all()}
     sets_inserted = 0
     sets_updated = 0
+    if only_short_meanings:
+        if updated_lemma_ids:
+            affected_set_ids = [
+                r[0]
+                for r in db.query(LibrarySetItem.set_id)
+                .filter(LibrarySetItem.lemma_id.in_(updated_lemma_ids))
+                .distinct()
+                .all()
+            ]
+            for sid in affected_set_ids:
+                existing_set = db.get(LibrarySet, sid)
+                if existing_set is not None:
+                    existing_set.version = int(existing_set.version or 1) + 1
+                    existing_set.updated_at = now
+                    sets_updated += 1
+        db.commit()
+        summary = {
+            "lemmas_inserted": lemmas_inserted,
+            "lemmas_updated": lemmas_updated,
+            "sets_inserted": sets_inserted,
+            "sets_updated": sets_updated,
+        }
+        if lemmas_skipped_guard:
+            summary["lemmas_skipped_guard"] = lemmas_skipped_guard
+        logger.info("Library seed summary (only_short_meanings): %s", summary)
+        return summary
+
+    raw_sets: List[Dict[str, Any]] = json.loads(sets_path.read_text(encoding="utf-8"))
+    existing_sets: Dict[str, LibrarySet] = {row.id: row for row in db.query(LibrarySet).all()}
 
     for s_rec in raw_sets:
         set_id = str(s_rec["id"]).strip()
@@ -441,6 +513,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="Seed QuizFast vocabulary library.")
     parser.add_argument("--force-override", action="store_true", help="Force override existing guarded rows (audited).")
+    parser.add_argument("--only-short-meanings", action="store_true", help="Idempotently update only short_meaning_vi fields for non-human_verified rows.")
     parser.add_argument("--write-manifest", action="store_true", help="Write dataset_manifest.json before seeding.")
     parser.add_argument("--version", type=str, default=None, help="Optional dataset_version tag.")
     args = parser.parse_args()
@@ -452,7 +525,11 @@ if __name__ == "__main__":
     initialize_database()
     session = SessionLocal()
     try:
-        res = seed_library_from_dir(session, force_override=args.force_override)
+        res = seed_library_from_dir(
+            session,
+            force_override=args.force_override,
+            only_short_meanings=args.only_short_meanings,
+        )
         print(json.dumps(res, indent=2))
     finally:
         session.close()
