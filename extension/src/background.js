@@ -335,10 +335,17 @@ const QF_POS_VI_LABELS = {
 };
 
 function mapQuizFastDictEntry(rawText, contextSentence, data) {
-  if (!data || !data.found || data.degraded || !Array.isArray(data.entries) || !data.entries.length) {
+  if (!data || !data.found || !Array.isArray(data.entries) || !data.entries.length) {
     return null;
   }
   const primary = data.entries[0];
+  const shortVi = primary.short_meaning_vi || '';
+  const detailVi = primary.meaning_vi || '';
+  const meaningVi = shortVi || detailVi;
+  const definitionEn = primary.meaning_en || '';
+  if (!meaningVi && !definitionEn) {
+    return null;
+  }
   const lemma = primary.word || rawText;
   const posTag = primary.pos || 'other';
   const inflectedIpa =
@@ -358,8 +365,10 @@ function mapQuizFastDictEntry(rawText, contextSentence, data) {
     posTag,
     posLabel: QF_POS_VI_LABELS[posTag] || '',
     cefr: primary.cefr || '',
-    meaningVi: primary.meaning_vi || '',
-    definitionEn: primary.meaning_en || '',
+    meaningVi,
+    shortMeaningVi: shortVi,
+    meaningViDetail: detailVi,
+    definitionEn,
     example: primary.example_en || contextSentence || '',
     exampleVi: primary.example_vi || '',
     collocations: Array.isArray(primary.collocations) ? primary.collocations : [],
@@ -367,6 +376,7 @@ function mapQuizFastDictEntry(rawText, contextSentence, data) {
     antonyms: Array.isArray(primary.antonyms) ? primary.antonyms : [],
     confusables: Array.isArray(primary.confusables) ? primary.confusables : [],
     sourceKind: primary.source_kind || data.source_kind || 'base',
+    degraded: Boolean(data.degraded),
     source: 'quizfast_dict',
   };
 }
@@ -382,7 +392,7 @@ async function fetchQuizFastDictLookup(rawText, contextSentence, timeoutMs = 220
       method: 'GET',
       signal: ctrl.signal,
     });
-    if (!res.ok) return null;
+    if (res.status !== 200) return null;
     const data = await res.json();
     return mapQuizFastDictEntry(rawText, contextSentence, data);
   } catch (_) {
@@ -401,10 +411,10 @@ async function lookupWord(rawText, contextSentence) {
   const cached = await cacheGet(cacheKey);
   if (cached) return { ...cleanCachedAudioResult(cached), fromCache: true };
 
-  // Tier 1: Unified QuizFast Dictionary API (WordBank Level 2, zero-AI runtime)
-  const qfDict = await fetchQuizFastDictLookup(rawText, cleanContext, 2200);
+  // Tier 1: Unified QuizFast Dictionary API (WordBank Level 2 + live fallback, zero-AI runtime)
+  const qfDict = await fetchQuizFastDictLookup(rawText, cleanContext, 3000);
   if (qfDict && (qfDict.meaningVi || qfDict.definitionEn)) {
-    qfDict.expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+    qfDict.expiresAt = Date.now() + (qfDict.degraded || !qfDict.meaningVi ? 300000 : 24 * 60 * 60 * 1000);
     await cacheSet(cacheKey, qfDict);
     return qfDict;
   }
@@ -490,6 +500,18 @@ async function lookupWord(rawText, contextSentence) {
     : { ipa: '', posTag: 'other', posLabel: '', definitionEn: '', synonyms: [], audioUrl: '' };
   if (!meaningVi) {
     try { meaningVi = await translateMyMemory(foundWord, Math.max(2500, remaining())); } catch (_) {}
+  }
+  if (!meaningVi && !needBackendForContext && !needBackendFor404) {
+    const backupBackend = await fetchBackendContextLookup(rawText, cleanContext, Math.min(3500, Math.max(2000, remaining())));
+    if (backupBackend && backupBackend.ok && backupBackend.meaningVi) {
+      meaningVi = backupBackend.meaningVi;
+      if (!fallbackIpa && backupBackend.ipa) fallbackIpa = backupBackend.ipa;
+      if (!fallbackPosLabel && backupBackend.posLabel) {
+        fallbackPosTag = backupBackend.posTag || fallbackPosTag;
+        fallbackPosLabel = backupBackend.posLabel;
+      }
+      if (!fallbackExample && backupBackend.example) fallbackExample = backupBackend.example;
+    }
   }
   if (!found && !meaningVi && !parsed.definitionEn) {
     return {

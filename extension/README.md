@@ -2,7 +2,7 @@
 
 Bôi đen từ tiếng Anh trên bất kỳ trang web nào (kể cả trong file PDF) để tra nhanh IPA/nghĩa tiếng Việt và lưu thẳng vào bộ từ QuizFast của bạn.
 
-> Trạng thái: **v1.6.3**. Tra từ không cần đăng nhập; kết nối tài khoản để lưu. Mặc định lưu một chạm vào bộ **import** trong thư mục **import từ extension**. Hiển thị đủ ba bộ mẫu của tài khoản, số từ thêm hôm nay và số thẻ import còn lưu. Có nút **Ôn bộ vừa lưu** và **Hôm nay ôn gì?**. Khi nguồn từ điển gián đoạn, vẫn thử dịch nghĩa và báo rõ nếu chưa có phiên âm.
+> Trạng thái: **v1.6.4**. Tra từ không cần đăng nhập; kết nối tài khoản để lưu. Mặc định lưu một chạm vào bộ **import** trong thư mục **import từ extension**. Hiển thị đủ ba bộ mẫu của tài khoản, số từ thêm hôm nay và số thẻ import còn lưu. Có nút **Ôn bộ vừa lưu** và **Hôm nay ôn gì?**. Khi nguồn từ điển gián đoạn, vẫn thử dịch nghĩa và báo rõ nếu chưa có phiên âm.
 
 ## Cách dùng
 
