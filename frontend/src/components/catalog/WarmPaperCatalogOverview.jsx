@@ -112,9 +112,9 @@ function DeckIllustration({ kind }) {
     default:
       return (
         <svg viewBox="0 0 56 56" width="52" height="52" aria-hidden="true">
-          <rect x="13" y="11" width="30" height="34" rx="5" fill="#c9b789" />
-          <rect x="17" y="15" width="22" height="26" rx="3" fill="#fbf8f1" />
-          <path d="M22 23h12M22 29h9M22 35h11" stroke="#8d7443" strokeWidth="2.2" strokeLinecap="round" />
+          <rect x="13" y="11" width="30" height="34" rx="5" fill="#94a3b8" />
+          <rect x="17" y="15" width="22" height="26" rx="3" fill="#f8fafc" />
+          <path d="M22 23h12M22 29h9M22 35h11" stroke="#475569" strokeWidth="2.2" strokeLinecap="round" />
         </svg>
       );
   }

@@ -1,51 +1,23 @@
 /* ============================================================================
- * 13 — Warm Paper Study Notebook Design System (Flashcard & Curated Catalog)
+ * 13 — Structured Flashcard & Curated Catalog Layout (Native QuizFast Theme)
  * ============================================================================ */
 
-[data-theme="light"] body,
-[data-theme="light"] .app-container,
-[data-theme="light"] .catalog-workspace {
-  background-color: var(--bg-paper);
-}
-
-/* ---------- Warm Paper Flashcard Shell ---------- */
+/* ---------- Flashcard Shell ---------- */
 .card-perspective-box .card-face.qf-paper-card {
   background: var(--bg-paper-card);
   color: var(--paper-ink);
-  border: 1.5px solid var(--paper-border);
-  border-radius: 20px;
-  box-shadow: -4px 6px 0 var(--paper-ledge), 0 14px 32px rgba(32, 26, 14, 0.08);
+  border: 1px solid var(--paper-border);
+  border-radius: var(--radius-lg, 16px);
+  box-shadow: var(--shadow-card);
   padding: 20px 26px 18px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   position: absolute;
   inset: 0;
-  overflow: visible;
+  overflow: hidden;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-}
-
-/* Signature Washi Masking Tape at top center (pure CSS, zero images) */
-.card-perspective-box .card-face.qf-paper-card::before {
-  content: '';
-  position: absolute;
-  top: -8px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 96px;
-  height: 22px;
-  border-radius: 2px;
-  background: repeating-linear-gradient(
-    90deg,
-    var(--paper-tape-a) 0px,
-    var(--paper-tape-a) 7px,
-    var(--paper-tape-b) 7px,
-    var(--paper-tape-b) 11px
-  );
-  box-shadow: 0 1px 3px rgba(32, 26, 14, 0.12);
-  pointer-events: none;
-  z-index: 3;
 }
 
 /* Top action strip — minimal utility icons at top-right */
@@ -456,13 +428,13 @@
 /* Hero Card: Bộ từ vựng của bạn */
 .qf-hero-deck {
   background: var(--bg-paper-hero);
-  border: 1.5px solid var(--paper-ledge);
-  border-radius: 18px;
+  border: 1px solid var(--paper-border);
+  border-radius: var(--radius-lg, 16px);
   padding: 22px 24px 18px;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  box-shadow: 0 6px 20px rgba(32, 26, 14, 0.06);
+  box-shadow: var(--shadow-card);
 }
 
 .qf-hero-deck-top {
@@ -593,7 +565,7 @@
 .qf-featured-card:hover {
   transform: translateY(-2px);
   border-color: var(--paper-ledge);
-  box-shadow: 0 10px 24px rgba(32, 26, 14, 0.08);
+  box-shadow: var(--shadow-card);
 }
 
 .qf-featured-top {
@@ -674,7 +646,7 @@
 .qf-topic-card:hover {
   transform: translateY(-2px);
   border-color: var(--paper-ledge);
-  box-shadow: 0 8px 20px rgba(32, 26, 14, 0.07);
+  box-shadow: var(--shadow-card);
 }
 
 .qf-topic-top {
@@ -737,8 +709,8 @@
 @media (max-width: 768px) {
   .card-perspective-box .card-face.qf-paper-card {
     padding: 16px 16px 14px;
-    border-radius: 18px;
-    box-shadow: -3px 5px 0 var(--paper-ledge), 0 10px 22px rgba(32, 26, 14, 0.08);
+    border-radius: var(--radius-lg, 16px);
+    box-shadow: var(--shadow-card);
   }
 
   .qf-paper-body-back {
