@@ -413,16 +413,17 @@ async function lookupWord(rawText, contextSentence) {
 
   // Tier 1: Unified QuizFast Dictionary API (WordBank Level 2 + live fallback, zero-AI runtime)
   const qfDict = await fetchQuizFastDictLookup(rawText, cleanContext, 3000);
-  if (qfDict && (qfDict.meaningVi || qfDict.definitionEn)) {
+  if (qfDict && (qfDict.meaningVi || (!qfDict.degraded && qfDict.definitionEn))) {
     qfDict.expiresAt = Date.now() + (qfDict.degraded || !qfDict.meaningVi ? 300000 : 24 * 60 * 60 * 1000);
     await cacheSet(cacheKey, qfDict);
     return qfDict;
   }
 
-  let fallbackIpa = '';
-  let fallbackPosTag = '';
-  let fallbackPosLabel = '';
-  let fallbackExample = '';
+  let fallbackIpa = (qfDict && qfDict.ipa) || '';
+  let fallbackPosTag = (qfDict && qfDict.posTag && qfDict.posTag !== 'other') ? qfDict.posTag : '';
+  let fallbackPosLabel = (qfDict && qfDict.posLabel) || '';
+  let fallbackExample = (qfDict && qfDict.example) || '';
+  const fallbackDefEn = (qfDict && qfDict.definitionEn) || '';
 
   const deadline = Date.now() + 8000;
   const remaining = () => Math.max(1, deadline - Date.now());
@@ -513,7 +514,8 @@ async function lookupWord(rawText, contextSentence) {
       if (!fallbackExample && backupBackend.example) fallbackExample = backupBackend.example;
     }
   }
-  if (!found && !meaningVi && !parsed.definitionEn) {
+  const effectiveDefEn = parsed.definitionEn || fallbackDefEn;
+  if (!found && !meaningVi && !effectiveDefEn) {
     return {
       ok: false,
       errorCode: 'LOOKUP_UNAVAILABLE',
@@ -541,7 +543,7 @@ async function lookupWord(rawText, contextSentence) {
     posTag: (parsed.posTag && parsed.posTag !== 'other') ? parsed.posTag : (fallbackPosTag || 'other'),
     posLabel: parsed.posLabel || fallbackPosLabel || '',
     meaningVi,
-    definitionEn: parsed.definitionEn,
+    definitionEn: effectiveDefEn,
     synonyms: parsed.synonyms,
     audioUrl: parsed.audioUrl,
     audioFallbackUrl: '',

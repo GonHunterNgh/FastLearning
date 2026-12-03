@@ -377,6 +377,8 @@ function TermsList({
         term: finalTerm,
         pos: editPos || null,
         definition: editDef.trim(),
+        shortMeaningVi: '',
+        meaningVi: '',
         ipa: finalIpa,
         example: editExample.trim(),
         example_vi: editExampleVi.trim(),

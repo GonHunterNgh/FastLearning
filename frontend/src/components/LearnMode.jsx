@@ -631,6 +631,8 @@ function LearnMode({
       term: finalTerm,
       pos: pos || null,
       definition: editDef.trim(),
+      shortMeaningVi: '',
+      meaningVi: '',
       ipa: editIpa.trim(),
       example: editExample.trim(),
       example_vi: editExampleVi.trim(),

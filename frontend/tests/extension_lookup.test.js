@@ -702,3 +702,40 @@ test('popup lookup falls back to backend lookup-context when both GTX and MyMemo
   assert.equal(res.meaningVi, 'khách hàng');
   assert.ok(requests.some((u) => u.endsWith('/api/extension/lookup-context')));
 });
+
+
+test('Tier 1 degraded response with EN-only definition still runs client GTX to get Vietnamese meaning', async () => {
+  reset();
+  route = async (url) => {
+    if (url.includes('/api/dict/lookup')) {
+      return response(200, {
+        found: true,
+        term: 'client',
+        degraded: true,
+        entries: [
+          {
+            lemma_id: null,
+            word: 'client',
+            pos: 'n',
+            ipa: '/ˈklaɪənt/',
+            meaning_vi: '',
+            meaning_en: 'A customer.',
+            example_en: '',
+            example_vi: '',
+          },
+        ],
+      });
+    }
+    if (url.includes('translate.googleapis.com')) {
+      return response(200, [[['khách hàng', 'client', null, null, 1]]]);
+    }
+    if (url.includes('dictionaryapi')) return response(404, {});
+    return response(500, {});
+  };
+
+  const res = await send('client');
+  assert.equal(res.ok, true);
+  assert.equal(res.meaningVi, 'khách hàng');
+  assert.equal(res.definitionEn, 'A customer.');
+  assert.ok(requests.some((u) => u.includes('translate.googleapis.com')));
+});

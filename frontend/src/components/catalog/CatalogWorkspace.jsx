@@ -140,7 +140,7 @@ export default function CatalogWorkspace({
     const timer = setTimeout(() => {
       searchLibraryApi({
         q,
-        track: selectedTrack === 'all' ? '' : selectedTrack,
+        track: selectedTrack === 'all' || selectedTrack === 'advanced_group' ? '' : selectedTrack,
         topic: selectedTrack === 'ielts_topic' && selectedIeltsTopic !== 'all' ? selectedIeltsTopic : '',
         limit: 20,
         signal: controller.signal,
@@ -168,7 +168,11 @@ export default function CatalogWorkspace({
   const filteredSets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allCatalogSets.filter((s) => {
-      if (selectedTrack !== 'all' && s.track !== selectedTrack) return false;
+      if (selectedTrack === 'advanced_group') {
+        if (s.track !== 'academic_nawl' && s.track !== 'toeic_core') return false;
+      } else if (selectedTrack !== 'all' && s.track !== selectedTrack) {
+        return false;
+      }
       if (selectedTrack === 'toeic_lesson' && selectedUnit !== 'all' && !String(s.unitGroup || '').toLowerCase().includes(selectedUnit.toLowerCase())) {
         return false;
       }

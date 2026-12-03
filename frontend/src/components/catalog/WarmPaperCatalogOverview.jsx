@@ -250,7 +250,7 @@ export default function WarmPaperCatalogOverview({
         <button
           type="button"
           className="qf-featured-card"
-          onClick={() => onSelectTrack && onSelectTrack('academic_nawl')}
+          onClick={() => onSelectTrack && onSelectTrack('advanced_group')}
         >
           <div className="qf-featured-top">
             <div>

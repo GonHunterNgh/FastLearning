@@ -143,11 +143,7 @@ function Card3DContainer({
     const segs = example === effectiveExample ? exampleSegments : highlightExample(example, effectiveWord || currentCard?.term);
 
     return (
-      <div
-        className="qf-paper-example-card sentence-unit"
-        onClick={(e) => e.stopPropagation()}
-        onTouchStart={(e) => e.stopPropagation()}
-      >
+      <div className="qf-paper-example-card sentence-unit">
         <div className="qf-paper-example-top">
           <div className="qf-paper-example-en">
             {segs.map((seg, idx) =>

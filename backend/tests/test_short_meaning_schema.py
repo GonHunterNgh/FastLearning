@@ -132,3 +132,131 @@ def test_apply_tier1_short_meanings_promotes_only_concise_entries():
     assert rows[0]["short_meaning_vi"] == "con mèo"
     assert rows[0]["short_meaning_status"] == "auto_tier1"
     assert "short_meaning_vi" not in rows[1]
+
+
+def test_curated_reseed_without_short_meaning_preserves_human_verified_and_only_short_preserves_sets(tmp_path):
+    from models import LibrarySet, LibrarySetItem
+
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    apply_schema_migrations(target_engine=engine)
+    Session = sessionmaker(bind=engine)
+    db = Session()
+    try:
+        seed_dir = tmp_path / "seed"
+        seed_dir.mkdir()
+        rows = [
+            {
+                "lemma_id": "client__n",
+                "word": "client",
+                "pos": "n",
+                "ipa": "/ˈklaɪənt/",
+                "meaning_en": "someone who pays for professional services",
+                "meaning_vi": "một người trả tiền cho các dịch vụ chuyên nghiệp",
+                "example_en": "She met her client.",
+                "example_vi": "Cô ấy gặp khách hàng.",
+                "source_kind": "curated",
+                "reviewed_by": "editor1",
+                "dataset_version": "2026.12.01-r1",
+                "short_meaning_vi": "khách hàng",
+                "short_meaning_status": "human_verified",
+                "short_meaning_version": 2,
+                "status": "published",
+            },
+            {
+                "lemma_id": "bird__n",
+                "word": "bird",
+                "pos": "n",
+                "ipa": "/bɜːd/",
+                "meaning_en": "an animal with wings",
+                "meaning_vi": "một loài động vật có cánh",
+                "example_en": "A bird sang.",
+                "example_vi": "Một con chim hót.",
+                "status": "published",
+            },
+        ]
+        (seed_dir / "word_bank.jsonl").write_text(
+            "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n",
+            encoding="utf-8",
+        )
+        (seed_dir / "library_sets.json").write_text(
+            json.dumps([
+                {
+                    "id": "s1",
+                    "slug": "s1",
+                    "title": "Original set",
+                    "track": "essential_1000",
+                    "lemma_ids": ["client__n", "bird__n"],
+                }
+            ]),
+            encoding="utf-8",
+        )
+        seed_library_from_dir(db, seed_dir=seed_dir)
+
+        # Finding #3: curated reseed with newer dataset_version + reviewed_by but OMITTING short_meaning fields
+        reseed_rows = [
+            {
+                "lemma_id": "client__n",
+                "word": "client",
+                "pos": "n",
+                "ipa": "/ˈklaɪənt/",
+                "meaning_en": "someone who pays for professional services",
+                "meaning_vi": "người sử dụng dịch vụ chuyên nghiệp",
+                "example_en": "She met her client.",
+                "example_vi": "Cô ấy gặp khách hàng.",
+                "source_kind": "curated",
+                "reviewed_by": "editor2",
+                "dataset_version": "2026.12.03-r2",
+                "status": "published",
+            },
+            rows[1],
+        ]
+        (seed_dir / "word_bank.jsonl").write_text(
+            "\n".join(json.dumps(r, ensure_ascii=False) for r in reseed_rows) + "\n",
+            encoding="utf-8",
+        )
+        seed_library_from_dir(db, seed_dir=seed_dir, force_override=False)
+        client_row = db.get(WordBankLemma, "client__n")
+        assert client_row.short_meaning_vi == "khách hàng"
+        assert client_row.short_meaning_status == "human_verified"
+        assert client_row.short_meaning_version == 2
+
+        # Finding #4: only_short_meanings=True must NOT alter existing set title/track/membership
+        rows[1]["short_meaning_vi"] = "con chim"
+        rows[1]["short_meaning_status"] = "auto"
+        rows[1]["short_meaning_version"] = 2
+        (seed_dir / "word_bank.jsonl").write_text(
+            "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n",
+            encoding="utf-8",
+        )
+        (seed_dir / "library_sets.json").write_text(
+            json.dumps([
+                {
+                    "id": "s1",
+                    "slug": "s1",
+                    "title": "Mutated Title Should Be Ignored",
+                    "track": "toeic_core",
+                    "lemma_ids": ["client__n"],
+                }
+            ]),
+            encoding="utf-8",
+        )
+        v_before = db.get(LibrarySet, "s1").version
+        summary = seed_library_from_dir(db, seed_dir=seed_dir, only_short_meanings=True)
+        assert summary["lemmas_updated"] == 1
+        assert summary["sets_updated"] == 1
+
+        s1 = db.get(LibrarySet, "s1")
+        assert s1.title == "Original set"
+        assert s1.track == "essential_1000"
+        assert s1.version == v_before + 1
+        members = [
+            r[0]
+            for r in db.query(LibrarySetItem.lemma_id)
+            .filter(LibrarySetItem.set_id == "s1")
+            .order_by(LibrarySetItem.position.asc())
+            .all()
+        ]
+        assert members == ["client__n", "bird__n"]
+    finally:
+        db.close()

@@ -91,3 +91,66 @@ test('QuizMode (quizEngine) uses the same resolved mainMeaning as Flashcard/Spel
   const explanation = explainWrongAnswer(q0, wrongOpt.text, cards);
   assert.ok(explanation.reason.includes(getPrimaryCardMeaning(q0.card)));
 });
+
+
+test('Finding #1: English-only sentence definition is preserved verbatim instead of falling back to headword', () => {
+  const enCard = {
+    id: 'en-1',
+    term: 'cat',
+    definition: 'A small domesticated animal.',
+  };
+  const resolved = resolveCardMeanings(enCard);
+  assert.equal(resolved.mainMeaning, 'A small domesticated animal.');
+  assert.equal(getPrimaryCardMeaning(enCard), 'A small domesticated animal.');
+
+  const mc = generateQuiz(
+    [
+      enCard,
+      { id: 'en-2', term: 'dog', definition: 'A loyal domesticated canine.' },
+      { id: 'en-3', term: 'bird', definition: 'A feathered animal with wings.' },
+      { id: 'en-4', term: 'fish', definition: 'An aquatic animal with gills.' },
+    ],
+    { count: 4, includeTypes: ['multiple_choice'] }
+  );
+  const catQ = mc.find((q) => q.card.id === 'en-1');
+  assert.ok(catQ);
+  assert.equal(catQ.correctAnswer, 'A small domesticated animal.');
+  assert.notEqual(catQ.correctAnswer, 'cat');
+});
+
+test('Finding #2: Editing definition on a forked personal card overrides stale shortMeaningVi and meaningVi', () => {
+  // Case A: forked card had shortMeaningVi + meaningVi, user edited definition to 'bờ sông'
+  const forkedEditedWithShort = {
+    id: 'c-fork-0-bank__n',
+    term: 'bank (n)',
+    definition: 'bờ sông',
+    shortMeaningVi: 'ngân hàng',
+    meaningVi: 'tổ chức tài chính nhận tiền gửi',
+    meaningEn: 'a financial institution',
+  };
+  assert.equal(resolveCardMeanings(forkedEditedWithShort).mainMeaning, 'bờ sông');
+  assert.equal(resolveCardMeanings(forkedEditedWithShort).showDetailVi, false);
+
+  // Case B: forked card had empty shortMeaningVi + stale meaningVi, user edited definition to 'bờ sông'
+  const forkedEditedNoShort = {
+    id: 'c-fork-1-bank__n',
+    term: 'bank (n)',
+    definition: 'bờ sông',
+    shortMeaningVi: '',
+    meaningVi: 'ngân hàng',
+  };
+  assert.equal(resolveCardMeanings(forkedEditedNoShort).mainMeaning, 'bờ sông');
+
+  const mc = generateQuiz(
+    [
+      forkedEditedWithShort,
+      { id: '2', term: 'river', definition: 'dòng sông' },
+      { id: '3', term: 'lake', definition: 'cái hồ' },
+      { id: '4', term: 'ocean', definition: 'đại dương' },
+    ],
+    { count: 4, includeTypes: ['multiple_choice'] }
+  );
+  const bankQ = mc.find((q) => q.card.id === 'c-fork-0-bank__n');
+  assert.ok(bankQ);
+  assert.equal(bankQ.correctAnswer, 'bờ sông');
+});

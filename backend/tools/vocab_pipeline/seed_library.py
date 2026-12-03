@@ -309,7 +309,14 @@ def seed_library_from_dir(
                         incoming_reviewed_by,
                         force_override,
                     )
+                    short_fields = {"short_meaning_vi", "short_meaning_status", "short_meaning_version"}
+                    preserve_short = (not force_override) and (
+                        existing.short_meaning_status == "human_verified"
+                        or not fields.get("short_meaning_vi")
+                    )
                     for k, v in fields.items():
+                        if preserve_short and k in short_fields:
+                            continue
                         if getattr(existing, k) != v:
                             setattr(existing, k, v)
                             changed = True
@@ -395,10 +402,37 @@ def seed_library_from_dir(
 
     db.flush()
 
-    raw_sets: List[Dict[str, Any]] = json.loads(sets_path.read_text(encoding="utf-8"))
-    existing_sets: Dict[str, LibrarySet] = {row.id: row for row in db.query(LibrarySet).all()}
     sets_inserted = 0
     sets_updated = 0
+    if only_short_meanings:
+        if updated_lemma_ids:
+            affected_set_ids = [
+                r[0]
+                for r in db.query(LibrarySetItem.set_id)
+                .filter(LibrarySetItem.lemma_id.in_(updated_lemma_ids))
+                .distinct()
+                .all()
+            ]
+            for sid in affected_set_ids:
+                existing_set = db.get(LibrarySet, sid)
+                if existing_set is not None:
+                    existing_set.version = int(existing_set.version or 1) + 1
+                    existing_set.updated_at = now
+                    sets_updated += 1
+        db.commit()
+        summary = {
+            "lemmas_inserted": lemmas_inserted,
+            "lemmas_updated": lemmas_updated,
+            "sets_inserted": sets_inserted,
+            "sets_updated": sets_updated,
+        }
+        if lemmas_skipped_guard:
+            summary["lemmas_skipped_guard"] = lemmas_skipped_guard
+        logger.info("Library seed summary (only_short_meanings): %s", summary)
+        return summary
+
+    raw_sets: List[Dict[str, Any]] = json.loads(sets_path.read_text(encoding="utf-8"))
+    existing_sets: Dict[str, LibrarySet] = {row.id: row for row in db.query(LibrarySet).all()}
 
     for s_rec in raw_sets:
         set_id = str(s_rec["id"]).strip()
