@@ -1,0 +1,98 @@
+name: Auto Bug Scan & Issue Bot
+
+on:
+  push:
+    branches:
+      - develop
+      - 'feat/**'
+      - 'fix/**'
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  scan:
+    name: Scan Backend, Frontend & Static Analysis
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f backend/requirements.txt ]; then pip install -r backend/requirements.txt; fi
+          pip install pytest ruff
+
+      - name: Run Backend Lint & Tests
+        id: backend_check
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          ruff check backend/ 2>&1 | tee /tmp/backend_scan.log
+          pytest backend/tests/ -q 2>&1 | tee -a /tmp/backend_scan.log
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Frontend dependencies & Build
+        id: frontend_check
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          cd frontend
+          npm ci 2>&1 | tee /tmp/frontend_scan.log
+          npm run build 2>&1 | tee -a /tmp/frontend_scan.log
+
+      - name: Open GitHub Issue on Failure
+        if: steps.backend_check.outcome == 'failure' || steps.frontend_check.outcome == 'failure'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const branch = context.ref.replace('refs/heads/', '');
+            const sha = context.sha.substring(0, 7);
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const backendStatus = '${{ steps.backend_check.outcome }}';
+            const frontendStatus = '${{ steps.frontend_check.outcome }}';
+
+            const title = `[Auto-Scan] Phát hiện lỗi trên nhánh ${branch} (${sha})`;
+            const body = [
+              `🤖 **Auto Bug Scan Bot** phát hiện lỗi sau khi push commit \`${context.sha}\` lên nhánh \`${branch}\`.`,
+              '',
+              `### Kết quả kiểm tra`,
+              `- **Backend (ruff + pytest):** \`${backendStatus}\``,
+              `- **Frontend (npm ci + build):** \`${frontendStatus}\``,
+              '',
+              `👉 Xem chi tiết log tại: [GitHub Actions Run #${context.runNumber}](${runUrl})`,
+            ].join('\n');
+
+            // Tránh tạo trùng issue nếu đã có issue mở cho cùng commit
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'auto-scan-bug',
+            });
+
+            const existing = issues.find(i => i.title.includes(`(${sha})`));
+            if (!existing) {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+                labels: ['bug', 'auto-scan-bug'],
+              });
+            }
