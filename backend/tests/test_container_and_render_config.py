@@ -23,7 +23,13 @@ def test_nginx_install_script_verify_flag(tmp_path):
     conf_dest.parent.mkdir()
     snippets_dir = tmp_path / "snippets"
     snippets_dir.mkdir()
-    (snippets_dir / "cloudflare-real-ip.conf").write_text("# cloudflare real ip\n", encoding="utf-8")
+    cf_snippet_path = snippets_dir / "cloudflare-real-ip.conf"
+    cf_snippet_path.write_text("# cloudflare real ip\n", encoding="utf-8")
+    cf_include_line = f"include {cf_snippet_path};"
+    nginx_template = nginx_template.replace(
+        "include /etc/nginx/snippets/cloudflare-real-ip.conf;",
+        cf_include_line,
+    )
 
     def base_env():
         env = os.environ.copy()
@@ -51,8 +57,8 @@ def test_nginx_install_script_verify_flag(tmp_path):
 
     # 4. Commented/missing cloudflare-real-ip.conf include -> fails non-zero AND does not delete/modify file
     missing_cf_include = nginx_template.replace(
-        "include /etc/nginx/snippets/cloudflare-real-ip.conf;",
-        "# include /etc/nginx/snippets/cloudflare-real-ip.conf;",
+        cf_include_line,
+        f"# {cf_include_line}",
     )
     active_conf.write_text(missing_cf_include, encoding="utf-8")
     res_no_cf = subprocess.run(["bash", str(script_path), "--verify"], env=base_env(), capture_output=True, text=True)
