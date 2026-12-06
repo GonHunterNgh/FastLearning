@@ -1,0 +1,102 @@
+name: Deploy Main to VPS
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  verify:
+    name: Pre-Deploy Build & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install Python dependencies & run tests
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+          pip install pytest
+          pytest backend/tests/ -q
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build Frontend
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+
+  deploy:
+    name: SSH Deploy to VPS (quizfast 1)
+    needs: verify
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            set -euo pipefail
+            APP_DIR="${{ secrets.VPS_APP_DIR }}"
+            if [ -z "$APP_DIR" ]; then
+              echo "❌ Missing VPS_APP_DIR secret" >&2
+              exit 1
+            fi
+            cd "$APP_DIR"
+            git fetch origin main
+            git pull --ff-only origin main
+
+            CUSTOM_CMD='${{ secrets.VPS_DEPLOY_CMD }}'
+            if [ -n "$CUSTOM_CMD" ]; then
+              eval "$CUSTOM_CMD"
+            elif [ -f docker-compose.yml ] || [ -f compose.yml ]; then
+              docker compose up -d --build
+            else
+              npm ci --prefix frontend && npm run build --prefix frontend
+              if systemctl list-units --type=service --all | grep -q quizfast; then
+                sudo systemctl restart quizfast
+              fi
+            fi
+            echo "✅ Deployed $(git rev-parse --short HEAD) successfully!"
+
+      - name: Open Issue if Deploy Fails
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const sha = context.sha.substring(0, 7);
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `[Deploy-Fail] Lỗi deploy main (${sha}) lên VPS`,
+              body: [
+                `🚨 Workflow **Deploy Main to VPS** bị lỗi tại commit \`${context.sha}\`.`,
+                '',
+                `👉 Xem chi tiết log tại: [GitHub Actions Run #${context.runNumber}](${runUrl})`,
+              ].join('\n'),
+              labels: ['bug', 'deploy-fail'],
+            });
