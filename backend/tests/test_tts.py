@@ -28,8 +28,8 @@ def test_audio_cache_key():
 @pytest.mark.asyncio
 async def test_tts_service_synthesis_and_cache(tmp_path, monkeypatch):
     import config
-    from routes import tts_routes
     import services.tts_service as tts_mod
+    from routes import tts_routes
 
     monkeypatch.setattr(config, "SPEECH_KEY", "test-ci-speech-key")
     monkeypatch.setattr(tts_routes.tts_service, "speech_key", "test-ci-speech-key")
@@ -79,8 +79,8 @@ def test_partial_tmp_file_is_never_served(tmp_path):
 @pytest.mark.asyncio
 async def test_prefetch_words_batch(tmp_path, monkeypatch):
     import config
-    from routes import tts_routes
     import services.tts_service as tts_mod
+    from routes import tts_routes
 
     monkeypatch.setattr(config, "SPEECH_KEY", "test-ci-speech-key")
     monkeypatch.setattr(tts_routes.tts_service, "speech_key", "test-ci-speech-key")
@@ -227,8 +227,8 @@ def test_tts_route_voice_fallback_no_name_error(monkeypatch):
     from fastapi.testclient import TestClient
     from main import app
     import config
-    from routes import tts_routes
     import services.tts_service as tts_mod
+    from routes import tts_routes
 
     monkeypatch.setattr(config, "SPEECH_KEY", "test-ci-speech-key")
     monkeypatch.setattr(tts_routes.tts_service, "speech_key", "test-ci-speech-key")
@@ -391,8 +391,8 @@ def test_clean_text_strips_br_and_ipa_slashes_preserves_normal_slashes():
 @pytest.mark.asyncio
 async def test_ssml_xml_lang_derived_from_voice_prefix(tmp_path, monkeypatch):
     import config
-    from routes import tts_routes
     import services.tts_service as tts_mod
+    from routes import tts_routes
 
     monkeypatch.setattr(config, "SPEECH_KEY", "test-ci-speech-key")
     monkeypatch.setattr(tts_routes.tts_service, "speech_key", "test-ci-speech-key")
