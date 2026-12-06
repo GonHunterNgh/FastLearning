@@ -1,16 +1,16 @@
-import os
-import time
-import re
 import logging
-from typing import List, Dict, Optional, Any
+import os
+import re
+import time
 
 import config
+
 from services.tts_service import get_shared_http_client
 
 logger = logging.getLogger(__name__)
 
 class LLMRouter:
-    def __init__(self, groq_keys: Optional[List[str]] = None):
+    def __init__(self, groq_keys: list[str] | None = None):
         if groq_keys is not None:
             self._keys = [k.strip() for k in groq_keys if k.strip()]
         else:
@@ -23,9 +23,9 @@ class LLMRouter:
                 self._keys = []
 
         self._current_index = 0
-        self._cooldowns: Dict[str, float] = {}
+        self._cooldowns: dict[str, float] = {}
 
-    def get_next_groq_key(self) -> Optional[str]:
+    def get_next_groq_key(self) -> str | None:
         if not self._keys:
             return None
         now = time.time()
@@ -50,7 +50,7 @@ class LLMRouter:
         text: str,
         source_lang: str = "en",
         target_lang: str = "vi",
-        custom_key: Optional[str] = None
+        custom_key: str | None = None
     ) -> str:
         clean_text = (text or "").strip()
         if not clean_text:
@@ -122,11 +122,11 @@ class LLMRouter:
 
     async def generate_chat_completion(
         self,
-        messages: List[Dict[str, str]],
-        model: Optional[str] = None,
+        messages: list[dict[str, str]],
+        model: str | None = None,
         temperature: float = 0.2,
         max_tokens: int = 450,
-    ) -> Optional[str]:
+    ) -> str | None:
         """
         Failover cascade:
         1. Groq (qwen/qwen3.8-27b, openai/gpt-oss-120b)

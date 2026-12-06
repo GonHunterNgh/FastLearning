@@ -3,11 +3,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from fastapi.testclient import TestClient
-from main import app
-from database import SessionLocal
 import models
 from auth import hash_password
+from database import SessionLocal
+from fastapi.testclient import TestClient
+from main import app
 
 client = TestClient(app)
 # Client không ném exception server-side → dùng để nhìn đúng status 500 khi reproducelỗi

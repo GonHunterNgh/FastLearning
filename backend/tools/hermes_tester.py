@@ -6,13 +6,13 @@ Hermes QA Tester Bridge for Antigravity & OpenCode
 - Outputs structured markdown report to reports/hermes_tester_log.md
 """
 
-import sys
+import argparse
+import json
 import os
 import re
-import json
-import argparse
 import shutil
 import subprocess
+import sys
 from datetime import datetime
 
 HERMES_BIN = shutil.which("hermes") or os.path.expanduser("~/.local/bin/hermes")
@@ -115,10 +115,10 @@ def run_hermes_cli(
     return "[Error]: All Hermes tester models in fallback chain failed", "none"
 
 def run_test_audit(
-    target_files: list = None,
-    test_command: str = None,
-    git_diff: str = None,
-    acceptance_criteria: str = None,
+    target_files: list | None = None,
+    test_command: str | None = None,
+    git_diff: str | None = None,
+    acceptance_criteria: str | None = None,
     log_file: str = "reports/hermes_tester_log.md"
 ) -> dict:
     target_files = target_files or []

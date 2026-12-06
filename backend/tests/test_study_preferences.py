@@ -2,14 +2,12 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from threading import Barrier
 
-import pytest
-from fastapi.testclient import TestClient
-
 import models
+import pytest
 from auth import create_access_token
 from database import SessionLocal
+from fastapi.testclient import TestClient
 from main import app
-
 
 URL = "/api/study/preferences"
 

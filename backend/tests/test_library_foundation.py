@@ -1,12 +1,11 @@
 import json
 import subprocess
 from pathlib import Path
-import pytest
-from sqlalchemy import create_engine, inspect
 
 import models  # noqa: F401 - register tables on Base.metadata
 from database import initialize_database
 from services.ipu_srs import calculate_next_review_ipu, to_camel_srs, vn_today_str
+from sqlalchemy import create_engine, inspect
 
 
 def test_initialize_database_idempotent_for_library_tables(tmp_path):

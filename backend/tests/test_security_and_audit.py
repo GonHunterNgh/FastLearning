@@ -1,17 +1,20 @@
-import pytest
-from pathlib import Path
 import sys
+from pathlib import Path
+
+import pytest
 
 # Add backend directory to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from auth import create_access_token
 from fastapi.testclient import TestClient
 from main import app
-from services.quizlet_scraper import validate_quizlet_url
-from services.tts_service import validate_ssml_params, get_audio_cache_key, validate_speech_region
 from routes.report_routes import _sanitize_csv_cell
-from middleware.rate_limiter import limiter
-from auth import create_access_token
+from services.quizlet_scraper import validate_quizlet_url
+from services.tts_service import (
+    validate_speech_region,
+    validate_ssml_params,
+)
 
 client = TestClient(app)
 
@@ -240,8 +243,8 @@ def test_production_gate_blocks_mock_seed(monkeypatch):
 # 13. OpenAPI documentation endpoints disabled when is_production is True
 def test_openapi_prod_gate_logic():
     import config
-    from main import app
     from fastapi.testclient import TestClient
+    from main import app
 
     if config.is_production:
         assert app.docs_url is None

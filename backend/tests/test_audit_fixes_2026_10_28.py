@@ -1,18 +1,18 @@
 import os
-import time
 import tempfile
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
 temp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 os.environ["DATABASE_URL"] = f"sqlite:///{temp_db.name}"
 
-from database import Base, engine, SessionLocal
-import models
-from models import User
+from auth import create_access_token, hash_password, revoke_token
+from database import Base, SessionLocal, engine
 from main import app, tts_service
 from middleware.rate_limiter import limiter
-from auth import create_access_token, hash_password, revoke_token
+from models import User
 
 Base.metadata.create_all(bind=engine)
 client = TestClient(app)

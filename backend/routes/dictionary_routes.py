@@ -16,17 +16,23 @@ import random
 import re
 import threading
 import time
-from typing import Any, Dict, List, Optional, Tuple
-
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import func
-from sqlalchemy.orm import Session
+from typing import Any
 
 from database import get_db
-from middleware.rate_limiter import get_authenticated_user_payload, limiter, resolve_client_ip
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from middleware.rate_limiter import (
+    get_authenticated_user_payload,
+    limiter,
+    resolve_client_ip,
+)
 from models import DictMiss, WordBankLemma, utcnow
-from services.context_lookup_service import infer_pos_from_context, lookup_word_with_context
+from services.context_lookup_service import (
+    infer_pos_from_context,
+    lookup_word_with_context,
+)
 from services.phonetics_service import get_word_ipa
+from sqlalchemy import func
+from sqlalchemy.orm import Session
 
 logger = logging.getLogger("quizfast.dictionary")
 
@@ -35,7 +41,7 @@ router = APIRouter(prefix="/api/dict", tags=["Dictionary"])
 # ---------------------------------------------------------------------------
 # Lightweight server-side lemma & UK/US spelling normalization
 # ---------------------------------------------------------------------------
-_IRREGULAR_LEMMAS: Dict[str, str] = {
+_IRREGULAR_LEMMAS: dict[str, str] = {
     "went": "go", "gone": "go", "came": "come", "took": "take", "taken": "take",
     "saw": "see", "seen": "see", "got": "get", "gotten": "get", "made": "make",
     "did": "do", "done": "do", "said": "say", "had": "have", "was": "be",
@@ -64,7 +70,7 @@ _IRREGULAR_LEMMAS: Dict[str, str] = {
     "analyses": "analysis", "criteria": "criterion", "phenomena": "phenomenon",
 }
 
-_UK_TO_US_PATTERNS: List[Tuple[re.Pattern, str]] = [
+_UK_TO_US_PATTERNS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"isation(s?)$"), r"ization\1"),
     (re.compile(r"ise(d|s|r|rs|ment)?$"), r"ize\1"),
     (re.compile(r"yse(d|s|r|rs)?$"), r"yze\1"),
@@ -74,7 +80,7 @@ _UK_TO_US_PATTERNS: List[Tuple[re.Pattern, str]] = [
     (re.compile(r"^(defen|offen|preten|licen)ce(s|d)?$"), r"\1se\2"),
 ]
 
-_US_TO_UK_PATTERNS: List[Tuple[re.Pattern, str]] = [
+_US_TO_UK_PATTERNS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"ization(s?)$"), r"isation\1"),
     (re.compile(r"ize(d|s|r|rs|ment)?$"), r"ise\1"),
     (re.compile(r"yze(d|s|r|rs)?$"), r"yse\1"),
@@ -115,8 +121,8 @@ def _check_dict_lookup_rate_limit(request: Request) -> None:
         )
 
 
-def _spelling_variants(word: str) -> List[str]:
-    out: List[str] = []
+def _spelling_variants(word: str) -> list[str]:
+    out: list[str] = []
     if len(word) < 4 or " " in word:
         return out
     for pat, rep in _UK_TO_US_PATTERNS + _US_TO_UK_PATTERNS:
@@ -126,13 +132,13 @@ def _spelling_variants(word: str) -> List[str]:
     return out
 
 
-def _candidate_lemmas(term: str) -> List[str]:
+def _candidate_lemmas(term: str) -> list[str]:
     w = _normalize_term(term)
     if not w:
         return []
-    out: List[str] = []
+    out: list[str] = []
 
-    def _add(s: Optional[str]) -> None:
+    def _add(s: str | None) -> None:
         if s and s not in out:
             out.append(s)
 
@@ -143,7 +149,7 @@ def _candidate_lemmas(term: str) -> List[str]:
         _add(v)
 
     if " " not in w:
-        def _undouble(stem: str) -> Optional[str]:
+        def _undouble(stem: str) -> str | None:
             if len(stem) >= 2 and stem[-1] == stem[-2] and stem[-1] not in "aeiou":
                 return stem[:-1]
             return None
@@ -199,7 +205,7 @@ def _safe_json_loads(raw: Any, default: Any) -> Any:
         return default
 
 
-def _serialize_lemma(row: WordBankLemma) -> Dict[str, Any]:
+def _serialize_lemma(row: WordBankLemma) -> dict[str, Any]:
     return {
         "lemma_id": row.lemma_id,
         "word": row.word,
@@ -253,8 +259,8 @@ class _SuggestIndexCache:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._items: List[Dict[str, Any]] = []
-        self._signature: Optional[Tuple[Optional[str], int]] = None
+        self._items: list[dict[str, Any]] = []
+        self._signature: tuple[str | None, int] | None = None
         self._last_checked: float = 0.0
 
     def invalidate(self) -> None:
@@ -263,13 +269,13 @@ class _SuggestIndexCache:
             self._last_checked = 0.0
             self._items = []
 
-    def _current_db_signature(self, db: Session) -> Tuple[Optional[str], int]:
+    def _current_db_signature(self, db: Session) -> tuple[str | None, int]:
         row = db.query(func.max(WordBankLemma.dataset_version), func.count(WordBankLemma.lemma_id)).first()
         if not row:
             return (None, 0)
         return (row[0], int(row[1] or 0))
 
-    def get_items(self, db: Session) -> List[Dict[str, Any]]:
+    def get_items(self, db: Session) -> list[dict[str, Any]]:
         now = time.monotonic()
         with self._lock:
             if self._items and (now - self._last_checked) < self.TTL_SECONDS:
@@ -297,7 +303,7 @@ class _SuggestIndexCache:
         )
         # Deduplicate by lowercased word (keep highest-frequency / first sense for crisp suggest list)
         seen: set[str] = set()
-        built: List[Dict[str, Any]] = []
+        built: list[dict[str, Any]] = []
         for r in rows:
             w = (r[1] or "").strip()
             wl = w.lower()
@@ -337,7 +343,7 @@ def invalidate_suggest_cache() -> None:
 async def dict_lookup(
     request: Request,
     term: str = Query(..., min_length=1, max_length=120, description="Word or short phrase to look up"),
-    context: Optional[str] = Query(None, max_length=500, description="Optional surrounding sentence for POS/sense ranking"),
+    context: str | None = Query(None, max_length=500, description="Optional surrounding sentence for POS/sense ranking"),
     db: Session = Depends(get_db),
 ):
     await asyncio.to_thread(_check_dict_lookup_rate_limit, request)
@@ -347,7 +353,7 @@ async def dict_lookup(
         return {"found": False, "term": raw_term, "primary_lemma_id": None, "entries": [], "source_kind": "none", "degraded": False, "reason": "empty_term"}
 
     candidates = _candidate_lemmas(norm)
-    rows: List[WordBankLemma] = (
+    rows: list[WordBankLemma] = (
         db.query(WordBankLemma)
         .filter(
             WordBankLemma.status == "published",
@@ -360,7 +366,7 @@ async def dict_lookup(
         inferred_pos = infer_pos_from_context(raw_term, context or "") if context else None
         cand_order = {c: idx for idx, c in enumerate(candidates)}
 
-        def _sort_key(r: WordBankLemma) -> Tuple[int, int, int]:
+        def _sort_key(r: WordBankLemma) -> tuple[int, int, int]:
             wl = (r.word or "").strip().lower()
             exact_pen = 0 if wl == norm else 1
             pos_pen = 0 if (inferred_pos and (r.pos or "").lower() == inferred_pos) else 1
@@ -450,8 +456,8 @@ def dict_suggest(
         return {"items": []}
 
     items = _suggest_cache.get_items(db)
-    prefix_hits: List[Dict[str, Any]] = []
-    substr_hits: List[Dict[str, Any]] = []
+    prefix_hits: list[dict[str, Any]] = []
+    substr_hits: list[dict[str, Any]] = []
 
     for it in items:
         tl = it["term_lower"]
@@ -517,14 +523,14 @@ def dict_ipa(
         )
         .all()
     )
-    by_word: Dict[str, WordBankLemma] = {}
+    by_word: dict[str, WordBankLemma] = {}
     for r in rows:
         wl = (r.word or "").lower()
         if wl not in by_word or (r.frequency_rank or 999999) < (by_word[wl].frequency_rank or 999999):
             by_word[wl] = r
 
-    uk_parts: List[str] = []
-    us_parts: List[str] = []
+    uk_parts: list[str] = []
+    us_parts: list[str] = []
     for tok in tokens:
         r = by_word.get(tok)
         if r and (r.ipa or r.ipa_us):
@@ -547,7 +553,7 @@ def dict_ipa(
 
 @router.get("/random")
 def dict_random(
-    cefr: Optional[str] = Query(None, max_length=4, description="Optional CEFR band A1..C2"),
+    cefr: str | None = Query(None, max_length=4, description="Optional CEFR band A1..C2"),
     limit: int = Query(1, ge=1, le=10),
     db: Session = Depends(get_db),
 ):
@@ -563,7 +569,7 @@ def dict_random(
         return {"items": []}
 
     picked_offsets = random.sample(range(total), k=min(limit, total))
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     for off in picked_offsets:
         row = q.offset(off).limit(1).first()
         if row:

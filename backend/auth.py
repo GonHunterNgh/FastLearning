@@ -1,18 +1,17 @@
+import logging
 import os
 import secrets
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from dotenv import load_dotenv
+
 import bcrypt
 import jwt
-from datetime import datetime, timedelta, timezone
-from typing import Optional
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from sqlalchemy.orm import Session
 from database import get_db
+from dotenv import load_dotenv
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from models import User
-
-import logging
+from sqlalchemy.orm import Session
 
 logger = logging.getLogger("auth_security")
 
@@ -38,10 +37,10 @@ _revoked_raw_fallback_exp: dict[str, datetime] = {}
 
 
 def _to_utc(dt: datetime) -> datetime:
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
 
 
-def revoke_token(token: str, db: Optional[Session] = None) -> None:
+def revoke_token(token: str, db: Session | None = None) -> None:
     """Add a token to the revocation list and persist to database."""
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
@@ -51,7 +50,7 @@ def revoke_token(token: str, db: Optional[Session] = None) -> None:
         # accepting the exact token string.
         _revoked_tokens.add(token)
         if "." not in token:
-            _revoked_raw_fallback_exp[token] = datetime.now(timezone.utc) + timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS)
+            _revoked_raw_fallback_exp[token] = datetime.now(UTC) + timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS)
         return
 
     jti = payload.get("jti")
@@ -67,7 +66,7 @@ def revoke_token(token: str, db: Optional[Session] = None) -> None:
                 target_db = SessionLocal()
                 close_db = True
             try:
-                exp_dt = datetime.fromtimestamp(exp, tz=timezone.utc)
+                exp_dt = datetime.fromtimestamp(exp, tz=UTC)
                 revoked_record = RevokedToken(
                     jti=jti,
                     user_id=int(sub),
@@ -97,9 +96,9 @@ def revoke_token(token: str, db: Optional[Session] = None) -> None:
 
     _revoked_tokens.add(token)
     if "." not in token:
-        _revoked_raw_fallback_exp[token] = datetime.now(timezone.utc) + timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS)
+        _revoked_raw_fallback_exp[token] = datetime.now(UTC) + timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS)
 
-def is_token_revoked(token: str, db: Optional[Session] = None) -> bool:
+def is_token_revoked(token: str, db: Session | None = None) -> bool:
     """Check if a token has been revoked in-memory or in database.
     Fails closed on database error to prevent unauthorized access.
     """
@@ -126,7 +125,7 @@ def is_token_revoked(token: str, db: Optional[Session] = None) -> bool:
                 if isinstance(exp_dt, datetime):
                     _revoked_jti_exp[jti] = _to_utc(exp_dt)
                 elif payload.get("exp"):
-                    _revoked_jti_exp[jti] = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
+                    _revoked_jti_exp[jti] = datetime.fromtimestamp(payload["exp"], tz=UTC)
                 return True
         except Exception as e:
             logger.warning("Database error checking token revocation: %s", type(e).__name__)
@@ -134,9 +133,9 @@ def is_token_revoked(token: str, db: Optional[Session] = None) -> bool:
 
     return False
 
-def clean_expired_revoked_tokens(db: Optional[Session] = None) -> None:
+def clean_expired_revoked_tokens(db: Session | None = None) -> None:
     """Remove expired tokens from the revocation list and database."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # Sync tracking dicts if callers cleared _revoked_tokens directly
     for k in list(_revoked_jti_exp.keys()):
         if k not in _revoked_tokens:
@@ -156,7 +155,7 @@ def clean_expired_revoked_tokens(db: Optional[Session] = None) -> None:
             payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
             exp = payload.get("exp")
             if exp:
-                exp_dt = datetime.fromtimestamp(exp, tz=timezone.utc)
+                exp_dt = datetime.fromtimestamp(exp, tz=UTC)
                 if exp_dt <= now:
                     to_remove.append(token)
         except Exception:
@@ -168,8 +167,8 @@ def clean_expired_revoked_tokens(db: Optional[Session] = None) -> None:
 
     if db is not None:
         try:
-            from sqlalchemy.orm import Session as OrmSession
             from models import RevokedToken
+            from sqlalchemy.orm import Session as OrmSession
             if isinstance(db, OrmSession):
                 expired_rows = db.query(RevokedToken.jti).filter(RevokedToken.expires_at <= now).all()
                 for row in expired_rows:
@@ -193,7 +192,7 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     except Exception:
         return False
 
-def create_access_token(data_or_user_id=None, role: Optional[str] = None, token_version: int = 0, expires_delta: Optional[timedelta] = None, data: Optional[dict] = None) -> str:
+def create_access_token(data_or_user_id=None, role: str | None = None, token_version: int = 0, expires_delta: timedelta | None = None, data: dict | None = None) -> str:
     if data is not None:
         data_or_user_id = data
     if isinstance(data_or_user_id, dict):
@@ -212,12 +211,12 @@ def create_access_token(data_or_user_id=None, role: Optional[str] = None, token_
     # vô tình vô hiệu token giống hệt của phiên khác, và cho phép định danh token).
     to_encode["jti"] = secrets.token_hex(16)
     to_encode["typ"] = "access"
-    expire = datetime.now(timezone.utc) + (expires_delta or timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS))
+    expire = datetime.now(UTC) + (expires_delta or timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS))
     to_encode["exp"] = expire
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
 
-def decode_access_token(token: str) -> Optional[dict]:
+def decode_access_token(token: str) -> dict | None:
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
     except Exception:
@@ -235,11 +234,11 @@ def create_approval_token(user_id: int, username: str, expires_hours: int = 48) 
         "purpose": "approve_user",
         "typ": "approval",
         "jti": secrets.token_hex(16),   # dùng cho single-use ở Sprint 1
-        "exp": datetime.now(timezone.utc) + timedelta(hours=expires_hours),
+        "exp": datetime.now(UTC) + timedelta(hours=expires_hours),
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
-def decode_approval_token(token: str) -> Optional[dict]:
+def decode_approval_token(token: str) -> dict | None:
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         if payload.get("purpose") != "approve_user":
@@ -249,7 +248,7 @@ def decode_approval_token(token: str) -> Optional[dict]:
         return None
 
 def get_current_user(
-    auth: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    auth: HTTPAuthorizationCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ) -> User:
     if not auth or not auth.credentials:
@@ -319,9 +318,9 @@ def get_admin_user(
     return current_user
 
 def get_optional_user(
-    auth: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    auth: HTTPAuthorizationCredentials | None = Depends(security),
     db: Session = Depends(get_db),
-) -> Optional[User]:
+) -> User | None:
     if not auth or not auth.credentials:
         return None
     try:
@@ -360,12 +359,12 @@ def create_extension_token(user) -> str:
         "tv": getattr(user, "token_version", 0) or 0,
         "jti": secrets.token_hex(16),
         "purpose": "extension",
-        "exp": datetime.now(timezone.utc) + timedelta(days=90),
+        "exp": datetime.now(UTC) + timedelta(days=90),
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def decode_extension_token(token: str) -> Optional[dict]:
+def decode_extension_token(token: str) -> dict | None:
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
     except Exception:

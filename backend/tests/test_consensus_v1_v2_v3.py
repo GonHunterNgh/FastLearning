@@ -1,14 +1,14 @@
-import os
+from datetime import UTC, datetime, timedelta
+
+import config
 import pytest
-from datetime import datetime, timezone, timedelta
+from database import apply_schema_migrations, engine
 from fastapi.testclient import TestClient
-from sqlalchemy import text
 from main import app
-from database import get_db, Base, engine, apply_schema_migrations
+from middleware.rate_limiter import limiter
 from models import User
 from services.email_service import send_new_user_notification_sync
-from middleware.rate_limiter import limiter
-import config
+from sqlalchemy import text
 
 client = TestClient(app)
 
@@ -71,7 +71,7 @@ def test_v1_hourly_registration_circuit_breaker(monkeypatch):
 
     # Check current count in last hour
     with engine.begin() as conn:
-        one_hour_ago = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)
+        one_hour_ago = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=1)
         res = conn.execute(text("SELECT COUNT(id) FROM users WHERE created_at >= :t"), {"t": one_hour_ago}).fetchone()
         current_count = res[0] if res else 0
 
@@ -129,7 +129,7 @@ def test_v3_email_service_vn_timezone(monkeypatch):
     monkeypatch.setenv("MAIL_FROM", "notify@quizfast.test")
     
     # UTC timestamp: 14:00:00 (which is 21:00:00 VN time, GMT+7)
-    utc_time = datetime(2026, 10, 28, 14, 0, 0, tzinfo=timezone.utc)
+    utc_time = datetime(2026, 10, 28, 14, 0, 0, tzinfo=UTC)
     send_new_user_notification_sync("vntimeuser", "Hoc Vien VN", utc_time, 101)
     
     assert len(sent_payloads) == 1

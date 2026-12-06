@@ -13,12 +13,12 @@ Publishing workflow agreed in Dual-Brain PLAN.md:
 
 import argparse
 import asyncio
-from datetime import datetime, timezone
 import json
 import logging
-from pathlib import Path
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -43,7 +43,7 @@ DEFAULT_CHECKPOINT_PATH = REPO_ROOT / ".scratch" / "vocab_raw" / "dict_enrich_ch
 DEFAULT_GOLDEN_PATH = DEFAULT_SEED_DIR / "golden_set.json"
 
 
-def _parse_list(val: Any) -> List[Any]:
+def _parse_list(val: Any) -> list[Any]:
     if isinstance(val, list):
         return val
     if isinstance(val, str) and val.strip():
@@ -55,7 +55,7 @@ def _parse_list(val: Any) -> List[Any]:
     return []
 
 
-def _parse_dict(val: Any) -> Dict[str, Any]:
+def _parse_dict(val: Any) -> dict[str, Any]:
     if isinstance(val, dict):
         return val
     if isinstance(val, str) and val.strip():
@@ -70,7 +70,7 @@ def _parse_dict(val: Any) -> Dict[str, Any]:
 _FUNCTION_WORD_POS = {"det", "prep", "conj", "pron", "interj", "art"}
 
 
-def needs_wave1(rec: Dict[str, Any]) -> bool:
+def needs_wave1(rec: dict[str, Any]) -> bool:
     sk = str(rec.get("source_kind") or "base").lower()
     if sk == "curated":
         return False
@@ -88,7 +88,7 @@ def needs_wave1(rec: Dict[str, Any]) -> bool:
     return False
 
 
-def needs_wave2(rec: Dict[str, Any]) -> bool:
+def needs_wave2(rec: dict[str, Any]) -> bool:
     if str(rec.get("source_kind") or "base").lower() == "curated":
         return False
     has_syn = bool(_parse_list(rec.get("synonyms")))
@@ -98,7 +98,7 @@ def needs_wave2(rec: Dict[str, Any]) -> bool:
     return not (has_syn and has_reg and (has_ant or has_conf))
 
 
-def select_adaptive_batch_size(wave: int, rec: Dict[str, Any], multi_pos_words: set[str]) -> int:
+def select_adaptive_batch_size(wave: int, rec: dict[str, Any], multi_pos_words: set[str]) -> int:
     """Adaptive batch sizing agreed with Muse:
     - Wave 1: 10 words/batch
     - Wave 2 top-1000 polysemous words: 3 words/batch
@@ -114,12 +114,12 @@ def select_adaptive_batch_size(wave: int, rec: Dict[str, Any], multi_pos_words: 
 
 
 def build_adaptive_batches(
-    records: List[Dict[str, Any]],
+    records: list[dict[str, Any]],
     wave: int,
     multi_pos_words: set[str],
-) -> List[List[Dict[str, Any]]]:
-    batches: List[List[Dict[str, Any]]] = []
-    cur: List[Dict[str, Any]] = []
+) -> list[list[dict[str, Any]]]:
+    batches: list[list[dict[str, Any]]] = []
+    cur: list[dict[str, Any]] = []
     cur_cap = 10
     for rec in records:
         cap = select_adaptive_batch_size(wave, rec, multi_pos_words)
@@ -138,8 +138,8 @@ def build_adaptive_batches(
     return batches
 
 
-def load_checkpoint(path: Path = DEFAULT_CHECKPOINT_PATH) -> Dict[str, Dict[str, Any]]:
-    data: Dict[str, Dict[str, Any]] = {}
+def load_checkpoint(path: Path = DEFAULT_CHECKPOINT_PATH) -> dict[str, dict[str, Any]]:
+    data: dict[str, dict[str, Any]] = {}
     if not path.exists():
         return data
     with path.open("r", encoding="utf-8") as f:
@@ -157,7 +157,7 @@ def load_checkpoint(path: Path = DEFAULT_CHECKPOINT_PATH) -> Dict[str, Dict[str,
     return data
 
 
-def append_checkpoint(records: List[Dict[str, Any]], path: Path = DEFAULT_CHECKPOINT_PATH) -> None:
+def append_checkpoint(records: list[dict[str, Any]], path: Path = DEFAULT_CHECKPOINT_PATH) -> None:
     if not records:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -166,7 +166,7 @@ def append_checkpoint(records: List[Dict[str, Any]], path: Path = DEFAULT_CHECKP
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
 
-def build_dict_enrich_prompt(batch: List[Dict[str, Any]], wave: int) -> str:
+def build_dict_enrich_prompt(batch: list[dict[str, Any]], wave: int) -> str:
     compact = [
         {
             "lemma_id": r["lemma_id"],
@@ -197,13 +197,13 @@ def build_dict_enrich_prompt(batch: List[Dict[str, Any]], wave: int) -> str:
 
 
 def apply_enrichment_to_record(
-    base_rec: Dict[str, Any],
-    enriched: Dict[str, Any],
+    base_rec: dict[str, Any],
+    enriched: dict[str, Any],
     *,
     dataset_version: str,
     semantic_verified: bool = False,
-    verifier_name: Optional[str] = None,
-) -> Tuple[Optional[Dict[str, Any]], List[str]]:
+    verifier_name: str | None = None,
+) -> tuple[dict[str, Any] | None, list[str]]:
     """Merge AI enrichment into a copy of base_rec and run formal validator.
 
     Never mutates `curated` records. Passing formal validation sets `base_ai` ONLY;
@@ -213,7 +213,7 @@ def apply_enrichment_to_record(
         return None, ["curated_locked"]
 
     merged = dict(base_rec)
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(UTC).isoformat()
     word_low = str(merged.get("word") or "").strip().lower()
 
     examples_updated = False
@@ -285,14 +285,14 @@ def apply_enrichment_to_record(
 
 
 def run_golden_set_check(
-    records_by_id: Dict[str, Dict[str, Any]],
+    records_by_id: dict[str, dict[str, Any]],
     golden_path: Path = DEFAULT_GOLDEN_PATH,
-) -> List[str]:
+) -> list[str]:
     """Verify golden regression words have valid meanings & non-placeholder examples."""
     if not golden_path.exists():
         return []
     golden = json.loads(golden_path.read_text(encoding="utf-8"))
-    failures: List[str] = []
+    failures: list[str] = []
     for item in golden:
         lid = item.get("lemma_id")
         rec = records_by_id.get(lid)
@@ -308,8 +308,7 @@ def run_golden_set_check(
     return failures
 
 
-async def enrich_batch_call(batch: List[Dict[str, Any]], wave: int) -> Dict[str, Dict[str, Any]]:
-    import config
+async def enrich_batch_call(batch: list[dict[str, Any]], wave: int) -> dict[str, dict[str, Any]]:
     from services.llm_router import llm_router
 
     prompt = build_dict_enrich_prompt(batch, wave)
@@ -325,7 +324,7 @@ async def enrich_batch_call(batch: List[Dict[str, Any]], wave: int) -> Dict[str,
     )
     if not raw:
         return {}
-    out: Dict[str, Dict[str, Any]] = {}
+    out: dict[str, dict[str, Any]] = {}
     for item in extract_json_array(raw):
         lid = str(item.get("lemma_id") or "").strip()
         if lid:
@@ -337,18 +336,18 @@ async def run_pipeline(
     *,
     wave: int = 1,
     limit: int = 50,
-    dataset_version: Optional[str] = None,
+    dataset_version: str | None = None,
     seed_dir: Path = DEFAULT_SEED_DIR,
     checkpoint_path: Path = DEFAULT_CHECKPOINT_PATH,
     apply_to_db: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     bank_path = seed_dir / "word_bank.jsonl"
     if not bank_path.exists():
         raise FileNotFoundError(f"word_bank.jsonl not found at {bank_path}")
 
-    version = dataset_version or datetime.now(timezone.utc).strftime("%Y.%m.%d-r1")
-    all_records: List[Dict[str, Any]] = []
-    word_counts: Dict[str, int] = {}
+    version = dataset_version or datetime.now(UTC).strftime("%Y.%m.%d-r1")
+    all_records: list[dict[str, Any]] = []
+    word_counts: dict[str, int] = {}
     with bank_path.open("r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
@@ -379,7 +378,7 @@ async def run_pipeline(
     enriched_fail = 0
 
     for idx, batch in enumerate(batches, start=1):
-        llm_out: Dict[str, Dict[str, Any]] = {}
+        llm_out: dict[str, dict[str, Any]] = {}
         for attempt in range(2):
             try:
                 llm_out = await enrich_batch_call(batch, wave)
@@ -392,7 +391,7 @@ async def run_pipeline(
                 logger.info("Batch %d/%d empty/rate-limited; backing off 15s before retry...", idx, len(batches))
                 await asyncio.sleep(15.0)
 
-        batch_saved: List[Dict[str, Any]] = []
+        batch_saved: list[dict[str, Any]] = []
         for rec in batch:
             lid = rec["lemma_id"]
             if lid not in llm_out:

@@ -10,7 +10,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 import config
 
@@ -23,7 +23,7 @@ def disk_path(cache_dir: Path, cache_key: str) -> Path:
     return Path(cache_dir) / f"{cache_key}.mp3"
 
 
-def _resolve_cache_dir(cache_dir: Optional[Path] = None) -> Path:
+def _resolve_cache_dir(cache_dir: Path | None = None) -> Path:
     return Path(cache_dir or config.AUDIO_CACHE_DIR).resolve()
 
 
@@ -42,7 +42,7 @@ def _locked_file(lock_path: Path):
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
-def _scan_dir_usage(resolved_dir: Path, *, sweep_stale_tmp: bool = False) -> Tuple[int, int, int]:
+def _scan_dir_usage(resolved_dir: Path, *, sweep_stale_tmp: bool = False) -> tuple[int, int, int]:
     """Return (mp3_files, mp3_bytes, live_tmp_bytes) using os.scandir."""
     audio_files = 0
     audio_bytes = 0
@@ -76,7 +76,7 @@ def _scan_dir_usage(resolved_dir: Path, *, sweep_stale_tmp: bool = False) -> Tup
     return audio_files, audio_bytes, tmp_bytes
 
 
-def _build_stats(audio_files: int, audio_bytes: int, pending_tmp_bytes: int) -> Dict[str, Any]:
+def _build_stats(audio_files: int, audio_bytes: int, pending_tmp_bytes: int) -> dict[str, Any]:
     max_bytes = max(1, int(getattr(config, "AUDIO_CACHE_MAX_BYTES", 1024 * 1024 * 1024)))
     warn_ratio = min(0.99, max(0.1, float(getattr(config, "AUDIO_CACHE_WARN_RATIO", 0.85))))
     warn_bytes = max(1, int(max_bytes * warn_ratio))
@@ -99,16 +99,16 @@ def _build_stats(audio_files: int, audio_bytes: int, pending_tmp_bytes: int) -> 
 
 
 def get_audio_cache_stats(
-    cache_dir: Optional[Path] = None,
+    cache_dir: Path | None = None,
     *,
     sweep_stale_tmp: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     resolved_dir = _resolve_cache_dir(cache_dir)
     audio_files, audio_bytes, tmp_bytes = _scan_dir_usage(resolved_dir, sweep_stale_tmp=sweep_stale_tmp)
     return _build_stats(audio_files, audio_bytes, tmp_bytes)
 
 
-def is_audio_cache_full(cache_dir: Optional[Path] = None, incoming_bytes: int = 1) -> Tuple[bool, Dict[str, Any]]:
+def is_audio_cache_full(cache_dir: Path | None = None, incoming_bytes: int = 1) -> tuple[bool, dict[str, Any]]:
     resolved_dir = _resolve_cache_dir(cache_dir)
     audio_files, audio_bytes, tmp_bytes = _scan_dir_usage(resolved_dir, sweep_stale_tmp=False)
     stats = _build_stats(audio_files, audio_bytes, tmp_bytes)
@@ -116,7 +116,7 @@ def is_audio_cache_full(cache_dir: Optional[Path] = None, incoming_bytes: int = 
     return full, stats
 
 
-def _read_alert_state(state_path: Path) -> Dict[str, Any]:
+def _read_alert_state(state_path: Path) -> dict[str, Any]:
     try:
         data = json.loads(state_path.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
@@ -124,7 +124,7 @@ def _read_alert_state(state_path: Path) -> Dict[str, Any]:
         return {}
 
 
-def _write_alert_state_atomic(state_path: Path, state: Dict[str, Any]) -> None:
+def _write_alert_state_atomic(state_path: Path, state: dict[str, Any]) -> None:
     state_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = state_path.parent / f"{state_path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
     try:
@@ -138,9 +138,9 @@ def _write_alert_state_atomic(state_path: Path, state: Dict[str, Any]) -> None:
 
 
 def maybe_trigger_audio_cache_alert(
-    cache_dir: Optional[Path],
+    cache_dir: Path | None,
     level: str,
-    stats: Dict[str, Any],
+    stats: dict[str, Any],
     *,
     background: bool = True,
 ) -> bool:
@@ -217,10 +217,10 @@ def maybe_trigger_audio_cache_alert(
 
 
 def admit_and_write_audio(
-    cache_dir: Optional[Path],
+    cache_dir: Path | None,
     cache_key: str,
     data: bytes,
-) -> Tuple[bool, str, Dict[str, Any]]:
+) -> tuple[bool, str, dict[str, Any]]:
     """
     Cross-process atomic ceiling check & write.
     Never prunes existing files; refuses new writes/growth when projected size > AUDIO_CACHE_MAX_BYTES.
@@ -229,8 +229,8 @@ def admit_and_write_audio(
     dhash = _dir_hash(resolved_dir)
     lock_path = resolved_dir.parent / f".audio_cache_{dhash}.lock"
 
-    alert_level: Optional[str] = None
-    final_stats: Dict[str, Any]
+    alert_level: str | None = None
+    final_stats: dict[str, Any]
 
     with _locked_file(lock_path):
         resolved_dir.mkdir(parents=True, exist_ok=True)

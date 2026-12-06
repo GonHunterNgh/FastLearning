@@ -1,7 +1,9 @@
 import time
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+
 from helpers_seed import seed_help_seen
+from playwright.sync_api import sync_playwright
+
 
 def test_bt18_phonetics_display():
     artifact_dir = Path(__file__).resolve().parent.parent.parent / 'reports' / 'artifacts'

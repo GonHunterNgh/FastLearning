@@ -1,16 +1,15 @@
-import pytest
 import os
 import tempfile
+
+import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
 # Set test environment with temporary sqlite DB
 temp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 os.environ["DATABASE_URL"] = f"sqlite:///{temp_db.name}"
 
-from database import Base, engine, get_db
 import models
+from database import Base, engine
 from main import app, seed_admin_user
 
 # Ensure tables are created and admin seeded
@@ -179,6 +178,7 @@ def test_jwt_secret_rejects_under_32_bytes(monkeypatch):
     auth.py phải từ chối (ValueError) nếu JWT_SECRET ngắn hơn 32 bytes.
     """
     import importlib
+
     import auth
 
     saved_secret = auth.SECRET_KEY
@@ -204,8 +204,8 @@ def test_config_jwt_secret():
 
 def test_delete_user_with_activity_logs_cascade():
     """Xóa user đã có UserActivityLog không được sập 500 mà phải cascade delete thành công."""
-    from database import SessionLocal
     from auth import create_access_token
+    from database import SessionLocal
     db = SessionLocal()
     try:
         # Clean up if existed
@@ -294,8 +294,8 @@ def test_approve_by_token_escapes_xss():
 
 def test_purge_quizlet_cache_requires_admin():
     """Chỉ Admin mới có quyền xóa cache Quizlet."""
-    from database import SessionLocal
     from auth import create_access_token
+    from database import SessionLocal
     db = SessionLocal()
     try:
         # 1. Không có token -> 401
@@ -335,8 +335,8 @@ def test_purge_quizlet_cache_requires_admin():
 
 def test_get_today_schedules_unapproved_user_returns_empty():
     """Học viên chưa được duyệt (is_approved=False) không xem được bài giao hôm nay."""
-    from database import SessionLocal
     from auth import create_access_token
+    from database import SessionLocal
     db = SessionLocal()
     try:
         old_u = db.query(models.User).filter(models.User.username == "unapproved_sched_user").first()
@@ -381,9 +381,9 @@ def test_apply_schema_migrations_idempotent():
 
 def test_link_legacy_account_migrates_data():
     """Kiểm tra tính năng chuyển dữ liệu từ nick cũ sang tài khoản Google mới."""
-    from database import SessionLocal
-    from auth import hash_password, create_access_token
     import models
+    from auth import create_access_token, hash_password
+    from database import SessionLocal
 
     db = SessionLocal()
     try:

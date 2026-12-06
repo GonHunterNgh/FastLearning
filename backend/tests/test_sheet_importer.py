@@ -1,6 +1,7 @@
 import pytest
 from services.sheet_service import parse_google_sheet_url
 
+
 @pytest.mark.asyncio
 async def test_parse_google_sheet_url(monkeypatch):
     test_url = "https://docs.google.com/spreadsheets/d/12FclRpt7-Rrs0Ctvj3FxT0GQexwcwpy_ryUbuqciYTw/edit?usp=sharing"

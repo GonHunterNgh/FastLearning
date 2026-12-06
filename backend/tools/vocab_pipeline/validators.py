@@ -1,7 +1,7 @@
 """Hard & Soft QA Gate Validators for QuizFast Word Bank and Library Sets."""
 
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 _CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]")
 _BANNED_TRADEMARKS = (
@@ -84,10 +84,10 @@ def contains_banned_trademark(text: Any) -> bool:
     return any(term in low for term in _BANNED_TRADEMARKS)
 
 
-def validate_lemma_record(rec: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+def validate_lemma_record(rec: dict[str, Any]) -> tuple[list[str], list[str]]:
     """Return (hard_errors, soft_warnings). Any hard_error blocks publish."""
-    hard: List[str] = []
-    soft: List[str] = []
+    hard: list[str] = []
+    soft: list[str] = []
 
     word = str(rec.get("word") or "").strip()
     pos = str(rec.get("pos") or "").strip()
@@ -160,7 +160,7 @@ def is_generic_placeholder_example(example_en: Any) -> bool:
     return any(p in s for p in _GENERIC_EXAMPLE_PATTERNS)
 
 
-def validate_dict_enrichment(rec: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+def validate_dict_enrichment(rec: dict[str, Any]) -> tuple[list[str], list[str]]:
     """Strict formal validator for Level 2 dictionary enrichment fields.
 
     Passing this validator promotes a record to `base_ai` ONLY (never `base_ai_verified`,
@@ -212,8 +212,8 @@ def validate_dict_enrichment(rec: Dict[str, Any]) -> Tuple[List[str], List[str]]
     return hard, soft
 
 
-def validate_library_set(s: Dict[str, Any], valid_lemma_ids: set[str]) -> List[str]:
-    errors: List[str] = []
+def validate_library_set(s: dict[str, Any], valid_lemma_ids: set[str]) -> list[str]:
+    errors: list[str] = []
     title = str(s.get("title") or "").strip()
     desc = str(s.get("description") or "").strip()
     track = str(s.get("track") or "").strip()
@@ -284,12 +284,12 @@ def validate_short_meaning_vi(
     short_vi: Any,
     word: str = "",
     meaning_vi: str = "",
-) -> Tuple[bool, List[str]]:
+) -> tuple[bool, list[str]]:
     """
     Validate a candidate short_meaning_vi (1-4 core Vietnamese words, <= 45 chars).
     Returns (is_valid, reasons).
     """
-    reasons: List[str] = []
+    reasons: list[str] = []
     s = re.sub(r"\s+", " ", str(short_vi or "").strip()).strip(" .;")
     if not s:
         return False, ["empty"]

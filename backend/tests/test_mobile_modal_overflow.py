@@ -1,8 +1,10 @@
-from pathlib import Path
-import time
 import os
-from playwright.sync_api import sync_playwright
+import time
+from pathlib import Path
+
 from helpers_seed import seed_help_seen
+from playwright.sync_api import sync_playwright
+
 
 def test_mobile_modals_and_typography():
     artifact_dir = Path(__file__).resolve().parent.parent.parent / 'reports' / 'artifacts'

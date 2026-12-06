@@ -1,10 +1,10 @@
+from unittest.mock import patch
+
 import pytest
-import asyncio
-from unittest.mock import AsyncMock, patch
-from fastapi.testclient import TestClient
 from database import SessionLocal
 from models import User
 from routes.auth_routes import _sync_upsert_google_user
+
 
 def test_sync_upsert_google_user_creates_and_updates():
     """Verify BN3: _sync_upsert_google_user operates in its own isolated unit-of-work."""
@@ -48,8 +48,8 @@ def test_sync_upsert_google_user_creates_and_updates():
 @pytest.mark.asyncio
 async def test_google_auth_endpoint_dispatches_to_thread():
     """Verify BN3: google_auth endpoint verifies token then dispatches DB work to threadpool."""
+    from httpx import ASGITransport, AsyncClient
     from main import app
-    from httpx import AsyncClient, ASGITransport
 
     mock_google_payload = {
         "aud": "mock-client-id",

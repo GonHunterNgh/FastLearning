@@ -1,33 +1,30 @@
-import io
-import csv
-import json
 import calendar
+import csv
+import io
+import json
 from collections import defaultdict
-from datetime import datetime, date, timedelta, timezone
-from typing import Optional, List, Dict, Any, Set
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Header, Response, status
-from sqlalchemy import func
-from sqlalchemy.orm import Session
-
-from database import get_db
-from models import User, StudySet, UserActivityLog, PushSubscription
 from auth import get_admin_user
+from database import get_db
+from fastapi import APIRouter, Depends, Query, Response
+from models import PushSubscription, StudySet, User, UserActivityLog
 from services.activity_service import (
-    get_user_activity_summary,
-    calculate_user_streak,
     compute_streak_from_dates,
     parse_ref_date,
 )
+from sqlalchemy import func
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/admin/reports", tags=["Admin Reports"])
 
 
 def compute_date_range(
     period: str,
-    date_param: Optional[str] = None,
-    month_param: Optional[str] = None,
-    year_param: Optional[str] = None,
+    date_param: str | None = None,
+    month_param: str | None = None,
+    year_param: str | None = None,
 ):
     """Tính toán start_date, end_date (YYYY-MM-DD) và today_str theo chu kỳ thời gian."""
     vn_now = datetime.now(timezone(timedelta(hours=7)))
@@ -89,13 +86,13 @@ def compute_date_range(
 def aggregate_student_reports(
     db: Session,
     period: str = "today",
-    date_param: Optional[str] = None,
-    month_param: Optional[str] = None,
-    year_param: Optional[str] = None,
-    class_name: Optional[str] = "all",
-    search: Optional[str] = "",
-    sort_by: Optional[str] = "cards_studied",
-    sort_order: Optional[str] = "desc",
+    date_param: str | None = None,
+    month_param: str | None = None,
+    year_param: str | None = None,
+    class_name: str | None = "all",
+    search: str | None = "",
+    sort_by: str | None = "cards_studied",
+    sort_order: str | None = "desc",
 ):
     """
     Thuật toán tổng hợp 2 tầng (UserActivityLog + StudySet.cards SRS):
@@ -113,9 +110,9 @@ def aggregate_student_reports(
     user_ids = [u.id for u in users]
 
     # 2. Batch query toàn bộ StudySet, UserActivityLog và PushSubscription (3 câu query thay vì 4*N)
-    sets_by_user: Dict[int, List[StudySet]] = defaultdict(list)
-    logs_by_user: Dict[int, List[UserActivityLog]] = defaultdict(list)
-    push_counts_by_user: Dict[int, int] = {}
+    sets_by_user: dict[int, list[StudySet]] = defaultdict(list)
+    logs_by_user: dict[int, list[UserActivityLog]] = defaultdict(list)
+    push_counts_by_user: dict[int, int] = {}
 
     if user_ids:
         all_sets = db.query(StudySet).filter(StudySet.user_id.in_(user_ids)).all()
@@ -146,7 +143,7 @@ def aggregate_student_reports(
         act_ai = 0
         act_seconds = 0
         act_days = 0
-        active_date_objs: Set[date] = set()
+        active_date_objs: set[date] = set()
         latest_reviewed_date = None
 
         for lg in user_logs:
@@ -379,13 +376,13 @@ def aggregate_student_reports(
 @router.get("/learning")
 def get_learning_reports(
     period: str = Query("today", pattern=r"^(today|week|month|year|all)$"),
-    date: Optional[str] = Query(None),
-    month: Optional[str] = Query(None),
-    year: Optional[str] = Query(None),
-    class_name: Optional[str] = Query("all"),
-    search: Optional[str] = Query(""),
-    sort_by: Optional[str] = Query("cards_studied"),
-    sort_order: Optional[str] = Query("desc"),
+    date: str | None = Query(None),
+    month: str | None = Query(None),
+    year: str | None = Query(None),
+    class_name: str | None = Query("all"),
+    search: str | None = Query(""),
+    sort_by: str | None = Query("cards_studied"),
+    sort_order: str | None = Query("desc"),
     admin: User = Depends(get_admin_user),
     db: Session = Depends(get_db),
 ):
@@ -418,13 +415,13 @@ def _sanitize_csv_cell(value: Any) -> Any:
 @router.get("/export-csv")
 def export_reports_csv(
     period: str = Query("today", pattern=r"^(today|week|month|year|all)$"),
-    date: Optional[str] = Query(None),
-    month: Optional[str] = Query(None),
-    year: Optional[str] = Query(None),
-    class_name: Optional[str] = Query("all"),
-    search: Optional[str] = Query(""),
-    sort_by: Optional[str] = Query("cards_studied"),
-    sort_order: Optional[str] = Query("desc"),
+    date: str | None = Query(None),
+    month: str | None = Query(None),
+    year: str | None = Query(None),
+    class_name: str | None = Query("all"),
+    search: str | None = Query(""),
+    sort_by: str | None = Query("cards_studied"),
+    sort_order: str | None = Query("desc"),
     admin: User = Depends(get_admin_user),
     db: Session = Depends(get_db),
 ):

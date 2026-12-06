@@ -1,16 +1,16 @@
 """Hang doi render Mac: enqueue + lookup/save audio dung chung server/worker."""
 
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
 import re
-from typing import Iterable, List, Optional
-
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import config
 import models
-from services.tts_service import get_legacy_audio_cache_key, normalize_for_cache, clean_text_for_tts
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from services.tts_service import clean_text_for_tts, normalize_for_cache
 from services.voice_slots import AZURE_FALLBACK_VOICE
 
 STALE_PROCESSING_SECONDS = 300
@@ -45,7 +45,7 @@ def parse_card_term(raw) -> tuple:
     if "\n" in t:
         lines = [x.strip() for x in re.split(r"\r?\n", t) if x.strip()]
         return (lines[0] if lines else "", " ".join(lines[1:]))
-    primary, example = t, ""
+    primary, _example = t, ""
     m = _POS_INLINE_RE.match(primary)
     if m:
         return (m.group(1).strip(), m.group(2).strip())
@@ -154,7 +154,7 @@ def has_audio_available(db: Session, text: str, voice: str, rate: str = "0%", pi
 
 def recover_stale_jobs(db: Session, stale_seconds: int = STALE_PROCESSING_SECONDS) -> int:
     """Thu hoi cac job bi ket o trang thai processing qua thoi gian quy dinh."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     cutoff = now - timedelta(seconds=stale_seconds)
     stale_jobs = (
         db.query(models.RenderJob)
@@ -165,7 +165,7 @@ def recover_stale_jobs(db: Session, stale_seconds: int = STALE_PROCESSING_SECOND
     for job in stale_jobs:
         updated = job.updated_at
         if updated is not None and updated.tzinfo is None:
-            updated = updated.replace(tzinfo=timezone.utc)
+            updated = updated.replace(tzinfo=UTC)
         if updated is None or updated <= cutoff:
             if (job.attempts or 0) >= MAX_RENDER_ATTEMPTS:
                 job.status = "failed"
@@ -181,12 +181,12 @@ def recover_stale_jobs(db: Session, stale_seconds: int = STALE_PROCESSING_SECOND
     return recovered
 
 
-def fail_job(db: Session, cache_key: str, reason: str = "") -> Optional[str]:
+def fail_job(db: Session, cache_key: str, reason: str = "") -> str | None:
     """Xu ly khi worker bao loi render: dua ve failed neu qua so lan hoac audio degenerate, nguoc lai tra ve pending."""
     job = db.get(models.RenderJob, cache_key)
     if job is None or job.status == "done":
         return None
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     is_degenerate = "degenerate" in (reason or "").lower()
     if is_degenerate or (job.attempts or 0) >= MAX_RENDER_ATTEMPTS:
         job.status = "failed"
@@ -197,10 +197,10 @@ def fail_job(db: Session, cache_key: str, reason: str = "") -> Optional[str]:
     return job.status
 
 
-def enqueue_texts(db: Session, texts: List[str], voice: str,
+def enqueue_texts(db: Session, texts: list[str], voice: str,
                   rate: str = "0%", pitch: str = "0%", key_hash: str = "") -> int:
     """Xep hang cac text chua co job va chua co audio san. Idempotent theo PK. Tra ve so job moi."""
-    candidates: List[tuple[str, str]] = []
+    candidates: list[tuple[str, str]] = []
     seen_keys: set[str] = set()
     for raw in texts:
         text = (raw or "").strip()
@@ -259,7 +259,7 @@ def enqueue_texts(db: Session, texts: List[str], voice: str,
         return queued
 
 
-def enqueue_words(db: Session, words: List[str], voice: str,
+def enqueue_words(db: Session, words: list[str], voice: str,
                   rate: str = "0%", pitch: str = "0%", key_hash: str = "") -> int:
     """Clean cac tu roi dua vao hang doi render."""
     cleaned_words = [clean_text_for_tts(w) for w in words]
@@ -275,7 +275,7 @@ def is_free_ready(db: Session, cache_key: str) -> bool:
     return row is not None and row.origin in ("local", "free")
 
 
-def lookup_db(db: Session, cache_key: str) -> Optional[bytes]:
+def lookup_db(db: Session, cache_key: str) -> bytes | None:
     row = db.get(models.AudioCache, cache_key)
     return row.mp3 if row is not None else None
 

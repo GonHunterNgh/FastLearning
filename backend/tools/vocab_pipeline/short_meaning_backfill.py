@@ -14,7 +14,7 @@ import json
 import logging
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -30,7 +30,7 @@ logger = logging.getLogger("quizfast.short_meaning_backfill")
 DEFAULT_CHECKPOINT_PATH = REPO_ROOT / ".scratch" / "vocab_raw" / "short_meaning_checkpoint.jsonl"
 
 
-def build_short_meaning_prompt(batch: List[Dict[str, Any]]) -> str:
+def build_short_meaning_prompt(batch: list[dict[str, Any]]) -> str:
     items = [
         {
             "lemma_id": r["lemma_id"],
@@ -57,8 +57,8 @@ def build_short_meaning_prompt(batch: List[Dict[str, Any]]) -> str:
     )
 
 
-def load_checkpoint(path: Path) -> Dict[str, Dict[str, Any]]:
-    out: Dict[str, Dict[str, Any]] = {}
+def load_checkpoint(path: Path) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
     if not path.exists():
         return out
     with path.open("r", encoding="utf-8") as f:
@@ -76,7 +76,7 @@ def load_checkpoint(path: Path) -> Dict[str, Dict[str, Any]]:
     return out
 
 
-def append_checkpoint(path: Path, entries: List[Dict[str, Any]]) -> None:
+def append_checkpoint(path: Path, entries: list[dict[str, Any]]) -> None:
     if not entries:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -86,11 +86,11 @@ def append_checkpoint(path: Path, entries: List[Dict[str, Any]]) -> None:
 
 
 def apply_tier1_short_meanings(
-    records: List[Dict[str, Any]],
+    records: list[dict[str, Any]],
     *,
-    curated_overrides: Optional[Dict[str, str]] = None,
+    curated_overrides: dict[str, str] | None = None,
     version: int = 1,
-) -> Tuple[int, int]:
+) -> tuple[int, int]:
     """Tier 1 (0đ): populate short_meaning_vi from curated overrides or already-short valid meaning_vi."""
     tier1_hits = 0
     already_set = 0
@@ -127,7 +127,7 @@ def apply_tier1_short_meanings(
     return tier1_hits, already_set
 
 
-async def enrich_short_batch_via_llm(batch: List[Dict[str, Any]]) -> Dict[str, str]:
+async def enrich_short_batch_via_llm(batch: list[dict[str, Any]]) -> dict[str, str]:
     import config
     from services.llm_router import llm_router
 
@@ -144,7 +144,7 @@ async def enrich_short_batch_via_llm(batch: List[Dict[str, Any]]) -> Dict[str, s
     )
     if not raw:
         return {}
-    out: Dict[str, str] = {}
+    out: dict[str, str] = {}
     for item in extract_json_array(raw):
         lid = str(item.get("lemma_id") or "").strip()
         sv = str(item.get("short_meaning_vi") or "").strip().strip(" .;")
@@ -163,12 +163,12 @@ async def run_short_meaning_backfill(
     batch_size: int = 10,
     version: int = 1,
     apply_to_db: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     bank_path = seed_dir / "word_bank.jsonl"
     if not bank_path.exists():
         raise FileNotFoundError(f"word_bank.jsonl not found at {bank_path}")
 
-    records: List[Dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
     with bank_path.open("r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
@@ -223,7 +223,7 @@ async def run_short_meaning_backfill(
                 logger.warning("Short meaning LLM batch %d returned empty (rate-limited/unavailable); stopping cleanly.", start)
                 break
 
-            ckpt_rows: List[Dict[str, Any]] = []
+            ckpt_rows: list[dict[str, Any]] = []
             for rec in batch:
                 lid = rec["lemma_id"]
                 cand = generated.get(lid, "")

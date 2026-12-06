@@ -1,10 +1,10 @@
 from datetime import datetime, timedelta, timezone
-import pytest
+
+from auth import create_access_token, hash_password
+from database import Base, SessionLocal, engine
 from fastapi.testclient import TestClient
 from main import app
-from database import SessionLocal, Base, engine
 from models import User, UserActivityLog
-from auth import hash_password, create_access_token
 
 Base.metadata.create_all(bind=engine)
 

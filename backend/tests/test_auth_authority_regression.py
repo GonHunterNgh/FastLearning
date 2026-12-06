@@ -1,18 +1,22 @@
 import os
 from pathlib import Path
-import pytest
-from unittest.mock import patch, MagicMock
-from sqlalchemy import create_engine, text
-from sqlalchemy.orm import sessionmaker
-from fastapi.testclient import TestClient
-from httpx import AsyncClient, ASGITransport
+from unittest.mock import MagicMock, patch
 
 import config
+import pytest
+from auth import (
+    create_access_token,
+    decode_access_token,
+    hash_password,
+    is_token_revoked,
+)
+from database import SessionLocal, apply_schema_migrations, engine
+from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
 from main import app, seed_admin_user
-from database import SessionLocal, engine, apply_schema_migrations, Base
-from models import User, RevokedToken
-from auth import is_token_revoked, create_access_token, decode_access_token, hash_password
+from models import RevokedToken, User
 from routes.auth_routes import _sync_upsert_google_user
+from sqlalchemy import text
 
 client = TestClient(app)
 
@@ -476,7 +480,6 @@ def test_no_duplicate_admin_email_literal_in_auth_routes():
 
 def test_link_legacy_account_rejects_admin_source_before_password_oracle(auth_user):
     """Ticket 02: Linking any admin source account must fail with 403 before password verification and preserve admin state."""
-    from auth import hash_password
 
     with SessionLocal() as db:
         admin = db.query(User).filter(User.username == "admin").first()

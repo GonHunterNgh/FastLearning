@@ -1,16 +1,17 @@
-import pytest
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 # Add backend directory to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from auth import create_access_token
 from fastapi.testclient import TestClient
 from main import app
 from services.ai_service import AIService, ai_response_cache
-from auth import create_access_token
 
 client = TestClient(app)
 

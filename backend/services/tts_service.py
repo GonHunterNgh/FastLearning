@@ -1,17 +1,23 @@
+import asyncio
 import hashlib
 import html
 import os
-import asyncio
 import re
 import threading
 import uuid
+from collections.abc import Callable
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
-import httpx
+from typing import Any
 
 import config
-from services.audio_serve import admit_and_write_audio, is_audio_cache_full, maybe_trigger_audio_cache_alert
+import httpx
+
+from services.audio_serve import (
+    admit_and_write_audio,
+    is_audio_cache_full,
+    maybe_trigger_audio_cache_alert,
+)
 
 DEFAULT_AZURE_VOICE = "en-GB-SoniaNeural"
 VOICE_REGEX = re.compile(r"^[a-zA-Z0-9\-_:]+$")
@@ -20,7 +26,7 @@ PITCH_REGEX = re.compile(r"^[+-]?\d{1,3}%$")
 AZURE_VOICE_FORMAT_REGEX = re.compile(r"^[a-z]{2,3}-[A-Z]{2,4}-[a-zA-Z0-9:]+$")
 SPEECH_REGION_REGEX = re.compile(r"^[a-z0-9]{3,25}$")
 
-def validate_speech_region(region: Optional[str]) -> str:
+def validate_speech_region(region: str | None) -> str:
     """Kiểm tra và chuẩn hóa Azure Speech Region, ngăn chặn SSRF và rò rỉ credential."""
     if not region:
         return config.SPEECH_REGION or "southeastasia"
@@ -55,7 +61,7 @@ def sanitize_azure_voice(voice: str, allow_custom_key: bool = False) -> str:
         return voice.strip()
     return DEFAULT_AZURE_VOICE
 
-def validate_ssml_params(voice: str, rate: str = "0%", pitch: str = "0%", allow_custom_key: bool = False) -> Tuple[str, str, str]:
+def validate_ssml_params(voice: str, rate: str = "0%", pitch: str = "0%", allow_custom_key: bool = False) -> tuple[str, str, str]:
     raw_voice = (voice or "").strip()
     if not raw_voice or not VOICE_REGEX.match(raw_voice):
         raise ValueError("Giọng đọc không hợp lệ. Chỉ chấp nhận ký tự chữ, số, dấu gạch nối và hai chấm.")
@@ -91,7 +97,7 @@ _TTS_IPA_CHARS = set("ˈˌɑɒæɛɪʊʌəɜɔðθʃʒŋɡɹɾɫɐɚɝːˑʔɤɨ
 _SAFE_IPA_REGEX = re.compile(r"^[a-zA-Zˈˌɑɒæɛɪʊʌəɜɔðθʃʒŋɡɹɾɫɐɚɝːˑʔɤɨʉɯɵɲɬɮʋɣχʁ().\s-]+$")
 
 
-def sanitize_server_ipa(raw_ipa: Optional[str]) -> Optional[str]:
+def sanitize_server_ipa(raw_ipa: str | None) -> str | None:
     """Validate & strip slashes from a server-sourced IPA string before SSML <phoneme>.
 
     Strict whitelist prevents XML/SSML injection even if DB data is malformed.
@@ -108,7 +114,7 @@ def sanitize_server_ipa(raw_ipa: Optional[str]) -> Optional[str]:
     return s
 
 
-def build_tts_cache_input(cleaned: str, rate: str, pitch: str, resolved_ipa: Optional[str] = None) -> str:
+def build_tts_cache_input(cleaned: str, rate: str, pitch: str, resolved_ipa: str | None = None) -> str:
     """Build deterministic cache key payload.
 
     Preserves legacy `{cleaned}_{rate}_{pitch}` when no IPA override is active so
@@ -188,13 +194,13 @@ def get_legacy_audio_cache_key(text: str, voice: str) -> str:
     return hashlib.md5(raw.encode("utf-8")).hexdigest()
 
 # Shared in-flight deduplication across all instances (including custom key requests)
-_SHARED_ACTIVE_TASKS: Dict[str, asyncio.Task] = {}
+_SHARED_ACTIVE_TASKS: dict[str, asyncio.Task] = {}
 
 # Shared per-event-loop semaphore for prefetch concurrency control (Ticket 05)
-_shared_prefetch_semaphores: Dict["asyncio.AbstractEventLoop", asyncio.Semaphore] = {}
+_shared_prefetch_semaphores: dict["asyncio.AbstractEventLoop", asyncio.Semaphore] = {}
 
 # ContextVar observer notified right before outbound Azure HTTP dispatch (Ticket 05)
-_tts_dispatch_observer: ContextVar[Optional[Callable[[str], None]]] = ContextVar(
+_tts_dispatch_observer: ContextVar[Callable[[str], None] | None] = ContextVar(
     "_tts_dispatch_observer", default=None
 )
 _tts_prefetch_refund_ctx: ContextVar[Any] = ContextVar(
@@ -205,14 +211,14 @@ _tts_prefetch_refund_ctx: ContextVar[Any] = ContextVar(
 class PrefetchBudgetTracker:
     """Coordinates reserved synthesis slots between queued prefetch_words and interactive /api/tts Play."""
 
-    def __init__(self, actor_key: str, reserved_keys: Set[str], refund_fn: Callable[[int], int]):
+    def __init__(self, actor_key: str, reserved_keys: set[str], refund_fn: Callable[[int], int]):
         self.actor_key = actor_key
-        self.reserved_keys: Set[str] = set(reserved_keys)
+        self.reserved_keys: set[str] = set(reserved_keys)
         self.refund_fn = refund_fn
         self.lock = threading.Lock()
-        self.dispatched_keys: Set[str] = set()
-        self.refunded_keys: Set[str] = set()
-        self.claimed_keys: Set[str] = set()
+        self.dispatched_keys: set[str] = set()
+        self.refunded_keys: set[str] = set()
+        self.claimed_keys: set[str] = set()
 
     def mark_dispatched(self, ck: str) -> None:
         with self.lock:
@@ -254,7 +260,7 @@ class PrefetchBudgetTracker:
 
 
 _PREFETCH_RESERVED_LOCK = threading.Lock()
-_PREFETCH_RESERVED_REFS: Dict[Tuple[str, str], List[PrefetchBudgetTracker]] = {}
+_PREFETCH_RESERVED_REFS: dict[tuple[str, str], list[PrefetchBudgetTracker]] = {}
 
 
 def register_prefetch_reservations(tracker: PrefetchBudgetTracker) -> None:
@@ -294,7 +300,7 @@ def _remove_reserved_ref(actor_key: str, ck: str, tracker: PrefetchBudgetTracker
                 _PREFETCH_RESERVED_REFS.pop(ref_key, None)
 
 
-def claim_prefetch_reservation(actor_key: str, synth_key: str) -> Optional[PrefetchBudgetTracker]:
+def claim_prefetch_reservation(actor_key: str, synth_key: str) -> PrefetchBudgetTracker | None:
     ref_key = (actor_key, synth_key)
     with _PREFETCH_RESERVED_LOCK:
         entries = _PREFETCH_RESERVED_REFS.get(ref_key)
@@ -326,7 +332,7 @@ def get_shared_prefetch_semaphore() -> asyncio.Semaphore:
 # Shared httpx client tái dùng connection pool/TLS cho mọi call Azure (ponytail: 1 client
 # thay vì mở mới mỗi request; đóng ở lifespan shutdown, tự mở lại nếu đã close).
 # Key theo event loop vì pytest-asyncio mỗi test một loop (client pool gắn với loop tạo ra nó).
-_shared_http_clients: Dict["asyncio.AbstractEventLoop", httpx.AsyncClient] = {}
+_shared_http_clients: dict["asyncio.AbstractEventLoop", httpx.AsyncClient] = {}
 _HTTP_LIMITS = httpx.Limits(max_connections=50, max_keepalive_connections=20, keepalive_expiry=60.0)
 _HTTP_TIMEOUT = httpx.Timeout(15.0, connect=5.0)
 
@@ -364,9 +370,9 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
 class TTSService:
     def __init__(
         self,
-        speech_key: Optional[str] = None,
-        speech_region: Optional[str] = None,
-        cache_dir: Optional[Path] = None,
+        speech_key: str | None = None,
+        speech_region: str | None = None,
+        cache_dir: Path | None = None,
     ):
         self.speech_key = speech_key or config.SPEECH_KEY
         self.speech_region = validate_speech_region(speech_region or config.SPEECH_REGION)
@@ -377,7 +383,7 @@ class TTSService:
         _mine = (self.speech_key or "").strip()
         self._key_hash = "" if (not _mine or _mine == _server_key) else _hl.sha256(_mine.encode()).hexdigest()[:12]
         # Tracking dictionary to prevent duplicate concurrent requests to Azure
-        self._active_tasks: Dict[str, asyncio.Task] = _SHARED_ACTIVE_TASKS
+        self._active_tasks: dict[str, asyncio.Task] = _SHARED_ACTIVE_TASKS
 
     def get_cached_file(
         self,
@@ -385,8 +391,8 @@ class TTSService:
         voice: str = "en-GB-SoniaNeural",
         rate: str = "0%",
         pitch: str = "0%",
-        resolved_ipa: Optional[str] = None,
-    ) -> Optional[Path]:
+        resolved_ipa: str | None = None,
+    ) -> Path | None:
         clean_voice, clean_rate, clean_pitch = validate_ssml_params(voice, rate, pitch, allow_custom_key=bool(self._key_hash))
         cleaned = clean_text_for_tts(text)
         if not cleaned:
@@ -406,8 +412,8 @@ class TTSService:
         voice: str = "en-GB-SoniaNeural",
         rate: str = "0%",
         pitch: str = "0%",
-        resolved_ipa: Optional[str] = None,
-    ) -> Tuple[bytes, bool]:
+        resolved_ipa: str | None = None,
+    ) -> tuple[bytes, bool]:
         """
         Synthesizes speech using Azure Speech REST API.
         Returns a tuple of (audio_bytes, is_from_cache).
@@ -489,11 +495,11 @@ class TTSService:
 
     async def prefetch_words(
         self,
-        words: List[str],
+        words: list[str],
         voice: str = "en-GB-SoniaNeural",
         rate: str = "0%",
         pitch: str = "0%",
-    ) -> Dict:
+    ) -> dict:
         """
         Asynchronously prefetches audio for a list of words with concurrency control
         to avoid Azure 429 Too Many Requests rate limits.

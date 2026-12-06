@@ -1,11 +1,19 @@
-import pytest
+from datetime import UTC, datetime, timedelta
+
 import jwt
-from datetime import datetime, timezone, timedelta
+import models
+import pytest
+from auth import (
+    ALGORITHM,
+    SECRET_KEY,
+    create_access_token,
+    create_approval_token,
+    decode_access_token,
+    hash_password,
+)
+from database import Base, SessionLocal, engine
 from fastapi.testclient import TestClient
 from main import app
-from database import SessionLocal, Base, engine
-import models
-from auth import hash_password, create_access_token, create_approval_token, decode_access_token, SECRET_KEY, ALGORITHM
 
 Base.metadata.create_all(bind=engine)
 client = TestClient(app)
@@ -180,7 +188,7 @@ def test_approval_token_single_use_and_edge_cases():
         "sub": str(user_id),
         "username": "single_use_user",
         "purpose": "approve_user",
-        "exp": datetime.now(timezone.utc) + timedelta(hours=48),
+        "exp": datetime.now(UTC) + timedelta(hours=48),
         # Không có "jti"
     }
     old_token = jwt.encode(old_style_payload, SECRET_KEY, algorithm=ALGORITHM)

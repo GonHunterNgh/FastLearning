@@ -1,5 +1,6 @@
 import os
 import tempfile
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -7,11 +8,11 @@ from fastapi.testclient import TestClient
 temp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 os.environ["DATABASE_URL"] = f"sqlite:///{temp_db.name}"
 
-from database import Base, engine
 import models
+from auth import create_access_token
+from database import Base, engine
 from main import app, tts_service
 from middleware.rate_limiter import limiter
-from auth import create_access_token
 
 Base.metadata.create_all(bind=engine)
 
@@ -325,8 +326,8 @@ def test_prefetch_skips_db_cached_words_and_hydrates_disk(tmp_path, monkeypatch)
     """P0: prefetch_audio must NOT send DB-cached words to prefetch_words and must hydrate MP3 to disk."""
     import config
     from database import SessionLocal
-    from services.render_queue import cache_key_for, save_audio
     from services.audio_serve import disk_path
+    from services.render_queue import cache_key_for, save_audio
 
     monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(tts_service, "cache_dir", tmp_path)
@@ -443,10 +444,11 @@ def test_non_admin_prefetch_local_voice_does_not_enqueue_render_job(tmp_path, mo
 async def test_prefetch_queued_and_play_same_word_no_double_charge(tmp_path, monkeypatch):
     """P1: Clicking /api/tts Play on a word queued behind Semaphore(2) in prefetch must claim its slot (no 429) and not double-refund."""
     import asyncio
-    import httpx
+
     import config
+    import httpx
     import services.tts_service as tts_mod
-    from services.tts_service import TTSService, _SHARED_ACTIVE_TASKS
+    from services.tts_service import _SHARED_ACTIVE_TASKS, TTSService
 
     monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(tts_service, "cache_dir", tmp_path)
@@ -534,11 +536,12 @@ async def test_prefetch_queued_and_play_same_word_no_double_charge(tmp_path, mon
 async def test_prefetch_cancelled_error_refunds_only_unspent_unclaimed_slots(tmp_path, monkeypatch):
     """P1: If _run_prefetch_with_budget is cancelled (BaseException/CancelledError), only unspent unclaimed slots are refunded."""
     import asyncio
-    from fastapi import BackgroundTasks
-    from starlette.requests import Request
-    from database import SessionLocal
-    from routes import tts_routes
+
     import config
+    from database import SessionLocal
+    from fastapi import BackgroundTasks
+    from routes import tts_routes
+    from starlette.requests import Request
 
     monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(tts_service, "cache_dir", tmp_path)
@@ -603,7 +606,12 @@ async def test_prefetch_cancelled_error_refunds_only_unspent_unclaimed_slots(tmp
 async def test_synthesize_speech_disk_first_and_fallback_when_active_task_fails(tmp_path, monkeypatch):
     """#8: synthesize_speech checks disk cache before _active_tasks and falls back to disk if _active_tasks fails after file exists."""
     import asyncio
-    from services.tts_service import TTSService, normalize_for_cache, _SHARED_ACTIVE_TASKS
+
+    from services.tts_service import (
+        _SHARED_ACTIVE_TASKS,
+        TTSService,
+        normalize_for_cache,
+    )
 
     svc = TTSService(cache_dir=str(tmp_path), speech_key="k")
     _SHARED_ACTIVE_TASKS.clear()
@@ -654,7 +662,11 @@ async def test_real_prefetch_words_refunds_cached_word_via_tracker(tmp_path, mon
     """#11: Real TTSService.prefetch_words refunds cached words cleanly via PrefetchBudgetTracker without dead tuple path."""
     import services.tts_service as tts_mod
     from routes.tts_routes import PrefetchBudgetTracker
-    from services.tts_service import TTSService, normalize_for_cache, _tts_prefetch_refund_ctx
+    from services.tts_service import (
+        TTSService,
+        _tts_prefetch_refund_ctx,
+        normalize_for_cache,
+    )
 
     svc = TTSService(cache_dir=str(tmp_path), speech_key="mock_key")
     cached_ck = normalize_for_cache("cached_in_batch_0%_0%", "en-GB-SoniaNeural", svc._key_hash)

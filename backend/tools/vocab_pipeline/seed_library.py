@@ -18,20 +18,19 @@ import hashlib
 import json
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
-
-from sqlalchemy.orm import Session
+from typing import Any
 
 from models import LibrarySet, LibrarySetItem, WordBankLemma, utcnow
+from sqlalchemy.orm import Session
 
 logger = logging.getLogger("quizfast.library_seed")
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 DEFAULT_SEED_DIR = BACKEND_DIR / "data" / "library_seed"
 
-SOURCE_KIND_RANK: Dict[str, int] = {
+SOURCE_KIND_RANK: dict[str, int] = {
     "ai": 1,
     "base": 2,
     "base_ai": 3,
@@ -40,13 +39,13 @@ SOURCE_KIND_RANK: Dict[str, int] = {
     "curated": 6,
 }
 
-FIELD_GROUPS: Dict[str, Tuple[str, ...]] = {
+FIELD_GROUPS: dict[str, tuple[str, ...]] = {
     "meaning": ("meaning_en", "meaning_vi", "ipa", "ipa_us", "cefr", "register"),
     "examples": ("example_en", "example_vi"),
     "relations": ("collocations", "word_family", "synonyms", "antonyms", "confusables"),
 }
 
-META_FIELDS: Tuple[str, ...] = (
+META_FIELDS: tuple[str, ...] = (
     "word",
     "pos",
     "frequency_rank",
@@ -65,7 +64,7 @@ def _json_str(val: Any, default_empty: str) -> str:
     return json.dumps(val, ensure_ascii=False)
 
 
-def _parse_json_dict(val: Any) -> Dict[str, str]:
+def _parse_json_dict(val: Any) -> dict[str, str]:
     if isinstance(val, dict):
         return {str(k): str(v) for k, v in val.items()}
     if isinstance(val, str) and val.strip():
@@ -78,7 +77,7 @@ def _parse_json_dict(val: Any) -> Dict[str, str]:
     return {}
 
 
-def _parse_dt(val: Any) -> Optional[datetime]:
+def _parse_dt(val: Any) -> datetime | None:
     if val is None or val == "":
         return None
     if isinstance(val, datetime):
@@ -100,7 +99,7 @@ def _source_rank(kind: str) -> int:
     return SOURCE_KIND_RANK.get(_normalize_source_kind(kind), 2)
 
 
-def _parse_version_tuple(version: Optional[str]) -> Tuple[int, ...]:
+def _parse_version_tuple(version: str | None) -> tuple[int, ...]:
     """Parse numeric segments of a dataset_version so '2026.11.29-r10' > '2026.11.29-r2'."""
     if not version:
         return ()
@@ -111,8 +110,8 @@ def _parse_version_tuple(version: Optional[str]) -> Tuple[int, ...]:
 def _is_intentional_override(
     existing: WordBankLemma,
     incoming_source: str,
-    incoming_reviewed_by: Optional[str],
-    incoming_version: Optional[str],
+    incoming_reviewed_by: str | None,
+    incoming_version: str | None,
     force_override: bool,
 ) -> bool:
     if force_override:
@@ -127,9 +126,9 @@ def _is_intentional_override(
 
 
 def write_dataset_manifest(
-    seed_dir: Optional[Path] = None,
-    dataset_version: Optional[str] = None,
-) -> Dict[str, Any]:
+    seed_dir: Path | None = None,
+    dataset_version: str | None = None,
+) -> dict[str, Any]:
     """Generate dataset_manifest.json with SHA256 and source_kind counts for rollback."""
     target_dir = Path(seed_dir) if seed_dir else DEFAULT_SEED_DIR
     bank_path = target_dir / "word_bank.jsonl"
@@ -138,7 +137,7 @@ def write_dataset_manifest(
 
     raw_bytes = bank_path.read_bytes()
     sha256 = hashlib.sha256(raw_bytes).hexdigest()
-    counts: Dict[str, int] = {k: 0 for k in SOURCE_KIND_RANK}
+    counts: dict[str, int] = {k: 0 for k in SOURCE_KIND_RANK}
     total = 0
     for line in raw_bytes.decode("utf-8").splitlines():
         line = line.strip()
@@ -149,8 +148,8 @@ def write_dataset_manifest(
         counts[sk] = counts.get(sk, 0) + 1
         total += 1
 
-    now_iso = datetime.now(timezone.utc).isoformat()
-    version = dataset_version or datetime.now(timezone.utc).strftime("%Y.%m.%d-r1")
+    now_iso = datetime.now(UTC).isoformat()
+    version = dataset_version or datetime.now(UTC).strftime("%Y.%m.%d-r1")
     manifest = {
         "dataset_version": version,
         "generated_at": now_iso,
@@ -165,11 +164,11 @@ def write_dataset_manifest(
 
 def seed_library_from_dir(
     db: Session,
-    seed_dir: Optional[Path] = None,
+    seed_dir: Path | None = None,
     *,
     force_override: bool = False,
     only_short_meanings: bool = False,
-) -> Dict[str, int]:
+) -> dict[str, int]:
     target_dir = Path(seed_dir) if seed_dir else DEFAULT_SEED_DIR
     bank_path = target_dir / "word_bank.jsonl"
     sets_path = target_dir / "library_sets.json"
@@ -177,7 +176,7 @@ def seed_library_from_dir(
     if not bank_path.exists() or not sets_path.exists():
         return {"lemmas_inserted": 0, "lemmas_updated": 0, "lemmas_skipped_guard": 0, "sets_inserted": 0, "sets_updated": 0}
 
-    manifest_version: Optional[str] = None
+    manifest_version: str | None = None
     manifest_path = target_dir / "dataset_manifest.json"
     if manifest_path.exists():
         try:
@@ -185,7 +184,7 @@ def seed_library_from_dir(
         except Exception:
             manifest_version = None
 
-    existing_lemmas: Dict[str, WordBankLemma] = {
+    existing_lemmas: dict[str, WordBankLemma] = {
         row.lemma_id: row for row in db.query(WordBankLemma).all()
     }
 
@@ -431,8 +430,8 @@ def seed_library_from_dir(
         logger.info("Library seed summary (only_short_meanings): %s", summary)
         return summary
 
-    raw_sets: List[Dict[str, Any]] = json.loads(sets_path.read_text(encoding="utf-8"))
-    existing_sets: Dict[str, LibrarySet] = {row.id: row for row in db.query(LibrarySet).all()}
+    raw_sets: list[dict[str, Any]] = json.loads(sets_path.read_text(encoding="utf-8"))
+    existing_sets: dict[str, LibrarySet] = {row.id: row for row in db.query(LibrarySet).all()}
 
     for s_rec in raw_sets:
         set_id = str(s_rec["id"]).strip()
@@ -498,7 +497,7 @@ def seed_library_from_dir(
     return summary
 
 
-def seed_library_if_needed(db: Session, seed_dir: Optional[Path] = None) -> Optional[Dict[str, int]]:
+def seed_library_if_needed(db: Session, seed_dir: Path | None = None) -> dict[str, int] | None:
     target_dir = Path(seed_dir) if seed_dir else DEFAULT_SEED_DIR
     if not (target_dir / "word_bank.jsonl").exists() or not (target_dir / "library_sets.json").exists():
         return None

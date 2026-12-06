@@ -1,10 +1,12 @@
-import pytest
 import asyncio
 from unittest.mock import patch
+
+import pytest
 from fastapi.testclient import TestClient
 from main import app
 from services.import_queue import ImportQueueManager
 from services.quizlet_scraper import QuizletScrapeResult
+
 
 @pytest.mark.asyncio
 async def test_import_queue_enqueue_and_fifo_positions():

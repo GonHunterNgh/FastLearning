@@ -9,11 +9,9 @@ Strict legal hygiene:
 
 import csv
 import json
-from pathlib import Path
 import re
-import sys
 import urllib.request
-from typing import Dict, List, Set, Tuple
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 RAW_DIR = REPO_ROOT / ".scratch" / "vocab_raw"
@@ -34,9 +32,9 @@ SOURCE_URLS = {
 _WORD_CLEAN_RE = re.compile(r"^[a-z][a-z' -]{0,40}$")
 
 
-def download_all(force: bool = False) -> Dict[str, Path]:
+def download_all(force: bool = False) -> dict[str, Path]:
     RAW_DIR.mkdir(parents=True, exist_ok=True)
-    paths: Dict[str, Path] = {}
+    paths: dict[str, Path] = {}
     for fname, url in SOURCE_URLS.items():
         dest = RAW_DIR / fname
         if dest.exists() and dest.stat().st_size > 100 and not force:
@@ -50,12 +48,12 @@ def download_all(force: bool = False) -> Dict[str, Path]:
     return paths
 
 
-def parse_ngsl_stats(path: Path) -> List[Tuple[str, int]]:
-    words: List[Tuple[str, int]] = []
-    seen: Set[str] = set()
+def parse_ngsl_stats(path: Path) -> list[tuple[str, int]]:
+    words: list[tuple[str, int]] = []
+    seen: set[str] = set()
     with path.open("r", encoding="utf-8-sig", errors="replace") as f:
         reader = csv.reader(f)
-        header = next(reader, None)
+        next(reader, None)
         rank = 0
         for row in reader:
             if not row:
@@ -69,9 +67,9 @@ def parse_ngsl_stats(path: Path) -> List[Tuple[str, int]]:
     return words
 
 
-def parse_tab_or_line_wordlist(path: Path) -> List[str]:
-    words: List[str] = []
-    seen: Set[str] = set()
+def parse_tab_or_line_wordlist(path: Path) -> list[str]:
+    words: list[str] = []
+    seen: set[str] = set()
     for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
@@ -88,8 +86,8 @@ def parse_tab_or_line_wordlist(path: Path) -> List[str]:
     return words
 
 
-def parse_ipa_dict(path: Path) -> Dict[str, str]:
-    out: Dict[str, str] = {}
+def parse_ipa_dict(path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         if "\t" not in line:
             continue
@@ -101,9 +99,9 @@ def parse_ipa_dict(path: Path) -> Dict[str, str]:
     return out
 
 
-def load_ecdict_for_words(path: Path, target_words: Set[str]) -> Dict[str, Dict[str, str]]:
+def load_ecdict_for_words(path: Path, target_words: set[str]) -> dict[str, dict[str, str]]:
     """Stream ECDICT CSV keeping ONLY non-Chinese fields for target_words."""
-    out: Dict[str, Dict[str, str]] = {}
+    out: dict[str, dict[str, str]] = {}
     with path.open("r", encoding="utf-8-sig", errors="replace") as f:
         reader = csv.DictReader(f)
         for row in reader:
@@ -123,7 +121,7 @@ def load_ecdict_for_words(path: Path, target_words: Set[str]) -> Dict[str, Dict[
     return out
 
 
-def compute_overlap_matrix(ngsl: List[str], nawl: List[str], tsl: List[str]) -> Dict[str, int]:
+def compute_overlap_matrix(ngsl: list[str], nawl: list[str], tsl: list[str]) -> dict[str, int]:
     s_ngsl, s_nawl, s_tsl = set(ngsl), set(nawl), set(tsl)
     union = s_ngsl | s_nawl | s_tsl
     return {

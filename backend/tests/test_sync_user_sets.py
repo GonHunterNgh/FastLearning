@@ -2,8 +2,8 @@
 
 Chạy: backend/venv/bin/pytest tests/test_sync_user_sets.py -q
 """
-import sys
 import json
+import sys
 from pathlib import Path
 
 # Thêm đường dẫn backend và scripts
@@ -12,9 +12,9 @@ repo_dir = backend_dir.parent
 sys.path.insert(0, str(backend_dir))
 sys.path.insert(0, str(repo_dir / "scripts"))
 
-from database import SessionLocal
 import models
-from sync_user_sets import find_user, migrate_data, get_user_stats
+from database import SessionLocal
+from sync_user_sets import find_user, migrate_data
 
 
 def test_find_user_exact_match_and_rejection():

@@ -1,11 +1,10 @@
-import os
-import pytest
-from fastapi.testclient import TestClient
-from database import SessionLocal
 import models
+import pytest
 from auth import create_access_token, hash_password
-from middleware.rate_limiter import limiter
+from database import SessionLocal
+from fastapi.testclient import TestClient
 from main import app
+from middleware.rate_limiter import limiter
 
 client = TestClient(app)
 

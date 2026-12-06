@@ -1,20 +1,20 @@
 import asyncio
+import hashlib
 import json
 import re
-import hashlib
-from typing import List, Dict, Any, Optional
 from collections import OrderedDict
+from typing import Any
 
 import config
+
 from services import dictionary_service
-from services.phonetics_service import get_word_ipa, get_batch_ipa
-from services.tts_service import get_shared_http_client
+from services.phonetics_service import get_batch_ipa, get_word_ipa
 from services.quizlet_scraper import remove_chinese_characters
+from services.tts_service import get_shared_http_client
 
 
 class AIServiceUnavailableError(RuntimeError):
     """Raised when an AI provider is unavailable, fails, or returns malformed/empty data."""
-    pass
 
 
 class _ResponseLRUCache:
@@ -22,7 +22,7 @@ class _ResponseLRUCache:
 
     def __init__(self, capacity: int = 500):
         self.capacity = capacity
-        self._data: "OrderedDict[str, Any]" = OrderedDict()
+        self._data: OrderedDict[str, Any] = OrderedDict()
 
     def get(self, key: str):
         if key not in self._data:
@@ -107,7 +107,7 @@ def _extract_json(text: str) -> Any:
     return []
 
 
-def parse_ai_json_response(raw_text: str) -> List[Dict[str, str]]:
+def parse_ai_json_response(raw_text: str) -> list[dict[str, str]]:
     data = _extract_json(raw_text)
     if not isinstance(data, list):
         data = [data] if isinstance(data, dict) else []
@@ -132,24 +132,24 @@ def parse_ai_json_response(raw_text: str) -> List[Dict[str, str]]:
 class AIService:
     def __init__(
         self,
-        base_url: Optional[str] = None,
-        api_key: Optional[str] = None,
+        base_url: str | None = None,
+        api_key: str | None = None,
         default_model: str = "zen-default",
     ):
         self.base_url = (base_url or config.OPENCODE_ZEN_BASE_URL).rstrip("/")
         self.api_key = api_key or config.OPENCODE_API_KEY
         self.default_model = default_model
 
-    def _resolve_zen_key(self, api_key: Optional[str]) -> Optional[str]:
+    def _resolve_zen_key(self, api_key: str | None) -> str | None:
         return (api_key if api_key and not api_key.startswith("gsk_") else None) or self.api_key
 
     async def enrich_words(
         self,
-        words: List[str],
-        api_key: Optional[str] = None,
-        model: Optional[str] = None,
-        groq_api_key: Optional[str] = None,
-    ) -> List[Dict[str, str]]:
+        words: list[str],
+        api_key: str | None = None,
+        model: str | None = None,
+        groq_api_key: str | None = None,
+    ) -> list[dict[str, str]]:
         active_groq_key = groq_api_key or (api_key if api_key and api_key.startswith("gsk_") else None) or config.GROQ_API_KEY
         active_zen_key = self._resolve_zen_key(api_key)
 
@@ -234,7 +234,7 @@ class AIService:
         try:
             response = await client.post(url, headers=headers, json=payload, timeout=45.0)
         except Exception as e:
-            raise RuntimeError(f"Lỗi kết nối tới AI ({self.base_url}): {str(e)}")
+            raise RuntimeError(f"Lỗi kết nối tới AI ({self.base_url}): {e!s}")
 
         if response.status_code != 200:
             raise RuntimeError(
@@ -255,9 +255,9 @@ class AIService:
     async def suggest_word_details(
         self,
         word: str,
-        groq_api_key: Optional[str] = None,
-        api_key: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        groq_api_key: str | None = None,
+        api_key: str | None = None,
+    ) -> dict[str, Any]:
         clean_word = (word or "").strip()
         if not clean_word:
             raise ValueError("Từ vựng không được để trống.")
@@ -417,10 +417,10 @@ class AIService:
     async def generate_sense_examples(
         self,
         word: str,
-        senses: List[Dict[str, Any]],
-        groq_api_key: Optional[str] = None,
-        api_key: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
+        senses: list[dict[str, Any]],
+        groq_api_key: str | None = None,
+        api_key: str | None = None,
+    ) -> list[dict[str, Any]]:
         clean_word = (word or "").strip()
         if not clean_word or not senses:
             return []
@@ -514,10 +514,10 @@ class AIService:
 
     async def batch_fill_examples(
         self,
-        items: List[Dict[str, Any]],
-        groq_api_key: Optional[str] = None,
-        api_key: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        items: list[dict[str, Any]],
+        groq_api_key: str | None = None,
+        api_key: str | None = None,
+    ) -> dict[str, Any]:
         """
         Generates natural CEFR B1 English example sentences + Vietnamese translations
         strictly anchored to each card's given definition, and deterministically generates

@@ -3,10 +3,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from fastapi.testclient import TestClient
 import pytest
-
+from fastapi.testclient import TestClient
 from main import app
+
 from tests.conftest import SHARED_SET_ID
 
 client = TestClient(app)
@@ -63,8 +63,8 @@ def test_unknown_api_route_is_not_spa_html():
 
 
 def test_private_set_is_unavailable_to_everyone(privacy_users):
-    from database import SessionLocal
     import models
+    from database import SessionLocal
 
     db = SessionLocal()
     private_set_id = "set-private-privacy-test"
@@ -154,8 +154,8 @@ def test_sync_data_endpoint_defaults_to_private(privacy_users):
         res_guest_after = client.get(f"/api/sync/shared-set/{sync_set_id}")
         assert res_guest_after.status_code == 404
     finally:
-        from database import SessionLocal
         import models
+        from database import SessionLocal
         db = SessionLocal()
         db.query(models.StudySet).filter(models.StudySet.id == sync_set_id).delete()
         db.commit()

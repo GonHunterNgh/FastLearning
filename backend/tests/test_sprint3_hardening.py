@@ -1,15 +1,14 @@
-import os
-import asyncio
-from fastapi.security import HTTPAuthorizationCredentials
 import json
-import pytest
+import os
+
+import config
+from auth import create_access_token, get_optional_user, hash_password
+from database import SessionLocal
+from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.testclient import TestClient
 from main import app, seed_admin_user
-import config
-from database import SessionLocal
-from models import User, StudySet
-from auth import create_access_token, hash_password, get_optional_user
 from middleware.rate_limiter import is_authenticated
+from models import StudySet, User
 
 client = TestClient(app)
 

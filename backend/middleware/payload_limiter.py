@@ -1,5 +1,6 @@
 import json
-from typing import Callable, List, Dict, Any
+from collections.abc import Callable
+from typing import Any
 
 MAX_PAYLOAD_BYTES = 2 * 1024 * 1024  # 2MB
 ERROR_413_PAYLOAD = json.dumps({"detail": "Kích thước gói tin quá lớn (vượt quá 2MB)."}).encode("utf-8")
@@ -23,7 +24,7 @@ class PayloadSizeLimitMiddleware:
         self.app = app
         self.max_bytes = max_bytes
 
-    async def __call__(self, scope: Dict[str, Any], receive: Callable, send: Callable) -> None:
+    async def __call__(self, scope: dict[str, Any], receive: Callable, send: Callable) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
@@ -79,7 +80,7 @@ class PayloadSizeLimitMiddleware:
         # 3. Replay bounded original body to downstream with one synthetic message (O(1))
         replayed = False
 
-        async def replay_receive() -> Dict[str, Any]:
+        async def replay_receive() -> dict[str, Any]:
             nonlocal replayed
             if not replayed:
                 replayed = True

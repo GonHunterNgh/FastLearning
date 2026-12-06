@@ -1,7 +1,7 @@
+from auth import create_access_token
+from database import Base, engine
 from fastapi.testclient import TestClient
 from main import app
-from database import Base, engine
-from auth import create_access_token
 
 Base.metadata.create_all(bind=engine)
 
@@ -62,9 +62,9 @@ def test_subscribe_ssrf_and_validation():
     assert "hỗ trợ" in res_unsupported.json()["detail"]
 
 def test_send_student_reminder():
+    from auth import hash_password
     from database import SessionLocal
     from models import User
-    from auth import hash_password
 
     db = SessionLocal()
     admin = db.query(User).filter(User.username == "test_push_admin").first()
@@ -119,7 +119,6 @@ def test_send_student_reminder():
 def test_send_broadcast_reminder():
     from database import SessionLocal
     from models import User
-    from auth import hash_password
 
     db = SessionLocal()
     admin = db.query(User).filter(User.username == "test_push_admin").first()
@@ -139,6 +138,7 @@ def test_send_broadcast_reminder():
 def test_send_and_prune_failure_gc(monkeypatch):
     """H8: chỉ xóa subscription khi 'expired'; 'failed' (vd thiếu VAPID) giữ nguyên."""
     import uuid
+
     from database import SessionLocal
     from models import PushSubscription
     from routes.push_routes import _send_and_prune
@@ -190,10 +190,11 @@ def test_send_and_prune_failure_gc(monkeypatch):
 def test_send_web_push_rejects_malicious_endpoint_and_prunes():
     """MED-1 SSRF: send_web_push phải kiểm tra endpoint trước khi phát;
     nếu là IP nội bộ/metadata hoặc domain không hỗ trợ -> trả expired để prune khỏi DB."""
-    from routes.push_routes import send_web_push, _send_and_prune
+    import uuid
+
     from database import SessionLocal
     from models import PushSubscription
-    import uuid
+    from routes.push_routes import _send_and_prune, send_web_push
 
     malicious_endpoints = [
         "https://169.254.169.254/latest/meta-data",
@@ -246,9 +247,10 @@ def test_send_web_push_rejects_malicious_endpoint_and_prunes():
 def test_push_account_ownership_conflict_409_and_authenticated_detach():
     """Ticket 04: User B cannot hijack or detach User A's endpoint; owner detach only removes current device endpoint."""
     import uuid
-    from database import SessionLocal
-    from models import User, PushSubscription
+
     from auth import hash_password
+    from database import SessionLocal
+    from models import PushSubscription, User
 
     tag = uuid.uuid4().hex[:8]
     endpoint_a1 = f"https://fcm.googleapis.com/fcm/send/device_a1_{tag}"
@@ -338,9 +340,10 @@ def test_push_account_ownership_conflict_409_and_authenticated_detach():
 def test_push_anonymous_detach_requires_matching_auth_secret():
     """#17: Approved user cannot detach an anonymous (user_id=None) subscription without matching auth secret."""
     import uuid
-    from database import SessionLocal
-    from models import User, PushSubscription
+
     from auth import hash_password
+    from database import SessionLocal
+    from models import PushSubscription, User
 
     tag = uuid.uuid4().hex[:8]
     anon_ep = f"https://fcm.googleapis.com/fcm/send/anon_{tag}"

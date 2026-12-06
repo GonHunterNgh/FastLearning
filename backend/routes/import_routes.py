@@ -1,15 +1,15 @@
 import asyncio
 import logging
-from typing import Annotated, Optional, List
-from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, StringConstraints
+from typing import Annotated
 
-from middleware.rate_limiter import rate_limit
-from services.import_queue import import_queue_manager
-from services.phonetics_service import get_word_ipa, get_batch_ipa
-from services.sheet_service import parse_google_sheet_url
 from auth import get_admin_user, get_current_approved_user
+from fastapi import APIRouter, Depends, HTTPException, Request
+from middleware.rate_limiter import rate_limit
 from models import User
+from pydantic import BaseModel, Field, StringConstraints
+from services.import_queue import import_queue_manager
+from services.phonetics_service import get_batch_ipa, get_word_ipa
+from services.sheet_service import parse_google_sheet_url
 
 logger = logging.getLogger(__name__)
 
@@ -20,12 +20,12 @@ class ScrapeQuizletRequest(BaseModel):
 
 class EnqueueImportRequest(BaseModel):
     url: str = Field(..., min_length=10, description="Quizlet set URL")
-    folder_id: Optional[str] = Field(None, description="Optional target folder ID")
+    folder_id: str | None = Field(None, description="Optional target folder ID")
     auto_ipa: bool = Field(True, description="Whether to automatically generate IPA")
     bypass_cache: bool = Field(False, description="Whether to force refetch without using cached result")
 
 class PhoneticsBatchRequest(BaseModel):
-    terms: List[Annotated[str, StringConstraints(max_length=200)]] = Field(
+    terms: list[Annotated[str, StringConstraints(max_length=200)]] = Field(
         ..., max_length=50, description="List of terms to get IPA transcription for"
     )
 

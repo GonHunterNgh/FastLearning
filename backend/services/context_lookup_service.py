@@ -13,7 +13,7 @@ import hashlib
 import re
 import urllib.parse
 from collections import OrderedDict
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 from services.phonetics_service import get_word_ipa
 from services.tts_service import get_shared_http_client
@@ -25,7 +25,7 @@ GTX_API_BASE = "https://translate.googleapis.com/translate_a/single"
 LOOKUP_TIMEOUT_SECONDS = 5.0
 _CACHE_CAPACITY = 1024
 
-_lookup_cache: "OrderedDict[Tuple[str, str, str], Dict[str, Any]]" = OrderedDict()
+_lookup_cache: "OrderedDict[tuple[str, str, str], dict[str, Any]]" = OrderedDict()
 
 POS_LABELS = {
     "n": "Danh từ",
@@ -262,14 +262,14 @@ def _is_in_cmu(word: str) -> bool:
         return False
 
 
-def lemma_candidates(word: str) -> List[str]:
+def lemma_candidates(word: str) -> list[str]:
     """Generate ordered dictionary headword candidates (matching lemmatize.js + CMU stem ranking)."""
     w = clean_lookup_term(word).lower()
     if not w:
         return []
-    out: List[str] = []
+    out: list[str] = []
 
-    def push(s: Optional[str]) -> None:
+    def push(s: str | None) -> None:
         if s and len(s) >= 1 and s not in out:
             out.append(s)
 
@@ -281,12 +281,12 @@ def lemma_candidates(word: str) -> List[str]:
     if w in _IRREGULAR_MAP and w in _AMBIGUOUS_WORDS:
         push(_IRREGULAR_MAP[w])
 
-    def undouble(s: str) -> Optional[str]:
+    def undouble(s: str) -> str | None:
         if len(s) >= 2 and s[-1] == s[-2] and s[-1] not in "aeiou":
             return s[:-1]
         return None
 
-    stems: List[str] = []
+    stems: list[str] = []
     if w.endswith("ies") and len(w) > 4:
         stems.append(w[:-3] + "y")
     if w.endswith("ing") and len(w) > 4:
@@ -343,7 +343,7 @@ def _stem_word(word: str) -> str:
     return w
 
 
-def _looks_like_noun_follower(tok: Optional[str], prev1: Optional[str] = None) -> bool:
+def _looks_like_noun_follower(tok: str | None, prev1: str | None = None) -> bool:
     if not tok:
         return False
     if tok in _NON_NOUN_FOLLOWERS or tok in _IRREGULAR_PAST_VERBS:
@@ -369,7 +369,7 @@ def infer_pos_from_context(term: str, context: str = "") -> str:
 
     if ctx:
         matches = list(_TOKEN_RE.finditer(ctx))
-        target_idx: Optional[int] = None
+        target_idx: int | None = None
         term_stem = _stem_word(clean_term)
         for idx, m in enumerate(matches):
             if m.group(0).lower() == clean_term:
@@ -382,9 +382,9 @@ def infer_pos_from_context(term: str, context: str = "") -> str:
                     break
 
         if target_idx is not None:
-            prev1: Optional[str] = None
-            prev2: Optional[str] = None
-            next1: Optional[str] = None
+            prev1: str | None = None
+            prev2: str | None = None
+            next1: str | None = None
 
             if target_idx > 0:
                 gap = ctx[matches[target_idx - 1].end() : matches[target_idx].start()]
@@ -454,9 +454,9 @@ def infer_pos_from_context(term: str, context: str = "") -> str:
     return ""
 
 
-def _extract_content_stems(text: str, excluded: Optional[Set[str]] = None) -> Tuple[Set[str], Set[str]]:
-    words: Set[str] = set()
-    stems: Set[str] = set()
+def _extract_content_stems(text: str, excluded: set[str] | None = None) -> tuple[set[str], set[str]]:
+    words: set[str] = set()
+    stems: set[str] = set()
     excl = excluded or set()
     for m in _CONTENT_WORD_RE.finditer(str(text or "").lower()):
         tok = m.group(0)
@@ -470,7 +470,7 @@ def _extract_content_stems(text: str, excluded: Optional[Set[str]] = None) -> Tu
     return words, stems
 
 
-def score_sense_overlap(sense: Dict[str, Any], inferred_pos: str, context: str, term: str = "") -> int:
+def score_sense_overlap(sense: dict[str, Any], inferred_pos: str, context: str, term: str = "") -> int:
     """Simplified Lesk overlap score: +10 for POS match, +3 per context word overlap."""
     score = 0
     sense_pos = str(sense.get("pos") or "").strip().lower()
@@ -481,7 +481,7 @@ def score_sense_overlap(sense: Dict[str, Any], inferred_pos: str, context: str, 
         return score
 
     clean_t = clean_lookup_term(term).lower()
-    excluded: Set[str] = set()
+    excluded: set[str] = set()
     if clean_t:
         excluded.add(clean_t)
         excluded.add(_stem_word(clean_t))
@@ -548,7 +548,7 @@ def _is_valid_definition(defn: str) -> bool:
     return True
 
 
-def parse_wiktionary_extract(extract: str, word: str) -> Tuple[str, List[Dict[str, Any]]]:
+def parse_wiktionary_extract(extract: str, word: str) -> tuple[str, list[dict[str, Any]]]:
     """Parse Vietnamese Wiktionary plaintext extract into (ipa, senses)."""
     english_text = _extract_english_wiktionary_section(extract)
     if not english_text:
@@ -557,10 +557,10 @@ def parse_wiktionary_extract(extract: str, word: str) -> Tuple[str, List[Dict[st
     ipa_match = re.search(r"IPA(?:[^\n:]*):\s*/([^/\n]+)/", english_text)
     ipa = f"/{ipa_match.group(1).strip()}/" if ipa_match else ""
 
-    senses: List[Dict[str, Any]] = []
+    senses: list[dict[str, Any]] = []
     current_pos = ""
     current_pos_label = ""
-    current_def: Optional[Dict[str, Any]] = None
+    current_def: dict[str, Any] | None = None
     in_skip = False
     clean_w = clean_lookup_term(word).lower()
 
@@ -633,7 +633,7 @@ def parse_wiktionary_extract(extract: str, word: str) -> Tuple[str, List[Dict[st
     return ipa, senses
 
 
-def parse_dictionary_entries(payload: Any) -> Tuple[str, str, List[Dict[str, Any]]]:
+def parse_dictionary_entries(payload: Any) -> tuple[str, str, list[dict[str, Any]]]:
     """Parse Free Dictionary API JSON payload into (ipa, audio_url, senses)."""
     if not isinstance(payload, list) or not payload or not isinstance(payload[0], dict):
         return "", "", []
@@ -660,7 +660,7 @@ def parse_dictionary_entries(payload: Any) -> Tuple[str, str, List[Dict[str, Any
     if audio_url.startswith("//"):
         audio_url = "https:" + audio_url
 
-    senses: List[Dict[str, Any]] = []
+    senses: list[dict[str, Any]] = []
     for meaning in entry.get("meanings") or []:
         if not isinstance(meaning, dict):
             continue
@@ -675,7 +675,7 @@ def parse_dictionary_entries(payload: Any) -> Tuple[str, str, List[Dict[str, Any
             if not defn:
                 continue
             ex = " ".join(str(d.get("example") or "").split()).strip()
-            syns: List[str] = []
+            syns: list[str] = []
             for s in meaning_syns + [str(x).strip() for x in (d.get("synonyms") or []) if str(x).strip()]:
                 if s and s not in syns:
                     syns.append(s)
@@ -696,18 +696,18 @@ def parse_dictionary_entries(payload: Any) -> Tuple[str, str, List[Dict[str, Any
     return ipa, audio_url, senses
 
 
-def _is_stub_sense(sense: Dict[str, Any]) -> bool:
+def _is_stub_sense(sense: dict[str, Any]) -> bool:
     defn = str(sense.get("definition") or sense.get("definitionEn") or sense.get("meaningVi") or "").strip()
     return bool(_STUB_DEF_RE.match(defn))
 
 
-def _all_inflection_stubs(senses: List[Dict[str, Any]]) -> bool:
+def _all_inflection_stubs(senses: list[dict[str, Any]]) -> bool:
     if not senses:
         return False
     return all(_is_stub_sense(s) for s in senses)
 
 
-async def _fetch_wiktionary(term: str) -> Tuple[str, List[Dict[str, Any]], bool]:
+async def _fetch_wiktionary(term: str) -> tuple[str, list[dict[str, Any]], bool]:
     """Return (ipa, senses, transient_error)."""
     url = (
         f"{WIKTIONARY_API_BASE}?action=query&titles={urllib.parse.quote(term, safe='')}"
@@ -734,7 +734,7 @@ async def _fetch_wiktionary(term: str) -> Tuple[str, List[Dict[str, Any]], bool]
         return "", [], True
 
 
-async def _fetch_dictionaryapi(term: str) -> Tuple[str, str, List[Dict[str, Any]], bool]:
+async def _fetch_dictionaryapi(term: str) -> tuple[str, str, list[dict[str, Any]], bool]:
     """Return (ipa, audio_url, senses, transient_error)."""
     url = f"{DICTIONARY_API_BASE}/{urllib.parse.quote(term, safe='')}"
     try:
@@ -749,7 +749,7 @@ async def _fetch_dictionaryapi(term: str) -> Tuple[str, str, List[Dict[str, Any]
         return "", "", [], True
 
 
-async def _translate_gtx(text: str) -> Tuple[str, bool]:
+async def _translate_gtx(text: str) -> tuple[str, bool]:
     """Translate English text to Vietnamese via keyless Google Translate GTX endpoint."""
     clean = " ".join(str(text or "").split()).strip()
     if not clean:
@@ -775,7 +775,7 @@ async def _translate_gtx(text: str) -> Tuple[str, bool]:
         return "", False
 
 
-async def _translate_context_gtx(term: str, context: str) -> Tuple[str, str, bool]:
+async def _translate_context_gtx(term: str, context: str) -> tuple[str, str, bool]:
     """Context-aware GTX translation using [word] bracket extraction.
     Returns (meaning_vi, example_vi, ok).
     """
@@ -813,7 +813,7 @@ async def _translate_context_gtx(term: str, context: str) -> Tuple[str, str, boo
     return extracted or fallback_vi, example_vi, ok or fb_ok
 
 
-async def _translate_mymemory(text: str) -> Tuple[str, bool]:
+async def _translate_mymemory(text: str) -> tuple[str, bool]:
     """Translate short English text to Vietnamese via free MyMemory API. Returns (text, ok)."""
     clean = " ".join(str(text or "").split()).strip()
     if not clean:
@@ -845,12 +845,12 @@ def _short_gloss_for_translation(defn: str) -> str:
 
 
 def _pick_best_sense(
-    senses: List[Dict[str, Any]],
+    senses: list[dict[str, Any]],
     inferred_pos: str,
     context: str,
     term: str,
-) -> Tuple[Optional[Dict[str, Any]], int]:
-    best: Optional[Dict[str, Any]] = None
+) -> tuple[dict[str, Any] | None, int]:
+    best: dict[str, Any] | None = None
     best_score = -1
     for s in senses:
         sc = score_sense_overlap(s, inferred_pos, context, term=term)
@@ -863,7 +863,7 @@ def _pick_best_sense(
     return best, best_score
 
 
-async def lookup_word_with_context(raw_term: str, context: str = "") -> Dict[str, Any]:
+async def lookup_word_with_context(raw_term: str, context: str = "") -> dict[str, Any]:
     """Perform 0-AI-token context-aware lookup with 2-source Lesk ranking & 404 CMUDict fallback."""
     clean_term = clean_lookup_term(raw_term)
     if not clean_term:
@@ -888,13 +888,13 @@ async def lookup_word_with_context(raw_term: str, context: str = "") -> Dict[str
     # Launch keyless Google GTX context-bracket translation concurrently with dictionary lookups
     gtx_task = asyncio.create_task(_translate_context_gtx(clean_term, clean_context))
 
-    wiki_senses: List[Dict[str, Any]] = []
-    dict_senses: List[Dict[str, Any]] = []
+    wiki_senses: list[dict[str, Any]] = []
+    dict_senses: list[dict[str, Any]] = []
     wiki_ipa = ""
     dict_ipa = ""
     audio_url = ""
     any_transient_err = False
-    first_raw_fallback: Optional[Tuple[List[Dict[str, Any]], List[Dict[str, Any]], str, str, str, str]] = None
+    first_raw_fallback: tuple[list[dict[str, Any]], list[dict[str, Any]], str, str, str, str] | None = None
 
     for cand in candidates:
         (w_ipa, w_senses, w_err), (d_ipa, d_audio, d_senses, d_err) = await asyncio.gather(
@@ -943,7 +943,7 @@ async def lookup_word_with_context(raw_term: str, context: str = "") -> Dict[str
     definition_en = ""
     example = ""
     example_vi = ""
-    synonyms: List[str] = []
+    synonyms: list[str] = []
     pos_tag = inferred_pos or "other"
     pos_label = POS_LABELS.get(pos_tag, "")
     dict_unavailable = not (wiki_senses or dict_senses)
@@ -1031,7 +1031,7 @@ async def lookup_word_with_context(raw_term: str, context: str = "") -> Dict[str
             "example": example,
         }
 
-    result: Dict[str, Any] = {
+    result: dict[str, Any] = {
         "ok": True,
         "mode": "word",
         "term": clean_term,

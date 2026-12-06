@@ -1,11 +1,12 @@
 import json
-from pathlib import Path
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
+from auth import hash_password
 from database import Base
 from models import LibrarySet, User, UserLemmaProgress, WordBankLemma
-from auth import hash_password
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from tools.vocab_pipeline.ingest_sources import compute_overlap_matrix
+from tools.vocab_pipeline.seed_library import seed_library_from_dir
 from tools.vocab_pipeline.validators import (
     contains_banned_trademark,
     contains_cjk,
@@ -14,8 +15,6 @@ from tools.vocab_pipeline.validators import (
     validate_lemma_record,
     validate_library_set,
 )
-from tools.vocab_pipeline.ingest_sources import compute_overlap_matrix
-from tools.vocab_pipeline.seed_library import seed_library_from_dir
 
 
 def test_curated_override_preserves_identity_and_non_content_metadata():
@@ -189,6 +188,7 @@ def test_overlap_matrix_and_idempotent_seed_preserves_srs(tmp_path):
 
 def test_concurrent_seed_serialized_by_schema_lock(tmp_path):
     import threading
+
     from database import schema_initialization_lock
 
     seed_dir = tmp_path / "seed_concurrent"

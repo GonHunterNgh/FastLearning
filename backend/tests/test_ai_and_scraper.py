@@ -1,12 +1,14 @@
-import pytest
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from services.quizlet_scraper import parse_quizlet_html, QuizletScrapeResult
-from services.ai_service import AIService, parse_ai_json_response
+from services.ai_service import parse_ai_json_response
+from services.quizlet_scraper import QuizletScrapeResult, parse_quizlet_html
+
 
 def test_parse_quizlet_json_ld():
     mock_html = """
@@ -93,9 +95,9 @@ def test_parse_ai_json_response():
 
 @pytest.mark.asyncio
 async def test_generate_sense_examples_mock():
-    from main import app
-    from fastapi.testclient import TestClient
     from auth import create_access_token
+    from fastapi.testclient import TestClient
+    from main import app
     client = TestClient(app)
     token = create_access_token({"sub": "1", "username": "scraper_tester", "role": "user"})
     headers = {"Authorization": f"Bearer {token}"}
@@ -119,11 +121,15 @@ async def test_generate_sense_examples_mock():
         assert "vi" in data["examples"][0]
 
 def test_incomplete_cache_guard_and_purge():
-    from main import app
-    from fastapi.testclient import TestClient
-    from services.quizlet_scraper import QuizletScrapeResult, save_cached_quizlet_set, get_cached_quizlet_set
     from database import SessionLocal
+    from fastapi.testclient import TestClient
+    from main import app
     from models import QuizletCache
+    from services.quizlet_scraper import (
+        QuizletScrapeResult,
+        get_cached_quizlet_set,
+        save_cached_quizlet_set,
+    )
 
     client = TestClient(app)
     qid = "999999999"
@@ -177,7 +183,7 @@ def test_incomplete_cache_guard_and_purge():
     assert get_cached_quizlet_set(qid) is None
 
 def test_decompose_definition_and_create_parsed_term():
-    from services.quizlet_scraper import decompose_definition, create_parsed_term
+    from services.quizlet_scraper import create_parsed_term
 
     # Case 1: Standard card with POS, IPA, example
     raw_defn = "một (art) /ə/ hoặc /eɪ/, /ən/ | Ví dụ: A mouse is eating an apple."
@@ -210,7 +216,7 @@ def test_decompose_definition_and_create_parsed_term():
 
 
 def test_parse_quizlet_html_does_not_false_block_valid_next_data_with_turnstile_script():
-    from services.quizlet_scraper import parse_quizlet_html, QuizletBlockedException
+    from services.quizlet_scraper import QuizletBlockedException, parse_quizlet_html
 
     valid_html_with_cf_script = """
     <html>
@@ -251,6 +257,7 @@ def test_scraperapi_rotates_past_http_500_to_next_key(monkeypatch):
     import io
     import urllib.error
     import urllib.request
+
     from services.quizlet_scraper import _fetch_via_scraperapi
 
     calls = []

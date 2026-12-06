@@ -44,7 +44,7 @@ def main():
     seen, words = set(), []
     for st in data.get("sets", []):
         for c in st.get("cards", []) or []:
-            w = clean_for_tts((c.get("term") or ""))
+            w = clean_for_tts(c.get("term") or "")
             if w and len(w) <= 300 and w not in seen:
                 seen.add(w)
                 words.append(w)

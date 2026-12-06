@@ -1,12 +1,11 @@
-from datetime import datetime, timedelta, timezone
-from functools import lru_cache
 import json
+from datetime import UTC, datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import HTTPException
-from sqlalchemy import update
-
 from models import DeletedFolder, DeletedSet, ExtensionImport, Folder, StudySet, User
+from sqlalchemy import update
 
 DEFAULT_SETS = json.loads((Path(__file__).resolve().parents[2] / 'shared/default-study-sets.json').read_text())
 DEMO_IDS = {item['id'] for item in DEFAULT_SETS}
@@ -102,9 +101,9 @@ def import_stats(
     preloaded_cards_by_set=None,
     commit_backfill=True,
 ):
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     local = now.astimezone(timezone(timedelta(hours=7)))
-    start = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    start = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
     end = start + timedelta(days=1)
     imports = db.query(ExtensionImport).filter_by(user_id=user_id).all()
     if not imports:
@@ -158,7 +157,7 @@ def import_stats(
     def in_today(row):
         stamp = row.created_at
         if stamp.tzinfo is None:
-            stamp = stamp.replace(tzinfo=timezone.utc)
+            stamp = stamp.replace(tzinfo=UTC)
         return start <= stamp < end
 
     return {

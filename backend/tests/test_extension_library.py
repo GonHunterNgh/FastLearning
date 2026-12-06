@@ -1,14 +1,13 @@
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, inspect, text
-
 from database import SessionLocal
+from fastapi.testclient import TestClient
 from main import app
 from models import DeletedFolder, DeletedSet, Folder, StudySet
 from routes import extension_routes
+from sqlalchemy import create_engine, inspect, text
 
 
 @pytest.fixture
@@ -118,7 +117,7 @@ def test_stale_web_sync_cannot_erase_extension_card(library):
 
 def test_concurrent_extension_saves_do_not_drop_cards(library):
     from concurrent.futures import ThreadPoolExecutor
-    client, headers, uid = library
+    client, headers, _uid = library
     def save(word):
         return client.post('/api/extension/cards', headers=headers, json={'term': word, 'definition': word}).json()
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -138,11 +137,11 @@ def test_import_stats_use_vietnam_day_boundary(library):
     _, _, uid = library
     with SessionLocal() as db:
         db.add_all([
-            ExtensionImport(user_id=uid, card_id='before', set_id='missing', created_at=datetime(2026, 11, 14, 16, 59, tzinfo=timezone.utc)),
-            ExtensionImport(user_id=uid, card_id='after', set_id='missing', created_at=datetime(2026, 11, 14, 17, 1, tzinfo=timezone.utc)),
+            ExtensionImport(user_id=uid, card_id='before', set_id='missing', created_at=datetime(2026, 11, 14, 16, 59, tzinfo=UTC)),
+            ExtensionImport(user_id=uid, card_id='after', set_id='missing', created_at=datetime(2026, 11, 14, 17, 1, tzinfo=UTC)),
         ])
         db.commit()
-        result = import_stats(db, uid, datetime(2026, 11, 14, 18, tzinfo=timezone.utc))
+        result = import_stats(db, uid, datetime(2026, 11, 14, 18, tzinfo=UTC))
         assert result['date'] == '2026-11-15'
         assert result['todayAdded'] == 1
         assert result['retained'] == 0
@@ -159,7 +158,7 @@ def test_import_stats_only_reads_sets_referenced_by_new_imports(library):
         db.add_all([target, unrelated, ExtensionImport(user_id=uid, card_id='kept', set_id=target.id)])
         db.commit()
 
-        stats = default_library.import_stats(db, uid, datetime(2026, 11, 14, 18, tzinfo=timezone.utc))
+        stats = default_library.import_stats(db, uid, datetime(2026, 11, 14, 18, tzinfo=UTC))
         assert stats['retained'] == 1
 
 
@@ -225,8 +224,8 @@ def test_sync_data_returns_revision_for_corrupt_set_instead_of_409(library):
 
 
 def _capture_study_set_queries(fn):
-    from sqlalchemy import event
     from database import engine
+    from sqlalchemy import event
 
     queries = []
 
@@ -261,7 +260,7 @@ def test_import_stats_backfills_legacy_rows_once_and_skips_second_full_scan(libr
     from services.default_library import import_stats
 
     _, _, uid = library
-    now = datetime(2026, 11, 14, 18, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 14, 18, tzinfo=UTC)
     with SessionLocal() as db:
         db.add_all([
             StudySet(id='legacy-live-set', user_id=uid, title='Live', cards=json.dumps([{'id': 'legacy-live'}])),
@@ -293,7 +292,7 @@ def test_import_stats_with_only_orphaned_backfilled_rows_skips_study_sets_query(
     from services.default_library import import_stats
 
     _, _, uid = library
-    now = datetime(2026, 11, 14, 18, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 14, 18, tzinfo=UTC)
     with SessionLocal() as db:
         db.add_all([
             StudySet(id='other-set', user_id=uid, title='Other', cards='[]'),
@@ -373,7 +372,7 @@ def test_import_stats_skips_reparsing_unchanged_cards_and_updates_on_db_edit(lib
     from services import default_library
 
     _, _, uid = library
-    now = datetime(2026, 11, 14, 18, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 14, 18, tzinfo=UTC)
     with SessionLocal() as db:
         db.add_all([
             StudySet(id='cached-set', user_id=uid, title='Cached', cards=json.dumps([{'id': 'k1'}])),

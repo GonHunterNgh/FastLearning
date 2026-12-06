@@ -1,9 +1,11 @@
 import json
-from datetime import datetime, date, timedelta, timezone
-from typing import Optional, Dict, Any, Union, Set
-from sqlalchemy.orm import Session
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+
+from models import StudySet, UserActivityLog
 from sqlalchemy import func
-from models import UserActivityLog, StudySet
+from sqlalchemy.orm import Session
+
 
 def record_activity(
     db: Session,
@@ -70,9 +72,9 @@ def record_activity(
 def get_user_activity_summary(
     db: Session,
     user_id: int,
-    start_date: Optional[str] = None,
-    end_date: Optional[str] = None
-) -> Dict[str, Any]:
+    start_date: str | None = None,
+    end_date: str | None = None
+) -> dict[str, Any]:
     """Tính tổng chỉ số học tập & tài nguyên của 1 user trong khoảng ngày."""
     query = db.query(
         func.sum(UserActivityLog.cards_studied).label("total_cards_studied"),
@@ -103,7 +105,7 @@ def get_user_activity_summary(
     }
 
 
-def parse_ref_date(reference_date: Optional[Union[str, date, datetime]] = None) -> date:
+def parse_ref_date(reference_date: str | date | datetime | None = None) -> date:
     if reference_date:
         if isinstance(reference_date, str):
             try:
@@ -117,7 +119,7 @@ def parse_ref_date(reference_date: Optional[Union[str, date, datetime]] = None) 
     return datetime.now(timezone(timedelta(hours=7))).date()
 
 
-def compute_streak_from_dates(active_date_objs: Set[date], ref_dt: date) -> int:
+def compute_streak_from_dates(active_date_objs: set[date], ref_dt: date) -> int:
     """Tính chuỗi ngày liên tục từ tập hợp các ngày hoạt động (O(streak) trong RAM, 0 query DB)."""
     if not active_date_objs:
         return 0
@@ -144,7 +146,7 @@ def compute_streak_from_dates(active_date_objs: Set[date], ref_dt: date) -> int:
 def calculate_user_streak(
     db: Session,
     user_id: int,
-    reference_date: Optional[Union[str, date, datetime]] = None
+    reference_date: str | date | datetime | None = None
 ) -> int:
     """
     Tính streak (chuỗi ngày học liên tục) dựa trên:
@@ -152,7 +154,7 @@ def calculate_user_streak(
     2. StudySet cards (lastReviewedDate trong SRS cards)
     """
     ref_dt = parse_ref_date(reference_date)
-    active_date_objs: Set[date] = set()
+    active_date_objs: set[date] = set()
 
     # 1. Đọc từ UserActivityLog
     logs = db.query(UserActivityLog.activity_date).filter(

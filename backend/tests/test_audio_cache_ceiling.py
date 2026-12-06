@@ -1,5 +1,4 @@
 import base64
-import json
 import os
 import sys
 import time
@@ -18,8 +17,6 @@ from main import app
 from services.audio_serve import (
     _dir_hash,
     admit_and_write_audio,
-    get_audio_cache_stats,
-    is_audio_cache_full,
     maybe_trigger_audio_cache_alert,
 )
 from services.tts_service import TTSService

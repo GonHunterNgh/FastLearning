@@ -1,13 +1,12 @@
-import os
-import html
-import smtplib
 import asyncio
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
-from datetime import datetime, timezone, timedelta
-
+import html
 import json
+import os
+import smtplib
 import urllib.request
+from datetime import datetime, timedelta, timezone
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 
 MAIL_HOST = os.getenv("MAIL_HOST", "smtp-relay.brevo.com")
 MAIL_PORT = int(os.getenv("MAIL_PORT", "587"))
@@ -64,9 +63,8 @@ def send_via_brevo_api(api_key: str, mail_from: str, mail_from_name: str, admin_
     with urllib.request.urlopen(req, timeout=10) as resp:
         return resp.status in (200, 201)
 
-from auth import create_approval_token
 
-def send_new_user_notification_sync(username: str, full_name: str, created_at: datetime = None, user_id: int = None):
+def send_new_user_notification_sync(username: str, full_name: str, created_at: datetime | None = None, user_id: int | None = None):
     """
     Gửi email thông báo tới Admin khi có thành viên mới đăng ký tài khoản.
     Tự động ưu tiên Resend API hoặc Brevo REST API (Port 443), fallback sang SMTP Relay.
@@ -241,7 +239,7 @@ Email này được gửi tự động từ hệ thống QuizFast."""
         print(f"❌ [Email] Lỗi khi gửi email qua Brevo SMTP: {e}. Lưu ý: Render Free Tier chặn cổng SMTP (587). Khuyên dùng BREVO_API_KEY (xkeysib-...) gửi qua HTTPS cổng 443.")
         return False
 
-def send_password_reset_request_notification_sync(username: str, full_name: str, created_at: datetime = None):
+def send_password_reset_request_notification_sync(username: str, full_name: str, created_at: datetime | None = None):
     """
     Gửi email thông báo tới Admin khi học viên gửi yêu cầu cấp lại mật khẩu.
     """
@@ -379,11 +377,11 @@ Hướng dẫn xử lý: Đăng nhập tài khoản admin trên web, vào mục 
         print(f"❌ [Email] Lỗi khi gửi thông báo quên mật khẩu qua SMTP: {e}")
         return False
 
-async def send_new_user_notification(username: str, full_name: str, created_at: datetime = None, user_id: int = None):
+async def send_new_user_notification(username: str, full_name: str, created_at: datetime | None = None, user_id: int | None = None):
     """Bọc bất đồng bộ để chạy trong background task không làm nghẽn request đăng ký."""
     return await asyncio.to_thread(send_new_user_notification_sync, username, full_name, created_at, user_id)
 
-async def send_password_reset_request_notification(username: str, full_name: str, created_at: datetime = None):
+async def send_password_reset_request_notification(username: str, full_name: str, created_at: datetime | None = None):
     """Bọc bất đồng bộ để chạy trong background task không làm nghẽn request quên mật khẩu."""
     return await asyncio.to_thread(send_password_reset_request_notification_sync, username, full_name, created_at)
 

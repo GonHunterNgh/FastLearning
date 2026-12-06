@@ -1,9 +1,8 @@
-import pytest
+import models
+from auth import _revoked_tokens, decode_access_token, hash_password
+from database import SessionLocal
 from fastapi.testclient import TestClient
 from main import app
-from database import SessionLocal
-import models
-from auth import decode_access_token, is_token_revoked, _revoked_tokens, hash_password
 
 client = TestClient(app)
 

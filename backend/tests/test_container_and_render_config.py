@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -125,7 +126,7 @@ def test_runtime_paths_align_with_dockerfile():
 
     # Inside container base_dir is /app/backend, base_dir.parent is /app
     # Default AUDIO_CACHE_DIR is /app/cache/audio
-    expected_default_relative = base_dir.parent / "cache" / "audio"
+    base_dir.parent / "cache" / "audio"
     assert AUDIO_CACHE_DIR.name == "audio"
     assert AUDIO_CACHE_DIR.parent.name == "cache"
 

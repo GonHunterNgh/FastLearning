@@ -1,22 +1,17 @@
 """Built-in Vocabulary Library & Cross-Set Lemma SRS API Routes."""
 
-from collections import defaultdict
-from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import re
 import uuid
-from typing import Any, Dict, List, Optional, Literal
-
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field, StrictInt, field_validator
-from sqlalchemy import func, or_
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from collections import defaultdict
+from datetime import datetime, timedelta
+from typing import Any, Literal
 
 import config
 from auth import get_admin_user, get_current_approved_user, get_optional_user
 from database import get_db
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from models import (
     Folder,
     LibraryProgressOp,
@@ -31,7 +26,13 @@ from models import (
     WordBankLemma,
     utcnow,
 )
-from services.ipu_srs import add_days, calculate_next_review_ipu, to_camel_srs, vn_today_str
+from pydantic import BaseModel, Field, StrictInt, field_validator
+from services.ipu_srs import (
+    add_days,
+    calculate_next_review_ipu,
+    to_camel_srs,
+    vn_today_str,
+)
 from services.library_taxonomy import (
     ATTRIBUTION_SOURCES,
     ESSENTIAL_1000_TOPICS,
@@ -40,6 +41,9 @@ from services.library_taxonomy import (
     TOEIC_UNITS,
     TRACK_META,
 )
+from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/library", tags=["Library"])
 
@@ -55,7 +59,7 @@ def _require_library_enabled() -> None:
         raise HTTPException(status_code=503, detail="Thư viện từ vựng hiện đang tạm tắt.")
 
 
-def _parse_json_list(raw: Optional[str]) -> List[Any]:
+def _parse_json_list(raw: str | None) -> list[Any]:
     if not raw:
         return []
     try:
@@ -65,7 +69,7 @@ def _parse_json_list(raw: Optional[str]) -> List[Any]:
         return []
 
 
-def _parse_json_dict(raw: Optional[str]) -> Dict[str, Any]:
+def _parse_json_dict(raw: str | None) -> dict[str, Any]:
     if not raw:
         return {}
     try:
@@ -78,13 +82,13 @@ def _parse_json_dict(raw: Optional[str]) -> Dict[str, Any]:
 def _hydrate_card(
     lemma: WordBankLemma,
     *,
-    progress_row: Optional[UserLemmaProgress],
+    progress_row: UserLemmaProgress | None,
     is_starred: bool,
     today_str: str,
     include_srs: bool = True,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     term = f"{lemma.word} ({lemma.pos})" if lemma.pos else lemma.word
-    card: Dict[str, Any] = {
+    card: dict[str, Any] = {
         "id": f"lib:{lemma.lemma_id}",
         "lemmaId": lemma.lemma_id,
         "word": lemma.word,
@@ -116,9 +120,9 @@ def _hydrate_card(
 def _compute_user_set_stats(
     db: Session,
     user_id: int,
-    set_ids: List[str],
+    set_ids: list[str],
     today_str: str,
-) -> Dict[str, Dict[str, int]]:
+) -> dict[str, dict[str, int]]:
     if not set_ids:
         return {}
     rows = (
@@ -137,7 +141,7 @@ def _compute_user_set_stats(
         .filter(LibrarySetItem.set_id.in_(set_ids))
         .all()
     )
-    stats: Dict[str, Dict[str, int]] = {}
+    stats: dict[str, dict[str, int]] = {}
     for set_id, stage, state, due_date, last_reviewed in rows:
         entry = stats.setdefault(set_id, {"learnedCount": 0, "masteredCount": 0, "reviewDueCount": 0})
         st_num = int(stage or 0)
@@ -153,7 +157,7 @@ def _compute_user_set_stats(
 @router.get("/manifest")
 def get_library_manifest(
     request: Request,
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     _require_library_enabled()
@@ -161,14 +165,14 @@ def get_library_manifest(
 
     published_sets = (
         db.query(LibrarySet)
-        .filter(LibrarySet.is_published == True)  # noqa: E712
+        .filter(LibrarySet.is_published == True)
         .order_by(LibrarySet.track.asc(), LibrarySet.order_index.asc(), LibrarySet.id.asc())
         .all()
     )
 
-    enrolled_map: Dict[str, UserLibraryEnrollment] = {}
-    stats_by_set: Dict[str, Dict[str, int]] = {}
-    starred_lemma_ids: List[str] = []
+    enrolled_map: dict[str, UserLibraryEnrollment] = {}
+    stats_by_set: dict[str, dict[str, int]] = {}
+    starred_lemma_ids: list[str] = []
     user_summary = {"totalLearnedLemmas": 0, "totalMasteredLemmas": 0}
 
     if current_user is not None:
@@ -200,7 +204,7 @@ def get_library_manifest(
             or 0
         )
 
-    track_counts: Dict[str, int] = defaultdict(int)
+    track_counts: dict[str, int] = defaultdict(int)
     serialized_sets = []
     for s in published_sets:
         track_counts[s.track] += 1
@@ -244,7 +248,7 @@ def get_library_manifest(
     )
 
     essential_set_ids = [s.id for s in published_sets if s.track == "essential_1000"]
-    topic_counts: Dict[str, int] = defaultdict(int)
+    topic_counts: dict[str, int] = defaultdict(int)
     if essential_set_ids:
         ess_lemma_ids = [
             r[0]
@@ -294,13 +298,13 @@ def get_library_manifest(
 @router.get("/sets/{set_id}")
 def get_library_set_detail(
     set_id: str,
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     _require_library_enabled()
     lib_set = (
         db.query(LibrarySet)
-        .filter(LibrarySet.id == set_id, LibrarySet.is_published == True)  # noqa: E712
+        .filter(LibrarySet.id == set_id, LibrarySet.is_published == True)
         .first()
     )
     if not lib_set:
@@ -319,9 +323,9 @@ def get_library_set_detail(
     selected_rows = rows[:GUEST_PREVIEW_LIMIT] if is_guest else rows
     today_str = vn_today_str()
 
-    progress_by_lemma: Dict[str, UserLemmaProgress] = {}
+    progress_by_lemma: dict[str, UserLemmaProgress] = {}
     starred_ids: set[str] = set()
-    enrollment: Optional[UserLibraryEnrollment] = None
+    enrollment: UserLibraryEnrollment | None = None
 
     if not is_guest:
         lemma_ids = [lemma.lemma_id for _, lemma in selected_rows]
@@ -381,7 +385,7 @@ def get_library_set_detail(
 def get_essential_topic_view(
     track: str = Query("essential_1000"),
     topic: str = Query(..., min_length=1, max_length=80),
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     """Dynamic topic view over lemmas in a track (e.g. 16 topics inside 1000 Essential)."""
@@ -392,7 +396,7 @@ def get_essential_topic_view(
     set_ids = [
         r[0]
         for r in db.query(LibrarySet.id)
-        .filter(LibrarySet.track == track, LibrarySet.is_published == True)  # noqa: E712
+        .filter(LibrarySet.track == track, LibrarySet.is_published == True)
         .all()
     ]
     if not set_ids:
@@ -421,7 +425,7 @@ def get_essential_topic_view(
     total_cards = len(matched)
     selected = matched[:GUEST_PREVIEW_LIMIT] if is_guest else matched
 
-    progress_by_lemma: Dict[str, UserLemmaProgress] = {}
+    progress_by_lemma: dict[str, UserLemmaProgress] = {}
     starred_ids: set[str] = set()
     if not is_guest and selected:
         sel_ids = [lm.lemma_id for lm in selected]
@@ -477,15 +481,15 @@ def _escape_like(val: str) -> str:
 @router.get("/search")
 def search_library(
     q: str = Query("", max_length=100),
-    track: Optional[str] = Query(None, max_length=40),
-    topic: Optional[str] = Query(None, max_length=80),
+    track: str | None = Query(None, max_length=40),
+    topic: str | None = Query(None, max_length=80),
     limit: int = Query(40, ge=1, le=100),
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     _require_library_enabled()
     query_str = q.strip()
-    sets_q = db.query(LibrarySet).filter(LibrarySet.is_published == True)  # noqa: E712
+    sets_q = db.query(LibrarySet).filter(LibrarySet.is_published == True)
     if track:
         sets_q = sets_q.filter(LibrarySet.track == track)
     if topic:
@@ -523,7 +527,7 @@ def search_library(
                 .join(LibrarySet, LibrarySet.id == LibrarySetItem.set_id)
                 .filter(
                     LibrarySetItem.lemma_id == WordBankLemma.lemma_id,
-                    LibrarySet.is_published == True,  # noqa: E712
+                    LibrarySet.is_published == True,
                 )
             )
             if track:
@@ -537,14 +541,14 @@ def search_library(
             .all()
         )
         lemma_ids = [lm.lemma_id for lm in lemmas]
-        sets_by_lemma: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        sets_by_lemma: dict[str, list[dict[str, Any]]] = defaultdict(list)
         if lemma_ids:
             link_q = (
                 db.query(LibrarySetItem.lemma_id, LibrarySet)
                 .join(LibrarySet, LibrarySet.id == LibrarySetItem.set_id)
                 .filter(
                     LibrarySetItem.lemma_id.in_(lemma_ids),
-                    LibrarySet.is_published == True,  # noqa: E712
+                    LibrarySet.is_published == True,
                 )
             )
             if track:
@@ -598,21 +602,21 @@ def search_library(
 
 
 class EnrollUpdateRequest(BaseModel):
-    folder_id: Optional[str] = None
-    last_position: Optional[int] = Field(default=None, ge=0)
+    folder_id: str | None = None
+    last_position: int | None = Field(default=None, ge=0)
 
 
 @router.post("/enroll/{set_id}")
 def enroll_library_set(
     set_id: str,
-    payload: Optional[EnrollUpdateRequest] = None,
+    payload: EnrollUpdateRequest | None = None,
     current_user: User = Depends(get_current_approved_user),
     db: Session = Depends(get_db),
 ):
     _require_library_enabled()
     lib_set = (
         db.query(LibrarySet)
-        .filter(LibrarySet.id == set_id, LibrarySet.is_published == True)  # noqa: E712
+        .filter(LibrarySet.id == set_id, LibrarySet.is_published == True)
         .first()
     )
     if not lib_set:
@@ -704,10 +708,10 @@ class LemmaProgressOpIn(BaseModel):
 
 
 class LemmaProgressDeltaRequest(BaseModel):
-    ops: List[LemmaProgressOpIn] = Field(default_factory=list)
-    set_id: Optional[str] = None
-    last_position: Optional[int] = Field(default=None, ge=0)
-    set_positions: Optional[Dict[str, Optional[int]]] = None
+    ops: list[LemmaProgressOpIn] = Field(default_factory=list)
+    set_id: str | None = None
+    last_position: int | None = Field(default=None, ge=0)
+    set_positions: dict[str, int | None] | None = None
 
 
 @router.post("/progress/delta")
@@ -744,8 +748,8 @@ def sync_lemma_progress_delta(
             .all()
         }
 
-    acked_op_ids: List[str] = []
-    dropped_stale_op_ids: List[str] = []
+    acked_op_ids: list[str] = []
+    dropped_stale_op_ids: list[str] = []
     seen_in_batch: set[str] = set()
     pending_ops = []
 
@@ -782,7 +786,7 @@ def sync_lemma_progress_delta(
             .all()
         }
 
-    progress_rows: Dict[str, UserLemmaProgress] = {}
+    progress_rows: dict[str, UserLemmaProgress] = {}
     if valid_lemmas:
         for row in (
             db.query(UserLemmaProgress)
@@ -794,7 +798,7 @@ def sync_lemma_progress_delta(
         ):
             progress_rows[row.lemma_id] = row
 
-    updated_progress: Dict[str, Dict[str, Any]] = {}
+    updated_progress: dict[str, dict[str, Any]] = {}
     for effective_date, _, client_op_id, op in pending_ops:
         if op.lemma_id not in valid_lemmas:
             dropped_stale_op_ids.append(client_op_id)
@@ -852,7 +856,7 @@ def sync_lemma_progress_delta(
         acked_op_ids.append(client_op_id)
         updated_progress[op.lemma_id] = to_camel_srs(row, fallback_today=vn_today)
 
-    positions_to_update: Dict[str, Optional[int]] = {}
+    positions_to_update: dict[str, int | None] = {}
     if payload.set_positions:
         for sid, pos_val in payload.set_positions.items():
             if sid:
@@ -892,11 +896,11 @@ class StarToggleRequest(BaseModel):
 
 class PreviousSrsPayload(BaseModel):
     stage: StrictInt = Field(default=0, ge=0, le=6)
-    state: Optional[Literal["new", "learning", "mastered"]] = None
-    dueDate: Optional[str] = None
-    firstStudiedDate: Optional[str] = None
-    lastAdvancedDate: Optional[str] = None
-    lastReviewedDate: Optional[str] = None
+    state: Literal["new", "learning", "mastered"] | None = None
+    dueDate: str | None = None
+    firstStudiedDate: str | None = None
+    lastAdvancedDate: str | None = None
+    lastReviewedDate: str | None = None
 
     @field_validator("dueDate", "firstStudiedDate", "lastAdvancedDate", "lastReviewedDate")
     @classmethod
@@ -913,8 +917,8 @@ class PreviousSrsPayload(BaseModel):
 
 
 class RevertLemmaProgressRequest(BaseModel):
-    previous_srs: Optional[PreviousSrsPayload] = None
-    client_op_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    previous_srs: PreviousSrsPayload | None = None
+    client_op_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 def _current_revert_srs(db: Session, current_user: User, lemma_id: str, now: datetime):
@@ -1030,7 +1034,7 @@ def toggle_lemma_star(
 @router.post("/sets/{set_id}/fork")
 def fork_library_set_to_personal(
     set_id: str,
-    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(get_current_approved_user),
     db: Session = Depends(get_db),
 ):
@@ -1038,7 +1042,7 @@ def fork_library_set_to_personal(
     _require_library_enabled()
     lib_set = (
         db.query(LibrarySet)
-        .filter(LibrarySet.id == set_id, LibrarySet.is_published == True)  # noqa: E712
+        .filter(LibrarySet.id == set_id, LibrarySet.is_published == True)
         .first()
     )
     if not lib_set:
@@ -1052,7 +1056,7 @@ def fork_library_set_to_personal(
 
     if idem_clean:
         fork_digest = hashlib.sha256(
-            f"{current_user.id}:{set_id}:{idem_clean}".encode("utf-8")
+            f"{current_user.id}:{set_id}:{idem_clean}".encode()
         ).hexdigest()[:16]
         new_set_id = f"set-fork-{fork_digest}"
     else:
@@ -1200,14 +1204,14 @@ def admin_list_review_queue(
 
 
 class AdminLemmaPatchRequest(BaseModel):
-    ipa: Optional[str] = Field(default=None, max_length=120)
-    meaning_en: Optional[str] = None
-    meaning_vi: Optional[str] = None
-    short_meaning_vi: Optional[str] = Field(default=None, max_length=80)
-    example_en: Optional[str] = None
-    example_vi: Optional[str] = None
-    cefr: Optional[str] = Field(default=None, max_length=10)
-    status: Optional[str] = Field(default=None, pattern="^(draft|needs_review|published)$")
+    ipa: str | None = Field(default=None, max_length=120)
+    meaning_en: str | None = None
+    meaning_vi: str | None = None
+    short_meaning_vi: str | None = Field(default=None, max_length=80)
+    example_en: str | None = None
+    example_vi: str | None = None
+    cefr: str | None = Field(default=None, max_length=10)
+    status: str | None = Field(default=None, pattern="^(draft|needs_review|published)$")
 
 
 @router.patch("/admin/lemmas/{lemma_id}")

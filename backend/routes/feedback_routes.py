@@ -1,23 +1,24 @@
 import html
 import json
-from typing import Optional, Dict, Any, List
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from typing import Any
+
+from auth import get_admin_user, get_optional_user
+from database import get_db
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from middleware.rate_limiter import rate_limit
+from models import Feedback, User
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, joinedload
-from database import get_db
-from models import User, Feedback
-from auth import get_admin_user, get_optional_user
-from middleware.rate_limiter import rate_limit
 
 router = APIRouter(prefix="/api", tags=["Feedback"])
 
 class CreateFeedbackRequest(BaseModel):
     feedback_type: str = Field("card_error", max_length=50) # "pronunciation" | "definition" | "system_error" | "general"
-    card_id: Optional[str] = Field(None, max_length=100)
-    card_term: Optional[str] = Field(None, max_length=255)
-    set_title: Optional[str] = Field(None, max_length=255)
+    card_id: str | None = Field(None, max_length=100)
+    card_term: str | None = Field(None, max_length=255)
+    set_title: str | None = Field(None, max_length=255)
     message: str = Field(..., min_length=1, max_length=2000)
-    context_info: Optional[Dict[str, Any]] = Field(default_factory=dict)
+    context_info: dict[str, Any] | None = Field(default_factory=dict)
 
 class UpdateFeedbackStatusRequest(BaseModel):
     status: str = Field("resolved", max_length=20) # "open" | "resolved"
@@ -27,7 +28,7 @@ class UpdateFeedbackStatusRequest(BaseModel):
 def submit_feedback(
     req: CreateFeedbackRequest,
     request: Request,
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     raw_message = req.message.strip()
@@ -69,7 +70,7 @@ def submit_feedback(
 
 @router.get("/admin/feedbacks")
 def get_all_feedbacks(
-    status_filter: Optional[str] = None, # 'open' | 'resolved' | None (all)
+    status_filter: str | None = None, # 'open' | 'resolved' | None (all)
     admin: User = Depends(get_admin_user),
     db: Session = Depends(get_db),
 ):

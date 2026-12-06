@@ -1,7 +1,7 @@
 import time
 
-from playwright.sync_api import sync_playwright
 from helpers_seed import seed_help_seen
+from playwright.sync_api import sync_playwright
 
 
 def test_terms_list_window_and_load_more():

@@ -1,8 +1,8 @@
-from pathlib import Path
 import os
-import pytest
-from playwright.sync_api import sync_playwright
+from pathlib import Path
+
 from helpers_seed import seed_help_seen, seed_help_seen_now
+from playwright.sync_api import sync_playwright
 
 ARTIFACT_DIR = Path(__file__).resolve().parent.parent.parent / 'reports' / 'artifacts'
 

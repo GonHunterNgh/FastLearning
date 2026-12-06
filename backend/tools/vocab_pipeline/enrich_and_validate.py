@@ -11,10 +11,10 @@ interrupted runs resume with zero wasted work.
 
 import asyncio
 import json
-from pathlib import Path
 import re
 import sys
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -36,8 +36,8 @@ SEED_DIR = BACKEND_DIR / "data" / "library_seed"
 _VALID_ESSENTIAL_TOPIC_IDS = [t["id"] for t in ESSENTIAL_1000_TOPICS]
 
 
-def load_enriched_cache(path: Path = ENRICHED_CACHE_PATH) -> Dict[str, Dict[str, Any]]:
-    cache: Dict[str, Dict[str, Any]] = {}
+def load_enriched_cache(path: Path = ENRICHED_CACHE_PATH) -> dict[str, dict[str, Any]]:
+    cache: dict[str, dict[str, Any]] = {}
     if not path.exists():
         return cache
     with path.open("r", encoding="utf-8") as f:
@@ -55,14 +55,14 @@ def load_enriched_cache(path: Path = ENRICHED_CACHE_PATH) -> Dict[str, Dict[str,
     return cache
 
 
-def append_enriched_cache(records: List[Dict[str, Any]], path: Path = ENRICHED_CACHE_PATH) -> None:
+def append_enriched_cache(records: list[dict[str, Any]], path: Path = ENRICHED_CACHE_PATH) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
         for rec in records:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
 
-def extract_json_array(raw_text: str) -> List[Dict[str, Any]]:
+def extract_json_array(raw_text: str) -> list[dict[str, Any]]:
     text = str(raw_text or "").strip()
     fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", text, re.IGNORECASE)
     if fence:
@@ -78,7 +78,7 @@ def extract_json_array(raw_text: str) -> List[Dict[str, Any]]:
         return []
 
 
-def build_batch_prompt(items: List[Dict[str, Any]], include_essential_topic: bool = False) -> str:
+def build_batch_prompt(items: list[dict[str, Any]], include_essential_topic: bool = False) -> str:
     topic_note = ""
     if include_essential_topic:
         topic_note = (
@@ -109,9 +109,9 @@ def build_batch_prompt(items: List[Dict[str, Any]], include_essential_topic: boo
 
 
 async def enrich_batch_via_llm_router(
-    items: List[Dict[str, Any]],
+    items: list[dict[str, Any]],
     include_essential_topic: bool = False,
-) -> Dict[str, Dict[str, Any]]:
+) -> dict[str, dict[str, Any]]:
     import config
     from services.llm_router import llm_router
 
@@ -134,7 +134,7 @@ async def enrich_batch_via_llm_router(
     if not content:
         return {}
     parsed = extract_json_array(content)
-    out: Dict[str, Dict[str, Any]] = {}
+    out: dict[str, dict[str, Any]] = {}
     for row in parsed:
         lid = str(row.get("lemma_id") or "").strip()
         if not lid:
@@ -145,9 +145,10 @@ async def enrich_batch_via_llm_router(
     return out
 
 
-async def _gtx_translate_lines(lines: List[str]) -> List[str]:
+async def _gtx_translate_lines(lines: list[str]) -> list[str]:
     """Fast batched Google Translate gtx fallback for multiple short lines."""
     import urllib.parse
+
     import httpx
 
     if not lines:
@@ -173,13 +174,13 @@ async def _gtx_translate_lines(lines: List[str]) -> List[str]:
 
 
 async def enrich_items_batch_fallback(
-    items: List[Dict[str, Any]],
+    items: list[dict[str, Any]],
     include_essential_topic: bool = False,
-) -> Dict[str, Dict[str, Any]]:
+) -> dict[str, dict[str, Any]]:
     """Tier-B batched deterministic + gtx translation fallback (zero stall on LLM limits)."""
-    prepared: List[Dict[str, Any]] = []
-    meanings_en: List[str] = []
-    examples_en: List[str] = []
+    prepared: list[dict[str, Any]] = []
+    meanings_en: list[str] = []
+    examples_en: list[str] = []
 
     for item in items:
         word = item["word"]
@@ -208,7 +209,7 @@ async def enrich_items_batch_fallback(
         _gtx_translate_lines(examples_en),
     )
 
-    out: Dict[str, Dict[str, Any]] = {}
+    out: dict[str, dict[str, Any]] = {}
     for idx, p in enumerate(prepared):
         item = p["item"]
         word = p["word"]
@@ -284,9 +285,9 @@ def build_clean_example_en(word: str, pos: str, wa_example: str = "") -> str:
 
 
 async def enrich_item_fallback(
-    item: Dict[str, Any],
+    item: dict[str, Any],
     include_essential_topic: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Tier-B deterministic + fast translation fallback when batched LLM skips an item."""
     from services.llm_router import llm_router
 
@@ -334,9 +335,9 @@ async def enrich_item_fallback(
 
 
 def finalize_lemma_record(
-    base_item: Dict[str, Any],
-    enriched: Dict[str, Any],
-) -> Dict[str, Any]:
+    base_item: dict[str, Any],
+    enriched: dict[str, Any],
+) -> dict[str, Any]:
     word = str(base_item["word"]).strip().lower()
     pos = normalize_pos(base_item.get("pos") or "n")
     lemma_id = base_item.get("lemma_id") or make_lemma_id(word, pos)

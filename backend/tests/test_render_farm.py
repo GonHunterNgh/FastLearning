@@ -1,27 +1,24 @@
 import base64
-import os
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import pytest
-from fastapi.testclient import TestClient
-
 import config
+import models
+import pytest
 from auth import create_access_token, hash_password
 from database import Base, SessionLocal, engine
-import models
+from fastapi.testclient import TestClient
 from main import app
 from services.audio_serve import disk_path
 from services.render_queue import (
+    cache_key_for,
     clean_for_tts,
-    extract_tts_texts,
-    parse_card_term,
     enqueue_texts,
     enqueue_words,
-    cache_key_for,
+    extract_tts_texts,
     recover_stale_jobs,
 )
 
@@ -207,7 +204,7 @@ def test_stale_processing_job_recovery_and_fail_endpoint(admin_user):
     try:
         db.query(models.RenderJob).filter(models.RenderJob.cache_key.in_([stale_key, degen_key])).delete()
         db.commit()
-        old_time = datetime.now(timezone.utc) - timedelta(minutes=10)
+        old_time = datetime.now(UTC) - timedelta(minutes=10)
         db.add(models.RenderJob(
             cache_key=stale_key,
             text="staleword",
@@ -222,7 +219,7 @@ def test_stale_processing_job_recovery_and_fail_endpoint(admin_user):
             voice="local-nu-anh-nhe",
             status="processing",
             attempts=1,
-            updated_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(UTC),
         ))
         db.commit()
 
@@ -248,9 +245,9 @@ def test_stale_processing_job_recovery_and_fail_endpoint(admin_user):
 
 def test_audio_cache_is_never_evicted_when_saving_a_new_entry(tmp_path, monkeypatch):
     import config
+    from services.render_queue import save_audio
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
-    from services.render_queue import save_audio
 
     monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
     test_engine = create_engine("sqlite:///:memory:")
@@ -261,7 +258,7 @@ def test_audio_cache_is_never_evicted_when_saving_a_new_entry(tmp_path, monkeypa
 
     try:
         with Session(test_engine) as db:
-            base_time = datetime.now(timezone.utc) - timedelta(days=10)
+            base_time = datetime.now(UTC) - timedelta(days=10)
             db.add_all([
                 models.AudioCache(
                     cache_key=key,
@@ -310,7 +307,7 @@ def test_render_endpoints_auth_guard(auth_user):
 
 def test_local_voice_job_not_marked_done_when_only_fallback_sonia_exists(admin_user, tmp_path, monkeypatch):
     import config
-    from services.render_queue import enqueue_texts, AZURE_FALLBACK_VOICE, cache_key_for
+    from services.render_queue import AZURE_FALLBACK_VOICE, cache_key_for
     monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
 
     db = _db()

@@ -1,10 +1,11 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
-from datetime import datetime, timedelta, timezone
+from auth import create_access_token, hash_password
+from database import Base, SessionLocal, engine
 from fastapi.testclient import TestClient
 from main import app
-from database import SessionLocal, Base, engine
-from models import User, StudySchedule
-from auth import create_access_token, hash_password
+from models import StudySchedule, User
 
 client = TestClient(app)
 
@@ -90,7 +91,7 @@ def test_admin_mock_seed_and_crud():
     assert del_resp.status_code == 200
 
     # 2. Seed mock 7-day schedule
-    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today_str = datetime.now(UTC).strftime("%Y-%m-%d")
     seed_resp = client.post(f"/api/admin/schedules/mock-seed?base_date={today_str}", headers=headers)
     assert seed_resp.status_code == 200
     data = seed_resp.json()
@@ -126,7 +127,7 @@ def test_student_class_isolation_and_time_travel():
     """Học viên Lớp A chỉ thấy lịch của Lớp A và ALL; hỗ trợ Time-Travel query param date"""
     token_a = get_token("student_a_sched")
     token_b = get_token("student_b_sched")
-    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today_str = datetime.now(UTC).strftime("%Y-%m-%d")
 
     # Lớp A hôm nay
     resp_a = client.get(f"/api/schedules/today?date={today_str}", headers={"Authorization": f"Bearer {token_a}"})
@@ -148,7 +149,7 @@ def test_student_class_isolation_and_time_travel():
         assert s["class_name"] != "Lớp A"
 
     # Time-travel sang Ngày mai (+1 day)
-    tomorrow_str = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%d")
+    tomorrow_str = (datetime.now(UTC) + timedelta(days=1)).strftime("%Y-%m-%d")
     resp_tomorrow = client.get(f"/api/schedules/today?date={tomorrow_str}", headers={"Authorization": f"Bearer {token_a}"})
     assert resp_tomorrow.status_code == 200
     scheds_tomorrow = resp_tomorrow.json()
@@ -158,6 +159,7 @@ def test_student_class_isolation_and_time_travel():
 
 def test_schedule_push_opens_owned_set_after_sharing_removal(monkeypatch):
     from urllib.parse import parse_qs, urlsplit
+
     from models import PushSubscription
     from routes import push_routes
 

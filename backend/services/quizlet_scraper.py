@@ -1,18 +1,20 @@
+import asyncio
+import html
+import ipaddress
+import json
+import logging
 import os
 import re
-import json
-import html
-import logging
-import urllib.request
-import urllib.parse
-import ipaddress
-import asyncio
 import threading
-from pathlib import Path
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass, field
-from typing import List, Dict, Any, Optional
+from pathlib import Path
+from typing import Any
+
 from dotenv import load_dotenv
 from sqlalchemy.exc import IntegrityError
+
 load_dotenv(dotenv_path=Path(__file__).resolve().parent.parent / ".env")
 from services.phonetics_service import get_word_ipa
 
@@ -75,8 +77,8 @@ def validate_quizlet_url(url: str) -> str:
 @dataclass
 class QuizletScrapeResult:
     title: str
-    terms: List[Dict[str, str]] = field(default_factory=list)
-    total_declared: Optional[int] = None
+    terms: list[dict[str, str]] = field(default_factory=list)
+    total_declared: int | None = None
 
     @property
     def count(self) -> int:
@@ -88,7 +90,6 @@ class QuizletScrapeResult:
 
 class QuizletBlockedException(Exception):
     """Raised when Quizlet blocks automated requests with Cloudflare or 403"""
-    pass
 
 def clean_chinese_text(text: str) -> str:
     """
@@ -283,7 +284,7 @@ def decompose_definition(defn: str, term: str = "") -> dict:
         "example_vi": ex_vi
     }
 
-def create_parsed_term(raw_word: str, raw_defn: str) -> Optional[dict]:
+def create_parsed_term(raw_word: str, raw_defn: str) -> dict | None:
     if not raw_word or not raw_defn:
         return None
     c_word = clean_chinese_text(str(raw_word).strip())
@@ -313,7 +314,7 @@ def create_parsed_term(raw_word: str, raw_defn: str) -> Optional[dict]:
 
 remove_chinese_characters = clean_chinese_text
 
-def _enrich_terms_with_ipa(terms: List[Dict[str, str]]) -> List[Dict[str, str]]:
+def _enrich_terms_with_ipa(terms: list[dict[str, str]]) -> list[dict[str, str]]:
     for t in terms:
         if not t.get("ipa"):
             t["ipa"] = get_word_ipa(t.get("term", ""))
@@ -333,7 +334,7 @@ _BLOCKED_HTML_MARKERS = (
 
 
 def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
-    terms: List[Dict[str, str]] = []
+    terms: list[dict[str, str]] = []
     title = "Quizlet Study Set"
 
     # Extract title from <title> tag if available
@@ -345,7 +346,7 @@ def parse_quizlet_html(html_str: str) -> QuizletScrapeResult:
         if raw_title:
             title = raw_title.strip()
 
-    total_declared: Optional[int] = None
+    total_declared: int | None = None
 
     # 1. Try __NEXT_DATA__ (primary Quizlet SSR state)
     next_data_match = re.search(
@@ -512,10 +513,10 @@ def _fetch_html_sync(url: str) -> str:
             )
         raise RuntimeError(f"Quizlet trả về mã lỗi HTTP {e.code}")
     except Exception as e:
-        raise RuntimeError(f"Không thể kết nối đến URL Quizlet: {str(e)}")
+        raise RuntimeError(f"Không thể kết nối đến URL Quizlet: {e!s}")
 
-_PLAYWRIGHT_SEMAPHORE: Optional[asyncio.Semaphore] = None
-_PLAYWRIGHT_LOOP: Optional[asyncio.AbstractEventLoop] = None
+_PLAYWRIGHT_SEMAPHORE: asyncio.Semaphore | None = None
+_PLAYWRIGHT_LOOP: asyncio.AbstractEventLoop | None = None
 PLAYWRIGHT_TIMEOUT_SECONDS: float = float(os.getenv("PLAYWRIGHT_TIMEOUT_SECONDS", "15.0"))
 DISABLE_PLAYWRIGHT: bool = os.getenv("DISABLE_PLAYWRIGHT", "0").lower() in ("1", "true", "yes")
 
@@ -531,7 +532,7 @@ def _get_playwright_semaphore() -> asyncio.Semaphore:
         _PLAYWRIGHT_LOOP = current_loop
     return _PLAYWRIGHT_SEMAPHORE
 
-async def _fetch_html_playwright(url: str, timeout: Optional[float] = None) -> str:
+async def _fetch_html_playwright(url: str, timeout: float | None = None) -> str:
     """Fetch Quizlet HTML via headless Chromium with strict concurrency cap (BN1) and zombie cleanup (BN2)."""
     if DISABLE_PLAYWRIGHT:
         raise RuntimeError("Playwright scraper bị vô hiệu hóa trên môi trường cấu hình thấp (DISABLE_PLAYWRIGHT=1).")
@@ -584,7 +585,7 @@ async def _fetch_html_playwright(url: str, timeout: Optional[float] = None) -> s
 SCRAPER_API_TIMEOUT_SECONDS: float = float(os.getenv("SCRAPER_API_TIMEOUT_SECONDS", "65.0"))
 
 
-def get_scraper_api_keys() -> List[str]:
+def get_scraper_api_keys() -> list[str]:
     """Retrieves list of ScraperAPI keys from SCRAPER_API_KEYS or SCRAPER_API_KEY env vars."""
     keys_str = os.getenv("SCRAPER_API_KEYS", "").strip()
     if keys_str:
@@ -592,7 +593,7 @@ def get_scraper_api_keys() -> List[str]:
     single_key = os.getenv("SCRAPER_API_KEY", "").strip()
     return [single_key] if single_key else []
 
-def _fetch_via_scraperapi(url: str, api_keys: Optional[List[str]] = None) -> str:
+def _fetch_via_scraperapi(url: str, api_keys: list[str] | None = None) -> str:
     keys = api_keys if api_keys is not None else get_scraper_api_keys()
     if not keys:
         raise ValueError("Chưa cấu hình SCRAPER_API_KEYS hoặc SCRAPER_API_KEY trong .env")
@@ -601,7 +602,7 @@ def _fetch_via_scraperapi(url: str, api_keys: Optional[List[str]] = None) -> str
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     }
 
-    last_err: Optional[Exception] = None
+    last_err: Exception | None = None
     for idx, key in enumerate(keys):
         try:
             scraper_url = f"https://api.scraperapi.com?api_key={key.strip()}&url={urllib.parse.quote(url, safe='')}"
@@ -634,14 +635,14 @@ def _fetch_via_scraperapi(url: str, api_keys: Optional[List[str]] = None) -> str
 
     raise RuntimeError(f"Tất cả các key ScraperAPI đều thất bại hoặc hết credit: {last_err}")
 
-def extract_quizlet_id(url: str) -> Optional[str]:
+def extract_quizlet_id(url: str) -> str | None:
     match = re.search(r"quizlet\.com/(?:[a-zA-Z]{2}/)?(\d+)", url)
     return match.group(1) if match else None
 
-def get_cached_quizlet_set(quizlet_id: str) -> Optional[QuizletScrapeResult]:
+def get_cached_quizlet_set(quizlet_id: str) -> QuizletScrapeResult | None:
     try:
         from database import SessionLocal
-        from models import QuizletCache, StudySet
+        from models import QuizletCache
         db = SessionLocal()
         try:
             # 1. Check Global QuizletCache table
@@ -658,7 +659,7 @@ def get_cached_quizlet_set(quizlet_id: str) -> Optional[QuizletScrapeResult]:
         print(f"Lỗi khi đọc cache Quizlet: {e}")
     return None
 
-def _update_cached_row_if_allowed(cached, title: str, terms: List[Dict[str, Any]], allow_replace: bool) -> bool:
+def _update_cached_row_if_allowed(cached, title: str, terms: list[dict[str, Any]], allow_replace: bool) -> bool:
     old_count = 0
     try:
         old_count = len(json.loads(cached.terms)) if cached.terms else 0
@@ -723,7 +724,7 @@ def save_cached_quizlet_set(quizlet_id: str, result: QuizletScrapeResult, *, all
         db.close()
 
 async def _persist_scrape_cache(
-    quizlet_id: Optional[str], result: QuizletScrapeResult, force_refetch: bool
+    quizlet_id: str | None, result: QuizletScrapeResult, force_refetch: bool
 ) -> None:
     if not quizlet_id:
         return
@@ -791,7 +792,7 @@ async def scrape_quizlet_url(url: str, force_refetch: bool = False) -> QuizletSc
         )
     if scraper_keys:
         logger.info("[Scraper Fallback] Kích hoạt ScraperAPI fallback với %d keys...", len(scraper_keys))
-        result: Optional[QuizletScrapeResult] = None
+        result: QuizletScrapeResult | None = None
         try:
             html_content = await asyncio.to_thread(_fetch_via_scraperapi, safe_url, scraper_keys)
             result = await asyncio.to_thread(parse_quizlet_html, html_content)
@@ -858,7 +859,7 @@ def normalize_single_card(card: dict) -> tuple[dict, bool]:
     ipa = str(c.get("ipa") or "").strip()
     defn = str(c.get("definition") or "").strip()
     ex = str(c.get("example") or "").strip()
-    ex_vi = str(c.get("example_vi") or "").strip()
+    str(c.get("example_vi") or "").strip()
     pos = c.get("pos")
 
     # 1. Term multiline check
@@ -878,7 +879,7 @@ def normalize_single_card(card: dict) -> tuple[dict, bool]:
     bracket_cand = re.search(r'\[([a-zA-Z0-9ˈˌːθðʃʒŋæɑɔəɛɪʊʌ\s\.\,\-\'\:\/]+)\]', term)
     if bracket_cand and is_valid_ipa_candidate(bracket_cand.group(1)):
         cand_str = bracket_cand.group(1).strip()
-        if not re.match(r'^(?:n|v|adj|adv|prep|conj|pron|phr|noun|verb)$', cand_str, re.I):
+        if not re.match(r'^(?:n|v|adj|adv|prep|conj|pron|phr|noun|verb)$', cand_str, re.IGNORECASE):
             clean_ipa = f"/{cand_str.strip('/')}/"
             if not ipa or ipa == cand_str:
                 c["ipa"] = clean_ipa
@@ -890,7 +891,7 @@ def normalize_single_card(card: dict) -> tuple[dict, bool]:
     curly_cand = re.search(r'\{([a-zA-Z0-9ˈˌːθðʃʒŋæɑɔəɛɪʊʌ\s\.\,\-\'\:\/]+)\}', term)
     if curly_cand and is_valid_ipa_candidate(curly_cand.group(1)):
         cand_str = curly_cand.group(1).strip()
-        if not re.match(r'^(?:n|v|adj|adv|prep|conj|pron|phr|noun|verb)$', cand_str, re.I):
+        if not re.match(r'^(?:n|v|adj|adv|prep|conj|pron|phr|noun|verb)$', cand_str, re.IGNORECASE):
             clean_ipa = f"/{cand_str.strip('/')}/"
             if not ipa or ipa == cand_str:
                 c["ipa"] = clean_ipa
@@ -902,7 +903,7 @@ def normalize_single_card(card: dict) -> tuple[dict, bool]:
     paren_cand = re.search(r'\(([a-zA-Z0-9ˈˌːθðʃʒŋæɑɔəɛɪʊʌ\s\.\,\-\'\:\/]+)\)', term)
     if paren_cand and is_valid_ipa_candidate(paren_cand.group(1)):
         cand_str = paren_cand.group(1).strip()
-        is_pos = bool(re.match(r'^(?:n|v|adj|adv|prep|conj|pron|phr\s*v|idiom|noun|verb|adjective|adverb)$', cand_str, re.I))
+        is_pos = bool(re.match(r'^(?:n|v|adj|adv|prep|conj|pron|phr\s*v|idiom|noun|verb|adjective|adverb)$', cand_str, re.IGNORECASE))
         if not is_pos:
             clean_ipa = f"/{cand_str.strip('/')}/"
             if not ipa or ipa == cand_str:
@@ -915,7 +916,7 @@ def normalize_single_card(card: dict) -> tuple[dict, bool]:
     # Check for POS in term if not set
     if not pos:
         for pattern, tag, label, full in SCRAPER_POS_MAP:
-            m_pos = re.search(pattern, term, re.I)
+            m_pos = re.search(pattern, term, re.IGNORECASE)
             if m_pos:
                 c["pos"] = {"tag": tag, "label": label, "full": full}
                 modified = True
@@ -930,11 +931,7 @@ def normalize_single_card(card: dict) -> tuple[dict, bool]:
             ipa = ""
             modified = True
         else:
-            if ipa.startswith("[") and ipa.endswith("]"):
-                ipa = f"/{ipa[1:-1].strip('/')}/"
-            elif ipa.startswith("{") and ipa.endswith("}"):
-                ipa = f"/{ipa[1:-1].strip('/')}/"
-            elif ipa.startswith("(") and ipa.endswith(")"):
+            if ipa.startswith("[") and ipa.endswith("]") or ipa.startswith("{") and ipa.endswith("}") or ipa.startswith("(") and ipa.endswith(")"):
                 ipa = f"/{ipa[1:-1].strip('/')}/"
 
             if "\n" in ipa or "\r" in ipa:
@@ -1066,10 +1063,11 @@ def normalize_all_cached_and_saved_sets():
     transactions with CAS (QuizletCache) and lock_library_user (StudySet) so concurrent
     requests never suffer lost updates or 409 conflicts.
     """
-    from sqlalchemy import update
-    from sqlalchemy.exc import NoResultFound
     from database import SessionLocal
     from models import QuizletCache, StudySet, utcnow
+    from sqlalchemy import update
+    from sqlalchemy.exc import NoResultFound
+
     from services.default_library import lock_library_user
 
     # 1. Read candidate QuizletCache IDs in a short session

@@ -2,6 +2,7 @@ import logging
 import math
 import os
 from pathlib import Path
+
 from dotenv import load_dotenv
 
 _config_logger = logging.getLogger("config")

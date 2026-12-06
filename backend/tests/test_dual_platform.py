@@ -1,7 +1,9 @@
 import time
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+
 from helpers_seed import seed_help_seen
+from playwright.sync_api import sync_playwright
+
 
 def test_dual_platform():
     artifact_dir = Path(__file__).resolve().parent.parent.parent / 'reports' / 'artifacts'
@@ -9,7 +11,7 @@ def test_dual_platform():
 
     shot_desktop_import = artifact_dir / "dual_01_import_loading_desktop.png"
     shot_iphone_import = artifact_dir / "dual_02_import_loading_iphone.png"
-    shot_studio_bench = artifact_dir / "dual_03_side_by_side_studio.png"
+    artifact_dir / "dual_03_side_by_side_studio.png"
 
     admin_init_script = """
     localStorage.setItem('quizfast_user_v1', JSON.stringify({
