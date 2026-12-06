@@ -21,11 +21,15 @@ def test_nginx_install_script_verify_flag(tmp_path):
     sites_enabled.mkdir()
     conf_dest = tmp_path / "sites-available" / "quizfast"
     conf_dest.parent.mkdir()
+    snippets_dir = tmp_path / "snippets"
+    snippets_dir.mkdir()
+    (snippets_dir / "cloudflare-real-ip.conf").write_text("# cloudflare real ip\n", encoding="utf-8")
 
     def base_env():
         env = os.environ.copy()
         env["NGINX_SITES_ENABLED"] = str(sites_enabled)
         env["NGINX_CONF_DEST"] = str(conf_dest)
+        env["NGINX_SNIPPETS_DIR"] = str(snippets_dir)
         return env
 
     # 1. Missing active config -> non-zero exit

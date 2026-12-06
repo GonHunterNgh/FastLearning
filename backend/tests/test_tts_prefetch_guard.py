@@ -35,7 +35,7 @@ def fake_azure(monkeypatch, tmp_path):
     async def _fake_prefetch(words, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
         return {"total": len(words), "cached": len(words), "synthesized": 0, "errors": 0}
 
-    async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
+    async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%", **_kwargs):
         return b"fake_mp3_audio", False
 
     monkeypatch.setattr(tts_service, "prefetch_words", _fake_prefetch)
@@ -298,7 +298,7 @@ def test_tts_refund_before_dispatch_vs_keep_after_azure_dispatch(tmp_path, monke
     assert res_19.status_code == 200
 
     # Case A: Pre-dispatch error (observer NOT called) -> 1 remaining slot is refunded
-    async def _fail_before_dispatch(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
+    async def _fail_before_dispatch(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%", **_kwargs):
         raise RuntimeError("Pre-dispatch failure before Azure HTTP call")
 
     monkeypatch.setattr(tts_service, "synthesize_speech", _fail_before_dispatch)
@@ -306,7 +306,7 @@ def test_tts_refund_before_dispatch_vs_keep_after_azure_dispatch(tmp_path, monke
     assert res_pre.status_code == 500
 
     # Because slot was refunded, 1 slot is STILL available -> post-dispatch failure consumes it permanently
-    async def _fail_after_dispatch(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
+    async def _fail_after_dispatch(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%", **_kwargs):
         obs = _tts_dispatch_observer.get()
         if obs is not None:
             obs(normalize_for_cache(f"{text}_{rate}_{pitch}", voice))

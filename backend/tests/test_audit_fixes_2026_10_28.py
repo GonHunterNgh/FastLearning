@@ -31,7 +31,7 @@ def fake_azure(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(tts_service, "cache_dir", tmp_path)
 
-    async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
+    async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%", **_kwargs):
         return b"fake_mp3_audio", False
 
     monkeypatch.setattr(tts_service, "synthesize_speech", _fake_synthesize)

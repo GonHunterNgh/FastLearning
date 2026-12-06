@@ -27,7 +27,7 @@ def test_pytest_steps_have_valid_ci_jwt_secret() -> None:
 
     deploy_wf = _load_yaml(DEPLOY_VPS_YML)
     verify_steps = deploy_wf["jobs"]["verify"]["steps"]
-    pytest_step = [s for s in verify_steps if "pytest" in s.get("run", "")][0]
+    pytest_step = next(s for s in verify_steps if "pytest" in s.get("run", ""))
     jwt_deploy = pytest_step["env"]["JWT_SECRET"]
     assert len(jwt_deploy) >= 32
 
@@ -42,13 +42,13 @@ def test_auto_bug_scan_splits_lint_and_test_and_propagates_failure() -> None:
     assert by_id["backend_lint"].get("continue-on-error") is True
     assert by_id["backend_test"].get("continue-on-error") is True
 
-    prop = [s for s in steps if s.get("name") == "Propagate Failure Status"][0]
+    prop = next(s for s in steps if s.get("name") == "Propagate Failure Status")
     assert "exit 1" in prop["run"]
 
 
 def test_deploy_script_aborts_on_npm_ci_failure(tmp_path: Path) -> None:
     deploy_wf = _load_yaml(DEPLOY_VPS_YML)
-    ssh_step = [s for s in deploy_wf["jobs"]["deploy"]["steps"] if s.get("name") == "Deploy via SSH"][0]
+    ssh_step = next(s for s in deploy_wf["jobs"]["deploy"]["steps"] if s.get("name") == "Deploy via SSH")
     raw_script: str = ssh_step["with"]["script"]
 
     app_dir = tmp_path / "app"
@@ -72,7 +72,7 @@ def test_deploy_script_aborts_on_npm_ci_failure(tmp_path: Path) -> None:
     )
     env = os.environ.copy()
     env["PATH"] = f"{bin_dir}:{env['PATH']}"
-    res = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+    res = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=False)
 
     assert res.returncode == 23
     assert "Deployed" not in res.stdout
@@ -111,14 +111,14 @@ def test_deploy_script_checks_out_verified_sha_not_mutable_main(tmp_path: Path) 
     subprocess.run(["git", "-C", str(work), "commit", "-m", "B"], check=True, capture_output=True)
     subprocess.run(["git", "-C", str(work), "push", "origin", "main"], check=True, capture_output=True)
 
-    ssh_step = [s for s in deploy_wf["jobs"]["deploy"]["steps"] if s.get("name") == "Deploy via SSH"][0]
+    ssh_step = next(s for s in deploy_wf["jobs"]["deploy"]["steps"] if s.get("name") == "Deploy via SSH")
     raw_script: str = ssh_step["with"]["script"]
     script = (
         raw_script.replace("${{ secrets.VPS_APP_DIR }}", str(vps_app))
         .replace("${{ github.sha }}", sha_a)
         .replace("${{ secrets.VPS_DEPLOY_CMD }}", "true")
     )
-    res = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    res = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
     assert res.returncode == 0, res.stderr
 
     deployed_sha = subprocess.check_output(["git", "-C", str(vps_app), "rev-parse", "HEAD"], text=True).strip()

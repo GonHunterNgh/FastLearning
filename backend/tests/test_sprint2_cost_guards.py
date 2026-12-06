@@ -137,7 +137,7 @@ def test_tts_guest_cache_miss_rate_limit(tmp_path, monkeypatch):
     import config
     monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
 
-    async def _mock_synth(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
+    async def _mock_synth(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%", **_kwargs):
         return b"mock_speech", False
     monkeypatch.setattr(tts_service, "synthesize_speech", _mock_synth)
 
@@ -159,7 +159,7 @@ def test_tts_guest_global_daily_cap(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(rl, "GUEST_TTS_DAILY_CAP", 3)
 
-    async def _mock_synth(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
+    async def _mock_synth(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%", **_kwargs):
         return b"mock_speech", False
     monkeypatch.setattr(tts_service, "synthesize_speech", _mock_synth)
 

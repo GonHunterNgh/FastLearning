@@ -148,7 +148,7 @@ def test_audio_pipeline_local_voice_cache_miss_enqueues_and_azure_fallback(tmp_p
         db.close()
 
     # Mock synthesize_speech trên instance tts_service (tránh lệch nếu reload)
-    async def mock_synthesize(text, voice=AZURE_FALLBACK_VOICE, rate="0%", pitch="0%"):
+    async def mock_synthesize(text, voice=AZURE_FALLBACK_VOICE, rate="0%", pitch="0%", **_kwargs):
         assert voice == AZURE_FALLBACK_VOICE
         return b"\xff\xf3mockazurefallback", False
 
