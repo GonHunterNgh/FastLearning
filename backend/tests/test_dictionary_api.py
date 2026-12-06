@@ -5,6 +5,7 @@ secure heteronym TTS, and shared/linguistics.js sync invariant.
 import hashlib
 import json
 import sys
+import time
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -256,7 +257,10 @@ def test_suggest_prefix_and_dataset_version_reload(client, dict_db):
     ))
     dict_db.commit()
     from routes.dictionary_routes import _suggest_cache
-    _suggest_cache._last_checked = 0.0  # force TTL expiry check
+
+    _suggest_cache._last_checked = (
+        time.monotonic() - _suggest_cache.TTL_SECONDS - 1.0
+    )  # force TTL expiry check
 
     r2 = client.get("/api/dict/suggest", params={"q": "rec"})
     terms = [it["term"] for it in r2.json()["items"]]
