@@ -321,3 +321,58 @@ test('Sprint 1 (A2): Quiz options must have unique id and isSelected strictly ma
   assert.ok(src.includes('sticky'), 'QuizMode.jsx action button row must be sticky');
 });
 
+test('Phase 4: multiple_choice prioritizes confusables and same-POS distractors', () => {
+  const posDeck = [
+    {
+      id: 'v1',
+      term: 'affect (v)',
+      pos: 'v',
+      shortMeaningVi: 'ảnh hưởng đến',
+      confusables: ['effect'],
+    },
+    { id: 'conf1', term: 'effect (n)', pos: 'n', shortMeaningVi: 'hiệu quả, tác động' },
+    { id: 'v2', term: 'abolish (v)', pos: 'v', shortMeaningVi: 'bãi bỏ' },
+    { id: 'v3', term: 'absorb (v)', pos: 'v', shortMeaningVi: 'hấp thụ' },
+    { id: 'n1', term: 'table (n)', pos: 'n', shortMeaningVi: 'cái bàn' },
+    { id: 'n2', term: 'chair (n)', pos: 'n', shortMeaningVi: 'cái ghế' },
+    { id: 'adv1', term: 'quickly (adv)', pos: 'adv', shortMeaningVi: 'nhanh chóng' },
+  ];
+  const quiz = generateQuiz(posDeck, { count: 7, includeTypes: ['multiple_choice'] });
+  const qAffect = quiz.find((q) => q.card.id === 'v1');
+  assert.ok(qAffect);
+  const wrongIds = new Set(qAffect.options.filter((o) => !o.isCorrect).map((o) => o.cardId));
+  // Expected: confusable 'effect' + same-POS verbs 'abolish' & 'absorb', NOT random nouns/adverbs!
+  assert.ok(wrongIds.has('conf1'), 'Confusable card must be prioritized as distractor');
+  assert.ok(wrongIds.has('v2') && wrongIds.has('v3'), 'Same-POS verb distractors must be prioritized over random nouns');
+});
+
+test('Phase 4: fill_blank masks irregular inflected forms via highlightExample and provides hintVi', () => {
+  const cards = [
+    {
+      id: 'irr1',
+      term: 'go (v)',
+      pos: 'v',
+      shortMeaningVi: 'đi',
+      example: 'She went to London last week.',
+      example_vi: 'Cô ấy đã đi London tuần trước.',
+    },
+    {
+      id: 'irr2',
+      term: 'take (v)',
+      pos: 'v',
+      shortMeaningVi: 'lấy, mang',
+      example: 'He took the train home.',
+      example_vi: 'Anh ấy đi tàu về nhà.',
+    },
+    { id: 'irr3', term: 'make (v)', pos: 'v', shortMeaningVi: 'làm', example: 'They made a cake.' },
+    { id: 'irr4', term: 'give (v)', pos: 'v', shortMeaningVi: 'cho', example: 'She gave him a book.' },
+  ];
+  const quiz = generateQuiz(cards, { count: 4, includeTypes: ['fill_blank'] });
+  const qGo = quiz.find((q) => q.card.id === 'irr1');
+  assert.ok(qGo);
+  assert.ok(qGo.prompt.includes('[ _____ ]'), `Expected masked sentence, got: ${qGo.prompt}`);
+  assert.ok(!qGo.prompt.startsWith('Context:'), `Should mask real example 'went', not generic fallback: ${qGo.prompt}`);
+  assert.equal(qGo.hintVi, 'Cô ấy đã đi London tuần trước.');
+});
+
+

@@ -353,7 +353,21 @@ function DictionaryCard({
                 )}
               </div>
 
-              <p className="dict-meaning-vi">{entry.meaning_vi}</p>
+              {(() => {
+                const shortVi = String(entry.short_meaning_vi || '').trim();
+                const fullVi = String(entry.meaning_vi || '').trim();
+                const normShort = shortVi.toLowerCase().replace(/[.,;:!?]+$/g, '').trim();
+                const normFull = fullVi.toLowerCase().replace(/[.,;:!?]+$/g, '').trim();
+                const showDetailVi = Boolean(fullVi && (!shortVi || normFull !== normShort));
+                return (
+                  <>
+                    {shortVi && <p className="dict-meaning-short-vi">{shortVi}</p>}
+                    {showDetailVi && (
+                      <p className={`dict-meaning-vi ${shortVi ? 'is-secondary' : ''}`}>{fullVi}</p>
+                    )}
+                  </>
+                );
+              })()}
               {entry.meaning_en && <p className="dict-meaning-en">{entry.meaning_en}</p>}
 
               {entry.example_en && (
@@ -542,7 +556,11 @@ export default function DictionaryView({ sets = [], onUpdateSet, currentUser, on
     const newCard = {
       id: `dict-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       term: termText,
-      definition: entry.meaning_vi || entry.meaning_en || '',
+      definition: entry.short_meaning_vi || entry.meaning_vi || entry.meaning_en || '',
+      shortMeaningVi: entry.short_meaning_vi || '',
+      meaningVi: entry.meaning_vi || '',
+      meaningEn: entry.meaning_en || '',
+      collocations: Array.isArray(entry.collocations) ? entry.collocations.slice(0, 4) : [],
       ipa: entry.ipa || entry.ipa_us || '',
       pos: entry.pos || '',
       example: entry.example_en || '',

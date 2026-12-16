@@ -1,17 +1,18 @@
 import { getTargetSpellingWord, maskTargetWordInSentence } from './spellingEngine.js';
-import { cleanTextForTTS } from './termParser.js';
+import { cleanTextForTTS, parseCardTerm } from './termParser.js';
 import { getPrimaryCardMeaning } from './cardMeaningResolver.js';
+import { highlightExample } from './highlightExample.js';
 
 // Safe fallback distractors when cards count < 4
 const FALLBACK_DISTRACTORS = [
-  'khả năng thích nghi và biến đổi linh hoạt',
-  'sự kiên trì theo đuổi mục tiêu lâu dài',
-  'quá trình phân tích và đánh giá dữ liệu',
-  'hành động cụ thể nhằm đạt kết quả cao',
-  'mối liên hệ chặt chẽ giữa các thành phần',
-  'kỹ năng giao tiếp và truyền đạt hiệu quả',
-  'sự đổi mới sáng tạo trong phương pháp',
-  'giải pháp tối ưu cho vấn đề phức tạp',
+  'khả năng thích nghi',
+  'sự kiên trì',
+  'phân tích dữ liệu',
+  'kết quả tối ưu',
+  'mối liên hệ',
+  'giao tiếp hiệu quả',
+  'đổi mới sáng tạo',
+  'giải pháp khả thi',
 ];
 
 const FALLBACK_WORD_DISTRACTORS = [
@@ -47,6 +48,59 @@ function shuffleArray(array) {
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
+}
+
+function extractCardPos(card) {
+  if (!card) return '';
+  const direct = String(card.pos || '').trim().toLowerCase().replace(/[.()]/g, '');
+  if (direct) return direct;
+  const parsed = parseCardTerm(card.term || '');
+  return String(parsed?.pos?.tag || '').trim().toLowerCase();
+}
+
+/**
+ * Ưu tiên chọn đáp án nhiễu thông minh:
+ * 1. Từ dễ nhầm lẫn (`confusables`) có mặt trong deck
+ * 2. Từ cùng loại từ (`pos`) để tránh đoán mò qua cấu trúc tiếng Việt
+ * 3. Các thẻ còn lại (trộn ngẫu nhiên trong từng nhóm)
+ */
+function rankDistractorCards(targetCard, candidates) {
+  const confusableSet = new Set(
+    (Array.isArray(targetCard?.confusables) ? targetCard.confusables : [])
+      .map((c) => normalizeQuizText(c))
+      .filter(Boolean)
+  );
+  const targetPos = extractCardPos(targetCard);
+  const tierConfusable = [];
+  const tierSamePos = [];
+  const tierOther = [];
+
+  for (const c of candidates) {
+    const hw = normalizeQuizText(getTargetSpellingWord(c.term) || cleanTextForTTS(c.term));
+    if (confusableSet.size > 0 && hw && confusableSet.has(hw)) {
+      tierConfusable.push(c);
+    } else if (targetPos && extractCardPos(c) === targetPos) {
+      tierSamePos.push(c);
+    } else {
+      tierOther.push(c);
+    }
+  }
+
+  return [
+    ...shuffleArray(tierConfusable),
+    ...shuffleArray(tierSamePos),
+    ...shuffleArray(tierOther),
+  ];
+}
+
+function maskInflectedTargetInSentence(sentence, headword) {
+  const direct = maskTargetWordInSentence(sentence, headword);
+  if (direct.includes('[ _____ ]')) return direct;
+  const segments = highlightExample(sentence, headword);
+  if (!Array.isArray(segments) || !segments.some((s) => s.highlight)) {
+    return direct;
+  }
+  return segments.map((s) => (s.highlight ? '[ _____ ]' : s.text)).join('');
 }
 
 /**
@@ -112,10 +166,10 @@ export function generateQuiz(cards = [], options = {}) {
       const otherCards = validCards.filter(
         (c) => c.id !== card.id && normalizeQuizText(getPrimaryCardMeaning(c)) !== normalizeQuizText(correctDef)
       );
-      const shuffledOthers = shuffleArray(otherCards);
+      const rankedOthers = rankDistractorCards(card, otherCards);
 
       const distractorDefs = [];
-      for (const other of shuffledOthers) {
+      for (const other of rankedOthers) {
         const t = getPrimaryCardMeaning(other);
         if (!distractorDefs.some((d) => normalizeQuizText(d.text) === normalizeQuizText(t))) {
           distractorDefs.push({ text: t, cardId: other.id });
@@ -165,7 +219,8 @@ export function generateQuiz(cards = [], options = {}) {
       if (!isStatementTrue) {
         const otherCards = validCards.filter((c) => c.id !== card.id && getPrimaryCardMeaning(c) !== cardMeaning);
         if (otherCards.length > 0) {
-          const picked = otherCards[Math.floor(Math.random() * otherCards.length)];
+          const ranked = rankDistractorCards(card, otherCards);
+          const picked = ranked[0];
           displayedDefinition = getPrimaryCardMeaning(picked);
           displayedCardId = picked.id;
         } else {
@@ -198,7 +253,7 @@ export function generateQuiz(cards = [], options = {}) {
       let hasRealExample = false;
 
       if (exampleSentence) {
-        const masked = maskTargetWordInSentence(exampleSentence, headword);
+        const masked = maskInflectedTargetInSentence(exampleSentence, headword);
         if (masked.includes('[ _____ ]')) {
           sentenceWithMask = masked;
           hasRealExample = true;
@@ -206,18 +261,22 @@ export function generateQuiz(cards = [], options = {}) {
       }
 
       const cardMeaning = getPrimaryCardMeaning(card);
+      const hintVi = String(card.example_vi || '').trim() || cardMeaning;
       if (!hasRealExample) {
         sentenceWithMask = `Context: The word [ _____ ] means "${cardMeaning}".`;
       }
 
-      // Tạo 4 phương án từ vựng (1 đúng + 3 nhiễu)
-      const otherWords = validCards
-        .filter((c) => c.id !== card.id)
+      // Tạo 4 phương án từ vựng (1 đúng + 3 nhiễu ưu tiên confusables / cùng POS)
+      const rankedOtherCards = rankDistractorCards(
+        card,
+        validCards.filter((c) => c.id !== card.id)
+      );
+      const otherWords = rankedOtherCards
         .map((c) => ({ text: getTargetSpellingWord(c.term) || cleanTextForTTS(c.term), cardId: c.id }))
         .filter((w) => w.text && normalizeQuizText(w.text) !== normalizeQuizText(headword));
 
       const distractorWords = [];
-      for (const w of shuffleArray(otherWords)) {
+      for (const w of otherWords) {
         if (!distractorWords.some((d) => normalizeQuizText(d.text) === normalizeQuizText(w.text))) {
           distractorWords.push(w);
         }
@@ -251,6 +310,7 @@ export function generateQuiz(cards = [], options = {}) {
         card,
         headword,
         prompt: sentenceWithMask,
+        hintVi,
         subPrompt: `Điền từ thích hợp vào chỗ trống (Nghĩa: "${cardMeaning}"):`,
         correctAnswer: headword,
         options: wordOptions,

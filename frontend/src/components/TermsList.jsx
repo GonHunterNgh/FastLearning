@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Volume2, Star, Trash2, Plus, Search, Sparkles, Check, Image as ImageIcon, Loader2, Edit2, Languages } from 'lucide-react';
 import { playAudio, fetchBatchPhonetics, suggestWord, translateExample, generateSenseExamples } from '../services/api';
 import { parseCardTerm, parseDefinitionContent, resolvePos, sanitizeDisplayIpa } from '../services/termParser';
-import { buildEditedCardPatch } from '../services/cardMeaningResolver';
+import { buildEditedCardPatch, resolveCardMeanings } from '../services/cardMeaningResolver';
 import { getCardSrsSummary } from '../services/srsEngine';
 import { getAppSettings } from '../services/storage';
 import { findExistingExamples } from '../services/exampleMatcher';
@@ -1150,9 +1150,10 @@ function TermsList({
 
           const parsed = parseCardTerm(card.term);
           const parsedDef = parseDefinitionContent(card.definition, card.term);
+          const resolvedMeaning = resolveCardMeanings(card);
           const displayWord = parsed.cleanWord || card.term;
           const displayPos = parsed.pos || parsedDef.pos || resolvePos(card.pos);
-          const displayDef = parsedDef.cleanDef || card.definition;
+          const displayDef = resolvedMeaning.mainMeaning || parsedDef.cleanDef || card.definition;
           const displayExample = card.example || parsed.exampleText || parsedDef.exampleText;
           const displayExampleVi = card.example_vi || parsedDef.exampleVi;
 
@@ -1220,7 +1221,10 @@ function TermsList({
                   onError={(e) => { e.target.style.display = 'none'; }}
                 />
               )}
-              <div className="term-definition">
+              <div
+                className="term-definition"
+                style={resolvedMeaning.isLongMainMeaning ? { fontWeight: 400 } : undefined}
+              >
                 {displayDef}
                 {parsedDef.pos && !parsed.pos && (
                   <span className="pos-pill-badge" style={{ marginLeft: 6, padding: '2px 8px', fontSize: 11 }}>
@@ -1229,6 +1233,14 @@ function TermsList({
                   </span>
                 )}
               </div>
+              {resolvedMeaning.showDetailVi && (
+                <div
+                  className="term-definition-detail"
+                  style={{ fontSize: 13, fontWeight: 400, color: 'var(--text-secondary)', marginTop: 2, lineHeight: 1.45 }}
+                >
+                  {resolvedMeaning.detailVi}
+                </div>
+              )}
               {displayExample ? (
                 <div className="term-example-unit">
                   <div className="term-example-en-row">

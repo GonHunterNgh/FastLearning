@@ -119,10 +119,14 @@ def parse_ai_json_response(raw_text: str) -> list[dict[str, str]]:
             if not term:
                 continue
             definition = remove_chinese_characters(str(item.get("definition") or item.get("meaning") or "").strip())
+            short_meaning_vi = remove_chinese_characters(str(item.get("short_meaning_vi") or "").strip()).strip(" .;")
+            pos = remove_chinese_characters(str(item.get("pos") or "").strip())
             results.append({
                 "term": term,
+                "pos": pos,
                 "ipa": str(item.get("ipa") or item.get("phonetic") or "").strip(),
-                "definition": definition,
+                "short_meaning_vi": short_meaning_vi,
+                "definition": definition or short_meaning_vi,
                 "example": remove_chinese_characters(str(item.get("example") or item.get("example_en") or "").strip()),
                 "example_vi": remove_chinese_characters(str(item.get("example_vi") or item.get("example_translation") or "").strip()),
             })
@@ -175,10 +179,12 @@ class AIService:
                 "role": "system",
                 "content": (
                     "You are an expert English-Vietnamese dictionary and language tutor. "
-                    "For each English word provided in the data, generate high quality study flashcard details in Vietnamese. "
+                    "For each English word provided in the data, generate high quality study flashcard details in natural Vietnamese. "
                     "You must output a JSON array of objects with the exact keys: "
-                    "'term' (the original word), 'ipa' (phonetic transcription, e.g. /.../), "
-                    "'definition' (natural Vietnamese definition), "
+                    "'term' (the original word), 'pos' (part of speech: n, v, adj, adv, prep, conj, pron), "
+                    "'ipa' (phonetic transcription, e.g. /.../), "
+                    "'short_meaning_vi' (1-4 concise, natural Vietnamese lexical equivalent words, max 35 chars, e.g. 'bãi bỏ, xóa bỏ', NEVER word-by-word English gloss translation), "
+                    "'definition' (concise, natural Vietnamese explanation matching the most common modern sense), "
                     "'example' (natural English sentence demonstrating usage), "
                     "'example_vi' (accurate Vietnamese translation of the example sentence). "
                     "Output ONLY the JSON array."
@@ -282,7 +288,8 @@ class AIService:
             "- 'term': the English word\n"
             "- 'pos': part of speech (e.g. n, v, adj, adv)\n"
             "- 'ipa': IPA phonetic transcription like /.../\n"
-            "- 'definition': the primary natural Vietnamese definition\n"
+            "- 'short_meaning_vi': 1-4 concise, natural Vietnamese lexical equivalent words (max 35 chars, e.g. 'bãi bỏ, xóa bỏ'), never a literal word-by-word English gloss translation\n"
+            "- 'definition': the primary natural Vietnamese definition/explanation\n"
             "- 'definitions': array of 2-4 distinct, concise Vietnamese definitions/meanings for this word\n"
             "- 'example': primary natural English example sentence demonstrating everyday usage\n"
             "- 'example_vi': natural Vietnamese translation of the primary example sentence\n"
@@ -400,10 +407,14 @@ class AIService:
         if not examples and example:
             examples = [{"en": example, "vi": example_vi}]
 
+        raw_short = parsed_data.get("short_meaning_vi")
+        short_meaning_vi = remove_chinese_characters(raw_short).strip().strip(" .;") if isinstance(raw_short, str) else ""
+
         result = {
             "term": term,
             "pos": pos,
             "ipa": ipa,
+            "short_meaning_vi": short_meaning_vi,
             "definition": primary_def,
             "definitions": definitions,
             "example": example,

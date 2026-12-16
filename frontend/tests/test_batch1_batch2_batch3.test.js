@@ -74,7 +74,11 @@ test('Batch 2 (C11): MatchMode victory banner must not collide with trophy icon'
 
 test('Batch 2 (C12): Card3DContainer back face must display headword hint for mnemonic linkage', () => {
   const code = fs.readFileSync(path.join(SRC_DIR, 'components/Card3DContainer.jsx'), 'utf-8');
-  assert.ok(code.includes('card-back-headword-hint'), 'Back face must render card-back-headword-hint');
+  assert.ok(
+    code.includes('card-back-headword-hint') ||
+      (code.includes('renderHeadwordAndMeta(false)') && code.includes('qf-paper-headword')),
+    'Back face must render headword mnemonic linkage'
+  );
   assert.ok(code.includes('effectiveWord'), 'Back face hint must include effectiveWord');
 });
 

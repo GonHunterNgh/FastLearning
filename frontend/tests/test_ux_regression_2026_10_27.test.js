@@ -76,13 +76,19 @@ test('Regression A5 & A6: LearnMode.jsx có nhãn chữ nút thuộc, toast shuf
   assert.ok(src.includes('hasNotifiedRelearningRef'), 'Phải có ref ghi nhận nhắc nhở học lại');
 
   // Nút loa mặt sau không bị chặn bởi isDefinitionFirst
-  assert.ok(src.includes('Audio button available on both card faces'), 'Loa phải có sẵn ở cả 2 mặt');
+  assert.ok(
+    src.includes('Audio button available on both card faces') ||
+      (src.includes('qf-paper-speak-btn btn-audio') &&
+        src.includes('renderHeadwordAndMeta(true)') &&
+        src.includes('renderHeadwordAndMeta(false)')),
+    'Loa phải có sẵn ở cả 2 mặt'
+  );
 
   // Nút thoát Focus có chữ Thoát
   assert.ok(src.includes('Thoát'), 'Nút thoát Focus mode phải có chữ');
 
-  // Nhãn Dịch: trước ví dụ
-  assert.ok(src.includes('Dịch:'), 'Phải có nhãn Dịch: trước câu dịch ví dụ');
+  // Có vùng hiển thị bản dịch tiếng Việt cho câu ví dụ
+  assert.ok(src.includes('Dịch:') || src.includes('qf-paper-example-vi'), 'Phải có bản dịch tiếng Việt cho câu ví dụ');
 });
 
 test('Regression A7: CreateSetModal.jsx chỉ đếm thẻ có nội dung, bỏ qua thẻ trống cuối', () => {

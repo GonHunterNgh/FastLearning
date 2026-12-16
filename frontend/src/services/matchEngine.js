@@ -1,3 +1,5 @@
+import { getCompactCardMeaning } from './cardMeaningResolver.js';
+
 /**
  * Match Game (Ghép Thẻ Nối Từ) Engine
  * Quản lý sinh thẻ, xáo trộn, kiểm tra cặp trùng khớp và tính điểm kỷ lục.
@@ -33,7 +35,7 @@ export function generateMatchTiles(cards = [], pairCount = 6) {
   const uniqueCards = cards.filter((c) => {
     if (!c || !c.id || seen.has(c.id)) return false;
     const hasTerm = typeof c.term === 'string' ? c.term.trim().length > 0 : Boolean(c.term);
-    const hasDef = typeof c.definition === 'string' ? c.definition.trim().length > 0 : Boolean(c.definition);
+    const hasDef = getCompactCardMeaning(c, 52).length > 0;
     if (!hasTerm || !hasDef) return false;
     seen.add(c.id);
     return true;
@@ -58,12 +60,12 @@ export function generateMatchTiles(cards = [], pairCount = 6) {
       pos: card.pos || null,
     });
 
-    // Ô Định nghĩa tiếng Việt
+    // Ô Định nghĩa tiếng Việt (ưu tiên nghĩa ngắn shortMeaningVi, tự cắt gọn khi quá dài)
     tiles.push({
       id: `def-${card.id}`,
       cardId: card.id,
       type: 'def',
-      text: card.definition,
+      text: getCompactCardMeaning(card, 52) || card.definition,
       imageUrl: card.imageUrl || null,
     });
   }
