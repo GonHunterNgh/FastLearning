@@ -321,7 +321,7 @@
 
 ### ✅ Phase 15: ChatGPT Audit Hardening & Tri-Brain Verification (Đã hoàn thành & Đã kiểm thử)
 - [x] **P2 UX SRS (Nhãn nút học tổng)**: Phân tách rõ ràng `{reviewDueCount} từ cần ôn • {newDueCount} từ mới ({totalDueCount} từ)` ở `Header.jsx`, `DailyDueGreetingModal.jsx` và đổi tiêu đề `App.jsx:1055` sang "⚡ Học tất cả từ đến hạn hôm nay", loại bỏ triệt để mọi nhãn "Ôn gộp" gây hiểu lầm trên toàn bộ giao diện.
-- [x] **P2 Pháp lý & Hòm thư hỗ trợ**: Bổ sung tab "Điều khoản dịch vụ" (5 điều cốt lõi) vào modal pháp lý landing page và `PrivacyModal.jsx`; sửa hòm thư hỗ trợ chết sang `calonnuotcabe1010@gmail.com`; hỗ trợ deep-link `initialTab` từ `AuthModal.jsx`.
+- [x] **P2 Pháp lý & Hòm thư hỗ trợ**: Bổ sung tab "Điều khoản dịch vụ" (5 điều cốt lõi) vào modal pháp lý landing page và `PrivacyModal.jsx`; sửa hòm thư hỗ trợ chết sang `admin@quizfast.app`; hỗ trợ deep-link `initialTab` từ `AuthModal.jsx`.
 - [x] **P3 SEO Sitemap & Robots**: Tạo file tĩnh `sitemap.xml` và `robots.txt` tại `frontend/public/` (Vite tự copy vào `dist`) kèm fallback route trên FastAPI.
 - [x] **P2 Bảo mật Auth Token**: Rút ngắn thời hạn token JWT từ 90 ngày xuống 14 ngày (`ACCESS_TOKEN_EXPIRE_DAYS = 14`), điều chỉnh ngưỡng sliding refresh < 5 ngày, duy trì `token_version` thu hồi tức thì trên database (lưu ý: các token 90 ngày cũ sẽ hết hạn tự nhiên).
 - [x] **P2/P3 Header Bảo mật**: Kích hoạt HSTS `max-age=15552000` trên Nginx và FastAPI; cấu hình `Content-Security-Policy-Report-Only` an toàn không làm sập inline handlers và watchdog.

@@ -136,9 +136,11 @@ async def test_existing_revoked_google_login_endpoint_returns_403():
         db.close()
 
 
-def test_existing_demoted_admin_email_remains_demoted():
+def test_existing_demoted_admin_email_remains_demoted(monkeypatch):
     """B16: Existing user with admin email who was demoted must NOT be re-promoted to admin."""
-    admin_email = config.ADMIN_EMAIL.lower()
+    admin_email = (config.ADMIN_EMAIL or "demoted-admin-test@example.com").lower()
+    if not config.ADMIN_EMAIL:
+        monkeypatch.setattr(config, "ADMIN_EMAIL", admin_email)
     db = SessionLocal()
     try:
         existing = db.query(User).filter(User.email == admin_email).first()

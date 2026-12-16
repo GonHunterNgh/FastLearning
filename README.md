@@ -2,8 +2,8 @@
 
 > **Ứng dụng học từ vựng tiếng Anh hiện đại, kết hợp mô hình AI giọng nói On-Device (Kokoro 82M Neural TTS WebAssembly), thuật toán lặp lại ngắt quãng Spaced Repetition (SRS/IPU), 4 chế độ luyện tập gamified (Learn, Quiz, Match, Spelling), cùng giao diện Stageshow tương tác chuẩn 60–120fps trên iOS PWA & Android.**
 
-[![Status](https://img.shields.io/badge/Status-Production%20Ready-success?style=for-the-badge)](https://168-110-4-12.sslip.io)
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-168--110--4--12.sslip.io-blue?style=for-the-badge&logo=google-chrome)](https://168-110-4-12.sslip.io)
+[![Status](https://img.shields.io/badge/Status-Production%20Ready-success?style=for-the-badge)](https://quizfast.nntz.tech)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-quizfast.nntz.tech-blue?style=for-the-badge&logo=google-chrome)](https://quizfast.nntz.tech)
 [![React 18](https://img.shields.io/badge/React-18.3-61DAFB?style=for-the-badge&logo=react)](https://react.dev/)
 [![Vite 5](https://img.shields.io/badge/Vite-5.4-646CFF?style=for-the-badge&logo=vite)](https://vitejs.dev/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688?style=for-the-badge&logo=fastapi)](https://fastapi.tiangolo.com/)
@@ -18,7 +18,7 @@
 
 | Tài liệu | Mô tả & Nội dung cốt lõi |
 |---|---|
-| 🌐 **[Live Production Server](https://168-110-4-12.sslip.io)** | Địa chỉ triển khai thực tế trên VPS Oracle Cloud, SSL tự động qua Let's Encrypt / sslip.io. |
+| 🌐 **[Live Production Server](https://quizfast.nntz.tech)** | Địa chỉ triển khai thực tế qua Cloudflare Proxy + VPS Oracle Cloud, SSL tự động qua Let's Encrypt. |
 | 🏗️ **[`ARCHITECTURE.md`](./ARCHITECTURE.md)** | Bản vẽ kiến trúc tổng thể, luồng dữ liệu FE ⟷ BE, sơ đồ cơ sở dữ liệu và bản đồ phân tầng. |
 | 🧭 **[`MODULES.md`](./MODULES.md)** | Phân rã 8 module chức năng và cẩm nang truy vết gốc rễ lỗi (Root-cause debugging). |
 | 🛡️ **[`AGENTS.md`](./AGENTS.md)** | Single Source of Truth cho AI & Dev: Quy tắc cốt lõi, bảng CẤM vs ĐÚNG chống vết xe đổ. |
@@ -229,7 +229,7 @@ pytest backend/tests/ -v
 
 ## 🚀 Triển Khai Thực Tế (Production Deployment)
 
-Dự án hiện đang vận hành chính thức trên máy chủ đám mây **Oracle Cloud VPS** (`168.110.4.12` / [`https://168-110-4-12.sslip.io`](https://168-110-4-12.sslip.io)).
+Dự án hiện đang vận hành chính thức trên máy chủ đám mây **Oracle Cloud VPS** phía sau Cloudflare Proxy ([`https://quizfast.nntz.tech`](https://quizfast.nntz.tech)).
 
 ### 1. Kiến Trúc Triển Khai VPS
 - **Nginx**: Đóng vai trò Reverse Proxy, quản lý SSL/TLS và phục vụ file tĩnh đã được nén trước (`.gz` pre-compression).

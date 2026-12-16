@@ -15,7 +15,7 @@ REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 CACHE_AUDIO_DIR="${REPO_DIR}/cache/audio"
 
 # Các đường dẫn đích (có thể ghi đè qua biến môi trường để test không cần root)
-# Mặc định ghi vào quizfast-nntz (vhost chính quizfast.nntz.tech), tránh ghi đè vhost phụ quizfast (sslip.io)
+# Mặc định ghi vào quizfast-nntz (vhost chính quizfast.nntz.tech), tránh ghi đè vhost phụ quizfast (<VPS_IP>)
 NGINX_CONF_SRC="${SCRIPT_DIR}/nginx/quizfast.conf"
 NGINX_CONF_DEST="${NGINX_CONF_DEST:-/etc/nginx/sites-available/quizfast-nntz}"
 NGINX_SITE_NAME="${NGINX_SITE_NAME:-$(basename "${NGINX_CONF_DEST}")}"

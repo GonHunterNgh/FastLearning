@@ -213,6 +213,7 @@ graph TD
 │           ├── auth.js                        # Quản lý phiên đăng nhập: JWT, localStorage, Token revocation
 │           ├── batchExampleRunner.js          # Xử lý hàng loạt bổ sung câu ví dụ chạy nền
 │           ├── batchImportHelpers.js          # Mô đun thành phần hệ thống
+│           ├── cardMeaningResolver.js         # Mô đun thành phần hệ thống
 │           ├── chatgptPromptBuilder.js        # Trình tạo prompt chuẩn cho các yêu cầu AI
 │           ├── commonVocab.js                 # Danh sách từ vựng phổ biến và tần suất sử dụng
 │           ├── crashRecovery.js               # Tự động phục hồi trạng thái phiên học khi gặp sự cố crash
@@ -222,6 +223,7 @@ graph TD
 │           ├── exampleMatcher.js              # Thuật toán khớp câu ví dụ phù hợp ngữ cảnh từ vựng
 │           ├── exportFolderEngine.js          # Tiện ích xuất nhập thư mục và phân loại
 │           ├── extensionLaunch.js             # Mô đun thành phần hệ thống
+│           ├── highlightExample.js            # Mô đun thành phần hệ thống
 │           ├── importParser.js                # Bộ phân tích cú pháp dữ liệu nhập vào từ text và CSV
 │           ├── indexedDbStore.js              # Wrapper thao tác IndexedDB lưu trữ tập tin và dữ liệu lớn
 │           ├── installPrompt.js               # Quản lý sự kiện beforeinstallprompt PWA

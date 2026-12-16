@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "vi-VN"
+tone_instructions: "Phản hồi cùng ngôn ngữ với tiêu đề/mô tả Pull Request (tiếng Việt cho PR tiếng Việt, tiếng Anh cho PR tiếng Anh). Tập trung tìm lỗi logic, race condition, bảo mật, hiệu năng, UX mobile và đối chiếu quy tắc trong AGENTS.md; hạn chế bắt bẻ format lặt vặt."
+early_access: false
+reviews:
+  profile: "chill"
+  request_changes_workflow: true
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: false
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - "main"
+      - "develop"
+chat:
+  auto_reply: true
+knowledge_base:
+  opt_out: false
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "AGENTS.md"
+      - "ARCHITECTURE.md"
+      - "CONVENTIONS.md"

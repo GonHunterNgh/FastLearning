@@ -998,12 +998,12 @@ Phần code PWA + Web Push đã vào main tại HEAD d668b03 (Antigravity báo F
 
 **Chi tiết:**
 
-Domain quizfast.app: đăng ký qua GitHub Student Pack → Name.com ($0 năm đầu); xong thì nối Cloudflare DNS + A record về 168.110.4.12 + Certbot HTTPS (bắt buộc với .app). (Chờ Thoại làm.)
+Domain quizfast.app: đăng ký qua GitHub Student Pack → Name.com ($0 năm đầu); xong thì nối Cloudflare DNS + A record về `<VPS_IP>` + Certbot HTTPS (bắt buộc với .app). (Chờ Thoại làm.)
 
 **Luồng “Bàn với Iggy” (1 tin):**
 
 - **Iggy** · 18:39 07/11/2026:
-Đổi hướng theo quyết định của Thoại ngày 07/11: KHÔNG đăng ký quizfast.app nữa. Thay vào đó đã claim nntz.tech qua GitHub Student Pack (~15:14) và dựng xong quizfast.nntz.tech (~15:25): A record về 168.110.4.12, HTTPS Let's Encrypt tới 05/02/2027, đã verify live http→https 200 và /api/health healthy. Nhu cầu domain riêng cho QuizFast đã đạt — bằng nntz.tech. Đóng mục.
+Đổi hướng theo quyết định của Thoại ngày 07/11: KHÔNG đăng ký quizfast.app nữa. Thay vào đó đã claim nntz.tech qua GitHub Student Pack (~15:14) và dựng xong quizfast.nntz.tech (~15:25): A record về `<VPS_IP>`, HTTPS Let's Encrypt tới 05/02/2027, đã verify live http→https 200 và /api/health healthy. Nhu cầu domain riêng cho QuizFast đã đạt — bằng nntz.tech. Đóng mục.
 
 ### 8. Staging gate trên VM của Muse — draft script đã sẵn, chờ chọn nhánh đầu tiên
 

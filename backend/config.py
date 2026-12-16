@@ -1,6 +1,7 @@
 import logging
 import math
 import os
+import secrets
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -110,17 +111,16 @@ GOOGLE_CLIENT_ID = os.getenv(
     "GOOGLE_CLIENT_ID",
     "325679722713-5lmimqfnrb4kfqdc51529ke9669h6ish.apps.googleusercontent.com"
 ).strip()
-ADMIN_EMAIL = os.getenv("ADMIN_NOTIFICATION_EMAIL", "calonnuotcabe1010@gmail.com").strip().lower()
+ADMIN_EMAIL = os.getenv("ADMIN_NOTIFICATION_EMAIL", "").strip().lower()
 
 # JWT Secret Key for HMAC-SHA256 (minimum 32 bytes / 256 bits entropy)
-DEFAULT_JWT_SECRET = "quizfast-secret-key-2026-super-secure-production"
-JWT_SECRET = os.getenv("JWT_SECRET", DEFAULT_JWT_SECRET)
-if JWT_SECRET == DEFAULT_JWT_SECRET and (os.getenv("RENDER") or os.getenv("ENVIRONMENT") == "production"):
+_EPHEMERAL_DEV_JWT_SECRET = secrets.token_urlsafe(48)
+JWT_SECRET = os.getenv("JWT_SECRET") or _EPHEMERAL_DEV_JWT_SECRET
+if not os.getenv("JWT_SECRET") and (os.getenv("RENDER") or os.getenv("ENVIRONMENT") == "production"):
     raise RuntimeError(
         "JWT_SECRET chưa được cấu hình trên môi trường production. "
-        "Chạy với SECRET_KEY mặc định cho phép giả mạo session admin — "
-        "hãy đặt biến môi trường JWT_SECRET rồi khởi động lại. "
-        "(Local dev không có RENDER/ENVIRONMENT=production vẫn chạy bình thường.)"
+        "Hãy đặt biến môi trường JWT_SECRET (tối thiểu 32 bytes) rồi khởi động lại. "
+        "(Local dev không có RENDER/ENVIRONMENT=production sẽ tự sinh khóa tạm thời trong RAM.)"
     )
 if len(JWT_SECRET.encode("utf-8")) < 32:
     raise ValueError(
