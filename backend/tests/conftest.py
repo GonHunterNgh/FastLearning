@@ -52,12 +52,12 @@ os.environ.setdefault("ADMIN_INITIAL_PASSWORD", "123456789")
 # Cho phép `from helpers_seed import ...` chạy được cả khi pytest lẫn chạy trực tiếp `python tests/test_*.py`
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import pytest
-from middleware.rate_limiter import limiter
-from database import SessionLocal, engine, Base
 import models
+import pytest
 from auth import create_access_token, hash_password
+from database import Base, SessionLocal, engine
 from main import seed_admin_user
+from middleware.rate_limiter import limiter
 
 # Đảm bảo bảng và admin được tạo trên test DB
 Base.metadata.create_all(bind=engine)

@@ -3,30 +3,31 @@
 import base64
 import binascii
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import List
-
-from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
 
 import config
 import models
 from auth import get_admin_user
 from database import get_db
+from fastapi import APIRouter, Depends, HTTPException, Request
 from middleware.rate_limiter import rate_limit
 from models import User
-from services.audio_serve import admit_and_write_audio, is_audio_cache_full, maybe_trigger_audio_cache_alert
+from pydantic import BaseModel, Field
+from services.audio_serve import (
+    admit_and_write_audio,
+    is_audio_cache_full,
+    maybe_trigger_audio_cache_alert,
+)
 from services.render_queue import (
     enqueue_texts,
-    enqueue_words,
     fail_job,
     has_voice_audio_exact,
     recover_stale_jobs,
     save_audio,
 )
 from services.tts_service import validate_ssml_params
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/render", tags=["render"])
 
@@ -38,7 +39,7 @@ def is_mac_online() -> bool:
 
 
 class EnqueueRequest(BaseModel):
-    words: List[str] = Field(..., min_length=1, max_length=30)
+    words: list[str] = Field(..., min_length=1, max_length=30)
     voice: str = "local-nu-anh-nhe"
     rate: str = "0%"
     pitch: str = "0%"
@@ -84,7 +85,7 @@ def pending_jobs(limit: int = 10, db: Session = Depends(get_db),
         return []
     limit = max(1, min(limit, 50))
     recover_stale_jobs(db)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     jobs = (db.query(models.RenderJob)
             .filter(models.RenderJob.status == "pending")
             .order_by(models.RenderJob.created_at.asc())
@@ -124,7 +125,7 @@ def upload_render(req: UploadRequest, db: Session = Depends(get_db),
     if not written:
         job.status = "pending"
         job.attempts = max(0, (job.attempts or 1) - 1)
-        job.updated_at = datetime.now(timezone.utc)
+        job.updated_at = datetime.now(UTC)
         db.commit()
         raise HTTPException(
             status_code=507,
@@ -133,7 +134,7 @@ def upload_render(req: UploadRequest, db: Session = Depends(get_db),
         )
     save_audio(db, req.cache_key, job.text, job.voice, job.rate, job.pitch, mp3, origin="local")
     job.status = "done"
-    job.updated_at = datetime.now(timezone.utc)
+    job.updated_at = datetime.now(UTC)
     db.commit()
     return {"ok": True, "cache_key": req.cache_key}
 

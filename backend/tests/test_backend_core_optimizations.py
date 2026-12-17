@@ -1,11 +1,10 @@
-import asyncio
 import inspect
 import json
 import sys
 import threading
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -29,10 +28,15 @@ from models import (
     StudySet,
     User,
 )
-from routes import auth_routes, extension_routes, push_routes, report_routes, sync_routes
+from routes import (
+    auth_routes,
+    extension_routes,
+    push_routes,
+    report_routes,
+    sync_routes,
+)
 from services import ai_service as ai_module
 from services import quizlet_scraper, sync_revision
-
 
 client = TestClient(backend_main.app)
 client_lenient = TestClient(backend_main.app, raise_server_exceptions=False)
@@ -300,8 +304,8 @@ def test_delete_user_and_me_after_creating_schedule_revoked_token_and_pair_code(
         sched2 = StudySchedule(
             set_id=f"set-s2-{tag}", set_title="Sched 2", class_name="all", scheduled_date="2026-11-24", created_by=user2.id
         )
-        rev1 = RevokedToken(jti=f"jti1_{tag}", user_id=user1.id, expires_at=datetime.now(timezone.utc) + timedelta(days=1))
-        rev2 = RevokedToken(jti=f"jti2_{tag}", user_id=user2.id, expires_at=datetime.now(timezone.utc) + timedelta(days=1))
+        rev1 = RevokedToken(jti=f"jti1_{tag}", user_id=user1.id, expires_at=datetime.now(UTC) + timedelta(days=1))
+        rev2 = RevokedToken(jti=f"jti2_{tag}", user_id=user2.id, expires_at=datetime.now(UTC) + timedelta(days=1))
         pair1 = ExtensionPairCode(
             code_hash=f"c1_{tag}", secret_hash=f"s1_{tag}", user_id=user1.id, created_at=int(time.time()), expires_at=int(time.time()) + 60
         )
@@ -765,7 +769,7 @@ def test_clean_expired_revoked_tokens_evicts_expired_raw_jti_and_keeps_active():
         auth.revoke_token(active_tok, db=db)
         auth.revoke_token(exp_tok, db=db)
         # Age only expired_jti in memory & DB
-        past = datetime.now(timezone.utc) - timedelta(seconds=30)
+        past = datetime.now(UTC) - timedelta(seconds=30)
         auth._revoked_jti_exp[expired_jti] = past
         db.query(RevokedToken).filter(RevokedToken.jti == expired_jti).update({"expires_at": past})
         db.commit()

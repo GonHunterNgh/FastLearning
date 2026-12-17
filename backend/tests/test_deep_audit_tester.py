@@ -1,15 +1,16 @@
-import pytest
-from pathlib import Path
 import sys
+from pathlib import Path
+
+import pytest
 
 # Add backend directory to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from auth import create_access_token
 from fastapi.testclient import TestClient
 from main import app
-from auth import create_access_token
 from services.ai_service import AIService
-from services.tts_service import validate_ssml_params, get_audio_cache_key
+from services.tts_service import validate_ssml_params
 
 client = TestClient(app)
 
@@ -72,6 +73,7 @@ class TestDeepAIEngineAudit:
     async def test_ai_suggest_compound_and_whitespace(self, monkeypatch):
         import json
         from unittest.mock import AsyncMock, MagicMock
+
         from services.ai_service import ai_response_cache
         ai_response_cache.clear()
         response = MagicMock(status_code=200)
@@ -88,6 +90,7 @@ class TestDeepAIEngineAudit:
     @pytest.mark.asyncio
     async def test_ai_suggest_gibberish_fallback(self, monkeypatch):
         from unittest.mock import AsyncMock, MagicMock
+
         from services.ai_service import AIServiceUnavailableError, ai_response_cache
         ai_response_cache.clear()
         mock_client = MagicMock(post=AsyncMock(side_effect=ConnectionError('Unavailable')))

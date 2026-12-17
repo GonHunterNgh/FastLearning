@@ -1,10 +1,10 @@
-import pytest
-from pathlib import Path
 import sys
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from services.phonetics_service import get_word_ipa, get_batch_ipa
+from services.phonetics_service import get_batch_ipa, get_word_ipa
+
 
 def test_phonetics_service_single_word():
     assert get_word_ipa("adapt") == "/əˈdæpt/"
@@ -76,7 +76,7 @@ def test_normalize_single_card_multiline_and_ipa_brackets():
         "ipa": "/ænt/",
         "definition": "gái dì/cô/bác"
     }
-    res3, mod3 = normalize_single_card(c3)
+    res3, _mod3 = normalize_single_card(c3)
     assert res3["definition"] == "gái dì/cô/bác"
     assert res3["ipa"] == "/ænt/"
 
@@ -128,6 +128,7 @@ def test_phonetics_service_strips_inline_ipa_and_oov_returns_empty():
 
 def test_phonetics_cache_shared_across_pos_and_no_sqlite_leaks(monkeypatch):
     import sqlite3
+
     from services import phonetics_service
 
     # Trigger initial load if lazy, then ensure subsequent lookups never open sqlite3.connect

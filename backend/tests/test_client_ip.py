@@ -1,6 +1,5 @@
-import pytest
-from starlette.requests import Request
 from routes.auth_routes import get_client_ip
+from starlette.requests import Request
 
 
 def _mock_request(headers=None, client_host=None):

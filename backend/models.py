@@ -1,10 +1,25 @@
-from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, BigInteger, Float, String, Boolean, DateTime, Text, ForeignKey, LargeBinary, UniqueConstraint, Index
+from datetime import UTC, datetime
+
+from database import Base
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Column,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import relationship
-from database import Base, engine
+
 
 def utcnow():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class User(Base):

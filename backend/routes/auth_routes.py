@@ -1,46 +1,54 @@
+import asyncio
+import html
+import json
+import logging
+import math
 import os
 import re
 import secrets
-import html
-import json
-import time
-import math
-import logging
-import ipaddress
-import asyncio
 import threading
-import httpx
-from datetime import datetime, timedelta, timezone
+import time
 from collections import defaultdict
-from typing import Optional, List, Dict, Any
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Query, Request
-from fastapi.security import HTTPAuthorizationCredentials
+from datetime import UTC, datetime, timedelta, timezone
+from typing import Any
+
+import httpx
+from auth import (
+    clean_expired_revoked_tokens,
+    create_access_token,
+    create_approval_token,  # noqa: F401
+    decode_access_token,
+    decode_approval_token,
+    get_admin_user,
+    get_current_approved_user,
+    get_current_user,
+    hash_password,
+    revoke_token,
+    security,
+    verify_password,
+)
+from database import SessionLocal, get_db
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    status,
+)
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials
+from middleware.rate_limiter import limiter, rate_limit, resolve_client_ip
+from models import Folder, StudySet, UsedApprovalToken, User, UserActivityLog
 from pydantic import BaseModel, Field
-from sqlalchemy import func
-from sqlalchemy.orm import Session
-from sqlalchemy.exc import IntegrityError
-from database import get_db, SessionLocal
-from models import User, StudySet, Folder, UserActivityLog, UsedApprovalToken
-from middleware.rate_limiter import rate_limit, limiter, resolve_client_ip
 from services.email_service import (
     send_new_user_notification_sync,
     send_password_reset_request_notification_sync,
 )
-from auth import (
-    hash_password,
-    verify_password,
-    create_access_token,
-    create_approval_token,
-    decode_approval_token,
-    get_current_user,
-    get_current_approved_user,
-    get_admin_user,
-    revoke_token,
-    clean_expired_revoked_tokens,
-    decode_access_token,
-    security,
-)
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 logger = logging.getLogger("auth_security")
 
@@ -49,8 +57,8 @@ router = APIRouter(prefix="/api", tags=["Auth & Admin"])
 class RegisterRequest(BaseModel):
     username: str = Field(..., min_length=3, max_length=50)
     password: str = Field(..., min_length=6, max_length=100)
-    full_name: Optional[str] = Field("", max_length=100)
-    invite_code: Optional[str] = Field(None)
+    full_name: str | None = Field("", max_length=100)
+    invite_code: str | None = Field(None)
 
 class LoginRequest(BaseModel):
     username: str = Field(..., min_length=1)
@@ -66,7 +74,7 @@ class ForgotPasswordRequest(BaseModel):
 class AdminResetPasswordRequest(BaseModel):
     # R1: default None — fallback secrets.token_urlsafe(8) khi client không gửi field
     # (tránh mật khẩu yếu "123456" bị áp dụng ngầm).
-    new_password: Optional[str] = Field(None, min_length=6, max_length=100)
+    new_password: str | None = Field(None, min_length=6, max_length=100)
 
 class ApproveByTokenRequest(BaseModel):
     token: str = Field(..., min_length=1)
@@ -86,7 +94,7 @@ def _sync_upsert_google_user(
     email: str,
     full_name: str,
     avatar_url: str,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Isolated unit-of-work handling Google OAuth user creation or update (BN3).
     Ensures safe, threadpool-dispatched sync database access without cross-thread session leakage.
     """
@@ -133,7 +141,7 @@ def _sync_upsert_google_user(
                     role=role,
                     is_approved=True,
                     class_name="Tự do",
-                    privacy_accepted_at=datetime.now(timezone.utc),
+                    privacy_accepted_at=datetime.now(UTC),
                     privacy_version="v1.0",
                 )
                 try:
@@ -162,7 +170,7 @@ def _sync_upsert_google_user(
                     user.full_name = full_name
                     updated = True
                 if not user.privacy_accepted_at:
-                    user.privacy_accepted_at = datetime.now(timezone.utc)
+                    user.privacy_accepted_at = datetime.now(UTC)
                     updated = True
                 if updated:
                     try:
@@ -425,8 +433,9 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
             detail="Tên đăng nhập này đã được bảo lưu bởi hệ thống. Vui lòng chọn tên khác.",
         )
 
-    import config
     import secrets
+
+    import config
     from sqlalchemy.exc import IntegrityError
     has_valid_invite = bool(
         config.INVITE_CODE
@@ -452,7 +461,7 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
         max_hourly_reg = int(os.getenv("MAX_HOURLY_REGISTRATIONS", "200"))
     except (ValueError, TypeError):
         max_hourly_reg = 200
-    one_hour_ago = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)
+    one_hour_ago = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=1)
     recent_reg_count = db.query(User.id).filter(User.created_at >= one_hour_ago).count()
     if recent_reg_count >= max_hourly_reg:
         raise HTTPException(
@@ -523,8 +532,8 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks, reque
     }
 
 # Account Lockout Protection (Max 5 consecutive failed attempts -> 15 min lock)
-_failed_login_attempts: Dict[str, List[float]] = defaultdict(list)
-_account_lockout_until: Dict[str, float] = {}
+_failed_login_attempts: dict[str, list[float]] = defaultdict(list)
+_account_lockout_until: dict[str, float] = {}
 _lockout_lock = threading.Lock()
 
 def reset_lockout_state():
@@ -729,7 +738,7 @@ SYSTEM_FIXED_REMINDER_TIMES = ["07:59", "12:29", "20:29"]
 MAX_USER_CUSTOM_REMINDERS = 3
 _HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 
-def get_user_reminder_times_list(user: User) -> List[str]:
+def get_user_reminder_times_list(user: User) -> list[str]:
     """Trả về danh sách tối đa 3 khung giờ nhắc học tùy chỉnh riêng hợp lệ (HH:MM) của người dùng.
 
     M7: ưu tiên `reminder_times` (nhiều slot); `reminder_time` (slot đơn) chỉ là fallback khi
@@ -747,8 +756,8 @@ def get_user_reminder_times_list(user: User) -> List[str]:
     return ["21:00"]
 
 class UpdateReminderTimeRequest(BaseModel):
-    reminder_time: Optional[str] = Field(None, description="Giờ nhắc đơn HH:MM hoặc danh sách ngăn cách dấu phẩy")
-    reminder_times: Optional[List[str]] = Field(None, description="Danh sách tối đa 3 khung giờ riêng HH:MM trong ngày")
+    reminder_time: str | None = Field(None, description="Giờ nhắc đơn HH:MM hoặc danh sách ngăn cách dấu phẩy")
+    reminder_times: list[str] | None = Field(None, description="Danh sách tối đa 3 khung giờ riêng HH:MM trong ngày")
 
 @router.put("/auth/reminder-time")
 def update_reminder_time(
@@ -756,7 +765,7 @@ def update_reminder_time(
     current_user: User = Depends(get_current_approved_user),
     db: Session = Depends(get_db),
 ):
-    raw_items: List[str] = []
+    raw_items: list[str] = []
     if req.reminder_times is not None:
         raw_items = [str(t).strip() for t in req.reminder_times if str(t).strip()]
     elif req.reminder_time is not None:
@@ -774,7 +783,7 @@ def update_reminder_time(
             detail=f"Bạn chỉ được đặt tối đa {MAX_USER_CUSTOM_REMINDERS} khung giờ riêng mỗi ngày.",
         )
 
-    cleaned: List[str] = []
+    cleaned: list[str] = []
     for item in raw_items:
         if not _HHMM_RE.match(item):
             raise HTTPException(
@@ -925,7 +934,7 @@ def forgot_password(req: ForgotPasswordRequest, background_tasks: BackgroundTask
 @rate_limit(max_requests=20, window_seconds=60, endpoint_name="auth_logout", bypass_authenticated=False)
 def logout_user(
     request: Request,
-    auth: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    auth: HTTPAuthorizationCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
     """Thu hồi token hiện tại. Chỉ thiết bị gửi request bị đăng xuất, các thiết bị khác vẫn giữ phiên 90 ngày."""
@@ -1294,12 +1303,13 @@ class UpdateClassRequest(BaseModel):
 
 @router.get("/admin/class-progress")
 def get_class_progress(
-    class_name: Optional[str] = None,
-    date: Optional[str] = None,
+    class_name: str | None = None,
+    date: str | None = None,
     admin: User = Depends(get_admin_user),
     db: Session = Depends(get_db),
 ):
-    from datetime import datetime, timezone, timedelta
+    from datetime import datetime, timedelta
+
     from services.activity_service import compute_streak_from_dates, parse_ref_date
 
     query = db.query(User).filter(User.role != "admin")
@@ -1322,9 +1332,9 @@ def get_class_progress(
 
     # Batch query StudySet và UserActivityLog (WHERE user_id IN (...)) chống N+1 query
     user_ids = [u.id for u in users]
-    sets_by_user: Dict[int, list] = defaultdict(list)
-    active_dates_by_user: Dict[int, set] = defaultdict(set)
-    studied_today_from_log: Dict[int, int] = defaultdict(int)
+    sets_by_user: dict[int, list] = defaultdict(list)
+    active_dates_by_user: dict[int, set] = defaultdict(set)
+    studied_today_from_log: dict[int, int] = defaultdict(int)
 
     if user_ids:
         all_sets = db.query(StudySet.user_id, StudySet.cards).filter(StudySet.user_id.in_(user_ids)).all()
@@ -1423,7 +1433,7 @@ def get_class_progress(
         })
 
     return {
-        "classes": sorted(list(classes_list)),
+        "classes": sorted(classes_list),
         "students": results,
         "summary": {
             "total_students": len(results),

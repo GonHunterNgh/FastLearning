@@ -1,14 +1,11 @@
 import json
 import uuid
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
 
 import main as app_main
+import pytest
 from auth import create_access_token, hash_password
 from database import Base, get_db
+from fastapi.testclient import TestClient
 from models import (
     Folder,
     LibrarySet,
@@ -16,10 +13,12 @@ from models import (
     StudySet,
     User,
     UserLibraryEnrollment,
-    UserLemmaProgress,
     WordBankLemma,
 )
 from services.ipu_srs import add_days, vn_today_str
+from sqlalchemy import create_engine, event
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
 
 
 @pytest.fixture()

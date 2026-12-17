@@ -11,19 +11,23 @@ Tuân thủ nghiêm ngặt AGENTS.md §2.5 (Key equality rule & SSML Parity 100%
 - Nhập dữ liệu vào bảng audio_cache trong database tương ứng
 """
 
-import os
-import sys
-import json
 import asyncio
+import json
+import os
 import sqlite3
 import subprocess
+import sys
 from pathlib import Path
 
 backend_dir = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(backend_dir))
-import config
-from services.tts_service import TTSService, clean_text_for_tts, aclose_shared_http_client
 from services.render_queue import cache_key_for
+from services.tts_service import (
+    TTSService,
+    aclose_shared_http_client,
+    clean_text_for_tts,
+)
+
 
 def extract_guest_items_safe():
     """Trích xuất 100% chính xác toàn bộ term và example từ defaultSetsData.js qua Node.js."""
@@ -114,7 +118,7 @@ async def run_pregen():
 
         print("=" * 60)
         print(f"🎉 HOÀN TẤT: {cached} file hit disk cache, {generated} file sinh mới bằng TTSService.")
-        print(f"✅ Đảm bảo 100% 54 mục chuẩn xác định dạng 128kbps mono và SSML chuẩn backend!")
+        print("✅ Đảm bảo 100% 54 mục chuẩn xác định dạng 128kbps mono và SSML chuẩn backend!")
     finally:
         conn.close()
         await aclose_shared_http_client()

@@ -1,13 +1,15 @@
 import asyncio
-import time
 import ipaddress
 import os
 import threading
-from datetime import datetime, timezone, timedelta
+import time
 from collections import defaultdict
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from functools import wraps
-from typing import Callable, Dict, List, Optional
-from fastapi import Request, HTTPException, status
+
+from fastapi import HTTPException, Request, status
+
 
 def resolve_client_ip(request: Request) -> str:
     """
@@ -80,18 +82,18 @@ class SlidingWindowRateLimiter:
     def __init__(self):
         self._lock = threading.RLock()
         # Lưu trữ danh sách timestamps các request: { "client_ip:endpoint": [timestamp1, timestamp2, ...] }
-        self._requests: Dict[str, List[float]] = defaultdict(list)
+        self._requests: dict[str, list[float]] = defaultdict(list)
         # Lưu window tương ứng theo key để sweep dọn dẹp chính xác theo từng loại window
-        self._key_windows: Dict[str, int] = {}
+        self._key_windows: dict[str, int] = {}
         # Lưu thời điểm gửi email gần nhất theo username để chống spam: { username: timestamp }
-        self._email_cooldowns: Dict[str, float] = {}
+        self._email_cooldowns: dict[str, float] = {}
         self._calls_since_sweep = 0
 
     def get_client_ip(self, request: Request) -> str:
         """Trích xuất địa chỉ IP thực của client an toàn kể cả khi đứng sau Proxy / Cloudflare / Render."""
         return resolve_client_ip(request)
 
-    def reserve_slots(self, key: str, count: int, max_requests: int, window_seconds: int) -> Optional[List[float]]:
+    def reserve_slots(self, key: str, count: int, max_requests: int, window_seconds: int) -> list[float] | None:
         """
         Kiểm tra và giữ chỗ nguyên tử `count` slot trong cửa sổ trượt `window_seconds`.
         - Trả về danh sách timestamps đã giữ chỗ nếu đủ ngân sách (`len(active) + count <= max_requests`).
@@ -133,7 +135,7 @@ class SlidingWindowRateLimiter:
                         self._key_windows.pop(k, None)
             return reserved
 
-    def release_slots(self, key: str, tokens: List[float]) -> int:
+    def release_slots(self, key: str, tokens: list[float]) -> int:
         """Hoàn trả nguyên tử các slot chưa dispatch (mỗi token chỉ hoàn tối đa 1 lần)."""
         if not tokens:
             return 0
@@ -181,7 +183,7 @@ class SlidingWindowRateLimiter:
 # Khởi tạo singleton toàn cục
 limiter = SlidingWindowRateLimiter()
 
-def get_authenticated_user_payload(request: Request, allow_extension_token: bool = False) -> Optional[dict]:
+def get_authenticated_user_payload(request: Request, allow_extension_token: bool = False) -> dict | None:
     """
     Xác thực token từ request và trả về payload nếu:
     - Token hợp lệ và chưa bị thu hồi (revoke theo JTI trong RAM và DB)
@@ -194,7 +196,7 @@ def get_authenticated_user_payload(request: Request, allow_extension_token: bool
     payload_attr = "auth_payload_ext" if allow_extension_token else "auth_payload"
     valid_attr = "is_auth_valid_ext" if allow_extension_token else "is_auth_valid"
 
-    def _cache_result(valid: bool, payload_val: Optional[dict]) -> Optional[dict]:
+    def _cache_result(valid: bool, payload_val: dict | None) -> dict | None:
         if hasattr(request, "state"):
             setattr(request.state, valid_attr, valid)
             setattr(request.state, payload_attr, payload_val)
@@ -249,7 +251,7 @@ def is_authenticated(request: Request) -> bool:
 
 def _enforce_rate_limit(
     request: Request,
-    payload: Optional[dict],
+    payload: dict | None,
     max_requests: int,
     window_seconds: int,
     endpoint_name: str,
@@ -303,7 +305,7 @@ def rate_limit(
     def decorator(func: Callable):
         @wraps(func)
         async def async_wrapper(*args, **kwargs):
-            request: Optional[Request] = kwargs.get("request")
+            request: Request | None = kwargs.get("request")
             if not request:
                 for arg in args:
                     if isinstance(arg, Request):
@@ -322,7 +324,7 @@ def rate_limit(
 
         @wraps(func)
         def sync_wrapper(*args, **kwargs):
-            request: Optional[Request] = kwargs.get("request")
+            request: Request | None = kwargs.get("request")
             if not request:
                 for arg in args:
                     if isinstance(arg, Request):

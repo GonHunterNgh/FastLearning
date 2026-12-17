@@ -3,11 +3,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from fastapi.testclient import TestClient
-
-from main import app
-from database import SessionLocal
 import models
+from database import SessionLocal
+from fastapi.testclient import TestClient
+from main import app
 
 client = TestClient(app)
 

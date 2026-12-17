@@ -1,10 +1,9 @@
-import pytest
-from unittest.mock import patch, MagicMock
-from fastapi.testclient import TestClient
 from datetime import datetime
+from unittest.mock import MagicMock, patch
 
-from services.email_service import send_new_user_notification_sync
+from fastapi.testclient import TestClient
 from main import app
+from services.email_service import send_new_user_notification_sync
 
 client = TestClient(app)
 
@@ -42,6 +41,7 @@ def test_send_new_user_notification_missing_credentials():
         assert res is False
 
 import uuid
+
 
 def test_registration_triggers_email_background_task():
     unique_user = f"email_test_{uuid.uuid4().hex[:6]}"

@@ -3,12 +3,11 @@ import re
 import sqlite3
 from functools import lru_cache
 from pathlib import Path
-from typing import Dict, List, Optional
 
 logger = logging.getLogger("phonetics_service")
 
 
-def _load_cmu_dict() -> Optional[Dict[str, List[str]]]:
+def _load_cmu_dict() -> dict[str, list[str]] | None:
     """Load eng_to_ipa's CMU_dict.db once into memory and close connection cleanly."""
     try:
         import eng_to_ipa
@@ -16,7 +15,7 @@ def _load_cmu_dict() -> Optional[Dict[str, List[str]]]:
         if not db_path.is_file():
             logger.warning("CMU_dict.db not found at %s; phonetics will fallback to eng_to_ipa.convert", db_path)
             return None
-        cmu: Dict[str, List[str]] = {}
+        cmu: dict[str, list[str]] = {}
         conn = sqlite3.connect(str(db_path))
         try:
             for word, phonemes in conn.execute("SELECT word, phonemes FROM dictionary"):
@@ -29,7 +28,7 @@ def _load_cmu_dict() -> Optional[Dict[str, List[str]]]:
         return None
 
 
-_CMU_DICT: Optional[Dict[str, List[str]]] = _load_cmu_dict()
+_CMU_DICT: dict[str, list[str]] | None = _load_cmu_dict()
 
 
 @lru_cache(maxsize=32768)

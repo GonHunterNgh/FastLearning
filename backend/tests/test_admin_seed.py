@@ -1,15 +1,15 @@
-import pytest
-from pathlib import Path
-import sys
-import bcrypt
 import os
+import sys
+from pathlib import Path
+
+import bcrypt
 
 # Add backend directory to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from database import SessionLocal
 from fastapi.testclient import TestClient
 from main import app, seed_admin_user
-from database import SessionLocal
 from models import User
 
 client = TestClient(app)
@@ -32,7 +32,7 @@ def test_admin_seed_and_encryption():
         assert admin.hashed_password.startswith("$2b$") or admin.hashed_password.startswith("$2a$")
 
         # Verify bcrypt hash
-        is_valid = bcrypt.checkpw("123456789".encode("utf-8"), admin.hashed_password.encode("utf-8"))
+        is_valid = bcrypt.checkpw(b"123456789", admin.hashed_password.encode("utf-8"))
         assert is_valid is True, "Password hash must match '123456789'"
     finally:
         db.close()
@@ -113,7 +113,7 @@ def test_admin_seed_uses_admin_initial_password_env(monkeypatch):
             admin = db.query(User).filter(User.username == "admin").first()
             assert admin is not None
             assert bcrypt.checkpw(
-                "EnvBootstrapPw!2026".encode("utf-8"),
+                b"EnvBootstrapPw!2026",
                 admin.hashed_password.encode("utf-8"),
             ) is True
         finally:
@@ -134,7 +134,7 @@ def test_admin_seed_random_password_when_env_missing(monkeypatch):
             assert admin is not None
             assert admin.hashed_password != "123456789"
             assert bcrypt.checkpw(
-                "123456789".encode("utf-8"),
+                b"123456789",
                 admin.hashed_password.encode("utf-8"),
             ) is False
         finally:

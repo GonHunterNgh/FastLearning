@@ -1,10 +1,11 @@
 import json
+
 import pytest
+from auth import create_access_token, hash_password
+from database import Base, SessionLocal, engine
 from fastapi.testclient import TestClient
 from main import app
-from database import SessionLocal, Base, engine
-from models import User, StudySet, UserActivityLog
-from auth import hash_password, create_access_token
+from models import StudySet, User, UserActivityLog
 
 Base.metadata.create_all(bind=engine)
 

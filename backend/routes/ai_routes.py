@@ -1,13 +1,12 @@
-import re
 import logging
-from typing import Optional, List
-from fastapi import APIRouter, HTTPException, Request, Depends
-from pydantic import BaseModel, Field
+import re
 
-from models import User
 from auth import get_current_approved_user
-from services.ai_service import AIService, AIServiceUnavailableError
+from fastapi import APIRouter, Depends, HTTPException, Request
 from middleware.rate_limiter import rate_limit
+from models import User
+from pydantic import BaseModel, Field
+from services.ai_service import AIService, AIServiceUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -16,42 +15,42 @@ router = APIRouter(tags=["AI"])
 ai_service = AIService()
 
 class EnrichRequest(BaseModel):
-    words: List[str] = Field(..., min_length=1, max_length=50, description="List of English words to enrich (max 50 words)")
-    api_key: Optional[str] = Field(None, description="Optional override API key")
-    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
-    model: Optional[str] = Field(None, description="Model name, e.g. llama-3.3-70b-versatile or zen-default")
+    words: list[str] = Field(..., min_length=1, max_length=50, description="List of English words to enrich (max 50 words)")
+    api_key: str | None = Field(None, description="Optional override API key")
+    groq_api_key: str | None = Field(None, description="Optional override Groq API key")
+    model: str | None = Field(None, description="Model name, e.g. llama-3.3-70b-versatile or zen-default")
 
 class SuggestWordRequest(BaseModel):
     word: str = Field(..., min_length=1, max_length=100, description="Word to suggest details for (1-100 chars)")
-    api_key: Optional[str] = Field(None, description="Optional override API key")
-    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
+    api_key: str | None = Field(None, description="Optional override API key")
+    groq_api_key: str | None = Field(None, description="Optional override Groq API key")
 
 class TranslateExampleRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=1000, description="English example sentence to translate")
-    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
+    groq_api_key: str | None = Field(None, description="Optional override Groq API key")
 
 class SenseItem(BaseModel):
-    id: Optional[str] = Field(None, description="Sense ID")
-    pos: Optional[str] = Field(None, description="Part of speech")
+    id: str | None = Field(None, description="Sense ID")
+    pos: str | None = Field(None, description="Part of speech")
     definition: str = Field(..., description="Vietnamese definition")
 
 class SenseExamplesRequest(BaseModel):
     word: str = Field(..., min_length=1, max_length=100, description="Target word")
-    senses: List[SenseItem] = Field(..., min_length=1, max_length=10, description="List of senses")
-    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
-    api_key: Optional[str] = Field(None, description="Optional override API key")
+    senses: list[SenseItem] = Field(..., min_length=1, max_length=10, description="List of senses")
+    groq_api_key: str | None = Field(None, description="Optional override Groq API key")
+    api_key: str | None = Field(None, description="Optional override API key")
 
 class BatchFillItem(BaseModel):
     id: str = Field(..., description="Card ID")
     term: str = Field(..., min_length=1, max_length=150, description="English term")
     definition: str = Field("", min_length=0, max_length=500, description="Definition serving as semantic anchor")
-    pos: Optional[str] = Field(None, description="Part of speech tag (n, v, adj...)")
+    pos: str | None = Field(None, description="Part of speech tag (n, v, adj...)")
     needs_ipa: bool = Field(False, description="Whether to also generate US IPA for this term")
 
 class BatchFillExamplesRequest(BaseModel):
-    items: List[BatchFillItem] = Field(..., min_length=1, max_length=50, description="List of items to fill (max 50)")
-    api_key: Optional[str] = Field(None, description="Optional override API key")
-    groq_api_key: Optional[str] = Field(None, description="Optional override Groq API key")
+    items: list[BatchFillItem] = Field(..., min_length=1, max_length=50, description="List of items to fill (max 50)")
+    api_key: str | None = Field(None, description="Optional override API key")
+    groq_api_key: str | None = Field(None, description="Optional override Groq API key")
 
 @router.post("/api/ai/enrich")
 @rate_limit(max_requests=10, window_seconds=60, endpoint_name="ai_enrich", bypass_authenticated=False)

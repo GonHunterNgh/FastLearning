@@ -1,0 +1,20 @@
+target-version = "py312"
+
+[lint]
+ignore = [
+    "B008",    # FastAPI Depends/Query/Body in argument defaults
+    "BLE001",  # Best-effort exception boundaries across routes/services
+    "EXE001",  # Scripts without +x bit
+    "FURB162", # Explicit .replace("Z", "+00:00") compatibility
+    "PLW1510", # subprocess.run callers checking returncode explicitly
+    "RUF012",  # Mutable class defaults in existing models/configs
+    "S110",    # Intentional best-effort try-except-pass
+    "S112",    # Intentional best-effort try-except-continue
+    "SIM102",  # Collapsible if readability preference
+    "SIM103",  # Needless bool readability preference
+    "SIM115",  # Context handler preference in fixtures/helpers
+    "SIM117",  # Nested with statements in tests/patches
+    "TRY002",  # Vanilla Exception in legacy helpers
+    "TRY004",  # ValueError vs TypeError in legacy checks
+    "TRY401",  # Redundant exception in logger.exception
+]

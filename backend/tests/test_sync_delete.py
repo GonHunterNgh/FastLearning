@@ -1,18 +1,17 @@
-import pytest
-import os
 import importlib
-import warnings
-from pathlib import Path
 import sys
+from pathlib import Path
+
+import pytest
 
 # Ensure backend directory is in sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from fastapi.testclient import TestClient
-from main import app
-from database import SessionLocal, Base, engine
 import models
 from auth import create_access_token, hash_password
+from database import SessionLocal
+from fastapi.testclient import TestClient
+from main import app
 
 client = TestClient(app)
 

@@ -1,5 +1,5 @@
-from playwright.sync_api import sync_playwright
 from helpers_seed import seed_help_seen
+from playwright.sync_api import sync_playwright
 
 BASE_URL = "http://127.0.0.1:5173"
 

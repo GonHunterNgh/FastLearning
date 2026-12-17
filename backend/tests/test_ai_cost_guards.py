@@ -8,12 +8,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from fastapi.testclient import TestClient
-
-from main import app
+import models
 from auth import create_access_token, hash_password
 from database import SessionLocal
-import models
+from fastapi.testclient import TestClient
+from main import app
 
 client = TestClient(app)
 
@@ -185,7 +184,7 @@ def test_ai_response_cache_lru_eviction():
 
 def test_suggest_result_cached_across_calls(monkeypatch):
     """Gọi 2 lần (cùng từ, khác hoa/thường/khoảng trắng) -> provider chỉ bị gọi 1 lần."""
-    from services.ai_service import ai_response_cache, AIService
+    from services.ai_service import AIService, ai_response_cache
 
     ai_response_cache.clear()
     _FakeAsyncClient.captured_payloads.clear()
@@ -204,7 +203,7 @@ def test_suggest_result_cached_across_calls(monkeypatch):
 
 def test_enrich_result_cached_by_normalized_word_batch(monkeypatch):
     """Cùng bộ từ (khác hoa/thường/space) -> chỉ gọi provider 1 lần."""
-    from services.ai_service import ai_response_cache, AIService
+    from services.ai_service import AIService, ai_response_cache
 
     ai_response_cache.clear()
     _FakeAsyncClient.captured_payloads.clear()

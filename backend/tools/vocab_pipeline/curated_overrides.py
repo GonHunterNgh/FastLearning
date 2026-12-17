@@ -1,20 +1,21 @@
 """Reviewed, deterministic corrections for high-frequency library lemmas."""
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Dict, Mapping
+from typing import Any
 
 OVERRIDE_FIELDS = ("pos", "meaning_en", "meaning_vi", "example_en", "example_vi")
 _GENERIC_EXAMPLE = "understanding the term"
 
 
-def load_curated_overrides(path: Path) -> Dict[str, Dict[str, str]]:
+def load_curated_overrides(path: Path) -> dict[str, dict[str, str]]:
     """Load and validate word-keyed curated overrides from a JSON file."""
     raw = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
         raise ValueError("Curated overrides must be a JSON object keyed by word.")
 
-    validated: Dict[str, Dict[str, str]] = {}
+    validated: dict[str, dict[str, str]] = {}
     for raw_word, raw_override in raw.items():
         word = str(raw_word).strip().lower()
         if not word or not isinstance(raw_override, dict):
@@ -32,7 +33,7 @@ def load_curated_overrides(path: Path) -> Dict[str, Dict[str, str]]:
 def apply_curated_override(
     record: Mapping[str, Any],
     overrides: Mapping[str, Mapping[str, str]],
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Apply reviewed content without changing a lemma's stable identity or metadata."""
     result = dict(record)
     word = str(result.get("word") or "").strip().lower()

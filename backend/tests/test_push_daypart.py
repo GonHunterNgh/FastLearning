@@ -19,9 +19,9 @@ def test_daypart_buckets_cover_whole_day():
 
 
 def test_due_titles_exist_for_every_bucket():
-    import random
-    import routes.push_routes as pr
     import inspect
+
+    import routes.push_routes as pr
 
     src = inspect.getsource(pr.send_due_reminders)
     for bucket in ("morning", "noon", "afternoon", "evening"):
@@ -30,6 +30,7 @@ def test_due_titles_exist_for_every_bucket():
 
 def test_daily_due_notification_varies_by_day_and_includes_context():
     import json
+
     from routes.push_routes import build_daily_due_notification_payload
 
     sets = [

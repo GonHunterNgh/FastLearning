@@ -11,18 +11,8 @@ import hashlib
 import json
 import secrets
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
-
-from database import get_db
-from models import ExtensionPairCode, ExtensionImport, Folder, StudySet, User
-from services.context_lookup_service import clean_lookup_term, lookup_word_with_context
-from services.default_library import (ensure_default_library, lock_library_user,
-                                      default_import_target, import_stats, read_list)
 from auth import (
     create_extension_token,
     decode_extension_token,
@@ -30,8 +20,26 @@ from auth import (
     get_current_user,
     is_token_revoked,
 )
-from middleware.rate_limiter import get_authenticated_user_payload, limiter, resolve_client_ip
+from database import get_db
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from middleware.rate_limiter import (
+    get_authenticated_user_payload,
+    limiter,
+    resolve_client_ip,
+)
+from models import ExtensionImport, ExtensionPairCode, Folder, StudySet, User
+from pydantic import BaseModel, Field
 from routes.sync_routes import _enqueue_set_words
+from services.context_lookup_service import clean_lookup_term, lookup_word_with_context
+from services.default_library import (
+    default_import_target,
+    ensure_default_library,
+    import_stats,
+    lock_library_user,
+    read_list,
+)
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/extension", tags=["Extension"])
 
@@ -58,7 +66,7 @@ def _norm_code(raw: str) -> str:
     return "".join(ch for ch in (raw or "").upper() if ch.isalnum())
 PAIR_MAX_ACTIVE_PER_IP = 5
 PAIR_MAX_CLAIM_FAILS = 10
-_claim_fails: Dict[int, List[int]] = {}
+_claim_fails: dict[int, list[int]] = {}
 
 
 def _sha(s: str) -> str:
@@ -66,7 +74,7 @@ def _sha(s: str) -> str:
 
 
 def get_extension_user(
-    auth: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    auth: HTTPAuthorizationCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ) -> User:
     """Chap nhan ca 2 loai token: access token web thuong (qua get_current_user)
@@ -96,7 +104,7 @@ def get_extension_user(
 
 
 class PairStartRequest(BaseModel):
-    device_label: Optional[str] = Field(default=None, max_length=100)
+    device_label: str | None = Field(default=None, max_length=100)
 
 
 class PairClaimRequest(BaseModel):
@@ -115,11 +123,11 @@ class ExtensionCardRequest(BaseModel):
     definition: str = Field(..., min_length=1, max_length=1000)
     example: str = Field(default="", max_length=1000)
     example_vi: str = Field(default="", max_length=1000)
-    set_title: Optional[str] = Field(default=None, max_length=255)
-    set_id: Optional[str] = Field(default=None, max_length=100)
+    set_title: str | None = Field(default=None, max_length=255)
+    set_id: str | None = Field(default=None, max_length=100)
 
 
-def build_card(payload: ExtensionCardRequest, ts_ms: int) -> Dict[str, Any]:
+def build_card(payload: ExtensionCardRequest, ts_ms: int) -> dict[str, Any]:
     """Dựng thẻ đúng format createEmptyCard của frontend (pos luôn là chuỗi tag)."""
     pos = payload.pos if payload.pos in ALLOWED_POS else "other"
     rand_suffix = secrets.token_hex(4)
@@ -140,7 +148,7 @@ def build_card(payload: ExtensionCardRequest, ts_ms: int) -> Dict[str, Any]:
     }
 
 
-def find_duplicate(cards: List[Any], term: str) -> bool:
+def find_duplicate(cards: list[Any], term: str) -> bool:
     norm = term.strip().lower()
     if not norm:
         return False
@@ -203,7 +211,7 @@ def add_extension_card(
 # ---------- Bo tu & thu muc cho extension (v1.3.0) ----------
 class ExtensionSetCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=255)
-    folder_id: Optional[str] = Field(default=None, max_length=100)
+    folder_id: str | None = Field(default=None, max_length=100)
 
 
 @router.get("/sets")
@@ -212,7 +220,7 @@ def list_extension_sets(
     db: Session = Depends(get_db),
 ):
     folders = db.query(Folder).filter(Folder.user_id == current_user.id).all()
-    set_to_folders: Dict[str, List[str]] = {}
+    set_to_folders: dict[str, list[str]] = {}
     folder_out = []
     for f in folders:
         try:
@@ -237,7 +245,7 @@ def list_extension_sets(
         "folderId": target_folder.id if target_folder else None,
         "folderName": target_folder.name if target_folder else 'import từ extension',
     }
-    cards_by_set: Dict[str, List[Any]] = {}
+    cards_by_set: dict[str, list[Any]] = {}
     set_out = []
     for s in sets:
         try:
@@ -342,7 +350,7 @@ def create_extension_set(
 @router.post("/pair/start")
 def pair_start(
     request: Request,
-    payload: Optional[PairStartRequest] = None,
+    payload: PairStartRequest | None = None,
     db: Session = Depends(get_db),
 ):
     now = int(time.time())
@@ -488,7 +496,7 @@ def pair_quick_token(
 
 class ExtensionLookupContextRequest(BaseModel):
     term: str = Field(..., min_length=1, max_length=200)
-    context: Optional[str] = Field(default="", max_length=1000)
+    context: str | None = Field(default="", max_length=1000)
 
 
 def _check_lookup_context_rate_limit(request: Request) -> None:

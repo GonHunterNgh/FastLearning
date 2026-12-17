@@ -19,10 +19,10 @@ import argparse
 import asyncio
 import csv
 import json
-from pathlib import Path
 import re
 import sys
-from typing import Any, Dict, List, Optional, Set, Tuple
+from pathlib import Path
+from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -33,6 +33,10 @@ from services.library_taxonomy import (
     ESSENTIAL_1000_TOPICS,
     IELTS_TOPICS,
     TOEIC_LESSONS,
+)
+from tools.vocab_pipeline.curated_overrides import (
+    apply_curated_override,
+    load_curated_overrides,
 )
 from tools.vocab_pipeline.enrich_and_validate import (
     ENRICHED_CACHE_PATH,
@@ -48,9 +52,7 @@ from tools.vocab_pipeline.enrich_and_validate import (
 from tools.vocab_pipeline.ingest_sources import (
     load_ecdict_for_words,
     parse_ipa_dict,
-    parse_ngsl_stats,
 )
-from tools.vocab_pipeline.curated_overrides import apply_curated_override, load_curated_overrides
 from tools.vocab_pipeline.validators import (
     contains_cjk,
     make_lemma_id,
@@ -68,7 +70,7 @@ _WORD_CLEAN_RE = re.compile(r"^[a-z][a-z' -]{0,40}$")
 _STAGE_ORDER = {"feat5": 1, "feat6": 2, "feat7": 3, "feat8": 4}
 
 # Domain keywords for TOEIC 50 lessons (matching TOEIC_LESSONS 1..50)
-_TOEIC_LESSON_KEYWORDS: Dict[int, Tuple[str, ...]] = {
+_TOEIC_LESSON_KEYWORDS: dict[int, tuple[str, ...]] = {
     1: ("contract", "agree", "agreement", "clause", "sign", "term", "bind", "obligat", "party", "cancel", "renew", "valid", "provision", "assur", "abide", "establish", "resolve", "specific"),
     2: ("market", "advertis", "brand", "campaign", "consum", "promot", "target", "compet", "attract", "persuad", "launch", "survey", "trend", "demand", "product", "custom", "satisf"),
     3: ("warrant", "guarante", "defect", "repair", "replac", "cover", "claim", "protect", "expire", "return", "refund", "valid", "character", "consider", "imply", "promis", "reput"),
@@ -122,7 +124,7 @@ _TOEIC_LESSON_KEYWORDS: Dict[int, Tuple[str, ...]] = {
 }
 
 # Mapping from our 24 IELTS_TOPICS to Word Atlas topic + domain keywords
-_IELTS_TOPIC_RULES: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
+_IELTS_TOPIC_RULES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "ielts_01_education": (("education",), ("school", "universit", "academ", "student", "teach", "learn", "curriculum", "degree", "scholar", "tutor", "exam", "lecture", "literac", "campus", "graduate", "knowledge")),
     "ielts_02_work_careers": (("work",), ("career", "employ", "job", "work", "salari", "profess", "colleag", "manager", "office", "intern", "retir", "promot", "recruit", "workplac", "occupat", "labor")),
     "ielts_03_health": (("health",), ("health", "medic", "diseas", "mental", "therap", "hospital", "doctor", "patient", "vaccin", "nutrit", "symptom", "stress", "diagnos", "clinic", "fit", "wellbeing")),
@@ -150,9 +152,9 @@ _IELTS_TOPIC_RULES: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
 }
 
 
-def parse_ranked_csv(path: Path) -> List[Tuple[str, int]]:
-    out: List[Tuple[str, int]] = []
-    seen: Set[str] = set()
+def parse_ranked_csv(path: Path) -> list[tuple[str, int]]:
+    out: list[tuple[str, int]] = []
+    seen: set[str] = set()
     with path.open("r", encoding="utf-8-sig", errors="replace") as f:
         reader = csv.reader(f)
         next(reader, None)
@@ -169,10 +171,10 @@ def parse_ranked_csv(path: Path) -> List[Tuple[str, int]]:
     return out
 
 
-def load_word_atlas_clean(path: Path) -> Dict[str, Dict[str, Any]]:
+def load_word_atlas_clean(path: Path) -> dict[str, dict[str, Any]]:
     """Load Word Atlas CC BY 4.0 strictly stripping all Chinese fields."""
     raw = json.loads(path.read_text(encoding="utf-8"))
-    out: Dict[str, Dict[str, Any]] = {}
+    out: dict[str, dict[str, Any]] = {}
     for entry in raw:
         w = str(entry.get("w") or "").strip().lower()
         if not w or not _WORD_CLEAN_RE.match(w) or contains_cjk(w) or w in out:
@@ -196,12 +198,12 @@ def load_word_atlas_clean(path: Path) -> Dict[str, Dict[str, Any]]:
                     ex_en = cand
                     break
         # Strictly strip Chinese after "｜" or "|" in collocations
-        cols: List[str] = []
+        cols: list[str] = []
         for c in (entry.get("col") or [])[:5]:
             c_en = re.split(r"[｜|]", str(c))[0].strip()
             if c_en and not contains_cjk(c_en):
                 cols.append(c_en)
-        fams: List[str] = []
+        fams: list[str] = []
         for fm in (entry.get("fam") or [])[:6]:
             fm_s = str(fm).strip()
             if fm_s and not contains_cjk(fm_s):
@@ -229,11 +231,11 @@ def load_word_atlas_clean(path: Path) -> Dict[str, Dict[str, Any]]:
 
 def resolve_ipa(
     word: str,
-    ipa_uk: Dict[str, str],
-    ipa_us: Dict[str, str],
-    wa: Optional[Dict[str, Any]],
-    ecd: Optional[Dict[str, str]],
-) -> Tuple[str, str, str]:
+    ipa_uk: dict[str, str],
+    ipa_us: dict[str, str],
+    wa: dict[str, Any] | None,
+    ecd: dict[str, str] | None,
+) -> tuple[str, str, str]:
     uk = ipa_uk.get(word, "")
     us = ipa_us.get(word, "")
     source = "ipa-dict"
@@ -267,15 +269,15 @@ def build_base_item(
     word: str,
     list_source: str,
     license_str: str,
-    list_tags: List[str],
-    frequency_rank: Optional[int],
-    ipa_uk: Dict[str, str],
-    ipa_us: Dict[str, str],
-    wa_map: Dict[str, Dict[str, Any]],
-    ecd_map: Dict[str, Dict[str, str]],
-    topic_tags: Optional[List[str]] = None,
+    list_tags: list[str],
+    frequency_rank: int | None,
+    ipa_uk: dict[str, str],
+    ipa_us: dict[str, str],
+    wa_map: dict[str, dict[str, Any]],
+    ecd_map: dict[str, dict[str, str]],
+    topic_tags: list[str] | None = None,
     is_candidate: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     wa = wa_map.get(word)
     ecd = ecd_map.get(word)
     pos = "n"
@@ -324,7 +326,7 @@ def build_base_item(
 def _score_word_for_keywords(
     word: str,
     gloss_en: str,
-    keywords: Tuple[str, ...],
+    keywords: tuple[str, ...],
     bonus: int = 0,
 ) -> int:
     blob = f"{word} {gloss_en}".lower()
@@ -338,13 +340,13 @@ def _score_word_for_keywords(
 
 
 async def enrich_missing_items(
-    items: List[Dict[str, Any]],
-    cache: Dict[str, Dict[str, Any]],
+    items: list[dict[str, Any]],
+    cache: dict[str, dict[str, Any]],
     use_llm: bool = True,
     batch_size: int = 20,
     concurrency: int = 4,
-    include_essential_topic_ids: Optional[Set[str]] = None,
-) -> Dict[str, Dict[str, Any]]:
+    include_essential_topic_ids: set[str] | None = None,
+) -> dict[str, dict[str, Any]]:
     include_set = include_essential_topic_ids or set()
     missing = [it for it in items if it["lemma_id"] not in cache]
     if not missing:
@@ -357,11 +359,11 @@ async def enrich_missing_items(
     llm_fail_streak = 0
     done_count = 0
 
-    async def process_chunk(chunk: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    async def process_chunk(chunk: list[dict[str, Any]]) -> list[dict[str, Any]]:
         nonlocal llm_ok, llm_fail_streak, done_count
         inc_topic = any(it["lemma_id"] in include_set for it in chunk)
         async with sem:
-            enriched_map: Dict[str, Dict[str, Any]] = {}
+            enriched_map: dict[str, dict[str, Any]] = {}
             if llm_ok:
                 enriched_map = await enrich_batch_via_llm_router(chunk, include_essential_topic=inc_topic)
                 if len(enriched_map) < max(1, len(chunk) // 2):
@@ -377,7 +379,7 @@ async def enrich_missing_items(
                 fb_map = await enrich_items_batch_fallback(rem, include_essential_topic=inc_topic)
                 enriched_map.update(fb_map)
 
-            finalized: List[Dict[str, Any]] = []
+            finalized: list[dict[str, Any]] = []
             for it in chunk:
                 enr = enriched_map.get(it["lemma_id"]) or {}
                 rec = finalize_lemma_record(it, enr)
@@ -400,7 +402,7 @@ async def enrich_missing_items(
     for w_start in range(0, len(chunks), wave_size):
         wave = chunks[w_start : w_start + wave_size]
         results = await asyncio.gather(*(process_chunk(ch) for ch in wave))
-        wave_records: List[Dict[str, Any]] = []
+        wave_records: list[dict[str, Any]] = []
         for res in results:
             for rec in res:
                 cache[rec["lemma_id"]] = rec
@@ -410,8 +412,8 @@ async def enrich_missing_items(
 
 
 def ensure_all_essential_topics_covered(
-    lemma_ids_1000: List[str],
-    word_bank: Dict[str, Dict[str, Any]],
+    lemma_ids_1000: list[str],
+    word_bank: dict[str, dict[str, Any]],
 ) -> None:
     valid_topics = [t["id"] for t in ESSENTIAL_1000_TOPICS]
     counts = {tid: 0 for tid in valid_topics}
@@ -433,7 +435,7 @@ def ensure_all_essential_topics_covered(
                     tags.append(tid)
 
 
-def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[str, Any]:
+def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> dict[str, Any]:
     stage_num = _STAGE_ORDER[stage]
 
     print(f"Loading raw open-license sources from {RAW_DIR}...")
@@ -446,7 +448,7 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
 
     # Determine target word universe for this stage
     ngsl_1000 = ngsl_pairs[:1000]
-    target_words: Set[str] = {w for w, _ in ngsl_1000}
+    target_words: set[str] = {w for w, _ in ngsl_1000}
     if stage_num >= 2:
         target_words.update(w for w, _ in tsl_pairs)
         target_words.update(wa_map.keys())
@@ -459,15 +461,15 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
     ecd_map = load_ecdict_for_words(RAW_DIR / "ecdict.csv", target_words)
 
     # Canonical word -> base_item registry (ensures 1 canonical lemma_id per word across all tracks!)
-    base_by_word: Dict[str, Dict[str, Any]] = {}
+    base_by_word: dict[str, dict[str, Any]] = {}
 
     def register_word(
         w: str,
         list_source: str,
         license_str: str,
         list_tag: str,
-        rank: Optional[int],
-        topic_tag: Optional[str] = None,
+        rank: int | None,
+        topic_tag: str | None = None,
         is_candidate: bool = False,
     ) -> str:
         if w in base_by_word:
@@ -493,8 +495,8 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
         base_by_word[w] = it
         return it["lemma_id"]
 
-    sets_out: List[Dict[str, Any]] = []
-    essential_1000_lids: List[str] = []
+    sets_out: list[dict[str, Any]] = []
+    essential_1000_lids: list[str] = []
 
     # ------------------------------------------------------------------
     # STAGE 1 (feat5): 1000 Essential (40 sets x 25 words)
@@ -528,7 +530,7 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
     # STAGE 2 (feat6): TOEIC Core (TSL) + TOEIC 50 Bài
     # ------------------------------------------------------------------
     if stage_num >= 2:
-        tsl_lids: List[str] = []
+        tsl_lids: list[str] = []
         for w, rank in tsl_pairs:
             lid = register_word(w, "TSL 1.1", "CC BY-SA 4.0", "TSL", 3000 + rank)
             tsl_lids.append(lid)
@@ -555,8 +557,8 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
             })
 
         # TOEIC 50 Bài (50 lessons x 12 words) — curated from TSL + NGSL + Word Atlas
-        candidate_pool: List[Tuple[str, str, int]] = []
-        seen_pool: Set[str] = set()
+        candidate_pool: list[tuple[str, str, int]] = []
+        seen_pool: set[str] = set()
         for w, _ in tsl_pairs:
             if w not in seen_pool:
                 seen_pool.add(w)
@@ -572,11 +574,11 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
                 seen_pool.add(w)
                 candidate_pool.append((w, wa["gloss_en"], 1))
 
-        used_across_lessons: Set[str] = set()
+        used_across_lessons: set[str] = set()
         for lesson in TOEIC_LESSONS:
             lno = lesson["lesson_no"]
             kws = _TOEIC_LESSON_KEYWORDS.get(lno, (lesson["en"].lower(),))
-            scored: List[Tuple[int, str]] = []
+            scored: list[tuple[int, str]] = []
             for w, gloss, base_bonus in candidate_pool:
                 sc = _score_word_for_keywords(w, gloss, kws, bonus=base_bonus)
                 if w in used_across_lessons:
@@ -584,7 +586,7 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
                 if sc > base_bonus:
                     scored.append((sc, w))
             scored.sort(key=lambda x: (-x[0], x[1]))
-            chosen_words: List[str] = []
+            chosen_words: list[str] = []
             for _, w in scored:
                 if w not in chosen_words:
                     chosen_words.append(w)
@@ -597,7 +599,7 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
                         chosen_words.append(w)
                     if len(chosen_words) == 12:
                         break
-            lesson_lids: List[str] = []
+            lesson_lids: list[str] = []
             for w in chosen_words:
                 used_across_lessons.add(w)
                 src = "TSL 1.1" if any(tw == w for tw, _ in tsl_pairs) else ("NGSL 1.2" if w in base_by_word else "Word Atlas")
@@ -623,7 +625,7 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
     # STAGE 3 (feat7): 3000 Essential (NGSL 2,809 words -> 94 sets x 30)
     # ------------------------------------------------------------------
     if stage_num >= 3:
-        ngsl_all_lids: List[str] = []
+        ngsl_all_lids: list[str] = []
         for w, rank in ngsl_pairs:
             lid = register_word(w, "NGSL 1.2", "CC BY-SA 4.0", "NGSL", rank)
             if "ESSENTIAL_3000" not in base_by_word[w]["list_tags"]:
@@ -656,7 +658,7 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
     # STAGE 4 (feat8): Academic NAWL + IELTS 24 Chủ đề
     # ------------------------------------------------------------------
     if stage_num >= 4:
-        nawl_lids: List[str] = []
+        nawl_lids: list[str] = []
         for w, rank in nawl_pairs:
             lid = register_word(w, "NAWL 1.0", "CC BY-SA 4.0", "NAWL", 4500 + rank)
             nawl_lids.append(lid)
@@ -684,8 +686,8 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
 
         # IELTS 24 Chủ đề — 3 to 4 sets x 30 words per topic (~90-120 words/topic)
         # Prefer bank words + vetted Word Atlas CC BY 4.0 B1-C2 words (0 CJK)
-        ielts_pool: List[Tuple[str, str, str, str, int]] = []
-        seen_ip: Set[str] = set()
+        ielts_pool: list[tuple[str, str, str, str, int]] = []
+        seen_ip: set[str] = set()
         for w, wa in wa_map.items():
             if w in seen_ip or not wa.get("gloss_en"):
                 continue
@@ -700,12 +702,12 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
             ielts_pool.append((w, it.get("gloss_en", ""), "", it.get("cefr", ""), 3))
             seen_ip.add(w)
 
-        ielts_used: Set[str] = set()
+        ielts_used: set[str] = set()
         ielts_order = 0
         for topic in IELTS_TOPICS:
             tid = topic["id"]
             wa_topics, kws = _IELTS_TOPIC_RULES[tid]
-            scored_i: List[Tuple[int, str]] = []
+            scored_i: list[tuple[int, str]] = []
             for w, gloss, wa_t, cefr, base_b in ielts_pool:
                 sc = _score_word_for_keywords(w, gloss, kws, bonus=base_b)
                 if wa_t in wa_topics:
@@ -717,7 +719,7 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
             scored_i.sort(key=lambda x: (-x[0], x[1]))
             # Target 90 words (3 sets x 30) or 120 words (4 sets x 30) if plenty of strong matches
             target_n = 120 if len(scored_i) >= 150 else 90
-            chosen_w: List[str] = []
+            chosen_w: list[str] = []
             for _, w in scored_i:
                 if w not in chosen_w:
                     chosen_w.append(w)
@@ -734,7 +736,7 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
             for s_idx in range(num_sets):
                 ielts_order += 1
                 part_words = chosen_w[s_idx * 30 : (s_idx + 1) * 30]
-                part_lids: List[str] = []
+                part_lids: list[str] = []
                 for w in part_words:
                     ielts_used.add(w)
                     is_new = w not in base_by_word
@@ -779,7 +781,7 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
     )
 
     # Merge updated list_tags, topic_tags, and source_attribution onto cached records
-    final_bank: Dict[str, Dict[str, Any]] = {}
+    final_bank: dict[str, dict[str, Any]] = {}
     hard_err_count = 0
     for it in all_base_items:
         lid = it["lemma_id"]
@@ -837,7 +839,7 @@ def build_stage_artifacts(stage: str, use_llm: bool, concurrency: int) -> Dict[s
     finally:
         db.close()
 
-    by_track: Dict[str, int] = {}
+    by_track: dict[str, int] = {}
     for s in sets_out:
         by_track[s["track"]] = by_track.get(s["track"], 0) + 1
 

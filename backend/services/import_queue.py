@@ -1,31 +1,36 @@
 import asyncio
 import time
 import uuid
-from typing import Dict, Optional, List, Any
-from services.quizlet_scraper import scrape_quizlet_url, validate_quizlet_url, extract_quizlet_id
+from typing import Any
+
 from services.phonetics_service import get_batch_ipa
+from services.quizlet_scraper import (
+    extract_quizlet_id,
+    scrape_quizlet_url,
+    validate_quizlet_url,
+)
 
 AVERAGE_JOB_DURATION_SEC = 8
 IMPORT_JOB_TIMEOUT_SEC = 135
 
 class ImportJob:
-    def __init__(self, job_id: str, url: str, folder_id: Optional[str] = None, auto_ipa: bool = True, bypass_cache: bool = False, user_id: Optional[str] = None):
+    def __init__(self, job_id: str, url: str, folder_id: str | None = None, auto_ipa: bool = True, bypass_cache: bool = False, user_id: str | None = None):
         self.job_id: str = job_id
         self.url: str = url
-        self.user_id: Optional[str] = user_id
-        self.folder_id: Optional[str] = folder_id
+        self.user_id: str | None = user_id
+        self.folder_id: str | None = folder_id
         self.auto_ipa: bool = auto_ipa
         self.bypass_cache: bool = bypass_cache
         self.status: str = "queued"  # queued | processing | completed | failed | cancelled
         self.progress_msg: str = "Đang chờ đến lượt trong hàng đợi..."
         self.progress_percent: int = 5
         self.created_at: float = time.time()
-        self.started_at: Optional[float] = None
-        self.completed_at: Optional[float] = None
-        self.result: Optional[Dict[str, Any]] = None
-        self.error: Optional[str] = None
+        self.started_at: float | None = None
+        self.completed_at: float | None = None
+        self.result: dict[str, Any] | None = None
+        self.error: str | None = None
 
-    def to_dict(self, position: int = 0, eta_seconds: int = 0) -> Dict[str, Any]:
+    def to_dict(self, position: int = 0, eta_seconds: int = 0) -> dict[str, Any]:
         return {
             "job_id": self.job_id,
             "url": self.url,
@@ -49,10 +54,10 @@ class ImportQueueManager:
     """
     def __init__(self):
         self._queue: asyncio.Queue[str] = asyncio.Queue()
-        self._jobs: Dict[str, ImportJob] = {}
-        self._queued_job_ids: List[str] = []
-        self._current_job_id: Optional[str] = None
-        self._worker_task: Optional[asyncio.Task] = None
+        self._jobs: dict[str, ImportJob] = {}
+        self._queued_job_ids: list[str] = []
+        self._current_job_id: str | None = None
+        self._worker_task: asyncio.Task | None = None
         self._lock = asyncio.Lock()
 
     def start_worker(self):
@@ -70,7 +75,7 @@ class ImportQueueManager:
             self._worker_task = None
             print("🛑 [ImportQueue] Đã dừng tiến trình hàng đợi ngầm.")
 
-    async def enqueue(self, url: str, folder_id: Optional[str] = None, auto_ipa: bool = True, bypass_cache: bool = False, user_id: Optional[str] = None) -> Dict[str, Any]:
+    async def enqueue(self, url: str, folder_id: str | None = None, auto_ipa: bool = True, bypass_cache: bool = False, user_id: str | None = None) -> dict[str, Any]:
         # Validate URL immediately before queueing
         safe_url = validate_quizlet_url(url)
         job_id = f"job-{uuid.uuid4().hex[:12]}"
@@ -137,10 +142,10 @@ class ImportQueueManager:
 
         return 0, 0
 
-    def get_job(self, job_id: str) -> Optional[ImportJob]:
+    def get_job(self, job_id: str) -> ImportJob | None:
         return self._jobs.get(job_id)
 
-    def get_status(self, job_id: str) -> Optional[Dict[str, Any]]:
+    def get_status(self, job_id: str) -> dict[str, Any] | None:
         job = self._jobs.get(job_id)
         if not job:
             return None
@@ -196,7 +201,7 @@ class ImportQueueManager:
                         scrape_quizlet_url(safe_url, force_refetch=job.bypass_cache),
                         timeout=IMPORT_JOB_TIMEOUT_SEC
                     )
-                except (asyncio.TimeoutError, TimeoutError):
+                except TimeoutError:
                     raise ValueError(f"Quá {IMPORT_JOB_TIMEOUT_SEC}s chưa cào xong, thử lại hoặc dùng tab Dán text.")
 
                 if not result or not result.terms:
@@ -242,7 +247,7 @@ class ImportQueueManager:
                 job.status = "failed"
                 job.completed_at = time.time()
                 job.error = str(e)
-                job.progress_msg = f"Lỗi: {str(e)}"
+                job.progress_msg = f"Lỗi: {e!s}"
                 job.progress_percent = 100
                 print(f"❌ [ImportQueue] Job {job_id} thất bại: {e}")
 

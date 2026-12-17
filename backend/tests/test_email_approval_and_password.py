@@ -1,16 +1,16 @@
 import os
 import tempfile
-import pytest
+
 from fastapi.testclient import TestClient
 
 # Set test environment with temporary sqlite DB
 temp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 os.environ["DATABASE_URL"] = f"sqlite:///{temp_db.name}"
 
-from database import Base, engine, SessionLocal
 import models
-from main import app, seed_admin_user
 from auth import create_approval_token
+from database import Base, SessionLocal, engine
+from main import app, seed_admin_user
 
 Base.metadata.create_all(bind=engine)
 seed_admin_user()

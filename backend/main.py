@@ -1,46 +1,45 @@
+import asyncio
+import logging
 import os
 import secrets
-import asyncio
-from datetime import datetime, timezone, timedelta
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, Response, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-from middleware.payload_limiter import PayloadSizeLimitMiddleware
-from services.content_security_policy import get_content_security_policy
-
-import logging
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional, Union, Dict, Any
+from typing import Any
 
 import config
-from database import engine, Base, SessionLocal
-from models import User
 from auth import hash_password
+from database import SessionLocal
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from middleware.payload_limiter import PayloadSizeLimitMiddleware
+from models import User
 from routes import (
-    auth_routes,
-    sync_routes,
-    feedback_routes,
-    schedule_routes,
-    push_routes,
     admin_disk,
-    report_routes,
-    tts_routes,
     ai_routes,
-    import_routes,
-    render_routes,
-    extension_routes,
-    library_routes,
+    auth_routes,
     dictionary_routes,
+    extension_routes,
+    feedback_routes,
+    import_routes,
+    library_routes,
+    push_routes,
+    render_routes,
+    report_routes,
+    schedule_routes,
+    sync_routes,
+    tts_routes,
 )
-from routes.tts_routes import tts_service
-from routes.ai_routes import ai_service
+from routes.ai_routes import ai_service  # noqa: F401
+from routes.tts_routes import tts_service  # noqa: F401
+from services.content_security_policy import get_content_security_policy
 from services.tts_service import aclose_shared_http_client
 
 logger = logging.getLogger("quizfast.startup")
 
-def check_audio_cache_telemetry(target_dir: Optional[Union[str, Path]] = None) -> Dict[str, Any]:
+def check_audio_cache_telemetry(target_dir: str | Path | None = None) -> dict[str, Any]:
     """
     Kiểm tra số lượng file mp3 trong audio cache khi server khởi động.
     Ghi log info/warning về trạng thái cache để chủ động phòng tránh rủi ro
@@ -172,12 +171,13 @@ def _due_reminder_tick_sync(now=None):
     Hỗ trợ 3 khung giờ cố định của hệ thống + tối đa 3 khung giờ riêng của user (tổng cộng tối đa 6 lần/ngày).
     """
     from collections import defaultdict
+
     from database import SessionLocal
-    from models import User, StudySet, PushSubscription, UserActivityLog
+    from models import PushSubscription, StudySet, UserActivityLog
     from routes.push_routes import (
-        send_web_push,
         build_daily_due_notification_payload,
         select_reminder_candidates,
+        send_web_push,
     )
 
     vn_now = now or datetime.now(timezone(timedelta(hours=7)))
@@ -199,7 +199,13 @@ def _due_reminder_tick_sync(now=None):
         # Include enrolled built-in Library sets deduplicated by lemma_id per user
         # Tie-break representative set: enrolled_at DESC, set_id ASC
         try:
-            from models import UserLibraryEnrollment, LibrarySet, LibrarySetItem, WordBankLemma, UserLemmaProgress
+            from models import (
+                LibrarySet,
+                LibrarySetItem,
+                UserLemmaProgress,
+                UserLibraryEnrollment,
+                WordBankLemma,
+            )
             lib_rows = (
                 db.query(
                     UserLibraryEnrollment.user_id,
@@ -223,7 +229,7 @@ def _due_reminder_tick_sync(now=None):
                 )
                 .filter(
                     UserLibraryEnrollment.user_id.in_(user_ids),
-                    LibrarySet.is_published == True,  # noqa: E712
+                    LibrarySet.is_published == True,
                     WordBankLemma.status == "published",
                 )
                 .order_by(
@@ -409,13 +415,18 @@ async def lifespan(app: FastAPI):
     await import_queue_manager.stop_worker()
     await aclose_shared_http_client()
 
-app = FastAPI(
-    title="QuizFast Spaced Repetition API",
-    lifespan=lifespan,
-    docs_url=None if config.is_production else "/docs",
-    redoc_url=None if config.is_production else "/redoc",
-    openapi_url=None if config.is_production else "/openapi.json",
-)
+def create_fastapi_app(is_production: bool | None = None) -> FastAPI:
+    prod_flag = config.is_production if is_production is None else bool(is_production)
+    return FastAPI(
+        title="QuizFast Spaced Repetition API",
+        lifespan=lifespan,
+        docs_url=None if prod_flag else "/docs",
+        redoc_url=None if prod_flag else "/redoc",
+        openapi_url=None if prod_flag else "/openapi.json",
+    )
+
+
+app = create_fastapi_app()
 
 # Include Routers
 app.include_router(auth_routes.router)

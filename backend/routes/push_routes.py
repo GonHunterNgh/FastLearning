@@ -1,20 +1,21 @@
 import base64
 import hmac
+import ipaddress
 import json
 import logging
-import ipaddress
 import re
+from typing import Any
 from urllib.parse import urlparse
-from typing import Optional, Dict, Any
+
+import config
+from auth import get_admin_user, get_current_approved_user, get_optional_user
+from database import get_db
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from middleware.rate_limiter import rate_limit
+from models import PushSubscription, User
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from database import get_db
-from models import User, PushSubscription
-from auth import get_optional_user, get_current_approved_user, get_admin_user
-from middleware.rate_limiter import rate_limit
-import config
 
 logger = logging.getLogger("push_notification")
 
@@ -55,19 +56,19 @@ def _validate_push_endpoint(endpoint: str) -> None:
 
 class SubscribeRequest(BaseModel):
     endpoint: str = Field(..., description="Push subscription endpoint URL")
-    keys: Dict[str, str] = Field(..., description="Keys: p256dh and auth")
+    keys: dict[str, str] = Field(..., description="Keys: p256dh and auth")
 
 
 class UnsubscribeRequest(BaseModel):
     endpoint: str = Field(..., min_length=1, description="Push subscription endpoint URL to detach")
-    auth: Optional[str] = Field(default=None, max_length=256, description="Browser push auth secret for anonymous subscription ownership proof")
+    auth: str | None = Field(default=None, max_length=256, description="Browser push auth secret for anonymous subscription ownership proof")
 
 class PushMessageRequest(BaseModel):
     title: str = Field(..., description="Notification title")
     body: str = Field(..., description="Notification body")
-    url: Optional[str] = Field("/", description="Target URL when clicked")
-    tag: Optional[str] = Field("quizfast-general", description="Notification tag/id")
-    target_class: Optional[str] = Field(None, description="Optional class filter e.g. Lớp A or all")
+    url: str | None = Field("/", description="Target URL when clicked")
+    tag: str | None = Field("quizfast-general", description="Notification tag/id")
+    target_class: str | None = Field(None, description="Optional class filter e.g. Lớp A or all")
 
 @router.get("/public-key")
 def get_public_key():
@@ -79,7 +80,7 @@ def get_public_key():
 def register_subscription(
     payload: SubscribeRequest,
     request: Request,
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     """Save or update push subscription for the logged-in user."""
@@ -244,9 +245,9 @@ def build_daily_due_notification_payload(
     vn_hour: int,
     user_id: int = 0,
     studied_today_extra: int = 0,
-    now_time_str: Optional[str] = None,
+    now_time_str: str | None = None,
     slot_order: int = 1,
-) -> Optional[Dict[str, Any]]:
+) -> dict[str, Any] | None:
     """
     Tổng hợp dữ liệu thực tế của học viên trong ngày:
     - Sắc thái cảm xúc: DỊU DÀNG khi siêng năng (đang học / giữ chuỗi), KHÓ CHỊU CÀ KHỊA khi bỏ học nhiều ngày.
@@ -483,7 +484,7 @@ def build_daily_due_notification_payload(
             f"Đã xong {studied_today_count} từ, ráng xíu nữa nha 🌸",
             "Đang giữ đà tốt lắm bạn ơi ✨",
             "Cố nốt một chút là về đích hôm nay 💪",
-            f"Còn xíu nữa thôi, cố lên bạn nha 🌿",
+            "Còn xíu nữa thôi, cố lên bạn nha 🌿",
             "Giữ nhịp đỉnh quá, chốt nốt bài nào 🔥",
             "Vài phút nữa là sạch bài hôm nay rùi 🌟",
         ]
@@ -541,7 +542,7 @@ def build_daily_due_notification_payload(
     }
 
 
-def send_web_push(subscription_info: Dict[str, Any], payload_data: Dict[str, Any]) -> str:
+def send_web_push(subscription_info: dict[str, Any], payload_data: dict[str, Any]) -> str:
     """Send web push notification using pywebpush.
 
     Returns "ok" | "failed" | "expired" (sub chết: 404/410 hoặc lệch VAPID key,
@@ -561,8 +562,8 @@ def send_web_push(subscription_info: Dict[str, Any], payload_data: Dict[str, Any
         logger.warning("WebPush disabled: VAPID_PRIVATE_KEY_B64 chưa cấu hình, bỏ qua gửi push.")
         return "failed"
     try:
-        from pywebpush import webpush, WebPushException
         from py_vapid import Vapid
+        from pywebpush import webpush
 
         private_key_pem = base64.b64decode(config.VAPID_PRIVATE_KEY_B64.strip())
         vapid = Vapid.from_pem(private_key_pem)
@@ -588,7 +589,7 @@ def send_web_push(subscription_info: Dict[str, Any], payload_data: Dict[str, Any
         logger.warning(f"WebPush delivery failed: {e}")
         return "failed"
 
-def _send_and_prune(sub_id: int, subscription_info: Dict[str, Any], payload_data: Dict[str, Any]) -> str:
+def _send_and_prune(sub_id: int, subscription_info: dict[str, Any], payload_data: dict[str, Any]) -> str:
     """Gửi push nền + tự xóa sub đã chết (404/410/lệch VAPID/lỗi không gửi được) để bảng không phình.
     Chạy trong BackgroundTasks với session riêng (không dùng session của request)."""
     from database import SessionLocal
@@ -681,11 +682,11 @@ def get_user_reminder_times(user: User) -> list[str]:
     (3 khung giờ cố định hệ thống + tối đa 3 khung giờ riêng = tối đa 6 lần/ngày).
     """
     custom = get_user_custom_reminder_times(user)
-    merged = sorted(list(set(SYSTEM_FIXED_REMINDER_TIMES + custom)))
+    merged = sorted(set(SYSTEM_FIXED_REMINDER_TIMES + custom))
     return merged[:MAX_TOTAL_DAILY_REMINDERS]
 
 
-def select_reminder_candidates(db: Session, hhmm: Optional[str] = None) -> list[User]:
+def select_reminder_candidates(db: Session, hhmm: str | None = None) -> list[User]:
     """
     Truy vấn người học có khung giờ nhắc khớp hhmm và có ít nhất 1 thiết bị đăng ký nhận push:
     - Nếu hhmm là một trong các giờ cố định của hệ thống (07:59, 12:29, 20:29):
@@ -720,7 +721,7 @@ def send_due_reminders(
     Quét danh sách học viên có từ vựng đến hạn hôm nay và gửi thông báo nhắc học với văn phong đáng yêu.
     """
     from datetime import datetime, timezone
-    import random
+
     from models import StudySet
 
     if current_user.role != "admin":
@@ -730,9 +731,9 @@ def send_due_reminders(
     vn_now = datetime.now(timezone(timedelta(hours=7)))
     today_str = vn_now.strftime("%Y-%m-%d")
     vn_hour = vn_now.hour
-    daypart = daypart_for_hour(vn_hour)
+    daypart_for_hour(vn_hour)
 
-    CUTE_TITLES = {
+    CUTE_TITLES = {  # noqa: F841
         "morning": [
             "Chào buổi sáng, học xíu nè! ☀️",
             "Nạp từ mới buổi sáng thui! 🌸",
@@ -755,7 +756,7 @@ def send_due_reminders(
         ],
     }
 
-    CUTE_BODIES = [
+    CUTE_BODIES = [  # noqa: F841
         "Có {count} từ vựng đang xếp hàng đợi bạn ghé thăm nè. Vào lướt xíu là xong ngay thui hà! 🥰",
         "Đừng để mấy từ vựng cô đơn nha! Hôm nay có {count} từ cần bạn ôn lại đó, cố lên nè! 💪✨",
         "Vào làm bài 3 phút thui bạn ei, giữ vững phong độ đỉnh nóc kịch trần nào! 🌟",
@@ -765,6 +766,8 @@ def send_due_reminders(
         "Ôn {count} từ thui là giữ được chuỗi học rùi, dễ ẹc hà! 🎯",
         "Bạn iu ơi, {count} từ hôm nay xong là ngủ ngon lắm á! 🌙✨",
     ]
+
+
 
     users = select_reminder_candidates(db)
     notified_count = 0
@@ -812,16 +815,16 @@ def send_due_reminders(
 
 class StudentReminderRequest(BaseModel):
     user_id: int = Field(..., description="Target student user ID")
-    title: Optional[str] = Field(None, description="Custom title, or default if empty")
-    body: Optional[str] = Field(None, description="Custom message, or default if empty")
-    url: Optional[str] = Field("/", description="Target URL")
+    title: str | None = Field(None, description="Custom title, or default if empty")
+    body: str | None = Field(None, description="Custom message, or default if empty")
+    url: str | None = Field("/", description="Target URL")
 
 
 class BroadcastReminderRequest(BaseModel):
-    title: Optional[str] = Field(None, description="Tiêu đề thông báo")
-    body: Optional[str] = Field(None, description="Nội dung nhắc nhở")
-    target_class: Optional[str] = Field("all", description="Lớp mục tiêu hoặc all")
-    url: Optional[str] = Field("/", description="Đường dẫn")
+    title: str | None = Field(None, description="Tiêu đề thông báo")
+    body: str | None = Field(None, description="Nội dung nhắc nhở")
+    target_class: str | None = Field("all", description="Lớp mục tiêu hoặc all")
+    url: str | None = Field("/", description="Đường dẫn")
 
 
 @router.post("/send-student-reminder")

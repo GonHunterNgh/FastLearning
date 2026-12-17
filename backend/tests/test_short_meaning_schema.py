@@ -260,3 +260,52 @@ def test_curated_reseed_without_short_meaning_preserves_human_verified_and_only_
         assert members == ["client__n", "bird__n"]
     finally:
         db.close()
+
+
+def test_lexicon_v2_validators_and_pos_repair_preserve_lemma_id(tmp_path):
+    from tools.vocab_pipeline.short_meaning_backfill import repair_pos_and_clean_tier1
+    from tools.vocab_pipeline.validators import normalize_pos, normalize_vi_unicode
+
+    assert normalize_pos("s") == "adj"
+    assert normalize_pos("j") == "adj"
+    assert normalize_vi_unicode("ba\u0309i bo\u0309") == "bải bỏ"
+    assert normalize_vi_unicode("h\u00e2\u0341p thu\u0323") == "hấp thụ"
+
+    # Reject stray POS prefix and known broken WordNet glosses
+    assert validate_short_meaning_vi("v giữ lại", "constrain", "")[0] is False
+    assert validate_short_meaning_vi("Đừng sống nữa", "die", "")[0] is False
+    assert validate_short_meaning_vi("nhanh chóng để hiểu", "apprehensive", "")[0] is False
+    assert validate_short_meaning_vi("báo cáo việc nhận", "acknowledge", "")[0] is False
+
+    ecdict_csv = tmp_path / "ecdict.csv"
+    ecdict_csv.write_text(
+        "word,phonetic,definition,translation,pos\n"
+        'absorb,,"v. become imbued",,\n'
+        'apprehensive,,"s. quick to understand",,\n'
+        'actively,,"r. in an active manner",,\n'
+        'constrain,,"v hold back",,\n',
+        encoding="utf-8",
+    )
+
+    records = [
+        {"lemma_id": "absorb__n", "word": "absorb", "pos": "n", "meaning_en": "become imbued", "meaning_vi": "trở nên thấm nhuần", "short_meaning_vi": "trở nên thấm nhuần", "short_meaning_status": "auto_tier1"},
+        {"lemma_id": "apprehensive__n", "word": "apprehensive", "pos": "n", "meaning_en": "quick to understand", "meaning_vi": "nhanh chóng để hiểu", "short_meaning_vi": "nhanh chóng để hiểu", "short_meaning_status": "auto_tier1"},
+        {"lemma_id": "actively__n", "word": "actively", "pos": "n", "meaning_en": "in an active manner", "meaning_vi": "một cách tích cực", "short_meaning_vi": "một cách tích cực", "short_meaning_status": "auto_tier1"},
+        {"lemma_id": "constrain__n", "word": "constrain", "pos": "n", "meaning_en": "v hold back", "meaning_vi": "v giữ lại", "short_meaning_vi": "v giữ lại", "short_meaning_status": "auto_tier1"},
+        {"lemma_id": "abandon__v", "word": "abandon", "pos": "v", "meaning_en": "leave behind", "meaning_vi": "bỏ rơi", "short_meaning_vi": "từ bỏ, bỏ rơi", "short_meaning_status": "human_verified"},
+    ]
+    stats = repair_pos_and_clean_tier1(records, ecdict_path=ecdict_csv)
+    assert stats["pos_fixed"] == 4
+    assert stats["tier1_cleared"] == 4
+    assert stats["prefix_cleaned"] == 2
+
+    # lemma_id must NEVER mutate
+    assert [r["lemma_id"] for r in records] == ["absorb__n", "apprehensive__n", "actively__n", "constrain__n", "abandon__v"]
+    assert [r["pos"] for r in records] == ["v", "adj", "adv", "v", "v"]
+    assert records[3]["meaning_en"] == "hold back"
+    assert records[3]["meaning_vi"] == "giữ lại"
+    assert records[0]["short_meaning_status"] == "missing"
+    # human_verified must be preserved untouched
+    assert records[4]["short_meaning_vi"] == "từ bỏ, bỏ rơi"
+    assert records[4]["short_meaning_status"] == "human_verified"
+

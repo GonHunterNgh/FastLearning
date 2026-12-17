@@ -1,14 +1,16 @@
 import time
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+
 from helpers_seed import seed_help_seen
+from playwright.sync_api import sync_playwright
+
 
 def test_card_front_side_selection():
     artifact_dir = Path(__file__).resolve().parent.parent.parent / 'reports' / 'artifacts'
     screenshot_vi_front = artifact_dir / "quizlet_vietnamese_front_mode.png"
     screenshot_settings = artifact_dir / "quizlet_settings_front_side.png"
     screenshot_en_front = artifact_dir / "quizlet_english_front_mode.png"
-    screenshot_test_vi = artifact_dir / "quizlet_test_vi_front.png"
+    artifact_dir / "quizlet_test_vi_front.png"
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)

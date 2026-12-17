@@ -1,5 +1,9 @@
-import pytest
-from services.quizlet_scraper import clean_chinese_text, remove_chinese_characters, parse_quizlet_html
+from services.quizlet_scraper import (
+    clean_chinese_text,
+    parse_quizlet_html,
+    remove_chinese_characters,
+)
+
 
 def test_clean_chinese_characters_basic():
     # String from task requirement

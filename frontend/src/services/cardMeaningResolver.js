@@ -33,6 +33,7 @@ export function resolveCardMeanings(card) {
       detailEn: '',
       showDetailVi: false,
       showDetailEn: false,
+      isLongMainMeaning: false,
       parsedDef: null,
     };
   }
@@ -98,22 +99,43 @@ export function resolveCardMeanings(card) {
       : (parsedClean || rawMeaningVi)
   ).trim();
 
-  const hasShort = Boolean(effectiveShortVi);
-  const mainMeaning = hasShort ? effectiveShortVi : (cleanDetailVi || rawMeaningEn || '');
+  let hasShort = Boolean(effectiveShortVi);
+  let mainMeaning = hasShort ? effectiveShortVi : (cleanDetailVi || rawMeaningEn || '');
+  let detailViCandidate = cleanDetailVi;
+
+  // Smart colon/semicolon/dash split for legacy user/imported cards lacking shortMeaningVi:
+  // e.g. "bãi bỏ: chính thức chấm dứt hiệu lực của một đạo luật"
+  if (!hasShort && cleanDetailVi) {
+    const splitMatch = cleanDetailVi.match(/^([^;:—–]{2,32}?)\s*(?:[:;—–]|\s-\s)\s*(.{10,})$/);
+    if (splitMatch) {
+      const leftHead = splitMatch[1].trim();
+      const rightRest = splitMatch[2].trim();
+      const leftWords = leftHead.split(/\s+/).filter(Boolean).length;
+      if (leftWords >= 1 && leftWords <= 4 && leftHead.length <= 35 && rightRest.length >= 10) {
+        hasShort = true;
+        mainMeaning = leftHead;
+        detailViCandidate = rightRest;
+      }
+    }
+  }
+
   const normMain = normalizeMeaningForCompare(mainMeaning);
-  const normDetailVi = normalizeMeaningForCompare(cleanDetailVi);
+  const normDetailVi = normalizeMeaningForCompare(detailViCandidate);
   const normDetailEn = normalizeMeaningForCompare(rawMeaningEn);
 
-  const showDetailVi = Boolean(hasShort && cleanDetailVi && normDetailVi !== normMain);
+  const showDetailVi = Boolean(hasShort && detailViCandidate && normDetailVi !== normMain);
   const showDetailEn = Boolean(rawMeaningEn && normDetailEn !== normMain);
+  const mainWordCount = mainMeaning ? mainMeaning.trim().split(/\s+/).filter(Boolean).length : 0;
+  const isLongMainMeaning = !hasShort && (mainWordCount > 6 || mainMeaning.length > 42);
 
   return {
     mainMeaning,
-    shortVi: effectiveShortVi,
-    detailVi: showDetailVi ? cleanDetailVi : '',
+    shortVi: effectiveShortVi || (hasShort ? mainMeaning : ''),
+    detailVi: showDetailVi ? detailViCandidate : '',
     detailEn: showDetailEn ? rawMeaningEn : '',
     showDetailVi,
     showDetailEn,
+    isLongMainMeaning,
     parsedDef,
   };
 }
@@ -123,6 +145,21 @@ export function resolveCardMeanings(card) {
  */
 export function getPrimaryCardMeaning(card) {
   return resolveCardMeanings(card).mainMeaning;
+}
+
+/**
+ * Compact meaning for tight UI surfaces (Match tiles, dropdown hints).
+ * Prefers shortMeaningVi / mainMeaning and truncates cleanly at word boundaries.
+ */
+export function getCompactCardMeaning(card, maxChars = 52) {
+  const text = String(getPrimaryCardMeaning(card) || '').replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  if (text.length <= maxChars) return text;
+  const slice = text.slice(0, Math.max(12, maxChars));
+  const lastSpace = slice.lastIndexOf(' ');
+  const trimmed = (lastSpace > Math.floor(maxChars * 0.55) ? slice.slice(0, lastSpace) : slice)
+    .replace(/[,;:\-–—\s]+$/g, '');
+  return `${trimmed}…`;
 }
 
 /**

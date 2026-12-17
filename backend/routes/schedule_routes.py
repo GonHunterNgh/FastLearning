@@ -1,15 +1,14 @@
-from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from datetime import UTC, datetime, timedelta, timezone
 from urllib.parse import urlencode
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy.orm import Session
 
-from database import get_db
-from models import StudyPreference, StudySchedule, User
-from auth import get_current_approved_user, get_admin_user, get_optional_user
-from services.default_library import lock_library_user
 import config
+from auth import get_admin_user, get_current_approved_user, get_optional_user
+from database import get_db
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from models import StudyPreference, StudySchedule, User
+from pydantic import BaseModel, ConfigDict, Field
+from services.default_library import lock_library_user
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api", tags=["schedules"])
 
@@ -51,7 +50,7 @@ class CreateScheduleRequest(BaseModel):
     set_title: str
     class_name: str = "all"
     scheduled_date: str # YYYY-MM-DD
-    note: Optional[str] = ""
+    note: str | None = ""
 
 class ScheduleResponse(BaseModel):
     id: int
@@ -59,16 +58,16 @@ class ScheduleResponse(BaseModel):
     set_title: str
     class_name: str
     scheduled_date: str
-    note: Optional[str]
+    note: str | None
     created_at: str
 
     model_config = ConfigDict(from_attributes=True)
 
 @router.get("/schedules/today")
 def get_today_schedules(
-    date: Optional[str] = Query(None, description="Simulated date in YYYY-MM-DD format for testing"),
+    date: str | None = Query(None, description="Simulated date in YYYY-MM-DD format for testing"),
     db: Session = Depends(get_db),
-    user: Optional[User] = Depends(get_optional_user),
+    user: User | None = Depends(get_optional_user),
 ):
     """
     Trả về danh sách bộ từ được lên lịch hôm nay (hoặc ngày giả lập date=YYYY-MM-DD)
@@ -108,7 +107,7 @@ def get_today_schedules(
 
 @router.get("/admin/schedules")
 def get_admin_schedules(
-    class_filter: Optional[str] = Query(None),
+    class_filter: str | None = Query(None),
     db: Session = Depends(get_db),
     admin: User = Depends(get_admin_user),
 ):
@@ -156,7 +155,7 @@ def create_schedule(
         scheduled_date=req.scheduled_date.strip(),
         note=req.note.strip() if req.note else "",
         created_by=admin.id,
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
     db.add(schedule)
     db.commit()
@@ -164,8 +163,8 @@ def create_schedule(
 
     # Automatically broadcast Web Push Notification to students
     try:
-        from routes.push_routes import _send_and_prune
         from models import PushSubscription
+        from routes.push_routes import _send_and_prune
 
         query = db.query(PushSubscription).join(User, PushSubscription.user_id == User.id, isouter=True)
         if schedule.class_name and schedule.class_name != "all":
@@ -173,7 +172,7 @@ def create_schedule(
 
         subs = query.all()
         notification_payload = {
-            "title": f"✨ Bạn ơi, giáo viên vừa giao bài mới nè! 💌",
+            "title": "✨ Bạn ơi, giáo viên vừa giao bài mới nè! 💌",
             "body": f"Bộ từ '{schedule.set_title}' đang đợi bạn khám phá á. {schedule.note or 'Vào luyện xíu là thuộc ngay thui nè bạn ei!'} 🥰",
             "url": "/?" + urlencode({"open_set": schedule.set_id}),
             "tag": f"schedule-{schedule.id}",
@@ -190,7 +189,7 @@ def create_schedule(
                 }
             }
             background.add_task(_send_and_prune, s.id, sub_info, notification_payload)
-    except Exception as e:
+    except Exception:
         # Non-blocking if push service fails
         pass
 
@@ -242,7 +241,7 @@ def clear_all_schedules(
 
 @router.post("/admin/schedules/mock-seed")
 def seed_mock_schedules(
-    base_date: Optional[str] = Query(None, description="Base date in YYYY-MM-DD. Defaults to today."),
+    base_date: str | None = Query(None, description="Base date in YYYY-MM-DD. Defaults to today."),
     db: Session = Depends(get_db),
     admin: User = Depends(get_admin_user),
 ):
@@ -342,7 +341,7 @@ def seed_mock_schedules(
                 scheduled_date=date_str,
                 note=item["note"],
                 created_by=admin.id,
-                created_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
             )
             db.add(sched)
             created_schedules.append(sched)

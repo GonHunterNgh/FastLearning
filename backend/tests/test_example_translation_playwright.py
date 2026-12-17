@@ -1,6 +1,6 @@
-import pytest
-from playwright.sync_api import sync_playwright
 from helpers_seed import seed_help_seen
+from playwright.sync_api import sync_playwright
+
 
 def test_on_demand_example_translation():
     with sync_playwright() as p:

@@ -1,7 +1,9 @@
-from playwright.sync_api import sync_playwright
-from helpers_seed import seed_help_seen
 import json
 import time
+
+from helpers_seed import seed_help_seen
+from playwright.sync_api import sync_playwright
+
 
 def test_prefetch_and_voice_change():
     prefetch_requests = []

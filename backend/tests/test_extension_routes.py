@@ -12,7 +12,7 @@ from routes.extension_routes import ExtensionCardRequest, build_card, find_dupli
 
 
 def _payload(**kw):
-    base = dict(term="acquire", definition="có được", pos="v")
+    base = {"term": "acquire", "definition": "có được", "pos": "v"}
     base.update(kw)
     return ExtensionCardRequest(**base)
 
@@ -45,10 +45,10 @@ def test_find_duplicate_case_insensitive():
     assert find_duplicate(cards, "   ") is False
 
 
+import models
+from database import SessionLocal
 from fastapi.testclient import TestClient
 from main import app
-from database import SessionLocal
-import models
 from routes import extension_routes
 
 
@@ -438,7 +438,7 @@ def test_pair_poll_unapproved_user_returns_expired():
     db.refresh(unapproved)
 
     from auth import create_access_token
-    token = create_access_token({"sub": str(unapproved.id), "username": unapproved.username, "role": "user", "tv": 0})
+    create_access_token({"sub": str(unapproved.id), "username": unapproved.username, "role": "user", "tv": 0})
     db.close()
 
     res_start = client.post("/api/extension/pair/start")
@@ -501,7 +501,7 @@ def test_extension_token_tts_gets_user_quota_and_bypasses_guest_caps(auth_user, 
     monkeypatch.setattr(tts_routes.tts_service, "cache_dir", tmp_path)
     monkeypatch.setattr(rl, "GUEST_TTS_DAILY_CAP", 1)
 
-    async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
+    async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%", **_kwargs):
         return b"mock_ext_mp3", False
 
     monkeypatch.setattr(tts_routes.tts_service, "synthesize_speech", _fake_synthesize)
@@ -571,13 +571,18 @@ def test_extension_token_tts_invalid_states_fall_back_to_guest_quota(auth_user, 
     phải hạ cấp an toàn về guest quota (5/phút) trên POST /api/tts."""
     import config
     import middleware.rate_limiter as rl
-    from auth import _revoked_tokens, create_extension_token, decode_extension_token, revoke_token
+    from auth import (
+        _revoked_tokens,
+        create_extension_token,
+        decode_extension_token,
+        revoke_token,
+    )
     from routes import tts_routes
 
     monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(tts_routes.tts_service, "cache_dir", tmp_path)
 
-    async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
+    async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%", **_kwargs):
         return b"mock_ext_mp3", False
 
     monkeypatch.setattr(tts_routes.tts_service, "synthesize_speech", _fake_synthesize)

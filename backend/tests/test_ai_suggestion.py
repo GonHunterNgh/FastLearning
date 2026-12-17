@@ -1,16 +1,17 @@
-import pytest
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 # Add backend directory to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from auth import create_access_token
 from fastapi.testclient import TestClient
 from main import app
 from services.ai_service import AIService, ai_response_cache
-from auth import create_access_token
 
 client = TestClient(app)
 
@@ -149,4 +150,26 @@ def test_ai_output_filters_chinese_characters():
     assert "证明" not in cards[0]["definition"]
     assert "出庭" not in cards[0]["example_vi"]
     assert "làm chứng, xác nhận" == cards[0]["definition"]
+
+
+def test_ai_parse_and_suggest_extract_short_meaning_vi():
+    from services.ai_service import parse_ai_json_response
+
+    raw = json.dumps([
+        {
+            "term": "abolish",
+            "pos": "v",
+            "ipa": "/əˈbɒlɪʃ/",
+            "short_meaning_vi": "bãi bỏ, xóa bỏ.",
+            "definition": "Chính thức chấm dứt hiệu lực của một đạo luật hay chế độ.",
+            "example": "They voted to abolish the outdated law.",
+            "example_vi": "Họ bỏ phiếu bãi bỏ đạo luật lỗi thời.",
+        }
+    ])
+    cards = parse_ai_json_response(raw)
+    assert len(cards) == 1
+    assert cards[0]["pos"] == "v"
+    assert cards[0]["short_meaning_vi"] == "bãi bỏ, xóa bỏ"
+    assert cards[0]["definition"] == "Chính thức chấm dứt hiệu lực của một đạo luật hay chế độ."
+
 

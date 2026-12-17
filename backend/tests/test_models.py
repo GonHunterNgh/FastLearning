@@ -1,16 +1,11 @@
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import sessionmaker
-
 from database import Base
-import models
 from models import (
     Feedback,
     Folder,
@@ -22,6 +17,9 @@ from models import (
     UserActivityLog,
     utcnow,
 )
+from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import sessionmaker
 
 
 @pytest.fixture()
@@ -51,7 +49,7 @@ def test_utcnow_returns_aware_utc():
     now = utcnow()
     assert isinstance(now, datetime)
     assert now.tzinfo is not None
-    assert now.utcoffset() == timezone.utc.utcoffset(None)
+    assert now.utcoffset() == UTC.utcoffset(None)
 
 
 def test_tablenames():

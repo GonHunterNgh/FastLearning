@@ -1,21 +1,23 @@
-import pytest
-from pathlib import Path
 import sys
+from pathlib import Path
+
+import pytest
 
 # Add backend to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import config
+from services.audio_serve import disk_path
+from services.render_queue import cache_key_for
 from services.tts_service import (
     TTSService,
-    get_audio_cache_key,
-    clean_text_for_tts,
-    normalize_for_cache,
     atomic_write_bytes,
+    clean_text_for_tts,
+    get_audio_cache_key,
+    normalize_for_cache,
 )
-from services.render_queue import cache_key_for
-from services.voice_slots import DEFAULT_VOICE, AZURE_FALLBACK_VOICE
-from services.audio_serve import disk_path
-import config
+from services.voice_slots import AZURE_FALLBACK_VOICE, DEFAULT_VOICE
+
 
 def test_audio_cache_key():
     key1 = get_audio_cache_key("hello", "en-US-JennyNeural")
@@ -27,7 +29,12 @@ def test_audio_cache_key():
 
 @pytest.mark.asyncio
 async def test_tts_service_synthesis_and_cache(tmp_path, monkeypatch):
+    import config
     import services.tts_service as tts_mod
+    from routes import tts_routes
+
+    monkeypatch.setattr(config, "SPEECH_KEY", "test-ci-speech-key")
+    monkeypatch.setattr(tts_routes.tts_service, "speech_key", "test-ci-speech-key")
 
     class MockResponse:
         status_code = 200
@@ -73,7 +80,12 @@ def test_partial_tmp_file_is_never_served(tmp_path):
 
 @pytest.mark.asyncio
 async def test_prefetch_words_batch(tmp_path, monkeypatch):
+    import config
     import services.tts_service as tts_mod
+    from routes import tts_routes
+
+    monkeypatch.setattr(config, "SPEECH_KEY", "test-ci-speech-key")
+    monkeypatch.setattr(tts_routes.tts_service, "speech_key", "test-ci-speech-key")
 
     class MockResponse:
         status_code = 200
@@ -189,7 +201,12 @@ async def test_prefetch_skips_empty_cleaned_terms(tmp_path):
     assert res["errors"] == 0
 
 def test_azure_voice_sanitization_and_fallback():
-    from services.tts_service import is_valid_azure_voice, sanitize_azure_voice, validate_ssml_params, DEFAULT_AZURE_VOICE
+    from services.tts_service import (
+        DEFAULT_AZURE_VOICE,
+        is_valid_azure_voice,
+        sanitize_azure_voice,
+        validate_ssml_params,
+    )
 
     assert is_valid_azure_voice("en-GB-SoniaNeural") is True
     assert is_valid_azure_voice("en-US-ChristopherNeural") is True
@@ -208,15 +225,20 @@ def test_azure_voice_sanitization_and_fallback():
     assert sanitize_azure_voice("random_voice") == DEFAULT_AZURE_VOICE
     assert sanitize_azure_voice("en-GB-SoniaNeural") == "en-GB-SoniaNeural"
 
-    voice, rate, pitch = validate_ssml_params("local-nu-anh-nhe", "0%", "0%")
+    voice, _rate, _pitch = validate_ssml_params("local-nu-anh-nhe", "0%", "0%")
     assert voice == DEFAULT_AZURE_VOICE
 
 
 def test_tts_route_voice_fallback_no_name_error(monkeypatch):
     """Regression test: ensuring is_local_voice and AZURE_FALLBACK_VOICE are properly imported in tts_routes."""
+    import config
+    import services.tts_service as tts_mod
     from fastapi.testclient import TestClient
     from main import app
-    import services.tts_service as tts_mod
+    from routes import tts_routes
+
+    monkeypatch.setattr(config, "SPEECH_KEY", "test-ci-speech-key")
+    monkeypatch.setattr(tts_routes.tts_service, "speech_key", "test-ci-speech-key")
 
     class MockResponse:
         status_code = 200
@@ -261,9 +283,9 @@ def test_cache_key_for_byok_key_hash_parity():
 
 def test_request_is_admin_rejects_revoked_token():
     """H1: Admin token đã logout → _request_is_admin trả về False → local voice fallback Azure Sonia."""
+    from auth import revoke_token
     from fastapi.testclient import TestClient
     from main import app
-    from auth import revoke_token
 
     client = TestClient(app)
 
@@ -307,10 +329,10 @@ def test_request_is_admin_rejects_revoked_token():
 
 def test_admin_toggle_role_revokes_old_token_local_voice():
     """H1b: _request_is_admin check DB (role) → admin bị hạ quyền không giữ quyền local voice."""
+    import models
+    from database import SessionLocal
     from fastapi.testclient import TestClient
     from main import app
-    from database import SessionLocal
-    import models
 
     client = TestClient(app)
 
@@ -375,7 +397,12 @@ def test_clean_text_strips_br_and_ipa_slashes_preserves_normal_slashes():
 
 @pytest.mark.asyncio
 async def test_ssml_xml_lang_derived_from_voice_prefix(tmp_path, monkeypatch):
+    import config
     import services.tts_service as tts_mod
+    from routes import tts_routes
+
+    monkeypatch.setattr(config, "SPEECH_KEY", "test-ci-speech-key")
+    monkeypatch.setattr(tts_routes.tts_service, "speech_key", "test-ci-speech-key")
 
     captured_ssml = []
 
@@ -408,12 +435,12 @@ async def test_ssml_xml_lang_derived_from_voice_prefix(tmp_path, monkeypatch):
 
 
 def test_rate_limiter_auth_and_non_polluting_reserve(monkeypatch):
+    import models
+    from auth import create_access_token
+    from database import SessionLocal
     from fastapi.testclient import TestClient
     from main import app
     from middleware.rate_limiter import limiter
-    from database import SessionLocal
-    from auth import create_access_token
-    import models
 
     limiter.reset()
     # reserve_slots failure on new key must NOT pollute _requests or _key_windows
@@ -442,12 +469,12 @@ def test_rate_limiter_auth_and_non_polluting_reserve(monkeypatch):
 
 
 def test_revoked_or_demoted_admin_cannot_bypass_cached_playback_limit(tmp_path, monkeypatch):
-    from fastapi import HTTPException
-    from starlette.requests import Request
-    from database import SessionLocal
-    from auth import create_access_token, revoke_token
-    from middleware.rate_limiter import check_cached_playback_rate_limit, limiter
     import models
+    from auth import create_access_token, revoke_token
+    from database import SessionLocal
+    from fastapi import HTTPException
+    from middleware.rate_limiter import check_cached_playback_rate_limit, limiter
+    from starlette.requests import Request
 
     limiter.reset()
     db = SessionLocal()

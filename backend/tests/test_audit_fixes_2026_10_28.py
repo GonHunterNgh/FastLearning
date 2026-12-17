@@ -1,18 +1,18 @@
 import os
-import time
 import tempfile
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
 temp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 os.environ["DATABASE_URL"] = f"sqlite:///{temp_db.name}"
 
-from database import Base, engine, SessionLocal
-import models
-from models import User
+from auth import create_access_token, hash_password, revoke_token
+from database import Base, SessionLocal, engine
 from main import app, tts_service
 from middleware.rate_limiter import limiter
-from auth import create_access_token, hash_password, revoke_token
+from models import User
 
 Base.metadata.create_all(bind=engine)
 client = TestClient(app)
@@ -31,7 +31,7 @@ def fake_azure(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(tts_service, "cache_dir", tmp_path)
 
-    async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
+    async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%", **_kwargs):
         return b"fake_mp3_audio", False
 
     monkeypatch.setattr(tts_service, "synthesize_speech", _fake_synthesize)

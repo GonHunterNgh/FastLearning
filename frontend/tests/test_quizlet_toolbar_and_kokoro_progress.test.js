@@ -18,9 +18,14 @@ const settingsContent = fs.readFileSync(path.join(ROOT, 'src/components/Settings
 const cssContent = readCssWithImports('src/index.css');
 
 test('LearnMode.jsx: card-header-bar trên cả 2 mặt thẻ chỉ để sao, edit, phát âm và cờ (không bị trùng lặp nút Hoàn tác/Toàn màn hình)', () => {
-  // Tìm khối card-header-bar
-  const headerBars = learnContent.match(/<div className="card-header-bar"[\s\S]*?<\/div>\s*<\/div>/g);
-  assert.ok(headerBars && headerBars.length >= 2, 'Cả mặt trước và mặt sau đều phải có card-header-bar');
+  // Tìm khối card-header-bar (legacy) hoặc qf-paper-topbar (Warm Paper renderTopActions dùng chung cả 2 mặt)
+  const legacyBars = learnContent.match(/<div className="card-header-bar"[\s\S]*?<\/div>\s*<\/div>/g);
+  const paperTopbar = learnContent.match(/<div[\s\S]{0,120}className="qf-paper-topbar"[\s\S]*?<\/div>/);
+  const topbarCalls = (learnContent.match(/\{renderTopActions\(\)\}/g) || []).length;
+  const headerBars = legacyBars && legacyBars.length >= 2
+    ? legacyBars
+    : (paperTopbar && topbarCalls >= 2 ? [paperTopbar[0]] : null);
+  assert.ok(headerBars && headerBars.length >= 1, 'Cả mặt trước và mặt sau đều phải có topbar hành động');
 
   headerBars.forEach((bar) => {
     // Chỉ có: Phát âm (btn-audio / Volume2), Sao (btn-star), Sửa (btn-card-edit-top), Cờ (btn-card-flag)

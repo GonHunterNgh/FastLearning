@@ -1,5 +1,6 @@
 import os
 import tempfile
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -7,11 +8,11 @@ from fastapi.testclient import TestClient
 temp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 os.environ["DATABASE_URL"] = f"sqlite:///{temp_db.name}"
 
-from database import Base, engine
 import models
+from auth import create_access_token
+from database import Base, engine
 from main import app, seed_admin_user
 from middleware.rate_limiter import limiter
-from auth import create_access_token
 
 Base.metadata.create_all(bind=engine)
 seed_admin_user()
@@ -25,6 +26,7 @@ def reset_limiter():
     limiter.reset()
 
 from unittest.mock import patch
+
 
 def test_auth_register_rate_limit_anonymous():
     """Kiểm tra bot/người lạ spam đăng ký bị chặn ở request thứ 6 (max 5/phút)."""
@@ -78,7 +80,7 @@ def test_anonymous_tts_rate_limited(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "AUDIO_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(tts_service, "cache_dir", tmp_path)
 
-    async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
+    async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%", **_kwargs):
         return b"fake_mp3_audio", False
     monkeypatch.setattr(tts_service, "synthesize_speech", _fake_synthesize)
 

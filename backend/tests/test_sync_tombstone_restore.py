@@ -1,7 +1,6 @@
 import sys
 from pathlib import Path
 
-import pytest
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -102,8 +101,8 @@ def test_delta_tombstone_blocks_ordinary_upsert_and_restored_set_ids_recovers():
 
 
 def test_full_data_and_owner_isolation_for_restored_set_ids():
-    uid1, h1 = _user_and_headers("tomb_restore_owner_1")
-    uid2, h2 = _user_and_headers("tomb_restore_owner_2")
+    _uid1, h1 = _user_and_headers("tomb_restore_owner_1")
+    _uid2, h2 = _user_and_headers("tomb_restore_owner_2")
     s1 = {"id": "shared-id-1", "title": "Owner 1", "cards": [{"id": "c1", "term": "a", "definition": "b"}]}
     s2 = {"id": "shared-id-1", "title": "Owner 2", "cards": [{"id": "c2", "term": "x", "definition": "y"}]}
 

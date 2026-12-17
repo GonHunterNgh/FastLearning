@@ -1,7 +1,9 @@
-from playwright.sync_api import sync_playwright
-from helpers_seed import seed_help_seen
-from pathlib import Path
 import time
+from pathlib import Path
+
+from helpers_seed import seed_help_seen
+from playwright.sync_api import sync_playwright
+
 
 def test_ui_playwright_e2e():
     artifact_dir = Path(__file__).resolve().parent / ".test_artifacts"

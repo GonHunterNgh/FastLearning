@@ -2,8 +2,8 @@
 
 > **Ứng dụng học từ vựng tiếng Anh hiện đại, kết hợp mô hình AI giọng nói On-Device (Kokoro 82M Neural TTS WebAssembly), thuật toán lặp lại ngắt quãng Spaced Repetition (SRS/IPU), 4 chế độ luyện tập gamified (Learn, Quiz, Match, Spelling), cùng giao diện Stageshow tương tác chuẩn 60–120fps trên iOS PWA & Android.**
 
-[![Status](https://img.shields.io/badge/Status-Production%20Ready-success?style=for-the-badge)](https://168-110-4-12.sslip.io)
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-168--110--4--12.sslip.io-blue?style=for-the-badge&logo=google-chrome)](https://168-110-4-12.sslip.io)
+[![Status](https://img.shields.io/badge/Status-Production%20Ready-success?style=for-the-badge)](https://quizfast.nntz.tech)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-quizfast.nntz.tech-blue?style=for-the-badge&logo=google-chrome)](https://quizfast.nntz.tech)
 [![React 18](https://img.shields.io/badge/React-18.3-61DAFB?style=for-the-badge&logo=react)](https://react.dev/)
 [![Vite 5](https://img.shields.io/badge/Vite-5.4-646CFF?style=for-the-badge&logo=vite)](https://vitejs.dev/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688?style=for-the-badge&logo=fastapi)](https://fastapi.tiangolo.com/)
@@ -18,7 +18,7 @@
 
 | Tài liệu | Mô tả & Nội dung cốt lõi |
 |---|---|
-| 🌐 **[Live Production Server](https://168-110-4-12.sslip.io)** | Địa chỉ triển khai thực tế trên VPS Oracle Cloud, SSL tự động qua Let's Encrypt / sslip.io. |
+| 🌐 **[Live Production Server](https://quizfast.nntz.tech)** | Địa chỉ triển khai thực tế qua Cloudflare Proxy + VPS Oracle Cloud, SSL tự động qua Let's Encrypt. |
 | 🏗️ **[`ARCHITECTURE.md`](./ARCHITECTURE.md)** | Bản vẽ kiến trúc tổng thể, luồng dữ liệu FE ⟷ BE, sơ đồ cơ sở dữ liệu và bản đồ phân tầng. |
 | 🧭 **[`MODULES.md`](./MODULES.md)** | Phân rã 8 module chức năng và cẩm nang truy vết gốc rễ lỗi (Root-cause debugging). |
 | 🛡️ **[`AGENTS.md`](./AGENTS.md)** | Single Source of Truth cho AI & Dev: Quy tắc cốt lõi, bảng CẤM vs ĐÚNG chống vết xe đổ. |
@@ -229,12 +229,14 @@ pytest backend/tests/ -v
 
 ## 🚀 Triển Khai Thực Tế (Production Deployment)
 
-Dự án hiện đang vận hành chính thức trên máy chủ đám mây **Oracle Cloud VPS** (`168.110.4.12` / [`https://168-110-4-12.sslip.io`](https://168-110-4-12.sslip.io)).
+Dự án hiện đang vận hành chính thức trên máy chủ đám mây **Oracle Cloud VPS** phía sau Cloudflare Proxy ([`https://quizfast.nntz.tech`](https://quizfast.nntz.tech)).
 
 ### 1. Kiến Trúc Triển Khai VPS
 - **Nginx**: Đóng vai trò Reverse Proxy, quản lý SSL/TLS và phục vụ file tĩnh đã được nén trước (`.gz` pre-compression).
 - **Systemd**: Quản lý dịch vụ nền `quizfast.service` chạy FastAPI dưới Uvicorn workers đa luồng (`uvloop` + `httptools`).
-- **Deploy Thủ Công (Theo Lệnh)**: Script `/opt/quizfast/quizfast-deploy.sh` được kích hoạt thủ công khi cần triển khai bản mới từ nhánh `main`, thực thi `npm run build`, nén static file và khởi động lại dịch vụ không gián đoạn. Auto-timer đã được tắt để bảo toàn môi trường.
+- **Tự Động Deploy Theo CI/CD (2 Chế Độ Song Song)**:
+  1. **VPS Pull-Cron (Khuyên dùng — không cần mở port SSH hay lưu SSH key trên GitHub)**: Cài đặt một lần bằng `sudo bash deploy/install-vps-cron.sh`. Cron chạy mỗi 5 phút (`deploy/vps-auto-deploy.sh`), kiểm tra commit mới trên `origin/main`, đối chiếu trạng thái GitHub Actions CI (`Pre-Deploy Build & Test` = `success`), tự cập nhật dependencies, build frontend + `.gz`, restart `quizfast.service`, kiểm tra `/api/health` và tự động rollback về commit cũ nếu lỗi.
+  2. **GitHub Actions Push + Cron 30 phút (`.github/workflows/deploy-vps.yml` & `.github/workflows/cron-vps-sync.yml`)**: Tự động chạy Ruff + Pytest + Frontend test + Vite build khi `main` cập nhật; nếu cấu hình đủ GitHub Secrets (`VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_APP_DIR`) sẽ tự động SSH triển khai ngay và đồng bộ định kỳ mỗi 30 phút.
 
 ### 2. File Dịch Vụ Systemd Mẫu (`/etc/systemd/system/quizfast.service`)
 ```ini

@@ -1,8 +1,7 @@
 import importlib
 
-import pytest
-
 import database
+import pytest
 
 
 def test_production_without_database_url_fails_fast(monkeypatch):
@@ -54,7 +53,7 @@ def test_sqlite_database_url_on_production_fails_fast(monkeypatch):
             setattr(database, attr, value)
 
 
-from main import app, lifespan, check_audio_cache_telemetry
+from main import app, check_audio_cache_telemetry, lifespan
 from tools.warm_audio_cache import warm_cache_for_all_sets
 
 
@@ -123,6 +122,7 @@ async def test_lifespan_startup_audio_cache_telemetry(monkeypatch, tmp_path, cap
 async def test_warm_audio_cache_tool_handles_execution(monkeypatch):
     """Script warm_audio_cache.py chạy an toàn và trả về kết quả thống kê."""
     from unittest.mock import AsyncMock
+
     from services.tts_service import TTSService
 
     mock_prefetch = AsyncMock(return_value={"total": 2, "cached": 2, "synthesized": 0, "errors": 0})

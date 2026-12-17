@@ -1,0 +1,154 @@
+name: Deploy Main to VPS
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-vps-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  verify:
+    name: Pre-Deploy Build & Test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout verified SHA
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install Python dependencies & run tests
+        env:
+          JWT_SECRET: ci-dummy-jwt-secret-key-for-pytest-only-32bytes
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+          pip install pytest ruff==0.17.6 pyyaml
+          ruff check backend/
+          pytest backend/tests/ -q
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build Frontend
+        run: |
+          cd frontend
+          npm ci
+          npm test
+          npm run build
+
+  deploy:
+    name: SSH Deploy to VPS (quizfast 1)
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check SSH Secrets Configured
+        id: check_secrets
+        env:
+          SSH_READY: ${{ secrets.VPS_HOST != '' && secrets.VPS_USER != '' && secrets.VPS_SSH_KEY != '' && secrets.VPS_APP_DIR != '' }}
+        run: |
+          echo "configured=${SSH_READY}" >> "$GITHUB_OUTPUT"
+          if [ "${SSH_READY}" != "true" ]; then
+            {
+              echo "### ℹ️ Chưa cấu hình GitHub SSH Secrets cho Push Deploy"
+              echo "- Build & Test trên \`main\` đã **PASS 100%** tại commit \`${GITHUB_SHA}\`."
+              echo "- Để VPS tự kéo bản mới đã pass CI (không cần mở port SSH): chạy \`sudo bash deploy/install-vps-cron.sh\` trên VPS."
+              echo "- Hoặc để GitHub Actions tự SSH push: thêm Secrets \`VPS_HOST\`, \`VPS_USER\`, \`VPS_SSH_KEY\`, \`VPS_APP_DIR\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Deploy via SSH
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script_stop: true
+          script: |
+            set -euo pipefail
+            APP_DIR="${{ secrets.VPS_APP_DIR }}"
+            TARGET_SHA="${{ github.sha }}"
+            if [ -z "$APP_DIR" ]; then
+              echo "❌ Missing VPS_APP_DIR secret" >&2
+              exit 1
+            fi
+            LOCK_FILE="${VPS_DEPLOY_LOCK:-/tmp/quizfast-auto-deploy.lock}"
+            if command -v flock >/dev/null 2>&1; then
+              exec 9>"$LOCK_FILE"
+              flock -w 300 9 || { echo "❌ Timeout waiting for VPS deploy lock" >&2; exit 1; }
+            fi
+            cd "$APP_DIR"
+            git fetch origin main
+            git merge-base --is-ancestor "$TARGET_SHA" origin/main || {
+              echo "❌ Verified SHA $TARGET_SHA is not on origin/main" >&2
+              exit 1
+            }
+            git checkout -B main "$TARGET_SHA"
+
+            CUSTOM_CMD='${{ secrets.VPS_DEPLOY_CMD }}'
+            if [ -n "$CUSTOM_CMD" ]; then
+              eval "$CUSTOM_CMD"
+            elif [ -f docker-compose.yml ] || [ -f compose.yml ]; then
+              docker compose up -d --build
+            else
+              npm ci --prefix frontend
+              npm run build --prefix frontend
+              if command -v gzip >/dev/null 2>&1 && [ -d frontend/dist ]; then
+                find frontend/dist -type f -name '*.gz' -delete
+                find frontend/dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' \) -exec gzip -kf -9 {} +
+              fi
+              if [ -x /opt/quizfast/venv/bin/pip ] && [ -f backend/requirements.txt ]; then
+                /opt/quizfast/venv/bin/pip install -q -r backend/requirements.txt
+              elif [ -x backend/venv/bin/pip ] && [ -f backend/requirements.txt ]; then
+                backend/venv/bin/pip install -q -r backend/requirements.txt
+              fi
+              if systemctl list-units --type=service --all | grep -q quizfast; then
+                sudo systemctl restart quizfast
+              fi
+            fi
+            if [ -d .git ]; then
+              printf '%s\n' "$TARGET_SHA" > .git/quizfast-deployed-sha
+            fi
+            echo "✅ Deployed $(git rev-parse --short HEAD) successfully!"
+
+      - name: Open Issue if Deploy Fails
+        if: failure() && steps.check_secrets.outputs.configured == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const sha = context.sha.substring(0, 7);
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `[Deploy-Fail] Lỗi deploy main (${sha}) lên VPS`,
+              body: [
+                `🚨 Workflow **Deploy Main to VPS** bị lỗi tại commit \`${context.sha}\`.`,
+                '',
+                `👉 Xem chi tiết log tại: [GitHub Actions Run #${context.runNumber}](${runUrl})`,
+              ].join('\n'),
+              labels: ['bug', 'deploy-fail'],
+            });

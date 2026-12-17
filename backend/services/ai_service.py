@@ -1,20 +1,20 @@
 import asyncio
+import hashlib
 import json
 import re
-import hashlib
-from typing import List, Dict, Any, Optional
 from collections import OrderedDict
+from typing import Any
 
 import config
+
 from services import dictionary_service
-from services.phonetics_service import get_word_ipa, get_batch_ipa
-from services.tts_service import get_shared_http_client
+from services.phonetics_service import get_batch_ipa, get_word_ipa
 from services.quizlet_scraper import remove_chinese_characters
+from services.tts_service import get_shared_http_client
 
 
 class AIServiceUnavailableError(RuntimeError):
     """Raised when an AI provider is unavailable, fails, or returns malformed/empty data."""
-    pass
 
 
 class _ResponseLRUCache:
@@ -22,7 +22,7 @@ class _ResponseLRUCache:
 
     def __init__(self, capacity: int = 500):
         self.capacity = capacity
-        self._data: "OrderedDict[str, Any]" = OrderedDict()
+        self._data: OrderedDict[str, Any] = OrderedDict()
 
     def get(self, key: str):
         if key not in self._data:
@@ -107,7 +107,7 @@ def _extract_json(text: str) -> Any:
     return []
 
 
-def parse_ai_json_response(raw_text: str) -> List[Dict[str, str]]:
+def parse_ai_json_response(raw_text: str) -> list[dict[str, str]]:
     data = _extract_json(raw_text)
     if not isinstance(data, list):
         data = [data] if isinstance(data, dict) else []
@@ -119,10 +119,14 @@ def parse_ai_json_response(raw_text: str) -> List[Dict[str, str]]:
             if not term:
                 continue
             definition = remove_chinese_characters(str(item.get("definition") or item.get("meaning") or "").strip())
+            short_meaning_vi = remove_chinese_characters(str(item.get("short_meaning_vi") or "").strip()).strip(" .;")
+            pos = remove_chinese_characters(str(item.get("pos") or "").strip())
             results.append({
                 "term": term,
+                "pos": pos,
                 "ipa": str(item.get("ipa") or item.get("phonetic") or "").strip(),
-                "definition": definition,
+                "short_meaning_vi": short_meaning_vi,
+                "definition": definition or short_meaning_vi,
                 "example": remove_chinese_characters(str(item.get("example") or item.get("example_en") or "").strip()),
                 "example_vi": remove_chinese_characters(str(item.get("example_vi") or item.get("example_translation") or "").strip()),
             })
@@ -132,24 +136,24 @@ def parse_ai_json_response(raw_text: str) -> List[Dict[str, str]]:
 class AIService:
     def __init__(
         self,
-        base_url: Optional[str] = None,
-        api_key: Optional[str] = None,
+        base_url: str | None = None,
+        api_key: str | None = None,
         default_model: str = "zen-default",
     ):
         self.base_url = (base_url or config.OPENCODE_ZEN_BASE_URL).rstrip("/")
         self.api_key = api_key or config.OPENCODE_API_KEY
         self.default_model = default_model
 
-    def _resolve_zen_key(self, api_key: Optional[str]) -> Optional[str]:
+    def _resolve_zen_key(self, api_key: str | None) -> str | None:
         return (api_key if api_key and not api_key.startswith("gsk_") else None) or self.api_key
 
     async def enrich_words(
         self,
-        words: List[str],
-        api_key: Optional[str] = None,
-        model: Optional[str] = None,
-        groq_api_key: Optional[str] = None,
-    ) -> List[Dict[str, str]]:
+        words: list[str],
+        api_key: str | None = None,
+        model: str | None = None,
+        groq_api_key: str | None = None,
+    ) -> list[dict[str, str]]:
         active_groq_key = groq_api_key or (api_key if api_key and api_key.startswith("gsk_") else None) or config.GROQ_API_KEY
         active_zen_key = self._resolve_zen_key(api_key)
 
@@ -175,10 +179,12 @@ class AIService:
                 "role": "system",
                 "content": (
                     "You are an expert English-Vietnamese dictionary and language tutor. "
-                    "For each English word provided in the data, generate high quality study flashcard details in Vietnamese. "
+                    "For each English word provided in the data, generate high quality study flashcard details in natural Vietnamese. "
                     "You must output a JSON array of objects with the exact keys: "
-                    "'term' (the original word), 'ipa' (phonetic transcription, e.g. /.../), "
-                    "'definition' (natural Vietnamese definition), "
+                    "'term' (the original word), 'pos' (part of speech: n, v, adj, adv, prep, conj, pron), "
+                    "'ipa' (phonetic transcription, e.g. /.../), "
+                    "'short_meaning_vi' (1-4 concise, natural Vietnamese lexical equivalent words, max 35 chars, e.g. 'bãi bỏ, xóa bỏ', NEVER word-by-word English gloss translation), "
+                    "'definition' (concise, natural Vietnamese explanation matching the most common modern sense), "
                     "'example' (natural English sentence demonstrating usage), "
                     "'example_vi' (accurate Vietnamese translation of the example sentence). "
                     "Output ONLY the JSON array."
@@ -234,7 +240,7 @@ class AIService:
         try:
             response = await client.post(url, headers=headers, json=payload, timeout=45.0)
         except Exception as e:
-            raise RuntimeError(f"Lỗi kết nối tới AI ({self.base_url}): {str(e)}")
+            raise RuntimeError(f"Lỗi kết nối tới AI ({self.base_url}): {e!s}")
 
         if response.status_code != 200:
             raise RuntimeError(
@@ -255,9 +261,9 @@ class AIService:
     async def suggest_word_details(
         self,
         word: str,
-        groq_api_key: Optional[str] = None,
-        api_key: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        groq_api_key: str | None = None,
+        api_key: str | None = None,
+    ) -> dict[str, Any]:
         clean_word = (word or "").strip()
         if not clean_word:
             raise ValueError("Từ vựng không được để trống.")
@@ -282,7 +288,8 @@ class AIService:
             "- 'term': the English word\n"
             "- 'pos': part of speech (e.g. n, v, adj, adv)\n"
             "- 'ipa': IPA phonetic transcription like /.../\n"
-            "- 'definition': the primary natural Vietnamese definition\n"
+            "- 'short_meaning_vi': 1-4 concise, natural Vietnamese lexical equivalent words (max 35 chars, e.g. 'bãi bỏ, xóa bỏ'), never a literal word-by-word English gloss translation\n"
+            "- 'definition': the primary natural Vietnamese definition/explanation\n"
             "- 'definitions': array of 2-4 distinct, concise Vietnamese definitions/meanings for this word\n"
             "- 'example': primary natural English example sentence demonstrating everyday usage\n"
             "- 'example_vi': natural Vietnamese translation of the primary example sentence\n"
@@ -400,10 +407,14 @@ class AIService:
         if not examples and example:
             examples = [{"en": example, "vi": example_vi}]
 
+        raw_short = parsed_data.get("short_meaning_vi")
+        short_meaning_vi = remove_chinese_characters(raw_short).strip().strip(" .;") if isinstance(raw_short, str) else ""
+
         result = {
             "term": term,
             "pos": pos,
             "ipa": ipa,
+            "short_meaning_vi": short_meaning_vi,
             "definition": primary_def,
             "definitions": definitions,
             "example": example,
@@ -417,10 +428,10 @@ class AIService:
     async def generate_sense_examples(
         self,
         word: str,
-        senses: List[Dict[str, Any]],
-        groq_api_key: Optional[str] = None,
-        api_key: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
+        senses: list[dict[str, Any]],
+        groq_api_key: str | None = None,
+        api_key: str | None = None,
+    ) -> list[dict[str, Any]]:
         clean_word = (word or "").strip()
         if not clean_word or not senses:
             return []
@@ -514,10 +525,10 @@ class AIService:
 
     async def batch_fill_examples(
         self,
-        items: List[Dict[str, Any]],
-        groq_api_key: Optional[str] = None,
-        api_key: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        items: list[dict[str, Any]],
+        groq_api_key: str | None = None,
+        api_key: str | None = None,
+    ) -> dict[str, Any]:
         """
         Generates natural CEFR B1 English example sentences + Vietnamese translations
         strictly anchored to each card's given definition, and deterministically generates

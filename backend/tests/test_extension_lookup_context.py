@@ -7,11 +7,11 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from main import app
-from database import SessionLocal
+import middleware.rate_limiter as rl
 import models
 from auth import create_extension_token
-import middleware.rate_limiter as rl
+from database import SessionLocal
+from main import app
 from services import context_lookup_service as cls
 
 

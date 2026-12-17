@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -21,11 +22,21 @@ def test_nginx_install_script_verify_flag(tmp_path):
     sites_enabled.mkdir()
     conf_dest = tmp_path / "sites-available" / "quizfast"
     conf_dest.parent.mkdir()
+    snippets_dir = tmp_path / "snippets"
+    snippets_dir.mkdir()
+    cf_snippet_path = snippets_dir / "cloudflare-real-ip.conf"
+    cf_snippet_path.write_text("# cloudflare real ip\n", encoding="utf-8")
+    cf_include_line = f"include {cf_snippet_path};"
+    nginx_template = nginx_template.replace(
+        "include /etc/nginx/snippets/cloudflare-real-ip.conf;",
+        cf_include_line,
+    )
 
     def base_env():
         env = os.environ.copy()
         env["NGINX_SITES_ENABLED"] = str(sites_enabled)
         env["NGINX_CONF_DEST"] = str(conf_dest)
+        env["NGINX_SNIPPETS_DIR"] = str(snippets_dir)
         return env
 
     # 1. Missing active config -> non-zero exit
@@ -47,8 +58,8 @@ def test_nginx_install_script_verify_flag(tmp_path):
 
     # 4. Commented/missing cloudflare-real-ip.conf include -> fails non-zero AND does not delete/modify file
     missing_cf_include = nginx_template.replace(
-        "include /etc/nginx/snippets/cloudflare-real-ip.conf;",
-        "# include /etc/nginx/snippets/cloudflare-real-ip.conf;",
+        cf_include_line,
+        f"# {cf_include_line}",
     )
     active_conf.write_text(missing_cf_include, encoding="utf-8")
     res_no_cf = subprocess.run(["bash", str(script_path), "--verify"], env=base_env(), capture_output=True, text=True)
@@ -115,7 +126,7 @@ def test_runtime_paths_align_with_dockerfile():
 
     # Inside container base_dir is /app/backend, base_dir.parent is /app
     # Default AUDIO_CACHE_DIR is /app/cache/audio
-    expected_default_relative = base_dir.parent / "cache" / "audio"
+    base_dir.parent / "cache" / "audio"
     assert AUDIO_CACHE_DIR.name == "audio"
     assert AUDIO_CACHE_DIR.parent.name == "cache"
 

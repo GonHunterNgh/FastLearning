@@ -1,21 +1,33 @@
 import hashlib
 import json
-from typing import List, Dict, Any, Optional
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field, field_validator
-from sqlalchemy.orm import Session, joinedload
+from typing import Any
+
+from auth import get_admin_user, get_current_approved_user
 from database import get_db
-from models import User, StudySet, Folder, QuizletCache, DeletedSet, DeletedFolder
-from auth import get_current_approved_user, get_admin_user
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from models import DeletedFolder, DeletedSet, Folder, QuizletCache, StudySet, User
+from pydantic import BaseModel, Field, field_validator
+from services.default_library import (
+    DEFAULT_SETS,
+    DEMO_IDS,
+    ensure_default_library,
+    lock_library_user,
+    read_list,
+)
 from services.render_queue import enqueue_words
+from services.sync_revision import (
+    _clean_sync_id,
+    _revision_list,
+    guard_revisions,
+    library_revisions,
+)
 from services.voice_slots import DEFAULT_VOICE
-from services.default_library import ensure_default_library, lock_library_user, DEMO_IDS, DEFAULT_SETS, read_list
-from services.sync_revision import _clean_sync_id, _revision_list, guard_revisions, library_revisions
+from sqlalchemy.orm import Session, joinedload
 
 router = APIRouter(prefix="/api/sync", tags=["Sync"])
 
 
-def _safe_str(val: Any, default: str = "", max_len: Optional[int] = None, require_non_empty: bool = False) -> str:
+def _safe_str(val: Any, default: str = "", max_len: int | None = None, require_non_empty: bool = False) -> str:
     if not isinstance(val, str):
         return default
     if require_non_empty and not val.strip():
@@ -23,7 +35,7 @@ def _safe_str(val: Any, default: str = "", max_len: Optional[int] = None, requir
     return val[:max_len] if max_len else val
 
 
-def _enqueue_set_words(db: Session, sets_data: List[Dict[str, Any]], is_admin: bool = False) -> None:
+def _enqueue_set_words(db: Session, sets_data: list[dict[str, Any]], is_admin: bool = False) -> None:
     """Tự động enqueue các từ vựng mới khi lưu bộ từ vựng vào render queue.
     Tam thoi chi enqueue cho admin (test giong local), user thuong nghe Azure."""
     if not is_admin:
@@ -53,14 +65,14 @@ def _enqueue_set_words(db: Session, sets_data: List[Dict[str, Any]], is_admin: b
             print(f"Non-fatal error enqueueing words in _enqueue_set_words: {e}")
 
 class SyncDataRequest(BaseModel):
-    sets: List[Dict[str, Any]] = Field(default_factory=list)
-    folders: List[Dict[str, Any]] = Field(default_factory=list)
-    deleted_set_ids: List[str] = Field(default_factory=list)
-    deleted_folder_ids: List[str] = Field(default_factory=list)
-    restored_set_ids: List[str] = Field(default_factory=list)
-    restored_folder_ids: List[str] = Field(default_factory=list)
-    expectedSetRevisions: Dict[str, Optional[str]] = Field(default_factory=dict)
-    expectedFolderRevisions: Dict[str, Optional[str]] = Field(default_factory=dict)
+    sets: list[dict[str, Any]] = Field(default_factory=list)
+    folders: list[dict[str, Any]] = Field(default_factory=list)
+    deleted_set_ids: list[str] = Field(default_factory=list)
+    deleted_folder_ids: list[str] = Field(default_factory=list)
+    restored_set_ids: list[str] = Field(default_factory=list)
+    restored_folder_ids: list[str] = Field(default_factory=list)
+    expectedSetRevisions: dict[str, str | None] = Field(default_factory=dict)
+    expectedFolderRevisions: dict[str, str | None] = Field(default_factory=dict)
 
     @field_validator("sets")
     @classmethod
@@ -346,15 +358,15 @@ def save_user_data(
     }
 
 class SyncDeltaRequest(BaseModel):
-    sets: List[Dict[str, Any]] = Field(default_factory=list)
-    folders: List[Dict[str, Any]] = Field(default_factory=list)
+    sets: list[dict[str, Any]] = Field(default_factory=list)
+    folders: list[dict[str, Any]] = Field(default_factory=list)
     # Id là chuỗi (như POST /data): client phát 'set-' + Date.now(), PK String(100)
-    deleted_set_ids: List[str] = Field(default_factory=list)
-    deleted_folder_ids: List[str] = Field(default_factory=list)
-    restored_set_ids: List[str] = Field(default_factory=list)
-    restored_folder_ids: List[str] = Field(default_factory=list)
-    expectedSetRevisions: Dict[str, Optional[str]] = Field(default_factory=dict)
-    expectedFolderRevisions: Dict[str, Optional[str]] = Field(default_factory=dict)
+    deleted_set_ids: list[str] = Field(default_factory=list)
+    deleted_folder_ids: list[str] = Field(default_factory=list)
+    restored_set_ids: list[str] = Field(default_factory=list)
+    restored_folder_ids: list[str] = Field(default_factory=list)
+    expectedSetRevisions: dict[str, str | None] = Field(default_factory=dict)
+    expectedFolderRevisions: dict[str, str | None] = Field(default_factory=dict)
 
     @field_validator("sets")
     @classmethod
@@ -630,7 +642,7 @@ def get_all_system_sets(
 
 
 class ActivitySyncPayload(BaseModel):
-    date: Optional[str] = None  # Defaults to UTC+7 today
+    date: str | None = None  # Defaults to UTC+7 today
     cards_studied: int = Field(0, ge=0, le=2000)
     reviews_count: int = Field(0, ge=0, le=5000)
     correct_count: int = Field(0, ge=0, le=5000)
@@ -646,7 +658,8 @@ def sync_user_activity(
     current_user: User = Depends(get_current_approved_user),
     db: Session = Depends(get_db),
 ):
-    from datetime import datetime, timezone, timedelta
+    from datetime import datetime, timedelta, timezone
+
     from services.activity_service import record_activity
 
     date_str = payload.date or datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")

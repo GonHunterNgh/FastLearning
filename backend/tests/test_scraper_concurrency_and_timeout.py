@@ -1,8 +1,9 @@
-import pytest
 import asyncio
-from unittest.mock import AsyncMock, patch, MagicMock
-from services import quizlet_scraper
-from services.quizlet_scraper import _fetch_html_playwright, _get_playwright_semaphore
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from services.quizlet_scraper import _fetch_html_playwright
+
 
 @pytest.mark.asyncio
 async def test_playwright_semaphore_serialization():
@@ -21,7 +22,6 @@ async def test_playwright_semaphore_serialization():
         max_simultaneous = max(max_simultaneous, active_executions)
         await asyncio.sleep(0.05)
         active_executions -= 1
-        return None
 
     mock_page.goto.side_effect = simulated_fetch
     mock_page.content = AsyncMock(return_value="<html><body>Mock Content</body></html>")
@@ -56,7 +56,6 @@ async def test_playwright_timeout_and_zombie_cleanup():
     async def slow_goto(*args, **kwargs):
         # Simulate hang longer than timeout
         await asyncio.sleep(1.0)
-        return None
 
     mock_page.goto.side_effect = slow_goto
 

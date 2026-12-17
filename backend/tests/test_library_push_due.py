@@ -1,7 +1,5 @@
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import patch
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
 import main as app_main
 from auth import hash_password
@@ -15,6 +13,8 @@ from models import (
     UserLibraryEnrollment,
     WordBankLemma,
 )
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 
 def test_due_reminder_tick_includes_deduplicated_enrolled_library_lemmas(tmp_path):
@@ -58,8 +58,8 @@ def test_due_reminder_tick_includes_deduplicated_enrolled_library_lemmas(tmp_pat
             LibrarySetItem(set_id="lib-1", lemma_id="budget__n", position=1),
             LibrarySetItem(set_id="lib-2", lemma_id="contract__n", position=0),
         ])
-        t1 = datetime(2026, 11, 27, 10, 0, tzinfo=timezone.utc)
-        t2 = datetime(2026, 11, 28, 10, 0, tzinfo=timezone.utc)
+        t1 = datetime(2026, 11, 27, 10, 0, tzinfo=UTC)
+        t2 = datetime(2026, 11, 28, 10, 0, tzinfo=UTC)
         db.add_all([
             UserLibraryEnrollment(user_id=u.id, set_id="lib-1", enrolled_at=t1, last_studied_at=t1),
             UserLibraryEnrollment(user_id=u.id, set_id="lib-2", enrolled_at=t2, last_studied_at=t2),

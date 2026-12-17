@@ -1,20 +1,20 @@
-import os
 import sys
 from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import config
+import models
 from auth import create_access_token, hash_password
 from database import Base, SessionLocal, engine
-import models
 from main import app
 from services.audio_serve import disk_path
-from services.render_queue import cache_key_for, lookup_db, save_audio
-from services.voice_slots import DEFAULT_VOICE, AZURE_FALLBACK_VOICE
+from services.render_queue import cache_key_for, save_audio
 from services.tts_service import atomic_write_bytes
+from services.voice_slots import AZURE_FALLBACK_VOICE, DEFAULT_VOICE
 
 Base.metadata.create_all(bind=engine)
 client = TestClient(app)
@@ -148,7 +148,7 @@ def test_audio_pipeline_local_voice_cache_miss_enqueues_and_azure_fallback(tmp_p
         db.close()
 
     # Mock synthesize_speech trên instance tts_service (tránh lệch nếu reload)
-    async def mock_synthesize(text, voice=AZURE_FALLBACK_VOICE, rate="0%", pitch="0%"):
+    async def mock_synthesize(text, voice=AZURE_FALLBACK_VOICE, rate="0%", pitch="0%", **_kwargs):
         assert voice == AZURE_FALLBACK_VOICE
         return b"\xff\xf3mockazurefallback", False
 
@@ -219,7 +219,7 @@ def test_sync_data_auto_enqueues_set_words(auth_user):
     """Khi ADMIN đồng bộ, các từ vựng mới tự động được enqueue vào RenderJob.
     User thường sync thì KHÔNG enqueue (giọng local tạm chỉ phục vụ admin)."""
     admin_headers = _admin_headers()
-    user_headers = {"Authorization": f"Bearer {auth_user['token']}"}
+    {"Authorization": f"Bearer {auth_user['token']}"}
 
     term1 = "synctestword1 (v)"
     term2 = "synctestword2"
@@ -363,7 +363,7 @@ def test_non_admin_forced_to_azure_voice(auth_user, tmp_path, monkeypatch):
     from routes.sync_routes import _enqueue_set_words
     db = _db()
     try:
-        n = _enqueue_set_words(db, [{"cards": [{"term": "gateusersyncword"}]}], is_admin=False)
+        _enqueue_set_words(db, [{"cards": [{"term": "gateusersyncword"}]}], is_admin=False)
         assert db.get(models.RenderJob, cache_key_for("gateusersyncword", DEFAULT_VOICE, "0%", "0%")) is None
     finally:
         db.query(models.RenderJob).filter(models.RenderJob.text == "gateusersyncword").delete()

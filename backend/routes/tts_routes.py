@@ -1,48 +1,58 @@
 import asyncio
 import ipaddress
-from pathlib import Path
-from typing import Dict, Optional, List
 import logging
-from fastapi import APIRouter, HTTPException, BackgroundTasks, Response, Request, Depends
-from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
+from pathlib import Path
 
 import config
 import models
-from database import SessionLocal
-from models import User
 from auth import get_current_approved_user
-from services.tts_service import (
-    TTSService,
-    PrefetchBudgetTracker,
-    clean_text_for_tts,
-    atomic_write_bytes,
-    validate_speech_region,
-    normalize_for_cache,
-    validate_ssml_params,
-    sanitize_server_ipa,
-    build_tts_cache_input,
-    register_prefetch_reservations,
-    unregister_prefetch_reservations,
-    claim_prefetch_reservation,
-    _tts_dispatch_observer,
-    _tts_prefetch_refund_ctx,
+from database import SessionLocal
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
 )
-from services.voice_slots import is_local_voice, AZURE_FALLBACK_VOICE, DEFAULT_VOICE
-from services.render_queue import lookup_db, enqueue_texts, cache_key_for, existing_audio_keys
+from fastapi.responses import FileResponse
+from middleware.rate_limiter import (
+    check_cached_playback_rate_limit,
+    get_tts_budget_actor_key,
+    rate_limit,
+    reserve_tts_budget,
+)
+from models import User
+from pydantic import BaseModel, Field
 from services.audio_serve import (
     admit_and_write_audio,
     disk_path,
     is_audio_cache_full,
     maybe_trigger_audio_cache_alert,
 )
-from middleware.rate_limiter import (
-    reserve_tts_budget,
-    rate_limit,
-    check_cached_playback_rate_limit,
-    get_tts_budget_actor_key,
+from services.render_queue import (
+    cache_key_for,
+    enqueue_texts,
+    existing_audio_keys,
+    lookup_db,
 )
+from services.tts_service import (
+    PrefetchBudgetTracker,
+    TTSService,
+    _tts_dispatch_observer,
+    _tts_prefetch_refund_ctx,
+    build_tts_cache_input,
+    claim_prefetch_reservation,
+    clean_text_for_tts,
+    normalize_for_cache,
+    register_prefetch_reservations,
+    sanitize_server_ipa,
+    unregister_prefetch_reservations,
+    validate_speech_region,
+    validate_ssml_params,
+)
+from services.voice_slots import AZURE_FALLBACK_VOICE, DEFAULT_VOICE, is_local_voice
+from sqlalchemy.orm import Session
 
 router = APIRouter(tags=["TTS"])
 
@@ -82,15 +92,15 @@ def _request_is_admin(request: Request, db: Session) -> bool:
 
 class TTSRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=500, description="Text to pronounce (max 500 chars)")
-    voice: Optional[str] = Field("en-GB-SoniaNeural", description="Azure Voice name")
-    rate: Optional[str] = Field("0%", description="Speech rate adjust, e.g. -10% or 0%")
-    pitch: Optional[str] = Field("0%", description="Pitch adjustment")
-    lemma_id: Optional[str] = Field(None, max_length=120, description="Optional WordBank lemma_id for server-resolved heteronym IPA")
-    speech_key: Optional[str] = Field(None, description="Optional override speech key")
-    speech_region: Optional[str] = Field(None, description="Optional override speech region")
+    voice: str | None = Field("en-GB-SoniaNeural", description="Azure Voice name")
+    rate: str | None = Field("0%", description="Speech rate adjust, e.g. -10% or 0%")
+    pitch: str | None = Field("0%", description="Pitch adjustment")
+    lemma_id: str | None = Field(None, max_length=120, description="Optional WordBank lemma_id for server-resolved heteronym IPA")
+    speech_key: str | None = Field(None, description="Optional override speech key")
+    speech_region: str | None = Field(None, description="Optional override speech region")
 
 
-def _resolve_server_ipa(db: Session, lemma_id: Optional[str], cleaned_text: str, voice: str) -> Optional[str]:
+def _resolve_server_ipa(db: Session, lemma_id: str | None, cleaned_text: str, voice: str) -> str | None:
     """Resolve IPA strictly from DB by lemma_id (never trusts raw IPA from client).
 
     Only applies when cleaned_text is a single word matching the lemma's canonical word.
@@ -110,12 +120,12 @@ def _resolve_server_ipa(db: Session, lemma_id: Optional[str], cleaned_text: str,
     return sanitize_server_ipa(raw_ipa)
 
 class PrefetchRequest(BaseModel):
-    words: List[str] = Field(..., min_length=1, max_length=30, description="List of terms to prefetch audio for (max 30 = 10 cards x 3 strings)")
-    voice: Optional[str] = Field("en-GB-SoniaNeural", description="Azure Voice name")
-    rate: Optional[str] = Field("0%", description="Speech rate adjust")
-    pitch: Optional[str] = Field("0%", description="Pitch adjustment")
-    speech_key: Optional[str] = Field(None, description="Azure Speech API key")
-    speech_region: Optional[str] = Field(None, description="Azure Speech Region")
+    words: list[str] = Field(..., min_length=1, max_length=30, description="List of terms to prefetch audio for (max 30 = 10 cards x 3 strings)")
+    voice: str | None = Field("en-GB-SoniaNeural", description="Azure Voice name")
+    rate: str | None = Field("0%", description="Speech rate adjust")
+    pitch: str | None = Field("0%", description="Pitch adjustment")
+    speech_key: str | None = Field(None, description="Azure Speech API key")
+    speech_region: str | None = Field(None, description="Azure Speech Region")
 
 def _is_trusted_accel_hop(request: Request) -> bool:
     if not request.client or not request.client.host:
@@ -132,7 +142,7 @@ def _is_trusted_accel_hop(request: Request) -> bool:
 def make_cached_audio_response(
     file_path: Path,
     request: Request,
-    extra_headers: Optional[Dict[str, str]] = None,
+    extra_headers: dict[str, str] | None = None,
 ) -> Response:
     """
     Trả file audio cache. Hỗ trợ X-Accel-Redirect (Phase 4) khi chạy sau Nginx reverse proxy
@@ -164,17 +174,17 @@ def _prepare_tts_sync(
     voice: str,
     rate: str,
     pitch: str,
-    lemma_id: Optional[str] = None,
+    lemma_id: str | None = None,
 ):
     """Sync disk/DB lookup and local-voice enqueue offloaded via asyncio.to_thread."""
-    db: Optional[Session] = None
+    db: Session | None = None
     try:
         if is_local_voice(voice):
             db = SessionLocal()
             if not _request_is_admin(request, db):
                 voice = AZURE_FALLBACK_VOICE
 
-        resolved_ipa: Optional[str] = None
+        resolved_ipa: str | None = None
         if lemma_id and " " not in cleaned_input:
             if db is None:
                 db = SessionLocal()
@@ -268,7 +278,7 @@ async def _synthesize_with_budget(
     pitch: str,
     *,
     is_voice_fallback: bool = False,
-    resolved_ipa: Optional[str] = None,
+    resolved_ipa: str | None = None,
 ) -> Response:
     clean_v, clean_r, clean_p = validate_ssml_params(
         voice, rate, pitch, allow_custom_key=bool(service._key_hash)
@@ -277,7 +287,7 @@ async def _synthesize_with_budget(
     synth_key = normalize_for_cache(key_payload, clean_v, service._key_hash)
     is_coalesced = synth_key in service._active_tasks
 
-    claimed_tracker: Optional[PrefetchBudgetTracker] = None
+    claimed_tracker: PrefetchBudgetTracker | None = None
     if is_coalesced:
         def refund(_n: int = 1) -> int:
             return 0
@@ -385,7 +395,7 @@ async def text_to_speech(req: TTSRequest, request: Request):
 
 def _prepare_prefetch_sync(
     request: Request,
-    valid_words: List[str],
+    valid_words: list[str],
     target_service: TTSService,
     prefetch_voice: str,
     clean_v: str,
@@ -396,7 +406,7 @@ def _prepare_prefetch_sync(
     actor_key: str,
 ):
     """Sync batch cache check, DB->disk hydration, budget reservation, and local RenderJob enqueue."""
-    unique_words: List[str] = []
+    unique_words: list[str] = []
     seen_synth_keys: set[str] = set()
     candidates = []  # (word, synth_key, farm_key, local_key_or_none)
     cache_dir_path = Path(config.AUDIO_CACHE_DIR)
@@ -422,9 +432,9 @@ def _prepare_prefetch_sync(
                 continue
         candidates.append((w, synth_key, farm_key, local_key))
 
-    miss_words: List[str] = []
+    miss_words: list[str] = []
     miss_synth_keys: set[str] = set()
-    tracker: Optional[PrefetchBudgetTracker] = None
+    tracker: PrefetchBudgetTracker | None = None
 
     db = SessionLocal()
     try:

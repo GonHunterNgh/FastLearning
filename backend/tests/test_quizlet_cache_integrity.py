@@ -1,4 +1,3 @@
-import json
 import sys
 from pathlib import Path
 
@@ -12,7 +11,11 @@ from auth import create_access_token, hash_password
 from database import Base, SessionLocal, engine
 from main import app
 from services import quizlet_scraper
-from services.quizlet_scraper import QuizletScrapeResult, get_cached_quizlet_set, save_cached_quizlet_set
+from services.quizlet_scraper import (
+    QuizletScrapeResult,
+    get_cached_quizlet_set,
+    save_cached_quizlet_set,
+)
 
 Base.metadata.create_all(bind=engine)
 client = TestClient(app)

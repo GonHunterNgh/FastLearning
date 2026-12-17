@@ -112,3 +112,25 @@ test('TDD: evaluateHighScore determines new personal records', () => {
   assert.equal(slowerPlay.isNewRecord, false);
   assert.equal(slowerPlay.bestTime, 9800);
 });
+
+test('TDD: generateMatchTiles uses shortMeaningVi and truncates overly long fallback definitions', () => {
+  const cards = [
+    {
+      id: 'lib:abolish__v',
+      term: 'abolish (v)',
+      shortMeaningVi: 'bãi bỏ, xóa bỏ',
+      definition: 'chính thức chấm dứt một đạo luật, hệ thống hoặc thực hành lâu đời',
+    },
+    {
+      id: 'u-long',
+      term: 'ephemeral (adj)',
+      definition: 'chỉ tồn tại hoặc kéo dài trong một khoảng thời gian rất ngắn ngủi rồi nhanh chóng biến mất',
+    },
+  ];
+  const tiles = generateMatchTiles(cards, 2);
+  const defAbolish = tiles.find((t) => t.type === 'def' && t.cardId === 'lib:abolish__v');
+  const defLong = tiles.find((t) => t.type === 'def' && t.cardId === 'u-long');
+  assert.equal(defAbolish.text, 'bãi bỏ, xóa bỏ');
+  assert.ok(defLong.text.length <= 53, `Expected compact tile text <= 53 chars, got ${defLong.text.length}`);
+  assert.ok(defLong.text.endsWith('…'));
+});

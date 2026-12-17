@@ -5,10 +5,9 @@ Chạy script này để tải trước toàn bộ file MP3 của tất cả cá
 Đảm bảo học viên truy cập là nghe ngay lập tức 0ms, không tốn thêm bất kỳ chi phí Azure nào.
 """
 
-import sys
-import os
-import json
 import asyncio
+import json
+import sys
 from pathlib import Path
 
 # Ensure backend directory is in python path
@@ -18,7 +17,7 @@ sys.path.insert(0, str(backend_dir))
 from database import SessionLocal
 from models import StudySet
 from services.tts_service import TTSService, clean_text_for_tts
-import config
+
 
 async def warm_cache_for_all_sets(voice: str = "en-GB-SoniaNeural"):
     print("=" * 65)

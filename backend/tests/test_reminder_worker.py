@@ -1,15 +1,18 @@
 import asyncio
 import json
 import tempfile
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
 import database
 import models
-from main import _due_reminder_tick_sync, periodic_due_reminders_worker, run_due_reminder_tick
+import pytest
+from main import (
+    _due_reminder_tick_sync,
+    periodic_due_reminders_worker,
+)
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 FIXED_NOW = datetime(2026, 10, 17, 20, 0, tzinfo=timezone(timedelta(hours=7)))
 TODAY_STR = "2026-10-17"

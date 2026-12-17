@@ -5,6 +5,7 @@ secure heteronym TTS, and shared/linguistics.js sync invariant.
 import hashlib
 import json
 import sys
+import time
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -18,16 +19,16 @@ REPO_ROOT = BACKEND_DIR.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from database import Base, apply_schema_migrations, get_db  # noqa: E402
-from main import app  # noqa: E402
-from models import DictMiss, WordBankLemma  # noqa: E402
-from routes.dictionary_routes import invalidate_suggest_cache  # noqa: E402
-from services.tts_service import (  # noqa: E402
+from database import Base, apply_schema_migrations, get_db
+from main import app
+from models import DictMiss, WordBankLemma
+from routes.dictionary_routes import invalidate_suggest_cache
+from services.tts_service import (
     build_tts_cache_input,
     normalize_for_cache,
     sanitize_server_ipa,
 )
-from tools.vocab_pipeline.seed_library import (  # noqa: E402
+from tools.vocab_pipeline.seed_library import (
     seed_library_from_dir,
     write_dataset_manifest,
 )
@@ -256,7 +257,10 @@ def test_suggest_prefix_and_dataset_version_reload(client, dict_db):
     ))
     dict_db.commit()
     from routes.dictionary_routes import _suggest_cache
-    _suggest_cache._last_checked = 0.0  # force TTL expiry check
+
+    _suggest_cache._last_checked = (
+        time.monotonic() - _suggest_cache.TTL_SECONDS - 1.0
+    )  # force TTL expiry check
 
     r2 = client.get("/api/dict/suggest", params={"q": "rec"})
     terms = [it["term"] for it in r2.json()["items"]]
@@ -375,9 +379,10 @@ def test_monotonic_field_group_seed_guard_and_intentional_override(dict_db, tmp_
 
 
 def test_tts_resolve_server_ipa_and_ssml_phoneme(dict_db, tmp_path):
+    import asyncio
+
     from routes.tts_routes import _resolve_server_ipa
     from services.tts_service import TTSService
-    import asyncio
 
     # Matching word + lemma_id resolves UK/US IPA from DB
     assert _resolve_server_ipa(dict_db, "record__n", "record", "en-GB-SoniaNeural") == "ˈrekɔːd"

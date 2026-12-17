@@ -12,8 +12,8 @@ Rules:
   only when today_str >= current_due_date and last_advanced_date != today_str.
 """
 
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from datetime import UTC, datetime, timedelta, timezone
+from typing import Any
 
 VN_TZ = timezone(timedelta(hours=7))
 
@@ -27,10 +27,10 @@ IPU_INTERVALS = {
 }
 
 
-def vn_today_str(now: Optional[datetime] = None) -> str:
-    dt = now if now is not None else datetime.now(timezone.utc)
+def vn_today_str(now: datetime | None = None) -> str:
+    dt = now if now is not None else datetime.now(UTC)
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt.astimezone(VN_TZ).strftime("%Y-%m-%d")
 
 
@@ -54,7 +54,7 @@ def _extract_field(obj: Any, snake: str, camel: str, default: Any = None) -> Any
     return getattr(obj, camel, default)
 
 
-def to_camel_srs(row_or_dict: Any, fallback_today: Optional[str] = None) -> Dict[str, Any]:
+def to_camel_srs(row_or_dict: Any, fallback_today: str | None = None) -> dict[str, Any]:
     """Serialize UserLemmaProgress ORM row or dict to exact JS srsEngine camelCase shape."""
     today = fallback_today or vn_today_str()
     if row_or_dict is None:
@@ -82,10 +82,10 @@ def to_camel_srs(row_or_dict: Any, fallback_today: Optional[str] = None) -> Dict
 
 
 def calculate_next_review_ipu(
-    current_srs: Optional[Dict[str, Any]],
+    current_srs: dict[str, Any] | None,
     is_known: bool,
-    today_str: Optional[str] = None,
-) -> Dict[str, Any]:
+    today_str: str | None = None,
+) -> dict[str, Any]:
     """1-to-1 Python port of calculateNextReviewIPU in frontend/src/services/srsEngine.js."""
     today = (today_str or vn_today_str())[:10]
     base = to_camel_srs(current_srs, fallback_today=today) if current_srs else {}

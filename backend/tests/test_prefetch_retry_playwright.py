@@ -5,9 +5,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from playwright.sync_api import sync_playwright
-from helpers_seed import seed_help_seen
 from auth import create_access_token
+from helpers_seed import seed_help_seen
+from playwright.sync_api import sync_playwright
 
 SONIA = "en-GB-SoniaNeural"
 CHRISTOPHER = "en-US-ChristopherNeural"

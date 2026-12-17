@@ -3,16 +3,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import pytest
 
 from services.voice_slots import (
-    VOICE_SLOTS,
-    DEFAULT_VOICE,
     AZURE_FALLBACK_VOICE,
-    is_local_voice,
+    DEFAULT_VOICE,
+    VOICE_SLOTS,
+    fallback_voice,
     get_voice_instruct,
     is_free_only,
-    fallback_voice,
+    is_local_voice,
 )
 
 

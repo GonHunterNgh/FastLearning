@@ -1,12 +1,13 @@
-import pytest
-import time
-from pathlib import Path
 import sys
+from pathlib import Path
+
+import pytest
 
 # Ensure backend directory is in sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from services.llm_router import LLMRouter
+
 
 def test_llm_router_key_rotation():
     router = LLMRouter(groq_keys=["key1", "key2", "key3"])

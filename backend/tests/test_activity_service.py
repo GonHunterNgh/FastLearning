@@ -1,11 +1,17 @@
-import pytest
 import json
 from datetime import datetime, timedelta, timezone
+
+import pytest
+from database import Base
+from models import StudySet, User
+from services.activity_service import (
+    calculate_user_streak,
+    get_user_activity_summary,
+    record_activity,
+)
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from database import Base
-from models import User, StudySet, UserActivityLog
-from services.activity_service import record_activity, get_user_activity_summary, calculate_user_streak
+
 
 @pytest.fixture
 def db_session():

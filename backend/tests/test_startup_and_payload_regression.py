@@ -1,14 +1,17 @@
-import os
-import sys
-import json
 import asyncio
-import tempfile
+import os
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
-from sqlalchemy import create_engine, inspect, text, Column, Integer, String, Table, MetaData
+from sqlalchemy import (
+    create_engine,
+    inspect,
+    text,
+)
 from sqlalchemy.orm import sessionmaker
 
 # Ensure backend directory is in python path
@@ -17,8 +20,6 @@ if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
 import models
-from database import Base, SessionLocal, engine
-
 
 # ==============================================================================
 # B36 TESTS: Bounded Payload Size Middleware
@@ -385,8 +386,8 @@ def test_b43_importing_models_and_database_does_no_ddl():
 
         code = (
             "import os, sys\n"
-            f"sys.path.insert(0, {repr(str(backend_dir))})\n"
-            f"os.environ['DATABASE_URL'] = 'sqlite:///{str(test_db_path)}'\n"
+            f"sys.path.insert(0, {str(backend_dir)!r})\n"
+            f"os.environ['DATABASE_URL'] = 'sqlite:///{test_db_path!s}'\n"
             "import database\n"
             "import models\n"
         )
@@ -403,7 +404,7 @@ def test_b43_importing_models_and_database_does_no_ddl():
 
 def test_b43_initialize_database_creates_tables_and_adds_missing_columns():
     """B43: initialize_database creates baseline tables and migrates missing columns idempotently."""
-    from database import initialize_database, apply_schema_migrations
+    from database import initialize_database
 
     with tempfile.TemporaryDirectory() as tmpdir:
         db_path = Path(tmpdir) / "test_init.db"
@@ -478,8 +479,9 @@ def test_b43_migration_failure_visible_and_propagates():
 
 def test_b43_concurrent_initializer_serialized():
     """B43: Concurrent initializers across worker processes/threads are serialized cleanly."""
-    from database import initialize_database
     import concurrent.futures
+
+    from database import initialize_database
 
     with tempfile.TemporaryDirectory() as tmpdir:
         db_path = Path(tmpdir) / "test_concurrent.db"
@@ -510,8 +512,8 @@ def test_b43_concurrent_initializer_serialized():
 
 def test_real_main_app_lifespan_and_payload_limiter():
     """Verify backend.main:app boots through lifespan without error and has PayloadSizeLimitMiddleware active."""
-    from main import app
     from fastapi.testclient import TestClient
+    from main import app
 
     with TestClient(app) as client:
         resp = client.get("/api/health")
@@ -537,6 +539,7 @@ async def test_f1_many_small_chunks_bounded_memory_and_fast_replay():
     and correct data reconstruction without allocating unbounded ASGI message dicts.
     """
     import time
+
     from middleware.payload_limiter import PayloadSizeLimitMiddleware
 
     received_messages = []
@@ -744,6 +747,7 @@ def test_f7_sqlite_lock_timeout_diagnostics():
     providing actionable diagnostics rather than hanging forever.
     """
     import time
+
     from database import schema_initialization_lock
 
     with tempfile.TemporaryDirectory() as tmpdir:

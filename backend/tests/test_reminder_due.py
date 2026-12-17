@@ -1,6 +1,6 @@
-import pytest
 import json
-from routes.push_routes import is_card_due, build_daily_due_notification_payload
+
+from routes.push_routes import build_daily_due_notification_payload, is_card_due
 
 
 class TestIsCardDue:
@@ -221,7 +221,7 @@ class TestSelectReminderCandidates:
 
     def test_admin_with_subscription_is_included(self):
         from database import SessionLocal
-        from models import User, PushSubscription
+        from models import PushSubscription, User
         from routes.push_routes import select_reminder_candidates
 
         db = SessionLocal()
@@ -301,11 +301,11 @@ class TestSelectReminderCandidates:
             db.close()
 
     def test_multi_slot_reminder_candidates_and_max_3_validation(self):
+        from auth import create_access_token
+        from database import SessionLocal
         from fastapi.testclient import TestClient
         from main import app
-        from database import SessionLocal
-        from models import User, PushSubscription
-        from auth import create_access_token
+        from models import PushSubscription, User
         from routes.push_routes import select_reminder_candidates
 
         db = SessionLocal()

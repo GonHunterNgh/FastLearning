@@ -15,7 +15,6 @@ AI sinh ví dụ bám đúng nghĩa tiếng Việt của thẻ, thay vì đoán 
 import asyncio
 import urllib.parse
 from collections import OrderedDict
-from typing import Dict, List, Optional
 
 from services.tts_service import get_shared_http_client
 
@@ -31,7 +30,7 @@ _CACHE_CAPACITY = 1000
 # term_lower -> list sense (list rỗng = đã tra và không có sense có ví dụ /
 # từ không có trong từ điển). Lỗi mạng/timeout KHÔNG được cache để lần sau
 # còn cơ hội tra lại.
-_sense_cache: "OrderedDict[str, List[Dict[str, str]]]" = OrderedDict()
+_sense_cache: "OrderedDict[str, list[dict[str, str]]]" = OrderedDict()
 
 # Chuẩn hóa pos của thẻ (thường là viết tắt kiểu Quizlet/import) về
 # partOfSpeech của Wiktionary.
@@ -58,19 +57,19 @@ _POS_MAP = {
 }
 
 
-def normalize_pos(pos: Optional[str]) -> str:
+def normalize_pos(pos: str | None) -> str:
     """Trả partOfSpeech chuẩn của Wiktionary, hoặc "" nếu pos lạ/không có."""
     return _POS_MAP.get(str(pos or "").strip().lower(), "")
 
 
-def parse_entries(payload) -> List[Dict[str, str]]:
+def parse_entries(payload) -> list[dict[str, str]]:
     """Rút các sense có câu ví dụ từ payload của Free Dictionary API.
 
     Trả list [{"pos": ..., "definition": ..., "example": ...}] theo đúng thứ
     tự API trả về (Wiktionary xếp sense phổ biến trước). Payload lỗi/không
     phải list -> list rỗng.
     """
-    senses: List[Dict[str, str]] = []
+    senses: list[dict[str, str]] = []
     if not isinstance(payload, list):
         return senses
     for entry in payload:
@@ -94,7 +93,7 @@ def parse_entries(payload) -> List[Dict[str, str]]:
     return senses
 
 
-def pick_example(senses: List[Dict[str, str]], pos: Optional[str]) -> Optional[Dict[str, str]]:
+def pick_example(senses: list[dict[str, str]], pos: str | None) -> dict[str, str] | None:
     """Chọn DUY NHẤT một sense có ví dụ cho thẻ, hoặc None nếu không chốt được.
 
     - Biết pos của thẻ: chỉ xét sense đúng pos đó; không sense nào khớp ->
@@ -115,7 +114,7 @@ def pick_example(senses: List[Dict[str, str]], pos: Optional[str]) -> Optional[D
     return candidates[0]
 
 
-async def get_sense_examples(term: str) -> List[Dict[str, str]]:
+async def get_sense_examples(term: str) -> list[dict[str, str]]:
     """Tra các sense có ví dụ của 1 từ. Mọi lỗi (mạng, timeout, HTTP lạ)
     đều trả list rỗng để luồng gọi tự rơi về AI — trừ 404 và 200 thì được
     cache lại (kể cả rỗng) để không gọi lại API cho cùng một từ."""
@@ -126,7 +125,7 @@ async def get_sense_examples(term: str) -> List[Dict[str, str]]:
         _sense_cache.move_to_end(key)
         return _sense_cache[key]
 
-    senses: Optional[List[Dict[str, str]]] = None
+    senses: list[dict[str, str]] | None = None
     url = f"{DICTIONARY_API_BASE}/{urllib.parse.quote(key, safe='')}"
     for attempt in range(2):
         try:
@@ -156,7 +155,7 @@ async def get_sense_examples(term: str) -> List[Dict[str, str]]:
     return senses
 
 
-async def get_sense_examples_many(terms: List[str]) -> Dict[str, List[Dict[str, str]]]:
+async def get_sense_examples_many(terms: list[str]) -> dict[str, list[dict[str, str]]]:
     """Tra song song (tối đa DICTIONARY_MAX_CONCURRENCY) cho nhiều từ.
 
     Trả dict term_lower -> list sense. Từ nào lỗi cũng có mặt với list rỗng
@@ -172,7 +171,7 @@ async def get_sense_examples_many(terms: List[str]) -> Dict[str, List[Dict[str, 
             return t, await get_sense_examples(t)
 
     pairs = await asyncio.gather(*[_one(t) for t in unique], return_exceptions=True)
-    out: Dict[str, List[Dict[str, str]]] = {}
+    out: dict[str, list[dict[str, str]]] = {}
     for pair in pairs:
         if isinstance(pair, Exception):
             continue

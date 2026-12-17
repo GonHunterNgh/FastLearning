@@ -1,7 +1,9 @@
 import time
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+
 from helpers_seed import seed_help_seen
+from playwright.sync_api import sync_playwright
+
 
 def test_iphone_safari():
     artifact_dir = Path(__file__).resolve().parent.parent.parent / 'reports' / 'artifacts'
@@ -14,7 +16,7 @@ def test_iphone_safari():
 
     with sync_playwright() as p:
         iphone_device = p.devices["iPhone 14 Pro"]
-        print(f"📱 Khởi tạo WebKit (Safari Engine) cho iPhone 14 Pro:")
+        print("📱 Khởi tạo WebKit (Safari Engine) cho iPhone 14 Pro:")
         print(f"   - User Agent: {iphone_device['user_agent'][:60]}...")
         print(f"   - Viewport: {iphone_device['viewport']} (DPR: {iphone_device['device_scale_factor']})")
         print(f"   - Touch enabled: {iphone_device['has_touch']}")

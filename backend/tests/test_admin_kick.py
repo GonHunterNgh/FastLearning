@@ -1,16 +1,16 @@
-import pytest
 import os
 import tempfile
+
 from fastapi.testclient import TestClient
 
 # Set test environment with temporary sqlite DB
 temp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 os.environ["DATABASE_URL"] = f"sqlite:///{temp_db.name}"
 
-from database import Base, engine
 import models
-from main import app, seed_admin_user
 from auth import create_access_token, revoke_token
+from database import Base, engine
+from main import app, seed_admin_user
 
 Base.metadata.create_all(bind=engine)
 seed_admin_user()
@@ -226,10 +226,9 @@ def test_logout_revokes_token():
 
 def test_optional_user_rejects_revoked_token():
     """C3: the actual optional-user dependency rejects revoked tokens."""
-    import asyncio
     from auth import get_optional_user
-    from fastapi.security import HTTPAuthorizationCredentials
     from database import SessionLocal
+    from fastapi.security import HTTPAuthorizationCredentials
 
     db = SessionLocal()
     try:

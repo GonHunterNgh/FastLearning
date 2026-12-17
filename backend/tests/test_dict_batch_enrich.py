@@ -10,7 +10,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from tools.vocab_pipeline.dict_batch_enrich import (  # noqa: E402
+from tools.vocab_pipeline.dict_batch_enrich import (
     append_checkpoint,
     apply_enrichment_to_record,
     build_adaptive_batches,
@@ -20,7 +20,7 @@ from tools.vocab_pipeline.dict_batch_enrich import (  # noqa: E402
     run_golden_set_check,
     select_adaptive_batch_size,
 )
-from tools.vocab_pipeline.validators import (  # noqa: E402
+from tools.vocab_pipeline.validators import (
     is_generic_placeholder_example,
     validate_dict_enrichment,
 )
@@ -204,6 +204,7 @@ def test_needs_wave1_skips_enriched_function_words_with_empty_word_family():
 def test_run_pipeline_retries_after_429_backoff(tmp_path):
     import asyncio
     from unittest.mock import AsyncMock, patch
+
     from tools.vocab_pipeline.dict_batch_enrich import run_pipeline
 
     seed_dir = tmp_path / "seed"

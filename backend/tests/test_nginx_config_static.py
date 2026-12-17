@@ -1,6 +1,5 @@
 import re
 from pathlib import Path
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 NGINX_CONF_PATH = REPO_ROOT / "deploy" / "nginx" / "quizfast.conf"

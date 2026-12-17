@@ -274,7 +274,7 @@
   - Bỏ ignore test Playwright khỏi pytest.ini mặc định: Làm chậm mọi commit kiểm thử thường nhật và gây flaky test fatigue.
 - **Quyết định**:
   1. **UX SRS**: Phân tách rõ ràng `{reviewDueCount} từ cần ôn • {newDueCount} từ mới ({totalDueCount} từ)` ở `Header.jsx` và `DailyDueGreetingModal.jsx`.
-  2. **Pháp lý**: Bổ sung tab "Điều khoản dịch vụ" (5 điều cốt lõi) vào modal pháp lý landing page và `PrivacyModal.jsx`, đồng bộ link email hỗ trợ thật `calonnuotcabe1010@gmail.com`.
+  2. **Pháp lý**: Bổ sung tab "Điều khoản dịch vụ" (5 điều cốt lõi) vào modal pháp lý landing page và `PrivacyModal.jsx`, đồng bộ link email hỗ trợ thật `admin@quizfast.app`.
   3. **SEO**: Thêm file tĩnh `sitemap.xml` và `robots.txt` vào `frontend/public/` (Vite tự copy sang `dist`) kèm route phục vụ fallback trên FastAPI.
   4. **Token Expiry**: Rút ngắn hạn token từ 90 ngày xuống 14 ngày (`ACCESS_TOKEN_EXPIRE_DAYS = 14`), ngưỡng sliding refresh < 5 ngày, duy trì `token_version` thu hồi tức thì trên database.
   5. **Headers**: Thêm HSTS `max-age=15552000` vào Nginx & FastAPI, kích hoạt `Content-Security-Policy-Report-Only` thu thập log giám sát an toàn.

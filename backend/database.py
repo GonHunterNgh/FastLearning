@@ -1,9 +1,9 @@
-import os
-import sys
-import time
 import logging
+import os
 import threading
+import time
 from contextlib import contextmanager
+
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 

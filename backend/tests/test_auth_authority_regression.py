@@ -1,18 +1,22 @@
 import os
 from pathlib import Path
-import pytest
-from unittest.mock import patch, MagicMock
-from sqlalchemy import create_engine, text
-from sqlalchemy.orm import sessionmaker
-from fastapi.testclient import TestClient
-from httpx import AsyncClient, ASGITransport
+from unittest.mock import MagicMock, patch
 
 import config
+import pytest
+from auth import (
+    create_access_token,
+    decode_access_token,
+    hash_password,
+    is_token_revoked,
+)
+from database import SessionLocal, apply_schema_migrations, engine
+from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
 from main import app, seed_admin_user
-from database import SessionLocal, engine, apply_schema_migrations, Base
-from models import User, RevokedToken
-from auth import is_token_revoked, create_access_token, decode_access_token, hash_password
+from models import RevokedToken, User
 from routes.auth_routes import _sync_upsert_google_user
+from sqlalchemy import text
 
 client = TestClient(app)
 
@@ -132,9 +136,11 @@ async def test_existing_revoked_google_login_endpoint_returns_403():
         db.close()
 
 
-def test_existing_demoted_admin_email_remains_demoted():
+def test_existing_demoted_admin_email_remains_demoted(monkeypatch):
     """B16: Existing user with admin email who was demoted must NOT be re-promoted to admin."""
-    admin_email = config.ADMIN_EMAIL.lower()
+    admin_email = (config.ADMIN_EMAIL or "demoted-admin-test@example.com").lower()
+    if not config.ADMIN_EMAIL:
+        monkeypatch.setattr(config, "ADMIN_EMAIL", admin_email)
     db = SessionLocal()
     try:
         existing = db.query(User).filter(User.email == admin_email).first()
@@ -476,7 +482,6 @@ def test_no_duplicate_admin_email_literal_in_auth_routes():
 
 def test_link_legacy_account_rejects_admin_source_before_password_oracle(auth_user):
     """Ticket 02: Linking any admin source account must fail with 403 before password verification and preserve admin state."""
-    from auth import hash_password
 
     with SessionLocal() as db:
         admin = db.query(User).filter(User.username == "admin").first()

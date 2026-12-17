@@ -30,15 +30,23 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           if [ -f backend/requirements.txt ]; then pip install -r backend/requirements.txt; fi
-          pip install pytest ruff
+          pip install pytest ruff==0.17.6 pyyaml
 
-      - name: Run Backend Lint & Tests
-        id: backend_check
+      - name: Run Backend Lint (ruff)
+        id: backend_lint
         continue-on-error: true
         run: |
           set -o pipefail
-          ruff check backend/ 2>&1 | tee /tmp/backend_scan.log
-          pytest backend/tests/ -q 2>&1 | tee -a /tmp/backend_scan.log
+          ruff check backend/ 2>&1 | tee /tmp/backend_lint.log
+
+      - name: Run Backend Tests (pytest)
+        id: backend_test
+        continue-on-error: true
+        env:
+          JWT_SECRET: ci-dummy-jwt-secret-key-for-pytest-only-32bytes
+        run: |
+          set -o pipefail
+          pytest backend/tests/ -q 2>&1 | tee /tmp/backend_test.log
 
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
@@ -57,14 +65,15 @@ jobs:
           npm run build 2>&1 | tee -a /tmp/frontend_scan.log
 
       - name: Open GitHub Issue on Failure
-        if: steps.backend_check.outcome == 'failure' || steps.frontend_check.outcome == 'failure'
+        if: steps.backend_lint.outcome == 'failure' || steps.backend_test.outcome == 'failure' || steps.frontend_check.outcome == 'failure'
         uses: actions/github-script@v7
         with:
           script: |
             const branch = context.ref.replace('refs/heads/', '');
             const sha = context.sha.substring(0, 7);
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            const backendStatus = '${{ steps.backend_check.outcome }}';
+            const backendLintStatus = '${{ steps.backend_lint.outcome }}';
+            const backendTestStatus = '${{ steps.backend_test.outcome }}';
             const frontendStatus = '${{ steps.frontend_check.outcome }}';
 
             const title = `[Auto-Scan] Phát hiện lỗi trên nhánh ${branch} (${sha})`;
@@ -72,7 +81,8 @@ jobs:
               `🤖 **Auto Bug Scan Bot** phát hiện lỗi sau khi push commit \`${context.sha}\` lên nhánh \`${branch}\`.`,
               '',
               `### Kết quả kiểm tra`,
-              `- **Backend (ruff + pytest):** \`${backendStatus}\``,
+              `- **Backend Lint (ruff):** \`${backendLintStatus}\``,
+              `- **Backend Tests (pytest):** \`${backendTestStatus}\``,
               `- **Frontend (npm ci + build):** \`${frontendStatus}\``,
               '',
               `👉 Xem chi tiết log tại: [GitHub Actions Run #${context.runNumber}](${runUrl})`,
@@ -96,3 +106,9 @@ jobs:
                 labels: ['bug', 'auto-scan-bug'],
               });
             }
+
+      - name: Propagate Failure Status
+        if: steps.backend_lint.outcome == 'failure' || steps.backend_test.outcome == 'failure' || steps.frontend_check.outcome == 'failure'
+        run: |
+          echo "❌ Scan failed (lint=${{ steps.backend_lint.outcome }}, test=${{ steps.backend_test.outcome }}, frontend=${{ steps.frontend_check.outcome }})"
+          exit 1

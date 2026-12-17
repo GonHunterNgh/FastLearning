@@ -1,10 +1,10 @@
-import re
+import asyncio
 import csv
 import io
-import asyncio
+import re
 import urllib.request
+from typing import Any
 from urllib.parse import urlparse
-from typing import Dict, Any, List
 
 _ALLOWED_SHEET_HOSTS = ("docs.google.com", "sheets.google.com", "google.com",
                         "googleapis.com", "gstatic.com", "googleusercontent.com")
@@ -19,7 +19,7 @@ def _score_title_candidate(cell_clean: str) -> float:
     lower = cell_clean.lower().strip()
     if lower in _STATUS_BLACKLIST:
         return -1000.0
-    if lower.startswith('http://') or lower.startswith('https://'):
+    if lower.startswith(('http://', 'https://')):
         return -1000.0
     if re.match(r'^\d+$', lower):
         return -1000.0
@@ -62,7 +62,7 @@ def _fetch_url_sync(url: str) -> str:
     with opener.open(req, timeout=15) as response:
         return response.read().decode('utf-8', errors='replace')
 
-async def parse_google_sheet_url(sheet_url: str) -> Dict[str, Any]:
+async def parse_google_sheet_url(sheet_url: str) -> dict[str, Any]:
     """
     Parses a public Google Spreadsheet URL, extracts all tabs,
     and searches for Quizlet study set links with lesson titles.
@@ -106,7 +106,7 @@ async def parse_google_sheet_url(sheet_url: str) -> Dict[str, Any]:
         # Fallback to default sheet 0
         tabs = [{"name": "Trang tính 1", "gid": "0", "url": html_url}]
 
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     seen_urls = set()
 
     for tab in tabs:

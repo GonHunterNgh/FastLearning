@@ -1,18 +1,19 @@
-import pytest
 import json
-from pathlib import Path
 import sys
-from unittest.mock import patch, MagicMock, AsyncMock
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 # Add backend directory to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from fastapi.testclient import TestClient
-from main import app
-from services.ai_service import AIService, _sentence_contains_term, _batch_token_budget
+import models
 from auth import create_access_token, hash_password
 from database import SessionLocal
-import models
+from fastapi.testclient import TestClient
+from main import app
+from services.ai_service import AIService, _batch_token_budget, _sentence_contains_term
 
 client = TestClient(app)
 
@@ -187,7 +188,7 @@ def approved_user():
     try:
         user = db.query(models.User).filter(models.User.username == "batch_fill_user").first()
         if user is None:
-            pw_hash = hash_password("".join(["batch", "pass", "123"]))
+            pw_hash = hash_password("batchpass123")
             user = models.User(
                 username="batch_fill_user",
                 full_name="Batch Fill",
@@ -366,7 +367,10 @@ def test_batch_token_budget_covers_reasoning():
 
 
 # --- Hybrid: Free Dictionary trước, Groq dự phòng (chốt 01/11/2026) ---
-from json import dumps as _json_dumps  # alias vì các fake post dùng tham số tên `json` cho payload
+from json import (
+    dumps as _json_dumps,  # alias vì các fake post dùng tham số tên `json` cho payload
+)
+
 
 @pytest.mark.asyncio
 async def test_batch_fill_dictionary_hit_skips_generation():

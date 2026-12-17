@@ -1,17 +1,20 @@
-import pytest
-from pathlib import Path
 import sys
+from pathlib import Path
+
+import pytest
 
 # Add backend directory to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from auth import create_access_token
 from fastapi.testclient import TestClient
 from main import app
-from services.quizlet_scraper import validate_quizlet_url
-from services.tts_service import validate_ssml_params, get_audio_cache_key, validate_speech_region
 from routes.report_routes import _sanitize_csv_cell
-from middleware.rate_limiter import limiter
-from auth import create_access_token
+from services.quizlet_scraper import validate_quizlet_url
+from services.tts_service import (
+    validate_speech_region,
+    validate_ssml_params,
+)
 
 client = TestClient(app)
 
@@ -239,25 +242,25 @@ def test_production_gate_blocks_mock_seed(monkeypatch):
 
 # 13. OpenAPI documentation endpoints disabled when is_production is True
 def test_openapi_prod_gate_logic():
-    import config
-    from main import app
     from fastapi.testclient import TestClient
+    from main import create_fastapi_app
 
-    if config.is_production:
-        assert app.docs_url is None
-        assert app.redoc_url is None
-        assert app.openapi_url is None
-        client = TestClient(app)
-        assert client.get("/docs").status_code == 404
-        assert client.get("/redoc").status_code == 404
-        assert client.get("/openapi.json").status_code == 404
-    else:
-        assert app.docs_url == "/docs"
-        assert app.redoc_url == "/redoc"
-        assert app.openapi_url == "/openapi.json"
-        client = TestClient(app)
-        assert client.get("/docs").status_code == 200
-        assert client.get("/openapi.json").status_code == 200
+    prod_app = create_fastapi_app(is_production=True)
+    assert prod_app.docs_url is None
+    assert prod_app.redoc_url is None
+    assert prod_app.openapi_url is None
+    prod_client = TestClient(prod_app)
+    assert prod_client.get("/docs").status_code == 404
+    assert prod_client.get("/redoc").status_code == 404
+    assert prod_client.get("/openapi.json").status_code == 404
+
+    dev_app = create_fastapi_app(is_production=False)
+    assert dev_app.docs_url == "/docs"
+    assert dev_app.redoc_url == "/redoc"
+    assert dev_app.openapi_url == "/openapi.json"
+    dev_client = TestClient(dev_app)
+    assert dev_client.get("/docs").status_code == 200
+    assert dev_client.get("/openapi.json").status_code == 200
 
 
 

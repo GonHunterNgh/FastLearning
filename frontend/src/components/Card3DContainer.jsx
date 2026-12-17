@@ -33,7 +33,7 @@ function getVietnamesePosPill(effectivePos) {
 /**
  * Card3DContainer.jsx — Warm Study Notebook Flashcard (2-sided Active Recall).
  *
- * Face 1 (Front): Clean active-recall prompt (En->Vi: word + audio + POS pill + IPA;
+ * Face 1 (Front): Clean active-recall cue (En->Vi: word + audio + POS pill + IPA;
  *   Vi->En: crisp short Vietnamese meaning + POS pill).
  * Face 2 (Back): Revealed answer matching the Warm Paper notebook hierarchy:
  *   headword + audio, POS pill + IPA, bold short Vietnamese MAIN meaning,
@@ -290,7 +290,12 @@ function Card3DContainer({
     </>
   );
 
-  const hasBackSecondary = meanings.showDetailVi || meanings.showDetailEn || Boolean(effectiveExample);
+  const backCollocations = useMemo(
+    () => (Array.isArray(currentCard?.collocations) ? currentCard.collocations.filter(Boolean).slice(0, 4) : []),
+    [currentCard?.collocations]
+  );
+  const hasBackSecondary =
+    meanings.showDetailVi || meanings.showDetailEn || Boolean(effectiveExample) || backCollocations.length > 0;
 
   return (
     <div
@@ -335,7 +340,9 @@ function Card3DContainer({
                     {posPillLabel}
                   </span>
                 )}
-                <div className="qf-paper-main-meaning">{meanings.mainMeaning || currentCard.definition}</div>
+                <div className={`qf-paper-main-meaning ${meanings.isLongMainMeaning ? 'is-long-explanation' : ''}`}>
+                  {meanings.mainMeaning || currentCard.definition}
+                </div>
               </>
             ) : (
               <>
@@ -368,7 +375,10 @@ function Card3DContainer({
 
             {renderHeadwordAndMeta(false)}
 
-            <div className="qf-paper-main-meaning" data-testid="card-main-meaning">
+            <div
+              className={`qf-paper-main-meaning ${meanings.isLongMainMeaning ? 'is-long-explanation' : ''}`}
+              data-testid="card-main-meaning"
+            >
               {meanings.mainMeaning || currentCard.definition}
             </div>
 
@@ -392,6 +402,24 @@ function Card3DContainer({
             )}
 
             {effectiveExample && renderExampleCard(effectiveExample, effectiveExampleVi)}
+
+            {backCollocations.length > 0 && (
+              <div
+                className="qf-paper-collocations"
+                data-testid="card-collocations"
+                onClick={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+              >
+                <span className="qf-collocations-label">Cụm từ:</span>
+                <div className="qf-collocations-list">
+                  {backCollocations.map((col, idx) => (
+                    <span key={`${col}-${idx}`} className="qf-collocation-chip">
+                      {col}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {renderFooter('Lật lại thẻ')}

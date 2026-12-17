@@ -1,15 +1,16 @@
-import pytest
-from pathlib import Path
 import sys
+from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from database import Base, SessionLocal, engine
 from main import app
-from database import Base, engine, SessionLocal
-from models import User, Feedback
-from routes.auth_routes import reset_lockout_state
 from middleware.rate_limiter import limiter
+from models import Feedback, User
+from routes.auth_routes import reset_lockout_state
 
 client = TestClient(app)
 
