@@ -556,7 +556,7 @@ export default function DictionaryView({ sets = [], onUpdateSet, currentUser, on
     const newCard = {
       id: `dict-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       term: termText,
-      definition: entry.short_meaning_vi || entry.meaning_vi || entry.meaning_en || '',
+      definition: entry.meaning_vi || entry.short_meaning_vi || entry.meaning_en || '',
       shortMeaningVi: entry.short_meaning_vi || '',
       meaningVi: entry.meaning_vi || '',
       meaningEn: entry.meaning_en || '',

@@ -95,12 +95,18 @@ function rankDistractorCards(targetCard, candidates) {
 
 function maskInflectedTargetInSentence(sentence, headword) {
   const direct = maskTargetWordInSentence(sentence, headword);
-  if (direct.includes('[ _____ ]')) return direct;
+  if (direct.includes('[ _____ ]')) {
+    return { maskedSentence: direct, matchedForm: headword };
+  }
   const segments = highlightExample(sentence, headword);
   if (!Array.isArray(segments) || !segments.some((s) => s.highlight)) {
-    return direct;
+    return { maskedSentence: direct, matchedForm: '' };
   }
-  return segments.map((s) => (s.highlight ? '[ _____ ]' : s.text)).join('');
+  const firstMatch = segments.find((s) => s.highlight);
+  return {
+    maskedSentence: segments.map((s) => (s.highlight ? '[ _____ ]' : s.text)).join(''),
+    matchedForm: String(firstMatch?.text || '').trim(),
+  };
 }
 
 /**
@@ -250,18 +256,24 @@ export function generateQuiz(cards = [], options = {}) {
       // 3. ĐIỀN TỪ VÀO CHỖ TRỐNG TRONG CÂU VÍ DỤ
       const exampleSentence = extractExampleSentence(card);
       let sentenceWithMask = '';
+      let matchedForm = '';
       let hasRealExample = false;
 
       if (exampleSentence) {
-        const masked = maskInflectedTargetInSentence(exampleSentence, headword);
-        if (masked.includes('[ _____ ]')) {
-          sentenceWithMask = masked;
+        const maskedResult = maskInflectedTargetInSentence(exampleSentence, headword);
+        if (maskedResult.maskedSentence.includes('[ _____ ]')) {
+          sentenceWithMask = maskedResult.maskedSentence;
+          matchedForm = maskedResult.matchedForm;
           hasRealExample = true;
         }
       }
 
       const cardMeaning = getPrimaryCardMeaning(card);
       const hintVi = String(card.example_vi || '').trim() || cardMeaning;
+      const isInflectedMask =
+        hasRealExample &&
+        Boolean(matchedForm) &&
+        normalizeQuizText(matchedForm) !== normalizeQuizText(headword);
       if (!hasRealExample) {
         sentenceWithMask = `Context: The word [ _____ ] means "${cardMeaning}".`;
       }
@@ -310,8 +322,11 @@ export function generateQuiz(cards = [], options = {}) {
         card,
         headword,
         prompt: sentenceWithMask,
+        matchedForm: matchedForm || headword,
         hintVi,
-        subPrompt: `Điền từ thích hợp vào chỗ trống (Nghĩa: "${cardMeaning}"):`,
+        subPrompt: isInflectedMask
+          ? `Chọn từ vựng dạng gốc (nguyên mẫu) phù hợp với chỗ trống (Nghĩa: "${cardMeaning}"):`
+          : `Điền từ thích hợp vào chỗ trống (Nghĩa: "${cardMeaning}"):`,
         correctAnswer: headword,
         options: wordOptions,
       });
@@ -358,8 +373,12 @@ export function checkAnswer(question, answer) {
   // multiple_choice hoặc fill_blank
   const normalizedUser = normalizeQuizText(answer);
   const normalizedExpected = normalizeQuizText(correctAnswer);
+  const normalizedMatched =
+    type === 'fill_blank' && question.matchedForm ? normalizeQuizText(question.matchedForm) : '';
 
-  const isCorrect = normalizedUser === normalizedExpected;
+  const isCorrect =
+    normalizedUser === normalizedExpected ||
+    (Boolean(normalizedMatched) && normalizedUser === normalizedMatched);
 
   return {
     isCorrect,

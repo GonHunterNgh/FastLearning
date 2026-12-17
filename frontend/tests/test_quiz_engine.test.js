@@ -368,10 +368,25 @@ test('Phase 4: fill_blank masks irregular inflected forms via highlightExample a
     { id: 'irr4', term: 'give (v)', pos: 'v', shortMeaningVi: 'cho', example: 'She gave him a book.' },
   ];
   const quiz = generateQuiz(cards, { count: 4, includeTypes: ['fill_blank'] });
+  const expectedMatched = {
+    irr1: { base: 'go', form: 'went' },
+    irr2: { base: 'take', form: 'took' },
+    irr3: { base: 'make', form: 'made' },
+    irr4: { base: 'give', form: 'gave' },
+  };
+  for (const [id, spec] of Object.entries(expectedMatched)) {
+    const q = quiz.find((item) => item.card.id === id);
+    assert.ok(q, `Missing fill_blank question for ${id}`);
+    assert.ok(q.prompt.includes('[ _____ ]'), `Expected masked sentence for ${spec.base}, got: ${q.prompt}`);
+    assert.ok(!q.prompt.startsWith('Context:'), `Should mask real example '${spec.form}', not generic fallback: ${q.prompt}`);
+    assert.equal(q.correctAnswer, spec.base);
+    assert.equal(q.matchedForm, spec.form);
+    assert.match(q.subPrompt, /dạng gốc|nguyên mẫu/i);
+    assert.ok(q.options.some((o) => o.isCorrect && o.text === spec.base));
+    assert.equal(checkAnswer(q, spec.base).isCorrect, true);
+    assert.equal(checkAnswer(q, spec.form).isCorrect, true);
+  }
   const qGo = quiz.find((q) => q.card.id === 'irr1');
-  assert.ok(qGo);
-  assert.ok(qGo.prompt.includes('[ _____ ]'), `Expected masked sentence, got: ${qGo.prompt}`);
-  assert.ok(!qGo.prompt.startsWith('Context:'), `Should mask real example 'went', not generic fallback: ${qGo.prompt}`);
   assert.equal(qGo.hintVi, 'Cô ấy đã đi London tuần trước.');
 });
 

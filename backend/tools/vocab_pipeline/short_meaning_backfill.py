@@ -388,12 +388,16 @@ class _MultiProviderBatchCaller:
 
         self.endpoints: list[dict[str, Any]] = []
         groq_base = getattr(config, "GROQ_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
-        groq_key = llm_router.get_next_groq_key()
-        if groq_key:
+        groq_keys = list(getattr(llm_router, "_keys", []) or [])
+        if not groq_keys:
+            single_key = llm_router.get_next_groq_key()
+            if single_key:
+                groq_keys = [single_key]
+        for key_idx, groq_key in enumerate(dict.fromkeys(k for k in groq_keys if k), 1):
             for m in ("openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"):
                 self.endpoints.append(
                     {
-                        "name": f"groq:{m}",
+                        "name": f"groq#{key_idx}:{m}",
                         "url": f"{groq_base}/chat/completions",
                         "key": groq_key,
                         "model": m,
@@ -700,6 +704,27 @@ async def run_lexicon_v2_upgrade(
     repair_stats = repair_pos_and_clean_tier1(records, ecdict_path=ecdict_path)
     gtx_hints = await prefetch_gtx_bilingual_hints(records, cache_path=gtx_cache_path)
 
+    # Load curated overrides keyed by lowercase word so curated fields are never clobbered
+    curated_path = seed_dir / "curated_overrides.json"
+    curated_overrides_by_word: dict[str, dict[str, Any]] = {}
+    if curated_path.exists():
+        try:
+            raw_co = json.loads(curated_path.read_text(encoding="utf-8"))
+            if isinstance(raw_co, dict):
+                for k, v in raw_co.items():
+                    if isinstance(v, dict):
+                        curated_overrides_by_word[str(k).strip().lower()] = v
+        except Exception:
+            pass
+
+    def _restore_curated_override_fields(rec: dict[str, Any]) -> None:
+        ov = curated_overrides_by_word.get(str(rec.get("word") or "").strip().lower())
+        if not ov:
+            return
+        for field_name, field_val in ov.items():
+            if field_val is not None:
+                rec[field_name] = field_val
+
     # Load existing Lexicon v2 checkpoint
     ckpt = load_checkpoint(checkpoint_path)
     by_id = {r["lemma_id"]: r for r in records}
@@ -708,28 +733,39 @@ async def run_lexicon_v2_upgrade(
     def _apply_entry(rec: dict[str, Any], entry: dict[str, Any], from_llm: bool = True) -> bool:
         lid = rec["lemma_id"]
         w = str(rec.get("word") or "")
+        ov = curated_overrides_by_word.get(w.strip().lower(), {})
         is_human = str(rec.get("short_meaning_status") or "") == "human_verified"
         cand_pos = normalize_pos(entry.get("pos") or rec.get("pos") or "n")
         cand_short = normalize_vi_unicode(entry.get("short") or entry.get("short_meaning_vi") or "").strip().strip(" .;")
         cand_vi = normalize_vi_unicode(entry.get("vi") or entry.get("meaning_vi") or "").strip()
 
-        if cand_pos in _ALLOWED_CANON_POS:
-            rec["pos"] = cand_pos
-
         ok_short, _ = validate_short_meaning_vi(cand_short, w, "")
         if not ok_short and not is_human:
             return False
 
-        if not is_human:
+        has_curated_vi = bool(ov.get("meaning_vi"))
+        ok_vi = has_curated_vi or bool(
+            cand_vi and len(cand_vi) >= 4 and not validate_lemma_record({**rec, "meaning_vi": cand_vi})[0]
+        )
+        if from_llm and not ok_vi:
+            return False
+
+        if cand_pos in _ALLOWED_CANON_POS and not ov.get("pos"):
+            rec["pos"] = cand_pos
+
+        if not is_human and not ov.get("short_meaning_vi"):
             rec["short_meaning_vi"] = cand_short
             rec["short_meaning_status"] = "auto"
             rec["short_meaning_version"] = short_version
 
-        if cand_vi and len(cand_vi) >= 4 and not validate_lemma_record({**rec, "meaning_vi": cand_vi})[0]:
+        if not has_curated_vi and cand_vi and ok_vi:
             rec["meaning_vi"] = cand_vi
 
+        _restore_curated_override_fields(rec)
+
         if str(rec.get("source_kind") or "") != "curated":
-            rec["source_kind"] = "base_ai_verified"
+            if str(rec.get("source_kind") or "") not in ("base_ai_verified", "ai_verified"):
+                rec["source_kind"] = "base_ai"
             rec["dataset_version"] = dataset_version
 
         if from_llm:
@@ -815,6 +851,7 @@ async def run_lexicon_v2_upgrade(
             except Exception:
                 pass
         for rec in records:
+            _restore_curated_override_fields(rec)
             if not rec.get("short_meaning_vi") or not validate_short_meaning_vi(rec.get("short_meaning_vi"), rec.get("word", ""), "")[0]:
                 fb = curated_map.get(rec["lemma_id"]) or _pick_gtx_short_fallback(rec, gtx_hints)
                 if fb:
@@ -822,7 +859,8 @@ async def run_lexicon_v2_upgrade(
                     rec["short_meaning_status"] = "auto"
                     rec["short_meaning_version"] = short_version
                     if str(rec.get("source_kind") or "") != "curated":
-                        rec["source_kind"] = "base_ai_verified"
+                        if str(rec.get("source_kind") or "") not in ("base_ai_verified", "ai_verified"):
+                            rec["source_kind"] = "base_ai"
                         rec["dataset_version"] = dataset_version
                     fallback_filled += 1
 

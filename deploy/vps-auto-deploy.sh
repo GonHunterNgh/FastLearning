@@ -92,21 +92,14 @@ except Exception:
     print("API_ERROR")
     sys.exit(0)
 runs = data.get("check_runs") or []
-if not runs:
+ci_runs = [r for r in runs if r.get("name") == "Pre-Deploy Build & Test"]
+if not ci_runs or any(r.get("status") != "completed" for r in ci_runs):
     print("PENDING")
     sys.exit(0)
-bad_conclusions = {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}
-if any(r.get("status") != "completed" for r in runs):
-    print("PENDING")
-    sys.exit(0)
-if any(r.get("conclusion") in bad_conclusions for r in runs):
-    print("FAILED")
-    sys.exit(0)
-ci_names = {"Pre-Deploy Build & Test", "Scan Backend, Frontend & Static Analysis"}
-if any(r.get("name") in ci_names and r.get("conclusion") == "success" for r in runs):
+if any(r.get("conclusion") == "success" for r in ci_runs):
     print("SUCCESS")
 else:
-    print("PENDING")
+    print("FAILED")
 '
 }
 
@@ -120,17 +113,17 @@ restart_service() {
 
 run_build_and_restart() {
     if [ -x "${VENV_PIP}" ] && [ -f "${APP_DIR}/backend/requirements.txt" ]; then
-        "${VENV_PIP}" install -q -r "${APP_DIR}/backend/requirements.txt"
+        "${VENV_PIP}" install -q -r "${APP_DIR}/backend/requirements.txt" || return 1
     fi
-    "${NPM_BIN}" ci --prefix "${APP_DIR}/frontend"
-    "${NPM_BIN}" run build --prefix "${APP_DIR}/frontend"
+    "${NPM_BIN}" ci --prefix "${APP_DIR}/frontend" || return 1
+    "${NPM_BIN}" run build --prefix "${APP_DIR}/frontend" || return 1
     if command -v gzip >/dev/null 2>&1 && [ -d "${APP_DIR}/frontend/dist" ]; then
-        find "${APP_DIR}/frontend/dist" -type f -name '*.gz' -delete
+        find "${APP_DIR}/frontend/dist" -type f -name '*.gz' -delete || return 1
         find "${APP_DIR}/frontend/dist" -type f \
             \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' \) \
-            -exec gzip -kf -9 {} +
+            -exec gzip -kf -9 {} + || return 1
     fi
-    restart_service
+    restart_service || return 1
 }
 
 wait_healthy() {
@@ -158,8 +151,10 @@ git -C "${APP_DIR}" fetch origin "${BRANCH}" --quiet
 
 LOCAL_SHA="$(git -C "${APP_DIR}" rev-parse HEAD)"
 REMOTE_SHA="$(git -C "${APP_DIR}" rev-parse "origin/${BRANCH}")"
+DEPLOY_MARKER="${APP_DIR}/.git/quizfast-deployed-sha"
+DEPLOYED_SHA="$(cat "${DEPLOY_MARKER}" 2>/dev/null || echo "")"
 
-if [ "${LOCAL_SHA}" = "${REMOTE_SHA}" ] && [ "${FORCE_RUN}" -ne 1 ]; then
+if [ "${LOCAL_SHA}" = "${REMOTE_SHA}" ] && [ "${DEPLOYED_SHA}" = "${REMOTE_SHA}" ] && [ "${FORCE_RUN}" -ne 1 ]; then
     exit 0
 fi
 
@@ -188,8 +183,13 @@ git -C "${APP_DIR}" checkout -B "${BRANCH}" "${REMOTE_SHA}" --quiet
 if ! run_build_and_restart || ! wait_healthy; then
     log "❌ Deploy ${REMOTE_SHA:0:7} thất bại, tự động rollback về ${PREV_SHA:0:7}..." >&2
     git -C "${APP_DIR}" checkout -B "${BRANCH}" "${PREV_SHA}" --quiet
-    run_build_and_restart || true
+    if run_build_and_restart && wait_healthy; then
+        printf '%s\n' "${PREV_SHA}" > "${DEPLOY_MARKER}"
+    else
+        rm -f "${DEPLOY_MARKER}"
+    fi
     exit 1
 fi
 
+printf '%s\n' "${REMOTE_SHA}" > "${DEPLOY_MARKER}"
 log "✅ Auto-deployed verified SHA ${REMOTE_SHA:0:7} successfully!"

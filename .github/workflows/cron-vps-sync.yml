@@ -37,17 +37,14 @@ jobs:
           import json, sys
           data = json.load(sys.stdin)
           runs = data.get("check_runs") or []
-          bad_conclusions = {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}
-          if any(r.get("conclusion") in bad_conclusions for r in runs):
-              print("FAILED")
+          ci_runs = [r for r in runs if r.get("name") == "Pre-Deploy Build & Test"]
+          if not ci_runs or any(r.get("status") != "completed" for r in ci_runs):
+              print("PENDING")
               sys.exit(0)
-          verified = [
-              r for r in runs
-              if r.get("name") == "Pre-Deploy Build & Test"
-              and r.get("status") == "completed"
-              and r.get("conclusion") == "success"
-          ]
-          print("SUCCESS" if verified else "PENDING")
+          if any(r.get("conclusion") == "success" for r in ci_runs):
+              print("SUCCESS")
+          else:
+              print("FAILED")
           ')"
 
           echo "CI status for ${GITHUB_SHA}: ${CI_STATUS}"
@@ -74,10 +71,16 @@ jobs:
               echo "❌ Missing VPS_APP_DIR secret" >&2
               exit 1
             fi
+            LOCK_FILE="${VPS_DEPLOY_LOCK:-/tmp/quizfast-auto-deploy.lock}"
+            if command -v flock >/dev/null 2>&1; then
+              exec 9>"$LOCK_FILE"
+              flock -w 300 9 || { echo "❌ Timeout waiting for VPS deploy lock" >&2; exit 1; }
+            fi
             cd "$APP_DIR"
             CURRENT_SHA="$(git rev-parse HEAD 2>/dev/null || echo none)"
-            if [ "$CURRENT_SHA" = "$TARGET_SHA" ]; then
-              echo "✅ VPS already at verified SHA $TARGET_SHA"
+            DEPLOYED_SHA="$(cat .git/quizfast-deployed-sha 2>/dev/null || echo none)"
+            if [ "$CURRENT_SHA" = "$TARGET_SHA" ] && [ "$DEPLOYED_SHA" = "$TARGET_SHA" ]; then
+              echo "✅ VPS already deployed at verified SHA $TARGET_SHA"
               exit 0
             fi
             git fetch origin main
@@ -96,6 +99,7 @@ jobs:
               npm ci --prefix frontend
               npm run build --prefix frontend
               if command -v gzip >/dev/null 2>&1 && [ -d frontend/dist ]; then
+                find frontend/dist -type f -name '*.gz' -delete
                 find frontend/dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' \) -exec gzip -kf -9 {} +
               fi
               if [ -x /opt/quizfast/venv/bin/pip ] && [ -f backend/requirements.txt ]; then
@@ -106,5 +110,8 @@ jobs:
               if systemctl list-units --type=service --all | grep -q quizfast; then
                 sudo systemctl restart quizfast
               fi
+            fi
+            if [ -d .git ]; then
+              printf '%s\n' "$TARGET_SHA" > .git/quizfast-deployed-sha
             fi
             echo "✅ Synced VPS to verified SHA $(git rev-parse --short HEAD) successfully!"

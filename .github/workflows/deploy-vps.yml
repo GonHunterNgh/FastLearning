@@ -95,6 +95,11 @@ jobs:
               echo "❌ Missing VPS_APP_DIR secret" >&2
               exit 1
             fi
+            LOCK_FILE="${VPS_DEPLOY_LOCK:-/tmp/quizfast-auto-deploy.lock}"
+            if command -v flock >/dev/null 2>&1; then
+              exec 9>"$LOCK_FILE"
+              flock -w 300 9 || { echo "❌ Timeout waiting for VPS deploy lock" >&2; exit 1; }
+            fi
             cd "$APP_DIR"
             git fetch origin main
             git merge-base --is-ancestor "$TARGET_SHA" origin/main || {
@@ -112,6 +117,7 @@ jobs:
               npm ci --prefix frontend
               npm run build --prefix frontend
               if command -v gzip >/dev/null 2>&1 && [ -d frontend/dist ]; then
+                find frontend/dist -type f -name '*.gz' -delete
                 find frontend/dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' \) -exec gzip -kf -9 {} +
               fi
               if [ -x /opt/quizfast/venv/bin/pip ] && [ -f backend/requirements.txt ]; then
@@ -122,6 +128,9 @@ jobs:
               if systemctl list-units --type=service --all | grep -q quizfast; then
                 sudo systemctl restart quizfast
               fi
+            fi
+            if [ -d .git ]; then
+              printf '%s\n' "$TARGET_SHA" > .git/quizfast-deployed-sha
             fi
             echo "✅ Deployed $(git rev-parse --short HEAD) successfully!"
 

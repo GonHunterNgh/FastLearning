@@ -215,10 +215,14 @@ fi
 exit 22
 """,
     )
+    npm_fail_flag = tmp_path / "npm_fail.flag"
     _write_exec(
         bin_dir / "npm",
         f"""#!/usr/bin/env bash
 echo "npm $*" >> "{npm_log}"
+if [ -f "{npm_fail_flag}" ] && [ "$1" = "ci" ]; then
+  exit 23
+fi
 if [[ "$*" == *"run build"* ]]; then
   rm -rf "{vps_app}/frontend/dist"
   mkdir -p "{vps_app}/frontend/dist"
@@ -251,7 +255,8 @@ exit 0
         )
         return subprocess.run(["bash", str(VPS_AUTO_DEPLOY_SH)], env=env, capture_output=True, text=True, check=False)
 
-    # Case 0: No-op when HEAD == origin/main -> zero build, zero restart
+    # Case 0: No-op when HEAD == origin/main AND deployed marker matches -> zero build, zero restart
+    (vps_app / ".git" / "quizfast-deployed-sha").write_text(f"{sha_a}\n", encoding="utf-8")
     health_mode_file.write_text("ok", encoding="utf-8")
     res0 = _run_worker()
     assert res0.returncode == 0
@@ -265,8 +270,11 @@ exit 0
     sha_b = subprocess.check_output(["git", "-C", str(work), "rev-parse", "HEAD"], text=True).strip()
     subprocess.run(["git", "-C", str(work), "push", "origin", "main"], check=True, capture_output=True)
 
-    # Case 0b: Empty check_runs (fail-closed) -> stays on sha_a, no build/restart
-    ci_response_file.write_text(json.dumps({"check_runs": []}), encoding="utf-8")
+    # Case 0b: Empty check_runs or non-main Scan check only (fail-closed) -> stays on sha_a
+    ci_response_file.write_text(
+        json.dumps({"check_runs": [{"name": "Scan Backend, Frontend & Static Analysis", "status": "completed", "conclusion": "success"}]}),
+        encoding="utf-8",
+    )
     res0b = _run_worker()
     assert res0b.returncode == 0
     assert subprocess.check_output(["git", "-C", str(vps_app), "rev-parse", "HEAD"], text=True).strip() == sha_a
@@ -293,16 +301,39 @@ exit 0
     assert subprocess.check_output(["git", "-C", str(vps_app), "rev-parse", "HEAD"], text=True).strip() == sha_a
     assert not restart_log.exists()
 
-    # Case 3: CI success + healthy -> deploys sha_b, generates .gz, restarts quizfast
+    # Case 2b: npm ci exits 23 inside run_build_and_restart -> aborts BEFORE restart, rolls back to sha_a
     ci_response_file.write_text(
-        json.dumps({"check_runs": [{"name": "Pre-Deploy Build & Test", "status": "completed", "conclusion": "success"}]}),
+        json.dumps(
+            {
+                "check_runs": [
+                    {"name": "Pre-Deploy Build & Test", "status": "completed", "conclusion": "success"},
+                    {"name": "SSH Deploy to VPS (quizfast 1)", "status": "completed", "conclusion": "failure"},
+                ]
+            }
+        ),
         encoding="utf-8",
     )
+    npm_fail_flag.write_text("1", encoding="utf-8")
+    res2b = _run_worker()
+    assert res2b.returncode == 1
+    assert subprocess.check_output(["git", "-C", str(vps_app), "rev-parse", "HEAD"], text=True).strip() == sha_a
+    assert not restart_log.exists()
+    npm_fail_flag.unlink()
+
+    # Case 3: Pre-Deploy Build & Test success (even if SSH Deploy check failed) -> deploys sha_b + writes marker
     res3 = _run_worker()
     assert res3.returncode == 0, res3.stderr
     assert subprocess.check_output(["git", "-C", str(vps_app), "rev-parse", "HEAD"], text=True).strip() == sha_b
+    assert (vps_app / ".git" / "quizfast-deployed-sha").read_text(encoding="utf-8").strip() == sha_b
     assert (vps_app / "frontend" / "dist" / "app-v2.js.gz").exists()
     assert len(restart_log.read_text(encoding="utf-8").splitlines()) == 1
+
+    # Case 3b: HEAD == sha_b but missing deployed marker (interrupted previous deploy) -> recovers & deploys
+    (vps_app / ".git" / "quizfast-deployed-sha").unlink()
+    res3b = _run_worker()
+    assert res3b.returncode == 0, res3b.stderr
+    assert (vps_app / ".git" / "quizfast-deployed-sha").read_text(encoding="utf-8").strip() == sha_b
+    assert len(restart_log.read_text(encoding="utf-8").splitlines()) == 2
 
     # Case 4: CI success on sha_c + unhealthy /api/health -> rolls back git, dist, .gz, and restarts service
     (work / "version.txt").write_text("v3\n", encoding="utf-8")
@@ -318,7 +349,7 @@ exit 0
     assert subprocess.check_output(["git", "-C", str(vps_app), "symbolic-ref", "--short", "HEAD"], text=True).strip() == "main"
     assert (vps_app / "frontend" / "dist" / "app-v2.js.gz").exists()
     assert not (vps_app / "frontend" / "dist" / "app-v3.js.gz").exists()
-    assert len(restart_log.read_text(encoding="utf-8").splitlines()) == 3
+    assert len(restart_log.read_text(encoding="utf-8").splitlines()) == 4
 
     # Case 5: Subsequent tick once health recovers -> cleanly re-deploys sha_c without detached HEAD
     health_mode_file.write_text("ok", encoding="utf-8")
