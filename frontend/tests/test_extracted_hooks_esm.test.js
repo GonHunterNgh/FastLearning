@@ -64,6 +64,22 @@ function createTargetEnv() {
   globalThis.localStorage = localStorage;
   globalThis.sessionStorage = sessionStorage;
   globalThis.BroadcastChannel = undefined;
+  if (!globalThis.navigator?.locks?.request) {
+    const queues = new Map();
+    Object.defineProperty(globalThis.navigator, 'locks', {
+      configurable: true,
+      writable: true,
+      value: {
+        request(name, ...rest) {
+          const callback = rest[rest.length - 1];
+          const prev = queues.get(name) || Promise.resolve();
+          const next = prev.then(() => callback({ name }));
+          queues.set(name, next.catch(() => {}));
+          return next;
+        },
+      },
+    });
+  }
 
   return {
     winListeners,

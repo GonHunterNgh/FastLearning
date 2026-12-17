@@ -48,10 +48,10 @@ jobs:
           set -o pipefail
           pytest backend/tests/ -q 2>&1 | tee /tmp/backend_test.log
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
@@ -62,6 +62,7 @@ jobs:
           set -o pipefail
           cd frontend
           npm ci 2>&1 | tee /tmp/frontend_scan.log
+          npm test 2>&1 | tee -a /tmp/frontend_scan.log
           npm run build 2>&1 | tee -a /tmp/frontend_scan.log
 
       - name: Open GitHub Issue on Failure
