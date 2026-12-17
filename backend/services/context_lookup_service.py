@@ -255,11 +255,9 @@ def clean_lookup_term(raw_term: str) -> str:
 
 
 def _is_in_cmu(word: str) -> bool:
-    try:
-        import eng_to_ipa
-        return bool(eng_to_ipa.isin_cmu(word))
-    except Exception:
-        return False
+    from services.phonetics_service import is_in_cmu
+
+    return is_in_cmu(word)
 
 
 def lemma_candidates(word: str) -> list[str]:

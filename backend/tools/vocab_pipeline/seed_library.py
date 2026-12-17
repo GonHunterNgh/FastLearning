@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from models import LibrarySet, LibrarySetItem, WordBankLemma, utcnow
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger("quizfast.library_seed")
@@ -432,6 +433,13 @@ def seed_library_from_dir(
 
     raw_sets: list[dict[str, Any]] = json.loads(sets_path.read_text(encoding="utf-8"))
     existing_sets: dict[str, LibrarySet] = {row.id: row for row in db.query(LibrarySet).all()}
+    existing_items_by_set: dict[str, list[str]] = {}
+    for sid, lid in (
+        db.query(LibrarySetItem.set_id, LibrarySetItem.lemma_id)
+        .order_by(LibrarySetItem.set_id.asc(), LibrarySetItem.position.asc())
+        .all()
+    ):
+        existing_items_by_set.setdefault(sid, []).append(lid)
 
     for s_rec in raw_sets:
         set_id = str(s_rec["id"]).strip()
@@ -459,13 +467,7 @@ def seed_library_from_dir(
             existing_sets[set_id] = existing_set
             sets_inserted += 1
         else:
-            current_items = [
-                r[0]
-                for r in db.query(LibrarySetItem.lemma_id)
-                .filter(LibrarySetItem.set_id == set_id)
-                .order_by(LibrarySetItem.position.asc())
-                .all()
-            ]
+            current_items = existing_items_by_set.get(set_id, [])
             meta_changed = False
             for k, v in meta.items():
                 if getattr(existing_set, k) != v:
@@ -497,11 +499,76 @@ def seed_library_from_dir(
     return summary
 
 
+SEED_FINGERPRINT_PREFIX = "library_seed_sha256:"
+
+
+def compute_seed_fingerprint(seed_dir: Path | None = None) -> str | None:
+    """Compute combined SHA-256 hex digest of (word_bank.jsonl, library_sets.json)."""
+    target_dir = Path(seed_dir) if seed_dir else DEFAULT_SEED_DIR
+    bank_path = target_dir / "word_bank.jsonl"
+    sets_path = target_dir / "library_sets.json"
+    if not bank_path.exists() or not sets_path.exists():
+        return None
+    h = hashlib.sha256()
+    for p in (bank_path, sets_path):
+        h.update(p.name.encode("utf-8"))
+        h.update(b"\0")
+        with p.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+        h.update(b"\0")
+    return h.hexdigest()
+
+
 def seed_library_if_needed(db: Session, seed_dir: Path | None = None) -> dict[str, int] | None:
     target_dir = Path(seed_dir) if seed_dir else DEFAULT_SEED_DIR
-    if not (target_dir / "word_bank.jsonl").exists() or not (target_dir / "library_sets.json").exists():
+    digest = compute_seed_fingerprint(target_dir)
+    if digest is None:
         return None
-    return seed_library_from_dir(db, seed_dir=target_dir)
+
+    marker = f"{SEED_FINGERPRINT_PREFIX}{digest}"
+    try:
+        db.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS schema_migrations "
+                "(version VARCHAR(100) PRIMARY KEY, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
+            )
+        )
+        found = db.execute(
+            text("SELECT version FROM schema_migrations WHERE version = :v"),
+            {"v": marker},
+        ).fetchone()
+        if found is not None:
+            has_lemmas = db.query(WordBankLemma.lemma_id).first() is not None
+            has_sets = db.query(LibrarySet.id).first() is not None
+            if has_lemmas and has_sets:
+                logger.info("Library seed unchanged (%s); skipping full parse.", digest[:12])
+                return {
+                    "lemmas_inserted": 0,
+                    "lemmas_updated": 0,
+                    "sets_inserted": 0,
+                    "sets_updated": 0,
+                    "skipped_unchanged": 1,
+                }
+    except Exception as exc:
+        db.rollback()
+        logger.debug("Seed fingerprint check fallback to full seed: %s", exc)
+
+    summary = seed_library_from_dir(db, seed_dir=target_dir)
+    try:
+        db.execute(
+            text("DELETE FROM schema_migrations WHERE version LIKE :prefix"),
+            {"prefix": f"{SEED_FINGERPRINT_PREFIX}%"},
+        )
+        db.execute(
+            text("INSERT INTO schema_migrations (version) VALUES (:v)"),
+            {"v": marker},
+        )
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        logger.warning("Failed to record library seed fingerprint: %s", exc)
+    return summary
 
 
 if __name__ == "__main__":

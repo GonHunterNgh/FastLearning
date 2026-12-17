@@ -3,7 +3,7 @@ import logging
 from typing import Annotated
 
 from auth import get_admin_user, get_current_approved_user
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from middleware.rate_limiter import rate_limit
 from models import User
 from pydantic import BaseModel, Field, StringConstraints
@@ -143,7 +143,7 @@ async def get_phonetics_batch(req: PhoneticsBatchRequest, request: Request):
 
 @router.get("/api/phonetics")
 @rate_limit(max_requests=120, window_seconds=60, endpoint_name="phonetics_single")
-async def get_single_phonetic(word: str, request: Request):
+async def get_single_phonetic(request: Request, word: str = Query(..., max_length=200)):
     ipa = await asyncio.to_thread(get_word_ipa, word)
     return {"word": word, "ipa": ipa}
 

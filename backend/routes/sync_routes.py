@@ -4,8 +4,17 @@ from typing import Any
 
 from auth import get_admin_user, get_current_approved_user
 from database import get_db
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from models import DeletedFolder, DeletedSet, Folder, QuizletCache, StudySet, User
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from models import (
+    DeletedFolder,
+    DeletedSet,
+    Folder,
+    QuizletCache,
+    StudySet,
+    User,
+    UserActivityLog,
+    UserLemmaProgress,
+)
 from pydantic import BaseModel, Field, field_validator
 from services.default_library import (
     DEFAULT_SETS,
@@ -18,6 +27,7 @@ from services.render_queue import enqueue_words
 from services.sync_revision import (
     _clean_sync_id,
     _revision_list,
+    etag_matches,
     guard_revisions,
     library_revisions,
 )
@@ -189,7 +199,7 @@ def get_user_data(
     body = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     etag = f'"{hashlib.sha256(body).hexdigest()}"'
     headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
-    if request.headers.get("if-none-match") == etag:
+    if etag_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=headers)
     return Response(content=body, media_type="application/json", headers=headers)
 
@@ -676,3 +686,150 @@ def sync_user_activity(
         study_seconds=payload.study_seconds,
     )
     return {"success": True}
+
+
+@router.get("/stats/overview")
+def get_sync_stats_overview(
+    days: int = Query(90, ge=1, le=365, description="Số ngày hiển thị trên biểu đồ nhiệt (1-365)"),
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    """Tổng hợp heatmap hoạt động, streak hiện tại/dài nhất và tiến độ SRS trên cả StudySet + Library."""
+    from collections import defaultdict
+    from datetime import date as date_type
+    from datetime import datetime, timedelta, timezone
+
+    from services.activity_service import (
+        compute_longest_streak,
+        compute_streak_from_dates,
+    )
+
+    vn_tz = timezone(timedelta(hours=7))
+    today_dt = datetime.now(vn_tz).date()
+    today_str = today_dt.strftime("%Y-%m-%d")
+    start_dt = today_dt - timedelta(days=days - 1)
+    start_str = start_dt.strftime("%Y-%m-%d")
+
+    active_dates: set[date_type] = set()
+    log_counts_by_date: dict[str, int] = defaultdict(int)
+    fallback_counts_by_date: dict[str, int] = defaultdict(int)
+
+    # 1. UserActivityLog
+    activity_rows = (
+        db.query(
+            UserActivityLog.activity_date,
+            UserActivityLog.cards_studied,
+            UserActivityLog.reviews_count,
+            UserActivityLog.study_seconds,
+            UserActivityLog.tts_count,
+            UserActivityLog.ai_count,
+        )
+        .filter(UserActivityLog.user_id == current_user.id)
+        .all()
+    )
+    for act_date, cards_st, rev_cnt, sec, tts_c, ai_c in activity_rows:
+        if not act_date or not isinstance(act_date, str):
+            continue
+        d_str = act_date[:10]
+        try:
+            dt_obj = datetime.strptime(d_str, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        if dt_obj > today_dt:
+            continue
+        day_count = max(int(cards_st or 0), int(rev_cnt or 0))
+        has_any_activity = day_count > 0 or int(sec or 0) > 0 or int(tts_c or 0) > 0 or int(ai_c or 0) > 0
+        if has_any_activity:
+            active_dates.add(dt_obj)
+        if start_str <= d_str <= today_str:
+            log_counts_by_date[d_str] += day_count if day_count > 0 else (1 if has_any_activity else 0)
+
+    total_studied = 0
+    total_mastered = 0
+    due_count = 0
+
+    # 2. UserLemmaProgress (Library SRS)
+    lemma_rows = (
+        db.query(
+            UserLemmaProgress.stage,
+            UserLemmaProgress.state,
+            UserLemmaProgress.due_date,
+            UserLemmaProgress.last_reviewed_date,
+        )
+        .filter(UserLemmaProgress.user_id == current_user.id)
+        .all()
+    )
+    for stage, state, due_date, last_rev in lemma_rows:
+        st_num = int(stage or 0)
+        is_studied = st_num > 0 or bool(last_rev)
+        if is_studied:
+            total_studied += 1
+        if st_num >= 5 or state == "mastered":
+            total_mastered += 1
+        if is_studied and due_date and str(due_date)[:10] <= today_str:
+            due_count += 1
+        if last_rev and isinstance(last_rev, str):
+            lrd = last_rev[:10]
+            try:
+                dt_obj = datetime.strptime(lrd, "%Y-%m-%d").date()
+                if dt_obj <= today_dt:
+                    active_dates.add(dt_obj)
+                    if start_str <= lrd <= today_str:
+                        fallback_counts_by_date[lrd] += 1
+            except ValueError:
+                pass
+
+    # 3. StudySet (Personal SRS cards)
+    set_rows = db.query(StudySet.cards).filter(StudySet.user_id == current_user.id).all()
+    for (cards_raw,) in set_rows:
+        if not cards_raw:
+            continue
+        try:
+            cards = json.loads(cards_raw) if isinstance(cards_raw, str) else cards_raw
+        except Exception:
+            continue
+        if not isinstance(cards, list):
+            continue
+        for card in cards:
+            if not isinstance(card, dict):
+                continue
+            srs = card.get("srs")
+            if not isinstance(srs, dict):
+                continue
+            st_num = int(srs.get("stage", 0) or 0)
+            state = srs.get("state") or ""
+            lrd_raw = srs.get("lastReviewedDate")
+            due_raw = srs.get("dueDate")
+            is_studied = st_num > 0 or bool(lrd_raw)
+            if is_studied:
+                total_studied += 1
+            if st_num >= 5 or state == "mastered":
+                total_mastered += 1
+            if is_studied and due_raw and str(due_raw)[:10] <= today_str:
+                due_count += 1
+            if lrd_raw and isinstance(lrd_raw, str):
+                lrd = lrd_raw[:10]
+                try:
+                    dt_obj = datetime.strptime(lrd, "%Y-%m-%d").date()
+                    if dt_obj <= today_dt:
+                        active_dates.add(dt_obj)
+                        if start_str <= lrd <= today_str:
+                            fallback_counts_by_date[lrd] += 1
+                except ValueError:
+                    pass
+
+    heatmap = []
+    for offset in range(days):
+        d_str = (start_dt + timedelta(days=offset)).strftime("%Y-%m-%d")
+        count = max(log_counts_by_date.get(d_str, 0), fallback_counts_by_date.get(d_str, 0))
+        heatmap.append({"date": d_str, "count": count})
+
+    return {
+        "days": days,
+        "heatmap": heatmap,
+        "currentStreak": compute_streak_from_dates(active_dates, today_dt),
+        "longestStreak": compute_longest_streak(active_dates, today_dt),
+        "totalStudied": total_studied,
+        "totalMastered": total_mastered,
+        "dueCount": due_count,
+    }

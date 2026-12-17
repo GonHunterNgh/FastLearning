@@ -494,6 +494,9 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+MAX_QUIZLET_HTML_BYTES = 5 * 1024 * 1024
+
+
 def _fetch_html_sync(url: str) -> str:
     safe_url = validate_quizlet_url(url)
     headers = {
@@ -505,7 +508,7 @@ def _fetch_html_sync(url: str) -> str:
     opener = urllib.request.build_opener(_NoRedirectHandler())
     try:
         with opener.open(req, timeout=8) as resp:
-            return resp.read().decode("utf-8")
+            return resp.read(MAX_QUIZLET_HTML_BYTES).decode("utf-8", errors="replace")
     except urllib.error.HTTPError as e:
         if e.code in (403, 429):
             raise QuizletBlockedException(
@@ -608,8 +611,8 @@ def _fetch_via_scraperapi(url: str, api_keys: list[str] | None = None) -> str:
             scraper_url = f"https://api.scraperapi.com?api_key={key.strip()}&url={urllib.parse.quote(url, safe='')}"
             req = urllib.request.Request(scraper_url, headers=headers)
             with urllib.request.urlopen(req, timeout=SCRAPER_API_TIMEOUT_SECONDS) as resp:
-                print(f"⚡ [ScraperAPI] Request thành công với key #{idx + 1} ({key[:6]}...)")
-                return resp.read().decode("utf-8")
+                print(f"⚡ [ScraperAPI] Request thành công với key #{idx + 1}")
+                return resp.read(MAX_QUIZLET_HTML_BYTES).decode("utf-8", errors="replace")
         except urllib.error.HTTPError as e:
             last_err = e
             err_body = ""
@@ -618,9 +621,8 @@ def _fetch_via_scraperapi(url: str, api_keys: list[str] | None = None) -> str:
             except Exception:
                 pass
             logger.warning(
-                "[ScraperAPI] Key #%d (%s...) trả HTTP %d: %s",
+                "[ScraperAPI] Key #%d trả HTTP %d: %s",
                 idx + 1,
-                key[:6],
                 e.code,
                 err_body or e.reason,
             )
@@ -630,7 +632,7 @@ def _fetch_via_scraperapi(url: str, api_keys: list[str] | None = None) -> str:
             raise
         except Exception as e:
             last_err = e
-            print(f"⚠️ [ScraperAPI] Key #{idx + 1} ({key[:6]}...) gặp lỗi: {e}. Thử key tiếp theo...")
+            print(f"⚠️ [ScraperAPI] Key #{idx + 1} gặp lỗi: {e}. Thử key tiếp theo...")
             continue
 
     raise RuntimeError(f"Tất cả các key ScraperAPI đều thất bại hoặc hết credit: {last_err}")

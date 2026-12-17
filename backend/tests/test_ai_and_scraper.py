@@ -265,8 +265,8 @@ def test_scraperapi_rotates_past_http_500_to_next_key(monkeypatch):
     class _FakeResp:
         def __init__(self, payload: bytes):
             self._payload = payload
-        def read(self):
-            return self._payload
+        def read(self, amt=None):
+            return self._payload if amt is None else self._payload[:amt]
         def __enter__(self):
             return self
         def __exit__(self, *args):

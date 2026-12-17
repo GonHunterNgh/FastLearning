@@ -4,7 +4,10 @@ from typing import Any
 
 from models import StudySet, UserActivityLog
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+from services.default_library import lock_library_user
 
 
 def record_activity(
@@ -37,13 +40,14 @@ def record_activity(
         except Exception:
             date_str = today_vn.strftime("%Y-%m-%d")
 
+    lock_library_user(db, user_id)
     log = db.query(UserActivityLog).filter(
         UserActivityLog.user_id == user_id,
         UserActivityLog.activity_date == date_str
     ).first()
 
     if not log:
-        log = UserActivityLog(
+        new_log = UserActivityLog(
             user_id=user_id,
             activity_date=date_str,
             cards_studied=cards_studied,
@@ -54,7 +58,25 @@ def record_activity(
             ai_count=ai_count,
             study_seconds=study_seconds,
         )
-        db.add(log)
+        try:
+            with db.begin_nested():
+                db.add(new_log)
+                db.flush()
+            log = new_log
+        except IntegrityError:
+            log = db.query(UserActivityLog).filter(
+                UserActivityLog.user_id == user_id,
+                UserActivityLog.activity_date == date_str
+            ).first()
+            if log is None:
+                raise
+            log.cards_studied += cards_studied
+            log.reviews_count += reviews_count
+            log.correct_count += correct_count
+            log.incorrect_count += incorrect_count
+            log.tts_count += tts_count
+            log.ai_count += ai_count
+            log.study_seconds += study_seconds
     else:
         log.cards_studied += cards_studied
         log.reviews_count += reviews_count
@@ -141,6 +163,22 @@ def compute_streak_from_dates(active_date_objs: set[date], ref_dt: date) -> int:
             current -= timedelta(days=1)
         return streak
     return 0
+
+
+def compute_longest_streak(active_date_objs: set[date], ref_dt: date) -> int:
+    """Tính chuỗi ngày học liên tục dài nhất từ tập các ngày hoạt động <= ref_dt."""
+    valid = sorted(d for d in active_date_objs if d <= ref_dt)
+    if not valid:
+        return 0
+    longest = 1
+    run = 1
+    for i in range(1, len(valid)):
+        if (valid[i] - valid[i - 1]).days == 1:
+            run += 1
+            longest = max(longest, run)
+        else:
+            run = 1
+    return longest
 
 
 def calculate_user_streak(

@@ -51,6 +51,10 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+MAX_SHEET_RESPONSE_BYTES = 5 * 1024 * 1024
+MAX_SHEET_TABS = 20
+
+
 def _fetch_url_sync(url: str) -> str:
     req = urllib.request.Request(
         url,
@@ -60,7 +64,7 @@ def _fetch_url_sync(url: str) -> str:
     )
     opener = urllib.request.build_opener(_NoRedirectHandler())
     with opener.open(req, timeout=15) as response:
-        return response.read().decode('utf-8', errors='replace')
+        return response.read(MAX_SHEET_RESPONSE_BYTES).decode('utf-8', errors='replace')
 
 async def parse_google_sheet_url(sheet_url: str) -> dict[str, Any]:
     """
@@ -106,6 +110,7 @@ async def parse_google_sheet_url(sheet_url: str) -> dict[str, Any]:
         # Fallback to default sheet 0
         tabs = [{"name": "Trang tính 1", "gid": "0", "url": html_url}]
 
+    tabs = tabs[:MAX_SHEET_TABS]
     items: list[dict[str, Any]] = []
     seen_urls = set()
 

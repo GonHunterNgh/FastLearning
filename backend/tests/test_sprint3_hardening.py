@@ -219,9 +219,13 @@ def test_seed_admin_production_does_not_log_password(monkeypatch, caplog):
 
     db = SessionLocal()
     other_admin_ids = [uid for (uid,) in db.query(User.id).filter(User.role == 'admin', User.username != 'admin').all()]
+    from routes.auth_routes import _cleanup_user_relations
     try:
         db.query(User).filter(User.id.in_(other_admin_ids)).update({User.role: 'user'}, synchronize_session=False)
-        db.query(User).filter(User.username == "admin").delete()
+        existing_admin = db.query(User).filter(User.username == "admin").first()
+        if existing_admin:
+            _cleanup_user_relations(db, existing_admin.id)
+            db.delete(existing_admin)
         db.commit()
 
         # Chạy seed trên production khi không có env ADMIN_INITIAL_PASSWORD
@@ -239,7 +243,10 @@ def test_seed_admin_production_does_not_log_password(monkeypatch, caplog):
         # Khôi phục admin mặc định cho các test khác
         os.environ["ADMIN_INITIAL_PASSWORD"] = "123456789"
         monkeypatch.setattr(config, "is_production", False)
-        db.query(User).filter(User.username == "admin").delete()
+        seeded_admin = db.query(User).filter(User.username == "admin").first()
+        if seeded_admin:
+            _cleanup_user_relations(db, seeded_admin.id)
+            db.delete(seeded_admin)
         db.commit()
         admin = User(
             id=1,

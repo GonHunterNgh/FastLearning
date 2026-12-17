@@ -14,6 +14,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.orm import relationship
 
@@ -44,7 +45,7 @@ class User(Base):
     reminder_times = Column(String(32), nullable=True, default=None) # "HH:MM,HH:MM,HH:MM" (up to 3 slots/day)
     last_reminder_sent_date = Column(String(10), nullable=True) # "YYYY-MM-DD"
     last_reminder_sent_slots = Column(String(64), nullable=True) # "YYYY-MM-DD|HH:MM,HH:MM"
-    created_at = Column(DateTime, default=utcnow)
+    created_at = Column(DateTime, default=utcnow, index=True)
 
     extension_imports = relationship('ExtensionImport', back_populates='user', cascade='all, delete-orphan')
     sets = relationship("StudySet", back_populates="owner", cascade="all, delete-orphan")
@@ -129,6 +130,9 @@ class AudioCache(Base):
 
 class RenderJob(Base):
     __tablename__ = "render_jobs"
+    __table_args__ = (
+        Index("ix_render_jobs_status_created", "status", "created_at"),
+    )
 
     cache_key = Column(String(32), primary_key=True, index=True)
     text = Column(Text, nullable=False)
@@ -142,6 +146,9 @@ class RenderJob(Base):
 
 class Feedback(Base):
     __tablename__ = "feedbacks"
+    __table_args__ = (
+        Index("ix_feedbacks_status_created", "status", "created_at"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
@@ -158,6 +165,9 @@ class Feedback(Base):
 
 class StudySchedule(Base):
     __tablename__ = "study_schedules"
+    __table_args__ = (
+        Index("ix_study_schedules_date_class", "scheduled_date", "class_name"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     set_id = Column(String(100), nullable=False, index=True)
@@ -185,6 +195,9 @@ class PushSubscription(Base):
 
 class UserActivityLog(Base):
     __tablename__ = "user_activity_logs"
+    __table_args__ = (
+        UniqueConstraint("user_id", "activity_date", name="uq_user_activity_user_date"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
@@ -206,6 +219,9 @@ class UserActivityLog(Base):
 
 class DeletedSet(Base):
     __tablename__ = "deleted_sets"
+    __table_args__ = (
+        Index("ix_deleted_sets_user_set", "user_id", "set_id"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
@@ -215,6 +231,9 @@ class DeletedSet(Base):
 
 class DeletedFolder(Base):
     __tablename__ = "deleted_folders"
+    __table_args__ = (
+        Index("ix_deleted_folders_user_folder", "user_id", "folder_id"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
@@ -267,6 +286,7 @@ class WordBankLemma(Base):
     __tablename__ = "word_bank"
     __table_args__ = (
         UniqueConstraint("word", "pos", name="uq_word_bank_word_pos"),
+        Index("ix_word_bank_status_freq", "status", "frequency_rank"),
     )
 
     lemma_id = Column(String(120), primary_key=True, index=True)
@@ -302,6 +322,9 @@ class WordBankLemma(Base):
     content_version = Column(Integer, nullable=False, default=1)
     status = Column(String(20), nullable=False, default="published", index=True)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+Index("ix_word_bank_lower_word", func.lower(WordBankLemma.word))
 
 
 class DictMiss(Base):
@@ -376,6 +399,7 @@ class UserLemmaProgress(Base):
     first_studied_date = Column(String(10), nullable=True)
     last_advanced_date = Column(String(10), nullable=True)
     last_reviewed_date = Column(String(10), nullable=True)
+    lapse_count = Column(Integer, default=0, nullable=False)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
 

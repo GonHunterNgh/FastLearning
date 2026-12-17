@@ -31,6 +31,22 @@ def _load_cmu_dict() -> dict[str, list[str]] | None:
 _CMU_DICT: dict[str, list[str]] | None = _load_cmu_dict()
 
 
+def is_in_cmu(word: str) -> bool:
+    """Check whether a word exists in the preloaded in-memory CMU dict (zero SQLite FDs)."""
+    if not word or not isinstance(word, str):
+        return False
+    w = word.strip().lower()
+    if not w:
+        return False
+    if _CMU_DICT is not None:
+        return w in _CMU_DICT
+    try:
+        import eng_to_ipa
+        return bool(eng_to_ipa.isin_cmu(w))
+    except Exception:
+        return False
+
+
 @lru_cache(maxsize=32768)
 def _ipa_cached(word_lower: str) -> str:
     if _CMU_DICT is not None:

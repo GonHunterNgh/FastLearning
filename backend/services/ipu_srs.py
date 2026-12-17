@@ -65,12 +65,14 @@ def to_camel_srs(row_or_dict: Any, fallback_today: str | None = None) -> dict[st
             "firstStudiedDate": None,
             "lastAdvancedDate": None,
             "lastReviewedDate": None,
+            "lapseCount": 0,
         }
     stage = int(_extract_field(row_or_dict, "stage", "stage", 0) or 0)
     state = _extract_field(row_or_dict, "state", "state", None)
     if not state:
         state = "new" if stage == 0 else ("mastered" if stage >= 5 else "learning")
     due_date = _extract_field(row_or_dict, "due_date", "dueDate", today) or today
+    lapse_count = max(0, int(_extract_field(row_or_dict, "lapse_count", "lapseCount", 0) or 0))
     return {
         "stage": stage,
         "state": state,
@@ -78,6 +80,7 @@ def to_camel_srs(row_or_dict: Any, fallback_today: str | None = None) -> dict[st
         "firstStudiedDate": _extract_field(row_or_dict, "first_studied_date", "firstStudiedDate", None),
         "lastAdvancedDate": _extract_field(row_or_dict, "last_advanced_date", "lastAdvancedDate", None),
         "lastReviewedDate": _extract_field(row_or_dict, "last_reviewed_date", "lastReviewedDate", None),
+        "lapseCount": lapse_count,
     }
 
 
@@ -94,6 +97,7 @@ def calculate_next_review_ipu(
     current_due_date = base.get("dueDate") or today
     last_advanced_date = base.get("lastAdvancedDate") or None
     last_reviewed_date = base.get("lastReviewedDate") or None
+    current_lapse_count = max(0, int(base.get("lapseCount", 0) or 0))
 
     first_studied_date = base.get("firstStudiedDate") or (
         today if (not last_reviewed_date and current_stage == 0) else None
@@ -107,6 +111,7 @@ def calculate_next_review_ipu(
             "lastAdvancedDate": last_advanced_date,
             "lastReviewedDate": today,
             "state": "mastered" if current_stage >= 5 else "learning",
+            "lapseCount": current_lapse_count + 1,
             "alreadyAdvancedToday": False,
         }
 
@@ -123,6 +128,7 @@ def calculate_next_review_ipu(
             "lastAdvancedDate": today,
             "lastReviewedDate": today,
             "state": "mastered" if next_stage >= 5 else "learning",
+            "lapseCount": current_lapse_count,
             "alreadyAdvancedToday": False,
         }
 
@@ -133,5 +139,6 @@ def calculate_next_review_ipu(
         "lastAdvancedDate": last_advanced_date,
         "lastReviewedDate": today,
         "state": base.get("state") or ("mastered" if current_stage >= 5 else ("new" if current_stage == 0 else "learning")),
+        "lapseCount": current_lapse_count,
         "alreadyAdvancedToday": True,
     }
