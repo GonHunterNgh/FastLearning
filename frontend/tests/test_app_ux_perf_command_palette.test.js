@@ -339,6 +339,44 @@ test('App.jsx: onForkLibrarySet uses updateSets + folder assign, Hands-Free uses
   assert.match(appSrc, /hasActiveSet:\s*!showLibrary\s*&&\s*Boolean\(effectiveStudySet\?\.cards\?\.length\)/);
   assert.match(appSrc, /\/api\/sync\/stats\/overview\?days=90/);
   assert.match(appSrc, /hydrateStreakFromServer\(overview,\s*currentUser\.id\)/);
+
+  // 6. Deep-link /tu-dien/<slug> & ?tab=... override same-tab quizfast_in_study_view_v1 while plain /home preserves F5 reload
+  const resolveInitialShowLibrary = extractExportedFunction(appSrc, 'resolveInitialShowLibrary');
+  assert.equal(
+    resolveInitialShowLibrary({ hasUser: true, pathname: '/tu-dien/abandon', search: '', inStudySession: true }),
+    true,
+    '/tu-dien/<slug> must open CatalogWorkspace/DictionaryView even after studying in the same tab'
+  );
+  assert.equal(
+    resolveInitialShowLibrary({ hasUser: true, pathname: '/tu-dien', search: '', inStudySession: true }),
+    true,
+    '/tu-dien must open CatalogWorkspace/DictionaryView even after studying in the same tab'
+  );
+  assert.equal(
+    resolveInitialShowLibrary({ hasUser: true, pathname: '/home', search: '?tab=dictionary&q=abandon', inStudySession: true }),
+    true,
+    '?tab=dictionary must open CatalogWorkspace even after studying in the same tab'
+  );
+  assert.equal(
+    resolveInitialShowLibrary({ hasUser: true, pathname: '/home', search: '?tab=catalog', inStudySession: true }),
+    true,
+    '?tab=catalog must open CatalogWorkspace even after studying in the same tab'
+  );
+  assert.equal(
+    resolveInitialShowLibrary({ hasUser: true, pathname: '/home', search: '', inStudySession: true }),
+    false,
+    'Plain /home refresh while in study session must keep study view (BN2)'
+  );
+  assert.equal(
+    resolveInitialShowLibrary({ hasUser: true, pathname: '/home', search: '?open_set=set-1', inStudySession: false }),
+    false,
+    '?open_set=... must open study view directly'
+  );
+  assert.equal(
+    resolveInitialShowLibrary({ hasUser: true, pathname: '/home', search: '', inStudySession: false }),
+    true,
+    'Fresh /home navigation opens library dashboard'
+  );
 });
 
 test('DictionaryView & CatalogWorkspace: deep-link parsing, multi-sense savedKeys Set, combobox ARIA & blur timer cleanup', () => {

@@ -95,6 +95,36 @@ const InstallAppCard = React.lazy(() => import('./components/InstallAppCard'));
 // Greeting dismissal is per account: account B must not inherit A's "đã xem" flag.
 const greetingDismissedKey = (userId) => `quizfast_greeting_dismissed__${userId ?? 'guest'}`;
 
+export function resolveInitialShowLibrary({
+  isBootingInSafeMode = false,
+  hasUser = false,
+  pathname = '',
+  search = '',
+  inStudySession = false,
+} = {}) {
+  if (isBootingInSafeMode || !hasUser) return true;
+  try {
+    const cleanPath = String(pathname || '');
+    const params = new URLSearchParams(String(search || ''));
+    if (params.get('open_set') || params.get('set') || params.get('set_id')) {
+      return false;
+    }
+    // Explicit dictionary/tab deep-links always open CatalogWorkspace even if
+    // the same tab previously viewed a Study Set (while plain /home preserves BN2 F5 reload).
+    if (
+      cleanPath === '/tu-dien' ||
+      cleanPath.startsWith('/tu-dien/') ||
+      Boolean(params.get('tab'))
+    ) {
+      return true;
+    }
+    if (inStudySession) {
+      return false;
+    }
+  } catch {}
+  return true;
+}
+
 export default function App() {
   const isBootingInSafeMode = useMemo(() => {
     try {
@@ -136,19 +166,19 @@ export default function App() {
   const [folders, setFolders] = useState(bootSnapshot.migratedFolders);
   const [activeFolderId, setActiveFolderId] = useState(bootSnapshot.initialActiveFolderId);
   const [showLibrary, setShowLibrary] = useState(() => {
-    if (isBootingInSafeMode || !currentUser) return true;
+    let inStudySession = false;
     try {
-      if (typeof window !== 'undefined') {
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('open_set') || params.get('set') || params.get('set_id')) {
-          return false;
-        }
-      }
-      if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('quizfast_in_study_view_v1') === '1') {
-        return false;
-      }
+      inStudySession =
+        typeof sessionStorage !== 'undefined' &&
+        sessionStorage.getItem('quizfast_in_study_view_v1') === '1';
     } catch {}
-    return true;
+    return resolveInitialShowLibrary({
+      isBootingInSafeMode,
+      hasUser: Boolean(currentUser),
+      pathname: typeof window !== 'undefined' ? window.location.pathname : '',
+      search: typeof window !== 'undefined' ? window.location.search : '',
+      inStudySession,
+    });
   });
 
   useEffect(() => {
