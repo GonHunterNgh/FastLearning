@@ -9,6 +9,9 @@ reviews:
   poem: false
   review_status: true
   collapse_walkthrough: false
+  path_filters:
+    - "!backend/data/library_seed/word_bank.jsonl"
+    - "!**/package-lock.json"
   auto_review:
     enabled: true
     drafts: false

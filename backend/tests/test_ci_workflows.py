@@ -138,6 +138,7 @@ def test_coderabbit_yaml_valid_and_tone_instructions_within_250_chars() -> None:
     base_branches = cfg["reviews"]["auto_review"]["base_branches"]
     assert "main" in base_branches
     assert "develop" in base_branches
+    assert "!backend/data/library_seed/word_bank.jsonl" in cfg["reviews"]["path_filters"]
 
 
 def test_cron_vps_sync_and_secret_guards() -> None:
