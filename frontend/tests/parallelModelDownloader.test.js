@@ -110,4 +110,22 @@ test('downloadModelParallel tải song song theo Range chunks và inject vào tr
   const tfCache = await caches.open('transformers-cache');
   const cachedModel = await tfCache.match('https://test.model/kokoro.onnx');
   assert.ok(cachedModel, 'Model phải nằm trong transformers-cache');
+  const assembled = new Uint8Array(await cachedModel.arrayBuffer());
+  assert.equal(assembled.byteLength, testBytes, 'Final assembled Blob must match total model byte length');
+});
+
+test('getModelContentLength does NOT send forbidden User-Agent header on CORS HEAD request', async () => {
+  let capturedOpts = null;
+  globalThis.fetch = async (_url, opts = {}) => {
+    capturedOpts = opts;
+    return {
+      ok: true,
+      headers: { get: (h) => (h.toLowerCase() === 'content-length' ? '4096' : null) },
+    };
+  };
+
+  const len = await getModelContentLength('https://test.model/head-check.onnx');
+  assert.equal(len, 4096);
+  assert.equal(capturedOpts?.method, 'HEAD');
+  assert.equal(capturedOpts?.headers?.['User-Agent'], undefined, 'Must not send forbidden User-Agent header');
 });

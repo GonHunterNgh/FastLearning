@@ -10,7 +10,22 @@ let ttsInstance = null;
 let initPromise = null;
 let currentDevice = 'wasm';
 let idleTimer = null;
+let opChain = Promise.resolve();
+let activeOps = 0;
 const IDLE_UNLOAD_MS = 15 * 60 * 1000; // 15 phút không hoạt động thì tự động thu hồi RAM
+
+function serializeOp(fn) {
+  activeOps++;
+  cancelIdleTimer();
+  const next = opChain.then(fn, fn);
+  opChain = next.catch(() => {});
+  return next.finally(() => {
+    activeOps = Math.max(0, activeOps - 1);
+    if (activeOps === 0 && ttsInstance) {
+      resetIdleTimer();
+    }
+  });
+}
 
 const isMobile = typeof navigator !== 'undefined' && (
   /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
@@ -27,6 +42,7 @@ function cancelIdleTimer() {
 function resetIdleTimer() {
   cancelIdleTimer();
   idleTimer = setTimeout(() => {
+    if (activeOps > 0) return;
     if (ttsInstance) {
       try {
         if (typeof ttsInstance.dispose === 'function') {
@@ -134,8 +150,8 @@ async function precacheWorkerVoices() {
   } catch (_) {}
 }
 
-self.onmessage = async (e) => {
-  const { id, type, text, voice, speed } = e.data || {};
+self.onmessage = (e) => {
+  const { id, type, text, voice, speed, emotion } = e.data || {};
 
   if (type === 'ping') {
     self.postMessage({ id, type: 'pong' });
@@ -143,70 +159,69 @@ self.onmessage = async (e) => {
   }
 
   if (type === 'unload') {
-    cancelIdleTimer();
-    if (ttsInstance) {
-      try {
-        if (typeof ttsInstance.dispose === 'function') {
-          ttsInstance.dispose();
-        }
-      } catch (_) {}
-      ttsInstance = null;
-      initPromise = null;
-    }
-    self.postMessage({ id, type: 'unload_done' });
+    serializeOp(async () => {
+      cancelIdleTimer();
+      if (ttsInstance) {
+        try {
+          if (typeof ttsInstance.dispose === 'function') {
+            ttsInstance.dispose();
+          }
+        } catch (_) {}
+        ttsInstance = null;
+        initPromise = null;
+      }
+      self.postMessage({ id, type: 'unload_done' });
+    });
     return;
   }
 
   if (type === 'init') {
-    cancelIdleTimer();
-    try {
-      await getTTS((progress) => {
-        self.postMessage({ id, type: 'progress', progress });
-      });
-      await precacheWorkerVoices();
-      self.postMessage({ id, type: 'init_done', device: currentDevice });
-    } catch (err) {
-      self.postMessage({ id, type: 'error', error: err?.message || String(err) });
-    } finally {
-      resetIdleTimer();
-    }
+    serializeOp(async () => {
+      try {
+        await getTTS((progress) => {
+          self.postMessage({ id, type: 'progress', progress });
+        });
+        await precacheWorkerVoices();
+        self.postMessage({ id, type: 'init_done', device: currentDevice });
+      } catch (err) {
+        self.postMessage({ id, type: 'error', error: err?.message || String(err) });
+      }
+    });
     return;
   }
 
   if (type === 'generate') {
-    cancelIdleTimer();
-    try {
-      const { voice, speed, emotion } = e.data;
-      const tts = await getTTS();
-      const numericSpeed = typeof speed === 'number' && Number.isFinite(speed) ? speed : 1.0;
-      const targetEmotion = emotion || 'articulate';
-      let textToSpeak = typeof text === 'string' ? text.trim() : '';
-      if (textToSpeak) {
-        if (targetEmotion === 'energetic') {
-          if (textToSpeak.endsWith('.')) {
-            textToSpeak = `${textToSpeak.slice(0, -1)}!`;
-          } else if (!/[.!?…]$/.test(textToSpeak)) {
-            textToSpeak = `${textToSpeak}!`;
+    serializeOp(async () => {
+      try {
+        const tts = await getTTS();
+        const numericSpeed = typeof speed === 'number' && Number.isFinite(speed) ? speed : 1.0;
+        const targetEmotion = emotion || 'articulate';
+        let textToSpeak = typeof text === 'string' ? text.trim() : '';
+        if (textToSpeak) {
+          if (targetEmotion === 'energetic') {
+            if (textToSpeak.endsWith('.')) {
+              textToSpeak = `${textToSpeak.slice(0, -1)}!`;
+            } else if (!/[.!?…]$/.test(textToSpeak)) {
+              textToSpeak = `${textToSpeak}!`;
+            }
+          } else {
+            if (!/[.!?…]$/.test(textToSpeak)) {
+              textToSpeak = `${textToSpeak}.`;
+            }
           }
         } else {
-          if (!/[.!?…]$/.test(textToSpeak)) {
-            textToSpeak = `${textToSpeak}.`;
-          }
+          textToSpeak = text;
         }
-      } else {
-        textToSpeak = text;
+        const audio = await tts.generate(textToSpeak, {
+          voice: voice || 'af_bella',
+          speed: numericSpeed,
+        });
+        const blob = audio.toBlob();
+        self.postMessage({ id, type: 'generate_done', blob });
+      } catch (err) {
+        self.postMessage({ id, type: 'error', error: err?.message || String(err) });
       }
-      const audio = await tts.generate(textToSpeak, {
-        voice: voice || 'af_bella',
-        speed: numericSpeed,
-      });
-      const blob = audio.toBlob();
-      self.postMessage({ id, type: 'generate_done', blob });
-    } catch (err) {
-      self.postMessage({ id, type: 'error', error: err?.message || String(err) });
-    } finally {
-      resetIdleTimer();
-    }
+    });
     return;
   }
 };

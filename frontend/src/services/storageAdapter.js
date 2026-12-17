@@ -249,9 +249,28 @@ function persistOperation(baseSets, nextSets, uid) {
   return applyOperation(operation, key);
 }
 
+function generateOperationUuid() {
+  try {
+    if (typeof globalThis.crypto?.randomUUID === 'function') {
+      return globalThis.crypto.randomUUID();
+    }
+  } catch (_) {}
+  try {
+    if (typeof globalThis.crypto?.getRandomValues === 'function') {
+      const bytes = new Uint8Array(16);
+      globalThis.crypto.getRandomValues(bytes);
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+  } catch (_) {}
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function createJournal(baseSets, nextSets, uid) {
   const operation = { uid, ...compactSetDelta(baseSets, nextSets) };
-  const key = `${journalPrefix(uid)}${Date.now()}-${String(++operationSequence).padStart(10, '0')}-${globalThis.crypto.randomUUID()}`;
+  const key = `${journalPrefix(uid)}${Date.now()}-${String(++operationSequence).padStart(10, '0')}-${generateOperationUuid()}`;
   try { localStorage.setItem(key, JSON.stringify(operation)); }
   catch (_) { isBackupDegraded = true; } // IDB commit may still be durable.
   return { operation, key };
@@ -492,13 +511,24 @@ export async function saveSetsAsync(sets, userId = null, baseSets = undefined) {
   if (scheduled) {
     clearTimeout(scheduled.timer);
     scheduledWrites.delete(uid);
-    try { localStorage.removeItem(scheduled.key); } catch (_) { isBackupDegraded = true; }
+  }
+  let effectiveBase;
+  if (baseSets !== undefined) {
+    effectiveBase = (scheduled && sameValue(baseSets, scheduled.nextSets))
+      ? scheduled.baseSets
+      : baseSets;
+  } else {
+    effectiveBase = scheduled?.baseSets ?? knownSets.get(uid) ?? getSets(uid);
   }
   try {
-    const saved = await persistOperation(baseSets ?? knownSets.get(uid) ?? getSets(uid), sets, uid);
-    scheduled?.resolve(true);
+    await persistOperation(effectiveBase, sets, uid);
+    if (scheduled) {
+      try { localStorage.removeItem(scheduled.key); } catch (_) { isBackupDegraded = true; }
+      scheduled.resolve(true);
+    }
     return true;
   } catch (error) {
+    // Giữ nguyên scheduled.key trong localStorage nếu commit thất bại (vd: STORAGE_CONFLICT) để không mất dữ liệu
     scheduled?.reject(error);
     throw error;
   }
@@ -740,14 +770,33 @@ export const getFoldersSync = getFolders;
 export const saveFoldersSync = saveFolders;
 export { scheduleSaveSets, flushPendingSets, updateCardSRS };
 
-// N3: Flush đồng bộ khẩn cấp khi tab bị ẩn hoặc đóng trang
+export function flushScheduledWritesAsync() {
+  const pendingFlushes = [];
+  for (const [uid, state] of Array.from(scheduledWrites.entries())) {
+    clearTimeout(state.timer);
+    // Đảm bảo journal đồng bộ đã được ghi chắc chắn xuống localStorage trước khi tab đóng/ẩn
+    try {
+      localStorage.setItem(state.key, JSON.stringify(state.operation));
+    } catch (_) {
+      isBackupDegraded = true;
+    }
+    pendingFlushes.push(flushScheduledWrite(uid, state).catch(() => {}));
+  }
+  return Promise.all(pendingFlushes);
+}
+
+// N3: Flush đồng bộ khẩn cấp + bảo toàn/flush các scheduled writes bất đồng bộ khi tab bị ẩn hoặc đóng trang
 if (typeof window !== 'undefined') {
   try {
-    window.addEventListener('pagehide', () => flushPendingSets());
+    const flushAllPending = () => {
+      flushPendingSets();
+      flushScheduledWritesAsync();
+    };
+    window.addEventListener('pagehide', flushAllPending);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') {
-          flushPendingSets();
+          flushAllPending();
         }
       });
     }
@@ -765,6 +814,7 @@ const storageAdapter = {
   getSetsAsync,
   saveSetsAsync,
   scheduleSaveSetsAsync,
+  flushScheduledWritesAsync,
   updateCardSRSAsync,
   deleteSetAsync,
   getFoldersAsync,

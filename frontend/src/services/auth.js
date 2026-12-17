@@ -1390,12 +1390,21 @@ export function getExportReportCsvUrl(params = {}) {
     if (!res.ok) throw new Error('Lỗi khi tải file CSV');
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'report.csv';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    try {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'report.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err) {
+      try { URL.revokeObjectURL(url); } catch (_) {}
+      throw err;
+    }
+    const revokeTimer = setTimeout(() => {
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    }, 1000);
+    revokeTimer?.unref?.();
     return url;
   })();
 }

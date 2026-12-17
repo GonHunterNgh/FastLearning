@@ -210,3 +210,62 @@ test('TDD: notificationclick focus tab hiện có, gửi postMessage và gọi n
   assert.equal(postedMessages[0].type, 'NOTIFICATION_OPEN_SET');
   assert.equal(postedMessages[0].setId, 'set-due-123');
 });
+
+test('TDD: cross-origin GET (Google GSI, Wiktionary, HuggingFace) bị bỏ qua hoàn toàn, không cache chéo', () => {
+  const sw = loadServiceWorker();
+  const thirdPartyUrls = [
+    'https://accounts.google.com/gsi/client',
+    'https://en.wiktionary.org/api/rest_v1/page/definition/abandon',
+    'https://huggingface.co/onnx-community/Kokoro-82M-ONNX/resolve/main/onnx/model_q4.onnx',
+  ];
+  for (const url of thirdPartyUrls) {
+    const responded = callFetch(sw.listeners.fetch, {
+      url,
+      method: 'GET',
+      mode: 'cors',
+    });
+    assert.equal(responded, null, `SW phải early-return cho cross-origin URL: ${url}`);
+  }
+});
+
+test('TDD: dynamic same-origin route không rơi vào cache-first hay fallback url.pathname bị cắt query', async () => {
+  const sw = loadServiceWorker();
+  await runWaitUntil(sw.listeners.install);
+  sw.cacheStores['quizfast-test123'].set('/tu-dien', { ok: true, url: '/tu-dien' });
+
+  const dynamicResp = callFetch(sw.listeners.fetch, {
+    url: 'https://app.local/tu-dien?q=abandon',
+    method: 'GET',
+    mode: 'cors',
+  });
+  assert.equal(dynamicResp, null, 'Dynamic non-navigation route không được SW cache-first');
+});
+
+test('TDD: hashed /assets/ dùng cache-first và cache 200 basic response mà không cắt query', async () => {
+  const sw = loadServiceWorker();
+  await runWaitUntil(sw.listeners.install);
+  const netResp = {
+    ok: true,
+    status: 200,
+    type: 'basic',
+    clone: () => ({ ok: true, status: 200, type: 'basic', fromCache: true }),
+  };
+  let fetchCalls = 0;
+  sw.sandbox.fetch = async () => {
+    fetchCalls++;
+    return netResp;
+  };
+
+  const assetUrl = 'https://app.local/assets/index-abc123.js';
+  const first = await callFetch(sw.listeners.fetch, { url: assetUrl, method: 'GET', mode: 'cors' });
+  assert.strictEqual(first, netResp);
+  assert.equal(fetchCalls, 1);
+
+  // Flush microtasks so cache.put completes
+  await Promise.resolve();
+  await Promise.resolve();
+
+  const second = await callFetch(sw.listeners.fetch, { url: assetUrl, method: 'GET', mode: 'cors' });
+  assert.equal(fetchCalls, 1, 'Lần 2 phải trả thẳng từ cache');
+  assert.equal(second.fromCache, true);
+});
