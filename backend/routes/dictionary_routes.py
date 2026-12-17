@@ -296,6 +296,7 @@ class _SuggestIndexCache:
                 WordBankLemma.cefr,
                 WordBankLemma.frequency_rank,
                 WordBankLemma.source_kind,
+                WordBankLemma.short_meaning_vi,
             )
             .filter(WordBankLemma.status == "published")
             .order_by(WordBankLemma.frequency_rank.asc().nullslast(), WordBankLemma.word.asc())
@@ -315,7 +316,7 @@ class _SuggestIndexCache:
                 "term": w,
                 "term_lower": wl,
                 "pos": r[2] or "",
-                "meaning": (r[3] or "").strip(),
+                "meaning": ((r[7] or "").strip() or (r[3] or "").strip()),
                 "cefr": r[4] or "",
                 "rank": r[5] if r[5] is not None else 999999,
                 "source_kind": r[6] or "base",

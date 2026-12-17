@@ -648,6 +648,17 @@ export default function QuizMode({
                   👉 {currentQuestion.displayedDefinition}
                 </div>
               )}
+
+              {currentQuestion.type === 'fill_blank' &&
+                currentQuestion.hintVi &&
+                currentQuestion.card?.example_vi && (
+                  <div
+                    className="quiz-cloze-hint-vi"
+                    style={{ marginTop: 8, fontSize: 14, color: 'var(--text-secondary)', fontWeight: 400, lineHeight: 1.5 }}
+                  >
+                    {currentQuestion.hintVi}
+                  </div>
+                )}
             </div>
 
             {/* Speaker Button */}

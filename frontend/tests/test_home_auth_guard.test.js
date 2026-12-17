@@ -16,7 +16,8 @@ test('Guard /home: index.html allows guest catalog browsing on /home while gatin
   assert.match(indexHtml, /localStorage\.getItem\(['"]quizfast_token_v1['"]\)/);
   assert.match(indexHtml, /localStorage\.getItem\(['"]quizfast_user_v1['"]\)/);
   assert.match(indexHtml, /pathname === '\/'/);
-  assert.match(indexHtml, /pathname === '\/home' && !needsAuthOnHome/);
+  assert.match(indexHtml, /pathname === '\/home'/);
+  assert.match(indexHtml, /(?:pathname === '\/home'|isPublicGuestRoute)\s*&&\s*!needsAuthOnHome/);
   assert.match(indexHtml, /tab === 'my-sets'/);
   assert.match(indexHtml, /params\.get\(['"]invite['"]\)/);
   assert.match(indexHtml, /auth=register&invite=/);

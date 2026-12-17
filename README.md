@@ -234,7 +234,9 @@ Dự án hiện đang vận hành chính thức trên máy chủ đám mây **Or
 ### 1. Kiến Trúc Triển Khai VPS
 - **Nginx**: Đóng vai trò Reverse Proxy, quản lý SSL/TLS và phục vụ file tĩnh đã được nén trước (`.gz` pre-compression).
 - **Systemd**: Quản lý dịch vụ nền `quizfast.service` chạy FastAPI dưới Uvicorn workers đa luồng (`uvloop` + `httptools`).
-- **Deploy Thủ Công (Theo Lệnh)**: Script `/opt/quizfast/quizfast-deploy.sh` được kích hoạt thủ công khi cần triển khai bản mới từ nhánh `main`, thực thi `npm run build`, nén static file và khởi động lại dịch vụ không gián đoạn. Auto-timer đã được tắt để bảo toàn môi trường.
+- **Tự Động Deploy Theo CI/CD (2 Chế Độ Song Song)**:
+  1. **VPS Pull-Cron (Khuyên dùng — không cần mở port SSH hay lưu SSH key trên GitHub)**: Cài đặt một lần bằng `sudo bash deploy/install-vps-cron.sh`. Cron chạy mỗi 5 phút (`deploy/vps-auto-deploy.sh`), kiểm tra commit mới trên `origin/main`, đối chiếu trạng thái GitHub Actions CI (`Pre-Deploy Build & Test` = `success`), tự cập nhật dependencies, build frontend + `.gz`, restart `quizfast.service`, kiểm tra `/api/health` và tự động rollback về commit cũ nếu lỗi.
+  2. **GitHub Actions Push + Cron 30 phút (`.github/workflows/deploy-vps.yml` & `.github/workflows/cron-vps-sync.yml`)**: Tự động chạy Ruff + Pytest + Frontend test + Vite build khi `main` cập nhật; nếu cấu hình đủ GitHub Secrets (`VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_APP_DIR`) sẽ tự động SSH triển khai ngay và đồng bộ định kỳ mỗi 30 phút.
 
 ### 2. File Dịch Vụ Systemd Mẫu (`/etc/systemd/system/quizfast.service`)
 ```ini

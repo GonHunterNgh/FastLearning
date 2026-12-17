@@ -134,7 +134,12 @@ class LLMRouter:
         3. OpenRouter (dots-studio/dots-3-note-preview:free)
         """
         # --- Provider 1: Groq ---
-        groq_models = [model] if model else [getattr(config, "GROQ_MODEL", "qwen/qwen3.8-27b"), "openai/gpt-oss-120b"]
+        default_groq_models = [
+            getattr(config, "GROQ_MODEL", "qwen/qwen3.8-27b"),
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b",
+        ]
+        groq_models = [model] if model else list(dict.fromkeys(m for m in default_groq_models if m))
         groq_base = getattr(config, "GROQ_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
         
         # Try available Groq keys
@@ -145,6 +150,7 @@ class LLMRouter:
                 break
             tried_keys.add(key)
             
+            rate_limited_models = 0
             for g_model in groq_models:
                 if not g_model:
                     continue
@@ -159,16 +165,18 @@ class LLMRouter:
                         "temperature": temperature,
                         "max_tokens": max_tokens,
                     }
-                    resp = await get_shared_http_client().post(f"{groq_base}/chat/completions", headers=headers, json=payload, timeout=10.0)
+                    resp = await get_shared_http_client().post(f"{groq_base}/chat/completions", headers=headers, json=payload, timeout=25.0)
                     if resp.status_code == 200:
                         content = resp.json()["choices"][0]["message"]["content"]
                         if content:
                             return content
                     elif resp.status_code == 429:
-                        self.mark_key_cooldown(key, cooldown_seconds=60)
-                        break  # Try next key
+                        rate_limited_models += 1
+                        continue  # Groq rate-limits per model; try next model before key cooldown
                 except Exception as e:
                     logger.warning(f"Groq generation failed ({g_model}): {e}")
+            if rate_limited_models and rate_limited_models == len(groq_models):
+                self.mark_key_cooldown(key, cooldown_seconds=60)
 
         # --- Provider 2: Ollama Cloud ---
         ollama_key = getattr(config, "OLLAMA_API_KEY", "") or os.getenv("OLLAMA_API_KEY", "")
@@ -199,24 +207,30 @@ class LLMRouter:
         openrouter_key = getattr(config, "OPENROUTER_API_KEY", "") or os.getenv("OPENROUTER_API_KEY", "")
         openrouter_base = getattr(config, "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
         if openrouter_key:
-            try:
-                headers = {
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {openrouter_key}",
-                }
-                payload = {
-                    "model": "dots-studio/dots-3-note-preview:free",
-                    "messages": messages,
-                    "temperature": temperature,
-                    "max_tokens": max_tokens,
-                }
-                resp = await get_shared_http_client().post(f"{openrouter_base}/chat/completions", headers=headers, json=payload, timeout=15.0)
-                if resp.status_code == 200:
-                    content = resp.json()["choices"][0]["message"]["content"]
-                    if content:
-                        return content
-            except Exception as e:
-                logger.warning(f"OpenRouter generation failed: {e}")
+            openrouter_models = [
+                "google/gemma-4-26b-a4b-it:free",
+                "z-ai/glm-5.3:free",
+                "nvidia/nemotron-3.5-lightning:free",
+            ]
+            for or_model in openrouter_models:
+                try:
+                    headers = {
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {openrouter_key}",
+                    }
+                    payload = {
+                        "model": or_model,
+                        "messages": messages,
+                        "temperature": temperature,
+                        "max_tokens": max_tokens,
+                    }
+                    resp = await get_shared_http_client().post(f"{openrouter_base}/chat/completions", headers=headers, json=payload, timeout=25.0)
+                    if resp.status_code == 200:
+                        content = resp.json()["choices"][0]["message"]["content"]
+                        if content:
+                            return content
+                except Exception as e:
+                    logger.warning(f"OpenRouter generation failed ({or_model}): {e}")
 
         return None
 

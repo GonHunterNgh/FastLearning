@@ -321,3 +321,73 @@ test('Sprint 1 (A2): Quiz options must have unique id and isSelected strictly ma
   assert.ok(src.includes('sticky'), 'QuizMode.jsx action button row must be sticky');
 });
 
+test('Phase 4: multiple_choice prioritizes confusables and same-POS distractors', () => {
+  const posDeck = [
+    {
+      id: 'v1',
+      term: 'affect (v)',
+      pos: 'v',
+      shortMeaningVi: 'ảnh hưởng đến',
+      confusables: ['effect'],
+    },
+    { id: 'conf1', term: 'effect (n)', pos: 'n', shortMeaningVi: 'hiệu quả, tác động' },
+    { id: 'v2', term: 'abolish (v)', pos: 'v', shortMeaningVi: 'bãi bỏ' },
+    { id: 'v3', term: 'absorb (v)', pos: 'v', shortMeaningVi: 'hấp thụ' },
+    { id: 'n1', term: 'table (n)', pos: 'n', shortMeaningVi: 'cái bàn' },
+    { id: 'n2', term: 'chair (n)', pos: 'n', shortMeaningVi: 'cái ghế' },
+    { id: 'adv1', term: 'quickly (adv)', pos: 'adv', shortMeaningVi: 'nhanh chóng' },
+  ];
+  const quiz = generateQuiz(posDeck, { count: 7, includeTypes: ['multiple_choice'] });
+  const qAffect = quiz.find((q) => q.card.id === 'v1');
+  assert.ok(qAffect);
+  const wrongIds = new Set(qAffect.options.filter((o) => !o.isCorrect).map((o) => o.cardId));
+  // Expected: confusable 'effect' + same-POS verbs 'abolish' & 'absorb', NOT random nouns/adverbs!
+  assert.ok(wrongIds.has('conf1'), 'Confusable card must be prioritized as distractor');
+  assert.ok(wrongIds.has('v2') && wrongIds.has('v3'), 'Same-POS verb distractors must be prioritized over random nouns');
+});
+
+test('Phase 4: fill_blank masks irregular inflected forms via highlightExample and provides hintVi', () => {
+  const cards = [
+    {
+      id: 'irr1',
+      term: 'go (v)',
+      pos: 'v',
+      shortMeaningVi: 'đi',
+      example: 'She went to London last week.',
+      example_vi: 'Cô ấy đã đi London tuần trước.',
+    },
+    {
+      id: 'irr2',
+      term: 'take (v)',
+      pos: 'v',
+      shortMeaningVi: 'lấy, mang',
+      example: 'He took the train home.',
+      example_vi: 'Anh ấy đi tàu về nhà.',
+    },
+    { id: 'irr3', term: 'make (v)', pos: 'v', shortMeaningVi: 'làm', example: 'They made a cake.' },
+    { id: 'irr4', term: 'give (v)', pos: 'v', shortMeaningVi: 'cho', example: 'She gave him a book.' },
+  ];
+  const quiz = generateQuiz(cards, { count: 4, includeTypes: ['fill_blank'] });
+  const expectedMatched = {
+    irr1: { base: 'go', form: 'went' },
+    irr2: { base: 'take', form: 'took' },
+    irr3: { base: 'make', form: 'made' },
+    irr4: { base: 'give', form: 'gave' },
+  };
+  for (const [id, spec] of Object.entries(expectedMatched)) {
+    const q = quiz.find((item) => item.card.id === id);
+    assert.ok(q, `Missing fill_blank question for ${id}`);
+    assert.ok(q.prompt.includes('[ _____ ]'), `Expected masked sentence for ${spec.base}, got: ${q.prompt}`);
+    assert.ok(!q.prompt.startsWith('Context:'), `Should mask real example '${spec.form}', not generic fallback: ${q.prompt}`);
+    assert.equal(q.correctAnswer, spec.base);
+    assert.equal(q.matchedForm, spec.form);
+    assert.match(q.subPrompt, /dạng gốc|nguyên mẫu/i);
+    assert.ok(q.options.some((o) => o.isCorrect && o.text === spec.base));
+    assert.equal(checkAnswer(q, spec.base).isCorrect, true);
+    assert.equal(checkAnswer(q, spec.form).isCorrect, true);
+  }
+  const qGo = quiz.find((q) => q.card.id === 'irr1');
+  assert.equal(qGo.hintVi, 'Cô ấy đã đi London tuần trước.');
+});
+
+

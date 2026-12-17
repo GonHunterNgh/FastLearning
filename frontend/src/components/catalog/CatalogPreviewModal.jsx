@@ -62,9 +62,13 @@ export default function CatalogPreviewModal({
                         {card.ipa && <span className="catalog-ipa-text">{card.ipa}</span>}
                       </div>
                       <div className="catalog-preview-def">
-                        <strong>{m.mainMeaning || card.definition}</strong>
+                        {m.isLongMainMeaning ? (
+                          <span style={{ fontWeight: 500 }}>{m.mainMeaning || card.definition}</span>
+                        ) : (
+                          <strong>{m.mainMeaning || card.definition}</strong>
+                        )}
                         {m.showDetailVi && (
-                          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+                          <div style={{ fontSize: 12.5, fontWeight: 400, color: 'var(--text-secondary)', marginTop: 2 }}>
                             {m.detailVi}
                           </div>
                         )}

@@ -104,6 +104,7 @@ def _hydrate_card(
         "example": lemma.example_en or "",
         "example_vi": lemma.example_vi or "",
         "collocations": _parse_json_list(lemma.collocations),
+        "confusables": _parse_json_list(getattr(lemma, "confusables", "[]")),
         "wordFamily": _parse_json_list(lemma.word_family),
         "topicTags": _parse_json_list(lemma.topic_tags),
         "listTags": _parse_json_list(lemma.list_tags),

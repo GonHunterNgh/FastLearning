@@ -1,6 +1,7 @@
 """Hard & Soft QA Gate Validators for QuizFast Word Bank and Library Sets."""
 
 import re
+import unicodedata
 from typing import Any
 
 _CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]")
@@ -25,7 +26,7 @@ _VIET_DIACRITIC_RE = re.compile(
 _POS_CANON = {
     "n": "n", "noun": "n", "nn": "n",
     "v": "v", "verb": "v", "vb": "v", "vi": "v", "vt": "v",
-    "adj": "adj", "a": "adj", "adjective": "adj", "jj": "adj",
+    "adj": "adj", "a": "adj", "s": "adj", "j": "adj", "adjective": "adj", "jj": "adj",
     "adv": "adv", "adverb": "adv", "r": "adv", "rb": "adv",
     "prep": "prep", "preposition": "prep", "in": "prep",
     "pron": "pron", "pronoun": "pron",
@@ -260,7 +261,23 @@ _SHORT_GENERIC_BAD_PREFIXES = (
     "để lại một ai đó",
     "một số lượng ",
     "thuộc về một ",
+    "đừng ",
+    "không thiếu một",
+    "ngủ hơn là",
+    "báo cáo việc",
+    "có kiến thức về",
+    "nhanh chóng để hiểu",
 )
+
+_STRAY_POS_PREFIX_RE = re.compile(r"^[nvadjrs]\.?\s+", re.IGNORECASE)
+
+
+def normalize_vi_unicode(text: Any) -> str:
+    """Fix legacy Google GTX combining marks (\\u0340/\\u0341) and normalize to NFC."""
+    if not text:
+        return ""
+    s = str(text).replace("\u0340", "\u0300").replace("\u0341", "\u0301")
+    return unicodedata.normalize("NFC", s)
 
 _SHORT_ALLOWED_ASCII_VI = {
     "ba", "ban", "bao", "bay", "bi", "bo", "ca", "cam", "can", "cao", "cay", "cha",
@@ -290,7 +307,7 @@ def validate_short_meaning_vi(
     Returns (is_valid, reasons).
     """
     reasons: list[str] = []
-    s = re.sub(r"\s+", " ", str(short_vi or "").strip()).strip(" .;")
+    s = re.sub(r"\s+", " ", normalize_vi_unicode(short_vi).strip()).strip(" .;")
     if not s:
         return False, ["empty"]
     if len(s) > 45:
@@ -309,6 +326,8 @@ def validate_short_meaning_vi(
         reasons.append("gloss_too_many_words")
 
     low = s.lower()
+    if _STRAY_POS_PREFIX_RE.match(low):
+        reasons.append("stray_pos_prefix")
     if any(low.startswith(p) for p in _SHORT_GENERIC_BAD_PREFIXES):
         reasons.append("generic_definition_phrase")
 

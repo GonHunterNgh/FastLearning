@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveCardMeanings, getPrimaryCardMeaning, buildEditedCardPatch } from '../src/services/cardMeaningResolver.js';
+import { resolveCardMeanings, getPrimaryCardMeaning, getCompactCardMeaning, buildEditedCardPatch } from '../src/services/cardMeaningResolver.js';
 import { generateQuiz, explainWrongAnswer } from '../src/services/quizEngine.js';
 
 test('resolveCardMeanings separates shortMeaningVi, detailVi, and detailEn cleanly', () => {
@@ -281,4 +281,63 @@ test('Finding #2c: Multiline term preserves EN-only definition while Vietnamese 
     definition: 'con mèo | ví dụ: The cat sleeps.',
   };
   assert.equal(resolveCardMeanings(viControlCard).mainMeaning, 'con mèo');
+});
+
+test('Phase 3: isLongMainMeaning distinguishes short lexical meanings from long explanations', () => {
+  const shortLibCard = {
+    id: 'lib:abolish__v',
+    term: 'abolish (v)',
+    shortMeaningVi: 'bãi bỏ, xóa bỏ',
+    meaningVi: 'Chính thức chấm dứt hiệu lực của một đạo luật hoặc chế độ.',
+  };
+  const rShort = resolveCardMeanings(shortLibCard);
+  assert.equal(rShort.isLongMainMeaning, false);
+
+  const shortUserCard = {
+    id: 'u-1',
+    term: 'happy',
+    definition: 'vui vẻ, hạnh phúc',
+  };
+  assert.equal(resolveCardMeanings(shortUserCard).isLongMainMeaning, false);
+
+  const longImportCard = {
+    id: 'u-2',
+    term: 'abolish',
+    definition: 'chính thức chấm dứt một luật, hệ thống hoặc thực hành đã tồn tại lâu dài',
+  };
+  const rLong = resolveCardMeanings(longImportCard);
+  assert.equal(rLong.isLongMainMeaning, true);
+  assert.equal(rLong.showDetailVi, false);
+});
+
+test('Phase 3: colon/semicolon/dash split extracts concise mainMeaning + detailVi on legacy cards', () => {
+  const splitCard = {
+    id: 'u-split-1',
+    term: 'abolish',
+    definition: 'bãi bỏ: chính thức chấm dứt hiệu lực của một đạo luật hay chế độ',
+  };
+  const r = resolveCardMeanings(splitCard);
+  assert.equal(r.mainMeaning, 'bãi bỏ');
+  assert.equal(r.showDetailVi, true);
+  assert.equal(r.detailVi, 'chính thức chấm dứt hiệu lực của một đạo luật hay chế độ');
+  assert.equal(r.isLongMainMeaning, false);
+});
+
+test('Phase 3: getCompactCardMeaning returns shortMeaningVi or clean word-boundary truncation', () => {
+  const libCard = {
+    id: 'lib:client__n',
+    term: 'client (n)',
+    shortMeaningVi: 'khách hàng',
+    definition: 'một người trả tiền cho các dịch vụ chuyên nghiệp trong thời gian dài',
+  };
+  assert.equal(getCompactCardMeaning(libCard, 52), 'khách hàng');
+
+  const longCard = {
+    id: 'u-long',
+    term: 'abolish',
+    definition: 'chính thức chấm dứt một đạo luật, hệ thống hoặc tập quán lâu đời trong xã hội',
+  };
+  const compact = getCompactCardMeaning(longCard, 40);
+  assert.ok(compact.length <= 41, `Expected <= 41 chars, got ${compact.length}: ${compact}`);
+  assert.ok(compact.endsWith('…'));
 });

@@ -415,13 +415,18 @@ async def lifespan(app: FastAPI):
     await import_queue_manager.stop_worker()
     await aclose_shared_http_client()
 
-app = FastAPI(
-    title="QuizFast Spaced Repetition API",
-    lifespan=lifespan,
-    docs_url=None if config.is_production else "/docs",
-    redoc_url=None if config.is_production else "/redoc",
-    openapi_url=None if config.is_production else "/openapi.json",
-)
+def create_fastapi_app(is_production: bool | None = None) -> FastAPI:
+    prod_flag = config.is_production if is_production is None else bool(is_production)
+    return FastAPI(
+        title="QuizFast Spaced Repetition API",
+        lifespan=lifespan,
+        docs_url=None if prod_flag else "/docs",
+        redoc_url=None if prod_flag else "/redoc",
+        openapi_url=None if prod_flag else "/openapi.json",
+    )
+
+
+app = create_fastapi_app()
 
 # Include Routers
 app.include_router(auth_routes.router)

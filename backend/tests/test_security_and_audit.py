@@ -242,25 +242,25 @@ def test_production_gate_blocks_mock_seed(monkeypatch):
 
 # 13. OpenAPI documentation endpoints disabled when is_production is True
 def test_openapi_prod_gate_logic():
-    import config
     from fastapi.testclient import TestClient
-    from main import app
+    from main import create_fastapi_app
 
-    if config.is_production:
-        assert app.docs_url is None
-        assert app.redoc_url is None
-        assert app.openapi_url is None
-        client = TestClient(app)
-        assert client.get("/docs").status_code == 404
-        assert client.get("/redoc").status_code == 404
-        assert client.get("/openapi.json").status_code == 404
-    else:
-        assert app.docs_url == "/docs"
-        assert app.redoc_url == "/redoc"
-        assert app.openapi_url == "/openapi.json"
-        client = TestClient(app)
-        assert client.get("/docs").status_code == 200
-        assert client.get("/openapi.json").status_code == 200
+    prod_app = create_fastapi_app(is_production=True)
+    assert prod_app.docs_url is None
+    assert prod_app.redoc_url is None
+    assert prod_app.openapi_url is None
+    prod_client = TestClient(prod_app)
+    assert prod_client.get("/docs").status_code == 404
+    assert prod_client.get("/redoc").status_code == 404
+    assert prod_client.get("/openapi.json").status_code == 404
+
+    dev_app = create_fastapi_app(is_production=False)
+    assert dev_app.docs_url == "/docs"
+    assert dev_app.redoc_url == "/redoc"
+    assert dev_app.openapi_url == "/openapi.json"
+    dev_client = TestClient(dev_app)
+    assert dev_client.get("/docs").status_code == 200
+    assert dev_client.get("/openapi.json").status_code == 200
 
 
 
