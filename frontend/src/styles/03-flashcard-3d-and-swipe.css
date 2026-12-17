@@ -251,7 +251,7 @@
 }
 
 .sheet-item-row:hover {
-  background: rgba(66, 85, 255, 0.08);
+  background: var(--accent-soft);
 }
 
 .sheet-item-left {
@@ -290,7 +290,7 @@
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 9999px;
-  background: rgba(66, 85, 255, 0.15);
+  background: var(--accent-soft);
   color: var(--accent-blue);
 }
 
@@ -305,7 +305,7 @@
 
 .sheet-progress-container {
   padding: 14px 16px;
-  background: rgba(66, 85, 255, 0.1);
+  background: var(--accent-soft);
   border: 1px solid var(--accent-blue);
   border-radius: var(--radius-md);
   display: flex;
@@ -409,8 +409,8 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: rgba(66, 85, 255, 0.12);
-  border: 1px solid rgba(66, 85, 255, 0.25);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-soft-strong);
   border-radius: 20px;
   padding: 6px 14px;
 }
@@ -516,7 +516,7 @@
 .import-fun-tip-box {
   width: 100%;
   max-width: 480px;
-  background: linear-gradient(135deg, rgba(255, 205, 31, 0.08) 0%, rgba(66, 85, 255, 0.05) 100%);
+  background: linear-gradient(135deg, rgba(255, 205, 31, 0.08) 0%, var(--accent-soft) 100%);
   border: 1px solid rgba(255, 205, 31, 0.3);
   border-radius: var(--radius-md);
   padding: 14px 16px;
@@ -657,7 +657,7 @@ select option {
 select:focus {
   outline: none;
   border-color: var(--accent-blue);
-  box-shadow: 0 0 0 3px rgba(66, 85, 255, 0.2);
+  box-shadow: 0 0 0 3px var(--accent-soft-strong);
 }
 
 .form-textarea {
@@ -744,7 +744,7 @@ select:focus {
   color: #ffffff;
   background: var(--accent-blue);
   border-color: transparent;
-  box-shadow: 0 2px 10px rgba(66, 85, 255, 0.35);
+  box-shadow: 0 2px 10px var(--accent-border);
 }
 
 .mode-tab-divider {
@@ -901,7 +901,7 @@ select:focus {
 }
 
 .study-back-btn:hover {
-  background: var(--bg-hover, rgba(66, 85, 255, 0.08));
+  background: var(--bg-hover, var(--accent-soft));
   border-color: var(--accent-blue);
   color: var(--accent-blue);
   transform: translateY(-1px);
@@ -981,7 +981,7 @@ select:focus {
 .game-exit-btn:hover {
   color: var(--text-primary);
   border-color: var(--accent-blue);
-  background: var(--bg-hover, rgba(66, 85, 255, 0.08));
+  background: var(--bg-hover, var(--accent-soft));
   transform: translateY(-1px);
 }
 

@@ -4,10 +4,10 @@
 @import './styles/04-study-controls-and-modals.css';
 @import './styles/05-library-terms-and-settings.css';
 @import './styles/06-games-match-spelling-quiz.css';
-@import './styles/07-admin-schedules-and-tables.css';
-@import './styles/08-admin-reports-and-modals.css';
+@import './styles/07-notifications-banners-and-feedback.css';
 @import './styles/09-srs-and-daily-quotas.css';
 @import './styles/10-mobile-responsive-and-ios.css';
 @import './styles/11-library-home-and-contrast.css';
 @import './styles/12-dictionary.css';
 @import './styles/13-warm-paper-cards-and-catalog.css';
+@import './styles/14-command-palette-and-header-pills.css';

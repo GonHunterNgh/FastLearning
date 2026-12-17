@@ -35,10 +35,12 @@ import { detachPushSubscriptionOnLogout } from './services/pushNotification';
 import { parseExtensionLaunch } from './services/extensionLaunch';
 import { audioPrefetchManager } from './services/audioPrefetchManager';
 import { kokoroClient } from './services/kokoroClient';
+import * as srsEngine from './services/srsEngine';
 import { getSRSStats, isCardDue, getDueCards, getDailyStudyPlan } from './services/srsEngine';
+import * as streakService from './services/streakService';
 import { getStreakData } from './services/streakService';
 import { toggleLemmaStar, clearLibraryUserCache, flushLemmaProgressQueue } from './services/libraryStore';
-import { assignSetToFolder, migrateAndEnsureFolders } from './services/exportFolderEngine';
+import { assignSetToFolder, migrateAndEnsureFolders, DEFAULT_FOLDER_ID } from './services/exportFolderEngine';
 import { ArrowLeft, LogOut } from 'lucide-react';
 import ErrorBoundary, {
   SAFE_MODE_KEY,
@@ -108,26 +110,31 @@ export default function App() {
   }, []);
 
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
-  const [sets, setSets] = useState(() => getSets());
-  const [activeSetId, setActiveId] = useState(() => getActiveSetId());
+  const [bootSnapshot] = useState(() => {
+    const initialSets = getSets();
+    const loadedFolders = getFolders();
+    const migratedFolders = migrateAndEnsureFolders(initialSets, loadedFolders);
+    const initialActiveSetId = getActiveSetId(initialSets);
+    let initialActiveFolderId = null;
+    if (initialActiveSetId) {
+      const parentFolder = migratedFolders.find(
+        (f) => Array.isArray(f.setIds) && f.setIds.includes(initialActiveSetId)
+      );
+      if (parentFolder) initialActiveFolderId = parentFolder.id;
+    }
+    return {
+      initialSets,
+      migratedFolders,
+      initialActiveSetId,
+      initialActiveFolderId,
+    };
+  });
+  const [sets, setSets] = useState(bootSnapshot.initialSets);
+  const [activeSetId, setActiveId] = useState(bootSnapshot.initialActiveSetId);
   const [activeMode, setActiveMode] = useState(() => (isBootingInSafeMode ? 'learn' : getActiveStudyMode()));
   const [appSettings, setAppSettings] = useState(() => getAppSettings());
-  const [folders, setFolders] = useState(() => {
-    const loaded = getFolders();
-    const initialSets = getSets();
-    return migrateAndEnsureFolders(initialSets, loaded);
-  });
-  const [activeFolderId, setActiveFolderId] = useState(() => {
-    const loaded = getFolders();
-    const initialSets = getSets();
-    const migrated = migrateAndEnsureFolders(initialSets, loaded);
-    const initialActiveSetId = getActiveSetId(initialSets);
-    if (initialActiveSetId) {
-      const parentFolder = migrated.find((f) => Array.isArray(f.setIds) && f.setIds.includes(initialActiveSetId));
-      if (parentFolder) return parentFolder.id;
-    }
-    return null;
-  });
+  const [folders, setFolders] = useState(bootSnapshot.migratedFolders);
+  const [activeFolderId, setActiveFolderId] = useState(bootSnapshot.initialActiveFolderId);
   const [showLibrary, setShowLibrary] = useState(() => {
     if (isBootingInSafeMode || !currentUser) return true;
     try {
@@ -160,9 +167,9 @@ export default function App() {
   // Taskbar/Sidebar mặc định LUÔN MỞ trên Trang chủ Desktop, chỉ đóng khi người dùng chủ động bấm thu gọn
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
-  const handleToggleSidebar = () => {
+  const handleToggleSidebar = useCallback(() => {
     setIsSidebarCollapsed((prev) => !prev);
-  };
+  }, []);
 
   // Mark Boot Watchdog as booted once App mounts cleanly, and clear ?recovery=1 URL param if present
   useEffect(() => {
@@ -743,9 +750,9 @@ export default function App() {
     setStreakData(getStreakData(currentUser?.id));
   }, [currentUser?.id]);
 
-  const handleToggleTheme = () => {
+  const handleToggleTheme = useCallback(() => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  };
+  }, []);
 
   // Save folders when changed & sync to server
   const updateFolders = useCallback((newFolders, options = {}) => {
@@ -963,23 +970,23 @@ export default function App() {
     window.location.href = targetMode === 'login' ? '/?auth=login' : '/?auth=register';
   };
 
-  const handleOpenCreateSet = () => {
+  const handleOpenCreateSet = useCallback(() => {
     if (!currentUserRef.current) {
       requireAuth('tự tạo và lưu trữ học phần riêng của bạn', 'register');
       return;
     }
     setIsCreateSetOpen(true);
-  };
+  }, [setIsCreateSetOpen]);
 
-  const handleOpenCreateVocab = () => {
+  const handleOpenCreateVocab = useCallback(() => {
     if (!currentUserRef.current) {
       requireAuth('tạo bộ từ vựng theo chủ đề với ChatGPT AI', 'register');
       return;
     }
     setIsCreateVocabOpen(true);
-  };
+  }, [setIsCreateVocabOpen]);
 
-  const handleOpenImport = () => {
+  const handleOpenImport = useCallback(() => {
     if (!currentUserRef.current) {
       requireAuth('nhập học phần từ Quizlet và Google Sheets', 'register');
       return;
@@ -992,7 +999,11 @@ export default function App() {
       setActiveBatchJob(null);
     }
     setIsImportOpen(true);
-  };
+  }, [activeImportJob, activeBatchJob, setIsImportOpen]);
+
+  const handleOpenCommandPalette = useCallback(() => {
+    openModal(MODAL_IDS.COMMAND_PALETTE);
+  }, [openModal]);
 
   // Filter sets by active folder (if one is selected) and RAISE scheduled sets to the very top!
   const filteredSets = useMemo(() => {
@@ -1056,6 +1067,9 @@ export default function App() {
   }, [folders, activeFolderId]);
 
   const globalDueSessionCardsRef = useRef([]);
+  const virtualDeckCardsRef = useRef({ __micro_sprint__: [], __weak_words__: [] });
+  const [dictionaryJumpRequest, setDictionaryJumpRequest] = useState({ term: '', seq: 0 });
+  const [folderJumpSeq, setFolderJumpSeq] = useState(0);
 
   const {
     activeLibrarySet,
@@ -1079,6 +1093,81 @@ export default function App() {
     todayStr,
     dailyPlan,
   } = useDailyQuotaPlan({ currentUser, sets, simulatedDate, enrolledLibrarySets });
+
+  const streakInfo = useMemo(() => {
+    const getStreakInfoFn = streakService['getStreakInfo'];
+    if (typeof getStreakInfoFn === 'function') {
+      try {
+        return getStreakInfoFn(currentUser?.id, simulatedDate || null);
+      } catch {}
+    }
+    const dailyCount = streakData?.cardsStudiedToday || 0;
+    const dailyGoal = Math.max(1, dailyNewLimit || 20);
+    return {
+      currentStreak: streakData?.currentStreak || 0,
+      longestStreak: streakData?.bestStreak || 0,
+      freezesAvailable: streakData?.freezesAvailable || 0,
+      freezeUsedToday: Boolean(streakData?.freezeUsedToday),
+      dailyCount,
+      dailyGoal,
+      goalProgress: Math.min(100, Math.round((dailyCount / dailyGoal) * 100)),
+      isDoneToday: dailyCount >= dailyGoal,
+    };
+  }, [streakData, currentUser?.id, simulatedDate, dailyNewLimit]);
+
+  const weakCards = useMemo(() => {
+    const getWeakCardsFn = srsEngine['getWeakCards'];
+    if (typeof getWeakCardsFn === 'function') {
+      try {
+        const fromPersonal = getWeakCardsFn(sets, 2) || [];
+        const fromLibrary = getWeakCardsFn(enrolledLibrarySets, 2) || [];
+        const seen = new Set();
+        const combined = [];
+        for (const c of [...fromPersonal, ...fromLibrary]) {
+          const k = `${c?.originSetId || c?.setId || ''}:${c?.id || c?.lemmaId || ''}`;
+          if (!c || seen.has(k)) continue;
+          seen.add(k);
+          combined.push(c);
+        }
+        return combined.sort((a, b) => (b?.srs?.lapseCount || 0) - (a?.srs?.lapseCount || 0));
+      } catch {}
+    }
+    const list = [];
+    const seen = new Set();
+    for (const s of Array.isArray(sets) ? sets : []) {
+      for (const c of Array.isArray(s?.cards) ? s.cards : []) {
+        if ((c?.srs?.lapseCount || 0) < 2) continue;
+        const k = `${s.id}:${c.id}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        list.push({
+          ...c,
+          setId: s.id,
+          originSetId: s.id,
+          originSetTitle: s.title || '',
+        });
+      }
+    }
+    for (const lib of Array.isArray(enrolledLibrarySets) ? enrolledLibrarySets : []) {
+      for (const c of Array.isArray(lib?.cards) ? lib.cards : []) {
+        if ((c?.srs?.lapseCount || 0) < 2) continue;
+        const lid = c.lemmaId || c.id;
+        const k = `__library__:${lid}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        list.push({
+          ...c,
+          id: c.id || `lib:${lid}`,
+          lemmaId: lid,
+          isLibraryCard: true,
+          setId: lib.id,
+          originSetId: '__library__',
+          originSetTitle: lib.title || '',
+        });
+      }
+    }
+    return list.sort((a, b) => (b?.srs?.lapseCount || 0) - (a?.srs?.lapseCount || 0));
+  }, [sets, enrolledLibrarySets]);
 
   // Active study set (supports '__global_due__' virtual deck across personal + enrolled library sets)
   const activeSet = useMemo(() => {
@@ -1114,11 +1203,50 @@ export default function App() {
     return sets.find((s) => s.id === activeSetId) || filteredSets.find((s) => s.id === activeSetId) || filteredSets[0] || sets[0] || null;
   }, [filteredSets, activeSetId, sets, enrolledLibrarySets, dailyPlan]);
 
-  const effectiveStudySet = (!showLibrary && activeLibrarySet) ? activeLibrarySet : activeSet;
+  const effectiveStudySet = useMemo(() => {
+    if (!showLibrary && activeLibrarySet) return activeLibrarySet;
+    if (activeSetId === '__micro_sprint__' || activeSetId === '__weak_words__') {
+      const setMap = new Map([...sets, ...enrolledLibrarySets].map((s) => [String(s.id), s]));
+      const refs = virtualDeckCardsRef.current[activeSetId] || [];
+      let cards = refs
+        .map((ref) => {
+          const originSet = setMap.get(String(ref.setId || ref.originSetId));
+          const liveCard = originSet?.cards?.find(
+            (c) => String(c.id) === String(ref.id) || (ref.lemmaId && c.lemmaId === ref.lemmaId)
+          );
+          if (!liveCard) return null;
+          return {
+            ...liveCard,
+            setId: ref.setId || originSet?.id,
+            originSetId: ref.originSetId,
+            originSetTitle: ref.originSetTitle || originSet?.title || '',
+            ...(ref.isLibraryCard ? { isLibraryCard: true, lemmaId: ref.lemmaId || liveCard.lemmaId } : {}),
+          };
+        })
+        .filter(Boolean);
+      if (activeSetId === '__micro_sprint__') {
+        if (cards.length === 0) cards = dailyPlan.dueCards.slice(0, 10);
+        return {
+          id: '__micro_sprint__',
+          title: 'Ôn nhanh 2 phút (10 từ)',
+          description: '10 từ ưu tiên cao nhất giúp giữ nhịp học tập mỗi ngày',
+          cards,
+        };
+      }
+      if (cards.length === 0) cards = weakCards;
+      return {
+        id: '__weak_words__',
+        title: 'Ôn tập từ hay quên',
+        description: 'Các từ vựng bạn đã quên từ 2 lần trở lên',
+        cards,
+      };
+    }
+    return activeSet;
+  }, [showLibrary, activeLibrarySet, activeSetId, sets, enrolledLibrarySets, dailyPlan, weakCards, activeSet]);
 
   // Auto-sync activeSetId when filteredSets changes so selection is never orphaned
   useEffect(() => {
-    if (activeSetId === '__global_due__') return;
+    if (activeSetId === '__global_due__' || activeSetId === '__micro_sprint__' || activeSetId === '__weak_words__') return;
     const existsInAllSets = sets.some((s) => s.id === activeSetId);
     if (!existsInAllSets && filteredSets.length > 0) {
       setActiveId(filteredSets[0].id);
@@ -1347,21 +1475,21 @@ export default function App() {
     };
   }, [handleSelectSet]);
 
-  const [currentCardIndex, setCurrentCardIndex] = useState(0);
+  const currentCardIndexRef = useRef(0);
 
-  // Track active card position across modes and notify prefetch manager
+  // Track active card position across modes and notify prefetch manager (ref avoids full-App re-render per card)
   const handleCardChange = useCallback((index) => {
-    setCurrentCardIndex(index);
+    currentCardIndexRef.current = index;
     audioPrefetchManager.onCardChange(index);
   }, []);
 
   // When user saves settings, update state and notify prefetch manager if voice changed
-  const handleSaveSettings = (newSettings) => {
+  const handleSaveSettings = useCallback((newSettings) => {
     setAppSettings(newSettings);
     if (newSettings) {
-      audioPrefetchManager.onVoiceChange(newSettings.speechVoice, currentCardIndex, newSettings);
+      audioPrefetchManager.onVoiceChange(newSettings.speechVoice, currentCardIndexRef.current, newSettings);
     }
-  };
+  }, []);
 
   // Stable callbacks for LearnMode props (React.memo — identity must not change)
   const handleUpdateSetsFromLearn = useCallback((newSets) => {
@@ -1421,7 +1549,7 @@ export default function App() {
   useEffect(() => {
     if (activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz' || activeMode === 'learn' || activeMode === 'due') return;
     if (!activeSet || !Array.isArray(activeSet.cards) || activeSet.cards.length === 0) return;
-    setCurrentCardIndex(0);
+    currentCardIndexRef.current = 0;
     audioPrefetchManager.setCards(activeSet.cards);
   }, [activeSet?.id, activeMode]);
 
@@ -1452,6 +1580,7 @@ export default function App() {
     activeMode,
     handleOpenImport,
     handleOpenCreateSet,
+    handleOpenCommandPalette,
   });
 
   const {
@@ -1693,6 +1822,174 @@ export default function App() {
     scrollToTop();
   }, [todayStr, dailyNewLimit, clearActiveLibrarySet, closeModal, scrollToTop]);
 
+  const handleStartMicroSprint = useCallback(() => {
+    const dueCards = getDailyStudyPlan(setsRef.current, todayStr, dailyNewLimit, {
+      enrolledLibrarySets: enrolledLibrarySetsRef.current || [],
+    }).dueCards;
+    if (!dueCards || dueCards.length === 0) {
+      toast('Hôm nay không còn từ vựng nào đến hạn để ôn nhanh!', { type: 'info' });
+      return;
+    }
+    let sprintCards = [];
+    const buildMicroSprintCardsFn = srsEngine['buildMicroSprintCards'];
+    if (typeof buildMicroSprintCardsFn === 'function') {
+      try {
+        sprintCards = buildMicroSprintCardsFn(dueCards, 10) || [];
+      } catch {
+        sprintCards = [];
+      }
+    }
+    if (sprintCards.length === 0) {
+      sprintCards = [...dueCards]
+        .sort((a, b) => {
+          const lapseDiff = (b?.srs?.lapseCount || 0) - (a?.srs?.lapseCount || 0);
+          if (lapseDiff !== 0) return lapseDiff;
+          const aReviewed = Boolean(a?.srs?.lastReviewedDate || (a?.srs?.stage || 0) > 0);
+          const bReviewed = Boolean(b?.srs?.lastReviewedDate || (b?.srs?.stage || 0) > 0);
+          if (aReviewed !== bReviewed) return aReviewed ? -1 : 1;
+          return String(a?.srs?.dueDate || '').localeCompare(String(b?.srs?.dueDate || ''));
+        })
+        .slice(0, 10);
+    }
+    try {
+      localStorage.removeItem('quizlet_study_session___micro_sprint__');
+    } catch {}
+    virtualDeckCardsRef.current.__micro_sprint__ = sprintCards.map((c) => ({
+      id: c.id,
+      setId: c.setId,
+      originSetId: c.originSetId,
+      originSetTitle: c.originSetTitle,
+      isLibraryCard: Boolean(c.isLibraryCard),
+      lemmaId: c.lemmaId || null,
+    }));
+    clearActiveLibrarySet();
+    setActiveId('__micro_sprint__');
+    setShowLibrary(false);
+    setActiveMode('learn');
+    setActiveStudyMode('learn');
+    setStudyBoundaryKey((k) => k + 1);
+    historyAdapter.navigateToStudy('__micro_sprint__', 'learn');
+    try {
+      sessionStorage.setItem(greetingDismissedKey(currentUserRef.current?.id), 'true');
+    } catch {}
+    setIsDailyGreetingOpen(false);
+    closeModal(MODAL_IDS.DAILY_DUE_GREETING);
+    scrollToTop();
+  }, [todayStr, dailyNewLimit, clearActiveLibrarySet, closeModal, scrollToTop]);
+
+  const handleStartWeakWords = useCallback(() => {
+    const sourceWeak = weakCards;
+    if (!sourceWeak || sourceWeak.length === 0) {
+      toast('Tuyệt vời! Hiện chưa có từ nào bạn quên từ 2 lần trở lên.', { type: 'info' });
+      return;
+    }
+    try {
+      localStorage.removeItem('quizlet_study_session___weak_words__');
+    } catch {}
+    virtualDeckCardsRef.current.__weak_words__ = sourceWeak.map((c) => ({
+      id: c.id,
+      setId: c.setId,
+      originSetId: c.originSetId,
+      originSetTitle: c.originSetTitle,
+      isLibraryCard: Boolean(c.isLibraryCard),
+      lemmaId: c.lemmaId || null,
+    }));
+    clearActiveLibrarySet();
+    setActiveId('__weak_words__');
+    setShowLibrary(false);
+    setActiveMode('learn');
+    setActiveStudyMode('learn');
+    setStudyBoundaryKey((k) => k + 1);
+    historyAdapter.navigateToStudy('__weak_words__', 'learn');
+    try {
+      sessionStorage.setItem(greetingDismissedKey(currentUserRef.current?.id), 'true');
+    } catch {}
+    setIsDailyGreetingOpen(false);
+    closeModal(MODAL_IDS.DAILY_DUE_GREETING);
+    scrollToTop();
+  }, [weakCards, clearActiveLibrarySet, closeModal, scrollToTop]);
+
+  const handleLookupDictionaryFromPalette = useCallback((word) => {
+    const clean = String(word || '').trim();
+    if (!clean) return;
+    clearActiveLibrarySet();
+    setShowLibrary(true);
+    const targetPath = `/tu-dien/${encodeURIComponent(clean)}`;
+    historyAdapter.replaceUrl(targetPath, { qfView: 'library', qfSubView: 'dictionary' });
+    setDictionaryJumpRequest((prev) => ({ term: clean, seq: prev.seq + 1 }));
+    scrollToTop();
+  }, [clearActiveLibrarySet, scrollToTop]);
+
+  const handleSelectFolderFromPalette = useCallback((folderId) => {
+    clearActiveLibrarySet();
+    setActiveFolderId(folderId || null);
+    setShowLibrary(true);
+    setFolderJumpSeq((s) => s + 1);
+    scrollToTop();
+  }, [clearActiveLibrarySet, scrollToTop]);
+
+  const handleSelectLibrarySetFromPalette = useCallback((libSet) => {
+    if (!libSet?.id) return;
+    openLibrarySetByIdRef.current(libSet.id, 'learn').then((ok) => {
+      if (ok) {
+        historyAdapter.navigateToStudy(libSet.id, 'learn', false, { isLibrarySet: true });
+        scrollToTop();
+      }
+    });
+  }, [scrollToTop]);
+
+  const handleForkLibrarySet = useCallback((forkedSet) => {
+    if (!forkedSet || !forkedSet.id) return;
+    const nextSets = [forkedSet, ...setsRef.current.filter((s) => s.id !== forkedSet.id)];
+    updateSets(nextSets);
+    const currentFolders = Array.isArray(foldersRef.current) ? foldersRef.current : [];
+    const targetFolder =
+      (activeFolderId && currentFolders.find((f) => f.id === activeFolderId)) ||
+      currentFolders.find((f) => f.id === DEFAULT_FOLDER_ID || f.isDefault) ||
+      currentFolders[0] ||
+      null;
+    if (targetFolder) {
+      const nextFolders = assignSetToFolder(currentFolders, targetFolder.id, forkedSet.id);
+      updateFolders(nextFolders);
+    }
+    handleSelectSet(forkedSet.id, false);
+  }, [updateSets, updateFolders, activeFolderId, handleSelectSet]);
+
+  const handleStudyToggleStar = useCallback((cardId) => {
+    const target = (effectiveStudySet?.cards || []).find((c) => c.id === cardId)
+      || (activeLibrarySet?.cards || []).find((c) => c.id === cardId);
+    if ((target?.isLibraryCard || target?.originSetId === '__library__') && target?.lemmaId) {
+      const previousStarred = Boolean(target.isStarred);
+      const nextStarred = !previousStarred;
+      setActiveLibrarySet((prev) => prev ? {
+        ...prev,
+        cards: prev.cards.map((c) => c.id === cardId ? { ...c, isStarred: nextStarred } : c),
+      } : prev);
+      const starUserId = String(currentUserRef.current?.id ?? 'guest');
+      toggleLemmaStar({
+        userId: starUserId,
+        lemmaId: target.lemmaId,
+        starred: nextStarred,
+      }).catch(() => {
+        setActiveLibrarySet((prev) => prev ? {
+          ...prev,
+          cards: prev.cards.map((c) => c.id === cardId ? { ...c, isStarred: previousStarred } : c),
+        } : prev);
+        toast('Không lưu được đánh dấu sao lên máy chủ.', { type: 'error' });
+      });
+      return;
+    }
+    handleToggleStar(cardId);
+  }, [effectiveStudySet, activeLibrarySet, setActiveLibrarySet, handleToggleStar]);
+
+  const handleReadOnlyLibraryEditToast = useCallback(() => {
+    toast('Bộ từ hệ thống chỉ đọc — hãy bấm "Tạo bản sao cá nhân" nếu muốn tự chỉnh sửa.', { type: 'info' });
+  }, []);
+
+  const handleReadOnlyLibraryAddToast = useCallback(() => {
+    toast('Bộ từ hệ thống chỉ đọc — hãy bấm "Tạo bản sao cá nhân" nếu muốn tự thêm thẻ.', { type: 'info' });
+  }, []);
+
   useEffect(() => {
     const merged = async event => {
       if (String(event.detail.userId) !== String(currentUser?.id)) return;
@@ -1831,8 +2128,11 @@ export default function App() {
       introducedToday: dailyPlan.introducedToday,
       streakData,
       totalSetsCount: sets.length,
+      weakCardsCount: weakCards.length,
       onStartSetDue: handleStartSetDue,
       onStartGlobalDue: handleStartGlobalDue,
+      onStartMicroSprint: handleStartMicroSprint,
+      onStartWeakWords: handleStartWeakWords,
       onClose: handleCloseDailyGreeting,
     },
     [MODAL_IDS.HELP]: {
@@ -1865,21 +2165,48 @@ export default function App() {
       initialContext: feedbackContext,
     },
     [MODAL_IDS.HANDS_FREE]: {
-      cards: activeSet?.cards || [],
-      title: activeSet?.title ? `Rảnh tay: ${activeSet.title}` : 'Luyện nghe Rảnh tay',
+      cards: effectiveStudySet?.cards?.length
+        ? effectiveStudySet.cards
+        : (sets.find((s) => s?.cards?.length)?.cards || enrolledLibrarySets.find((s) => s?.cards?.length)?.cards || []),
+      title: effectiveStudySet?.title
+        ? `Rảnh tay: ${effectiveStudySet.title}`
+        : 'Luyện nghe Rảnh tay',
     },
     [MODAL_IDS.ANALYTICS]: {
       sets,
       streakData,
       user: currentUser,
     },
+    [MODAL_IDS.COMMAND_PALETTE]: {
+      folders,
+      sets,
+      enrolledLibrarySets,
+      theme,
+      dueCount: totalDueCards,
+      weakCardsCount: weakCards.length,
+      onSelectSet: handleSelectSet,
+      onSelectLibrarySet: handleSelectLibrarySetFromPalette,
+      onSelectFolder: handleSelectFolderFromPalette,
+      onLookupDictionary: handleLookupDictionaryFromPalette,
+      onOpenHandsFree: handleOpenHandsFree,
+      onStartMicroSprint: handleStartMicroSprint,
+      onStartWeakWords: handleStartWeakWords,
+      onOpenAnalytics: () => setIsAnalyticsOpen(true),
+      onOpenCreateSet: handleOpenCreateSet,
+      onOpenImport: handleOpenImport,
+      onToggleTheme: handleToggleTheme,
+    },
   }), [
-    handleImportSet, handleCreateFolder, setIsSettingsOpen, folders, sets, activeFolderId,
+    handleImportSet, handleCreateFolder, setIsSettingsOpen, folders, sets, enrolledLibrarySets, activeFolderId,
     activeBatchJob, activeImportJob, handleStartImportJob, handleStartBatchImport, handleCancelImportJob,
-    activeSet, currentUser, handleRestoreBackup, handleRestoreSets, handleSaveSettings,
-    dueSets, topDueSet, totalDueCards, dailyNewLimit, dailyPlan.introducedToday, streakData, handleStartSetDue, handleStartGlobalDue,
+    activeSet, effectiveStudySet, currentUser, handleRestoreBackup, handleRestoreSets, handleSaveSettings,
+    dueSets, topDueSet, totalDueCards, weakCards.length, dailyNewLimit, dailyPlan.introducedToday, streakData,
+    handleStartSetDue, handleStartGlobalDue, handleStartMicroSprint, handleStartWeakWords,
     handleCloseDailyGreeting, closeModal, openModal,
-    handleSelectMode, handlePushOnboardDone, simulatedDate, handleSetSimulatedDate, loadTodaySchedules, feedbackContext
+    handleSelectMode, handleSelectSet, handleSelectLibrarySetFromPalette, handleSelectFolderFromPalette,
+    handleLookupDictionaryFromPalette, handleOpenHandsFree, setIsAnalyticsOpen, handleOpenCreateSet,
+    handleOpenImport, handleToggleTheme, theme,
+    handlePushOnboardDone, simulatedDate, handleSetSimulatedDate, loadTodaySchedules, feedbackContext
   ]);
 
   return (
@@ -1905,6 +2232,7 @@ export default function App() {
         user={currentUser}
         pendingUsersCount={pendingUsersCount}
         streakCount={streakData.currentStreak}
+        streakInfo={streakInfo}
         dueSets={dueSets}
         topDueSet={topDueSet}
         totalDueCount={totalDueCards}
@@ -1922,6 +2250,7 @@ export default function App() {
         onOpenAdmin={() => handleToggleAdminViewMode('dashboard')}
         onOpenFeedback={() => handleOpenFeedback(null)}
         onOpenAnalytics={() => setIsAnalyticsOpen(true)}
+        onOpenCommandPalette={handleOpenCommandPalette}
         onLogout={handleLogout}
         onToggleSidebar={showLibrary && adminViewMode !== 'dashboard' ? handleToggleSidebar : null}
         isSidebarCollapsed={showLibrary && adminViewMode !== 'dashboard' ? isSidebarCollapsed : false}
@@ -2000,9 +2329,9 @@ export default function App() {
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
                     }}
-                    title={activeLibrarySet?.title || activeSet?.title}
+                    title={effectiveStudySet?.title || activeSet?.title}
                   >
-                    {activeLibrarySet?.title || activeSet?.title}
+                    {effectiveStudySet?.title || activeSet?.title}
                   </h1>
                 </div>
                 {currentUser && (
@@ -2043,14 +2372,13 @@ export default function App() {
                   historyAdapter.navigateToStudy(hydratedSet.id, 'learn', false, { isLibrarySet: true });
                   scrollToTop();
                 }}
-                onForkLibrarySet={(forkedSet) => {
-                  if (!forkedSet) return;
-                  const nextSets = [forkedSet, ...setsRef.current];
-                  setsRef.current = nextSets;
-                  setSets(nextSets);
-                  scheduleSaveSetsAsync(nextSets, currentUser?.id ?? 'guest');
-                  handleSelectSet(forkedSet.id, false);
-                }}
+                onForkLibrarySet={handleForkLibrarySet}
+                dictionaryJumpRequest={dictionaryJumpRequest}
+                folderJumpSeq={folderJumpSeq}
+                dueCardsCount={totalDueCards}
+                weakCardsCount={weakCards.length}
+                onStartMicroSprint={handleStartMicroSprint}
+                onStartWeakWords={handleStartWeakWords}
                 onOpenAuth={(returnPath) => {
                   const target = returnPath
                     ? `/?auth=login&returnUrl=${encodeURIComponent(returnPath)}`
@@ -2090,43 +2418,16 @@ export default function App() {
                 recentLearnedCards={recentLearnedCards}
                 onSelectMode={handleSelectMode}
                 onSafeRecoveryFromBoundary={handleSafeRecoveryFromBoundary}
-                onSelectSet={(id, preserveMode) => {
-                  handleSelectSet(id, preserveMode);
-                }}
+                onSelectSet={handleSelectSet}
                 onStartSetDue={handleStartSetDue}
                 onUpdateSetsFromLearn={handleUpdateSetsFromLearn}
                 onUpdateSet={handleUpdateSet}
-                onToggleStar={(cardId) => {
-                  const target = (effectiveStudySet?.cards || []).find((c) => c.id === cardId)
-                    || (activeLibrarySet?.cards || []).find((c) => c.id === cardId);
-                  if ((target?.isLibraryCard || target?.originSetId === '__library__') && target?.lemmaId) {
-                    const previousStarred = Boolean(target.isStarred);
-                    const nextStarred = !previousStarred;
-                    setActiveLibrarySet((prev) => prev ? {
-                      ...prev,
-                      cards: prev.cards.map((c) => c.id === cardId ? { ...c, isStarred: nextStarred } : c),
-                    } : prev);
-                    const starUserId = String(currentUser?.id ?? 'guest');
-                    toggleLemmaStar({
-                      userId: starUserId,
-                      lemmaId: target.lemmaId,
-                      starred: nextStarred,
-                    }).catch(() => {
-                      setActiveLibrarySet((prev) => prev ? {
-                        ...prev,
-                        cards: prev.cards.map((c) => c.id === cardId ? { ...c, isStarred: previousStarred } : c),
-                      } : prev);
-                      toast('Không lưu được đánh dấu sao lên máy chủ.', { type: 'error' });
-                    });
-                    return;
-                  }
-                  handleToggleStar(cardId);
-                }}
+                onToggleStar={handleStudyToggleStar}
                 onCardChange={handleCardChange}
                 onUpdateCardIpa={handleUpdateCardIpa}
-                onDeleteCard={activeLibrarySet ? () => toast('Bộ từ hệ thống chỉ đọc — hãy bấm "Tạo bản sao cá nhân" nếu muốn tự chỉnh sửa.', { type: 'info' }) : handleDeleteCard}
-                onAddCard={activeLibrarySet ? () => toast('Bộ từ hệ thống chỉ đọc — hãy bấm "Tạo bản sao cá nhân" nếu muốn tự thêm thẻ.', { type: 'info' }) : handleAddCard}
-                onUpdateCard={activeLibrarySet ? () => toast('Bộ từ hệ thống chỉ đọc — hãy bấm "Tạo bản sao cá nhân" nếu muốn tự chỉnh sửa.', { type: 'info' }) : handleUpdateCard}
+                onDeleteCard={activeLibrarySet ? handleReadOnlyLibraryEditToast : handleDeleteCard}
+                onAddCard={activeLibrarySet ? handleReadOnlyLibraryAddToast : handleAddCard}
+                onUpdateCard={activeLibrarySet ? handleReadOnlyLibraryEditToast : handleUpdateCard}
                 onOpenSettings={handleOpenSettings}
                 onOpenFeedback={handleOpenFeedback}
                 onOpenHandsFree={handleOpenHandsFree}

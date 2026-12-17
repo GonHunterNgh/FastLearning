@@ -1,12 +1,22 @@
-import React from 'react';
+import React, { Suspense, useCallback } from 'react';
 import ModeNavigation from './ModeNavigation';
 import StudyModeErrorBoundary from './StudyModeErrorBoundary';
-import MatchMode from './MatchMode';
-import SpellingMode from './SpellingMode';
-import QuizMode from './QuizMode';
-import LearnMode from './LearnMode';
 
-export default function StudyModeStage({
+const MatchMode = React.lazy(() => import('./MatchMode'));
+const SpellingMode = React.lazy(() => import('./SpellingMode'));
+const QuizMode = React.lazy(() => import('./QuizMode'));
+const LearnMode = React.lazy(() => import('./LearnMode'));
+
+function StudyModeFallback() {
+  return (
+    <div className="lazy-stage-fallback" role="status" aria-live="polite" aria-label="Đang tải chế độ học">
+      <div className="lazy-stage-spinner" aria-hidden="true" />
+      <span className="lazy-stage-label">Đang tải chế độ học...</span>
+    </div>
+  );
+}
+
+function StudyModeStage({
   activeSet,
   activeMode,
   activeSetSRSStats,
@@ -36,6 +46,15 @@ export default function StudyModeStage({
   onOpenHandsFree,
   onSaveRecentLearned,
 }) {
+  const handleSelectPreserveMode = useCallback(
+    (id) => onSelectSet(id, true),
+    [onSelectSet]
+  );
+  const handleBackToDue = useCallback(
+    () => onSelectMode('due'),
+    [onSelectMode]
+  );
+
   return (
     <>
       {activeSet?.isScheduledToday && (
@@ -65,61 +84,66 @@ export default function StudyModeStage({
         boundaryKey={studyBoundaryKey}
         onSafeRecovery={onSafeRecoveryFromBoundary}
       >
-        {activeMode === 'match' ? (
-          <MatchMode
-            set={activeSet}
-            sets={sets}
-            recentLearnedCards={recentLearnedCards}
-            onSelectSet={(id) => onSelectSet(id, true)}
-            onBackToLearn={() => onSelectMode('due')}
-          />
-        ) : activeMode === 'spelling' ? (
-          <SpellingMode
-            set={activeSet}
-            sets={sets}
-            recentLearnedCards={recentLearnedCards}
-            onSelectSet={(id) => onSelectSet(id, true)}
-            onBackToLearn={() => onSelectMode('due')}
-          />
-        ) : activeMode === 'quiz' ? (
-          <QuizMode
-            set={activeSet}
-            sets={sets}
-            recentLearnedCards={recentLearnedCards}
-            onSelectSet={(id) => onSelectSet(id, true)}
-            onBackToLearn={() => onSelectMode('due')}
-          />
-        ) : (
-          <LearnMode
-            key={`${dailyOwner}-${activeSet?.id || 'set'}-${activeMode}`}
-            set={activeSet}
-            sets={sets}
-            enrolledLibrarySets={enrolledLibrarySets}
-            todayStr={todayStr}
-            dailyNewLimit={dailyNewLimit}
-            userId={currentUser?.id ?? 'guest'}
-            initialScope={activeMode === 'due' ? 'due' : 'all'}
-            onSelectSet={onSelectSet}
-            onStartSetDue={onStartSetDue}
-            onUpdateSets={onUpdateSetsFromLearn}
-            onUpdateSet={onUpdateSet}
-            onToggleStar={onToggleStar}
-            autoPlayDefault={appSettings.autoPlayAudio}
-            onCardChange={onCardChange}
-            cardFrontSide={appSettings.cardFrontSide || 'term'}
-            examplePlacement={appSettings.examplePlacement || 'back_only'}
-            onUpdateCardIpa={onUpdateCardIpa}
-            onDeleteCard={onDeleteCard}
-            onAddCard={onAddCard}
-            onUpdateCard={onUpdateCard}
-            onOpenSettings={onOpenSettings}
-            onOpenFeedback={onOpenFeedback}
-            onOpenHandsFree={onOpenHandsFree}
-            recentLearnedCards={recentLearnedCards}
-            onSaveRecentLearned={onSaveRecentLearned}
-          />
-        )}
+        <Suspense fallback={<StudyModeFallback />}>
+          {/* Post-merge slot for learning-features: plug `activeMode === 'shadowing' ? <ShadowingMode ... /> :` right here */}
+          {activeMode === 'match' ? (
+            <MatchMode
+              set={activeSet}
+              sets={sets}
+              recentLearnedCards={recentLearnedCards}
+              onSelectSet={handleSelectPreserveMode}
+              onBackToLearn={handleBackToDue}
+            />
+          ) : activeMode === 'spelling' ? (
+            <SpellingMode
+              set={activeSet}
+              sets={sets}
+              recentLearnedCards={recentLearnedCards}
+              onSelectSet={handleSelectPreserveMode}
+              onBackToLearn={handleBackToDue}
+            />
+          ) : activeMode === 'quiz' ? (
+            <QuizMode
+              set={activeSet}
+              sets={sets}
+              recentLearnedCards={recentLearnedCards}
+              onSelectSet={handleSelectPreserveMode}
+              onBackToLearn={handleBackToDue}
+            />
+          ) : (
+            <LearnMode
+              key={`${dailyOwner}-${activeSet?.id || 'set'}-${activeMode}`}
+              set={activeSet}
+              sets={sets}
+              enrolledLibrarySets={enrolledLibrarySets}
+              todayStr={todayStr}
+              dailyNewLimit={dailyNewLimit}
+              userId={currentUser?.id ?? 'guest'}
+              initialScope={activeMode === 'due' ? 'due' : 'all'}
+              onSelectSet={onSelectSet}
+              onStartSetDue={onStartSetDue}
+              onUpdateSets={onUpdateSetsFromLearn}
+              onUpdateSet={onUpdateSet}
+              onToggleStar={onToggleStar}
+              autoPlayDefault={appSettings.autoPlayAudio}
+              onCardChange={onCardChange}
+              cardFrontSide={appSettings.cardFrontSide || 'term'}
+              examplePlacement={appSettings.examplePlacement || 'back_only'}
+              onUpdateCardIpa={onUpdateCardIpa}
+              onDeleteCard={onDeleteCard}
+              onAddCard={onAddCard}
+              onUpdateCard={onUpdateCard}
+              onOpenSettings={onOpenSettings}
+              onOpenFeedback={onOpenFeedback}
+              onOpenHandsFree={onOpenHandsFree}
+              recentLearnedCards={recentLearnedCards}
+              onSaveRecentLearned={onSaveRecentLearned}
+            />
+          )}
+        </Suspense>
       </StudyModeErrorBoundary>
     </>
   );
 }
+
+export default React.memo(StudyModeStage);

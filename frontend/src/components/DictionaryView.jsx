@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useId } from 'react';
 import {
   Search,
   Volume2,
@@ -51,6 +51,50 @@ function cleanRelatedTerm(raw) {
   return String(raw || '').replace(TRAILING_POS_PAREN_RE, '').trim();
 }
 
+export function parseDictionaryDeepLink(pathname = '', search = '') {
+  const pathStr = String(pathname || '').trim();
+  if (pathStr.startsWith('/tu-dien/')) {
+    const rawSlug = pathStr.slice('/tu-dien/'.length).replace(/\/+$/, '');
+    if (rawSlug) {
+      try {
+        const decoded = decodeURIComponent(rawSlug).trim();
+        if (decoded) return decoded;
+      } catch {
+        if (rawSlug.trim()) return rawSlug.trim();
+      }
+    }
+  }
+  if (search) {
+    try {
+      const params = new URLSearchParams(search);
+      const q = (params.get('q') || params.get('word') || params.get('term') || '').trim();
+      if (q) return q;
+    } catch {}
+  }
+  return '';
+}
+
+function syncDictionaryUrl(word) {
+  if (typeof window === 'undefined' || !window.history || typeof window.history.replaceState !== 'function') {
+    return;
+  }
+  const clean = String(word || '').trim();
+  if (!clean) return;
+  try {
+    const pathname = window.location.pathname || '/';
+    const hash = window.location.hash || '';
+    const encoded = encodeURIComponent(clean);
+    if (pathname === '/tu-dien' || pathname.startsWith('/tu-dien/')) {
+      window.history.replaceState(window.history.state, '', `/tu-dien/${encoded}${hash}`);
+    } else {
+      const params = new URLSearchParams(window.location.search || '');
+      params.set('tab', 'dictionary');
+      params.set('q', clean);
+      window.history.replaceState(window.history.state, '', `${pathname}?${params.toString()}${hash}`);
+    }
+  } catch {}
+}
+
 function DictionarySearchBox({ onSelectTerm, placeholder = 'Tra từ tiếng Anh (VD: acquire, record, ubiquitous)...', initialValue = '' }) {
   const [query, setQuery] = useState(initialValue);
   const [suggestions, setSuggestions] = useState([]);
@@ -58,6 +102,8 @@ function DictionarySearchBox({ onSelectTerm, placeholder = 'Tra từ tiếng Anh
   const [activeIdx, setActiveIdx] = useState(-1);
   const seqRef = useRef(0);
   const timerRef = useRef(null);
+  const blurTimerRef = useRef(null);
+  const listboxId = useId();
 
   useEffect(() => {
     setQuery(initialValue);
@@ -81,15 +127,20 @@ function DictionarySearchBox({ onSelectTerm, placeholder = 'Tra từ tiếng Anh
     }, 120);
   }, []);
 
-  useEffect(() => () => clearTimeout(timerRef.current), []);
+  useEffect(() => () => {
+    clearTimeout(timerRef.current);
+    clearTimeout(blurTimerRef.current);
+  }, []);
 
   const submitTerm = (term) => {
     const clean = String(term || '').trim();
     if (!clean) return;
     clearTimeout(timerRef.current);
+    clearTimeout(blurTimerRef.current);
     setQuery(clean);
     setOpen(false);
     setSuggestions([]);
+    setActiveIdx(-1);
     onSelectTerm(clean);
   };
 
@@ -115,6 +166,9 @@ function DictionarySearchBox({ onSelectTerm, placeholder = 'Tra từ tiếng Anh
     }
   };
 
+  const isListExpanded = Boolean(open && suggestions.length > 0);
+  const activeOptionId = isListExpanded && activeIdx >= 0 ? `${listboxId}-opt-${activeIdx}` : undefined;
+
   return (
     <div className="dict-search-wrap">
       <div className="dict-search-input-row">
@@ -124,6 +178,11 @@ function DictionarySearchBox({ onSelectTerm, placeholder = 'Tra từ tiếng Anh
           className="dict-search-input"
           value={query}
           placeholder={placeholder}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={isListExpanded}
+          aria-controls={listboxId}
+          aria-activedescendant={activeOptionId}
           aria-label="Tìm kiếm từ điển"
           autoComplete="off"
           spellCheck="false"
@@ -132,9 +191,13 @@ function DictionarySearchBox({ onSelectTerm, placeholder = 'Tra từ tiếng Anh
             fetchSuggestions(e.target.value);
           }}
           onFocus={() => {
+            clearTimeout(blurTimerRef.current);
             if (suggestions.length > 0) setOpen(true);
           }}
-          onBlur={() => setTimeout(() => setOpen(false), 160)}
+          onBlur={() => {
+            clearTimeout(blurTimerRef.current);
+            blurTimerRef.current = setTimeout(() => setOpen(false), 160);
+          }}
           onKeyDown={handleKeyDown}
         />
         {query && (
@@ -146,6 +209,7 @@ function DictionarySearchBox({ onSelectTerm, placeholder = 'Tra từ tiếng Anh
               setQuery('');
               setSuggestions([]);
               setOpen(false);
+              setActiveIdx(-1);
             }}
           >
             <X size={16} />
@@ -160,11 +224,12 @@ function DictionarySearchBox({ onSelectTerm, placeholder = 'Tra từ tiếng Anh
         </button>
       </div>
 
-      {open && suggestions.length > 0 && (
-        <div className="dict-suggest-list" role="listbox">
+      {isListExpanded && (
+        <div id={listboxId} className="dict-suggest-list" role="listbox">
           {suggestions.map((item, idx) => (
             <button
               key={`${item.lemma_id || item.term}-${idx}`}
+              id={`${listboxId}-opt-${idx}`}
               type="button"
               role="option"
               aria-selected={idx === activeIdx}
@@ -197,7 +262,8 @@ function DictionaryCard({
   compact = false,
 }) {
   const [selectedSetId, setSelectedSetId] = useState(sets[0]?.id || '');
-  const [savedKey, setSavedKey] = useState('');
+  const [savedKeys, setSavedKeys] = useState(() => new Set());
+  const setSelectId = useId();
 
   useEffect(() => {
     if (!selectedSetId && sets.length > 0) {
@@ -244,7 +310,10 @@ function DictionaryCard({
       ? synthesizeInflectionIpa(primary.word, result.term, primary.ipa)
       : null;
 
-  const handleSave = (entry) => {
+  const getSenseSaveKey = (entry, idx, targetId) =>
+    `${entry.lemma_id || `${entry.word}:${entry.pos || idx}`}:${targetId}`;
+
+  const handleSave = (entry, idx) => {
     if (!onSaveWordToSet) return;
     const targetId = selectedSetId || sets[0]?.id;
     if (!targetId) {
@@ -253,7 +322,12 @@ function DictionaryCard({
     }
     const didSave = onSaveWordToSet(targetId, entry);
     if (didSave) {
-      setSavedKey(`${entry.lemma_id || entry.word}:${targetId}`);
+      const key = getSenseSaveKey(entry, idx, targetId);
+      setSavedKeys((prev) => {
+        const next = new Set(prev);
+        next.add(key);
+        return next;
+      });
     }
   };
 
@@ -309,11 +383,29 @@ function DictionaryCard({
             </button>
           </div>
         </div>
+        {onSaveWordToSet && sets.length > 1 && (
+          <div className="dict-save-target-bar">
+            <label htmlFor={setSelectId} className="dict-save-target-label">
+              Lưu từ vào bộ:
+            </label>
+            <select
+              id={setSelectId}
+              className="dict-set-select"
+              value={selectedSetId}
+              onChange={(e) => setSelectedSetId(e.target.value)}
+            >
+              {sets.map((s) => (
+                <option key={s.id} value={s.id}>{s.title}</option>
+              ))}
+            </select>
+          </div>
+        )}
       </header>
 
       <div className="dict-senses-list">
         {result.entries.map((entry, idx) => {
-          const isSaved = savedKey === `${entry.lemma_id || entry.word}:${selectedSetId || sets[0]?.id}`;
+          const targetId = selectedSetId || sets[0]?.id || '';
+          const isSaved = savedKeys.has(getSenseSaveKey(entry, idx, targetId));
           return (
             <section key={entry.lemma_id || `${entry.word}-${idx}`} className="dict-sense-block">
               <div className="dict-sense-top">
@@ -329,22 +421,10 @@ function DictionaryCard({
                 )}
                 {onSaveWordToSet && sets.length > 0 && (
                   <div className="dict-save-inline">
-                    {sets.length > 1 && idx === 0 && (
-                      <select
-                        className="dict-set-select"
-                        aria-label="Chọn bộ từ để lưu"
-                        value={selectedSetId}
-                        onChange={(e) => setSelectedSetId(e.target.value)}
-                      >
-                        {sets.map((s) => (
-                          <option key={s.id} value={s.id}>{s.title}</option>
-                        ))}
-                      </select>
-                    )}
                     <button
                       type="button"
                       className={`btn btn-sm ${isSaved ? 'btn-secondary' : 'btn-ghost'} dict-save-btn`}
-                      onClick={() => handleSave(entry)}
+                      onClick={() => handleSave(entry, idx)}
                     >
                       {isSaved ? <Check size={14} /> : <BookmarkPlus size={14} />}
                       <span>{isSaved ? 'Đã lưu' : 'Lưu vào bộ từ'}</span>
@@ -471,7 +551,14 @@ function DictionaryCard({
   );
 }
 
-export default function DictionaryView({ sets = [], onUpdateSet, currentUser, onOpenAuth }) {
+export default function DictionaryView({
+  sets = [],
+  onUpdateSet,
+  currentUser,
+  onOpenAuth,
+  initialTerm = '',
+  jumpSeq = 0,
+}) {
   const [termA, setTermA] = useState('');
   const [resA, setResA] = useState(null);
   const [loadingA, setLoadingA] = useState(false);
@@ -486,14 +573,20 @@ export default function DictionaryView({ sets = [], onUpdateSet, currentUser, on
   const [randomCefr, setRandomCefr] = useState('');
   const seqARef = useRef(0);
   const seqBRef = useRef(0);
+  const mountedDeepLinkRef = useRef(false);
 
-  const runLookupA = useCallback(async (word) => {
+  const runLookupA = useCallback(async (word, { syncUrl = true } = {}) => {
+    const clean = String(word || '').trim();
+    if (!clean) return;
     const seq = ++seqARef.current;
-    setTermA(word);
+    setTermA(clean);
     setLoadingA(true);
     setErrA('');
+    if (syncUrl) {
+      syncDictionaryUrl(clean);
+    }
     try {
-      const data = await lookupDictionaryWord(word);
+      const data = await lookupDictionaryWord(clean);
       if (seq !== seqARef.current) return;
       setResA(data);
     } catch {
@@ -503,6 +596,27 @@ export default function DictionaryView({ sets = [], onUpdateSet, currentUser, on
       if (seq === seqARef.current) setLoadingA(false);
     }
   }, []);
+
+  // Parse `/tu-dien/<slug>` and `?q=` deep-link on mount & external jump (e.g. Command Palette)
+  useEffect(() => {
+    if (initialTerm && jumpSeq > 0) {
+      runLookupA(initialTerm, { syncUrl: true });
+      mountedDeepLinkRef.current = true;
+      return;
+    }
+    if (mountedDeepLinkRef.current) return;
+    mountedDeepLinkRef.current = true;
+
+    const fromProp = String(initialTerm || '').trim();
+    const fromLocation =
+      typeof window !== 'undefined' && window.location
+        ? parseDictionaryDeepLink(window.location.pathname, window.location.search)
+        : '';
+    const target = fromProp || fromLocation;
+    if (target) {
+      runLookupA(target, { syncUrl: false });
+    }
+  }, [initialTerm, jumpSeq, runLookupA]);
 
   const runLookupB = useCallback(async (word) => {
     const seq = ++seqBRef.current;

@@ -16,6 +16,7 @@ export const MODAL_IDS = {
   FEEDBACK: 'feedback',
   HANDS_FREE: 'hands_free',
   ANALYTICS: 'analytics',
+  COMMAND_PALETTE: 'command_palette',
 };
 
 /**
@@ -35,6 +36,7 @@ export const MODAL_COMPONENTS = {
   [MODAL_IDS.FEEDBACK]: React.lazy(() => import('../FeedbackModal.jsx')),
   [MODAL_IDS.HANDS_FREE]: React.lazy(() => import('../HandsFreeAudioModal.jsx')),
   [MODAL_IDS.ANALYTICS]: React.lazy(() => import('../AnalyticsModal.jsx')),
+  [MODAL_IDS.COMMAND_PALETTE]: React.lazy(() => import('../CommandPaletteModal.jsx')),
 };
 
 /**

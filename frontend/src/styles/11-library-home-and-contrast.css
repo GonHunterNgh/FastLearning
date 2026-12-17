@@ -223,7 +223,7 @@
   padding: 10px 22px;
   border-radius: 999px;
   border: none;
-  background: var(--accent-blue, #4255ff);
+  background: var(--brand-primary, var(--accent-blue));
   color: #ffffff;
   font-size: 14px;
   font-weight: 700;
@@ -361,7 +361,7 @@
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  background: rgba(66, 85, 255, 0.14);
+  background: var(--accent-soft);
   color: #2865f9;
   display: flex;
   align-items: center;
@@ -1099,7 +1099,7 @@
 .catalog-lemma-set-tag {
   border: 1px solid var(--border-color);
   background: var(--bg-card);
-  color: var(--accent-color, #4255ff);
+  color: var(--brand-primary, var(--accent-blue));
   font-size: 11px;
   font-weight: 600;
   padding: 2px 8px;

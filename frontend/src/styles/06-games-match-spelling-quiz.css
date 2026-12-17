@@ -203,7 +203,7 @@
     font-size: 11px;
     padding: 2px 8px;
     border-radius: 12px;
-    background: rgba(66, 85, 255, 0.2);
+    background: var(--accent-soft-strong);
     color: #7282ff;
     font-weight: 700;
   }
@@ -877,7 +877,7 @@
   background: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), 0 0 24px rgba(66, 85, 255, 0.15);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), 0 0 24px var(--accent-soft);
   z-index: 1200;
   overflow: hidden;
   animation: fadeInScale 0.15s ease-out;
@@ -903,12 +903,12 @@
 
 .create-dropdown-item:hover {
   background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(66, 85, 255, 0.25);
+  border-color: var(--accent-soft-strong);
   transform: translateX(2px);
 }
 
 [data-theme="light"] .create-dropdown-item:hover {
-  background: rgba(66, 85, 255, 0.06);
+  background: var(--accent-soft);
 }
 
 .create-dropdown-icon {
