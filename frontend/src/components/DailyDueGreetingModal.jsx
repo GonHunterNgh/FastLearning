@@ -6,6 +6,9 @@ import {
   CheckCircle2,
   BookOpen,
   Sparkles,
+  Zap,
+  Flame,
+  Shield,
 } from 'lucide-react';
 import {
   isNotificationSupported,
@@ -34,6 +37,9 @@ export default function DailyDueGreetingModal({
   totalSetsCount = 0,
   onStartSetDue,
   onStartGlobalDue,
+  onStartMicroSprint,
+  onStartWeakWords,
+  weakCardsCount = 0,
 }) {
   const [notificationState, setNotificationState] = useState(() => getNotificationPermission());
   const [isRequestingNotif, setIsRequestingNotif] = useState(false);
@@ -77,15 +83,24 @@ export default function DailyDueGreetingModal({
     }
   };
 
+  const showMicroSprint = Boolean(onStartMicroSprint && totalDueCount >= 5);
+  const microSprintCount = Math.min(10, totalDueCount || 10);
+  const showWeakWords = Boolean(onStartWeakWords && weakCardsCount > 0);
+  const freezesAvailable = Number(streakData?.freezesAvailable) || 0;
+  const freezeUsedToday = Boolean(streakData?.freezeUsedToday);
+
   return (
     <div className="modal-overlay" onClick={onClose} style={{ zIndex: 1300 }}>
       <div
         className="modal-dialog daily-greeting-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="daily-greeting-title"
         onClick={(e) => e.stopPropagation()}
         style={{
           maxWidth: 520,
           width: '94%',
-          maxHeight: 'min(88dvh, 620px)',
+          maxHeight: 'min(88dvh, 660px)',
           display: 'flex',
           flexDirection: 'column',
           textAlign: 'center',
@@ -111,7 +126,7 @@ export default function DailyDueGreetingModal({
           <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent-star)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>
             {getTimeGreeting()}
           </div>
-          <h2 style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 6px 0', letterSpacing: '-0.5px' }}>
+          <h2 id="daily-greeting-title" style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 6px 0', letterSpacing: '-0.5px' }}>
             Mục tiêu học tập hôm nay
           </h2>
 
@@ -158,8 +173,81 @@ export default function DailyDueGreetingModal({
               <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--accent-star)', marginTop: 2 }}>
                 {(streakData.currentStreak || 0) > 0 ? (<>🔥 {streakData.currentStreak} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>ngày</span></>) : (<span style={{ fontSize: 13, fontWeight: 700 }}>Bắt đầu hôm nay 🌱</span>)}
               </div>
+              {(freezesAvailable > 0 || freezeUsedToday) && (
+                <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <Shield size={11} color="#38bdf8" />
+                  <span>{freezeUsedToday ? 'Đã bảo vệ streak hôm nay' : `${freezesAvailable} khiên bảo vệ`}</span>
+                </div>
+              )}
             </div>
           </div>
+
+          {/* Quick-Start Smart Actions: 2-Min Micro-Sprint & Weak Words */}
+          {(showMicroSprint || showWeakWords) && (
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 8,
+                marginBottom: 14,
+              }}
+            >
+              {showMicroSprint && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{
+                    flex: '1 1 200px',
+                    minHeight: 44,
+                    padding: '10px 14px',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    whiteSpace: 'nowrap',
+                    borderColor: 'var(--accent-blue)',
+                    color: 'var(--text-primary)',
+                  }}
+                  onClick={() => {
+                    onClose();
+                    onStartMicroSprint();
+                  }}
+                >
+                  <Zap size={15} color="var(--accent-star)" />
+                  <span>⚡ Ôn nhanh 2 phút ({microSprintCount} từ)</span>
+                </button>
+              )}
+
+              {showWeakWords && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{
+                    flex: '1 1 200px',
+                    minHeight: 44,
+                    padding: '10px 14px',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    whiteSpace: 'nowrap',
+                    color: 'var(--text-primary)',
+                  }}
+                  onClick={() => {
+                    onClose();
+                    onStartWeakWords();
+                  }}
+                >
+                  <Flame size={15} color="#f59e0b" />
+                  <span>🔥 Ôn từ hay quên ({weakCardsCount})</span>
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Global Due Deck CTA when multiple sets have due cards */}
           {dueSets.length > 1 && onStartGlobalDue && (

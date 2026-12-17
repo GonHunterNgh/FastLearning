@@ -25,9 +25,9 @@ export const IPU_STAGES = [
 
 export function formatDate(date) {
   const d = date instanceof Date ? date : new Date(date);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
+  const year = d.getUTCFullYear();
+  const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }
 
@@ -38,13 +38,13 @@ export function getTodayDateString() {
 }
 
 export function parseDate(dateStr) {
-  const [year, month, day] = dateStr.split('-').map(Number);
-  return new Date(year, month - 1, day);
+  const [year, month, day] = String(dateStr).split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day));
 }
 
 export function addDays(dateStr, days) {
   const d = parseDate(dateStr);
-  d.setDate(d.getDate() + days);
+  d.setUTCDate(d.getUTCDate() + days);
   return formatDate(d);
 }
 
@@ -72,9 +72,8 @@ export function initCardSRS(card, todayStr = getTodayDateString()) {
  */
 export function isCardNew(card) {
   if (!card || !card.srs) return true;
-  const stage = card.srs.stage;
-  const state = card.srs.state;
-  return stage === undefined || stage === 0 || state === 'new' || !card.srs.lastReviewedDate;
+  const stage = typeof card.srs.stage === 'number' ? card.srs.stage : 0;
+  return !card.srs.lastReviewedDate && !card.srs.firstStudiedDate && stage === 0;
 }
 
 /**
@@ -120,12 +119,15 @@ export function calculateNextReviewIPU(currentSRS, isKnown, todayStr = getTodayD
   currentSRS = { ...currentSRS, firstStudiedDate };
 
   if (!isKnown) {
+    const nextLapseCount = (Number(currentSRS?.lapseCount) || 0) + 1;
     return {
       ...currentSRS,
       stage: currentStage,
       dueDate: currentDueDate,
       lastAdvancedDate,
       lastReviewedDate: todayStr,
+      lapseCount: nextLapseCount,
+      lastFailedDate: todayStr,
       state: currentStage >= 5 ? 'mastered' : 'learning',
       alreadyAdvancedToday: false,
     };
@@ -172,6 +174,9 @@ export function getIPUIntervalPreview(currentSRS, todayStr = getTodayDateString(
   if (lastAdvancedDate === todayStr && todayStr < currentDueDate) {
     return 'Đã ôn hôm nay';
   }
+  if (todayStr < currentDueDate) {
+    return 'Chưa tới hạn';
+  }
 
   const nextStage = Math.min(currentStage + 1, 6);
   const stageConfig = IPU_STAGES[nextStage - 1] || IPU_STAGES[IPU_STAGES.length - 1];
@@ -212,7 +217,7 @@ export function getSRSStats(cards = [], todayStr = getTodayDateString()) {
     const stage = card?.srs?.stage;
     const state = card?.srs?.state;
 
-    if (stage === undefined || stage === 0 || state === 'new') {
+    if (isCardNew(card)) {
       newCount++;
       stage0Count++;
     } else if (stage >= 5 || state === 'mastered') {
@@ -220,7 +225,8 @@ export function getSRSStats(cards = [], todayStr = getTodayDateString()) {
       stage5Count++;
     } else {
       learningCount++;
-      if (stage === 1) stage1Count++;
+      if (!stage || stage === 0) stage0Count++;
+      else if (stage === 1) stage1Count++;
       else if (stage === 2) stage2Count++;
       else if (stage === 3) stage3Count++;
       else if (stage === 4) stage4Count++;
@@ -432,7 +438,13 @@ export function getDailyStudyPlan(sets = [], todayStr = getTodayDateString(), da
   const filteredSets = new Map();
   for (const { set, card } of selectedEntries) {
     const setKey = String(set.id);
-    if (!filteredSets.has(setKey)) filteredSets.set(setKey, { ...set, cards: [] });
+    if (!filteredSets.has(setKey)) {
+      filteredSets.set(setKey, {
+        ...set,
+        _sourceTotalCards: Array.isArray(set.cards) ? set.cards.length : 0,
+        cards: [],
+      });
+    }
     filteredSets.get(setKey).cards.push(card);
   }
   const selectedSets = [...filteredSets.values()];
@@ -508,7 +520,7 @@ export function getSetsWithDueSummary(sets = [], todayStr = getTodayDateString()
         dueCount: dueCards.length,
         newCount,
         reviewDueCount,
-        totalCards: s.cards.length,
+        totalCards: typeof s._sourceTotalCards === 'number' ? s._sourceTotalCards : s.cards.length,
         oldestOverdueDays,
         urgencyScore,
         cards: dueCards,
@@ -523,4 +535,110 @@ export function getSetsWithDueSummary(sets = [], todayStr = getTodayDateString()
     totalDueCards,
     topDueSet: dueSets[0] || null,
   };
+}
+
+/**
+ * Lọc danh sách các thẻ hay quên (Weak / Leech cards) có lapseCount >= minLapses
+ * trên toàn bộ học phần (hỗ trợ cả bộ thư viện tùy chọn), sắp xếp từ khó nhớ nhất trước.
+ */
+export function getWeakCards(sets = [], minLapses = 2, options = {}) {
+  const threshold = Number.isFinite(minLapses) ? Math.max(1, Math.trunc(minLapses)) : 2;
+  const weakCards = [];
+
+  if (Array.isArray(sets)) {
+    for (const s of sets) {
+      if (!s || !Array.isArray(s.cards)) continue;
+      for (const card of s.cards) {
+        if (!card) continue;
+        const lapses = Number(card?.srs?.lapseCount) || 0;
+        if (lapses >= threshold) {
+          weakCards.push({
+            ...card,
+            setId: s.id,
+            setTitle: s.title,
+            originSetId: card.originSetId ?? s.id,
+            originSetTitle: card.originSetTitle ?? s.title,
+            originBadge: card.originBadge || '[Cá nhân]',
+          });
+        }
+      }
+    }
+  }
+
+  const enrolledLibrarySets = Array.isArray(options?.enrolledLibrarySets) ? options.enrolledLibrarySets : [];
+  if (enrolledLibrarySets.length > 0) {
+    const seenLibraryLemmas = new Set();
+    for (const libSet of enrolledLibrarySets) {
+      if (!libSet || !Array.isArray(libSet.cards)) continue;
+      for (const card of libSet.cards) {
+        if (!card) continue;
+        const lid = card.lemmaId || card.id;
+        if (!lid || seenLibraryLemmas.has(lid)) continue;
+        seenLibraryLemmas.add(lid);
+        const lapses = Number(card?.srs?.lapseCount) || 0;
+        if (lapses >= threshold) {
+          weakCards.push({
+            ...card,
+            id: card.id || `lib:${lid}`,
+            lemmaId: lid,
+            isLibraryCard: true,
+            setId: libSet.id,
+            setTitle: libSet.title,
+            originSetId: '__library__',
+            originSetTitle: libSet.title,
+            originBadge: '[Thư viện]',
+          });
+        }
+      }
+    }
+  }
+
+  weakCards.sort((a, b) => {
+    const lapseDiff = (Number(b?.srs?.lapseCount) || 0) - (Number(a?.srs?.lapseCount) || 0);
+    if (lapseDiff !== 0) return lapseDiff;
+    const failedA = String(a?.srs?.lastFailedDate || '');
+    const failedB = String(b?.srs?.lastFailedDate || '');
+    if (failedA !== failedB) return failedB.localeCompare(failedA);
+    return String(a?.id || '').localeCompare(String(b?.id || ''));
+  });
+
+  return weakCards;
+}
+
+/**
+ * Chọn tối đa `limit` thẻ ưu tiên nhất cho phiên Ôn nhanh 2 phút (Micro-Sprint):
+ * ưu tiên thẻ quá hạn lâu nhất và thẻ có lapseCount cao nhất, sau đó đến thẻ ôn hạn và thẻ mới.
+ */
+export function buildMicroSprintCards(cards = [], limit = 10, todayStr = getTodayDateString()) {
+  if (!Array.isArray(cards) || cards.length === 0) return [];
+  const cap = Number.isFinite(limit) ? Math.max(0, Math.trunc(limit)) : 10;
+  if (cap === 0) return [];
+
+  const todayTime = parseDate(todayStr).getTime();
+  const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+  const scored = cards.filter(Boolean).map((card, index) => {
+    const isNew = isCardNew(card);
+    const isDue = isCardDue(card, todayStr);
+    const lapses = Number(card?.srs?.lapseCount) || 0;
+    let overdueDays = 0;
+    if (!isNew && card?.srs?.dueDate && card.srs.dueDate < todayStr) {
+      const dueTime = parseDate(card.srs.dueDate).getTime();
+      overdueDays = Math.max(0, Math.floor((todayTime - dueTime) / ONE_DAY_MS));
+    }
+    const stage = Number(card?.srs?.stage) || 0;
+    const dueTier = !isNew && isDue ? 2 : isDue ? 1 : 0;
+    // Priority combines overdue urgency + lapse struggle + due readiness
+    const priority = overdueDays * 10 + lapses * 25 + dueTier * 15 - stage;
+    return { card, index, overdueDays, lapses, dueTier, priority };
+  });
+
+  scored.sort((a, b) => {
+    if (b.priority !== a.priority) return b.priority - a.priority;
+    if (b.overdueDays !== a.overdueDays) return b.overdueDays - a.overdueDays;
+    if (b.lapses !== a.lapses) return b.lapses - a.lapses;
+    return a.index - b.index;
+  });
+
+  return scored.slice(0, cap).map((entry) => entry.card);
 }

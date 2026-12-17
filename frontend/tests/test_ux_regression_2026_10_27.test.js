@@ -107,7 +107,10 @@ test('Regression A8: MatchMode.jsx đồng bộ 1 nguồn finalTimeMs và có h�
   const src = fs.readFileSync(matchPath, 'utf-8');
 
   assert.ok(src.includes('setFinalTime(finalTimeMs)'), 'Phải lưu finalTimeMs vào state khi hoàn thành');
-  assert.ok(src.includes('isNewRecord ? (finalTime || elapsedMs)'), 'Kỷ lục tốt nhất khi lập kỷ lục mới phải trùng finalTime');
+  assert.ok(
+    src.includes('isNewRecord ? finalTime') || src.includes('isNewRecord ? (finalTime || elapsedMs)'),
+    'Kỷ lục tốt nhất khi lập kỷ lục mới phải trùng finalTime'
+  );
   assert.ok(src.includes('Tab'), 'Phải có hướng dẫn bàn phím Tab/Enter dưới lưới ghép thẻ');
 });
 

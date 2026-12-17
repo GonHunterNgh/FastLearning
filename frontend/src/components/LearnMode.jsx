@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { buildEditedCardPatch } from '../services/cardMeaningResolver';
-import confetti from 'canvas-confetti';
 import {
   Volume2,
   RotateCw,
@@ -142,14 +141,16 @@ function LearnMode({
     onUpdateSets,
     onSaveRecentLearned,
     onFinish: () => {
-      try {
-        confetti({
-          particleCount: 80,
-          spread: 80,
-          ticks: 60,
-          origin: { y: 0.6 },
-        });
-      } catch (e) {}
+      import('canvas-confetti')
+        .then(({ default: confetti }) => {
+          confetti({
+            particleCount: 80,
+            spread: 80,
+            ticks: 60,
+            origin: { y: 0.6 },
+          });
+        })
+        .catch(() => {});
     },
   });
 
@@ -216,8 +217,55 @@ function LearnMode({
   const cardInnerRef = useRef(null);
   const dragOffsetRef = useRef(0);
   const ratingLockRef = useRef(false);
+  const ratingLockTimerRef = useRef(null);
+  const swipeTimerRef = useRef(null);
+  const springBackTimerRef = useRef(null);
+  const touchResetTimerRef = useRef(null);
+  const feedbackReplayTimerRef = useRef(null);
+  const isMountedRef = useRef(true);
   const isFlippedRef = useRef(isFlipped);
   isFlippedRef.current = isFlipped;
+
+  const clearGestureTimers = useCallback(() => {
+    if (swipeTimerRef.current) {
+      clearTimeout(swipeTimerRef.current);
+      swipeTimerRef.current = null;
+    }
+    if (springBackTimerRef.current) {
+      clearTimeout(springBackTimerRef.current);
+      springBackTimerRef.current = null;
+    }
+    if (touchResetTimerRef.current) {
+      clearTimeout(touchResetTimerRef.current);
+      touchResetTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      clearGestureTimers();
+      if (ratingLockTimerRef.current) {
+        clearTimeout(ratingLockTimerRef.current);
+        ratingLockTimerRef.current = null;
+      }
+      if (feedbackReplayTimerRef.current) {
+        clearTimeout(feedbackReplayTimerRef.current);
+        feedbackReplayTimerRef.current = null;
+      }
+    };
+  }, [clearGestureTimers]);
+
+  const handleToggleDirection = useCallback(() => {
+    setPendingDirection((prev) => {
+      const next = prev === 'definition' ? 'term' : 'definition';
+      if (!isFlippedRef.current) {
+        setActiveDirection(next);
+      }
+      return next;
+    });
+  }, []);
   useEffect(() => {
     if (!isFlipped) {
       setActiveDirection(pendingDirection);
@@ -464,8 +512,10 @@ function LearnMode({
           if (submitted && (autoPlay || feedbackType === 'pronunciation')) {
             const word = parsedFront?.cleanWord || currentCard.term;
             if (word) {
-              setTimeout(() => {
-                handleSpeak(word);
+              if (feedbackReplayTimerRef.current) clearTimeout(feedbackReplayTimerRef.current);
+              feedbackReplayTimerRef.current = setTimeout(() => {
+                feedbackReplayTimerRef.current = null;
+                if (isMountedRef.current) handleSpeak(word);
               }, 250);
             }
           }
@@ -606,7 +656,7 @@ function LearnMode({
 
   useModalGuards(Boolean(editingCard), () => setEditingCard(null));
 
-  const handleStartEditCard = () => {
+  const handleStartEditCard = useCallback(() => {
     if (!currentCard) return;
     const parsed = parseCardTerm(currentCard.term);
     setEditWord(parsed.cleanWord || currentCard.term);
@@ -616,7 +666,7 @@ function LearnMode({
     setEditExample(currentCard.example || parsed.exampleText || '');
     setEditExampleVi(currentCard.example_vi || '');
     setEditingCard(currentCard);
-  };
+  }, [currentCard]);
 
   const handleSaveEditCard = (e) => {
     e.preventDefault();
@@ -715,7 +765,9 @@ function LearnMode({
       try {
         handleRate(isKnown);
       } finally {
-        setTimeout(() => {
+        if (ratingLockTimerRef.current) clearTimeout(ratingLockTimerRef.current);
+        ratingLockTimerRef.current = setTimeout(() => {
+          ratingLockTimerRef.current = null;
           ratingLockRef.current = false;
         }, 600);
       }
@@ -739,15 +791,19 @@ function LearnMode({
   const touchMovedRef = useRef(false);
   const cardPerspectiveBoxRef = useRef(null);
 
-  const handleTouchStart = (e) => {
+  const handleTouchStart = useCallback((e) => {
     if (e.touches && e.touches.length === 1) {
+      clearGestureTimers();
+      if (cardInnerRef.current) {
+        cardInnerRef.current.style.transition = '';
+      }
       touchStartXRef.current = e.touches[0].clientX;
       touchStartYRef.current = e.touches[0].clientY;
       touchDirectionRef.current = null;
       touchMovedRef.current = false;
       setIsDragging(true);
     }
-  };
+  }, [clearGestureTimers]);
 
   // Bind non-passive touchmove directly to DOM element for fluid directional locking
   useEffect(() => {
@@ -802,7 +858,7 @@ function LearnMode({
     return () => el.removeEventListener('touchmove', onNativeTouchMove);
   }, [reviewQueue.length]);
 
-  const handleTouchEnd = () => {
+  const handleTouchEnd = useCallback(() => {
     if (touchStartXRef.current === null) return;
     setIsDragging(false);
 
@@ -810,13 +866,17 @@ function LearnMode({
     const threshold = 65; // px threshold for swipe
     const currentDrag = dragOffsetRef.current;
 
+    clearGestureTimers();
+
     if (isHorizontalSwipe && currentDrag > threshold) {
       // Swiped Right -> THUỘC (Know)
       setSwipeDirection('right');
       if (cardInnerRef.current) {
         cardInnerRef.current.style.transform = '';
       }
-      setTimeout(() => {
+      swipeTimerRef.current = setTimeout(() => {
+        swipeTimerRef.current = null;
+        if (!isMountedRef.current) return;
         attemptRate(true);
         dragOffsetRef.current = 0;
         setSwipeDirection(null);
@@ -832,7 +892,9 @@ function LearnMode({
       if (cardInnerRef.current) {
         cardInnerRef.current.style.transform = '';
       }
-      setTimeout(() => {
+      swipeTimerRef.current = setTimeout(() => {
+        swipeTimerRef.current = null;
+        if (!isMountedRef.current) return;
         attemptRate(false);
         dragOffsetRef.current = 0;
         setSwipeDirection(null);
@@ -852,13 +914,15 @@ function LearnMode({
         cardInnerRef.current.style.transition = 'transform 0.3s cubic-bezier(0.2, 0, 0, 1)';
         cardInnerRef.current.style.transform = isFlippedRef.current ? 'rotateY(180deg)' : 'translateX(0px) rotate(0deg)';
         cardInnerRef.current.classList.remove('swipe-tint-right', 'swipe-tint-left');
-        setTimeout(() => {
+        springBackTimerRef.current = setTimeout(() => {
+          springBackTimerRef.current = null;
           if (cardInnerRef.current) {
             cardInnerRef.current.style.transition = '';
             cardInnerRef.current.style.transform = '';
           }
         }, 300);
-        setTimeout(() => {
+        touchResetTimerRef.current = setTimeout(() => {
+          touchResetTimerRef.current = null;
           touchMovedRef.current = false;
           touchDirectionRef.current = null;
         }, 60);
@@ -875,9 +939,9 @@ function LearnMode({
 
     touchStartXRef.current = null;
     touchStartYRef.current = null;
-  };
+  }, [attemptRate, clearGestureTimers]);
 
-  const handleCardClick = (e) => {
+  const handleCardClick = useCallback((e) => {
     // If click happened on any interactive button or control, NEVER flip the card
     if (e && e.target && e.target.closest('button, .btn, input, textarea, select, a, [role="button"]')) {
       return;
@@ -886,7 +950,7 @@ function LearnMode({
     if (!touchMovedRef.current) {
       handleFlip();
     }
-  };
+  }, [handleFlip]);
 
   // Keyboard navigation: giữ listener ổn định qua ref, không unbind/rebind mỗi lần lật thẻ
   const keydownStateRef = useRef({});
@@ -1321,13 +1385,7 @@ function LearnMode({
             isFlipped={isFlipped}
             isDefinitionFirst={isDefinitionFirst}
             pendingDirection={pendingDirection}
-            onToggleDirection={() => {
-              const next = pendingDirection === 'definition' ? 'term' : 'definition';
-              setPendingDirection(next);
-              if (!isFlipped) {
-                setActiveDirection(next);
-              }
-            }}
+            onToggleDirection={handleToggleDirection}
             onFlipCard={handleFlip}
             examplePlacement={examplePlacement}
             cardPerspectiveBoxRef={cardPerspectiveBoxRef}

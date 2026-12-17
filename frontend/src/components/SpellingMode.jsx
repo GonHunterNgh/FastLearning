@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import confetti from 'canvas-confetti';
 import {
   Volume2,
   ArrowLeft,
@@ -13,7 +12,8 @@ import {
 } from 'lucide-react';
 import { parseCardTerm, parseDefinitionContent, resolvePos, sanitizeDisplayIpa } from '../services/termParser';
 import { resolveCardMeanings } from '../services/cardMeaningResolver';
-import { playAudio, fetchBatchPhonetics } from '../services/api';
+import { playAudio, stopAudio, fetchBatchPhonetics } from '../services/api';
+import { getWeakCards } from '../services/srsEngine';
 import { getSpellingProgress, saveSpellingProgress, clearSpellingProgress } from '../services/storage';
 import { recordStudyActivity } from '../services/streakService';
 import { recordDailyActivity } from '../services/analyticsEngine';
@@ -38,8 +38,20 @@ export default function SpellingMode({
 }) {
   const [selectedDeckSource, setSelectedDeckSource] = useState('current');
 
+  const weakDeckCards = useMemo(() => {
+    const sourceSets = Array.isArray(sets) && sets.length > 0 ? sets : (set ? [set] : []);
+    return getWeakCards(sourceSets);
+  }, [sets, set]);
+
   // Compute effective deck based on user choice
   const effectiveDeck = useMemo(() => {
+    if (selectedDeckSource === 'weak' && weakDeckCards.length >= 1) {
+      return {
+        id: 'weak',
+        title: 'Từ hay quên',
+        cards: weakDeckCards,
+      };
+    }
     if (selectedDeckSource === 'recent' && recentLearnedCards.length >= 1) {
       return {
         id: 'recent',
@@ -47,14 +59,14 @@ export default function SpellingMode({
         cards: recentLearnedCards,
       };
     }
-    if (selectedDeckSource !== 'current' && selectedDeckSource !== 'recent') {
+    if (selectedDeckSource !== 'current' && selectedDeckSource !== 'recent' && selectedDeckSource !== 'weak') {
       const target = sets.find((s) => s.id === selectedDeckSource);
       if (target && Array.isArray(target.cards)) {
         return target;
       }
     }
     return set || { id: 'default', title: 'Học phần', cards: [] };
-  }, [selectedDeckSource, recentLearnedCards, sets, set]);
+  }, [selectedDeckSource, weakDeckCards, recentLearnedCards, sets, set]);
 
   const effectiveCards = effectiveDeck?.cards || [];
 
@@ -109,6 +121,8 @@ export default function SpellingMode({
   // Sync queue when deck identity changes (string key — không reset theo object identity)
   const inputRef = useRef(null);
   const advanceTimerRef = useRef(null);
+  const focusTimerRef = useRef(null);
+  const requeuedSlotRef = useRef(null);
   const evalStateRef = useRef('answering');
   const advancedForRef = useRef(null);
   const hasMountedRef = useRef(false);
@@ -160,6 +174,7 @@ export default function SpellingMode({
     setIsFinished(false);
     evalStateRef.current = 'answering';
     advancedForRef.current = null;
+    requeuedSlotRef.current = null;
   }, [deckKey, effectiveDeck?.id, effectiveCards]);
 
   // Persist spelling session progress whenever queue/index/stats change (guarded by hasMountedRef against mount race)
@@ -205,7 +220,13 @@ export default function SpellingMode({
     return () => {
       if (advanceTimerRef.current) {
         clearTimeout(advanceTimerRef.current);
+        advanceTimerRef.current = null;
       }
+      if (focusTimerRef.current) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
+      stopAudio();
     };
   }, []);
 
@@ -287,13 +308,24 @@ export default function SpellingMode({
       evalStateRef.current = 'answering';
       setDiffTokens([]);
       setShowAnswer(false);
+      requeuedSlotRef.current = null;
 
       handleSpeak(targetWord);
 
-      setTimeout(() => {
+      if (focusTimerRef.current) {
+        clearTimeout(focusTimerRef.current);
+      }
+      focusTimerRef.current = setTimeout(() => {
+        focusTimerRef.current = null;
         if (inputRef.current) inputRef.current.focus();
       }, 100);
     }
+    return () => {
+      if (focusTimerRef.current) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
+    };
   }, [currentIndex, currentCard?.id, targetWord, isFinished, handleSpeak]);
 
   // Advance to next card (idempotent: 1 thẻ chỉ được advance 1 lần)
@@ -317,14 +349,16 @@ export default function SpellingMode({
       if (effectiveDeck?.id) {
         clearSpellingProgress(effectiveDeck.id);
       }
-      try {
-        confetti({
-          particleCount: 80,
-          spread: 80,
-          ticks: 60,
-          origin: { y: 0.6 },
-        });
-      } catch (e) {}
+      import('canvas-confetti')
+        .then(({ default: confetti }) => {
+          confetti({
+            particleCount: 80,
+            spread: 80,
+            ticks: 60,
+            origin: { y: 0.6 },
+          });
+        })
+        .catch(() => {});
       setIsFinished(true);
     }
   }, [currentIndex, queue.length, currentCard?.id, effectiveDeck?.id]);
@@ -375,12 +409,16 @@ export default function SpellingMode({
         evalStateRef.current = 'wrong';
         setShowAnswer(false);
 
-        // Re-queue this card for reinforcement — sai là bắt lặp lại tới khi
-        // đúng 1 phát; còn đúng 1 mình nó thì thôi (khỏi loop vô tận).
-        setQueue((prevQueue) => (prevQueue.length > 1 ? [...prevQueue, currentCard] : prevQueue));
+        // Re-queue this card for reinforcement at most ONCE per (currentIndex, cardId) slot
+        // so retyping after a wrong answer never appends duplicate copies.
+        const slotKey = `${currentIndex}:${currentCard.id}`;
+        if (requeuedSlotRef.current !== slotKey) {
+          requeuedSlotRef.current = slotKey;
+          setQueue((prevQueue) => (prevQueue.length > 1 ? [...prevQueue, currentCard] : prevQueue));
+        }
       }
     },
-    [currentCard, targetWord, userInput, hintLevel, attemptedFirstTimeSet, handleAdvance]
+    [currentCard, currentIndex, targetWord, userInput, hintLevel, attemptedFirstTimeSet, handleAdvance]
   );
 
   // Hint button: reveals next character
@@ -438,6 +476,7 @@ export default function SpellingMode({
     }
     evalStateRef.current = 'answering';
     advancedForRef.current = null;
+    requeuedSlotRef.current = null;
     setQueue([...effectiveCards]);
     setInitialTotal(effectiveCards.length);
     setCurrentIndex(0);

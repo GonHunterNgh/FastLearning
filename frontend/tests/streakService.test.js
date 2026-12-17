@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { todayVN, yesterdayVN, getStreakData, recordStudyActivity } from '../src/services/streakService.js';
+import {
+  todayVN,
+  yesterdayVN,
+  getStreakData,
+  getStreakInfo,
+  recordStudyActivity,
+  hydrateStreakFromServer,
+} from '../src/services/streakService.js';
 
 test('TDD: todayVN and yesterdayVN format as YYYY-MM-DD in GMT+7', () => {
   const today = todayVN();
@@ -59,4 +66,91 @@ test('TDD: streak progression using simulatedDate across multiple consecutive da
   const d4 = recordStudyActivity(5, 'u_sim', '2026-10-04');
   assert.equal(d4.currentStreak, 1);
   assert.equal(d4.bestStreak, 2, 'Best streak remains 2');
+});
+
+test('Feature 2: Streak Freeze auto-earns 1 per 7-day streak (cap 2), saves 1 missed day, and resets on 2 missed days', () => {
+  const mockStorage = {};
+  globalThis.localStorage = {
+    getItem: (k) => mockStorage[k] || null,
+    setItem: (k, v) => { mockStorage[k] = String(v); },
+    removeItem: (k) => { delete mockStorage[k]; },
+  };
+
+  // Study 7 consecutive days: 2026-10-01 .. 2026-10-07
+  for (let day = 1; day <= 7; day++) {
+    const dateStr = `2026-10-${String(day).padStart(2, '0')}`;
+    recordStudyActivity(5, 'u_freeze', dateStr);
+  }
+  const day7Info = getStreakInfo('u_freeze', '2026-10-07');
+  assert.equal(day7Info.currentStreak, 7);
+  assert.equal(day7Info.longestStreak, 7);
+  assert.equal(day7Info.freezesAvailable, 1, 'Day 7 earns 1 Streak Freeze');
+  assert.equal(day7Info.freezeUsedToday, false);
+  assert.equal(day7Info.dailyCount, 5);
+  assert.equal(day7Info.dailyGoal, 20);
+  assert.equal(day7Info.goalProgress, 25);
+  assert.equal(day7Info.isDoneToday, false);
+
+  // Studying again on Day 7 must NOT double-earn a freeze
+  recordStudyActivity(15, 'u_freeze', '2026-10-07');
+  const day7After = getStreakInfo('u_freeze', '2026-10-07');
+  assert.equal(day7After.freezesAvailable, 1);
+  assert.equal(day7After.dailyCount, 20);
+  assert.equal(day7After.goalProgress, 100);
+  assert.equal(day7After.isDoneToday, true);
+
+  // Study days 8..21 -> Day 14 earns 2nd freeze, Day 21 caps at 2
+  for (let day = 8; day <= 21; day++) {
+    const dateStr = `2026-10-${String(day).padStart(2, '0')}`;
+    recordStudyActivity(5, 'u_freeze', dateStr);
+  }
+  assert.equal(getStreakInfo('u_freeze', '2026-10-21').freezesAvailable, 2, 'Freezes cap at 2');
+
+  // Miss 1 day (skip 2026-10-22), return on 2026-10-23 -> freeze auto-saves streak!
+  const beforeStudyOn23 = getStreakInfo('u_freeze', '2026-10-23');
+  assert.equal(beforeStudyOn23.currentStreak, 21, 'Streak preserved before studying on return day');
+  assert.equal(beforeStudyOn23.freezesAvailable, 1, '1 freeze reserved for missed day');
+  assert.equal(beforeStudyOn23.freezeUsedToday, true);
+
+  const on23 = recordStudyActivity(4, 'u_freeze', '2026-10-23');
+  assert.equal(on23.currentStreak, 22, 'Streak continues to 22 instead of resetting');
+  assert.equal(on23.freezesAvailable, 1);
+  assert.equal(on23.freezeUsedToday, true);
+
+  // Next day (2026-10-24), freezeUsedToday clears
+  assert.equal(getStreakInfo('u_freeze', '2026-10-24').freezeUsedToday, false);
+
+  // Miss 2 full days (skip 24 & 25), check on 2026-10-26 -> streak resets to 0
+  const missedTwo = getStreakInfo('u_freeze', '2026-10-26');
+  assert.equal(missedTwo.currentStreak, 0, 'Missing 2+ days resets streak');
+  assert.equal(missedTwo.longestStreak, 22, 'Longest streak preserved');
+});
+
+test('Feature 2: hydrateStreakFromServer merges cross-device streak conservatively', () => {
+  const mockStorage = {};
+  globalThis.localStorage = {
+    getItem: (k) => mockStorage[k] || null,
+    setItem: (k, v) => { mockStorage[k] = String(v); },
+    removeItem: (k) => { delete mockStorage[k]; },
+  };
+
+  recordStudyActivity(12, 'u_sync', '2026-10-10');
+  const hydrated = hydrateStreakFromServer(
+    {
+      current_streak: 9,
+      longest_streak: 15,
+      freezes_available: 1,
+      cards_studied_today: 8,
+      daily_goal: 25,
+      last_study_date: '2026-10-10',
+    },
+    'u_sync',
+    '2026-10-10'
+  );
+  assert.equal(hydrated.currentStreak, 9);
+  assert.equal(hydrated.longestStreak, 15);
+  assert.equal(hydrated.freezesAvailable, 1);
+  assert.equal(hydrated.dailyCount, 12, 'Preserves higher local daily count');
+  assert.equal(hydrated.dailyGoal, 25);
+  assert.equal(hydrated.goalProgress, 48);
 });

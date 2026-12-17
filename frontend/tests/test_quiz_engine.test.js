@@ -5,6 +5,8 @@ import {
   checkAnswer,
   evaluateQuizResults,
   explainWrongAnswer,
+  getAvailableQuizTypes,
+  parseWordFamilyEntry,
 } from '../src/services/quizEngine.js';
 
 const mockCards = [
@@ -388,6 +390,125 @@ test('Phase 4: fill_blank masks irregular inflected forms via highlightExample a
   }
   const qGo = quiz.find((q) => q.card.id === 'irr1');
   assert.equal(qGo.hintVi, 'Cô ấy đã đi London tuần trước.');
+});
+
+test('Feature 3: collocation_cloze masks target word in collocation, uses smart distractors, and explains full collocation', () => {
+  const richDeck = [
+    {
+      id: 'r1',
+      term: 'abandon (v)',
+      pos: 'v',
+      shortMeaningVi: 'từ bỏ',
+      collocations: ['abandon hope', 'abandon a plan'],
+      wordFamily: ['abandoned (adj.)', 'abandonment (n.)'],
+    },
+    {
+      id: 'r2',
+      term: 'acquire (v)',
+      pos: 'v',
+      shortMeaningVi: 'đạt được',
+      collocations: ['acquire skills', 'acquire knowledge'],
+      wordFamily: ['acquisition (n.)'],
+    },
+    {
+      id: 'r3',
+      term: 'ability (n)',
+      pos: 'n',
+      shortMeaningVi: 'khả năng',
+      collocations: ['natural ability', 'develop an ability'],
+      wordFamily: ['able (adj.)', 'unable (adj.)', 'inability (n.)'],
+    },
+    {
+      id: 'r4',
+      term: 'adapt (v)',
+      pos: 'v',
+      shortMeaningVi: 'thích nghi',
+      collocations: ['adapt to change'],
+      wordFamily: ['adaptation (n.)', 'adaptable (adj.)'],
+    },
+  ];
+
+  const avail = getAvailableQuizTypes(richDeck);
+  assert.equal(avail.hasCollocationCloze, true);
+  assert.equal(avail.hasWordFamily, true);
+  assert.equal(avail.collocationCount, 4);
+  assert.equal(avail.wordFamilyCount, 4);
+
+  const colQuiz = generateQuiz(richDeck, { count: 4, includeTypes: ['collocation_cloze'] });
+  assert.equal(colQuiz.length, 4);
+  for (const q of colQuiz) {
+    assert.equal(q.type, 'collocation_cloze');
+    assert.ok(q.prompt.includes('_____'), `Expected _____ mask in collocation prompt, got: ${q.prompt}`);
+    assert.equal(q.options.length, 4);
+    assert.equal(new Set(q.options.map((o) => o.text)).size, 4);
+    assert.equal(q.options.filter((o) => o.isCorrect).length, 1);
+    assert.equal(checkAnswer(q, q.correctAnswer).isCorrect, true);
+
+    const wrongOpt = q.options.find((o) => !o.isCorrect);
+    const info = explainWrongAnswer(q, wrongOpt.text, richDeck);
+    assert.ok(info.tfNote.includes(q.collocation), 'Wrong explanation must reveal full collocation');
+  }
+});
+
+test('Feature 3: word_family drills parse POS labels, select non-family distractors, and auto-join mixed quiz', () => {
+  const parsed = parseWordFamilyEntry('abandonment (n.)');
+  assert.equal(parsed.word, 'abandonment');
+  assert.equal(parsed.posTag, 'n');
+  assert.equal(parsed.posLabel, 'Danh từ (n)');
+
+  const richDeck = [
+    {
+      id: 'w1',
+      term: 'abandon (v)',
+      pos: 'v',
+      shortMeaningVi: 'từ bỏ',
+      collocations: ['abandon hope'],
+      wordFamily: ['abandoned (adj.)', 'abandonment (n.)'],
+    },
+    {
+      id: 'w2',
+      term: 'ability (n)',
+      pos: 'n',
+      shortMeaningVi: 'khả năng',
+      collocations: ['natural ability'],
+      wordFamily: ['able (adj.)', 'inability (n.)'],
+    },
+    {
+      id: 'w3',
+      term: 'adapt (v)',
+      pos: 'v',
+      shortMeaningVi: 'thích nghi',
+      collocations: ['adapt quickly'],
+      wordFamily: ['adaptation (n.)', 'adaptable (adj.)'],
+    },
+    {
+      id: 'w4',
+      term: 'evaluate (v)',
+      pos: 'v',
+      shortMeaningVi: 'đánh giá',
+      collocations: ['evaluate results'],
+      wordFamily: ['evaluation (n.)'],
+    },
+  ];
+
+  const wfQuiz = generateQuiz(richDeck, { count: 4, includeTypes: ['word_family'] });
+  assert.equal(wfQuiz.length, 4);
+  for (const q of wfQuiz) {
+    assert.equal(q.type, 'word_family');
+    assert.equal(q.options.length, 4);
+    assert.equal(new Set(q.options.map((o) => o.text.toLowerCase())).size, 4);
+    assert.equal(q.options.filter((o) => o.isCorrect).length, 1);
+    assert.equal(checkAnswer(q, q.correctAnswer).isCorrect, true);
+    const wrongOpt = q.options.find((o) => !o.isCorrect);
+    const info = explainWrongAnswer(q, wrongOpt.text, richDeck);
+    assert.ok(info.tfNote.includes(q.headword));
+  }
+
+  // Default Mixed Quiz automatically includes collocation_cloze and word_family when cards support them
+  const mixed = generateQuiz(richDeck, { count: 10 });
+  const typesSeen = new Set(mixed.map((q) => q.type));
+  assert.ok(typesSeen.has('collocation_cloze'), 'Mixed quiz must auto-include collocation_cloze');
+  assert.ok(typesSeen.has('word_family'), 'Mixed quiz must auto-include word_family');
 });
 
 

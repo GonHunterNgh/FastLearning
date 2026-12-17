@@ -503,8 +503,10 @@ export class StudySession {
           targetClientOpId: snapshot.clientOpId,
         }).catch(() => {});
       }
-    } else if (snapshot.previousSRS) {
-      this.updateSRS({ id: snapshot.cardId, originSetId: snapshot.originSetId }, snapshot.previousSRS);
+    } else {
+      const restoredPersonalSrs =
+        snapshot.previousSRS || initCardSRS({ id: snapshot.cardId }, this.todayStr).srs;
+      this.updateSRS({ id: snapshot.cardId, originSetId: snapshot.originSetId }, restoredPersonalSrs);
     }
 
     if (this.onSaveRecentLearned) {
@@ -566,7 +568,12 @@ export class StudySession {
   }
 
   shuffle() {
-    this.activeQueue = [...this.activeQueue].sort(() => Math.random() - 0.5);
+    const arr = [...this.activeQueue];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    this.activeQueue = arr;
     this.isFlipped = false;
     this.notify();
   }
@@ -618,9 +625,10 @@ export class StudySession {
       this.notify();
       return;
     }
-    const cardMap = new Map(liveCards.map((c) => [this.cardKey(c), c]));
+    const normalizedLiveCards = liveCards.map((c) => initCardSRS(c, this.todayStr));
+    const cardMap = new Map(normalizedLiveCards.map((c) => [this.cardKey(c), c]));
     const knownIds = new Set(this.allCards.map((c) => this.cardKey(c)));
-    const newCards = liveCards.filter((c) => !knownIds.has(this.cardKey(c)));
+    const newCards = normalizedLiveCards.filter((c) => !knownIds.has(this.cardKey(c)));
 
     this.activeQueue = this.activeQueue
       .filter((c) => cardMap.has(this.cardKey(c)))
@@ -628,13 +636,12 @@ export class StudySession {
 
     if (newCards.length > 0) {
       const initializedNew = newCards
-        .map((c) => initCardSRS(c, this.todayStr))
         .filter((c) => matchesStudyScope(c, this.scope, this.todayStr, this));
       if (initializedNew.length > 0) {
         this.activeQueue = [...this.activeQueue, ...initializedNew];
       }
     }
-    this.allCards = liveCards.map((c) => initCardSRS(c, this.todayStr));
+    this.allCards = normalizedLiveCards;
     this.totalCards = this.activeQueue.length + this.learnedIds.size;
     this.notify();
   }
@@ -768,32 +775,32 @@ export function useStudySession(arg1, arg2) {
     (options.set?.cards && options.set.cards.length > 0)
   );
 
-  const prevSetIdRef = useRef(currentSetId);
-  const prevScopeRef = useRef(currentScope);
-  const prevOwnerRef = useRef(currentOwner);
-  const prevDateRef = useRef(currentDate);
-  const hasInitializedDeckRef = useRef(hasCards);
-
-  const isNewSet = currentSetId !== prevSetIdRef.current;
-  const isNewScope = currentScope !== prevScopeRef.current;
-  const isFirstCardLoad = !hasInitializedDeckRef.current && hasCards;
+  const prevMeta = sessionRef.current?._initMeta;
+  const isNewSet = !prevMeta || currentSetId !== prevMeta.setId;
+  const isNewScope = !prevMeta || currentScope !== prevMeta.scope;
+  const isNewOwner = !prevMeta || currentOwner !== prevMeta.owner;
+  const isNewDate = !prevMeta || currentDate !== prevMeta.date;
+  const isFirstCardLoad = Boolean(
+    sessionRef.current && !prevMeta?.hadCards && hasCards
+  );
 
   if (
     !sessionRef.current ||
     isNewSet ||
     isNewScope ||
-    currentOwner !== prevOwnerRef.current ||
-    currentDate !== prevDateRef.current ||
+    isNewOwner ||
+    isNewDate ||
     isFirstCardLoad
   ) {
-    if (hasCards) {
-      hasInitializedDeckRef.current = true;
-    }
-    sessionRef.current = new StudySession(options);
-    prevSetIdRef.current = currentSetId;
-    prevScopeRef.current = currentScope;
-    prevOwnerRef.current = currentOwner;
-    prevDateRef.current = currentDate;
+    const nextSession = new StudySession(options);
+    nextSession._initMeta = {
+      setId: currentSetId,
+      scope: currentScope,
+      owner: currentOwner,
+      date: currentDate,
+      hadCards: hasCards,
+    };
+    sessionRef.current = nextSession;
   } else {
     sessionRef.current.options = options;
     sessionRef.current.dailyNewLimit = options.dailyNewLimit ?? 20;
@@ -806,9 +813,11 @@ export function useStudySession(arg1, arg2) {
     sessionRef.current.todayStr = options.todayStr || getTodayDateString();
   }
 
-  // L2: Luôn subscribe reactive theo đúng chu kỳ tạo session (đổi bộ thẻ, đổi scope, load thẻ lần đầu) kèm cleanup
+  // L2: Subscribe directly to the active sessionRef.current instance so React 19 StrictMode
+  // double-renders never drop subscriptions when cards load asynchronously.
+  const activeSession = sessionRef.current;
   useEffect(() => {
-    const session = sessionRef.current;
+    const session = activeSession;
     if (!session) return;
     const unsubscribe = session.subscribe(() => {
       setTick((t) => t + 1);
@@ -816,7 +825,7 @@ export function useStudySession(arg1, arg2) {
     return () => {
       if (typeof unsubscribe === 'function') unsubscribe();
     };
-  }, [currentSetId, currentScope, currentOwner, currentDate, isFirstCardLoad]);
+  }, [activeSession]);
 
   useEffect(() => {
     if (sessionRef.current && (options.cards || options.set?.cards)) {

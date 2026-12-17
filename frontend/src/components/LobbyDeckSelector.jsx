@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Sparkles } from 'lucide-react';
+import { getWeakCards } from '../services/srsEngine';
 
 export default function LobbyDeckSelector({
   id = 'lobby-deck-select',
@@ -9,6 +10,7 @@ export default function LobbyDeckSelector({
   set,
   sets = [],
   recentLearnedCards = [],
+  weakCards = null,
   minCards = 2,
   onSelectSet,
   className = '',
@@ -16,11 +18,17 @@ export default function LobbyDeckSelector({
 }) {
   const currentCardCount = Array.isArray(set?.cards) ? set.cards.length : 0;
   const recentCount = Array.isArray(recentLearnedCards) ? recentLearnedCards.length : 0;
+  const computedWeakCards = useMemo(() => {
+    if (Array.isArray(weakCards)) return weakCards;
+    const sourceSets = Array.isArray(sets) && sets.length > 0 ? sets : (set ? [set] : []);
+    return getWeakCards(sourceSets);
+  }, [weakCards, sets, set]);
+  const weakCount = computedWeakCards.length;
 
   return (
     <div className={`lobby-deck-selector-box ${className}`} style={style}>
       <label className="lobby-deck-label" htmlFor={id}>
-        <Sparkles size={15} color="#4255ff" />
+        <Sparkles size={15} color="var(--accent-blue)" />
         <span>{label}</span>
       </label>
       <select
@@ -30,7 +38,7 @@ export default function LobbyDeckSelector({
         onChange={(e) => {
           const val = e.target.value;
           if (setSelectedDeckSource) setSelectedDeckSource(val);
-          if (val !== 'current' && val !== 'recent' && onSelectSet) {
+          if (val !== 'current' && val !== 'recent' && val !== 'weak' && onSelectSet) {
             onSelectSet(val);
           }
         }}
@@ -38,6 +46,11 @@ export default function LobbyDeckSelector({
         <option value="current">
           📁 Bộ hiện tại: {set?.title || 'Chưa chọn'} ({currentCardCount} từ)
         </option>
+        {weakCount >= minCards && (
+          <option value="weak">
+            🔥 Từ hay quên ({weakCount})
+          </option>
+        )}
         {recentCount >= minCards && (
           <option value="recent">
             ⭐ Các từ vừa học gần nhất ({recentCount} từ)
