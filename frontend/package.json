@@ -8,7 +8,7 @@
     "prebuild": "node scripts/decode-icons.mjs",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test 'tests/*.test.js'",
+    "test": "node --test tests/*.test.js",
     "test:release": "bash ../scripts/test_release.sh"
   },
   "dependencies": {
