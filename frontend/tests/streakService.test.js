@@ -154,3 +154,61 @@ test('Feature 2: hydrateStreakFromServer merges cross-device streak conservative
   assert.equal(hydrated.dailyGoal, 25);
   assert.equal(hydrated.goalProgress, 48);
 });
+
+test('Integration Wire 2: hydrateStreakFromServer derives dailyCount & lastStudyDate from /api/sync/stats/overview heatmap', () => {
+  const mockStorage = {};
+  globalThis.localStorage = {
+    getItem: (k) => mockStorage[k] || null,
+    setItem: (k, v) => { mockStorage[k] = String(v); },
+    removeItem: (k) => { delete mockStorage[k]; },
+  };
+
+  // Fresh device receives exact GET /api/sync/stats/overview?days=90 payload (studied yesterday, 0 today)
+  const fromYesterday = hydrateStreakFromServer(
+    {
+      days: 90,
+      heatmap: [
+        { date: '2026-12-16', count: 10 },
+        { date: '2026-12-17', count: 12 },
+        { date: '2026-12-18', count: 0 },
+      ],
+      currentStreak: 7,
+      longestStreak: 14,
+      totalStudied: 120,
+      totalMastered: 40,
+      dueCount: 8,
+    },
+    'u_fresh_device',
+    '2026-12-18'
+  );
+  assert.equal(fromYesterday.currentStreak, 7);
+  assert.equal(fromYesterday.longestStreak, 14);
+  assert.equal(fromYesterday.freezesAvailable, 1);
+  assert.equal(fromYesterday.dailyCount, 0);
+
+  // Studying today on fresh device must continue streak to 8 (not reset to 1)
+  const afterStudy = recordStudyActivity(3, 'u_fresh_device', '2026-12-18');
+  assert.equal(afterStudy.currentStreak, 8);
+  assert.equal(afterStudy.cardsStudiedToday, 3);
+
+  // Another fresh device where user already studied 14 cards today
+  const fromToday = hydrateStreakFromServer(
+    {
+      days: 90,
+      heatmap: [
+        { date: '2026-12-17', count: 9 },
+        { date: '2026-12-18', count: 14 },
+      ],
+      currentStreak: 6,
+      longestStreak: 10,
+      totalStudied: 80,
+      totalMastered: 20,
+      dueCount: 4,
+    },
+    'u_today_device',
+    '2026-12-18'
+  );
+  assert.equal(fromToday.currentStreak, 6);
+  assert.equal(fromToday.dailyCount, 14);
+  assert.equal(fromToday.goalProgress, 70);
+});

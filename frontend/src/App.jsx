@@ -38,7 +38,7 @@ import { kokoroClient } from './services/kokoroClient';
 import * as srsEngine from './services/srsEngine';
 import { getSRSStats, isCardDue, getDueCards, getDailyStudyPlan } from './services/srsEngine';
 import * as streakService from './services/streakService';
-import { getStreakData } from './services/streakService';
+import { getStreakData, hydrateStreakFromServer } from './services/streakService';
 import { toggleLemmaStar, clearLibraryUserCache, flushLemmaProgressQueue } from './services/libraryStore';
 import { assignSetToFolder, migrateAndEnsureFolders, DEFAULT_FOLDER_ID } from './services/exportFolderEngine';
 import { ArrowLeft, LogOut } from 'lucide-react';
@@ -745,9 +745,34 @@ export default function App() {
   }, [currentUser?.id, isHydrated, hydratedOwnerId]);
 
   // Đổi account (login/logout/register) → nạp lại streak của đúng account,
-  // tránh hiện chuỗi ngày học của người dùng trước trên cùng trình duyệt.
+  // đồng thời best-effort đồng bộ streak & freezes từ server overview (non-blocking, silent fail khi offline/chưa đăng nhập).
   useEffect(() => {
     setStreakData(getStreakData(currentUser?.id));
+    if (!currentUser?.id) return;
+    const token = getAuthToken();
+    if (!token) return;
+    if (typeof fetch !== 'function') return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+    let disposed = false;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    fetch('/api/sync/stats/overview?days=90', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+      ...(controller ? { signal: controller.signal } : {}),
+    })
+      .then((res) => (res && res.ok ? res.json() : null))
+      .then((overview) => {
+        if (disposed || !overview || typeof overview !== 'object') return;
+        hydrateStreakFromServer(overview, currentUser.id);
+        setStreakData(getStreakData(currentUser.id));
+      })
+      .catch(() => {});
+
+    return () => {
+      disposed = true;
+      controller?.abort?.();
+    };
   }, [currentUser?.id]);
 
   const handleToggleTheme = useCallback(() => {
@@ -1545,9 +1570,9 @@ export default function App() {
   }, []);
 
   // Smart audio prefetch: initialize sliding window for the active set
-  // (LearnMode tự nạp reviewQueue thực tế của chính nó; Match/Spelling/Quiz tự nạp deck của chính nó)
+  // (LearnMode tự nạp reviewQueue thực tế của chính nó; Match/Spelling/Quiz/Shadowing tự nạp deck của chính nó)
   useEffect(() => {
-    if (activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz' || activeMode === 'learn' || activeMode === 'due') return;
+    if (activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz' || activeMode === 'shadowing' || activeMode === 'learn' || activeMode === 'due') return;
     if (!activeSet || !Array.isArray(activeSet.cards) || activeSet.cards.length === 0) return;
     currentCardIndexRef.current = 0;
     audioPrefetchManager.setCards(activeSet.cards);
@@ -1555,7 +1580,7 @@ export default function App() {
 
   // Preload first 2 headwords of active set and top 2 recent sets for instant audio experience (Library mode only)
   useEffect(() => {
-    if (activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz' || activeMode === 'learn' || activeMode === 'due') {
+    if (activeMode === 'match' || activeMode === 'spelling' || activeMode === 'quiz' || activeMode === 'shadowing' || activeMode === 'learn' || activeMode === 'due') {
       return;
     }
     if (!Array.isArray(sets) || sets.length === 0) return;
@@ -1713,8 +1738,8 @@ export default function App() {
     }
   }, [activeMode]);
 
-  // Điều phối thời điểm hiển thị thẻ cài đặt PWA: hiển thị khi vào app, ẩn khi đang chơi mini-game (quiz/match/spelling) hoặc có modal đang mở
-  const isGameModeActive = activeMode === 'match' || activeMode === 'quiz' || activeMode === 'spelling';
+  // Điều phối thời điểm hiển thị thẻ cài đặt PWA: hiển thị khi vào app, ẩn khi đang chơi mini-game (quiz/match/spelling/shadowing) hoặc có modal đang mở
+  const isGameModeActive = activeMode === 'match' || activeMode === 'quiz' || activeMode === 'spelling' || activeMode === 'shadowing';
   const isStudyActive = !showLibrary;
   const hasOtherModalsOpen = hasOpenModal();
 
@@ -1927,6 +1952,17 @@ export default function App() {
     setFolderJumpSeq((s) => s + 1);
     scrollToTop();
   }, [clearActiveLibrarySet, scrollToTop]);
+
+  const handleOpenShadowing = useCallback(() => {
+    if (!effectiveStudySet || !Array.isArray(effectiveStudySet.cards) || effectiveStudySet.cards.length === 0) {
+      toast('Hãy mở một học phần có thẻ từ vựng để bắt đầu luyện nói.', { type: 'info' });
+      return;
+    }
+    if (showLibrary) {
+      setShowLibrary(false);
+    }
+    handleSelectMode('shadowing');
+  }, [effectiveStudySet, showLibrary, handleSelectMode]);
 
   const handleSelectLibrarySetFromPalette = useCallback((libSet) => {
     if (!libSet?.id) return;
@@ -2184,10 +2220,12 @@ export default function App() {
       theme,
       dueCount: totalDueCards,
       weakCardsCount: weakCards.length,
+      hasActiveSet: !showLibrary && Boolean(effectiveStudySet?.cards?.length),
       onSelectSet: handleSelectSet,
       onSelectLibrarySet: handleSelectLibrarySetFromPalette,
       onSelectFolder: handleSelectFolderFromPalette,
       onLookupDictionary: handleLookupDictionaryFromPalette,
+      onOpenShadowing: handleOpenShadowing,
       onOpenHandsFree: handleOpenHandsFree,
       onStartMicroSprint: handleStartMicroSprint,
       onStartWeakWords: handleStartWeakWords,
@@ -2199,12 +2237,12 @@ export default function App() {
   }), [
     handleImportSet, handleCreateFolder, setIsSettingsOpen, folders, sets, enrolledLibrarySets, activeFolderId,
     activeBatchJob, activeImportJob, handleStartImportJob, handleStartBatchImport, handleCancelImportJob,
-    activeSet, effectiveStudySet, currentUser, handleRestoreBackup, handleRestoreSets, handleSaveSettings,
+    activeSet, effectiveStudySet, showLibrary, currentUser, handleRestoreBackup, handleRestoreSets, handleSaveSettings,
     dueSets, topDueSet, totalDueCards, weakCards.length, dailyNewLimit, dailyPlan.introducedToday, streakData,
     handleStartSetDue, handleStartGlobalDue, handleStartMicroSprint, handleStartWeakWords,
     handleCloseDailyGreeting, closeModal, openModal,
     handleSelectMode, handleSelectSet, handleSelectLibrarySetFromPalette, handleSelectFolderFromPalette,
-    handleLookupDictionaryFromPalette, handleOpenHandsFree, setIsAnalyticsOpen, handleOpenCreateSet,
+    handleLookupDictionaryFromPalette, handleOpenShadowing, handleOpenHandsFree, setIsAnalyticsOpen, handleOpenCreateSet,
     handleOpenImport, handleToggleTheme, theme,
     handlePushOnboardDone, simulatedDate, handleSetSimulatedDate, loadTodaySchedules, feedbackContext
   ]);

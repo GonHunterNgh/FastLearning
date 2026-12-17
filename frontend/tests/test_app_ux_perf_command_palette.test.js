@@ -65,6 +65,25 @@ test('CommandPaletteModal: fuzzy matching, Vietnamese diacritics, quick actions,
   assert.ok(actionLabels.some((l) => l.includes('Import từ vựng')));
   assert.ok(actionLabels.some((l) => l.includes('Đổi sáng / tối')));
 
+  // 2b. When an active set is open (hasActiveSet: true), Shadowing quick action appears cleanly
+  const studySections = buildPaletteSections({
+    query: '',
+    folders: [],
+    sets: [],
+    enrolledLibrarySets: [],
+    dictSuggestions: [],
+    theme: 'light',
+    dueCount: 5,
+    weakCardsCount: 1,
+    hasActiveSet: true,
+  });
+  const studyActions = studySections.find((s) => s.id === 'actions');
+  assert.equal(studyActions.items.length, 8);
+  assert.ok(
+    studyActions.items.some((a) => a.actionType === 'shadowing' && a.label.includes('Luyện nói (Shadowing)')),
+    'CommandPaletteModal must expose Shadowing quick action when hasActiveSet is true'
+  );
+
   // 3. Filtering across sets, folders, enrolled library sets, and live dictionary suggestions
   const searchSections = buildPaletteSections({
     query: 'acquire',
@@ -314,6 +333,12 @@ test('App.jsx: onForkLibrarySet uses updateSets + folder assign, Hands-Free uses
   assert.match(appSrc, /onStartWeakWords:\s*handleStartWeakWords/);
   assert.match(appSrc, /onStartMicroSprint=\{handleStartMicroSprint\}/);
   assert.match(appSrc, /onStartWeakWords=\{handleStartWeakWords\}/);
+
+  // 5. Cross-track Wire 1 (Shadowing in Command Palette) & Wire 2 (Server streak hydration)
+  assert.match(appSrc, /onOpenShadowing:\s*handleOpenShadowing/);
+  assert.match(appSrc, /hasActiveSet:\s*!showLibrary\s*&&\s*Boolean\(effectiveStudySet\?\.cards\?\.length\)/);
+  assert.match(appSrc, /\/api\/sync\/stats\/overview\?days=90/);
+  assert.match(appSrc, /hydrateStreakFromServer\(overview,\s*currentUser\.id\)/);
 });
 
 test('DictionaryView & CatalogWorkspace: deep-link parsing, multi-sense savedKeys Set, combobox ARIA & blur timer cleanup', () => {
@@ -389,11 +414,12 @@ test('useModalGuards & DialogStack: centralized Tab focus trap, focus restoratio
 
 test('Bundle & CSS Polish: lazy StudyModeStage/CatalogWorkspace, touch-action: pan-y intact, brand vars & desktop-only blur', () => {
   const stageSrc = readSrc('components/StudyModeStage.jsx');
-  for (const mode of ['LearnMode', 'MatchMode', 'SpellingMode', 'QuizMode']) {
+  for (const mode of ['LearnMode', 'MatchMode', 'SpellingMode', 'QuizMode', 'ShadowingMode']) {
     assert.match(stageSrc, new RegExp(`const ${mode} = React\\.lazy\\(`), `StudyModeStage must lazy-load ${mode}`);
   }
   assert.match(stageSrc, /<Suspense\b/);
-  assert.match(stageSrc, /shadowing/, 'StudyModeStage should include post-merge slot comment for ShadowingMode');
+  assert.match(stageSrc, /activeMode === 'shadowing'/, 'StudyModeStage must wire activeMode === shadowing');
+  assert.match(stageSrc, /<ShadowingMode[\s\S]*cards=\{activeSet\?\.cards \|\| \[\]\}[\s\S]*activeSetTitle=\{activeSet\?\.title \|\| ''\}[\s\S]*onExit=\{handleBackToDue\}/);
 
   const catalogSrc = readSrc('components/catalog/CatalogWorkspace.jsx');
   for (const comp of ['LibraryHome', 'CatalogPreviewModal', 'AttributionPanel', 'DictionaryView']) {

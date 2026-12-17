@@ -65,8 +65,22 @@ export function buildQuickActions({
   theme = 'light',
   dueCount = 0,
   weakCardsCount = 0,
+  hasActiveSet = false,
 }) {
   return [
+    ...(hasActiveSet
+      ? [
+          {
+            id: 'action:shadowing',
+            group: 'actions',
+            label: '🎤 Luyện nói (Shadowing)',
+            subtitle: 'Luyện phát âm & nhại giọng trực tiếp với học phần đang mở',
+            keywords: 'shadowing luyen noi phat am mic speaking voice',
+            badge: null,
+            actionType: 'shadowing',
+          },
+        ]
+      : []),
     {
       id: 'action:hands-free',
       group: 'actions',
@@ -142,6 +156,7 @@ export function buildPaletteSections({
   theme = 'light',
   dueCount = 0,
   weakCardsCount = 0,
+  hasActiveSet = false,
 }) {
   const trimmed = String(query || '').trim();
   const hasQuery = trimmed.length > 0;
@@ -194,7 +209,7 @@ export function buildPaletteSections({
   }
 
   // 2. Quick Actions
-  const rawActions = buildQuickActions({ theme, dueCount, weakCardsCount });
+  const rawActions = buildQuickActions({ theme, dueCount, weakCardsCount, hasActiveSet });
   const matchedActions = rawActions
     .map((item) => ({ item, score: fuzzyMatchScore(trimmed, item.label, `${item.subtitle} ${item.keywords}`) }))
     .filter((x) => x.score > 0)
@@ -300,10 +315,12 @@ export default function CommandPaletteModal({
   theme = 'light',
   dueCount = 0,
   weakCardsCount = 0,
+  hasActiveSet = false,
   onSelectSet,
   onSelectLibrarySet,
   onSelectFolder,
   onLookupDictionary,
+  onOpenShadowing,
   onOpenHandsFree,
   onStartMicroSprint,
   onStartWeakWords,
@@ -382,8 +399,9 @@ export default function CommandPaletteModal({
         theme,
         dueCount,
         weakCardsCount,
+        hasActiveSet,
       }),
-    [query, folders, sets, enrolledLibrarySets, dictSuggestions, theme, dueCount, weakCardsCount]
+    [query, folders, sets, enrolledLibrarySets, dictSuggestions, theme, dueCount, weakCardsCount, hasActiveSet]
   );
 
   const flatItems = useMemo(
@@ -415,6 +433,9 @@ export default function CommandPaletteModal({
       if (!item) return;
       onClose?.();
       switch (item.actionType) {
+        case 'shadowing':
+          onOpenShadowing?.();
+          break;
         case 'hands_free':
           onOpenHandsFree?.();
           break;
@@ -454,6 +475,7 @@ export default function CommandPaletteModal({
     },
     [
       onClose,
+      onOpenShadowing,
       onOpenHandsFree,
       onStartMicroSprint,
       onStartWeakWords,

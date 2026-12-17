@@ -252,12 +252,34 @@ export function hydrateStreakFromServer(overview, userId = null, simulatedDate =
       Math.trunc(Number(overview.longestStreak ?? overview.longest_streak ?? overview.bestStreak ?? overview.best_streak ?? 0) || 0)
     );
     const serverFreezes = overview.freezesAvailable ?? overview.freezes_available;
+    const heatmap = Array.isArray(overview.heatmap) ? overview.heatmap : [];
+    let heatmapTodayCount = 0;
+    let heatmapLastDate = null;
+    for (const entry of heatmap) {
+      if (!entry || typeof entry.date !== 'string') continue;
+      const d = entry.date.slice(0, 10);
+      const cnt = Math.max(0, Math.trunc(Number(entry.count) || 0));
+      if (d === today) {
+        heatmapTodayCount = Math.max(heatmapTodayCount, cnt);
+      }
+      if (cnt > 0 && d <= today && (!heatmapLastDate || d > heatmapLastDate)) {
+        heatmapLastDate = d;
+      }
+    }
     const serverDailyCount = Math.max(
       0,
-      Math.trunc(Number(overview.dailyCount ?? overview.daily_count ?? overview.cardsStudiedToday ?? overview.cards_studied_today ?? 0) || 0)
+      Math.trunc(
+        Number(
+          overview.dailyCount ??
+            overview.daily_count ??
+            overview.cardsStudiedToday ??
+            overview.cards_studied_today ??
+            heatmapTodayCount
+        ) || 0
+      )
     );
     const serverDailyGoal = Number(overview.dailyGoal ?? overview.daily_goal);
-    const serverLastDate = overview.lastStudyDate || overview.last_study_date || null;
+    const serverLastDate = overview.lastStudyDate || overview.last_study_date || heatmapLastDate || null;
 
     const mergedLastDate =
       local.lastStudyDate && serverLastDate
@@ -266,9 +288,17 @@ export function hydrateStreakFromServer(overview, userId = null, simulatedDate =
 
     const mergedStreak = Math.max(local.currentStreak, serverStreak);
     const mergedBest = Math.max(local.bestStreak, serverBest, mergedStreak);
-    const mergedFreezes = Number.isFinite(Number(serverFreezes))
+    const serverMilestone = Math.floor(mergedStreak / FREEZE_EARN_INTERVAL) * FREEZE_EARN_INTERVAL;
+    const milestoneAlreadyCredited =
+      local.lastFreezeEarnedAtStreak >= serverMilestone && local.lastFreezeEarnedAtStreak > 0;
+    const inferredFreezes = milestoneAlreadyCredited
+      ? local.freezesAvailable
+      : Math.max(local.freezesAvailable, Math.floor(mergedStreak / FREEZE_EARN_INTERVAL));
+    const hasExplicitServerFreezes =
+      serverFreezes !== undefined && serverFreezes !== null && Number.isFinite(Number(serverFreezes));
+    const mergedFreezes = hasExplicitServerFreezes
       ? Math.min(MAX_STREAK_FREEZES, Math.max(local.freezesAvailable, Math.trunc(Number(serverFreezes))))
-      : Math.min(MAX_STREAK_FREEZES, Math.max(local.freezesAvailable, Math.floor(mergedStreak / FREEZE_EARN_INTERVAL)));
+      : Math.min(MAX_STREAK_FREEZES, inferredFreezes);
     const mergedCardsToday =
       mergedLastDate === today ? Math.max(local.cardsStudiedToday, serverDailyCount) : local.cardsStudiedToday;
     const mergedDailyGoal =

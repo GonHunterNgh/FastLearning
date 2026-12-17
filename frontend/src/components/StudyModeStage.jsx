@@ -6,6 +6,7 @@ const MatchMode = React.lazy(() => import('./MatchMode'));
 const SpellingMode = React.lazy(() => import('./SpellingMode'));
 const QuizMode = React.lazy(() => import('./QuizMode'));
 const LearnMode = React.lazy(() => import('./LearnMode'));
+const ShadowingMode = React.lazy(() => import('./ShadowingMode'));
 
 function StudyModeFallback() {
   return (
@@ -85,8 +86,18 @@ function StudyModeStage({
         onSafeRecovery={onSafeRecoveryFromBoundary}
       >
         <Suspense fallback={<StudyModeFallback />}>
-          {/* Post-merge slot for learning-features: plug `activeMode === 'shadowing' ? <ShadowingMode ... /> :` right here */}
-          {activeMode === 'match' ? (
+          {activeMode === 'shadowing' ? (
+            <ShadowingMode
+              set={activeSet}
+              sets={sets}
+              recentLearnedCards={recentLearnedCards}
+              onSelectSet={handleSelectPreserveMode}
+              onBackToLearn={handleBackToDue}
+              cards={activeSet?.cards || []}
+              activeSetTitle={activeSet?.title || ''}
+              onExit={handleBackToDue}
+            />
+          ) : activeMode === 'match' ? (
             <MatchMode
               set={activeSet}
               sets={sets}
