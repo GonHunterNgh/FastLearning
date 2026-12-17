@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 language: "vi-VN"
-tone_instructions: "Phản hồi cùng ngôn ngữ với tiêu đề/mô tả Pull Request (tiếng Việt cho PR tiếng Việt, tiếng Anh cho PR tiếng Anh). Tập trung tìm lỗi logic, race condition, bảo mật, hiệu năng, UX mobile và đối chiếu quy tắc trong AGENTS.md; hạn chế bắt bẻ format lặt vặt."
+tone_instructions: "Phản hồi cùng ngôn ngữ với PR (tiếng Việt hoặc tiếng Anh). Tập trung tìm lỗi logic, race condition, bảo mật, hiệu năng, UX mobile và đối chiếu quy tắc AGENTS.md; bỏ qua lỗi format nhỏ."
 early_access: false
 reviews:
   profile: "chill"

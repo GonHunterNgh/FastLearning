@@ -1,0 +1,110 @@
+name: Cron CI Check & Auto-Sync VPS
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-vps-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  checks: read
+
+jobs:
+  cron-sync:
+    name: Check Verified CI & Sync VPS
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check Secrets & Verified CI on Main
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SSH_READY: ${{ secrets.VPS_HOST != '' && secrets.VPS_USER != '' && secrets.VPS_SSH_KEY != '' && secrets.VPS_APP_DIR != '' }}
+        run: |
+          if [ "${SSH_READY}" != "true" ]; then
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            echo "ℹ️ GitHub SSH Secrets chưa cấu hình; bỏ qua đồng bộ SSH định kỳ."
+            exit 0
+          fi
+
+          CI_JSON="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?per_page=100")"
+          CI_STATUS="$(printf '%s' "$CI_JSON" | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          runs = data.get("check_runs") or []
+          bad_conclusions = {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}
+          if any(r.get("conclusion") in bad_conclusions for r in runs):
+              print("FAILED")
+              sys.exit(0)
+          verified = [
+              r for r in runs
+              if r.get("name") == "Pre-Deploy Build & Test"
+              and r.get("status") == "completed"
+              and r.get("conclusion") == "success"
+          ]
+          print("SUCCESS" if verified else "PENDING")
+          ')"
+
+          echo "CI status for ${GITHUB_SHA}: ${CI_STATUS}"
+          if [ "${CI_STATUS}" = "SUCCESS" ]; then
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Sync Verified Main to VPS via SSH
+        if: steps.gate.outputs.should_deploy == 'true'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script_stop: true
+          script: |
+            set -euo pipefail
+            APP_DIR="${{ secrets.VPS_APP_DIR }}"
+            TARGET_SHA="${{ github.sha }}"
+            if [ -z "$APP_DIR" ]; then
+              echo "❌ Missing VPS_APP_DIR secret" >&2
+              exit 1
+            fi
+            cd "$APP_DIR"
+            CURRENT_SHA="$(git rev-parse HEAD 2>/dev/null || echo none)"
+            if [ "$CURRENT_SHA" = "$TARGET_SHA" ]; then
+              echo "✅ VPS already at verified SHA $TARGET_SHA"
+              exit 0
+            fi
+            git fetch origin main
+            git merge-base --is-ancestor "$TARGET_SHA" origin/main || {
+              echo "❌ Verified SHA $TARGET_SHA is not on origin/main" >&2
+              exit 1
+            }
+            git checkout -B main "$TARGET_SHA"
+
+            CUSTOM_CMD='${{ secrets.VPS_DEPLOY_CMD }}'
+            if [ -n "$CUSTOM_CMD" ]; then
+              eval "$CUSTOM_CMD"
+            elif [ -f docker-compose.yml ] || [ -f compose.yml ]; then
+              docker compose up -d --build
+            else
+              npm ci --prefix frontend
+              npm run build --prefix frontend
+              if command -v gzip >/dev/null 2>&1 && [ -d frontend/dist ]; then
+                find frontend/dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' \) -exec gzip -kf -9 {} +
+              fi
+              if [ -x /opt/quizfast/venv/bin/pip ] && [ -f backend/requirements.txt ]; then
+                /opt/quizfast/venv/bin/pip install -q -r backend/requirements.txt
+              elif [ -x backend/venv/bin/pip ] && [ -f backend/requirements.txt ]; then
+                backend/venv/bin/pip install -q -r backend/requirements.txt
+              fi
+              if systemctl list-units --type=service --all | grep -q quizfast; then
+                sudo systemctl restart quizfast
+              fi
+            fi
+            echo "✅ Synced VPS to verified SHA $(git rev-parse --short HEAD) successfully!"

@@ -38,7 +38,8 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
-          pip install pytest pyyaml
+          pip install pytest ruff==0.17.6 pyyaml
+          ruff check backend/
           pytest backend/tests/ -q
 
       - name: Set up Node.js 20
@@ -52,6 +53,7 @@ jobs:
         run: |
           cd frontend
           npm ci
+          npm test
           npm run build
 
   deploy:
@@ -61,13 +63,30 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Check SSH Secrets Configured
+        id: check_secrets
+        env:
+          SSH_READY: ${{ secrets.VPS_HOST != '' && secrets.VPS_USER != '' && secrets.VPS_SSH_KEY != '' && secrets.VPS_APP_DIR != '' }}
+        run: |
+          echo "configured=${SSH_READY}" >> "$GITHUB_OUTPUT"
+          if [ "${SSH_READY}" != "true" ]; then
+            {
+              echo "### ℹ️ Chưa cấu hình GitHub SSH Secrets cho Push Deploy"
+              echo "- Build & Test trên \`main\` đã **PASS 100%** tại commit \`${GITHUB_SHA}\`."
+              echo "- Để VPS tự kéo bản mới đã pass CI (không cần mở port SSH): chạy \`sudo bash deploy/install-vps-cron.sh\` trên VPS."
+              echo "- Hoặc để GitHub Actions tự SSH push: thêm Secrets \`VPS_HOST\`, \`VPS_USER\`, \`VPS_SSH_KEY\`, \`VPS_APP_DIR\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Deploy via SSH
+        if: steps.check_secrets.outputs.configured == 'true'
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
+          script_stop: true
           script: |
             set -euo pipefail
             APP_DIR="${{ secrets.VPS_APP_DIR }}"
@@ -92,6 +111,14 @@ jobs:
             else
               npm ci --prefix frontend
               npm run build --prefix frontend
+              if command -v gzip >/dev/null 2>&1 && [ -d frontend/dist ]; then
+                find frontend/dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' \) -exec gzip -kf -9 {} +
+              fi
+              if [ -x /opt/quizfast/venv/bin/pip ] && [ -f backend/requirements.txt ]; then
+                /opt/quizfast/venv/bin/pip install -q -r backend/requirements.txt
+              elif [ -x backend/venv/bin/pip ] && [ -f backend/requirements.txt ]; then
+                backend/venv/bin/pip install -q -r backend/requirements.txt
+              fi
               if systemctl list-units --type=service --all | grep -q quizfast; then
                 sudo systemctl restart quizfast
               fi
@@ -99,7 +126,7 @@ jobs:
             echo "✅ Deployed $(git rev-parse --short HEAD) successfully!"
 
       - name: Open Issue if Deploy Fails
-        if: failure()
+        if: failure() && steps.check_secrets.outputs.configured == 'true'
         uses: actions/github-script@v7
         with:
           script: |
