@@ -20,7 +20,7 @@
   }
 
   .lobby-deck-select {
-    min-height: 40px !important;
+    min-height: 40px;
   }
 
   /* QuizMode: Ẩn deck selector trên header khi đang làm bài trên mobile để chống tràn thanh điều hướng */
@@ -226,37 +226,38 @@
     width: 100% !important;
   }
 
-  .mode-tabs-container {
-    display: flex !important;
-    width: 100% !important;
-    gap: 0 !important;
-    min-height: 48px !important;
-    padding: 3px 4px !important;
-    background: var(--bg-secondary) !important;
-    border-radius: 999px !important;
-    border: 1px solid var(--border-color) !important;
-    box-sizing: border-box !important;
-    align-items: center !important;
-    position: relative !important;
-    overflow-x: auto !important;
-    overflow-y: hidden !important;
-    scroll-snap-type: x proximity !important;
-    -webkit-overflow-scrolling: touch !important;
-    scrollbar-width: none !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
+  .mode-tabs-container,
+  .mode-navigation-bar .mode-tabs-container {
+    display: flex;
+    width: 100%;
+    gap: 0;
+    min-height: 48px;
+    padding: 3px 4px;
+    background: var(--bg-secondary);
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+    box-sizing: border-box;
+    align-items: center;
+    position: relative;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
   .mode-tabs-container::-webkit-scrollbar {
-    display: none !important;
+    display: none;
   }
 
   .mode-tabs-grid {
-    display: flex !important;
-    align-items: center !important;
-    gap: 4px !important;
-    width: max-content !important;
-    flex: 0 0 auto !important;
-    min-width: 100% !important;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: max-content;
+    flex: 0 0 auto;
+    min-width: 100%;
   }
 
   .mode-tab-divider {
@@ -264,44 +265,44 @@
   }
 
   .mode-tabs-grid .mode-tab-btn {
-    display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    flex: 0 0 auto !important;
-    gap: 6px !important;
-    height: 44px !important;
-    min-height: 44px !important;
-    padding: 0 14px !important;
-    font-size: 13px !important;
-    font-weight: 600 !important;
-    border-radius: 999px !important;
-    min-width: max-content !important;
-    white-space: nowrap !important;
-    text-align: center !important;
-    touch-action: manipulation !important;
-    scroll-snap-align: center !important;
-    border: 1px solid transparent !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    gap: 6px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 999px;
+    min-width: max-content;
+    white-space: nowrap;
+    text-align: center;
+    touch-action: manipulation;
+    scroll-snap-align: center;
+    border: 1px solid transparent;
   }
 
   .mode-tabs-grid .mode-tab-btn.active {
-    border-color: transparent !important;
+    border-color: transparent;
   }
 
   .mode-tabs-grid .mode-tab-btn .mode-label {
-    white-space: nowrap !important;
-    font-size: 13px !important;
-    letter-spacing: -0.1px !important;
+    white-space: nowrap;
+    font-size: 13px;
+    letter-spacing: -0.1px;
   }
 
   .mode-badge {
-    font-size: 11px !important;
-    padding: 1px 6px !important;
-    margin-left: 2px !important;
-    line-height: 1.25 !important;
+    font-size: 11px;
+    padding: 1px 6px;
+    margin-left: 2px;
+    line-height: 1.25;
   }
 
   .mode-tab-btn.has-due .mode-label {
-    font-size: 13px !important;
+    font-size: 13px;
   }
 
   .mode-tab-divider {
@@ -379,9 +380,9 @@
 
   /* Flashcard responsiveness */
   .card-perspective-box {
-    height: clamp(280px, 42vh, 380px) !important;
-    min-height: 280px !important;
-    max-height: 390px !important;
+    height: clamp(280px, 42vh, 380px);
+    min-height: 280px;
+    max-height: 390px;
     width: 100% !important;
     margin: 4px auto 10px !important;
     transition: height 0.24s cubic-bezier(0.2, 0, 0.1, 1);
@@ -396,13 +397,13 @@
   }
 
   .card-perspective-box.is-flipped {
-    height: clamp(350px, 56dvh, 480px) !important;
-    min-height: 350px !important;
-    max-height: 500px !important;
+    height: clamp(350px, 56dvh, 480px);
+    min-height: 350px;
+    max-height: 500px;
   }
 
   .card-face {
-    padding: 12px 14px !important;
+    padding: 12px 14px;
     touch-action: pan-y !important;
     user-select: none !important;
     -webkit-user-select: none !important;
@@ -427,8 +428,8 @@
   }
 
   .card-center-content {
-    padding: 4px 6px !important;
-    gap: 8px !important;
+    padding: 4px 6px;
+    gap: 8px;
   }
 
   .card-example-box {
@@ -491,21 +492,21 @@
 
   /* Modals responsiveness - Safe Area & Dynamic Island Notch Protection for iPhone 15/16 */
   .modal-overlay {
-    padding-top: max(20px, calc(16px + env(safe-area-inset-top, 0px))) !important;
-    padding-bottom: max(20px, calc(16px + env(safe-area-inset-bottom, 0px))) !important;
-    padding-left: max(8px, calc(8px + env(safe-area-inset-left, 0px))) !important;
-    padding-right: max(8px, calc(8px + env(safe-area-inset-right, 0px))) !important;
+    padding-top: max(20px, calc(16px + env(safe-area-inset-top, 0px)));
+    padding-bottom: max(20px, calc(16px + env(safe-area-inset-bottom, 0px)));
+    padding-left: max(8px, calc(8px + env(safe-area-inset-left, 0px)));
+    padding-right: max(8px, calc(8px + env(safe-area-inset-right, 0px)));
     overflow-y: auto !important;
     -webkit-backdrop-filter: none !important;
     background: rgba(15, 23, 42, 0.45) !important;
   }
 
   .modal-dialog {
-    width: 96vw !important;
-    max-width: 96vw !important;
-    padding: 0 !important;
-    margin: auto !important;
-    border-radius: 16px !important;
+    width: 96vw;
+    max-width: 96vw;
+    padding: 0;
+    margin: auto;
+    border-radius: 16px;
     overflow: hidden !important;
     display: flex !important;
     flex-direction: column !important;
@@ -541,15 +542,15 @@
   }
 
   .modal-dialog {
-    max-height: 94vh !important;
-    max-height: 94dvh !important;
+    max-height: 94vh;
+    max-height: 94dvh;
   }
 
   .modal-body {
     padding: 12px !important;
-    overflow-y: auto !important;
-    max-height: calc(94vh - 100px) !important;
-    max-height: calc(94dvh - 100px) !important;
+    overflow-y: auto;
+    max-height: calc(94vh - 100px);
+    max-height: calc(94dvh - 100px);
   }
 
   .create-set-modal-body,
@@ -559,7 +560,7 @@
   }
 
   .modal-footer {
-    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)) 14px !important;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)) 14px;
     gap: 8px !important;
   }
 
@@ -575,22 +576,22 @@
 
   /* Match mode 2 columns on mobile — compact for zero-scroll 4-pair board */
   .match-play-header {
-    margin-bottom: 10px !important;
+    margin-bottom: 10px;
   }
 
   .match-grid {
     grid-template-columns: repeat(2, 1fr) !important;
-    gap: 8px !important;
-    margin: 6px 0 12px 0 !important;
+    gap: 8px;
+    margin: 6px 0 12px 0;
   }
 
   .match-tile {
-    min-height: 76px !important;
+    min-height: 76px;
     padding: 8px 6px !important;
   }
 
   .match-keyboard-hint {
-    display: none !important;
+    display: none;
   }
 
   .match-tile-word {
@@ -637,9 +638,9 @@
     flex: 1 !important;
     justify-content: center !important;
     white-space: nowrap !important;
-    font-size: 12.5px !important;
-    min-height: 40px !important;
-    height: auto !important;
+    font-size: 12.5px;
+    min-height: 40px;
+    height: auto;
   }
 
   .terms-btn-add .kbd {
@@ -762,49 +763,10 @@
 
   .terms-search-input {
     width: 100% !important;
-    min-height: 44px !important;
+    min-height: 44px;
     scroll-margin-top: 76px;
     font-size: 16px !important;
-    padding: 10px 12px 10px 42px !important;
-    padding-left: 42px !important;
-  }
-
-  /* HandsFree Audio Modal — Sleek Mobile Bottom Sheet */
-  .modal-overlay.hands-free-overlay {
-    align-items: flex-end !important;
-    justify-content: center !important;
-    padding: 0 !important;
-    padding-top: max(12px, env(safe-area-inset-top, 0px)) !important;
-  }
-
-  .modal-dialog.hands-free-dialog {
-    width: 100% !important;
-    max-width: 100% !important;
-    margin: 0 !important;
-    border-radius: 20px 20px 0 0 !important;
-    border-bottom: none !important;
-    max-height: 90dvh !important;
-    padding: 10px 16px calc(16px + env(safe-area-inset-bottom, 0px)) !important;
-    gap: 14px !important;
-    animation: sheetSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-
-  .modal-dialog.hands-free-dialog > * {
-    flex-shrink: 0;
-  }
-
-  .modal-dialog.hands-free-dialog .hands-free-card-hero {
-    flex-shrink: 0;
-    min-height: auto !important;
-    padding: 16px 14px !important;
-  }
-
-  .hands-free-sheet-handle {
-    display: block !important;
-  }
-
-  .hands-free-dialog .btn {
-    white-space: normal !important;
+    padding: 10px 12px 10px 42px;
   }
 
   /* Bắt lưới mọi ô nhập còn lại (tìm kiếm header, ô gõ chính tả...): inline style
@@ -821,7 +783,7 @@
 
 @media (max-width: 359px) {
   .mode-tabs-grid .mode-tab-btn {
-    padding: 0 12px !important;
+    padding: 0 12px;
   }
 }
 

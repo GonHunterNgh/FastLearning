@@ -792,7 +792,7 @@
   }
 
   .card-perspective-box .card-face.card-back.qf-paper-card {
-    padding: 10px 14px 10px !important;
+    padding: 10px 14px 10px;
   }
 
   .card-back .qf-paper-topbar {
@@ -801,8 +801,8 @@
   }
 
   .card-center-content.qf-paper-body.qf-paper-body-back {
-    gap: 6px !important;
-    padding: 2px 2px 28px !important;
+    gap: 6px;
+    padding: 2px 2px 28px;
   }
 
   .qf-paper-body-back .qf-paper-headword {

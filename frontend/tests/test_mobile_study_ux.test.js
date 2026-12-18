@@ -16,6 +16,7 @@ const handsFreeJsx = read('components/HandsFreeAudioModal.jsx');
 const css03 = postcss.parse(read('styles/03-flashcard-3d-and-swipe.css'));
 const css05 = postcss.parse(read('styles/05-library-terms-and-settings.css'));
 const css06 = postcss.parse(read('styles/06-games-match-spelling-quiz.css'));
+const css09 = postcss.parse(read('styles/09-srs-and-daily-quotas.css'));
 const css13 = postcss.parse(read('styles/13-warm-paper-cards-and-catalog.css'));
 
 function declValues(root, selector, prop, mediaPattern = null) {
@@ -143,17 +144,20 @@ test('HandsFreeAudioModal: mobile bottom sheet, >=44x40 pause targets, and AA Da
   const pauseBtnBlocks = handsFreeJsx.match(/hands-free-pause-btn[\s\S]{0,360}?minWidth:\s*44,\s+minHeight:\s*40/g) || [];
   assert.equal(pauseBtnBlocks.length, 2, 'Both recall pause and delay speed button groups must be >=44x40');
 
-  // Mobile Bottom Sheet styling in 06-*.css
+  // Mobile Bottom Sheet styling in 09-*.css (keeps 06-*.css <= 1000 lines, zero !important)
   const mobile = /max-width:\s*768px/;
-  assert.ok(declValues(css06, '.modal-overlay.hands-free-overlay', 'align-items', mobile).some((v) => v.includes('flex-end')));
-  assert.ok(declValues(css06, '.modal-dialog.hands-free-dialog', 'border-radius', mobile).some((v) => v.includes('20px 20px 0 0')));
-  assert.ok(declValues(css06, '.modal-dialog.hands-free-dialog', 'padding', mobile).some((v) => v.includes('safe-area-inset-bottom')));
+  assert.ok(declValues(css09, '.modal-overlay.hands-free-overlay', 'align-items', mobile).some((v) => v.includes('flex-end')));
+  assert.ok(declValues(css09, '.modal-dialog.hands-free-dialog', 'border-radius', mobile).some((v) => v.includes('20px 20px 0 0')));
+  assert.ok(declValues(css09, '.modal-dialog.hands-free-dialog', 'padding', mobile).some((v) => v.includes('safe-area-inset-bottom')));
   // Prevent flex collapse/overflow of center hero card on compact mobile viewports
-  assert.ok(declValues(css06, '.modal-dialog.hands-free-dialog > *', 'flex-shrink', mobile).some((v) => v === '0'));
-  assert.ok(declValues(css06, '.modal-dialog.hands-free-dialog .hands-free-card-hero', 'flex-shrink', mobile).some((v) => v === '0'));
-  assert.ok(declValues(css06, '.modal-dialog.hands-free-dialog .hands-free-card-hero', 'min-height', mobile).some((v) => v.includes('auto')));
+  assert.ok(declValues(css09, '.modal-dialog.hands-free-dialog > *', 'flex-shrink', mobile).some((v) => v === '0'));
+  assert.ok(declValues(css09, '.modal-dialog.hands-free-dialog .hands-free-card-hero', 'flex-shrink', mobile).some((v) => v === '0'));
+  assert.ok(declValues(css09, '.modal-dialog.hands-free-dialog .hands-free-card-hero', 'min-height', mobile).some((v) => v.includes('auto')));
   // Lobby deck select >= 40px touch target on mobile (Shadowing/Match/Quiz)
   assert.ok(declValues(css06, '.lobby-deck-select', 'min-height', mobile).some((v) => pxNumber(v) >= 40));
+  // CSS partial size guard (<= 1000 lines)
+  assert.ok(read('styles/06-games-match-spelling-quiz.css').split('\n').length <= 1000, '06-games-match-spelling-quiz.css must stay <= 1000 lines');
+  assert.ok(read('styles/09-srs-and-daily-quotas.css').split('\n').length <= 1000, '09-srs-and-daily-quotas.css must stay <= 1000 lines');
 });
 
 test('Terms search scroll-margin-top, 44px height & Drawer badge high-contrast token', () => {

@@ -42,8 +42,8 @@ test('Deliverable 1: Study Header removes 1-tap logout, adds 44x44 safe quick ac
   assert.match(appSrc, /study-mobile-search-btn[\s\S]*?handleOpenCommandPalette/);
   assert.match(appSrc, /study-mobile-theme-btn[\s\S]*?handleToggleTheme/);
 
-  // 44x44 mobile study quick actions & safe Mobile Drawer logout
-  const studyBtnRules = findMediaRules(css10, /max-width:\s*768px/, '.study-mobile-action-btn');
+  // 44x44 mobile study quick actions & safe Mobile Drawer logout (zero !important in 14-*.css)
+  const studyBtnRules = findMediaRules(css14, /max-width:\s*768px/, '.study-mobile-action-btn');
   assert.ok(studyBtnRules.length > 0, 'Must style .study-mobile-action-btn on mobile');
   assert.match(getDecl(studyBtnRules, 'min-width') || '', /44px/);
   assert.match(getDecl(studyBtnRules, 'min-height') || '', /44px/);
@@ -64,11 +64,17 @@ test('Deliverable 1: Study Header removes 1-tap logout, adds 44x44 safe quick ac
   const touchKbdRules = findMediaRules(css14, /hover:\s*none.*pointer:\s*coarse/, '.drawer-kbd-hint');
   assert.ok(touchKbdRules.length > 0, 'Must hide .drawer-kbd-hint on coarse touch devices');
   assert.equal(getDecl(touchKbdRules, 'display'), 'none');
+  const touchCloseIconRules = findMediaRules(css14, /hover:\s*none.*pointer:\s*coarse/, '.cmd-palette-close-icon');
+  assert.ok(touchCloseIconRules.length > 0, 'Must reveal .cmd-palette-close-icon on touch tablets (>768px) when Esc kbd is hidden');
+  assert.equal(getDecl(touchCloseIconRules, 'display'), 'inline-flex');
   const cmdBadgeTouchRules = findMediaRules(css14, /hover:\s*none.*pointer:\s*coarse/, '.cmd-palette-item-badge.is-kbd-badge');
   assert.ok(cmdBadgeTouchRules.length > 0, 'Must hide keyboard shortcut badges on touch devices');
   assert.match(headerSrc, /drawer-kbd-hint/);
   assert.match(cmdSrc, /isKbdBadge:\s*true/);
   assert.match(cmdSrc, /cmd-palette-enter-icon touch-hide-kbd/);
+  // CSS partial size guards (<= 1000 lines)
+  assert.ok(readSrc('styles/10-mobile-responsive-and-ios.css').split('\n').length <= 1000, '10-mobile-responsive-and-ios.css must stay <= 1000 lines');
+  assert.ok(css14Raw.split('\n').length <= 1000, '14-command-palette-and-header-pills.css must stay <= 1000 lines');
 });
 
 test('Deliverable 2: Dictionary & My Sets above-the-fold declutter, Vietnamese select fix, touch targets & Dark AA contrast', () => {
@@ -135,7 +141,7 @@ test('Deliverable 2: Dictionary & My Sets above-the-fold declutter, Vietnamese s
 test('Deliverable 3: Home Mobile Bottom Tab Bar is scoped to Home/Catalog/My Sets/Dictionary only, z-index 90 < modals 1200', () => {
   const catalogSrc = readSrc('components/catalog/CatalogWorkspace.jsx');
   const appSrc = readSrc('App.jsx');
-  const css10 = postcss.parse(readSrc('styles/10-mobile-responsive-and-ios.css'));
+  const css14 = postcss.parse(readSrc('styles/14-command-palette-and-header-pills.css'));
   const css11 = postcss.parse(readSrc('styles/11-library-home-and-contrast.css'));
 
   // Rendered ONLY inside CatalogWorkspace (never inside Study View / App.jsx)
@@ -144,19 +150,22 @@ test('Deliverable 3: Home Mobile Bottom Tab Bar is scoped to Home/Catalog/My Set
   for (const label of ['Kho từ', 'Bộ của tôi', 'Từ điển', '+ Tạo']) {
     assert.ok(catalogSrc.includes(`<span>${label}</span>`), `Bottom Tab Bar must include "${label}"`);
   }
+  // Tab switch resets scroll to top after commit for all tabs (not just attribution) so bottom-bar switches never land mid-page
+  assert.doesNotMatch(catalogSrc, /if \(subView !== 'attribution' \|\| typeof window === 'undefined'\) return;/);
+  assert.match(catalogSrc, /useEffect\(\(\) => \{\s*if \(typeof window === 'undefined'\) return;[\s\S]*?window\.scrollTo\(\{ top: 0, left: 0, behavior: 'instant' \}\);[\s\S]*?\}, \[subView\]\);/);
 
   // Hidden on desktop (>768px), visible fixed grid on mobile (<=768px) with z-index 90 (< 1200 modals)
   const desktopHideRules = [];
-  css10.walkRules((r) => {
+  css14.walkRules((r) => {
     if (r.parent?.type === 'root' && r.selectors.includes('.mobile-bottom-tab-bar')) desktopHideRules.push(r);
   });
   assert.equal(getDecl(desktopHideRules, 'display'), 'none');
 
-  const mobileBarRules = findMediaRules(css10, /max-width:\s*768px/, '.mobile-bottom-tab-bar');
+  const mobileBarRules = findMediaRules(css14, /max-width:\s*768px/, '.mobile-bottom-tab-bar');
   assert.equal(getDecl(mobileBarRules, 'z-index'), '90');
   assert.match(getDecl(mobileBarRules, 'padding') || '', /env\(safe-area-inset-bottom/);
 
-  const mobileTabItemRules = findMediaRules(css10, /max-width:\s*768px/, '.mobile-bottom-tab-item');
+  const mobileTabItemRules = findMediaRules(css14, /max-width:\s*768px/, '.mobile-bottom-tab-item');
   assert.equal(getDecl(mobileTabItemRules, 'min-height'), '48px');
 
   // Matching bottom clearance on .catalog-workspace at <=768px
@@ -181,17 +190,17 @@ test('Deliverable 4: InstallAppCard non-occluding mobile flow, /icon-192.png ass
   // InstallAppCard non-truncating title & in-flow mobile layout (0 occluded buttons)
   assert.match(installSrc, /Cài ứng dụng QuizFast/);
   assert.doesNotMatch(installSrc, /<aside[\s\S]{0,220}install-app-card-wrapper[\s\S]{0,220}paddingBottom/, 'Inline paddingBottom on .install-app-card-wrapper must not override mobile tab-bar clearance');
-  const installWrapperMobile = findMediaRules(css10, /max-width:\s*768px/, '.install-app-card-wrapper');
+  const installWrapperMobile = findMediaRules(css14, /max-width:\s*768px/, '.install-app-card-wrapper');
   assert.equal(getDecl(installWrapperMobile, 'position'), 'relative');
   assert.match(getDecl(installWrapperMobile, 'padding') || '', /calc\(84px \+ env\(safe-area-inset-bottom/);
   // Mobile carousel arrows hidden so they never overlap Jump-Back-In CTA
   const css11 = postcss.parse(readSrc('styles/11-library-home-and-contrast.css'));
   const carouselArrowMobile = findMediaRules(css11, /max-width:\s*768px/, '.quizlet-carousel-arrow');
   assert.equal(getDecl(carouselArrowMobile, 'display'), 'none');
-  const installTitleMobile = findMediaRules(css10, /max-width:\s*768px/, '.install-app-title');
+  const installTitleMobile = findMediaRules(css14, /max-width:\s*768px/, '.install-app-title');
   assert.equal(getDecl(installTitleMobile, 'white-space'), 'normal');
-  const installPrimaryMobile = findMediaRules(css10, /max-width:\s*768px/, '.install-app-btn-primary');
-  const installCloseMobile = findMediaRules(css10, /max-width:\s*768px/, '.install-app-btn-close');
+  const installPrimaryMobile = findMediaRules(css14, /max-width:\s*768px/, '.install-app-btn-primary');
+  const installCloseMobile = findMediaRules(css14, /max-width:\s*768px/, '.install-app-btn-close');
   assert.equal(getDecl(installPrimaryMobile, 'min-height'), '44px');
   assert.equal(getDecl(installCloseMobile, 'min-height'), '44px');
   assert.equal(getDecl(installCloseMobile, 'min-width'), '44px');
@@ -206,10 +215,10 @@ test('Deliverable 4: InstallAppCard non-occluding mobile flow, /icon-192.png ass
   // CreateSetModal bottom-sheet feel + sticky safe-area footer + modal chip touch targets
   assert.match(createSetSrc, /create-set-modal-overlay/);
   assert.match(createSetSrc, /create-set-modal-footer/);
-  const createFooterMobile = findMediaRules(css10, /max-width:\s*768px/, '.create-set-modal-footer');
+  const createFooterMobile = findMediaRules(css14, /max-width:\s*768px/, '.create-set-modal-footer');
   assert.match(getDecl(createFooterMobile, 'position') || '', /sticky/);
   assert.match(getDecl(createFooterMobile, 'padding') || '', /env\(safe-area-inset-bottom/);
-  const modalChipMobile = findMediaRules(css10, /max-width:\s*768px/, '.modal-dialog .form-group button');
+  const modalChipMobile = findMediaRules(css14, /max-width:\s*768px/, '.modal-dialog .form-group button');
   assert.match(getDecl(modalChipMobile, 'min-height') || '', /40px/);
 
   // Mascot Preservation Rule: NEVER hide Popcat

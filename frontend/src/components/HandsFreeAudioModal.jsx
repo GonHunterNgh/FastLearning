@@ -133,19 +133,6 @@ export default function HandsFreeAudioModal({
     <div
       className="modal-overlay hands-free-overlay"
       onClick={() => onClose()}
-      style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backgroundColor: 'rgba(15, 23, 42, 0.72)',
-        zIndex: 1300,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '16px',
-      }}
     >
       <div
         role="dialog"
@@ -153,34 +140,11 @@ export default function HandsFreeAudioModal({
         aria-labelledby="hands-free-modal-title"
         className="modal-dialog hands-free-dialog"
         onClick={(e) => e.stopPropagation()}
-        style={{
-          background: 'var(--bg-card)',
-          border: '1px solid var(--border-color)',
-          borderRadius: 20,
-          width: '100%',
-          maxWidth: 620,
-          maxHeight: '92dvh',
-          overflowY: 'auto',
-          padding: 24,
-          boxShadow: 'var(--shadow-card)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 18,
-        }}
       >
         {/* Mobile Bottom Sheet Handle */}
         <div
           className="hands-free-sheet-handle"
           aria-hidden="true"
-          style={{
-            display: 'none',
-            width: 36,
-            height: 4,
-            borderRadius: 999,
-            background: 'var(--border-active, var(--border-color))',
-            margin: '0 auto 2px',
-            flexShrink: 0,
-          }}
         />
 
         {/* Header Bar */}
@@ -281,7 +245,6 @@ export default function HandsFreeAudioModal({
         <div
           className="hands-free-card-hero"
           style={{
-            background: 'var(--bg-main, var(--bg-primary))',
             border: `2px solid ${
               playerState.phase === 'headword' || playerState.phase === 'meaning'
                 ? 'var(--accent-blue)'
@@ -291,16 +254,6 @@ export default function HandsFreeAudioModal({
                 ? 'var(--accent-green)'
                 : 'var(--border-color)'
             }`,
-            borderRadius: 16,
-            padding: '28px 20px',
-            textAlign: 'center',
-            minHeight: 200,
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'center',
-            alignItems: 'center',
-            gap: 12,
-            transition: 'border-color 0.25s ease, box-shadow 0.25s ease',
             boxShadow:
               playerState.phase === 'headword' || playerState.phase === 'meaning'
                 ? 'var(--shadow-pop)'

@@ -127,9 +127,9 @@ export default function CatalogWorkspace({
     }
   }, [folderJumpSeq, isGuest]);
 
-  // The footer starts below the fold; scroll only after the attribution view commits.
+  // Scroll to top only after the newly selected tab view commits.
   useEffect(() => {
-    if (subView !== 'attribution' || typeof window === 'undefined') return;
+    if (typeof window === 'undefined') return;
     try {
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     } catch {

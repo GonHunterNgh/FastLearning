@@ -1457,17 +1457,7 @@ export default function CreateSetModal({
         </div>
 
         {/* Modal Footer */}
-        <div
-          className="modal-footer create-set-modal-footer"
-          style={{
-            padding: '16px 24px',
-            borderTop: '1px solid var(--border-color)',
-            display: 'flex',
-            justifyContent: 'flex-end',
-            alignItems: 'center',
-            gap: 12,
-          }}
-        >
+        <div className="modal-footer create-set-modal-footer">
           <button
             type="button"
             className="btn btn-secondary"
