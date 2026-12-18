@@ -148,6 +148,12 @@ test('HandsFreeAudioModal: mobile bottom sheet, >=44x40 pause targets, and AA Da
   assert.ok(declValues(css06, '.modal-overlay.hands-free-overlay', 'align-items', mobile).some((v) => v.includes('flex-end')));
   assert.ok(declValues(css06, '.modal-dialog.hands-free-dialog', 'border-radius', mobile).some((v) => v.includes('20px 20px 0 0')));
   assert.ok(declValues(css06, '.modal-dialog.hands-free-dialog', 'padding', mobile).some((v) => v.includes('safe-area-inset-bottom')));
+  // Prevent flex collapse/overflow of center hero card on compact mobile viewports
+  assert.ok(declValues(css06, '.modal-dialog.hands-free-dialog > *', 'flex-shrink', mobile).some((v) => v === '0'));
+  assert.ok(declValues(css06, '.modal-dialog.hands-free-dialog .hands-free-card-hero', 'flex-shrink', mobile).some((v) => v === '0'));
+  assert.ok(declValues(css06, '.modal-dialog.hands-free-dialog .hands-free-card-hero', 'min-height', mobile).some((v) => v.includes('auto')));
+  // Lobby deck select >= 40px touch target on mobile (Shadowing/Match/Quiz)
+  assert.ok(declValues(css06, '.lobby-deck-select', 'min-height', mobile).some((v) => pxNumber(v) >= 40));
 });
 
 test('Terms search scroll-margin-top, 44px height & Drawer badge high-contrast token', () => {

@@ -180,8 +180,14 @@ test('Deliverable 4: InstallAppCard non-occluding mobile flow, /icon-192.png ass
 
   // InstallAppCard non-truncating title & in-flow mobile layout (0 occluded buttons)
   assert.match(installSrc, /Cài ứng dụng QuizFast/);
+  assert.doesNotMatch(installSrc, /<aside[\s\S]{0,220}install-app-card-wrapper[\s\S]{0,220}paddingBottom/, 'Inline paddingBottom on .install-app-card-wrapper must not override mobile tab-bar clearance');
   const installWrapperMobile = findMediaRules(css10, /max-width:\s*768px/, '.install-app-card-wrapper');
   assert.equal(getDecl(installWrapperMobile, 'position'), 'relative');
+  assert.match(getDecl(installWrapperMobile, 'padding') || '', /calc\(84px \+ env\(safe-area-inset-bottom/);
+  // Mobile carousel arrows hidden so they never overlap Jump-Back-In CTA
+  const css11 = postcss.parse(readSrc('styles/11-library-home-and-contrast.css'));
+  const carouselArrowMobile = findMediaRules(css11, /max-width:\s*768px/, '.quizlet-carousel-arrow');
+  assert.equal(getDecl(carouselArrowMobile, 'display'), 'none');
   const installTitleMobile = findMediaRules(css10, /max-width:\s*768px/, '.install-app-title');
   assert.equal(getDecl(installTitleMobile, 'white-space'), 'normal');
   const installPrimaryMobile = findMediaRules(css10, /max-width:\s*768px/, '.install-app-btn-primary');

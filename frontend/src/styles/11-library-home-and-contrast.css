@@ -1209,6 +1209,10 @@
   .quizlet-top-search-input { height: 42px; }
   .quizlet-section-heading { font-size: 15px; margin: 0 0 8px 0; }
 
+  .quizlet-carousel-arrow {
+    display: none;
+  }
+
   .quizlet-carousel-track {
     gap: 10px;
     padding: 2px 0 4px;

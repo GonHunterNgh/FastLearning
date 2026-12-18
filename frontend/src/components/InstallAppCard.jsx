@@ -159,7 +159,6 @@ export default function InstallAppCard({
       {isVisible && (
         <aside
           className="install-app-card-wrapper fixed bottom-4 sm:bottom-6 left-4 right-4 max-w-md mx-auto z-40"
-          style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
           role="region"
           aria-label="Cài đặt QuizFast"
         >

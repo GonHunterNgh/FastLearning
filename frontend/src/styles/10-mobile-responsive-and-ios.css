@@ -589,6 +589,7 @@ textarea:focus-visible,
   margin-left: auto;
   margin-right: auto;
   z-index: 990;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   pointer-events: none;
   animation: cardSlideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }

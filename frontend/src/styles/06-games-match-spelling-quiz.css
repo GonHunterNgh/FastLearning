@@ -19,6 +19,10 @@
     font-size: 16px !important;
   }
 
+  .lobby-deck-select {
+    min-height: 40px !important;
+  }
+
   /* QuizMode: Ẩn deck selector trên header khi đang làm bài trên mobile để chống tràn thanh điều hướng */
   .quiz-header-deck-select {
     display: none !important;
@@ -783,6 +787,16 @@
     padding: 10px 16px calc(16px + env(safe-area-inset-bottom, 0px)) !important;
     gap: 14px !important;
     animation: sheetSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .modal-dialog.hands-free-dialog > * {
+    flex-shrink: 0;
+  }
+
+  .modal-dialog.hands-free-dialog .hands-free-card-hero {
+    flex-shrink: 0;
+    min-height: auto !important;
+    padding: 16px 14px !important;
   }
 
   .hands-free-sheet-handle {
