@@ -288,16 +288,21 @@ export function hydrateStreakFromServer(overview, userId = null, simulatedDate =
 
     const mergedStreak = Math.max(local.currentStreak, serverStreak);
     const mergedBest = Math.max(local.bestStreak, serverBest, mergedStreak);
+    // Preserve unspent freeze when local is in pendingFreezeConsumption (1 missed day, old lastStudyDate)
+    // so re-evaluating the hydrated payload does not double-spend or drop the protected streak.
+    const localStoredFreezes = local.pendingFreezeConsumption
+      ? Math.min(MAX_STREAK_FREEZES, local.freezesAvailable + 1)
+      : local.freezesAvailable;
     const serverMilestone = Math.floor(mergedStreak / FREEZE_EARN_INTERVAL) * FREEZE_EARN_INTERVAL;
     const milestoneAlreadyCredited =
       local.lastFreezeEarnedAtStreak >= serverMilestone && local.lastFreezeEarnedAtStreak > 0;
     const inferredFreezes = milestoneAlreadyCredited
-      ? local.freezesAvailable
-      : Math.max(local.freezesAvailable, Math.floor(mergedStreak / FREEZE_EARN_INTERVAL));
+      ? localStoredFreezes
+      : Math.max(localStoredFreezes, Math.floor(mergedStreak / FREEZE_EARN_INTERVAL));
     const hasExplicitServerFreezes =
       serverFreezes !== undefined && serverFreezes !== null && Number.isFinite(Number(serverFreezes));
     const mergedFreezes = hasExplicitServerFreezes
-      ? Math.min(MAX_STREAK_FREEZES, Math.max(local.freezesAvailable, Math.trunc(Number(serverFreezes))))
+      ? Math.min(MAX_STREAK_FREEZES, Math.max(localStoredFreezes, Math.trunc(Number(serverFreezes))))
       : Math.min(MAX_STREAK_FREEZES, inferredFreezes);
     const mergedCardsToday =
       mergedLastDate === today ? Math.max(local.cardsStudiedToday, serverDailyCount) : local.cardsStudiedToday;

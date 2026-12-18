@@ -1648,7 +1648,7 @@ export default function App() {
     handleImportSet,
     handleDeleteSet,
   } = useCardCrudActions({
-    activeSet,
+    activeSet: effectiveStudySet,
     sets,
     setsRef,
     folders,
@@ -2021,9 +2021,16 @@ export default function App() {
     handleSelectSet(forkedSet.id, false);
   }, [updateSets, updateFolders, activeFolderId, handleSelectSet]);
 
-  const handleStudyToggleStar = useCallback((cardId) => {
-    const target = (effectiveStudySet?.cards || []).find((c) => c.id === cardId)
-      || (activeLibrarySet?.cards || []).find((c) => c.id === cardId);
+  const handleStudyToggleStar = useCallback((cardId, originSetId = null) => {
+    const matchCard = (c) => (
+      String(c.id) === String(cardId)
+      && (originSetId == null
+        || String(c.originSetId ?? '') === String(originSetId)
+        || String(c.setId ?? '') === String(originSetId))
+    );
+    const target = (effectiveStudySet?.cards || []).find(matchCard)
+      || (effectiveStudySet?.cards || []).find((c) => String(c.id) === String(cardId))
+      || (activeLibrarySet?.cards || []).find((c) => String(c.id) === String(cardId));
     if ((target?.isLibraryCard || target?.originSetId === '__library__') && target?.lemmaId) {
       const previousStarred = Boolean(target.isStarred);
       const nextStarred = !previousStarred;
@@ -2045,7 +2052,7 @@ export default function App() {
       });
       return;
     }
-    handleToggleStar(cardId);
+    handleToggleStar(cardId, originSetId ?? target?.originSetId ?? target?.setId ?? null);
   }, [effectiveStudySet, activeLibrarySet, setActiveLibrarySet, handleToggleStar]);
 
   const handleReadOnlyLibraryEditToast = useCallback(() => {

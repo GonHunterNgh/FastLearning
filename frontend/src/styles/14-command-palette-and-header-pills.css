@@ -535,8 +535,8 @@
     border-radius: 14px;
   }
 
-  .cmd-palette-input {
-    font-size: 16px !important;
+  .cmd-palette-dialog .cmd-palette-input {
+    font-size: 16px;
   }
 
   .cmd-palette-esc-kbd {

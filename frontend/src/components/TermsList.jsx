@@ -45,6 +45,7 @@ function TermsList({
 
   // Edit card state
   const [editingCardId, setEditingCardId] = useState(null);
+  const [editingCardOriginSetId, setEditingCardOriginSetId] = useState(null);
   const [editWord, setEditWord] = useState('');
   const [editPos, setEditPos] = useState('');
   const [editDef, setEditDef] = useState('');
@@ -252,7 +253,7 @@ function TermsList({
       const phoneticsMap = await fetchBatchPhonetics([card.term, cleanWord]);
       const ipa = phoneticsMap[card.term] || phoneticsMap[cleanWord] || '';
       if (ipa && onUpdateCardIpa) {
-        onUpdateCardIpa(card.id, ipa);
+        onUpdateCardIpa(card.id, ipa, card.originSetId || card.setId || null);
       } else if (!ipa) {
         toast('Không tìm thấy phiên âm offline cho từ này. Hãy thêm mã kết nối AI trong Cài đặt để AI tự động tạo phiên âm.', { type: 'error', key: 'ipa' });
       }
@@ -264,14 +265,23 @@ function TermsList({
   };
 
   const handleDeleteCardClick = async (card) => {
+    const isReadOnlyLibraryCard = Boolean(
+      set?.isLibrarySet || card?.isLibraryCard || card?.originSetId === '__library__'
+    );
+    if (isReadOnlyLibraryCard) {
+      if (onDeleteCard) onDeleteCard(card.id, card.originSetId || card.setId || null);
+      return;
+    }
     const ok = await confirmDialog({
       title: 'Xóa từ',
       message: `Xóa từ "${card.term}" khỏi học phần? Hành động này không thể hoàn tác.`,
       confirmLabel: 'Xóa',
     });
     if (ok) {
-      onDeleteCard(card.id);
-      toast(`Đã xóa từ "${card.term}" thành công.`, { type: 'success', key: 'delete_card' });
+      const deleted = onDeleteCard(card.id, card.originSetId || card.setId || null);
+      if (deleted !== false) {
+        toast(`Đã xóa từ "${card.term}" thành công.`, { type: 'success', key: 'delete_card' });
+      }
     }
   };
 
@@ -330,6 +340,7 @@ function TermsList({
 
   const handleStartEdit = (card) => {
     setEditingCardId(card.id);
+    setEditingCardOriginSetId(card.originSetId || card.setId || null);
     const parsed = parseCardTerm(card.term);
     const clean = parsed.cleanWord || card.term;
     setEditWord(clean);
@@ -353,6 +364,7 @@ function TermsList({
 
   const handleCancelEdit = () => {
     setEditingCardId(null);
+    setEditingCardOriginSetId(null);
   };
 
   const handleSaveEdit = async (e) => {
@@ -373,10 +385,17 @@ function TermsList({
     }
 
     if (onUpdateCard) {
-      const prevCard = Array.isArray(cards) ? cards.find((c) => c.id === editingCardId) : null;
-      onUpdateCard(
+      const prevCard = Array.isArray(cards)
+        ? (cards.find(
+          (c) => c.id === editingCardId
+            && (editingCardOriginSetId == null
+              || (c.originSetId || c.setId || null) === editingCardOriginSetId)
+        ) || cards.find((c) => c.id === editingCardId))
+        : null;
+      const updated = onUpdateCard(
         buildEditedCardPatch(prevCard, {
           id: editingCardId,
+          ...(editingCardOriginSetId ? { originSetId: editingCardOriginSetId } : {}),
           term: finalTerm,
           pos: editPos || null,
           definition: editDef.trim(),
@@ -385,9 +404,12 @@ function TermsList({
           example_vi: editExampleVi.trim(),
         })
       );
-      toast(`Đã cập nhật từ "${editWord.trim()}"!`, { type: 'success', key: 'update_card' });
+      if (updated !== false) {
+        toast(`Đã cập nhật từ "${editWord.trim()}"!`, { type: 'success', key: 'update_card' });
+      }
     }
     setEditingCardId(null);
+    setEditingCardOriginSetId(null);
   };
 
   // Keyboard shortcut to open Add Card form (Key 'A' or 'N')
@@ -1310,7 +1332,7 @@ function TermsList({
               <button
                 type="button"
                 className={`btn btn-icon btn-star ${card.isStarred ? 'starred' : ''}`}
-                onClick={(e) => { e.stopPropagation(); onToggleStar(card.id); }}
+                onClick={(e) => { e.stopPropagation(); onToggleStar(card.id, card.originSetId || card.setId || null); }}
                 onTouchStart={(e) => e.stopPropagation()}
                 title={card.isStarred ? 'Bỏ sao' : 'Gắn sao từ khó'}
               >

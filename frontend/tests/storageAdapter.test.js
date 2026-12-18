@@ -663,4 +663,37 @@ test('StorageAdapter Test Suite', async (t) => {
       if (origCrypto) Object.defineProperty(globalThis, 'crypto', origCrypto);
     }
   });
+
+  await t.test('26. saveSetsAsync does not drop revert or conflict when another tab already replayed scheduled journal', async () => {
+    const s0 = [{ id: 'set-xt', title: 'V0', cards: [{ id: 'c1', term: 'a', definition: '1' }] }];
+    const s1 = [{ id: 'set-xt', title: 'V1', cards: [{ id: 'c1', term: 'a', definition: '1' }] }];
+    const s2 = [{ id: 'set-xt', title: 'V2', cards: [{ id: 'c1', term: 'a', definition: '1' }] }];
+
+    // Scenario A: Tab A schedules V0 -> V1, Tab B replays journal into durable store, Tab A reverts V1 -> V0
+    mockStorage.clear();
+    resetAdapterState();
+    mockStorage.setItem('quizfast_sets_u_u_xt1', JSON.stringify(s0));
+    await getSetsAsync('u_xt1');
+    const p1 = storageAdapter.scheduleSaveSetsAsync(s1, 60_000, 'u_xt1', s0);
+    // Simulate Tab B replaying journal into durable storage (removing scheduled.key without clearing Tab A's RAM map)
+    const afterTabB = await getSetsAsync('u_xt1');
+    assert.equal(afterTabB[0].title, 'V1');
+    // Tab A now saves revert V0 with base V1 -> must NOT collapse to compactSetDelta(V0, V0)!
+    await saveSetsAsync(s0, 'u_xt1', s1);
+    await p1;
+    const afterRevert = await getSetsAsync('u_xt1');
+    assert.equal(afterRevert[0].title, 'V0', 'Revert V1 -> V0 after cross-tab replay must persist V0');
+
+    // Scenario B: Tab A schedules V0 -> V1, Tab B replays, Tab A edits V1 -> V2 -> must NOT throw false STORAGE_CONFLICT
+    mockStorage.clear();
+    resetAdapterState();
+    mockStorage.setItem('quizfast_sets_u_u_xt2', JSON.stringify(s0));
+    await getSetsAsync('u_xt2');
+    const p2 = storageAdapter.scheduleSaveSetsAsync(s1, 60_000, 'u_xt2', s0);
+    await getSetsAsync('u_xt2');
+    await saveSetsAsync(s2, 'u_xt2', s1);
+    await p2;
+    const afterForward = await getSetsAsync('u_xt2');
+    assert.equal(afterForward[0].title, 'V2', 'Forward edit V1 -> V2 after cross-tab replay must persist V2');
+  });
 });

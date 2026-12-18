@@ -569,7 +569,7 @@ function LearnMode({
       const ipa = phoneticsMap[card.term] || phoneticsMap[cleanWord] || '';
       if (ipa) {
         if (onUpdateCardIpa) {
-          onUpdateCardIpa(card.id, ipa);
+          onUpdateCardIpa(card.id, ipa, card.originSetId || card.setId || null);
         }
         updateCardInSession(card.id, { ipa });
       }
@@ -582,11 +582,12 @@ function LearnMode({
 
   // Wrapped onUpdateCardIpa handler to immediately update local reviewQueue when triggered from TermsList
   const handleUpdateCardIpaLocal = useCallback(
-    (cardId, ipa) => {
-      if (onUpdateCardIpa) {
-        onUpdateCardIpa(cardId, ipa);
+    (cardId, ipa, originSetId = null) => {
+      const updated = onUpdateCardIpa ? onUpdateCardIpa(cardId, ipa, originSetId) : true;
+      if (updated !== false) {
+        updateCardInSession(cardId, { ipa });
       }
-      updateCardInSession(cardId, { ipa });
+      return updated;
     },
     [onUpdateCardIpa, updateCardInSession]
   );
@@ -594,10 +595,11 @@ function LearnMode({
   // Wrapped onUpdateCard handler to sync both parent state and local reviewQueue
   const handleUpdateCardLocal = useCallback(
     (updatedCard) => {
-      if (onUpdateCard) {
-        onUpdateCard(updatedCard);
+      const updated = onUpdateCard ? onUpdateCard(updatedCard) : true;
+      if (updated !== false) {
+        updateCardInSession(updatedCard.id, updatedCard);
       }
-      updateCardInSession(updatedCard.id, updatedCard);
+      return updated;
     },
     [onUpdateCard, updateCardInSession]
   );
@@ -713,16 +715,24 @@ function LearnMode({
 
   // Toggle star handler with instant local queue sync
   const handleToggleCardStar = useCallback(
-    (cardId, e) => {
-      if (e) e.stopPropagation();
+    (cardId, eventOrOriginSetId) => {
+      if (eventOrOriginSetId && typeof eventOrOriginSetId.stopPropagation === 'function') {
+        eventOrOriginSetId.stopPropagation();
+      }
       if (!cardId) return;
+      const originSetId =
+        typeof eventOrOriginSetId === 'string'
+          ? eventOrOriginSetId
+          : (currentCard && String(currentCard.id) === String(cardId)
+            ? (currentCard.originSetId || currentCard.setId || null)
+            : null);
 
       if (onToggleStar) {
-        onToggleStar(cardId);
+        onToggleStar(cardId, originSetId);
       }
       toggleStarInSession(cardId);
     },
-    [onToggleStar, toggleStarInSession]
+    [onToggleStar, toggleStarInSession, currentCard]
   );
 
   // Chống cộng đúp số thẻ học trong ngày khi người dùng bấm Thuộc -> Hoàn tác -> Thuộc lại

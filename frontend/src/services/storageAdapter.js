@@ -505,6 +505,40 @@ export async function getSetsAsync(userId = null) {
  * @param {string|number|null} [userId=null]
  * @returns {Promise<boolean>}
  */
+async function isScheduledStillUncommitted(scheduled, uid) {
+  if (!scheduled?.key) return false;
+  const check = async () => {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(scheduled.key);
+    } catch (_) {
+      return false;
+    }
+    if (raw === null) return false; // Already replayed & consumed by another tab
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed?.fallback === true || parsed?.conflict === true) return false;
+    } catch (_) {
+      return false;
+    }
+    if (activeSource === 'indexedDB') {
+      try {
+        const idbSets = await getAllSets(uid, { throwOnError: true });
+        if (
+          Array.isArray(idbSets)
+          && !sameValue(scheduled.baseSets, scheduled.nextSets)
+          && sameValue(idbSets, scheduled.nextSets)
+        ) {
+          return false;
+        }
+      } catch (_) {}
+    }
+    return true;
+  };
+  const locks = globalThis.navigator?.locks;
+  return locks?.request ? locks.request(ownerLock(uid), check) : check();
+}
+
 export async function saveSetsAsync(sets, userId = null, baseSets = undefined) {
   const uid = getEffectiveUserId(userId);
   const scheduled = scheduledWrites.get(uid);
@@ -512,18 +546,25 @@ export async function saveSetsAsync(sets, userId = null, baseSets = undefined) {
     clearTimeout(scheduled.timer);
     scheduledWrites.delete(uid);
   }
+  const scheduledUncommitted = scheduled ? await isScheduledStillUncommitted(scheduled, uid) : false;
   let effectiveBase;
   if (baseSets !== undefined) {
-    effectiveBase = (scheduled && sameValue(baseSets, scheduled.nextSets))
+    effectiveBase = (scheduled && scheduledUncommitted && sameValue(baseSets, scheduled.nextSets))
       ? scheduled.baseSets
       : baseSets;
+  } else if (scheduled) {
+    effectiveBase = scheduledUncommitted
+      ? scheduled.baseSets
+      : (knownSets.get(uid) ?? getSets(uid));
   } else {
-    effectiveBase = scheduled?.baseSets ?? knownSets.get(uid) ?? getSets(uid);
+    effectiveBase = knownSets.get(uid) ?? getSets(uid);
   }
   try {
     await persistOperation(effectiveBase, sets, uid);
     if (scheduled) {
-      try { localStorage.removeItem(scheduled.key); } catch (_) { isBackupDegraded = true; }
+      if (scheduledUncommitted) {
+        try { localStorage.removeItem(scheduled.key); } catch (_) { isBackupDegraded = true; }
+      }
       scheduled.resolve(true);
     }
     return true;

@@ -13,6 +13,16 @@ import {
 } from '../services/srsEngine.js';
 import { generateOpId, recordLemmaReview, revertLemmaReview } from '../services/libraryStore.js';
 
+export const COMPOSITE_VIRTUAL_SET_IDS = new Set([
+  '__global_due__',
+  '__micro_sprint__',
+  '__weak_words__',
+]);
+
+export function isCompositeVirtualSetId(setId) {
+  return COMPOSITE_VIRTUAL_SET_IDS.has(setId);
+}
+
 /**
  * Helper kiểm tra thẻ có phù hợp với phạm vi học (scope) đang chọn không
  */
@@ -28,11 +38,11 @@ export function matchesStudyScope(card, scope, todayStr = getTodayDateString(), 
     const key = session?.cardKey ? session.cardKey(card) : String(card.id);
     if (session?.weakSessionCardIds && session.weakSessionCardIds.size > 0) {
       return session.weakSessionCardIds.has(key)
-        || (session.setId !== '__global_due__' && session.weakSessionCardIds.has(card.id));
+        || (!isCompositeVirtualSetId(session.setId) && session.weakSessionCardIds.has(card.id));
     }
     if (session?.forgottenIds) {
       return session.forgottenIds.has(key)
-        || (session.setId !== '__global_due__' && session.forgottenIds.has(card.id));
+        || (!isCompositeVirtualSetId(session.setId) && session.forgottenIds.has(card.id));
     }
     return Boolean(card.isWeak);
   }
@@ -122,7 +132,7 @@ export class StudySession {
         ? this.weakSessionCardIds
         : this.forgottenIds;
       const weak = this.allCards.filter(
-        (c) => sourceIds.has(this.cardKey(c)) || (this.setId !== '__global_due__' && sourceIds.has(c.id))
+        (c) => sourceIds.has(this.cardKey(c)) || (!isCompositeVirtualSetId(this.setId) && sourceIds.has(c.id))
       );
       return weak.length > 0 ? weak : [...this.allCards];
     }
@@ -221,7 +231,7 @@ export class StudySession {
   }
 
   migrateLegacyProgress(progress) {
-    if (!progress || this.setId !== '__global_due__') return progress;
+    if (!progress || !isCompositeVirtualSetId(this.setId)) return progress;
     const resolveId = (rawId) => {
       const value = String(rawId ?? '').trim();
       if (!value) return null;
@@ -302,7 +312,7 @@ export class StudySession {
   }
 
   cardKey(card) {
-    return this.setId === '__global_due__'
+    return isCompositeVirtualSetId(this.setId)
       ? JSON.stringify([String(card.originSetId ?? card.setId), String(card.id)])
       : String(card.id);
   }
@@ -317,7 +327,7 @@ export class StudySession {
       if (typeof this.onUpdateLibraryLemma === 'function') {
         this.onUpdateLibraryLemma(card, srs, isKnown);
       } else if (isKnown !== null && card?.lemmaId) {
-        const rawSetId = this.setId !== '__global_due__' ? this.setId : (card.setId || null);
+        const rawSetId = !isCompositeVirtualSetId(this.setId) ? this.setId : (card.setId || null);
         const isTopicSet = Boolean(
           !rawSetId || String(rawSetId).startsWith('lib-topic-') || this.options?.set?.isTopicView
         );
@@ -359,7 +369,7 @@ export class StudySession {
   recordAnswer(isKnown) {
     if (!this.currentCard) return;
     const card = this.currentCard;
-    const stateId = this.setId === '__global_due__' ? this.cardKey(card) : card.id;
+    const stateId = isCompositeVirtualSetId(this.setId) ? this.cardKey(card) : card.id;
 
     // Chặn double-rate trên cùng 1 card instance
     if (this.lastRatedCard === card) return;
@@ -490,7 +500,12 @@ export class StudySession {
 
     if (snapshot.isLibraryCard && snapshot.lemmaId) {
       const restoredSrs = snapshot.hadPreviousSRS ? snapshot.previousSRS : null;
-      const cardStub = { id: snapshot.cardId, lemmaId: snapshot.lemmaId, originSetId: '__library__', isLibraryCard: true };
+      const cardStub = {
+        id: snapshot.cardId,
+        lemmaId: snapshot.lemmaId,
+        originSetId: snapshot.originSetId || '__library__',
+        isLibraryCard: true,
+      };
       const key = this.cardKey(cardStub);
       this.allCards = this.allCards.map((c) => this.cardKey(c) === key ? { ...c, srs: restoredSrs || initCardSRS({ ...c, srs: undefined }, this.todayStr).srs } : c);
       if (typeof this.onUpdateLibraryLemma === 'function') {
@@ -616,7 +631,7 @@ export class StudySession {
         .map(c => ({ ...c, ...liveMap.get(this.cardKey(c)), masteryFlags: c.masteryFlags }));
       const queued = new Set(this.activeQueue.map(c => this.cardKey(c)));
       for (const card of eligible) {
-        const stateId = this.setId === '__global_due__' ? this.cardKey(card) : card.id;
+        const stateId = isCompositeVirtualSetId(this.setId) ? this.cardKey(card) : card.id;
         if (!queued.has(this.cardKey(card)) && !this.learnedIds.has(stateId) && !this.learnedIds.has(String(stateId))) {
           this.activeQueue.push(card);
         }
