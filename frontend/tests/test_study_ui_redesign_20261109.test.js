@@ -26,12 +26,16 @@ test('UI Redesign: App.jsx renders study-back-btn next to deck title and ModeNav
   assert.ok(!code.includes('onBackToLibrary='), 'App.jsx must not pass onBackToLibrary to ModeNavigation');
 });
 
-test('Mobile study header keeps logout reachable after the global Header is hidden', () => {
+test('Mobile study header replaces dangerous 1-tap logout with safe quick actions while keeping logout in Mobile Drawer', () => {
   const appCode = fs.readFileSync(path.join(SRC_DIR, 'App.jsx'), 'utf-8');
+  const headerCode = fs.readFileSync(path.join(SRC_DIR, 'components/Header.jsx'), 'utf-8');
   const cssCode = readCssWithImports('src/index.css');
-  assert.match(appCode, /study-mobile-logout/);
-  assert.match(appCode, /onClick=\{\(\) => handleLogout\(\)\}/);
-  assert.match(cssCode, /\.study-mobile-logout\s*\{[\s\S]*display:\s*inline-flex\s*!important/);
+  assert.doesNotMatch(appCode, /study-mobile-logout/, 'Study Header must not expose dangerous 1-tap unconfirmed logout');
+  assert.match(appCode, /study-mobile-quick-actions/);
+  assert.match(appCode, /onClick=\{handleOpenCommandPalette\}/);
+  assert.match(appCode, /onClick=\{handleToggleTheme\}/);
+  assert.match(headerCode, /mobile-drawer-logout-btn[\s\S]*?onLogout\(\)/);
+  assert.match(cssCode, /\.study-mobile-quick-actions\s*\{[\s\S]*display:\s*inline-flex/);
 });
 
 test('UI Redesign: SRSFeedbackBar keeps Undo on left, moves Shuffle and Settings to right', () => {

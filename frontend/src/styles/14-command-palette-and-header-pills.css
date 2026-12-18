@@ -103,7 +103,8 @@
   color: var(--text-secondary);
 }
 
-.header-mobile-cmd-btn {
+.header-mobile-cmd-btn,
+.header-mobile-streak-pill {
   display: none;
 }
 
@@ -118,12 +119,54 @@
 }
 
 @media (max-width: 768px) {
+  .header-mobile-streak-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 40px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .header-mobile-streak-pill.is-goal-done {
+    border-color: var(--accent-green);
+  }
+
+  .header-mobile-streak-count {
+    color: var(--text-primary);
+    font-weight: 800;
+  }
+
+  .header-mobile-streak-sep {
+    color: var(--text-muted);
+  }
+
+  .header-mobile-goal-fraction {
+    color: var(--text-secondary);
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
   .header-mobile-cmd-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 38px;
-    height: 38px;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
     padding: 0;
     border-radius: 10px;
     color: var(--text-primary);
@@ -537,6 +580,21 @@
 
   .cmd-palette-dialog .cmd-palette-input {
     font-size: 16px;
+    min-height: 44px;
+    padding: 8px 0;
+  }
+
+  .cmd-palette-clear-btn,
+  .cmd-palette-close-btn {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+
+  .cmd-palette-item {
+    min-height: 48px;
   }
 
   .cmd-palette-esc-kbd {
@@ -547,6 +605,19 @@
     display: inline-flex;
   }
 
+  .cmd-palette-footer {
+    display: none;
+  }
+}
+
+/* Hide desktop keyboard shortcut hints on touch devices */
+@media (hover: none) and (pointer: coarse) {
+  .touch-hide-kbd,
+  .drawer-kbd-hint,
+  .header-cmd-kbd,
+  .cmd-palette-item-badge.is-kbd-badge,
+  .cmd-palette-enter-icon,
+  .cmd-palette-esc-kbd,
   .cmd-palette-footer {
     display: none;
   }

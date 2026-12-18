@@ -121,18 +121,20 @@ export function buildQuickActions({
       id: 'action:create-set',
       group: 'actions',
       label: '➕ Tạo học phần mới',
-      subtitle: 'Tự nhập bộ từ vựng mới (Alt+N)',
-      keywords: 'create new set tao hoc phan bo tu moi',
+      subtitle: 'Tự nhập bộ từ vựng mới',
+      keywords: 'create new set tao hoc phan bo tu moi alt+n',
       badge: 'Alt+N',
+      isKbdBadge: true,
       actionType: 'create_set',
     },
     {
       id: 'action:import',
       group: 'actions',
       label: '📥 Import từ vựng',
-      subtitle: 'Nhập từ Quizlet, Google Sheets hoặc văn bản (Alt+I)',
-      keywords: 'import nhap quizlet sheet csv tsv',
+      subtitle: 'Nhập từ Quizlet, Google Sheets hoặc văn bản',
+      keywords: 'import nhap quizlet sheet csv tsv alt+i',
       badge: 'Alt+I',
+      isKbdBadge: true,
       actionType: 'import',
     },
     {
@@ -651,10 +653,12 @@ export default function CommandPaletteModal({
                       </span>
 
                       {item.badge && (
-                        <span className="cmd-palette-item-badge">{item.badge}</span>
+                        <span className={`cmd-palette-item-badge ${item.isKbdBadge ? 'is-kbd-badge touch-hide-kbd' : ''}`}>
+                          {item.badge}
+                        </span>
                       )}
                       {isActive && (
-                        <CornerDownLeft size={14} className="cmd-palette-enter-icon" aria-hidden="true" />
+                        <CornerDownLeft size={14} className="cmd-palette-enter-icon touch-hide-kbd" aria-hidden="true" />
                       )}
                     </button>
                   );

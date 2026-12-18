@@ -41,7 +41,7 @@ import * as streakService from './services/streakService';
 import { getStreakData, hydrateStreakFromServer } from './services/streakService';
 import { toggleLemmaStar, clearLibraryUserCache, flushLemmaProgressQueue } from './services/libraryStore';
 import { assignSetToFolder, migrateAndEnsureFolders, DEFAULT_FOLDER_ID } from './services/exportFolderEngine';
-import { ArrowLeft, LogOut } from 'lucide-react';
+import { ArrowLeft, Search, Sun, Moon } from 'lucide-react';
 import ErrorBoundary, {
   SAFE_MODE_KEY,
   MODE_BREADCRUMB_KEY,
@@ -2373,8 +2373,10 @@ export default function App() {
                     title="Về Thư viện / Trang chủ"
                     aria-label="Về Thư viện"
                     style={{
-                      width: 38,
-                      height: 38,
+                      width: 40,
+                      height: 40,
+                      minWidth: 40,
+                      minHeight: 40,
                       borderRadius: '50%',
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -2409,17 +2411,26 @@ export default function App() {
                     {effectiveStudySet?.title || activeSet?.title}
                   </h1>
                 </div>
-                {currentUser && (
+                <div className="study-mobile-quick-actions">
                   <button
                     type="button"
-                    className="btn btn-icon btn-ghost study-mobile-logout"
-                    onClick={() => handleLogout()}
-                    title="Đăng xuất"
-                    aria-label="Đăng xuất"
+                    className="btn btn-icon btn-ghost study-mobile-action-btn study-mobile-search-btn"
+                    onClick={handleOpenCommandPalette}
+                    title="Tìm nhanh & Bảng lệnh"
+                    aria-label="Tìm nhanh & Bảng lệnh"
                   >
-                    <LogOut size={18} />
+                    <Search size={18} />
                   </button>
-                )}
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-ghost study-mobile-action-btn study-mobile-theme-btn"
+                    onClick={handleToggleTheme}
+                    title={theme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
+                    aria-label="Chuyển đổi giao diện Sáng / Tối"
+                  >
+                    {theme === 'dark' ? <Sun size={18} color="#ffcd1f" /> : <Moon size={18} color="var(--accent-blue)" />}
+                  </button>
+                </div>
               </div>
             )}
 

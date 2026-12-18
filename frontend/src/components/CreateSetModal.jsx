@@ -589,7 +589,7 @@ export default function CreateSetModal({
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay create-set-modal-overlay" onClick={onClose}>
       <div
         className="modal-dialog create-set-modal-dialog"
         onClick={(e) => e.stopPropagation()}
@@ -852,7 +852,7 @@ export default function CreateSetModal({
               >
                 Danh sách thẻ ({cards.filter((c) => (c.term?.trim() || c.definition?.trim())).length})
               </span>
-              <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              <span className="touch-hide-kbd" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                 Mẹo: Nhập từ rồi bấm <kbd style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: 4 }}>Enter</kbd> hoặc rời ô để tự động tra phiên âm, nghĩa tiếng Việt và câu ví dụ từ điển miễn phí
               </span>
             </div>
@@ -905,10 +905,11 @@ export default function CreateSetModal({
                       <button
                         type="button"
                         tabIndex={-1}
-                        className="btn btn-icon btn-ghost"
+                        className="btn btn-icon btn-ghost create-card-delete-btn"
                         onClick={() => handleRemoveCard(card.id)}
                         title="Xóa thẻ này"
-                        style={{ padding: 4, color: '#939bb4' }}
+                        aria-label={`Xóa thẻ ${index + 1}`}
+                        style={{ minWidth: 40, minHeight: 40, padding: 0, color: '#939bb4' }}
                       >
                         <Trash2 size={16} />
                       </button>
@@ -1088,6 +1089,7 @@ export default function CreateSetModal({
                               key={sense.id}
                               type="button"
                               tabIndex={-1}
+                              className="create-sense-pill"
                               onClick={() => handleSelectSense(card.id, sense)}
                               title="Nhấp để áp dụng nét nghĩa và câu ví dụ này"
                               style={{
@@ -1136,6 +1138,7 @@ export default function CreateSetModal({
                                 key={defIdx}
                                 type="button"
                                 tabIndex={-1}
+                                className="create-sense-pill"
                                 onClick={() => {
                                   if (card.definition.trim() && card.definition.trim() !== def.trim()) {
                                     toast(`Đã đổi sang nghĩa: "${def}"`, { type: 'info', key: `card-def-${card.id}` });
@@ -1455,7 +1458,7 @@ export default function CreateSetModal({
 
         {/* Modal Footer */}
         <div
-          className="modal-footer"
+          className="modal-footer create-set-modal-footer"
           style={{
             padding: '16px 24px',
             borderTop: '1px solid var(--border-color)',

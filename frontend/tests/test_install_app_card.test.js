@@ -58,12 +58,12 @@ test('InstallAppCard: Floating Card layout matches specifications (bottom, glass
 test('InstallAppCard: renders app icon 44x44/48x48, title, and description correctly', () => {
   const source = fs.readFileSync(cardFilePath, 'utf8');
 
-  // App icon /logo192.png with dimensions
-  assert.match(source, /src=["']\/logo192\.png["']/, 'Must render /logo192.png');
+  // App icon /icon-192.png with dimensions (fixed from missing /logo192.png)
+  assert.match(source, /src=["']\/icon-192\.png["']/, 'Must render /icon-192.png');
   assert.match(source, /width=["']44["']|width:\s*44|width:\s*48/, 'Icon must be 44x44 or 48x48');
 
-  // Title: "Cài đặt QuizFast"
-  assert.match(source, /Cài đặt QuizFast/, 'Must contain title "Cài đặt QuizFast"');
+  // Title: "Cài ứng dụng QuizFast"
+  assert.match(source, /Cài ứng dụng QuizFast/, 'Must contain title "Cài ứng dụng QuizFast"');
 
   // Description: "Học mượt hơn, hỗ trợ phát âm offline"
   assert.match(

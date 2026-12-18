@@ -177,7 +177,7 @@ export default function InstallAppCard({
             {/* App Icon 44x44 hoặc 48x48 */}
             <div className="install-app-icon-wrap flex-shrink-0" style={{ width: 44, height: 44 }}>
               <img
-                src="/logo192.png"
+                src="/icon-192.png"
                 alt="QuizFast"
                 width="44"
                 height="44"
@@ -205,8 +205,8 @@ export default function InstallAppCard({
 
             {/* Cột thông tin */}
             <div className="install-app-info flex-1 min-w-0 pr-1 text-left">
-              <div className="install-app-title font-bold text-white text-sm sm:text-base leading-tight truncate">
-                Cài đặt QuizFast
+              <div className="install-app-title font-bold text-white text-sm sm:text-base leading-tight">
+                Cài ứng dụng QuizFast
               </div>
               <div className="install-app-desc text-xs text-gray-300 line-clamp-1 mt-0.5" style={{ color: '#cbd5e1' }}>
                 Học mượt hơn, hỗ trợ phát âm offline
@@ -224,10 +224,12 @@ export default function InstallAppCard({
                   fontWeight: 600,
                   border: 'none',
                   borderRadius: 12,
-                  padding: '8px 14px',
+                  minHeight: 42,
+                  padding: '10px 14px',
                   cursor: 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
+                  justifyContent: 'center',
                   gap: 6,
                   boxShadow: '0 4px 14px rgba(66, 85, 255, 0.4)',
                 }}
@@ -245,8 +247,12 @@ export default function InstallAppCard({
                   border: 'none',
                   color: '#94a3b8',
                   cursor: 'pointer',
-                  padding: 6,
-                  borderRadius: 8,
+                  minWidth: 42,
+                  minHeight: 42,
+                  width: 42,
+                  height: 42,
+                  padding: 0,
+                  borderRadius: 10,
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -327,7 +333,7 @@ export default function InstallAppCard({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <img
-                  src="/logo192.png"
+                  src="/icon-192.png"
                   alt="QuizFast"
                   width="36"
                   height="36"
@@ -367,8 +373,15 @@ export default function InstallAppCard({
                   border: 'none',
                   color: '#94a3b8',
                   cursor: 'pointer',
-                  padding: 6,
-                  borderRadius: 8,
+                  minWidth: 42,
+                  minHeight: 42,
+                  width: 42,
+                  height: 42,
+                  padding: 0,
+                  borderRadius: 10,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                 }}
                 onClick={() => setShowGuideSheet(false)}
                 aria-label="Đóng hướng dẫn"

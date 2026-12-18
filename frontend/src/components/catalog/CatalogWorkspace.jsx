@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
-import { Search, X } from 'lucide-react';
+import { Search, X, Library, BookOpen, BookA, PlusCircle } from 'lucide-react';
 import WarmPaperCatalogOverview from './WarmPaperCatalogOverview';
 import historyAdapter, { parseLocationQuery } from '../../navigation/historyAdapter';
 import {
@@ -388,36 +388,38 @@ export default function CatalogWorkspace({
           </button>
         </div>
 
-        <div className="catalog-top-actions">
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => {
-              if (isGuest) {
-                if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
-                return;
-              }
-              if (libraryHomeProps.onOpenImport) libraryHomeProps.onOpenImport();
-            }}
-          >
-            Nhập Quizlet / Sheet
-          </button>
-          {subView !== 'my_sets' && (
+        {subView !== 'dictionary' && (
+          <div className="catalog-top-actions">
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className="btn btn-secondary btn-sm"
               onClick={() => {
                 if (isGuest) {
                   if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
                   return;
                 }
-                if (libraryHomeProps.onCreateSet) libraryHomeProps.onCreateSet();
+                if (libraryHomeProps.onOpenImport) libraryHomeProps.onOpenImport();
               }}
             >
-              Tạo bộ từ mới
+              Nhập Quizlet / Sheet
             </button>
-          )}
-        </div>
+            {subView !== 'my_sets' && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  if (isGuest) {
+                    if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
+                    return;
+                  }
+                  if (libraryHomeProps.onCreateSet) libraryHomeProps.onCreateSet();
+                }}
+              >
+                Tạo bộ từ mới
+              </button>
+            )}
+          </div>
+        )}
       </nav>
 
       {subView === 'attribution' ? (
@@ -790,6 +792,51 @@ export default function CatalogWorkspace({
           Nguồn &amp; Giấy phép
         </button>
       </footer>
+
+      {/* Mobile Bottom Tab Bar — Home/Catalog/My Sets/Dictionary only (<=768px, z-index 90 < modals 1200) */}
+      <nav className="mobile-bottom-tab-bar" aria-label="Điều hướng nhanh di động">
+        <button
+          type="button"
+          className={`mobile-bottom-tab-item ${subView === 'catalog' ? 'active' : ''}`}
+          aria-current={subView === 'catalog' ? 'page' : undefined}
+          onClick={() => switchTab('catalog')}
+        >
+          <Library size={20} aria-hidden="true" />
+          <span>Kho từ</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-bottom-tab-item ${subView === 'my_sets' ? 'active' : ''}`}
+          aria-current={subView === 'my_sets' ? 'page' : undefined}
+          onClick={() => switchTab('my_sets')}
+        >
+          <BookOpen size={20} aria-hidden="true" />
+          <span>Bộ của tôi</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-bottom-tab-item ${subView === 'dictionary' ? 'active' : ''}`}
+          aria-current={subView === 'dictionary' ? 'page' : undefined}
+          onClick={() => switchTab('dictionary')}
+        >
+          <BookA size={20} aria-hidden="true" />
+          <span>Từ điển</span>
+        </button>
+        <button
+          type="button"
+          className="mobile-bottom-tab-item is-create"
+          onClick={() => {
+            if (isGuest) {
+              if (onOpenAuth) onOpenAuth('/home?tab=my-sets');
+              return;
+            }
+            if (libraryHomeProps.onCreateSet) libraryHomeProps.onCreateSet();
+          }}
+        >
+          <PlusCircle size={20} aria-hidden="true" />
+          <span>+ Tạo</span>
+        </button>
+      </nav>
 
       {(previewDetail || isPreviewLoading) && (
         <Suspense fallback={null}>
