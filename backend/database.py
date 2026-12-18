@@ -52,9 +52,13 @@ else:
     @event.listens_for(engine, "connect")
     def set_sqlite_pragma(dbapi_connection, connection_record):
         cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA journal_mode=WAL")
         cursor.execute("PRAGMA synchronous=NORMAL")
-        cursor.execute("PRAGMA busy_timeout=5000")
+        cursor.execute("PRAGMA busy_timeout=15000")
+        cursor.execute("PRAGMA cache_size=-32000")
+        cursor.execute("PRAGMA temp_store=MEMORY")
+        cursor.execute("PRAGMA mmap_size=268435456")
         cursor.close()
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -261,6 +265,7 @@ def apply_schema_migrations(target_engine=None) -> None:
             ("last_reminder_sent_slots", "VARCHAR(64)"),
             ("token_version", "INTEGER DEFAULT 0"),
             ("must_change_password", "BOOLEAN DEFAULT FALSE"),
+            ("created_at", "TIMESTAMP"),
         ],
         "study_sets": [
             ("is_shared", "BOOLEAN DEFAULT FALSE"),
@@ -289,6 +294,9 @@ def apply_schema_migrations(target_engine=None) -> None:
             ("short_meaning_vi", "VARCHAR(80)"),
             ("short_meaning_status", "VARCHAR(20) DEFAULT 'missing'"),
             ("short_meaning_version", "INTEGER DEFAULT 1"),
+        ],
+        "user_lemma_progress": [
+            ("lapse_count", "INTEGER NOT NULL DEFAULT 0"),
         ],
     }
 
@@ -324,6 +332,7 @@ def apply_schema_migrations(target_engine=None) -> None:
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_reminder_time ON users (reminder_time)"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_email ON users (email)"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_google_sub ON users (google_sub)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_created_at ON users (created_at)"))
                 # Legacy blanket auto-approval retired: do not mutate existing unapproved/revoked users
                 conn.execute(text("CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(100) PRIMARY KEY, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"))
                 marker = conn.execute(text("SELECT version FROM schema_migrations WHERE version = 'auto_approve_legacy_users_v1'")).fetchone()
@@ -371,11 +380,78 @@ def apply_schema_migrations(target_engine=None) -> None:
         try:
             with eng.begin() as conn:
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_word_bank_word ON word_bank (word)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_word_bank_lower_word ON word_bank (LOWER(word))"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_word_bank_status_freq ON word_bank (status, frequency_rank)"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_word_bank_source_kind ON word_bank (source_kind)"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_word_bank_dataset_version ON word_bank (dataset_version)"))
         except Exception as ex:
             logger.error("Lỗi cấu hình word_bank index: %s", ex)
             raise
+
+    if "user_activity_logs" in tables:
+        try:
+            with eng.begin() as conn:
+                dups = conn.execute(
+                    text(
+                        "SELECT user_id, activity_date, MIN(id) AS keep_id, "
+                        "SUM(cards_studied), SUM(reviews_count), SUM(correct_count), "
+                        "SUM(incorrect_count), SUM(study_seconds), SUM(tts_count), SUM(ai_count) "
+                        "FROM user_activity_logs "
+                        "GROUP BY user_id, activity_date "
+                        "HAVING COUNT(*) > 1"
+                    )
+                ).fetchall()
+                for uid, act_date, keep_id, c_st, rev, cor, inc, sec, tts_c, ai_c in dups:
+                    conn.execute(
+                        text(
+                            "UPDATE user_activity_logs SET "
+                            "cards_studied = :c_st, reviews_count = :rev, correct_count = :cor, "
+                            "incorrect_count = :inc, study_seconds = :sec, tts_count = :tts_c, ai_count = :ai_c "
+                            "WHERE id = :keep_id"
+                        ),
+                        {
+                            "c_st": int(c_st or 0),
+                            "rev": int(rev or 0),
+                            "cor": int(cor or 0),
+                            "inc": int(inc or 0),
+                            "sec": int(sec or 0),
+                            "tts_c": int(tts_c or 0),
+                            "ai_c": int(ai_c or 0),
+                            "keep_id": keep_id,
+                        },
+                    )
+                    conn.execute(
+                        text(
+                            "DELETE FROM user_activity_logs "
+                            "WHERE user_id = :uid AND activity_date = :act_date AND id != :keep_id"
+                        ),
+                        {"uid": uid, "act_date": act_date, "keep_id": keep_id},
+                    )
+                conn.execute(
+                    text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS uq_user_activity_user_date "
+                        "ON user_activity_logs (user_id, activity_date)"
+                    )
+                )
+        except Exception as ex:
+            logger.error("Lỗi cấu hình user_activity_logs unique index: %s", ex)
+            raise
+
+    composite_indexes = [
+        ("render_jobs", "CREATE INDEX IF NOT EXISTS ix_render_jobs_status_created ON render_jobs (status, created_at)"),
+        ("deleted_sets", "CREATE INDEX IF NOT EXISTS ix_deleted_sets_user_set ON deleted_sets (user_id, set_id)"),
+        ("deleted_folders", "CREATE INDEX IF NOT EXISTS ix_deleted_folders_user_folder ON deleted_folders (user_id, folder_id)"),
+        ("study_schedules", "CREATE INDEX IF NOT EXISTS ix_study_schedules_date_class ON study_schedules (scheduled_date, class_name)"),
+        ("feedbacks", "CREATE INDEX IF NOT EXISTS ix_feedbacks_status_created ON feedbacks (status, created_at)"),
+    ]
+    for table_name, ddl in composite_indexes:
+        if table_name in tables:
+            try:
+                with eng.begin() as conn:
+                    conn.execute(text(ddl))
+            except Exception as ex:
+                logger.error("Lỗi cấu hình index bảng %s: %s", table_name, ex)
+                raise
 
 
 def initialize_database(target_engine=None, timeout_seconds: float = DEFAULT_LOCK_TIMEOUT_SECONDS) -> None:

@@ -70,7 +70,7 @@ def _request_is_admin(request: Request, db: Session) -> bool:
         return False
     try:
         from auth import decode_access_token, is_token_revoked
-        if is_token_revoked(token):
+        if is_token_revoked(token, db=db):
             return False
         payload = decode_access_token(token)
     except Exception:
@@ -585,12 +585,9 @@ async def prefetch_audio(
                     rate=clean_r,
                     pitch=clean_p,
                 )
-            except BaseException:
-                if tracker is not None:
-                    tracker.refund_remaining_unspent()
-                raise
             finally:
                 if tracker is not None:
+                    tracker.refund_remaining_unspent()
                     unregister_prefetch_reservations(tracker)
                 _tts_dispatch_observer.reset(tok_obs)
                 _tts_prefetch_refund_ctx.reset(tok_ctx)

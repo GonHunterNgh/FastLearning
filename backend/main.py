@@ -10,9 +10,9 @@ from typing import Any
 import config
 from auth import hash_password
 from database import SessionLocal
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from middleware.payload_limiter import PayloadSizeLimitMiddleware
 from models import User
@@ -36,8 +36,14 @@ from routes.ai_routes import ai_service  # noqa: F401
 from routes.tts_routes import tts_service  # noqa: F401
 from services.content_security_policy import get_content_security_policy
 from services.tts_service import aclose_shared_http_client
+from starlette.datastructures import MutableHeaders
 
 logger = logging.getLogger("quizfast.startup")
+
+_startup_health_state: dict[str, Any] = {
+    "seed_status": "pending",
+    "seed_error": None,
+}
 
 def check_audio_cache_telemetry(target_dir: str | Path | None = None) -> dict[str, Any]:
     """
@@ -390,10 +396,14 @@ async def lifespan(app: FastAPI):
         with schema_initialization_lock(engine):
             _seed_db = SessionLocal()
             try:
-                seed_library_if_needed(_seed_db)
+                seed_res = seed_library_if_needed(_seed_db)
+                _startup_health_state["seed_status"] = "skipped" if seed_res is None else "ok"
+                _startup_health_state["seed_error"] = None
             finally:
                 _seed_db.close()
     except Exception as _seed_err:
+        _startup_health_state["seed_status"] = "error"
+        _startup_health_state["seed_error"] = type(_seed_err).__name__
         logger.warning("Non-fatal library seed check error: %s", _seed_err)
     from services.quizlet_scraper import _normalize_stop_event
     _normalize_stop_event.clear()
@@ -452,38 +462,94 @@ allowed_origins = [o.strip() for o in cors_origins_env.split(",") if o.strip()] 
     "http://127.0.0.1:8000",
 ]
 
+class SecurityAndIsolationHeadersMiddleware:
+    """Pure ASGI middleware injecting security & cross-origin isolation headers."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        forwarded_proto = ""
+        for name, value in scope.get("headers", ()):
+            if name.lower() == b"x-forwarded-proto":
+                forwarded_proto = value.decode("latin1").split(",", 1)[0].strip().lower()
+                break
+        is_https = scope.get("scheme") == "https" or forwarded_proto == "https"
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                if is_https:
+                    headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+                headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
+                headers["Cross-Origin-Embedder-Policy"] = "credentialless"
+                headers["X-Frame-Options"] = "SAMEORIGIN"
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+                headers["Content-Security-Policy"] = get_content_security_policy()
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
-@app.middleware("http")
-async def add_security_and_isolation_headers(request: Request, call_next):
-    response = await call_next(request)
-    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
-    if request.url.scheme == "https" or forwarded_proto == "https":
-        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-    response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
-    response.headers["Cross-Origin-Embedder-Policy"] = "credentialless"
-    response.headers["X-Frame-Options"] = "SAMEORIGIN"
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Content-Security-Policy"] = get_content_security_policy()
-    return response
+app.add_middleware(SecurityAndIsolationHeadersMiddleware)
 
-# Registered after BaseHTTPMiddleware so PayloadSizeLimitMiddleware is outermost.
+# Registered last so PayloadSizeLimitMiddleware is outermost.
 # This ensures early 413 rejections and premature disconnects do not pass into
-# BaseHTTPMiddleware (preventing RuntimeError('No response returned.') log amplification).
+# inner middleware or route handlers.
 app.add_middleware(PayloadSizeLimitMiddleware, max_bytes=2 * 1024 * 1024)
 
 @app.get("/api/health")
-async def health():
-    return {
-        "status": "healthy",
+async def health(deep: bool = False):
+    if not deep:
+        return {
+            "status": "healthy",
+        }
+
+    def _probe_deep():
+        from models import LibrarySet, WordBankLemma
+        from sqlalchemy import func, text
+
+        db = SessionLocal()
+        try:
+            db.execute(text("SELECT 1")).scalar()
+            lemma_count = int(db.query(func.count(WordBankLemma.lemma_id)).scalar() or 0)
+            set_count = int(db.query(func.count(LibrarySet.id)).scalar() or 0)
+            return True, lemma_count, set_count, None
+        except Exception as exc:
+            return False, 0, 0, type(exc).__name__
+        finally:
+            db.close()
+
+    db_ok, lemma_count, set_count, db_err = await asyncio.to_thread(_probe_deep)
+    seed_status = _startup_health_state["seed_status"]
+    seed_ok = seed_status != "error"
+    payload: dict[str, Any] = {
+        "status": "healthy" if (db_ok and seed_ok) else "degraded",
+        "db": {"ok": db_ok, **({"error": db_err} if db_err else {})},
+        "library_seed": {
+            "status": seed_status,
+            "ok": seed_ok,
+            "lemmas": lemma_count,
+            "sets": set_count,
+            **({"error": _startup_health_state["seed_error"]} if _startup_health_state["seed_error"] else {}),
+        },
     }
+    if not db_ok:
+        return JSONResponse(content=payload, status_code=503)
+    return payload
 
 @app.get("/api/config")
 async def get_config():

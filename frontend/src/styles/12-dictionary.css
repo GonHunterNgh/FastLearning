@@ -73,7 +73,7 @@
 }
 
 .dict-search-input-row:focus-within {
-  border-color: var(--accent-primary, #4255ff);
+  border-color: var(--brand-primary, var(--accent-blue));
 }
 
 .dict-search-icon {
@@ -236,8 +236,8 @@
 }
 
 .dict-cefr-pill {
-  background: rgba(66, 85, 255, 0.12);
-  color: #3647d6;
+  background: var(--accent-soft, var(--accent-blue-light));
+  color: var(--accent-interactive-text, var(--brand-primary, var(--accent-blue)));
 }
 
 .dict-register-pill {
@@ -294,7 +294,7 @@
   font-weight: 700;
   padding: 0.1rem 0.35rem;
   border-radius: 5px;
-  background: var(--accent-primary, #4255ff);
+  background: var(--brand-primary, var(--accent-blue));
   color: #ffffff;
 }
 
@@ -319,8 +319,8 @@
 }
 
 .dict-speak-btn:hover {
-  border-color: var(--accent-primary, #4255ff);
-  color: var(--accent-primary, #4255ff);
+  border-color: var(--brand-primary, var(--accent-blue));
+  color: var(--brand-primary, var(--accent-blue));
 }
 
 .dict-senses-list {
@@ -395,7 +395,7 @@
 
 .dict-example-box {
   background: var(--bg-secondary, #f8fafc);
-  border-left: 3px solid var(--accent-primary, #4255ff);
+  border-left: 3px solid var(--brand-primary, var(--accent-blue));
   border-radius: 0 10px 10px 0;
   padding: 0.65rem 0.9rem;
 }
@@ -437,8 +437,8 @@
 }
 
 .dict-chip.is-clickable:hover {
-  border-color: var(--accent-primary, #4255ff);
-  color: var(--accent-primary, #4255ff);
+  border-color: var(--brand-primary, var(--accent-blue));
+  color: var(--brand-primary, var(--accent-blue));
 }
 
 .dict-chip.is-syn {
@@ -461,7 +461,7 @@
   background: transparent;
   padding: 0;
   font-weight: 700;
-  color: var(--accent-primary, #4255ff);
+  color: var(--accent-interactive-text, var(--brand-primary, var(--accent-blue)));
   cursor: pointer;
   text-decoration: underline;
 }

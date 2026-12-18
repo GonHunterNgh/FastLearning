@@ -42,6 +42,34 @@ ALLOWED_SERVER_AZURE_VOICES = {
     "en-US-JennyNeural",
 }
 
+_MALE_AZURE_VOICES = {
+    "en-gb-ryanneural",
+    "en-us-christopherneural",
+    "en-us-guyneural",
+    "en-us-andrewneural",
+    "en-us-brianneural",
+    "en-us-davisneural",
+    "en-us-ericneural",
+    "en-us-jacobneural",
+    "en-us-jasonneural",
+    "en-us-rogerneural",
+    "en-us-steffanneural",
+    "en-us-tonyneural",
+    "en-gb-alfieneural",
+    "en-gb-elliotneural",
+    "en-gb-ethanneural",
+    "en-gb-noahneural",
+    "en-gb-oliverneural",
+    "en-gb-thomasneural",
+    "en-au-williamneural",
+    "en-ca-liamneural",
+}
+
+
+def _infer_voice_gender(voice: str) -> str:
+    """Return SSML xml:gender ('Male' or 'Female') matching Azure Neural voice name."""
+    return "Male" if (voice or "").strip().lower() in _MALE_AZURE_VOICES else "Female"
+
 def is_valid_azure_voice(voice: str, allow_custom_key: bool = False) -> bool:
     """Kiểm tra xem voice có phải là tên giọng Azure Speech hợp lệ không."""
     if not voice or not isinstance(voice, str):
@@ -453,9 +481,10 @@ class TTSService:
                 if safe_ipa and " " not in cleaned
                 else escaped_text
             )
+            xml_gender = _infer_voice_gender(voice)
             ssml = (
                 f"<speak version='1.0' xml:lang='{xml_lang}'>"
-                f"<voice xml:lang='{xml_lang}' xml:gender='Female' name='{voice}'>"
+                f"<voice xml:lang='{xml_lang}' xml:gender='{xml_gender}' name='{voice}'>"
                 f"<prosody rate='{rate}' pitch='{pitch}'>{inner_content}</prosody>"
                 f"</voice>"
                 f"</speak>"
@@ -541,12 +570,15 @@ class TTSService:
             clean = clean_text_for_tts(w)
             if not clean:
                 return
+            ck: str | None = None
             try:
                 clean_voice, clean_rate, clean_pitch = validate_ssml_params(
                     voice, rate, pitch, allow_custom_key=bool(self._key_hash)
                 )
                 ck = normalize_for_cache(f"{clean}_{clean_rate}_{clean_pitch}", clean_voice, self._key_hash)
             except Exception as err:
+                if ck is not None:
+                    _refund_once(ck)
                 errors.append({"word": clean, "error": str(err)})
                 return
 
@@ -579,7 +611,11 @@ class TTSService:
                     _tts_dispatch_observer.reset(tok)
 
         tasks = [_process_word(w) for w in words]
-        await asyncio.gather(*tasks)
+        try:
+            await asyncio.gather(*tasks)
+        finally:
+            if tracker is not None:
+                tracker.refund_remaining_unspent()
 
         return {
             "total": len(words),

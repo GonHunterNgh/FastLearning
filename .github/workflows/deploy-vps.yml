@@ -113,6 +113,18 @@ jobs:
               eval "$CUSTOM_CMD"
             elif [ -f docker-compose.yml ] || [ -f compose.yml ]; then
               docker compose up -d --build
+              HEALTH_OK=0
+              for _attempt in $(seq 1 45); do
+                if curl -fsSL --max-time 3 http://127.0.0.1:8000/api/health 2>/dev/null | grep -q '"healthy"'; then
+                  HEALTH_OK=1
+                  break
+                fi
+                sleep 1
+              done
+              if [ "$HEALTH_OK" -ne 1 ]; then
+                echo "❌ Health check failed after docker compose deploy!" >&2
+                exit 1
+              fi
             else
               npm ci --prefix frontend
               npm run build --prefix frontend
@@ -127,6 +139,18 @@ jobs:
               fi
               if systemctl list-units --type=service --all | grep -q quizfast; then
                 sudo systemctl restart quizfast
+                HEALTH_OK=0
+                for _attempt in $(seq 1 45); do
+                  if curl -fsSL --max-time 3 http://127.0.0.1:8000/api/health 2>/dev/null | grep -q '"healthy"'; then
+                    HEALTH_OK=1
+                    break
+                  fi
+                  sleep 1
+                done
+                if [ "$HEALTH_OK" -ne 1 ]; then
+                  echo "❌ Health check failed after systemctl restart!" >&2
+                  exit 1
+                fi
               fi
             fi
             if [ -d .git ]; then

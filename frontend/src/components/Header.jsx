@@ -21,6 +21,7 @@ export default function Header({
   user = null,
   pendingUsersCount = 0,
   streakCount = 0,
+  streakInfo = null,
   dueSets = [],
   topDueSet = null,
   totalDueCount = 0,
@@ -37,6 +38,7 @@ export default function Header({
   onLogout,
   onOpenFeedback,
   onOpenAnalytics,
+  onOpenCommandPalette,
   onOpenLibrary = () => {},
   onToggleSidebar = null,
   isSidebarCollapsed = false,
@@ -202,6 +204,21 @@ export default function Header({
     return () => window.removeEventListener('resize', handleResize);
   }, [isDrawerOpen]);
 
+
+  const effectiveStreakCount = streakInfo?.currentStreak ?? streakCount ?? 0;
+  const dailyGoalCount = streakInfo?.dailyCount ?? 0;
+  const dailyGoalTarget = Math.max(1, streakInfo?.dailyGoal ?? 20);
+  const goalProgressPct = Math.max(
+    0,
+    Math.min(100, streakInfo?.goalProgress ?? Math.round((dailyGoalCount / dailyGoalTarget) * 100))
+  );
+  const freezesAvailable = streakInfo?.freezesAvailable ?? 0;
+  const isGoalDoneToday = Boolean(streakInfo?.isDoneToday || goalProgressPct >= 100);
+  const isMacPlatform =
+    typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+  const ringRadius = 7;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringDashOffset = ringCircumference * (1 - goalProgressPct / 100);
 
   return (
     <header className={`app-header ${isStudyActive ? 'study-active-mobile' : ''}`}>
@@ -409,6 +426,21 @@ export default function Header({
         <div className="header-right">
           {/* Desktop Actions (Hidden on screens <= 768px via CSS) */}
           <div className="header-desktop-actions">
+            {/* Compact Command Palette Trigger */}
+            {onOpenCommandPalette && (
+              <button
+                type="button"
+                className="header-cmd-trigger"
+                onClick={onOpenCommandPalette}
+                title={`Tìm nhanh học phần, từ điển & lệnh (${isMacPlatform ? '⌘K' : 'Ctrl+K'} hoặc /)`}
+                aria-label="Mở bảng lệnh và tìm kiếm nhanh"
+              >
+                <Search size={14} className="header-cmd-icon" aria-hidden="true" />
+                <span className="header-cmd-placeholder">Tìm nhanh...</span>
+                <kbd className="header-cmd-kbd">{isMacPlatform ? '⌘K' : 'Ctrl K'}</kbd>
+              </button>
+            )}
+
             {/* Unified Create / Import Dropdown */}
             <div className="header-create-wrapper" ref={createMenuRef} style={{ position: 'relative' }}>
               <button
@@ -739,15 +771,61 @@ export default function Header({
               </div>
             )}
 
-            {/* Streak Badge (Desktop - Logged-in users only) */}
+            {/* Compact Daily Goal Ring & Streak Pill (Desktop - Logged-in users only) */}
             {user && (
-              <div
-                className="header-streak-badge"
-                title={`Chuỗi học tập liên tiếp: ${streakCount || 0} ngày`}
+              <button
+                type="button"
+                className={`header-streak-badge header-goal-pill ${isGoalDoneToday ? 'is-goal-done' : ''}`}
+                onClick={() => {
+                  if (onOpenAnalytics) onOpenAnalytics();
+                  else if (onOpenDailyDueModal) onOpenDailyDueModal();
+                }}
+                title={
+                  `Chuỗi học tập: ${effectiveStreakCount} ngày • Mục tiêu hôm nay: ${dailyGoalCount}/${dailyGoalTarget} thẻ (${goalProgressPct}%)` +
+                  (freezesAvailable > 0 ? ` • ${freezesAvailable} Khiên bảo vệ chuỗi` : '')
+                }
+                aria-label={`Chuỗi ${effectiveStreakCount} ngày, mục tiêu hôm nay ${dailyGoalCount}/${dailyGoalTarget} thẻ`}
               >
-                <Flame size={14} color="#ff725b" />
-                <span>{streakCount || 0} ngày</span>
-              </div>
+                <svg
+                  className="header-goal-ring"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 18 18"
+                  aria-hidden="true"
+                >
+                  <circle
+                    className="header-goal-ring-track"
+                    cx="9"
+                    cy="9"
+                    r={ringRadius}
+                    fill="none"
+                    strokeWidth="2.2"
+                  />
+                  <circle
+                    className="header-goal-ring-fill"
+                    cx="9"
+                    cy="9"
+                    r={ringRadius}
+                    fill="none"
+                    strokeWidth="2.2"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={ringDashOffset}
+                    strokeLinecap="round"
+                    transform="rotate(-90 9 9)"
+                  />
+                </svg>
+                <Flame size={14} className="header-streak-flame" aria-hidden="true" />
+                <span className="header-streak-count">
+                  {streakInfo && typeof streakInfo.currentStreak === 'number' ? `${streakInfo.currentStreak} ngày` : `${streakCount || 0} ngày`}
+                </span>
+                <span className="header-goal-fraction">{dailyGoalCount}/{dailyGoalTarget}</span>
+                {freezesAvailable > 0 && (
+                  <span className="header-freeze-chip" title={`${freezesAvailable} Khiên bảo vệ chuỗi`}>
+                    <Shield size={11} aria-hidden="true" />
+                    <span>{freezesAvailable}</span>
+                  </span>
+                )}
+              </button>
             )}
 
 
@@ -908,6 +986,19 @@ export default function Header({
             )}
           </div>
 
+          {/* Mobile Quick Search / Command Palette Button (Visible only on screens <= 768px) */}
+          {onOpenCommandPalette && (
+            <button
+              type="button"
+              className="btn btn-icon header-mobile-cmd-btn"
+              onClick={onOpenCommandPalette}
+              aria-label="Mở bảng lệnh và tìm kiếm nhanh"
+              title="Tìm nhanh (⌘K /)"
+            >
+              <Search size={19} />
+            </button>
+          )}
+
           {/* Mobile Menu Toggle Button (Visible only on screens <= 768px via CSS) */}
           <button
             type="button"
@@ -995,6 +1086,21 @@ export default function Header({
 
             {/* Mobile Navigation List */}
             <div className="mobile-drawer-nav-list">
+              {onOpenCommandPalette && (
+                <button
+                  type="button"
+                  className="mobile-drawer-nav-item"
+                  onClick={() => {
+                    setIsDrawerOpen(false);
+                    onOpenCommandPalette();
+                  }}
+                >
+                  <Search size={18} color="var(--accent-blue)" />
+                  <span>Tìm nhanh &amp; Bảng lệnh</span>
+                  <span className="drawer-badge">{isMacPlatform ? '⌘K' : 'Ctrl+K'}</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 className="mobile-drawer-nav-item"

@@ -113,4 +113,5 @@ def test_to_camel_srs_defaults():
         "firstStudiedDate": None,
         "lastAdvancedDate": None,
         "lastReviewedDate": None,
+        "lapseCount": 0,
     }

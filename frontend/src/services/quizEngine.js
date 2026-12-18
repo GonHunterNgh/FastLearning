@@ -26,6 +26,27 @@ const FALLBACK_WORD_DISTRACTORS = [
   'identify',
 ];
 
+const FALLBACK_FAMILY_DISTRACTORS = [
+  'acquisition',
+  'evaluation',
+  'persistence',
+  'adaptation',
+  'collaborative',
+  'implementation',
+  'reliability',
+  'significance',
+];
+
+const WORD_FAMILY_POS_LABELS = {
+  n: 'Danh từ (n)',
+  v: 'Động từ (v)',
+  adj: 'Tính từ (adj)',
+  adv: 'Trạng từ (adv)',
+  prep: 'Giới từ (prep)',
+  conj: 'Liên từ (conj)',
+  pron: 'Đại từ (pron)',
+};
+
 /**
  * Chuẩn hóa chuỗi dùng chung cho dedupe nhiễu, chấm điểm và tra cứu giải thích sai
  */
@@ -125,10 +146,146 @@ function extractExampleSentence(card) {
   return '';
 }
 
+function getCardCollocations(card) {
+  if (!card || !Array.isArray(card.collocations)) return [];
+  return card.collocations
+    .map((item) => String(item || '').trim())
+    .filter((item) => item.split(/\s+/).length >= 2);
+}
+
+function getCardWordFamily(card) {
+  const rawList = Array.isArray(card?.wordFamily)
+    ? card.wordFamily
+    : Array.isArray(card?.word_family)
+      ? card.word_family
+      : [];
+  return rawList.map((item) => String(item || '').trim()).filter(Boolean);
+}
+
+export function parseWordFamilyEntry(raw) {
+  const str = String(raw || '').trim();
+  if (!str) return null;
+  const match = str.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+  if (match) {
+    const word = match[1].trim();
+    const rawPos = match[2].trim().toLowerCase().replace(/\./g, '');
+    return {
+      raw: str,
+      word,
+      posTag: rawPos,
+      posLabel: WORD_FAMILY_POS_LABELS[rawPos] || '',
+    };
+  }
+  return {
+    raw: str,
+    word: str,
+    posTag: '',
+    posLabel: '',
+  };
+}
+
+function getEligibleCollocationCandidates(card, headword) {
+  const collocations = getCardCollocations(card);
+  if (collocations.length === 0 || !headword) return [];
+  const results = [];
+  for (const col of collocations) {
+    const masked = maskInflectedTargetInSentence(col, headword);
+    if (masked.maskedSentence.includes('[ _____ ]')) {
+      results.push({
+        collocation: col,
+        maskedCollocation: masked.maskedSentence.replace(/\[\s*_____\s*\]/g, '_____'),
+        matchedForm: masked.matchedForm || headword,
+      });
+    }
+  }
+  return results;
+}
+
+function getEligibleWordFamilyEntries(card, headword) {
+  const rawEntries = getCardWordFamily(card);
+  if (rawEntries.length === 0 || !headword) return [];
+  const normHead = normalizeQuizText(headword);
+  const seen = new Set();
+  const entries = [];
+  for (const raw of rawEntries) {
+    const parsed = parseWordFamilyEntry(raw);
+    if (!parsed || !parsed.word) continue;
+    const normWord = normalizeQuizText(parsed.word);
+    if (!normWord || normWord === normHead || seen.has(normWord)) continue;
+    seen.add(normWord);
+    entries.push(parsed);
+  }
+  return entries;
+}
+
+/**
+ * Kiểm tra bộ thẻ có đủ metadata để mở dạng bài Collocation Cloze và Word Family không.
+ */
+export function getAvailableQuizTypes(cards = []) {
+  const validCards = Array.isArray(cards)
+    ? cards.filter((c) => c && c.term && getPrimaryCardMeaning(c))
+    : [];
+  let collocationCount = 0;
+  let wordFamilyCount = 0;
+
+  for (const card of validCards) {
+    const headword = getTargetSpellingWord(card.term) || cleanTextForTTS(card.term);
+    if (getEligibleCollocationCandidates(card, headword).length > 0) {
+      collocationCount += 1;
+    }
+    if (getEligibleWordFamilyEntries(card, headword).length > 0) {
+      wordFamilyCount += 1;
+    }
+  }
+
+  return {
+    hasCollocationCloze: collocationCount > 0,
+    hasWordFamily: wordFamilyCount > 0,
+    collocationCount,
+    wordFamilyCount,
+  };
+}
+
+function buildWordDistractors(card, headword, validCards, excludeNormSet = new Set(), fallbackPool = FALLBACK_WORD_DISTRACTORS) {
+  const rankedOtherCards = rankDistractorCards(
+    card,
+    validCards.filter((c) => c.id !== card.id)
+  );
+  const otherWords = rankedOtherCards
+    .map((c) => ({ text: getTargetSpellingWord(c.term) || cleanTextForTTS(c.term), cardId: c.id }))
+    .filter((w) => {
+      const norm = normalizeQuizText(w.text);
+      return w.text && norm !== normalizeQuizText(headword) && !excludeNormSet.has(norm);
+    });
+
+  const distractorWords = [];
+  for (const w of otherWords) {
+    if (!distractorWords.some((d) => normalizeQuizText(d.text) === normalizeQuizText(w.text))) {
+      distractorWords.push(w);
+    }
+    if (distractorWords.length >= 3) break;
+  }
+
+  let fbWordIdx = 0;
+  while (distractorWords.length < 3 && fbWordIdx < fallbackPool.length) {
+    const cand = fallbackPool[fbWordIdx++];
+    const normCand = normalizeQuizText(cand);
+    if (
+      normCand !== normalizeQuizText(headword) &&
+      !excludeNormSet.has(normCand) &&
+      !distractorWords.some((d) => normalizeQuizText(d.text) === normCand)
+    ) {
+      distractorWords.push({ text: cand, cardId: null });
+    }
+  }
+
+  return distractorWords.slice(0, 3);
+}
+
 /**
  * Sinh bộ câu hỏi bài thi Quiz từ danh sách thẻ
  * @param {Array} cards - Danh sách thẻ từ vựng
- * @param {Object} options - { count: 10, includeTypes: ['multiple_choice', 'true_false', 'fill_blank'] }
+ * @param {Object} options - { count: 10, includeTypes: ['multiple_choice', 'true_false', 'fill_blank', 'collocation_cloze', 'word_family'] }
  */
 export function generateQuiz(cards = [], options = {}) {
   if (!Array.isArray(cards) || cards.length === 0) {
@@ -136,20 +293,49 @@ export function generateQuiz(cards = [], options = {}) {
   }
 
   const count = Math.max(1, options.count || 10);
-  const includeTypes = (options.includeTypes && options.includeTypes.length > 0)
-    ? options.includeTypes
-    : ['multiple_choice', 'true_false', 'fill_blank'];
-
   const validCards = cards.filter((c) => c && c.term && getPrimaryCardMeaning(c));
   if (validCards.length === 0) return [];
 
+  const availability = getAvailableQuizTypes(validCards);
+  let includeTypes;
+  if (options.includeTypes && options.includeTypes.length > 0) {
+    includeTypes = [...options.includeTypes];
+  } else {
+    includeTypes = ['multiple_choice', 'true_false', 'fill_blank'];
+    if (availability.hasCollocationCloze) includeTypes.push('collocation_cloze');
+    if (availability.hasWordFamily) includeTypes.push('word_family');
+  }
+
+  const collocationEligibleCards = validCards.filter((c) => {
+    const hw = getTargetSpellingWord(c.term) || cleanTextForTTS(c.term);
+    return getEligibleCollocationCandidates(c, hw).length > 0;
+  });
+  const wordFamilyEligibleCards = validCards.filter((c) => {
+    const hw = getTargetSpellingWord(c.term) || cleanTextForTTS(c.term);
+    return getEligibleWordFamilyEntries(c, hw).length > 0;
+  });
+
+  // If caller explicitly selected only collocation_cloze or word_family, focus the page deck on eligible cards
+  const onlyCollocation = includeTypes.length === 1 && includeTypes[0] === 'collocation_cloze';
+  const onlyWordFamily = includeTypes.length === 1 && includeTypes[0] === 'word_family';
+  const basePool =
+    onlyCollocation && collocationEligibleCards.length > 0
+      ? collocationEligibleCards
+      : onlyWordFamily && wordFamilyEligibleCards.length > 0
+        ? wordFamilyEligibleCards
+        : validCards;
+
   const questions = [];
+  let collocationCursor = 0;
+  let wordFamilyCursor = 0;
+  const shuffledCollocationPool = shuffleArray(collocationEligibleCards);
+  const shuffledWordFamilyPool = shuffleArray(wordFamilyEligibleCards);
 
   // Paging: mỗi trang deck trộn lại để tránh lặp thứ tự khi count > len,
   // và tránh lặp thẻ liên tiếp ở biên trang.
   let pageCards = [];
   const nextPage = () => {
-    pageCards = shuffleArray(validCards);
+    pageCards = shuffleArray(basePool);
     if (questions.length > 0 && pageCards.length > 1) {
       const lastCardId = questions[questions.length - 1].card?.id;
       if (lastCardId != null && pageCards[0]?.id === lastCardId) {
@@ -160,14 +346,36 @@ export function generateQuiz(cards = [], options = {}) {
   nextPage();
 
   for (let i = 0; i < count; i++) {
-    if (i > 0 && i % validCards.length === 0) nextPage();
-    // Lấy thẻ theo vị trí trang đã trộn (paging, không lặp trong trang)
-    const card = pageCards[i % pageCards.length];
-    const headword = getTargetSpellingWord(card.term) || cleanTextForTTS(card.term);
-    const targetType = includeTypes[i % includeTypes.length];
+    if (i > 0 && i % basePool.length === 0) nextPage();
+    let card = pageCards[i % pageCards.length];
+    let headword = getTargetSpellingWord(card.term) || cleanTextForTTS(card.term);
+    let targetType = includeTypes[i % includeTypes.length];
+
+    // Resolve eligibility for collocation_cloze / word_family
+    if (targetType === 'collocation_cloze') {
+      if (getEligibleCollocationCandidates(card, headword).length === 0) {
+        if (shuffledCollocationPool.length > 0) {
+          card = shuffledCollocationPool[collocationCursor % shuffledCollocationPool.length];
+          collocationCursor += 1;
+          headword = getTargetSpellingWord(card.term) || cleanTextForTTS(card.term);
+        } else {
+          targetType = 'fill_blank';
+        }
+      }
+    } else if (targetType === 'word_family') {
+      if (getEligibleWordFamilyEntries(card, headword).length === 0) {
+        if (shuffledWordFamilyPool.length > 0) {
+          card = shuffledWordFamilyPool[wordFamilyCursor % shuffledWordFamilyPool.length];
+          wordFamilyCursor += 1;
+          headword = getTargetSpellingWord(card.term) || cleanTextForTTS(card.term);
+        } else {
+          targetType = 'multiple_choice';
+        }
+      }
+    }
 
     if (targetType === 'multiple_choice') {
-      // 1. TRẮC NGHIỆM 4 ĐÁP ÁN: 1 ĐÁNG ĐÚNG + 3 ĐÁP ÁN NHIỄU
+      // 1. TRẮC NGHIỆM 4 ĐÁP ÁN: 1 ĐÁP ÁN ĐÚNG + 3 ĐÁP ÁN NHIỄU
       const correctDef = getPrimaryCardMeaning(card);
       const otherCards = validCards.filter(
         (c) => c.id !== card.id && normalizeQuizText(getPrimaryCardMeaning(c)) !== normalizeQuizText(correctDef)
@@ -252,6 +460,108 @@ export function generateQuiz(cards = [], options = {}) {
           { id: `opt_${i}_false`, text: 'Sai', value: false, isCorrect: !isStatementTrue },
         ],
       });
+    } else if (targetType === 'collocation_cloze') {
+      // 4. COLLOCATION CLOZE: Điền từ đúng vào cụm từ kết hợp (e.g. "_____ hope" -> "abandon")
+      const candidates = getEligibleCollocationCandidates(card, headword);
+      const picked = candidates[Math.floor(Math.random() * candidates.length)] || candidates[0];
+      const cardMeaning = getPrimaryCardMeaning(card);
+      const distractorWords = buildWordDistractors(card, headword, validCards);
+
+      const wordOptions = shuffleArray([
+        { id: `opt_${i}_correct_col`, text: headword, isCorrect: true, cardId: card.id },
+        ...distractorWords.map((w, idx) => ({
+          id: `opt_${i}_dist_col_${idx}`,
+          text: w.text,
+          isCorrect: false,
+          cardId: w.cardId,
+        })),
+      ]);
+
+      questions.push({
+        id: `q_${i + 1}`,
+        type: 'collocation_cloze',
+        card,
+        headword,
+        collocation: picked.collocation,
+        matchedForm: picked.matchedForm,
+        prompt: picked.maskedCollocation,
+        hintVi: cardMeaning,
+        subPrompt: `Hoàn thành cụm từ kết hợp (Collocation) cho nghĩa "${cardMeaning}":`,
+        correctAnswer: headword,
+        options: wordOptions,
+      });
+    } else if (targetType === 'word_family') {
+      // 5. WORD FAMILY DRILL: Chọn dạng từ đúng thuộc họ từ của headword
+      const entries = getEligibleWordFamilyEntries(card, headword);
+      const picked = entries[Math.floor(Math.random() * entries.length)] || entries[0];
+      const cardMeaning = getPrimaryCardMeaning(card);
+      const ownFamilyNorms = new Set([
+        normalizeQuizText(headword),
+        ...entries.map((entry) => normalizeQuizText(entry.word)),
+      ]);
+
+      // Gather distractors first from OTHER cards' word families (authentic morphological distractors),
+      // then from ranked deck cards, then fallback family pool.
+      const distractorChoices = [];
+      const otherFamilyCandidates = shuffleArray(
+        validCards
+          .filter((c) => c.id !== card.id)
+          .flatMap((c) =>
+            getEligibleWordFamilyEntries(c, getTargetSpellingWord(c.term) || cleanTextForTTS(c.term)).map(
+              (entry) => ({ text: entry.word, cardId: c.id })
+            )
+          )
+      );
+
+      for (const cand of otherFamilyCandidates) {
+        const norm = normalizeQuizText(cand.text);
+        if (
+          norm &&
+          !ownFamilyNorms.has(norm) &&
+          !distractorChoices.some((d) => normalizeQuizText(d.text) === norm)
+        ) {
+          distractorChoices.push(cand);
+        }
+        if (distractorChoices.length >= 3) break;
+      }
+
+      if (distractorChoices.length < 3) {
+        const extraExclude = new Set([
+          ...ownFamilyNorms,
+          ...distractorChoices.map((d) => normalizeQuizText(d.text)),
+        ]);
+        const extra = buildWordDistractors(card, picked.word, validCards, extraExclude, FALLBACK_FAMILY_DISTRACTORS);
+        for (const item of extra) {
+          if (distractorChoices.length >= 3) break;
+          distractorChoices.push(item);
+        }
+      }
+
+      const familyOptions = shuffleArray([
+        { id: `opt_${i}_correct_wf`, text: picked.word, isCorrect: true, cardId: card.id },
+        ...distractorChoices.slice(0, 3).map((d, idx) => ({
+          id: `opt_${i}_dist_wf_${idx}`,
+          text: d.text,
+          isCorrect: false,
+          cardId: d.cardId,
+        })),
+      ]);
+
+      questions.push({
+        id: `q_${i + 1}`,
+        type: 'word_family',
+        card,
+        headword,
+        targetFamilyEntry: picked.raw,
+        targetPosTag: picked.posTag,
+        targetPosLabel: picked.posLabel,
+        prompt: headword,
+        subPrompt: picked.posLabel
+          ? `Chọn dạng ${picked.posLabel} thuộc họ từ của "${headword}" (Nghĩa: "${cardMeaning}"):`
+          : `Chọn từ thuộc cùng họ từ (Word Family) với "${headword}" (Nghĩa: "${cardMeaning}"):`,
+        correctAnswer: picked.word,
+        options: familyOptions,
+      });
     } else if (targetType === 'fill_blank') {
       // 3. ĐIỀN TỪ VÀO CHỖ TRỐNG TRONG CÂU VÍ DỤ
       const exampleSentence = extractExampleSentence(card);
@@ -279,36 +589,11 @@ export function generateQuiz(cards = [], options = {}) {
       }
 
       // Tạo 4 phương án từ vựng (1 đúng + 3 nhiễu ưu tiên confusables / cùng POS)
-      const rankedOtherCards = rankDistractorCards(
-        card,
-        validCards.filter((c) => c.id !== card.id)
-      );
-      const otherWords = rankedOtherCards
-        .map((c) => ({ text: getTargetSpellingWord(c.term) || cleanTextForTTS(c.term), cardId: c.id }))
-        .filter((w) => w.text && normalizeQuizText(w.text) !== normalizeQuizText(headword));
-
-      const distractorWords = [];
-      for (const w of otherWords) {
-        if (!distractorWords.some((d) => normalizeQuizText(d.text) === normalizeQuizText(w.text))) {
-          distractorWords.push(w);
-        }
-        if (distractorWords.length >= 3) break;
-      }
-
-      let fbWordIdx = 0;
-      while (distractorWords.length < 3 && fbWordIdx < FALLBACK_WORD_DISTRACTORS.length) {
-        const cand = FALLBACK_WORD_DISTRACTORS[fbWordIdx++];
-        if (
-          normalizeQuizText(cand) !== normalizeQuizText(headword) &&
-          !distractorWords.some((d) => normalizeQuizText(d.text) === normalizeQuizText(cand))
-        ) {
-          distractorWords.push({ text: cand, cardId: null });
-        }
-      }
+      const distractorWords = buildWordDistractors(card, headword, validCards);
 
       const wordOptions = shuffleArray([
         { id: `opt_${i}_correct_word`, text: headword, isCorrect: true, cardId: card.id },
-        ...distractorWords.slice(0, 3).map((w, idx) => ({
+        ...distractorWords.map((w, idx) => ({
           id: `opt_${i}_dist_word_${idx}`,
           text: w.text,
           isCorrect: false,
@@ -370,11 +655,13 @@ export function checkAnswer(question, answer) {
     };
   }
 
-  // multiple_choice hoặc fill_blank
+  // multiple_choice, fill_blank, collocation_cloze, word_family
   const normalizedUser = normalizeQuizText(answer);
   const normalizedExpected = normalizeQuizText(correctAnswer);
   const normalizedMatched =
-    type === 'fill_blank' && question.matchedForm ? normalizeQuizText(question.matchedForm) : '';
+    (type === 'fill_blank' || type === 'collocation_cloze') && question.matchedForm
+      ? normalizeQuizText(question.matchedForm)
+      : '';
 
   const isCorrect =
     normalizedUser === normalizedExpected ||
@@ -412,7 +699,12 @@ export function explainWrongAnswer(question = {}, userAnswer = '', cards = []) {
   let userExtra = '';
   let tfNote = '';
 
-  if (q.type === 'multiple_choice' || q.type === 'fill_blank') {
+  if (
+    q.type === 'multiple_choice' ||
+    q.type === 'fill_blank' ||
+    q.type === 'collocation_cloze' ||
+    q.type === 'word_family'
+  ) {
     const opt = (q.options || []).find((o) => normalizeQuizText(o.text) === normalizeQuizText(userAns));
     const owner = findCardById(cards, opt && opt.cardId);
     if (owner && owner.id !== myCardId) {
@@ -426,6 +718,12 @@ export function explainWrongAnswer(question = {}, userAnswer = '', cards = []) {
     if (owner && owner.id !== myCardId) {
       tfNote = `Định nghĩa trên là của từ "${ownerHeadword(owner)}", không phải "${q.headword}".`;
     }
+  }
+
+  if (q.type === 'collocation_cloze' && q.collocation) {
+    tfNote = `Cụm từ đúng: "${q.collocation}".`;
+  } else if (q.type === 'word_family' && q.targetFamilyEntry) {
+    tfNote = `"${q.targetFamilyEntry}" là dạng từ thuộc họ từ của "${q.headword}".`;
   }
 
   const meaning = getPrimaryCardMeaning(q.card);

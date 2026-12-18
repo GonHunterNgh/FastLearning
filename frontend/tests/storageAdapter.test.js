@@ -601,4 +601,99 @@ test('StorageAdapter Test Suite', async (t) => {
     assert.equal(resolvedConflict.cards[0].term, 'local');
     assert.equal(resolvedConflict.cards[0].srs.level, 1);
   });
+
+  await t.test('24. saveSetsAsync preserves scheduled.key on STORAGE_CONFLICT and composes baseSets when building on uncommitted scheduled write', async () => {
+    const s0 = [{ id: 'set-c', title: 'V0', cards: [{ id: 'c1', term: 'a', definition: '1' }] }];
+    mockStorage.setItem('quizfast_sets_u_u_sched', JSON.stringify(s0));
+    await getSetsAsync('u_sched');
+
+    // Schedule S0 -> S1 (not flushed yet)
+    const s1 = [{ id: 'set-c', title: 'V1', cards: [{ id: 'c1', term: 'a', definition: '1' }] }];
+    const pSched = storageAdapter.scheduleSaveSetsAsync(s1, 60_000, 'u_sched', s0);
+    const beforeJournals = getPendingSetJournals('u_sched');
+    assert.equal(beforeJournals.length, 1);
+    const scheduledKey = beforeJournals[0].key;
+
+    // Simulate concurrent modification in storage that conflicts with explicit stale baseSets
+    const remote = [{ id: 'set-c', title: 'Remote Conflict', cards: [{ id: 'c1', term: 'a', definition: '1' }] }];
+    mockStorage.setItem('quizfast_sets_u_u_sched', JSON.stringify(remote));
+    const s2 = [{ id: 'set-c', title: 'V2', cards: [{ id: 'c1', term: 'a', definition: '1' }] }];
+
+    await assert.rejects(
+      saveSetsAsync(s2, 'u_sched', s0),
+      { code: 'STORAGE_CONFLICT' }
+    );
+    await assert.rejects(pSched, { code: 'STORAGE_CONFLICT' });
+    assert.ok(
+      mockStorage.getItem(scheduledKey) !== null,
+      'scheduled.key must NOT be deleted before persistOperation commits (prevents data loss on STORAGE_CONFLICT)'
+    );
+
+    // Clean state: schedule S0 -> S1, then saveSetsAsync(S2, uid, S1) composes cleanly against S0!
+    mockStorage.clear();
+    resetAdapterState();
+    mockStorage.setItem('quizfast_sets_u_u_comp', JSON.stringify(s0));
+    await getSetsAsync('u_comp');
+    const pSched2 = storageAdapter.scheduleSaveSetsAsync(s1, 60_000, 'u_comp', s0);
+    await saveSetsAsync(s2, 'u_comp', s1);
+    await pSched2;
+    const finalSets = await getSetsAsync('u_comp');
+    assert.equal(finalSets[0].title, 'V2');
+  });
+
+  await t.test('25. createJournal falls back safely when crypto.randomUUID is unavailable (non-HTTPS LAN / older Safari) and flushScheduledWritesAsync flushes on pagehide', async () => {
+    const origCrypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+    Object.defineProperty(globalThis, 'crypto', {
+      configurable: true,
+      value: { getRandomValues: (arr) => arr.fill(0xab) },
+    });
+    try {
+      const s0 = [{ id: 'set-http', title: 'HTTP LAN', cards: [] }];
+      const s1 = [{ id: 'set-http', title: 'HTTP LAN Saved', cards: [] }];
+      mockStorage.setItem('quizfast_sets_u_u_http', JSON.stringify(s0));
+      await getSetsAsync('u_http');
+
+      const pending = storageAdapter.scheduleSaveSetsAsync(s1, 60_000, 'u_http', s0);
+      await storageAdapter.flushScheduledWritesAsync();
+      await pending;
+
+      const persisted = JSON.parse(mockStorage.getItem('quizfast_sets_u_u_http'));
+      assert.equal(persisted[0].title, 'HTTP LAN Saved');
+    } finally {
+      if (origCrypto) Object.defineProperty(globalThis, 'crypto', origCrypto);
+    }
+  });
+
+  await t.test('26. saveSetsAsync does not drop revert or conflict when another tab already replayed scheduled journal', async () => {
+    const s0 = [{ id: 'set-xt', title: 'V0', cards: [{ id: 'c1', term: 'a', definition: '1' }] }];
+    const s1 = [{ id: 'set-xt', title: 'V1', cards: [{ id: 'c1', term: 'a', definition: '1' }] }];
+    const s2 = [{ id: 'set-xt', title: 'V2', cards: [{ id: 'c1', term: 'a', definition: '1' }] }];
+
+    // Scenario A: Tab A schedules V0 -> V1, Tab B replays journal into durable store, Tab A reverts V1 -> V0
+    mockStorage.clear();
+    resetAdapterState();
+    mockStorage.setItem('quizfast_sets_u_u_xt1', JSON.stringify(s0));
+    await getSetsAsync('u_xt1');
+    const p1 = storageAdapter.scheduleSaveSetsAsync(s1, 60_000, 'u_xt1', s0);
+    // Simulate Tab B replaying journal into durable storage (removing scheduled.key without clearing Tab A's RAM map)
+    const afterTabB = await getSetsAsync('u_xt1');
+    assert.equal(afterTabB[0].title, 'V1');
+    // Tab A now saves revert V0 with base V1 -> must NOT collapse to compactSetDelta(V0, V0)!
+    await saveSetsAsync(s0, 'u_xt1', s1);
+    await p1;
+    const afterRevert = await getSetsAsync('u_xt1');
+    assert.equal(afterRevert[0].title, 'V0', 'Revert V1 -> V0 after cross-tab replay must persist V0');
+
+    // Scenario B: Tab A schedules V0 -> V1, Tab B replays, Tab A edits V1 -> V2 -> must NOT throw false STORAGE_CONFLICT
+    mockStorage.clear();
+    resetAdapterState();
+    mockStorage.setItem('quizfast_sets_u_u_xt2', JSON.stringify(s0));
+    await getSetsAsync('u_xt2');
+    const p2 = storageAdapter.scheduleSaveSetsAsync(s1, 60_000, 'u_xt2', s0);
+    await getSetsAsync('u_xt2');
+    await saveSetsAsync(s2, 'u_xt2', s1);
+    await p2;
+    const afterForward = await getSetsAsync('u_xt2');
+    assert.equal(afterForward[0].title, 'V2', 'Forward edit V1 -> V2 after cross-tab replay must persist V2');
+  });
 });

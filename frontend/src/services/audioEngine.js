@@ -6,6 +6,47 @@ import { kokoroClient, DEFAULT_KOKORO_VOICE, DEFAULT_KOKORO_EMOTION, rateToKokor
 import { getLocalAudio, saveLocalAudio } from './localAudioStorage.js';
 
 export const MAX_PHASE3_CARDS = 30;
+export const KOKORO_ERROR_TTL_MS = 60_000;
+
+const TRANSIENT_KOKORO_ERROR_RE = /timeout|session already started|busy|contention|abort|unloaded|metered|local_blocked/i;
+
+class KokoroErrorCache {
+  constructor(ttlMs = KOKORO_ERROR_TTL_MS) {
+    this._ttlMs = ttlMs;
+    this._entries = new Map();
+  }
+
+  add(key, ttlMs = this._ttlMs) {
+    this._entries.set(key, Date.now() + ttlMs);
+    return this;
+  }
+
+  has(key) {
+    const expiresAt = this._entries.get(key);
+    if (expiresAt === undefined) return false;
+    if (Date.now() >= expiresAt) {
+      this._entries.delete(key);
+      return false;
+    }
+    return true;
+  }
+
+  delete(key) {
+    return this._entries.delete(key);
+  }
+
+  clear() {
+    this._entries.clear();
+  }
+
+  get size() {
+    const now = Date.now();
+    for (const [k, exp] of this._entries.entries()) {
+      if (now >= exp) this._entries.delete(k);
+    }
+    return this._entries.size;
+  }
+}
 
 /**
  * Deep AudioEngine Module
@@ -67,7 +108,10 @@ export class AudioEngine {
     this._wasBackgrounded = false;
     this._autoUnlockBound = false;
     this._mobilePrimingBound = false;
+    this._mobilePrimingHandler = null;
     this._visibilityHandlerBound = false;
+    this._allowBackgroundPlayback = false;
+    this._kokoroErrorCache = new KokoroErrorCache();
     this.lookaheadIndex = null;
     this._upcomingLookaheadIndex = null;
 
@@ -79,11 +123,11 @@ export class AudioEngine {
 
     // Lắng nghe từng từ được Kokoro sinh xong (Decoupled per-word instant emit)
     if (kokoroClient && typeof kokoroClient.addWordListener === 'function') {
-      this._unsubKokoroWord = kokoroClient.addWordListener(({ word, voice, blob, cacheKey }) => {
+      this._unsubKokoroWord = kokoroClient.addWordListener(({ word, voice, blob, cacheKey, skipIdbSave = true }) => {
         if (this._cascadePhase && this._cascadePhase !== 'idle' && !this._isInActiveImmediateWindow(word)) {
           return;
         }
-        this.ingestAudioBlob(word, voice, blob, true, cacheKey).catch(() => {});
+        this.ingestAudioBlob(word, voice, blob, true, cacheKey, { skipIdbSave: skipIdbSave !== false }).catch(() => {});
       });
     }
 
@@ -134,7 +178,7 @@ export class AudioEngine {
         this.handleAppBecameVisible(Boolean(e && e.persisted));
       });
       window.addEventListener('pagehide', () => {
-        this.handleAppBecameHidden();
+        this.handleAppBecameHidden(true);
       });
     }
   }
@@ -209,9 +253,15 @@ export class AudioEngine {
     }
   }
 
-  handleAppBecameHidden() {
+  setBackgroundPlayback(enabled = false) {
+    this._allowBackgroundPlayback = Boolean(enabled);
+  }
+
+  handleAppBecameHidden(forceStop = false) {
     this._wasBackgrounded = true;
-    this.stop();
+    if (forceStop || !this._allowBackgroundPlayback) {
+      this.stop();
+    }
   }
 
   handleAppBecameVisible(isPersistedBfCache = false) {
@@ -290,6 +340,7 @@ export class AudioEngine {
               this.needsResumeOnUserGesture = true;
             } else if (this.audioCtx.state === 'running') {
               this.needsResumeOnUserGesture = false;
+              this._detachMobilePriming();
             }
           });
         }
@@ -350,6 +401,9 @@ export class AudioEngine {
           if (res && typeof res.then === 'function') {
             res.then(() => {
               this.needsResumeOnUserGesture = false;
+              if (this.audioCtx && this.audioCtx.state === 'running') {
+                this._detachMobilePriming();
+              }
             }).catch((err) => {
               console.warn('AudioContext resume failed in primeMobileAudio:', err);
               if (this.isNotAllowedError(err)) {
@@ -397,6 +451,9 @@ export class AudioEngine {
       }
 
       this._mobilePrimed = true;
+      if (ctx && ctx.state === 'running') {
+        this._detachMobilePriming();
+      }
       return ctx;
     } catch (err) {
       console.warn('Audio primeMobileAudio silent buffer failed:', err);
@@ -408,13 +465,28 @@ export class AudioEngine {
     return this.primeMobileAudio();
   }
 
+  _detachMobilePriming() {
+    if (!this._mobilePrimingBound || !this._mobilePrimingHandler) return;
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('touchstart', this._mobilePrimingHandler, true);
+      window.removeEventListener('touchend', this._mobilePrimingHandler, true);
+      window.removeEventListener('click', this._mobilePrimingHandler, true);
+    }
+    this._mobilePrimingBound = false;
+    this._mobilePrimingHandler = null;
+  }
+
   initMobilePriming() {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
     if (this._mobilePrimingBound) return;
+    if (this._mobilePrimed && this.audioCtx && this.audioCtx.state === 'running') return;
     this._mobilePrimingBound = true;
 
     this._mobilePrimingHandler = () => {
       this.primeMobileAudio();
+      if (this.audioCtx && this.audioCtx.state === 'running') {
+        this._detachMobilePriming();
+      }
     };
 
     window.addEventListener('touchstart', this._mobilePrimingHandler, { passive: true, capture: true });
@@ -1274,10 +1346,12 @@ export class AudioEngine {
       }
     }
 
-    // 3. Đảm bảo lưu IndexedDB ngay lập tức
-    try {
-      saveLocalAudio(cacheKey, voice || DEFAULT_KOKORO_VOICE, cleanStr, blob).catch(() => {});
-    } catch (_) {}
+    // 3. Lưu IndexedDB (bỏ qua nếu dữ liệu vừa đọc từ IDB hoặc caller đã lưu rồi)
+    if (!customOptions.skipIdbSave) {
+      try {
+        saveLocalAudio(cacheKey, voice || DEFAULT_KOKORO_VOICE, cleanStr, blob).catch(() => {});
+      } catch (_) {}
+    }
 
     this.prefetchedCacheKeys.add(cacheKey);
     return blobUrl;
@@ -1381,7 +1455,7 @@ export class AudioEngine {
     const azureKey = this.getCacheKey(text, azureVoice, rate);
     const cachedBlob = await getLocalAudio(azureKey);
     if (isCancelled()) return null;
-    if (cachedBlob) return this.ingestAudioBlob(text, azureVoice, cachedBlob, false, azureKey);
+    if (cachedBlob) return this.ingestAudioBlob(text, azureVoice, cachedBlob, false, azureKey, { skipIdbSave: true });
 
     const payload = {
       text: text.trim(),
@@ -1541,6 +1615,12 @@ export class AudioEngine {
     const effectiveBufferKey = this.audioBufferCache.has(fastLookupKey) ? fastLookupKey : targetKey;
     const existingBlobUrl = this.blobCache.get(fastLookupKey) || (fastLookupKey === azureKey ? null : this.blobCache.get(cacheKey)) || null;
 
+    const preferHtml5 = Boolean(customOptions.preferHtml5Audio || this._allowBackgroundPlayback);
+    if (preferHtml5 && existingBlobUrl && typeof Audio !== 'undefined') {
+      if (currentToken !== this.playbackToken || playController?.signal?.aborted) return;
+      return this.fallbackHTML5Play(existingBlobUrl, 1.0);
+    }
+
     if (audioCtx && audioCtx.state === 'running' && this.audioBufferCache.has(effectiveBufferKey)) {
       if (currentToken !== this.playbackToken || playController?.signal?.aborted) return;
       return this._playFromBuffer(effectiveBufferKey, (effectiveBufferKey === kokoroKey), numericSpeed, audioCtx, existingBlobUrl);
@@ -1571,7 +1651,7 @@ export class AudioEngine {
         if (useKokoro) {
           const cachedBlob = await getLocalAudio(kokoroKey);
           if (isCancelled()) return null;
-          if (cachedBlob) return this.ingestAudioBlob(text, kokoroVoice, cachedBlob, true, kokoroKey, { numericSpeed, emotion: kokoroEmotion });
+          if (cachedBlob) return this.ingestAudioBlob(text, kokoroVoice, cachedBlob, true, kokoroKey, { numericSpeed, emotion: kokoroEmotion, skipIdbSave: true });
         }
         if (useKokoro && !hasKokoroError) {
           const customTimeout = typeof customOptions.kokoroTimeoutMs === 'number' ? customOptions.kokoroTimeoutMs : null;
@@ -1597,7 +1677,10 @@ export class AudioEngine {
           // ta rẽ thẳng sang Azure ở 0ms delay để tránh đóng băng giao diện và không dồn request vào worker.
           if ((kokoroClient && kokoroClient.status === 'idle' && customTimeout === null) || shouldBypassLoading || isWorkerSaturated) {
             if (kokoroClient.status === 'idle') {
-              kokoroClient.loadModel().catch(() => {});
+              const canLoadLocally = typeof kokoroClient.canPrefetchLocally !== 'function' || kokoroClient.canPrefetchLocally();
+              if (canLoadLocally) {
+                kokoroClient.loadModel().catch(() => {});
+              }
             }
             // Rẽ ngay xuống đoạn gọi Azure bên dưới
           } else {
@@ -1611,12 +1694,17 @@ export class AudioEngine {
               const timeoutMs = customTimeout !== null ? customTimeout : ((isModelLoading || joinedInFlight || isBusy) ? 700 : 400);
               let timeoutId = null;
               const kokoroPromise = (async () => {
-                if (!kokoroClient.worker) await kokoroClient.loadModel();
+                if (!kokoroClient.worker) {
+                  const canLoadLocally = typeof kokoroClient.canPrefetchLocally !== 'function' || kokoroClient.canPrefetchLocally();
+                  if (!canLoadLocally) throw new Error('KOKORO_LOCAL_BLOCKED');
+                  const loaded = await kokoroClient.loadModel();
+                  if (loaded === false) throw new Error('KOKORO_LOCAL_BLOCKED');
+                }
                 if (!kokoroClient.worker) throw new Error('KOKORO_WORKER_UNAVAILABLE');
                 const blob = await kokoroClient.synthesize(text, kokoroVoice, rate, false, kokoroEmotion);
                 if (!blob) throw new Error('KOKORO_AUDIO_UNAVAILABLE');
                 this._kokoroErrorCache?.delete(kokoroKey);
-                return this.ingestAudioBlob(text, kokoroVoice, blob, true, kokoroKey, { numericSpeed, emotion: kokoroEmotion });
+                return this.ingestAudioBlob(text, kokoroVoice, blob, true, kokoroKey, { numericSpeed, emotion: kokoroEmotion, skipIdbSave: true });
               })();
               kokoroPromise.catch(() => {});
               const timeoutPromise = new Promise((_, reject) => {
@@ -1640,8 +1728,10 @@ export class AudioEngine {
               }
               return createdUrl;
             } catch (kokoroErr) {
-              if (kokoroErr && kokoroErr.message !== 'KOKORO_SYNTHESIS_TIMEOUT') {
-                this._kokoroErrorCache = this._kokoroErrorCache || new Set();
+              const errMsg = String(kokoroErr?.message || kokoroErr || '');
+              const isTransient = errMsg === 'KOKORO_SYNTHESIS_TIMEOUT' || TRANSIENT_KOKORO_ERROR_RE.test(errMsg);
+              if (kokoroErr && !isTransient) {
+                this._kokoroErrorCache = this._kokoroErrorCache || new KokoroErrorCache();
                 this._kokoroErrorCache.add(kokoroKey);
               }
             }
@@ -1682,6 +1772,10 @@ export class AudioEngine {
     }
 
     if (currentToken !== this.playbackToken || playController?.signal?.aborted) return;
+
+    if (preferHtml5 && resolvedUrl && typeof Audio !== 'undefined') {
+      return this.fallbackHTML5Play(resolvedUrl, 1.0);
+    }
 
     if (audioCtx && audioCtx.state === 'running' && playBufferKey) {
       return this._playFromBuffer(playBufferKey, (playBufferKey === kokoroKey), numericSpeed, audioCtx, resolvedUrl);

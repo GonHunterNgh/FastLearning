@@ -65,7 +65,11 @@ test('RC1 & B4 Null-Safety: Card3DContainer, LearnMode, TermsList, and sanitizeS
     /if\s*\(\s*!currentCard\s*\|\|\s*!currentCard\.id\s*\)\s*return\s+null/,
     'Card3DContainer must early-return null when !currentCard || !currentCard.id'
   );
-  assert.match(card3DContent, /key=\{currentCard\?\.id\s*\|\|\s*['"]empty-card['"]\}/, 'Card3DContainer must use optional chaining on key');
+  assert.match(
+    card3DContent,
+    /key=\{currentCard\?\.id\s*\?\s*`\$\{currentCard\?\.originSetId \|\| ''\}:\$\{currentCard\.id\}`\s*:\s*['"]empty-card['"]\}/,
+    'Card3DContainer must use optional chaining with composite originSetId:id key and empty-card fallback'
+  );
 
   const termsContent = fs.readFileSync(getFilePath('src/components/TermsList.jsx'), 'utf8');
   assert.match(

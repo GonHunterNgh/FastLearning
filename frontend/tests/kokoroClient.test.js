@@ -45,7 +45,7 @@ for (const blocked of [false, true]) {
       if (originalWorker) Object.defineProperty(globalThis, 'Worker', originalWorker);
       else delete globalThis.Worker;
     });
-    const fallback = t.mock.method(client, '_getInThreadInstance', async () => ({}));
+    assert.equal(typeof client._getInThreadInstance, 'undefined', 'Dead main-thread fallback must be removed');
     const requests = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected model download'); });
     const states = [];
     client.subscribe(state => states.push(state.status));
@@ -53,18 +53,16 @@ for (const blocked of [false, true]) {
     assert.deepEqual(results.map(result => result.status), ['rejected', 'rejected']);
     assert.equal(client.status, 'error');
     assert.equal(states.at(-1), 'error');
-    assert.equal(fallback.mock.callCount(), 0);
     assert.equal(requests.mock.callCount(), 0);
   });
 }
 
-test('kokoroClient: lost ready worker cannot trigger main-thread synthesis', async (t) => {
+test('kokoroClient: lost ready worker cannot trigger main-thread synthesis', async () => {
   const client = new KokoroClient();
   client.status = 'ready';
-  const fallback = t.mock.method(client, '_getInThreadInstance', async () => ({ generate: async () => ({ toBlob: () => new Blob(['fallback']) }) }));
+  assert.equal(typeof client._getInThreadInstance, 'undefined', 'Dead main-thread fallback must be removed');
   await assert.rejects(client.synthesize('lost ready worker'), /KOKORO_WORKER_UNAVAILABLE/);
   assert.equal(await client.synthesize('lost prefetch worker', undefined, undefined, true), null);
-  assert.equal(fallback.mock.callCount(), 0);
 });
 
 test('kokoroClient: unsupported environment settles concurrent loads without leaving loading state', async (t) => {

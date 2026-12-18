@@ -1,5 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import confetti from 'canvas-confetti';
+import React, { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react';
 import {
   Gamepad2,
   Trophy,
@@ -12,8 +11,9 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { parseCardTerm, resolvePos, sanitizeDisplayIpa } from '../services/termParser';
-import { playAudio } from '../services/api';
+import { playAudio, stopAudio } from '../services/api';
 import { audioPrefetchManager } from '../services/audioPrefetchManager';
+import { getWeakCards } from '../services/srsEngine';
 import {
   generateMatchTilesPaged,
   checkMatch,
@@ -22,6 +22,40 @@ import {
   saveSetHighScore,
 } from '../services/matchEngine';
 import LobbyDeckSelector from './LobbyDeckSelector';
+
+const MatchTimer = memo(function MatchTimer({
+  timerActive,
+  startTimeRef,
+  penaltyOffsetRef,
+  penaltyFlash,
+  penaltyTick,
+  roundKey,
+}) {
+  const [elapsedMs, setElapsedMs] = useState(0);
+
+  useEffect(() => {
+    setElapsedMs(0);
+  }, [roundKey]);
+
+  useEffect(() => {
+    if (!timerActive) return undefined;
+    const sync = () => {
+      const baseElapsed = Date.now() - startTimeRef.current;
+      setElapsedMs(Math.max(0, baseElapsed + penaltyOffsetRef.current));
+    };
+    sync();
+    const id = setInterval(sync, 200);
+    return () => clearInterval(id);
+  }, [timerActive, startTimeRef, penaltyOffsetRef, penaltyTick]);
+
+  return (
+    <div className={`match-timer-badge ${penaltyFlash ? 'penalty' : ''}`}>
+      <Timer size={18} />
+      <span className="match-timer-digits">{formatTime(elapsedMs)}</span>
+      {penaltyFlash && <span className="match-penalty-popup">+1.0s</span>}
+    </div>
+  );
+});
 
 export default function MatchMode({
   set,
@@ -38,16 +72,29 @@ export default function MatchMode({
   const [matchedIds, setMatchedIds] = useState(new Set());
   const [wrongIds, setWrongIds] = useState(new Set());
 
-  const [elapsedMs, setElapsedMs] = useState(0);
   const [finalTime, setFinalTime] = useState(0);
   const [timerActive, setTimerActive] = useState(false);
   const [penaltyFlash, setPenaltyFlash] = useState(false);
+  const [penaltyTick, setPenaltyTick] = useState(0);
+  const [roundKey, setRoundKey] = useState(0);
   const [roundIndex, setRoundIndex] = useState(0);
   const orderRef = useRef([]); // thứ tự deck đã trộn của game hiện tại (các ván paging không overlap)
   const deckLenRef = useRef(0);
 
+  const weakDeckCards = useMemo(() => {
+    const sourceSets = Array.isArray(sets) && sets.length > 0 ? sets : (set ? [set] : []);
+    return getWeakCards(sourceSets);
+  }, [sets, set]);
+
   // Compute effective deck based on user choice
   const effectiveDeck = useMemo(() => {
+    if (selectedDeckSource === 'weak' && weakDeckCards.length >= 2) {
+      return {
+        id: 'weak',
+        title: 'Từ hay quên',
+        cards: weakDeckCards,
+      };
+    }
     if (selectedDeckSource === 'recent' && recentLearnedCards.length >= 2) {
       return {
         id: 'recent',
@@ -55,14 +102,14 @@ export default function MatchMode({
         cards: recentLearnedCards,
       };
     }
-    if (selectedDeckSource !== 'current' && selectedDeckSource !== 'recent') {
+    if (selectedDeckSource !== 'current' && selectedDeckSource !== 'recent' && selectedDeckSource !== 'weak') {
       const target = sets.find((s) => s.id === selectedDeckSource);
       if (target && Array.isArray(target.cards)) {
         return target;
       }
     }
     return set || { id: 'default', title: 'Học phần', cards: [] };
-  }, [selectedDeckSource, recentLearnedCards, sets, set]);
+  }, [selectedDeckSource, weakDeckCards, recentLearnedCards, sets, set]);
 
   const effectiveCards = effectiveDeck?.cards || [];
 
@@ -76,7 +123,6 @@ export default function MatchMode({
   const [highScore, setHighScore] = useState(() => (effectiveDeck?.id ? getSetHighScore(`${effectiveDeck.id}:${Math.min(pairCountChoice, 18, (effectiveDeck?.cards || []).length)}`) : null));
   const [isNewRecord, setIsNewRecord] = useState(false);
 
-  const timerRef = useRef(null);
   const startTimeRef = useRef(0);
   const penaltyOffsetRef = useRef(0);
   const wrongTimerRef = useRef(null);
@@ -110,8 +156,8 @@ export default function MatchMode({
 
     penaltyOffsetRef.current = 0;
     startTimeRef.current = Date.now();
-    setElapsedMs(0);
     setFinalTime(0);
+    setRoundKey((k) => k + 1);
     setTimerActive(true);
     setGameState('playing');
   }, [effectiveCards, totalPairs]);
@@ -133,27 +179,12 @@ export default function MatchMode({
   const totalRounds = Math.max(1, Math.ceil(deckLen / Math.max(1, totalPairs)));
   const remainingCount = Math.max(0, deckLen - (roundIndex + 1) * totalPairs);
 
-  // Stopwatch timer loop
-  useEffect(() => {
-    if (timerActive) {
-      timerRef.current = setInterval(() => {
-        const now = Date.now();
-        const baseElapsed = now - startTimeRef.current;
-        setElapsedMs(baseElapsed + penaltyOffsetRef.current);
-      }, 200);
-    } else {
-      if (timerRef.current) clearInterval(timerRef.current);
-    }
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [timerActive]);
-
-  // Clear pending timeouts on unmount
+  // Clear pending timeouts & stop audio on unmount
   useEffect(() => {
     return () => {
       if (wrongTimerRef.current) clearTimeout(wrongTimerRef.current);
       if (penaltyTimerRef.current) clearTimeout(penaltyTimerRef.current);
+      stopAudio();
     };
   }, []);
 
@@ -197,7 +228,6 @@ export default function MatchMode({
         if (nextMatched.size === tiles.length) {
           setTimerActive(false);
           const finalTimeMs = (Date.now() - startTimeRef.current) + penaltyOffsetRef.current;
-          setElapsedMs(finalTimeMs);
           setFinalTime(finalTimeMs);
 
           // Check & save high score (Đồng bộ 1 nguồn thời gian finalTimeMs chống lệch kỷ lục A8)
@@ -207,14 +237,16 @@ export default function MatchMode({
             setHighScore(scoreResult.bestTime);
           }
 
-          try {
-            confetti({
-              particleCount: 80,
-              spread: 80,
-              ticks: 60,
-              origin: { y: 0.55 },
-            });
-          } catch (e) {}
+          import('canvas-confetti')
+            .then(({ default: confetti }) => {
+              confetti({
+                particleCount: 80,
+                spread: 80,
+                ticks: 60,
+                origin: { y: 0.55 },
+              });
+            })
+            .catch(() => {});
 
           setGameState('victory');
         }
@@ -226,7 +258,7 @@ export default function MatchMode({
 
         // Apply +1.0s penalty
         penaltyOffsetRef.current += 1000;
-        setElapsedMs((prev) => prev + 1000);
+        setPenaltyTick((t) => t + 1);
         setPenaltyFlash(true);
 
         if (penaltyTimerRef.current) clearTimeout(penaltyTimerRef.current);
@@ -290,6 +322,21 @@ export default function MatchMode({
           <p className="match-lobby-desc">
             Nhiệm vụ của bạn là ghép nối các cặp <strong>Từ tiếng Anh</strong> và <strong>Nghĩa tiếng Việt</strong> tương ứng càng nhanh càng tốt.
           </p>
+
+          {/* Deck selector in Lobby (AGENTS 2.14) */}
+          <LobbyDeckSelector
+            id="match-lobby-deck-select"
+            label="Bộ từ ghép thẻ:"
+            selectedDeckSource={selectedDeckSource}
+            setSelectedDeckSource={setSelectedDeckSource}
+            set={set}
+            sets={sets}
+            recentLearnedCards={recentLearnedCards}
+            weakCards={weakDeckCards}
+            minCards={4}
+            onSelectSet={onSelectSet}
+            style={{ width: '100%', marginBottom: 12 }}
+          />
 
           {/* Pair count selector */}
           <div className="lobby-deck-selector-box">
@@ -356,11 +403,11 @@ export default function MatchMode({
 
           <div className="match-final-time-box">
             <span className="time-label">Thời gian hoàn thành:</span>
-            <span className="time-val">{formatTime(finalTime || elapsedMs)}</span>
+            <span className="time-val">{formatTime(finalTime)}</span>
           </div>
 
           <p className="resume-desc" style={{ marginTop: 12 }}>
-            Kỷ lục tốt nhất hiện tại: <strong>{formatTime(isNewRecord ? (finalTime || elapsedMs) : (highScore || finalTime || elapsedMs))}</strong>
+            Kỷ lục tốt nhất hiện tại: <strong>{formatTime(isNewRecord ? finalTime : (highScore || finalTime))}</strong>
           </p>
 
           <div className="resume-actions" style={{ marginTop: 28 }}>
@@ -412,12 +459,15 @@ export default function MatchMode({
           </button>
         </div>
 
-        {/* Live Timer Badge */}
-        <div className={`match-timer-badge ${penaltyFlash ? 'penalty' : ''}`}>
-          <Timer size={18} />
-          <span className="match-timer-digits">{formatTime(elapsedMs)}</span>
-          {penaltyFlash && <span className="match-penalty-popup">+1.0s</span>}
-        </div>
+        {/* Isolated 200ms Live Timer Badge (prevents grid re-renders) */}
+        <MatchTimer
+          timerActive={timerActive}
+          startTimeRef={startTimeRef}
+          penaltyOffsetRef={penaltyOffsetRef}
+          penaltyFlash={penaltyFlash}
+          penaltyTick={penaltyTick}
+          roundKey={roundKey}
+        />
 
         {/* Pairs progress */}
         <div className="match-pairs-counter">
@@ -441,8 +491,9 @@ export default function MatchMode({
                 isWrong ? 'wrong' : ''
               } ${tile.type === 'term' ? 'tile-term' : 'tile-def'}`}
               onClick={() => handleTileClick(tile)}
-              tabIndex={0}
+              tabIndex={isMatched ? -1 : 0}
               role="button"
+              aria-disabled={isMatched ? 'true' : undefined}
               aria-label={tile.text}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
@@ -482,7 +533,13 @@ export default function MatchMode({
 
       {/* Keyboard Accessibility Hint (B4/A11) */}
       <div style={{ textAlign: 'center', marginTop: 14, fontSize: 12, color: 'var(--text-secondary)' }}>
-        ⌨️ Mẹo: Sử dụng phím <kbd style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: 4 }}>Tab</kbd> để di chuyển giữa các thẻ và <kbd style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: 4 }}>Enter</kbd> / <kbd style={{ background: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: 4 }}>Space</kbd> để chọn ghép đôi.
+        ⌨️ Mẹo: Sử dụng phím{' '}
+        <kbd style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>Tab</kbd>{' '}
+        để di chuyển giữa các thẻ và{' '}
+        <kbd style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>Enter</kbd>{' '}
+        /{' '}
+        <kbd style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>Space</kbd>{' '}
+        để chọn ghép đôi.
       </div>
     </div>
   );

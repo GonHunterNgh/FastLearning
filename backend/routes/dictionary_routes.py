@@ -260,7 +260,7 @@ class _SuggestIndexCache:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._items: list[dict[str, Any]] = []
-        self._signature: tuple[str | None, int] | None = None
+        self._signature: tuple[str | None, int, str | None] | None = None
         self._last_checked: float = 0.0
 
     def invalidate(self) -> None:
@@ -269,11 +269,17 @@ class _SuggestIndexCache:
             self._last_checked = 0.0
             self._items = []
 
-    def _current_db_signature(self, db: Session) -> tuple[str | None, int]:
-        row = db.query(func.max(WordBankLemma.dataset_version), func.count(WordBankLemma.lemma_id)).first()
+    def _current_db_signature(self, db: Session) -> tuple[str | None, int, str | None]:
+        row = db.query(
+            func.max(WordBankLemma.dataset_version),
+            func.count(WordBankLemma.lemma_id),
+            func.max(WordBankLemma.updated_at),
+        ).first()
         if not row:
-            return (None, 0)
-        return (row[0], int(row[1] or 0))
+            return (None, 0, None)
+        max_upd = row[2]
+        max_upd_str = max_upd.isoformat() if hasattr(max_upd, "isoformat") else (str(max_upd) if max_upd is not None else None)
+        return (row[0], int(row[1] or 0), max_upd_str)
 
     def get_items(self, db: Session) -> list[dict[str, Any]]:
         now = time.monotonic()
@@ -340,6 +346,50 @@ def invalidate_suggest_cache() -> None:
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
+def _lookup_wordbank_sync(
+    db: Session,
+    norm: str,
+    raw_term: str,
+    candidates: list[str],
+    context: str | None,
+) -> dict[str, Any] | None:
+    rows: list[WordBankLemma] = (
+        db.query(WordBankLemma)
+        .filter(
+            WordBankLemma.status == "published",
+            func.lower(WordBankLemma.word).in_(candidates),
+        )
+        .all()
+    )
+    if not rows:
+        return None
+
+    inferred_pos = infer_pos_from_context(raw_term, context or "") if context else None
+    cand_order = {c: idx for idx, c in enumerate(candidates)}
+
+    def _sort_key(r: WordBankLemma) -> tuple[int, int, int]:
+        wl = (r.word or "").strip().lower()
+        exact_pen = 0 if wl == norm else 1
+        pos_pen = 0 if (inferred_pos and (r.pos or "").lower() == inferred_pos) else 1
+        rank = r.frequency_rank if r.frequency_rank is not None else 999999
+        return (pos_pen, exact_pen, cand_order.get(wl, 50) * 100000 + rank)
+
+    rows.sort(key=_sort_key)
+    serialized = [_serialize_lemma(r) for r in rows]
+    primary = serialized[0]
+    return {
+        "found": True,
+        "term": raw_term,
+        "matched_word": primary["word"],
+        "primary_lemma_id": primary["lemma_id"],
+        "inferred_pos": inferred_pos,
+        "entries": serialized,
+        "source_kind": primary["source_kind"],
+        "degraded": False,
+        "reason": None,
+    }
+
+
 @router.get("/lookup")
 async def dict_lookup(
     request: Request,
@@ -354,43 +404,12 @@ async def dict_lookup(
         return {"found": False, "term": raw_term, "primary_lemma_id": None, "entries": [], "source_kind": "none", "degraded": False, "reason": "empty_term"}
 
     candidates = _candidate_lemmas(norm)
-    rows: list[WordBankLemma] = (
-        db.query(WordBankLemma)
-        .filter(
-            WordBankLemma.status == "published",
-            func.lower(WordBankLemma.word).in_(candidates),
-        )
-        .all()
-    )
-
-    if rows:
-        inferred_pos = infer_pos_from_context(raw_term, context or "") if context else None
-        cand_order = {c: idx for idx, c in enumerate(candidates)}
-
-        def _sort_key(r: WordBankLemma) -> tuple[int, int, int]:
-            wl = (r.word or "").strip().lower()
-            exact_pen = 0 if wl == norm else 1
-            pos_pen = 0 if (inferred_pos and (r.pos or "").lower() == inferred_pos) else 1
-            rank = r.frequency_rank if r.frequency_rank is not None else 999999
-            return (pos_pen, exact_pen, cand_order.get(wl, 50) * 100000 + rank)
-
-        rows.sort(key=_sort_key)
-        serialized = [_serialize_lemma(r) for r in rows]
-        primary = serialized[0]
-        return {
-            "found": True,
-            "term": raw_term,
-            "matched_word": primary["word"],
-            "primary_lemma_id": primary["lemma_id"],
-            "inferred_pos": inferred_pos,
-            "entries": serialized,
-            "source_kind": primary["source_kind"],
-            "degraded": False,
-            "reason": None,
-        }
+    hit = await asyncio.to_thread(_lookup_wordbank_sync, db, norm, raw_term, candidates, context)
+    if hit is not None:
+        return hit
 
     # WordBank miss -> log to dict_misses & run deterministic zero-AI fallback
-    _record_miss(db, norm, raw_term)
+    await asyncio.to_thread(_record_miss, db, norm, raw_term)
     fallback = await lookup_word_with_context(norm, context or "")
     if isinstance(fallback, dict) and fallback.get("ok") is True:
         fb_word = fallback.get("lemma") or fallback.get("term") or norm

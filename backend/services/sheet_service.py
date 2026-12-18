@@ -51,6 +51,14 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+MAX_SHEET_RESPONSE_BYTES = 5 * 1024 * 1024
+MAX_SHEET_TABS = 20
+
+
+class SheetResponseTooLargeError(ValueError):
+    """Raised when a Google Sheet HTML or CSV payload exceeds MAX_SHEET_RESPONSE_BYTES."""
+
+
 def _fetch_url_sync(url: str) -> str:
     req = urllib.request.Request(
         url,
@@ -60,7 +68,12 @@ def _fetch_url_sync(url: str) -> str:
     )
     opener = urllib.request.build_opener(_NoRedirectHandler())
     with opener.open(req, timeout=15) as response:
-        return response.read().decode('utf-8', errors='replace')
+        raw = response.read(MAX_SHEET_RESPONSE_BYTES + 1)
+        if len(raw) > MAX_SHEET_RESPONSE_BYTES:
+            raise SheetResponseTooLargeError(
+                f"Dữ liệu Google Sheet vượt quá giới hạn cho phép ({MAX_SHEET_RESPONSE_BYTES // (1024 * 1024)} MiB)."
+            )
+        return raw.decode('utf-8', errors='replace')
 
 async def parse_google_sheet_url(sheet_url: str) -> dict[str, Any]:
     """
@@ -79,6 +92,8 @@ async def parse_google_sheet_url(sheet_url: str) -> dict[str, Any]:
 
     try:
         html_content = await asyncio.to_thread(_fetch_url_sync, html_url)
+    except SheetResponseTooLargeError:
+        raise
     except Exception:
         raise ValueError("Không thể đọc Google Sheet. Vui lòng đảm bảo Sheet đã được bật chia sẻ 'Bất kỳ ai có liên kết đều có thể xem'.") from None
 
@@ -106,6 +121,9 @@ async def parse_google_sheet_url(sheet_url: str) -> dict[str, Any]:
         # Fallback to default sheet 0
         tabs = [{"name": "Trang tính 1", "gid": "0", "url": html_url}]
 
+    total_tabs = len(tabs)
+    tabs_truncated = total_tabs > MAX_SHEET_TABS
+    tabs = tabs[:MAX_SHEET_TABS]
     items: list[dict[str, Any]] = []
     seen_urls = set()
 
@@ -154,6 +172,8 @@ async def parse_google_sheet_url(sheet_url: str) -> dict[str, Any]:
                         "tabName": tab_name,
                         "date": date_cand or "",
                     })
+        except SheetResponseTooLargeError:
+            raise
         except Exception as err:
             # Continue checking other tabs if one tab fails
             print(f"Warning: Failed to parse tab {tab_name} ({gid}): {err}")
@@ -163,7 +183,10 @@ async def parse_google_sheet_url(sheet_url: str) -> dict[str, Any]:
         "sheetId": sheet_id,
         "sheetTitle": sheet_title,
         "tabsCount": len(tabs),
+        "totalTabsCount": total_tabs,
+        "tabsTruncated": tabs_truncated,
+        "skippedTabsCount": max(0, total_tabs - len(tabs)),
         "items": items[:200],
         "totalItems": len(items),
-        "truncated": len(items) > 200,
+        "truncated": len(items) > 200 or tabs_truncated,
     }

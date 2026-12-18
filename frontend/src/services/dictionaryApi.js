@@ -1,27 +1,11 @@
 import { authHeaders } from './api.js';
 import { createLruCache } from './lruCache.js';
+import { audioEngine } from './audioEngine.js';
 
 const suggestCache = createLruCache(200);
 const lookupCache = createLruCache(120);
 
-let currentAudio = null;
-let currentAudioUrl = null;
 let playSeq = 0;
-
-function stopCurrentAudio() {
-  if (currentAudio) {
-    try {
-      currentAudio.pause();
-    } catch (_) {}
-    currentAudio = null;
-  }
-  if (currentAudioUrl) {
-    try {
-      URL.revokeObjectURL(currentAudioUrl);
-    } catch (_) {}
-    currentAudioUrl = null;
-  }
-}
 
 export async function lookupDictionaryWord(term, context = '') {
   const clean = String(term || '').trim();
@@ -90,36 +74,16 @@ export async function playDictionaryAudio(text, { accent = 'uk', lemmaId = null 
   const clean = String(text || '').trim();
   if (!clean) return;
   const mySeq = ++playSeq;
-  stopCurrentAudio();
 
   const voice = accent === 'us' ? 'en-US-JennyNeural' : 'en-GB-SoniaNeural';
+  const kokoroVoice = accent === 'us' ? 'af_bella' : 'bf_emma';
   try {
-    const body = { text: clean, voice, rate: '0%', pitch: '0%' };
-    if (lemmaId) body.lemma_id = lemmaId;
-
-    const res = await fetch('/api/tts', {
-      method: 'POST',
-      headers: authHeaders(true),
-      body: JSON.stringify(body),
+    await audioEngine.play(clean, {
+      voice,
+      kokoroVoice,
+      rate: '0%',
+      lemmaId,
     });
-    if (mySeq !== playSeq) return;
-    if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
-    const blob = await res.blob();
-    if (mySeq !== playSeq) return;
-    const url = URL.createObjectURL(blob);
-    const audio = new Audio(url);
-    currentAudio = audio;
-    currentAudioUrl = url;
-    audio.onended = () => {
-      if (currentAudioUrl === url) stopCurrentAudio();
-      else URL.revokeObjectURL(url);
-    };
-    audio.onerror = () => {
-      if (currentAudioUrl === url) stopCurrentAudio();
-      else URL.revokeObjectURL(url);
-      if (mySeq === playSeq) speakBrowserFallback(clean, accent);
-    };
-    await audio.play();
   } catch (_) {
     if (mySeq === playSeq) speakBrowserFallback(clean, accent);
   }

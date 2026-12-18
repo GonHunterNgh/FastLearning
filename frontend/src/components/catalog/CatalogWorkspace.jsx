@@ -1,9 +1,5 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
 import { Search, X } from 'lucide-react';
-import LibraryHome from '../LibraryHome';
-import CatalogPreviewModal from './CatalogPreviewModal';
-import AttributionPanel from './AttributionPanel';
-import DictionaryView from '../DictionaryView';
 import WarmPaperCatalogOverview from './WarmPaperCatalogOverview';
 import historyAdapter, { parseLocationQuery } from '../../navigation/historyAdapter';
 import {
@@ -22,16 +18,30 @@ import {
 } from '../../services/libraryStore';
 import { toast } from '../../services/toast';
 
+const LibraryHome = React.lazy(() => import('../LibraryHome'));
+const CatalogPreviewModal = React.lazy(() => import('./CatalogPreviewModal'));
+const AttributionPanel = React.lazy(() => import('./AttributionPanel'));
+const DictionaryView = React.lazy(() => import('../DictionaryView'));
+
+function WorkspaceFallback({ label = 'Đang tải...' }) {
+  return (
+    <div className="lazy-stage-fallback" role="status" aria-live="polite" aria-label={label}>
+      <div className="lazy-stage-spinner" aria-hidden="true" />
+      <span className="lazy-stage-label">{label}</span>
+    </div>
+  );
+}
+
 function resolveInitialSubView(userId) {
   const isGuest = userId === 'guest';
   const q = parseLocationQuery();
   const pathname = typeof window !== 'undefined' ? (window.location.pathname || '') : '';
-  if (q.tab === 'dictionary' || pathname === '/tu-dien' || pathname.startsWith('/tu-dien/')) {
-    return 'dictionary';
-  }
   if (q.tab === 'catalog') return 'catalog';
   if ((q.tab === 'my-sets' || q.tab === 'my_sets') && !isGuest) return 'my_sets';
   if (q.tab === 'attribution') return 'attribution';
+  if (q.tab === 'dictionary' || pathname === '/tu-dien' || pathname.startsWith('/tu-dien/')) {
+    return 'dictionary';
+  }
   if (!isGuest) {
     const saved = getSavedHomeTab(userId);
     if (saved === 'catalog' || saved === 'my_sets') return saved;
@@ -48,6 +58,8 @@ export default function CatalogWorkspace({
   onStartLibraryStudy,
   onForkLibrarySet,
   onOpenAuth,
+  dictionaryJumpRequest = null,
+  folderJumpSeq = 0,
   ...libraryHomeProps
 }) {
   const userId = String(currentUser?.id ?? 'guest');
@@ -101,6 +113,19 @@ export default function CatalogWorkspace({
       }
     });
   }, []);
+
+  // Jump directly into Dictionary or My Sets when triggered externally (e.g. Command Palette)
+  useEffect(() => {
+    if (dictionaryJumpRequest?.seq > 0 && dictionaryJumpRequest?.term) {
+      setSubView('dictionary');
+    }
+  }, [dictionaryJumpRequest?.seq, dictionaryJumpRequest?.term]);
+
+  useEffect(() => {
+    if (folderJumpSeq > 0 && !isGuest) {
+      setSubView('my_sets');
+    }
+  }, [folderJumpSeq, isGuest]);
 
   // The footer starts below the fold; scroll only after the attribution view commits.
   useEffect(() => {
@@ -396,14 +421,20 @@ export default function CatalogWorkspace({
       </nav>
 
       {subView === 'attribution' ? (
-        <AttributionPanel onBackToCatalog={() => switchTab('catalog')} />
+        <Suspense fallback={<WorkspaceFallback label="Đang tải thông tin nguồn..." />}>
+          <AttributionPanel onBackToCatalog={() => switchTab('catalog')} />
+        </Suspense>
       ) : subView === 'dictionary' ? (
-        <DictionaryView
-          sets={sets}
-          onUpdateSet={libraryHomeProps.onUpdateSet}
-          currentUser={currentUser}
-          onOpenAuth={onOpenAuth}
-        />
+        <Suspense fallback={<WorkspaceFallback label="Đang tải từ điển..." />}>
+          <DictionaryView
+            sets={sets}
+            onUpdateSet={libraryHomeProps.onUpdateSet}
+            currentUser={currentUser}
+            onOpenAuth={onOpenAuth}
+            initialTerm={dictionaryJumpRequest?.term || ''}
+            jumpSeq={dictionaryJumpRequest?.seq || 0}
+          />
+        </Suspense>
       ) : subView === 'my_sets' ? (
         <div className="catalog-mysets-wrap">
           {enrolledSets.length > 0 && (
@@ -450,14 +481,16 @@ export default function CatalogWorkspace({
             </section>
           )}
 
-          <LibraryHome
-            folders={folders}
-            sets={sets}
-            activeSetId={activeSetId}
-            activeFolderId={activeFolderId}
-            currentUser={currentUser}
-            {...libraryHomeProps}
-          />
+          <Suspense fallback={<WorkspaceFallback label="Đang tải thư viện của tôi..." />}>
+            <LibraryHome
+              folders={folders}
+              sets={sets}
+              activeSetId={activeSetId}
+              activeFolderId={activeFolderId}
+              currentUser={currentUser}
+              {...libraryHomeProps}
+            />
+          </Suspense>
         </div>
       ) : (
         <div className="catalog-browse-body">
@@ -758,19 +791,23 @@ export default function CatalogWorkspace({
         </button>
       </footer>
 
-      <CatalogPreviewModal
-        setDetail={previewDetail}
-        isLoading={isPreviewLoading}
-        isGuest={isGuest}
-        isForking={Boolean(previewDetail?.id && forkingSetIds.has(previewDetail.id))}
-        onClose={() => { setPreviewDetail(null); setIsPreviewLoading(false); }}
-        onStartStudy={handleStartStudy}
-        onForkSet={handleFork}
-        onRequireAuth={() => {
-          setPreviewDetail(null);
-          if (onOpenAuth) onOpenAuth();
-        }}
-      />
+      {(previewDetail || isPreviewLoading) && (
+        <Suspense fallback={null}>
+          <CatalogPreviewModal
+            setDetail={previewDetail}
+            isLoading={isPreviewLoading}
+            isGuest={isGuest}
+            isForking={Boolean(previewDetail?.id && forkingSetIds.has(previewDetail.id))}
+            onClose={() => { setPreviewDetail(null); setIsPreviewLoading(false); }}
+            onStartStudy={handleStartStudy}
+            onForkSet={handleFork}
+            onRequireAuth={() => {
+              setPreviewDetail(null);
+              if (onOpenAuth) onOpenAuth();
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

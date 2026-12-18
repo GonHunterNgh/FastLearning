@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, datetime, timedelta, timezone
 from urllib.parse import urlencode
 
@@ -145,14 +146,22 @@ def create_schedule(
     if not req.set_id or not req.set_title:
         raise HTTPException(status_code=400, detail="Vui lòng cung cấp mã và tên bộ từ vựng.")
     
-    if not req.scheduled_date:
+    if not req.scheduled_date or not req.scheduled_date.strip():
         raise HTTPException(status_code=400, detail="Vui lòng chọn ngày học.")
+
+    clean_date = req.scheduled_date.strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", clean_date):
+        raise HTTPException(status_code=400, detail="Ngày học không hợp lệ (định dạng YYYY-MM-DD).")
+    try:
+        datetime.strptime(clean_date, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Ngày học không hợp lệ (định dạng YYYY-MM-DD).")
 
     schedule = StudySchedule(
         set_id=req.set_id.strip(),
         set_title=req.set_title.strip(),
         class_name=req.class_name.strip() if req.class_name else "all",
-        scheduled_date=req.scheduled_date.strip(),
+        scheduled_date=clean_date,
         note=req.note.strip() if req.note else "",
         created_by=admin.id,
         created_at=datetime.now(UTC),

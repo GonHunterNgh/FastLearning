@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Play,
@@ -6,14 +6,20 @@ import {
   SkipBack,
   SkipForward,
   Repeat,
-  Volume2,
   Clock,
   Headphones,
-  Sparkles,
+  Brain,
+  Sun,
 } from 'lucide-react';
 import audioPlayerEngine from '../services/audioPlayerEngine';
 import { parseCardContent } from '../services/termParser';
 import { useModalGuards } from '../hooks/useModalGuards';
+
+const RECALL_PAUSE_OPTIONS = [
+  { label: '2s', ms: 2000 },
+  { label: '3s', ms: 3000 },
+  { label: '5s', ms: 5000 },
+];
 
 export default function HandsFreeAudioModal({
   isOpen,
@@ -38,13 +44,13 @@ export default function HandsFreeAudioModal({
   useEffect(() => {
     if (isOpen && !wasOpenRef.current && cards.length > 0) {
       wasOpenRef.current = true;
-      audioPlayerEngine.setCards(cards, initialIndex);
+      audioPlayerEngine.setCards(cards, initialIndex, { title });
       audioPlayerEngine.play();
     } else if (!isOpen && wasOpenRef.current) {
       wasOpenRef.current = false;
       audioPlayerEngine.stop();
     }
-  }, [isOpen, cards, initialIndex]);
+  }, [isOpen, cards, initialIndex, title]);
 
   useEffect(() => {
     return () => {
@@ -91,23 +97,33 @@ export default function HandsFreeAudioModal({
   const progressPercent = playerState.totalCards > 0
     ? Math.round(((playerState.currentIndex + 1) / playerState.totalCards) * 100)
     : 0;
+  const recallPauseSec = Math.round((playerState.recallPauseMs || 3000) / 1000);
+  const maskMeaningForRecall = Boolean(
+    playerState.activeRecallMode &&
+    playerState.isPlaying &&
+    (playerState.phase === 'headword' || playerState.phase === 'recall_pause')
+  );
 
   const getPhaseBadge = () => {
     switch (playerState.phase) {
       case 'headword':
         return { text: 'Đang phát: Từ vựng', color: 'var(--accent-blue)', bg: 'var(--accent-blue-light)' };
+      case 'recall_pause':
+        return { text: `Đang gợi nhớ (${recallPauseSec}s)...`, color: 'var(--accent-star)', bg: 'var(--amber-soft)' };
+      case 'meaning':
+        return { text: 'Đang đọc nghĩa tiếng Việt', color: 'var(--accent-blue)', bg: 'var(--accent-blue-light)' };
       case 'pause_headword':
-        return { text: 'Nghỉ ngắn...', color: '#939bb4', bg: 'rgba(255, 255, 255, 0.08)' };
+        return { text: 'Nghỉ ngắn...', color: 'var(--text-secondary)', bg: 'var(--bg-elevated)' };
       case 'example':
-        return { text: 'Đang phát: Câu ví dụ', color: '#23c289', bg: 'rgba(35, 194, 137, 0.15)' };
+        return { text: 'Đang phát: Câu ví dụ', color: 'var(--accent-green)', bg: 'var(--green-soft)' };
       case 'pause_example':
-        return { text: 'Chuẩn bị từ tiếp theo...', color: '#939bb4', bg: 'rgba(255, 255, 255, 0.08)' };
+        return { text: 'Chuẩn bị từ tiếp theo...', color: 'var(--text-secondary)', bg: 'var(--bg-elevated)' };
       case 'finished':
-        return { text: 'Đã phát hết danh sách', color: '#ffcd1f', bg: 'rgba(255, 205, 31, 0.15)' };
+        return { text: 'Đã phát hết danh sách', color: 'var(--accent-star)', bg: 'var(--amber-soft)' };
       default:
         return playerState.isPaused
-          ? { text: 'Tạm dừng', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.15)' }
-          : { text: 'Sẵn sàng', color: '#939bb4', bg: 'rgba(255, 255, 255, 0.08)' };
+          ? { text: 'Tạm dừng', color: 'var(--accent-star)', bg: 'var(--amber-soft)' }
+          : { text: 'Sẵn sàng', color: 'var(--text-secondary)', bg: 'var(--bg-elevated)' };
     }
   };
 
@@ -123,8 +139,7 @@ export default function HandsFreeAudioModal({
         left: 0,
         right: 0,
         bottom: 0,
-        backgroundColor: 'rgba(10, 9, 45, 0.88)',
-        backdropFilter: 'blur(8px)',
+        backgroundColor: 'rgba(15, 23, 42, 0.72)',
         zIndex: 1300,
         display: 'flex',
         alignItems: 'center',
@@ -133,30 +148,36 @@ export default function HandsFreeAudioModal({
       }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="hands-free-modal-title"
         className="modal-dialog hands-free-dialog"
         onClick={(e) => e.stopPropagation()}
         style={{
           background: 'var(--bg-card)',
-          border: '1px solid var(--border-color, #2e3856)',
+          border: '1px solid var(--border-color)',
           borderRadius: 20,
           width: '100%',
           maxWidth: 620,
+          maxHeight: '92dvh',
+          overflowY: 'auto',
           padding: 24,
-          boxShadow: '0 20px 60px rgba(0, 0, 0, 0.5)',
+          boxShadow: 'var(--shadow-card)',
           display: 'flex',
           flexDirection: 'column',
-          gap: 20,
+          gap: 18,
         }}
       >
         {/* Header Bar */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
             <div
               style={{
                 width: 36,
                 height: 36,
+                flexShrink: 0,
                 borderRadius: '50%',
-                background: 'linear-gradient(135deg, var(--accent-blue), var(--accent-green))',
+                background: 'linear-gradient(135deg, var(--accent-blue), var(--accent-blue-hover))',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -165,12 +186,25 @@ export default function HandsFreeAudioModal({
             >
               <Headphones size={20} />
             </div>
-            <div>
-              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' }}>
+            <div style={{ minWidth: 0 }}>
+              <h3
+                id="hands-free-modal-title"
+                style={{
+                  margin: 0,
+                  fontSize: 17,
+                  fontWeight: 700,
+                  color: 'var(--text-primary)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
                 {title}
               </h3>
               <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Tự động lướt &amp; phát âm tuần tự
+                {playerState.activeRecallMode
+                  ? `Nghe gợi nhớ: Đọc từ → Dừng ${recallPauseSec}s → Đọc nghĩa`
+                  : 'Tự động phát xuyên màn hình khóa & tai nghe'}
               </span>
             </div>
           </div>
@@ -179,6 +213,7 @@ export default function HandsFreeAudioModal({
             type="button"
             className="btn btn-icon btn-ghost"
             onClick={onClose}
+            aria-label="Đóng chế độ rảnh tay"
             title="Đóng chế độ rảnh tay (Esc)"
           >
             <X size={20} />
@@ -187,7 +222,7 @@ export default function HandsFreeAudioModal({
 
         {/* Progress & Status Row */}
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8 }}>
             <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
               Từ {playerState.currentIndex + 1} / {playerState.totalCards}
             </span>
@@ -195,10 +230,11 @@ export default function HandsFreeAudioModal({
               style={{
                 fontSize: 12,
                 fontWeight: 600,
-                padding: '3px 10px',
+                padding: '4px 10px',
                 borderRadius: 12,
                 background: badge.bg,
                 color: badge.color,
+                border: '1px solid var(--border-color)',
                 transition: 'all 0.2s',
               }}
             >
@@ -209,7 +245,7 @@ export default function HandsFreeAudioModal({
           <div
             style={{
               height: 5,
-              background: 'var(--bg-main, var(--bg-primary))',
+              background: 'var(--progress-track, var(--bg-main))',
               borderRadius: 3,
               overflow: 'hidden',
             }}
@@ -231,27 +267,27 @@ export default function HandsFreeAudioModal({
           style={{
             background: 'var(--bg-main, var(--bg-primary))',
             border: `2px solid ${
-              playerState.phase === 'headword'
+              playerState.phase === 'headword' || playerState.phase === 'meaning'
                 ? 'var(--accent-blue)'
+                : playerState.phase === 'recall_pause'
+                ? 'var(--accent-star)'
                 : playerState.phase === 'example'
                 ? 'var(--accent-green)'
-                : 'var(--border-color, #2e3856)'
+                : 'var(--border-color)'
             }`,
             borderRadius: 16,
-            padding: '32px 24px',
+            padding: '28px 20px',
             textAlign: 'center',
-            minHeight: 220,
+            minHeight: 200,
             display: 'flex',
             flexDirection: 'column',
             justifyContent: 'center',
             alignItems: 'center',
             gap: 12,
-            transition: 'border-color 0.3s ease, box-shadow 0.3s ease',
+            transition: 'border-color 0.25s ease, box-shadow 0.25s ease',
             boxShadow:
-              playerState.phase === 'headword'
-                ? '0 0 24px rgba(66, 85, 255, 0.25)'
-                : playerState.phase === 'example'
-                ? '0 0 24px rgba(35, 194, 137, 0.25)'
+              playerState.phase === 'headword' || playerState.phase === 'meaning'
+                ? 'var(--shadow-pop)'
                 : 'none',
           }}
         >
@@ -266,6 +302,7 @@ export default function HandsFreeAudioModal({
                   letterSpacing: '-0.5px',
                   display: 'flex',
                   alignItems: 'center',
+                  flexWrap: 'wrap',
                   gap: 10,
                   justifyContent: 'center',
                 }}
@@ -276,8 +313,9 @@ export default function HandsFreeAudioModal({
                     style={{
                       fontSize: 13,
                       fontWeight: 600,
-                      color: 'var(--accent-blue)',
-                      background: 'rgba(66, 85, 255, 0.15)',
+                      color: 'var(--pos-pill-text, var(--accent-blue))',
+                      background: 'var(--pos-pill-bg, var(--accent-blue-light))',
+                      border: '1px solid var(--pos-pill-border, var(--border-color))',
                       padding: '2px 8px',
                       borderRadius: 8,
                     }}
@@ -289,36 +327,53 @@ export default function HandsFreeAudioModal({
 
               {/* IPA if present */}
               {currentCard.ipa && (
-                <div style={{ fontSize: 15, color: '#939bb4', fontStyle: 'italic' }}>
+                <div style={{ fontSize: 15, color: 'var(--text-secondary)', fontStyle: 'italic' }}>
                   /{currentCard.ipa.replace(/^\/|\/$/g, '')}/
                 </div>
               )}
 
-              {/* Vietnamese Definition */}
-              <div
-                style={{
-                  fontSize: 18,
-                  fontWeight: 600,
-                  color: 'var(--text-primary)',
-                  margin: '4px 0',
-                }}
-              >
-                {currentCard.definition}
-              </div>
+              {/* Vietnamese Definition (masked during Active Recall thinking window) */}
+              {maskMeaningForRecall ? (
+                <div
+                  style={{
+                    fontSize: 15,
+                    fontWeight: 600,
+                    color: 'var(--text-secondary)',
+                    background: 'var(--bg-elevated)',
+                    border: '1px dashed var(--border-active, var(--border-color))',
+                    padding: '8px 16px',
+                    borderRadius: 10,
+                    margin: '4px 0',
+                  }}
+                >
+                  Hãy tự nhớ nghĩa tiếng Việt...
+                </div>
+              ) : (
+                <div
+                  style={{
+                    fontSize: 18,
+                    fontWeight: 600,
+                    color: 'var(--text-primary)',
+                    margin: '4px 0',
+                  }}
+                >
+                  {currentCard.definition}
+                </div>
+              )}
 
               {/* Example Sentence with highlight */}
-              {playerState.example ? (
+              {playerState.example && !maskMeaningForRecall ? (
                 <div
                   style={{
                     fontSize: 14,
                     color: playerState.phase === 'example' ? 'var(--text-primary)' : 'var(--text-secondary)',
-                    background: playerState.phase === 'example' ? 'rgba(35, 194, 137, 0.12)' : 'rgba(255, 255, 255, 0.03)',
-                    border: `1px solid ${playerState.phase === 'example' ? 'rgba(35, 194, 137, 0.4)' : 'transparent'}`,
+                    background: playerState.phase === 'example' ? 'var(--green-soft)' : 'var(--bg-elevated)',
+                    border: `1px solid ${playerState.phase === 'example' ? 'var(--accent-green)' : 'var(--border-color)'}`,
                     padding: '10px 16px',
                     borderRadius: 10,
                     maxWidth: 480,
                     lineHeight: 1.5,
-                    transition: 'all 0.3s ease',
+                    transition: 'all 0.25s ease',
                   }}
                 >
                   &ldquo;{playerState.example}&rdquo;
@@ -337,7 +392,7 @@ export default function HandsFreeAudioModal({
             alignItems: 'center',
             justifyContent: 'center',
             gap: 20,
-            margin: '4px 0',
+            margin: '2px 0',
           }}
         >
           {/* Previous Card */}
@@ -345,6 +400,7 @@ export default function HandsFreeAudioModal({
             type="button"
             className="btn btn-icon btn-secondary"
             onClick={() => audioPlayerEngine.prev()}
+            aria-label="Thẻ trước đó"
             title="Thẻ trước đó (Mũi tên Trái)"
             style={{ width: 44, height: 44, borderRadius: '50%' }}
           >
@@ -362,6 +418,7 @@ export default function HandsFreeAudioModal({
                 audioPlayerEngine.resume();
               }
             }}
+            aria-label={playerState.isPlaying ? 'Tạm dừng' : 'Phát tiếp'}
             title={playerState.isPlaying ? 'Tạm dừng (Phím Space)' : 'Phát tiếp (Phím Space)'}
             style={{
               width: 64,
@@ -370,8 +427,8 @@ export default function HandsFreeAudioModal({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              background: 'linear-gradient(135deg, var(--accent-blue), var(--accent-green))',
-              boxShadow: '0 6px 20px rgba(66, 85, 255, 0.4)',
+              background: 'linear-gradient(135deg, var(--accent-blue), var(--accent-blue-hover))',
+              boxShadow: 'var(--shadow-primary-hover)',
               border: 'none',
               cursor: 'pointer',
               color: '#ffffff',
@@ -385,11 +442,122 @@ export default function HandsFreeAudioModal({
             type="button"
             className="btn btn-icon btn-secondary"
             onClick={() => audioPlayerEngine.next()}
+            aria-label="Thẻ kế tiếp"
             title="Thẻ kế tiếp (Mũi tên Phải)"
             style={{ width: 44, height: 44, borderRadius: '50%' }}
           >
             <SkipForward size={20} />
           </button>
+        </div>
+
+        {/* Commute Audio Controls: Active Recall Mode + Wake Lock */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+            padding: '12px 14px',
+            borderRadius: 12,
+            background: 'var(--bg-elevated)',
+            border: '1px solid var(--border-color)',
+          }}
+        >
+          {/* Active Recall Mode row */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 8,
+            }}
+          >
+            <button
+              type="button"
+              className={`btn btn-sm ${playerState.activeRecallMode ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => audioPlayerEngine.toggleActiveRecallMode()}
+              aria-pressed={playerState.activeRecallMode}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 12,
+                fontWeight: 600,
+                whiteSpace: 'nowrap',
+              }}
+              title="Nghe gợi nhớ: Đọc từ tiếng Anh → Dừng để bạn tự nhớ → Đọc nghĩa tiếng Việt & ví dụ"
+            >
+              <Brain size={14} />
+              <span>
+                Nghe gợi nhớ: Đọc từ → Dừng {recallPauseSec}s → Đọc nghĩa
+              </span>
+            </button>
+
+            {playerState.activeRecallMode && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <span style={{ fontSize: 11, color: 'var(--text-secondary)', marginRight: 2 }}>
+                  Dừng:
+                </span>
+                {RECALL_PAUSE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.ms}
+                    type="button"
+                    className={`btn btn-sm ${playerState.recallPauseMs === opt.ms ? 'btn-primary' : 'btn-ghost'}`}
+                    onClick={() => audioPlayerEngine.setRecallPauseMs(opt.ms)}
+                    aria-pressed={playerState.recallPauseMs === opt.ms}
+                    style={{
+                      padding: '3px 8px',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      borderRadius: 6,
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Wake Lock Toggle row */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 8,
+              borderTop: '1px solid var(--border-color)',
+              paddingTop: 10,
+            }}
+          >
+            <button
+              type="button"
+              className={`btn btn-sm ${playerState.wakeLockEnabled ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => audioPlayerEngine.toggleWakeLock()}
+              disabled={!playerState.wakeLockSupported}
+              aria-pressed={playerState.wakeLockEnabled}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 12,
+                fontWeight: 600,
+                whiteSpace: 'nowrap',
+                opacity: playerState.wakeLockSupported ? 1 : 0.6,
+              }}
+              title={
+                playerState.wakeLockSupported
+                  ? 'Giữ màn hình luôn sáng trong khi luyện nghe'
+                  : 'Trình duyệt hiện tại chưa hỗ trợ Screen Wake Lock'
+              }
+            >
+              <Sun size={14} />
+              <span>
+                Giữ sáng màn hình (Wake Lock): {playerState.wakeLockEnabled ? 'Bật' : 'Tắt'}
+              </span>
+            </button>
+          </div>
         </div>
 
         {/* Footer Options Row (Delay Speed & Loop Toggle) */}
@@ -398,8 +566,8 @@ export default function HandsFreeAudioModal({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            borderTop: '1px solid var(--border-color, #2e3856)',
-            paddingTop: 16,
+            borderTop: '1px solid var(--border-color)',
+            paddingTop: 14,
             flexWrap: 'wrap',
             gap: 12,
           }}

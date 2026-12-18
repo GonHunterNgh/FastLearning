@@ -194,6 +194,22 @@ export async function getCachedLemmaProgressMap(userId = 'guest') {
   return rec && typeof rec.value === 'object' && rec.value ? rec.value : {};
 }
 
+export function mergeServerLemmaSrs(serverSrs, localSrs) {
+  if (!serverSrs || typeof serverSrs !== 'object') return localSrs || null;
+  const merged = { ...serverSrs };
+  if (typeof merged.lapseCount !== 'number' || !Number.isFinite(merged.lapseCount)) {
+    if (typeof localSrs?.lapseCount === 'number' && Number.isFinite(localSrs.lapseCount)) {
+      merged.lapseCount = Math.max(0, Math.trunc(localSrs.lapseCount));
+    } else {
+      merged.lapseCount = 0;
+    }
+  }
+  if (!merged.lastFailedDate && localSrs?.lastFailedDate) {
+    merged.lastFailedDate = localSrs.lastFailedDate;
+  }
+  return merged;
+}
+
 export async function saveCachedLemmaProgressMap(userId = 'guest', map = {}, writeAllowed = null) {
   await idbPut(STORE_KV, { key: `progress:${userId}`, value: map, updatedAt: Date.now() }, writeAllowed);
 }
@@ -320,7 +336,9 @@ export async function fetchLibrarySetDetail(setId, { userId = 'guest', expectedV
         const k = `${uid}:${c.lemmaId}`;
         if (c.srs && !pendingOps.some((op) => op.lemma_id === c.lemmaId)
           && (progressGenByLemma.get(k) || 0) === (progGenSnap.get(k) || 0)) {
-          progressMap[c.lemmaId] = c.srs;
+          const mergedSrs = mergeServerLemmaSrs(c.srs, progressMap[c.lemmaId]);
+          progressMap[c.lemmaId] = mergedSrs;
+          c.srs = mergedSrs;
           progChanged = true;
         }
         if ((starInFlightSnap.get(k) || 0) === 0 && (inFlightStarCount.get(k) || 0) === 0
@@ -386,7 +404,9 @@ export async function fetchLibraryTopicView(track, topic, { userId = 'guest' } =
       const k = `${uid}:${c.lemmaId}`;
       if (c.srs && !pendingOps.some((op) => op.lemma_id === c.lemmaId)
         && (progressGenByLemma.get(k) || 0) === (progGenSnap.get(k) || 0)) {
-        progressMap[c.lemmaId] = c.srs;
+        const mergedSrs = mergeServerLemmaSrs(c.srs, progressMap[c.lemmaId]);
+        progressMap[c.lemmaId] = mergedSrs;
+        c.srs = mergedSrs;
         progChanged = true;
       }
       if ((starInFlightSnap.get(k) || 0) === 0 && (inFlightStarCount.get(k) || 0) === 0
@@ -620,7 +640,11 @@ async function _flushOnce(uid) {
         const res = await fetch(`/api/library/progress/${encodeURIComponent(first.lemma_id)}`, {
           method: 'PUT',
           headers: authHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ client_op_id: first.client_op_id, previous_srs: first.previous_srs ?? null }),
+          body: JSON.stringify({
+            client_op_id: first.client_op_id,
+            reverted_op_id: first.reverts_op_id || null,
+            previous_srs: first.previous_srs ?? null,
+          }),
         });
         if (!checkUserGen(uid, startUserGen)) return { flushed: totalFlushed };
         if (res.ok || res.status === 404) {
@@ -691,16 +715,21 @@ async function _flushOnce(uid) {
         if (!checkUserGen(uid, startUserGen)) return { flushed: totalFlushed };
         const progressMap = await getCachedLemmaProgressMap(uid);
         if (!checkUserGen(uid, startUserGen)) return { flushed: totalFlushed };
+        const mergedProgressPatch = {};
         for (const [lid, srs] of Object.entries(data.progress)) {
           const key = `${uid}:${lid}`;
+          const mergedSrs = mergeServerLemmaSrs(srs, progressMap[lid]);
+          mergedProgressPatch[lid] = mergedSrs;
           if ((progressGenByLemma.get(key) || 0) === (progGenSnap.get(key) || 0)
-            && !remainingOps.some((op) => op.lemma_id === lid)) progressMap[lid] = srs;
+            && !remainingOps.some((op) => op.lemma_id === lid)) {
+            progressMap[lid] = mergedSrs;
+          }
         }
         await saveCachedLemmaProgressMap(uid, progressMap, () => checkUserGen(uid, startUserGen)
           && isMapSnapshotCurrent(progressGenByLemma, progGenSnap, `${uid}:`));
         if (!checkUserGen(uid, startUserGen)) return { flushed: totalFlushed };
         if (!isMapSnapshotCurrent(progressGenByLemma, progGenSnap, `${uid}:`)) return { flushed: totalFlushed };
-        notifyProgress({ userId: uid, progress: data.progress });
+        notifyProgress({ userId: uid, progress: mergedProgressPatch });
       }
       if (acked.size === 0) break;
     } finally {

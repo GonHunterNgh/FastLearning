@@ -116,9 +116,22 @@
 }
 
 /* ==========================================================================
-   A11Y: KEYBOARD FOCUS RINGS (L17) — các selector từng khai báo outline:none
-   .form-input:focus (:2120) đã có box-shadow indicator nên không liệt kê lại.
+   A11Y: GLOBAL KEYBOARD FOCUS RINGS (L17 + WCAG 2.1 AA Focus Visible)
    ========================================================================== */
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+[role="tab"]:focus-visible,
+[role="option"]:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+.card-face:focus-visible,
+.dict-chip:focus-visible,
+.catalog-pill:focus-visible,
+.catalog-tab-btn:focus-visible,
+.mode-tab-btn:focus-visible,
+.match-tile:focus-visible,
 .btn-create-ipa:focus-visible,
 .btn-create-ipa-small:focus-visible,
 .lobby-deck-select:focus-visible,
@@ -127,7 +140,7 @@
 .sched-form-select:focus-visible,
 .sched-form-input:focus-visible,
 .quiz-option-btn:focus-visible {
-  outline: 2px solid var(--accent-blue);
+  outline: 2px solid var(--brand-primary, var(--accent-blue));
   outline-offset: 2px;
 }
 
@@ -362,14 +375,14 @@
 }
 
 @keyframes exampleGlowPulse {
-  0% { box-shadow: 0 0 0 0 rgba(66, 85, 255, 0.7); border-color: #4255ff; }
-  50% { box-shadow: 0 0 0 6px rgba(66, 85, 255, 0.25); border-color: #7282ff; }
-  100% { box-shadow: 0 0 0 0 rgba(66, 85, 255, 0); }
+  0% { box-shadow: 0 0 0 0 var(--brand-primary); border-color: var(--brand-primary); }
+  50% { box-shadow: 0 0 0 6px var(--accent-soft-strong); border-color: #7282ff; }
+  100% { box-shadow: 0 0 0 0 var(--accent-soft); }
 }
 
 .highlight-pulse {
   animation: exampleGlowPulse 0.9s ease-out;
-  border-color: #4255ff !important;
+  border-color: var(--brand-primary) !important;
 }
 
 /* Task 1: Light-mode contrast for spelling hints and results */
@@ -438,8 +451,8 @@
    Create Set Modal — Unfinished Set Draft Recovery Banner
    ============================================================ */
 .create-set-draft-banner {
-  background: linear-gradient(135deg, rgba(66, 85, 255, 0.15) 0%, rgba(14, 165, 233, 0.1) 100%);
-  border: 1px solid rgba(66, 85, 255, 0.35);
+  background: linear-gradient(135deg, var(--accent-soft) 0%, rgba(14, 165, 233, 0.1) 100%);
+  border: 1px solid var(--accent-border);
   border-radius: 12px;
   padding: 14px 18px;
   margin-bottom: 20px;
@@ -468,8 +481,8 @@
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: rgba(66, 85, 255, 0.2);
-  border: 1px solid rgba(66, 85, 255, 0.4);
+  background: var(--accent-soft-strong);
+  border: 1px solid var(--accent-border);
   color: var(--accent-blue);
   display: flex;
   align-items: center;
@@ -596,13 +609,18 @@
   justify-content: space-between;
   gap: 12px;
   padding: 14px 16px;
-  background: rgba(15, 23, 42, 0.94);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(15, 23, 42, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.55), 0 0 20px rgba(66, 85, 255, 0.2);
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.55), 0 0 20px var(--accent-glow);
   border-radius: 16px;
   color: #ffffff;
+}
+
+@media (min-width: 769px) {
+  .install-app-card {
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
 }
 
 .install-app-icon-wrap {
@@ -847,8 +865,8 @@
 
 .quizlet-sidebar-item.active,
 .quizlet-sidebar-item.folder-active {
-  background: var(--accent-blue-light, rgba(66, 85, 255, 0.14));
-  color: var(--accent-blue, #4255ff);
+  background: var(--accent-soft, var(--accent-blue-light));
+  color: var(--brand-primary, var(--accent-blue));
 }
 
 [data-theme="light"] .quizlet-sidebar-item.active,
@@ -887,7 +905,7 @@
 }
 
 .quizlet-sidebar-item-row.folder-active {
-  background: var(--accent-blue-light, rgba(66, 85, 255, 0.14));
+  background: var(--accent-soft, var(--accent-blue-light));
 }
 
 [data-theme="light"] .quizlet-sidebar-item-row.folder-active {

@@ -1,4 +1,17 @@
-import { COMMON_VOCAB_WORDS } from './commonVocab.js';
+let commonVocabPromise = null;
+
+async function loadCommonVocabWords() {
+  if (!commonVocabPromise) {
+    commonVocabPromise = import('./commonVocab.js')
+      .then((mod) => (Array.isArray(mod?.COMMON_VOCAB_WORDS) ? mod.COMMON_VOCAB_WORDS : []))
+      .catch((err) => {
+        commonVocabPromise = null;
+        console.warn('Failed to load commonVocab:', err);
+        return [];
+      });
+  }
+  return commonVocabPromise;
+}
 
 /**
  * Save user custom word to localStorage for personalized autocomplete
@@ -55,8 +68,14 @@ export async function getAutocompleteSuggestions(prefix, maxResults = 8, signal 
     // Ignore localStorage errors
   }
 
-  // 2. Search in COMMON_VOCAB_WORDS
-  for (const word of COMMON_VOCAB_WORDS) {
+  // 2. Dynamically load and search COMMON_VOCAB_WORDS on first autocomplete lookup
+  const commonVocabWords = await loadCommonVocabWords();
+  if (signal?.aborted) {
+    const abortErr = new Error('Aborted');
+    abortErr.name = 'AbortError';
+    throw abortErr;
+  }
+  for (const word of commonVocabWords) {
     if (word.startsWith(query) && !seen.has(word)) {
       seen.add(word);
       results.push(word);

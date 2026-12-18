@@ -95,3 +95,23 @@ def guard_revisions(db, user_id, payload):
     if conflicts:
         raise HTTPException(409, {'code': 'SYNC_CONFLICT', 'ids': conflicts,
                                   'message': 'Bộ từ đã thay đổi trên thiết bị khác. Tải dữ liệu mới trước khi đồng bộ.'})
+
+
+def etag_matches(if_none_match: str | None, etag: str) -> bool:
+    """RFC 7232 weak ETag comparison handling Nginx gzip W/"..." and comma-separated lists."""
+    if not if_none_match:
+        return False
+    target = etag.strip()
+    if target[:2].lower() == "w/":
+        target = target[2:].strip()
+    for token in if_none_match.split(","):
+        cand = token.strip()
+        if not cand:
+            continue
+        if cand == "*":
+            return True
+        if cand[:2].lower() == "w/":
+            cand = cand[2:].strip()
+        if cand == target:
+            return True
+    return False
