@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 
 const GAME_TABS = [
   { mode: 'quiz', label: 'Trắc nghiệm', title: 'Luyện thi trắc nghiệm (Chọn 1 trong 4 đáp án, Đúng/Sai, Cụm từ & Họ từ)' },
@@ -12,6 +12,7 @@ function ModeNavigation({
   onSelectMode,
   srsStats,
 }) {
+  const containerRef = useRef(null);
   const dueCount = srsStats?.dueCount || 0;
   const isGameActive =
     activeMode === 'match' ||
@@ -19,9 +20,19 @@ function ModeNavigation({
     activeMode === 'quiz' ||
     activeMode === 'shadowing';
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.innerWidth > 768) return;
+    const container = containerRef.current;
+    if (!container || typeof container.querySelector !== 'function') return;
+    const activeTab = container.querySelector('.mode-tab-btn.active');
+    if (activeTab && typeof activeTab.scrollIntoView === 'function') {
+      activeTab.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    }
+  }, [activeMode]);
+
   return (
     <nav className="mode-navigation-bar quizlet-mode-nav" aria-label="Chế độ học tập">
-      <div className="mode-tabs-container">
+      <div className="mode-tabs-container" ref={containerRef}>
         <div className="mode-tabs-grid">
           {/* Flashcard and review mode */}
           <button

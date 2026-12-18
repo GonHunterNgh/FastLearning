@@ -127,7 +127,7 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
         </div>
 
         <img
-          src="/logo192.png"
+          src="/icon-192.png"
           alt="QuizFast"
           style={{ width: 64, height: 64, borderRadius: '50%', margin: '0 auto 12px', display: 'block' }}
         />
@@ -186,7 +186,7 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
               type="button"
               className="btn btn-ghost"
               onClick={onDone}
-              style={{ width: '100%', padding: '8px', fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}
+              style={{ width: '100%', minHeight: 44, padding: '10px', fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}
             >
               Để sau
             </button>
@@ -238,9 +238,9 @@ export default function ReminderOnboardingModal({ isOpen, onDone }) {
                       className="btn btn-icon btn-ghost"
                       onClick={() => handleRemoveSlot(idx)}
                       aria-label={`Xóa giờ nhắc ${idx + 1}`}
-                      style={{ width: 28, height: 28, padding: 0 }}
+                      style={{ minWidth: 40, minHeight: 40, width: 40, height: 40, padding: 0 }}
                     >
-                      <X size={15} />
+                      <X size={16} />
                     </button>
                   )}
                 </div>

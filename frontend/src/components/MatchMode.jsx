@@ -57,6 +57,13 @@ const MatchTimer = memo(function MatchTimer({
   );
 });
 
+function getDefaultMatchPairCount() {
+  if (typeof window !== 'undefined' && (window.innerHeight < 720 || window.innerWidth <= 430)) {
+    return 4;
+  }
+  return 6;
+}
+
 export default function MatchMode({
   set,
   sets = [],
@@ -65,7 +72,7 @@ export default function MatchMode({
   onBackToLearn,
 }) {
   const [selectedDeckSource, setSelectedDeckSource] = useState('current');
-  const [pairCountChoice, setPairCountChoice] = useState(6);
+  const [pairCountChoice, setPairCountChoice] = useState(getDefaultMatchPairCount);
   const [gameState, setGameState] = useState('lobby'); // 'lobby' | 'playing' | 'victory'
   const [tiles, setTiles] = useState([]);
   const [selectedTile, setSelectedTile] = useState(null);
@@ -350,6 +357,7 @@ export default function MatchMode({
               value={pairCountChoice}
               onChange={(e) => setPairCountChoice(Number(e.target.value))}
             >
+              <option value={4}>4 cặp (vừa màn nhỏ)</option>
               <option value={6}>6 cặp</option>
               <option value={12}>12 cặp</option>
               <option value={18}>18 cặp</option>
@@ -532,7 +540,7 @@ export default function MatchMode({
       </div>
 
       {/* Keyboard Accessibility Hint (B4/A11) */}
-      <div style={{ textAlign: 'center', marginTop: 14, fontSize: 12, color: 'var(--text-secondary)' }}>
+      <div className="match-keyboard-hint" style={{ textAlign: 'center', marginTop: 14, fontSize: 12, color: 'var(--text-secondary)' }}>
         ⌨️ Mẹo: Sử dụng phím{' '}
         <kbd style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>Tab</kbd>{' '}
         để di chuyển giữa các thẻ và{' '}

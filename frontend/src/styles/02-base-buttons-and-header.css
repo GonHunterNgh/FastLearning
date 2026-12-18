@@ -1084,3 +1084,16 @@ button svg,
   padding: 4px 8px;
   gap: 4px;
 }
+
+.modal-header .btn-icon {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+.modal-footer .btn {
+  min-height: 42px;
+}
+
+.create-sense-pill {
+  min-height: 36px;
+}

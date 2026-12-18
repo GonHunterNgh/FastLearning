@@ -577,14 +577,14 @@ export default function SpellingMode({
   return (
     <div className="study-mode-container">
       {/* Top Header Bar */}
-      <div className="spelling-header-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', marginBottom: 12 }}>
+      <div className="spelling-header-bar">
         <div className="srs-card-counter" style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
           Từ <strong>{currentIndex + 1}</strong> / {queue.length}
         </div>
       </div>
 
       {/* Progress Bar */}
-      <div className="test-progress-bar-container" style={{ margin: '8px 0 20px 0' }}>
+      <div className="test-progress-bar-container spelling-progress-bar">
         <div
           className="test-progress-fill"
           style={{
@@ -797,7 +797,7 @@ export default function SpellingMode({
                 type="button"
                 className="btn btn-icon btn-ghost"
                 onClick={() => handleSpeak(targetWord)}
-                style={{ padding: 4 }}
+                style={{ minWidth: 40, minHeight: 40, padding: 6 }}
                 title="Nghe lại đáp án chuẩn"
               >
                 <Volume2 size={16} />
