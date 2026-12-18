@@ -204,7 +204,7 @@
     padding: 2px 8px;
     border-radius: 12px;
     background: var(--accent-soft-strong);
-    color: #7282ff;
+    color: var(--accent-interactive-text, var(--accent-blue));
     font-weight: 700;
   }
 
@@ -226,16 +226,19 @@
     display: flex !important;
     width: 100% !important;
     gap: 0 !important;
-    min-height: 44px !important;
-    padding: 2px !important;
+    min-height: 48px !important;
+    padding: 3px 4px !important;
     background: var(--bg-secondary) !important;
     border-radius: 999px !important;
     border: 1px solid var(--border-color) !important;
     box-sizing: border-box !important;
     align-items: center !important;
     position: relative !important;
-    overflow-x: hidden !important;
+    overflow-x: auto !important;
     overflow-y: hidden !important;
+    scroll-snap-type: x proximity !important;
+    -webkit-overflow-scrolling: touch !important;
+    scrollbar-width: none !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
@@ -246,10 +249,10 @@
   .mode-tabs-grid {
     display: flex !important;
     align-items: center !important;
-    gap: 2px !important;
-    width: 100% !important;
-    flex: 1 1 100% !important;
-    min-width: 0 !important;
+    gap: 4px !important;
+    width: max-content !important;
+    flex: 0 0 auto !important;
+    min-width: 100% !important;
   }
 
   .mode-tab-divider {
@@ -260,18 +263,19 @@
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    flex: 1 1 0 !important;
-    gap: 2px !important;
+    flex: 0 0 auto !important;
+    gap: 6px !important;
     height: 44px !important;
     min-height: 44px !important;
-    padding: 0 2px !important;
-    font-size: 12px !important;
+    padding: 0 14px !important;
+    font-size: 13px !important;
     font-weight: 600 !important;
     border-radius: 999px !important;
-    min-width: 0 !important;
+    min-width: max-content !important;
     white-space: nowrap !important;
     text-align: center !important;
     touch-action: manipulation !important;
+    scroll-snap-align: center !important;
     border: 1px solid transparent !important;
   }
 
@@ -281,19 +285,19 @@
 
   .mode-tabs-grid .mode-tab-btn .mode-label {
     white-space: nowrap !important;
-    font-size: clamp(10px, 3.08vw, 12px) !important;
-    letter-spacing: -0.3px !important;
+    font-size: 13px !important;
+    letter-spacing: -0.1px !important;
   }
 
   .mode-badge {
-    font-size: 9px !important;
-    padding: 0 3px !important;
-    margin-left: 1px !important;
-    line-height: 1.2 !important;
+    font-size: 11px !important;
+    padding: 1px 6px !important;
+    margin-left: 2px !important;
+    line-height: 1.25 !important;
   }
 
   .mode-tab-btn.has-due .mode-label {
-    font-size: clamp(8px, 2.5vw, 10px) !important;
+    font-size: 13px !important;
   }
 
   .mode-tab-divider {
@@ -376,6 +380,7 @@
     max-height: 390px !important;
     width: 100% !important;
     margin: 4px auto 10px !important;
+    transition: height 0.24s cubic-bezier(0.2, 0, 0.1, 1);
     touch-action: pan-y !important;
     user-select: none !important;
     -webkit-user-select: none !important;
@@ -384,6 +389,12 @@
     outline: none !important;
     overscroll-behavior: contain !important;
     overflow-x: clip !important;
+  }
+
+  .card-perspective-box.is-flipped {
+    height: clamp(350px, 56dvh, 480px) !important;
+    min-height: 350px !important;
+    max-height: 500px !important;
   }
 
   .card-face {
@@ -558,15 +569,24 @@
     gap: 8px !important;
   }
 
-  /* Match mode 2 columns on mobile */
+  /* Match mode 2 columns on mobile — compact for zero-scroll 4-pair board */
+  .match-play-header {
+    margin-bottom: 10px !important;
+  }
+
   .match-grid {
     grid-template-columns: repeat(2, 1fr) !important;
-    gap: 10px !important;
+    gap: 8px !important;
+    margin: 6px 0 12px 0 !important;
   }
 
   .match-tile {
-    min-height: 80px !important;
+    min-height: 76px !important;
     padding: 8px 6px !important;
+  }
+
+  .match-keyboard-hint {
+    display: none !important;
   }
 
   .match-tile-word {
@@ -578,6 +598,10 @@
   }
 
   /* Term List mobile */
+  .terms-section {
+    scroll-margin-top: 76px;
+  }
+
   .terms-header {
     flex-direction: column !important;
     align-items: stretch !important;
@@ -601,6 +625,7 @@
   .terms-search-wrap {
     flex: 1 1 100% !important;
     width: 100% !important;
+    scroll-margin-top: 76px;
   }
 
   .terms-btn-filter,
@@ -608,8 +633,9 @@
     flex: 1 !important;
     justify-content: center !important;
     white-space: nowrap !important;
-    font-size: 12px !important;
-    height: 36px !important;
+    font-size: 12.5px !important;
+    min-height: 40px !important;
+    height: auto !important;
   }
 
   .terms-btn-add .kbd {
@@ -732,9 +758,39 @@
 
   .terms-search-input {
     width: 100% !important;
+    min-height: 44px !important;
+    scroll-margin-top: 76px;
     font-size: 16px !important;
-    padding: 8px 12px 8px 42px !important;
+    padding: 10px 12px 10px 42px !important;
     padding-left: 42px !important;
+  }
+
+  /* HandsFree Audio Modal — Sleek Mobile Bottom Sheet */
+  .modal-overlay.hands-free-overlay {
+    align-items: flex-end !important;
+    justify-content: center !important;
+    padding: 0 !important;
+    padding-top: max(12px, env(safe-area-inset-top, 0px)) !important;
+  }
+
+  .modal-dialog.hands-free-dialog {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    border-radius: 20px 20px 0 0 !important;
+    border-bottom: none !important;
+    max-height: 90dvh !important;
+    padding: 10px 16px calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+    gap: 14px !important;
+    animation: sheetSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .hands-free-sheet-handle {
+    display: block !important;
+  }
+
+  .hands-free-dialog .btn {
+    white-space: normal !important;
   }
 
   /* Bắt lưới mọi ô nhập còn lại (tìm kiếm header, ô gõ chính tả...): inline style
@@ -750,21 +806,8 @@
 }
 
 @media (max-width: 359px) {
-  .mode-tabs-container {
-    justify-content: flex-start !important;
-    overflow-x: auto !important;
-    overflow-y: hidden !important;
-  }
-
-  .mode-tabs-grid {
-    flex: 0 0 auto !important;
-    width: max-content !important;
-  }
-
   .mode-tabs-grid .mode-tab-btn {
-    flex: 0 0 auto !important;
-    min-width: max-content !important;
-    padding: 0 10px !important;
+    padding: 0 12px !important;
   }
 }
 

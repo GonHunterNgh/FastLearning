@@ -107,11 +107,11 @@ export default function HandsFreeAudioModal({
   const getPhaseBadge = () => {
     switch (playerState.phase) {
       case 'headword':
-        return { text: 'Đang phát: Từ vựng', color: 'var(--accent-blue)', bg: 'var(--accent-blue-light)' };
+        return { text: 'Đang phát: Từ vựng', color: 'var(--accent-interactive-text, var(--accent-blue))', bg: 'var(--accent-blue-light)' };
       case 'recall_pause':
         return { text: `Đang gợi nhớ (${recallPauseSec}s)...`, color: 'var(--accent-star)', bg: 'var(--amber-soft)' };
       case 'meaning':
-        return { text: 'Đang đọc nghĩa tiếng Việt', color: 'var(--accent-blue)', bg: 'var(--accent-blue-light)' };
+        return { text: 'Đang đọc nghĩa tiếng Việt', color: 'var(--accent-interactive-text, var(--accent-blue))', bg: 'var(--accent-blue-light)' };
       case 'pause_headword':
         return { text: 'Nghỉ ngắn...', color: 'var(--text-secondary)', bg: 'var(--bg-elevated)' };
       case 'example':
@@ -168,6 +168,21 @@ export default function HandsFreeAudioModal({
           gap: 18,
         }}
       >
+        {/* Mobile Bottom Sheet Handle */}
+        <div
+          className="hands-free-sheet-handle"
+          aria-hidden="true"
+          style={{
+            display: 'none',
+            width: 36,
+            height: 4,
+            borderRadius: 999,
+            background: 'var(--border-active, var(--border-color))',
+            margin: '0 auto 2px',
+            flexShrink: 0,
+          }}
+        />
+
         {/* Header Bar */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
@@ -215,6 +230,7 @@ export default function HandsFreeAudioModal({
             onClick={onClose}
             aria-label="Đóng chế độ rảnh tay"
             title="Đóng chế độ rảnh tay (Esc)"
+            style={{ minWidth: 40, minHeight: 40, flexShrink: 0 }}
           >
             <X size={20} />
           </button>
@@ -481,20 +497,22 @@ export default function HandsFreeAudioModal({
                 display: 'flex',
                 alignItems: 'center',
                 gap: 6,
+                minHeight: 40,
                 fontSize: 12,
                 fontWeight: 600,
-                whiteSpace: 'nowrap',
+                whiteSpace: 'normal',
+                textAlign: 'left',
               }}
               title="Nghe gợi nhớ: Đọc từ tiếng Anh → Dừng để bạn tự nhớ → Đọc nghĩa tiếng Việt & ví dụ"
             >
-              <Brain size={14} />
+              <Brain size={14} style={{ flexShrink: 0 }} />
               <span>
                 Nghe gợi nhớ: Đọc từ → Dừng {recallPauseSec}s → Đọc nghĩa
               </span>
             </button>
 
             {playerState.activeRecallMode && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ fontSize: 11, color: 'var(--text-secondary)', marginRight: 2 }}>
                   Dừng:
                 </span>
@@ -502,14 +520,16 @@ export default function HandsFreeAudioModal({
                   <button
                     key={opt.ms}
                     type="button"
-                    className={`btn btn-sm ${playerState.recallPauseMs === opt.ms ? 'btn-primary' : 'btn-ghost'}`}
+                    className={`btn btn-sm hands-free-pause-btn ${playerState.recallPauseMs === opt.ms ? 'btn-primary' : 'btn-ghost'}`}
                     onClick={() => audioPlayerEngine.setRecallPauseMs(opt.ms)}
                     aria-pressed={playerState.recallPauseMs === opt.ms}
                     style={{
-                      padding: '3px 8px',
-                      fontSize: 12,
+                      minWidth: 44,
+                      minHeight: 40,
+                      padding: '6px 10px',
+                      fontSize: 12.5,
                       fontWeight: 600,
-                      borderRadius: 6,
+                      borderRadius: 8,
                     }}
                   >
                     {opt.label}
@@ -541,9 +561,11 @@ export default function HandsFreeAudioModal({
                 display: 'flex',
                 alignItems: 'center',
                 gap: 6,
+                minHeight: 40,
                 fontSize: 12,
                 fontWeight: 600,
-                whiteSpace: 'nowrap',
+                whiteSpace: 'normal',
+                textAlign: 'left',
                 opacity: playerState.wakeLockSupported ? 1 : 0.6,
               }}
               title={
@@ -552,7 +574,7 @@ export default function HandsFreeAudioModal({
                   : 'Trình duyệt hiện tại chưa hỗ trợ Screen Wake Lock'
               }
             >
-              <Sun size={14} />
+              <Sun size={14} style={{ flexShrink: 0 }} />
               <span>
                 Giữ sáng màn hình (Wake Lock): {playerState.wakeLockEnabled ? 'Bật' : 'Tắt'}
               </span>
@@ -582,13 +604,15 @@ export default function HandsFreeAudioModal({
               <button
                 key={sec}
                 type="button"
-                className={`btn btn-sm ${playerState.delaySpeed === sec ? 'btn-primary' : 'btn-ghost'}`}
+                className={`btn btn-sm hands-free-pause-btn ${playerState.delaySpeed === sec ? 'btn-primary' : 'btn-ghost'}`}
                 onClick={() => audioPlayerEngine.setDelay(sec)}
                 style={{
-                  padding: '3px 9px',
-                  fontSize: 12,
+                  minWidth: 44,
+                  minHeight: 40,
+                  padding: '6px 10px',
+                  fontSize: 12.5,
                   fontWeight: 600,
-                  borderRadius: 6,
+                  borderRadius: 8,
                 }}
               >
                 {sec}s
@@ -601,7 +625,7 @@ export default function HandsFreeAudioModal({
             type="button"
             className={`btn btn-sm ${playerState.isLooping ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => audioPlayerEngine.toggleLoop()}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 40, fontSize: 12.5 }}
             title="Lặp lại toàn bộ danh sách khi đọc hết"
           >
             <Repeat size={14} />

@@ -312,7 +312,7 @@ function Card3DContainer({
   return (
     <div
       ref={cardPerspectiveBoxRef}
-      className={`card-perspective-box ${isDragging ? 'is-dragging' : ''}`}
+      className={`card-perspective-box ${isFlipped ? 'is-flipped' : ''} ${isDragging ? 'is-dragging' : ''}`}
       onClick={handleCardClick}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
@@ -371,6 +371,7 @@ function Card3DContainer({
         <div className="card-face card-back qf-paper-card" aria-hidden={isFlipped ? 'false' : 'true'}>
           {renderTopActions()}
 
+          <div className="qf-paper-body-back-wrap">
           <div className="card-center-content qf-paper-body qf-paper-body-back">
             {currentCard.imageUrl && (
               <div className="card-image-box" style={{ marginBottom: 4 }}>
@@ -450,6 +451,7 @@ function Card3DContainer({
                 </div>
               </div>
             )}
+          </div>
           </div>
 
           {renderFooter('Lật lại thẻ')}

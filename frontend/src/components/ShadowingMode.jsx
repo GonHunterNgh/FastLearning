@@ -484,17 +484,23 @@ export default function ShadowingMode({
             >
               <button
                 type="button"
+                className={`shadowing-scope-btn ${practiceScope === 'word' ? 'is-active' : ''}`}
                 onClick={() => {
                   setPracticeScope('word');
                   handleRetryCard();
                 }}
                 style={{
-                  padding: '4px 10px',
+                  minHeight: 40,
+                  padding: '8px 14px',
                   borderRadius: 999,
                   border: 'none',
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: 600,
                   cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  whiteSpace: 'nowrap',
                   background: practiceScope === 'word' ? 'var(--accent-blue)' : 'transparent',
                   color: practiceScope === 'word' ? '#ffffff' : 'var(--text-secondary)',
                 }}
@@ -503,17 +509,23 @@ export default function ShadowingMode({
               </button>
               <button
                 type="button"
+                className={`shadowing-scope-btn ${practiceScope === 'sentence' ? 'is-active' : ''}`}
                 onClick={() => {
                   setPracticeScope('sentence');
                   handleRetryCard();
                 }}
                 style={{
-                  padding: '4px 10px',
+                  minHeight: 40,
+                  padding: '8px 14px',
                   borderRadius: 999,
                   border: 'none',
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: 600,
                   cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  whiteSpace: 'nowrap',
                   background: practiceScope === 'sentence' ? 'var(--accent-blue)' : 'transparent',
                   color: practiceScope === 'sentence' ? '#ffffff' : 'var(--text-secondary)',
                 }}
@@ -530,7 +542,7 @@ export default function ShadowingMode({
             value={speechLang}
             onChange={(e) => setSpeechLang(e.target.value)}
             className="lobby-deck-select"
-            style={{ width: 'auto', minHeight: 36, padding: '4px 10px', fontSize: 12.5, borderRadius: 8 }}
+            style={{ width: 'auto', minHeight: 40, padding: '6px 10px', fontSize: 13, borderRadius: 8 }}
           >
             <option value="en-US">Anh - Mỹ (en-US)</option>
             <option value="en-GB">Anh - Anh (en-GB)</option>
@@ -663,7 +675,7 @@ export default function ShadowingMode({
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 5,
-                  minHeight: 34,
+                  minHeight: 40,
                 }}
               >
                 {showMeaning ? <EyeOff size={13} /> : <Eye size={13} />}
