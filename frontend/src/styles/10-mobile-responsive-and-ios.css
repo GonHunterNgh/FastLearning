@@ -977,13 +977,13 @@ textarea:focus-visible,
     min-height: 44px !important;
   }
 
-  .drawer-badge {
-    color: var(--accent-interactive-text, #a8bcff) !important;
+  .drawer-badge:not(.badge-warning) {
+    color: var(--accent-interactive-text, #a8bcff);
   }
 
-  [data-theme="light"] .drawer-badge {
-    color: var(--accent-blue) !important;
-    background: var(--accent-blue-light) !important;
+  [data-theme="light"] .drawer-badge:not(.badge-warning) {
+    color: var(--accent-blue);
+    background: var(--accent-blue-light);
   }
 
   /* Native Home Mobile Bottom Tab Bar (Home/Catalog/My Sets/Dictionary ONLY; z-index 90 < modals 1200) */
