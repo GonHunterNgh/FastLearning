@@ -31,18 +31,25 @@ def _load_cmu_dict() -> dict[str, list[str]] | None:
 _CMU_DICT: dict[str, list[str]] | None = _load_cmu_dict()
 
 
+_CMU_PUNCT_STRIP = '!"#$%&\'()*+,-./:;<=>/?@[\\]^_`{|}~«» '
+
+
 def is_in_cmu(word: str) -> bool:
-    """Check whether a word exists in the preloaded in-memory CMU dict (zero SQLite FDs)."""
+    """Check whether all tokens of a word/phrase exist in the preloaded in-memory CMU dict (zero SQLite FDs).
+
+    Matches eng_to_ipa.isin_cmu semantics (split + preprocess per token, True iff all tokens are present).
+    """
     if not word or not isinstance(word, str):
         return False
-    w = word.strip().lower()
-    if not w:
+    tokens = [w.strip(_CMU_PUNCT_STRIP).lower() for w in word.split()]
+    tokens = [t for t in tokens if t]
+    if not tokens:
         return False
     if _CMU_DICT is not None:
-        return w in _CMU_DICT
+        return all(tok in _CMU_DICT for tok in tokens)
     try:
         import eng_to_ipa
-        return bool(eng_to_ipa.isin_cmu(w))
+        return bool(eng_to_ipa.isin_cmu(" ".join(tokens)))
     except Exception:
         return False
 

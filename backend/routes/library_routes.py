@@ -22,6 +22,7 @@ from models import (
     LibrarySetItem,
     StudySet,
     User,
+    UserActivityLog,
     UserLemmaProgress,
     UserLemmaStar,
     UserLibraryEnrollment,
@@ -32,6 +33,7 @@ from pydantic import BaseModel, Field, StrictInt, field_validator
 from routes.dictionary_routes import invalidate_suggest_cache
 from services.default_library import lock_library_user
 from services.ipu_srs import (
+    MAX_LAPSE_COUNT,
     add_days,
     calculate_next_review_ipu,
     to_camel_srs,
@@ -179,8 +181,11 @@ def _dt_sig(val: Any) -> str | None:
 
 def _get_static_manifest_catalog(db: Session) -> dict[str, Any]:
     """Cache static published sets, track counts, total published lemmas & essentialTopics in RAM
-    keyed by DB URL + max(updated_at) / counts so edits/seeds refresh immediately."""
+    keyed by DB URL + DB-backed catalog revision + max(updated_at) / counts so edits/seeds refresh immediately."""
+    from tools.vocab_pipeline.seed_library import get_library_catalog_revision
+
     bind_url = str(getattr(getattr(db, "bind", None), "url", ""))
+    catalog_rev = get_library_catalog_revision(db)
     set_sig_row = (
         db.query(func.max(LibrarySet.updated_at), func.count(LibrarySet.id), func.sum(LibrarySet.version))
         .filter(LibrarySet.is_published == True)
@@ -193,6 +198,7 @@ def _get_static_manifest_catalog(db: Session) -> dict[str, Any]:
     )
     signature = (
         bind_url,
+        catalog_rev,
         _dt_sig(set_sig_row[0]) if set_sig_row else None,
         int(set_sig_row[1] or 0) if set_sig_row else 0,
         int(set_sig_row[2] or 0) if set_sig_row else 0,
@@ -872,6 +878,7 @@ def sync_lemma_progress_delta(
             progress_rows[row.lemma_id] = row
 
     updated_progress: dict[str, dict[str, Any]] = {}
+    activity_deltas_by_date: dict[str, list[int]] = {}  # date -> [reviews, correct, incorrect]
     for effective_date, _, client_op_id, op in pending_ops:
         if op.lemma_id not in valid_lemmas:
             dropped_stale_op_ids.append(client_op_id)
@@ -952,6 +959,56 @@ def sync_lemma_progress_delta(
 
         acked_op_ids.append(client_op_id)
         updated_progress[op.lemma_id] = to_camel_srs(row, fallback_today=vn_today)
+        day_bucket = activity_deltas_by_date.setdefault(effective_date, [0, 0, 0])
+        day_bucket[0] += 1
+        if op.is_known:
+            day_bucket[1] += 1
+        else:
+            day_bucket[2] += 1
+
+    # Persist daily library review counts into UserActivityLog inside the same locked transaction
+    # so overview heatmaps & streaks preserve historical study dates even after repeated lemma reviews.
+    for act_date, (rev_delta, corr_delta, inc_delta) in activity_deltas_by_date.items():
+        act_row = (
+            db.query(UserActivityLog)
+            .filter(
+                UserActivityLog.user_id == current_user.id,
+                UserActivityLog.activity_date == act_date,
+            )
+            .first()
+        )
+        if act_row is None:
+            new_act = UserActivityLog(
+                user_id=current_user.id,
+                activity_date=act_date,
+                cards_studied=rev_delta,
+                reviews_count=rev_delta,
+                correct_count=corr_delta,
+                incorrect_count=inc_delta,
+            )
+            try:
+                with db.begin_nested():
+                    db.add(new_act)
+                    db.flush()
+            except IntegrityError:
+                act_row = (
+                    db.query(UserActivityLog)
+                    .filter(
+                        UserActivityLog.user_id == current_user.id,
+                        UserActivityLog.activity_date == act_date,
+                    )
+                    .first()
+                )
+                if act_row is not None:
+                    act_row.cards_studied = int(act_row.cards_studied or 0) + rev_delta
+                    act_row.reviews_count = int(act_row.reviews_count or 0) + rev_delta
+                    act_row.correct_count = int(act_row.correct_count or 0) + corr_delta
+                    act_row.incorrect_count = int(act_row.incorrect_count or 0) + inc_delta
+        else:
+            act_row.cards_studied = int(act_row.cards_studied or 0) + rev_delta
+            act_row.reviews_count = int(act_row.reviews_count or 0) + rev_delta
+            act_row.correct_count = int(act_row.correct_count or 0) + corr_delta
+            act_row.incorrect_count = int(act_row.incorrect_count or 0) + inc_delta
 
     positions_to_update: dict[str, int | None] = {}
     if payload.set_positions:
@@ -998,7 +1055,7 @@ class PreviousSrsPayload(BaseModel):
     firstStudiedDate: str | None = None
     lastAdvancedDate: str | None = None
     lastReviewedDate: str | None = None
-    lapseCount: StrictInt | None = Field(default=None, ge=0)
+    lapseCount: StrictInt | None = Field(default=None, ge=0, le=MAX_LAPSE_COUNT)
 
     @field_validator("dueDate", "firstStudiedDate", "lastAdvancedDate", "lastReviewedDate")
     @classmethod
@@ -1017,6 +1074,7 @@ class PreviousSrsPayload(BaseModel):
 class RevertLemmaProgressRequest(BaseModel):
     previous_srs: PreviousSrsPayload | None = None
     client_op_id: str | None = Field(default=None, min_length=1, max_length=64)
+    reverted_op_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 def _current_revert_srs(db: Session, current_user: User, lemma_id: str, now: datetime):
@@ -1082,6 +1140,13 @@ def revert_lemma_progress(
     last_advanced = prev.get("lastAdvancedDate")
     last_reviewed = prev.get("lastReviewedDate")
     prev_lapse = prev.get("lapseCount")
+    # Only reverse lapse_count when undo explicitly references an applied unknown LibraryProgressOp;
+    # never overwrite existing lapse_count from a potentially stale device snapshot.
+    should_decrement_lapse = False
+    if payload.reverted_op_id:
+        orig_op = db.get(LibraryProgressOp, (current_user.id, payload.reverted_op_id))
+        if orig_op is not None and orig_op.lemma_id == lemma_id and orig_op.is_known is False:
+            should_decrement_lapse = True
 
     if existing is None:
         new_prog = UserLemmaProgress(
@@ -1093,7 +1158,7 @@ def revert_lemma_progress(
             first_studied_date=first_studied,
             last_advanced_date=last_advanced,
             last_reviewed_date=last_reviewed,
-            lapse_count=int(prev_lapse) if prev_lapse is not None else 0,
+            lapse_count=min(MAX_LAPSE_COUNT, int(prev_lapse)) if prev_lapse is not None else 0,
             updated_at=now,
         )
         try:
@@ -1111,8 +1176,8 @@ def revert_lemma_progress(
             existing.first_studied_date = first_studied
             existing.last_advanced_date = last_advanced
             existing.last_reviewed_date = last_reviewed
-            if prev_lapse is not None:
-                existing.lapse_count = int(prev_lapse)
+            if should_decrement_lapse:
+                existing.lapse_count = max(0, int(existing.lapse_count or 0) - 1)
             existing.updated_at = now
     else:
         existing.stage = stage
@@ -1121,8 +1186,8 @@ def revert_lemma_progress(
         existing.first_studied_date = first_studied
         existing.last_advanced_date = last_advanced
         existing.last_reviewed_date = last_reviewed
-        if prev_lapse is not None:
-            existing.lapse_count = int(prev_lapse)
+        if should_decrement_lapse:
+            existing.lapse_count = max(0, int(existing.lapse_count or 0) - 1)
         existing.updated_at = now
     db.commit()
     return {"ok": True, "lemmaId": lemma_id, "srs": to_camel_srs(existing, fallback_today=vn_today_str(now))}
@@ -1396,6 +1461,8 @@ def admin_update_lemma(
                     or 0
                 )
                 lib_set.lemma_count = int(pub_count)
+        from tools.vocab_pipeline.seed_library import bump_library_catalog_revision
+        bump_library_catalog_revision(db)
         db.commit()
         invalidate_suggest_cache()
         invalidate_manifest_cache()

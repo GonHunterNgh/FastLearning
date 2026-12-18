@@ -17,6 +17,9 @@ from typing import Any
 
 VN_TZ = timezone(timedelta(hours=7))
 
+# Signed 32-bit PostgreSQL INTEGER ceiling; prevents overflow on increment or undo payload.
+MAX_LAPSE_COUNT = 2_147_483_647
+
 IPU_INTERVALS = {
     1: 1,
     2: 2,
@@ -72,7 +75,7 @@ def to_camel_srs(row_or_dict: Any, fallback_today: str | None = None) -> dict[st
     if not state:
         state = "new" if stage == 0 else ("mastered" if stage >= 5 else "learning")
     due_date = _extract_field(row_or_dict, "due_date", "dueDate", today) or today
-    lapse_count = max(0, int(_extract_field(row_or_dict, "lapse_count", "lapseCount", 0) or 0))
+    lapse_count = min(MAX_LAPSE_COUNT, max(0, int(_extract_field(row_or_dict, "lapse_count", "lapseCount", 0) or 0)))
     return {
         "stage": stage,
         "state": state,
@@ -97,7 +100,7 @@ def calculate_next_review_ipu(
     current_due_date = base.get("dueDate") or today
     last_advanced_date = base.get("lastAdvancedDate") or None
     last_reviewed_date = base.get("lastReviewedDate") or None
-    current_lapse_count = max(0, int(base.get("lapseCount", 0) or 0))
+    current_lapse_count = min(MAX_LAPSE_COUNT, max(0, int(base.get("lapseCount", 0) or 0)))
 
     first_studied_date = base.get("firstStudiedDate") or (
         today if (not last_reviewed_date and current_stage == 0) else None
@@ -111,7 +114,7 @@ def calculate_next_review_ipu(
             "lastAdvancedDate": last_advanced_date,
             "lastReviewedDate": today,
             "state": "mastered" if current_stage >= 5 else "learning",
-            "lapseCount": current_lapse_count + 1,
+            "lapseCount": min(current_lapse_count + 1, MAX_LAPSE_COUNT),
             "alreadyAdvancedToday": False,
         }
 

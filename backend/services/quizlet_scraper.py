@@ -497,6 +497,14 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 MAX_QUIZLET_HTML_BYTES = 5 * 1024 * 1024
 
 
+def _read_bounded_utf8(resp, max_bytes: int = MAX_QUIZLET_HTML_BYTES) -> str:
+    """Read at most max_bytes + 1 bytes; reject oversized bodies and decode strict UTF-8."""
+    raw = resp.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise RuntimeError(f"Nội dung trang Quizlet vượt quá giới hạn cho phép ({max_bytes // (1024 * 1024)} MiB)")
+    return raw.decode("utf-8")
+
+
 def _fetch_html_sync(url: str) -> str:
     safe_url = validate_quizlet_url(url)
     headers = {
@@ -508,7 +516,7 @@ def _fetch_html_sync(url: str) -> str:
     opener = urllib.request.build_opener(_NoRedirectHandler())
     try:
         with opener.open(req, timeout=8) as resp:
-            return resp.read(MAX_QUIZLET_HTML_BYTES).decode("utf-8", errors="replace")
+            return _read_bounded_utf8(resp, MAX_QUIZLET_HTML_BYTES)
     except urllib.error.HTTPError as e:
         if e.code in (403, 429):
             raise QuizletBlockedException(
@@ -611,8 +619,9 @@ def _fetch_via_scraperapi(url: str, api_keys: list[str] | None = None) -> str:
             scraper_url = f"https://api.scraperapi.com?api_key={key.strip()}&url={urllib.parse.quote(url, safe='')}"
             req = urllib.request.Request(scraper_url, headers=headers)
             with urllib.request.urlopen(req, timeout=SCRAPER_API_TIMEOUT_SECONDS) as resp:
+                html_text = _read_bounded_utf8(resp, MAX_QUIZLET_HTML_BYTES)
                 print(f"⚡ [ScraperAPI] Request thành công với key #{idx + 1}")
-                return resp.read(MAX_QUIZLET_HTML_BYTES).decode("utf-8", errors="replace")
+                return html_text
         except urllib.error.HTTPError as e:
             last_err = e
             err_body = ""

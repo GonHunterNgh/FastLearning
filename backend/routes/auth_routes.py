@@ -390,6 +390,11 @@ def link_legacy_account(
                 db.delete(f)
 
     # Merge UserActivityLog safely without violating UNIQUE(user_id, activity_date)
+    # Acquire per-user lock before reading so concurrent record_activity updates serialize cleanly.
+    from services.default_library import lock_library_user
+    from services.ipu_srs import MAX_LAPSE_COUNT
+
+    lock_library_user(db, current_user.id)
     existing_activity_by_date = {
         row.activity_date: row
         for row in db.query(UserActivityLog).filter(UserActivityLog.user_id == current_user.id).all()
@@ -455,16 +460,28 @@ def link_legacy_account(
                 )
             )
         else:
-            if int(lp.stage or 0) > int(existing_lp.stage or 0):
-                existing_lp.stage = int(lp.stage or 0)
+            src_stage = int(lp.stage or 0)
+            tgt_stage = int(existing_lp.stage or 0)
+            if src_stage > tgt_stage:
+                existing_lp.stage = src_stage
                 existing_lp.state = lp.state
                 existing_lp.due_date = lp.due_date
                 existing_lp.last_advanced_date = lp.last_advanced_date
+            elif src_stage == tgt_stage and lp.last_advanced_date and (
+                not existing_lp.last_advanced_date or lp.last_advanced_date > existing_lp.last_advanced_date
+            ):
+                existing_lp.last_advanced_date = lp.last_advanced_date
+                existing_lp.due_date = lp.due_date
+                if lp.state:
+                    existing_lp.state = lp.state
             if lp.first_studied_date and (not existing_lp.first_studied_date or lp.first_studied_date < existing_lp.first_studied_date):
                 existing_lp.first_studied_date = lp.first_studied_date
             if lp.last_reviewed_date and (not existing_lp.last_reviewed_date or lp.last_reviewed_date > existing_lp.last_reviewed_date):
                 existing_lp.last_reviewed_date = lp.last_reviewed_date
-            existing_lp.lapse_count = int(getattr(existing_lp, "lapse_count", 0) or 0) + int(getattr(lp, "lapse_count", 0) or 0)
+            existing_lp.lapse_count = min(
+                MAX_LAPSE_COUNT,
+                int(getattr(existing_lp, "lapse_count", 0) or 0) + int(getattr(lp, "lapse_count", 0) or 0),
+            )
         db.delete(lp)
 
     for star in db.query(UserLemmaStar).filter(UserLemmaStar.user_id == legacy_user.id).all():

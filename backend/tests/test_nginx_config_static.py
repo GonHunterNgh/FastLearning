@@ -80,12 +80,17 @@ def test_nginx_conf_server_and_proxy_hsts_and_header_deduplication():
     assets_m = re.search(r"location\s+/assets/\s*\{([^}]*)\}", content, re.DOTALL)
     assert assets_m, "location /assets/ block must exist"
     assets_block = assets_m.group(1)
-    assert "alias /opt/quizfast/app/frontend/dist/assets/;" in assets_block
+    assert "alias /var/www/FastLearning/frontend/dist/assets/;" in assets_block
     assert "gzip_static on;" in assets_block
-    assert 'add_header Cache-Control "public, max-age=31536000, immutable" always;' in assets_block
+    assert 'add_header Cache-Control "public, max-age=31536000, immutable";' in assets_block
+    assert 'add_header Cache-Control "public, max-age=31536000, immutable" always;' not in assets_block
     assert 'add_header Cross-Origin-Opener-Policy "same-origin" always;' in assets_block
     assert 'add_header Cross-Origin-Embedder-Policy "credentialless" always;' in assets_block
     assert 'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;' in assets_block
+
+    installer_text = (REPO_ROOT / "deploy" / "install-nginx-vps.sh").read_text(encoding="utf-8")
+    assert 'FRONTEND_ASSETS_DIR="${REPO_DIR}/frontend/dist/assets"' in installer_text
+    assert 's|/var/www/FastLearning/frontend/dist/assets/|${FRONTEND_ASSETS_DIR}/|g' in installer_text
 
     blocks = re.findall(r"(?m)^    location / \{\n(.*?)^    \}", content, re.DOTALL)
     block = next((candidate for candidate in blocks if "proxy_pass http://quizfast_backend;" in candidate), None)

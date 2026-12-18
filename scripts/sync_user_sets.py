@@ -172,14 +172,31 @@ def migrate_data(db, source_user: User, target_user: User, dry_run: bool = True)
                 except Exception as e:
                     print(f"    ❌ Lỗi hợp nhất folders: {e}")
 
-    # Chuyển lịch sử hoạt động học (Streak & Logs)
-    act_count = db.query(UserActivityLog).filter(UserActivityLog.user_id == source_user.id).count()
+    # Chuyển lịch sử hoạt động học (Streak & Logs) — gộp số đếm nếu trùng ngày để tuân thủ UNIQUE(user_id, activity_date)
+    source_logs = db.query(UserActivityLog).filter(UserActivityLog.user_id == source_user.id).all()
+    act_count = len(source_logs)
+    merged_act_count = 0
     if not dry_run and act_count > 0:
-        db.query(UserActivityLog).filter(UserActivityLog.user_id == source_user.id).update(
-            {UserActivityLog.user_id: target_user.id},
-            synchronize_session=False,
-        )
-    print(f"  + [Hoạt động] Chuyển {act_count} bản ghi lịch sử học tập & streak")
+        target_logs_by_date = {
+            row.activity_date: row
+            for row in db.query(UserActivityLog).filter(UserActivityLog.user_id == target_user.id).all()
+        }
+        for lg in source_logs:
+            target_lg = target_logs_by_date.get(lg.activity_date)
+            if target_lg is not None:
+                target_lg.cards_studied = int(target_lg.cards_studied or 0) + int(lg.cards_studied or 0)
+                target_lg.reviews_count = int(target_lg.reviews_count or 0) + int(lg.reviews_count or 0)
+                target_lg.correct_count = int(target_lg.correct_count or 0) + int(lg.correct_count or 0)
+                target_lg.incorrect_count = int(target_lg.incorrect_count or 0) + int(lg.incorrect_count or 0)
+                target_lg.study_seconds = int(target_lg.study_seconds or 0) + int(lg.study_seconds or 0)
+                target_lg.tts_count = int(target_lg.tts_count or 0) + int(lg.tts_count or 0)
+                target_lg.ai_count = int(target_lg.ai_count or 0) + int(lg.ai_count or 0)
+                db.delete(lg)
+                merged_act_count += 1
+            else:
+                lg.user_id = target_user.id
+                target_logs_by_date[lg.activity_date] = lg
+    print(f"  + [Hoạt động] Chuyển {act_count} bản ghi lịch sử học tập & streak (Gộp trùng ngày: {merged_act_count})")
 
     if not dry_run:
         db.commit()

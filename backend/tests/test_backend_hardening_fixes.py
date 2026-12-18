@@ -4,7 +4,7 @@ lapse_count tracking, and GET /api/sync/stats/overview."""
 import inspect as py_inspect
 import json
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import config
@@ -694,3 +694,319 @@ def test_sync_stats_overview_aggregates_activity_library_and_sets():
     assert data["totalStudied"] == 4   # 2 library + 2 personal
     assert data["totalMastered"] == 2  # 1 library + 1 personal
     assert data["dueCount"] == 2       # 1 library (d0) + 1 personal (d0)
+
+
+# ---------------------------------------------------------------------------
+# 5. CodeRabbit PR #60 Review Fixes Regressions
+# ---------------------------------------------------------------------------
+
+def test_cr_pr60_phonetics_multiword_and_bounded_readers(monkeypatch):
+    import asyncio
+    import io
+
+    import services.quizlet_scraper as qs
+    import services.sheet_service as ss
+    from services.phonetics_service import is_in_cmu
+
+    # Multi-word per-token CMU lookup
+    assert is_in_cmu("keep buzz") is True
+    assert is_in_cmu("keep, buzz!") is True
+    assert is_in_cmu("keep zzzznotawordxyz") is False
+
+    # Quizlet bounded UTF-8 reader rejects >limit and invalid UTF-8
+    with pytest.raises(RuntimeError):
+        qs._read_bounded_utf8(io.BytesIO(b"a" * 11), max_bytes=10)
+    with pytest.raises(UnicodeDecodeError):
+        qs._read_bounded_utf8(io.BytesIO(b"\xff\xfe"), max_bytes=10)
+    assert qs._read_bounded_utf8(io.BytesIO(b"hello"), max_bytes=10) == "hello"
+
+    # Sheet service propagates SheetResponseTooLargeError from tab CSV loop (not swallowed)
+    tabs_html = "".join(
+        f'items.push({{name: "Tab {i}", pageUrl: "https://docs.google.com/spreadsheets/d/abc/htmlview?gid={i}", gid: "{i}"}});'
+        for i in range(25)
+    )
+
+    def _fake_fetch_ok(url: str) -> str:
+        if "htmlview" in url:
+            return f"<html><title>Big Sheet</title><script>{tabs_html}</script></html>"
+        return '"Unit 1","https://quizlet.com/12345/test"\n'
+
+    monkeypatch.setattr(ss, "_fetch_url_sync", _fake_fetch_ok)
+    res = asyncio.run(ss.parse_google_sheet_url("https://docs.google.com/spreadsheets/d/abc123/edit"))
+    assert res["tabsCount"] == 20
+    assert res["totalTabsCount"] == 25
+    assert res["tabsTruncated"] is True
+    assert res["skippedTabsCount"] == 5
+    assert res["truncated"] is True
+
+    def _fake_fetch_oversized_tab(url: str) -> str:
+        if "htmlview" in url:
+            return f"<html><title>Big Sheet</title><script>{tabs_html}</script></html>"
+        raise ss.SheetResponseTooLargeError("too large")
+
+    monkeypatch.setattr(ss, "_fetch_url_sync", _fake_fetch_oversized_tab)
+    with pytest.raises(ss.SheetResponseTooLargeError):
+        asyncio.run(ss.parse_google_sheet_url("https://docs.google.com/spreadsheets/d/abc123/edit"))
+
+
+def test_cr_pr60_seed_manifest_fingerprint_and_catalog_rev(tmp_path):
+    from routes.library_routes import (
+        _get_static_manifest_catalog,
+        invalidate_manifest_cache,
+    )
+    from tools.vocab_pipeline.seed_library import (
+        compute_seed_fingerprint,
+        seed_library_from_dir,
+    )
+
+    seed_dir = tmp_path / "seed_m"
+    seed_dir.mkdir()
+    (seed_dir / "word_bank.jsonl").write_text(
+        json.dumps({"lemma_id": "delta#n", "word": "delta", "pos": "n", "meaning_vi": "đồng bằng", "status": "published"}) + "\n",
+        encoding="utf-8",
+    )
+    (seed_dir / "library_sets.json").write_text(
+        json.dumps([
+            {"id": "lib-a", "slug": "a", "title": "Title Old A", "track": "essential_1000", "lemma_ids": ["delta#n"]},
+            {"id": "lib-b", "slug": "b", "title": "Title B", "track": "essential_1000", "lemma_ids": ["delta#n"]},
+        ]),
+        encoding="utf-8",
+    )
+
+    fp_no_manifest = compute_seed_fingerprint(seed_dir)
+    assert fp_no_manifest is not None
+    (seed_dir / "dataset_manifest.json").write_text(json.dumps({"dataset_version": "2026.12.16-r1"}), encoding="utf-8")
+    fp_r1 = compute_seed_fingerprint(seed_dir)
+    (seed_dir / "dataset_manifest.json").write_text(json.dumps({"dataset_version": "2026.12.16-r2"}), encoding="utf-8")
+    fp_r2 = compute_seed_fingerprint(seed_dir)
+    assert fp_r1 != fp_no_manifest
+    assert fp_r2 != fp_r1
+
+    # Catalog cache must refresh after title-only seed even if another set has a newer updated_at
+    db_file = tmp_path / "cat_rev.db"
+    eng = create_engine(f"sqlite:///{db_file}", connect_args={"check_same_thread": False})
+    initialize_database(target_engine=eng)
+    Session = sessionmaker(autocommit=False, autoflush=False, bind=eng)
+    try:
+        invalidate_manifest_cache()
+        with Session() as db:
+            seed_library_from_dir(db, seed_dir=seed_dir)
+            # Push lib-b updated_at far into the future so MAX(updated_at) stays pinned to lib-b
+            lib_b = db.get(models.LibrarySet, "lib-b")
+            lib_b.updated_at = datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=2)
+            db.commit()
+            cat1 = _get_static_manifest_catalog(db)
+            assert any(s["title"] == "Title Old A" for s in cat1["base_sets"])
+
+            # Seed title-only change on lib-a (version does not change, MAX(updated_at) stays on lib-b)
+            (seed_dir / "library_sets.json").write_text(
+                json.dumps([
+                    {"id": "lib-a", "slug": "a", "title": "Title New A", "track": "essential_1000", "lemma_ids": ["delta#n"]},
+                    {"id": "lib-b", "slug": "b", "title": "Title B", "track": "essential_1000", "lemma_ids": ["delta#n"]},
+                ]),
+                encoding="utf-8",
+            )
+            seed_library_from_dir(db, seed_dir=seed_dir)
+            cat2 = _get_static_manifest_catalog(db)
+            assert any(s["title"] == "Title New A" for s in cat2["base_sets"])
+    finally:
+        invalidate_manifest_cache()
+        eng.dispose()
+
+
+def test_cr_pr60_lapse_cap_multidevice_undo_and_equal_stage_link(tmp_path):
+    from services.ipu_srs import MAX_LAPSE_COUNT
+
+    today = vn_today_str()
+    # Ceiling clamp prevents overflow on increment
+    at_cap = calculate_next_review_ipu({"stage": 1, "dueDate": today, "lapseCount": MAX_LAPSE_COUNT}, is_known=False, today_str=today)
+    assert at_cap["lapseCount"] == MAX_LAPSE_COUNT
+
+    db_file = tmp_path / "undo_lapse.db"
+    eng = create_engine(f"sqlite:///{db_file}", connect_args={"check_same_thread": False})
+    TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=eng)
+    Base.metadata.create_all(bind=eng)
+
+    def _override():
+        s = TestingSession()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    app.dependency_overrides[get_db] = _override
+    try:
+        with TestingSession() as db:
+            u = _create_user(db, "undo_u")
+            tok = _make_token(u)
+            db.add(models.WordBankLemma(lemma_id="grit#n", word="grit", pos="n", meaning_vi="bền bỉ", status="published"))
+            db.flush()
+            db.add(models.UserLemmaProgress(
+                user_id=u.id, lemma_id="grit#n", stage=1, state="learning",
+                due_date=today, first_studied_date=today, last_reviewed_date=today, lapse_count=2,
+            ))
+            db.commit()
+
+        headers = {"Authorization": f"Bearer {tok}"}
+        # Payload exceeding MAX_LAPSE_COUNT is rejected with 422
+        r_overflow = client.put(
+            "/api/library/progress/grit%23n",
+            headers=headers,
+            json={"client_op_id": "rev-ov", "previous_srs": {"stage": 1, "lastReviewedDate": today, "lapseCount": MAX_LAPSE_COUNT + 1}},
+        )
+        assert r_overflow.status_code == 422
+
+        # Device A records unknown -> lapseCount becomes 3
+        r_a = client.post(
+            "/api/library/progress/delta",
+            headers=headers,
+            json={"ops": [{"client_op_id": "op-dev-a", "lemma_id": "grit#n", "is_known": False, "client_studied_date": today}]},
+        )
+        assert r_a.status_code == 200 and r_a.json()["progress"]["grit#n"]["lapseCount"] == 3
+
+        # Stale Device B sends Undo with snapshot lapseCount=2 (no reverted_op_id) -> must NOT clobber Device A's 3!
+        r_b = client.put(
+            "/api/library/progress/grit%23n",
+            headers=headers,
+            json={"client_op_id": "rev-dev-b", "previous_srs": {"stage": 1, "state": "learning", "dueDate": today, "lastReviewedDate": today, "lapseCount": 2}},
+        )
+        assert r_b.status_code == 200 and r_b.json()["srs"]["lapseCount"] == 3
+
+        # Linked Undo referencing op-dev-a (is_known=False) cleanly decrements 3 -> 2
+        r_linked = client.put(
+            "/api/library/progress/grit%23n",
+            headers=headers,
+            json={
+                "client_op_id": "rev-dev-a",
+                "reverted_op_id": "op-dev-a",
+                "previous_srs": {"stage": 1, "state": "learning", "dueDate": today, "lastReviewedDate": today, "lapseCount": 2},
+            },
+        )
+        assert r_linked.status_code == 200 and r_linked.json()["srs"]["lapseCount"] == 2
+
+        # Equal-stage legacy link keeps newer last_advanced_date & due_date
+        with TestingSession() as db:
+            legacy = _create_user(db, "eq_legacy", auth_provider="local", password="legacy_pw_123")
+            target = _create_user(db, "eq_target", auth_provider="google", password="random_pw")
+            db.add(models.UserLemmaProgress(
+                user_id=target.id, lemma_id="grit#n", stage=2, state="learning",
+                last_advanced_date="2026-12-11", due_date="2026-12-13",
+            ))
+            db.add(models.UserLemmaProgress(
+                user_id=legacy.id, lemma_id="grit#n", stage=2, state="learning",
+                last_advanced_date="2026-12-13", due_date="2026-12-15",
+            ))
+            db.commit()
+            tgt_id = target.id
+            tgt_tok = _make_token(target)
+
+        r_link = client.post(
+            "/api/auth/link-legacy-account",
+            headers={"Authorization": f"Bearer {tgt_tok}"},
+            json={"legacy_username": "eq_legacy", "legacy_password": "legacy_pw_123"},
+        )
+        assert r_link.status_code == 200
+        with TestingSession() as db:
+            merged = db.get(models.UserLemmaProgress, (tgt_id, "grit#n"))
+            assert merged.last_advanced_date == "2026-12-13"
+            assert merged.due_date == "2026-12-15"
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        eng.dispose()
+
+
+def test_cr_pr60_overview_invalid_stage_date_normalization_and_delta_history(tmp_path):
+    vn_tz = timezone(timedelta(hours=7))
+    today_dt = datetime.now(vn_tz).date()
+    d0 = today_dt.isoformat()
+    d1 = (today_dt - timedelta(days=1)).isoformat()
+    non_padded_d1 = f"{(today_dt - timedelta(days=1)).year}-{(today_dt - timedelta(days=1)).month}-{(today_dt - timedelta(days=1)).day}"
+
+    db_file = tmp_path / "ov_edge.db"
+    eng = create_engine(f"sqlite:///{db_file}", connect_args={"check_same_thread": False})
+    TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=eng)
+    Base.metadata.create_all(bind=eng)
+
+    def _override():
+        s = TestingSession()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    app.dependency_overrides[get_db] = _override
+    try:
+        with TestingSession() as db:
+            u = _create_user(db, "ov_edge_u")
+            tok = _make_token(u)
+            db.add(models.WordBankLemma(lemma_id="steady#n", word="steady", pos="n", meaning_vi="vững vàng", status="published"))
+            # Malformed stage string + non-zero-padded dueDate in personal set must NOT crash overview
+            db.add(models.StudySet(
+                id="set-malformed",
+                user_id=u.id,
+                title="Malformed",
+                cards=json.dumps([
+                    {"id": "bad1", "term": "bad", "srs": {"stage": "not-a-number", "dueDate": d0}},
+                    {"id": "ok1", "term": "ok", "srs": {"stage": "2", "state": "learning", "dueDate": non_padded_d1, "lastReviewedDate": non_padded_d1}},
+                ]),
+            ))
+            db.commit()
+
+        headers = {"Authorization": f"Bearer {tok}"}
+        # Review same lemma via /progress/delta yesterday and today (no separate sync/activity calls)
+        r_y = client.post(
+            "/api/library/progress/delta",
+            headers=headers,
+            json={"ops": [{"client_op_id": "op-yest", "lemma_id": "steady#n", "is_known": True, "client_studied_date": d1}]},
+        )
+        assert r_y.status_code == 200
+        r_t = client.post(
+            "/api/library/progress/delta",
+            headers=headers,
+            json={"ops": [{"client_op_id": "op-today", "lemma_id": "steady#n", "is_known": True, "client_studied_date": d0}]},
+        )
+        assert r_t.status_code == 200
+
+        resp = client.get("/api/sync/stats/overview?days=7", headers=headers)
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["currentStreak"] == 2
+        assert data["heatmap"][-1] == {"date": d0, "count": 1}
+        assert data["heatmap"][-2]["date"] == d1 and data["heatmap"][-2]["count"] >= 1
+        assert data["totalStudied"] == 2  # steady#n + ok1 (bad1 skipped cleanly)
+        assert data["dueCount"] >= 1      # ok1 with non-padded d1 dueDate counted!
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        eng.dispose()
+
+
+def test_cr_pr60_sync_user_sets_merges_duplicate_activity_dates(tmp_path):
+    import sys
+
+    repo_root = Path(__file__).resolve().parents[2]
+    if str(repo_root / "scripts") not in sys.path:
+        sys.path.insert(0, str(repo_root / "scripts"))
+    import sync_user_sets as sync_script
+
+    db_file = tmp_path / "sync_script.db"
+    eng = create_engine(f"sqlite:///{db_file}", connect_args={"check_same_thread": False})
+    initialize_database(target_engine=eng)
+    Session = sessionmaker(autocommit=False, autoflush=False, bind=eng)
+    try:
+        with Session() as db:
+            src = _create_user(db, "script_src")
+            tgt = _create_user(db, "script_tgt")
+            db.add(models.UserActivityLog(user_id=src.id, activity_date="2026-12-10", cards_studied=5, reviews_count=6))
+            db.add(models.UserActivityLog(user_id=tgt.id, activity_date="2026-12-10", cards_studied=7, reviews_count=8))
+            db.add(models.UserActivityLog(user_id=src.id, activity_date="2026-12-11", cards_studied=3, reviews_count=3))
+            db.commit()
+
+            sync_script.migrate_data(db, src, tgt, dry_run=False)
+
+            merged = db.query(models.UserActivityLog).filter_by(user_id=tgt.id, activity_date="2026-12-10").one()
+            moved = db.query(models.UserActivityLog).filter_by(user_id=tgt.id, activity_date="2026-12-11").one()
+            assert merged.cards_studied == 12 and merged.reviews_count == 14
+            assert moved.cards_studied == 3
+            assert db.query(models.UserActivityLog).filter_by(user_id=src.id).count() == 0
+    finally:
+        eng.dispose()

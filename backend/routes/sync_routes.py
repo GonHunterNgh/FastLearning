@@ -699,20 +699,40 @@ def get_sync_stats_overview(
     from datetime import date as date_type
     from datetime import datetime, timedelta, timezone
 
+    from models import LibraryProgressOp
     from services.activity_service import (
         compute_longest_streak,
         compute_streak_from_dates,
     )
 
+    def _parse_iso_date(raw_val) -> date_type | None:
+        if not raw_val or not isinstance(raw_val, str):
+            return None
+        token = raw_val.strip().split("T", 1)[0].split(" ", 1)[0]
+        try:
+            return datetime.strptime(token, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
+    def _safe_stage_int(raw_val) -> int | None:
+        if raw_val is None or raw_val == "":
+            return 0
+        if isinstance(raw_val, bool):
+            return None
+        try:
+            return int(raw_val)
+        except (ValueError, TypeError):
+            return None
+
     vn_tz = timezone(timedelta(hours=7))
     today_dt = datetime.now(vn_tz).date()
-    today_str = today_dt.strftime("%Y-%m-%d")
     start_dt = today_dt - timedelta(days=days - 1)
-    start_str = start_dt.strftime("%Y-%m-%d")
 
     active_dates: set[date_type] = set()
     log_counts_by_date: dict[str, int] = defaultdict(int)
-    fallback_counts_by_date: dict[str, int] = defaultdict(int)
+    op_counts_by_date: dict[str, int] = defaultdict(int)
+    lemma_fallback_by_date: dict[str, int] = defaultdict(int)
+    personal_fallback_by_date: dict[str, int] = defaultdict(int)
 
     # 1. UserActivityLog
     activity_rows = (
@@ -728,21 +748,30 @@ def get_sync_stats_overview(
         .all()
     )
     for act_date, cards_st, rev_cnt, sec, tts_c, ai_c in activity_rows:
-        if not act_date or not isinstance(act_date, str):
-            continue
-        d_str = act_date[:10]
-        try:
-            dt_obj = datetime.strptime(d_str, "%Y-%m-%d").date()
-        except ValueError:
-            continue
-        if dt_obj > today_dt:
+        dt_obj = _parse_iso_date(act_date)
+        if dt_obj is None or dt_obj > today_dt:
             continue
         day_count = max(int(cards_st or 0), int(rev_cnt or 0))
         has_any_activity = day_count > 0 or int(sec or 0) > 0 or int(tts_c or 0) > 0 or int(ai_c or 0) > 0
         if has_any_activity:
             active_dates.add(dt_obj)
-        if start_str <= d_str <= today_str:
-            log_counts_by_date[d_str] += day_count if day_count > 0 else (1 if has_any_activity else 0)
+        if start_dt <= dt_obj <= today_dt:
+            iso_key = dt_obj.isoformat()
+            log_counts_by_date[iso_key] += day_count if day_count > 0 else (1 if has_any_activity else 0)
+
+    # 1b. LibraryProgressOp ledger fallback (preserves historical /progress/delta dates even if same lemma re-reviewed)
+    op_rows = (
+        db.query(LibraryProgressOp.studied_date)
+        .filter(LibraryProgressOp.user_id == current_user.id)
+        .all()
+    )
+    for (op_date_raw,) in op_rows:
+        dt_obj = _parse_iso_date(op_date_raw)
+        if dt_obj is None or dt_obj > today_dt:
+            continue
+        active_dates.add(dt_obj)
+        if start_dt <= dt_obj <= today_dt:
+            op_counts_by_date[dt_obj.isoformat()] += 1
 
     total_studied = 0
     total_mastered = 0
@@ -760,24 +789,22 @@ def get_sync_stats_overview(
         .all()
     )
     for stage, state, due_date, last_rev in lemma_rows:
-        st_num = int(stage or 0)
+        st_num = _safe_stage_int(stage)
+        if st_num is None:
+            continue
         is_studied = st_num > 0 or bool(last_rev)
         if is_studied:
             total_studied += 1
         if st_num >= 5 or state == "mastered":
             total_mastered += 1
-        if is_studied and due_date and str(due_date)[:10] <= today_str:
+        due_dt = _parse_iso_date(str(due_date)) if due_date else None
+        if is_studied and due_dt is not None and due_dt <= today_dt:
             due_count += 1
-        if last_rev and isinstance(last_rev, str):
-            lrd = last_rev[:10]
-            try:
-                dt_obj = datetime.strptime(lrd, "%Y-%m-%d").date()
-                if dt_obj <= today_dt:
-                    active_dates.add(dt_obj)
-                    if start_str <= lrd <= today_str:
-                        fallback_counts_by_date[lrd] += 1
-            except ValueError:
-                pass
+        dt_obj = _parse_iso_date(last_rev)
+        if dt_obj is not None and dt_obj <= today_dt:
+            active_dates.add(dt_obj)
+            if start_dt <= dt_obj <= today_dt:
+                lemma_fallback_by_date[dt_obj.isoformat()] += 1
 
     # 3. StudySet (Personal SRS cards)
     set_rows = db.query(StudySet.cards).filter(StudySet.user_id == current_user.id).all()
@@ -796,7 +823,9 @@ def get_sync_stats_overview(
             srs = card.get("srs")
             if not isinstance(srs, dict):
                 continue
-            st_num = int(srs.get("stage", 0) or 0)
+            st_num = _safe_stage_int(srs.get("stage", 0))
+            if st_num is None:
+                continue
             state = srs.get("state") or ""
             lrd_raw = srs.get("lastReviewedDate")
             due_raw = srs.get("dueDate")
@@ -805,23 +834,20 @@ def get_sync_stats_overview(
                 total_studied += 1
             if st_num >= 5 or state == "mastered":
                 total_mastered += 1
-            if is_studied and due_raw and str(due_raw)[:10] <= today_str:
+            due_dt = _parse_iso_date(str(due_raw)) if due_raw else None
+            if is_studied and due_dt is not None and due_dt <= today_dt:
                 due_count += 1
-            if lrd_raw and isinstance(lrd_raw, str):
-                lrd = lrd_raw[:10]
-                try:
-                    dt_obj = datetime.strptime(lrd, "%Y-%m-%d").date()
-                    if dt_obj <= today_dt:
-                        active_dates.add(dt_obj)
-                        if start_str <= lrd <= today_str:
-                            fallback_counts_by_date[lrd] += 1
-                except ValueError:
-                    pass
+            dt_obj = _parse_iso_date(lrd_raw)
+            if dt_obj is not None and dt_obj <= today_dt:
+                active_dates.add(dt_obj)
+                if start_dt <= dt_obj <= today_dt:
+                    personal_fallback_by_date[dt_obj.isoformat()] += 1
 
     heatmap = []
     for offset in range(days):
-        d_str = (start_dt + timedelta(days=offset)).strftime("%Y-%m-%d")
-        count = max(log_counts_by_date.get(d_str, 0), fallback_counts_by_date.get(d_str, 0))
+        d_str = (start_dt + timedelta(days=offset)).isoformat()
+        lib_fallback = max(op_counts_by_date.get(d_str, 0), lemma_fallback_by_date.get(d_str, 0))
+        count = max(log_counts_by_date.get(d_str, 0), lib_fallback + personal_fallback_by_date.get(d_str, 0))
         heatmap.append({"date": d_str, "count": count})
 
     return {

@@ -18,6 +18,7 @@ import hashlib
 import json
 import logging
 import re
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -486,6 +487,9 @@ def seed_library_from_dir(
                 existing_set.updated_at = now
                 sets_updated += 1
 
+    if lemmas_inserted or lemmas_updated or sets_inserted or sets_updated:
+        bump_library_catalog_revision(db)
+
     db.commit()
     summary = {
         "lemmas_inserted": lemmas_inserted,
@@ -500,17 +504,55 @@ def seed_library_from_dir(
 
 
 SEED_FINGERPRINT_PREFIX = "library_seed_sha256:"
+CATALOG_REVISION_PREFIX = "library_catalog_rev:"
+
+
+def bump_library_catalog_revision(db: Session) -> str:
+    """Update the DB-backed catalog revision token inside the caller's active transaction."""
+    rev = f"{CATALOG_REVISION_PREFIX}{uuid.uuid4().hex}"
+    db.execute(
+        text(
+            "CREATE TABLE IF NOT EXISTS schema_migrations "
+            "(version VARCHAR(100) PRIMARY KEY, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
+        )
+    )
+    db.execute(
+        text("DELETE FROM schema_migrations WHERE version LIKE :prefix"),
+        {"prefix": f"{CATALOG_REVISION_PREFIX}%"},
+    )
+    db.execute(
+        text("INSERT INTO schema_migrations (version) VALUES (:v)"),
+        {"v": rev},
+    )
+    return rev
+
+
+def get_library_catalog_revision(db: Session) -> str | None:
+    """Read current DB-backed catalog revision token, or None if table/row doesn't exist yet."""
+    try:
+        with db.begin_nested():
+            row = db.execute(
+                text("SELECT version FROM schema_migrations WHERE version LIKE :prefix LIMIT 1"),
+                {"prefix": f"{CATALOG_REVISION_PREFIX}%"},
+            ).fetchone()
+            return str(row[0]) if row else None
+    except Exception:
+        return None
 
 
 def compute_seed_fingerprint(seed_dir: Path | None = None) -> str | None:
-    """Compute combined SHA-256 hex digest of (word_bank.jsonl, library_sets.json)."""
+    """Compute combined SHA-256 hex digest of (word_bank.jsonl, library_sets.json, optional dataset_manifest.json)."""
     target_dir = Path(seed_dir) if seed_dir else DEFAULT_SEED_DIR
     bank_path = target_dir / "word_bank.jsonl"
     sets_path = target_dir / "library_sets.json"
     if not bank_path.exists() or not sets_path.exists():
         return None
+    paths = [bank_path, sets_path]
+    manifest_path = target_dir / "dataset_manifest.json"
+    if manifest_path.exists():
+        paths.append(manifest_path)
     h = hashlib.sha256()
-    for p in (bank_path, sets_path):
+    for p in paths:
         h.update(p.name.encode("utf-8"))
         h.update(b"\0")
         with p.open("rb") as fh:

@@ -13,6 +13,7 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 CACHE_AUDIO_DIR="${REPO_DIR}/cache/audio"
+FRONTEND_ASSETS_DIR="${REPO_DIR}/frontend/dist/assets"
 
 # Các đường dẫn đích (có thể ghi đè qua biến môi trường để test không cần root)
 # Mặc định ghi vào quizfast-nntz (vhost chính quizfast.nntz.tech), tránh ghi đè vhost phụ quizfast (<VPS_IP>)
@@ -201,6 +202,7 @@ fi
 echo "⚙️ Đang render cấu hình vào ${NGINX_CONF_DEST}..."
 sed \
     -e "s|/var/www/FastLearning/cache/audio/|${CACHE_AUDIO_DIR}/|g" \
+    -e "s|/var/www/FastLearning/frontend/dist/assets/|${FRONTEND_ASSETS_DIR}/|g" \
     -e "s|/etc/nginx/snippets/|${NGINX_SNIPPETS_DIR}/|g" \
     -e "s|/etc/letsencrypt/live/quizfast.nntz.tech/fullchain.pem|${SSL_CERT_PATH}|g" \
     -e "s|/etc/letsencrypt/live/quizfast.nntz.tech/privkey.pem|${SSL_KEY_PATH}|g" \
