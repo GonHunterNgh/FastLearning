@@ -520,7 +520,7 @@ export default function LibraryHome({
         )}
 
         {/* Cụm hành động: Tạo bộ từ mới & Tạo thư mục mới (Khung đỏ cùng kiểu) */}
-        <div className="lib-unified-action-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 10, flexWrap: 'wrap', margin: '14px 0 18px 0' }}>
+        <div className="lib-unified-action-bar">
           <div className="lib-create-wrapper" ref={createMenuRef} style={{ position: 'relative' }}>
             <button
               type="button"

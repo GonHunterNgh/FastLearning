@@ -500,13 +500,13 @@ export default function QuizMode({
                       </div>
 
                       {(q.type === 'collocation_cloze' || q.type === 'word_family') && wrongInfo.tfNote && (
-                        <div style={{ fontSize: 13, color: 'var(--accent-blue)', fontWeight: 600, marginBottom: 6 }}>
+                        <div style={{ fontSize: 13, color: 'var(--accent-interactive-text, var(--accent-blue))', fontWeight: 600, marginBottom: 6 }}>
                           👉 {wrongInfo.tfNote}
                         </div>
                       )}
 
                       {q.type === 'true_false' && q.displayedDefinition && (
-                        <div style={{ fontSize: 13, color: 'var(--accent-blue)', fontWeight: 600, marginBottom: 6 }}>
+                        <div style={{ fontSize: 13, color: 'var(--accent-interactive-text, var(--accent-blue))', fontWeight: 600, marginBottom: 6 }}>
                           👉 {q.displayedDefinition}
                           {wrongInfo.tfNote ? ` — ${wrongInfo.tfNote}` : ''}
                         </div>
@@ -552,7 +552,7 @@ export default function QuizMode({
                             className="btn btn-secondary btn-sm"
                             onClick={() => handleSpeak(headword)}
                             title="Nghe lại phát âm từ này"
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', fontSize: 12 }}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minHeight: 40, padding: '8px 12px', fontSize: 12.5 }}
                           >
                             <span>🔊</span>
                             <span>Nghe lại</span>
@@ -596,7 +596,7 @@ export default function QuizMode({
           value={Math.min(questionCountChoice, effectiveCards.length || 1)}
           onChange={(e) => setQuestionCountChoice(Number(e.target.value))}
           title="Chọn số câu hỏi"
-          style={{ maxWidth: 140, padding: '6px 12px', fontSize: 13, borderRadius: 8 }}
+          style={{ maxWidth: 140, minHeight: 40, padding: '8px 12px', fontSize: 13, borderRadius: 8 }}
           className="lobby-deck-select quiz-header-count-select"
         >
           {effectiveCards.length >= 5 && <option value={5}>5 câu</option>}
@@ -634,14 +634,19 @@ export default function QuizMode({
               <button
                 key={chip.id}
                 type="button"
+                className={`quiz-type-chip ${isActive ? 'is-active' : ''}`}
                 onClick={() => setActiveTypeFilter(chip.id)}
                 style={{
-                  padding: '5px 11px',
+                  minHeight: 40,
+                  padding: '8px 14px',
                   borderRadius: 999,
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: 600,
                   cursor: 'pointer',
                   whiteSpace: 'nowrap',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                   border: isActive ? '1px solid var(--accent-blue)' : '1px solid var(--border-color)',
                   background: isActive ? 'var(--accent-blue)' : 'var(--bg-card)',
                   color: isActive ? '#ffffff' : 'var(--text-secondary)',
@@ -732,7 +737,7 @@ export default function QuizMode({
               )}
 
               {currentQuestion.type === 'true_false' && (
-                <div style={{ marginTop: 10, fontSize: 16, color: 'var(--accent-blue)', fontWeight: 600 }}>
+                <div style={{ marginTop: 10, fontSize: 16, color: 'var(--accent-interactive-text, var(--accent-blue))', fontWeight: 600 }}>
                   👉 {currentQuestion.displayedDefinition}
                 </div>
               )}
@@ -789,7 +794,7 @@ export default function QuizMode({
                 height: 44,
                 borderRadius: '50%',
                 background: 'var(--accent-blue-light)',
-                color: 'var(--accent-blue)',
+                color: 'var(--accent-interactive-text, var(--accent-blue))',
                 flexShrink: 0,
               }}
             >

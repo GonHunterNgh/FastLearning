@@ -986,6 +986,25 @@ export default function Header({
             )}
           </div>
 
+          {/* Mobile Compact Streak / Daily Goal Mini Pill (Visible only on screens <= 768px) */}
+          {user && (
+            <button
+              type="button"
+              className={`header-mobile-streak-pill ${isGoalDoneToday ? 'is-goal-done' : ''}`}
+              onClick={() => {
+                if (onOpenAnalytics) onOpenAnalytics();
+                else if (onOpenDailyDueModal) onOpenDailyDueModal();
+              }}
+              title={`Chuỗi ${effectiveStreakCount} ngày • Mục tiêu hôm nay ${dailyGoalCount}/${dailyGoalTarget} thẻ (${goalProgressPct}%)`}
+              aria-label={`Chuỗi ${effectiveStreakCount} ngày, mục tiêu hôm nay ${dailyGoalCount}/${dailyGoalTarget} thẻ`}
+            >
+              <Flame size={14} className="header-streak-flame" aria-hidden="true" />
+              <span className="header-mobile-streak-count">{effectiveStreakCount}</span>
+              <span className="header-mobile-streak-sep" aria-hidden="true">•</span>
+              <span className="header-mobile-goal-fraction">{dailyGoalCount}/{dailyGoalTarget}</span>
+            </button>
+          )}
+
           {/* Mobile Quick Search / Command Palette Button (Visible only on screens <= 768px) */}
           {onOpenCommandPalette && (
             <button
@@ -1057,12 +1076,12 @@ export default function Header({
                   </div>
                   <button
                     type="button"
-                    className="btn btn-ghost"
+                    className="btn btn-ghost mobile-drawer-logout-btn"
                     onClick={() => {
                       setIsDrawerOpen(false);
                       onLogout();
                     }}
-                    style={{ color: 'var(--accent-red)', padding: '6px 10px', fontSize: 13, gap: 4, marginTop: 8 }}
+                    style={{ color: 'var(--accent-red)', padding: '10px 12px', minHeight: 44, width: '100%', justifyContent: 'flex-start', fontSize: 13.5, gap: 6, marginTop: 8 }}
                   >
                     <LogOut size={15} />
                     <span>Đăng xuất</span>
@@ -1097,7 +1116,7 @@ export default function Header({
                 >
                   <Search size={18} color="var(--accent-blue)" />
                   <span>Tìm nhanh &amp; Bảng lệnh</span>
-                  <span className="drawer-badge">{isMacPlatform ? '⌘K' : 'Ctrl+K'}</span>
+                  <span className="drawer-badge drawer-kbd-hint touch-hide-kbd">{isMacPlatform ? '⌘K' : 'Ctrl+K'}</span>
                 </button>
               )}
 

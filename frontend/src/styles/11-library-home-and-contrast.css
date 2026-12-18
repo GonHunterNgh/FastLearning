@@ -653,7 +653,7 @@
 
 .catalog-tab-btn.active {
   background: var(--bg-card);
-  color: var(--accent-blue);
+  color: var(--accent-interactive-text);
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
 }
 
@@ -668,7 +668,7 @@
 
 .catalog-tab-btn.active .catalog-tab-count {
   background: var(--accent-blue-light);
-  color: var(--accent-blue);
+  color: var(--accent-interactive-text);
 }
 
 .catalog-top-actions {
@@ -783,7 +783,8 @@
   background: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: 999px;
-  padding: 6px 12px;
+  padding: 2px 12px;
+  min-height: 44px;
   min-width: 260px;
   flex: 0 1 360px;
 }
@@ -795,6 +796,7 @@
 
 .catalog-search-input {
   flex: 1;
+  min-height: 42px;
   border: none;
   background: transparent;
   color: var(--text-primary);
@@ -962,7 +964,7 @@
   padding: 4px 8px;
   border-radius: 999px;
   background: var(--accent-blue-light);
-  color: var(--accent-blue);
+  color: var(--accent-interactive-text);
 }
 
 .catalog-count-meta {
@@ -1099,12 +1101,33 @@
 .catalog-lemma-set-tag {
   border: 1px solid var(--border-color);
   background: var(--bg-card);
-  color: var(--brand-primary, var(--accent-blue));
+  color: var(--accent-interactive-text);
   font-size: 11px;
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 999px;
   cursor: pointer;
+}
+
+.catalog-workspace .qf-hero-open-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 6px;
+  color: var(--accent-interactive-text);
+}
+
+[data-theme="light"] .catalog-workspace .qf-hero-open-link {
+  color: var(--paper-ink, var(--text-primary));
+}
+
+.lib-unified-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0 18px 0;
 }
 
 /* CEFR semantic pills use theme-specific soft surfaces and readable text. */
@@ -1173,11 +1196,98 @@
 }
 
 @media (max-width: 768px) {
-  .catalog-workspace { padding: 8px 12px 28px; }
+  .catalog-workspace { padding: 8px 12px calc(84px + env(safe-area-inset-bottom, 0px)); }
+  .catalog-top-switcher { margin-bottom: 10px; padding-bottom: 8px; gap: 8px; }
   .catalog-grid, .catalog-attr-grid { grid-template-columns: minmax(0, 1fr); }
   .catalog-search-box { width: 100%; min-width: 0; flex: 1 1 100%; }
   .catalog-top-actions { width: 100%; }
   .catalog-top-actions .btn { flex: 1; }
+
+  /* Compact My Sets Above-the-Fold so folders & study sets appear on 375x667 and 390x844 */
+  .quizlet-dashboard-main { gap: 10px; }
+  .quizlet-top-search-wrap { margin-bottom: 0; }
+  .quizlet-top-search-input { height: 42px; }
+  .quizlet-section-heading { font-size: 15px; margin: 0 0 8px 0; }
+
+  .quizlet-carousel-arrow {
+    display: none;
+  }
+
+  .quizlet-carousel-track {
+    gap: 10px;
+    padding: 2px 0 4px;
+  }
+
+  .quizlet-jump-card {
+    padding: 12px 14px;
+    gap: 10px;
+    border-radius: 14px;
+  }
+
+  .quizlet-jump-card-left {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 6px;
+  }
+
+  .quizlet-jump-card-top {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .quizlet-jump-title {
+    font-size: 15px;
+    line-height: 1.3;
+    -webkit-line-clamp: 1;
+  }
+
+  .quizlet-jump-progress-wrap {
+    grid-column: 1;
+    grid-row: 2;
+    max-width: none;
+    gap: 4px;
+  }
+
+  .quizlet-jump-progress-track {
+    height: 7px;
+  }
+
+  .quizlet-jump-progress-label {
+    font-size: 12px;
+  }
+
+  .quizlet-jump-actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+
+  .quizlet-jump-cta-btn {
+    padding: 8px 14px;
+    font-size: 13px;
+    min-height: 40px;
+  }
+
+  .quizlet-carousel-dots {
+    margin-top: 2px;
+  }
+
+  .lib-unified-action-bar {
+    margin: 2px 0 4px 0;
+    gap: 8px;
+  }
+
+  .lib-unified-action-bar .lib-create-wrapper,
+  .lib-unified-action-bar > .btn {
+    flex: 1 1 calc(50% - 8px);
+  }
+
+  .lib-unified-action-bar .lib-create-wrapper > .btn {
+    width: 100%;
+  }
 
   .catalog-switcher-pills {
     display: grid;

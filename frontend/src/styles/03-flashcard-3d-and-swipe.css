@@ -964,8 +964,10 @@ select:focus {
 .game-exit-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 6px 12px;
+  min-height: 40px;
+  padding: 8px 14px;
   font-size: 13px;
   font-weight: 600;
   border-radius: var(--radius-sm, 8px);

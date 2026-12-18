@@ -589,6 +589,7 @@ textarea:focus-visible,
   margin-left: auto;
   margin-right: auto;
   z-index: 990;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   pointer-events: none;
   animation: cardSlideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -667,12 +668,14 @@ textarea:focus-visible,
   color: #ffffff;
   font-weight: 600;
   font-size: 13px;
-  padding: 8px 14px;
+  min-height: 42px;
+  padding: 10px 14px;
   border-radius: 12px;
   border: none;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   box-shadow: 0 4px 14px rgba(192, 57, 43, 0.4);
   transition: transform 0.15s ease, opacity 0.15s ease;
@@ -687,8 +690,12 @@ textarea:focus-visible,
   border: none;
   color: #94a3b8;
   cursor: pointer;
-  padding: 6px;
-  border-radius: 8px;
+  min-width: 42px;
+  min-height: 42px;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;

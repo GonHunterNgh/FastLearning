@@ -688,11 +688,13 @@ export default function DictionaryView({
     return true;
   };
 
+  const hasResult = Boolean(resA || loadingA || errA);
+
   return (
-    <div className="dict-workspace" data-testid="dictionary-workspace">
-      <div className="dict-hero">
+    <div className={`dict-workspace ${hasResult ? 'has-result' : ''}`} data-testid="dictionary-workspace">
+      <div className={`dict-hero ${hasResult ? 'has-result' : ''}`}>
         <div className="dict-hero-head">
-          <div>
+          <div className="dict-hero-copy">
             <h1 className="dict-title">Từ điển QuizFast</h1>
             <p className="dict-subtitle">
               Tra nghĩa, phiên âm Anh–Anh / Anh–Mỹ, cụm từ kết hợp, họ từ &amp; lưu thẳng vào bộ thẻ học.
@@ -712,13 +714,13 @@ export default function DictionaryView({
               <option value="B2">B2</option>
               <option value="C1">C1</option>
             </select>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={handleRandom}>
+            <button type="button" className="btn btn-secondary btn-sm dict-tool-btn" onClick={handleRandom}>
               <Shuffle size={15} />
               <span>Từ ngẫu nhiên</span>
             </button>
             <button
               type="button"
-              className={`btn btn-sm ${compareMode ? 'btn-primary' : 'btn-secondary'}`}
+              className={`btn btn-sm dict-tool-btn ${compareMode ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => setCompareMode((v) => !v)}
             >
               <GitCompareArrows size={15} />
