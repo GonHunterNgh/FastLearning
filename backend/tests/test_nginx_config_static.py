@@ -68,7 +68,9 @@ def test_nginx_conf_internal_audio_cache_sets_default_type_and_hsts():
 def test_nginx_conf_server_and_proxy_hsts_and_header_deduplication():
     content = NGINX_CONF_PATH.read_text(encoding="utf-8")
     assert content.count('add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;') == 3
-    assert "http2 on;" in content
+    assert "listen 443 ssl http2;" in content
+    assert "listen [::]:443 ssl http2;" in content
+    assert "http2 on;" not in content
     assert "text/javascript" in content
     assert "application/wasm" in content
 
