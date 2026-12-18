@@ -90,7 +90,11 @@ def reset_rate_limiter_each_test():
         user1 = db.query(models.User).filter(models.User.id == 1).first()
         admin = db.query(models.User).filter(models.User.username == "admin").first()
         if not user1 or not admin or user1.id != admin.id:
-            db.query(models.User).filter((models.User.id == 1) | (models.User.username == "admin")).delete()
+            from routes.auth_routes import _cleanup_user_relations
+            stale_users = db.query(models.User).filter((models.User.id == 1) | (models.User.username == "admin")).all()
+            for su in stale_users:
+                _cleanup_user_relations(db, su.id)
+                db.delete(su)
             db.commit()
             admin = models.User(
                 id=1,

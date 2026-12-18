@@ -389,12 +389,136 @@ def link_legacy_account(
             if merge_folder_ok:
                 db.delete(f)
 
-    db.query(UserActivityLog).filter(UserActivityLog.user_id == legacy_user.id).update(
-        {UserActivityLog.user_id: current_user.id},
-        synchronize_session=False,
+    # Merge UserActivityLog safely without violating UNIQUE(user_id, activity_date)
+    # Acquire per-user lock before reading so concurrent record_activity updates serialize cleanly.
+    from services.default_library import lock_library_user
+    from services.ipu_srs import MAX_LAPSE_COUNT
+
+    lock_library_user(db, current_user.id)
+    existing_activity_by_date = {
+        row.activity_date: row
+        for row in db.query(UserActivityLog).filter(UserActivityLog.user_id == current_user.id).all()
+    }
+    for lg in db.query(UserActivityLog).filter(UserActivityLog.user_id == legacy_user.id).all():
+        target_log = existing_activity_by_date.get(lg.activity_date)
+        if target_log is not None:
+            target_log.cards_studied = int(target_log.cards_studied or 0) + int(lg.cards_studied or 0)
+            target_log.reviews_count = int(target_log.reviews_count or 0) + int(lg.reviews_count or 0)
+            target_log.correct_count = int(target_log.correct_count or 0) + int(lg.correct_count or 0)
+            target_log.incorrect_count = int(target_log.incorrect_count or 0) + int(lg.incorrect_count or 0)
+            target_log.study_seconds = int(target_log.study_seconds or 0) + int(lg.study_seconds or 0)
+            target_log.tts_count = int(target_log.tts_count or 0) + int(lg.tts_count or 0)
+            target_log.ai_count = int(target_log.ai_count or 0) + int(lg.ai_count or 0)
+            db.delete(lg)
+        else:
+            lg.user_id = current_user.id
+            existing_activity_by_date[lg.activity_date] = lg
+
+    # Migrate library enrollments, lemma progress, lemma stars, extension imports, and study preference
+    from models import (
+        ExtensionImport,
+        StudyPreference,
+        UserLemmaProgress,
+        UserLemmaStar,
+        UserLibraryEnrollment,
     )
 
-    legacy_user.username = f"{legacy_user.username}_migrated_{current_user.id}"
+    for enr in db.query(UserLibraryEnrollment).filter(UserLibraryEnrollment.user_id == legacy_user.id).all():
+        existing_enr = db.get(UserLibraryEnrollment, (current_user.id, enr.set_id))
+        if existing_enr is None:
+            db.add(
+                UserLibraryEnrollment(
+                    user_id=current_user.id,
+                    set_id=enr.set_id,
+                    folder_id=enr.folder_id,
+                    last_position=int(enr.last_position or 0),
+                    enrolled_at=enr.enrolled_at,
+                    last_studied_at=enr.last_studied_at,
+                )
+            )
+        else:
+            existing_enr.last_position = max(int(existing_enr.last_position or 0), int(enr.last_position or 0))
+            if enr.last_studied_at and (not existing_enr.last_studied_at or enr.last_studied_at > existing_enr.last_studied_at):
+                existing_enr.last_studied_at = enr.last_studied_at
+        db.delete(enr)
+
+    for lp in db.query(UserLemmaProgress).filter(UserLemmaProgress.user_id == legacy_user.id).all():
+        existing_lp = db.get(UserLemmaProgress, (current_user.id, lp.lemma_id))
+        if existing_lp is None:
+            db.add(
+                UserLemmaProgress(
+                    user_id=current_user.id,
+                    lemma_id=lp.lemma_id,
+                    stage=int(lp.stage or 0),
+                    state=lp.state,
+                    due_date=lp.due_date,
+                    first_studied_date=lp.first_studied_date,
+                    last_advanced_date=lp.last_advanced_date,
+                    last_reviewed_date=lp.last_reviewed_date,
+                    lapse_count=int(getattr(lp, "lapse_count", 0) or 0),
+                    updated_at=lp.updated_at,
+                )
+            )
+        else:
+            src_stage = int(lp.stage or 0)
+            tgt_stage = int(existing_lp.stage or 0)
+            if src_stage > tgt_stage:
+                existing_lp.stage = src_stage
+                existing_lp.state = lp.state
+                existing_lp.due_date = lp.due_date
+                existing_lp.last_advanced_date = lp.last_advanced_date
+            elif src_stage == tgt_stage and lp.last_advanced_date and (
+                not existing_lp.last_advanced_date or lp.last_advanced_date > existing_lp.last_advanced_date
+            ):
+                existing_lp.last_advanced_date = lp.last_advanced_date
+                existing_lp.due_date = lp.due_date
+                if lp.state:
+                    existing_lp.state = lp.state
+            if lp.first_studied_date and (not existing_lp.first_studied_date or lp.first_studied_date < existing_lp.first_studied_date):
+                existing_lp.first_studied_date = lp.first_studied_date
+            if lp.last_reviewed_date and (not existing_lp.last_reviewed_date or lp.last_reviewed_date > existing_lp.last_reviewed_date):
+                existing_lp.last_reviewed_date = lp.last_reviewed_date
+            existing_lp.lapse_count = min(
+                MAX_LAPSE_COUNT,
+                int(getattr(existing_lp, "lapse_count", 0) or 0) + int(getattr(lp, "lapse_count", 0) or 0),
+            )
+        db.delete(lp)
+
+    for star in db.query(UserLemmaStar).filter(UserLemmaStar.user_id == legacy_user.id).all():
+        if db.get(UserLemmaStar, (current_user.id, star.lemma_id)) is None:
+            db.add(
+                UserLemmaStar(
+                    user_id=current_user.id,
+                    lemma_id=star.lemma_id,
+                    starred_at=star.starred_at,
+                )
+            )
+        db.delete(star)
+
+    existing_ext_cards = {
+        r[0]
+        for r in db.query(ExtensionImport.card_id).filter(ExtensionImport.user_id == current_user.id).all()
+    }
+    for imp in db.query(ExtensionImport).filter(ExtensionImport.user_id == legacy_user.id).all():
+        if imp.card_id in existing_ext_cards:
+            db.delete(imp)
+        else:
+            imp.user_id = current_user.id
+            existing_ext_cards.add(imp.card_id)
+
+    legacy_pref = db.get(StudyPreference, legacy_user.id)
+    if legacy_pref is not None:
+        if db.get(StudyPreference, current_user.id) is None:
+            db.add(StudyPreference(user_id=current_user.id, daily_new_limit=legacy_pref.daily_new_limit))
+        db.delete(legacy_pref)
+
+    suffix = f"_migrated_{current_user.id}"
+    max_prefix = max(1, 50 - len(suffix))
+    migrated_username = f"{legacy_user.username[:max_prefix]}{suffix}"[:50]
+    if db.query(User.id).filter(User.username == migrated_username, User.id != legacy_user.id).first():
+        rand_suffix = f"_m_{legacy_user.id}_{secrets.token_hex(2)}"
+        migrated_username = f"{legacy_user.username[:max(1, 50 - len(rand_suffix))]}{rand_suffix}"[:50]
+    legacy_user.username = migrated_username
     legacy_user.is_approved = False
     legacy_user.token_version = (legacy_user.token_version or 0) + 1
 
@@ -664,20 +788,34 @@ def _cleanup_user_relations(db: Session, user_id: int) -> None:
     from models import (
         DeletedFolder,
         DeletedSet,
+        ExtensionImport,
         ExtensionPairCode,
         Feedback,
         Folder,
+        LibraryProgressOp,
+        LibraryRevertOp,
         PushSubscription,
         RevokedToken,
+        StudyPreference,
         StudySchedule,
         StudySet,
         UserActivityLog,
+        UserLemmaProgress,
+        UserLemmaStar,
+        UserLibraryEnrollment,
     )
     db.query(StudySchedule).filter(StudySchedule.created_by == user_id).update(
         {StudySchedule.created_by: None}, synchronize_session=False
     )
     db.query(RevokedToken).filter(RevokedToken.user_id == user_id).delete(synchronize_session=False)
     db.query(ExtensionPairCode).filter(ExtensionPairCode.user_id == user_id).delete(synchronize_session=False)
+    db.query(ExtensionImport).filter(ExtensionImport.user_id == user_id).delete(synchronize_session=False)
+    db.query(StudyPreference).filter(StudyPreference.user_id == user_id).delete(synchronize_session=False)
+    db.query(UserLibraryEnrollment).filter(UserLibraryEnrollment.user_id == user_id).delete(synchronize_session=False)
+    db.query(UserLemmaProgress).filter(UserLemmaProgress.user_id == user_id).delete(synchronize_session=False)
+    db.query(UserLemmaStar).filter(UserLemmaStar.user_id == user_id).delete(synchronize_session=False)
+    db.query(LibraryRevertOp).filter(LibraryRevertOp.user_id == user_id).delete(synchronize_session=False)
+    db.query(LibraryProgressOp).filter(LibraryProgressOp.user_id == user_id).delete(synchronize_session=False)
     db.query(StudySet).filter(StudySet.user_id == user_id).delete(synchronize_session=False)
     db.query(Folder).filter(Folder.user_id == user_id).delete(synchronize_session=False)
     db.query(DeletedSet).filter(DeletedSet.user_id == user_id).delete(synchronize_session=False)
@@ -1206,31 +1344,35 @@ def approve_user_by_token(
     )
 
 
-@router.post("/admin/approve-by-token")
-async def approve_user_by_token_post(
-    request: Request,
-    db: Session = Depends(get_db)
-):
-    token = None
+async def _extract_approval_token(request: Request) -> str | None:
     content_type = request.headers.get("content-type", "")
     if "application/json" in content_type:
         try:
             body = await request.json()
-            token = body.get("token")
+            return body.get("token") if isinstance(body, dict) else None
         except Exception:
-            token = None
-    elif "application/x-www-form-urlencoded" in content_type:
+            return None
+    if "application/x-www-form-urlencoded" in content_type:
         raw_body = await request.body()
         from urllib.parse import parse_qs
         parsed = parse_qs(raw_body.decode(errors="ignore"))
-        token = parsed.get("token", [None])[0]
-    else:
-        try:
-            body = await request.json()
-            token = body.get("token")
-        except Exception:
-            token = request.query_params.get("token")
+        return parsed.get("token", [None])[0]
+    try:
+        body = await request.json()
+        if isinstance(body, dict) and body.get("token"):
+            return body.get("token")
+    except Exception:
+        pass
+    return request.query_params.get("token")
 
+
+@router.post("/admin/approve-by-token")
+@rate_limit(max_requests=15, window_seconds=60, endpoint_name="approve_by_token_post", bypass_authenticated=False)
+def approve_user_by_token_post(
+    request: Request,
+    token: str | None = Depends(_extract_approval_token),
+    db: Session = Depends(get_db),
+):
     if not token:
         raise HTTPException(status_code=400, detail="Liên kết không hợp lệ hoặc đã hết hạn.")
 

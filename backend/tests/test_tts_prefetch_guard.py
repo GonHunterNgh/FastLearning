@@ -34,7 +34,18 @@ def fake_azure(monkeypatch, tmp_path):
     monkeypatch.setattr(tts_service, "cache_dir", tmp_path)
 
     async def _fake_prefetch(words, voice="en-GB-SoniaNeural", rate="0%", pitch="0%"):
-        return {"total": len(words), "cached": len(words), "synthesized": 0, "errors": 0}
+        from services.tts_service import (
+            _tts_dispatch_observer,
+            clean_text_for_tts,
+            normalize_for_cache,
+        )
+        obs = _tts_dispatch_observer.get()
+        if obs is not None:
+            for w in words:
+                cleaned = clean_text_for_tts(w)
+                if cleaned:
+                    obs(normalize_for_cache(f"{cleaned}_{rate}_{pitch}", voice, tts_service._key_hash))
+        return {"total": len(words), "cached": 0, "synthesized": len(words), "errors": 0}
 
     async def _fake_synthesize(text, voice="en-GB-SoniaNeural", rate="0%", pitch="0%", **_kwargs):
         return b"fake_mp3_audio", False

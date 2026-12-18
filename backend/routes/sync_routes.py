@@ -4,8 +4,17 @@ from typing import Any
 
 from auth import get_admin_user, get_current_approved_user
 from database import get_db
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from models import DeletedFolder, DeletedSet, Folder, QuizletCache, StudySet, User
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from models import (
+    DeletedFolder,
+    DeletedSet,
+    Folder,
+    QuizletCache,
+    StudySet,
+    User,
+    UserActivityLog,
+    UserLemmaProgress,
+)
 from pydantic import BaseModel, Field, field_validator
 from services.default_library import (
     DEFAULT_SETS,
@@ -18,6 +27,7 @@ from services.render_queue import enqueue_words
 from services.sync_revision import (
     _clean_sync_id,
     _revision_list,
+    etag_matches,
     guard_revisions,
     library_revisions,
 )
@@ -189,7 +199,7 @@ def get_user_data(
     body = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     etag = f'"{hashlib.sha256(body).hexdigest()}"'
     headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
-    if request.headers.get("if-none-match") == etag:
+    if etag_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=headers)
     return Response(content=body, media_type="application/json", headers=headers)
 
@@ -676,3 +686,176 @@ def sync_user_activity(
         study_seconds=payload.study_seconds,
     )
     return {"success": True}
+
+
+@router.get("/stats/overview")
+def get_sync_stats_overview(
+    days: int = Query(90, ge=1, le=365, description="Số ngày hiển thị trên biểu đồ nhiệt (1-365)"),
+    current_user: User = Depends(get_current_approved_user),
+    db: Session = Depends(get_db),
+):
+    """Tổng hợp heatmap hoạt động, streak hiện tại/dài nhất và tiến độ SRS trên cả StudySet + Library."""
+    from collections import defaultdict
+    from datetime import date as date_type
+    from datetime import datetime, timedelta, timezone
+
+    from models import LibraryProgressOp
+    from services.activity_service import (
+        compute_longest_streak,
+        compute_streak_from_dates,
+    )
+
+    def _parse_iso_date(raw_val) -> date_type | None:
+        if not raw_val or not isinstance(raw_val, str):
+            return None
+        token = raw_val.strip().split("T", 1)[0].split(" ", 1)[0]
+        try:
+            return datetime.strptime(token, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
+    def _safe_stage_int(raw_val) -> int | None:
+        if raw_val is None or raw_val == "":
+            return 0
+        if isinstance(raw_val, bool):
+            return None
+        try:
+            return int(raw_val)
+        except (ValueError, TypeError):
+            return None
+
+    vn_tz = timezone(timedelta(hours=7))
+    today_dt = datetime.now(vn_tz).date()
+    start_dt = today_dt - timedelta(days=days - 1)
+
+    active_dates: set[date_type] = set()
+    log_counts_by_date: dict[str, int] = defaultdict(int)
+    op_counts_by_date: dict[str, int] = defaultdict(int)
+    lemma_fallback_by_date: dict[str, int] = defaultdict(int)
+    personal_fallback_by_date: dict[str, int] = defaultdict(int)
+
+    # 1. UserActivityLog
+    activity_rows = (
+        db.query(
+            UserActivityLog.activity_date,
+            UserActivityLog.cards_studied,
+            UserActivityLog.reviews_count,
+            UserActivityLog.study_seconds,
+            UserActivityLog.tts_count,
+            UserActivityLog.ai_count,
+        )
+        .filter(UserActivityLog.user_id == current_user.id)
+        .all()
+    )
+    for act_date, cards_st, rev_cnt, sec, tts_c, ai_c in activity_rows:
+        dt_obj = _parse_iso_date(act_date)
+        if dt_obj is None or dt_obj > today_dt:
+            continue
+        day_count = max(int(cards_st or 0), int(rev_cnt or 0))
+        has_any_activity = day_count > 0 or int(sec or 0) > 0 or int(tts_c or 0) > 0 or int(ai_c or 0) > 0
+        if has_any_activity:
+            active_dates.add(dt_obj)
+        if start_dt <= dt_obj <= today_dt:
+            iso_key = dt_obj.isoformat()
+            log_counts_by_date[iso_key] += day_count if day_count > 0 else (1 if has_any_activity else 0)
+
+    # 1b. LibraryProgressOp ledger fallback (preserves historical /progress/delta dates even if same lemma re-reviewed)
+    op_rows = (
+        db.query(LibraryProgressOp.studied_date)
+        .filter(LibraryProgressOp.user_id == current_user.id)
+        .all()
+    )
+    for (op_date_raw,) in op_rows:
+        dt_obj = _parse_iso_date(op_date_raw)
+        if dt_obj is None or dt_obj > today_dt:
+            continue
+        active_dates.add(dt_obj)
+        if start_dt <= dt_obj <= today_dt:
+            op_counts_by_date[dt_obj.isoformat()] += 1
+
+    total_studied = 0
+    total_mastered = 0
+    due_count = 0
+
+    # 2. UserLemmaProgress (Library SRS)
+    lemma_rows = (
+        db.query(
+            UserLemmaProgress.stage,
+            UserLemmaProgress.state,
+            UserLemmaProgress.due_date,
+            UserLemmaProgress.last_reviewed_date,
+        )
+        .filter(UserLemmaProgress.user_id == current_user.id)
+        .all()
+    )
+    for stage, state, due_date, last_rev in lemma_rows:
+        st_num = _safe_stage_int(stage)
+        if st_num is None:
+            continue
+        is_studied = st_num > 0 or bool(last_rev)
+        if is_studied:
+            total_studied += 1
+        if st_num >= 5 or state == "mastered":
+            total_mastered += 1
+        due_dt = _parse_iso_date(str(due_date)) if due_date else None
+        if is_studied and due_dt is not None and due_dt <= today_dt:
+            due_count += 1
+        dt_obj = _parse_iso_date(last_rev)
+        if dt_obj is not None and dt_obj <= today_dt:
+            active_dates.add(dt_obj)
+            if start_dt <= dt_obj <= today_dt:
+                lemma_fallback_by_date[dt_obj.isoformat()] += 1
+
+    # 3. StudySet (Personal SRS cards)
+    set_rows = db.query(StudySet.cards).filter(StudySet.user_id == current_user.id).all()
+    for (cards_raw,) in set_rows:
+        if not cards_raw:
+            continue
+        try:
+            cards = json.loads(cards_raw) if isinstance(cards_raw, str) else cards_raw
+        except Exception:
+            continue
+        if not isinstance(cards, list):
+            continue
+        for card in cards:
+            if not isinstance(card, dict):
+                continue
+            srs = card.get("srs")
+            if not isinstance(srs, dict):
+                continue
+            st_num = _safe_stage_int(srs.get("stage", 0))
+            if st_num is None:
+                continue
+            state = srs.get("state") or ""
+            lrd_raw = srs.get("lastReviewedDate")
+            due_raw = srs.get("dueDate")
+            is_studied = st_num > 0 or bool(lrd_raw)
+            if is_studied:
+                total_studied += 1
+            if st_num >= 5 or state == "mastered":
+                total_mastered += 1
+            due_dt = _parse_iso_date(str(due_raw)) if due_raw else None
+            if is_studied and due_dt is not None and due_dt <= today_dt:
+                due_count += 1
+            dt_obj = _parse_iso_date(lrd_raw)
+            if dt_obj is not None and dt_obj <= today_dt:
+                active_dates.add(dt_obj)
+                if start_dt <= dt_obj <= today_dt:
+                    personal_fallback_by_date[dt_obj.isoformat()] += 1
+
+    heatmap = []
+    for offset in range(days):
+        d_str = (start_dt + timedelta(days=offset)).isoformat()
+        lib_fallback = max(op_counts_by_date.get(d_str, 0), lemma_fallback_by_date.get(d_str, 0))
+        count = max(log_counts_by_date.get(d_str, 0), lib_fallback + personal_fallback_by_date.get(d_str, 0))
+        heatmap.append({"date": d_str, "count": count})
+
+    return {
+        "days": days,
+        "heatmap": heatmap,
+        "currentStreak": compute_streak_from_dates(active_dates, today_dt),
+        "longestStreak": compute_longest_streak(active_dates, today_dt),
+        "totalStudied": total_studied,
+        "totalMastered": total_mastered,
+        "dueCount": due_count,
+    }

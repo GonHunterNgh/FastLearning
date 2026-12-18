@@ -44,10 +44,16 @@ def submit_feedback(
 
     user_id = current_user.id if current_user else None
     
-    # Store client info
-    context_dict = req.context_info or {}
-    context_dict["user_agent"] = request.headers.get("user-agent", "")
-    
+    # Store client info (bounded <= 4KB serialized UTF-8)
+    context_dict = dict(req.context_info or {})
+    context_dict["user_agent"] = request.headers.get("user-agent", "")[:512]
+    serialized_context = json.dumps(context_dict, ensure_ascii=False)
+    if len(serialized_context.encode("utf-8")) > 4096:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Thông tin ngữ cảnh vượt quá giới hạn cho phép (tối đa 4KB).",
+        )
+
     fb = Feedback(
         user_id=user_id,
         feedback_type=req.feedback_type.strip(),
@@ -55,7 +61,7 @@ def submit_feedback(
         card_term=clean_term,
         set_title=clean_title,
         message=clean_message,
-        context_info=json.dumps(context_dict, ensure_ascii=False),
+        context_info=serialized_context,
         status="open",
     )
     db.add(fb)

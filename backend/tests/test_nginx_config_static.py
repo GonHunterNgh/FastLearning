@@ -67,9 +67,33 @@ def test_nginx_conf_internal_audio_cache_sets_default_type_and_hsts():
 
 def test_nginx_conf_server_and_proxy_hsts_and_header_deduplication():
     content = NGINX_CONF_PATH.read_text(encoding="utf-8")
-    assert content.count('add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;') == 2
+    assert content.count('add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;') == 3
+    assert "http2 on;" in content
+    assert "text/javascript" in content
+    assert "application/wasm" in content
+
+    upstream_m = re.search(r"upstream\s+quizfast_backend\s*\{([^}]*)\}", content, re.DOTALL)
+    assert upstream_m, "upstream quizfast_backend block must exist"
+    assert "server 127.0.0.1:8000;" in upstream_m.group(1)
+    assert "keepalive 32;" in upstream_m.group(1)
+
+    assets_m = re.search(r"location\s+/assets/\s*\{([^}]*)\}", content, re.DOTALL)
+    assert assets_m, "location /assets/ block must exist"
+    assets_block = assets_m.group(1)
+    assert "alias /var/www/FastLearning/frontend/dist/assets/;" in assets_block
+    assert "gzip_static on;" in assets_block
+    assert 'add_header Cache-Control "public, max-age=31536000, immutable";' in assets_block
+    assert 'add_header Cache-Control "public, max-age=31536000, immutable" always;' not in assets_block
+    assert 'add_header Cross-Origin-Opener-Policy "same-origin" always;' in assets_block
+    assert 'add_header Cross-Origin-Embedder-Policy "credentialless" always;' in assets_block
+    assert 'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;' in assets_block
+
+    installer_text = (REPO_ROOT / "deploy" / "install-nginx-vps.sh").read_text(encoding="utf-8")
+    assert 'FRONTEND_ASSETS_DIR="${REPO_DIR}/frontend/dist/assets"' in installer_text
+    assert 's|/var/www/FastLearning/frontend/dist/assets/|${FRONTEND_ASSETS_DIR}/|g' in installer_text
+
     blocks = re.findall(r"(?m)^    location / \{\n(.*?)^    \}", content, re.DOTALL)
-    block = next((candidate for candidate in blocks if "proxy_pass http://127.0.0.1:8000;" in candidate), None)
+    block = next((candidate for candidate in blocks if "proxy_pass http://quizfast_backend;" in candidate), None)
     assert block is not None, "proxy location / block must exist"
     assert "proxy_hide_header Strict-Transport-Security;" in block
     assert "proxy_hide_header X-Content-Type-Options;" in block
@@ -91,3 +115,4 @@ def test_snippets_files_exist_and_contain_required_directives():
     ws_text = ws_snippet.read_text(encoding="utf-8")
     assert "map $http_upgrade $connection_upgrade" in ws_text
     assert "default upgrade;" in ws_text
+    assert "''      '';" in ws_text

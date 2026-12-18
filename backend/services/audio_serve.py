@@ -17,6 +17,7 @@ import config
 logger = logging.getLogger("audio_cache")
 
 STALE_TMP_SECONDS = 3600
+USAGE_RESCAN_INTERVAL_SECONDS = 600  # Periodic 10-minute full rescan to prevent drift
 
 
 def disk_path(cache_dir: Path, cache_key: str) -> Path:
@@ -98,19 +99,114 @@ def _build_stats(audio_files: int, audio_bytes: int, pending_tmp_bytes: int) -> 
     }
 
 
+def _usage_paths(resolved_dir: Path) -> tuple[Path, Path]:
+    dhash = _dir_hash(resolved_dir)
+    lock_path = resolved_dir.parent / f".audio_cache_{dhash}.lock"
+    usage_path = resolved_dir.parent / f".audio_cache_usage_{dhash}.json"
+    return lock_path, usage_path
+
+
+def _dir_signature(resolved_dir: Path) -> list[int] | None:
+    try:
+        st = resolved_dir.stat()
+        return [int(st.st_mtime_ns), int(st.st_ctime_ns), int(st.st_size)]
+    except OSError:
+        return None
+
+
+def _read_usage_state(usage_path: Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(usage_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None
+        if not all(k in data for k in ("audio_files", "audio_bytes", "tmp_bytes", "scanned_at", "dir_sig")):
+            return None
+        return data
+    except Exception:
+        return None
+
+
+def _write_usage_state(
+    usage_path: Path,
+    audio_files: int,
+    audio_bytes: int,
+    tmp_bytes: int,
+    scanned_at: float,
+    dir_sig: list[int] | None,
+) -> None:
+    _write_alert_state_atomic(
+        usage_path,
+        {
+            "audio_files": int(audio_files),
+            "audio_bytes": int(audio_bytes),
+            "tmp_bytes": int(tmp_bytes),
+            "scanned_at": float(scanned_at),
+            "dir_sig": dir_sig,
+        },
+    )
+
+
+def _get_usage_under_lock(
+    resolved_dir: Path,
+    usage_path: Path,
+    *,
+    sweep_stale_tmp: bool = False,
+) -> tuple[int, int, int, float]:
+    """Return (audio_files, audio_bytes, tmp_bytes, scanned_at) in O(1) from tracked usage JSON.
+    Automatically rescans if usage state is missing, >10 min old, or directory changed externally.
+    """
+    if not resolved_dir.is_dir():
+        return 0, 0, 0, time.time()
+
+    now = time.time()
+    cur_sig = _dir_signature(resolved_dir)
+    cached = _read_usage_state(usage_path)
+    if cached is not None and cur_sig is not None:
+        scanned_at = float(cached.get("scanned_at") or 0.0)
+        age = now - scanned_at
+        sig_matches = cached.get("dir_sig") == cur_sig
+        tmp_ok = (not sweep_stale_tmp) or int(cached.get("tmp_bytes") or 0) == 0
+        if 0.0 <= age < USAGE_RESCAN_INTERVAL_SECONDS and sig_matches and tmp_ok:
+            return (
+                int(cached["audio_files"]),
+                int(cached["audio_bytes"]),
+                int(cached["tmp_bytes"]),
+                scanned_at,
+            )
+
+    audio_files, audio_bytes, tmp_bytes = _scan_dir_usage(resolved_dir, sweep_stale_tmp=sweep_stale_tmp)
+    fresh_sig = _dir_signature(resolved_dir)
+    _write_usage_state(usage_path, audio_files, audio_bytes, tmp_bytes, now, fresh_sig)
+    return audio_files, audio_bytes, tmp_bytes, now
+
+
 def get_audio_cache_stats(
     cache_dir: Path | None = None,
     *,
     sweep_stale_tmp: bool = False,
 ) -> dict[str, Any]:
     resolved_dir = _resolve_cache_dir(cache_dir)
-    audio_files, audio_bytes, tmp_bytes = _scan_dir_usage(resolved_dir, sweep_stale_tmp=sweep_stale_tmp)
+    if not resolved_dir.is_dir():
+        return _build_stats(0, 0, 0)
+    lock_path, usage_path = _usage_paths(resolved_dir)
+    with _locked_file(lock_path):
+        audio_files, audio_bytes, tmp_bytes, _ = _get_usage_under_lock(
+            resolved_dir, usage_path, sweep_stale_tmp=sweep_stale_tmp
+        )
     return _build_stats(audio_files, audio_bytes, tmp_bytes)
 
 
 def is_audio_cache_full(cache_dir: Path | None = None, incoming_bytes: int = 1) -> tuple[bool, dict[str, Any]]:
     resolved_dir = _resolve_cache_dir(cache_dir)
-    audio_files, audio_bytes, tmp_bytes = _scan_dir_usage(resolved_dir, sweep_stale_tmp=False)
+    if not resolved_dir.is_dir():
+        stats = _build_stats(0, 0, 0)
+        full = max(0, int(incoming_bytes)) > stats["audio_limit_bytes"]
+        return full, stats
+    lock_path, usage_path = _usage_paths(resolved_dir)
+    with _locked_file(lock_path):
+        audio_files, audio_bytes, tmp_bytes, _ = _get_usage_under_lock(
+            resolved_dir, usage_path, sweep_stale_tmp=False
+        )
     stats = _build_stats(audio_files, audio_bytes, tmp_bytes)
     full = (audio_bytes + tmp_bytes + max(0, int(incoming_bytes))) > stats["audio_limit_bytes"]
     return full, stats
@@ -226,15 +322,16 @@ def admit_and_write_audio(
     Never prunes existing files; refuses new writes/growth when projected size > AUDIO_CACHE_MAX_BYTES.
     """
     resolved_dir = _resolve_cache_dir(cache_dir)
-    dhash = _dir_hash(resolved_dir)
-    lock_path = resolved_dir.parent / f".audio_cache_{dhash}.lock"
+    lock_path, usage_path = _usage_paths(resolved_dir)
 
     alert_level: str | None = None
     final_stats: dict[str, Any]
 
     with _locked_file(lock_path):
         resolved_dir.mkdir(parents=True, exist_ok=True)
-        audio_files, audio_bytes, tmp_bytes = _scan_dir_usage(resolved_dir, sweep_stale_tmp=True)
+        audio_files, audio_bytes, tmp_bytes, scanned_at = _get_usage_under_lock(
+            resolved_dir, usage_path, sweep_stale_tmp=True
+        )
         target = disk_path(resolved_dir, cache_key)
         existing_size = 0
         existed = False
@@ -267,6 +364,14 @@ def admit_and_write_audio(
 
             new_files = audio_files if existed else audio_files + 1
             new_bytes = max(0, audio_bytes - existing_size + len(data))
+            _write_usage_state(
+                usage_path,
+                new_files,
+                new_bytes,
+                tmp_bytes,
+                scanned_at,
+                _dir_signature(resolved_dir),
+            )
             final_stats = _build_stats(new_files, new_bytes, tmp_bytes)
             written = True
             if final_stats["audio_cache_status"] in ("warning", "full"):
