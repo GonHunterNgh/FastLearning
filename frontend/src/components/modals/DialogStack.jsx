@@ -1,10 +1,50 @@
-import React, { Suspense, useEffect, useRef } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import ErrorBoundary from '../ErrorBoundary.jsx';
 import { MODAL_IDS, MODAL_COMPONENTS } from './modalRegistry.js';
 import { registerModalLifecycleResolver, resolveModalLifecycleCallback } from './useModal.js';
-import { hasStandaloneGuard } from '../../hooks/useModalGuards.js';
+import { hasStandaloneGuard, useFocusTrap } from '../../hooks/useModalGuards.js';
 
 const HelpModal = MODAL_COMPONENTS[MODAL_IDS.HELP];
+
+/**
+ * DialogTrapShell — Tập trung ARIA dialog semantics, Tab focus trap & focus restoration
+ * cho toàn bộ modal trong stack (tránh lặp ở 13+ modal component con).
+ */
+function DialogTrapShell({ modalId, isTop, children }) {
+  const shellRef = useRef(null);
+  const [hasInnerDialog, setHasInnerDialog] = useState(false);
+
+  useFocusTrap(shellRef, isTop);
+
+  useEffect(() => {
+    const el = shellRef.current;
+    if (!el || typeof el.querySelector !== 'function') return undefined;
+    const syncRole = () => {
+      const inner = el.querySelector('[role="dialog"], [role="alertdialog"]');
+      setHasInnerDialog(Boolean(inner));
+    };
+    syncRole();
+    if (typeof MutationObserver === 'function') {
+      const obs = new MutationObserver(syncRole);
+      obs.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['role'] });
+      return () => obs.disconnect();
+    }
+    return undefined;
+  }, [modalId]);
+
+  return (
+    <div
+      ref={shellRef}
+      className="dialog-stack-layer"
+      data-modal-id={modalId}
+      role={hasInnerDialog ? undefined : 'dialog'}
+      aria-modal={hasInnerDialog ? undefined : 'true'}
+      tabIndex={-1}
+    >
+      {children}
+    </div>
+  );
+}
 
 /**
  * DialogStack - Quản lý tập trung toàn bộ modal/dialog trong ứng dụng.
@@ -77,11 +117,12 @@ export default function DialogStack({
 
   return (
     <ErrorBoundary>
-      {activeModals.map((modal) => {
+      {activeModals.map((modal, index) => {
         const modalId = modal.id;
         const Component = MODAL_COMPONENTS[modalId];
         if (!Component) return null;
 
+        const isTop = index === activeModals.length - 1;
         const baseProps = modalProps[modalId] || {};
         const lifecycleOnClose = modal.props?.onClose || baseProps.onClose;
         const handleModalClose = () => {
@@ -99,33 +140,39 @@ export default function DialogStack({
           onClose: handleModalClose,
         };
 
-        // Render từng modal theo ID với fallback Suspense
+        // Render từng modal theo ID với fallback Suspense + focus trap / ARIA dialog shell
         switch (modalId) {
           case MODAL_IDS.HELP:
             return (
-              <Suspense key={modalId} fallback={null}>
-                <HelpModal
-                  {...mergedProps}
-                  onSelectMode={mergedProps.onSelectMode}
-                />
-              </Suspense>
+              <DialogTrapShell key={modalId} modalId={modalId} isTop={isTop}>
+                <Suspense fallback={null}>
+                  <HelpModal
+                    {...mergedProps}
+                    onSelectMode={mergedProps.onSelectMode}
+                  />
+                </Suspense>
+              </DialogTrapShell>
             );
 
           case MODAL_IDS.REMINDER_ONBOARDING:
             return (
-              <Suspense key={modalId} fallback={null}>
-                <Component
-                  {...mergedProps}
-                  onDone={mergedProps.onDone || mergedProps.onClose}
-                />
-              </Suspense>
+              <DialogTrapShell key={modalId} modalId={modalId} isTop={isTop}>
+                <Suspense fallback={null}>
+                  <Component
+                    {...mergedProps}
+                    onDone={mergedProps.onDone || mergedProps.onClose}
+                  />
+                </Suspense>
+              </DialogTrapShell>
             );
 
           default:
             return (
-              <Suspense key={modalId} fallback={null}>
-                <Component {...mergedProps} />
-              </Suspense>
+              <DialogTrapShell key={modalId} modalId={modalId} isTop={isTop}>
+                <Suspense fallback={null}>
+                  <Component {...mergedProps} />
+                </Suspense>
+              </DialogTrapShell>
             );
         }
       })}

@@ -53,10 +53,56 @@ export const LEGACY_KOKORO_CONFIRM_KEYS = [
 ];
 
 export const CRASH_COUNT_KEY = 'quizfast_kokoro_crash_count';
+export const CRASH_META_KEY = 'quizfast_kokoro_crash_meta';
+export const CRASH_COUNT_TTL_MS = 24 * 60 * 60 * 1000; // 24 giờ tự động khôi phục sau crash
+
+function getCurrentAppVersion() {
+  try {
+    if (typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__) {
+      return String(__APP_VERSION__);
+    }
+  } catch (_) {}
+  return 'dev';
+}
+
+export function resetKokoroCrashCount() {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.removeItem(CRASH_COUNT_KEY);
+    localStorage.removeItem(CRASH_META_KEY);
+  } catch (_) {}
+}
 
 export function getKokoroCrashCount() {
   try {
-    return parseInt(localStorage.getItem(CRASH_COUNT_KEY) || '0', 10);
+    if (typeof localStorage === 'undefined') return 0;
+    const rawCount = localStorage.getItem(CRASH_COUNT_KEY);
+    const count = parseInt(rawCount || '0', 10);
+    if (!Number.isFinite(count) || count <= 0) return 0;
+
+    const currentVersion = getCurrentAppVersion();
+    const rawMeta = localStorage.getItem(CRASH_META_KEY);
+    if (rawMeta) {
+      try {
+        const meta = JSON.parse(rawMeta);
+        const expired = !meta || typeof meta.updatedAt !== 'number' || (Date.now() - meta.updatedAt > CRASH_COUNT_TTL_MS);
+        const versionChanged = Boolean(meta?.version && meta.version !== currentVersion);
+        if (expired || versionChanged) {
+          resetKokoroCrashCount();
+          return 0;
+        }
+      } catch (_) {
+        resetKokoroCrashCount();
+        return 0;
+      }
+    } else {
+      // Legacy crash count chưa có metadata -> gắn mốc TTL để tự động reset sau 24h hoặc bản deploy mới
+      try {
+        localStorage.setItem(CRASH_META_KEY, JSON.stringify({ updatedAt: Date.now(), version: currentVersion }));
+      } catch (_) {}
+    }
+
+    return count;
   } catch (_) {
     return 0;
   }
@@ -64,8 +110,10 @@ export function getKokoroCrashCount() {
 
 export function incrementKokoroCrashCount() {
   try {
+    if (typeof localStorage === 'undefined') return 0;
     const cnt = getKokoroCrashCount() + 1;
     localStorage.setItem(CRASH_COUNT_KEY, String(cnt));
+    localStorage.setItem(CRASH_META_KEY, JSON.stringify({ updatedAt: Date.now(), version: getCurrentAppVersion() }));
     return cnt;
   } catch (_) {
     return 0;
@@ -198,7 +246,6 @@ export class KokoroClient {
     this.pendingRequests = new Map();
     this.inFlightPromises = new Map();
     this._reqCounter = 0;
-    this._fallbackInstance = null;
     this._prefetchQueue = [];
     this._prefetchChain = Promise.resolve();
     this._prefetchGen = 0;
@@ -470,22 +517,6 @@ export class KokoroClient {
   }
 
   /**
-   * Fallback in-thread nếu Worker bị chặn
-   */
-  async _getInThreadInstance() {
-    if (this._fallbackInstance) return this._fallbackInstance;
-    const { KokoroTTS } = await import('kokoro-js');
-    this._fallbackInstance = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
-      dtype: 'q4',
-      progress_callback: (p) => {
-        this.progress = p;
-        this._notify();
-      },
-    });
-    return this._fallbackInstance;
-  }
-
-  /**
    * Giải phóng bộ nhớ RAM của model
    */
   unload() {
@@ -507,21 +538,14 @@ export class KokoroClient {
       } catch (_) {}
       this.worker = null;
     }
-    if (this._fallbackInstance) {
-      try {
-        if (typeof this._fallbackInstance.dispose === 'function') {
-          this._fallbackInstance.dispose();
-        }
-      } catch (_) {}
-      this._fallbackInstance = null;
-    }
     this._notify();
   }
 
   /**
    * Tải trước model nếu chưa sẵn sàng
+   * @param {object} [options={}] - { force?: boolean }
    */
-  async loadModel() {
+  async loadModel(options = {}) {
     if (isKokoroAutoDisabled()) {
       this._initFailed = true;
       this.status = 'error';
@@ -546,6 +570,23 @@ export class KokoroClient {
           }
         });
       });
+    }
+
+    const force = Boolean(options && options.force);
+    if (!force && typeof this.canPrefetchLocally === 'function' && !this.canPrefetchLocally()) {
+      // Vẫn cho phép rơi xuống nhánh _ensureWorker() để reject đúng lỗi môi trường/worker khi đã lỗi hoặc thiếu WASM/Worker
+      const blockedByErrorOrEnv =
+        this._initFailed ||
+        this.status === 'error' ||
+        !this.isSupported() ||
+        typeof Worker === 'undefined';
+      if (!blockedByErrorOrEnv) {
+        return false;
+      }
+    }
+
+    if (force) {
+      this._initFailed = false;
     }
 
     // Validate the execution environment before downloading the large model.
@@ -605,7 +646,7 @@ export class KokoroClient {
     try {
       const cached = await isModelCached();
       if (cached) {
-        this.loadModel().catch((err) => {
+        this.loadModel({ force: true }).catch((err) => {
           console.warn('[KokoroClient] Preload if cached failed:', err);
         });
       }
@@ -693,13 +734,17 @@ export class KokoroClient {
         // Kiểm tra IndexedDB xem máy người dùng đã có sẵn file audio này chưa (0ms)
         const cachedBlob = await getLocalAudio(cacheKey);
         if (cachedBlob) {
-          this._emitWordSynthesized({ word: cleanWord, voice: selectedVoice, blob: cachedBlob, cacheKey });
+          this._emitWordSynthesized({ word: cleanWord, voice: selectedVoice, blob: cachedBlob, cacheKey, skipIdbSave: true });
           return cachedBlob;
         }
 
         // Đảm bảo model đã sẵn sàng
         if (this.status !== 'ready') {
-          await this.loadModel();
+          const loaded = await this.loadModel();
+          if (loaded === false) {
+            if (isPrefetch) return null;
+            throw new Error('KOKORO_LOCAL_BLOCKED');
+          }
         }
 
         let blob = null;
@@ -725,7 +770,7 @@ export class KokoroClient {
         if (blob) {
           // Lưu lại vào IndexedDB vĩnh viễn (kèm cơ chế LRU bảo vệ bộ nhớ)
           saveLocalAudio(cacheKey, selectedVoice, cleanWord, blob).catch(() => {});
-          this._emitWordSynthesized({ word: cleanWord, voice: selectedVoice, blob, cacheKey });
+          this._emitWordSynthesized({ word: cleanWord, voice: selectedVoice, blob, cacheKey, skipIdbSave: true });
         }
 
         return blob;
@@ -1087,7 +1132,9 @@ export class KokoroClient {
    */
   async deleteModelCache() {
     this.unload();
+    resetKokoroCrashCount();
     this._initFailed = false;
+    this.error = null;
     this.status = 'idle';
     this.progress = null;
     this.setModelDownloadConfirmed(false);

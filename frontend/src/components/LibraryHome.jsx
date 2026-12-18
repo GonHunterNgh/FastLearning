@@ -20,6 +20,10 @@ export default function LibraryHome({
   onDeleteSet, onRenameSet, onCreateSet, onOpenCreateVocab, onOpenImport,
   onUpdateSet, onOpenNotifications, currentUser,
   isSidebarCollapsed = false,
+  dueCardsCount = 0,
+  weakCardsCount = 0,
+  onStartMicroSprint,
+  onStartWeakWords,
 }) {
   const [isCreating, setIsCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -631,6 +635,30 @@ export default function LibraryHome({
           >
             <span>Tạo thư mục mới</span>
           </button>
+
+          {onStartMicroSprint && dueCardsCount > 0 && (
+            <button
+              type="button"
+              className="btn btn-secondary lib-quick-sprint-btn"
+              onClick={onStartMicroSprint}
+              title="Ôn nhanh 10 từ ưu tiên trong 2 phút"
+            >
+              <span>Ôn nhanh 2 phút</span>
+              <span className="lib-quick-count-badge">{Math.min(10, dueCardsCount)}</span>
+            </button>
+          )}
+
+          {onStartWeakWords && weakCardsCount > 0 && (
+            <button
+              type="button"
+              className="btn btn-secondary lib-quick-weak-btn"
+              onClick={onStartWeakWords}
+              title="Ôn lại các từ bạn quên từ 2 lần trở lên"
+            >
+              <span>Từ hay quên</span>
+              <span className="lib-quick-count-badge is-weak">{weakCardsCount}</span>
+            </button>
+          )}
         </div>
 
         {/* Khung tạo thư mục mới Inline nổi bật với auto-focus và bật bàn phím */}

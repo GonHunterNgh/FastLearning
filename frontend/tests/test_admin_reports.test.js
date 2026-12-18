@@ -68,12 +68,14 @@ test('AdminWorkspace.jsx renders onSwitchToStudentView button, reports tab, filt
   assert.ok(usersSource.includes('minmax(180px, 1fr)'), 'Password form must use minmax(180px, 1fr)');
 });
 
-test('index.css includes responsive styling for reports tab and table scrolling', () => {
-  const cssSource = readCssWithImports('src/index.css');
-  assert.ok(cssSource.includes('.admin-reports-tab'), 'Must define .admin-reports-tab');
-  assert.ok(cssSource.includes('.report-filters-bar'), 'Must define .report-filters-bar');
-  assert.ok(cssSource.includes('.report-summary-grid'), 'Must define .report-summary-grid');
-  assert.ok(cssSource.includes('.admin-leaderboard-grid'), 'Must define .admin-leaderboard-grid');
-  assert.ok(cssSource.includes('-webkit-overflow-scrolling: touch;'), 'Table container must have smooth touch scrolling');
-  assert.ok(cssSource.includes('min-width: 720px;'), 'Custom table must enforce min-width: 720px');
+test('admin.css (lazy-loaded by AdminWorkspace/AdminModal) includes responsive styling for reports tab and table scrolling', () => {
+  const adminCssSource = readOwnedSource('src/components/admin/admin.css');
+  const globalCssSource = readCssWithImports('src/index.css');
+  assert.ok(adminCssSource.includes('.admin-reports-tab'), 'Must define .admin-reports-tab');
+  assert.ok(adminCssSource.includes('.report-filters-bar'), 'Must define .report-filters-bar');
+  assert.ok(adminCssSource.includes('.report-summary-grid'), 'Must define .report-summary-grid');
+  assert.ok(adminCssSource.includes('.admin-leaderboard-grid'), 'Must define .admin-leaderboard-grid');
+  assert.ok(adminCssSource.includes('-webkit-overflow-scrolling: touch;'), 'Table container must have smooth touch scrolling');
+  assert.ok(adminCssSource.includes('min-width: 720px;'), 'Custom table must enforce min-width: 720px');
+  assert.equal(globalCssSource.includes('.admin-reports-tab'), false, 'Global index.css must not eagerly bundle lazy admin.css');
 });

@@ -10,6 +10,28 @@ import { syncUserData } from '../services/auth.js';
 import { assignSetToFolder } from '../services/exportFolderEngine.js';
 import { toast } from '../services/toast.js';
 
+const COMPOSITE_VIRTUAL_SET_IDS = new Set(['__global_due__', '__micro_sprint__', '__weak_words__']);
+
+function isLibraryOwnedCard(card, setObj) {
+  return Boolean(
+    setObj?.isLibrarySet
+    || card?.isLibraryCard
+    || card?.originSetId === '__library__'
+  );
+}
+
+function findDisplayedCard(setObj, cardId, originSetId = null) {
+  const cards = Array.isArray(setObj?.cards) ? setObj.cards : [];
+  if (originSetId != null) {
+    const exact = cards.find(
+      (c) => String(c.id) === String(cardId)
+        && (String(c.originSetId ?? '') === String(originSetId) || String(c.setId ?? '') === String(originSetId))
+    );
+    if (exact) return exact;
+  }
+  return cards.find((c) => String(c.id) === String(cardId)) || null;
+}
+
 export function useCardCrudActions({
   activeSet,
   sets,
@@ -26,60 +48,92 @@ export function useCardCrudActions({
   confirmDialog,
 }) {
   // Update a single card's IPA on-demand
-  const handleUpdateCardIpa = useCallback((cardId, ipa) => {
-    if (!activeSet) return;
-    const targetCard = activeSet.cards?.find((c) => c.id === cardId);
-    const targetSetId = targetCard?.originSetId || activeSet.id;
+  const handleUpdateCardIpa = useCallback((cardId, ipa, originSetId = null) => {
+    if (!activeSet) return false;
+    const targetCard = findDisplayedCard(activeSet, cardId, originSetId);
+    if (isLibraryOwnedCard(targetCard, activeSet)) {
+      toast('Bộ từ hệ thống chỉ đọc — hãy bấm "Tạo bản sao cá nhân" nếu muốn tự chỉnh sửa.', { type: 'info' });
+      return false;
+    }
+    const targetSetId = originSetId || targetCard?.originSetId || targetCard?.setId || activeSet.id;
+    if (!targetSetId || COMPOSITE_VIRTUAL_SET_IDS.has(targetSetId)) return false;
     const updatedSets = sets.map((s) =>
-      s.id === targetSetId
-        ? { ...s, cards: (s.cards || []).map((c) => (c.id === cardId ? { ...c, ipa } : c)) }
+      String(s.id) === String(targetSetId)
+        ? { ...s, cards: (s.cards || []).map((c) => (String(c.id) === String(cardId) ? { ...c, ipa } : c)) }
         : s
     );
     updateSets(updatedSets);
+    return true;
   }, [activeSet, sets, updateSets]);
 
-  const handleToggleStar = useCallback((cardId) => {
-    if (!activeSet) return;
-    const targetCard = activeSet.cards?.find((c) => c.id === cardId);
-    const targetSetId = targetCard?.originSetId || activeSet.id;
+  const handleToggleStar = useCallback((cardId, originSetId = null) => {
+    if (!activeSet) return false;
+    const targetCard = findDisplayedCard(activeSet, cardId, originSetId);
+    if (isLibraryOwnedCard(targetCard, activeSet)) return false;
+    const targetSetId = originSetId || targetCard?.originSetId || targetCard?.setId || activeSet.id;
+    if (!targetSetId || COMPOSITE_VIRTUAL_SET_IDS.has(targetSetId)) return false;
     const updatedSets = sets.map((s) =>
-      s.id === targetSetId
-        ? { ...s, cards: (s.cards || []).map((c) => (c.id === cardId ? { ...c, isStarred: !c.isStarred } : c)) }
+      String(s.id) === String(targetSetId)
+        ? { ...s, cards: (s.cards || []).map((c) => (String(c.id) === String(cardId) ? { ...c, isStarred: !c.isStarred } : c)) }
         : s
     );
     updateSets(updatedSets);
+    return true;
   }, [activeSet, sets, updateSets]);
 
-  const handleDeleteCard = useCallback((cardId) => {
-    if (!activeSet) return;
-    const targetCard = activeSet.cards?.find((c) => c.id === cardId);
-    const targetSetId = targetCard?.originSetId || activeSet.id;
+  const handleDeleteCard = useCallback((cardId, originSetId = null) => {
+    if (!activeSet) return false;
+    const targetCard = findDisplayedCard(activeSet, cardId, originSetId);
+    if (isLibraryOwnedCard(targetCard, activeSet)) {
+      toast('Bộ từ hệ thống chỉ đọc — hãy bấm "Tạo bản sao cá nhân" nếu muốn tự chỉnh sửa.', { type: 'info' });
+      return false;
+    }
+    const targetSetId = originSetId || targetCard?.originSetId || targetCard?.setId || activeSet.id;
+    if (!targetSetId || COMPOSITE_VIRTUAL_SET_IDS.has(targetSetId)) return false;
     const updatedSets = sets.map((s) =>
-      s.id === targetSetId
-        ? { ...s, cards: (s.cards || []).filter((c) => c.id !== cardId) }
+      String(s.id) === String(targetSetId)
+        ? { ...s, cards: (s.cards || []).filter((c) => String(c.id) !== String(cardId)) }
         : s
     );
     updateSets(updatedSets);
+    return true;
   }, [activeSet, sets, updateSets]);
 
   const handleAddCard = useCallback((newCard) => {
-    if (!activeSet || activeSet.id === '__global_due__') return;
-    const updatedCards = [...activeSet.cards, newCard];
+    if (!activeSet) return false;
+    if (activeSet.isLibrarySet) {
+      toast('Bộ từ hệ thống chỉ đọc — hãy bấm "Tạo bản sao cá nhân" nếu muốn tự thêm thẻ.', { type: 'info' });
+      return false;
+    }
+    if (COMPOSITE_VIRTUAL_SET_IDS.has(activeSet.id)) {
+      toast('Không thể thêm thẻ trực tiếp vào bộ ôn tổng hợp. Hãy mở một học phần cá nhân để thêm thẻ.', { type: 'info' });
+      return false;
+    }
+    const updatedCards = [...(activeSet.cards || []), newCard];
     const updatedSets = sets.map((s) =>
-      s.id === activeSet.id ? { ...s, cards: updatedCards } : s
+      String(s.id) === String(activeSet.id) ? { ...s, cards: updatedCards } : s
     );
     updateSets(updatedSets);
+    return true;
   }, [activeSet, sets, updateSets]);
 
   const handleUpdateCard = useCallback((updatedCard) => {
-    if (!activeSet || !updatedCard) return;
-    const targetSetId = updatedCard.originSetId || activeSet.id;
+    if (!activeSet || !updatedCard) return false;
+    const originHint = updatedCard.originSetId || updatedCard.setId || null;
+    const targetCard = findDisplayedCard(activeSet, updatedCard.id, originHint);
+    if (isLibraryOwnedCard(updatedCard, activeSet) || isLibraryOwnedCard(targetCard, activeSet)) {
+      toast('Bộ từ hệ thống chỉ đọc — hãy bấm "Tạo bản sao cá nhân" nếu muốn tự chỉnh sửa.', { type: 'info' });
+      return false;
+    }
+    const targetSetId = originHint || targetCard?.originSetId || targetCard?.setId || activeSet.id;
+    if (!targetSetId || COMPOSITE_VIRTUAL_SET_IDS.has(targetSetId)) return false;
     const updatedSets = sets.map((s) =>
-      s.id === targetSetId
-        ? { ...s, cards: (s.cards || []).map((c) => (c.id === updatedCard.id ? { ...c, ...updatedCard } : c)) }
+      String(s.id) === String(targetSetId)
+        ? { ...s, cards: (s.cards || []).map((c) => (String(c.id) === String(updatedCard.id) ? { ...c, ...updatedCard } : c)) }
         : s
     );
     updateSets(updatedSets);
+    return true;
   }, [activeSet, sets, updateSets]);
 
   const handleUpdateSet = useCallback((updatedSet) => {

@@ -251,8 +251,13 @@ test('daily plan retains all due reviews with zero quota and reuses filtered urg
   assert.equal(plan.remainingNew, 0);
   assert.equal(plan.introducedToday, 1);
   const expected = srsEngine.getSetsWithDueSummary([{ ...sets[0], cards: cards.slice(0, 26) }], planDay);
-  assert.deepEqual(plan.dueSets, expected.dueSets);
-  assert.deepEqual(plan.topDueSet, expected.topDueSet);
+  // Preserve source set totalCards (28) rather than filtered due subset count (26)
+  assert.equal(plan.dueSets[0].totalCards, cards.length);
+  assert.deepEqual(
+    plan.dueSets.map((s) => ({ ...s, totalCards: s.dueCount })),
+    expected.dueSets
+  );
+  assert.deepEqual({ ...plan.topDueSet, totalCards: plan.topDueSet.dueCount }, expected.topDueSet);
   assert.equal(dailyPlan([{ id: 'future-only', cards: [cards[26]] }], planDay).totalDueCards, 0);
 });
 
@@ -298,4 +303,81 @@ test('first answer records firstStudiedDate for known and unknown and preserves 
   const legacy = calculateNextReviewIPU({ stage: 2, lastReviewedDate: planDay, custom: 'legacy' }, false, planDay);
   assert.equal(dailyPlan([{ id: 'a', cards: [{ id: 'legacy', srs: legacy }] }], planDay).introducedToday, 0);
   assert.equal(legacy.custom, 'legacy');
+});
+
+test('P1 SRS fixes: isCardNew aligns with introduced, future preview returns Chưa tới hạn, and UTC dates avoid DST drift', () => {
+  const today = '2026-11-15';
+  const failedStage0 = {
+    id: 'failed0',
+    srs: calculateNextReviewIPU({ stage: 0, dueDate: today, state: 'new' }, false, today),
+  };
+  assert.equal(failedStage0.srs.stage, 0);
+  assert.equal(failedStage0.srs.lapseCount, 1);
+  assert.equal(failedStage0.srs.lastFailedDate, today);
+  assert.equal(srsEngine.isCardNew(failedStage0), false, 'Stage-0 card failed today is introduced, not new');
+  assert.equal(srsEngine.isCardDueForReview(failedStage0, today), true, 'Stage-0 card failed today is due for review');
+
+  const stats = getSRSStats([failedStage0, { id: 'brand-new' }], today);
+  assert.equal(stats.newCount, 1);
+  assert.equal(stats.learningCount, 1);
+  assert.equal(stats.reviewDueCount, 1);
+  assert.equal(stats.newDueCount, 1);
+
+  // Future due card (advanced earlier, not today) must preview 'Chưa tới hạn'
+  const futureCardSrs = { stage: 2, dueDate: '2026-11-20', lastAdvancedDate: '2026-11-14', lastReviewedDate: '2026-11-14' };
+  assert.equal(getIPUIntervalPreview(futureCardSrs, today), 'Chưa tới hạn');
+  assert.equal(getIPUIntervalPreview({ ...futureCardSrs, lastAdvancedDate: today }, today), 'Đã ôn hôm nay');
+
+  // UTC date arithmetic across spring-forward (2026-03-08) and fall-back (2026-11-01)
+  assert.equal(addDays('2026-03-07', 2), '2026-03-09');
+  assert.equal(addDays('2026-10-31', 2), '2026-11-02');
+  assert.equal(srsEngine.parseDate('2026-03-09').getTime() - srsEngine.parseDate('2026-03-07').getTime(), 2 * 24 * 3600 * 1000);
+  assert.equal(srsEngine.parseDate('2026-11-02').getTime() - srsEngine.parseDate('2026-10-31').getTime(), 2 * 24 * 3600 * 1000);
+});
+
+test('Feature 1: lapseCount tracks struggles without stage penalty, getWeakCards sorts by lapses, buildMicroSprintCards prioritizes urgent cards', () => {
+  const today = '2026-11-15';
+  let srs = { stage: 3, dueDate: today, lastAdvancedDate: '2026-11-11', state: 'learning' };
+  srs = calculateNextReviewIPU(srs, false, today);
+  srs = calculateNextReviewIPU(srs, false, today);
+  assert.equal(srs.stage, 3, 'AGENTS 2.14: no stage penalty on unknown');
+  assert.equal(srs.lapseCount, 2);
+  assert.equal(srs.lastFailedDate, today);
+
+  const sets = [
+    {
+      id: 'set-1',
+      title: 'IELTS Core',
+      cards: [
+        { id: 'c-ok', term: 'easy', srs: { stage: 2, dueDate: '2026-11-18', lapseCount: 1 } },
+        { id: 'c-weak-2', term: 'hard', srs: { stage: 1, dueDate: '2026-11-14', lapseCount: 2, lastFailedDate: '2026-11-14' } },
+      ],
+    },
+    {
+      id: 'set-2',
+      title: 'TOEIC Core',
+      cards: [
+        { id: 'c-weak-5', term: 'brutal', srs: { stage: 2, dueDate: '2026-11-10', lapseCount: 5, lastFailedDate: '2026-11-15' } },
+        { id: 'c-weak-3', term: 'tricky', srs: { stage: 1, dueDate: '2026-11-15', lapseCount: 3, lastFailedDate: '2026-11-12' } },
+      ],
+    },
+  ];
+
+  const weak = srsEngine.getWeakCards(sets, 2);
+  assert.deepEqual(weak.map((c) => c.id), ['c-weak-5', 'c-weak-3', 'c-weak-2']);
+  assert.equal(weak[0].originSetId, 'set-2');
+  assert.equal(weak[0].originSetTitle, 'TOEIC Core');
+
+  const sprintPool = [
+    { id: 'new-1', term: 'new1', srs: { stage: 0, dueDate: today, state: 'new' } },
+    { id: 'future-1', term: 'fut1', srs: { stage: 4, dueDate: '2026-11-25', lastReviewedDate: '2026-11-11' } },
+    { id: 'overdue-weak', term: 'ovw', srs: { stage: 1, dueDate: '2026-11-10', lastReviewedDate: '2026-11-09', lapseCount: 4 } },
+    { id: 'overdue-only', term: 'ovo', srs: { stage: 2, dueDate: '2026-11-05', lastReviewedDate: '2026-11-03', lapseCount: 0 } },
+    { id: 'due-today', term: 'dt', srs: { stage: 1, dueDate: today, lastReviewedDate: '2026-11-14', lapseCount: 1 } },
+  ];
+  const sprint = srsEngine.buildMicroSprintCards(sprintPool, 3, today);
+  assert.equal(sprint.length, 3);
+  assert.equal(sprint[0].id, 'overdue-weak', 'Overdue + high lapse card must be #1 in Micro-Sprint');
+  assert.equal(sprint[1].id, 'overdue-only', 'Deeply overdue card must be #2');
+  assert.equal(sprint[2].id, 'due-today', 'Due review with lapse beats brand-new and future cards');
 });

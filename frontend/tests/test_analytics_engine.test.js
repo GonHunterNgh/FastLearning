@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getPersonalAnalytics, recordDailyActivity } from '../src/services/analyticsEngine.js';
+import {
+  getPersonalAnalytics,
+  recordDailyActivity,
+  computeReviewForecast14Days,
+  computeCefrMastery,
+} from '../src/services/analyticsEngine.js';
 
 test('TDD: getPersonalAnalytics handles empty sets gracefully', () => {
   const analytics = getPersonalAnalytics([], null);
@@ -67,4 +72,80 @@ test('N4: recordDailyActivity increments daily count and handles correct/incorre
   assert.ok(typeof history === 'object');
   const history2 = recordDailyActivity(1, { incorrect: true });
   assert.ok(typeof history2 === 'object');
+});
+
+test('Feature 2: 14-day review forecast buckets overdue + upcoming dueDates accurately and excludes unstudied new cards', () => {
+  const today = '2026-11-15';
+  const sets = [
+    {
+      id: 's-forecast',
+      cards: [
+        // Unstudied new card -> excluded from review forecast
+        { id: 'n1', srs: { stage: 0, dueDate: '2026-11-15', state: 'new' } },
+        // Overdue card -> day 0 (with overdueCount)
+        { id: 'r1', srs: { stage: 2, dueDate: '2026-11-12', lastReviewedDate: '2026-11-10' } },
+        // Due today -> day 0
+        { id: 'r2', srs: { stage: 1, dueDate: '2026-11-15', lastReviewedDate: '2026-11-14' } },
+        // Due +2 days
+        { id: 'r3', srs: { stage: 2, dueDate: '2026-11-17', lastReviewedDate: '2026-11-15' } },
+        { id: 'r4', srs: { stage: 3, dueDate: '2026-11-17', lastReviewedDate: '2026-11-13' } },
+        // Due +13 days (last bucket)
+        { id: 'r5', srs: { stage: 4, dueDate: '2026-11-28', lastReviewedDate: '2026-11-14' } },
+        // Due +14 days (outside 14-day window 0..13)
+        { id: 'r6', srs: { stage: 5, dueDate: '2026-11-29', lastReviewedDate: '2026-11-15' } },
+      ],
+    },
+  ];
+
+  const forecast = computeReviewForecast14Days(sets, today);
+  assert.equal(forecast.length, 14);
+  assert.equal(forecast[0].date, '2026-11-15');
+  assert.equal(forecast[0].isToday, true);
+  assert.equal(forecast[0].count, 2);
+  assert.equal(forecast[0].overdueCount, 1);
+  assert.equal(forecast[2].date, '2026-11-17');
+  assert.equal(forecast[2].count, 2);
+  assert.equal(forecast[13].date, '2026-11-28');
+  assert.equal(forecast[13].count, 1);
+
+  const totalScheduled = forecast.reduce((sum, d) => sum + d.count, 0);
+  assert.equal(totalScheduled, 5);
+});
+
+test('Feature 2: CEFR mastery breakdown (A1-C1) and Streak Freeze fields appear in getPersonalAnalytics', () => {
+  const sets = [
+    {
+      id: 's-cefr',
+      cards: [
+        { id: 'a1-1', cefr: 'A1', srs: { stage: 4, lastReviewedDate: '2026-11-10' } },
+        { id: 'a1-2', cefr: 'a1', srs: { stage: 1, lastReviewedDate: '2026-11-14' } },
+        { id: 'b2-1', cefr: 'B2', srs: { stage: 3, lastReviewedDate: '2026-11-12' } },
+        { id: 'b2-2', cefr: 'B2', srs: { stage: 5, lastReviewedDate: '2026-11-01' } },
+        { id: 'c1-1', cefr: 'C1', srs: { stage: 0, state: 'new' } },
+        { id: 'no-cefr', srs: { stage: 3 } },
+      ],
+    },
+  ];
+
+  const cefr = computeCefrMastery(sets);
+  assert.deepEqual(cefr.map((x) => x.level), ['A1', 'A2', 'B1', 'B2', 'C1']);
+  assert.equal(cefr[0].total, 2);
+  assert.equal(cefr[0].mastered, 1);
+  assert.equal(cefr[0].masteryPercent, 50);
+  assert.equal(cefr[3].level, 'B2');
+  assert.equal(cefr[3].mastered, 2);
+  assert.equal(cefr[3].masteryPercent, 100);
+  assert.equal(cefr[4].level, 'C1');
+  assert.equal(cefr[4].newCount, 1);
+  assert.equal(cefr[4].masteryPercent, 0);
+
+  const analytics = getPersonalAnalytics(
+    sets,
+    { currentStreak: 14, bestStreak: 14, freezesAvailable: 2, freezeUsedToday: true, cardsStudiedToday: 6 },
+    '2026-11-15'
+  );
+  assert.equal(analytics.hasCefrData, true);
+  assert.equal(analytics.reviewForecast14Days.length, 14);
+  assert.equal(analytics.freezesAvailable, 2);
+  assert.equal(analytics.freezeUsedToday, true);
 });

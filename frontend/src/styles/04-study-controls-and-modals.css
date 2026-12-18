@@ -231,8 +231,8 @@
 
 /* AI Smart Suggestion Panel (Phase 1) */
 .ai-suggestion-panel {
-  background: linear-gradient(135deg, rgba(66, 85, 255, 0.08), rgba(26, 29, 54, 0.95));
-  border: 1px solid rgba(66, 85, 255, 0.4);
+  background: linear-gradient(135deg, var(--accent-soft), rgba(26, 29, 54, 0.95));
+  border: 1px solid var(--accent-border);
   border-radius: var(--radius-md);
   padding: 14px 16px;
   margin-top: -4px;

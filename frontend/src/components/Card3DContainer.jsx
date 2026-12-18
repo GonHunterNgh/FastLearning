@@ -294,8 +294,20 @@ function Card3DContainer({
     () => (Array.isArray(currentCard?.collocations) ? currentCard.collocations.filter(Boolean).slice(0, 4) : []),
     [currentCard?.collocations]
   );
+  const backWordFamily = useMemo(() => {
+    const raw = Array.isArray(currentCard?.wordFamily)
+      ? currentCard.wordFamily
+      : Array.isArray(currentCard?.word_family)
+        ? currentCard.word_family
+        : [];
+    return raw.filter(Boolean).slice(0, 5);
+  }, [currentCard?.wordFamily, currentCard?.word_family]);
   const hasBackSecondary =
-    meanings.showDetailVi || meanings.showDetailEn || Boolean(effectiveExample) || backCollocations.length > 0;
+    meanings.showDetailVi ||
+    meanings.showDetailEn ||
+    Boolean(effectiveExample) ||
+    backCollocations.length > 0 ||
+    backWordFamily.length > 0;
 
   return (
     <div
@@ -308,7 +320,7 @@ function Card3DContainer({
     >
       <div
         ref={cardInnerRef}
-        key={currentCard?.id || 'empty-card'}
+        key={currentCard?.id ? `${currentCard?.originSetId || ''}:${currentCard.id}` : 'empty-card'}
         className={`flashcard-inner card-enter ${isFlipped ? 'is-flipped' : ''} ${isDragging ? 'is-dragging' : ''} ${swipeDirection ? `swipe-fly-${swipeDirection}` : ''}`}
         style={{
           WebkitTapHighlightColor: 'transparent',
@@ -415,6 +427,24 @@ function Card3DContainer({
                   {backCollocations.map((col, idx) => (
                     <span key={`${col}-${idx}`} className="qf-collocation-chip">
                       {col}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {backWordFamily.length > 0 && (
+              <div
+                className="qf-paper-collocations"
+                data-testid="card-word-family"
+                onClick={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+              >
+                <span className="qf-collocations-label">Họ từ:</span>
+                <div className="qf-collocations-list">
+                  {backWordFamily.map((wf, idx) => (
+                    <span key={`${wf}-${idx}`} className="qf-collocation-chip">
+                      {wf}
                     </span>
                   ))}
                 </div>

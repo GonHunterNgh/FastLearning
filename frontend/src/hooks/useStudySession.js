@@ -13,6 +13,16 @@ import {
 } from '../services/srsEngine.js';
 import { generateOpId, recordLemmaReview, revertLemmaReview } from '../services/libraryStore.js';
 
+export const COMPOSITE_VIRTUAL_SET_IDS = new Set([
+  '__global_due__',
+  '__micro_sprint__',
+  '__weak_words__',
+]);
+
+export function isCompositeVirtualSetId(setId) {
+  return COMPOSITE_VIRTUAL_SET_IDS.has(setId);
+}
+
 /**
  * Helper kiểm tra thẻ có phù hợp với phạm vi học (scope) đang chọn không
  */
@@ -28,11 +38,11 @@ export function matchesStudyScope(card, scope, todayStr = getTodayDateString(), 
     const key = session?.cardKey ? session.cardKey(card) : String(card.id);
     if (session?.weakSessionCardIds && session.weakSessionCardIds.size > 0) {
       return session.weakSessionCardIds.has(key)
-        || (session.setId !== '__global_due__' && session.weakSessionCardIds.has(card.id));
+        || (!isCompositeVirtualSetId(session.setId) && session.weakSessionCardIds.has(card.id));
     }
     if (session?.forgottenIds) {
       return session.forgottenIds.has(key)
-        || (session.setId !== '__global_due__' && session.forgottenIds.has(card.id));
+        || (!isCompositeVirtualSetId(session.setId) && session.forgottenIds.has(card.id));
     }
     return Boolean(card.isWeak);
   }
@@ -122,7 +132,7 @@ export class StudySession {
         ? this.weakSessionCardIds
         : this.forgottenIds;
       const weak = this.allCards.filter(
-        (c) => sourceIds.has(this.cardKey(c)) || (this.setId !== '__global_due__' && sourceIds.has(c.id))
+        (c) => sourceIds.has(this.cardKey(c)) || (!isCompositeVirtualSetId(this.setId) && sourceIds.has(c.id))
       );
       return weak.length > 0 ? weak : [...this.allCards];
     }
@@ -221,7 +231,7 @@ export class StudySession {
   }
 
   migrateLegacyProgress(progress) {
-    if (!progress || this.setId !== '__global_due__') return progress;
+    if (!progress || !isCompositeVirtualSetId(this.setId)) return progress;
     const resolveId = (rawId) => {
       const value = String(rawId ?? '').trim();
       if (!value) return null;
@@ -302,7 +312,7 @@ export class StudySession {
   }
 
   cardKey(card) {
-    return this.setId === '__global_due__'
+    return isCompositeVirtualSetId(this.setId)
       ? JSON.stringify([String(card.originSetId ?? card.setId), String(card.id)])
       : String(card.id);
   }
@@ -317,7 +327,7 @@ export class StudySession {
       if (typeof this.onUpdateLibraryLemma === 'function') {
         this.onUpdateLibraryLemma(card, srs, isKnown);
       } else if (isKnown !== null && card?.lemmaId) {
-        const rawSetId = this.setId !== '__global_due__' ? this.setId : (card.setId || null);
+        const rawSetId = !isCompositeVirtualSetId(this.setId) ? this.setId : (card.setId || null);
         const isTopicSet = Boolean(
           !rawSetId || String(rawSetId).startsWith('lib-topic-') || this.options?.set?.isTopicView
         );
@@ -359,7 +369,7 @@ export class StudySession {
   recordAnswer(isKnown) {
     if (!this.currentCard) return;
     const card = this.currentCard;
-    const stateId = this.setId === '__global_due__' ? this.cardKey(card) : card.id;
+    const stateId = isCompositeVirtualSetId(this.setId) ? this.cardKey(card) : card.id;
 
     // Chặn double-rate trên cùng 1 card instance
     if (this.lastRatedCard === card) return;
@@ -490,7 +500,12 @@ export class StudySession {
 
     if (snapshot.isLibraryCard && snapshot.lemmaId) {
       const restoredSrs = snapshot.hadPreviousSRS ? snapshot.previousSRS : null;
-      const cardStub = { id: snapshot.cardId, lemmaId: snapshot.lemmaId, originSetId: '__library__', isLibraryCard: true };
+      const cardStub = {
+        id: snapshot.cardId,
+        lemmaId: snapshot.lemmaId,
+        originSetId: snapshot.originSetId || '__library__',
+        isLibraryCard: true,
+      };
       const key = this.cardKey(cardStub);
       this.allCards = this.allCards.map((c) => this.cardKey(c) === key ? { ...c, srs: restoredSrs || initCardSRS({ ...c, srs: undefined }, this.todayStr).srs } : c);
       if (typeof this.onUpdateLibraryLemma === 'function') {
@@ -503,8 +518,10 @@ export class StudySession {
           targetClientOpId: snapshot.clientOpId,
         }).catch(() => {});
       }
-    } else if (snapshot.previousSRS) {
-      this.updateSRS({ id: snapshot.cardId, originSetId: snapshot.originSetId }, snapshot.previousSRS);
+    } else {
+      const restoredPersonalSrs =
+        snapshot.previousSRS || initCardSRS({ id: snapshot.cardId }, this.todayStr).srs;
+      this.updateSRS({ id: snapshot.cardId, originSetId: snapshot.originSetId }, restoredPersonalSrs);
     }
 
     if (this.onSaveRecentLearned) {
@@ -566,7 +583,12 @@ export class StudySession {
   }
 
   shuffle() {
-    this.activeQueue = [...this.activeQueue].sort(() => Math.random() - 0.5);
+    const arr = [...this.activeQueue];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    this.activeQueue = arr;
     this.isFlipped = false;
     this.notify();
   }
@@ -609,7 +631,7 @@ export class StudySession {
         .map(c => ({ ...c, ...liveMap.get(this.cardKey(c)), masteryFlags: c.masteryFlags }));
       const queued = new Set(this.activeQueue.map(c => this.cardKey(c)));
       for (const card of eligible) {
-        const stateId = this.setId === '__global_due__' ? this.cardKey(card) : card.id;
+        const stateId = isCompositeVirtualSetId(this.setId) ? this.cardKey(card) : card.id;
         if (!queued.has(this.cardKey(card)) && !this.learnedIds.has(stateId) && !this.learnedIds.has(String(stateId))) {
           this.activeQueue.push(card);
         }
@@ -618,9 +640,10 @@ export class StudySession {
       this.notify();
       return;
     }
-    const cardMap = new Map(liveCards.map((c) => [this.cardKey(c), c]));
+    const normalizedLiveCards = liveCards.map((c) => initCardSRS(c, this.todayStr));
+    const cardMap = new Map(normalizedLiveCards.map((c) => [this.cardKey(c), c]));
     const knownIds = new Set(this.allCards.map((c) => this.cardKey(c)));
-    const newCards = liveCards.filter((c) => !knownIds.has(this.cardKey(c)));
+    const newCards = normalizedLiveCards.filter((c) => !knownIds.has(this.cardKey(c)));
 
     this.activeQueue = this.activeQueue
       .filter((c) => cardMap.has(this.cardKey(c)))
@@ -628,13 +651,12 @@ export class StudySession {
 
     if (newCards.length > 0) {
       const initializedNew = newCards
-        .map((c) => initCardSRS(c, this.todayStr))
         .filter((c) => matchesStudyScope(c, this.scope, this.todayStr, this));
       if (initializedNew.length > 0) {
         this.activeQueue = [...this.activeQueue, ...initializedNew];
       }
     }
-    this.allCards = liveCards.map((c) => initCardSRS(c, this.todayStr));
+    this.allCards = normalizedLiveCards;
     this.totalCards = this.activeQueue.length + this.learnedIds.size;
     this.notify();
   }
@@ -768,32 +790,32 @@ export function useStudySession(arg1, arg2) {
     (options.set?.cards && options.set.cards.length > 0)
   );
 
-  const prevSetIdRef = useRef(currentSetId);
-  const prevScopeRef = useRef(currentScope);
-  const prevOwnerRef = useRef(currentOwner);
-  const prevDateRef = useRef(currentDate);
-  const hasInitializedDeckRef = useRef(hasCards);
-
-  const isNewSet = currentSetId !== prevSetIdRef.current;
-  const isNewScope = currentScope !== prevScopeRef.current;
-  const isFirstCardLoad = !hasInitializedDeckRef.current && hasCards;
+  const prevMeta = sessionRef.current?._initMeta;
+  const isNewSet = !prevMeta || currentSetId !== prevMeta.setId;
+  const isNewScope = !prevMeta || currentScope !== prevMeta.scope;
+  const isNewOwner = !prevMeta || currentOwner !== prevMeta.owner;
+  const isNewDate = !prevMeta || currentDate !== prevMeta.date;
+  const isFirstCardLoad = Boolean(
+    sessionRef.current && !prevMeta?.hadCards && hasCards
+  );
 
   if (
     !sessionRef.current ||
     isNewSet ||
     isNewScope ||
-    currentOwner !== prevOwnerRef.current ||
-    currentDate !== prevDateRef.current ||
+    isNewOwner ||
+    isNewDate ||
     isFirstCardLoad
   ) {
-    if (hasCards) {
-      hasInitializedDeckRef.current = true;
-    }
-    sessionRef.current = new StudySession(options);
-    prevSetIdRef.current = currentSetId;
-    prevScopeRef.current = currentScope;
-    prevOwnerRef.current = currentOwner;
-    prevDateRef.current = currentDate;
+    const nextSession = new StudySession(options);
+    nextSession._initMeta = {
+      setId: currentSetId,
+      scope: currentScope,
+      owner: currentOwner,
+      date: currentDate,
+      hadCards: hasCards,
+    };
+    sessionRef.current = nextSession;
   } else {
     sessionRef.current.options = options;
     sessionRef.current.dailyNewLimit = options.dailyNewLimit ?? 20;
@@ -806,9 +828,11 @@ export function useStudySession(arg1, arg2) {
     sessionRef.current.todayStr = options.todayStr || getTodayDateString();
   }
 
-  // L2: Luôn subscribe reactive theo đúng chu kỳ tạo session (đổi bộ thẻ, đổi scope, load thẻ lần đầu) kèm cleanup
+  // L2: Subscribe directly to the active sessionRef.current instance so React 19 StrictMode
+  // double-renders never drop subscriptions when cards load asynchronously.
+  const activeSession = sessionRef.current;
   useEffect(() => {
-    const session = sessionRef.current;
+    const session = activeSession;
     if (!session) return;
     const unsubscribe = session.subscribe(() => {
       setTick((t) => t + 1);
@@ -816,7 +840,7 @@ export function useStudySession(arg1, arg2) {
     return () => {
       if (typeof unsubscribe === 'function') unsubscribe();
     };
-  }, [currentSetId, currentScope, currentOwner, currentDate, isFirstCardLoad]);
+  }, [activeSession]);
 
   useEffect(() => {
     if (sessionRef.current && (options.cards || options.set?.cards)) {

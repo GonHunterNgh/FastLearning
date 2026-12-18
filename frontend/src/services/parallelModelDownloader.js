@@ -51,7 +51,6 @@ export async function getModelContentLength(modelUrl = DEFAULT_MODEL_URL) {
   try {
     const res = await fetch(modelUrl, {
       method: 'HEAD',
-      headers: { 'User-Agent': 'QuizFast-Downloader' },
       mode: 'cors',
     });
     if (res.ok) {
@@ -108,24 +107,41 @@ export async function downloadModelParallel({
     chunksInfo.push({ index: i, start, end, size: end - start + 1 });
   }
 
-  const chunkBuffers = new Array(chunkCount);
+  const cachedChunkFlags = new Array(chunkCount).fill(false);
+  const fallbackMemoryParts = new Array(chunkCount).fill(null);
   let loadedBytes = 0;
 
   const origin = (typeof location !== 'undefined' && location.origin) || '';
   const getChunkKey = (idx, s, e) => `${origin}/__kokoro_chunk_${idx}_${s}_${e}`;
 
-  // 4. Kiểm tra các chunks đã tải sẵn từ trước (Resumable Download)
+  const readResponseAsBlob = async (res) => {
+    if (res && typeof res.blob === 'function') {
+      return res.blob();
+    }
+    const buf = await res.arrayBuffer();
+    return new Blob([buf], { type: 'application/octet-stream' });
+  };
+
+  // 4. Kiểm tra các chunks đã tải sẵn từ trước (Resumable Download) mà không giữ ArrayBuffer trong RAM
   for (const ch of chunksInfo) {
     const chunkKey = getChunkKey(ch.index, ch.start, ch.end);
     const cachedResponse = await tempCache.match(chunkKey);
     if (cachedResponse) {
       try {
-        const buf = await cachedResponse.arrayBuffer();
-        if (buf.byteLength === ch.size) {
-          chunkBuffers[ch.index] = buf;
-          loadedBytes += buf.byteLength;
+        const headerLen = cachedResponse.headers && typeof cachedResponse.headers.get === 'function'
+          ? parseInt(cachedResponse.headers.get('content-length') || '', 10)
+          : NaN;
+        if (Number.isFinite(headerLen) && headerLen === ch.size) {
+          cachedChunkFlags[ch.index] = true;
+          loadedBytes += headerLen;
         } else {
-          await tempCache.delete(chunkKey);
+          const blob = await readResponseAsBlob(cachedResponse);
+          if (blob.size === ch.size) {
+            cachedChunkFlags[ch.index] = true;
+            loadedBytes += blob.size;
+          } else {
+            await tempCache.delete(chunkKey);
+          }
         }
       } catch (_) {
         await tempCache.delete(chunkKey);
@@ -139,7 +155,25 @@ export async function downloadModelParallel({
   }
 
   // 5. Tải các chunks còn thiếu song song
-  const missingChunks = chunksInfo.filter(ch => !chunkBuffers[ch.index]);
+  const missingChunks = chunksInfo.filter(ch => !cachedChunkFlags[ch.index]);
+
+  const storeChunkPart = async (ch, chunkKey, chunkBlob) => {
+    try {
+      await tempCache.put(
+        chunkKey,
+        new Response(chunkBlob, {
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': String(chunkBlob.size),
+          },
+        })
+      );
+    } catch (_) {
+      // CacheStorage write failed (e.g. quota): retain single part in memory as fallback
+      fallbackMemoryParts[ch.index] = chunkBlob;
+    }
+    cachedChunkFlags[ch.index] = true;
+  };
 
   const fetchChunk = async (ch) => {
     if (signal && signal.aborted) throw new Error('Download aborted');
@@ -163,32 +197,27 @@ export async function downloadModelParallel({
     }
 
     if (response.status === 206) {
-      // Đúng chuẩn Partial Content
-      const buf = await response.arrayBuffer();
-      if (buf.byteLength !== ch.size) {
-        throw new Error(`Chunk ${ch.index} byteLength không khớp (nhận ${buf.byteLength}, cần ${ch.size})`);
+      // Đúng chuẩn Partial Content — đọc thành Blob và đổ ngay xuống CacheStorage để tránh giữ 290MB ArrayBuffer trên JS heap
+      const chunkBlob = await readResponseAsBlob(response);
+      if (chunkBlob.size !== ch.size) {
+        throw new Error(`Chunk ${ch.index} byteLength không khớp (nhận ${chunkBlob.size}, cần ${ch.size})`);
       }
-      chunkBuffers[ch.index] = buf;
-      loadedBytes += buf.byteLength;
+      loadedBytes += chunkBlob.size;
 
       // Lưu ngay vào cache tạm để có thể resume nếu chuyển trang
-      try {
-        await tempCache.put(
-          chunkKey,
-          new Response(buf, { headers: { 'Content-Type': 'application/octet-stream' } })
-        );
-      } catch (_) {}
+      await storeChunkPart(ch, chunkKey, chunkBlob);
 
       if (typeof onProgress === 'function') {
         const pct = Math.min(99, Math.round((loadedBytes / totalBytes) * 100));
         onProgress({ percent: pct, loaded: loadedBytes, total: totalBytes });
       }
-      return buf;
+      return true;
     } else if (response.status === 200 && ch.index === 0 && chunkCount === 1) {
       // Server không hỗ trợ Range nhưng chỉ có 1 chunk
-      const buf = await response.arrayBuffer();
-      chunkBuffers[ch.index] = buf;
-      return buf;
+      const chunkBlob = await readResponseAsBlob(response);
+      loadedBytes += chunkBlob.size;
+      await storeChunkPart(ch, chunkKey, chunkBlob);
+      return true;
     } else {
       throw new Error(`Server không hỗ trợ Range request (mã HTTP: ${response.status})`);
     }
@@ -206,14 +235,31 @@ export async function downloadModelParallel({
   }
   await Promise.all(executing);
 
-  // 6. Ghép các Chunks thành 1 Blob hoàn chỉnh
+  // 6. Ghép các Chunks từ disk-backed Response.blob() thay vì giữ toàn bộ ArrayBuffer trong RAM
+  const blobParts = [];
   for (let i = 0; i < chunkCount; i++) {
-    if (!chunkBuffers[i]) {
+    if (!cachedChunkFlags[i]) {
       throw new Error(`Thiếu chunk ${i} sau khi tải xong`);
+    }
+    if (fallbackMemoryParts[i]) {
+      blobParts.push(fallbackMemoryParts[i]);
+      fallbackMemoryParts[i] = null;
+    } else {
+      const ch = chunksInfo[i];
+      const chunkKey = getChunkKey(ch.index, ch.start, ch.end);
+      const cachedRes = await tempCache.match(chunkKey);
+      if (!cachedRes) {
+        throw new Error(`Thiếu chunk ${i} trong cache tạm`);
+      }
+      const partBlob = await readResponseAsBlob(cachedRes);
+      if (partBlob.size !== ch.size && !(chunkCount === 1 && partBlob.size > 0)) {
+        throw new Error(`Chunk ${i} kích thước không khớp (nhận ${partBlob.size}, cần ${ch.size})`);
+      }
+      blobParts.push(partBlob);
     }
   }
 
-  const fullBlob = new Blob(chunkBuffers, { type: 'application/octet-stream' });
+  const fullBlob = new Blob(blobParts, { type: 'application/octet-stream' });
   const transformersCache = await caches.open(TRANSFORMERS_CACHE);
 
   // 7. Inject vào Cache Storage với key chuẩn Hugging Face

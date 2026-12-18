@@ -48,11 +48,35 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch: network-first cho navigation/HTML, cache-first cho static, KHÔNG BAO GIỜ cache /api/*
+const STATIC_SHELL_FILES = new Set([
+  '/manifest.json',
+  '/favicon.svg',
+  '/apple-touch-icon.png',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/og-cover.png',
+]);
+
+function isImmutableStaticAsset(url) {
+  const pathname = url.pathname || '';
+  if (pathname.startsWith('/assets/')) return true;
+  if (pathname.startsWith('/fonts/')) return true;
+  if (pathname.startsWith('/audio/')) return true;
+  if (pathname.startsWith('/voices/')) return true;
+  if (STATIC_SHELL_FILES.has(pathname)) return true;
+  return false;
+}
+
+// Fetch: chỉ xử lý same-origin; network-first cho navigation/HTML, cache-first nghiêm ngặt cho /assets/ & static bất biến, KHÔNG BAO GIỜ cache /api/* hay 3rd-party
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
   if (event.request.method !== 'GET') {
+    return;
+  }
+
+  // Tuyệt đối không can thiệp hay cache tài nguyên cross-origin (Google GSI, Wiktionary, HuggingFace...)
+  if (self.location && url.origin !== self.location.origin) {
     return;
   }
 
@@ -81,18 +105,31 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static asset: cache-first (hash trong tên file nên an toàn)
+  // Chỉ áp dụng cache-first cho hashed /assets/ và file tĩnh bất biến cùng origin; không can thiệp route động
+  if (!isImmutableStaticAsset(url)) {
+    return;
+  }
+
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {
         return cachedResponse;
       }
-      return caches.match(url.pathname).then((pathCached) => {
-        if (pathCached) {
-          return pathCached;
+      // Chỉ cho phép khớp precache pathname khi không có query string và thuộc STATIC_SHELL_FILES
+      const shellMatchPromise = (!url.search && STATIC_SHELL_FILES.has(url.pathname))
+        ? caches.match(url.pathname)
+        : Promise.resolve(null);
+
+      return shellMatchPromise.then((shellCached) => {
+        if (shellCached) {
+          return shellCached;
         }
         return fetch(event.request).then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
+          if (
+            networkResponse &&
+            networkResponse.status === 200 &&
+            (!networkResponse.type || networkResponse.type === 'basic')
+          ) {
             const responseToCache = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => {
               cache.put(event.request, responseToCache);

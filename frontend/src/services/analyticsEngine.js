@@ -1,7 +1,8 @@
-import { formatDate, getTodayDateString, parseDate, addDays } from './srsEngine.js';
+import { getTodayDateString, parseDate, addDays, isCardNew } from './srsEngine.js';
 import { syncStudyActivity } from './api.js';
 
 const ACTIVITY_STORAGE_KEY = 'quizfast_daily_activity_v1';
+const CEFR_ORDER = ['A1', 'A2', 'B1', 'B2', 'C1'];
 
 /**
  * Ghi nhận số lượng thẻ học vào ngày hôm nay để vẽ Heatmap chính xác
@@ -31,7 +32,7 @@ export function recordDailyActivity(cardsCount = 1, options = {}) {
     } catch {}
 
     return history;
-  } catch (e) {
+  } catch {
     return {};
   }
 }
@@ -41,19 +42,115 @@ export function recordDailyActivity(cardsCount = 1, options = {}) {
  */
 function getDailyActivityHistory() {
   try {
-    const raw = localStorage.getItem(ACTIVITY_STORAGE_KEY);
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(ACTIVITY_STORAGE_KEY) : null;
     return raw ? JSON.parse(raw) : {};
-  } catch (e) {
+  } catch {
     return {};
   }
 }
 
 /**
+ * Dự báo số từ đến hạn ôn tập trong 14 ngày tới (từ hôm nay -> +13 ngày).
+ * Các thẻ đã học quá hạn (dueDate < todayStr) được gộp vào cột Hôm nay (kèm overdueCount).
+ */
+export function computeReviewForecast14Days(sets = [], todayStr = getTodayDateString()) {
+  const validSets = Array.isArray(sets) ? sets : [];
+  const days = [];
+  const byDate = new Map();
+
+  for (let offset = 0; offset < 14; offset++) {
+    const dateStr = addDays(todayStr, offset);
+    const d = parseDate(dateStr);
+    const dayOfMonth = d.getUTCDate();
+    const month = d.getUTCMonth() + 1;
+    const entry = {
+      date: dateStr,
+      offset,
+      dayOfMonth,
+      month,
+      label: `${String(dayOfMonth).padStart(2, '0')}/${String(month).padStart(2, '0')}`,
+      isToday: offset === 0,
+      count: 0,
+      overdueCount: 0,
+    };
+    days.push(entry);
+    byDate.set(dateStr, entry);
+  }
+
+  for (const s of validSets) {
+    if (!s || !Array.isArray(s.cards)) continue;
+    for (const card of s.cards) {
+      if (!card || !card.srs || isCardNew(card)) continue;
+      const dueDate = card.srs.dueDate;
+      if (!dueDate || typeof dueDate !== 'string') continue;
+
+      if (dueDate <= todayStr) {
+        days[0].count += 1;
+        if (dueDate < todayStr) {
+          days[0].overdueCount += 1;
+        }
+      } else if (byDate.has(dueDate)) {
+        byDate.get(dueDate).count += 1;
+      }
+    }
+  }
+
+  return days;
+}
+
+/**
+ * Thống kê tỷ lệ thành thạo theo chuẩn CEFR (A1–C1, tự thêm C2 nếu có thẻ C2).
+ */
+export function computeCefrMastery(sets = []) {
+  const validSets = Array.isArray(sets) ? sets : [];
+  const buckets = new Map(
+    CEFR_ORDER.map((level) => [
+      level,
+      { level, total: 0, mastered: 0, learning: 0, newCount: 0, masteryPercent: 0 },
+    ])
+  );
+  const c2Bucket = { level: 'C2', total: 0, mastered: 0, learning: 0, newCount: 0, masteryPercent: 0 };
+
+  for (const s of validSets) {
+    if (!s || !Array.isArray(s.cards)) continue;
+    for (const card of s.cards) {
+      if (!card) continue;
+      const rawCefr = String(card.cefr || '').trim().toUpperCase();
+      if (!rawCefr) continue;
+      const target = buckets.get(rawCefr) || (rawCefr === 'C2' ? c2Bucket : null);
+      if (!target) continue;
+
+      const stage = Number(card?.srs?.stage) || 0;
+      target.total += 1;
+      if (stage >= 3) {
+        target.mastered += 1;
+      } else if (stage === 1 || stage === 2 || !isCardNew(card)) {
+        target.learning += 1;
+      } else {
+        target.newCount += 1;
+      }
+    }
+  }
+
+  const result = [...buckets.values()];
+  if (c2Bucket.total > 0) {
+    result.push(c2Bucket);
+  }
+
+  for (const item of result) {
+    item.masteryPercent = item.total > 0 ? Math.round((item.mastered / item.total) * 100) : 0;
+  }
+
+  return result;
+}
+
+/**
  * Tính toán số liệu phân tích cá nhân cho học viên
  * @param {Array} sets - Danh sách học phần của người dùng
- * @param {Object} streakData - Dữ liệu streak { currentStreak, cardsStudiedToday, ... }
+ * @param {Object} streakData - Dữ liệu streak { currentStreak, cardsStudiedToday, freezesAvailable, ... }
+ * @param {string} todayStrOverride - Optional YYYY-MM-DD for deterministic tests
  */
-export function getPersonalAnalytics(sets = [], streakData = null) {
+export function getPersonalAnalytics(sets = [], streakData = null, todayStrOverride = null) {
   const validSets = Array.isArray(sets) ? sets : [];
 
   let totalCards = 0;
@@ -117,17 +214,15 @@ export function getPersonalAnalytics(sets = [], streakData = null) {
   // Tỷ lệ ghi nhớ / thành thạo (% Mastery)
   const masteryPercentage = totalCards > 0 ? Math.round((masteredCount / totalCards) * 100) : 0;
 
-  // Lấy lịch sử 30 ngày gần nhất (neo theo ngày GMT+7)
+  // Lấy lịch sử 30 ngày gần nhất (neo theo ngày GMT+7, UTC arithmetic tránh lệch DST)
   const storedHistory = getDailyActivityHistory();
-  const todayStr = getTodayDateString();
-  const today = parseDate(todayStr);
+  const todayStr = todayStrOverride || getTodayDateString();
 
   const activityLast30Days = [];
 
   for (let i = 29; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - i);
-    const dateStr = formatDate(d);
+    const dateStr = addDays(todayStr, -i);
+    const d = parseDate(dateStr);
 
     // Lấy số lớn hơn giữa lịch sử append-only (recordDailyActivity) và số suy từ
     // lastReviewedDate của thẻ: nguồn suy diễn chỉ tính mỗi thẻ ở lần ôn gần nhất
@@ -148,13 +243,17 @@ export function getPersonalAnalytics(sets = [], streakData = null) {
 
     activityLast30Days.push({
       date: dateStr,
-      dayOfMonth: d.getDate(),
-      month: d.getMonth() + 1,
+      dayOfMonth: d.getUTCDate(),
+      month: d.getUTCMonth() + 1,
       count,
       level,
       isToday: dateStr === todayStr,
     });
   }
+
+  const reviewForecast14Days = computeReviewForecast14Days(validSets, todayStr);
+  const cefrMastery = computeCefrMastery(validSets);
+  const hasCefrData = cefrMastery.some((item) => item.total > 0);
 
   return {
     totalCards,
@@ -164,7 +263,12 @@ export function getPersonalAnalytics(sets = [], streakData = null) {
     masteryPercentage,
     ipuDistribution,
     activityLast30Days,
+    reviewForecast14Days,
+    cefrMastery,
+    hasCefrData,
     streak: streakData?.currentStreak || 0,
-    bestStreak: streakData?.bestStreak || 0,
+    bestStreak: streakData?.bestStreak ?? streakData?.longestStreak ?? 0,
+    freezesAvailable: Number(streakData?.freezesAvailable) || 0,
+    freezeUsedToday: Boolean(streakData?.freezeUsedToday),
   };
 }

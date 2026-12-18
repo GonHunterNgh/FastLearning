@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import confetti from 'canvas-confetti';
 import {
   HelpCircle,
   CheckCircle2,
@@ -15,8 +14,14 @@ import {
   FileQuestion,
   ChevronRight,
 } from 'lucide-react';
-import { generateQuiz, checkAnswer, evaluateQuizResults, explainWrongAnswer } from '../services/quizEngine';
-import { playAudio, fetchBatchPhonetics } from '../services/api';
+import {
+  generateQuiz,
+  checkAnswer,
+  evaluateQuizResults,
+  explainWrongAnswer,
+  getAvailableQuizTypes,
+} from '../services/quizEngine';
+import { playAudio, stopAudio, fetchBatchPhonetics } from '../services/api';
 import { getTargetSpellingWord, diffSpelling } from '../services/spellingEngine';
 import { cleanTextForTTS, parseCardTerm, parseDefinitionContent, sanitizeDisplayIpa } from '../services/termParser';
 import { audioPrefetchManager } from '../services/audioPrefetchManager';
@@ -55,6 +60,17 @@ export default function QuizMode({
   }, [selectedDeckSource, recentLearnedCards, sets, set]);
 
   const effectiveCards = effectiveDeck?.cards || [];
+  const availableQuizTypes = useMemo(() => getAvailableQuizTypes(effectiveCards), [effectiveCards]);
+  const [activeTypeFilter, setActiveTypeFilter] = useState('mixed'); // 'mixed' | 'multiple_choice' | 'true_false' | 'fill_blank' | 'collocation_cloze' | 'word_family'
+
+  useEffect(() => {
+    if (
+      (activeTypeFilter === 'collocation_cloze' && !availableQuizTypes.hasCollocationCloze) ||
+      (activeTypeFilter === 'word_family' && !availableQuizTypes.hasWordFamily)
+    ) {
+      setActiveTypeFilter('mixed');
+    }
+  }, [activeTypeFilter, availableQuizTypes.hasCollocationCloze, availableQuizTypes.hasWordFamily]);
 
   // Trạng thái bài thi
   const [questions, setQuestions] = useState([]);
@@ -84,9 +100,18 @@ export default function QuizMode({
       return;
     }
     const count = Math.min(questionCountChoice, Math.max(effectiveCards.length, 5));
+    const mixedTypes = ['multiple_choice', 'true_false', 'fill_blank'];
+    if (availableQuizTypes.hasCollocationCloze) mixedTypes.push('collocation_cloze');
+    if (availableQuizTypes.hasWordFamily) mixedTypes.push('word_family');
+
+    const includeTypes =
+      activeTypeFilter === 'mixed'
+        ? mixedTypes
+        : [activeTypeFilter];
+
     const generated = generateQuiz(effectiveCards, {
       count,
-      includeTypes: ['multiple_choice', 'true_false', 'fill_blank'],
+      includeTypes,
     });
 
     setQuestions(generated);
@@ -97,9 +122,9 @@ export default function QuizMode({
     setIsFinished(false);
     setQuizResults(null);
     advancedForQuestionRef.current = null;
-  }, [effectiveCards, questionCountChoice]);
+  }, [effectiveCards, questionCountChoice, activeTypeFilter, availableQuizTypes]);
 
-  const deckKey = `${effectiveDeck?.id || 'none'}-${effectiveCards.length}-${questionCountChoice}-${selectedDeckSource}`;
+  const deckKey = `${effectiveDeck?.id || 'none'}-${effectiveCards.length}-${questionCountChoice}-${selectedDeckSource}-${activeTypeFilter}`;
   const prevDeckKeyRef = useRef('');
 
   useEffect(() => {
@@ -123,6 +148,7 @@ export default function QuizMode({
         clearTimeout(advanceTimerRef.current);
         advanceTimerRef.current = null;
       }
+      stopAudio();
     };
   }, []);
 
@@ -260,14 +286,16 @@ export default function QuizMode({
 
       // Bắn pháo hoa confetti nếu đạt >= 60%
       if (evaluated.percentage >= 60) {
-        try {
-          confetti({
-            particleCount: 80,
-            spread: 80,
-            ticks: 60,
-            origin: { y: 0.55 },
-          });
-        } catch (e) {}
+        import('canvas-confetti')
+          .then(({ default: confetti }) => {
+            confetti({
+              particleCount: 80,
+              spread: 80,
+              ticks: 60,
+              origin: { y: 0.55 },
+            });
+          })
+          .catch(() => {});
       }
     }
   };
@@ -459,6 +487,10 @@ export default function QuizMode({
                             ? 'Trắc nghiệm'
                             : q.type === 'true_false'
                             ? 'Đúng / Sai'
+                            : q.type === 'collocation_cloze'
+                            ? 'Cụm từ'
+                            : q.type === 'word_family'
+                            ? 'Họ từ'
                             : 'Điền từ'}
                         </span>
                       </div>
@@ -466,6 +498,12 @@ export default function QuizMode({
                       <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 6 }}>
                         {q.subPrompt}
                       </div>
+
+                      {(q.type === 'collocation_cloze' || q.type === 'word_family') && wrongInfo.tfNote && (
+                        <div style={{ fontSize: 13, color: 'var(--accent-blue)', fontWeight: 600, marginBottom: 6 }}>
+                          👉 {wrongInfo.tfNote}
+                        </div>
+                      )}
 
                       {q.type === 'true_false' && q.displayedDefinition && (
                         <div style={{ fontSize: 13, color: 'var(--accent-blue)', fontWeight: 600, marginBottom: 6 }}>
@@ -568,6 +606,54 @@ export default function QuizMode({
         </select>
       </div>
 
+      {/* Optional Quiz Type Filter Chips (shows Collocation Cloze & Word Family when available) */}
+      {(availableQuizTypes.hasCollocationCloze || availableQuizTypes.hasWordFamily) && (
+        <div
+          className="quiz-type-filter-row"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 6,
+            marginBottom: 14,
+            alignItems: 'center',
+          }}
+        >
+          {[
+            { id: 'mixed', label: 'Hỗn hợp' },
+            { id: 'multiple_choice', label: 'Trắc nghiệm' },
+            { id: 'fill_blank', label: 'Điền câu' },
+            ...(availableQuizTypes.hasCollocationCloze
+              ? [{ id: 'collocation_cloze', label: `Cụm từ (${availableQuizTypes.collocationCount})` }]
+              : []),
+            ...(availableQuizTypes.hasWordFamily
+              ? [{ id: 'word_family', label: `Họ từ (${availableQuizTypes.wordFamilyCount})` }]
+              : []),
+          ].map((chip) => {
+            const isActive = activeTypeFilter === chip.id;
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setActiveTypeFilter(chip.id)}
+                style={{
+                  padding: '5px 11px',
+                  borderRadius: 999,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  border: isActive ? '1px solid var(--accent-blue)' : '1px solid var(--border-color)',
+                  background: isActive ? 'var(--accent-blue)' : 'var(--bg-card)',
+                  color: isActive ? '#ffffff' : 'var(--text-secondary)',
+                }}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Progress Bar Gradient */}
       <div className="test-progress-bar-container" style={{ margin: '8px 0 24px 0' }}>
         <div
@@ -628,7 +714,9 @@ export default function QuizMode({
                 {currentQuestion.prompt}
               </div>
 
-              {questionIpa && (currentQuestion.type !== 'fill_blank' || answerState === 'checked') && (
+              {questionIpa &&
+                ((currentQuestion.type !== 'fill_blank' && currentQuestion.type !== 'collocation_cloze') ||
+                  answerState === 'checked') && (
                 <div
                   className="quiz-prompt-ipa"
                   style={{
@@ -646,6 +734,30 @@ export default function QuizMode({
               {currentQuestion.type === 'true_false' && (
                 <div style={{ marginTop: 10, fontSize: 16, color: 'var(--accent-blue)', fontWeight: 600 }}>
                   👉 {currentQuestion.displayedDefinition}
+                </div>
+              )}
+
+              {currentQuestion.type === 'word_family' && currentQuestion.targetPosLabel && (
+                <div style={{ marginTop: 8 }}>
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      padding: '3px 10px',
+                      borderRadius: 999,
+                      background: 'var(--accent-blue-light)',
+                      color: 'var(--accent-interactive-text, var(--accent-blue))',
+                    }}
+                  >
+                    Cần tìm: {currentQuestion.targetPosLabel}
+                  </span>
+                </div>
+              )}
+
+              {currentQuestion.type === 'collocation_cloze' && answerState === 'checked' && currentQuestion.collocation && (
+                <div style={{ marginTop: 8, fontSize: 14, color: 'var(--accent-green, #23c289)', fontWeight: 600 }}>
+                  ✓ Cụm từ đầy đủ: &ldquo;{currentQuestion.collocation}&rdquo;
                 </div>
               )}
 

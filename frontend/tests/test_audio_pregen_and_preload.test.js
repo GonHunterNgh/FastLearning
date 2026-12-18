@@ -55,8 +55,11 @@ test('P2 (Behavioral): kokoroClient handles idle_unloaded and worker.onerror', a
   const { kokoroClient } = await import('../src/services/kokoroClient.js');
   const origStatus = kokoroClient.status;
   const origWorker = kokoroClient.worker;
+  const origInitFailed = kokoroClient._initFailed;
+  const origError = kokoroClient.error;
   const origWindow = globalThis.window;
   const origWorkerGlobal = globalThis.Worker;
+  const origLocalStorage = globalThis.localStorage;
 
   try {
     // 1. Kiểm tra _handleWorkerMessage với sự kiện 'idle_unloaded'
@@ -100,8 +103,11 @@ test('P2 (Behavioral): kokoroClient handles idle_unloaded and worker.onerror', a
   } finally {
     globalThis.window = origWindow;
     globalThis.Worker = origWorkerGlobal;
+    globalThis.localStorage = origLocalStorage;
     kokoroClient.status = origStatus;
     kokoroClient.worker = origWorker;
+    kokoroClient._initFailed = origInitFailed;
+    kokoroClient.error = origError;
   }
 });
 
