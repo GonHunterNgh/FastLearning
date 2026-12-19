@@ -96,6 +96,7 @@ export default function ShadowingMode({
   const [sessionScores, setSessionScores] = useState([]);
   const [isFinished, setIsFinished] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
+  const [isVadActive, setIsVadActive] = useState(false);
   const [vadSpeechDetected, setVadSpeechDetected] = useState(false);
   const [userRecording, setUserRecording] = useState(null);
   const [isPlayingUserVoice, setIsPlayingUserVoice] = useState(false);
@@ -108,7 +109,8 @@ export default function ShadowingMode({
   const userAudioRef = useRef(null);
   const userRecordingUrlRef = useRef('');
   const assessAbortRef = useRef(null);
-  const recordedDurationRef = useRef(0);
+  const finalizedRecordingRef = useRef(null);
+  const attemptIdRef = useRef(0);
   const recordedCardIdsRef = useRef(new Set());
   const speechSupported = useMemo(() => isSpeechRecognitionSupported(), []);
   const recorderSupported = useMemo(() => isAudioRecorderSupported(), []);
@@ -150,8 +152,8 @@ export default function ShadowingMode({
       revokeRecordingUrl(userRecordingUrlRef.current);
       userRecordingUrlRef.current = '';
     }
+    finalizedRecordingRef.current = null;
     setUserRecording(null);
-    recordedDurationRef.current = 0;
   }, [stopUserPlayback]);
 
   const cancelAssessment = useCallback(() => {
@@ -165,21 +167,28 @@ export default function ShadowingMode({
   }, []);
 
   const stopVadRecorder = useCallback((cancelOnly = false) => {
+    let stopResult = null;
     if (vadRecorderRef.current) {
       try {
         if (cancelOnly) {
           vadRecorderRef.current.cancel();
         } else {
-          vadRecorderRef.current.stop();
+          stopResult = vadRecorderRef.current.stop();
         }
       } catch {}
     }
     setMicLevel(0);
+    setIsVadActive(false);
     setVadSpeechDetected(false);
+    return stopResult;
   }, []);
 
   const stopRecognition = useCallback((options = {}) => {
     const cancelVad = Boolean(options?.cancelVad);
+    const preserveVadStopping = Boolean(options?.preserveVadStopping);
+    if (cancelVad) {
+      attemptIdRef.current += 1;
+    }
     if (recognitionRef.current) {
       try {
         recognitionRef.current.onresult = null;
@@ -190,7 +199,14 @@ export default function ShadowingMode({
       } catch {}
       recognitionRef.current = null;
     }
-    stopVadRecorder(cancelVad);
+    const vadState = vadRecorderRef.current?.getState?.();
+    if (preserveVadStopping && (vadState === 'stopping' || vadState === 'stopped')) {
+      setMicLevel(0);
+      setIsVadActive(false);
+      setVadSpeechDetected(false);
+    } else {
+      stopVadRecorder(cancelVad);
+    }
     setIsListening(false);
   }, [stopVadRecorder]);
 
@@ -253,7 +269,13 @@ export default function ShadowingMode({
     const clean = cleanTextForTTS(rawText);
     if (!clean) return;
     stopUserPlayback();
-    stopRecognition({ cancelVad: true });
+    const vadState = vadRecorderRef.current?.getState?.();
+    if (vadState === 'stopping' || vadState === 'stopped') {
+      // Preserve in-flight onstop flush so replay Blob is not discarded
+      stopRecognition({ cancelVad: false, preserveVadStopping: true });
+    } else {
+      stopRecognition({ cancelVad: true });
+    }
     setIsPlayingAudio(true);
     try {
       await playAudio(clean);
@@ -283,21 +305,21 @@ export default function ShadowingMode({
       userAudioRef.current = audio;
       setIsPlayingUserVoice(true);
       audio.onended = () => {
-        if (userAudioRef.current === audio) {
-          userAudioRef.current = null;
-        }
+        if (userAudioRef.current !== audio) return;
+        userAudioRef.current = null;
         setIsPlayingUserVoice(false);
       };
       audio.onerror = () => {
-        if (userAudioRef.current === audio) {
-          userAudioRef.current = null;
-        }
+        if (userAudioRef.current !== audio) return;
+        userAudioRef.current = null;
         setIsPlayingUserVoice(false);
         toast('Không thể phát lại bản ghi âm vừa rồi.', { type: 'error', key: 'vad-play' });
       };
       const maybePromise = audio.play();
       if (maybePromise && typeof maybePromise.catch === 'function') {
         maybePromise.catch(() => {
+          if (userAudioRef.current !== audio) return;
+          userAudioRef.current = null;
           setIsPlayingUserVoice(false);
         });
       }
@@ -306,8 +328,14 @@ export default function ShadowingMode({
     }
   }, [userRecording?.url, isPlayingUserVoice, stopRecognition, stopUserPlayback]);
 
-  const runPhonemeAssessment = useCallback(async (expectedText, spokenTranscript, durationMs = 0) => {
+  const runPhonemeAssessment = useCallback(async (expectedText, spokenTranscript, options = {}) => {
     if (!expectedText || !spokenTranscript || !String(spokenTranscript).trim()) return;
+    const rawDuration = options && typeof options === 'object' ? options.durationMs : options;
+    const audioBlob = options && typeof options === 'object' ? (options.audioBlob || null) : null;
+    const durationMs = rawDuration != null && Number.isFinite(Number(rawDuration)) && Number(rawDuration) > 0
+      ? Number(rawDuration)
+      : null;
+
     cancelAssessment();
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     assessAbortRef.current = controller;
@@ -319,6 +347,7 @@ export default function ShadowingMode({
         spokenTranscript,
         accent: normalizeAccentCode(speechLang),
         durationMs,
+        audioBlob,
         signal: controller?.signal || null,
       });
       if (controller?.signal?.aborted) return;
@@ -329,6 +358,8 @@ export default function ShadowingMode({
       } else {
         setSelectedWordIdx(null);
       }
+    } catch {
+      // Ignore abort errors when user cancels or restarts an attempt
     } finally {
       if (assessAbortRef.current === controller) {
         assessAbortRef.current = null;
@@ -336,6 +367,46 @@ export default function ShadowingMode({
       }
     }
   }, [cancelAssessment, speechLang]);
+
+  const finalizeVadAndAssess = useCallback(async (expectedText, spokenTranscript, attemptId) => {
+    let finalized = finalizedRecordingRef.current;
+    const vad = vadRecorderRef.current;
+    if (vad) {
+      const vadState = vad.getState?.();
+      if (vadState === 'starting' || vadState === 'recording' || vadState === 'stopping') {
+        const stopPromise = stopVadRecorder(false);
+        if (stopPromise && typeof stopPromise.then === 'function') {
+          let timeoutId = null;
+          try {
+            const settled = await Promise.race([
+              stopPromise,
+              new Promise((resolve) => {
+                timeoutId = setTimeout(() => resolve(undefined), 600);
+              }),
+            ]);
+            if (settled !== undefined) {
+              finalized = settled;
+            } else if (attemptIdRef.current === attemptId) {
+              finalized = finalizedRecordingRef.current;
+            }
+          } catch {
+            finalized = finalizedRecordingRef.current;
+          } finally {
+            if (timeoutId !== null) clearTimeout(timeoutId);
+          }
+        }
+      } else {
+        setMicLevel(0);
+        setIsVadActive(false);
+        setVadSpeechDetected(false);
+      }
+    }
+
+    if (attemptIdRef.current !== attemptId) return;
+    const durationMs = finalized?.durationMs > 0 ? finalized.durationMs : null;
+    const audioBlob = finalized?.blob || null;
+    await runPhonemeAssessment(expectedText, spokenTranscript, { durationMs, audioBlob });
+  }, [stopVadRecorder, runPhonemeAssessment]);
 
   const recordCardProgress = useCallback((card, accuracy, passed) => {
     if (!card) return;
@@ -372,6 +443,9 @@ export default function ShadowingMode({
     setSelectedWordIdx(null);
 
     try {
+      const currentAttemptId = attemptIdRef.current + 1;
+      attemptIdRef.current = currentAttemptId;
+      finalizedRecordingRef.current = null;
       const recognition = new SpeechCtor();
       recognition.lang = speechLang;
       recognition.interimResults = true;
@@ -393,26 +467,44 @@ export default function ShadowingMode({
           silenceMs: 1800,
           maxDurationMs: 20000,
           speechThreshold: 10,
-          onLevel: (lvl) => setMicLevel(lvl),
-          onSpeechStart: () => setVadSpeechDetected(true),
+          onStart: () => {
+            if (attemptIdRef.current !== currentAttemptId) return;
+            setIsVadActive(true);
+          },
+          onLevel: (lvl) => {
+            if (attemptIdRef.current !== currentAttemptId) return;
+            setMicLevel(lvl);
+          },
+          onSpeechStart: () => {
+            if (attemptIdRef.current !== currentAttemptId) return;
+            setVadSpeechDetected(true);
+          },
           onSilenceStop: () => {
+            if (attemptIdRef.current !== currentAttemptId) return;
             try {
               recognitionRef.current?.stop?.();
             } catch {}
           },
           onComplete: (recording) => {
+            if (attemptIdRef.current !== currentAttemptId) {
+              if (recording?.url) revokeRecordingUrl(recording.url);
+              return;
+            }
             if (userRecordingUrlRef.current && userRecordingUrlRef.current !== recording.url) {
               revokeRecordingUrl(userRecordingUrlRef.current);
             }
             userRecordingUrlRef.current = recording.url;
-            recordedDurationRef.current = recording.durationMs || 0;
+            finalizedRecordingRef.current = recording;
             setUserRecording(recording);
             setMicLevel(0);
+            setIsVadActive(false);
             setVadSpeechDetected(false);
           },
           onError: () => {
+            if (attemptIdRef.current !== currentAttemptId) return;
             // Degrade gracefully: SpeechRecognition still grades even if MediaRecorder fails
             setMicLevel(0);
+            setIsVadActive(false);
             setVadSpeechDetected(false);
           },
         });
@@ -444,8 +536,7 @@ export default function ShadowingMode({
           const result = evaluateShadowing(prompt.targetText, finalText.trim());
           setEvaluation(result);
           recordCardProgress(currentCard, result.accuracy, result.passed);
-          runPhonemeAssessment(prompt.targetText, finalText.trim(), recordedDurationRef.current);
-          stopVadRecorder(false);
+          finalizeVadAndAssess(prompt.targetText, finalText.trim(), currentAttemptId);
         }
       };
 
@@ -469,7 +560,6 @@ export default function ShadowingMode({
       recognition.onend = () => {
         setIsListening(false);
         recognitionRef.current = null;
-        stopVadRecorder(false);
         if (latestTranscript.trim()) {
           setEvaluation((prev) => {
             if (prev) return prev;
@@ -479,8 +569,12 @@ export default function ShadowingMode({
           });
           if (!assessedFinal) {
             assessedFinal = true;
-            runPhonemeAssessment(prompt.targetText, latestTranscript.trim(), recordedDurationRef.current);
+            finalizeVadAndAssess(prompt.targetText, latestTranscript.trim(), currentAttemptId);
+          } else {
+            stopVadRecorder(false);
           }
+        } else {
+          stopVadRecorder(false);
         }
       };
 
@@ -503,7 +597,7 @@ export default function ShadowingMode({
     stopRecognition,
     stopVadRecorder,
     recordCardProgress,
-    runPhonemeAssessment,
+    finalizeVadAndAssess,
   ]);
 
   const handleToggleMic = useCallback(() => {
@@ -1007,7 +1101,7 @@ export default function ShadowingMode({
             <div style={{ fontSize: 15.5, fontWeight: 600, color: 'var(--text-primary)', minHeight: 22 }}>
               {liveTranscript || '...'}
             </div>
-            {isListening && (
+            {isListening && isVadActive && (
               <div className="vad-meter-box">
                 <div className="vad-meter-track" aria-hidden="true">
                   <div

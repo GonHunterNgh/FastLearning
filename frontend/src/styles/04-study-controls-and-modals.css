@@ -529,7 +529,7 @@
 .vad-replay-btn:hover { background: var(--accent-soft-strong); }
 
 .viseme-word-chips-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding-top: 4px; }
-.viseme-word-chip { min-height: 40px; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-primary); font-size: 13.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; transition: transform 120ms ease, box-shadow 120ms ease; }
+.viseme-word-chip { min-height: 40px; max-width: 100%; overflow-wrap: anywhere; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-primary); font-size: 13.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; transition: transform 120ms ease, box-shadow 120ms ease; }
 .viseme-word-chip.is-ok, .viseme-status-badge.is-ok, .viseme-phoneme-chip.is-ok { background: rgba(35, 194, 137, 0.16); border-color: rgba(35, 194, 137, 0.5); color: var(--text-primary); }
 .viseme-word-chip.is-approx, .viseme-status-badge.is-approx, .viseme-phoneme-chip.is-approx { background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.55); color: var(--text-primary); }
 .viseme-word-chip.is-miss, .viseme-status-badge.is-miss, .viseme-phoneme-chip.is-miss { background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.5); color: var(--text-primary); }
@@ -540,7 +540,7 @@
 .viseme-card { margin-top: 6px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
 .viseme-card-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .viseme-word-meta { display: flex; align-items: center; gap: 8px; }
-.viseme-word-title { font-size: 18px; font-weight: 800; color: var(--text-primary); }
+.viseme-word-title { min-width: 0; overflow-wrap: anywhere; font-size: 18px; font-weight: 800; color: var(--text-primary); }
 .viseme-status-badge { font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border-color); color: var(--text-primary); }
 .viseme-play-btn { min-height: 40px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--accent-border); background: var(--accent-blue-light); color: var(--accent-interactive-text); font-size: 12.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .viseme-ipa-compare { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--bg-secondary); border: 1px solid var(--border-color); }

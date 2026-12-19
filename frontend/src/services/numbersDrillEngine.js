@@ -203,15 +203,19 @@ function buildDateOrYearItem(id, rng) {
     spokenText,
     canonicalDisplay: `${dd}/${mm}`,
     acceptedAnswers: [
-      `${dd}/${mm}`,
-      `${day}/${month.num}`,
-      `${month.name} ${day}`,
-      `${month.name} ${ordDay}`,
-      `${month.short} ${day}`,
-      `${month.short} ${ordDay}`,
-      `${day} ${month.name}`,
-      `${ordDay} ${month.name}`,
-      `${day} ${month.short}`,
+      ...new Set([
+        `${dd}/${mm}`,
+        `${day}/${mm}`,
+        `${dd}/${month.num}`,
+        `${day}/${month.num}`,
+        `${month.name} ${day}`,
+        `${month.name} ${ordDay}`,
+        `${month.short} ${day}`,
+        `${month.short} ${ordDay}`,
+        `${day} ${month.name}`,
+        `${ordDay} ${month.name}`,
+        `${day} ${month.short}`,
+      ]),
     ],
     hintVi: 'Nhập dạng 23/11, Nov 23 hoặc November 23rd',
   };
@@ -271,6 +275,7 @@ function buildPercentOrDecimalItem(id, rng) {
     return {
       id,
       category: 'percent',
+      subtype: 'percentage',
       categoryLabelVi: 'Phần trăm & Thập phân',
       spokenText,
       canonicalDisplay: `${numStr}%`,
@@ -287,6 +292,7 @@ function buildPercentOrDecimalItem(id, rng) {
   return {
     id,
     category: 'percent',
+    subtype: 'decimal',
     categoryLabelVi: 'Phần trăm & Thập phân',
     spokenText,
     canonicalDisplay: numStr,
@@ -386,8 +392,29 @@ function normalizeGeneric(val) {
     .replace(/\s+/g, ' ');
 }
 
-function compactAlnum(val) {
-  return normalizeGeneric(val).replace(/[\s\-().,]/g, '');
+function compactPhoneCode(val) {
+  return normalizeGeneric(val).replace(/[\s\-()]/g, '');
+}
+
+function detectCurrency(val) {
+  const s = normalizeGeneric(val);
+  if (!s) return null;
+  if (s.includes('$') || /\b(usd|dollars?)\b/i.test(s)) return 'usd';
+  if (s.includes('£') || /\b(gbp|pounds?)\b/i.test(s)) return 'gbp';
+  if (s.includes('€') || /\b(eur|euros?)\b/i.test(s)) return 'eur';
+  return null;
+}
+
+function parseStrictDecimal(str) {
+  const cleaned = String(str || '').trim();
+  if (!/^-?\d+(?:\.\d+)?$/.test(cleaned)) return NaN;
+  return Number(cleaned);
+}
+
+function parseSlashDate(val) {
+  const m = normalizeGeneric(val).match(/^(\d{1,2})\s*\/\s*(\d{1,2})$/);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2])];
 }
 
 export function checkNumbersDrillAnswer(item, rawInput) {
@@ -401,13 +428,40 @@ export function checkNumbersDrillAnswer(item, rawInput) {
   }
 
   const normalized = normalizeGeneric(rawInput);
-  const compact = compactAlnum(rawInput);
   const candidates = [...new Set([item.canonicalDisplay, ...(item.acceptedAnswers || [])])];
+
+  // Reject explicit currency mismatch on price items BEFORE any exact/numeric checks
+  if (item.category === 'prices') {
+    const inputCurrency = detectCurrency(normalized);
+    const expectedCurrency = detectCurrency(item.canonicalDisplay) || detectCurrency(item.spokenText);
+    if (inputCurrency && expectedCurrency && inputCurrency !== expectedCurrency) {
+      return {
+        isCorrect: false,
+        normalizedInput: normalized,
+        canonicalDisplay: item.canonicalDisplay,
+        reason: 'currency_mismatch',
+      };
+    }
+  }
+
+  const isPercentPrompt = item.category === 'percent' && (
+    item.subtype === 'percentage'
+    || (item.subtype !== 'decimal' && String(item.canonicalDisplay || '').trim().endsWith('%'))
+  );
+
+  // Reject stray '%' on plain decimal prompts
+  if (item.category === 'percent' && !isPercentPrompt && normalized.includes('%')) {
+    return {
+      isCorrect: false,
+      normalizedInput: normalized,
+      canonicalDisplay: item.canonicalDisplay,
+      reason: 'mismatch',
+    };
+  }
 
   for (const cand of candidates) {
     const candNorm = normalizeGeneric(cand);
-    const candCompact = compactAlnum(cand);
-    if (normalized === candNorm || compact === candCompact) {
+    if (normalized === candNorm) {
       return {
         isCorrect: true,
         normalizedInput: normalized,
@@ -416,11 +470,38 @@ export function checkNumbersDrillAnswer(item, rawInput) {
       };
     }
 
-    // Flexible price comparison: strip currency symbols and trailing zeros
+    // Compact alphanumeric matching is ONLY safe for phone numbers and alphanumeric codes
+    if (item.category === 'phones' && compactPhoneCode(rawInput) === compactPhoneCode(cand)) {
+      return {
+        isCorrect: true,
+        normalizedInput: normalized,
+        canonicalDisplay: item.canonicalDisplay,
+        reason: 'exact',
+      };
+    }
+
+    // Normalize day and month independently for slash dates (03/01, 3/1, 3/01, 03/1)
+    if (item.category === 'dates') {
+      const uDate = parseSlashDate(normalized);
+      const cDate = parseSlashDate(candNorm);
+      if (uDate && cDate && uDate[0] === cDate[0] && uDate[1] === cDate[1]) {
+        return {
+          isCorrect: true,
+          normalizedInput: normalized,
+          canonicalDisplay: item.canonicalDisplay,
+          reason: 'exact',
+        };
+      }
+    }
+
+    // Flexible price comparison: preserve decimal points & signs, strip currency/commas
     if (item.category === 'prices') {
-      const stripMoney = (s) => s.replace(/[$£€,\s]/g, '').replace(/(usd|gbp|eur)$/i, '');
-      const uNum = Number(stripMoney(normalized));
-      const cNum = Number(stripMoney(candNorm));
+      const stripMoney = (s) => s
+        .replace(/[$£€,\s]/g, '')
+        .replace(/^(usd|gbp|eur)/i, '')
+        .replace(/(usd|gbp|eur|dollars?|pounds?|euros?)$/i, '');
+      const uNum = parseStrictDecimal(stripMoney(normalized));
+      const cNum = parseStrictDecimal(stripMoney(candNorm));
       if (Number.isFinite(uNum) && Number.isFinite(cNum) && uNum > 0 && Math.abs(uNum - cNum) < 0.001) {
         return {
           isCorrect: true,
@@ -431,11 +512,11 @@ export function checkNumbersDrillAnswer(item, rawInput) {
       }
     }
 
-    // Flexible percent comparison: allow optional % and trailing zeros
+    // Flexible percent / decimal comparison: allow optional trailing % ONLY for true percentage prompts
     if (item.category === 'percent') {
-      const stripPct = (s) => s.replace(/%/g, '').replace(/\s+/g, '');
-      const uNum = Number(stripPct(normalized));
-      const cNum = Number(stripPct(candNorm));
+      const stripPct = (s) => (isPercentPrompt ? s.replace(/\s*%$/, '') : s).replace(/\s+/g, '');
+      const uNum = parseStrictDecimal(stripPct(normalized));
+      const cNum = parseStrictDecimal(stripPct(candNorm));
       if (Number.isFinite(uNum) && Number.isFinite(cNum) && Math.abs(uNum - cNum) < 0.0001) {
         return {
           isCorrect: true,

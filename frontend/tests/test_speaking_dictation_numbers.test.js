@@ -329,3 +329,279 @@ test('CSS & component hygiene: 04-study-controls-and-modals.css <= 970 lines and
   assert.match(spellingSrc, /generateNumbersDrillRound/);
   assert.doesNotMatch(spellingSrc, /->/);
 });
+
+test('CR #16: audioRecorderVad invalidates pending getUserMedia on stop() and resolves stop() promise with finalized Blob', async () => {
+  let tracksStopped = 0;
+  let recorderCreated = 0;
+  let resolveGUM;
+
+  class MockRecorder {
+    static isTypeSupported(mime) {
+      return mime === 'audio/webm';
+    }
+    constructor(stream, opts) {
+      recorderCreated += 1;
+      this.stream = stream;
+      this.mimeType = opts?.mimeType || 'audio/webm';
+      this.state = 'inactive';
+    }
+    start() {
+      this.state = 'recording';
+      this.onstart?.();
+    }
+    stop() {
+      if (this.state === 'inactive') return;
+      this.state = 'inactive';
+      // Async flush to verify stop() awaits onstop
+      setTimeout(() => {
+        this.ondataavailable?.({ data: new Blob(['hello-audio'], { type: this.mimeType }) });
+        this.onstop?.();
+      }, 10);
+    }
+  }
+
+  // Case A: stop() called while getUserMedia is still pending
+  const vadPending = createAudioRecorderVad({
+    getUserMedia: () => new Promise((resolve) => { resolveGUM = resolve; }),
+    MediaRecorderCtor: MockRecorder,
+    AudioContextCtor: null,
+    createObjectURL: () => 'blob:never-created',
+    revokeObjectURL: () => {},
+  });
+  assert.equal(vadPending.getState(), 'idle');
+  const startPromise = vadPending.start();
+  assert.equal(vadPending.getState(), 'starting');
+  const stopWhileStarting = await vadPending.stop();
+  assert.equal(stopWhileStarting, null);
+  assert.equal(vadPending.getState(), 'stopped');
+
+  resolveGUM({ getTracks: () => [{ stop() { tracksStopped += 1; } }] });
+  const startedResult = await startPromise;
+  assert.equal(startedResult, false);
+  assert.equal(tracksStopped, 1);
+  assert.equal(recorderCreated, 0);
+
+  // Case B: stop() returns a Promise resolving to finalized { blob, url, mimeType, durationMs }
+  let fakeTime = 5000;
+  const vadAsync = createAudioRecorderVad({
+    getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
+    MediaRecorderCtor: MockRecorder,
+    AudioContextCtor: null,
+    now: () => fakeTime,
+    createObjectURL: () => 'blob:async-1',
+    revokeObjectURL: () => {},
+  });
+  assert.equal(await vadAsync.start(), true);
+  assert.equal(vadAsync.getState(), 'recording');
+  fakeTime = 6350;
+  const pendingStop = vadAsync.stop();
+  assert.equal(vadAsync.getState(), 'stopping');
+  const finalized = await pendingStop;
+  assert.equal(vadAsync.getState(), 'stopped');
+  assert.equal(finalized?.url, 'blob:async-1');
+  assert.equal(finalized?.durationMs, 1350);
+  assert.equal(finalized?.mimeType, 'audio/webm');
+  assert.ok(finalized?.blob instanceof Blob && finalized.blob.size > 0);
+  vadAsync.dispose();
+});
+
+test('CR #22 #23 #24 #25 #26: visemeEngine UK /ɒ/, digits, sequential word align, timeout+abort, audio_base64 & duration_ms', async () => {
+  // #22: UK /ɒ/ maps to AO (matches backend)
+  assert.equal(phonemeToViseme('ɒ'), 'AO');
+
+  // #23: digits preserved and expanded to English words
+  const twoVsThree = assessPronunciationClientFallback('I have 2', 'I have 3', 'us');
+  assert.ok(twoVsThree.score < 100, `Expected mismatch for 2 vs 3, got ${twoVsThree.score}`);
+  const twoVsTwo = assessPronunciationClientFallback('I have 2', 'I have 2', 'us');
+  assert.equal(twoVsTwo.score, 100);
+
+  // #24: repeated words aligned sequentially (never reuse hrdWords[0])
+  const thinThinOne = assessPronunciationClientFallback('thin thin', 'thin', 'us');
+  assert.equal(thinThinOne.words.length, 2);
+  assert.equal(thinThinOne.words.filter((w) => w.status === 'ok').length, 1);
+  assert.equal(thinThinOne.words.filter((w) => w.status === 'miss').length, 1);
+
+  const thinThinTwo = assessPronunciationClientFallback('thin thin', 'thin thin', 'us');
+  assert.equal(thinThinTwo.words.filter((w) => w.status === 'ok').length, 2);
+
+  // #25 + #26: payload sends audio_base64, omits duration_ms when null, timeout falls back, caller abort rethrows
+  const origFetch = globalThis.fetch;
+  try {
+    let capturedBody = null;
+    globalThis.fetch = async (_url, init) => {
+      capturedBody = JSON.parse(init.body);
+      return {
+        ok: true,
+        json: async () => ({
+          score: 91,
+          engine: 'openpronounce_wav2vec2',
+          words: [{ word: 'thin', status: 'ok', expected_ipa: '/θɪn/', heard_ipa: '', confidence: 0.91, phonemes: [], visemes: ['TH', 'IH', 'N'] }],
+          coaching_tips_vi: [],
+        }),
+      };
+    };
+
+    const sampleBlob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'audio/webm' });
+    const withAudio = await assessPronunciation({
+      expectedText: 'thin',
+      spokenTranscript: 'thin',
+      accent: 'en-US',
+      durationMs: null,
+      audioBlob: sampleBlob,
+    });
+    assert.equal(withAudio.engine, 'openpronounce_wav2vec2');
+    assert.equal(capturedBody.audio_base64, 'AQIDBA==');
+    assert.equal('duration_ms' in capturedBody, false);
+
+    // Passing 0 must also omit duration_ms
+    await assessPronunciation({
+      expectedText: 'thin',
+      spokenTranscript: 'thin',
+      durationMs: 0,
+    });
+    assert.equal('duration_ms' in capturedBody, false);
+    assert.equal('audio_base64' in capturedBody, false);
+
+    // Passing positive duration_ms sends it
+    await assessPronunciation({
+      expectedText: 'thin',
+      spokenTranscript: 'thin',
+      durationMs: 842.4,
+    });
+    assert.equal(capturedBody.duration_ms, 842);
+
+    // Hanging res.json() triggers internal timeout -> falls back
+    globalThis.fetch = async () => ({
+      ok: true,
+      json: () => new Promise(() => {}),
+    });
+    const timedOutRes = await assessPronunciation({
+      expectedText: 'thin',
+      spokenTranscript: 'tin',
+      timeoutMs: 30,
+    });
+    assert.equal(timedOutRes.engine, 'client_fallback');
+
+    // Caller abort rethrows instead of running offline fallback
+    const callerController = new AbortController();
+    globalThis.fetch = async (_url, init) => new Promise((_resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+    });
+    const pendingAbort = assessPronunciation({
+      expectedText: 'thin',
+      spokenTranscript: 'tin',
+      signal: callerController.signal,
+      timeoutMs: 5000,
+    });
+    callerController.abort();
+    await assert.rejects(pendingAbort, (err) => err?.name === 'AbortError');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('CR #21: spellingEngine supports ambiguous contractions for would/had and is/has', () => {
+  const hadCase = evaluateSentenceDictation("I'd gone home.", 'I had gone home.');
+  assert.equal(hadCase.accuracy, 100);
+  assert.equal(hadCase.exactMatch, true);
+  assert.equal(hadCase.passed, true);
+
+  const wouldCase = evaluateSentenceDictation("I'd go home.", 'I would go home.');
+  assert.equal(wouldCase.accuracy, 100);
+  assert.equal(wouldCase.exactMatch, true);
+
+  const selfCase = evaluateSentenceDictation("I'd gone home.", "I'd gone home.");
+  assert.equal(selfCase.accuracy, 100);
+  assert.equal(selfCase.exactMatch, true);
+
+  const hasCase = evaluateSentenceDictation("She's left early.", 'She has left early.');
+  assert.equal(hasCase.accuracy, 100);
+  assert.equal(hasCase.exactMatch, true);
+
+  const isCase = evaluateSentenceDictation("She's happy today.", 'She is happy today.');
+  assert.equal(isCase.accuracy, 100);
+  assert.equal(isCase.exactMatch, true);
+});
+
+test('CR #17 #18 #19 #20: numbersDrillEngine slash dates, decimal/minus preservation, currency mismatch & plain decimals', () => {
+  // #17: all 4 slash combinations for day=3, month=1
+  const dateItem = {
+    category: 'dates',
+    spokenText: 'the third of January',
+    canonicalDisplay: '03/01',
+    acceptedAnswers: ['03/01', '3/01', '03/1', '3/1', 'January 3'],
+  };
+  for (const ans of ['03/01', '3/1', '3/01', '03/1']) {
+    assert.equal(checkNumbersDrillAnswer(dateItem, ans).isCorrect, true, `Expected ${ans} to match 03/01`);
+  }
+  assert.equal(checkNumbersDrillAnswer(dateItem, '01/03').isCorrect, false);
+
+  // #18: never strip decimal points or minus signs
+  const pctItem = {
+    category: 'percent',
+    subtype: 'percentage',
+    spokenText: 'thirty-seven point five percent',
+    canonicalDisplay: '37.5%',
+    acceptedAnswers: ['37.5%', '37.5'],
+  };
+  assert.equal(checkNumbersDrillAnswer(pctItem, '375%').isCorrect, false);
+  assert.equal(checkNumbersDrillAnswer(pctItem, '37.5%').isCorrect, true);
+  assert.equal(checkNumbersDrillAnswer(pctItem, '37.5').isCorrect, true);
+  assert.equal(checkNumbersDrillAnswer(pctItem, '-37.5%').isCorrect, false);
+
+  const plainPos = {
+    category: 'percent',
+    subtype: 'decimal',
+    spokenText: 'fifteen',
+    canonicalDisplay: '15',
+    acceptedAnswers: ['15'],
+  };
+  assert.equal(checkNumbersDrillAnswer(plainPos, '-15').isCorrect, false);
+
+  // #19: currency mismatch rejection + decimal preservation on prices
+  const usdPrice = {
+    category: 'prices',
+    spokenText: 'fourteen dollars and fifty cents',
+    canonicalDisplay: '$14.50',
+    acceptedAnswers: ['$14.50', '14.50', '14.5'],
+  };
+  assert.equal(checkNumbersDrillAnswer(usdPrice, '$14.50').isCorrect, true);
+  assert.equal(checkNumbersDrillAnswer(usdPrice, '14.50').isCorrect, true);
+  assert.equal(checkNumbersDrillAnswer(usdPrice, '14.50 usd').isCorrect, true);
+  assert.equal(checkNumbersDrillAnswer(usdPrice, '1450').isCorrect, false);
+  assert.equal(checkNumbersDrillAnswer(usdPrice, '£14.50').isCorrect, false);
+  assert.equal(checkNumbersDrillAnswer(usdPrice, '€14.50').isCorrect, false);
+  assert.equal(checkNumbersDrillAnswer(usdPrice, '14.50 gbp').isCorrect, false);
+  assert.equal(checkNumbersDrillAnswer(usdPrice, '-14.50').isCorrect, false);
+
+  // #20: plain decimal in category 'percent' rejects trailing '%'
+  const decItem = {
+    category: 'percent',
+    subtype: 'decimal',
+    spokenText: 'thirty-seven point five nine',
+    canonicalDisplay: '37.59',
+    acceptedAnswers: ['37.59'],
+  };
+  assert.equal(checkNumbersDrillAnswer(decItem, '37.59').isCorrect, true);
+  assert.equal(checkNumbersDrillAnswer(decItem, '37.59%').isCorrect, false);
+});
+
+test('CR #10 #11 #12 #13 #14 #15 + Additional #4 #5: component source contracts & CSS wrapping', () => {
+  const shadowingSrc = fs.readFileSync(path.join(FRONTEND_ROOT, 'src/components/ShadowingMode.jsx'), 'utf8');
+  assert.match(shadowingSrc, /preserveVadStopping/);
+  assert.match(shadowingSrc, /isVadActive/);
+  assert.match(shadowingSrc, /isListening && isVadActive/);
+  assert.match(shadowingSrc, /audioBlob/);
+  assert.match(shadowingSrc, /userAudioRef\.current !== audio/);
+
+  const spellingSrc = fs.readFileSync(path.join(FRONTEND_ROOT, 'src/components/SpellingMode.jsx'), 'utf8');
+  assert.match(spellingSrc, /evaluateSentenceDictation\(item\.spokenSentence,\s*sentenceInput\)/);
+  assert.match(spellingSrc, /playbackTokenRef/);
+
+  const visemeCardSrc = fs.readFileSync(path.join(FRONTEND_ROOT, 'src/components/VisemeMouthCard.jsx'), 'utf8');
+  assert.match(visemeCardSrc, /\}, \[wordResult, clearAnimTimer\]\);/);
+
+  const css = fs.readFileSync(path.join(FRONTEND_ROOT, 'src/styles/04-study-controls-and-modals.css'), 'utf8');
+  assert.match(css, /\.viseme-word-chip\s*\{[^}]*max-width:\s*100%[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(css, /\.viseme-word-title\s*\{[^}]*min-width:\s*0[^}]*overflow-wrap:\s*anywhere/);
+});

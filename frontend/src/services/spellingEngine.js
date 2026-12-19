@@ -168,36 +168,75 @@ const DICTATION_CONTRACTIONS = new Map([
   ["aren't", 'are not'], ["can't", 'cannot'], ["couldn't", 'could not'],
   ["didn't", 'did not'], ["doesn't", 'does not'], ["don't", 'do not'],
   ["hadn't", 'had not'], ["hasn't", 'has not'], ["haven't", 'have not'],
-  ["he'd", 'he would'], ["he'll", 'he will'], ["he's", 'he is'],
-  ["i'd", 'i would'], ["i'll", 'i will'], ["i'm", 'i am'], ["i've", 'i have'],
-  ["isn't", 'is not'], ["it's", 'it is'], ["let's", 'let us'],
-  ["mustn't", 'must not'], ["she'd", 'she would'], ["she'll", 'she will'],
-  ["she's", 'she is'], ["shouldn't", 'should not'], ["that's", 'that is'],
-  ["there's", 'there is'], ["they'd", 'they would'], ["they'll", 'they will'],
+  ["he'll", 'he will'], ["i'll", 'i will'], ["i'm", 'i am'], ["i've", 'i have'],
+  ["isn't", 'is not'], ["let's", 'let us'], ["mustn't", 'must not'],
+  ["she'll", 'she will'], ["shouldn't", 'should not'], ["they'll", 'they will'],
   ["they're", 'they are'], ["they've", 'they have'], ["wasn't", 'was not'],
-  ["we'd", 'we would'], ["we'll", 'we will'], ["we're", 'we are'],
-  ["we've", 'we have'], ["weren't", 'were not'], ["what's", 'what is'],
-  ["where's", 'where is'], ["who's", 'who is'], ["won't", 'will not'],
-  ["wouldn't", 'would not'], ["you'd", 'you would'], ["you'll", 'you will'],
-  ["you're", 'you are'], ["you've", 'you have'],
+  ["we'll", 'we will'], ["we're", 'we are'], ["we've", 'we have'],
+  ["weren't", 'were not'], ["won't", 'will not'], ["wouldn't", 'would not'],
+  ["you'll", 'you will'], ["you're", 'you are'], ["you've", 'you have'],
 ]);
 
-function normalizeDictationTokens(text = '') {
-  if (!text) return [];
-  let normalized = String(text)
+// Ambiguous contractions: 'd accepts would/had; 's accepts is/has (avoids breaking possessives)
+const AMBIGUOUS_CONTRACTIONS = new Map([
+  ["he'd", [['he'], ['would', 'had']]],
+  ["i'd", [['i'], ['would', 'had']]],
+  ["it'd", [['it'], ['would', 'had']]],
+  ["she'd", [['she'], ['would', 'had']]],
+  ["that'd", [['that'], ['would', 'had']]],
+  ["there'd", [['there'], ['would', 'had']]],
+  ["they'd", [['they'], ['would', 'had']]],
+  ["we'd", [['we'], ['would', 'had']]],
+  ["who'd", [['who'], ['would', 'had']]],
+  ["you'd", [['you'], ['would', 'had']]],
+  ["he's", [['he'], ['is', 'has']]],
+  ["here's", [['here'], ['is']]],
+  ["how's", [['how'], ['is', 'has']]],
+  ["it's", [['it'], ['is', 'has']]],
+  ["she's", [['she'], ['is', 'has']]],
+  ["that's", [['that'], ['is', 'has']]],
+  ["there's", [['there'], ['is', 'has']]],
+  ["what's", [['what'], ['is', 'has']]],
+  ["where's", [['where'], ['is', 'has']]],
+  ["who's", [['who'], ['is', 'has']]],
+]);
+
+function expandDictationTokenEntries(rawText = '') {
+  if (!rawText) return [];
+  const normalized = String(rawText)
     .toLowerCase()
     .replace(/[\u2018\u2019\u2032`]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
-    .replace(/[\u2013\u2014-]/g, ' ');
-
-  normalized = normalized.replace(/\b[a-z]+'[a-z]+\b/g, (tok) => DICTATION_CONTRACTIONS.get(tok) || tok);
-
-  return normalized
-    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/[\u2013\u2014-]/g, ' ')
+    .replace(/[^a-z0-9'\s]/g, ' ')
     .replace(/\s+/g, ' ')
-    .trim()
-    .split(' ')
-    .filter(Boolean);
+    .trim();
+
+  if (!normalized) return [];
+  const pieces = normalized.split(' ').filter(Boolean);
+  const entries = [];
+  for (const piece of pieces) {
+    const clean = piece.replace(/^'+|'+$/g, '');
+    if (!clean) continue;
+    const ambig = AMBIGUOUS_CONTRACTIONS.get(clean);
+    if (ambig) {
+      entries.push({ norm: ambig[0][0], alts: ambig[0] });
+      entries.push({ norm: ambig[1][0], alts: ambig[1] });
+      continue;
+    }
+    const expanded = DICTATION_CONTRACTIONS.get(clean);
+    if (expanded) {
+      for (const word of expanded.split(' ')) {
+        entries.push({ norm: word, alts: [word] });
+      }
+      continue;
+    }
+    const plain = clean.replace(/'/g, '');
+    if (plain) {
+      entries.push({ norm: plain, alts: [plain] });
+    }
+  }
+  return entries;
 }
 
 function buildDictationDisplayTokens(sentence = '') {
@@ -205,13 +244,13 @@ function buildDictationDisplayTokens(sentence = '') {
   const out = [];
   for (const raw of rawWords) {
     const cleanDisplay = raw.replace(/^[^a-zA-Z0-9']+|[^a-zA-Z0-9']+$/g, '');
-    const expanded = normalizeDictationTokens(raw);
+    const expanded = expandDictationTokenEntries(raw);
     if (expanded.length === 0) continue;
     if (expanded.length === 1) {
-      out.push({ display: cleanDisplay || expanded[0], norm: expanded[0] });
+      out.push({ display: cleanDisplay || expanded[0].norm, norm: expanded[0].norm, alts: expanded[0].alts });
     } else {
-      for (const piece of expanded) {
-        out.push({ display: piece, norm: piece });
+      for (const entry of expanded) {
+        out.push({ display: entry.alts.length > 1 ? entry.alts.join('/') : entry.norm, norm: entry.norm, alts: entry.alts });
       }
     }
   }
@@ -246,17 +285,29 @@ function isTypoMatch(expected, user) {
   return dist <= 2 && dist / maxLen <= 0.35;
 }
 
+function dictationEntriesExact(expEntry, userEntry) {
+  const expAlts = expEntry.alts || [expEntry.norm];
+  const userAlts = userEntry.alts || [userEntry.norm];
+  return expAlts.some((e) => userAlts.includes(e));
+}
+
+function dictationEntriesTypo(expEntry, userEntry) {
+  const expAlts = expEntry.alts || [expEntry.norm];
+  const userAlts = userEntry.alts || [userEntry.norm];
+  return expAlts.some((e) => userAlts.some((u) => isTypoMatch(e, u)));
+}
+
 /**
  * Chấm điểm chép chính tả cả câu (Sentence Dictation):
- * - Chuẩn hóa chữ hoa/thường, dấu câu và mở rộng contraction (don't → do not).
+ * - Chuẩn hóa chữ hoa/thường, dấu câu và mở rộng contraction (don't → do not, i'd → i would|had, he's → he is|has).
  * - Căn chỉnh từng từ bằng DP để gắn trạng thái 'exact' | 'typo' | 'miss'.
  * - Trả về accuracy 0..100, đạt chuẩn tại >= 85% (hoặc khớp hoàn toàn).
  */
 export function evaluateSentenceDictation(expectedSentence = '', userInput = '') {
   const expItems = buildDictationDisplayTokens(expectedSentence);
-  const userTokens = normalizeDictationTokens(userInput);
+  const userEntries = expandDictationTokenEntries(userInput);
   const normalizedExpected = expItems.map((t) => t.norm).join(' ');
-  const normalizedUser = userTokens.join(' ');
+  const normalizedUser = userEntries.map((t) => t.norm).join(' ');
 
   if (expItems.length === 0) {
     return {
@@ -264,7 +315,7 @@ export function evaluateSentenceDictation(expectedSentence = '', userInput = '')
       passed: false,
       exactMatch: false,
       tokens: [],
-      extraWords: userTokens,
+      extraWords: userEntries.map((u) => u.norm),
       matchedCount: 0,
       typoCount: 0,
       totalWords: 0,
@@ -273,7 +324,7 @@ export function evaluateSentenceDictation(expectedSentence = '', userInput = '')
     };
   }
 
-  if (userTokens.length === 0) {
+  if (userEntries.length === 0) {
     return {
       accuracy: 0,
       passed: false,
@@ -289,16 +340,16 @@ export function evaluateSentenceDictation(expectedSentence = '', userInput = '')
   }
 
   const m = expItems.length;
-  const n = userTokens.length;
+  const n = userEntries.length;
   const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
   for (let i = 1; i <= m; i++) dp[i][0] = i;
   for (let j = 1; j <= n; j++) dp[0][j] = j;
 
   for (let i = 1; i <= m; i++) {
     for (let j = 1; j <= n; j++) {
-      const e = expItems[i - 1].norm;
-      const u = userTokens[j - 1];
-      const cost = e === u ? 0 : isTypoMatch(e, u) ? 0.5 : 1;
+      const e = expItems[i - 1];
+      const u = userEntries[j - 1];
+      const cost = dictationEntriesExact(e, u) ? 0 : dictationEntriesTypo(e, u) ? 0.5 : 1;
       dp[i][j] = Math.min(dp[i - 1][j - 1] + cost, dp[i - 1][j] + 1, dp[i][j - 1] + 1);
     }
   }
@@ -309,12 +360,15 @@ export function evaluateSentenceDictation(expectedSentence = '', userInput = '')
   let j = n;
   while (i > 0 || j > 0) {
     if (i > 0 && j > 0) {
-      const e = expItems[i - 1].norm;
-      const u = userTokens[j - 1];
-      const cost = e === u ? 0 : isTypoMatch(e, u) ? 0.5 : 1;
+      const e = expItems[i - 1];
+      const u = userEntries[j - 1];
+      const cost = dictationEntriesExact(e, u) ? 0 : dictationEntriesTypo(e, u) ? 0.5 : 1;
       if (Math.abs(dp[i][j] - (dp[i - 1][j - 1] + cost)) < 1e-6) {
         const status = cost === 0 ? 'exact' : cost < 1 ? 'typo' : 'miss';
-        tokens.push({ word: expItems[i - 1].display, userWord: u, status });
+        const displayWord = status === 'exact' && e.alts?.length > 1 && u.alts?.length === 1
+          ? u.norm
+          : e.display;
+        tokens.push({ word: displayWord, userWord: u.norm, status });
         i -= 1;
         j -= 1;
         continue;
@@ -324,7 +378,7 @@ export function evaluateSentenceDictation(expectedSentence = '', userInput = '')
       tokens.push({ word: expItems[i - 1].display, userWord: '', status: 'miss' });
       i -= 1;
     } else {
-      extraWords.push(userTokens[j - 1]);
+      extraWords.push(userEntries[j - 1].norm);
       j -= 1;
     }
   }
@@ -335,7 +389,7 @@ export function evaluateSentenceDictation(expectedSentence = '', userInput = '')
   const matchedCount = tokens.filter((t) => t.status === 'exact').length;
   const typoCount = tokens.filter((t) => t.status === 'typo').length;
   const credit = matchedCount + typoCount * 0.5;
-  const exactMatch = normalizedExpected === normalizedUser;
+  const exactMatch = matchedCount === m && typoCount === 0 && extraWords.length === 0;
 
   let accuracy = 0;
   if (exactMatch) {

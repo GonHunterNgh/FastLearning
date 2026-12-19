@@ -64,16 +64,24 @@ export default function VisemeMouthCard({ wordResult, onPlayStart }) {
 
   useEffect(() => {
     clearAnimTimer();
-    const firstFlagged = phonemes.findIndex((p) => p.status !== 'ok');
+    if (!wordResult) {
+      setActivePhonemeIdx(0);
+      setActiveVisemeCode('REST');
+      return clearAnimTimer;
+    }
+    const nextPhonemes = Array.isArray(wordResult.phonemes) ? wordResult.phonemes : [];
+    const nextVisemes = Array.isArray(wordResult.visemes) && wordResult.visemes.length > 0
+      ? wordResult.visemes
+      : ['REST'];
+    const firstFlagged = nextPhonemes.findIndex((p) => p.status !== 'ok');
     const initialIdx = firstFlagged >= 0 ? firstFlagged : 0;
     setActivePhonemeIdx(initialIdx);
-    const targetPhoneme = phonemes[initialIdx];
+    const targetPhoneme = nextPhonemes[initialIdx];
     setActiveVisemeCode(
-      targetPhoneme?.expected ? phonemeToViseme(targetPhoneme.expected) : (visemes[0] || 'REST')
+      targetPhoneme?.expected ? phonemeToViseme(targetPhoneme.expected) : (nextVisemes[0] || 'REST')
     );
     return clearAnimTimer;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wordResult?.word, wordResult?.expected_ipa]);
+  }, [wordResult, clearAnimTimer]);
 
   if (!wordResult) return null;
 

@@ -108,6 +108,8 @@ export function createAudioRecorderVad(options = {}) {
   let maxTimerId = null;
   let chunks = [];
   let active = false;
+  let state = 'idle'; // 'idle' | 'starting' | 'recording' | 'stopping' | 'stopped'
+  let stopRequested = false;
   let cancelled = false;
   let disposed = false;
   let hasSpoken = false;
@@ -115,6 +117,17 @@ export function createAudioRecorderVad(options = {}) {
   let lastSpeechAt = 0;
   let lastRecording = null;
   let selectedMimeType = '';
+  let stopPromise = null;
+  let resolveStop = null;
+
+  const settleStopPromise = (result) => {
+    const resolver = resolveStop;
+    resolveStop = null;
+    stopPromise = null;
+    if (resolver) {
+      resolver(result);
+    }
+  };
 
   const stopMonitor = () => {
     if (rafId !== null) {
@@ -188,10 +201,13 @@ export function createAudioRecorderVad(options = {}) {
     const localChunks = chunks;
     chunks = [];
     active = false;
+    state = 'stopped';
     recorder = null;
     releaseHardware();
 
     if (cancelled || disposed || localChunks.length === 0) {
+      onLevel?.(0);
+      settleStopPromise(null);
       return;
     }
 
@@ -203,17 +219,21 @@ export function createAudioRecorderVad(options = {}) {
     lastRecording = { blob, url, mimeType, durationMs };
     onLevel?.(0);
     onComplete?.(lastRecording);
+    settleStopPromise(lastRecording);
   };
 
   async function start() {
     if (disposed) return false;
-    if (active) return true;
+    if (active || state === 'starting' || state === 'recording') return true;
     if (!MediaRecorderCtor || typeof getUserMedia !== 'function') {
+      state = 'stopped';
       onError?.(new Error('MediaRecorder is unavailable on this browser.'));
       return false;
     }
 
     cancelled = false;
+    stopRequested = false;
+    state = 'starting';
     hasSpoken = false;
     startedAt = 0;
     lastSpeechAt = 0;
@@ -223,13 +243,17 @@ export function createAudioRecorderVad(options = {}) {
     try {
       stream = await getUserMedia({ audio: true });
     } catch (err) {
+      state = 'stopped';
       releaseHardware();
+      settleStopPromise(null);
       onError?.(err);
       return false;
     }
 
-    if (cancelled || disposed) {
+    if (cancelled || disposed || stopRequested) {
+      state = 'stopped';
       releaseHardware();
+      settleStopPromise(null);
       return false;
     }
 
@@ -243,10 +267,20 @@ export function createAudioRecorderVad(options = {}) {
         selectedMimeType = '';
         recorder = new MediaRecorderCtor(stream);
       } catch (err) {
+        state = 'stopped';
         releaseHardware();
+        settleStopPromise(null);
         onError?.(err);
         return false;
       }
+    }
+
+    if (cancelled || disposed || stopRequested) {
+      recorder = null;
+      state = 'stopped';
+      releaseHardware();
+      settleStopPromise(null);
+      return false;
     }
 
     if (AudioContextCtor) {
@@ -276,7 +310,10 @@ export function createAudioRecorderVad(options = {}) {
     recorder.onerror = (event) => {
       const err = event?.error || new Error('Audio recording failed.');
       active = false;
+      state = 'stopped';
+      recorder = null;
       releaseHardware();
+      settleStopPromise(null);
       onError?.(err);
     };
 
@@ -284,11 +321,12 @@ export function createAudioRecorderVad(options = {}) {
 
     // Start timers & VAD ONLY inside onstart so leading speech is never clipped
     recorder.onstart = () => {
-      if (cancelled || disposed) {
+      if (cancelled || disposed || stopRequested) {
         stop();
         return;
       }
       active = true;
+      state = 'recording';
       startedAt = now();
       lastSpeechAt = 0;
       onStart?.();
@@ -309,35 +347,66 @@ export function createAudioRecorderVad(options = {}) {
       return true;
     } catch (err) {
       active = false;
+      state = 'stopped';
       recorder = null;
       releaseHardware();
+      settleStopPromise(null);
       onError?.(err);
       return false;
     }
   }
 
   function stop() {
+    stopRequested = true;
     stopMonitor();
+
+    if (state === 'stopping' && stopPromise) {
+      return stopPromise;
+    }
+
     if (!recorder) {
       active = false;
+      if (state === 'starting') {
+        state = 'stopped';
+      } else if (state !== 'idle' && state !== 'stopped') {
+        state = 'stopped';
+      }
       releaseHardware();
-      return;
+      settleStopPromise(null);
+      return Promise.resolve(cancelled || disposed ? null : lastRecording);
     }
+
     try {
       if (recorder.state && recorder.state !== 'inactive') {
+        state = 'stopping';
+        if (!stopPromise) {
+          stopPromise = new Promise((resolve) => {
+            resolveStop = resolve;
+          });
+        }
+        const pending = stopPromise;
         recorder.stop();
-      } else {
-        active = false;
-        releaseHardware();
+        return pending;
       }
+      active = false;
+      state = 'stopped';
+      recorder = null;
+      releaseHardware();
+      settleStopPromise(null);
+      return Promise.resolve(cancelled || disposed ? null : lastRecording);
     } catch {
       active = false;
+      state = 'stopped';
+      recorder = null;
       releaseHardware();
+      settleStopPromise(null);
+      return Promise.resolve(null);
     }
   }
 
   function cancel() {
     cancelled = true;
+    stopRequested = true;
     stopMonitor();
     if (recorder) {
       try {
@@ -352,8 +421,10 @@ export function createAudioRecorderVad(options = {}) {
     }
     chunks = [];
     active = false;
+    state = 'stopped';
     releaseHardware();
     onLevel?.(0);
+    settleStopPromise(null);
   }
 
   function dispose() {
@@ -368,6 +439,7 @@ export function createAudioRecorderVad(options = {}) {
     cancel,
     dispose,
     isRecording: () => active,
+    getState: () => state,
     getLastRecording: () => lastRecording,
     getMimeType: () => selectedMimeType,
   };

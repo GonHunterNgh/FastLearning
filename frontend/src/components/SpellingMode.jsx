@@ -174,6 +174,7 @@ export default function SpellingMode({
   const evalStateRef = useRef('answering');
   const advancedForRef = useRef(null);
   const hasMountedRef = useRef(false);
+  const playbackTokenRef = useRef(0);
 
   useEffect(() => {
     hasMountedRef.current = true;
@@ -274,6 +275,7 @@ export default function SpellingMode({
         clearTimeout(focusTimerRef.current);
         focusTimerRef.current = null;
       }
+      playbackTokenRef.current += 1;
       stopAudio();
     };
   }, []);
@@ -328,6 +330,7 @@ export default function SpellingMode({
       if (!wordToSpeak) return;
       // Không guard isPlayingAudio ở đây: closure stale sẽ bỏ qua autoplay âm thầm
       // (playAudio đã tự stop audio cũ nên không thể chồng tiếng).
+      const token = ++playbackTokenRef.current;
       setIsPlayingAudio(true);
       try {
         await playAudio(wordToSpeak);
@@ -341,16 +344,19 @@ export default function SpellingMode({
               : (err?.message || 'Máy chủ chưa sẵn sàng phát âm thanh.');
         toast(msg, { type: 'error', key: 'tts' });
       } finally {
-        setIsPlayingAudio(false);
+        if (playbackTokenRef.current === token) {
+          setIsPlayingAudio(false);
+        }
       }
     },
     [targetWord]
   );
 
-  // Audio playing indicator & fetched IPA cache
+  // Audio playback with optional rate (sentence & numbers modes)
   const handlePlayWithRate = useCallback(async (rawText, rate = null) => {
     const clean = cleanTextForTTS(rawText || '');
     if (!clean) return;
+    const token = ++playbackTokenRef.current;
     setIsPlayingAudio(true);
     try {
       await playAudio(clean, rate ? { rate } : {});
@@ -360,11 +366,15 @@ export default function SpellingMode({
         : (err?.message || 'Máy chủ chưa sẵn sàng phát âm thanh.');
       toast(msg, { type: 'error', key: 'tts' });
     } finally {
-      setIsPlayingAudio(false);
+      if (playbackTokenRef.current === token) {
+        setIsPlayingAudio(false);
+      }
     }
   }, []);
 
   const handleSwitchDrillMode = useCallback((nextMode) => {
+    playbackTokenRef.current += 1;
+    setIsPlayingAudio(false);
     stopAudio();
     if (advanceTimerRef.current) {
       clearTimeout(advanceTimerRef.current);
@@ -393,6 +403,8 @@ export default function SpellingMode({
   }, [numbersCategory]);
 
   const handleSelectNumbersCategory = useCallback((nextCat) => {
+    playbackTokenRef.current += 1;
+    setIsPlayingAudio(false);
     stopAudio();
     setNumbersCategory(nextCat);
     setNumbersRound(generateNumbersDrillRound({ category: nextCat, count: 10 }));
@@ -419,7 +431,7 @@ export default function SpellingMode({
       return;
     }
     if (!sentenceInput.trim()) return;
-    const res = evaluateSentenceDictation(item.sentence, sentenceInput);
+    const res = evaluateSentenceDictation(item.spokenSentence, sentenceInput);
     setSentenceEval(res);
     setSentenceScores((prev) => [
       ...prev.filter((s) => s.index !== sentenceIndex),

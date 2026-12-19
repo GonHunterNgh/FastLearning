@@ -59,7 +59,7 @@ const IPA_TO_VISEME = {
   tʃ: 'CH', dʒ: 'JH', k: 'K', g: 'G', ɡ: 'G', ŋ: 'NG',
   l: 'L', r: 'R', ɹ: 'R', w: 'W', j: 'Y', h: 'HH',
   'iː': 'IY', i: 'IY', ɪ: 'IH', e: 'EH', ɛ: 'EH',
-  æ: 'AE', 'ɑː': 'AA', ɑ: 'AA', ɒ: 'AA', 'ɔː': 'AO', ɔ: 'AO',
+  æ: 'AE', 'ɑː': 'AA', ɑ: 'AA', ɒ: 'AO', 'ɔː': 'AO', ɔ: 'AO',
   ə: 'AH', ʌ: 'AH', 'ɜː': 'ER', ɜ: 'ER', ɚ: 'ER', ɝ: 'ER',
   'uː': 'UW', u: 'UW', ʊ: 'UH',
   eɪ: 'EY', aɪ: 'AY', ɔɪ: 'OY', oʊ: 'OW', əʊ: 'OW', aʊ: 'AW',
@@ -92,6 +92,8 @@ const OFFLINE_IPA_LEXICON = {
   about: 'əˈbaʊt', time: 'taɪm', people: 'ˈpiːpəl', work: 'wɜːrk',
   good: 'ɡʊd', great: 'ɡreɪt', better: 'ˈbetər', very: 'ˈveri',
   movie: 'ˈmuːvi', novel: 'ˈnɒvəl', famous: 'ˈfeɪməs',
+  zero: 'ˈzɪəroʊ', one: 'wʌn', two: 'tuː', four: 'fɔːr', five: 'faɪv',
+  six: 'sɪks', seven: 'ˈsevən', eight: 'eɪt', nine: 'naɪn', ten: 'ten',
 };
 
 const CLOSE_PHONEME_PAIRS = [
@@ -206,9 +208,38 @@ function g2pFallback(word) {
   return out;
 }
 
+const NUM_ONES = [
+  'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
+  'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen',
+  'seventeen', 'eighteen', 'nineteen',
+];
+const NUM_TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+
+function digitsToSpokenWords(token) {
+  const n = Number(token);
+  if (!Number.isInteger(n) || n < 0 || n > 9999) {
+    return String(token).split('').map((d) => NUM_ONES[Number(d)] || '').filter(Boolean).join(' ');
+  }
+  if (n < 20) return NUM_ONES[n];
+  if (n < 100) {
+    const t = Math.floor(n / 10);
+    const r = n % 10;
+    return r === 0 ? NUM_TENS[t] : `${NUM_TENS[t]} ${NUM_ONES[r]}`;
+  }
+  if (n < 1000) {
+    const h = Math.floor(n / 100);
+    const r = n % 100;
+    return r === 0 ? `${NUM_ONES[h]} hundred` : `${NUM_ONES[h]} hundred ${digitsToSpokenWords(r)}`;
+  }
+  const th = Math.floor(n / 1000);
+  const r = n % 1000;
+  return r === 0 ? `${NUM_ONES[th]} thousand` : `${NUM_ONES[th]} thousand ${digitsToSpokenWords(r)}`;
+}
+
 export function textToPhonemesAndVisemes(text, accent = 'us') {
   const words = String(text || '')
     .toLowerCase()
+    .replace(/\d+/g, (num) => ` ${digitsToSpokenWords(num)} `)
     .replace(/[^a-z'\s-]/g, ' ')
     .split(/\s+/)
     .filter(Boolean);
@@ -308,13 +339,61 @@ export function assessPronunciationClientFallback(
   expectedText,
   spokenTranscript,
   accent = 'us',
-  durationMs = 0
+  durationMs = null
 ) {
   const expData = textToPhonemesAndVisemes(expectedText, accent);
   const hrdData = textToPhonemesAndVisemes(spokenTranscript, accent);
 
   const expWords = expData.words;
   const hrdWords = hrdData.words;
+
+  // Sequential DP word alignment so each heard word is consumed at most once
+  const m = expWords.length;
+  const n = hrdWords.length;
+  const pairCache = new Map();
+  const getPairAlign = (i, j) => {
+    const key = `${i}:${j}`;
+    if (pairCache.has(key)) return pairCache.get(key);
+    const res = alignPhonemeSequences(expWords[i].phonemes, hrdWords[j].phonemes);
+    pairCache.set(key, res);
+    return res;
+  };
+  const pairCost = (i, j) => {
+    if (expWords[i].word === hrdWords[j].word) return 0;
+    const denom = Math.max(1, expWords[i].phonemes.length);
+    return Math.min(1, getPairAlign(i, j).distance / denom);
+  };
+
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 1; i <= m; i++) dp[i][0] = i;
+  for (let j = 1; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const sub = pairCost(i - 1, j - 1);
+      dp[i][j] = Math.min(dp[i - 1][j - 1] + sub, dp[i - 1][j] + 1, dp[i][j - 1] + 1);
+    }
+  }
+
+  const alignedHeardForExp = new Array(m).fill(null);
+  let wi = m;
+  let wj = n;
+  while (wi > 0 || wj > 0) {
+    if (wi > 0 && wj > 0) {
+      const sub = pairCost(wi - 1, wj - 1);
+      if (Math.abs(dp[wi][wj] - (dp[wi - 1][wj - 1] + sub)) < 1e-6) {
+        alignedHeardForExp[wi - 1] = wj - 1;
+        wi -= 1;
+        wj -= 1;
+        continue;
+      }
+    }
+    if (wi > 0 && Math.abs(dp[wi][wj] - (dp[wi - 1][wj] + 1)) < 1e-6) {
+      alignedHeardForExp[wi - 1] = null;
+      wi -= 1;
+    } else {
+      wj -= 1;
+    }
+  }
 
   let totalPhonemes = 0;
   let totalPhonemeCost = 0;
@@ -323,10 +402,13 @@ export function assessPronunciationClientFallback(
   const tipSeen = new Set();
 
   const words = expWords.map((ew, idx) => {
-    const hw = hrdWords[idx] || hrdWords.find((item) => item.word === ew.word) || null;
+    const matchedIdx = alignedHeardForExp[idx];
+    const hw = matchedIdx !== null ? hrdWords[matchedIdx] : null;
     const expPh = ew.phonemes;
     const hrdPh = hw ? hw.phonemes : [];
-    const { aligned, distance } = alignPhonemeSequences(expPh, hrdPh);
+    const { aligned, distance } = matchedIdx !== null
+      ? getPairAlign(idx, matchedIdx)
+      : alignPhonemeSequences(expPh, hrdPh);
     const denom = Math.max(1, expPh.length);
     totalPhonemes += denom;
     totalPhonemeCost += Math.min(denom, distance);
@@ -356,7 +438,7 @@ export function assessPronunciationClientFallback(
   const per = totalPhonemes > 0 ? Math.min(1, totalPhonemeCost / totalPhonemes) : 1;
   const wer = expWords.length > 0 ? Math.min(1, wrongWords / expWords.length) : 1;
   let score = Math.round(100 * (0.65 * (1 - per) + 0.35 * (1 - wer)));
-  if (durationMs > 0 && durationMs < 150 && expWords.length > 1) {
+  if (durationMs != null && durationMs > 0 && durationMs < 150 && expWords.length > 1) {
     score = Math.max(0, score - 5);
   }
   score = Math.max(0, Math.min(100, score));
@@ -373,43 +455,145 @@ export function assessPronunciationClientFallback(
   };
 }
 
+const MAX_AUDIO_BLOB_BYTES = 2_500_000;
+
+async function blobToBase64(blob) {
+  const buf = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  if (typeof Buffer !== 'undefined' && typeof btoa !== 'function') {
+    return Buffer.from(bytes).toString('base64');
+  }
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function createAbortError() {
+  if (typeof DOMException === 'function') {
+    return new DOMException('Aborted', 'AbortError');
+  }
+  const err = new Error('Aborted');
+  err.name = 'AbortError';
+  return err;
+}
+
 export async function assessPronunciation({
   expectedText,
   spokenTranscript,
   accent = 'us',
-  durationMs = 0,
+  durationMs = null,
+  audioBlob = null,
+  audioBase64 = null,
   signal = null,
+  timeoutMs = 5000,
 }) {
+  if (signal?.aborted) {
+    throw signal.reason || createAbortError();
+  }
+
   const normalizedAccent = accent === 'uk' || accent === 'en-GB' ? 'uk' : 'us';
+  const normalizedDuration = durationMs != null && Number.isFinite(Number(durationMs)) && Number(durationMs) > 0
+    ? Math.max(1, Math.min(60000, Math.round(Number(durationMs))))
+    : null;
   const fallback = () =>
-    assessPronunciationClientFallback(expectedText, spokenTranscript, normalizedAccent, durationMs);
+    assessPronunciationClientFallback(expectedText, spokenTranscript, normalizedAccent, normalizedDuration);
 
   if (typeof fetch !== 'function') {
     return fallback();
   }
 
+  const payload = {
+    expected_text: String(expectedText || '').slice(0, 300),
+    spoken_transcript: String(spokenTranscript || '').slice(0, 400),
+    accent: normalizedAccent,
+  };
+  if (normalizedDuration !== null) {
+    payload.duration_ms = normalizedDuration;
+  }
+
+  if (typeof audioBase64 === 'string' && audioBase64.trim()) {
+    payload.audio_base64 = audioBase64.trim();
+  } else if (audioBlob && typeof audioBlob.arrayBuffer === 'function' && audioBlob.size > 0 && audioBlob.size <= MAX_AUDIO_BLOB_BYTES) {
+    try {
+      const encoded = await blobToBase64(audioBlob);
+      if (encoded) payload.audio_base64 = encoded;
+    } catch {
+      // Gracefully continue with transcript-only payload if encoding fails
+    }
+  }
+
+  if (signal?.aborted) {
+    throw signal.reason || createAbortError();
+  }
+
+  const internalController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timedOut = false;
+  let timeoutId = null;
+  const onCallerAbort = () => {
+    internalController?.abort(signal.reason || createAbortError());
+  };
+
+  if (signal && internalController) {
+    signal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+  if (timeoutMs > 0 && internalController) {
+    timeoutId = setTimeout(() => {
+      timedOut = true;
+      internalController.abort(createAbortError());
+    }, timeoutMs);
+  }
+
   try {
-    const res = await fetch('/api/pronunciation/assess', {
+    const fetchPromise = fetch('/api/pronunciation/assess', {
       method: 'POST',
       headers: authHeaders(true),
-      body: JSON.stringify({
-        expected_text: String(expectedText || '').slice(0, 300),
-        spoken_transcript: String(spokenTranscript || '').slice(0, 400),
-        accent: normalizedAccent,
-        duration_ms: Math.max(0, Math.min(60000, Math.round(durationMs || 0))),
-      }),
-      signal,
+      body: JSON.stringify(payload),
+      signal: internalController ? internalController.signal : signal,
     });
+
+    const raceWithTimeout = (promise) => {
+      if (!timeoutMs || timeoutMs <= 0) return promise;
+      if (timedOut) return Promise.reject(createAbortError());
+      return new Promise((resolve, reject) => {
+        const onAbort = () => reject(internalController?.signal?.reason || createAbortError());
+        internalController?.signal?.addEventListener('abort', onAbort, { once: true });
+        Promise.resolve(promise).then(
+          (val) => {
+            internalController?.signal?.removeEventListener('abort', onAbort);
+            resolve(val);
+          },
+          (err) => {
+            internalController?.signal?.removeEventListener('abort', onAbort);
+            reject(err);
+          }
+        );
+      });
+    };
+
+    const res = await raceWithTimeout(fetchPromise);
 
     if (!res.ok) {
       return fallback();
     }
-    const data = await res.json();
+    const data = await raceWithTimeout(res.json());
     if (!data || !Array.isArray(data.words)) {
       return fallback();
     }
     return data;
-  } catch {
+  } catch (err) {
+    if (signal?.aborted) {
+      throw err;
+    }
     return fallback();
+  } finally {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+    }
+    if (signal && internalController) {
+      signal.removeEventListener('abort', onCallerAbort);
+    }
   }
 }
